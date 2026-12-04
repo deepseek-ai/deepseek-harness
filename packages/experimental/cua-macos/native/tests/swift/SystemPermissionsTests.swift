@@ -129,19 +129,88 @@ func unavailablePermissionApplicationsStillOpenSettings(identified: Bool) throws
     #expect(!guide.isOpen)
 }
 
-@Test func theGuideOverlaysTheSettingsBottomAndStaysWithinItsDisplay() {
-    let visible = CGRect(x: 0, y: 25, width: 1440, height: 850)
-    let settings = CGRect(x: 300, y: 100, width: 800, height: 700)
-    let frame = PermissionGuidePlacement.frame(settings: settings, visible: visible, size: CGSize(width: 620, height: 128))
-    #expect(frame.midX == settings.midX)
-    #expect(frame.minY == settings.minY + 8)
+@MainActor @Test func theGuideCoalescesSettingsDragsAndAlignsOnceOnRelease() {
+    let panel = NSPanel()
+    var alignments = 0
+    let follow = PermissionGuideWindowFollow(windowID: 42, panel: panel) { alignments += 1 }
+    defer { follow.invalidate() }
+    follow.receive(.leftMouseDragged, windowNumber: 41)
+    follow.displayFrame()
+    #expect(alignments == 0)
+    follow.receive(.leftMouseDragged, windowNumber: 42)
+    follow.receive(.leftMouseDragged, windowNumber: 42)
+    #expect(alignments == 0)
+    follow.displayFrame()
+    follow.displayFrame()
+    #expect(alignments == 1)
+    follow.receive(.leftMouseDragged, windowNumber: 42)
+    follow.receive(.leftMouseUp, windowNumber: 41)
+    follow.displayFrame()
+    follow.receive(.leftMouseUp, windowNumber: 42)
+    #expect(alignments == 2)
+    #expect(!follow.isDragging)
+    follow.receive(.leftMouseDragged, windowNumber: 42)
+    follow.invalidate()
+    follow.displayFrame()
+    follow.receive(.leftMouseUp, windowNumber: 42)
+    #expect(alignments == 2)
+}
+
+@Test func theGuidePrefersBelowSettingsThenUsesOtherFreeEdges() {
+    let visible = CGRect(x: -1440, y: 25, width: 1440, height: 850)
+    let size = CGSize(width: 644, height: 152)
+    func guide(_ settings: CGRect) -> CGRect {
+        let frame = PermissionGuidePlacement.frame(settings: settings, visible: visible, size: size)
+        #expect(visible.contains(frame))
+        #expect(!settings.intersects(frame))
+        #expect(frame.size == size)
+        return frame
+    }
+    let centered = CGRect(x: -1100, y: 230, width: 720, height: 440)
+    #expect(guide(centered).maxY < centered.minY)
+    #expect(guide(centered).midX == centered.midX)
+    let bottom = centered.offsetBy(dx: 0, dy: -200)
+    #expect(guide(bottom).minY > bottom.maxY)
+    let left = CGRect(x: -1500, y: 60, width: 740, height: 750)
+    #expect(guide(left).minX > left.maxX)
+    let right = left.offsetBy(dx: 800, dy: 0)
+    #expect(guide(right).maxX < right.minX)
+}
+
+@Test func theGuideLeavesThePermissionFooterAndListAccessibleOnCrowdedDisplays() {
+    let visible = CGRect(x: -1000, y: -600, width: 1000, height: 600)
+    let settings = visible.insetBy(dx: 20, dy: 12)
+    let frame = PermissionGuidePlacement.frame(settings: settings, visible: visible, size: CGSize(width: 644, height: 170))
     #expect(visible.contains(frame))
+    #expect(frame.minY > settings.midY)
+    #expect(frame.intersects(settings))
+}
+
+@Test func theGuideKeepsPartiallyOffscreenAndUnanchoredGuidesOnTheirDisplay() {
     let secondary = CGRect(x: -800, y: -600, width: 800, height: 600)
     let outside = PermissionGuidePlacement.frame(settings: CGRect(x: -1000, y: -800, width: 700, height: 700),
         visible: secondary, size: CGSize(width: 620, height: 128))
     #expect(secondary.contains(outside))
     let fallback = PermissionGuidePlacement.frame(settings: nil, visible: secondary, size: CGSize(width: 1200, height: 900))
     #expect(secondary.contains(fallback))
+}
+
+@MainActor @Test func theApplicationRowAcceptsTheFirstPressAndTracksHoverInAnInactivePanel() {
+    let row = PermissionApplicationView(application: PermissionGuideApplication(url: Bundle.main.bundleURL, identifier: "test"),
+        finderLabel: "Show in Finder", dragBegan: {}, dragEnded: { _ in }, reportFailure: {})
+    let panel = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 440, height: 44),
+                        styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+    panel.contentView = row
+    row.layoutSubtreeIfNeeded()
+    #expect(!panel.isKeyWindow)
+    #expect(row.hitTest(CGPoint(x: 20, y: 22)) === row)
+    #expect(row.acceptsFirstMouse(for: nil))
+    let restingBorder = row.layer?.borderColor
+    row.mouseEntered(with: NSEvent())
+    #expect(row.layer?.borderColor != restingBorder)
+    row.mouseExited(with: NSEvent())
+    #expect(row.layer?.borderColor == restingBorder)
+    #expect(row.trackingAreas.contains { $0.owner === row && $0.options.isSuperset(of: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect]) })
 }
 
 @Test func theDragSourceRejectsReplacedAndMissingApplications() throws {
@@ -211,6 +280,23 @@ func permissionGuideMaterialKeepsTransparentCornersWhenResized(size: NSSize) thr
     #expect(try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: bitmap.pixelsHigh / 2)).alphaComponent == 1)
     #expect(try #require(bitmap.colorAt(x: 25, y: 0)).alphaComponent == 1)
     #expect(try #require(bitmap.colorAt(x: 0, y: 25)).alphaComponent == 1)
+}
+
+@MainActor @Test func theBlueShadowFadesOutsideTheMaterialWithoutTintingItsCenter() throws {
+    let backdrop = PermissionGuideBackdrop(frame: CGRect(x: 0, y: 0, width: 200, height: 120))
+    let bitmap = try #require(backdrop.bitmapImageRepForCachingDisplay(in: backdrop.bounds))
+    backdrop.cacheDisplay(in: backdrop.bounds, to: bitmap)
+    let scale = CGFloat(bitmap.pixelsHigh) / backdrop.bounds.height
+    func sample(_ y: CGFloat) throws -> NSColor {
+        try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: Int(y * scale))?.usingColorSpace(.deviceRGB))
+    }
+    let near = try sample(PermissionGuideBackdrop.inset - 1)
+    let far = try sample(PermissionGuideBackdrop.inset / 2)
+    #expect(near.blueComponent > near.redComponent)
+    #expect(near.alphaComponent > far.alphaComponent)
+    #expect(far.alphaComponent > 0)
+    #expect(try sample(0).alphaComponent == 0)
+    #expect(try sample(backdrop.bounds.midY).alphaComponent == 0)
 }
 
 @Test func permissionGuideLeavesStableWindowOrderUntouched() {

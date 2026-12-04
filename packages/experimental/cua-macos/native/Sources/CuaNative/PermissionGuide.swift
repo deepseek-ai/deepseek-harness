@@ -53,13 +53,83 @@ enum PermissionGuidePlacement {
         return guideIndex + 1 != targetIndex
     }
 
-    /// AppKit coordinates; the guide overlays the settings window's lower margin and stays on screen.
+    /// Prefer a free edge on the Settings display. In a crowded display, leave the list footer exposed.
     static func frame(settings: CGRect?, visible: CGRect, size: CGSize) -> CGRect {
-        let width = min(size.width, max(1, visible.width - 24))
-        let height = min(size.height, max(1, visible.height - 24))
-        let x = min(max((settings?.midX ?? visible.midX) - width / 2, visible.minX + 12), visible.maxX - width - 12)
-        let y = min(max((settings?.minY ?? visible.minY) + 8, visible.minY + 12), visible.maxY - height - 12)
-        return CGRect(x: x, y: y, width: width, height: height)
+        let available = visible.insetBy(dx: 12, dy: 12)
+        let width = min(size.width, available.width)
+        let height = min(size.height, available.height)
+        let x = min(max((settings?.midX ?? visible.midX) - width / 2, available.minX), available.maxX - width)
+        guard let settings else {
+            return CGRect(x: x, y: available.minY, width: width, height: height)
+        }
+        let gap: CGFloat = 4
+        let y = min(max(settings.midY - height / 2, available.minY), available.maxY - height)
+        let origins = [
+            CGPoint(x: x, y: settings.minY - gap - height),
+            CGPoint(x: x, y: settings.maxY + gap),
+            CGPoint(x: settings.maxX + gap, y: y),
+            CGPoint(x: settings.minX - gap - width, y: y),
+        ]
+        let panelSize = CGSize(width: width, height: height)
+        for origin in origins {
+            let frame = CGRect(origin: origin, size: panelSize)
+            if available.contains(frame) { return frame }
+        }
+        return CGRect(x: x, y: min(max(settings.maxY + gap, available.minY), available.maxY - height),
+                      width: width, height: height)
+    }
+}
+
+/// Coalesces pointer drags delivered to the pinned Settings window on the guide's display clock.
+@MainActor final class PermissionGuideWindowFollow: NSObject {
+    let windowID: CGWindowID
+    private(set) var isDragging = false
+    private let align: () -> Void
+    private var link: CADisplayLink?
+    private var monitor: Any?
+
+    init(windowID: CGWindowID, panel: NSPanel, align: @escaping () -> Void) {
+        self.windowID = windowID
+        self.align = align
+        super.init()
+        let link = panel.displayLink(target: self, selector: #selector(displayFrame))
+        link.isPaused = true
+        link.add(to: .main, forMode: .common)
+        self.link = link
+        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseUp]) { [weak self] event in
+            self?.receive(event.type, windowNumber: event.windowNumber)
+        }
+    }
+
+    func receive(_ type: NSEvent.EventType, windowNumber: Int) {
+        guard let link else { return }
+        if type == .leftMouseDragged && windowNumber == Int(windowID) {
+            isDragging = true
+            link.isPaused = false
+        } else if type == .leftMouseUp {
+            finishDrag()
+        }
+    }
+
+    func finishDrag() {
+        guard isDragging else { return }
+        isDragging = false
+        link?.isPaused = true
+        align()
+    }
+
+    @objc func displayFrame() {
+        guard let link, !link.isPaused else { return }
+        link.isPaused = true
+        align()
+    }
+
+    func invalidate() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        link?.invalidate()
+        link = nil
+        isDragging = false
     }
 }
 
@@ -72,7 +142,7 @@ enum PermissionGuidePlacement {
     private var failureLabel: NSTextField?
     private var instructionLabel: NSTextField?
     private var text: PermissionGuideText?
-    private var settingsWindowID: CGWindowID?
+    private var windowFollow: PermissionGuideWindowFollow?
     private var dragging = false
     private var settingsOpenFailed = false
 
@@ -85,7 +155,6 @@ enum PermissionGuidePlacement {
         self.text = text
         self.granted = granted
         returnApplication = previousApplication?.bundleIdentifier == "com.apple.systempreferences" ? nil : previousApplication
-        settingsWindowID = nil
         dragging = false
         settingsOpenFailed = false
 
@@ -96,7 +165,7 @@ enum PermissionGuidePlacement {
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.level = .normal
         panel.isFloatingPanel = false
         panel.hidesOnDeactivate = false
@@ -115,13 +184,23 @@ enum PermissionGuidePlacement {
         surface.layer?.borderColor = NSColor.separatorColor.cgColor
         surface.layer?.masksToBounds = true
         surface.maskImage = PermissionGuideAppearance.materialMask()
-        panel.contentView = surface
+        let backdrop = PermissionGuideBackdrop()
+        panel.contentView = backdrop
+        let inset = PermissionGuideBackdrop.inset
+        surface.translatesAutoresizingMaskIntoConstraints = false
+        backdrop.addSubview(surface)
+        NSLayoutConstraint.activate([
+            surface.leadingAnchor.constraint(equalTo: backdrop.leadingAnchor, constant: inset),
+            surface.trailingAnchor.constraint(equalTo: backdrop.trailingAnchor, constant: -inset),
+            surface.topAnchor.constraint(equalTo: backdrop.topAnchor, constant: inset),
+            surface.bottomAnchor.constraint(equalTo: backdrop.bottomAnchor, constant: -inset),
+        ])
 
-        let arrow = NSImageView()
-        arrow.image = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: nil)?
+        let gesture = NSImageView()
+        gesture.image = NSImage(systemSymbolName: "hand.draw", accessibilityDescription: nil)?
             .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 27, weight: .semibold))
-        arrow.contentTintColor = .systemBlue
-        arrow.translatesAutoresizingMaskIntoConstraints = false
+        gesture.contentTintColor = .systemBlue
+        gesture.translatesAutoresizingMaskIntoConstraints = false
         let instruction = NSTextField(wrappingLabelWithString:
             text.instruction.replacingOccurrences(of: "{application}", with: application.name))
         instruction.font = .systemFont(ofSize: 14)
@@ -129,7 +208,7 @@ enum PermissionGuidePlacement {
         instruction.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let headingInset = NSView()
         headingInset.translatesAutoresizingMaskIntoConstraints = false
-        let heading = NSStackView(views: [headingInset, arrow, instruction])
+        let heading = NSStackView(views: [headingInset, gesture, instruction])
         heading.orientation = .horizontal
         heading.alignment = .centerY
         heading.spacing = 10
@@ -175,7 +254,7 @@ enum PermissionGuidePlacement {
             row.widthAnchor.constraint(equalTo: content.widthAnchor),
             failure.widthAnchor.constraint(equalTo: content.widthAnchor),
             headingInset.widthAnchor.constraint(equalToConstant: 42),
-            arrow.widthAnchor.constraint(equalToConstant: 28), arrow.heightAnchor.constraint(equalToConstant: 32),
+            gesture.widthAnchor.constraint(equalToConstant: 28), gesture.heightAnchor.constraint(equalToConstant: 32),
             back.widthAnchor.constraint(equalToConstant: 30), back.heightAnchor.constraint(equalToConstant: 30),
             item.heightAnchor.constraint(equalToConstant: 44),
         ])
@@ -222,7 +301,8 @@ enum PermissionGuidePlacement {
         failureLabel = nil
         instructionLabel = nil
         text = nil
-        settingsWindowID = nil
+        windowFollow?.invalidate()
+        windowFollow = nil
         dragging = false
         settingsOpenFailed = false
         window?.close()
@@ -244,32 +324,51 @@ enum PermissionGuidePlacement {
     private func updatePosition() {
         guard let panel, !dragging, let primary = NSScreen.screens.first else { return }
         let snapshot = Self.settingsWindows(primaryHeight: primary.frame.height)
-        let target = PermissionGuidePlacement.target(in: snapshot.targets, pinned: settingsWindowID)
-        if let target { settingsWindowID = target.id }
-        else if settingsWindowID != nil { dismiss(activatePrevious: false); return }
-        else if !settingsOpenFailed { return }
-        let settings = target?.frame
-        let screen = NSScreen.screens.max { left, right in
-            let target = settings ?? primary.frame
-            let a = left.frame.intersection(target), b = right.frame.intersection(target)
-            return (a.isNull ? 0 : a.width * a.height) < (b.isNull ? 0 : b.width * b.height)
-        } ?? primary
-        let width = min(620, max(360, (settings?.width ?? screen.visibleFrame.width) - 48), screen.visibleFrame.width - 24)
-        instructionLabel?.preferredMaxLayoutWidth = width - 122
-        failureLabel?.preferredMaxLayoutWidth = width - 32
-        let headingHeight = max(32, instructionLabel?.fittingSize.height ?? 32)
-        let failureHeight = failureLabel?.isHidden == false ? 10 + (failureLabel?.fittingSize.height ?? 0) : 0
-        let height = max(128, ceil(headingHeight + 10 + 44 + 28 + failureHeight))
-        let frame = PermissionGuidePlacement.frame(settings: settings, visible: screen.visibleFrame, size: CGSize(width: width, height: height))
-        if panel.frame != frame {
-            panel.setFrame(frame, display: true)
-            panel.invalidateShadow()
+        let target = PermissionGuidePlacement.target(in: snapshot.targets, pinned: windowFollow?.windowID)
+        if let target, windowFollow == nil {
+            let id = target.id
+            windowFollow = PermissionGuideWindowFollow(windowID: id, panel: panel) { [weak self] in
+                self?.alignToWindow(id)
+            }
+        } else if target == nil && windowFollow != nil { dismiss(activatePrevious: false); return }
+        else if target == nil && !settingsOpenFailed { return }
+        if let follow = windowFollow, follow.isDragging {
+            // A release delivered to this helper is outside the global monitor's scope.
+            if NSEvent.pressedMouseButtons & 1 == 0 { follow.finishDrag() }
+        } else {
+            position(panel, settings: target?.frame, primary: primary)
         }
         if let target {
             if PermissionGuidePlacement.needsOrdering(guide: CGWindowID(panel.windowNumber), above: target.id, frontToBack: snapshot.order) {
                 panel.order(.above, relativeTo: Int(target.id))
             }
         } else if !panel.isVisible { panel.orderFrontRegardless() }
+    }
+
+    private func alignToWindow(_ id: CGWindowID) {
+        guard !dragging, let panel, let primary = NSScreen.screens.first,
+              let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]],
+              let row = rows.first, let frame = Self.settingsFrame(row, primaryHeight: primary.frame.height) else { return }
+        position(panel, settings: frame, primary: primary)
+    }
+
+    private func position(_ panel: NSPanel, settings: CGRect?, primary: NSScreen) {
+        let screen = NSScreen.screens.max { left, right in
+            let target = settings ?? primary.frame
+            let a = left.frame.intersection(target), b = right.frame.intersection(target)
+            return (a.isNull ? 0 : a.width * a.height) < (b.isNull ? 0 : b.width * b.height)
+        } ?? primary
+        let padding = 2 * PermissionGuideBackdrop.inset
+        let width = min(620, max(360, (settings?.width ?? screen.visibleFrame.width) - 48), screen.visibleFrame.width - 24 - padding)
+        instructionLabel?.preferredMaxLayoutWidth = width - 122
+        failureLabel?.preferredMaxLayoutWidth = width - 32
+        let headingHeight = max(32, instructionLabel?.fittingSize.height ?? 32)
+        let failureHeight = failureLabel?.isHidden == false ? 10 + (failureLabel?.fittingSize.height ?? 0) : 0
+        let height = max(128, ceil(headingHeight + 10 + 44 + 28 + failureHeight))
+        let frame = PermissionGuidePlacement.frame(settings: settings, visible: screen.visibleFrame,
+            size: CGSize(width: width + padding, height: height + padding))
+        if panel.frame.size != frame.size { panel.setFrame(frame, display: true) }
+        else if panel.frame.origin != frame.origin { panel.setFrameOrigin(frame.origin) }
     }
 
     private static func settingsWindows(primaryHeight: CGFloat) -> (targets: [PermissionGuideWindow], order: [CGWindowID]) {
@@ -283,17 +382,21 @@ enum PermissionGuidePlacement {
             guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == app.processIdentifier,
                   (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
                   let id = window[kCGWindowNumber as String] as? NSNumber,
-                  let bounds = window[kCGWindowBounds as String] as? [String: Any],
-                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary), frame.width > 200, frame.height > 200 else { return nil }
-            return PermissionGuideWindow(id: id.uint32Value,
-                frame: CGRect(x: frame.minX, y: primaryHeight - frame.maxY, width: frame.width, height: frame.height))
+                  let frame = settingsFrame(window, primaryHeight: primaryHeight), frame.width > 200, frame.height > 200 else { return nil }
+            return PermissionGuideWindow(id: id.uint32Value, frame: frame)
         }
         return (targets, order)
+    }
+
+    private static func settingsFrame(_ window: [String: Any], primaryHeight: CGFloat) -> CGRect? {
+        guard let bounds = window[kCGWindowBounds as String] as? [String: Any],
+              let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
+        return CGRect(x: frame.minX, y: primaryHeight - frame.maxY, width: frame.width, height: frame.height)
     }
 }
 
 @MainActor enum PermissionGuideAppearance {
-    /// The material mask also defines the window shadow; layer clipping alone leaves the backdrop rectangular.
+    /// The mask clips the visual effect at the rounded material edge.
     static func materialMask() -> NSImage {
         let radius: CGFloat = 18
         let size = NSSize(width: radius * 2 + 1, height: radius * 2 + 1)
@@ -308,18 +411,41 @@ enum PermissionGuidePlacement {
     }
 }
 
+/// The transparent inset keeps the blue falloff inside the borderless window.
+@MainActor final class PermissionGuideBackdrop: NSView {
+    static let inset: CGFloat = 12
+
+    override func draw(_ dirtyRect: NSRect) {
+        let face = NSBezierPath(roundedRect: bounds.insetBy(dx: Self.inset, dy: Self.inset), xRadius: 18, yRadius: 18)
+        let outside = NSBezierPath(rect: bounds)
+        outside.append(face)
+        outside.windingRule = .evenOdd
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        outside.addClip()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.systemBlue.withAlphaComponent(0.75)
+        shadow.shadowOffset = .zero
+        shadow.shadowBlurRadius = 7
+        shadow.set()
+        NSColor.black.setFill()
+        face.fill()
+    }
+}
+
 @MainActor private final class PermissionGuidePanel: NSPanel {
     var onDismiss: (() -> Void)?
     override var canBecomeKey: Bool { true }
     override func cancelOperation(_ sender: Any?) { onDismiss?() }
 }
 
-@MainActor private final class PermissionApplicationView: NSView, NSDraggingSource {
+@MainActor final class PermissionApplicationView: NSView, NSDraggingSource {
     private let application: PermissionGuideApplication
     private let reportFailure: () -> Void
     private let dragBegan: () -> Void
     private let dragEnded: (NSDragOperation) -> Void
     private let icon: NSImage
+    private var isHovered = false
 
     init(application: PermissionGuideApplication, finderLabel: String, dragBegan: @escaping () -> Void,
          dragEnded: @escaping (NSDragOperation) -> Void, reportFailure: @escaping () -> Void) {
@@ -350,6 +476,8 @@ enum PermissionGuidePlacement {
             label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -10),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.activeAlways, .inVisibleRect, .mouseEnteredAndExited],
+                                       owner: self, userInfo: nil))
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(application.name)
@@ -365,6 +493,19 @@ enum PermissionGuidePlacement {
     override var acceptsFirstResponder: Bool { true }
     override var needsPanelToBecomeKey: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseEntered(with event: NSEvent) {
+        isHovered = true
+        updateColors()
+        NSCursor.openHand.set()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        updateColors()
+        NSCursor.arrow.set()
+    }
+
     override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); updateColors() }
     override func viewDidChangeEffectiveAppearance() { super.viewDidChangeEffectiveAppearance(); updateColors() }
@@ -372,7 +513,8 @@ enum PermissionGuidePlacement {
     private func updateColors() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
-            layer?.borderColor = NSColor.separatorColor.cgColor
+            layer?.borderColor = (isHovered ? NSColor.systemBlue : NSColor.separatorColor).cgColor
+            layer?.borderWidth = isHovered ? 2 : 0.5
         }
     }
 
@@ -392,7 +534,11 @@ enum PermissionGuidePlacement {
         else { super.keyDown(with: event) }
     }
 
-    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) { dragBegan() }
+    func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
+        isHovered = false
+        updateColors()
+        dragBegan()
+    }
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) { dragEnded(operation) }
     func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation { .copy }
     func ignoreModifierKeys(for session: NSDraggingSession) -> Bool { true }
