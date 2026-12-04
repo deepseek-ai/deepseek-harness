@@ -293,7 +293,7 @@ it('keeps the newest completed read on each connection and clears observations a
   agent.session.append('turn/start', { turn: 1 })
   agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
   expect(native.cleanup).toHaveBeenCalledWith('clearWindowActivity', {})
-  await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('Could not clear window activity at turn end: %s', expect.any(Error)))
+  await vi.waitFor(() => { expect(warn).toHaveBeenCalledWith('Could not clear window activity at turn end: %s', expect.any(Error)) })
   native.request.mockClear()
   expect(await step()).toMatchObject({ messages: [] })
   expect(native.request).not.toHaveBeenCalled()
