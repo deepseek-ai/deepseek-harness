@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AttachmentId, ImageVariantId } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentStore, ImageAttachmentRef, ImageRequestTarget, RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
-import { createToolResultMessage, createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, createMessage } from '@deepseek-ai/dsh-llm'
+import { createToolResultMessage, createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, createMessage, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { AssistantMessage, AssistantMessageEvent, Usage } from '@earendil-works/pi-ai'
 import { transformMessages } from '@earendil-works/pi-ai/api/transform-messages'
@@ -958,6 +958,31 @@ describe('mapStopReason / mapUsage', () => {
       .toEqual({ kind: 'error', failure: { message: errorMessage, code } })
   })
 
+  it.each([
+    ['Provider stopped with: MALFORMED_RESPONSE', 'MALFORMED_RESPONSE', 'SERVER'],
+    // The same Gemini stop relayed by OpenRouter as a completed turn without visible output.
+    ['OpenRouter returned an empty response (native_finish_reason: MALFORMED_RESPONSE)', 'stop.MALFORMED_RESPONSE', EMPTY_RESPONSE_CODE],
+    ['Provider stopped with: MALFORMED_FUNCTION_CALL', 'MALFORMED_FUNCTION_CALL', 'PI_AI_ERROR'],
+    ['Throttling error: Too many tokens, please wait before trying again.', undefined, 'RATE_LIMIT'],
+    // A Responses `response.failed` event, a Responses `error` event, and a Chat Completions SSE error.
+    ['upstream_error: upstream SSE stream failed', undefined, 'TRANSPORT'],
+    ['Error Code upstream_error: upstream SSE stream failed', undefined, 'TRANSPORT'],
+    ['upstream SSE stream failed', undefined, 'TRANSPORT'],
+    ['400 decoded body exceeds 50331648 bytes', undefined, CONTEXT_WINDOW_EXCEEDED_CODE],
+  ] as const)('maps the provider failure %s', (errorMessage, rawStopReason, code) => {
+    expect(mapStopReason(assistant({ stopReason: 'error', errorMessage, ...rawStopReason === undefined ? {} : { rawStopReason } })))
+      .toMatchObject({ kind: 'error', failure: { code } })
+  })
+
+  it.each([
+    ['Provider stopped with: MALFORMED_RESPONSE', 'MALFORMED_RESPONSE'],
+    ['OpenRouter returned an empty response (native_finish_reason: MALFORMED_RESPONSE)', 'stop.MALFORMED_RESPONSE'],
+  ])('retries %s under the default policy', (errorMessage, rawStopReason) => {
+    const policy = resolveRetryPolicy(undefined, 'llm-pi-ai')
+    const reason = mapStopReason(assistant({ stopReason: 'error', errorMessage, rawStopReason }))
+    expect(policy.mode === 'normal' && reason.kind === 'error' && policy.retryableCodes.includes(reason.failure.code)).toBe(true)
+  })
+
   describe('with the last HTTP response pi-ai reported', () => {
     const failure = (errorMessage: string, response: { status: number; headers?: Record<string, string> }) =>
       mapStopReason(assistant({ stopReason: 'error', errorMessage }), undefined, { headers: {}, ...response })
@@ -967,6 +992,7 @@ describe('mapStopReason / mapUsage', () => {
       ['an openai-responses 500 relaying an upstream 401', 'gateway API error (500): {"message":"upstream returned an error response: status 401"}', 500, 'SERVER'],
       // Gemini renders the JSON body alone.
       ['a Gemini 500 relaying an upstream 401', '{"error":{"message":"upstream status 401","code":500}}', 500, 'SERVER'],
+      ['a 400 carrying an upstream SSE error', 'upstream_error: upstream SSE stream failed', 400, 'INVALID_REQUEST'],
       ['a 429 the body does not name', '{"error":{"message":"slow down"}}', 429, 'RATE_LIMIT'],
       ['a 403 quoting a 500', 'gateway API error (403): {"message":"upstream status 500"}', 403, 'AUTH'],
       ['a 400 quoting a 429', '{"error":{"message":"upstream returned 429 Too Many Requests"}}', 400, 'INVALID_REQUEST'],
