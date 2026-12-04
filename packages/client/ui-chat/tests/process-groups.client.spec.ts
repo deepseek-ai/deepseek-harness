@@ -217,7 +217,7 @@ describe('Definition-owned Chat process groups', () => {
     ['list_mcp_resources', 'tools'], ['list_mcp_resource_templates', 'tools'], ['read_mcp_resource', 'tools'],
     ['wait_agent', 'subagents'], ['send_message', 'subagents'], ['job_output', 'commands'],
     ['str_replace_editor', 'edit'], ['subagent_custom', 'subagents'], ['mcp__linear__search', 'tools'],
-    ['browser_inspect', 'search'], ['terminal_custom', 'commands'],
+    ['browser_inspect', 'search'], ['terminal_custom', 'commands'], ['structured_output', 'tools'],
   ] as const)('%s keeps its activity category through preparation, dispatch, and result', (name, kind) => {
     const started = tool('call', 2, name)
     const args = new PartialArguments()

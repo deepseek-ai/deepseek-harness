@@ -48,6 +48,8 @@ export const KNOWN_TOOL_ACTIVITIES: ReadonlyMap<string, RunningProcessActivity> 
     'schedule_create', 'schedule_delete', 'schedule_edit', 'schedule_list', 'schedule_update', 'schedule_view',
     'session_event_read', 'session_event_search', 'session_event_trace', 'session_search', 'session_trace',
     'stagehand_act', 'stagehand_extract', 'stagehand_navigate', 'stagehand_observe', 'stagehand_screenshot', 'stagehand_tabs',
+    // Registered only in structured subagent scopes, so the catalog spec cannot list it.
+    'structured_output',
   ]),
 ])
 
