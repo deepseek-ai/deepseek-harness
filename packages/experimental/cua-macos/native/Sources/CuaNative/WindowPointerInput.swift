@@ -43,7 +43,8 @@ final class WindowPointerInput {
 
     @MainActor static func checkSystemHit(_ route: WindowRoute, at screen: CGPoint, gesture: PointerObstruction.Gesture) throws {
         let hitWindowID = NativePlatform.mouseWindow(at: screen)
-        try requireSystemPointerTarget(route, at: screen, frontPID: NativePlatform.frontPID(), hitWindowID: hitWindowID) {
+        try requireSystemPointerTarget(route, at: screen, frontPID: NativePlatform.frontPID(), hitWindowID: hitWindowID,
+                                       onCurrentSpace: currentSpaceMembership(route.windowID)) {
             PointerObstruction.observe(hitWindowID: hitWindowID, route: route, at: screen, gesture: gesture)
         }
     }
@@ -51,14 +52,45 @@ final class WindowPointerInput {
     /// Input-transparent windows do not obscure a target; AppKit owns mouse hit testing.
     /// A foreground mismatch or a point outside the window is FOREGROUND_REQUIRED; another receiver inside it is WINDOW_OBSCURED.
     static func requireSystemPointerTarget(_ route: WindowRoute, at screen: CGPoint, frontPID: Int32?, hitWindowID: Int,
-                                           obstruction: () -> PointerObstruction) throws {
+                                           onCurrentSpace: Bool?, obstruction: () -> PointerObstruction) throws {
         if frontPID == route.owner.pid, hitWindowID == Int(route.windowID) { return }
         let bounds = route.bounds
         let inside = screen.x >= bounds.x && screen.x < bounds.x + bounds.width && screen.y >= bounds.y && screen.y < bounds.y + bounds.height
         guard frontPID == route.owner.pid, inside else {
-            throw NativeFailure(code: "FOREGROUND_REQUIRED", message: "Pointer input requires foreground PID \(route.owner.pid) and mouse-hit window \(route.windowID); observed foreground PID \(frontPID.map(String.init) ?? "unknown") and mouse-hit window \(hitWindowID). Call app.activate() or use performAction with an advertised AXRaise, then observe again")
+            let advice = foregroundAdvice(windowID: route.windowID, appInFront: frontPID == route.owner.pid, onCurrentSpace: onCurrentSpace)
+            throw NativeFailure(code: "FOREGROUND_REQUIRED", message: "Pointer input requires foreground PID \(route.owner.pid) and mouse-hit window \(route.windowID); observed foreground PID \(frontPID.map(String.init) ?? "unknown") and mouse-hit window \(hitWindowID). \(advice)")
         }
         throw obstruction().failure
+    }
+
+    static func currentSpaceMembership(_ windowID: UInt32) -> Bool? {
+        WindowSpaces().memberships(windowIDs: [windowID])[windowID]?.onCurrentSpace
+    }
+
+    /// Bringing a window on another Space forward switches Spaces, so that choice stays with the user.
+    static func foregroundAdvice(windowID: UInt32, appInFront: Bool, onCurrentSpace: Bool?) -> String {
+        if onCurrentSpace == false {
+            return "Window \(windowID) is on another Space. Use a window on the current Space, or ask the user to switch to the Space of window \(windowID), then observe again"
+        }
+        return appInFront ? "Use performAction with an advertised AXRaise on window \(windowID), then observe again"
+            : "Call app.activate(), then observe again"
+    }
+
+    /// Accessibility hover fails either because no element was resolved at the coordinate or because the resolved
+    /// element and its ancestors lack alternate UI actions; a window on another Space keeps that choice with the user.
+    static func hoverUnavailableMessage(windowID: UInt32, foundElement: Bool, onCurrentSpace: Bool?) -> String {
+        let outcome = "No input was sent and the pointer did not move."
+        if !foundElement {
+            if onCurrentSpace == false {
+                return "Accessibility has no element at this point because window \(windowID) is on another Space. \(outcome) Use a window on the current Space, or ask the user to switch to the Space of window \(windowID)."
+            }
+            return "Accessibility has no element at this point in window \(windowID), or the point is outside every window of the app on the current Space. \(outcome) If window \(windowID) is on another Space, use a window on the current Space or ask the user to switch to the Space of window \(windowID); otherwise use mouseMove with an elementId of an available control, or use click or drag."
+        }
+        let missingActions = "No enabled element at this target or in its ancestors offers both AXShowAlternateUI and AXShowDefaultUI."
+        if onCurrentSpace == false {
+            return "\(missingActions) \(outcome) Window \(windowID) is on another Space; use a window on the current Space or ask the user to switch to the Space of window \(windowID)."
+        }
+        return "\(missingActions) \(outcome) Use click on an available control or performAction with an action from listActions."
     }
 
     /// Save the exact window release before posting the down event.

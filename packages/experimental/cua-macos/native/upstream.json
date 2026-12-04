@@ -21,6 +21,11 @@
       "changes": "Use instance-owned dynamic function references for PID posting and window-routing fields. Use public PID delivery only when the private posting function is unavailable. Do not copy private CGEvent memory offsets, authentication objects, global HID delivery or focus restoration."
     },
     {
+      "local": "Sources/CuaNative/ExactWindowFocus.swift",
+      "upstream": "libs/cua-driver/rust/crates/platform-macos/src/input/skylight.rs",
+      "changes": "Reimplement make_exact_window_key in Swift with instance-owned dynamic function references: the user-generated front-process request and the paired make-key event records for one window. Resolve the process through the window owner connection or its PID and verify that it converts back to the expected PID. Omit foreground assist, focus restoration and focus-without-raise; StripExpansion raises the window through Accessibility and returns focus itself."
+    },
+    {
       "local": "Sources/CuaNative/WindowSpaces.swift",
       "upstream": "libs/cua-driver/rust/crates/platform-macos/src/windows.rs",
       "changes": "Reimplement read-only multi-Space membership using the same SkyLight queries from input/skylight.rs. Preserve unknown results and per-window display selection; add the DSH WindowServer front-process observation."
@@ -59,6 +64,7 @@
     "Sources/CuaNative/SharedHelperProxy.swift",
     "Sources/CuaNative/SharedHelperRuntime.swift",
     "Sources/CuaNative/SharedHelperServer.swift",
+    "Sources/CuaNative/StripExpansion.swift",
     "Sources/CuaNative/SystemKeyboardInput.swift",
     "Sources/CuaNative/TextSelection.swift",
     "Sources/CuaNative/WindowCapture.swift",
