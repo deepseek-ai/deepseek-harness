@@ -16,6 +16,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import { apply as settingsApply, inject as settingsInject } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { apply, inject } from '@deepseek-ai/dsh-client-ui-agent-preset/client'
 import { AgentPresetComposerSeat } from '../src/client/AgentPresetComposerSeat.tsx'
+import type { AgentPresetComposerSeatInjected } from '../src/client/AgentPresetComposerSeat.tsx'
 import { AgentPresetLabel } from '../src/client/AgentPresetLabel.tsx'
 import type { AgentPresetLabelInjected } from '../src/client/AgentPresetLabel.tsx'
 import { AgentPresetSection } from '../src/client/AgentPresetSection.tsx'
@@ -230,6 +231,15 @@ function declareConversation(slots: SlotRegistry): () => void {
 function isSeatFace(face: Record<string, unknown>): face is Record<string, unknown> & AgentPresetSeatInjected {
   return typeof face['load'] === 'function' && typeof face['select'] === 'function'
     && typeof face['hooks'] === 'object' && face['hooks'] !== null && 'agentPresetSeat' in face['hooks']
+}
+
+/** Whether one slot entry's injected values are the composer chip's face, which adds the notice's dismissal. */
+function isComposerSeatFace(
+  face: Record<string, unknown>,
+): face is Record<string, unknown> & AgentPresetComposerSeatInjected {
+  return isSeatFace(face) && typeof face['dismissComposerNotice'] === 'function'
+    && typeof face['yieldComposerNotice'] === 'function'
+    && 'composerNoticeDismissed' in face.hooks && 'composerNoticeYielded' in face.hooks
 }
 
 /** A Workspace UI double recording new-session starts. */
@@ -820,6 +830,42 @@ describe('ui-agent-preset apply', () => {
     await expect(chip.select('chat')).resolves.toBeUndefined()
     expect(calls).toContain('select:chat')
     expect(chip.hooks.agentPresetSeat.getSnapshot().current).toBe('chat')
+  })
+
+  it('shares one notice dismissal between the composer chips of every Session, and keeps stepping aside per Session', async () => {
+    const { ctx, slots } = await bench({ composed: 'standard', presets: [
+      { id: 'standard', isDefault: true }, { id: 'chat', isDefault: false },
+    ] })
+    declareRoot(slots)
+    declareConversation(slots)
+    ctx.provide('conversation', {} as never)
+    const imported = { blank: false, projectionValues: { agentPreset: null, agentPresetSelectable: true } }
+    ctx.provide('sessions', sessionsDouble(ctx, {
+      current: 'first',
+      byId: { first: { id: 'first', ...imported }, second: { id: 'second', ...imported } },
+    }) as never)
+    ctx.provide('uiWorkspace', uiWorkspaceDouble() as never)
+    await ctx.plugin({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+    const entry = slots.entries('conversation.input.left')[0]!
+    const first = entry.inject?.(brandString<SessionId>('first') as never)
+    const second = entry.inject?.(brandString<SessionId>('second') as never)
+    if (first === undefined || !isComposerSeatFace(first) || second === undefined || !isComposerSeatFace(second)) {
+      throw new Error('the composer chip injects no notice face')
+    }
+    expect(first.hooks.composerNoticeDismissed.getSnapshot()).toBe(false)
+    expect(second.hooks.composerNoticeDismissed.getSnapshot()).toBe(false)
+
+    // Stepping aside for the editor is remembered per Session and is not a dismissal.
+    first.yieldComposerNotice()
+    first.yieldComposerNotice()
+    expect(second.hooks.composerNoticeYielded.getSnapshot()).toEqual(['first'])
+    second.yieldComposerNotice()
+    expect(first.hooks.composerNoticeYielded.getSnapshot()).toEqual(['first', 'second'])
+    expect(first.hooks.composerNoticeDismissed.getSnapshot()).toBe(false)
+
+    first.dismissComposerNotice()
+
+    expect(second.hooks.composerNoticeDismissed.getSnapshot()).toBe(true)
   })
 
   it('forgets the stage once it has been spent', async () => {

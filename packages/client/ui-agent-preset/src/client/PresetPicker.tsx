@@ -1,7 +1,8 @@
 /**
- * One preset chip: its trigger, the menu of selectable presets, and the Toast
- * for a refused selection. The new-session chip and the composer chip share
- * it and supply their own trigger classes, label node, and menu side.
+ * One preset chip: its trigger, the menu of selectable presets, the Toast for
+ * a refused selection, and the composer chip's notice above the trigger. The
+ * new-session chip and the composer chip share it and supply their own
+ * trigger classes, label node, and menu side.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
@@ -9,6 +10,7 @@ import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
   IconAgentPresetOutlineRegular, IconChevronDownOutlineRegular, IconWarningOutlineRegular, Menu, Toast,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { ComposerPresetNotice, type ComposerPresetNoticeProps } from './ComposerPresetNotice.tsx'
 import type { AgentPresetSeatState } from './seat-store.ts'
 import { presetDisplayText } from './locales.ts'
 import { requiresCodingTools } from './settings-store.ts'
@@ -51,6 +53,11 @@ export interface PresetPickerProps extends PropsLocale<'settings.agentPreset'> {
   readonly classes: PresetPickerClasses
   /** Content of the label span; the caller owns any animation of it. */
   readonly label: ReactNode
+  /**
+   * Copy and dismissal of the notice above the trigger; omit for a chip without one. The notice renders with the
+   * trigger and leaves while the menu is open, since the menu opens over the same place.
+   */
+  readonly notice?: ComposerPresetNoticeProps | undefined
 }
 
 /**
@@ -59,7 +66,7 @@ export interface PresetPickerProps extends PropsLocale<'settings.agentPreset'> {
  * @returns the trigger with its menu once the roster and the shown preset are known, and any pending refusal Toast.
  */
 export function PresetPicker({
-  state, developerTools, select, dismissRefusal, hint, triggerLabel, side, classes, label, t,
+  state, developerTools, select, dismissRefusal, hint, triggerLabel, side, classes, label, notice, t,
 }: PresetPickerProps) {
   const [open, setOpen] = useState(false)
   // The seq keys the banner, so picking the same broken preset twice replays
@@ -90,11 +97,12 @@ export function PresetPicker({
   }, [select])
 
   const ready = state.options.length > 0 && state.current !== ''
+  const menuOpen = open && options.length > 0
 
   return (
     <>
       {ready && <Menu
-        open={open && options.length > 0}
+        open={menuOpen}
         onClose={closeMenu}
         items={options.map((option) => {
           const text = presetDisplayText(option, t)
@@ -117,20 +125,23 @@ export function PresetPicker({
         portal
         {...classes.anchor === undefined ? {} : { className: classes.anchor }}
         anchor={(
-          <button
-            type="button"
-            className={classes.trigger}
-            aria-haspopup="menu"
-            aria-expanded={open && options.length > 0}
-            {...triggerLabel === undefined ? {} : { 'aria-label': triggerLabel }}
-            title={(typeof state.error === 'object' ? state.error?.reason : state.error) ?? hint}
-            disabled={state.busy || options.length === 0}
-            onClick={() => { setOpen(value => !value) }}
-          >
-            <IconAgentPresetOutlineRegular className={classes.icon} />
-            <span className={classes.label}>{label}</span>
-            <IconChevronDownOutlineRegular className={classes.chevron} />
-          </button>
+          <>
+            <button
+              type="button"
+              className={classes.trigger}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              {...triggerLabel === undefined ? {} : { 'aria-label': triggerLabel }}
+              title={(typeof state.error === 'object' ? state.error?.reason : state.error) ?? hint}
+              disabled={state.busy || options.length === 0}
+              onClick={() => { setOpen(value => !value) }}
+            >
+              <IconAgentPresetOutlineRegular className={classes.icon} />
+              <span className={classes.label}>{label}</span>
+              <IconChevronDownOutlineRegular className={classes.chevron} />
+            </button>
+            {!menuOpen && notice !== undefined && <ComposerPresetNotice {...notice} />}
+          </>
         )}
       />}
       {toast !== null && (

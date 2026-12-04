@@ -94,29 +94,55 @@ interface SummaryView {
 /** A started Session whose log records no preset, in the main view. */
 const IMPORTED: SummaryView = { blank: false, projectionValues: { agentPreset: null, agentPresetSelectable: true } }
 
+/** How much of the composer surrounds the chip: its card with the editor, the card alone, or nothing. */
+type ComposerAround = 'card-and-editor' | 'card' | 'none'
+
 function renderComposerSeat(
   summary: SummaryView | undefined,
   state: Partial<AgentPresetSeatState> = {},
   mainView = 1,
+  noticeDismissed = false,
+  around: ComposerAround = 'none',
 ) {
   const store = createSnapshotStore<AgentPresetSeatState>({ ...SEAT_READY, ...state })
-  const sessions = createSnapshotStore({ byId: summary === undefined ? {} : { s1: summary } })
+  const sessions = createSnapshotStore<{ byId: Record<string, SummaryView> }>({
+    byId: summary === undefined ? {} : { s1: summary, s2: summary },
+  })
+  const dismissed = createSnapshotStore(noticeDismissed)
+  const yielded = createSnapshotStore<readonly SessionId[]>([])
   const actions = {
     load: vi.fn(() => Promise.resolve()), select: vi.fn(() => Promise.resolve(undefined)), introduced: vi.fn(), dismissRefusal: vi.fn(),
+    dismissComposerNotice: vi.fn(() => { dismissed.set(true) }),
   }
   const retainInfo: SessionRetainInfo = { referenceCount: mainView, retainedBy: mainView === 0 ? {} : { mainView } }
-  const view = render(<AgentPresetComposerSeat {...({
-    ...actions,
-    sessionId: brandString<SessionId>('s1'),
-    useSessions: bindSnapshotSelector(sessions),
-    useDeveloperTools: bindSnapshotSelector(createSnapshotStore(true)),
-    useAgentPresetSeat: bindSnapshotSelector(store),
-    useSessionRetainInfo: <Selected,>(selector: (value: SessionRetainInfo | undefined) => Selected) => selector(retainInfo),
-    t: translate,
-  } as AgentPresetComposerSeatProps)} />)
-  return { ...actions, sessions, store, view }
+  const seat = (sessionId: string) => {
+    const chip = (
+      <AgentPresetComposerSeat {...({
+        ...actions,
+        yieldComposerNotice: () => { yielded.set([...yielded.getSnapshot(), brandString<SessionId>(sessionId)]) },
+        useComposerNoticeYielded: bindSnapshotSelector(yielded),
+        sessionId: brandString<SessionId>(sessionId),
+        useSessions: bindSnapshotSelector(sessions),
+        useDeveloperTools: bindSnapshotSelector(createSnapshotStore(true)),
+        useAgentPresetSeat: bindSnapshotSelector(store),
+        useComposerNoticeDismissed: bindSnapshotSelector(dismissed),
+        useSessionRetainInfo: <Selected,>(selector: (value: SessionRetainInfo | undefined) => Selected) => selector(retainInfo),
+        t: translate,
+      } as AgentPresetComposerSeatProps)} />
+    )
+    if (around === 'none') return chip
+    // The attributes `ui-conversation` puts on the composer card and its editor.
+    return (
+      <div data-composer-card="">
+        {around === 'card-and-editor' && <div data-composer-input="true" role="textbox" tabIndex={0} />}
+        <input type="checkbox" aria-label="another control of the card" />
+        {chip}
+      </div>
+    )
+  }
+  const view = render(seat('s1'))
+  return { ...actions, sessions, store, view, showSession: (sessionId: string) => { view.rerender(seat(sessionId)) } }
 }
-
 function renderLabel(
   summary: SummaryView | undefined,
   roster: Partial<AgentPresetSettingsState> = {},
@@ -473,6 +499,128 @@ describe('the composer chip', () => {
     const trigger = screen.getByRole<HTMLButtonElement>('button')
     expect(trigger.getAttribute('title')).toBe('selection refused')
     expect(trigger.disabled).toBe(true)
+  })
+})
+
+describe('the composer chip notice', () => {
+  const WITH_CHAT: Partial<AgentPresetSeatState> = { options: [{ id: 'standard' }, { id: 'chat' }, { id: 'mine' }] }
+
+  it('says above the chip that the preset can be chosen, and dismisses on its close button', () => {
+    const actions = renderComposerSeat(IMPORTED, WITH_CHAT, 1, false, 'card-and-editor')
+
+    const notice = screen.getByRole('note', { name: en.composerNoticeTitle })
+    expect(notice.textContent).toContain(en.composerNoticeBody)
+    // The chip stays usable under the notice.
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Agent preset: Standard mode' }).disabled).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: en.close }))
+
+    expect(actions.dismissComposerNotice).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('note')).toBeNull()
+    expect(actions.select).not.toHaveBeenCalled()
+    // Closing is not a turn to the editor.
+    expect(document.activeElement).not.toBe(screen.getByRole('textbox'))
+  })
+
+  it('goes to the editor it covers on a click, and steps aside for that Session only', () => {
+    const actions = renderComposerSeat(IMPORTED, WITH_CHAT, 1, false, 'card-and-editor')
+
+    fireEvent.click(screen.getByText(en.composerNoticeBody))
+
+    expect(document.activeElement).toBe(screen.getByRole('textbox'))
+    expect(screen.queryByRole('note')).toBeNull()
+    expect(actions.dismissComposerNotice).not.toHaveBeenCalled()
+    // It was not dismissed: the next Session that can still choose shows it.
+    act(() => { actions.showSession('s2') })
+    expect(screen.getByRole('note', { name: en.composerNoticeTitle })).toBeTruthy()
+    act(() => { actions.showSession('s1') })
+    expect(screen.queryByRole('note')).toBeNull()
+  })
+
+  // The editor cancels `beforeinput` and applies the text itself, so ordinary typing fires no `input` event.
+  it.each(['beforeinput', 'input'])('steps aside at the first %s in the editor, and stays for one elsewhere in the composer', (type) => {
+    const actions = renderComposerSeat(IMPORTED, WITH_CHAT, 1, false, 'card-and-editor')
+
+    fireEvent(screen.getByRole('checkbox', { name: 'another control of the card' }), new Event(type, { bubbles: true }))
+    expect(screen.getByRole('note')).toBeTruthy()
+
+    fireEvent(screen.getByRole('textbox'), new Event(type, { bubbles: true }))
+    expect(screen.queryByRole('note')).toBeNull()
+    expect(actions.dismissComposerNotice).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { name: 'a composer card without an editor', around: 'card' as const },
+    { name: 'no composer card around the chip', around: 'none' as const },
+  ])('steps aside on a click with $name to focus', ({ around }) => {
+    const actions = renderComposerSeat(IMPORTED, WITH_CHAT, 1, false, around)
+
+    fireEvent.click(screen.getByText(en.composerNoticeTitle))
+
+    expect(screen.queryByRole('note')).toBeNull()
+    expect(actions.dismissComposerNotice).not.toHaveBeenCalled()
+  })
+
+  it('stays away once dismissed in this browser', () => {
+    renderComposerSeat(IMPORTED, WITH_CHAT, 1, true)
+
+    expect(screen.getByRole('button', { name: 'Agent preset: Standard mode' })).toBeTruthy()
+    expect(screen.queryByRole('note')).toBeNull()
+  })
+
+  it('leaves while the menu is open and returns when the menu closes without a pick', () => {
+    const actions = renderComposerSeat(IMPORTED, WITH_CHAT)
+    const trigger = screen.getByRole('button', { name: 'Agent preset: Standard mode' })
+
+    fireEvent.click(trigger)
+    expect(screen.getByRole('menu')).toBeTruthy()
+    expect(screen.queryByRole('note')).toBeNull()
+
+    fireEvent.click(trigger)
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(screen.getByRole('note')).toBeTruthy()
+    expect(actions.dismissComposerNotice).not.toHaveBeenCalled()
+  })
+
+  it('counts a pick from the chip as the dismissal', () => {
+    const actions = renderComposerSeat(IMPORTED, WITH_CHAT)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Agent preset: Standard mode' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: new RegExp(`^${en.presetChatName}`) }))
+
+    expect(actions.dismissComposerNotice).toHaveBeenCalledTimes(1)
+    expect(actions.select).toHaveBeenCalledWith('chat')
+    expect(screen.queryByRole('note')).toBeNull()
+  })
+
+  it('dismisses on Escape pressed inside it, and keeps that key from the composer', () => {
+    const actions = renderComposerSeat(IMPORTED, WITH_CHAT)
+    // A page-level key handler, such as the composer's, sits above the React root.
+    const page = vi.fn()
+    document.addEventListener('keydown', page)
+    try {
+      const close = screen.getByRole('button', { name: en.close })
+
+      fireEvent.keyDown(close, { key: 'Tab' })
+      expect(actions.dismissComposerNotice).not.toHaveBeenCalled()
+      expect(page).toHaveBeenCalledTimes(1)
+
+      fireEvent.keyDown(close, { key: 'Escape' })
+      expect(actions.dismissComposerNotice).toHaveBeenCalledTimes(1)
+      expect(page).toHaveBeenCalledTimes(1)
+    } finally {
+      document.removeEventListener('keydown', page)
+    }
+  })
+
+  it.each([
+    { name: 'Chat mode', options: [{ id: 'standard' }, { id: 'mine' }] },
+    { name: 'Standard mode', options: [{ id: 'chat' }, { id: 'mine' }] },
+  ])('stays out where the menu does not offer $name, which its copy names', ({ options }) => {
+    renderComposerSeat(IMPORTED, { options, current: 'mine' })
+
+    expect(screen.getByRole('button', { name: 'Agent preset: mine' })).toBeTruthy()
+    expect(screen.queryByRole('note')).toBeNull()
   })
 })
 

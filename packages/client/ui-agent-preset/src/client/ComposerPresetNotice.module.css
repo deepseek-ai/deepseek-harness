@@ -1,0 +1,136 @@
+/* Notice above the composer preset chip. The chip's Menu root is the
+   positioned wrapper: the notice is centered on it and sits 12px above it, so
+   its arrow points at the chip at every chip width. It stays in the composer
+   subtree on purpose: whatever covers the composer covers the notice too. */
+.notice {
+  position: absolute;
+  bottom: calc(100% + 12px);
+  left: 50%;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  box-sizing: border-box;
+  width: 284px;
+  max-width: calc(100vw - 24px);
+  padding: 16px;
+  /* A brand-tinted edge marks the notice as product guidance. */
+  --dsh-composer-notice-edge: color-mix(in srgb, var(--dsw-alias-state-business-primary) 30%, transparent);
+  border: 1px solid var(--dsh-composer-notice-edge);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-specific-input-major);
+  box-shadow: var(--dsw-elevation-soft);
+  translate: -50% 0;
+  white-space: normal;
+  text-align: start;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .notice {
+    animation: notice-in 200ms ease-out;
+  }
+}
+
+/* `transform` rather than `translate`, which places the notice. */
+@keyframes notice-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+/* The glyph leads the title's first line and the close button ends it, so the
+   heading keeps clear of the button's 24px box at the notice's corner. */
+.heading {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding-right: 16px;
+}
+
+/* Centered on the title's 22px first line. */
+.icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.title {
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 500;
+}
+
+.body {
+  margin-top: 6px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+}
+
+.close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-caption);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .close:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.close:focus-visible {
+  outline: 2px solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+/* A square turned 45 degrees: its two lower edges continue the notice's edge. */
+.arrow {
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  border: solid var(--dsh-composer-notice-edge);
+  border-width: 0 1px 1px 0;
+  border-bottom-right-radius: 2px;
+  background: var(--dsw-specific-input-major);
+  translate: -50% 0;
+  rotate: 45deg;
+}
+
+/* Below the access-mode chip's own cut at 460px, the controls before this
+   chip are icon buttons, so the chip sits near the row's start and a centered
+   notice would reach past the composer card. There the notice starts 119px
+   before the chip's center, which is the row's start edge with those controls
+   (36 + 12 + 34 + 12, plus half of the 50px chip), and is no wider than the
+   row. The arrow keeps pointing at the chip's center. The container is the
+   composer row (InputBar .row), queried anonymously because CSS modules hash
+   container names per module. */
+@container (max-width: 460px) {
+  .notice {
+    width: min(284px, 100cqw);
+    translate: -119px 0;
+  }
+
+  .arrow {
+    left: 119px;
+  }
+}

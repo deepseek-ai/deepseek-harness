@@ -12,7 +12,8 @@
  * before-the-fact, while the header only reports what a session already
  * runs. A session with turns and no recorded preset, such as an imported
  * conversation, still has that choice ahead of it, so its composer carries
- * the chip. The default preset is
+ * the chip, with a notice above it until the user dismisses the notice once
+ * in this browser. The default preset is
  * edited where the roster is visible — the settings section's "make default"
  * — so General settings carries no duplicate control for the same field.
  *
@@ -41,6 +42,8 @@ import { AgentPresetLabel } from './AgentPresetLabel.tsx'
 import { CreatePluginMenuItem } from './CreatePluginMenuItem.tsx'
 import type { AgentPresetLabelInjected } from './AgentPresetLabel.tsx'
 import { AgentPresetComposerSeat } from './AgentPresetComposerSeat.tsx'
+import type { AgentPresetComposerSeatInjected } from './AgentPresetComposerSeat.tsx'
+import { createComposerNoticeStore, createComposerNoticeYieldStore } from './composer-notice-store.ts'
 import { AgentPresetSeat } from './AgentPresetSeat.tsx'
 import type { AgentPresetSeatInjected } from './AgentPresetSeat.tsx'
 import { AgentPresetSection } from './AgentPresetSection.tsx'
@@ -58,7 +61,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
   }
 }
 
-export type { AgentPresetComposerSeatProps } from './AgentPresetComposerSeat.tsx'
+export type { AgentPresetComposerSeatInjected, AgentPresetComposerSeatProps } from './AgentPresetComposerSeat.tsx'
 export type { AgentPresetLabelInjected, AgentPresetLabelProps } from './AgentPresetLabel.tsx'
 export type { AgentPresetSeatInjected, AgentPresetSeatProps } from './AgentPresetSeat.tsx'
 export type { AgentPresetSectionInjected, AgentPresetSectionProps } from './AgentPresetSection.tsx'
@@ -114,6 +117,8 @@ export function apply(ctx: ClientContext): void {
     return seat
   }
   const section = new AgentPresetSectionController(ctx)
+  const composerNoticeDismissed = createComposerNoticeStore()
+  const composerNoticeYielded = createComposerNoticeYieldStore()
   // Turning Developer tools off clears the shared stage before any apply can compose it.
   const developerTools = ctx.configForms.developerTools.enabled
   ctx.effect(() => developerTools.subscribe(() => {
@@ -214,6 +219,19 @@ export function apply(ctx: ClientContext): void {
       }
     }
 
+    const composerSeatInjected = (sessionId: SessionId): AgentPresetComposerSeatInjected => {
+      const seat = seatInjected(sessionId)
+      return {
+        ...seat,
+        hooks: { ...seat.hooks, composerNoticeDismissed, composerNoticeYielded },
+        dismissComposerNotice: () => { composerNoticeDismissed.set(true) },
+        yieldComposerNotice: () => {
+          const yielded = composerNoticeYielded.getSnapshot()
+          if (!yielded.includes(sessionId)) composerNoticeYielded.set([...yielded, sessionId])
+        },
+      }
+    }
+
     const labelInjected = (): AgentPresetLabelInjected => ({
       hooks: { agentPresets: controller.store },
       load: () => controller.load(),
@@ -238,7 +256,7 @@ export function apply(ctx: ClientContext): void {
         name: 'conversation.input.left',
         id: 'agent-preset',
         locale: 'settings.agentPreset',
-        inject: seatInjected,
+        inject: composerSeatInjected,
       }, AgentPresetComposerSeat)
       const label = scope.slots.register({
         name: 'conversation.session.header.actions',

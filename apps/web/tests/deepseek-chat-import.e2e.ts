@@ -21,7 +21,7 @@ import {
   assertFixtureInventory, fixtureUserPrompts, launchWebScaffold, recordFixture, selectedSessionFixture,
   watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { newEnglishPage, saveFailureShot } from './support.ts'
+import { COMPOSER_PRESET_NOTICE_DISMISSED_KEY, newEnglishPage, saveFailureShot } from './support.ts'
 
 const DIR = fileURLToPath(new URL('../../../snapshots/web/deepseek-chat-import', import.meta.url))
 const FIXTURE = join(DIR, `session.v${SESSION_FORMAT_VERSION}.jsonl`)
@@ -134,7 +134,7 @@ it('continues a Session imported from a DeepSeek chat export with one model turn
     expect(sessionIds).toHaveLength(2)
 
     browser = await chromium.launch()
-    const page = await newEnglishPage(browser)
+    const page = await newEnglishPage(browser, undefined, { composerPresetNotice: 'pending' })
     const tripwire = watchConsole(page)
     onTestFailed(() => saveFailureShot(page, 'web-e2e-deepseek-chat-import'))
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
@@ -144,6 +144,10 @@ it('continues a Session imported from a DeepSeek chat export with one model turn
     await input.waitFor({ timeout: 15_000 })
     // The composer names the preset the Agent was composed under, which the imported log does not record.
     await page.getByRole('button', { name: 'Agent preset: Standard mode', exact: true }).waitFor({ timeout: 15_000 })
+    // The notice above it tells the user that an imported conversation can switch modes before it continues.
+    const notice = page.getByRole('note', { name: 'You can switch modes before continuing an imported conversation' })
+    await notice.waitFor({ timeout: 15_000 })
+    expect(await notice.textContent()).toContain('Use Standard mode to carry out tasks, or Chat mode for conversation and everyday search.')
     const settled = scaffold.whenTurnSettled()
     await input.fill(PROMPT)
     await input.press('Enter')
@@ -162,6 +166,9 @@ it('continues a Session imported from a DeepSeek chat export with one model turn
     // The turn fixes the preset: the header names it and the composer stops offering the choice.
     await page.locator('[class*="titleRow"]').getByText('Standard mode', { exact: true }).waitFor({ timeout: 15_000 })
     expect(await page.getByRole('button', { name: /^Agent preset: / }).count()).toBe(0)
+    // The notice leaves with the chip, and it was not dismissed: the next imported conversation shows it again.
+    expect(await notice.count()).toBe(0)
+    expect(await page.evaluate(key => localStorage.getItem(key), COMPOSER_PRESET_NOTICE_DISMISSED_KEY)).toBeNull()
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
     // Every check precedes the write, so a failed record run leaves no fixture behind.
