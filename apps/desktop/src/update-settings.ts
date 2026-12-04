@@ -21,8 +21,11 @@ export class DesktopUpdateSettings {
   private readonly file: DesktopSettingsFile
   readonly path: string
 
-  /** @param userData - Electron userData, independent of Host and DSH_HOME. */
-  constructor(userData: string) {
+  /**
+   * @param userData - Electron userData, independent of Host and DSH_HOME.
+   * @param defaultChannel - Public channel used when the settings contain no selection.
+   */
+  constructor(userData: string, private readonly defaultChannel: 'stable' | 'develop' = 'stable') {
     this.file = new DesktopSettingsFile(userData)
     this.path = this.file.path
   }
@@ -31,7 +34,7 @@ export class DesktopUpdateSettings {
   async load(): Promise<DesktopUpdateSettingsResult> {
     const result = await this.file.read()
     if (result.kind === 'error') return result
-    if (result.kind === 'missing') return { kind: 'ready', channel: 'stable', unlocked: false, configVersion: '0' }
+    if (result.kind === 'missing') return { kind: 'ready', channel: this.defaultChannel, unlocked: false, configVersion: '0' }
     if (result.fields.channel.kind === 'invalid') return { kind: 'error', error: result.fields.channel.error }
     if (result.fields.channelUnlocked.kind === 'invalid') return { kind: 'error', error: result.fields.channelUnlocked.error }
     const configVersion: DesktopUpdateConfigVersion = result.document.version === DESKTOP_SETTINGS_VERSION
@@ -39,7 +42,7 @@ export class DesktopUpdateSettings {
     const unlocked = configVersion === DESKTOP_SETTINGS_VERSION
       && result.fields.channelUnlocked.kind === 'valid'
       && result.fields.channelUnlocked.value
-    const selected = result.fields.channel.kind === 'valid' ? result.fields.channel.value : 'stable'
+    const selected = result.fields.channel.kind === 'valid' ? result.fields.channel.value : this.defaultChannel
     const channel: DesktopUpdateChannel = selected === 'nightly' && !unlocked ? 'stable' : selected
     return { kind: 'ready', channel, unlocked, configVersion }
   }

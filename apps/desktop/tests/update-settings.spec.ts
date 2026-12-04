@@ -6,17 +6,30 @@ import { readDesktopSettings } from '../src/settings.ts'
 import { DesktopUpdateSettings } from '../src/update-settings.ts'
 import { DesktopSettingsFile, DesktopSettingsFileError } from '../src/settings-file.ts'
 
-async function fixture() {
+async function fixture(defaultChannel?: 'stable' | 'develop') {
   const root = await mkdtemp(join(tmpdir(), 'desktop-channel-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   await mkdir(join(root, 'desktop'))
-  return new DesktopUpdateSettings(root)
+  return new DesktopUpdateSettings(root, defaultChannel)
 }
 
 it('forces stable with config version 0 for missing settings without recreating the document', async () => {
   const settings = await fixture()
   expect(await settings.load()).toEqual({ kind: 'ready', channel: 'stable', unlocked: false, configVersion: '0' })
   await expect(readFile(settings.path)).rejects.toMatchObject({ code: 'ENOENT' })
+})
+
+it('uses the develop package default only while no channel is selected', async () => {
+  const settings = await fixture('develop')
+  expect(await settings.load()).toMatchObject({ channel: 'develop', unlocked: false, configVersion: '0' })
+  await writeFile(settings.path, JSON.stringify({ version: '1', updates: { allowTestAuthPopupWindow: true } }))
+  expect(await settings.load()).toMatchObject({ channel: 'develop', unlocked: false, configVersion: '1' })
+  await settings.save('stable', false)
+  expect(await settings.load()).toMatchObject({ channel: 'stable', unlocked: false })
+  await writeFile(settings.path, JSON.stringify({ version: '1', updates: { channel: 'nightly' } }))
+  expect(await settings.load()).toMatchObject({ channel: 'stable', unlocked: false })
+  await settings.save('nightly', true)
+  expect(await settings.load()).toMatchObject({ channel: 'nightly', unlocked: true })
 })
 
 it('locks effective channel to stable until unlocked and keeps unlocked true when switching back to stable', async () => {
