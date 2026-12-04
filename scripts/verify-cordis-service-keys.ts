@@ -291,6 +291,12 @@ function collectYamlEntries(value: unknown, file: string, findings: CordisServic
   checkServiceListOrMap(record.intercept, 'yaml intercept')
 
   if (Array.isArray(record.config)) collectYamlEntries(record.config, file, findings)
+  if (Array.isArray(record.insert)) collectYamlEntries(record.insert, file, findings)
+  if (typeof record.config === 'object' && record.config !== null) {
+    const { plugins, patches } = record.config as Record<string, unknown>
+    if (Array.isArray(plugins)) collectYamlEntries(plugins, file, findings)
+    if (Array.isArray(patches)) collectYamlEntries(patches, file, findings)
+  }
   if (record.value !== undefined) collectYamlEntries(record.value, file, findings)
 }
 
@@ -306,9 +312,9 @@ export function findInvalidYamlServiceKeys(file: string, text: string): CordisSe
   let parsed: unknown
   try {
     parsed = parseEntryYaml(text)
-  } catch (error) {
-    // Non-Include YAML fixtures (e.g. intentionally broken syntax tests) are outside this check.
-    if (error instanceof Error) return []
+  } catch {
+    // YAML this parser rejects is outside this check. `verify-cordis-config` reports parse
+    // failures for `**/*cordis*.yml` only, not for `*.patch.yml` / `*.overlay.yml`.
     return []
   }
   const findings: CordisServiceKeyFinding[] = []

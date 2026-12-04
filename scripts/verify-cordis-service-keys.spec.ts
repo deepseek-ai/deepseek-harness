@@ -134,4 +134,37 @@ describe('findInvalidYamlServiceKeys', () => {
       { file: 'packages/demo/cordis.yml', line: 1, kind: 'yaml intercept', key: 'foo/bar' },
     ])
   })
+
+  it('detects keys nested in insert rows, preset plugin lists, and include patches', () => {
+    const yaml = `
+- id: overlay
+  insert:
+    - id: inserted
+      name: '@deepseek-ai/demo'
+      inject: ['remote.goals']
+- id: preset
+  name: '@deepseek-ai/dsh-bundle-web-app'
+  config:
+    plugins:
+      - id: preset-row
+        name: '@deepseek-ai/demo'
+        isolate:
+          connection.authentication: true
+- id: include
+  name: '@deepseek-ai/cordis-plugin-include'
+  config:
+    patches:
+      - id: patch-row
+        insert:
+          - id: nested
+            name: '@deepseek-ai/demo'
+            intercept:
+              uiSession.sessionStatus: { tag: 1 }
+`
+    expect(findInvalidYamlServiceKeys('packages/bundle/web-app/cordis.patch.yml', yaml)).toEqual([
+      { file: 'packages/bundle/web-app/cordis.patch.yml', line: 1, kind: 'yaml inject', key: 'remote.goals' },
+      { file: 'packages/bundle/web-app/cordis.patch.yml', line: 1, kind: 'yaml isolate', key: 'connection.authentication' },
+      { file: 'packages/bundle/web-app/cordis.patch.yml', line: 1, kind: 'yaml intercept', key: 'uiSession.sessionStatus' },
+    ])
+  })
 })

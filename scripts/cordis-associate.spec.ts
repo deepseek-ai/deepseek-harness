@@ -4,7 +4,7 @@
  * across Core and Loader).
  */
 import { describe, expect, it, vi } from 'vitest'
-import { Context, Service, symbols } from '@deepseek-ai/cordis'
+import { Context, getTraceable, Service, symbols } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 
 interface FooIntercept {
@@ -213,6 +213,21 @@ describe('Cordis associated services (U5 + P19)', () => {
     } finally {
       warnSpy.mockRestore()
     }
+  })
+
+  it('normalizes the composed key of a hand-written dotted tracker (P19)', async () => {
+    // `Service` normalizes its name before building a tracker, so only a
+    // hand-written tracker can still carry a dotted `associate`; the composed
+    // `${associate}:${prop}` key must reach the `provide()`-normalized entry.
+    const root = new Context()
+    await root.inject(['foo:bar:baz'], (ctx) => {
+      ctx.provide('foo.bar.baz', 42)
+      const tracked = { baz: 0 }
+      Object.defineProperty(tracked, symbols.tracker, {
+        value: { associate: 'foo.bar', property: 'ctx' },
+      })
+      expect(getTraceable(ctx, tracked).baz).toBe(42)
+    })
   })
 
   it('normalizes legacy dot keys in Loader entry inject, isolate, and intercept (P19)', async () => {

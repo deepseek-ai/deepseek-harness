@@ -196,6 +196,34 @@ describe('sandbox context façade — inject gate on services', () => {
     `)).resolves.toBeTruthy()
   })
 
+  it('resolves a legacy dot-separated declaration and property read (P19)', async () => {
+    // Cordis normalizes the declaration to `probe:child`; the façade must
+    // normalize the requested property name the same way before gating it.
+    const harness = await setup()
+    harness.ctx.provide('probe:child', { ping: () => 'pong' })
+    await expect(mount(harness, `
+      return {
+        name: 'associated-consumer',
+        inject: ['probe.child', 'tools'],
+        apply(ctx) {
+          harness.registerTool(ctx, harness.defineTool({
+            name: 'probe_child_ping',
+            description: 'pings the associated child service',
+            parameters: {},
+            output: {
+              schema: { type: 'string' },
+              render(_args, value) { return [{ type: 'text', text: value }] },
+            },
+            async execute() { return ctx['probe.child'].ping() },
+          }))
+        },
+      }
+    `)).resolves.toBeTruthy()
+    const result = await call(harness.ctx, 'probe_child_ping', {})
+    expect(result.isError).toBe(false)
+    expect(text(result)).toBe('pong')
+  })
+
   it('a cross-package consumer must declare the provider — the undeclared path is refused, not left as a zombie tool', async () => {
     // Without declared inject, Cordis cannot park the consumer when its provider stops. The
     // façade refuses access up front instead of leaving a zombie tool.

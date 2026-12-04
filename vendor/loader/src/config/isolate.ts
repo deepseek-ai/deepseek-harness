@@ -1,4 +1,4 @@
-import { Context } from '@deepseek-ai/cordis'
+import { Context, normalizeServiceName } from '@deepseek-ai/cordis'
 import type { Dict } from '@deepseek-ai/cosmokit'
 import { Entry } from './entry.ts'
 
@@ -11,10 +11,6 @@ declare module './entry.ts' {
   interface Entry {
     realm: LocalRealm
   }
-}
-
-function normalizeServiceName(name: string): string {
-  return name.includes('.') ? name.replaceAll('.', ':') : name
 }
 
 function normalizeRecord<T>(source?: Dict<T> | null): Dict<T> | undefined {

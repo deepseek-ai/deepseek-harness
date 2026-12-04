@@ -16,7 +16,7 @@ Host 提供具备工具执行能力的操作，因此可达地址不能建立调
 
 ### 独立认证与平级 Provider
 
-ConnectionAuthentication 是 Connection 包内的独立 Service，注册名为 `connection.authentication`，通过 `ctx.connection.authentication` 访问。它拥有凭据验证器注册与选择。Connection 保留请求来源策略、Peer 创建和 RPC/Fetch 操作；WebServer 执行路由准入并向 handler 传递选定的 Peer。Gateway 与 RemoteAccess 使用该 Peer 授权操作。
+ConnectionAuthentication 是 Connection 包内的独立 Service，注册名为 `connection:authentication`，通过 `ctx.connection.authentication` 访问。它拥有凭据验证器注册与选择。Connection 保留请求来源策略、Peer 创建和 RPC/Fetch 操作；WebServer 执行路由准入并向 handler 传递选定的 Peer。Gateway 与 RemoteAccess 使用该 Peer 授权操作。
 
 AuthenticationProvider 同步返回已存在且存活的 Peer 或 `undefined`。ConnectionAuthentication 按实际注册顺序尝试 Provider，采用首个存活结果。普通拒绝或已结束 Peer 允许后续 Provider 成功；异常也不阻止后续成功。无人成功时，普通拒绝返回401，存在验证故障则返回503。请求取消终止准入。这是一次选择过程，不是凭据种类之间的优先级或权限等级。
 

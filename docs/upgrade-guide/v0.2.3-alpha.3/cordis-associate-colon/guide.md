@@ -21,7 +21,7 @@ Affected: downstream plugins, extensions, tests, and `cordis.yml` / patch entrie
 
 In this release, vendored `@deepseek-ai/cordis` and `@deepseek-ai/cordis-plugin-loader` silently normalize `.` to `:` on those service-key surfaces (patch P19), so existing downstream plugins using `.` continue to run without runtime warnings. That compatibility layer is temporary and will be removed in a later breaking release; migrate to `:` now.
 
-A service key is one or more JavaScript identifiers joined by `:`. No other character is permitted, so `foo-bar`, `foo/bar`, `foo..bar`, and a leading, trailing, or doubled `:` are all invalid.
+`pnpm run verify-cordis-service-keys` requires every Cordis service key in DSH first-party source and in the Cordis YAML it ships to be one or more JavaScript identifiers joined by `:`; no other character is permitted. The runtime does not enforce that syntax: it only normalizes `.` to `:`, so a service key such as `foo-bar` or `foo/bar` keeps working and need not be renamed.
 
 ## Migration
 
