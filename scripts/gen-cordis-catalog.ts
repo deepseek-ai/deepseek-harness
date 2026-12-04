@@ -56,7 +56,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   connection: 'web-server.md',
   remoteConnection: 'web-server.md',
   deviceHub: 'web-server.md',
-  'connection.authentication': 'web-server.md',
+  'connection:authentication': 'web-server.md',
   pluginManager: 'boot.md',
   actionCards: 'boot.md',
   pluginRecommendations: 'boot.md',

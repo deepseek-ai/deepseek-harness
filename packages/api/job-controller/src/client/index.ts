@@ -3,7 +3,7 @@
  * the human kill) over the generated `job` Remote namespace. The plugin resolves both Remote faces it drives while its
  * own context is current, because stream (re)opens run on caller stacks — a
  * React event, a carrier retry — whose dynamic context has not declared
- * `remote.job`.
+ * `remote:job`.
  * @module @deepseek-ai/dsh-api-job-controller/client
  */
 
@@ -22,7 +22,7 @@ export type {
 } from '../types.ts'
 
 /** Required Client Remote services. */
-export const inject = ['remote', 'remote.job']
+export const inject = ['remote', 'remote:job']
 
 /**
  * Install the client jobs service.

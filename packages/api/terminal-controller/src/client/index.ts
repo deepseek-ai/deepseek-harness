@@ -312,7 +312,7 @@ export class ClientTerminals extends Service {
 }
 
 /** Required Client transport and terminal namespace. */
-export const inject = ['remote', 'remote.terminal', 'connection']
+export const inject = ['remote', 'remote:terminal', 'connection']
 
 /**
  * Install the Client terminal models.

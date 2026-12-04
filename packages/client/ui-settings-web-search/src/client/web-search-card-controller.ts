@@ -256,9 +256,9 @@ export class WebSearchCardController {
 
   /**
    * @param scopes - the bound settings scopes for the page's namespaces.
-   * @param ctx - the page plugin's context, whose `remote.credentials` namespace
+   * @param ctx - the page plugin's context, whose `remote:credentials` namespace
    * answers for the credential the legacy key control references, and whose
-   * `remote.web` namespace lists the registered providers.
+   * `remote:web` namespace lists the registered providers.
    */
   constructor(
     private readonly scopes: WebSearchCardScopes,

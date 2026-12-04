@@ -63,7 +63,7 @@ async function register(ctx: Context): Promise<void> {
  */
 export async function mountOfficePreview(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
   const remote = ctx.plugin(scope => scope.remote.$mount(contribution))
-  const ui = ctx.inject(['remote.officePreview', 'frameForwarding', ...inject.slice(1)], async (scope) => {
+  const ui = ctx.inject(['remote:officePreview', 'frameForwarding', ...inject.slice(1)], async (scope) => {
     await remote
     await register(scope)
   })

@@ -659,7 +659,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-client-remote-connection`
 
-- `inject`: `connection` · `connection.authentication` · `credentials` · `webServer` · `webApp`
+- `inject`: `connection` · `connection:authentication` · `credentials` · `webServer` · `webApp`
 - `refs`: `LogoutMode` (`@deepseek-ai/dsh-device-hub/types`)
 - `source`: [`packages/client/remote-connection/src/index.ts`](../packages/client/remote-connection/src/index.ts)
 
@@ -2614,7 +2614,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-host-authentication-desktop`
 
-- `inject`: `connection` · `connection.authentication`
+- `inject`: `connection` · `connection:authentication`
 - `source`: [`packages/host/authentication-desktop/src/index.ts`](../packages/host/authentication-desktop/src/index.ts)
 
 ```ts config-catalog
@@ -2631,7 +2631,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-host-authentication-token`
 
-- `inject`: `connection` · `connection.authentication` · `credentials`
+- `inject`: `connection` · `connection:authentication` · `credentials`
 - `refs`: `LogoutMode` (`@deepseek-ai/dsh-device-hub/types`)
 - `source`: [`packages/host/authentication-token/src/index.ts`](../packages/host/authentication-token/src/index.ts)
 

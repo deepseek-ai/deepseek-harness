@@ -48,7 +48,7 @@ async function fixture(fail = false) {
   }
   new Remote()
   const list = vi.fn<Context['remote']['pluginInventory']['list']>()
-  await ctx.plugin((scope) => { scope.provide('remote.pluginInventory', { list }) })
+  await ctx.plugin((scope) => { scope.provide('remote:pluginInventory', { list }) })
   const preference = createSnapshotStore({ value: { enabled: true } })
   const setBlocked = vi.fn(async (_field: string, _value: boolean) => true)
   const getForm = vi.fn(() => ({ ...preference, set: setBlocked }))
@@ -72,7 +72,7 @@ async function fixture(fail = false) {
     send: vi.fn(), end: vi.fn(), dispose: vi.fn(),
   }) satisfies RemoteStreamHandle<readonly CuaSessionApp[], never>
   const sessionApps = vi.fn<Context['remote']['cuaAccess']['sessionApps']>(makeStream(async function* () { yield [] }))
-  ctx.provide('remote.cuaAccess', {
+  ctx.provide('remote:cuaAccess', {
     systemInputConfiguration: vi.fn(async () => ({ ok: true as const, value: { blocked: false, writable: true } })),
     setSystemInputBlocked: vi.fn(),
     previewAvailable: vi.fn(async () => ({ ok: true as const, value: true })),

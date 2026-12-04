@@ -142,12 +142,12 @@ describe('Cordis effect ownership', () => {
 
   it('resolves dependencies that internal/plugin adds before child activation', async () => {
     const ctx = new Context()
-    ctx.provide('late-inject', {})
+    ctx.provide('lateInject', {})
     let applyCalls = 0
 
     ctx.on('internal/plugin', (fiber) => {
       if (fiber.name !== 'loader-shaped' || fiber.uid === null) return
-      fiber.inject['late-inject'] = {}
+      fiber.inject['lateInject'] = {}
     })
 
     const fiber = await ctx.plugin({

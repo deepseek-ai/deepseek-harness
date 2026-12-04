@@ -109,8 +109,8 @@ export const PANEL_ID = 'plugins' as MainPanelId
 
 /** Services required by the sidebar registration, responsive queries, Remote methods, and access. */
 export const inject = [
-  'slots', 'locale', 'theme', 'remote', 'remote.pluginManager', 'remote.pluginInventory',
-  'remote.pluginRegistryProbe', 'configForms', 'layout', 'remoteAccess', 'modules', 'uiResponsive',
+  'slots', 'locale', 'theme', 'remote', 'remote:pluginManager', 'remote:pluginInventory',
+  'remote:pluginRegistryProbe', 'configForms', 'layout', 'remoteAccess', 'modules', 'uiResponsive',
 ]
 
 /**
