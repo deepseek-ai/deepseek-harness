@@ -80,6 +80,59 @@ enum PermissionGuidePlacement {
     }
 }
 
+/// Coalesces pointer drags delivered to the pinned Settings window on the guide's display clock.
+@MainActor final class PermissionGuideWindowFollow: NSObject {
+    let windowID: CGWindowID
+    private(set) var isDragging = false
+    private let align: () -> Void
+    private var link: CADisplayLink?
+    private var monitor: Any?
+
+    init(windowID: CGWindowID, panel: NSPanel, align: @escaping () -> Void) {
+        self.windowID = windowID
+        self.align = align
+        super.init()
+        let link = panel.displayLink(target: self, selector: #selector(displayFrame))
+        link.isPaused = true
+        link.add(to: .main, forMode: .common)
+        self.link = link
+        monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseUp]) { [weak self] event in
+            self?.receive(event.type, windowNumber: event.windowNumber)
+        }
+    }
+
+    func receive(_ type: NSEvent.EventType, windowNumber: Int) {
+        guard let link else { return }
+        if type == .leftMouseDragged && windowNumber == Int(windowID) {
+            isDragging = true
+            link.isPaused = false
+        } else if type == .leftMouseUp {
+            finishDrag()
+        }
+    }
+
+    func finishDrag() {
+        guard isDragging else { return }
+        isDragging = false
+        link?.isPaused = true
+        align()
+    }
+
+    @objc func displayFrame() {
+        guard let link, !link.isPaused else { return }
+        link.isPaused = true
+        align()
+    }
+
+    func invalidate() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        link?.invalidate()
+        link = nil
+        isDragging = false
+    }
+}
+
 @MainActor final class PermissionGuide: NSObject, PermissionGuidePresenting, NSWindowDelegate {
     private var panel: PermissionGuidePanel?
     private var timer: Timer?
@@ -89,7 +142,7 @@ enum PermissionGuidePlacement {
     private var failureLabel: NSTextField?
     private var instructionLabel: NSTextField?
     private var text: PermissionGuideText?
-    private var settingsWindowID: CGWindowID?
+    private var windowFollow: PermissionGuideWindowFollow?
     private var dragging = false
     private var settingsOpenFailed = false
 
@@ -102,7 +155,6 @@ enum PermissionGuidePlacement {
         self.text = text
         self.granted = granted
         returnApplication = previousApplication?.bundleIdentifier == "com.apple.systempreferences" ? nil : previousApplication
-        settingsWindowID = nil
         dragging = false
         settingsOpenFailed = false
 
@@ -249,7 +301,8 @@ enum PermissionGuidePlacement {
         failureLabel = nil
         instructionLabel = nil
         text = nil
-        settingsWindowID = nil
+        windowFollow?.invalidate()
+        windowFollow = nil
         dragging = false
         settingsOpenFailed = false
         window?.close()
@@ -271,11 +324,35 @@ enum PermissionGuidePlacement {
     private func updatePosition() {
         guard let panel, !dragging, let primary = NSScreen.screens.first else { return }
         let snapshot = Self.settingsWindows(primaryHeight: primary.frame.height)
-        let target = PermissionGuidePlacement.target(in: snapshot.targets, pinned: settingsWindowID)
-        if let target { settingsWindowID = target.id }
-        else if settingsWindowID != nil { dismiss(activatePrevious: false); return }
-        else if !settingsOpenFailed { return }
-        let settings = target?.frame
+        let target = PermissionGuidePlacement.target(in: snapshot.targets, pinned: windowFollow?.windowID)
+        if let target, windowFollow == nil {
+            let id = target.id
+            windowFollow = PermissionGuideWindowFollow(windowID: id, panel: panel) { [weak self] in
+                self?.alignToWindow(id)
+            }
+        } else if target == nil && windowFollow != nil { dismiss(activatePrevious: false); return }
+        else if target == nil && !settingsOpenFailed { return }
+        if let follow = windowFollow, follow.isDragging {
+            // A release delivered to this helper is outside the global monitor's scope.
+            if NSEvent.pressedMouseButtons & 1 == 0 { follow.finishDrag() }
+        } else {
+            position(panel, settings: target?.frame, primary: primary)
+        }
+        if let target {
+            if PermissionGuidePlacement.needsOrdering(guide: CGWindowID(panel.windowNumber), above: target.id, frontToBack: snapshot.order) {
+                panel.order(.above, relativeTo: Int(target.id))
+            }
+        } else if !panel.isVisible { panel.orderFrontRegardless() }
+    }
+
+    private func alignToWindow(_ id: CGWindowID) {
+        guard !dragging, let panel, let primary = NSScreen.screens.first,
+              let rows = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]],
+              let row = rows.first, let frame = Self.settingsFrame(row, primaryHeight: primary.frame.height) else { return }
+        position(panel, settings: frame, primary: primary)
+    }
+
+    private func position(_ panel: NSPanel, settings: CGRect?, primary: NSScreen) {
         let screen = NSScreen.screens.max { left, right in
             let target = settings ?? primary.frame
             let a = left.frame.intersection(target), b = right.frame.intersection(target)
@@ -290,12 +367,8 @@ enum PermissionGuidePlacement {
         let height = max(128, ceil(headingHeight + 10 + 44 + 28 + failureHeight))
         let frame = PermissionGuidePlacement.frame(settings: settings, visible: screen.visibleFrame,
             size: CGSize(width: width + padding, height: height + padding))
-        if panel.frame != frame { panel.setFrame(frame, display: true) }
-        if let target {
-            if PermissionGuidePlacement.needsOrdering(guide: CGWindowID(panel.windowNumber), above: target.id, frontToBack: snapshot.order) {
-                panel.order(.above, relativeTo: Int(target.id))
-            }
-        } else if !panel.isVisible { panel.orderFrontRegardless() }
+        if panel.frame.size != frame.size { panel.setFrame(frame, display: true) }
+        else if panel.frame.origin != frame.origin { panel.setFrameOrigin(frame.origin) }
     }
 
     private static func settingsWindows(primaryHeight: CGFloat) -> (targets: [PermissionGuideWindow], order: [CGWindowID]) {
@@ -309,12 +382,16 @@ enum PermissionGuidePlacement {
             guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == app.processIdentifier,
                   (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
                   let id = window[kCGWindowNumber as String] as? NSNumber,
-                  let bounds = window[kCGWindowBounds as String] as? [String: Any],
-                  let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary), frame.width > 200, frame.height > 200 else { return nil }
-            return PermissionGuideWindow(id: id.uint32Value,
-                frame: CGRect(x: frame.minX, y: primaryHeight - frame.maxY, width: frame.width, height: frame.height))
+                  let frame = settingsFrame(window, primaryHeight: primaryHeight), frame.width > 200, frame.height > 200 else { return nil }
+            return PermissionGuideWindow(id: id.uint32Value, frame: frame)
         }
         return (targets, order)
+    }
+
+    private static func settingsFrame(_ window: [String: Any], primaryHeight: CGFloat) -> CGRect? {
+        guard let bounds = window[kCGWindowBounds as String] as? [String: Any],
+              let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
+        return CGRect(x: frame.minX, y: primaryHeight - frame.maxY, width: frame.width, height: frame.height)
     }
 }
 

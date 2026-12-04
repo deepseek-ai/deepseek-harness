@@ -129,6 +129,33 @@ func unavailablePermissionApplicationsStillOpenSettings(identified: Bool) throws
     #expect(!guide.isOpen)
 }
 
+@MainActor @Test func theGuideCoalescesSettingsDragsAndAlignsOnceOnRelease() {
+    let panel = NSPanel()
+    var alignments = 0
+    let follow = PermissionGuideWindowFollow(windowID: 42, panel: panel) { alignments += 1 }
+    defer { follow.invalidate() }
+    follow.receive(.leftMouseDragged, windowNumber: 41)
+    follow.displayFrame()
+    #expect(alignments == 0)
+    follow.receive(.leftMouseDragged, windowNumber: 42)
+    follow.receive(.leftMouseDragged, windowNumber: 42)
+    #expect(alignments == 0)
+    follow.displayFrame()
+    follow.displayFrame()
+    #expect(alignments == 1)
+    follow.receive(.leftMouseDragged, windowNumber: 42)
+    follow.receive(.leftMouseUp, windowNumber: 41)
+    follow.displayFrame()
+    follow.receive(.leftMouseUp, windowNumber: 42)
+    #expect(alignments == 2)
+    #expect(!follow.isDragging)
+    follow.receive(.leftMouseDragged, windowNumber: 42)
+    follow.invalidate()
+    follow.displayFrame()
+    follow.receive(.leftMouseUp, windowNumber: 42)
+    #expect(alignments == 2)
+}
+
 @Test func theGuidePrefersBelowSettingsThenUsesOtherFreeEdges() {
     let visible = CGRect(x: -1440, y: 25, width: 1440, height: 850)
     let size = CGSize(width: 644, height: 152)
