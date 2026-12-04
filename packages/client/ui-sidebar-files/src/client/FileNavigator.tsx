@@ -243,11 +243,6 @@ function SearchSettingsPanel({ rules, trigger, setDraft, respectGitignore, cwd, 
 }
 
 /**
- * The navigator Factory's component.
- * @param props - the tab it is drawn for, the pane's store records, the tree's face, and copy.
- * @returns the navigator, or nothing while hidden or without a workspace.
- */
-/**
  * The path a navigator marks: the page's directory, which is the pane's, or the
  * file the tab shows.
  * @param tree - the pane's tree, when it lists this Session's directory.
@@ -269,6 +264,11 @@ function markedPathOf(
   return relativeFileOf(address, sessionId, tree.root)
 }
 
+/**
+ * The navigator Factory's component.
+ * @param props - the tab it is drawn for, the pane's store records, the tree's face, and copy.
+ * @returns the navigator, or nothing while hidden or without a workspace.
+ */
 export function FileNavigator({
   useTabInfo, page, onOpen, sessionId, useSessions, useStore, actions, useRowWidth, useCanOpen, useSearchPreferences,
   attach, placeBeside, hold, toggle, scrolled, bodyDrawn, currentDrawn, navigatorDrawn,
