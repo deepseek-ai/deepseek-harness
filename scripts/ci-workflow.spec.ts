@@ -2553,7 +2553,7 @@ describe('Plugin compatibility workflows', () => {
           'command': 'analyze-internal',
           'types-dir': '${{ runner.temp }}/types',
           'out-dir': '${{ runner.temp }}/plugin-compat-internal',
-          'market-index-url': '${{ secrets.PLUGIN_COMPAT_MARKET_INDEX_URL }}',
+          'plugin-index-url': '${{ secrets.PLUGIN_COMPAT_INDEX_URL }}',
           'gitlab-host': '${{ secrets.PLUGIN_COMPAT_GITLAB_HOST }}',
           'gitlab-token': '${{ secrets.PLUGIN_COMPAT_GITLAB_TOKEN }}',
         },
