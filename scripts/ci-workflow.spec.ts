@@ -2339,7 +2339,9 @@ describe('Plugin compatibility workflows', () => {
     // Each job declares its own permissions; contents: write creates the preview commits and refs.
     expect(publisher.permissions).toEqual({})
     expect(job.permissions).toEqual({ contents: 'write', 'pull-requests': 'write', actions: 'read' })
-    expect(publisher.concurrency).toEqual({
+    // Each comment publishes serially per pull request, in its own group, so neither waits for the other's jobs.
+    expect(publisher).not.toHaveProperty('concurrency')
+    expect(job.concurrency).toEqual({
       group: 'plugin-compat-publish-${{ github.event.workflow_run.display_title }}',
       'cancel-in-progress': false,
     })
@@ -2379,7 +2381,12 @@ describe('Plugin compatibility workflows', () => {
         with: { 'command': 'comment', 'work-dir': '${{ runner.temp }}/plugin-compat-publish', 'report-url': '${{ steps.upload.outputs.artifact-url }}' },
       },
     ])
-    expect(JSON.stringify(publisher)).not.toContain('secrets.')
+    // The internal job's analysis step reads the workflow's only secrets: the plugin index URL, the GitLab host, and the GitLab token.
+    const internalAnalysis = workflowJob(publisher, 'internal').steps
+    if (!Array.isArray(internalAnalysis)) throw new TypeError('plugin-compat-publish internal job must define steps')
+    expect(JSON.stringify(publisher).match(/secrets\./gu)).toHaveLength(3)
+    expect(internalAnalysis.filter(step => JSON.stringify(step).includes('secrets.')).map(step => isRecord(step) ? step.name : undefined))
+      .toEqual(['Analyze the plugin index'])
     // The only repository variable is the workflow-level compiler switch every workflow carries; no job reads one.
     expect(JSON.stringify(publisher.jobs)).not.toContain('vars.')
 
@@ -2393,6 +2400,117 @@ describe('Plugin compatibility workflows', () => {
       if (typeof step.uses === 'string' && step.uses !== CHECK_ACTION) expect(step.uses).toMatch(/^[^@]+@[0-9a-f]{40}$/u)
     }
     expect(pruneSteps.at(-1)).toEqual({ name: 'Delete expired preview refs', uses: CHECK_ACTION, with: { command: 'prune-previews' } })
+  })
+
+  it('analyzes the plugin index on the in-house runner with the environment token, then publishes it in a comment of its own', () => {
+    const publisher = loadWorkflow('.github/workflows/plugin-compat-publish.yml')
+    const publish = workflowJob(publisher, 'publish')
+    const internal = workflowJob(publisher, 'internal')
+    const publishInternal = workflowJob(publisher, 'publish-internal')
+    if (!Array.isArray(internal.steps) || !Array.isArray(publishInternal.steps)) throw new TypeError('plugin-compat-publish internal jobs must define steps')
+    const steps = internal.steps.filter(isRecord)
+    const publishSteps = publishInternal.steps.filter(isRecord)
+
+    // The same runs as the publish job; the environment admits only the default branch and holds the GitLab token.
+    expect(internal).toMatchObject({
+      'if': publish.if,
+      'environment': 'plugin-compat-internal',
+      'permissions': { contents: 'read', actions: 'read' },
+      'runs-on': ['self-hosted', 'linux', 'x64', 'vm-backup'],
+      'timeout-minutes': 30,
+    })
+    for (const step of [...steps, ...publishSteps]) {
+      if (typeof step.uses === 'string' && step.uses !== CHECK_ACTION) expect(step.uses).toMatch(/^[^@]+@[0-9a-f]{40}$/u)
+    }
+    // The persistent runner neither restores nor saves a cache.
+    expect(JSON.stringify(internal)).not.toMatch(/actions\/cache|"cache"/u)
+    expect(steps[0]).toEqual({
+      uses: 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+      with: {
+        'ref': '${{ github.event.repository.default_branch }}',
+        'fetch-depth': 0,
+        'filter': 'blob:none',
+        'sparse-checkout': 'package.json',
+        'sparse-checkout-cone-mode': false,
+        'persist-credentials': false,
+      },
+    })
+    const fetch = steps.find(step => step.name === 'Fetch the analyzed head')
+    expect(fetch?.env).toEqual({ GH_TOKEN: '${{ github.token }}', HEAD_SHA: '${{ github.event.workflow_run.head_sha }}' })
+    expect(fetch?.run).toContain('-c \'credential.helper=!f() { echo username=x-access-token; echo "password=${GH_TOKEN}"; }; f\'')
+    expect(steps.filter(step => isRecord(step.env) && 'GH_TOKEN' in step.env)).toEqual([fetch])
+    // The declarations come from the analysis run; the token reaches only the analysis step.
+    expect(steps.slice(-3)).toEqual([
+      {
+        'uses': 'actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c',
+        'continue-on-error': true,
+        'with': {
+          'pattern': 'plugin-compat-types-*',
+          'path': '${{ runner.temp }}/types',
+          'run-id': '${{ github.event.workflow_run.id }}',
+          'github-token': '${{ github.token }}',
+        },
+      },
+      {
+        name: 'Analyze the plugin index',
+        uses: CHECK_ACTION,
+        with: {
+          'command': 'analyze-internal',
+          'types-dir': '${{ runner.temp }}/types',
+          'out-dir': '${{ runner.temp }}/plugin-compat-internal',
+          'plugin-index-url': '${{ secrets.PLUGIN_COMPAT_INDEX_URL }}',
+          'gitlab-host': '${{ secrets.PLUGIN_COMPAT_GITLAB_HOST }}',
+          'gitlab-token': '${{ secrets.PLUGIN_COMPAT_GITLAB_TOKEN }}',
+        },
+      },
+      {
+        uses: 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a',
+        if: '${{ !cancelled() }}',
+        with: { 'name': 'plugin-compat-internal', 'path': '${{ runner.temp }}/plugin-compat-internal/', 'if-no-files-found': 'ignore', 'overwrite': true },
+      },
+    ])
+
+    // A failed internal job is still published, so its comment reports the failure.
+    expect(publishInternal).toMatchObject({
+      'needs': 'internal',
+      'if': "${{ !cancelled() && needs.internal.result != 'skipped' }}",
+      'permissions': publish.permissions,
+      'runs-on': publish['runs-on'],
+      'timeout-minutes': publish['timeout-minutes'],
+    })
+    expect(publishInternal).not.toHaveProperty('environment')
+    expect(publishInternal.concurrency).toEqual({
+      group: 'plugin-compat-publish-internal-${{ github.event.workflow_run.display_title }}',
+      'cancel-in-progress': false,
+    })
+    expect(internal).not.toHaveProperty('concurrency')
+    expect(publishSteps.slice(-3)).toEqual([
+      {
+        name: 'Validate and render the internal report',
+        id: 'render',
+        uses: CHECK_ACTION,
+        with: { 'command': 'render-internal', 'work-dir': '${{ runner.temp }}/plugin-compat-publish', 'internal-result': '${{ needs.internal.result }}' },
+      },
+      {
+        name: 'Upload the internal HTML report',
+        id: 'upload',
+        if: "steps.render.outputs.html != ''",
+        'continue-on-error': true,
+        uses: 'actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a',
+        with: { path: '${{ steps.render.outputs.html }}', archive: false, overwrite: true },
+      },
+      {
+        name: 'Write the internal comment',
+        if: "steps.render.outputs.html != ''",
+        uses: CHECK_ACTION,
+        with: {
+          'command': 'comment-internal',
+          'work-dir': '${{ runner.temp }}/plugin-compat-publish',
+          'report-url': '${{ steps.upload.outputs.artifact-url }}',
+          'internal-result': '${{ needs.internal.result }}',
+        },
+      },
+    ])
   })
 })
 
