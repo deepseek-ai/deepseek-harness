@@ -19,12 +19,15 @@ import {
   Button, IconCloseOutlineRegular, IconEyeOffOutlineRegular, IconEyeOutlineRegular, IconInfoOutlineRegular, IconSearchOutlineRegular,
   StateDot, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
+import { fileAddressFor, relativeDirectoryUnder, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FilesInjected } from './face.ts'
 import type { SidebarFilesKey } from './locales.ts'
 import { SearchSettings } from './SearchSettings.tsx'
 import { defaultSearchPreferences, type ExclusionRule, type WorkspaceSearchPreferences } from './search-rules.ts'
-import { DEFAULT_NAVIGATOR_WIDTH, PUSH_FROM, locateFile, navigatorGeometry, relativeFileOf, type createFilesStore } from './store.ts'
+import {
+  DEFAULT_NAVIGATOR_WIDTH, PUSH_FROM, locateFile, navigatorGeometry, relativeFileOf, type FilesTreeState, type createFilesStore,
+} from './store.ts'
 import type { FilesSearchResult, FilesSearchState } from './store.ts'
 import { failureLine, parentOf, searchDirectories, treeRootOf, workspaceDirectories, workspaceEntries } from './workspace-tree.ts'
 import { FILL_BELOW } from './navigator-layout.ts'
@@ -240,6 +243,28 @@ function SearchSettingsPanel({ rules, trigger, setDraft, respectGitignore, cwd, 
 }
 
 /**
+ * The path a navigator marks: the page's directory, which is the pane's, or the
+ * file the tab shows.
+ * @param tree - the pane's tree, when it lists this Session's directory.
+ * @param page - whether this is the `files` page's own navigator.
+ * @param address - the tab's content address.
+ * @param revealPath - the directory the page's navigation names, when it names one.
+ * @param sessionId - the Session the tree lists.
+ * @returns the `/`-separated path to mark, or `undefined` for none.
+ */
+function markedPathOf(
+  tree: FilesTreeState | undefined,
+  page: boolean,
+  address: string,
+  revealPath: string | undefined,
+  sessionId: SessionId,
+): string | undefined {
+  if (tree === undefined) return undefined
+  if (page) return relativeDirectoryUnder(tree.root, revealPath)
+  return relativeFileOf(address, sessionId, tree.root)
+}
+
+/**
  * The navigator Factory's component.
  * @param props - the tab it is drawn for, the pane's store records, the tree's face, and copy.
  * @returns the navigator, or nothing while hidden or without a workspace.
@@ -293,22 +318,43 @@ export function FileNavigator({
     input.current = element
     searchDrawn(paneId, element)
   }, [searchDrawn, paneId])
-  const currentRef = useCallback((row: HTMLElement | null) => { currentDrawn(paneId, row) }, [currentDrawn, paneId])
+  // Also new when the container switches between the tree and the results: a
+  // row the switch reuses keeps its element, and the face must record it as
+  // this drawing's current row rather than the one the results drew.
+  const currentRef = useCallback((row: HTMLElement | null) => { currentDrawn(paneId, row) }, [currentDrawn, paneId, resultsShown])
 
   useEffect(() => attach(paneId, tab.id, tab.signal), [attach, paneId, tab.id, tab.signal])
   // Only a navigator that can draw a tree keeps the workspace command on its tab.
   useEffect(() => page || cwd === undefined ? undefined : placeBeside(tab.id), [page, cwd, placeBeside, tab.id])
   useEffect(() => cwd === undefined || !open ? undefined : hold(paneId, cwd), [cwd, open, paneId, hold])
 
-  const relativePath = tree === undefined ? undefined : relativeFileOf(tab.contentId, sessionId, tree.root)
+  // A file tab marks the file it shows; the page marks the directory its own
+  // navigation names, so a link to a folder lands on that folder's row. A
+  // preview beside it reads no such parameters and never inherits the mark.
+  const target = page ? tab.navigation.params?.path : undefined
+  const revealPath = target === undefined || cwd === undefined ? undefined : resolveWorkspacePath(cwd, target)
+  const relativePath = markedPathOf(tree, page, tab.contentId, revealPath, sessionId)
+  // A page's mark is a directory, so its last segment may name one; a file tab
+  // marks the file it shows, and only a regular file is that.
+  const last = page ? 'any' : 'file'
   const location = useMemo(
-    () => tree === undefined || relativePath === undefined ? undefined : locateFile(tree, relativePath),
-    [tree, relativePath],
+    () => tree === undefined || relativePath === undefined ? undefined : locateFile(tree, relativePath, last),
+    [tree, relativePath, last],
   )
   const root = tree?.root
   const levels = tree?.levels
   const expanded = tree?.expanded
-  const entries = useMemo(() => levels === undefined ? undefined : workspaceEntries(levels, showHidden), [levels, showHidden])
+  // The folder the page was opened at is drawn even while its name is hidden,
+  // through the same keys that mark its row. The folder belongs to the page, so
+  // a preview's tree beside it never inherits it.
+  const asked = useMemo(
+    () => page ? location?.ancestors.map(ancestor => ancestor.path) : undefined,
+    [page, location],
+  )
+  const entries = useMemo(
+    () => levels === undefined ? undefined : workspaceEntries(levels, showHidden, asked),
+    [levels, showHidden, asked],
+  )
   const directories = useMemo(
     () => root === undefined || levels === undefined || expanded === undefined
       ? undefined
@@ -317,8 +363,8 @@ export function FileNavigator({
   )
   const resultTree = found !== undefined && found.count > 0 ? found.tree : undefined
   const resultCurrent = useMemo(
-    () => resultTree === undefined || relativePath === undefined ? undefined : locateFile(resultTree, relativePath).current,
-    [resultTree, relativePath],
+    () => resultTree === undefined || relativePath === undefined ? undefined : locateFile(resultTree, relativePath, last).current,
+    [resultTree, relativePath, last],
   )
   const resultEntries = useMemo(
     () => resultTree === undefined ? undefined : workspaceEntries(resultTree.levels, showHidden),

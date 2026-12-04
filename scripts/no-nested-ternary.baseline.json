@@ -1406,9 +1406,6 @@
     "249d333eeb00db8773e696a53d9e2f4e61ee198299fecae4ebd5f108f7dd1602": 1,
     "5a254f1afb4f24e58edddb205a7e956b24e7e8394cb781f72f74ca7c622b8e91": 1
   },
-  "packages/client/ui-sidebar-files/src/client/store.ts": {
-    "266388a7b5204a052c4ac2a9d789697339b9035f54413d2badb75c83c6a29a08": 1
-  },
   "packages/client/ui-sidebar-right/src/client/service.ts": {
     "721536b59c2e8019b0efb9c51c08ee9d7d3c83f0034a00f82fdbfab71397681a": 1,
     "9dfb4cd6027bf3e4125e9d2e83faed9843c72e908c94b371137a05e1162ef82b": 1,
