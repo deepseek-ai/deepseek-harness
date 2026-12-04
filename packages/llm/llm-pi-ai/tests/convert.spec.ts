@@ -961,7 +961,10 @@ describe('mapStopReason / mapUsage', () => {
   it.each([
     ['Provider stopped with: MALFORMED_RESPONSE', 'MALFORMED_RESPONSE', 'MALFORMED_RESPONSE'],
     ['Throttling error: Too many tokens, please wait before trying again.', undefined, 'RATE_LIMIT'],
+    // A Responses `response.failed` event, a Responses `error` event, and a Chat Completions SSE error.
     ['upstream_error: upstream SSE stream failed', undefined, 'TRANSPORT'],
+    ['Error Code upstream_error: upstream SSE stream failed', undefined, 'TRANSPORT'],
+    ['upstream SSE stream failed', undefined, 'TRANSPORT'],
     ['400 decoded body exceeds 50331648 bytes', undefined, CONTEXT_WINDOW_EXCEEDED_CODE],
   ] as const)('maps the provider failure %s', (errorMessage, rawStopReason, code) => {
     expect(mapStopReason(assistant({ stopReason: 'error', errorMessage, ...rawStopReason === undefined ? {} : { rawStopReason } })))
@@ -976,8 +979,8 @@ describe('mapStopReason / mapUsage', () => {
       // `openai-responses` puts the status in the middle of the text, so the text alone reads the quoted 401.
       ['an openai-responses 500 relaying an upstream 401', 'gateway API error (500): {"message":"upstream returned an error response: status 401"}', 500, 'SERVER'],
       // Gemini renders the JSON body alone.
-      ['a 400 carrying an upstream SSE error', 'upstream_error: upstream SSE stream failed', 400, 'INVALID_REQUEST'],
       ['a Gemini 500 relaying an upstream 401', '{"error":{"message":"upstream status 401","code":500}}', 500, 'SERVER'],
+      ['a 400 carrying an upstream SSE error', 'upstream_error: upstream SSE stream failed', 400, 'INVALID_REQUEST'],
       ['a 429 the body does not name', '{"error":{"message":"slow down"}}', 429, 'RATE_LIMIT'],
       ['a 403 quoting a 500', 'gateway API error (403): {"message":"upstream status 500"}', 403, 'AUTH'],
       ['a 400 quoting a 429', '{"error":{"message":"upstream returned 429 Too Many Requests"}}', 400, 'INVALID_REQUEST'],

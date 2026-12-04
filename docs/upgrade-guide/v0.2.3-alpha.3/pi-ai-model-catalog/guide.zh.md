@@ -22,7 +22,7 @@ pi-ai 依赖从 1.3.0 升级到 1.8.0。其目录移除了 310 个聊天模型 I
 | `ant-ling` | `Ling-2.6-1T`, `Ling-2.6-flash`, `Ring-2.6-1T` |
 | `xiaomi` 及其 token-plan 路由 | `mimo-v2.5`, `mimo-v2.5-pro`, `mimo-v2.5-pro-ultraspeed` |
 
-其余有模型 ID 移除的提供商及各自移除数为`openrouter`（60）、`vercel-ai-gateway`（35）、`huggingface`（25）、`mistral`（22）、`opencode`（17）、`baseten`（16）、`nvidia`（14）、`github-copilot`（12）、`opencode-go`（10）、`together`（9）、`amazon-bedrock`（8）、`cloudflare-ai-gateway`（8）、`cloudflare-workers-ai`（8）、`radius`（5）、`google-vertex`（4）、`fireworks`（2）、`zai-coding-cn`（2）。 `opencode` 和 `opencode-go` 均移除了 `kimi-k2.7-code`。
+其余有模型 ID 移除的提供商及各自移除数为 `openrouter`（60）、`vercel-ai-gateway`（35）、`huggingface`（25）、`mistral`（22）、`opencode`（17）、`baseten`（16）、`nvidia`（14）、`github-copilot`（12）、`opencode-go`（10）、`together`（9）、`amazon-bedrock`（8）、`cloudflare-ai-gateway`（8）、`cloudflare-workers-ai`（8）、`radius`（5）、`google-vertex`（4）、`fireworks`（2）、`zai-coding-cn`（2）。`opencode` 和 `opencode-go` 均移除了 `kimi-k2.7-code`。
 
 39 个模型的目录 `contextWindow` 或 `maxTokens` 降低，包括 `openrouter` 的 14 个、`huggingface` 的 11 个、`vercel-ai-gateway` 的 4 个、`radius` 和 `together` 各 3 个，以及 `zai/glm-4.7`、`mistral/ministral-3b-2512` 和两条 Qwen Token Plan 团队路由的 `kimi-k2.7-code`。显式覆盖配置仍然优先。
 

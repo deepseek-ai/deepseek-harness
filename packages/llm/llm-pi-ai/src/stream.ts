@@ -86,7 +86,8 @@ function classifyPiAiError(message: string, status?: number, rawStopReason?: str
   if (/\b413\b/.test(statusSource) || /failed to buffer the request body:\s*length limit exceeded|payload too large|request body too large/i.test(message)) return 'INVALID_REQUEST'
   if (/\b400\b/.test(statusSource) || /invalid.?request/i.test(message)) return 'INVALID_REQUEST'
   if (/\b5\d\d\b/.test(statusSource)) return 'SERVER'
-  if (status === undefined && message === 'upstream_error: upstream SSE stream failed') return 'TRANSPORT'
+  // pi-ai renders this gateway wording with or without its error code, depending on the stream event that carried it.
+  if (status === undefined && /upstream.?sse.?stream.?failed/i.test(message)) return 'TRANSPORT'
   if (status === undefined && rawStopReason === 'MALFORMED_RESPONSE') return 'MALFORMED_RESPONSE'
   if (status === undefined && /^Throttling error:/i.test(message)) return 'RATE_LIMIT'
   return transportCode(message) ?? 'PI_AI_ERROR'

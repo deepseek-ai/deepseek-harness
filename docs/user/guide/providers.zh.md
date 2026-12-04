@@ -108,7 +108,7 @@ DeepSeek 将省略的 `inputModalities` 视为纯文本，并拒绝空列表。�
     providers:
       anthropic:
         modelOverrides:
-          claude-sonnet-4-5:
+          claude-sonnet-4-6:
             input: [text]
 ```
 
