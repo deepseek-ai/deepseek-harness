@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AttachmentId, ImageVariantId } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentStore, ImageAttachmentRef, ImageRequestTarget, RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
-import { createToolResultMessage, createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, createMessage } from '@deepseek-ai/dsh-llm'
+import { createToolResultMessage, createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, createMessage, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { AssistantMessage, AssistantMessageEvent, Usage } from '@earendil-works/pi-ai'
 import { transformMessages } from '@earendil-works/pi-ai/api/transform-messages'
@@ -959,7 +959,10 @@ describe('mapStopReason / mapUsage', () => {
   })
 
   it.each([
-    ['Provider stopped with: MALFORMED_RESPONSE', 'MALFORMED_RESPONSE', 'MALFORMED_RESPONSE'],
+    ['Provider stopped with: MALFORMED_RESPONSE', 'MALFORMED_RESPONSE', 'SERVER'],
+    // The same Gemini stop relayed by OpenRouter as a completed turn without visible output.
+    ['OpenRouter returned an empty response (native_finish_reason: MALFORMED_RESPONSE)', 'stop.MALFORMED_RESPONSE', EMPTY_RESPONSE_CODE],
+    ['Provider stopped with: MALFORMED_FUNCTION_CALL', 'MALFORMED_FUNCTION_CALL', 'PI_AI_ERROR'],
     ['Throttling error: Too many tokens, please wait before trying again.', undefined, 'RATE_LIMIT'],
     // A Responses `response.failed` event, a Responses `error` event, and a Chat Completions SSE error.
     ['upstream_error: upstream SSE stream failed', undefined, 'TRANSPORT'],
@@ -969,6 +972,15 @@ describe('mapStopReason / mapUsage', () => {
   ] as const)('maps the provider failure %s', (errorMessage, rawStopReason, code) => {
     expect(mapStopReason(assistant({ stopReason: 'error', errorMessage, ...rawStopReason === undefined ? {} : { rawStopReason } })))
       .toMatchObject({ kind: 'error', failure: { code } })
+  })
+
+  it.each([
+    ['Provider stopped with: MALFORMED_RESPONSE', 'MALFORMED_RESPONSE'],
+    ['OpenRouter returned an empty response (native_finish_reason: MALFORMED_RESPONSE)', 'stop.MALFORMED_RESPONSE'],
+  ])('retries %s under the default policy', (errorMessage, rawStopReason) => {
+    const policy = resolveRetryPolicy(undefined, 'llm-pi-ai')
+    const reason = mapStopReason(assistant({ stopReason: 'error', errorMessage, rawStopReason }))
+    expect(policy.mode === 'normal' && reason.kind === 'error' && policy.retryableCodes.includes(reason.failure.code)).toBe(true)
   })
 
   describe('with the last HTTP response pi-ai reported', () => {

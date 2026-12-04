@@ -88,7 +88,11 @@ function classifyPiAiError(message: string, status?: number, rawStopReason?: str
   if (/\b5\d\d\b/.test(statusSource)) return 'SERVER'
   // pi-ai renders this gateway wording with or without its error code, depending on the stream event that carried it.
   if (status === undefined && /upstream.?sse.?stream.?failed/i.test(message)) return 'TRANSPORT'
-  if (status === undefined && rawStopReason === 'MALFORMED_RESPONSE') return 'MALFORMED_RESPONSE'
+  // Gemini ends a generation with this stop for a transient failure on its side, which pi-ai
+  // retries. `MALFORMED_FUNCTION_CALL` reports invalid model output and keeps `PI_AI_ERROR`.
+  if (status === undefined && rawStopReason === 'MALFORMED_RESPONSE') return 'SERVER'
+  // pi-ai gives the same Gemini stop this wording when OpenRouter relays it as a completed turn without visible output.
+  if (status === undefined && /returned an empty response/i.test(message)) return EMPTY_RESPONSE_CODE
   if (status === undefined && /^Throttling error:/i.test(message)) return 'RATE_LIMIT'
   return transportCode(message) ?? 'PI_AI_ERROR'
 }
