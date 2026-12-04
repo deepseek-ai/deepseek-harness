@@ -473,7 +473,7 @@ actor AXWorker {
                 try WindowPointerInput.validate(point, in: route)
                 if !useSystemInput {
                     var hit = try ax().element(at: CGPoint(x: window.bounds.x + point.x, y: window.bounds.y + point.y), owner: identity)
-                    if let target = hit, try ax().windowID(target) != window.windowID { hit = nil }
+                    if let target = hit, try ax().hoverWindowID(target) != window.windowID { hit = nil }
                     return try moveUsingAX(hit, windowID: window.windowID, handle: handle)
                 }
                 return .mouseMove(route, point)

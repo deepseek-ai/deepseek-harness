@@ -233,6 +233,14 @@ final class AXAccess {
         guard error == .success else { throw failure(error, "resolve window ID") }
         return id == 0 ? nil : id
     }
+    /// WebKit elements can expose their containing window or sheet without supplying a direct window ID.
+    func hoverWindowID(_ hit: AXUIElement) throws -> UInt32? {
+        do { return try windowID(hit) }
+        catch let failure as NativeFailure where failure.accessibilityError == AXError.illegalArgument.rawValue {
+            guard let container = try element(hit, kAXTopLevelUIElementAttribute) ?? element(hit, kAXWindowAttribute) else { throw failure }
+            return try windowID(container)
+        }
+    }
     func focusedWindowID(_ pid: Int32) throws -> UInt32? {
         guard let focused = try element(AXUIElementCreateApplication(pid), "AXFocusedWindow") else { return nil }
         return try windowID(focused)
