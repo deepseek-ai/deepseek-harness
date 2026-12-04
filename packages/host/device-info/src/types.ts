@@ -92,6 +92,14 @@ export interface BrowserDeviceInfo {
   readonly missing: Partial<Record<BrowserInfoField, DeviceInfoMissingReason>>
 }
 
+/** Browser descriptions inferred from one HTTP request. */
+export interface BrowserRequestInfo extends BrowserDeviceInfo {
+  /** Whether the User-Agent carries a recognized browser token or a Mozilla compatibility token. */
+  readonly hasBrowserUserAgent: boolean
+  /** Chrome OS build advertised in the User-Agent when its platform agrees with the selected platform. */
+  readonly osBuild?: string
+}
+
 /** The source discriminates local system results from browser results. */
 export type CollectedDeviceInfo = SystemDeviceInfo | BrowserDeviceInfo
 

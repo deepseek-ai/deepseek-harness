@@ -37,6 +37,8 @@ const controller = new AbortController()
 const description = await collectBrowserInfo(controller.signal)
 ```
 
+The `/browser` entry also exports `readBrowserRequestInfo(headers)` for synchronous collection from an HTTP request's User-Agent and Client Hints. It accepts Fetch `Headers` or lowercase Node request headers. Use `BROWSER_DEVICE_HINTS` for the `Accept-CH` response value when requesting more detailed hints. The result may include a Chrome OS build from the User-Agent and identifies which fields were advertised or inferred.
+
 ```ts
 import { collectSystemInfo } from '@deepseek-ai/dsh-device-info/system'
 

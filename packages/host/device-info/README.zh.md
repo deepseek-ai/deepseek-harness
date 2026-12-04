@@ -37,6 +37,8 @@ const controller = new AbortController()
 const description = await collectBrowserInfo(controller.signal)
 ```
 
+`/browser` 入口也导出 `readBrowserRequestInfo(headers)`，从 HTTP 请求的 User-Agent 和 Client Hints 同步读取设备信息。它接受 Fetch `Headers` 或使用小写字段名的 Node 请求标头。需要请求更详细的提示时，将 `BROWSER_DEVICE_HINTS` 用作响应的 `Accept-CH` 值。结果可能包含 User-Agent 中的 Chrome OS 构建号，并标明各字段来自浏览器主动提供的信息还是推断结果。
+
 ```ts
 import { collectSystemInfo } from '@deepseek-ai/dsh-device-info/system'
 

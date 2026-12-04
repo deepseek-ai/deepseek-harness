@@ -2,17 +2,17 @@
 import type { BrowserDeviceInfo } from './types.ts'
 
 type UserAgentInfo = Pick<BrowserDeviceInfo, 'platform' | 'model' | 'browserName' | 'browserVersion' | 'osVersion' | 'formFactor'>
+  & { readonly osBuild?: string }
 type MutableUserAgentInfo = { -readonly [K in keyof UserAgentInfo]: UserAgentInfo[K] }
 
 const browserTokens: readonly (readonly [string, RegExp])[] = [
-  ['Edge', /\bEdg(?:e|A|iOS)?\/([\d.]+)/i],
-  ['Opera', /\b(?:OPR|OPiOS)\/([\d.]+)/i],
-  ['Samsung Internet', /\bSamsungBrowser\/([\d.]+)/i],
-  ['Electron', /\bElectron\/([\d.]+)/i],
-  ['Firefox', /\b(?:Firefox|FxiOS)\/([\d.]+)/i],
-  ['Chrome', /\b(?:Chrome|CriOS|HeadlessChrome)\/([\d.]+)/i],
-  ['Chromium', /\bChromium\/([\d.]+)/i],
-  ['Safari', /\bVersion\/([\d.]+).*\bSafari\//i],
+  ['Edge', /\bEdg(?:e|A|iOS)?\/(\d+(?:\.\d+)*)?/i],
+  ['Opera', /\b(?:OPR|OPiOS)\/(\d+(?:\.\d+)*)?/i],
+  ['Samsung Internet', /\bSamsungBrowser\/(\d+(?:\.\d+)*)?/i],
+  ['Electron', /\bElectron\/(\d+(?:\.\d+)*)?/i],
+  ['Firefox', /\b(?:Firefox|FxiOS)\/(\d+(?:\.\d+)*)?/i],
+  ['Chromium', /\bChromium\/(\d+(?:\.\d+)*)?/i],
+  ['Chrome', /\b(?:Chrome|CriOS|HeadlessChrome)\/(\d+(?:\.\d+)*)?/i],
 ]
 
 /**
@@ -36,11 +36,16 @@ export function readBrowserModel(model: string | undefined): string | undefined 
 export function readBrowserUserAgent(userAgent: string): UserAgentInfo {
   const result: MutableUserAgentInfo = {}
   for (const [name, pattern] of browserTokens) {
-    const version = pattern.exec(userAgent)?.[1]
-    if (!version) continue
+    const match = pattern.exec(userAgent)
+    if (!match) continue
     result.browserName = name
-    result.browserVersion = version.replace(/^(\d+)\.0\.0\.0$/, '$1')
+    if (match[1]) result.browserVersion = match[1].replace(/^(\d+)\.0\.0\.0$/, '$1')
     break
+  }
+  if (result.browserName === undefined && /\bSafari\//i.test(userAgent)) {
+    result.browserName = 'Safari'
+    const version = /\bVersion\/(\d+(?:\.\d+)*)/i.exec(userAgent)?.[1]
+    if (version) result.browserVersion = version
   }
 
   if (/\b(?:iPhone|iPad|iPod)\b/i.test(userAgent)) {
@@ -58,22 +63,24 @@ export function readBrowserUserAgent(userAgent: string): UserAgentInfo {
     if (version && !(version === '10' && model === 'K')) result.osVersion = version
     if (/\bMobile\b/i.test(userAgent)) result.formFactor = 'mobile'
     else if (/\bTablet\b/i.test(userAgent)) result.formFactor = 'tablet'
-  } else if (/\bWindows NT\b/i.test(userAgent)) {
+  } else if (/\bWindows (?:NT|Phone|CE)\b/i.test(userAgent)) {
     result.platform = 'Windows'
     result.formFactor = 'desktop'
     const versions: Readonly<Record<string, string>> = { '6.1': '7', '6.2': '8', '6.3': '8.1' }
     const version = /\bWindows NT ([\d.]+)/i.exec(userAgent)?.[1]
     const osVersion = version && versions[version]
     if (osVersion) result.osVersion = osVersion
-  } else if (/\bCrOS\b/.test(userAgent)) {
+  } else if (/\bCrOS\b/i.test(userAgent)) {
     result.platform = 'Chrome OS'
     result.formFactor = 'desktop'
-  } else if (/\bMacintosh\b/.test(userAgent)) {
+    const build = /\bCrOS \S+ (\d+(?:\.\d+)*)/i.exec(userAgent)?.[1]
+    if (build) result.osBuild = build
+  } else if (/\bMacintosh\b/i.test(userAgent)) {
     result.platform = 'macOS'
     result.formFactor = 'desktop'
-    const version = /\bMac OS X ([\d_]+)/.exec(userAgent)?.[1]?.replaceAll('_', '.')
+    const version = /\bMac OS X (\d+(?:[_.]\d+)*)/i.exec(userAgent)?.[1]?.replaceAll('_', '.')
     if (version && version !== '10.15.7') result.osVersion = version
-  } else if (/\bLinux\b/.test(userAgent)) {
+  } else if (/\bLinux\b/i.test(userAgent)) {
     result.platform = 'Linux'
     result.formFactor = 'desktop'
   }
