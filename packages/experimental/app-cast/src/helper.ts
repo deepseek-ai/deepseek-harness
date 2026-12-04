@@ -94,11 +94,11 @@ export class Helper {
     this.handle.terminate()
   }
 
-  /** Send a command after readiness. Commands fail closed after the helper deadline.
+  /** Send a command after readiness. A producer connection has its own native deadline before the helper response grace.
    * @param command - Command fields without the Host-owned request id.
    * @returns Parsed result object; its operation owner validates the fields.
    */
-  async request(command: Record<string, unknown>): Promise<Record<string, unknown>> {
+  async request(command: Record<string, unknown> & { connectTimeoutMs?: number }): Promise<Record<string, unknown>> {
     await this.ready.promise
     if (this.failed || this.closing !== undefined) throw new HelperError('native-error', 'Application capture helper is closed.')
     const stdin = this.handle.stdin
@@ -108,7 +108,11 @@ export class Helper {
     stdin.write(JSON.stringify({ ...command, id }) + '\n', (error) => {
       if (error) this.fail(new HelperError('native-error', 'Application capture command failed.'))
     })
-    const timer = setTimeout(() => { this.fail(new HelperError('native-error', 'Application capture command timed out.')) }, this.timeout)
+    const unresponsive = (): void => { this.fail(new HelperError('native-error', 'Application capture command timed out.')) }
+    // Each configured interval fits a Node timer, even when their sum exceeds its maximum delay.
+    let timer = command.connectTimeoutMs === undefined
+      ? setTimeout(unresponsive, this.timeout)
+      : setTimeout(() => { timer = setTimeout(unresponsive, this.timeout) }, command.connectTimeoutMs)
     try { return await pending.promise } finally { clearTimeout(timer) }
   }
 

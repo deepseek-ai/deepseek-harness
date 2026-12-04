@@ -44,7 +44,7 @@ node packages/experimental/app-cast/native/build.mjs
 | `idleTimeoutMs` | `60000` | 最后一次操作完成或重试成功后，实时预览的空闲保留时间（毫秒）。 |
 | `turnEndTimeoutMs` | `10000` | 每轮结束到本会话已显示的预览收起的毫秒数。 |
 | `helperTimeoutMs` | `10000` | helper 就绪、命令和关闭期限。 |
-| `connectTimeoutMs` | `10000` | 生产端连接期限。 |
+| `connectTimeoutMs` | `10000` | 单路生产端的建连时限。Host 额外等待 `helperTimeoutMs` 接收结果，建连超时只关闭该路预览通道。 |
 
 <a id="understand-the-implementation"></a>
 ## 理解实现

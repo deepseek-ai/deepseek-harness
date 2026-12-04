@@ -769,6 +769,35 @@ test('a refused companion start fails the preview with the helper\'s reason', as
   expect(f.frames.channel).not.toHaveBeenCalled()
 })
 
+test('a producer connection timeout closes only its own preview channel', async () => {
+  useClock()
+  const f = fixture()
+  await f.next()
+  const finishA = f.access('A')
+  const a = await f.state('streaming')
+  const start = Promise.withResolvers<Record<string, unknown>>()
+  f.onCommand((command) => {
+    if (command.op === 'start' && command.windowId === 'B') start.resolve(command)
+    else f.answer(command)
+  })
+  const finishB = f.access('B')
+  const b = await start.promise
+  expect(b.connectTimeoutMs).toBe(10_000)
+  // The SDK checks its deadline on its poll cycle and the error still has to reach the Host.
+  await vi.advanceTimersByTimeAsync(10_050)
+  f.send({ id: b.id, ok: false, error: { code: 'native-error', message: 'Producer connection timed out.' } })
+  const failed = await f.state('failed')
+  expect(failed.id).toBe(b.cast)
+  expect(failed.failure?.detail).toBe('Producer connection timed out.')
+  expect(f.frames.close.mock.calls).toEqual([['rx-2']])
+  f.send({ event: 'resized', cast: a.id, width: 901, height: 601 })
+  const roster = await f.until(states => states.some(row => row.id === a.id && row.window?.width === 901))
+  expect(roster.find(row => row.id === a.id)?.status).toBe('streaming')
+  expect(f.timeline).toEqual(['spawn 0'])
+  await finishA()
+  await finishB()
+})
+
 test('a helper exit fails its previews and the next access starts another helper', async () => {
   const f = fixture()
   await f.next()

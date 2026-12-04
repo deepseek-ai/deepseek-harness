@@ -44,7 +44,7 @@ node packages/experimental/app-cast/native/build.mjs
 | `idleTimeoutMs` | `60000` | Idle lifetime of a live preview after the last operation or a successful retry. |
 | `turnEndTimeoutMs` | `10000` | Milliseconds from turn end until its visible previews close. |
 | `helperTimeoutMs` | `10000` | Helper readiness, command and shutdown deadline. |
-| `connectTimeoutMs` | `10000` | Producer connection deadline. |
+| `connectTimeoutMs` | `10000` | Per-producer connection deadline. The Host allows another `helperTimeoutMs` for the reply. A connection timeout closes only that preview channel. |
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation

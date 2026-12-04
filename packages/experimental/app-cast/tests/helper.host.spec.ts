@@ -265,6 +265,21 @@ test('a command without a reply fails the helper at the command deadline', async
   await failed
 })
 
+test('an unresponsive start exhausts both the producer connection budget and the helper response grace', async () => {
+  const f = await readyHelper()
+  const connectTimeoutMs = 2_147_483_646
+  const written = f.written()
+  const failed = expect(f.helper.request({ op: 'start', connectTimeoutMs })).rejects.toMatchObject(
+    nativeFailure('Application capture command timed out.'))
+  await written
+  vi.advanceTimersByTime(connectTimeoutMs)
+  vi.advanceTimersByTime(timeout - 1)
+  expect(f.terminate).not.toHaveBeenCalled()
+  vi.advanceTimersByTime(1)
+  await failed
+  expect(f.terminate).toHaveBeenCalledOnce()
+})
+
 test('a helper without an input pipe refuses commands, keeps forwarding notifications and is terminated on close', async () => {
   const f = await readyHelper({ stdin: false })
   await expect(f.helper.request({ op: 'list' })).rejects.toMatchObject(nativeFailure('Application capture helper input is unavailable.'))
