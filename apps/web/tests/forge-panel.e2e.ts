@@ -1186,7 +1186,7 @@ it.skipIf(MODE === 'record')('changes a pull request\'s state from the state chi
   const plain = page.locator(`[data-forge-review-detail="${PULL}"]`)
   await plain.getByRole('heading', { level: 1, name: 'Add the pull request panel' }).waitFor()
   expect(await plain.locator('[data-forge-review-state]').count()).toBe(0)
-  expect(await plain.locator('header').getByText('已打开', { exact: true }).isVisible()).toBe(true)
+  expect(await plain.locator('header').getByText('开放', { exact: true }).isVisible()).toBe(true)
 
   // Pull request 9 is the viewer's to change: a draft at first.
   await page.locator(`[data-forge-review-item="${DRAFT}"]`).first().click()
@@ -1201,23 +1201,24 @@ it.skipIf(MODE === 'record')('changes a pull request\'s state from the state chi
   await chip.waitFor()
   expect(await state()).toBe('草稿')
   await chip.click()
-  expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(['草稿', '已打开', '已关闭'])
+  // The chip and the rows of its menu name a state with the same word.
+  expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(['草稿', '开放', '关闭'])
   await page.keyboard.press('Escape')
 
-  await choose('已打开')
-  await expect.poll(state).toBe('已打开')
+  await choose('开放')
+  await expect.poll(state).toBe('开放')
   await choose('草稿')
   await expect.poll(state).toBe('草稿')
   // Closing waits for the confirming row.
-  await choose('已关闭')
-  await menu.getByRole('menuitem', { name: '关闭 #9', exact: true }).waitFor()
+  await choose('关闭')
+  await menu.getByRole('menuitem', { name: '确认关闭 #9', exact: true }).waitFor()
   expect(await state()).toBe('草稿')
-  await menu.getByRole('menuitem', { name: '关闭 #9', exact: true }).click()
-  await expect.poll(state).toBe('已关闭')
+  await menu.getByRole('menuitem', { name: '确认关闭 #9', exact: true }).click()
+  await expect.poll(state).toBe('关闭')
   // A closed pull request can only be opened again, and it comes back as the draft it was.
   await chip.click()
-  expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(['已打开', '已关闭'])
-  await menu.getByRole('menuitem', { name: '已打开', exact: true }).click()
+  expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(['开放', '关闭'])
+  await menu.getByRole('menuitem', { name: '开放', exact: true }).click()
   await expect.poll(state).toBe('草稿')
 
   const calls = (await readFile(join(root, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as string[])
