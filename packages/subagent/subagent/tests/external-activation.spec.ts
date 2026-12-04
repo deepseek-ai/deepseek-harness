@@ -5,6 +5,7 @@ import { mountWorkingDirectoryFixture } from './working-directory-fixture.ts'
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SubagentRuntime from '../src/index.ts'
 import { TestSessionQuery } from './test-session-query.ts'
@@ -12,6 +13,7 @@ import type { SubagentStartRequest, SubagentCapabilities, SubagentResult, Subage
 import { externalTestParent } from './external-activation-helpers.ts'
 import { subagentManager } from './manager-internals.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const capabilities: SubagentCapabilities = {
   agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false,
@@ -19,6 +21,7 @@ const capabilities: SubagentCapabilities = {
 
 async function setup(start: (request: SubagentStartRequest) => Promise<SubagentRun>) {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await mountWorkingDirectoryFixture(ctx)
   await ctx.plugin(SubagentRuntime)
@@ -89,7 +92,7 @@ describe('external subagent activations', () => {
         signal.addEventListener('abort', () => { backend.result.resolve({ output: [], stopReason: 'aborted' }) }, { once: true })
         return backend.run
       })
-      const session = fixture.ctx.sessions.create(brandString<SessionId>('publication-parent'))
+      const session = await createLiveSession(fixture.ctx, { id: brandString<SessionId>('publication-parent') })
       const parent = { ...fixture.parent, id: session.id, session }
       const detachParent = fixture.ctx.agents.enter(parent)
       let detachReplacement: (() => void) | undefined

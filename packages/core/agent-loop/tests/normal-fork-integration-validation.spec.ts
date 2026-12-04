@@ -6,10 +6,18 @@ import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import { buildForkSeed } from '@deepseek-ai/dsh-session'
 import * as persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import {
+  createLiveSession, createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
+
+/** An isolated child of `ctx` whose Memory-backed `sessionData` serves unpublished fixtures; `ctx`'s own provider is untouched. */
+async function memoryFixtureContext(ctx: Context): Promise<Context> {
+  const fixtureCtx = ctx.isolate('sessionData')
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
+}
 
 async function fixture(cold: boolean) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-fork-load-cancel-'))
@@ -18,15 +26,17 @@ async function fixture(cold: boolean) {
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(persistence, { root, compression: 'none' })
   await ctx.plugin(AgentLoop, { agents: [] })
-  const parent = cold ? Session.create(SessionId('parent')) : ctx.sessions.create(SessionId('parent'))
-  const writer = await ctx.sessionPersistence.create(parent.header)
+  const parent = cold
+    ? await createUnpublishedSession(await memoryFixtureContext(ctx), { id: SessionId('parent') })
+    : await createLiveSession(ctx, { id: SessionId('parent') })
   parent.append('turn/start', { turn: 1 })
   parent.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
   if (cold) {
+    const writer = await ctx.sessionPersistence.create(parent.header)
     await writer.append(parent.snapshotEvents())
     await writer.close()
   } else {
-    await writer.flush()
+    await ctx.sessions.flush(parent)
   }
   const seed = buildForkSeed(parent.snapshotEvents(), SessionSeq(1))
   const options = {
@@ -73,7 +83,7 @@ it('creates a fork from the supplied history when no persistence backend is moun
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(AgentLoop, { agents: [] })
-  const parent = Session.create(SessionId('parent'))
+  const parent = await createUnpublishedSession(await memoryFixtureContext(ctx), { id: SessionId('parent') })
   const detach = ctx.sessions.enter(parent)
   ctx.sessions.announce(parent)
   parent.append('turn/start', { turn: 1 })

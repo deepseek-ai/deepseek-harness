@@ -37,7 +37,7 @@ describe.skipIf(process.platform === 'win32')('sidebar terminals in a real shell
         open: (agent, request, signal) => controller.openForAgent(agent, request, signal),
         policy: session => ctx.sandboxPolicy.resolve({ session }),
       }, config))
-      const owner = agentFor(ctx, 'panel-session', { cwd: root })
+      const owner = await agentFor(ctx, 'panel-session', { cwd: root })
       await ctx.agents.register(owner)
 
       const opened = await ctx.terminals.spawn(owner, { type: 'shell', name: 'dev server', cwd: root })

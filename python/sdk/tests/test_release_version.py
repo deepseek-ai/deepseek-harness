@@ -191,9 +191,22 @@ def test_stage_runtime_rejects_a_noncanonical_executable_name(tmp_path: Path) ->
         )
 
 
-def test_wheel_verification_rejects_oversized_artifacts(tmp_path: Path) -> None:
-    wheel = tmp_path / "oversized.whl"
+@pytest.mark.parametrize(
+    ("package", "distribution", "platform", "limit"),
+    [
+        ("sdk", "deepseek-harness-sdk", None, 104_857_600),
+        ("runtime", "deepseek-harness-runtime-bin", ("win_amd64", "runtime.exe"), 209_715_200),
+    ],
+)
+def test_wheel_verification_enforces_pypi_file_size_limit(
+    tmp_path: Path, package: str, distribution: str, platform: tuple[str, str] | None, limit: int
+) -> None:
+    wheel = tmp_path / "wheel.whl"
     with wheel.open("wb") as output:
-        output.truncate(100_000_001)
-    with pytest.raises(RuntimeError, match="PyPI single-file limit"):
-        build_python_release.verify_wheel(wheel, "runtime", "1.2.3", ("win_amd64", "runtime.exe"))
+        output.truncate(limit)
+    build_python_release.verify_wheel_size(wheel, distribution)
+
+    with wheel.open("r+b") as output:
+        output.truncate(limit + 1)
+    with pytest.raises(RuntimeError, match=f"PyPI single-file limit of {limit} bytes"):
+        build_python_release.verify_wheel(wheel, package, "1.2.3", platform)

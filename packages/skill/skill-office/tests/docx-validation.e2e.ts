@@ -3,6 +3,8 @@ import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execa } from 'execa'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { expect, it } from 'vitest'
 import { runLoaderSmoke } from '@deepseek-ai/dsh-loader-smoke'
 import { parseSessionLog } from '@deepseek-ai/dsh-llm-replay'
@@ -55,7 +57,13 @@ assert Document('input.docx').paragraphs[0].text == 'Quarterly revenue'
       const log = paths.find(path => path.endsWith('session.v4.jsonl'))
       expect(log).toBeDefined()
       const events = parseSessionLog(await readFile(join(cwd, '.sessions', log!), 'utf8'))
-      expectNoRenderContext(events)
+      const officeCtx = new Context()
+      try {
+        await officeCtx.plugin(MemorySessionDataService)
+        await expectNoRenderContext(officeCtx, events)
+      } finally {
+        await officeCtx.fiber.dispose()
+      }
     },
   })
 })

@@ -36,13 +36,14 @@ describe.skipIf(process.platform === 'win32' || !existsSync(artifact))('SSH boot
       host: 'box', handle: 'built-ssh', daemonPath: daemon, node: process.execPath,
       hostKeys: [fingerprint], knownHostsFile: join(directory, 'known_hosts'),
       ssh: [process.execPath, fake, 'ssh', state], sshKeygen: [process.execPath, fake, 'keygen', state],
+      // fetch refuses port 9, so ripgrep installation fails at once and the daemon starts without it.
+      npmRegistry: 'http://127.0.0.1:9',
     })
     const bundle = await loadDaemon()
     await mkdir(join(directory, "remote destination's"))
-    // An older release that speaks an older protocol is replaced.
-    const older = bundle.source.replace(`"version":"${bundle.version}","protocol":${bundle.protocol}`, `"version":"0.0.1","protocol":${bundle.protocol - 1}`)
-    expect(older).not.toBe(bundle.source)
-    await writeFile(daemon, older)
+    // A different build of the same release is replaced; the verified file is then reused unchanged.
+    const other = `${bundle.source}// a different build of the same release\n`
+    await writeFile(daemon, other)
     const first = await owner.plugin(SshEnvironment, config)
     const print = owner.environments.define(async (node: string, env) => {
       return (await env.exec([node, '-e', 'process.stdout.write("bootstrapped")'])).stdout
@@ -52,6 +53,7 @@ describe.skipIf(process.platform === 'win32' || !existsSync(artifact))('SSH boot
     expect(await readFile(daemon, 'utf8')).toBe(bundle.source)
     const manifest = z.object({ version: z.string() }).parse(JSON.parse(await readFile(new URL('../../environment/package.json', import.meta.url), 'utf8')))
     expect(bundle.version).toBe(manifest.version)
+    expect([bundle.protocol, bundle.capabilities]).toEqual([{ major: 1, minor: 0 }, []])
     const installed = await stat(daemon)
     await first.dispose()
     await owner.plugin(SshEnvironment, config)

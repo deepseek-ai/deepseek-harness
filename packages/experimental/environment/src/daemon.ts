@@ -7,31 +7,63 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process'
+import { closeSync, openSync, readSync } from 'node:fs'
+import path from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { Worker } from 'node:worker_threads'
 import { z } from 'zod'
 import {
-  asError, definitionHash, HANDSHAKE_LIMITS, ENVIRONMENT_PROTOCOL_VERSION, MIN_LIMIT_BYTES, RpcPeer, type RunDefinition, type ThrownFields,
+  asError, definitionHash, HANDSHAKE_LIMITS, ENVIRONMENT_CAPABILITIES, ENVIRONMENT_PROTOCOL_UNSUPPORTED,
+  ENVIRONMENT_PROTOCOL_VERSION, MIN_LIMIT_BYTES, RpcPeer, missingCapabilities, protocolUnsupportedMessage,
+  type EnvironmentDaemonIdentity, type RunDefinition, type ThrownFields,
 } from './protocol.ts'
-import type { EnvironmentAuthMechanism, EnvironmentExecResult } from './types.ts'
+import {
+  confinedExec, daemonCapability, execFacts, runSandbox, runnerFailure, spawnFailure, type RunSandbox,
+} from './sandbox.ts'
+import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+import type { EnvironmentAuthMechanism, EnvironmentExecResult, EnvironmentSandboxCapability } from './types.ts'
 import { runWorker, type FromWorker, type ToWorker, type WorkerError } from './worker-loop.ts'
 
 const positive = z.number().int().positive().max(2_147_483_647)
-/** The `auth` request: protocol version, the host's mechanisms and the limits for this connection. */
+const versionSchema = z.object({ major: z.number().int().nonnegative(), minor: z.number().int().nonnegative() })
+
+/**
+ * The `auth` request: the host's protocol, the capabilities it requires of this daemon, its own version for refusal
+ * messages, the accepted mechanisms and the limits for this connection. A field this schema does not
+ * know is dropped rather than refused, so a release that adds one still authenticates against this daemon.
+ */
 const authRequestSchema = z.object({
-  protocol: z.number(),
+  protocol: versionSchema,
+  requires: z.array(z.string().min(1)),
+  host: z.object({ version: z.string().min(1) }),
   mechanisms: z.array(z.string()),
   limits: z.object({
     maxFrameBytes: positive.min(MIN_LIMIT_BYTES), maxMessageBytes: positive.min(MIN_LIMIT_BYTES),
     maxPending: positive, cancelGraceMs: positive, killGraceMs: positive,
-  }).strict().refine(({ maxFrameBytes, maxMessageBytes }) => maxFrameBytes <= maxMessageBytes, {
+  }).refine(({ maxFrameBytes, maxMessageBytes }) => maxFrameBytes <= maxMessageBytes, {
     message: 'maxFrameBytes must not exceed maxMessageBytes', path: ['maxFrameBytes'],
   }),
-}).strict()
+})
+/** The host's `auth` request as this daemon reads it. */
+type AuthRequest = z.infer<typeof authRequestSchema>
+/**
+ * The sandbox policy of one run: absolute paths on the daemon machine, and a mode from the sandbox vocabulary. A field
+ * this schema does not know is a protocol error, so a host's state never travels where the daemon cannot honour it.
+ */
+const policySchema = z.object({
+  mode: z.enum(['read-only', 'workspace-write', 'danger-full-access']),
+  workspaceRoot: z.string().min(1).refine(root => path.isAbsolute(root), { message: 'workspaceRoot must be absolute' }),
+  additionalWritableRoots: z.array(z.string().min(1).refine(root => path.isAbsolute(root), {
+    message: 'additionalWritableRoots must be absolute',
+  })).optional(),
+}).strict().transform(({ mode, workspaceRoot, additionalWritableRoots }): SandboxExecutionPolicy => ({
+  mode, workspaceRoot, ...additionalWritableRoots === undefined ? {} : { additionalWritableRoots },
+}))
 /** A `run` request names its definition by hash and carries the definition until the connection holds it. */
 const runSchema = z.object({
   run: z.number().int().positive(), hash: z.string().regex(/^[0-9a-f]{64}$/),
   definition: z.object({ source: z.string(), methods: z.array(z.string()) }).strict().optional(), args: z.unknown(),
+  sandbox: policySchema.optional(),
 }).strict()
 
 /**
@@ -46,6 +78,56 @@ process.on('uncaughtException', handlers.uncaughtException);
 process.on('unhandledRejection', handlers.unhandledRejection);
 `
 
+const bannerPrefix = '// dsh-environment-daemon '
+
+/**
+ * Read this daemon's own identity. The version comes from the artifact banner this process runs, which is the only
+ * source available to a standalone copy outside any package tree.
+ * @param artifact - path of the artifact the daemon was started from, `process.argv[1]` in a served connection.
+ * @returns the artifact's path, the version its banner states, and this process's Node.js version and platform; the
+ * version is `unknown` when the path states none, as for an unbundled source entry.
+ */
+export function daemonIdentity(artifact: string | undefined): EnvironmentDaemonIdentity {
+  const facts = { node: process.versions.node, platform: process.platform }
+  if (artifact === undefined) return { ...facts, version: 'unknown', path: 'unknown' }
+  return { ...facts, version: bannerVersion(artifact), path: path.resolve(artifact) }
+}
+
+/** Read the package version out of one artifact's first line. */
+function bannerVersion(artifact: string): string {
+  let descriptor: number | undefined
+  try {
+    descriptor = openSync(artifact, 'r')
+    const first = Buffer.alloc(4096)
+    const count = readSync(descriptor, first, 0, first.length, 0)
+    const newline = first.subarray(0, count).indexOf(10)
+    const line = first.subarray(0, newline < 0 ? count : newline).toString('utf8')
+    if (!line.startsWith(bannerPrefix)) return 'unknown'
+    const metadata = JSON.parse(line.slice(bannerPrefix.length)) as { readonly version?: unknown }
+    return typeof metadata.version === 'string' && metadata.version !== '' ? metadata.version : 'unknown'
+  } catch {
+    // An unreadable or unbannered artifact cannot name its release; the refusal still names its path.
+    return 'unknown'
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor)
+  }
+}
+
+/**
+ * Decide whether this daemon serves a host's handshake.
+ * @param request - the host's parsed `auth` request.
+ * @param identity - this daemon's identity.
+ * @returns the refusal, coded `ENVIRONMENT_PROTOCOL_UNSUPPORTED`, or undefined when the connection may proceed.
+ */
+function handshakeRefusal(request: AuthRequest, identity: EnvironmentDaemonIdentity): Error | undefined {
+  const missing = missingCapabilities(request.requires, ENVIRONMENT_CAPABILITIES)
+  if (request.protocol.major === ENVIRONMENT_PROTOCOL_VERSION.major && missing.length === 0) return undefined
+  return Object.assign(new Error(protocolUnsupportedMessage({
+    host: { version: request.host.version, protocol: request.protocol, requires: request.requires },
+    daemon: { ...identity, protocol: ENVIRONMENT_PROTOCOL_VERSION, capabilities: ENVIRONMENT_CAPABILITIES },
+  })), { code: ENVIRONMENT_PROTOCOL_UNSUPPORTED })
+}
+
 /** Streams of one host connection and the authentication its execution endpoint accepts. */
 export interface ConnectionOptions {
   /** Frames from the host. */
@@ -56,15 +138,29 @@ export interface ConnectionOptions {
   readonly mechanisms: readonly EnvironmentAuthMechanism[]
   /** Time the host has to complete `auth` before the connection closes. */
   readonly authTimeoutMs: number
+  /**
+   * The confinement this endpoint can enforce, when the caller knows it better than the endpoint's own probe. Omit to
+   * probe this process's platform; a test pins the verdicts it exercises this way.
+   */
+  readonly sandbox?: EnvironmentSandboxCapability
   /** Closes the connection and aborts its runs when aborted. */
   readonly signal?: AbortSignal
+  /**
+   * What this daemon reports about itself in the `auth` reply and in refusals. Omit to read this process's own artifact
+   * banner and process facts; a test that spawned no artifact names the identity it exercises.
+   */
+  readonly identity?: EnvironmentDaemonIdentity
+  /** Absolute path of the ripgrep executable this connection's runs read as `env.ripgrep`; omit when there is none. */
+  readonly ripgrep?: string
 }
 
-/** Limits the host set with `auth`. */
+/** What the host's `auth` fixed for this connection. */
 interface Session {
   readonly maxMessageBytes: number
   readonly killGraceMs: number
   readonly cancelGraceMs: number
+  /** The confinement this daemon enforces for the connection's runs. */
+  readonly sandbox: EnvironmentSandboxCapability
 }
 
 /** One worker thread of a connection's pool. */
@@ -83,6 +179,8 @@ interface PooledWorker {
  * `exec` process groups have ended.
  */
 export function serveConnection(options: ConnectionOptions): Promise<Error> {
+  // Fixed for the connection: the daemon's identity, and with it the facts every refusal and the `auth` reply name.
+  const identity = options.identity ?? daemonIdentity(process.argv[1])
   let session: Session | undefined
   const processes = new Set<Promise<void>>()
   const definitions = new Map<string, RunDefinition>()
@@ -142,11 +240,14 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
 
   const execute = async (
     { maxMessageBytes, killGraceMs, cancelGraceMs }: Session, run: number,
-    request: Omit<Extract<ToWorker, { type: 'run' }>, 'type' | 'limits'>, signal: AbortSignal,
+    request: Omit<Extract<ToWorker, { type: 'run' }>, 'type' | 'limits' | 'ripgrep'>, signal: AbortSignal,
   ): Promise<unknown> => {
+    const { sandbox } = request
     // Ending the run also ends the processes and origin calls it left running.
     const finished = new AbortController()
     const runSignal = AbortSignal.any([signal, finished.signal])
+    // The run's `exec` calls, each settling once its process group has ended; the run's answer waits for all of them.
+    const runProcesses: Promise<void>[] = []
     const worker = acquire()
     const { thread } = worker
     const outcome = Promise.withResolvers<unknown>()
@@ -159,10 +260,15 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
     const onMessage = (message: FromWorker): void => {
       switch (message.type) {
         case 'exec': {
-          const pending = exec(message.argv, { ...message.options, maxBytes: maxMessageBytes, killGraceMs, signal: runSignal })
-          const settled = pending.then(() => {}, () => {
-            // The worker receives the failure; shutdown only waits for process cleanup.
+          const pending = exec(message.argv, {
+            // Both streams of a result fit one message at two bytes per UTF-16 code unit, beside a margin for the rest.
+            ...message.options, tailBytes: Math.max(0, Math.floor((maxMessageBytes - 4096) / 4)), killGraceMs, signal: runSignal,
+            sandbox,
           })
+          const settled = pending.then(() => {}, () => {
+            // The worker receives the failure; the run's answer and shutdown only wait for process cleanup.
+          })
+          runProcesses.push(settled)
           processes.add(settled)
           void settled.then(() => { processes.delete(settled) })
           answer(message.id, pending)
@@ -193,7 +299,7 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
     thread.on('message', onMessage).on('error', onError).on('exit', onExit)
     signal.addEventListener('abort', cancel, { once: true })
     try {
-      post({ type: 'run', ...request, limits: { maxMessageBytes } })
+      post({ type: 'run', ...request, limits: { maxMessageBytes }, ripgrep: options.ripgrep })
       return await outcome.promise
     } finally {
       signal.removeEventListener('abort', cancel)
@@ -201,6 +307,8 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
       thread.off('message', onMessage).off('error', onError).off('exit', onExit)
       finished.abort(new Error('Execution environment run finished'))
       release(worker)
+      // Answering only once every process the run started has ended makes the answer to a cancellation confirm it.
+      await Promise.all(runProcesses)
     }
   }
 
@@ -208,9 +316,8 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
     if (method === 'auth') {
       if (session !== undefined) throw new Error('Execution environment connection is already authenticated')
       const request = authRequestSchema.parse(params)
-      if (request.protocol !== ENVIRONMENT_PROTOCOL_VERSION) {
-        throw new Error(`Execution environment daemon speaks protocol ${ENVIRONMENT_PROTOCOL_VERSION}; the host speaks ${request.protocol}`)
-      }
+      const refusal = handshakeRefusal(request, identity)
+      if (refusal !== undefined) throw refusal
       const mechanism = options.mechanisms.find(accepted => request.mechanisms.includes(accepted))
       if (mechanism === undefined) {
         throw new Error(`Execution environment daemon accepts ${options.mechanisms.join(', ')}; the host offered ${request.mechanisms.join(', ')}`)
@@ -218,14 +325,28 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
       const { killGraceMs, ...limits } = request.limits
       peer.setLimits(limits)
       clearTimeout(deadline)
-      session = { maxMessageBytes: limits.maxMessageBytes, killGraceMs, cancelGraceMs: limits.cancelGraceMs }
-      return { mechanism }
+      // The probe runs once per connection, at the handshake that first needs its verdict.
+      const capability = options.sandbox ?? daemonCapability()
+      session = {
+        maxMessageBytes: limits.maxMessageBytes, killGraceMs, cancelGraceMs: limits.cancelGraceMs, sandbox: capability,
+      }
+      return {
+        mechanism,
+        protocol: ENVIRONMENT_PROTOCOL_VERSION,
+        capabilities: ENVIRONMENT_CAPABILITIES,
+        platform: identity.platform,
+        cwd: process.cwd(),
+        sandbox: capability,
+        daemon: identity,
+      }
     }
     if (session === undefined) throw new Error('Execution environment connection is not authenticated')
     switch (method) {
       case 'run': {
-        const { run, hash, definition, args } = runSchema.parse(params)
-        return await execute(session, run, { hash, ...admit(hash, definition), args }, signal)
+        const { run, hash, definition, args, sandbox } = runSchema.parse(params)
+        // The run's facts fix its file guard and whether its commands can run wrapped, before its worker exists.
+        const facts = runSandbox(sandbox, session.sandbox, process.cwd())
+        return await execute(session, run, { hash, ...admit(hash, definition), args, sandbox: facts }, signal)
       }
       default: throw new Error(`Unknown execution environment method: ${method}`)
     }
@@ -266,9 +387,12 @@ function reviveError({ name, message, code }: WorkerError): Error {
 interface ExecOptions {
   readonly cwd?: string | undefined
   readonly input?: string | undefined
-  readonly maxBytes: number
+  /** Bytes each output stream keeps; earlier bytes are discarded. */
+  readonly tailBytes: number
   readonly killGraceMs: number
   readonly signal: AbortSignal
+  /** The facts of the run that asked for this command, which decide whether and how it is confined. */
+  readonly sandbox: RunSandbox
 }
 
 /* v8 ignore start -- one branch per platform; each platform's CI lane exercises its own. */
@@ -284,29 +408,86 @@ function signalTree(child: ChildProcess, signal: NodeJS.Signals): void {
 }
 /* v8 ignore stop */
 
-async function exec(argv: readonly string[], { cwd, input, maxBytes, killGraceMs, signal }: ExecOptions): Promise<EnvironmentExecResult> {
-  const [command, ...args] = argv
+/** The last bytes of one output stream, in a ring that grows to its capacity and then overwrites the oldest bytes. */
+class OutputTail {
+  private ring = Buffer.alloc(0)
+  private start = 0
+  private size = 0
+  /** Whether bytes were discarded. */
+  truncated = false
+
+  constructor(private readonly capacity: number) {}
+
+  /**
+   * Keep `chunk`, discarding the oldest bytes beyond the capacity.
+   * @param chunk - the next bytes the stream produced.
+   */
+  push(chunk: Buffer): void {
+    const { capacity } = this
+    if (chunk.length === 0) return
+    if (chunk.length >= capacity) {
+      if (chunk.length > capacity || this.size > 0) this.truncated = true
+      this.ring = Buffer.from(chunk.subarray(chunk.length - capacity))
+      this.start = 0
+      this.size = capacity
+      return
+    }
+    const total = this.size + chunk.length
+    if (total > capacity) this.truncated = true
+    if (this.ring.length < Math.min(total, capacity)) {
+      // Until the ring first fills it holds its bytes from index 0, so growing copies them in order.
+      const grown = Buffer.alloc(Math.min(capacity, Math.max(total, this.ring.length * 2)))
+      this.ring.copy(grown, 0, 0, this.size)
+      this.ring = grown
+    }
+    const { ring } = this
+    const end = (this.start + this.size) % ring.length
+    const first = chunk.copy(ring, end)
+    chunk.copy(ring, 0, first)
+    if (total > capacity) this.start = (this.start + total - capacity) % ring.length
+    this.size = Math.min(total, capacity)
+  }
+
+  /**
+   * The retained bytes as UTF-8, starting at a character boundary when the front was discarded.
+   * @returns the retained text.
+   */
+  text(): string {
+    const { ring, start, size } = this
+    const bytes = start + size <= ring.length
+      ? ring.subarray(start, start + size)
+      : Buffer.concat([ring.subarray(start), ring.subarray(0, start + size - ring.length)])
+    let skip = 0
+    // A discarded front can split a character, which leaves at most three of its continuation bytes.
+    while (this.truncated && skip < 3 && skip < bytes.length && ((bytes[skip] as number) & 0xc0) === 0x80) skip++
+    return bytes.subarray(skip).toString('utf8')
+  }
+}
+
+async function exec(
+  argv: readonly string[], { cwd, input, tailBytes, killGraceMs, signal, sandbox }: ExecOptions,
+): Promise<EnvironmentExecResult> {
+  // A confined run spawns its runner, which spawns the command; the separator keeps a wrapped argv from reading as
+  // runner flags, and the wrap carries the dialect that classifies this mechanism's denials.
+  const confinement = confinedExec(argv, sandbox)
+  const [command, ...args] = confinement?.wrap.argv ?? argv
   if (command === undefined) return Promise.reject(new TypeError('exec requires a command'))
   let escalation: Promise<void> | undefined
   try {
     return await new Promise<EnvironmentExecResult>((resolve, reject) => {
       // An exec started after its run ended rejects instead of leaving an untracked process.
       signal.throwIfAborted()
-      const child = spawn(command, args, { cwd, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'] })
-      const output = { stdout: [] as Buffer[], stderr: [] as Buffer[] }
-      let bytes = 0
+      // Without input, standard input is the null device, as for a local child whose stdin is ignored: a program such
+      // as ripgrep reads a pipe on standard input instead of its working directory.
+      const options = { cwd, detached: process.platform !== 'win32' }
+      const child = input === undefined
+        ? spawn(command, args, { ...options, stdio: ['ignore', 'pipe', 'pipe'] })
+        : spawn(command, args, { ...options, stdio: ['pipe', 'pipe', 'pipe'] })
+      // Both streams are read until the command exits; each keeps its last `tailBytes` bytes.
+      const output = { stdout: new OutputTail(tailBytes), stderr: new OutputTail(tailBytes) }
       let failure: Error | undefined
       for (const stream of ['stdout', 'stderr'] as const) {
-        child[stream].on('data', (chunk: Buffer) => {
-          if (failure !== undefined) return
-          bytes += chunk.length
-          if (bytes > maxBytes) {
-            failure = new Error(`exec output exceeds ${maxBytes} bytes`)
-            signalTree(child, 'SIGKILL')
-            return
-          }
-          output[stream].push(chunk)
-        })
+        child[stream].on('data', (chunk: Buffer) => { output[stream].push(chunk) })
       }
       const abort = (): void => {
         failure ??= asError(signal.reason)
@@ -318,16 +499,31 @@ async function exec(argv: readonly string[], { cwd, input, maxBytes, killGraceMs
         }, killGraceMs))
       }
       signal.addEventListener('abort', abort, { once: true })
-      child.on('error', (error) => { failure ??= error })
+      // Under confinement the runner starts first, so a spawn rejection means the command never ran.
+      child.on('error', (error) => { failure ??= spawnFailure(confinement, error) })
       child.on('close', (exitCode, exitSignal) => {
         signal.removeEventListener('abort', abort)
-        if (failure !== undefined) reject(failure)
-        else resolve({ exitCode, signal: exitSignal, stdout: Buffer.concat(output.stdout).toString('utf8'), stderr: Buffer.concat(output.stderr).toString('utf8') })
+        const stderr = output.stderr.text()
+        // An abort outranks the runner's own failure, which outranks the command's.
+        const settled = failure ?? runnerFailure(confinement, exitCode, stderr)
+        if (settled !== undefined) {
+          reject(settled)
+          return
+        }
+        resolve({
+          exitCode,
+          signal: exitSignal,
+          stdout: output.stdout.text(),
+          stderr,
+          stdoutTruncated: output.stdout.truncated,
+          stderrTruncated: output.stderr.truncated,
+          sandbox: execFacts(confinement, sandbox, exitCode, stderr),
+        })
       })
       // EPIPE from a child that exits without reading stdin is not an exec failure.
       /* v8 ignore next -- depends on the child closing stdin before the write completes. */
-      child.stdin.on('error', () => {})
-      child.stdin.end(input)
+      child.stdin?.on('error', () => {})
+      child.stdin?.end(input)
     })
   } finally {
     await escalation

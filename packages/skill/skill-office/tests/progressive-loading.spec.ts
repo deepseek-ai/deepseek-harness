@@ -7,7 +7,7 @@ import { afterEach, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import LlmRuntime, { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -126,5 +126,8 @@ it.each(['native', 'ptc'] as const)('accepts loaded instructions without a rende
   await send(agent, 'Edit the Office files without visual inspection.')
   const events = agent.session.snapshotEvents()
   expect(JSON.stringify(events)).toContain('# Office tasks')
-  expectNoRenderContext(events)
+  const officeCtx = new Context()
+  contexts.push(officeCtx)
+  await officeCtx.plugin(MemorySessionDataService)
+  await expectNoRenderContext(officeCtx, events)
 })

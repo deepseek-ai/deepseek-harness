@@ -803,8 +803,8 @@ describe('gate graph validation', () => {
     ['1/2', true],
     ['2/2', false],
   ] as const)('runs coverage file shard %s with the exempt heavy suites only on the first shard', (shard, ownsExempt) => {
-    const subject = withEnv('DSH_COVERAGE_SHARD', shard, () => withEnv('DSH_COVERAGE_PARTITIONS', '4', () =>
-      withPnpmEntrypoint(() => gatesForMode('ci-coverage-shard'))))
+    const subject = withPlatform('linux', () => withEnv('DSH_COVERAGE_SHARD', shard, () => withEnv('DSH_COVERAGE_PARTITIONS', '4', () =>
+      withPnpmEntrypoint(() => gatesForMode('ci-coverage-shard')))))
 
     expect(subject.map(item => [item.id, item.needs ?? []])).toEqual([
       ['native-system', []],
@@ -814,6 +814,26 @@ describe('gate graph validation', () => {
     expect(subject[1]).toMatchObject({
       args: ['/private/pnpm.cjs', 'run', 'test:coverage:partitioned'],
       env: { DSH_COVERAGE_EXEMPT_HEAVY: '1' },
+    })
+  })
+
+  it.each([
+    ['1/2', true],
+    ['2/2', false],
+  ] as const)('provisions Electron before the Windows coverage file shard %s', (shard, ownsExempt) => {
+    const subject = withPlatform('win32', () => withEnv('DSH_COVERAGE_SHARD', shard, () => withEnv('DSH_COVERAGE_PARTITIONS', '4', () =>
+      withPnpmEntrypoint(() => gatesForMode('ci-coverage-shard')))))
+
+    expect(subject.map(item => [item.id, item.needs ?? []])).toEqual([
+      ['native-system', []],
+      ['electron-install', []],
+      ['coverage', ['native-system', 'electron-install']],
+      ...ownsExempt ? [['coverage-exempt-heavy', ['native-system']]] : [],
+    ])
+    expect(subject.find(item => item.id === 'electron-install')).toMatchObject({
+      env: { ELECTRON_GET_USE_PROXY: '1' },
+      retries: 2,
+      retryDelayMs: 15000,
     })
   })
 

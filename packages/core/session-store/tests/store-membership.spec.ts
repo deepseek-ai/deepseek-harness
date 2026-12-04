@@ -1,3 +1,5 @@
+import { fixtureLive, fixturePrepared, fixtureRestored, fixtureSession } from './fixtures.ts'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
@@ -8,7 +10,7 @@ import {
 } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import SessionStore, { appendPluginRecord, Session } from '@deepseek-ai/dsh-session-store'
+import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 declare module '@deepseek-ai/dsh-session/types' {
@@ -22,6 +24,7 @@ describe('Session store membership', () => {
 
   beforeEach(async () => {
     ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionStore)
   })
 
@@ -33,7 +36,7 @@ describe('Session store membership', () => {
     { name: 'events', append: (session: SessionInterface) => session.append('turn/start', { turn: 1 }) },
     { name: 'plugin records', append: (session: SessionInterface) => appendPluginRecord(session, 'plugin:test/store-membership', { value: 1 }) },
   ])('keeps independent $name local and adopts their history without replaying notifications', async ({ append }) => {
-    const session = Session.create(brandString<SessionId>('independent'))
+    const session = await fixtureSession(ctx, brandString<SessionId>('independent'))
     const observed: SessionEvent[] = []
     let initialHistory: readonly SessionEvent[] | undefined
     let disposalError: unknown
@@ -73,7 +76,7 @@ describe('Session store membership', () => {
     { name: 'events', append: (session: SessionInterface) => session.append('turn/start', { turn: 1 }) },
     { name: 'plugin records', append: (session: SessionInterface) => appendPluginRecord(session, 'plugin:test/store-membership', { value: 1 }) },
   ])('allows $name only after creation announcement and before removal', async ({ append }) => {
-    const session = ctx.sessions.prepare(brandString<SessionId>('membership'))
+    const session = await fixturePrepared(ctx, brandString<SessionId>('membership'))
     const observed: SessionEvent[] = []
     ctx.on('session/event', (_session, event) => { observed.push(event) })
     const empty = session.snapshotEvents()
@@ -96,7 +99,7 @@ describe('Session store membership', () => {
     expect(observed).toEqual(committed)
 
     await leave()
-    const replacement = ctx.sessions.create(session.id)
+    const replacement = await fixtureLive(ctx, session.id)
     expect(ctx.sessions.get(session.id)).toBe(replacement)
     expect(() => append(session)).toThrow('cannot append outside a SessionStore')
     expect(session.snapshotEvents()).toBe(committed)
@@ -104,8 +107,8 @@ describe('Session store membership', () => {
     expect(observed).toEqual(committed)
   })
 
-  it('keeps writes disabled after a failed announcement', () => {
-    const session = ctx.sessions.prepare(brandString<SessionId>('failed-announcement'))
+  it('keeps writes disabled after a failed announcement', async () => {
+    const session = await fixturePrepared(ctx, brandString<SessionId>('failed-announcement'))
     ctx.effect(() => ctx.sessions.enter(session))
     ctx.on('session/created', () => { throw new Error('creation observer failed') })
     expect(() => { ctx.sessions.announce(session) }).toThrow('creation observer failed')
@@ -115,7 +118,7 @@ describe('Session store membership', () => {
   })
 
   it.each(['events', 'plugin records'] as const)('rejects %s before reading payloads when writes are disabled', async (kind) => {
-    const session = ctx.sessions.prepare(brandString<SessionId>('unread-payload'))
+    const session = await fixturePrepared(ctx, brandString<SessionId>('unread-payload'))
     let reads = 0
     const read = (): number => { reads++; return 1 }
     const append = (): void => {
@@ -136,8 +139,8 @@ describe('Session store membership', () => {
     expect(session.seq).toBe(0)
   })
 
-  it.each(['events', 'plugin records'] as const)('rejects %s when reading the payload detaches the Session', (kind) => {
-    const session = ctx.sessions.prepare(brandString<SessionId>('payload-detach'))
+  it.each(['events', 'plugin records'] as const)('rejects %s when reading the payload detaches the Session', async (kind) => {
+    const session = await fixturePrepared(ctx, brandString<SessionId>('payload-detach'))
     const detach = ctx.sessions.enter(session)
     ctx.effect(() => detach)
     ctx.sessions.announce(session)
@@ -154,8 +157,8 @@ describe('Session store membership', () => {
     expect(observed).toEqual([])
   })
 
-  it.each(['events', 'plugin records'] as const)('rechecks %s after payload evaluation transfers an independent Session to a store', (kind) => {
-    const session = Session.create(brandString<SessionId>('payload-adoption'))
+  it.each(['events', 'plugin records'] as const)('rechecks %s after payload evaluation transfers an independent Session to a store', async (kind) => {
+    const session = await fixtureSession(ctx, brandString<SessionId>('payload-adoption'))
     const read = (): number => {
       ctx.effect(() => ctx.sessions.enter(session))
       return 1
@@ -171,17 +174,17 @@ describe('Session store membership', () => {
     expect(session.seq).toBe(1)
   })
 
-  it('appends to independent constructor, restore, and fork history without publication', () => {
+  it('appends to independent constructor, restore, and fork history without publication', async () => {
     const observed: SessionEvent[] = []
     ctx.on('session/event', (_session, event) => { observed.push(event) })
     const seed: readonly SessionEvent[] = deepFreeze([
       { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } },
     ])
     const id = brandString<SessionId>('history')
-    const created = Session.create(id, seed)
-    const restored = Session.fromRestore(id, seed, created.header, SessionLogOffset(0), 'shared-frozen')
+    const created = await fixtureSession(ctx, id, seed)
+    const restored = fixtureRestored(ctx, id, seed, created.header, SessionLogOffset(0), 'shared-frozen')
     const childId = brandString<SessionId>('child')
-    const forked = Session.create(childId, seed, {
+    const forked = await fixtureSession(ctx, childId, seed, {
       ...created.header, id: childId, parentSession: id, isSeeded: true,
     }, SessionLogOffset(1))
     for (const session of [created, restored, forked]) {
@@ -199,10 +202,10 @@ describe('Session store membership', () => {
     expect(observed).toEqual([])
   })
 
-  it.each(['detached', 'shared-frozen'] as const)('keeps prepared restored history read-only (%s)', (eventState) => {
-    const source = Session.create(brandString<SessionId>('restored'))
+  it.each(['detached', 'shared-frozen'] as const)('keeps prepared restored history read-only (%s)', async (eventState) => {
+    const source = await fixtureSession(ctx, brandString<SessionId>('restored'))
     source.append('turn/start', { turn: 1 })
-    const session = ctx.sessions.prepare(source.id, {
+    const session = await fixturePrepared(ctx, source.id, {
       seed: [...source.snapshotEvents()],
       meta: source.header,
       inheritedEventCount: SessionLogOffset(0),
@@ -215,7 +218,7 @@ describe('Session store membership', () => {
   })
 
   it('revokes writes when the owning fiber releases a session', async () => {
-    const session = ctx.sessions.create(brandString<SessionId>('owned'))
+    const session = await fixtureLive(ctx, brandString<SessionId>('owned'))
     session.append('turn/start', { turn: 1 })
     await ctx.fiber.dispose()
 

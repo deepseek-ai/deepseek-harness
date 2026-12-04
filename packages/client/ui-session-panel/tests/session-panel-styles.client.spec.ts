@@ -3,7 +3,9 @@
  * component suite cannot show that the dock probe is 1px wide exactly from
  * the gutter that holds the docked panel, or that marked rows get one
  * geometry; this reads the declarations and evaluates the docking ones for
- * gutters around that boundary.
+ * gutters around that boundary. The reserve maximum the probe mirrors is read
+ * from ui-conversation's stylesheet as well, so changing either declaration
+ * alone fails.
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -11,6 +13,9 @@ import { describe, expect, it } from 'vitest'
 
 const css = readFileSync(fileURLToPath(new URL('../src/client/SessionPanel.module.css', import.meta.url)), 'utf8')
   .replace(/\/\*[\s\S]*?\*\//g, ' ')
+const conversationRootCss = readFileSync(
+  fileURLToPath(new URL('../../ui-conversation/src/client/skeleton/ConversationRoot.module.css', import.meta.url)), 'utf8',
+).replace(/\/\*[\s\S]*?\*\//g, ' ')
 
 /** The selector as a pattern that accepts any whitespace around its commas. */
 const selectorPattern = (selector: string): string =>
@@ -47,6 +52,22 @@ function rulesWith(selector: string): { at: number; declarations: Record<string,
   return rules
 }
 
+/** One custom-property value exactly as authored, with whitespace normalized around its tokens. */
+function rawDeclaration(block: string, property: string): string {
+  const start = block.indexOf(`${property}:`)
+  if (start < 0 || block.indexOf(`${property}:`, start + 1) >= 0) throw new Error(`expected one \`${property}\` declaration`)
+  let depth = 0
+  let end = start + property.length + 1
+  for (; end < block.length; end++) {
+    const character = block[end]
+    if (character === '(') depth++
+    else if (character === ')') depth--
+    else if (character === ';' && depth === 0) break
+  }
+  if (depth !== 0) throw new Error(`unbalanced \`${property}\` declaration`)
+  return block.slice(start + property.length + 1, end).replace(/\s+/g, ' ').replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').trim()
+}
+
 const px = (value: string | undefined): number => {
   const match = /^(-?\d+(?:\.\d+)?)px$/.exec(value ?? '')
   if (match === null) throw new Error(`not a px length: ${String(value)}`)
@@ -58,8 +79,24 @@ describe('SessionPanel.module.css docking geometry', () => {
   const clear = px(metrics['--panel-clear'])
   const edge = px(metrics['--panel-edge'])
   const minWidth = px(metrics['--panel-min-width'])
-  /** The body's reserve step, evaluated: clamped to 0..1px. */
+  /** The reserve step for a reserve maximum, evaluated: clamped to 0..1px. */
   const reserveRoom = (reserveMax: number): number => Math.min(1, Math.max(0, (reserveMax - clear - edge - minWidth) * 10000000 + 1))
+  /** The largest reserve the Conversation body can make (ui-conversation ConversationRoot.module.css), from its published width. */
+  const bodyReserveMax = (viewportWidth: number, contentWidth: number): number =>
+    viewportWidth - contentWidth - 16 - 16
+  /**
+   * Inline size of the Chat aside layer the probe queries: the frame's content width plus the end inset
+   * its negative end margin reaches across. At rest the inset is the padding the frame leaves out;
+   * during the entrance or exit the frame widens by the padding that is leaving while the magnitude of
+   * that margin shrinks by the same amount.
+   */
+  const asideLayerWidth = (frameWidth: number, endMargin: number): number => frameWidth + endMargin
+  /** CSS `round(nearest, width, 1px)` for a positive width: a halfway fraction goes toward positive infinity, as DOM clientWidth rounds. */
+  const roundedToPixel = (width: number): number => Math.round(width)
+  /** The same maximum recovered on the probe: 100cqw is the aside layer's width, rounded to whole pixels, less the same deductions. */
+  const probeReserveMax = (layerWidth: number, contentWidth: number): number =>
+    roundedToPixel(layerWidth) - contentWidth - 16 - 16
+  const MAIN_PROBE = ":global([data-conversation-content]:not([data-conversation-variant='embedded'])) .dockProbe"
 
   it('derives the docked width and the dock probe from one set of metrics', () => {
     expect([clear, edge, minWidth]).toEqual([40, 8, 300])
@@ -76,17 +113,93 @@ describe('SessionPanel.module.css docking geometry', () => {
     expect(probe['max-width']).toBe('1px')
   })
 
-  it('derives the reserve step on the Conversation body, where the non-inherited maximum is readable', () => {
-    expect(declarationsOf(':global([data-conversation-content])')).toEqual({
-      '--dsh-session-panel-reserve-room': 'clamp(0px,'
-        + ' calc((var(--dsh-chat-end-reserve-max, 0px) - var(--panel-clear) - var(--panel-edge) - var(--panel-min-width)) * 10000000 + 1px),'
-        + ' 1px)',
-    })
-    expect(declarationsOf(":global([data-slot='conversation.chat.flow'])")['--dsh-session-panel-reserve-room']).toBe('initial')
-    // The aside inherits the computed step when it flips; the message rows keep the initial value.
-    expect(css.replace(/\s+/g, ' ')).toContain(
-      "@property --dsh-session-panel-reserve-room { syntax: '<length>'; inherits: true; initial-value: 0px; }",
+  it('mirrors the reserve maximum ui-conversation declares, replacing only its published inputs', () => {
+    const body = new RegExp('(?:^|})\\s*\\.body\\s*\\{([^{}]*)\\}').exec(conversationRootCss)
+    if (body === null) throw new Error('ConversationRoot.module.css has no `.body` rule')
+    const maximum = rawDeclaration(body[1] ?? '', '--dsh-chat-end-reserve-max')
+    expect(maximum.startsWith('calc(') && maximum.endsWith(')')).toBe(true)
+    // The probe repeats the body's own expression, with each input the body keeps to itself replaced by what the aside inherits.
+    const publishedInputs = new Map([
+      ['var(--dsh-conversation-viewport-width)', 'round(nearest, 100cqw, 1px)'],
+      ['var(--dsh-chat-content-width-resolved)', 'var(--dsh-chat-content-width, 0px)'],
+      ['var(--dsh-composer-side-clearance)', 'var(--dsh-composer-side-clearance, 16px)'],
+    ])
+    let inherited = maximum.slice('calc('.length, -1)
+    for (const [published, local] of publishedInputs) {
+      expect(inherited.split(published)).toHaveLength(2)
+      inherited = inherited.replace(published, local)
+    }
+    // What follows the maximum is the panel's own share and the step; its three lengths come from the metrics rule above.
+    const panelShare = Object.keys(metrics).filter(name => name.startsWith('--panel-')).map(name => `var(${name})`)
+    expect(panelShare).toHaveLength(3)
+    expect(declarationsOf(MAIN_PROBE)['--dsh-session-panel-reserve-room']).toBe(
+      `clamp(0px, calc((${inherited} - ${panelShare.join(' - ')}) * 10000000 + 1px), 1px)`,
     )
+    // The probe is the only declaration of the step. Nothing publishes it from the
+    // Conversation body or resets it in the message flow, so flipping it restyles the probe alone.
+    expect(css.match(/--dsh-session-panel-reserve-room:/g)).toHaveLength(1)
+    expect(css).not.toContain('--dsh-chat-end-reserve-max')
+    expect(css.replace(/\s+/g, ' ')).toContain(
+      "@property --dsh-session-panel-reserve-room { syntax: '<length>'; inherits: false; initial-value: 0px; }",
+    )
+  })
+
+  it('keeps the probe step at its registered initial value in an embedded Conversation and outside one', () => {
+    // A wide embedded frame satisfies the bare width comparison, so the gate is the main-occurrence marker alone.
+    expect(probeReserveMax(1200, 720)).toBeGreaterThan(clear + edge + minWidth)
+    // The sole declaration selects the probe only under a body that is not the embedded variant; every other
+    // probe keeps the registered initial 0px, and only the gutter term can then give it room.
+    expect(MAIN_PROBE).toContain(":not([data-conversation-variant='embedded'])")
+    expect(css.replace(/\s+/g, ' ')).toContain("@property --dsh-session-panel-reserve-room { syntax: '<length>'; inherits: false; initial-value: 0px; }")
+    const embeddedProbeWidth = (gutter: number): number => Math.min(1, Math.max(0, gutter - clear - edge - minWidth + 1, 0))
+    expect([embeddedProbeWidth(0), embeddedProbeWidth(347), embeddedProbeWidth(348), embeddedProbeWidth(1200)]).toEqual([0, 0, 1, 1])
+  })
+
+  it('matches the body\'s reserve maximum across the threshold, at fractional widths, and under an inset', () => {
+    // Boundary: 380px of slack between the viewport and the column is the first that covers the 348px gutter plus
+    // the body's 32px of composer overhead. Below it both derivations stay at 0; from it on both give 1px.
+    const slack = (spare: number): [number, number] =>
+      [reserveRoom(bodyReserveMax(1000 + spare, 1000)), reserveRoom(probeReserveMax(asideLayerWidth(1000, 0), 1000) + spare)]
+    expect([379, 380, 381].map(slack)).toEqual([[0, 0], [1, 1], [1, 1]])
+    // Halfway fractions round up as DOM clientWidth does: an unrounded clientWidth of 1259.5px is published as
+    // 1260px and leaves exactly the 348px that covers the gutter. Without the rounding the step would miss by half a pixel.
+    expect([1259.49, 1259.5, 1259.51].map(roundedToPixel)).toEqual([1259, 1260, 1260])
+    expect(reserveRoom(probeReserveMax(1259.5, 880))).toBe(1)
+    expect(reserveRoom(1259.5 - 880 - 16 - 16)).toBe(0)
+    // At rest the unrounded clientWidth is the frame's content width plus the inset the negative margin reaches
+    // across, and the body publishes the value rounded to a whole pixel.
+    for (const contentWidth of [680, 720, 880]) {
+      for (const inset of [0, 24, 348, 696]) {
+        for (let whole = contentWidth + 370; whole <= contentWidth + 390; whole++) {
+          for (const fraction of [0, 0.25, 0.49, 0.5, 0.51, 0.75]) {
+            const unrounded = whole + fraction
+            const layer = asideLayerWidth(unrounded - inset, inset)
+            expect(layer).toBeCloseTo(unrounded, 9)
+            const onProbe = reserveRoom(probeReserveMax(layer, contentWidth))
+            expect(onProbe).toBe(reserveRoom(bodyReserveMax(roundedToPixel(unrounded), contentWidth)))
+          }
+        }
+      }
+    }
+  })
+
+  it('reads one reserve step throughout the entrance and exit, when the frame widens while the negative end margin shrinks', () => {
+    // The fixed-column product geometry: a 1121px scrollport, a 720px column, and 295px of padding while the body makes room.
+    const viewport = 1121
+    const contentWidth = 720
+    const restingInset = 295
+    expect(asideLayerWidth(viewport - restingInset, restingInset)).toBe(viewport)
+    // Padding on the scrollport and the margin on the layer share duration and curve; these are samples of the
+    // padding on its way out (exit) or back in (entrance), with the frame and the margin magnitude moving together.
+    for (const padding of [295, 286.642, 251.074, 176.764, 104.401, 58.998, 31.189, 14.339, 4.914, 0]) {
+      const layer = asideLayerWidth(viewport - padding, padding)
+      expect(layer).toBeCloseTo(viewport, 9)
+      expect(reserveRoom(probeReserveMax(layer, contentWidth))).toBe(1)
+    }
+    // The frame alone narrows past the threshold well before the motion ends; the layer does not.
+    expect(reserveRoom(probeReserveMax(viewport - 58.998, contentWidth))).toBe(0)
+    // Where the body's largest reserve cannot cover the gutter, the step stays at 0.
+    expect(reserveRoom(probeReserveMax(asideLayerWidth(1121, 0), 880))).toBe(0)
   })
 
   it('makes the probe 1px wide exactly from the gutter that holds the panel at its minimum width', () => {
@@ -114,8 +227,24 @@ describe('SessionPanel.module.css docking geometry', () => {
   })
 
   it('asks the Conversation body for exactly the gutter that docks the panel while the probe carries the mark', () => {
+    // One subject-compound :has() matches the body that contains the probe and sets the request there; the body
+    // derives the end inset from it (ui-conversation's end reserve).
     const request = declarationsOf(':global([data-conversation-content]):has(.dockProbe[data-session-panel-reserve])')
     expect(request).toEqual({ '--dsh-chat-end-reserve': 'calc(var(--panel-clear) + var(--panel-edge) + var(--panel-min-width))' })
+    expect(css.match(/--dsh-chat-end-reserve:/g)).toHaveLength(1)
+  })
+
+  it('reads the published composer and viewport heights in the panel box only, resetting them below it', () => {
+    expect(declarationsOf('.panel')['max-height'])
+      .toBe('calc(var(--dsh-conversation-viewport-height, 100dvh) - var(--dsh-composer-height, 152px) - 24px)')
+    // The lengths the Conversation publishes for live layout, reset below the box that reads them.
+    expect(declarationsOf('.panel > .section')).toEqual({
+      '--dsh-composer-height': 'initial',
+      '--dsh-conversation-viewport-height': 'initial',
+      '--dsh-chat-end-inset': 'initial',
+    })
+    // Sections are the panel's only children, and no other rule in this sheet reads either measurement.
+    expect(css.match(/var\(--dsh-(?:composer-height|conversation-viewport-height)/g)).toHaveLength(2)
   })
 
   it('keeps the probe out of sight, out of the layout flow, and away from the pointer', () => {
@@ -152,7 +281,7 @@ describe('SessionPanel.module.css section reordering', () => {
     expect(hover).toMatch(/\.head:hover:has\(> \.grip\) > \.actions \{\s*visibility: var\(--section-trailing-visibility\);/)
   })
 
-  it('plays the entrance and the exit only on a panel that carries the mark, and moves the transcript over the same time and curve', () => {
+  it('plays the entrance and the exit only on a panel that carries the mark', () => {
     const motion = '160ms cubic-bezier(0.4, 0, 0.2, 1)'
     expect(declarationsOf('.panel')['animation']).toBeUndefined()
     expect(declarationsOf(".panel[data-session-panel-motion='enter']")).toEqual({ animation: `dsh-session-panel-enter ${motion}` })
@@ -160,8 +289,10 @@ describe('SessionPanel.module.css section reordering', () => {
     expect(declarationsOf(".panel[data-session-panel-motion='exit']")).toEqual({
       'animation': `dsh-session-panel-exit ${motion} forwards`, 'pointer-events': 'none',
     })
-    expect(declarationsOf(':global([data-conversation-content]):has(.dockProbe[data-session-panel-moving])'))
-      .toEqual({ '--dsh-chat-end-reserve-transition': motion })
+    // The moving mark stays the only signal; the scrollport and the aside layer watch the probe in their own
+    // stylesheets, so this one publishes nothing on the Conversation body while the panel moves.
+    expect(css).not.toContain('data-session-panel-moving')
+    expect(css).not.toContain('--dsh-chat-end-reserve-transition')
     // The two keyframes mirror each other: transparent at the scrollport's end edge, the panel's own edge inset away,
     // so the slide never puts the panel past that edge.
     const frames = (name: string): string => (new RegExp(`@keyframes ${name} \\{([\\s\\S]*?)\\n\\}`).exec(css)?.[1] ?? '').replace(/\s+/g, ' ').trim()

@@ -51,7 +51,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     webCtx.on('webserver/request', async (request, response, next) => {
       const facts: ConnectionTrustRequest = request
       if (facts.socket?.destroyed || response.destroyed || facts.signal?.aborted) return
-      if (!active) { await next(); return }
       const url = new URL(request.url ?? '/', 'http://dsh.invalid')
       if (url.pathname !== '/' || !url.searchParams.has('token')) {
         await next()

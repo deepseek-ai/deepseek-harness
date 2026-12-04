@@ -6,7 +6,7 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type {} from '@deepseek-ai/dsh-client-resources/client'
 import type { RemoteConnectionContentProps } from './slots.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
-import type { PairingDecision, PairingRequestId } from '../types.ts'
+import type { PairingDecision, PairingRequestId, PendingPairingRequest } from '../types.ts'
 import type { ApprovalState } from './pairing-approval.ts'
 import type {} from './pairing-resource.ts'
 import css from './PairingRequests.module.css'
@@ -22,6 +22,37 @@ export interface PairingInjected {
 }
 
 type Face = InjectFace<PairingInjected> & PropsLocale<'remoteConnection'>
+
+/**
+ * Render one pending request with its allow and deny decisions bound to that request.
+ * @param props - the request, the decision state, the owner action, and localized copy.
+ * @returns the request row.
+ */
+function PairingRequestRow({ request, busy, decide, t }: {
+  readonly request: PendingPairingRequest
+  readonly busy: boolean
+  readonly decide: PairingInjected['decide']
+  readonly t: Face['t']
+}) {
+  const allow = useCallback((): void => { void decide(request.id, 'allow') }, [decide, request.id])
+  const deny = useCallback((): void => { void decide(request.id, 'deny') }, [decide, request.id])
+  return <div className={css.request}>
+    <div className={css.details}>
+      <div className={css.identity}>
+        <span className={css.label}>{t('pairing.code')}</span>
+        <code className={css.code}>{request.code.slice(0, 4)} {request.code.slice(4)}</code>
+      </div>
+      <p className={css.sourceIp}>
+        <span>{t('pairing.sourceIp')}</span>
+        <span>{request.sourceIp ?? t('pairing.sourceIpUnknown')}</span>
+      </p>
+    </div>
+    <div className={`${card.cardActions} ${css.actions}`}>
+      <Button variant="primary" size="sm" disabled={busy} onClick={allow}>{t('pairing.approve')}</Button>
+      <Button variant="outline" size="sm" disabled={busy} onClick={deny}>{t('pairing.deny')}</Button>
+    </div>
+  </div>
+}
 
 /**
  * Render pending request codes and connection source IP addresses within Remote connection settings.
@@ -50,24 +81,9 @@ export function PairingRequests({ useResource, useApproval, decide, t }: Pick<Re
       <p className={css.error} role="alert">{t('pairing.readFailed')}</p>
       <Button variant="outline" size="sm" onClick={retryRequests}>{t('pairing.retry')}</Button>
     </div>}
-    {pendingRequests?.map(request => <div className={css.request} key={request.id}>
-      <div className={css.details}>
-        <div className={css.identity}>
-          <span className={css.label}>{t('pairing.code')}</span>
-          <code className={css.code}>{request.code.slice(0, 4)} {request.code.slice(4)}</code>
-        </div>
-        <p className={css.sourceIp}>
-          <span>{t('pairing.sourceIp')}</span>
-          <span>{request.sourceIp ?? t('pairing.sourceIpUnknown')}</span>
-        </p>
-      </div>
-      <div className={`${card.cardActions} ${css.actions}`}>
-        <Button variant="primary" size="sm" disabled={busy}
-          onClick={() => { void decide(request.id, 'allow') }}>{t('pairing.approve')}</Button>
-        <Button variant="outline" size="sm" disabled={busy}
-          onClick={() => { void decide(request.id, 'deny') }}>{t('pairing.deny')}</Button>
-      </div>
-    </div>)}
+    {pendingRequests?.map(request => (
+      <PairingRequestRow key={request.id} request={request} busy={busy} decide={decide} t={t} />
+    ))}
   </section>
 }
 

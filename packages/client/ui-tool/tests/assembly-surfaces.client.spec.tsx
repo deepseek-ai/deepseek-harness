@@ -87,9 +87,7 @@ async function bench(nodes: ToolResultNode[]) {
   const runtime = await SlotTestRuntime.create()
   runtime.ctx.provide('fileDrag', { actions: { prepare: async () => ({ start: () => true, release: () => {} }), reportFailure: () => {} }, read: () => undefined } satisfies import('@deepseek-ai/cordis').Context['fileDrag'])
   runtime.remote.provideNamespaces({
-    session: {
-      openWorkspacePath: vi.fn(async () => ({ ok: true, value: { opened: true } })),
-    },
+    session: {},
   })
   runtime.ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
   runtime.ctx.provide('connection', { state: createSnapshotStore('connected') } as never)
@@ -192,10 +190,9 @@ describe('terminal card assembly', () => {
     const view = runtime.renderRoot()
 
     // Keyed BashRow: collapsed by default, the whole summary row is the toggle.
-    const keyedRow = view.container.querySelector('[data-sample="bash"]')
-    const keyed = keyedRow?.parentElement
+    const keyed = view.container.querySelector('[data-sample="bash"]')
     expect(keyed?.querySelector('[data-terminal]')).toBeNull()
-    fireEvent.click(keyedRow!)
+    fireEvent.click(keyed!.querySelector('[data-expandable]')!)
     await waitFor(() => {
       expect(keyed!.querySelector('[data-terminal]')).not.toBeNull()
     })

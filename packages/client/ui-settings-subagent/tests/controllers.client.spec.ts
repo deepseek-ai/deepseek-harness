@@ -58,7 +58,7 @@ function modelsApi(options: {
       ? { ok: true as const, value: { groups: options.groups ?? [], failures: options.failures ?? [] } }
       : { ok: false as const, error: new RemoteError('gateway/internal', options.error, {}) }),
   }))
-  return { ctx: ctxWith({ session: { modelCatalog: models } }), models }
+  return { ctx: ctxWith({ models: { catalog: models } }), models }
 }
 
 function deferred<T>() {
@@ -400,7 +400,7 @@ describe('SubagentModelSelectionCardController', () => {
       })
       .mockImplementationOnce(() => refreshed.promise)
     const controller = new SubagentModelSelectionCardController(
-      host.scope, ctxWith({ session: { modelCatalog: models } }),
+      host.scope, ctxWith({ models: { catalog: models } }),
     )
     const face = controller.inject()
     const state = () => face.hooks.subagentModelSelectionCard.getSnapshot()
@@ -479,7 +479,7 @@ describe('SubagentModelSelectionCardController', () => {
         },
       })
     const controller = new SubagentModelSelectionCardController(
-      host.scope, ctxWith({ session: { modelCatalog: models } }),
+      host.scope, ctxWith({ models: { catalog: models } }),
     )
     const state = () => controller.inject().hooks.subagentModelSelectionCard.getSnapshot()
     await vi.waitFor(() => { expect(state().candidates[0]?.provider).toBe('alpha') })
@@ -535,7 +535,7 @@ describe('SubagentModelSelectionCardController', () => {
 
     const pending = deferred<never>()
     const models = vi.fn(() => pending.promise)
-    const controller = new SubagentModelSelectionCardController(host.scope, ctxWith({ session: { modelCatalog: models } }))
+    const controller = new SubagentModelSelectionCardController(host.scope, ctxWith({ models: { catalog: models } }))
     const face = controller.inject()
     face.toggleEnabled()
     face.retryCatalog()
@@ -547,7 +547,7 @@ describe('SubagentModelSelectionCardController', () => {
     const pendingResolve = deferred<never>()
     const resolving = new SubagentModelSelectionCardController(
       host.scope,
-      ctxWith({ session: { modelCatalog: () => pendingResolve.promise } }),
+      ctxWith({ models: { catalog: () => pendingResolve.promise } }),
     )
     const resolvingFace = resolving.inject()
     resolvingFace.toggleEnabled()

@@ -10,8 +10,10 @@ import {
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type ReasoningEffortId, type UserMessage } from '@deepseek-ai/dsh-llm'
 import { type SessionId, SessionLogOffset, SessionSeq, type EpochHeader } from '@deepseek-ai/dsh-session'
-import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { AgentModel, modelSelectionProjectionDefinition } from '../src/model-selection.ts'
 
 const INITIAL = { provider: 'alpha', model: 'a0' }
@@ -25,9 +27,10 @@ async function harness(options: AgentOptions = INITIAL) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   const projection = await ctx.sessionProjections.register(modelSelectionProjectionDefinition)
-  const session = ctx.sessions.create(brandString<SessionId>('model-selection'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('model-selection') })
   const model = new AgentModel(() => projection.stateOf(session), session, options)
   const unused = (): never => { throw new Error('model-selection fixture does not drive the Agent') }
   const agent: Agent = {
@@ -105,7 +108,10 @@ describe('Session model selection', () => {
       h.header(config)
       expect(h.state()?.pending).toEqual(selected)
     }
-    const restored = Session.create(brandString<SessionId>('restored'), h.session.snapshotEvents())
+    const restoredCtx = new Context()
+    onTestFinished(() => restoredCtx.fiber.dispose())
+    await restoredCtx.plugin(MemorySessionDataService)
+    const restored = await createUnpublishedSession(restoredCtx, { id: brandString<SessionId>('restored'), seed: h.session.snapshotEvents() })
     const projection = await h.ctx.sessionProjections.register(modelSelectionProjectionDefinition)
     const restoredModel = new AgentModel(() => projection.stateOf(restored), restored, {})
     expect(restoredModel.current()).toEqual(selected)
@@ -155,7 +161,8 @@ describe('Session model selection', () => {
     const inheritedSelection = { provider: 'parent', model: 'pending', reasoningEffort: brandString<ReasoningEffortId>('high') }
     h.record(inheritedSelection)
     const seed = h.session.snapshotEvents()
-    const child = h.ctx.sessions.create(brandString<SessionId>('model-child'), {
+    const child = await createLiveSession(h.ctx, {
+      id: brandString<SessionId>('model-child'),
       seed,
       inheritedEventCount: SessionLogOffset(seed.length),
       meta: { isSeeded: true, ...(subagent ? { origin: 'subagent' as const } : {}) },
@@ -181,7 +188,8 @@ describe('Session model selection', () => {
     const inheritedSelection = { provider: 'parent', model: 'pending' }
     h.record(inheritedSelection)
     const seed = h.session.snapshotEvents()
-    const child = h.ctx.sessions.create(brandString<SessionId>('checkpoint-child'), {
+    const child = await createLiveSession(h.ctx, {
+      id: brandString<SessionId>('checkpoint-child'),
       seed,
       inheritedEventCount: SessionLogOffset(seed.length),
       meta: { isSeeded: true, origin: 'subagent' },

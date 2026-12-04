@@ -300,7 +300,6 @@ export class SessionCommandController {
       const child = await source.data.fork(childId, {
         at: boundary,
         meta: {
-          ...(source.header.cwd === undefined ? {} : { cwd: source.header.cwd }),
           // A side conversation records its source so the source can list its side conversations.
           ...(request.origin === 'side' ? { origin: request.origin, parentSession: request.sessionId } : {}),
           ...(composition.agentPreset === undefined

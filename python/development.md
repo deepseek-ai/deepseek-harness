@@ -15,6 +15,8 @@ pnpm exec tsx scripts/build-exe-for-python-sdk.ts
 
 Use `--skip-build` when the required `lib/` artifacts already exist, or `--targets=node24-linux-x64,node24-linux-arm64,node24-macos-arm64,node24-macos-x64,node24-win-x64` to select platforms. Build each target on its native architecture. Products land in `dist-exe/` and the script syncs the selected carriers into `python/sdk-runtime/`. Windows emits `.exe` and `-rg.exe`; macOS also syncs the matching spawn helper required by `node-pty`.
 
+Pass `--serial-build` to run one workspace build check or compilation at a time. CI uses it for full Linux builds to limit peak memory.
+
 ## Validate the SDK
 
 Keep the virtual environment outside `python/`, install the test group, and run the Python suite:
@@ -95,12 +97,16 @@ pip install \
   "dist-python/deepseek_harness_runtime_bin-$version-py3-none-macosx_14_0_arm64.whl"
 ```
 
-The runtime distribution is wheel-only. The release pipeline publishes five platform wheels with the pure SDK wheel: Linux x64, Linux arm64, macOS 14 or newer on arm64 and x64, and Windows x64 (`win_amd64`). A `python-v<repository-version>` tag is accepted only when it matches the repository version; prerelease repository versions such as `0.0.1-rc.1` use their normalized PEP 440 spelling, such as `0.0.1rc1`, inside wheel filenames and metadata.
+The runtime distribution is wheel-only. The release pipeline publishes five platform wheels with the pure SDK wheel: Linux x64, Linux arm64, macOS 14 or newer on arm64 and x64, and Windows x64 (`win_amd64`). Prerelease repository versions such as `0.0.1-rc.1` use their normalized PEP 440 spelling, such as `0.0.1rc1`, inside wheel filenames and metadata.
 
 ## Validate a release candidate
 
-Manually run the GitHub `Release (Python)` workflow with `publish=false` to build all six wheels, install the Linux release set on Python 3.10 and 3.14, check exact filenames and metadata, enforce PyPI's default per-file size limit, and retain one aggregate artifact with SHA-256 hashes. The run has no registry credentials; a dry run cannot enter either publication job.
+Manually run the GitHub `Release (Python)` workflow with `publish=false` to build all six wheels, install the Linux release set on Python 3.10 and 3.14, check exact filenames and metadata, enforce the [per-project PyPI file limits](../scripts/build-python-release.py), and retain one aggregate artifact with SHA-256 hashes. The run has no registry credentials; a dry run cannot enter either publication job.
 
 Public publication runs from the private automation repository. Package metadata points to the separate read-only public source mirror, which does not run release Actions. The private repository defines the repository variable `PYPI_PUBLISHER_REPOSITORY` as its own `owner/name` and keeps `PUBLIC_PYPI_RELEASE_ENABLED=false` except during an intentional release.
 
-Separate runtime and SDK jobs let an SDK upload failure resume without resending immutable runtime files. They accept `publish=true` only when the workflow runs from the configured publisher repository at the matching `python-v*` tag and the protected `pypi-runtime` and `pypi` environments approve the runtime and SDK jobs, respectively. PyPI Trusted Publishing still supplies short-lived OIDC credentials, but public attestations are disabled because they would disclose the private publisher identity.
+Run [Release publish (dsh)](../.github/workflows/release-publish.yml) from a `dsh-v<repository-version>` tag to release npm. Both `publish-python` and `deploy-docs` default to false. Select either or both to start independent runs from the same tag. The dispatch jobs link to the separate runs in their summaries. To publish a skipped item later, run [Release (Python)](../.github/workflows/python-release.yml) with `publish=true` or [Deploy documentation](../.github/workflows/docs-pages.yml) directly from the same tag.
+
+Separate runtime and SDK jobs let an SDK upload failure resume without resending immutable runtime files. Public PyPI publication requires the configured publisher repository, a `dsh-v*` tag matching the root version, and approval from the `pypi-runtime` and `pypi` environments, respectively. Both environments must allow `dsh-v*` tags. PyPI Trusted Publishing supplies short-lived OIDC credentials. Public attestations would disclose the private publisher identity, so the workflow disables them.
+
+The [private GitLab registry pipeline](../.gitlab-ci.yml) uses a matching `python-v<repository-version>` tag.

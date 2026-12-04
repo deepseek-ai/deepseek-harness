@@ -19,6 +19,7 @@ import type { ForgeLensDescription } from '../changes-service.ts'
 import { ChangesView, type ChangesTabInjected, type ChangesViewTab } from '../ChangesTab.tsx'
 import { useHostStream, type StreamRead } from './host-stream.ts'
 import type { NS } from '../locales.ts'
+import { useMinuteClock } from '../minute-clock.ts'
 import { ReviewChat, useReviewConversation, type ReviewChatFace } from './ReviewChat.tsx'
 import { ReviewDetail, type ReviewSummaryFace } from './ReviewDetail.tsx'
 import { ReviewList } from './ReviewList.tsx'
@@ -36,9 +37,10 @@ import css from './ReviewPage.module.css'
 
 /**
  * What the changes view of the review page reads and does, each naming the change request by URL; the page quotes
- * comments and threads into its own conversation.
+ * comments and threads into its own conversation, and its summary shows the status the view's header would open.
  */
-export type ReviewChangesFace = Omit<ChangesTabInjected, 'keyedHooks' | 'hooks' | 'reconnect' | 'addReviewToInput' | 'addThreadToInput'>
+export type ReviewChangesFace = Omit<ChangesTabInjected,
+  'keyedHooks' | 'hooks' | 'reconnect' | 'addReviewToInput' | 'addThreadToInput' | 'changeActions'>
 
 /** The quote copy of the review page, which quotes into the change request's conversation. */
 const CHAT_QUOTE_COPY: QuoteCopy = { add: 'reviewPage.addToChat', added: 'reviewPage.addedToChat', failed: 'reviewPage.addToChatFailed' }
@@ -91,21 +93,11 @@ const NO_BINDING = (): (() => void) => () => {}
 /* v8 ignore next -- the changes view renders plugin slots only for a target, and the review page passes none */
 const NO_SLOT = (): null => null
 
-/** Refreshes relative times once a minute. */
-function useMinuteClock(): number {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => { setNow(Date.now()) }, 60_000)
-    return () => { clearInterval(timer) }
-  }, [])
-  return now
-}
-
 /** The changes view of one change request, kept while its URL stays shown. */
 function ReviewChanges({ frame, visible, changes, useStore, actions, t }: {
   readonly frame: ForgeReviewChangeRequest
   readonly visible: boolean
-  readonly changes: Omit<ChangesTabInjected, 'keyedHooks' | 'hooks' | 'reconnect'>
+  readonly changes: Omit<ChangesTabInjected, 'keyedHooks' | 'hooks' | 'reconnect' | 'changeActions'>
   readonly useStore: ReviewPageProps['useStore']
   readonly actions: ReviewPageProps['actions']
   readonly t: ReviewPageProps['t']

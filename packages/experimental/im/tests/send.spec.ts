@@ -15,8 +15,9 @@ import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import {
   ImChatKey, ImMessageKey, ImSourceId, splitKey, type ImBinding, type ImConfig, type ImMessage, type ImSessionRecord,
+  type ImSourceConfig,
 } from '../src/api.ts'
-import { Config } from '../src/config.ts'
+import { Config, SourceConfig } from '../src/config.ts'
 import { ImError } from '../src/error.ts'
 import { grantChain, ImSender, operationId, type StoredReceipt } from '../src/send.ts'
 import { ImStore, type ImMessageDraft } from '../src/store.ts'
@@ -108,6 +109,8 @@ interface Harness {
   sender: ImSender
   sessions: FakeSessions
   pool: MemoryMediaPool
+  /** The admission rules the sender re-verifies a chat against, by id; tests withdraw or narrow them in place. */
+  rules: Map<string, ImSourceConfig>
 }
 
 /** A FakeAdapter plus a stub bot, a real store over an in-memory domain and a sender over both. */
@@ -129,15 +132,7 @@ async function boot(
   ctx.provide('storageDomain', facility)
   const stub = new StubBot(ctx)
   ctx.bots.push(stub)
-  const config = Config({
-    sources: [
-      { id: 'team', bot: 'fake:bot', writable: true, store: 'all' },
-      { id: 'stub-team', bot: 'stub:bot', writable: true, store: 'all' },
-      { id: 'qq-team', bot: 'qq:404', writable: true, store: 'all' },
-    ],
-    retryIntervalMs: 60_000,
-    ...options.config,
-  })
+  const config = Config({ retryIntervalMs: 60_000, ...options.config })
   const store = new ImStore(ctx, config)
   await store.start()
   await store.touchChat({ key: CHAT, bot: 'fake:bot', ref: { id: 'chat', type: 'group' }, source: ImSourceId('team') })
@@ -145,11 +140,17 @@ async function boot(
     key: STUB_CHAT, bot: 'stub:bot', ref: { id: 'chat', type: 'group' }, source: ImSourceId('stub-team'),
   })
   const sessions = new FakeSessions()
+  const rules = new Map([
+    { id: 'team', bot: 'fake:bot', writable: true },
+    { id: 'stub-team', bot: 'stub:bot', writable: true },
+    { id: 'qq-team', bot: 'qq:404', writable: true },
+  ].map(rule => [rule.id, SourceConfig(rule)]))
   const sender = new ImSender(ctx, config, {
-    store, sessions, ...options.announced === undefined ? {} : { announced: options.announced },
+    store, sessions, source: id => rules.get(id),
+    ...options.announced === undefined ? {} : { announced: options.announced },
   })
   await sender.start()
-  return { ctx, bot, stub, store, sender, sessions, pool }
+  return { ctx, bot, stub, store, sender, sessions, pool, rules }
 }
 
 /** The receipts table as it sits on the (shared) medium — every boot of one pool sees it. */
@@ -904,18 +905,16 @@ describe('ImSender referrers', () => {
   })
 
   it('refuses to publish into a previously admitted chat after its source rule is removed or narrowed', async () => {
-    const { bot, sender, sessions } = await boot()
+    const { bot, sender, sessions, rules } = await boot()
     const session = sessions.add('s-revoked', [{ chat: CHAT, writable: true }])
     await expect(sender.send(CHAT, h.text('still admitted'), { session: session.sessionId })).resolves.toMatchObject({ status: 'confirmed' })
 
     // Narrow the source rule so CHAT is no longer admitted, then remove the source entirely.
-    sender.config.sources = Config({
-      sources: [{ id: 'team', bot: 'fake:bot', chats: ['other'], writable: true, store: 'all' }],
-    }).sources
+    rules.set('team', SourceConfig({ id: 'team', bot: 'fake:bot', chats: ['other'], writable: true }))
     await expect(sender.send(CHAT, h.text('narrowed out'), { session: session.sessionId }))
       .rejects.toMatchObject({ code: 'access' })
 
-    sender.config.sources = []
+    rules.delete('team')
     await expect(sender.send(CHAT, h.text('source gone'), { session: session.sessionId }))
       .rejects.toMatchObject({ code: 'access' })
     expect(bot.operations).toHaveLength(1)

@@ -1,6 +1,8 @@
 /** Required browser budgets for restyles and script-nested layout while dragging the right Sidebar beside a long history. */
 import { chromium, type Browser, type Page } from 'playwright'
-import { expect, it } from 'vitest'
+import { expect, it, onTestFinished } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { launchWebScaffold, seedSession, watchConsole, webSnapshotMode } from '../../apps/web/tests/scaffold.ts'
 import { newEnglishPage } from '../../apps/web/tests/support.ts'
 import { HISTORY_TURNS, SESSION_ID, syntheticHistory } from './synthetic-history.ts'
@@ -317,13 +319,16 @@ it('counts each layout enclosed by script on the same thread once, including fra
 
 it(`bounds restyles and script-nested layouts while the right Sidebar is dragged beside ${String(HISTORY_TURNS)} turns`, async () => {
   if (webSnapshotMode() !== 'replay') throw new Error('browser benchmarks require keyless replay mode')
+  const historyCtx = new Context()
+  onTestFinished(() => historyCtx.fiber.dispose())
+  await historyCtx.plugin(MemorySessionDataService)
   const samples: Record<'widen' | 'narrow', DragSample[]> = { widen: [], narrow: [] }
   for (let sample = 0; sample < SAMPLES; sample++) {
     const failures: unknown[] = []
     // The scaffold owns a private home, persistence root, and loopback listener for this sample.
     const scaffold = await launchWebScaffold()
     try {
-      await seedSession(scaffold, syntheticHistory(), SESSION_ID)
+      await seedSession(scaffold, await syntheticHistory(historyCtx), SESSION_ID)
       const browser = await chromium.launch({ headless: true })
       try {
         if (sample === 0) await measureFixedColumn(browser, scaffold.authenticatedUrl)

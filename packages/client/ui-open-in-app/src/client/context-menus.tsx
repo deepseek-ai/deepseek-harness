@@ -1,6 +1,6 @@
 /** Native path and URL menu contributions, independent of their trigger components. */
 import { useState } from 'react'
-import { IconRightUpOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconRightUpOutlineRegular, writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ContextMenuTargetMap, MenuAction } from '@deepseek-ai/dsh-client-ui-context-menu/client'
@@ -9,7 +9,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-files/remote'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-browser/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { SessionWorkspacePathApplication } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { NativeFileApplication } from '@deepseek-ai/dsh-api-remotes/client'
 import type { OpenInAppController } from './controller.ts'
 import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { fileAddressFor, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
@@ -17,7 +17,7 @@ import type { OpenInAppPathController } from './open-path.ts'
 import type { OpenInAppKey } from './locales.ts'
 import type { OpenInAppToastSource } from './open-toast.tsx'
 
-type Applications = readonly SessionWorkspacePathApplication[]
+type Applications = readonly NativeFileApplication[]
 /** A file menu's verified Host path and the association answer its resolution showed. */
 interface Verification { readonly absolutePath: string; readonly shown: Applications | undefined }
 
@@ -61,6 +61,10 @@ export function registerContextMenus(
   const open = async (path: string, action: 'open' | 'reveal', application?: string): Promise<void> => {
     report(await paths.openPath(path, action, application))
   }
+  const copy = async (text: string): Promise<void> => {
+    const copied = await writeClipboard(text)
+    ctx.contextMenus.notify(t(copied ? 'menu.copied' : 'menu.copyFailed'), copied)
+  }
   const resolvePath = async (sessionId: SessionId, path: string, signal: AbortSignal): Promise<string | undefined> => {
     try {
       const result = await ctx.remote.workspaceFiles.stat(sessionId, path, signal)
@@ -96,10 +100,7 @@ export function registerContextMenus(
       return [
         { id: 'reveal', icon: { key: 'open-in-app.reveal' }, label: fileManager(), disabled: paths.desktop.getSnapshot() !== true,
           run: () => open(absolutePath, 'reveal') },
-        { id: 'copyPath', icon: { key: 'open-in-app.copy' }, label: t('menu.copyDirectoryPath'), failureLabel: t('menu.copyFailed'), run: async () => {
-          await navigator.clipboard.writeText(absolutePath)
-          ctx.contextMenus.notify(t('menu.copied'), true)
-        } },
+        { id: 'copyPath', icon: { key: 'open-in-app.copy' }, label: t('menu.copyDirectoryPath'), run: () => copy(absolutePath) },
       ]
     },
   }), 'open-in-app: directory context menu')
@@ -128,12 +129,8 @@ export function registerContextMenus(
       { id: 'open', label: application ? t('open.title', { app: application.name }) : t('menu.defaultApp'),
         icon: { key: 'open-in-app.application', ...application?.icon ? { src: application.icon } : {} },
         disabled: openApplication === undefined, ...openApplication === undefined ? {} : { run: openApplication } },
-      { id: 'copyPath', icon: { key: 'open-in-app.copy' }, failureLabel: t('menu.copyFailed'), label: t('menu.copyPath'),
-        run: async () => {
-          const cwd = selectSessionDirectory(ctx.sessions.list.getSnapshot(), sessionId)
-          await navigator.clipboard.writeText(absolutePath ?? resolveWorkspacePath(cwd, path))
-          ctx.contextMenus.notify(t('menu.copied'), true)
-        } },
+      { id: 'copyPath', icon: { key: 'open-in-app.copy' }, label: t('menu.copyPath'),
+        run: () => copy(absolutePath ?? resolveWorkspacePath(selectSessionDirectory(ctx.sessions.list.getSnapshot(), sessionId), path)) },
     ]
   }
   // The Host path from each file target's latest successful stat and the answer its menu showed, shared by menus open
@@ -194,9 +191,7 @@ export function registerContextMenus(
         run: () => { ctx.sidebarRight.openTabIn(sessionId, 'browser', { params: { url } }) } },
       { id: 'external', label: t('menu.external'),
         run: () => { window.open(url, '_blank', 'noopener,noreferrer') } },
-      { id: 'copy', icon: { key: 'open-in-app.copy' }, failureLabel: t('menu.copyFailed'), label: t('menu.copyLink'), run: async () => {
-        await navigator.clipboard.writeText(url); ctx.contextMenus.notify(t('menu.copied'), true)
-      } },
+      { id: 'copy', icon: { key: 'open-in-app.copy' }, label: t('menu.copyLink'), run: () => copy(url) },
     ],
   }), 'open-in-app: URL context menu')
   ctx.effect(() => ctx.contextMenus.register({

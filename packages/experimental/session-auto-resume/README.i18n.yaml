@@ -1,0 +1,67 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/session-auto-resume/README.md
+/:
+  en: def1cbf489e12bab
+  zh: 8cd031e1e407501d
+/deepseek-ai-dsh-session-auto-resume:
+  en: 3c2369474699753d
+  zh: 0674d05275998310
+/deepseek-ai-dsh-session-auto-resume/summary:
+  en: fa5a89ce589ca38e
+  zh: a7c89614137e1d8b
+/deepseek-ai-dsh-session-auto-resume/table-of-contents:
+  en: 3460b3e585e0c020
+  zh: f254c0a667633716
+/deepseek-ai-dsh-session-auto-resume/use-this-package:
+  en: 69de5c98794e1ffb
+  zh: f9cd25d545a0d5cf
+/deepseek-ai-dsh-session-auto-resume/use-this-package/configuration:
+  en: b4c6ae05aa5d649d
+  zh: 01b823bc7d6f22cd
+/deepseek-ai-dsh-session-auto-resume/use-this-package/which-sessions-resume:
+  en: 0aaab3b10f02f0d2
+  zh: 362af92a8233bd28
+/deepseek-ai-dsh-session-auto-resume/use-this-package/recovery-card:
+  en: 085189bcd146a50f
+  zh: 60b8a69b9b5b3edb
+/deepseek-ai-dsh-session-auto-resume/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: e15901d8462ec7c7
+/deepseek-ai-dsh-session-auto-resume/understand-the-implementation/modules:
+  en: f5183eca12104dc5
+  zh: d61422cb57f642d2
+/deepseek-ai-dsh-session-auto-resume/understand-the-implementation/markers-and-the-settle-flag:
+  en: 84ee569a7d5ca0dc
+  zh: b0e7ae8245282c66
+/deepseek-ai-dsh-session-auto-resume/understand-the-implementation/restoration:
+  en: 6a6d3bd4bceeef03
+  zh: 020f076ea9194daa
+/deepseek-ai-dsh-session-auto-resume/understand-the-implementation/remote-namespace:
+  en: 2273a4da370e46bb
+  zh: bad340c6e3629300
+/deepseek-ai-dsh-session-auto-resume/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-session-auto-resume/model-experience/continuation-request:
+  en: 0d3517a77830b61e
+  zh: 15c2a2c81d0970fa
+/deepseek-ai-dsh-session-auto-resume/model-experience/continuation-request/what-the-model-sees:
+  en: aec1184a3ff9f6be
+  zh: fec8dc633d82f2ed
+/deepseek-ai-dsh-session-auto-resume/model-experience/continuation-request/what-the-model-sees/continuation-message:
+  en: efd5e3d1207446ff
+  zh: a5bdcd9f5cba6ecb
+/deepseek-ai-dsh-session-auto-resume/model-experience/continuation-request/token-effect:
+  en: 717ef05aea3f8b28
+  zh: 3464f741373b5a85
+/deepseek-ai-dsh-session-auto-resume/model-experience/continuation-request/kv-cache-effect:
+  en: 4eaa509ede888d36
+  zh: a488b78410f53136
+/deepseek-ai-dsh-session-auto-resume/known-limitations-and-deferred-work:
+  en: fe5123c932f05ec3
+  zh: 3d28b57ddfa7a4ae
+/deepseek-ai-dsh-session-auto-resume/known-limitations-and-deferred-work/dev-note:
+  en: 0dbc3aecc194e91f
+  zh: 792f5cb4bfa6e7c9

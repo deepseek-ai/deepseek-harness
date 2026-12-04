@@ -67,6 +67,60 @@ function SavedPrompt({ prompt, t }: { prompt: string } & PropsLocale<'schedule.m
   </>
 }
 
+/** One saved delivery, with the action that opens the Session it ran in. */
+function DeliveryRow({ record, timeZone, sessionTitles, availableSessionIds, onOpenSession, t }: {
+  readonly record: Page['records'][number]
+  readonly timeZone: string | undefined
+  readonly sessionTitles: Readonly<Record<string, string>>
+  readonly availableSessionIds: readonly string[]
+  readonly onOpenSession: (id: SessionId) => void
+  readonly t: PropsLocale<'schedule.manager'>['t']
+}) {
+  const open = useCallback((): void => { onOpenSession(record.targetSessionId) }, [onOpenSession, record.targetSessionId])
+  return <section className={css.delivery} aria-label={t('delivery.label')}>
+    <IconClockOutlineRegular className={css.deliveryGlyph} />
+    <div className={css.deliveryBody}>
+      <div className={css.deliveryHead}>
+        <time className={css.deliveryTime} dateTime={record.scheduledAt}>
+          {formatScheduleNextRun(record.scheduledAt, t('time.locale'), timeZone)}
+        </time>
+        <Button size="sm" disabled={!availableSessionIds.includes(record.targetSessionId)}
+          onClick={open}>{sessionTitles[record.targetSessionId] ?? t('host.openDeliverySession')}</Button>
+      </div>
+      {record.prompt !== undefined && <SavedPrompt prompt={record.prompt} t={t} />}
+    </div>
+  </section>
+}
+
+/** Failure strip shown above records that are already on screen. */
+function CompactFailure({ failure, onRetry, t }: {
+  readonly failure: Failure
+  readonly onRetry: () => void
+  readonly t: PropsLocale<'schedule.manager'>['t']
+}) {
+  return <div className={css.notice}>
+    <p role="alert">{t(failure.key)}</p>
+    <Button variant="outline" size="sm" onClick={onRetry}>
+      {t(failure.key === 'delivery.cursorError' ? 'delivery.refresh' : 'delivery.retry')}
+    </Button>
+  </div>
+}
+
+/** Failure message that centers itself in a panel holding no records. */
+function CenteredFailure({ failure, onRetry, t }: {
+  readonly failure: Failure
+  readonly onRetry: () => void
+  readonly t: PropsLocale<'schedule.manager'>['t']
+}) {
+  return <div className={css.empty}>
+    <IconWarningOutlineRegular size={24} className={css.emptyGlyph} />
+    <p role="alert" className={css.emptyTitle}>{t(failure.key)}</p>
+    <Button variant="outline" className={css.emptyAction} onClick={onRetry}>
+      {t(failure.key === 'delivery.cursorError' ? 'delivery.refresh' : 'delivery.retry')}
+    </Button>
+  </div>
+}
+
 /**
  * Render immutable saved deliveries; the parent keys this view by task.
  * Refreshes supersede pending older pages, and unmount ignores both late outcomes.
@@ -128,7 +182,16 @@ export function DeliveryHistory({
     return () => { request.current.epoch++; request.current.pending = false }
   }, [load, latestMessageId])
 
-  const formatOccurrence = (value: string): string => formatScheduleNextRun(value, t('time.locale'), timeZone)
+  const retry = useCallback((): void => {
+    /* v8 ignore next -- both retry buttons render only with a failure */
+    if (failure === undefined) return
+    void load(failure.before)
+  }, [failure, load])
+  const loadMore = useCallback((): void => {
+    /* v8 ignore next -- the button renders only with a next page */
+    if (page === undefined) return
+    void load(page.nextBefore)
+  }, [load, page])
   const hasRecords = page !== undefined && page.records.length > 0
   return <div className={css.deliveryHistory} aria-busy={loading}>
     <div className={css.detailScroll}>
@@ -138,37 +201,17 @@ export function DeliveryHistory({
       {/* The compact form concerns records already on screen; a failure with
           nothing loaded centers itself in the panel. */}
       {failure !== undefined && (hasRecords
-        ? <div className={css.notice}>
-          <p role="alert">{t(failure.key)}</p>
-          <Button variant="outline" size="sm" onClick={() => { void load(failure.before) }}>
-            {t(failure.key === 'delivery.cursorError' ? 'delivery.refresh' : 'delivery.retry')}
-          </Button>
-        </div>
-        : <div className={css.empty}>
-          <IconWarningOutlineRegular size={24} className={css.emptyGlyph} />
-          <p role="alert" className={css.emptyTitle}>{t(failure.key)}</p>
-          <Button variant="outline" className={css.emptyAction} onClick={() => { void load(failure.before) }}>
-            {t(failure.key === 'delivery.cursorError' ? 'delivery.refresh' : 'delivery.retry')}
-          </Button>
-        </div>)}
+        ? <CompactFailure failure={failure} onRetry={retry} t={t} />
+        : <CenteredFailure failure={failure} onRetry={retry} t={t} />)}
       {!loading && failure === undefined && page?.records.length === 0
         && <div className={css.empty} role="status">
           <IconClockOutlineRegular size={24} className={css.emptyGlyph} />
           <h3>{t('delivery.empty')}</h3>
         </div>}
-      {page?.records.map(record => <section key={record.messageId} className={css.delivery} aria-label={t('delivery.label')}>
-        <IconClockOutlineRegular className={css.deliveryGlyph} />
-        <div className={css.deliveryBody}>
-          <div className={css.deliveryHead}>
-            <time className={css.deliveryTime} dateTime={record.scheduledAt}>{formatOccurrence(record.scheduledAt)}</time>
-            <Button size="sm" disabled={!availableSessionIds.includes(record.targetSessionId)}
-              onClick={() => { onOpenSession(record.targetSessionId) }}>{sessionTitles[record.targetSessionId] ?? t('host.openDeliverySession')}</Button>
-          </div>
-          {record.prompt !== undefined && <SavedPrompt prompt={record.prompt} t={t} />}
-        </div>
-      </section>)}
+      {page?.records.map(record => <DeliveryRow key={record.messageId} record={record} timeZone={timeZone}
+        sessionTitles={sessionTitles} availableSessionIds={availableSessionIds} onOpenSession={onOpenSession} t={t} />)}
       {page?.nextBefore !== undefined && failure === undefined && <Button variant="outline" disabled={loading}
-        onClick={() => { void load(page.nextBefore) }}>
+        onClick={loadMore}>
         {t('delivery.loadMore')}
       </Button>}
     </div>

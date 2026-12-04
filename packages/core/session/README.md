@@ -121,7 +121,7 @@ Append, seed/restore, and event adoption/snapshot reject any `header.system` and
 
 `checkSessionLog` checks only event envelopes, sequences, and inherited cuts. Surface replay is a separate step: constructing a Session replays the accepted events through a surface validator, while [`validateSessionLog`](../session-store/README.md#validate-a-log) in the Session Store runs both checks over a complete log without constructing a Session.
 
-`buildSessionHeader(id, meta?)` builds the current-format header that `SessionStore.prepare()` uses from the caller-supplied `SessionHeaderMeta` fields; `createdAt` defaults to the current time and `isSeeded` to false. The result is neither validated nor frozen. `needsInheritedSeedMarker(header, events, inheritedEventCount)` reports whether a seeded log lacks `session/end-seed { inherited: true }` at its cut, the condition under which Session construction appends that marker to a borrowed seed; an earlier ancestor marker does not count.
+`buildSessionHeader(id, meta?)` builds the current-format header from caller-supplied `SessionHeaderMeta` fields; `SessionDataService.create(id, meta)` calls it internally, while direct callers need it only for persistence writes, import, or an explicit complete header. `createdAt` defaults to the current time and `isSeeded` to false; the result is neither validated nor frozen. `needsInheritedSeedMarker(header, events, inheritedEventCount)` reports whether a seeded log lacks `session/end-seed { inherited: true }` at its cut, the condition under which Session construction appends that marker to a borrowed seed; an earlier ancestor marker does not count.
 
 <a id="derived-history"></a>
 
@@ -133,7 +133,7 @@ Append, seed/restore, and event adoption/snapshot reject any `header.system` and
 
 ### Build a fork seed
 
-`buildForkSeed(events, boundary)` places an inherited marker after the copied events, adds missing error tool results only for the open step, and closes that step and turn with a `forked` reason. Closed steps and turns remain unchanged, including historical missing results. The function does not check `boundary`: the caller passes the sequence number of an existing event in a log that is contiguous from zero. The returned array holds the source event objects themselves, followed by the new marker and closers. [`ctx.sessions.fork()`](../session-store/README.md#fork-a-session) calls this function and creates the child.
+`buildForkSeed(events, boundary)` places an inherited marker after the copied events, adds missing error tool results only for the open step, and closes that step and turn with a `forked` reason. Closed steps and turns remain unchanged, including historical missing results. The function does not check `boundary`: the caller passes the sequence number of an existing event in a log that is contiguous from zero. The returned array holds the source event objects themselves, followed by the new marker and closers. `SessionData.fork(childId, { at, meta? })` builds the child through `buildForkCreation` and the mounted `sessionData` provider.
 
 <a id="close-an-interrupted-turn"></a>
 
@@ -171,7 +171,7 @@ Each model attempt that reaches settlement commits one event: `assistant/message
 
 ### Interfaces and classes
 
-`interface Session` and `interface SessionStore` are the types of every Session-typed parameter, every `session/*` event payload, and `ctx.sessions`. The Session Store declares the classes that implement them under the same names, and the member documentation is on the interfaces ([`src/session.ts`](src/session.ts), [`src/store.ts`](src/store.ts)). `Session.create()` and `Session.fromRestore()` are static members of the class and are not part of the interface. [Interface and class names](../session-store/README.md#interface-and-class-names) covers a file that uses both, and the [Agent Note](../../../.agents/notes/implemented/architecture/2026-12-01-session-definitions-and-session-store.md) records why an interface types the service.
+`interface Session` and `interface SessionStore` are the types of every Session-typed parameter, every `session/*` event payload, and `ctx.sessions`. The Session Store declares the classes that implement them under the same names, and the member documentation is on the interfaces ([`src/session.ts`](src/session.ts), [`src/store.ts`](src/store.ts)). `Session.fromData(data, options)` is the retained static class constructor; `SessionStore.prepare` and `create` are contributed to the interface by the data package's module augmentation. [Interface and class names](../session-store/README.md#interface-and-class-names) covers a file that uses both, and the [Agent Note](../../../.agents/notes/implemented/architecture/2026-12-01-session-definitions-and-session-store.md) records why an interface types the service.
 
 ### Request headers
 

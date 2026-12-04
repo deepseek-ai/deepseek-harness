@@ -2,6 +2,8 @@
 import { chromium, type CDPSession, type Page } from 'playwright'
 import { originalPositionFor, TraceMap } from '@jridgewell/trace-mapping'
 import { expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { launchWebScaffold, seedSession, watchConsole, webSnapshotMode, type WebScaffold } from '../../apps/web/tests/scaffold.ts'
 import { newEnglishPage } from '../../apps/web/tests/support.ts'
 import { HISTORY_TURNS, SESSION_ID, TOOL_RESULTS, syntheticHistory } from './synthetic-history.ts'
@@ -95,11 +97,19 @@ it('accepts recorded healthy samples and rejects per-row Cordis listeners', () =
 it('opens and pages a Tool-heavy history within the Cordis allocation budget', async () => {
   if (webSnapshotMode() !== 'replay') throw new Error('browser benchmarks require keyless replay mode')
   const samples: { boot: AllocationSummary; open: AllocationSummary; paging: AllocationSummary; toolRows: number; cordisMib: number }[] = []
+  const memory = new Context()
+  let history: string
+  try {
+    await memory.plugin(MemorySessionDataService)
+    history = await syntheticHistory(memory)
+  } finally {
+    await memory.fiber.dispose()
+  }
   for (let sample = 0; sample < SAMPLES; sample++) {
     const failures: unknown[] = []
     const scaffold = await launchWebScaffold()
     try {
-      await seedSession(scaffold, syntheticHistory(), SESSION_ID)
+      await seedSession(scaffold, history, SESSION_ID)
       const browser = await chromium.launch({ headless: true })
       try {
         const page = await newEnglishPage(browser)

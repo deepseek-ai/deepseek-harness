@@ -37,7 +37,7 @@ async function boot(pool = new MemoryMediaPool(), overrides: Partial<ImConfig> =
   const facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })
   ctx.storage.mount('domain', facility)
   ctx.provide('storageDomain', facility)
-  const store = new ImStore(ctx, Config({ sources: [], ...overrides }))
+  const store = new ImStore(ctx, Config({ ...overrides }))
   await store.start()
   const stored: string[] = []
   ctx.on('im/stored', message => stored.push(message.key))
@@ -246,7 +246,7 @@ describe('ImStore write rules', () => {
   })
 
   it('fails writes before start and after dispose', async () => {
-    const closed = new ImStore(new Context(), Config({ sources: [] }))
+    const closed = new ImStore(new Context(), Config({}))
     await expect(closed.put(draft('m1'), 'none')).rejects.toThrow(/not open/)
     await expect(closed.remember('k', { digest: 'd', receivedAt: 0 })).rejects.toThrow(ImError)
     await expect(closed.sweep(0)).rejects.toThrow(ImError)

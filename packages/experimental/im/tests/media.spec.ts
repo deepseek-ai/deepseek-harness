@@ -101,7 +101,7 @@ async function unusedFileStore(): Promise<unknown> {
 
 function config(overrides: Partial<ImConfig['media']> = {}): ImConfig {
   return {
-    sources: [],
+    sourceWaitMs: 0,
     retentionMs: 3600000,
     maxRecords: 100,
     maxInputBytes: 262144,

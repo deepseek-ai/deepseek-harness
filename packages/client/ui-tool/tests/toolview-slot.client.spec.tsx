@@ -83,8 +83,8 @@ const LAYOUT_CHILDREN = {
 async function bench(nodes: ToolResultNode[]) {
   const runtime = await SlotTestRuntime.create()
   runtime.ctx.provide('fileDrag', { actions: { prepare: async () => ({ start: () => true, release: () => {} }), reportFailure: () => {} }, read: () => undefined } satisfies import('@deepseek-ai/cordis').Context['fileDrag'])
-  const openWorkspacePath = vi.fn(async () => ({ ok: true, value: { opened: true } }))
-  runtime.remote.provideNamespaces({ session: { openWorkspacePath } })
+  const open = vi.fn(async () => ({ ok: true, value: { opened: true } }))
+  runtime.remote.provideNamespaces({ session: {}, desktopFiles: { open } })
   runtime.ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
   const layout = { openDetails: vi.fn(), closeDetails: vi.fn() }
   runtime.ctx.provide('connection', { state: createSnapshotStore('connected') } as never)
@@ -116,7 +116,7 @@ async function bench(nodes: ToolResultNode[]) {
   await runtime.mount({ inject: [...injectConversation], apply: applyConversation }, syncedConfig({ busyEnter: 'queue', maxConcurrentFileUploads: 2 }))
   await runtime.mount({ inject: [...injectChat], apply: applyChat })
   await runtime.mount({ inject: [...injectTool], apply: applyTool })
-  return { runtime, slots: runtime.slots, layout, openWorkspacePath, sidebarRight }
+  return { runtime, slots: runtime.slots, layout, open, sidebarRight }
 }
 
 describe('keyed toolview hole through the real machinery', () => {
@@ -296,7 +296,7 @@ describe('keyed toolview hole through the real machinery', () => {
       expect(b.sidebarRight.openResource).toHaveBeenCalledWith('dsh-resource://file/session/s1//w/src/a.ts')
     })
     // Nothing on this path reaches the local machine any more.
-    expect(b.openWorkspacePath).not.toHaveBeenCalled()
+    expect(b.open).not.toHaveBeenCalled()
     await b.runtime.dispose()
   })
 
@@ -305,7 +305,7 @@ describe('keyed toolview hole through the real machinery', () => {
     const view = b.runtime.renderRoot()
     view.getByText('Build').click()
     expect(b.sidebarRight.openResource).not.toHaveBeenCalled()
-    expect(b.openWorkspacePath).not.toHaveBeenCalled()
+    expect(b.open).not.toHaveBeenCalled()
     await b.runtime.dispose()
   })
 
@@ -366,9 +366,7 @@ describe('registrant declaration injection', () => {
     const runtime = await SlotTestRuntime.create()
     runtime.ctx.provide('fileDrag', { actions: { prepare: async () => ({ start: () => true, release: () => {} }), reportFailure: () => {} }, read: () => undefined } satisfies import('@deepseek-ai/cordis').Context['fileDrag'])
     runtime.remote.provideNamespaces({
-      session: {
-        openWorkspacePath: vi.fn(async () => ({ ok: true, value: { opened: true } })),
-      },
+      session: {},
     })
     runtime.ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
     runtime.ctx.provide('connection', { state: createSnapshotStore('connected') } as never)

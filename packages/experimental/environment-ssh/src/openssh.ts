@@ -35,9 +35,9 @@ export interface SshCommandResult {
 /** argv prefix of one OpenSSH tool, such as `['ssh']`. */
 export type ToolArgv = readonly [string, ...string[]]
 
-/** Runs one OpenSSH helper command with collected output. */
+/** Runs one OpenSSH helper command with collected output; `input`, text or bytes, is its complete standard input. */
 export type CommandRunner = (
-  tool: ToolArgv, args: readonly string[], options: { readonly input?: string; readonly signal: AbortSignal },
+  tool: ToolArgv, args: readonly string[], options: { readonly input?: string | Uint8Array; readonly signal: AbortSignal },
 ) => Promise<SshCommandResult>
 
 /**
@@ -59,8 +59,11 @@ export function commandRunner(subprocess: SubprocessRuntime, cwd: string, graceM
     }
     const handle = subprocess.spawn({
       argv: [executable, ...prefix, ...args], cwd, graceMs, signal,
-      stdio: { stdin: input === undefined ? 'ignore' : { data: input }, stdout: { maxBytes }, stderr: { maxBytes } },
+      stdio: { stdin: input === undefined ? 'ignore' : 'pipe', stdout: { maxBytes }, stderr: { maxBytes } },
     })
+    // The outcome judges a command that exits without reading its input, so a failed write is not reported.
+    handle.stdin?.on('error', () => {})
+    handle.stdin?.end(input)
     const outcome = await handle.done
     const read = (stream: 'stdout' | 'stderr'): { text: string; truncated: boolean } => {
       /* v8 ignore next -- collect dispositions always expose their readers. */
@@ -228,6 +231,8 @@ export interface RemoteDaemon {
   readonly node: string
   readonly daemonPath: string
   readonly digest: string
+  /** Absolute path of the installed ripgrep executable; undefined when none is installed. */
+  readonly ripgrep: string | undefined
 }
 
 /**
@@ -244,5 +249,6 @@ if (createHash('sha256').update(source).digest('hex') !== ${JSON.stringify(remot
   throw new Error('Execution daemon changed after bootstrap; retry the connection.');
 }
 await import('data:text/javascript;base64,' + source.toString('base64'));`
-  return `exec ${[remote.node, '--input-type=module', '-e', launch, remote.daemonPath, 'serve', '--stdio'].map(shellQuote).join(' ')}`
+  const ripgrep = remote.ripgrep === undefined ? [] : ['--ripgrep', remote.ripgrep]
+  return `exec ${[remote.node, '--input-type=module', '-e', launch, remote.daemonPath, 'serve', '--stdio', ...ripgrep].map(shellQuote).join(' ')}`
 }

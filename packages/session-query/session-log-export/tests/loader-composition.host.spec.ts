@@ -12,6 +12,7 @@ import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as SessionLogDownload from '@deepseek-ai/dsh-session-log-export'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 let root: string | undefined
 let context: Context | undefined
@@ -58,9 +59,12 @@ describe('session-log-download real Loader composition', () => {
       config: { path: pathToFileURL(configPath).href },
     })
     await context.loader.await()
+    await context.plugin(MemorySessionDataService)
 
-    const session = (context.get('sessions') as SessionStore)
-      .create(brandString<SessionId>('loader-session-export'), { meta: { createdAt: 1 } })
+    const session = await createLiveSession(context, {
+      id: brandString<SessionId>('loader-session-export'),
+      meta: { createdAt: 1 },
+    })
     const agent = { session, status: 'idle', options: {} } as unknown as Agent
     expect(context.commands.list(agent)).toContainEqual({
       definitionId: '@deepseek-ai/dsh-session-log-export',

@@ -44,6 +44,7 @@ kind: "package-group"
 - [连接器账号界面](../client/ui-connector-account/README.zh.md)——CLI 应用插件在插件页显示账号的注册表。
 - [MCP 子系统参考](../../docs/subsystems/mcp.zh.md)——connector 服务器所使用的 MCP 包。
 - [MCP 管理器](../mcp/mcp-manager/README.zh.md)——插件注册的服务器、状态与 OAuth 授权。
+- [IM 接入服务](../experimental/im-connector/README.zh.md#relationship-to-connector-plugins)——IM 机器人，是创建平台应用而非使用账号的另一层。
 
 -----
 

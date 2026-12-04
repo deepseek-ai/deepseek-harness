@@ -429,6 +429,13 @@
      elected overlay are siblings — and custom properties inherit down to
      whichever entry is mounted. */
   --dsh-composer-text-max-height: 336px;
+  /* Nothing in the composer reads the scrollport's published heights or the
+     end inset, so the seat stops their inheritance here: a seat that grows or
+     shrinks restyles the floating chrome that measures itself against it, and
+     a docking request restyles the elements that move, not the composer. */
+  --dsh-composer-height: initial;
+  --dsh-conversation-viewport-height: initial;
+  --dsh-chat-end-inset: initial;
 }
 
 /* Active phase: header is ordinary column chrome above the scrollport (not
@@ -442,12 +449,13 @@
   flex: none;
 }
 
-/* The width axis's inputs and its continuously varying derived lengths are
+/* The width axis. Its inputs and the lengths derived from them are
    registered without inheritance, so they exist only on the body: a resize
-   that changes them every frame does not restyle the transcript below it.
-   The resolved lengths compute to absolute values here, and the public
-   aliases the body declares from them inherit text that changes only when a
-   resolved width changes. */
+   that changes them every frame restyles the body alone. The body passes its
+   descendants two results: the public content-width aliases, which inherit
+   text that changes only when a resolved width does, and the end inset below,
+   which changes only when a surface asks for room or the room it gets
+   changes. */
 @property --dsh-conversation-column-width {
   syntax: '<length>';
   inherits: false;
@@ -479,10 +487,51 @@
   initial-value: 0px;
 }
 
+/* The request ui-session-panel sets on the body; only the body reads it. */
+@property --dsh-chat-end-reserve {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+
 @property --dsh-chat-end-inset-resolved {
   syntax: '<length>';
   inherits: false;
   initial-value: 0px;
+}
+
+/* The one width-axis length that inherits. The scrollport, both width
+   handles, and the Chat aside layer read it; the subtrees that read none of
+   it reset it at their roots: the Chat transcript, the turn rail, the
+   composer seat, and the Session panel's sections. The body publishes it as
+   an alias of the resolved length: when Chromium 149 computed the inset
+   expression on this inheriting property itself, every docking request
+   restyled the whole body subtree, those resets included. */
+@property --dsh-chat-end-inset {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
+/* The two live measurements the composer seat's observer publishes on the
+   scrollport for the View chrome that floats over it: the seat's height and
+   the scrollport's own height. Both inherit; the subtrees that read neither
+   reset them at their roots: the Chat transcript, the composer seat, the turn
+   rail's marks, and the Session panel's sections. Every reader keeps its
+   `152px` / `100dvh` fallback for the first paint, for reset subtrees, and
+   for engines that drop a registration. The scrollport height takes the
+   universal syntax and no initial value: a viewport-relative initial value
+   would become the inherited value of every element in the document, which
+   each window resize would then restyle. */
+@property --dsh-composer-height {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 152px;
+}
+
+@property --dsh-conversation-viewport-height {
+  syntax: '*';
+  inherits: true;
 }
 
 /* Band below the header: the scrollport plus the width handles. Anchoring the
@@ -515,14 +564,13 @@
      their own widths until the space after the column equals the reserve.
      --dsh-chat-end-reserve-max is the largest reserve the start gutter can
      give while the column keeps its width and its side inset; a larger one
-     gets no inset at all, so the surface reads the maximum before it relies
-     on the room. The maximum varies with every resize and is not inherited:
-     a stylesheet derives what it needs on this element, as a registered
-     length that changes only when its own value does. Every length derives from the scrollport's measured width,
-     so the same values hold where a percentage would resolve against
-     another box. The inset applies at once unless the stylesheet also sets
-     --dsh-chat-end-reserve-transition, a duration and an easing, for as long
-     as it wants a change of the inset animated. */
+     gets no inset at all. The maximum is not inherited: ui-session-panel's
+     dock probe mirrors this expression locally, because a step published
+     from this element restyles the transcript whenever it flips. Every
+     length derives from the scrollport's measured width, so the same values
+     hold where a percentage would resolve against another box. An inset
+     applies at once; a surface that wants its change animated declares the
+     transition on the element that moves. */
   --dsh-chat-end-reserve-max: calc(
     var(--dsh-conversation-viewport-width) - var(--dsh-chat-content-width-resolved) - var(--dsh-composer-side-clearance) - 16px
   );
@@ -560,13 +608,23 @@
   margin-right: 2px;
   /* The end reserve: 0 unless a surface beside the transcript asks for room. */
   padding-inline-end: var(--dsh-chat-end-inset);
-  transition: padding-inline-end var(--dsh-chat-end-reserve-transition, 0s);
   overflow-y: auto;
   /* Reserved unconditionally: the composer seat rides this box's content box in
      Chat and its padding box under a view's composer overlay, so an `auto`
      gutter moves the input card sideways by the bar's width whenever the two
      differ ([decision](../../../../../../.agents/notes/archived/bug-fix/2026-08-04-composer-tab-gutter-reservation.md)). */
   scrollbar-gutter: stable;
+}
+
+/* While the Session panel plays its entrance or exit, the probe in the aside
+   inside this scrollport carries the moving mark, and the scrollport pads
+   its end over the same time and curve as the panel. The mark is read here,
+   on the one element whose padding moves. It publishes no duration or curve
+   on the Conversation body: the reserve request that the same press sets or
+   clears once, as the motion starts, is what changes the padding this rule
+   then animates. */
+.scrollBody:has([data-session-panel-moving]) {
+  transition: padding-inline-end 160ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 /* A View turns off the scrollport's overscroll or its scroll anchoring by

@@ -1,4 +1,5 @@
 /** The read-only market listing tool over the same service the Discover page uses. */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
@@ -34,6 +35,7 @@ async function fixture(indexes: readonly string[] = [URL_A]) {
   }
   await ctx.plugin(Manager)
   await ctx.plugin(PluginMarket, { indexes: [...indexes], detailCacheDir: UNUSED_CACHE })
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -195,6 +197,7 @@ it('presents a read and disposes its registration', async () => {
   const { ctx, fiber } = await fixture()
   const definition = ctx.tools.get('plugin_market')!
   expect(definition.presentCall?.({ action: 'list_indexes' })).toMatchObject({ card: 'generic', kind: 'read' })
+  expect(definition.environment).toBe('independent')
   await fiber.dispose()
   expect(ctx.tools.get('plugin_market')).toBeUndefined()
 })
@@ -222,6 +225,7 @@ it('registers the tool only while the pluginMarket service is mounted', async ()
     listVersionExemptions() { return { exemptions: {}, warnings: [] } }
   }
   await ctx.plugin(Manager)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

@@ -23,7 +23,7 @@ import { ViewerSeat, VIEWER_SEAT_PRIORITY } from './viewer-seat.tsx'
 export const name = 'liveshare-viewer-model'
 
 /** Composer slot registry, the Session list, and the Remote face the model catalog comes from. */
-export const inject: readonly string[] = ['slots', 'sessions', 'remote', 'remote.session']
+export const inject: readonly string[] = ['slots', 'sessions', 'remote', 'remote.models']
 
 /** One exact model route, as the Session's own selection fold states it. */
 interface StatedModel {
@@ -195,7 +195,7 @@ export function ViewerModelSeat(
  * @param ctx - the viewer page's root context.
  */
 export function apply(ctx: ClientContext): void {
-  ctx.inject(['slots', 'sessions', 'remote', 'remote.session'], (scope: ClientContext) => {
+  ctx.inject(['slots', 'sessions', 'remote', 'remote.models'], (scope: ClientContext) => {
     scope.slots.inject('conversation.input.model', () => scope.slots.register({
       name: 'conversation.input.model',
       priority: VIEWER_SEAT_PRIORITY,
@@ -203,7 +203,7 @@ export function apply(ctx: ClientContext): void {
       inject: (sessionId: SessionId) => ({
         selection: scope.sessions.binding(sessionId)?.session.projections.faceOf('modelSelection'),
         catalog: async () => {
-          const response = await scope.remote.session.modelCatalog() as {
+          const response = await scope.remote.models.catalog() as {
             readonly ok: boolean
             readonly value: Catalog
           }

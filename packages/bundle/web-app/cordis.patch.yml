@@ -113,9 +113,11 @@
     - id: session-turn-outline
       name: '@deepseek-ai/dsh-session-turn-outline'
 
-    # Resolve bind host, SSH launch, and display once at boot, then mount the
-    # matching dual-face directory picker. Mount -native or -browse directly in
-    # an overlay to pin the interaction.
+    # Resolve bind host, SSH launch, and display once at boot, mount the
+    # matching directory-picker backend, and advertise the choice to every
+    # page; the package's browser half then fills the workspace directory flows
+    # with the matching surface Factory registered by the rows below. There is
+    # no runtime override of the sampled interaction.
     - id: directory-picker
       name: '@deepseek-ai/dsh-host-directory-picker-auto'
 
@@ -463,6 +465,14 @@
 
     - id: ui-workspace
       name: '@deepseek-ai/dsh-client-ui-workspace'
+
+    # Both picking surfaces register their Component Factory in every browser,
+    # independent of which backend the Host mounted; directory-picker-auto's
+    # browser half fills the workspace directory flows with the matching one.
+    - id: ui-directory-picker-browse
+      name: '@deepseek-ai/dsh-client-ui-directory-picker-browse'
+    - id: ui-directory-picker-native
+      name: '@deepseek-ai/dsh-client-ui-directory-picker-native'
 
     # Durable workflow lifecycle as an independent Chat node after the
     # existing generic workflow tool row.

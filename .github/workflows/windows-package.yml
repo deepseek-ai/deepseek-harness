@@ -15,9 +15,9 @@ on:
         default: test
         required: true
       update_channel:
-        description: '升级通道：包内渠道标记（stable 或 nightly，与版本后缀无关；未解锁客户端运行时固定走 stable）'
+        description: '升级通道：包内渠道标记（stable、develop 或 nightly，与版本后缀无关；不自动改变用户选择或解锁 nightly）'
         type: choice
-        options: [stable, nightly]
+        options: [stable, develop, nightly]
         default: stable
         required: true
       version_mode:

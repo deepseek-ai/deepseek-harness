@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import type { ReactNode } from 'react'
 import { Button, IconChevronRightOutlineRegular, IconListPenOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
@@ -33,18 +34,22 @@ export function ReportDetails({
   const noteOpen = draft.draft.open
   const report = view.reports.find(item => item.id === reportId)
   const period = report === undefined ? undefined : savedPeriod(report)
+  const toggleNote = useCallback(() => {
+    draft.update({ open: !noteOpen })
+  }, [draft, noteOpen])
   return (
     <section
       className="timeline-details timeline-summary timeline-detail-layout"
       data-level={report?.level}
       aria-label={t('details')}
     >
-      {report === undefined ? (
+      {report === undefined && (
         <>
           <DetailHeader title={t('details')} back={back} t={t} />
           <p className="timeline-muted">{t('selectReport')}</p>
         </>
-      ) : (
+      )}
+      {report !== undefined && (
         <>
           <DetailHeader title={`${t('rollup')} · ${t('level')} ${report.level + 1}`} back={back} t={t}>
             <span className="timeline-muted">{formatDuration(report.end - report.start)}</span>
@@ -125,7 +130,7 @@ export function ReportDetails({
               className="timeline-task-action timeline-report-note"
               aria-pressed={noteOpen}
               aria-expanded={noteOpen}
-              onClick={() => { draft.update({ open: !noteOpen }) }}
+              onClick={toggleNote}
             >
               <IconListPenOutlineRegular size={18} />
               <span>{t('addAnnotation')}</span>

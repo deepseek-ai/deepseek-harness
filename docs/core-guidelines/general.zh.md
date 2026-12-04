@@ -312,3 +312,133 @@ export function statusLabel(status: Status): string {
 ### 检查方式
 
 `verify-no-nested-ternary` 拒绝 `scripts/no-nested-ternary.baseline.json` 没有记录的嵌套条件表达式。审查：标记超出注解所列形式的操作数。
+
+<a id="g6"></a>
+## G.6：不在基础设施中实现特定业务的诉求
+
+### 原因
+
+基础设施被所有业务共用，为单个业务加的分支、调用或参数会进入所有消费方的行为与契约，业务下线后还留下无法判断能否删除的代码。反向依赖还让基础设施依赖业务，使其无法独立启动、测试和替换，依赖图可能成环。
+
+### 反例
+
+```ts
+export declare function prepareForBusinessA(source: string): void
+export declare function renderNode(node: unknown, options: { businessACompact?: boolean }): void
+export declare const businessAPublisher: { onSessionArchived(id: string): Promise<void> }
+
+export async function handle(source: string, id: string, node: unknown): Promise<void> {
+  if (source === 'business-a') prepareForBusinessA(source)
+  await businessAPublisher.onSessionArchived(id)
+  renderNode(node, { businessACompact: true })
+}
+```
+
+三段分别按业务来源分支、直接调用业务成员、为单一业务加开关，都让基础设施知道了一个具体业务：删掉它时三段都要改，新增业务时分支会再长一遍。
+
+### 示例
+
+```ts
+export interface Publisher { onSessionArchived(id: string): Promise<void> }
+export declare const ctx: {
+  effect(setup: () => () => void): () => void
+  session: { registerPublisher(publisher: Publisher): () => void }
+}
+export declare const publisherA: Publisher
+
+ctx.effect(() => ctx.session.registerPublisher(publisherA))
+```
+
+基础设施提供注册面或事件，业务在加载时经 ctx.effect 接入、随 disposer 移除；客户端 Slot、事件与服务注册表都是这种依赖反转的形式。
+
+### 替代方案
+
+- 反向调用：注册表提供 register(entry) 并返回 disposer，基础设施只持有接口与列表。
+- 广播结果或串联决策：类型化事件，用 ctx.on() 订阅，用 ctx.waterfall() 串联。
+- if/else 与专用控制参数：没有替代写法，直接删除；能力留在业务包，经注册面或事件接回。
+
+### 例外
+
+- 对所有业务同等生效的通用机制，例如排序、虚拟化、可访问性，不属于特定业务诉求。
+- 配置值驱动的开关不算按业务名称分支；为单个业务命名的开关仍属于专用参数。
+
+### 注解
+
+基础设施指被多个业务共用、其行为被所有消费方继承的模块，包括 Host 核心服务与客户端公共包。特定业务诉求表现为：按业务来源、业务名或产品名分支；直接调用某个业务的模块或成员；为单一业务新增控制参数或开关。代码中出现业务名、产品名、外部系统名或实验代号，是识别信号。已知缺陷清单见[防御性模式](../defensive-patterns/general.zh.md#a-business-capability-owns-itself)，冲突时以更具体的规则为准。
+
+### 检查方式
+
+审查：标记基础设施中按业务来源或名称分支的判断、直接调用业务模块或成员的新依赖，以及只为单一业务新增的控制参数或开关；注册面与事件的实现不算。
+
+<a id="g7"></a>
+## G.7：在集成处将外部数据转换为领域类型
+
+### 原因
+
+外部系统可以更改字段、状态值或默认值，而不改变 DeepSeek Harness 的行为。在系统交互处处理这些差异，领域代码就能对所有来源应用同一套规则。
+
+### 反例
+
+```ts
+export type Server = { url: string; disabled?: 'Y' | 'N' }
+
+export function isEnabled(server: Server): boolean {
+  return server.disabled !== 'Y'
+}
+```
+
+即使调用方用 `isEnabled`，共享类型 `Server` 仍暴露供应商的标志。
+
+### 示例
+
+```ts
+type VendorServer = { url: string; disabled?: 'Y' | 'N' }
+export type Server = { url: string; enabled: boolean }
+
+export function fromVendor(server: VendorServer): Server {
+  return { url: server.url, enabled: server.disabled !== 'Y' }
+}
+```
+
+适配器接收已校验的供应商数据。导入流程只看到领域字段 `enabled`。
+
+### 注解
+
+写入外部系统时，在同一集成处转回外部格式。只有一个来源时，转换函数就可能够用；确有需要时再加接口或注册表。仓库实例见 [LLM 适配器实操手册](../cookbook/adding-an-llm-adapter.zh.md)。
+
+### 检查方式
+
+审查：标记暴露来源专属字段的领域类型，以及解释来源专属状态码或默认值的领域代码。把来源标识当作数据传递，例如用于诊断，不违反此规则。
+
+<a id="g8"></a>
+## G.8：让类型无法表示无效状态
+
+### 原因
+
+如果一个类型允许无效组合，每个消费方都得知道应该拒绝哪些组合。让类型表达必须成立的约束，消费方就可以依赖它。
+
+### 反例
+
+```ts
+export type Upload = { phase: 'idle' | 'running'; abort?: AbortController }
+```
+
+上传任务可以处于 `running` 阶段，却没有 `abort` 控制器。
+
+### 示例
+
+```ts
+export type Upload =
+  | { readonly phase: 'idle' }
+  | { readonly phase: 'running'; readonly abort: AbortController }
+```
+
+`running` 变体要求有控制器。转换时替换整个变体，而不是原地改标签。
+
+### 注解
+
+输入需要运行时校验时，将它解析成能表达已校验约束的类型；无法得到合法值时，拒绝该输入。生命周期转换时，若输入类型未保证当前阶段合法，先检查阶段，再构造合法的下一变体。相互独立的事实用不同字段表示。
+
+### 检查方式
+
+审查：标记允许无效组合的类型、返回类型无法表达校验结果的解析函数，以及允许从非法阶段发起的转换。

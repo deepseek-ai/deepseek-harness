@@ -6,7 +6,7 @@ import {
   ImChatKey, ImMessageKey, ImSourceId, splitKey,
   type ImActivity, type ImConfig, type ImOutcome, type ImOutputRenderer,
 } from '../src/api.ts'
-import { Config } from '../src/config.ts'
+import { Config, SourceConfig } from '../src/config.ts'
 import { sessionIdOf } from '../src/hosting.ts'
 import { IM_TOOLS } from '../src/tools.ts'
 import { errorValue, imReadFileParameters, imReadImageParameters, imSendParameters } from '../src/schema.ts'
@@ -25,8 +25,8 @@ function files(dir: string): string[] {
 
 describe('dsh-im contracts', () => {
   it('resolves the configuration defaults', () => {
-    const config = parse({ sources: [{ id: 'main', bot: 'qq:1' }] })
-    expect(config.sources).toEqual([{ id: 'main', bot: 'qq:1', chats: [], users: [], writable: false, store: 'all' }])
+    const config = parse({})
+    expect(SourceConfig({ id: 'main', bot: 'qq:1' })).toEqual({ id: 'main', bot: 'qq:1', chats: [], users: [], writable: false, store: 'all' })
     // A received message fetches what the platform hands it: a chat member's `file:` source and an internal address
     // are both off unless the deployment turns them on.
     expect(config.media).toEqual({
@@ -38,8 +38,7 @@ describe('dsh-im contracts', () => {
     })
     expect(config.retentionMs).toBe(30 * 86400000)
     expect(config.compositionWarnMs).toBe(30000)
-    expect(parse({}).sources).toEqual([])
-    expect(() => parse({ sources: [{ id: 'x' }] })).toThrow()
+    expect(() => SourceConfig({ id: 'x' })).toThrow()
   })
 
   it('derives chat and message keys', () => {

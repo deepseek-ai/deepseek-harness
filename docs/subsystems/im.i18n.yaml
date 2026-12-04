@@ -3,11 +3,11 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/im.md
 /im-automation:
-  en: 9656d074b937f11e
-  zh: a8969c490d22d61a
+  en: 2069d3cd59fc48a1
+  zh: ab699b012256d4fb
 /im-automation/references-and-results:
-  en: b6bf9c56e9c32f97
-  zh: ca858bb9439f9662
+  en: c352d9dd978b1c1f
+  zh: ca8109bdc08afdc8
 /im-automation/publication-resources:
   en: 8246c8ab044a7cb1
   zh: 87952585dfebc270

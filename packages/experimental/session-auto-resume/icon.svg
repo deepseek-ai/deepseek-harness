@@ -1,0 +1,11 @@
+<svg width="36" height="36" viewBox="0 0 36 36" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M26.66 19.22A8.75 8.75 0 1 1 23.39 11.1" stroke="url(#session-auto-resume-mark)" stroke-width="2.6" />
+  <path d="M25.97 7.8L26.85 13.81L20.8 14.41Z" fill="url(#session-auto-resume-mark)" />
+  <path d="M15.6 14.2V21.8L21.8 18Z" fill="url(#session-auto-resume-mark)" />
+  <defs>
+    <linearGradient id="session-auto-resume-mark" x1="18" y1="9" x2="18" y2="27" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7AC2FF" />
+      <stop offset="1" stop-color="#4A65E8" />
+    </linearGradient>
+  </defs>
+</svg>

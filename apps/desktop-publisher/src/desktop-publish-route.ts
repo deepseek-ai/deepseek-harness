@@ -12,7 +12,7 @@ const runSchema = z.object({
 const requestSchema = z.object({ source: z.object({
   repository: z.string(), runId: z.string(), attempt: z.string(), commit: z.string().regex(/^[a-f0-9]{40}$/u),
   workflowCommit: z.string(), sourceRef: z.string().min(1),
-  channel: z.enum(['nightly', 'stable']),
+  channel: z.enum(['nightly', 'stable', 'develop']),
   runnerName: z.string(), target: z.enum(['mac-arm64', 'mac-x64', 'win-x64']), preset: z.enum(['test', 'production']),
   qualification: z.enum(['signed', 'notarized', 'unsigned', 'unnotarized']),
 }).refine(source => source.preset === 'test' || /^(?:master|dsh-v[0-9][0-9A-Za-z.-]*)$/u.test(source.sourceRef),
@@ -25,7 +25,7 @@ export interface DesktopPublishRoute {
   readonly attempt: string
   readonly commit: string
   readonly sourceRef: string
-  readonly channel: 'nightly' | 'stable'
+  readonly channel: 'nightly' | 'stable' | 'develop'
   readonly runnerName: string
   readonly runnerLabel: string
   readonly target: 'mac-arm64' | 'mac-x64' | 'win-x64'
@@ -67,4 +67,15 @@ export function resolveDesktopPublishRoute(
   return { runId: source.runId, attempt: source.attempt, commit: source.commit, sourceRef: source.sourceRef, channel: source.channel,
     runnerName: source.runnerName,
     runnerLabel: route.label, target: source.target, preset: source.preset }
+}
+
+/**
+ * Select the deployment environment for a verified package and the requested operation.
+ * @param source - Preset and embedded channel from the retained package.
+ * @param nightlyFeedOnly - Whether publication targets only the nightly feed without a website upload.
+ * @returns GitHub Environment used for deployment.
+ */
+export function desktopDeploymentEnvironment(source: Pick<DesktopPublishRoute, 'preset' | 'channel'>, nightlyFeedOnly: boolean) {
+  if (source.preset === 'test') return 'desktop-test'
+  return nightlyFeedOnly && source.channel === 'nightly' ? 'desktop-production-nightly' : 'desktop-production'
 }

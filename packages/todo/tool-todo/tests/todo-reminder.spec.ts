@@ -4,16 +4,27 @@ import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import {
+  createUnpublishedSession,
+  MemorySessionDataService,
   mountAgentLoopTestDependencies,
   unsupportedInbox,
   unsupportedModel,
 } from '@deepseek-ai/dsh-agent-loop-testkit'
+
+/** A fresh Memory-backed provider owned by the calling test. */
+async function memoryFixtureContext(): Promise<Context> {
+  const fixtureCtx = new Context()
+  onTestFinished(() => fixtureCtx.fiber.dispose())
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
+}
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { SessionId } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import type { Session } from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
@@ -67,6 +78,7 @@ async function directHarness(reminder?: ToolTodo.ReminderConfig): Promise<Contex
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(AgentRegistry)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -176,7 +188,7 @@ describe('Todo update reminder scheduling', () => {
 
   it('stays disabled by default without injecting reminders or registering todoReminder checkpoints', async () => {
     const ctx = await directHarness()
-    const session = Session.create(SessionId('disabled-default'))
+    const session = await createUnpublishedSession(await memoryFixtureContext(), { id: SessionId('disabled-default') })
     session.append('todo/write', { todos: [{ content: 'Still open', status: 'in_progress' }] })
     for (let step = 1; step <= 12; step += 1) appendAssistant(session, step)
 
@@ -266,7 +278,7 @@ describe('Todo update reminder scheduling', () => {
 
   it('reconstructs the default 64-message cadence from the durable log', async () => {
     const ctx = await directHarness({ enabled: true })
-    const session = Session.create(SessionId('resume'))
+    const session = await createUnpublishedSession(await memoryFixtureContext(), { id: SessionId('resume') })
     appendAssistant(session, 0)
     session.append('todo/write', { todos: [{ content: 'Resume work', status: 'pending' }] })
     session.append('user/message', createUserMessage({
@@ -290,7 +302,7 @@ describe('Todo update reminder scheduling', () => {
 
   it('restores projection checkpoints and suffix without reading prefix history', async () => {
     const ctx = await directHarness({ enabled: true, intervalSteps: 2 })
-    const original = Session.create(SessionId('checkpoint-source'))
+    const original = await createUnpublishedSession(await memoryFixtureContext(), { id: SessionId('checkpoint-source') })
     original.append('todo/write', { todos: [{ content: 'Checkpoint work', status: 'in_progress' }] })
     appendAssistant(original, 1)
     const cut = original.seq
@@ -307,7 +319,7 @@ describe('Todo update reminder scheduling', () => {
     )
     expect(restored.checkpoint['todoReminder']).toEqual(ctx.sessionProjections.checkpoint(original)['todoReminder'])
 
-    const cold = Session.create(SessionId('checkpoint-cold'), original.snapshotEvents())
+    const cold = await createUnpublishedSession(await memoryFixtureContext(), { id: SessionId('checkpoint-cold'), seed: original.snapshotEvents() })
     ctx.sessionProjections.hydrate(cold, checkpoint, suffix, cut)
     const decision = await propose(ctx, sessionAgent(cold))
     expect(decision.kind).toBe('enter')
@@ -328,7 +340,7 @@ describe('Todo update reminder scheduling', () => {
       intervalSteps: 1,
       maxReminderChars,
     })
-    const session = Session.create(SessionId('exact-limit'))
+    const session = await createUnpublishedSession(await memoryFixtureContext(), { id: SessionId('exact-limit') })
     session.append('todo/write', { todos: [
       { content: 'old completed item '.repeat(20), status: 'completed' },
       { content: 'earlier completed item', status: 'completed' },
@@ -359,7 +371,7 @@ describe('Todo update reminder scheduling', () => {
       intervalSteps: 1,
       maxReminderChars: expected.length,
     })
-    const session = Session.create(SessionId('oversized-predecessor'))
+    const session = await createUnpublishedSession(await memoryFixtureContext(), { id: SessionId('oversized-predecessor') })
     session.append('todo/write', { todos: [
       { content: 'completed '.repeat(100), status: 'completed' },
       { content: 'working now', status: 'in_progress' },
@@ -381,7 +393,7 @@ describe('Todo update reminder scheduling', () => {
       intervalSteps: 1,
       maxReminderChars: expected.length,
     })
-    const session = Session.create(SessionId('no-completed-boundary'))
+    const session = await createUnpublishedSession(await memoryFixtureContext(), { id: SessionId('no-completed-boundary') })
     session.append('todo/write', { todos: [
       { content: 'working now', status: 'in_progress' },
       { content: '界'.repeat(100), status: 'pending' },
@@ -407,7 +419,7 @@ describe('Todo update reminder scheduling', () => {
       intervalSteps: 1,
       maxReminderChars: expected.length,
     })
-    const session = Session.create(SessionId('completed-backfill'))
+    const session = await createUnpublishedSession(await memoryFixtureContext(), { id: SessionId('completed-backfill') })
     session.append('todo/write', { todos: [
       { content: 'earlier', status: 'completed' },
       { content: 'just finished', status: 'completed' },
@@ -426,7 +438,7 @@ describe('Todo update reminder scheduling', () => {
   it('omits an oversized item when only the minimum reminder fits', async () => {
     const maxReminderChars = TRUNCATED_REMINDER_TEXT.length
     const ctx = await directHarness({ enabled: true, intervalSteps: 1, maxReminderChars })
-    const session = Session.create(SessionId('minimum-limit'))
+    const session = await createUnpublishedSession(await memoryFixtureContext(), { id: SessionId('minimum-limit') })
     session.append('todo/write', { todos: [
       { content: '界'.repeat(100), status: 'in_progress' },
     ] })
@@ -444,8 +456,8 @@ describe('Todo update reminder scheduling', () => {
 
   it('stays inert when todo_write is restricted, the step is rejected, or the signal aborted', async () => {
     let dueCounter = 0
-    const due = (): Session => {
-      const session = Session.create(SessionId(`due-${String(++dueCounter)}`))
+    const due = async (): Promise<Session> => {
+      const session = await createUnpublishedSession(await memoryFixtureContext(), { id: SessionId(`due-${String(++dueCounter)}`) })
       session.append('todo/write', { todos: [{ content: 'Pending', status: 'pending' }] })
       appendAssistant(session, 1)
       return session
@@ -459,12 +471,12 @@ describe('Todo update reminder scheduling', () => {
     expect(await propose(loopCtx, restrictedAgent)).toEqual({ kind: 'enter', messages: [] })
 
     const ctx = await directHarness({ enabled: true, intervalSteps: 1 })
-    expect(await propose(ctx, sessionAgent(due(), 'rejected'), undefined, { kind: 'reject' }))
+    expect(await propose(ctx, sessionAgent(await due(), 'rejected'), undefined, { kind: 'reject' }))
       .toEqual({ kind: 'reject' })
 
     const controller = new AbortController()
     controller.abort()
-    expect(await propose(ctx, sessionAgent(due(), 'aborted'), controller.signal))
+    expect(await propose(ctx, sessionAgent(await due(), 'aborted'), controller.signal))
       .toEqual({ kind: 'enter', messages: [] })
   })
 
@@ -472,6 +484,7 @@ describe('Todo update reminder scheduling', () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(AgentRegistry)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -480,7 +493,7 @@ describe('Todo update reminder scheduling', () => {
       reminder: { enabled: true, intervalSteps: 1 },
     })
     await fiber.dispose()
-    const session = Session.create(SessionId('disposed'))
+    const session = await createUnpublishedSession(await memoryFixtureContext(), { id: SessionId('disposed') })
     session.append('todo/write', { todos: [{ content: 'Pending', status: 'pending' }] })
     appendAssistant(session, 1)
 

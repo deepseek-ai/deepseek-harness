@@ -31,7 +31,6 @@ import { ViewedFiles } from './viewed-files.ts'
 import { formatReviewComment, reviewQuoteSummary, type ReviewSelection } from './review.ts'
 import { formatThreadQuote, threadQuoteSummary } from './review-threads.ts'
 import { ActionToast } from './ActionToast.tsx'
-import { AttentionIndicator, type AttentionIndicatorInjected } from './AttentionIndicator.tsx'
 import { CHANGES_ID, CHANGES_KIND, changesAddress, changesDefinition, parseChangesAddress, type ChangesSource } from './changes-address.ts'
 import {
   ChangeRequestsActions, ChangeRequestsSection, type ChangeRequestsActionsInjected, type ChangeRequestsSectionInjected,
@@ -266,18 +265,20 @@ function registerUi(ctx: Context): void {
   }
   const copyText = (text: string): void => { copy(text, 'toast.copied') }
   const copyPath = (path: string): void => { copy(path, 'toast.pathCopied') }
-  /** Send the request for a change request to the Session as a message from the user. */
+  /**
+   * Put the request for a change request into the Session's main input, after any draft there, and hand the input the
+   * keyboard; the user sends it. The text arriving under the caret is the feedback, so only a failure is reported.
+   */
   const createChangeRequest = (sessionId: SessionId): void => {
-    const text = t('changes.local.prompt')
-    const conversation = ctx.sessions.scope(sessionId)?.get('conversation')
-    if (conversation === undefined) {
+    const scope = ctx.sessions.scope(sessionId)
+    const binding = ctx.sessions.binding(sessionId)
+    const conversation = scope?.get('conversation')
+    if (scope === undefined || binding === undefined || conversation === undefined
+      || conversation.input.requestDraftInitialization(binding, { prompt: t('changes.local.prompt'), whenDraftExists: 'append' }) !== 'applied') {
       notices.report('toast.promptFailed')
       return
     }
-    void conversation.send(text).then(
-      () => { notices.report('toast.prompted', { tone: 'success', params: { text } }) },
-      () => { notices.report('toast.promptFailed') },
-    )
+    conversation.input.for(scope).focus()
   }
   /** Insert one quote into the Session's main input, numbering it after the quotes of the same heading already there. */
   const quoteInInput = (sessionId: SessionId, heading: RegExp, quote: (index: number) => string, summary: QuoteSummary): boolean => {
@@ -336,17 +337,39 @@ function registerUi(ctx: Context): void {
   const openChanges = (sessionId: SessionId, source: ChangesSource): void => {
     ctx.sidebarRight.openResourceIn(sessionId, changesAddress({ sessionId, source }))
   }
+  /** The actions the status rows of a Session's change request run, on its card and in its changes view. */
+  const statusActions = (sessionId: SessionId): ChangesTabInjected['changeActions'] => ({
+    readChecks: async (url, headSha, signal) => {
+      const result = await ctx.remote.forgePanel.changeRequestChecks(sessionId, url, headSha, signal)
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value
+    },
+    rerunChecks: async (entry, request) => {
+      reportAction(entry, await ctx.remote.forgePanel.rerunChecks(sessionId, entry.url, request),
+        { done: 'toast.rerunRequested', stale: 'toast.rerunStale', failed: 'toast.rerunFailed' })
+    },
+    requestReviews: async (entry, reviewers) => {
+      reportAction(entry, await ctx.remote.forgePanel.requestReviews(sessionId, entry.url, reviewers),
+        { done: 'toast.reviewRequested', failed: 'toast.reviewRequestFailed' },
+        { login: reviewers.map(reviewer => reviewer.login).join(', ') })
+    },
+    reviewerCandidates: async (url, query, signal) => {
+      const result = await ctx.remote.forgePanel.reviewerCandidates(sessionId, url, query, signal)
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value
+    },
+    updateBranch: async (entry, request) => {
+      reportAction(entry, await ctx.remote.forgePanel.updateBranch(sessionId, entry.url, request.method, request.headSha),
+        { done: 'toast.branchUpdated', stale: 'toast.branchUpdateStale', failed: 'toast.branchUpdateFailed' })
+    },
+  })
   const sectionFace = (sessionId: SessionId): ChangeRequestsSectionInjected => {
     const store = storesOf(sessionId)
     return {
       hooks: { panel: store.panel.hooks.panel, locale },
       refresh: refreshOf(sessionId),
       remove: (entry) => { remove(sessionId, entry) },
-      readChecks: async (url, headSha, signal) => {
-        const result = await ctx.remote.forgePanel.changeRequestChecks(sessionId, url, headSha, signal)
-        if (!result.ok) throw new Error(result.error.message)
-        return result.value
-      },
+      ...statusActions(sessionId),
       markReady: async (entry) => {
         reportAction(entry, await ctx.remote.forgePanel.markReady(sessionId, entry.url),
           { done: 'toast.markedReady', failed: 'toast.markReadyFailed' })
@@ -358,24 +381,6 @@ function registerUi(ctx: Context): void {
       autoMerge: async (entry, request) => {
         reportAction(entry, await ctx.remote.forgePanel.setAutoMerge(sessionId, entry.url, request),
           { done: request.enabled ? 'toast.autoMergeEnabled' : 'toast.autoMergeCancelled', stale: 'toast.autoMergeStale', failed: 'toast.autoMergeFailed' })
-      },
-      rerunChecks: async (entry, request) => {
-        reportAction(entry, await ctx.remote.forgePanel.rerunChecks(sessionId, entry.url, request),
-          { done: 'toast.rerunRequested', stale: 'toast.rerunStale', failed: 'toast.rerunFailed' })
-      },
-      requestReviews: async (entry, reviewers) => {
-        reportAction(entry, await ctx.remote.forgePanel.requestReviews(sessionId, entry.url, reviewers),
-          { done: 'toast.reviewRequested', failed: 'toast.reviewRequestFailed' },
-          { login: reviewers.map(reviewer => reviewer.login).join(', ') })
-      },
-      reviewerCandidates: async (url, query, signal) => {
-        const result = await ctx.remote.forgePanel.reviewerCandidates(sessionId, url, query, signal)
-        if (!result.ok) throw new Error(result.error.message)
-        return result.value
-      },
-      updateBranch: async (entry, request) => {
-        reportAction(entry, await ctx.remote.forgePanel.updateBranch(sessionId, entry.url, request.method, request.headSha),
-          { done: 'toast.branchUpdated', stale: 'toast.branchUpdateStale', failed: 'toast.branchUpdateFailed' })
       },
       openLink,
       copyText,
@@ -403,9 +408,6 @@ function registerUi(ctx: Context): void {
     hooks: { panel: storesOf(sessionId).panel.hooks.panel },
     reconnect: storesOf(sessionId).panel.reconnect,
   })
-  const attentionFace = (sessionId: SessionId): AttentionIndicatorInjected => ({
-    hooks: { panel: storesOf(sessionId).panel.hooks.panel },
-  })
   const changesFace = (sessionId: SessionId): ChangesTabInjected => {
     const store = storesOf(sessionId)
     return {
@@ -413,7 +415,8 @@ function registerUi(ctx: Context): void {
         panel: visibility => visibility === 'visible' ? store.panel.hooks.panel : undefined,
         annotations: address => annotationsOf(store, address),
       },
-      hooks: { lenses: changes.lenses, extensions: extensionSource.observable },
+      hooks: { lenses: changes.lenses, extensions: extensionSource.observable, locale },
+      changeActions: statusActions(sessionId),
       changesLens: (request, signal) => ctx.remote.forgePanel.changesLens(sessionId, request, signal),
       reconnect: store.panel.reconnect,
       localDiff: (scope, signal) => ctx.remote.forgePanel.localDiff(sessionId, scope, signal),
@@ -526,14 +529,6 @@ function registerUi(ctx: Context): void {
       name: 'conversation.session.panel.environment.row', id: 'forge.connection', order: 40, locale: NS, inject: connectionFace,
     }, ConnectionRow)
   })
-  ctx.slots.inject('conversation.session.panel.indicator', () => ctx.slots.register({
-    name: 'conversation.session.panel.indicator',
-    id: 'forge.attention',
-    // Paints above running dots: what needs attention outranks what merely runs.
-    order: 100,
-    locale: NS,
-    inject: attentionFace,
-  }, AttentionIndicator))
   ctx.effect(() => ctx.sidebarRightTabs.register(changesDefinition(t)), 'forge-panel: changes tab')
   ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab', key: CHANGES_ID, locale: NS, store: createChangesStore(), inject: changesFace,

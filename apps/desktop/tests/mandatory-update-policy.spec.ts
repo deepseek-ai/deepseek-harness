@@ -78,7 +78,7 @@ describe('mandatory update policy', () => {
   })
 
   it('checks the selected channel after an old-channel request finishes', async () => {
-    let channel: 'nightly' | 'stable' = 'nightly'
+    let channel: 'nightly' | 'stable' | 'develop' = 'nightly'
     const old = Promise.withResolvers<Response>()
     const request = vi.fn<typeof fetch>().mockReturnValueOnce(old.promise).mockResolvedValue(Response.json(clear))
     const policy = new DesktopMandatoryUpdatePolicy(resolveDesktopPolicyConfig(deployment)!,

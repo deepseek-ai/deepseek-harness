@@ -1,3 +1,5 @@
+/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
+
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { afterEach, expect, it, vi } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -74,7 +76,9 @@ it('cancellation still aborts the running request when queue clearing fails', as
       if (session === agent.session && event.type === 'agent/inbox/spliced' && event.data.target === 'next-turn'
         && (event.data.removedCount ?? 0) > 0) throw new Error('injected queue clear failure')
     })
-    expect(() => { agent.cancel({ kind: 'user' }) }).toThrow('injected queue clear failure')
+    expect(() => { agent.cancel({ kind: 'user' }) }).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('injected queue clear failure') })]),
+    }))
     expect(signal.aborted).toBe(true)
     expect(agent.inbox.nextTurn).toEqual([queued])
   } finally {
@@ -114,7 +118,9 @@ it('waits for admitted maintenance after a queue-clear failure before releasing 
     expect(ctx.sessions.get(agent.id)).toBe(agent.session)
     release.resolve(undefined)
     await work
-    expect(await closing).toEqual(new Error('queue clear failed'))
+    const closingError: unknown = await closing
+    expect(closingError).toBeInstanceOf(AggregateError)
+    expect((closingError as AggregateError).errors).toEqual([new Error('queue clear failed')])
     expect(scopeDisposed).toBe(true)
     expect(agent.session.snapshotEvents().at(-1)?.type).toBe('request/context')
   } finally {

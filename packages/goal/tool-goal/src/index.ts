@@ -206,6 +206,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
   ctx.tools.register(defineTool({
     name: 'get_goal',
+    environment: 'independent',
     description: GET_DESCRIPTION,
     parameters: {},
     output: GOAL_OUTPUT,
@@ -218,6 +219,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
   ctx.tools.register(defineTool({
     name: 'create_goal',
+    environment: 'independent',
     description: CREATE_DESCRIPTION,
     parameters: {
       objective: {
@@ -245,6 +247,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
   ctx.tools.register(defineTool({
     name: 'update_goal',
+    environment: 'independent',
     description: 'Update the current goal.',
     parameters: {
       goal_id: { type: 'string', required: true, description: 'Exact id returned by get_goal.' },

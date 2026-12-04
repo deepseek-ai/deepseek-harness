@@ -14,7 +14,7 @@ import type { ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { LocalBashExecutor } from '@deepseek-ai/dsh-bash-local'
 import * as BashEnvPlugin from '@deepseek-ai/dsh-shell-env'
@@ -366,7 +366,7 @@ describe.each(PTC_MODES)('PTC mode typed values ($mode): keyless real-process co
     const agent = {
       ctx,
       id: brandString<SessionId>('ptc-cordis'),
-      session: ctx.sessions.create(brandString<SessionId>('ptc-cordis'), { meta: { cwd: process.cwd() } }),
+      session: await createLiveSession(ctx, { id: brandString<SessionId>('ptc-cordis'), meta: { cwd: process.cwd() } }),
     } as Agent
 
     const value = completion(await runCode(ctx, `

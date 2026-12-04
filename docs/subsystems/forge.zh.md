@@ -1520,7 +1520,7 @@ type ForgeChangeRequestStatesFrame =
   | { readonly type: 'changed'; readonly states: readonly ForgeChangeRequestListState[] }
 ```
 
-变更视图经同一个 Remote 读取。`localDiff` 读取 Session 检出的某个 `ForgeLocalScope`，或该范围用 `head` 指定的分支；`changeRequestDiff` 经提供方的 `diff` 读取已绑定变更请求在其最新状态 head 处的变更（提供方只返回描述该 head 提交的补丁），或经提供方的 `compare` 读取它指定的 `ForgeCommitRange`；两者返回的文件都已在宿主上解析为 `ForgeDiffFile` 的 hunk，并带有分层与改动摘要。`localCommits` 与 `changeRequestCommits` 列出范围可以指定的提交，提供方不读取提交时后者返回 null。`localText` 与 `changeRequestText` 读取一个文件的新版本，用来补出 hunk 之间未变更的行。每次检查还会把 `branch` 范围的规模统计为 `ForgePanelState.local`，供会话面板的本地变更行使用，始终以自动分叉点为准。`base` 指定了引用的 `branch` 范围改为与 HEAD 和该分支的合并基准比较；`diffBases` 列出视图可选的分支以及自动分叉点。head 已越过最新状态时，提供方返回 `stale`，`ctx.forge.diff` 立即重新轮询该变更请求（每个 head 提交一次）；`changeRequestDiff` 以 `forgePanel/stale-head` 拒绝且不缓存任何内容，变更视图保持加载，直到更新的状态到达后按该状态的 head 重新读取。因此评审评论始终指向视图所显示行的那个提交。
+变更视图经同一个 Remote 读取。`localDiff` 读取 Session 检出的某个 `ForgeLocalScope`，或该范围用 `head` 指定的分支；`changeRequestDiff` 经提供方的 `diff` 读取已绑定变更请求在其最新状态 head 处的变更（提供方只返回描述该 head 提交的补丁），经提供方的 `compare` 读取它指定的 `ForgeCommitRange`，或读取到 `ForgeCommitsUpTo` 指定的提交为止的变更：从提供方对状态里的 `baseSha` 与该提交给出的 `mergeBase` 开始比较，提供方按名称读取该提交，无论变更请求是否还列出它；两者返回的文件都已在宿主上解析为 `ForgeDiffFile` 的 hunk，并带有分层与改动摘要。`localCommits` 与 `changeRequestCommits` 列出范围可以指定的提交，提供方不读取提交时后者返回 null。`localText` 与 `changeRequestText` 读取一个文件的新版本，用来补出 hunk 之间未变更的行。每次检查还会把 `branch` 范围的规模统计为 `ForgePanelState.local`，供会话面板的本地变更行使用，始终以自动分叉点为准。`base` 指定了引用的 `branch` 范围改为与 HEAD 和该分支的合并基准比较；`diffBases` 列出视图可选的分支以及自动分叉点。head 已越过最新状态时，提供方返回 `stale`，`ctx.forge.diff` 立即重新轮询该变更请求（每个 head 提交一次）；`changeRequestDiff` 以 `forgePanel/stale-head` 拒绝且不缓存任何内容，变更视图保持加载，直到更新的状态到达后按该状态的 head 重新读取。因此评审评论始终指向视图所显示行的那个提交。
 
 `changeRequestReview(session, url, headSha, fresh)` 在视图所显示 diff 的 head 处读取已绑定变更请求的讨论；head 不同时以 `forgePanel/stale-head` 拒绝，提供方不支持读取讨论时返回 `forgePanel/review-unsupported`，其他失败返回 `forgePanel/review-failed`。每个变更请求在内存里保留一次读取结果，以 head 提交和状态的更新时间为键、受 `maxCachedReviewBytes` 约束，保留时间达到 `reviewRefreshMs` 后，或 `fresh` 要求时（读者刷新视图后的第一次读取就是这样）重新读取：在 GitHub 上，新评论和回复会改变 PR 的更新时间，解决讨论则不会。变更视图可见时，每收到一次状态就重新请求一次，并按[面板 README](../../packages/experimental/client-ui-forge/README.zh.md#use-this-package) 所述把讨论叠加到文件上。
 
@@ -1539,6 +1539,25 @@ interface ForgeCommitRange {
   /** Last, newest commit shown; equal to `from` for one commit. */
   readonly to: string
 }
+```
+
+变更视图的讨论列表会在“到写下讨论的那个提交为止”的变更里打开过期的讨论，讨论所在的行在那里仍然存在；透镜把这样的视图当作以该提交为 head 的整个变更请求来读取。
+
+```ts type-equiv
+/**
+ * The changes of a change request up to one commit, from the merge base of its base commit with that commit: what the
+ * whole change request showed while that commit was its head. The commit need not be among the change request's listed
+ * commits, as after its branch was rewritten.
+ */
+interface ForgeCommitsUpTo {
+  /** Full object name of the commit the changes end at. */
+  readonly upTo: string
+}
+```
+
+```ts type-equiv
+/** The commits a change request view shows instead of the whole change request. */
+type ForgeChangeCommits = ForgeCommitRange | ForgeCommitsUpTo
 ```
 
 本地范围读取 Session 当前目录所在的检出，除非它用 `head` 指定一个分支：`refs/heads/` 或 `refs/remotes/` 下的完整引用名，并且 `show-ref --verify` 能在 Session 的仓库里找到它。Host 在检出该分支的地方读取它。`git worktree list` 给出仓库里检出该分支的 worktree、并且检查发现那里是同一个仓库的检出且确实检出了该分支时，Git 以读取方 Session 的沙箱策略在这个 worktree 里运行：每个范围都读取它的工作树，结果在 `worktree` 中给出这个目录。否则（所有远程跟踪分支都是）只有 `branch` 范围可用，它比较已提交的内容，以该引用代替 HEAD，不含未提交和未跟踪的文件；其他范围以 `forgePanel/no-working-tree` 拒绝。`head` 指向 Session 自己检出的分支时，读取的是 Session 的检出。带 `head` 的范围没有指定 `base` 时，分叉点是 `head` 与 Session 自己的 HEAD 所指提交的合并基准，所以范围覆盖的是该分支离开 Session 的工作之后的改动，没有远端的仓库也一样；结果的 `base` 是 Session 检出的分支名，分离 HEAD 时是缩写提交。
@@ -1736,7 +1755,7 @@ interface ForgeLocalWriteResult {
 ```ts type-equiv
 /** Changes of a change request, or of consecutive commits of it, as its code host computes them. */
 interface ForgeChangeRequestDiff {
-  /** Commit whose new side the diff describes: the head, or the last chosen commit. */
+  /** Commit whose new side the diff describes: the head, the last chosen commit, or the commit the changes go up to. */
   readonly headSha: string
   /** Changed files in the host's order. */
   readonly files: readonly ForgeDiffFile[]
@@ -2469,15 +2488,15 @@ Serves the forge panel. Following a Session inspects the checkout of its current
 @Remote async reviewSubmit(url: string, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult>
 
 /**
- * Read the changes of a change request the review page shows, or of consecutive commits of it.
+ * Read the changes of a change request the review page shows, of consecutive commits of it, or of it up to one commit.
  * @param url - web URL of the change request.
- * @param commits - consecutive commits of the change request, or null for all of it.
+ * @param commits - consecutive commits of the change request, the commit its changes go up to, or null for all of it.
  * @param signal - request cancellation.
  * @returns the files and the commit they end at, without a local checkout count.
  * @throws as {@link ForgePanelController.changeRequestDiff} does, with `forgePanel/unrecognized-url` in place of
  * `forgePanel/not-bound`.
  */
-@Remote async reviewDiff(url: string, commits: ForgeCommitRange | null, signal: AbortSignal): Promise<ForgeChangeRequestDiff>
+@Remote async reviewDiff(url: string, commits: ForgeChangeCommits | null, signal: AbortSignal): Promise<ForgeChangeRequestDiff>
 
 /**
  * List the commits of a change request the review page shows.
@@ -2776,22 +2795,27 @@ Serves the forge panel. Following a Session inspects the checkout of its current
  * of the commit the diff ends at. Without `commits` the diff covers the change
  * request at the head commit of its latest status; a patch already read at the
  * same head commit and base branch is reused from memory with its attributes, for
- * any Session, until `maxCachedDiffBytes` evicts it. With `commits`, it covers those
- * commits, from the first one's first parent to the last, and is read every time.
+ * any Session, until `maxCachedDiffBytes` evicts it. With consecutive `commits`, it covers those
+ * commits, from the first one's first parent to the last; with `commits` up to one commit, it covers
+ * the change request as that commit ended it, from the merge base of the status's base commit with
+ * that commit, which the host reads by name whether or not the change request still lists it. Either
+ * is read every time.
  * @param session - Session the change request is bound to.
  * @param url - binding URL of the change request.
- * @param commits - consecutive commits of the change request, or null for all of it.
+ * @param commits - consecutive commits of the change request, the commit its changes go up to, or null for all of it.
  * @param signal - request cancellation.
  * @returns the files, the commit they end at, each file's web page, and the commits the checkout has beyond the head.
  * @throws `forgePanel/not-bound` unless the URL is a visible binding of the Session that a provider serves;
- * `forgePanel/commits-missing` when chosen commits are not among the change request's commits in order;
+ * `forgePanel/commits-missing` when chosen commits are not among the change request's commits in order, and for a
+ * commit to go up to that is not a full object name or that the host does not have;
  * `forgePanel/commits-not-linear` when a chosen commit's first parent is not the commit listed before it;
  * `forgePanel/stale-head` without `commits` when the head moved past the latest status, which is then polled again;
  * `forgePanel/diff-too-large` when the host or its provider refuses the diff over a size limit;
- * `forgePanel/diff-failed` before its status was read, for a first chosen commit without a parent, and when the host
- * does not provide the commits, the diff, or an existing `.gitattributes` otherwise.
+ * `forgePanel/diff-failed` before its status was read, for a first chosen commit without a parent, for changes up
+ * to a commit while the status names no base commit, and when the host does not provide the commits, the merge
+ * base, the diff, or an existing `.gitattributes` otherwise.
  */
-@Remote async changeRequestDiff( session: Session, url: string, commits: ForgeCommitRange | null, signal: AbortSignal, ): Promise<ForgeChangeRequestDiff>
+@Remote async changeRequestDiff( session: Session, url: string, commits: ForgeChangeCommits | null, signal: AbortSignal, ): Promise<ForgeChangeRequestDiff>
 
 /**
  * Read one file of a change request's repository at a commit, which

@@ -16,12 +16,17 @@
 }
 
 
+/* One line at every width. A name in it shortens at its end, down to a floor; then `observeHeaderFold` sets
+   `data-header-fold` to the shallowest level that fits: level 1 draws a labelled button as its icon, level 2 hides the arrow
+   between the branches, and level 3 hides the commit picker while it shows every commit. */
 .header {
   display: flex;
   flex: none;
   align-items: center;
   gap: 8px;
   box-sizing: border-box;
+  /* Positions the status panel of a change request's view. */
+  position: relative;
   min-height: 44px;
   padding: 0 8px 0 14px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l3);
@@ -31,6 +36,15 @@
   display: inline-flex;
   flex: none;
   color: var(--dsw-alias-label-secondary);
+}
+
+/* A change request's title with its number: it takes the space the other parts leave, and the title shortens. */
+.headerName {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
 
 .headerTitle {
@@ -49,7 +63,9 @@
   font-family: var(--ds-font-family-code);
 }
 
+/* What a scope compares takes only the space the branch name beside it leaves. */
 .headerNote {
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   color: var(--dsw-alias-label-secondary);
@@ -62,34 +78,49 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
-.headerSuffix {
-  color: var(--dsw-alias-label-tertiary);
+.header:is([data-header-fold='2'], [data-header-fold='3']) .headerArrow {
+  display: none;
 }
 
-@container forge-changes (max-width: 520px) {
-  .headerSuffix {
-    display: none;
-  }
-}
-
-@container forge-changes (max-width: 380px) {
-  .headerArrow {
-    display: none;
-  }
-}
-
+/* The controls keep their width: the names before them give way, and each fold level takes a control's text away
+   whole instead of cutting it. */
 .headerEnd {
   display: inline-flex;
-  flex: 0 1 auto;
+  flex: none;
   align-items: center;
   gap: 4px;
-  min-width: 0;
   margin-left: auto;
 }
 
-/* Buttons alone do not shrink, so the note before them gives way and they keep their inset from the pane's edge. */
-.headerEnd[data-forge-header-buttons] {
-  flex-shrink: 0;
+.commitSlot {
+  display: inline-flex;
+  flex: none;
+}
+
+.header[data-header-fold='3'] .foldCommits {
+  display: none;
+}
+
+/* A button that folds to its icon. The label keeps its place in the accessibility tree at no width, which also tells
+   the button's tooltip that the text is cut off. */
+.compactIcon {
+  display: none;
+}
+
+.header:is([data-header-fold='1'], [data-header-fold='2'], [data-header-fold='3']) .compactable {
+  justify-content: center;
+  gap: 0;
+  width: 28px;
+  padding: 0;
+}
+
+.header:is([data-header-fold='1'], [data-header-fold='2'], [data-header-fold='3']) .compactIcon {
+  display: inline-flex;
+}
+
+.header:is([data-header-fold='1'], [data-header-fold='2'], [data-header-fold='3']) .compactText {
+  width: 0;
+  overflow: hidden;
 }
 
 /* A long path wraps inside the confirmation instead of widening it. */
@@ -655,8 +686,9 @@
   }
 }
 
+/* Keeps its words while the path before it shortens; only a badge longer than half the title is cut. */
 .badge {
-  flex: 0 1 auto;
+  flex: none;
   min-width: 0;
   max-width: 50%;
   overflow: hidden;
@@ -668,6 +700,37 @@
   line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.badgeLetter {
+  display: none;
+}
+
+/*
+ * Where the viewed mark loses its label, the badge draws one letter and leaves its room to the file name. Its words
+ * stay in the document for assistive technology, cut to a point; being cut is also what makes the tooltip, which
+ * shows only for cut text, repeat them.
+ */
+@container forge-changes (max-width: 520px) {
+  .badge {
+    position: relative;
+    max-width: none;
+    padding: 0 5px;
+    font-family: var(--ds-font-family-code);
+    cursor: default;
+  }
+
+  .badgeText {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .badgeLetter {
+    display: inline;
+  }
 }
 
 /* Lines of one file: one column of grid rows, or two cells per row side by side. */

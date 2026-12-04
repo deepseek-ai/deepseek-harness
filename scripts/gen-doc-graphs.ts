@@ -108,6 +108,14 @@ const GROUP_ORDER = [
 
 const SERVICE_ROLES: ServiceRole[] = [
   {
+    key: 'remoteConfig',
+    pkg: 'remote-config',
+    title: 'Remote configuration',
+    mode: 'core',
+    consumers: [],
+    note: 'Retrieves and persists validated configuration by default on Desktop; consumers own the resulting product behavior.',
+  },
+  {
     key: 'remoteConnection',
     pkg: 'client-remote-connection',
     title: 'Remote browser login',
@@ -139,6 +147,13 @@ const SERVICE_ROLES: ServiceRole[] = [
       + 'and the limits the browser reads first.',
   },
   {
+    key: 'sessionAutoResume',
+    pkg: 'session-auto-resume',
+    title: 'Startup Session resumption',
+    mode: 'service',
+    note: 'Resumes the Sessions the previous Host process interrupted and serves the recovery card view and decisions.',
+  },
+  {
     key: 'headlessStartup',
     pkg: 'headless',
     title: 'Headless invocation options',
@@ -151,8 +166,24 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'im',
     title: 'Persistent IM automation',
     mode: 'service',
-    consumers: ['im-session-commands'],
+    consumers: ['im-session-commands', 'im-connector', 'client-ui-im-connector'],
     note: 'Owns durable intake, the hosted sessions of every admitted chat, and explicitly authorized reads and publications.',
+  },
+  {
+    key: 'imConnector',
+    pkg: 'im-connector',
+    title: 'Run-time IM bots',
+    mode: 'service',
+    consumers: ['im-connector-lark', 'im-connector-qq', 'client-ui-im-connector'],
+    note: 'Owns bot records and secrets, runs each enabled bot as an adapter under its platform plugin, and provides its admission rule.',
+  },
+  {
+    key: 'imConnectorController',
+    pkg: 'client-ui-im-connector',
+    title: 'IM bot page Remote',
+    mode: 'service',
+    consumers: [],
+    note: 'Serves the IM bundle\'s bot page: bots without their secrets, mutations, readiness checks and QR-code provisioning streams.',
   },
   {
     key: 'cotTranslation',
@@ -213,6 +244,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Custom MCP servers on the Connectors tab',
     mode: 'service',
     note: 'Streams the MCP server rows of the profile\'s composition to the Connectors tab and runs each save, removal, and switch as one Host operation over the configuration editor, the plugin manager, credentials, and the MCP manager; registers the account of each OAuth server row that is on with `ctx.mcpAccounts` while that service is loaded.',
+  },
+  {
+    key: 'environmentOption',
+    pkg: 'client-ui-environment',
+    title: 'Execution environment a Session\'s tool calls run in',
+    mode: 'service',
+    consumers: ['tool-environment'],
+    note: 'Serves the New Session option that lists the registered execution environments, browses one environment\'s directories, and records the Session\'s environment and directory through `ctx.toolEnvironments`, which owns the `workspace-root/change` record and the directory check in that environment.',
   },
   {
     key: 'pluginMarket',
@@ -287,6 +326,15 @@ const SERVICE_ROLES: ServiceRole[] = [
     mode: 'seam',
     implementations: ['environment-ssh', 'environment-ssh-config', 'environment-local'],
     note: 'Providers contribute stable handles, display names and transports. The registry executes each run through the selected handle with one shared protocol.',
+  },
+  {
+    key: 'toolEnvironments',
+    pkg: 'tool-environment',
+    title: 'Tool call host selection',
+    mode: 'service',
+    implementations: ['tool-environment'],
+    consumers: ['tool-fs', 'tool-bash', 'tool-fs-search'],
+    note: 'A Host plugin reads the selectable hosts and records the host a Session\'s tool calls run on; the same selection decides which entries the environment registry offers and where a bound call runs.',
   },
   {
     key: 'workingDirectory',
@@ -452,11 +500,18 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Stores owner reading acknowledgements and manual unread marks outside Session history; its Client half follows committed changes over Remote, acknowledges loaded completions, and serves the Session status table.',
   },
   {
+    key: 'desktopFiles',
+    pkg: 'api-workspace-files',
+    title: 'Native desktop file actions',
+    mode: 'service',
+    note: 'Verifies Host paths before invoking the native opener or listing available applications.',
+  },
+  {
     key: 'sessionController',
     pkg: 'api-session-controller',
     title: 'Host Session Remote controller',
     mode: 'core',
-    note: 'Owns Session commands, cold reads, durable-event following, live control state, model catalogs, workspace opening, and Agent activation policy.',
+    note: 'Owns Session commands, cold reads, durable-event following, live control state, and Agent activation policy.',
   },
   {
     key: 'sessionSkillCatalog',
@@ -478,6 +533,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Host credential-surface Remote controller',
     mode: 'core',
     note: 'Projects the credential-reference seam onto the generated Remote namespace: batch fan-out, view projection, and refusal mapping live here, not on the seam Definition.',
+  },
+  {
+    key: 'modelController',
+    pkg: 'api-settings-controller',
+    title: 'Host model catalog and default',
+    mode: 'service',
+    note: 'Lists available models and initializes the account model selection.',
   },
   {
     key: 'settingsController',

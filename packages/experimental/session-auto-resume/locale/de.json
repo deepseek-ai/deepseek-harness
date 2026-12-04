@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Automatische Sitzungsfortsetzung",
+    "description": "Setzt nach einem Neustart die Sitzungen fort, deren Agenten beim Beenden der App noch arbeiteten. Jede beginnt eine neue Runde mit Modellaufrufen, daher hält das Beenden der App die Arbeit nicht an. Wurde die App kurz nach dem Start beendet, fragt zuerst eine Karte oben rechts, welche fortgesetzt werden sollen.",
+    "detail": "docs/DETAIL.md"
+  }
+}

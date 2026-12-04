@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-使用 `dsh-tool-fs-search` 为模型提供本地工作区中的 `glob` 文件发现与 `grep` 内容搜索。搜索无需在宿主上安装 `rg`，也无需文件系统提供方；结果相对于工作目录，并包含隐藏与忽略文件但排除 VCS 元数据。可配置上限约束内联输出；挂载可选 spill 存储后，达到上限的结果仍可完整恢复。若需读取、写入或编辑文件，请选择同级 `dsh-tool-fs` 包。
+使用 `dsh-tool-fs-search` 为模型提供本地工作区中的 `glob` 文件发现与 `grep` 内容搜索。搜索无需在宿主上安装 `rg`，也无需文件系统提供方；结果相对于工作目录，并包含隐藏与忽略文件但排除 VCS 元数据。可配置上限约束内联输出；挂载可选 spill 存储后，达到上限的结果仍可完整恢复。目标为非本地执行环境的调用则搜索该环境中的文件。若需读取、写入或编辑文件，请选择同级 `dsh-tool-fs` 包。
 
 ## 目录
 
@@ -72,13 +72,17 @@ kind: "package-reference"
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-fs-search)是每个受支持字段及其 JSDoc 的穷尽式真源。
 
+### 执行环境
+
+两个工具都声明 `environment: 'bound'`。当调用的 `exec.environment` 指向非本地环境时，工具在该机器上运行相同的 ripgrep 参数：一个自包含函数通过可选的 `ctx.environments` 服务（`@deepseek-ai/dsh-environment`，仅以类型导入的开发依赖）运行，经 `env.exec` 启动环境提供方安装的 ripgrep 可执行文件（`env.ripgrep`），附带 `--no-config` 且不带沙箱策略，因为 ripgrep 只读取文件。随后发起调用的 dsh 按与本地搜索相同的规则解释退出状态并解析输出，再执行渲染、采样、展示元数据与格式化结果 spill。相对路径与显示结果基于目标的 `cwd` 解析；目标未指定时使用环境自身的工作目录。未加载 `ctx.environments` 时调用以工具运行时的 `ENVIRONMENT_UNAVAILABLE` 失败；在未安装 ripgrep 的机器上以 `SEARCH_FAILED` 失败，并指出该机器的平台。环境最多保留 ripgrep 输出的 `floor((maxMessageBytes - 4096) / 4)` 字节，在注册表默认配置下约为 16 MiB；被丢弃的输出与超过 `rawOutputMaxBytes` 的原始输出一样，在解析之前以 `SEARCH_RAW_OUTPUT_OVERFLOW` 失败。
+
 ### 部署要求
 
 Node 部署在受支持的 macOS、Linux 与 Windows 目标上获得 `@vscode/ripgrep` 平台包；Python SDK 的 wheel 包把目标原生二进制复制到单文件运行时旁，作为 `-rg` 伴随文件。两种载体均不要求宿主安装 `rg`。返回路径相对于解析后的工作目录显示（有会话 cwd 时使用会话 cwd），只有该工作目录与文件系统根目录是同一工作区时，才能用 `read` 继续读取。
 
 ### 失败与恢复
 
-搜索失败携带本包定义的错误码：`SEARCH_INVALID_PATTERN`（ripgrep 拒绝正则或 glob）、`SEARCH_FAILED`（启动失败、目标不可访问、信号终止或 `--json` 输出格式错误）、`SEARCH_RAW_OUTPUT_OVERFLOW`（原始输出超过上限）与 `SEARCH_ABORTED`（协作式超时或调用方取消）。退出 0 表示成功且有结果，退出 1 表示成功的空搜索；模型参数错误抛出 `ToolArgsError`，错误码为 `INVALID_ARGS`。
+搜索失败携带本包定义的错误码：`SEARCH_INVALID_PATTERN`（ripgrep 拒绝正则或 glob）、`SEARCH_FAILED`（启动失败、目标不可访问、信号终止或 `--json` 输出格式错误）、`SEARCH_RAW_OUTPUT_OVERFLOW`（原始输出超过上限）与 `SEARCH_ABORTED`（协作式超时或调用方取消）。目标为执行环境的调用在未加载环境服务时以 `ENVIRONMENT_UNAVAILABLE` 失败，在环境无法运行搜索时以该服务的 `ENVIRONMENT_*` 错误码失败。退出 0 表示成功且有结果，退出 1 表示成功的空搜索；模型参数错误抛出 `ToolArgsError`，错误码为 `INVALID_ARGS`。
 
 -----
 
@@ -101,9 +105,10 @@ Node 部署在受支持的 macOS、Linux 与 Windows 目标上获得 `@vscode/ri
 | [`src/index.ts`](src/index.ts) | 插件入口：`Config`、工具组合、上限校验 |
 | [`src/glob.ts`](src/glob.ts) | `glob` schema、argv、解析、内联采样、格式化 |
 | [`src/grep.ts`](src/grep.ts) | `grep` schema、argv、`--json` 解析、预览保留、格式化 |
-| [`src/search-core.ts`](src/search-core.ts) | 共享 spawn 助手、`SEARCH_*` 错误、spill 交接、工作目录相对展示 |
+| [`src/search-core.ts`](src/search-core.ts) | 共享 spawn 助手、`rg` 结果解释、`SEARCH_*` 错误、spill 交接、工作目录相对展示 |
 | [`src/presentation.ts`](src/presentation.ts) | 搜索卡片元数据投影 |
-| [`src/direct-call.ts`](src/direct-call.ts) | spill 后处理的直接调用结果接受 |
+| [`src/direct-call.ts`](src/direct-call.ts) | spill 后处理的直接调用结果接受，包括通过 `origin` 派生的条目 |
+| [`src/environment.ts`](src/environment.ts) | 通过 `env.exec` 在执行环境中运行 ripgrep 的函数及其宿主侧调用 |
 
 ### 搜索如何运行
 
@@ -227,9 +232,10 @@ glob 描述声明了配置的超过上限排序方式。生成的 [`glob` 和 `g
 这些限制说明搜索工具何时不合适，或何时需要特别的运维注意。它们是当前包约束，不是通用搜索对比或任务积压。
 
 - **搜索与文件访问没有共享工作区证明**——只有当工作目录与文件系统根目录指向同一工作区时，返回路径才可继续读取；本包不执行运行时跨服务校验。
-- **打包二进制固定在依赖版本上**——Node 部署使用 `@vscode/ripgrep` 选择的版本；Python 单文件运行时将对应目标的原生版本复制为必需的 `-rg` 伴随文件。不支持的平台或损坏的安装会以 `SEARCH_FAILED` 使调用失败，Python 运行时包则会在启动前拒绝缺少伴随文件的安装。远程或虚拟文件系统需要共置的工作区或另一个搜索消费方。
+- **打包二进制固定在依赖版本上**——Node 部署使用 `@vscode/ripgrep` 选择的版本；Python 单文件运行时将对应目标的原生版本复制为必需的 `-rg` 伴随文件。不支持的平台或损坏的安装会以 `SEARCH_FAILED` 使调用失败，Python 运行时包则会在启动前拒绝缺少伴随文件的安装。虚拟文件系统需要共置的工作区或另一个搜索消费方。
 - **目录通配符仍遍历工作区**——`src/**/*.ts` 这样的模式不会自动缩小遍历根目录；可显式提供 `path` 来限定范围。
 - **schema 只暴露一个有界页面**——偏移分页、大小写开关、替代输出模式与提供方支撑的发现仍不在本包范围内；达到上限的完整输出需要 spill 后端。
+- **环境搜索按本宿主的路径规则显示路径**——发起调用的 dsh 用自身的 `node:path` 将 ripgrep 在执行环境中输出的路径转换为相对路径，因此 Windows 宿主搜索 POSIX 机器时，绝对路径会以 Windows 分隔符显示。
 - **启用采样时仅按搜索根正下方的第一段路径分组**——超过上限的 `glob` 页面在这些顶层条目之间平衡，因此集中在更深处的结果在该层级之下仍会呈现不均；递归平衡被延期。
 
 <a id="dev-note"></a>

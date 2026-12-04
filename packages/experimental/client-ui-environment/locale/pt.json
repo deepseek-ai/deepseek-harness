@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Ambiente",
+    "description": "Adiciona à nova sessão uma opção que executa as chamadas de ferramentas num ambiente de execução registrado, no diretório escolhido.",
+    "detail": "docs/DETAIL.md"
+  }
+}

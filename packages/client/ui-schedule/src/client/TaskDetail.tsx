@@ -3,7 +3,9 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
-import type { ScheduleCatalogEntry, ScheduleCreateRequest, ScheduleEditRequest, ScheduleId } from '@deepseek-ai/dsh-schedule/client'
+import type {
+  ScheduleCatalogEntry, ScheduleCreateRequest, ScheduleEditRequest, ScheduleId, SchedulePatch,
+} from '@deepseek-ai/dsh-schedule/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import {
@@ -18,7 +20,7 @@ import type { TaskEditorDraft } from './TaskEditorFields.tsx'
 import type { TaskEditorStoreProps } from './editor-store.ts'
 import { timingFromDraft } from './editor-timing.ts'
 import { formatAvailableAt, nextRunParts, recordTimeZone } from './schedule-format.ts'
-import { sessionLinkState } from './session-link.ts'
+import { sessionLinkState, type SessionLinkState } from './session-link.ts'
 import { taskNextRunAt, taskSessionId } from './task-record.ts'
 import { NewSessionLimit } from './NewSessionLimit.tsx'
 import { RELATIVE_CLOCK_PERIOD_MS, useRelativeClock } from './relative-clock.ts'
@@ -268,7 +270,7 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
     setFailure(null)
   }, [base, cached?.failure, initial, key, props, task])
   const reset = useCallback((): void => { props.actions.clearDraft(key); setFailure(null) }, [key, props])
-  const save = async (): Promise<void> => {
+  const save = useCallback(async (): Promise<void> => {
     props.actions.setDraft(key, { base, draft, pending: true, ...(task === undefined ? { initial } : {}) })
     setFailure(null)
     const existingBase = base as ScheduleCatalogEntry
@@ -282,7 +284,7 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
       if (mounted.current && outcome !== 'saved') props.onCreated?.(outcome.created)
       if (mounted.current && outcome === 'saved') panelRef.current?.focus({ preventScroll: true })
     } else props.actions.setDraft(key, { base, draft, failure: outcome.failed, ...(task === undefined ? { initial } : {}) })
-  }
+  }, [base, draft, hostActions, initial, key, props, task])
   const setActive = useCallback(async (task: ScheduleCatalogEntry): Promise<void> => {
     // The toggle stays focusable while busy, so a second press is ignored here instead of by `disabled`.
     if (busy) return
@@ -310,6 +312,51 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
     if (task === undefined) onClose?.()
   }, [actionHold, onClose, reset, task])
   const dismissConfirm = useCallback((): void => { onConfirm(null) }, [onConfirm])
+  const toggleActive = useCallback((): void => {
+    /* v8 ignore next -- the toggle renders only beside a shown task */
+    if (task === undefined) return
+    void setActive(task)
+  }, [setActive, task])
+  const runCurrent = useCallback((): void => {
+    /* v8 ignore next -- the menu renders only beside a shown task */
+    if (task === undefined) return
+    void run(task.id)
+  }, [run, task])
+  const askDelete = useCallback((): void => {
+    // The dialog returns focus to the control that held it on open, not to the removed menu row.
+    moreRef.current?.focus()
+    setMenuOpen(false)
+    /* v8 ignore next -- the menu row renders only beside a shown task */
+    if (task === undefined) return
+    onConfirm(task.id)
+  }, [onConfirm, task])
+  const reapply = useCallback((): void => {
+    /* v8 ignore next -- the notice's button renders only with a conflicting task and its changes */
+    if (task === undefined || changes === undefined) return
+    props.actions.setDraft(key, { base: task, draft: reapplyTaskDraft(draft, task, changes) })
+    setFailure(null)
+    panelRef.current?.focus({ preventScroll: true })
+  }, [changes, draft, key, props, task])
+  const openLinkedSession = useCallback((): void => {
+    /* v8 ignore next -- the footer control renders only for a linked Session */
+    if (linkedId === undefined) return
+    onOpenSession(linkedId)
+  }, [linkedId, onOpenSession])
+  const submit = useCallback((): void => { void save() }, [save])
+  const confirmDelete = useCallback((): void => {
+    /* v8 ignore next -- the confirmation opens only while a task is shown */
+    if (task === undefined) return
+    onConfirm(null)
+    setPending('delete')
+    // The refresh that drops the row lands before the outcome, so the owner retains the task until then.
+    props.onRetainTask(task)
+    void onDelete(task.id).then((outcome) => {
+      if (!mounted.current) return
+      setPending(null)
+      if (outcome === 'deleted') { props.actions.clearDraft(key); onDeleted() }
+      else props.onRetainTask(null)
+    })
+  }, [key, onConfirm, onDelete, onDeleted, props, task])
 
   return <>
     <aside ref={panelRef} tabIndex={-1} className={css.detail} id={id} aria-busy={pending || deletingTask}
@@ -339,7 +386,7 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
             {/* Native disabling while busy would flash the not-allowed cursor and dimmed icon for the length of the request. */}
             <span><Button size="sm" className={css.detailIconButton} disabled={dirty || executionActive || task.status === 'ended' || !props.authoritative}
               aria-disabled={busy || undefined} aria-label={t(task.status === 'active' ? 'host.pause' : 'host.resume')}
-              onClick={() => { void setActive(task) }}>
+              onClick={toggleActive}>
               {task.status === 'active' ? <IconPauseOutlineRegular /> : <IconPlayOutlineRegular />}
             </Button></span>
           </Tooltip>
@@ -351,14 +398,9 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
             <MenuItemButton disabled={runHeld || deliveryFloor}
               disabledReason={deliveryFloor && !runHeld
                 ? t('host.runAfterInterval', { time: formatAvailableAt(floorEndsAt, t('time.locale'), now) }) : undefined}
-              onSelect={() => { void run(task.id) }}>{t('host.run')}</MenuItemButton>
+              onSelect={runCurrent}>{t('host.run')}</MenuItemButton>
             <MenuItemButton disabled={busy || dirty || executionActive || !props.authoritative}
-              onSelect={() => {
-                // The dialog returns focus to the control that held it on open, not to the removed menu row.
-                moreRef.current?.focus()
-                setMenuOpen(false)
-                onConfirm(task.id)
-              }}>
+              onSelect={askDelete}>
               {t('delete.action')}
             </MenuItemButton>
           </Menu></>}
@@ -387,16 +429,8 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
               && <p className={css.detailNotice} role="status">{t('detail.missing')}</p>}
           </>}
           {/* A refused run is an expected wait, not a failure of the Host or of the user's input. */}
-          {failure === 'host.conflict' ? <div className={clsx(css.notice, css.conflictNotice)}>
-            <p role="alert">{t(failure)}</p>
-            {changes !== undefined && dirty && task !== undefined && props.authoritative && status === 'ready'
-              && <Button variant="outline" size="sm" disabled={busy} onClick={() => {
-                props.actions.setDraft(key, { base: task, draft: reapplyTaskDraft(draft, task, changes) })
-                setFailure(null)
-                panelRef.current?.focus({ preventScroll: true })
-              }}>{t('host.reapply')}</Button>}
-          </div> : failure === 'host.executionPending' ? <p className={css.detailNotice} role="status">{t(failure)}</p>
-            : failure !== null && <p className={css.saveFailure} role="alert">{t(failure)}</p>}
+          {failure !== null && <SaveFailure failure={failure} changes={changes} dirty={dirty} task={task}
+            authoritative={props.authoritative} status={status} busy={busy} onReapply={reapply} t={t} />}
           <TaskEditorFields draft={draft} onChange={setDraft}
             disabled={pending || executionActive || deletingTask} held={actionHold}
             projects={projects} original={base} t={t} />
@@ -414,11 +448,8 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
         <span>{t(task.target.kind === 'new' ? 'host.latestConversation' : 'detail.session')}</span>
         {linkedId === undefined || (task.target.kind === 'new_once' && linkedState === 'unavailable')
           ? <span className={css.hostSessionEmpty}>{t('host.sessionAfterFirstRun')}</span>
-          : <Button variant="outline" disabled={linkedState !== 'available'}
-            aria-label={linkedText === linkedId ? t('detail.openSession') : t('detail.openSessionTitle', { title: linkedText })}
-            onClick={() => { onOpenSession(linkedId) }}>
-            {linkedText}<IconChevronRightOutlineRegular />
-          </Button>}
+          : <LinkedSessionButton linkedId={linkedId} linkedText={linkedText} linkedState={linkedState}
+            onOpen={openLinkedSession} t={t} />}
       </footer>}
       {(tab === 'rule' || dirty) && <footer className={css.saveFooter}>
         <span className={css.saveNotice}>{dirty ? t('rule.unsaved') : ''}</span>
@@ -426,7 +457,7 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
           onClick={cancelEdits}>{t('rule.cancel')}</Button>
         <Button variant="primary" disabled={busy || !dirty || !valid || failure === 'host.conflict'
           || task !== undefined && (!props.authoritative || executionActive)}
-        onClick={() => { void save() }}>{t(saving ? task === undefined ? 'host.creating' : 'rule.saving' : task === undefined ? 'host.create' : 'rule.save')}</Button>
+        onClick={submit}>{t(saving ? task === undefined ? 'host.creating' : 'rule.saving' : task === undefined ? 'host.create' : 'rule.save')}</Button>
       </footer>}
     </aside>
     {task !== undefined && <Modal open={confirmId === task.id}
@@ -434,18 +465,43 @@ function TaskDetailView(props: TaskDetailProps): ReactNode {
       title={t('delete.title')} description={t('delete.description')} closeLabel={t('delete.close')} onClose={dismissConfirm}
       footer={<div className={css.confirmActions}>
         <Button data-modal-autofocus onClick={dismissConfirm}>{t('delete.cancel')}</Button>
-        <Button disabled={busy} onClick={() => {
-          onConfirm(null)
-          setPending('delete')
-          // The refresh that drops the row lands before the outcome, so the owner retains the task until then.
-          props.onRetainTask(task)
-          void onDelete(task.id).then((outcome) => {
-            if (!mounted.current) return
-            setPending(null)
-            if (outcome === 'deleted') { props.actions.clearDraft(key); onDeleted() }
-            else props.onRetainTask(null)
-          })
-        }}>{t('delete.confirm')}</Button>
+        <Button disabled={busy} onClick={confirmDelete}>{t('delete.confirm')}</Button>
       </div>}><p className={css.confirmPrompt}>{task.prompt}</p></Modal>}
   </>
+}
+
+/** Localized reason the detail could not save or run; a conflict keeps its reapply remedy. */
+function SaveFailure({ failure, changes, dirty, task, authoritative, status, busy, onReapply, t }: {
+  readonly failure: HostEditFailure | HostRunFailure | 'host.createError'
+  readonly changes: SchedulePatch | undefined
+  readonly dirty: boolean
+  readonly task: ScheduleCatalogEntry | undefined
+  readonly authoritative: boolean | undefined
+  readonly status: 'loading' | 'ready' | 'error'
+  readonly busy: boolean
+  readonly onReapply: () => void
+  readonly t: PropsLocale<'schedule.manager'>['t']
+}) {
+  if (failure === 'host.conflict') return <div className={clsx(css.notice, css.conflictNotice)}>
+    <p role="alert">{t(failure)}</p>
+    {changes !== undefined && dirty && task !== undefined && authoritative && status === 'ready'
+      && <Button variant="outline" size="sm" disabled={busy} onClick={onReapply}>{t('host.reapply')}</Button>}
+  </div>
+  if (failure === 'host.executionPending') return <p className={css.detailNotice} role="status">{t(failure)}</p>
+  return <p className={css.saveFailure} role="alert">{t(failure)}</p>
+}
+
+/** Footer control that opens the linked conversation, labelled for the title it shows. */
+function LinkedSessionButton({ linkedId, linkedText, linkedState, onOpen, t }: {
+  readonly linkedId: SessionId
+  readonly linkedText: string
+  readonly linkedState: SessionLinkState
+  readonly onOpen: () => void
+  readonly t: PropsLocale<'schedule.manager'>['t']
+}) {
+  return <Button variant="outline" disabled={linkedState !== 'available'}
+    aria-label={linkedText === linkedId ? t('detail.openSession') : t('detail.openSessionTitle', { title: linkedText })}
+    onClick={onOpen}>
+    {linkedText}<IconChevronRightOutlineRegular />
+  </Button>
 }

@@ -270,7 +270,7 @@ export interface CuaApp extends CuaSurface {
   launch(): Promise<CuaActionResult>
   /**
    * Level 2: activate this application only when the operation requires foreground focus. This may change the user's focused app and Space.
-   * @returns Dispatch evidence; read fresh state before further interaction.
+   * @returns Dispatch evidence, false when the application was already in front; read fresh state before further interaction.
    */
   activate(): Promise<CuaActionResult>
   /**

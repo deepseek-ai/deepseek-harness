@@ -71,7 +71,7 @@
     "test:bench:memory": "tsx scripts/run-memory-pressure-bench.ts",
     "test:expected": "vitest run --config vitest.expected.config.ts",
     "test:expected:refresh": "DSH_SNAPSHOT=refresh vitest run --config vitest.expected.config.ts",
-    "test:approval-policy": "node --test .github/review-ownership/check-approval.test.mjs .github/review-ownership/publish-approval.test.mjs .github/review-ownership/publish-approval-cli.test.mjs .github/review-ownership/delegation-sync.test.mjs .github/review-ownership/blame-ownership.test.mjs .github/review-ownership/author-weight.test.mjs",
+    "test:approval-policy": "node --test .github/review-ownership/check-approval.test.mjs .github/review-ownership/check-approval-cli.test.mjs .github/review-ownership/publish-approval.test.mjs .github/review-ownership/publish-approval-cli.test.mjs .github/review-ownership/delegation-sync.test.mjs .github/review-ownership/blame-ownership.test.mjs .github/review-ownership/author-weight.test.mjs",
     "test:issue-management": "node .github/issue-management/policy.test.mjs",
     "test:stale-pull-requests": "node --test .github/stale-pull-requests/remind.test.mjs",
     "test:snapshot": "vitest run --config vitest.snapshot.config.ts",
@@ -248,6 +248,7 @@
     "@deepseek-ai/dsh-tool-registry-ptc": "workspace:*",
     "@deepseek-ai/dsh-tool-ralph": "workspace:*",
     "@deepseek-ai/dsh-tool-terminal": "workspace:*",
+    "@deepseek-ai/dsh-tool-environment": "workspace:*",
     "@deepseek-ai/dsh-terminal-panel": "workspace:*",
     "@deepseek-ai/dsh-agent": "workspace:*",
     "@deepseek-ai/dsh-browser-use": "workspace:*",
@@ -348,6 +349,8 @@
     "ws": "^8.18.3",
     "@types/ws": "^8.18.1",
     "protobufjs": "^8.0.0",
-    "@deepseek-ai/dsh-session-store": "workspace:*"
+    "@deepseek-ai/dsh-session-store": "workspace:*",
+    "@deepseek-ai/dsh-session-data-persisted": "workspace:*",
+    "@deepseek-ai/dsh-agent-loop-testkit": "workspace:*"
   }
 }

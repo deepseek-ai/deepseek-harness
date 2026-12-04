@@ -1,6 +1,6 @@
 /**
  * Browser entry of the forge panel: the Session panel's change requests
- * section, Environment rows, and attention indicator, the changes view, the
+ * section and Environment rows, the changes view, the
  * worktree option and creation card, and their Remote.
  */
 
@@ -27,7 +27,6 @@ export type {
 export type { ChangesTabInjected, ChangesTabProps } from './ChangesTab.tsx'
 export type { ChangesTabTitleProps } from './ChangesTabTitle.tsx'
 export type { DiffFileAction, DiffFileProps, DiffFileText } from './DiffFile.tsx'
-export type { AttentionIndicatorInjected, AttentionIndicatorProps } from './AttentionIndicator.tsx'
 export type {
   ChangeRequestsActionsInjected, ChangeRequestsActionsProps, ChangeRequestsSectionInjected, ChangeRequestsSectionProps,
 } from './ChangeRequestsSection.tsx'

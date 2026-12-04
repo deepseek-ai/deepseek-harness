@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Bots de messagerie",
+    "description": "Créez des bots Feishu/Lark et QQ en scannant un code QR ; chaque bot transmet les messages reçus à sa propre session d'agent.",
+    "detail": "docs/DETAIL.md"
+  }
+}

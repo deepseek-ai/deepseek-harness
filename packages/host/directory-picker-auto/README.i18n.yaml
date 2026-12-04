@@ -3,56 +3,62 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/host/directory-picker-auto/README.md
 /:
-  en: 347a16b9a8de1f7c
-  zh: 5fb4c04b69c2f947
+  en: bbbdac17171d82ac
+  zh: b8be346974792b6a
 /deepseek-ai-dsh-host-directory-picker-auto:
   en: 919d44a5781ac8be
   zh: 0e7a812a5af49125
 /deepseek-ai-dsh-host-directory-picker-auto/summary:
-  en: 3ff3bda883cccfc0
-  zh: a01af7bac5580514
+  en: 3ed6063175f38897
+  zh: 671b5b841eb320b8
 /deepseek-ai-dsh-host-directory-picker-auto/table-of-contents:
   en: d152484eb41ac6b4
-  zh: 09388d293f9be9cb
+  zh: af4e653c30244dbf
 /deepseek-ai-dsh-host-directory-picker-auto/use-this-package:
-  en: 9ed11c3e0a03da01
-  zh: ffa5e373dfc99bb8
+  en: 6bdd666f64efbc7d
+  zh: 96ad5e5c60691fca
 /deepseek-ai-dsh-host-directory-picker-auto/use-this-package/how-the-choice-is-made:
-  en: 8489d65845345ada
-  zh: d0b1f92cfa6aba9b
-/deepseek-ai-dsh-host-directory-picker-auto/use-this-package/what-you-get:
-  en: 6571c17daecc1e29
-  zh: d70089d67e41a32e
-/deepseek-ai-dsh-host-directory-picker-auto/use-this-package/pinning-an-interaction:
-  en: a7e61292ef261aa8
-  zh: ae8bb5a1ada21d21
+  en: f1f05adfebbbd975
+  zh: f3997db5f6f8389c
+/deepseek-ai-dsh-host-directory-picker-auto/use-this-package/no-runtime-override:
+  en: 7bb6a8bfc9947827
+  zh: 543051be73aac423
+/deepseek-ai-dsh-host-directory-picker-auto/use-this-package/what-the-browser-does-with-the-decision:
+  en: 8fd4592742650910
+  zh: 946baee46f50d082
 /deepseek-ai-dsh-host-directory-picker-auto/use-this-package/observable-failures:
-  en: 764e80ffbfd4d19e
-  zh: dd2f61b462023031
+  en: 0b75861a6b8993ee
+  zh: c7d3ef86e0ee7cd4
 /deepseek-ai-dsh-host-directory-picker-auto/understand-the-implementation:
   en: 42b15ac6321706aa
-  zh: 4ed0861911abaf5d
+  zh: 7ae097f3abcc5d9c
 /deepseek-ai-dsh-host-directory-picker-auto/understand-the-implementation/design-concept:
-  en: 232e9be2165fae9e
-  zh: 6305799128399971
+  en: 8af780562b8bdb81
+  zh: 2dc2575534818823
+/deepseek-ai-dsh-host-directory-picker-auto/understand-the-implementation/boot-advertisement-contract:
+  en: 51c8209d70106884
+  zh: 507fc917527c0910
+/deepseek-ai-dsh-host-directory-picker-auto/understand-the-implementation/browser-selection-lifecycle:
+  en: 903c0b4057188019
+  zh: 72f3d8e16439214b
 /deepseek-ai-dsh-host-directory-picker-auto/understand-the-implementation/the-resolution-table:
   en: 0edb097d5df327e8
-  zh: e9b59fc2070dfc42
+  zh: 17c4fbf3fc500492
 /deepseek-ai-dsh-host-directory-picker-auto/understand-the-implementation/source-map:
-  en: 43a0268a54380a72
-  zh: a8f8cd0c3f502e6b
+  en: de1a558ead9f22c3
+  zh: d4bb01f8d5004215
 /deepseek-ai-dsh-host-directory-picker-auto/further-exploration:
-  en: 5c8908d5c957548a
-  zh: f3671fbb2f2490d9
+  en: 7cc65f44ffb07258
+  zh: e826b5a5b08da632
 /deepseek-ai-dsh-host-directory-picker-auto/model-experience:
-  en: 4cf1e8312ed3f5e6
-  zh: 5410cb77865fca9e
+  en: 29597c92105dd36e
+  zh: a89bbdc7607a5e27
 /deepseek-ai-dsh-host-directory-picker-auto/model-experience/kv-cache-effect:
   en: ca75c51c89c2c9b0
-  zh: de54f3467ef3b9be
+  zh: 49b4a53892dd8f56
 /deepseek-ai-dsh-host-directory-picker-auto/known-limitations-and-deferred-work:
-  en: 77982e87798474a3
-  zh: b60a3ec8b4ce49e8
+  en: 55dca7c1418d5f02
+  zh: ff1363399abe16b8
 /deepseek-ai-dsh-host-directory-picker-auto/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
-  zh: 3bb0c20c93f16f98
+  zh: e88aeb617ffb74ea

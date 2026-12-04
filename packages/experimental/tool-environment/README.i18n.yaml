@@ -1,0 +1,103 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/tool-environment/README.md
+/:
+  en: d271235149a4f0b1
+  zh: 491ccbb8f4e6d025
+/deepseek-ai-dsh-tool-environment:
+  en: efd81418815bd5e5
+  zh: e3fa7b8fa37bd47a
+/deepseek-ai-dsh-tool-environment/summary:
+  en: 0123f50a80a48eee
+  zh: f294d3920d8b8517
+/deepseek-ai-dsh-tool-environment/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 48ba698e3bec8c5a
+/deepseek-ai-dsh-tool-environment/use-this-package:
+  en: fd463925eaa92e67
+  zh: 2f6f5e4876e04503
+/deepseek-ai-dsh-tool-environment/understand-the-implementation:
+  en: db08e9a29638411f
+  zh: 70dac8c1ac34d9f5
+/deepseek-ai-dsh-tool-environment/further-exploration:
+  en: ec8f97e9454c52af
+  zh: 81a0c9e16cdec351
+/deepseek-ai-dsh-tool-environment/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-tool-environment/model-experience/change-host-tool-schema:
+  en: 73f28978ece31a5d
+  zh: 0e8e0e76d003877f
+/deepseek-ai-dsh-tool-environment/model-experience/change-host-tool-schema/what-the-model-sees:
+  en: 41c8bc7b0b9e5261
+  zh: fe2fe064716ca7e7
+/deepseek-ai-dsh-tool-environment/model-experience/change-host-tool-schema/what-the-model-sees/verbatim-text-for-the-description:
+  en: fdccdf8fc041c772
+  zh: 8107d5ba447fcc03
+/deepseek-ai-dsh-tool-environment/model-experience/change-host-tool-schema/token-effect:
+  en: 81074e34563c73d3
+  zh: 3c68c64141deb090
+/deepseek-ai-dsh-tool-environment/model-experience/change-host-tool-schema/kv-cache-effect:
+  en: e7a9299bd2109160
+  zh: 9dea1ef0564dce6b
+/deepseek-ai-dsh-tool-environment/model-experience/selected-host-context:
+  en: c501d5b9e381c1f9
+  zh: 7aea7b32b2ec6373
+/deepseek-ai-dsh-tool-environment/model-experience/selected-host-context/what-the-model-sees:
+  en: 7ffe7dd7161dc548
+  zh: 9a0bce0993fdb53e
+/deepseek-ai-dsh-tool-environment/model-experience/selected-host-context/what-the-model-sees/verbatim-text-while-the-local-host-is-selected:
+  en: 082e669fcc124bb6
+  zh: d9088d4b2b75ddcc
+/deepseek-ai-dsh-tool-environment/model-experience/selected-host-context/what-the-model-sees/verbatim-text-while-another-host-is-selected:
+  en: 357e2d64f6f20c7c
+  zh: 3ef61e3df0b38511
+/deepseek-ai-dsh-tool-environment/model-experience/selected-host-context/token-effect:
+  en: 640d21f4a01fa037
+  zh: 6a0d1bf6f05968fe
+/deepseek-ai-dsh-tool-environment/model-experience/selected-host-context/kv-cache-effect:
+  en: 711bdfc079d89094
+  zh: 248e344cddd8c058
+/deepseek-ai-dsh-tool-environment/model-experience/host-parameter-in-the-parameter-style:
+  en: 14094a8846d5b02b
+  zh: 48096e4305c4766d
+/deepseek-ai-dsh-tool-environment/model-experience/host-parameter-in-the-parameter-style/what-the-model-sees:
+  en: 896498e3107d3743
+  zh: 85fba61c8f3b43bb
+/deepseek-ai-dsh-tool-environment/model-experience/host-parameter-in-the-parameter-style/token-effect:
+  en: 2a15b20282a294b2
+  zh: ad6724d7b29278d0
+/deepseek-ai-dsh-tool-environment/model-experience/host-parameter-in-the-parameter-style/kv-cache-effect:
+  en: 0135c5c491379c63
+  zh: f7bb509175f109ba
+/deepseek-ai-dsh-tool-environment/model-experience/prefixed-tools-in-the-prefix-style:
+  en: 9bc94e5492fa2b15
+  zh: 5ba13642ce1905c1
+/deepseek-ai-dsh-tool-environment/model-experience/prefixed-tools-in-the-prefix-style/what-the-model-sees:
+  en: 9657a9c67af70b40
+  zh: 9b08a96122eb68a0
+/deepseek-ai-dsh-tool-environment/model-experience/prefixed-tools-in-the-prefix-style/token-effect:
+  en: 364c208aa9fdebaa
+  zh: 2d3d19f713f97c1f
+/deepseek-ai-dsh-tool-environment/model-experience/prefixed-tools-in-the-prefix-style/kv-cache-effect:
+  en: cc8791a9db28920e
+  zh: d782ee2b550e34fb
+/deepseek-ai-dsh-tool-environment/model-experience/tool-calls-on-another-host:
+  en: 25c6d98be85191fd
+  zh: f84616ef2d905c05
+/deepseek-ai-dsh-tool-environment/model-experience/tool-calls-on-another-host/what-the-model-sees:
+  en: c000bfbda2e773b1
+  zh: d6f7d8290c3338af
+/deepseek-ai-dsh-tool-environment/model-experience/tool-calls-on-another-host/token-effect:
+  en: 7ec264a32ae81981
+  zh: 87ad0ae3252da9f6
+/deepseek-ai-dsh-tool-environment/model-experience/tool-calls-on-another-host/kv-cache-effect:
+  en: 7e9c8aaf0ac258c0
+  zh: f8e65dfcd7601b78
+/deepseek-ai-dsh-tool-environment/known-limitations-and-deferred-work:
+  en: 451a9f6f7ab6b3c9
+  zh: b87fb0b3676f8806
+/deepseek-ai-dsh-tool-environment/known-limitations-and-deferred-work/dev-note:
+  en: 24da221ad8d4ada6
+  zh: 365414e26266e2fa

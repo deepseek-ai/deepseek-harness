@@ -111,5 +111,65 @@
   en: d28e269dc9e1b752
   zh: 8f8d4200b7dbafdb
 /g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/enforcement:
-  en: 97f6f6ab5ef04b38
-  zh: 27d5aac0df3a7d95
+  en: 359f61e1caadb518
+  zh: e0cac54c6f4619fc
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure:
+  en: b0aca295b8d7c7ca
+  zh: a90c65e9d31b189f
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/reason:
+  en: 9ec44ea22ecdfcc0
+  zh: 00818ec55f72d524
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/example-bad:
+  en: 8370e39d45d8485f
+  zh: d73b626876f833a7
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/example:
+  en: 8066d9e23fadc132
+  zh: f9f4fa803ea1be42
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/alternative:
+  en: 70db763030780ed0
+  zh: 588825e38f1da8a8
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/exception:
+  en: 28c91179b0524b03
+  zh: a1d322970a251cf6
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/note:
+  en: f1e8b952663d5bf9
+  zh: 816817fc03e71aa2
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/enforcement:
+  en: 9c39479a38de55e7
+  zh: 5b001f207c1dfcf7
+/g-general/g-7-translate-external-data-into-domain-types-at-the-integration-point:
+  en: 13d5204c4d8d4beb
+  zh: 29e9b6dc5ad9722c
+/g-general/g-7-translate-external-data-into-domain-types-at-the-integration-point/reason:
+  en: 0dcba0432cdbe38f
+  zh: 5d55ee953020d417
+/g-general/g-7-translate-external-data-into-domain-types-at-the-integration-point/example-bad:
+  en: c6d7caba23c24619
+  zh: 44b7601ee84de520
+/g-general/g-7-translate-external-data-into-domain-types-at-the-integration-point/example:
+  en: ba7e4c1debac1baf
+  zh: 8d48a07092b6fae9
+/g-general/g-7-translate-external-data-into-domain-types-at-the-integration-point/note:
+  en: ae758b493d8d5cb6
+  zh: 669bca18d402924c
+/g-general/g-7-translate-external-data-into-domain-types-at-the-integration-point/enforcement:
+  en: 4671d2a6188c1e41
+  zh: 87fd6d0cb375eab8
+/g-general/g-8-make-invalid-states-unrepresentable:
+  en: 881a478b24c8dc49
+  zh: bdd5346b7f292a4c
+/g-general/g-8-make-invalid-states-unrepresentable/reason:
+  en: c565119b35c42324
+  zh: d5b0a35f146af193
+/g-general/g-8-make-invalid-states-unrepresentable/example-bad:
+  en: 0edd3b9209e4845f
+  zh: 0752143bd7893566
+/g-general/g-8-make-invalid-states-unrepresentable/example:
+  en: 711dedd65be8d98f
+  zh: 875d60b65d9d74c8
+/g-general/g-8-make-invalid-states-unrepresentable/note:
+  en: b6a4c4188de31a3e
+  zh: 34cb9646d4b4edf0
+/g-general/g-8-make-invalid-states-unrepresentable/enforcement:
+  en: 69aa2ba917bcd898
+  zh: c08927e788428f68

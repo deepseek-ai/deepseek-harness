@@ -24,7 +24,7 @@
       "path": "../ui-conversation/tsconfig.client.json"
     },
     {
-      "path": "../ui-tool"
+      "path": "../ui-tool/tsconfig.client.json"
     },
     {
       "path": "../ui-trajectory/tsconfig.client.json"

@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用方式
 
-在提供 `credentials` 与 `storageDomain` 的 profile 中，把本插件挂在 Telegram 适配器之前。[IM 组合包](../im-bundle/README.zh.md) 随附这两个条目且默认关闭，同时启用它们即完成全部配置。
+在提供 `credentials` 与 `storageDomain` 的 profile 中，把本插件挂在 Telegram 适配器之前。[IM 组合包](../im-bundle/README.zh.md) 不挂载这两个条目，[IM 连接器](../im-connector/README.zh.md) 也没有 Telegram 平台，因此只有当其他插件通过 `ctx.im.sources.provide` 为该机器人提供接纳规则时，IM 宿主才会接纳 Telegram 机器人的消息。
 
 ```yaml
 - id: im-telegram-store
@@ -70,7 +70,7 @@ kind: "package-reference"
 <a id="further-exploration"></a>
 ## 进一步阅读
 
-- [IM 组合包](../im-bundle/README.zh.md) — 挂载本插件与 Telegram 适配器的条目。
+- [IM 宿主](../im/README.zh.md) — 决定哪些 Telegram 消息进入会话的接纳规则。
 - [Vendor 包](../../../vendor/README.md) — Telegram 适配器（V69）及其存储约定。
 - [IM 子系统](../../../docs/subsystems/im.zh.md) — IM 宿主、存储域与适配器。
 

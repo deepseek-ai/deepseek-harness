@@ -950,7 +950,7 @@ describe('provider-routed retry policy', () => {
     })
   })
 
-  it('fails a captured callback after disposal without entering downstream policy', async () => {
+  it('continues a captured callback after disposal past the disposed listener', async () => {
     const adapter = new ScriptedAdapter([new LlmError('bad key', 'AUTH')])
     const captured = Promise.withResolvers<undefined>()
     let invokeCaptured: (() => Promise<void>) | undefined
@@ -981,7 +981,8 @@ describe('provider-routed retry policy', () => {
     await invokeCaptured()
     await idle
 
-    expect(downstreamCalls).toBe(0)
+    // Removed listeners are skipped, so the captured continuation reaches the still-active downstream policy.
+    expect(downstreamCalls).toBe(1)
     expect(adapter.requests).toHaveLength(1)
   })
 
@@ -1062,6 +1063,7 @@ describe('provider-routed retry policy', () => {
     expectTypeOf<{}>().toExtend<retryConfig>()
     expectTypeOf<{ retryPolicy: { mode: 'always' } }>().not.toExtend<retryConfig>()
     const ctx = new Context()
+    new PersistedSessionDataService(ctx)
     new SessionProjectionRegistry(ctx)
     await expect(async () => {
       await retry.apply(ctx, { retryPolicy: { mode: 'always' } } as unknown as retryConfig)
@@ -1070,6 +1072,7 @@ describe('provider-routed retry policy', () => {
 
   it('rejects unknown executor config', async () => {
     const ctx = new Context()
+    new PersistedSessionDataService(ctx)
     new SessionProjectionRegistry(ctx)
     await expect(async () => {
       await retry.apply(ctx, { retryPolciy: {} } as unknown as retryConfig)

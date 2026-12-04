@@ -1,9 +1,6 @@
-# Publish the documentation website to GitHub Pages. This workflow is manual-only
-# (workflow_dispatch) and intentionally does not listen to pull_request or push:
-# the site presents a released snapshot, so publication is an explicit act from a
-# dsh-v* tag and must never appear as a PR check. `release:verify` rejects every
-# other ref, and the github-pages environment repeats that restriction as a
-# deployment tag policy with required reviewers.
+# The site presents a released snapshot. Operators can dispatch from a dsh-v*
+# tag directly or through Release publish (dsh). The github-pages environment
+# enforces the deployment tag policy and requires reviewer approval.
 #
 # The build signal does not depend on this workflow. Every pull request builds
 # the production site through `check:ci:static`, and ci-master.yml builds it

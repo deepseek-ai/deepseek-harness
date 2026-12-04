@@ -1,24 +1,61 @@
-import { access, mkdtemp, readFile, rm } from 'node:fs/promises'
+import * as fsPromises from 'node:fs/promises'
+import { access, mkdtemp, readdir, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { MessageChannel, type MessagePort } from 'node:worker_threads'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { RunSandbox } from '../src/sandbox.ts'
 import type { EnvironmentContext, EnvironmentHostHandler } from '../src/types.ts'
 import { runWorker, type FromWorker, type ToWorker, type WorkerOutcome } from '../src/worker-loop.ts'
+import { SANDBOX_DENIED } from '../src/errors.ts'
 
 /** The worker loop runs in this process over a port pair, where coverage can observe it. */
 
 const ports: MessagePort[] = []
 const limits = { maxMessageBytes: 4096 }
+/** The facts of a run that fences nothing, as a caller that names no policy gets. */
+const unconfined = (cwd = process.cwd()): RunSandbox => ({
+  mode: 'danger-full-access', enforcement: 'none', workspaceRoot: cwd, additionalWritableRoots: [], writableRoots: [],
+})
+/** The facts of a run confined to one workspace root, with the canonical roots a `workspace-write` policy allows. */
+const workspaceWrite = (workspaceRoot: string, writableRoots = [workspaceRoot]): RunSandbox => ({
+  mode: 'workspace-write',
+  enforcement: 'full',
+  runner: 'bwrap',
+  policy: { mode: 'workspace-write', workspaceRoot },
+  workspaceRoot,
+  additionalWritableRoots: [],
+  writableRoots,
+})
+/** The facts of a run that may read but not write. */
+const readOnly = (workspaceRoot: string): RunSandbox => ({
+  mode: 'read-only',
+  enforcement: 'full',
+  runner: 'bwrap',
+  policy: { mode: 'read-only', workspaceRoot },
+  workspaceRoot,
+  additionalWritableRoots: [],
+  writableRoots: [],
+})
 /** The text both the worker and the connection report for a value that structured clone cannot copy. */
 const uncloneable = 'Execution environment cannot send a value that structured clone does not support: () => 1 could not be cloned.'
 let directory: string | undefined
+/** Every temp directory this file creates, removed after each test. */
+const directories: string[] = []
+
+/** Create a temp directory under the platform temp area, removed after the test. */
+async function tempDir(): Promise<string> {
+  const created = await mkdtemp(join(tmpdir(), 'dsh-environment-sandbox-'))
+  directories.push(created)
+  return realpath(created)
+}
 
 afterEach(async () => {
   vi.restoreAllMocks()
   for (const port of ports.splice(0)) port.close()
   if (directory !== undefined) await rm(directory, { recursive: true, force: true })
   directory = undefined
+  for (const created of directories.splice(0)) await rm(created, { recursive: true, force: true })
 })
 
 type Request = Exclude<FromWorker, { type: 'settle' }>
@@ -29,7 +66,10 @@ type Shipped = string | ((args: never, env: EnvironmentContext<Record<string, En
  * @returns a function posting one run and resolving with its outcome, the recorded requests, a raw sender, and the
  * handlers a worker's `process` events would call.
  */
-function start(answer: (request: Request) => WorkerOutcome | undefined = () => ({ value: null })) {
+function start(
+  answer: (request: Request) => WorkerOutcome | undefined = () => ({ value: null }), sandbox: RunSandbox = unconfined(),
+  ripgrep?: string,
+) {
   const { port1, port2 } = new MessageChannel()
   ports.push(port1, port2)
   const handlers = runWorker(port1)
@@ -48,7 +88,7 @@ function start(answer: (request: Request) => WorkerOutcome | undefined = () => (
   const run = (fn: Shipped, args: unknown = null, methods: readonly string[] = [], hash = String(fn)): Promise<WorkerOutcome> => {
     const outcome = Promise.withResolvers<WorkerOutcome>()
     outcomes.push(outcome)
-    send({ type: 'run', hash, source: String(fn), args, methods, limits })
+    send({ type: 'run', hash, source: String(fn), args, methods, limits, sandbox, ripgrep })
     return outcome.promise
   }
   return { run, requests, send, handlers }
@@ -74,6 +114,8 @@ describe('execution environment worker loop', () => {
     await expect(run('() => typeof leak')).resolves.toEqual({ value: 'undefined' })
     await expect(run('(args) => __name(() => args, "named")()', 'kept')).resolves.toEqual({ value: 'kept' })
     await expect(run('(_args, env) => env.limits')).resolves.toEqual({ value: limits })
+    await expect(run('(_args, env) => "ripgrep" in env')).resolves.toEqual({ value: false })
+    await expect(start(undefined, undefined, '/opt/dsh/rg').run('(_args, env) => env.ripgrep')).resolves.toEqual({ value: '/opt/dsh/rg' })
   })
 
   it('reports failures by name, message and string code', async () => {
@@ -270,5 +312,394 @@ describe('execution environment worker loop', () => {
     await new Promise(resolve => setTimeout(resolve, 100))
     await expect(access(files.late)).rejects.toThrow('ENOENT')
     await expect(access(files.pending)).rejects.toThrow('ENOENT')
+  })
+})
+
+
+describe('sandbox policy of a run', () => {
+  it('reports the run policy and answers canWrite against the resolved path', async () => {
+    const workspace = await tempDir()
+    const outside = await tempDir()
+    const outsideFile = join(outside, 'file.txt')
+    await writeFile(outsideFile, 'outside')
+    const { run } = start(undefined, workspaceWrite(workspace))
+    await expect(run(async (paths: { inside: string; outside: string; missing: string; relative: string }, env) => ({
+      mode: env.sandbox.mode,
+      enforcement: env.sandbox.enforcement,
+      workspaceRoot: env.sandbox.workspaceRoot,
+      additional: env.sandbox.additionalWritableRoots,
+      inside: await env.sandbox.canWrite(paths.inside),
+      outside: await env.sandbox.canWrite(paths.outside),
+      missing: await env.sandbox.canWrite(paths.missing),
+      // A relative path resolves against the daemon's working directory, which is outside this workspace.
+      relative: await env.sandbox.canWrite(paths.relative),
+    }), {
+      inside: join(workspace, 'new.txt'),
+      outside: outsideFile,
+      missing: join(workspace, 'a/b/c.txt'),
+      relative: 'file.txt',
+    })).resolves.toEqual({
+      value: {
+        mode: 'workspace-write',
+        enforcement: 'full',
+        workspaceRoot: workspace,
+        additional: [],
+        inside: true,
+        outside: false,
+        missing: true,
+        relative: false,
+      },
+    })
+  })
+
+  it('permits writes inside the workspace root and refuses one outside it with the path, mode and roots', async () => {
+    const workspace = await tempDir()
+    const outside = await tempDir()
+    const outsideFile = join(outside, 'file.txt')
+    const { run } = start(undefined, workspaceWrite(workspace))
+    await expect(run(async (paths: { inside: string; nested: string; outside: string }, env) => {
+      await env.fs.writeFile(paths.inside, 'ok')
+      // A directory that does not exist yet is created inside the root, so its missing suffix still resolves there.
+      await env.fs.mkdir(paths.nested, { recursive: true })
+      await env.fs.writeFile(new URL(`file://${paths.inside}`), 'via url')
+      const read = await env.fs.readFile(paths.inside, 'utf8')
+      const refusal = await env.fs.writeFile(paths.outside, 'no')
+        .then(() => undefined, (error: unknown) => error as NodeJS.ErrnoException)
+      const url = await env.fs.writeFile(new URL(`file://${paths.outside}`), 'no')
+        .then(() => undefined, (error: unknown) => error as NodeJS.ErrnoException)
+      // A buffer names the same path as the string, so it is fenced too.
+      const buffered = await env.fs.writeFile(Buffer.from(paths.outside), 'no')
+        .then(() => undefined, (error: unknown) => error as NodeJS.ErrnoException)
+      return { read, refusal: refusal?.message, code: refusal?.code, url: url?.code, buffered: buffered?.code }
+    }, { inside: join(workspace, 'ok.txt'), nested: join(workspace, 'nested/deeper'), outside: outsideFile })).resolves.toEqual({
+      value: {
+        read: 'via url',
+        refusal: `cannot writeFile "${outsideFile}": file access denied under workspace-write mode; writable roots: ${workspace}`,
+        code: SANDBOX_DENIED,
+        url: SANDBOX_DENIED,
+        buffered: SANDBOX_DENIED,
+      },
+    })
+  })
+
+  it('refuses a path that escapes through .. , a symlink or a hard link by where it really is', async () => {
+    const workspace = await tempDir()
+    const outside = await tempDir()
+    const outsideFile = join(outside, 'file.txt')
+    await writeFile(outsideFile, 'outside')
+    const link = join(workspace, 'link.txt')
+    await symlink(outsideFile, link)
+    // A link that resolves through itself makes the real-path lookup fail instead of answering.
+    const loop = join(workspace, 'loop.txt')
+    await symlink('loop.txt', loop)
+    const { run } = start(undefined, workspaceWrite(workspace))
+    await expect(run(async (paths: { escape: string; link: string; outside: string; hard: string; loop: string }, env) => {
+      const refused = (error: unknown): string => (error as Error).message
+      return {
+        dotdot: await env.fs.writeFile(paths.escape, 'no').catch(refused),
+        symlink: await env.fs.writeFile(paths.link, 'no').catch(refused),
+        hard: await env.fs.link(paths.outside, paths.hard).catch(refused),
+        // Writing through the link is the same file: the read side is unconfined, the write side is resolved.
+        read: await env.fs.readFile(paths.link, 'utf8'),
+        loop: await env.sandbox.canWrite(paths.loop).catch((error: unknown) => (error as NodeJS.ErrnoException).code),
+      }
+    }, {
+      // Spelled, not normalized: the guard reports where the path really is beside where it was sent.
+      escape: `${workspace}/../escape.txt`,
+      link,
+      outside: outsideFile,
+      hard: join(workspace, 'hard.txt'),
+      loop,
+    })).resolves.toEqual({
+      value: {
+        dotdot: `cannot writeFile "${workspace}/../escape.txt" (resolves to "${join(dirname(workspace), 'escape.txt')}"): file access denied under workspace-write mode; writable roots: ${workspace}`,
+        symlink: `cannot writeFile "${link}" (resolves to "${outsideFile}"): file access denied under workspace-write mode; writable roots: ${workspace}`,
+        hard: `cannot link "${outsideFile}": file access denied under workspace-write mode; writable roots: ${workspace}`,
+        read: 'outside',
+        loop: 'ELOOP',
+      },
+    })
+  })
+
+  it('resolves a dangling symbolic link to where a write through it would land', async () => {
+    const workspace = await tempDir()
+    const outside = await tempDir()
+    const outsideFile = join(outside, 'file.txt')
+    await writeFile(outsideFile, 'outside')
+    await writeFile(join(workspace, 'file.txt'), 'inside')
+    const links = {
+      escaping: join(workspace, 'escaping.txt'),
+      // The target's directory is missing too, so its missing suffix is kept under the nearest existing ancestor.
+      deep: join(workspace, 'deep.txt'),
+      // A dangling link to a dangling link resolves through both.
+      chained: join(workspace, 'chained.txt'),
+      // A missing path under a dangling directory link keeps its suffix beneath the link's target.
+      directory: join(workspace, 'linked-dir'),
+      staying: join(workspace, 'staying.txt'),
+    }
+    await symlink(join(outside, 'target.txt'), links.escaping)
+    await symlink(join(outside, 'missing-dir', 'target.txt'), links.deep)
+    await symlink('escaping.txt', links.chained)
+    await symlink(join(outside, 'absent-dir'), links.directory)
+    await symlink('created.txt', links.staying)
+    const { run } = start(undefined, workspaceWrite(workspace))
+    await expect(run(async (paths: typeof links & { nested: string; insideChild: string; outsideChild: string }, env) => {
+      const refused = (error: unknown): string => (error as Error).message
+      const opened = await env.fs.open(paths.escaping, 'w').then(async (handle) => {
+        await handle.close()
+        return 'opened'
+      }, refused)
+      return {
+        write: await env.fs.writeFile(paths.escaping, 'no').then(() => 'written', refused),
+        append: await env.fs.appendFile(paths.escaping, 'no').then(() => 'written', refused),
+        opened,
+        deep: await env.fs.writeFile(paths.deep, 'no').then(() => 'written', refused),
+        chained: await env.fs.writeFile(paths.chained, 'no').then(() => 'written', refused),
+        nested: await env.fs.mkdir(paths.nested, { recursive: true }).then(() => 'made', refused),
+        escapingCanWrite: await env.sandbox.canWrite(paths.escaping),
+        staying: await env.fs.writeFile(paths.staying, 'created').then(() => 'written', refused),
+        // A component that exists but is not a directory is no link either: what lies below it is missing.
+        insideChild: await env.sandbox.canWrite(paths.insideChild),
+        outsideChild: await env.sandbox.canWrite(paths.outsideChild),
+      }
+    }, {
+      ...links,
+      nested: join(links.directory, 'sub'),
+      insideChild: join(workspace, 'file.txt', 'child'),
+      outsideChild: join(outsideFile, 'child'),
+    })).resolves.toEqual({
+      value: {
+        write: `cannot writeFile "${links.escaping}" (resolves to "${join(outside, 'target.txt')}"): file access denied under workspace-write mode; writable roots: ${workspace}`,
+        append: `cannot appendFile "${links.escaping}" (resolves to "${join(outside, 'target.txt')}"): file access denied under workspace-write mode; writable roots: ${workspace}`,
+        opened: `cannot open "${links.escaping}" (resolves to "${join(outside, 'target.txt')}"): file access denied under workspace-write mode; writable roots: ${workspace}`,
+        deep: `cannot writeFile "${links.deep}" (resolves to "${join(outside, 'missing-dir', 'target.txt')}"): file access denied under workspace-write mode; writable roots: ${workspace}`,
+        chained: `cannot writeFile "${links.chained}" (resolves to "${join(outside, 'target.txt')}"): file access denied under workspace-write mode; writable roots: ${workspace}`,
+        nested: `cannot mkdir "${join(links.directory, 'sub')}" (resolves to "${join(outside, 'absent-dir', 'sub')}"): file access denied under workspace-write mode; writable roots: ${workspace}`,
+        escapingCanWrite: false,
+        staying: 'written',
+        insideChild: true,
+        outsideChild: false,
+      },
+    })
+    // Nothing reached the outside directory, and the write through the link inside created its target.
+    expect(await readdir(outside)).toEqual(['file.txt'])
+    expect(await readFile(join(workspace, 'created.txt'), 'utf8')).toBe('created')
+  })
+
+  it('fences readFile only when its options name a writing flag', async () => {
+    const workspace = await tempDir()
+    const outside = await tempDir()
+    const outsideFile = join(outside, 'file.txt')
+    await writeFile(outsideFile, 'outside')
+    const { run } = start(undefined, workspaceWrite(workspace))
+    await expect(run(async (paths: { outside: string; absent: string; inside: string }, env) => {
+      const refused = (error: unknown): string => (error as Error).message
+      const code = (error: unknown): unknown => (error as NodeJS.ErrnoException).code
+      return {
+        truncating: await env.fs.readFile(paths.outside, { flag: 'w' }).then(() => 'read', refused),
+        appending: await env.fs.readFile(paths.absent, { flag: 'a' }).then(() => 'read', code),
+        updating: await env.fs.readFile(paths.outside, { flag: 'r+' }).then(() => 'read', code),
+        plain: (await env.fs.readFile(paths.outside)).toString('utf8'),
+        utf8: await env.fs.readFile(paths.outside, 'utf8'),
+        // An encoding that starts with "a" is not the append flag.
+        ascii: await env.fs.readFile(paths.outside, 'ascii'),
+        reading: await env.fs.readFile(paths.outside, { flag: 'r', encoding: 'utf8' }),
+        encoding: await env.fs.readFile(paths.outside, { encoding: 'utf8' }),
+        // Inside the roots a writing flag is admitted and has its effect.
+        inside: await env.fs.readFile(paths.inside, { flag: 'a+', encoding: 'utf8' }),
+      }
+    }, { outside: outsideFile, absent: join(outside, 'absent.txt'), inside: join(workspace, 'inside.txt') })).resolves.toEqual({
+      value: {
+        truncating: `cannot readFile "${outsideFile}": file access denied under workspace-write mode; writable roots: ${workspace}`,
+        appending: SANDBOX_DENIED,
+        updating: SANDBOX_DENIED,
+        plain: 'outside',
+        utf8: 'outside',
+        ascii: 'outside',
+        reading: 'outside',
+        encoding: 'outside',
+        inside: '',
+      },
+    })
+    expect(await readFile(outsideFile, 'utf8')).toBe('outside')
+    expect(await readdir(outside)).toEqual(['file.txt'])
+    expect(await readFile(join(workspace, 'inside.txt'), 'utf8')).toBe('')
+
+    const reader = start(undefined, readOnly(workspace))
+    await expect(reader.run(async (file: string, env) => ({
+      write: await env.fs.readFile(file, { flag: 'w' }).then(() => 'read', (error: unknown) => (error as Error).message),
+      read: await env.fs.readFile(file, 'utf8'),
+    }), outsideFile)).resolves.toEqual({
+      value: { write: `cannot readFile "${outsideFile}": file access denied under read-only mode`, read: 'outside' },
+    })
+    expect(await readFile(outsideFile, 'utf8')).toBe('outside')
+  })
+
+  it('fences the members Node added beside the ones it already refused', async () => {
+    // Both exist only on newer Node lines and one is a no-op on Linux, so the fence must refuse before either
+    // platform detail matters; a member this Node does not have is skipped.
+    const members = new Set(Object.keys(fsPromises))
+    const present = { mkdtempDisposable: members.has('mkdtempDisposable'), lchmod: members.has('lchmod') }
+    const workspace = await tempDir()
+    await writeFile(join(workspace, 'existing.txt'), 'text')
+    const { run } = start(undefined, readOnly(workspace))
+    await expect(run(async (paths: { prefix: string; existing: string; present: typeof present }, env) => {
+      // Read through `Reflect` because the shipped Node types predate these members and mark one deprecated.
+      const member = (name: string): ((...args: readonly unknown[]) => Promise<unknown>) | undefined => {
+        const value: unknown = Reflect.get(env.fs, name)
+        return typeof value === 'function' ? value as (...args: readonly unknown[]) => Promise<unknown> : undefined
+      }
+      const message = (error: unknown): string => (error as Error).message
+      const mkdtempDisposable = member('mkdtempDisposable')
+      const lchmod = member('lchmod')
+      return {
+        mkdtempDisposable: paths.present.mkdtempDisposable && mkdtempDisposable !== undefined
+          ? await mkdtempDisposable(paths.prefix).then(() => undefined, message)
+          : 'absent',
+        lchmod: paths.present.lchmod && lchmod !== undefined
+          ? await lchmod(paths.existing, 0o600).then(() => undefined, message)
+          : 'absent',
+      }
+    }, { prefix: join(workspace, 'disposable-'), existing: join(workspace, 'existing.txt'), present })).resolves.toEqual({
+      value: {
+        mkdtempDisposable: present.mkdtempDisposable
+          ? `cannot mkdtempDisposable "${join(workspace, 'disposable-')}": file access denied under read-only mode`
+          : 'absent',
+        lchmod: present.lchmod
+          ? `cannot lchmod "${join(workspace, 'existing.txt')}": file access denied under read-only mode`
+          : 'absent',
+      },
+    })
+  })
+
+  it('refuses every write-class operation under read-only and lets reads through', async () => {
+    const workspace = await tempDir()
+    await writeFile(join(workspace, 'existing.txt'), 'text')
+    const { run } = start(undefined, readOnly(workspace))
+    await expect(run(async (paths: { existing: string; added: string; dir: string }, env) => {
+      const refusal = await env.fs.writeFile(paths.added, 'no')
+        .then(() => undefined, (error: unknown) => error as NodeJS.ErrnoException)
+      return {
+        read: await env.fs.readFile(paths.existing, 'utf8'),
+        write: refusal?.message,
+        code: refusal?.code,
+        unlink: await env.fs.unlink(paths.existing).catch((error: unknown) => (error as Error).message),
+        truncated: await env.fs.truncate(paths.existing, 0).catch((error: unknown) => (error as Error).message),
+        // A read-only handle still reads, but its mutating members are fenced like the path-based ones.
+        handle: await (async () => {
+          const handle = await env.fs.open(paths.existing, 'r')
+          try {
+            return {
+              text: await handle.readFile('utf8'),
+              chmod: await handle.chmod(0o600).then(() => undefined, (error: unknown) => (error as Error).message),
+              utimes: await handle.utimes(new Date(0), new Date(0)).then(() => undefined, (error: unknown) => (error as Error).message),
+            }
+          } finally { await handle.close() }
+        })(),
+
+        // A symbol-named member is neither a path nor a fenced operation.
+        tag: Object.prototype.toString.call(env.fs),
+        canWrite: await env.sandbox.canWrite(paths.added),
+      }
+    }, { existing: join(workspace, 'existing.txt'), added: join(workspace, 'added.txt'), dir: workspace })).resolves.toEqual({
+      value: {
+        read: 'text',
+        write: `cannot writeFile "${join(workspace, 'added.txt')}": file access denied under read-only mode`,
+        code: SANDBOX_DENIED,
+        unlink: `cannot unlink "${join(workspace, 'existing.txt')}": file access denied under read-only mode`,
+        truncated: `cannot truncate "${join(workspace, 'existing.txt')}": file access denied under read-only mode`,
+        handle: {
+          text: 'text',
+          chmod: `cannot open.chmod "${join(workspace, 'existing.txt')}": file access denied under read-only mode`,
+          utimes: `cannot open.utimes "${join(workspace, 'existing.txt')}": file access denied under read-only mode`,
+        },
+        tag: '[object Object]',
+        canWrite: false,
+      },
+    })
+  })
+
+  it('fences open by its write flags and leaves an unconfined run untouched', async () => {
+    const workspace = await tempDir()
+    const outside = await tempDir()
+    const outsideFile = join(outside, 'file.txt')
+    await writeFile(outsideFile, 'outside')
+    const confined = start(undefined, workspaceWrite(workspace))
+    await expect(confined.run(async (paths: { outside: string; inside: string }, env) => {
+      const { outside: path } = paths
+      const refused = await env.fs.open(path, 'w').then(() => undefined, (error: unknown) => (error as Error).message)
+      const numeric = await env.fs.open(path, 0o2).then(() => undefined, (error: unknown) => (error as Error).message)
+      const readable = await (async () => {
+        const handle = await env.fs.open(path, 'r')
+        try { return await handle.readFile('utf8') } finally { await handle.close() }
+      })()
+      // A path form this face does not document is Node's own failure, not a policy decision.
+      const invalid = await env.fs.writeFile(1 as never, 'no').then(() => undefined, (error: unknown) => (error as NodeJS.ErrnoException).code)
+      // A read-only handle reaches its real members once the fence admits the path, and a member naming a path outside
+      // the roots is refused before it runs. Writing through a read-only descriptor is the kernel's EBADF, not the policy.
+      await env.fs.writeFile(paths.inside, 'written')
+      const readableHandle = await env.fs.open(paths.inside, 'r')
+      const member = await readableHandle.write('x').then(() => 'wrote', (error: unknown) => (error as NodeJS.ErrnoException).code)
+      await readableHandle.close()
+      const outsideHandle = await env.fs.open(path, 'r')
+      const refusedMember = await outsideHandle.utimes(new Date(0), new Date(0))
+        .then(() => undefined, (error: unknown) => (error as Error).message)
+      await outsideHandle.close()
+      return {
+        refused, numeric, readable, invalid, written: await env.fs.readFile(paths.inside, 'utf8'), member, refusedMember,
+      }
+    }, { outside: outsideFile, inside: join(workspace, 'inside.txt') })).resolves.toEqual({
+      value: {
+        refused: `cannot open "${outsideFile}": file access denied under workspace-write mode; writable roots: ${workspace}`,
+        numeric: `cannot open "${outsideFile}": file access denied under workspace-write mode; writable roots: ${workspace}`,
+        readable: 'outside',
+        invalid: 'ERR_INVALID_ARG_TYPE',
+        written: 'written',
+        member: 'EBADF',
+        refusedMember: `cannot open.utimes "${outsideFile}": file access denied under workspace-write mode; writable roots: ${workspace}`,
+      },
+    })
+    const free = start(undefined, unconfined(outside))
+    await expect(free.run(async (paths: { file: string; added: string }, env) => {
+      await env.fs.writeFile(paths.added, 'free')
+      return { added: await env.fs.readFile(paths.added, 'utf8'), canWrite: await env.sandbox.canWrite(paths.file), mode: env.sandbox.mode }
+    }, { file: outsideFile, added: join(outside, 'added.txt') })).resolves.toEqual({
+      value: { added: 'free', canWrite: true, mode: 'danger-full-access' },
+    })
+    expect(await readFile(join(outside, 'added.txt'), 'utf8')).toBe('free')
+  })
+
+  it('gives a run a policy it cannot widen', async () => {
+    const workspace = await tempDir()
+    const outside = await tempDir()
+    const outsideFile = join(outside, 'file.txt')
+    const { run } = start(undefined, workspaceWrite(workspace))
+    await expect(run(async (paths: { file: string; root: string }, env) => {
+      const path = paths.file
+      const relaxed = (() => {
+        try {
+          (env.sandbox as { mode: string }).mode = 'danger-full-access'
+          return env.sandbox.mode
+        } catch (error) {
+          return (error as Error).name
+        }
+      })()
+      const widened = (() => {
+        try {
+          (env.sandbox.additionalWritableRoots as string[]).push(paths.root)
+          return env.sandbox.additionalWritableRoots.length
+        } catch (error) {
+          return (error as Error).name
+        }
+      })()
+      const refused = await env.fs.writeFile(path, 'no').then(() => undefined, (error: unknown) => (error as Error).message)
+      return { relaxed, widened, refused }
+    }, { file: outsideFile, root: outside })).resolves.toEqual({
+      value: {
+        relaxed: 'workspace-write',
+        widened: 'TypeError',
+        refused: `cannot writeFile "${outsideFile}": file access denied under workspace-write mode; writable roots: ${workspace}`,
+      },
+    })
   })
 })

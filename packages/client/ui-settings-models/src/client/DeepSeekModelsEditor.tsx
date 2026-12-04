@@ -5,13 +5,14 @@
  * override; reset removes that override instead of copying defaults into it.
  */
 
+import { useCallback } from 'react'
 import type { ReactNode } from 'react'
 import { AnimatedRows, IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { FoldSection } from './FoldSection.tsx'
 import type { en } from './locales.ts'
 import { ModelRow } from './ModelRow.tsx'
 import { shownFailures, useModelRows } from './useModelRows.ts'
-import type { CapacityField } from './useModelRows.ts'
+import type { CapacityField, ModelRowOrder } from './useModelRows.ts'
 import styles from './ModelsSection.module.css'
 
 /** One catalog entry kept structurally open so hidden or future fields survive an edit. */
@@ -59,6 +60,17 @@ export function formatCapacity(value: number): string {
   if (value % CAPACITY_SCALE.m === 0) return `${String(value / CAPACITY_SCALE.m)}M`
   if (value % CAPACITY_SCALE.k === 0) return `${String(value / CAPACITY_SCALE.k)}K`
   return String(value)
+}
+
+/** A capacity field's placeholder: the inherited count spelled short, else the prompt for the field's own unit. */
+function capacityPlaceholder(
+  field: CapacityField,
+  fallback: number | undefined,
+  t: (key: keyof typeof en) => string,
+): string {
+  if (fallback !== undefined) return formatCapacity(fallback)
+  if (field === 'contextWindow') return t('contextWindowPlaceholder')
+  return t('maxTokensPlaceholder')
 }
 
 /** A localized validation failure for one user-owned model array. */
@@ -154,6 +166,93 @@ export interface DeepSeekModelsEditorProps {
   onReset: () => void
 }
 
+/** One catalog row, with its edits bound to that row's position. */
+function CatalogRow({
+  index, model, rowKey, order, expanded, failures, disabled, t, defaultContextWindow, defaultMaxTokens,
+  models, update, onChange, rowState,
+}: {
+  readonly index: number
+  readonly model: DeepSeekModelDraft
+  readonly rowKey: number
+  readonly order: ModelRowOrder
+  readonly expanded: boolean
+  /** The row's failures the last refused save marked. */
+  readonly failures: ModelRowFailures
+  readonly disabled: boolean
+  readonly t: (key: keyof typeof en) => string
+  readonly defaultContextWindow: number | undefined
+  readonly defaultMaxTokens: number | undefined
+  /** The drafted rows this row writes into. */
+  readonly models: readonly DeepSeekModelDraft[]
+  /** Write one field of this row. */
+  readonly update: (index: number, key: CatalogField, value: unknown) => void
+  /** Replace the drafted rows. */
+  readonly onChange: (models: DeepSeekModelDraft[]) => void
+  /** Row identities, disclosures, and capacity text. */
+  readonly rowState: ReturnType<typeof useModelRows>
+}) {
+  /** The field's text: its live keystrokes, else the stored count spelled short. */
+  const capacityText = (field: CapacityField): string => {
+    const typed = rowState.rows[index]?.editing.get(field)
+    if (typed !== undefined) return typed
+    const value = model[field]
+    return typeof value === 'number' ? formatCapacity(value) : ''
+  }
+  const settleCapacity = (field: CapacityField): void => {
+    const typed = rowState.rows[index]?.editing.get(field)
+    if (typed === undefined) return
+    // Unreadable text stays on screen: the save-time rejection names a row the
+    // user can still see and correct.
+    const parsed = parseCapacity(typed)
+    if (parsed !== undefined && Number.isNaN(parsed)) return
+    rowState.edit(index, field, undefined)
+  }
+  const capacity = (field: CapacityField, fallback: number | undefined) => ({
+    value: capacityText(field),
+    placeholder: capacityPlaceholder(field, fallback, t),
+    onChange: (text: string) => {
+      rowState.edit(index, field, text)
+      update(index, field, parseCapacity(text))
+    },
+    onBlur: () => { settleCapacity(field) },
+  })
+  const changeField = useCallback((field: 'id' | 'name', value: string | undefined): void => {
+    update(index, field, value)
+  }, [index, update])
+  const idBlur = useCallback((value: string): void => {
+    const trimmed = value.trim()
+    if (trimmed !== value) update(index, 'id', trimmed)
+  }, [index, update])
+  const changeModel = useCallback((next: DeepSeekModelDraft): void => {
+    onChange(models.map((row, at) => at === index ? next : row))
+  }, [index, models, onChange])
+  const toggleRow = useCallback((): void => { rowState.toggle(index) }, [index, rowState])
+  const removeRow = useCallback((): void => {
+    rowState.forget(new Set([index]))
+    onChange(models.filter((_model, at) => at !== index).map(entry => ({ ...entry })))
+  }, [index, models, onChange, rowState])
+  return (
+    <ModelRow
+      rowKey={rowKey}
+      order={order}
+      model={model}
+      position={index + 1}
+      inputField="inputModalities"
+      expanded={expanded}
+      failures={failures}
+      disabled={disabled}
+      t={t}
+      contextWindow={capacity('contextWindow', defaultContextWindow)}
+      maxTokens={capacity('maxTokens', defaultMaxTokens)}
+      onFieldChange={changeField}
+      onIdBlur={idBlur}
+      onChange={changeModel}
+      onToggle={toggleRow}
+      onRemove={removeRow}
+    />
+  )
+}
+
 /**
  * Render the direct DeepSeek adapter's model catalog: id and display name on
  * each row, capacities and input types behind the row's own disclosure.
@@ -166,7 +265,7 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
     attempt: props.attempt, failing: failures.map(row => new Set(row.keys())),
   })
 
-  const update = (index: number, key: CatalogField, value: unknown): void => {
+  const update = useCallback((index: number, key: CatalogField, value: unknown): void => {
     const next = props.models.map((model, at) => {
       const copy = { ...model }
       if (at !== index) return copy
@@ -175,47 +274,12 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
       return copy
     })
     props.onChange(next)
-  }
-
-  const remove = (index: number): void => {
-    rowState.forget(new Set([index]))
-    props.onChange(props.models.filter((_model, at) => at !== index).map(model => ({ ...model })))
-  }
+  }, [props.models, props.onChange])
 
   const reset = (): void => {
     rowState.reset()
     props.onReset()
   }
-
-  /** The field's text: its live keystrokes, else the stored count spelled short. */
-  const capacityText = (model: DeepSeekModelDraft, index: number, field: CapacityField): string => {
-    const typed = rowState.rows[index]?.editing.get(field)
-    if (typed !== undefined) return typed
-    const value = model[field]
-    return typeof value === 'number' ? formatCapacity(value) : ''
-  }
-
-  const settleCapacity = (index: number, field: CapacityField): void => {
-    const typed = rowState.rows[index]?.editing.get(field)
-    if (typed === undefined) return
-    // Unreadable text stays on screen: the save-time rejection names a row the
-    // user can still see and correct.
-    const parsed = parseCapacity(typed)
-    if (parsed !== undefined && Number.isNaN(parsed)) return
-    rowState.edit(index, field, undefined)
-  }
-
-  const capacityInput = (model: DeepSeekModelDraft, index: number, field: CapacityField, fallback: number | undefined) => ({
-    value: capacityText(model, index, field),
-    placeholder: fallback === undefined
-      ? props.t(field === 'contextWindow' ? 'contextWindowPlaceholder' : 'maxTokensPlaceholder')
-      : formatCapacity(fallback),
-    onChange: (text: string) => {
-      rowState.edit(index, field, text)
-      update(index, field, parseCapacity(text))
-    },
-    onBlur: () => { settleCapacity(index, field) },
-  })
 
   return (
     <FoldSection
@@ -236,27 +300,22 @@ export function DeepSeekModelsEditor(props: DeepSeekModelsEditorProps): ReactNod
       <AnimatedRows className={styles['modelList'] as string} rowKeys={rowState.rows.map(row => String(row.key))} ready resetKey="">
         {props.models.length === 0 ? <p className={styles['modelEmpty']}>{props.t('modelsEmpty')}</p> : null}
         {rowState.rows.map(({ model, key, expanded, order, marked }, index) => (
-          <ModelRow
+          <CatalogRow
             key={key}
+            index={index}
+            model={model}
             rowKey={key}
             order={order}
-            model={model}
-            position={index + 1}
-            inputField="inputModalities"
             expanded={expanded}
             failures={shownFailures(marked, failures[index] as ModelRowFailures)}
             disabled={props.disabled}
             t={props.t}
-            contextWindow={capacityInput(model, index, 'contextWindow', props.defaultContextWindow)}
-            maxTokens={capacityInput(model, index, 'maxTokens', props.defaultMaxTokens)}
-            onFieldChange={(field, value) => { update(index, field, value) }}
-            onIdBlur={(value) => {
-              const trimmed = value.trim()
-              if (trimmed !== value) update(index, 'id', trimmed)
-            }}
-            onChange={(next) => { props.onChange(props.models.map((row, at) => at === index ? next : row)) }}
-            onToggle={() => { rowState.toggle(index) }}
-            onRemove={() => { remove(index) }}
+            defaultContextWindow={props.defaultContextWindow}
+            defaultMaxTokens={props.defaultMaxTokens}
+            models={props.models}
+            update={update}
+            onChange={props.onChange}
+            rowState={rowState}
           />
         ))}
       </AnimatedRows>

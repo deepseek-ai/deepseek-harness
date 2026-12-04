@@ -44,6 +44,7 @@ Each application plugin in this group is installed into a profile to use one thi
 - [Connector account surfaces](../client/ui-connector-account/README.md) — the Plugins page registry where CLI app plugins show their accounts.
 - [MCP subsystem reference](../../docs/subsystems/mcp.md) — the MCP packages that connector servers use.
 - [MCP manager](../mcp/mcp-manager/README.md) — plugin-registered servers, status, and OAuth authorization.
+- [IM connector](../experimental/im-connector/README.md#relationship-to-connector-plugins) — IM bots, a separate layer that creates platform applications instead of using an account.
 
 -----
 

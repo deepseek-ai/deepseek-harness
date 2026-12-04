@@ -1,5 +1,8 @@
 /* The rail is a sibling of the clipped transcript, not its descendant. */
 .slot {
+  /* The rail reads the composer and viewport heights below, never the end
+     inset, so a docking request stops at this layer. */
+  --dsh-chat-end-inset: initial;
   position: absolute;
   top: 0;
   right: 0;
@@ -49,6 +52,12 @@
 /* The frame's inner scroller: no visible scrollbar, no scroll chaining into
    the transcript, and gradient fades over the ends that can still scroll. */
 .scroller {
+  /* The marks read none of the lengths the frame measures its band with, so
+     a composer or scrollport height change restyles the frame, not every
+     mark. */
+  --dsh-composer-height: initial;
+  --dsh-conversation-viewport-height: initial;
+  --turn-rail-band: initial;
   position: relative;
   max-height: inherit;
   overflow-y: auto;

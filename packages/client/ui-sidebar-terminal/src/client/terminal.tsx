@@ -32,6 +32,7 @@ export function TerminalBody({ useTabInfo, useTerminal, useTheme, view, t }: Ter
     tab.actions.openTab('terminal', { replaceTab: true })
   }, [tab.actions])
   const connectTerminal = useCallback(() => { model.connect() }, [model])
+  const refreshTerminal = useCallback((): void => { void model.refresh() }, [model])
   if (state === undefined) return null
   const newTerminal = <Button variant="primary" size={state.issue === 'missingTerminal' ? 'md' : 'sm'}
     icon={<span className={css.actionIcon} aria-hidden="true"><IconPlusOutlineRegular /></span>}
@@ -58,14 +59,16 @@ export function TerminalBody({ useTabInfo, useTerminal, useTheme, view, t }: Ter
   const ended = state.info?.state === 'exited' || state.phase === 'closed'
   const retry = !ended && (state.phase === 'failed' || state.phase === 'disconnected')
   const readOnly = state.phase === 'connected' && state.info?.state === 'running' && !state.writable
+  let retryKey: 'reconnect' | 'retry' = 'retry'
+  if (state.phase === 'disconnected') retryKey = 'reconnect'
   return (
     <section className={css.root} data-sidebar-terminal>
       {(status !== undefined || retry || readOnly) && <div className={css.status} role="status">
         {status}
         {readOnly && <>{t('readonly')} <Button variant="outline" size="sm" onClick={connectTerminal}>{t('control')}</Button></>}
         {retry && (state.info === undefined
-          ? <Button variant="outline" size="sm" onClick={() => { void model.refresh() }}>{t(state.phase === 'disconnected' ? 'reconnect' : 'retry')}</Button>
-          : <Button variant="outline" size="sm" onClick={() => { model.connect() }}>{t('reconnect')}</Button>)}
+          ? <Button variant="outline" size="sm" onClick={refreshTerminal}>{t(retryKey)}</Button>
+          : <Button variant="outline" size="sm" onClick={connectTerminal}>{t('reconnect')}</Button>)}
         {ended && newTerminal}
       </div>}
       {state.info !== undefined && <TerminalScreen state={state} model={model} visible={tab.visible} label={t('title')} theme={theme} />}

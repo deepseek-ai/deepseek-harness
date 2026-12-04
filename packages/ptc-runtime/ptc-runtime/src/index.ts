@@ -60,7 +60,8 @@ declare module '@deepseek-ai/cordis' {
  * - `PTC_RUNTIME_UNAVAILABLE`: the runtime was disposed, or a retained environment's cleanup is
  *   incomplete; release the owner or reload the runtime before running more programs.
  * - `PTC_RUNTIME_CONFLICT`: a program is already running for the same state owner, or the owner's
- *   retained environment was launched under a different sandbox policy; wait, or release the owner.
+ *   retained environment belongs to another Session; wait, or release the owner. Changing mode or
+ *   workspace root retires the previous environment, starts a fresh one, and emits `ptc-runtime/state-lost`.
  * - `PTC_RUNTIME_INVALID_ARGUMENT`: the consumer passed a request or spec that violates this contract,
  *   such as a relative `cwd` or an unresolved spec.
  */

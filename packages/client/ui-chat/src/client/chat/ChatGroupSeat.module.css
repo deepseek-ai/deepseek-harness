@@ -100,7 +100,6 @@
 }
 
 .body {
-  --dsh-chat-flow-gap: 4px;
   max-height: min(400px, 50vh);
   overflow-y: auto;
   overscroll-behavior-y: auto;
@@ -145,8 +144,11 @@
   flex-direction: column;
 }
 .content > * { flex-shrink: 0; }
+/* Members of a group take the process-row gap, the same 4px a flow row takes
+   by default. Rows here sit below the flow row's own registered gap property,
+   which does not inherit, so the gap is stated where it applies. */
 .content > :not([hidden]):not(:empty) ~ [data-chat-flow-key]:not([hidden]):not(:empty) {
-  margin-top: var(--dsh-chat-flow-gap, 4px);
+  margin-top: 4px;
 }
 .expandedBody {
   max-height: none;

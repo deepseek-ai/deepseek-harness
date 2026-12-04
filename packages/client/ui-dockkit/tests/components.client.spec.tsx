@@ -496,51 +496,22 @@ describe('DockSurface', () => {
     expect(document.querySelector('[data-dockkit-split-button]')).toBeNull()
   })
 
-  it.each([true, false])('names the chip box\'s hidden sides as it scrolls with resize observation: %s', (observed) => {
-    if (!observed) vi.stubGlobal('ResizeObserver', undefined)
-    let scrollLeft = 0
-    const descriptors = ['scrollLeft', 'scrollWidth', 'clientWidth'].map(name =>
-      [name, Object.getOwnPropertyDescriptor(Element.prototype, name)] as const)
-    const strip = (element: Element): boolean => element.hasAttribute('data-dockkit-strip-tabs')
-    Object.defineProperty(Element.prototype, 'scrollLeft', { configurable: true, get(this: Element) { return strip(this) ? scrollLeft : 0 } })
-    Object.defineProperty(Element.prototype, 'scrollWidth', { configurable: true, get(this: Element) { return strip(this) ? 400 : 0 } })
-    Object.defineProperty(Element.prototype, 'clientWidth', { configurable: true, get(this: Element) { return strip(this) ? 200 : 0 } })
-    try {
-      const controller = seededController()
-      renderSurface(controller, spyIntents())
-      const box = document.querySelector<HTMLElement>('[data-dockkit-strip-tabs]')
-      if (box === null) throw new Error('expected the chip box')
-      expect(box.getAttribute('data-dockkit-strip-scroll')).toBe('end')
-      scrollLeft = 100
-      fireEvent.scroll(box)
-      expect(box.getAttribute('data-dockkit-strip-scroll')).toBe('start end')
-      scrollLeft = 200
-      fireEvent.scroll(box)
-      expect(box.getAttribute('data-dockkit-strip-scroll')).toBe('start')
-    } finally {
-      for (const [name, descriptor] of descriptors) {
-        if (descriptor === undefined) Reflect.deleteProperty(Element.prototype, name)
-        else Object.defineProperty(Element.prototype, name, descriptor)
-      }
-    }
-  })
-
-  it('scrolls the chip box to the active chip when it lies past either edge, clearing the fade band', () => {
-    let scrollLeft = 0
-    const descriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollLeft')
-    Object.defineProperty(Element.prototype, 'scrollLeft', {
+  it('asks the browser to align the active chip with nearest scrolling instead of measuring it', () => {
+    const reveals: (readonly [string | null, ScrollIntoViewOptions | boolean | undefined])[] = []
+    const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView')
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
       configurable: true,
-      get() { return scrollLeft },
-      set(value: number) { scrollLeft = value },
+      writable: true,
+      value: function (this: Element, options?: ScrollIntoViewOptions | boolean) {
+        reveals.push([this.getAttribute('data-dockkit-tab'), options])
+      },
     })
-    // The box spans 0..200; the seeded chip sits at 40..130 and the opened one where `openedAt` says.
-    let openedTab: TabId | undefined
-    let openedAt = 250
+    // Negative control: placement used to read each chip's rectangle to compute the distance itself.
+    const measuredChips: (string | null)[] = []
+    const { value: rectangle } = Object.getOwnPropertyDescriptor(Element.prototype, 'getBoundingClientRect') as { value: (this: Element) => DOMRect }
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      if (this.hasAttribute('data-dockkit-strip-tabs')) return box(0, 0, 200, 28)
-      if (this.getAttribute('data-dockkit-tab') === openedTab) return box(openedAt, 0, 90, 28)
-      if (this.hasAttribute('data-dockkit-tab')) return box(40, 0, 90, 28)
-      return box(0, 0, 0, 0)
+      if (this.hasAttribute('data-dockkit-tab')) measuredChips.push(this.getAttribute('data-dockkit-tab'))
+      return rectangle.call(this)
     })
     const surface = (controller: DockController) => (
       <DockSurface
@@ -556,22 +527,20 @@ describe('DockSurface', () => {
       const seededTab = getPane(controller.getSnapshot().state, controller.getSnapshot().state.activePaneId).activeTabId
       if (seededTab === undefined) throw new Error('expected the seeded tab')
       const { rerender } = render(surface(controller))
-      // The seeded chip is in view: nothing moves.
-      expect(scrollLeft).toBe(0)
-      openedTab = controller.openContent({ contentId: 'dsh-resource://file/session/s/b.txt', title: 'b.txt', kind: 'file' })
+      // The first strip places its active chip at once. Whether it has to move, and how far it
+      // stays clear of a faded edge, is the browser's reading of the box's scroll-padding.
+      expect(reveals).toEqual([[seededTab, { block: 'nearest', inline: 'nearest', behavior: 'instant' }]])
+      // One strip serves the pane for as long as it is drawn: a later selection or new chip glides.
+      const openedTab = controller.openContent({ contentId: 'dsh-resource://file/session/s/b.txt', title: 'b.txt', kind: 'file' })
       rerender(surface(controller))
-      // Past the right edge by 140, plus the 24px fade.
-      expect(scrollLeft).toBe(164)
-      // Selected again once it lies 30 past the left edge: back by 30 plus the fade.
-      openedAt = -30
+      expect(reveals.at(-1)).toEqual([openedTab, { block: 'nearest', inline: 'nearest', behavior: 'auto' }])
       controller.focusTab(seededTab)
       rerender(surface(controller))
-      controller.focusTab(openedTab)
-      rerender(surface(controller))
-      expect(scrollLeft).toBe(164 - 30 - 24)
+      expect(reveals.at(-1)).toEqual([seededTab, { block: 'nearest', inline: 'nearest', behavior: 'auto' }])
+      expect(measuredChips).toEqual([])
     } finally {
-      if (descriptor === undefined) Reflect.deleteProperty(Element.prototype, 'scrollLeft')
-      else Object.defineProperty(Element.prototype, 'scrollLeft', descriptor)
+      if (original === undefined) Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
+      else Object.defineProperty(Element.prototype, 'scrollIntoView', original)
     }
   })
 

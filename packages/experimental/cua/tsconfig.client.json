@@ -53,7 +53,7 @@
       "path": "../../util/brand"
     },
     {
-      "path": "../../client/ui-user-questions/tsconfig.json"
+      "path": "../../client/ui-user-questions/tsconfig.client.json"
     },
     {
       "path": "../../client/ui-approval/tsconfig.json"
@@ -62,7 +62,7 @@
       "path": "../../client/ui-conversation/tsconfig.client.json"
     },
     {
-      "path": "../../client/ui-tool"
+      "path": "../../client/ui-tool/tsconfig.client.json"
     }
   ]
 }

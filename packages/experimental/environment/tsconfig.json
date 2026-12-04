@@ -8,7 +8,9 @@
     "src"
   ],
   "references": [
-    { "path": "../../util/brand" },
+    {
+      "path": "../../util/brand"
+    },
     {
       "path": "../../../vendor/cordis"
     },
@@ -20,6 +22,12 @@
     },
     {
       "path": "../../llm/llm"
+    },
+    {
+      "path": "../../sandbox/sandbox"
+    },
+    {
+      "path": "../../util/bwrap"
     }
   ]
 }

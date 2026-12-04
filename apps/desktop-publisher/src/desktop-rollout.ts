@@ -39,7 +39,7 @@ export interface DesktopRolloutPlan {
  * @returns A plan permitting only the target channel metadata object.
  */
 export async function prepareDesktopRollout(directory: string, manifest: DesktopRetainedManifest,
-  environment: NodeJS.ProcessEnv, targetChannel: 'nightly' | 'stable'): Promise<DesktopRolloutPlan> {
+  environment: NodeJS.ProcessEnv, targetChannel: 'nightly' | 'stable' | 'develop'): Promise<DesktopRolloutPlan> {
   const source = manifest.source
   const windows = source.target === 'win-x64'
   const platform = windows ? 'win32' : 'darwin'

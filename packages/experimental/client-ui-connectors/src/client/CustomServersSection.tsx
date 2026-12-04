@@ -46,11 +46,36 @@ export function CustomServersSection(props: CustomServersSectionProps): ReactNod
   const [acknowledged, setAcknowledged] = useState(false)
   useEffect(() => { ensure() }, [ensure])
   const open = view.kind === 'server' ? state.servers.find(server => server.id === view.id) : undefined
-  // The page's handlers live here so their hooks run on every render, not only on the page's branch.
   const onSave = useCallback((draft: ServerDraft): void => {
     void save(draft, open?.id).then((saved) => { if (saved) setView({ kind: 'list' }) })
   }, [open, save, setView])
   const cancelEnabling = useCallback((): void => { setEnabling(null) }, [])
+  const probeOpen = useCallback((): void => {
+    /* v8 ignore next -- the probe control renders only for an open server that is on */
+    if (open === undefined) return
+    probe(open.name)
+  }, [open, probe])
+  const deleteOpen = useCallback((): void => {
+    /* v8 ignore next -- the remove control renders only while a server page is open */
+    if (open === undefined) return
+    remove(open.id)
+    setView({ kind: 'list' })
+  }, [open, remove, setView])
+  const confirmEnabling = useCallback((): void => {
+    /* v8 ignore next -- the risk confirmation renders only while one server awaits switching on */
+    if (enabling === null) return
+    setEnabling(null)
+    setEnabled(enabling.id, true)
+  }, [enabling, setEnabled])
+  const switchServer = useCallback((server: CustomServer, next: boolean): void => {
+    // Switching a local command on runs it, so the switch asks first.
+    if (next && server.raw?.transport === 'stdio') {
+      setAcknowledged(false)
+      setEnabling(server)
+      return
+    }
+    setEnabled(server.id, next)
+  }, [setEnabled])
   if (state.status === 'unavailable') return null
   const notices = (
     <>
@@ -96,20 +121,11 @@ export function CustomServersSection(props: CustomServersSectionProps): ReactNod
             ? null
             : renderFactorySlot('connector.account', { account: `mcp:${running.name}`, presentation: 'section' })}
           probe={running === undefined ? undefined : state.probes[running.name]}
-          onProbe={running === undefined ? undefined : () => { probe(running.name) }}
-          onDelete={open === undefined || open.inherited ? undefined : () => { remove(open.id); setView({ kind: 'list' }) }}
+          onProbe={running === undefined ? undefined : probeOpen}
+          onDelete={open === undefined || open.inherited ? undefined : deleteOpen}
           onSave={onSave} />
       </section>
     )
-  }
-  const switchServer = (server: CustomServer, next: boolean): void => {
-    // Switching a local command on runs it, so the switch asks first.
-    if (next && server.raw?.transport === 'stdio') {
-      setAcknowledged(false)
-      setEnabling(server)
-      return
-    }
-    setEnabled(server.id, next)
   }
   return (
     <section className={css.section} data-custom-servers>
@@ -117,31 +133,12 @@ export function CustomServersSection(props: CustomServersSectionProps): ReactNod
       {notices}
       {state.status === 'ready' && state.servers.length === 0 ? <p className={css.empty}>{t('custom.empty')}</p> : null}
       <ul className={css.list}>
-        {state.servers.map((server) => {
-          const { raw } = server
-          return (
-            <li key={server.id} className={css.server} data-custom-server={server.name}>
-              <span className={css.icon} aria-hidden="true"><PluginArtworkDefault size={36} /></span>
-              <div className={css.main}>
-                <span className={css.name}>{server.name}</span>
-                <span className={css.summary}>{summary(server, t)}</span>
-                {server.state === 'failed' ? <span className={css.reason}>{t('custom.failed', { message: server.error })}</span> : null}
-              </div>
-              <div className={css.actions}>
-                {raw?.oauth === undefined || server.state !== 'on'
-                  ? null
-                  : renderFactorySlot('connector.account', { account: `mcp:${server.name}`, presentation: 'status' })}
-                <Tooltip label={t('custom.settings')} side="bottom" portal delayMs={300} disabled={raw === undefined}>
-                  <Button variant="ghost" size="sm" icon={<IconSettingsOutlineRegular size={14} />}
-                    aria-label={t('custom.settingsLabel', { name: server.name })} disabled={raw === undefined}
-                    onClick={() => { setView({ kind: 'server', id: server.id }) }} />
-                </Tooltip>
-                <Switch checked={server.state !== 'off'} disabled={raw === undefined} label={t('custom.enableLabel', { name: server.name })}
-                  onChange={(next) => { switchServer(server, next) }} />
-              </div>
-            </li>
-          )
-        })}
+        {state.servers.map(server => (
+          <ServerRow key={server.id} server={server} t={t} setView={setView} switchServer={switchServer}
+            account={server.raw?.oauth === undefined || server.state !== 'on'
+              ? null
+              : renderFactorySlot('connector.account', { account: `mcp:${server.name}`, presentation: 'status' })} />
+        ))}
       </ul>
       {enabling === null
         ? null
@@ -149,8 +146,41 @@ export function CustomServersSection(props: CustomServersSectionProps): ReactNod
           <RiskConfirmation open title={t('stdio.title')} description={t('stdio.enableBody', { command: summary(enabling, t) })}
             acknowledgeLabel={t('stdio.acknowledge')} cancelLabel={t('form.cancel')} closeLabel={t('close')} confirmLabel={t('stdio.enableConfirm')}
             acknowledged={acknowledged} onAcknowledgedChange={setAcknowledged} onCancel={cancelEnabling}
-            onConfirm={() => { setEnabling(null); setEnabled(enabling.id, true) }} />
+            onConfirm={confirmEnabling} />
         )}
     </section>
+  )
+}
+
+/** One custom server row: its target, failure reason, account status, settings, and switch. */
+function ServerRow({ server, t, account, setView, switchServer }: {
+  readonly server: CustomServer
+  readonly t: T
+  readonly account: ReactNode
+  readonly setView: (view: CustomServersView) => void
+  readonly switchServer: (server: CustomServer, next: boolean) => void
+}) {
+  const { raw } = server
+  const openSettings = useCallback((): void => { setView({ kind: 'server', id: server.id }) }, [server.id, setView])
+  const toggle = useCallback((next: boolean): void => { switchServer(server, next) }, [server, switchServer])
+  return (
+    <li className={css.server} data-custom-server={server.name}>
+      <span className={css.icon} aria-hidden="true"><PluginArtworkDefault size={36} /></span>
+      <div className={css.main}>
+        <span className={css.name}>{server.name}</span>
+        <span className={css.summary}>{summary(server, t)}</span>
+        {server.state === 'failed' ? <span className={css.reason}>{t('custom.failed', { message: server.error })}</span> : null}
+      </div>
+      <div className={css.actions}>
+        {account}
+        <Tooltip label={t('custom.settings')} side="bottom" portal delayMs={300} disabled={raw === undefined}>
+          <Button variant="ghost" size="sm" icon={<IconSettingsOutlineRegular size={14} />}
+            aria-label={t('custom.settingsLabel', { name: server.name })} disabled={raw === undefined}
+            onClick={openSettings} />
+        </Tooltip>
+        <Switch checked={server.state !== 'off'} disabled={raw === undefined} label={t('custom.enableLabel', { name: server.name })}
+          onChange={toggle} />
+      </div>
+    </li>
   )
 }

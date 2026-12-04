@@ -679,6 +679,28 @@ describe('SkillRegistry registry', () => {
     expect(flakyCalls).toBe(3)
   })
 
+  it('discovers a lookup in a non-local environment again on every read, keeping the host lookup cached', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    const lookups: SkillLookupOptions[] = []
+    registerProvider(ctx, {
+      name: 'counting',
+      async list(options) {
+        lookups.push(options)
+        return [{ ...memorySkill('counted-skill', 'Counted', 10), provider: 'counting' }]
+      },
+      async get() {
+        return undefined
+      },
+    })
+    const remote = { cwd: '/srv/app', environment: 'build' }
+    expect(await ctx.skills.snapshot(remote)).toMatchObject({ complete: true, skills: [{ name: 'counted-skill' }] })
+    await ctx.skills.list(remote)
+    await ctx.skills.list({ cwd: '/srv/app' })
+    await ctx.skills.list({ cwd: '/srv/app' })
+    expect(lookups.map(options => options.environment)).toEqual(['build', 'build', undefined])
+  })
+
   it('keeps candidates from incomplete provider observations loadable without caching them', async () => {
     const ctx = new Context()
     await ctx.plugin(SkillRegistry)

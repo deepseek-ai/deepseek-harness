@@ -122,6 +122,7 @@ Settings → General → Work details offers four modes for choosing how much to
 | Process-group body | Initially collapsed | Initially collapsed | Directly visible without a group-level height cap in running Turns; manual disclosure in historical Turns | Directly visible without a group-level height cap in running and historical Turns |
 | Settled reasoning preview | Hidden | First line | First line | First line |
 | Individual reasoning and tool bodies | Manual expansion | Manual expansion | Manual expansion | Manual expansion |
+| Program call rows (`run_code`, `cua_run_code`) | Initially collapsed | Initially collapsed | Initially collapsed | Always open; the row cannot collapse |
 | Eligible completed Turn | Initially collapsed | Initially collapsed | Initially collapsed | Always open; duration/status header cannot collapse it |
 
 ### Defaults and saving preferences
@@ -194,7 +195,7 @@ An open capped group follows content growth only while its own scroll position i
 
 Only reasoning blocks with non-whitespace text produce individual rows; each retains its original text and expands independently. A blank streaming tail produces no row and does not transfer its running state to an earlier block. Individual reasoning starts collapsed, including while streaming. All modes preview the latest paragraph whose first line ends with a newline; an unfinished single line has no preview. Later text in that paragraph does not change the preview. After settlement, the mode table applies. Expanded reasoning uses compact Markdown typography.
 
-Switching modes retains manually opened groups and inner disclosures. It changes visibility and sizing without recreating the message rows. Detailed and Verbose do not open every individual disclosure. Only Verbose keeps the whole Turn open.
+Switching modes retains manually opened groups and inner disclosures. It changes visibility and sizing without recreating the message rows. Detailed and Verbose do not open every individual disclosure. Only Verbose keeps the whole Turn open. Program call rows are the exception: Verbose shows them open without a collapse action, like the whole-Turn header, and leaving Verbose closes the program rows the user did not open. A program row mounts its sub-call rows only while open, because one program can dispatch more than a thousand tool calls; closing it, by the user or by a mode switch, discards their state, and reopening it shows every sub-call row in its default display.
 
 -----
 

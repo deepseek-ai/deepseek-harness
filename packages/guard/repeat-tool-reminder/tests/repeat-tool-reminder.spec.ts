@@ -132,7 +132,7 @@ describe('chain semantics', () => {
               name: nestedName,
               arguments: {},
               ...exec.agent === undefined ? {} : { agent: exec.agent },
-              parent: exec.token,
+              parent: { token: exec.token, environment: exec.environment },
               signal: exec.signal,
             })
             nestedResults.push(result)

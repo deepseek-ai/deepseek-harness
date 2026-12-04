@@ -4,7 +4,7 @@ import { bundleCatalogEntry } from '@deepseek-ai/dsh-plugin-manager/catalog'
 import type { Context } from '@deepseek-ai/cordis'
 import { BUNDLED_SKILL_RANK, type SkillCandidate } from '@deepseek-ai/dsh-skill'
 import type { BundleInfo } from '@deepseek-ai/dsh-plugin-manager/types'
-import { OFFICIAL_CONNECTOR_CATALOG, type OfficialBundleCatalogEntry } from '@deepseek-ai/dsh-official-bundles'
+import { HIDDEN_BUNDLES, OFFICIAL_CONNECTOR_CATALOG, type OfficialBundleCatalogEntry } from '@deepseek-ai/dsh-official-bundles'
 
 /** Fixed opening of the skill's catalog entry: the product questions the shipped optional plugins answer. */
 const DESCRIPTION_OPENING = 'Check DSH’s plugins when the user asks how to do something in this app, whether it can, or says a capability is missing or should change: input, thinking or title display, session search, terminals, worktrees, desktop control, automation, access, approvals, badges or signatures, plugin sources'
@@ -19,12 +19,13 @@ function usable(bundle: BundleInfo): boolean {
   return bundle.availability !== 'missing' && bundle.readOnlyReason === undefined && bundle.error === undefined
 }
 
-/** Shipped optional plugins only; no arbitrary install target is accepted.
+/** Shipped optional plugins only; no arbitrary install target is accepted, and none that Plugins hides, which a
+ * person could not switch off again there.
  * @param bundle - a profile bundle as the plugin manager reports it.
  * @returns whether a card may offer and enable it.
  */
 export function eligible(bundle: BundleInfo): boolean {
-  return bundle.official && bundle.optional && usable(bundle)
+  return bundle.official && bundle.optional && !HIDDEN_BUNDLES.has(bundle.name) && usable(bundle)
 }
 
 /**

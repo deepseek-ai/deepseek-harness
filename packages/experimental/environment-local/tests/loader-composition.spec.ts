@@ -2,6 +2,7 @@ import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { format } from 'node:util'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 import { Context } from '@deepseek-ai/cordis'
@@ -11,7 +12,15 @@ import EnvironmentRegistry from '@deepseek-ai/dsh-environment'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
+import { resolveRgPath } from '@deepseek-ai/dsh-util-ripgrep'
 import * as LocalEnvironment from '../src/index.ts'
+
+/** A failure this host's ripgrep resolution reports instead of its path, when a test sets one. */
+const ripgrep = vi.hoisted(() => ({ failure: undefined as Error | undefined }))
+vi.mock('@deepseek-ai/dsh-util-ripgrep', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@deepseek-ai/dsh-util-ripgrep')>()
+  return { ...actual, resolveRgPath: () => ripgrep.failure === undefined ? actual.resolveRgPath() : Promise.reject(ripgrep.failure) }
+})
 
 let ctx: Context | undefined
 let directory: string | undefined
@@ -21,6 +30,7 @@ const ping = (ctx: Context, handle: string): Promise<null> =>
   ctx.environments.define(() => null, { result: z.null() })(ctx.environments.handle(handle), null, { signal: new AbortController().signal })
 
 afterEach(async () => {
+  ripgrep.failure = undefined
   await ctx?.fiber.dispose()
   ctx = undefined
   if (directory !== undefined) await rm(directory, { recursive: true, force: true })
@@ -72,6 +82,22 @@ describe('local environment through Loader', () => {
     expect(seen).toEqual([result.file])
     expect(await readFile(result.file, 'utf8')).toBe('local output')
     expect(result.recorded).toBe(1)
+  })
+
+  it('starts its daemon with this host\'s ripgrep, or without one and a warning when it cannot be resolved', async () => {
+    const owner = await boot()
+    const installed = owner.environments.define((_args: null, env) => env.ripgrep ?? null, { result: z.string().nullable() })
+    const handle = owner.environments.handle('local-test')
+    await expect(installed(handle, null, { signal: new AbortController().signal })).resolves.toBe(await resolveRgPath())
+    ripgrep.failure = new Error('Could not find @vscode/ripgrep-test-platform')
+    const warnings: string[] = []
+    owner.logger.exporter({ export: (message) => { if (message.type === 'warn') warnings.push(format(...message.args as unknown[])) } })
+    const id = await owner.loader.create({ name: 'cordis:local', config: { handle: 'without-rg', displayName: 'Without ripgrep', cwd: directory, daemon } })
+    await owner.loader.resolve(id).fiber!.await()
+    await expect(installed(owner.environments.handle('without-rg'), null, { signal: new AbortController().signal })).resolves.toBeNull()
+    expect(warnings.filter(warning => warning.startsWith('environment-local:'))).toEqual([
+      'environment-local: ripgrep is unavailable on this host, so glob and grep fail in environment "without-rg": Error: Could not find @vscode/ripgrep-test-platform',
+    ])
   })
 
   it('ends an active execution process and its exec child when the provider is disposed', async () => {

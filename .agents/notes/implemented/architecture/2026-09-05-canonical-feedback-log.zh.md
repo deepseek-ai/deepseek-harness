@@ -10,9 +10,9 @@ Status: implemented
 
 ## 决策
 
-权威 Session 日志拥有反馈。Session 级备注使用 `feedback/record`；消息的实质编辑与删除使用 `feedback/message-put` 和 `feedback/message-delete`。三者都仅写日志。服务从与请求的 `sessionId` 匹配的事件中归约当前条目，因此继承的父级事件不会成为 fork 的当前反馈。删除会移除当前条目，但不会抹除日志中早先的评分或备注。
+权威 Session 日志拥有反馈。Session 级备注使用 `feedback/record`；消息的实质编辑与删除使用 `feedback/message-put` 和 `feedback/message-delete`。三者都仅写日志。包内私有的 `messageFeedback` Session 投影只从携带所属 Session id 的事件中归约当前条目，因此继承的父级事件不会成为 fork 的当前反馈；它还记录日志中作为非空 surface append 出现的 assistant 消息，使 `put` 无需扫描日志即可拒绝其他目标。生效条目与可评分消息 id 都是 host-only 投影状态；该单元不进入客户端快照或 Session summary。删除会移除当前条目，但不会抹除日志中早先的评分或备注。
 
-live 消息反馈变更通过所属 Session 追加，并等待其持久化检查点；cold 变更在读取、比较、追加和 flush 期间持有持久化写句柄，不创建 Session 或 Agent。匹配版本的无变更操作不追加事件，但仍等待持久化。故障会原样传播，live flush 失败可能留下可观测的内存条目以供重试。逐条版本避免不同消息的编辑互相冲突；严格拒绝陈旧写入避免 ABA 覆盖，即使期望值已经匹配也不例外。目标校验把判断绑定到已发送的 assistant 消息，fork 保持独立判断。这些选择保留[已归档伴随记录决策](../../archived/architecture/2026-08-10-message-feedback-sidecar.md)记载的理由，但其存储与提交机制已被取代。
+**已被 [消息反馈仅作用于活跃 Session 的决策](2026-12-03-message-feedback-live-sessions.zh.md)部分取代。** 该 Note 负责消息反馈当前的写入、读取、持久化与遥测规则；本 Note 的权威日志、事件身份、版本、目标与 fork 规则仍然有效。最初，live 消息反馈变更通过所属 Session 追加，并等待其持久化检查点；cold 变更则在读取、比较、追加和 flush 期间持有持久化写句柄，不创建 Session 或 Agent。冷分支让离线反馈无需唤醒 Agent 即可记录，但它自行分配序号与时间戳，并在 Session 生命周期之外拥有持久化职责。匹配版本的无变更操作不追加事件，但仍等待持久化。故障会原样传播，live flush 失败可能留下可观测的内存条目以供重试。逐条版本避免不同消息的编辑互相冲突；严格拒绝陈旧写入避免 ABA 覆盖，即使期望值已经匹配也不例外。目标校验把判断绑定到已发送的 assistant 消息，fork 保持独立判断。这些选择保留[已归档伴随记录决策](../../archived/architecture/2026-08-10-message-feedback-sidecar.md)记载的理由，但其存储与提交机制已被取代。
 
 现有默认开启的 [session-log-deepseek 贡献](../../../../packages/session/session-log-deepseek/README.zh.md)会在后续符合条件的请求中，把反馈纳入普通 `dsh_session_log` 后缀。它使用现有的 DeepSeek 目标选择和接受水位。没有独立的 `dsh_feedback` 上传器、反馈触发的 LLM 请求或模型输入字段。[显式反馈 OTel 决策](2026-09-05-nonofficial-feedback-otel.zh.md)负责面向所有用户和提供方的独立反馈触发上传。
 

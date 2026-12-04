@@ -115,7 +115,25 @@ export function TreeTransfer({
   const closeWhenIdle = useCallback(() => {
     if (!busy) close()
   }, [busy, close])
+  const exportCurrentTree = useCallback((): void => {
+    /* v8 ignore next -- the export button renders only for the tree being removed */
+    if (tree === undefined) return
+    try {
+      exportTree(tree, view.annotations, sessionId)
+    } catch (error: unknown) {
+      setError(error instanceof Error ? error.message : t('treeTransferFailed'))
+    }
+  }, [sessionId, t, tree, view.annotations])
+  const confirmTransfer = useCallback((): void => {
+    /* v8 ignore next -- the confirm button is handler-free without a submission */
+    if (submit === undefined) return
+    void perform(submit)
+  }, [perform, submit])
+  const chooseCheckpoint = useCallback((): void => { input.current?.click() }, [])
   const progress = file === null ? 0 : (measureAll(file.checkpoint.tasks).get(null)?.progress ?? 0)
+  let submitLabel = t('importTree')
+  if (busy) submitLabel = t('saving')
+  else if (mode === 'remove') submitLabel = t('deleteTree')
   return (
     <Modal
       open={mode !== null}
@@ -131,13 +149,7 @@ export function TreeTransfer({
           {remove ? (
             <Button
               disabled={busy}
-              onClick={() => {
-                try {
-                  exportTree(tree, view.annotations, sessionId)
-                } catch (error: unknown) {
-                  setError(error instanceof Error ? error.message : t('treeTransferFailed'))
-                }
-              }}
+              onClick={exportCurrentTree}
             >
               {t('exportTree')}
             </Button>
@@ -149,14 +161,14 @@ export function TreeTransfer({
             variant={mode === 'remove' ? 'outline' : 'primary'}
             className={mode === 'remove' ? 'timeline-delete' : undefined}
             disabled={busy || running || submit === undefined}
-            onClick={submit === undefined ? undefined : () => { void perform(submit) }}
+            onClick={submit === undefined ? undefined : confirmTransfer}
           >
-            {t(busy ? 'saving' : mode === 'remove' ? 'deleteTree' : 'importTree')}
+            {submitLabel}
           </Button>
         </>
       }
     >
-      {mode === 'import' ? (
+      {mode === 'import' && (
         <div className="timeline-transfer-options">
           <input
             ref={input}
@@ -174,7 +186,7 @@ export function TreeTransfer({
             variant="outline"
             disabled={busy}
             data-modal-autofocus
-            onClick={() => input.current?.click()}
+            onClick={chooseCheckpoint}
           >
             {t('chooseCheckpoint')}
           </Button>
@@ -213,7 +225,7 @@ export function TreeTransfer({
             {t('copyCheckpoint')}
           </label>
         </div>
-      ) : null}
+      )}
       {running ? <p role="status">{t('treeIdleRequired')}</p> : null}
       {error === null ? null : (
         <p className="timeline-error" role="alert">

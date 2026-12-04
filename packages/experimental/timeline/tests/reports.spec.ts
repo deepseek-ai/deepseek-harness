@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentEvents } from '@deepseek-ai/dsh-agent'
 import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope'
 import { createUserMessage, isAgentLoopRequest, ReasoningEffortId, ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -29,6 +30,14 @@ afterEach(async () => {
   for (const fixture of fixtures.splice(0)) await fixture.close()
   vi.useRealTimers()
 })
+
+async function memoryContext(): Promise<Context> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  onTestFinished(() => ctx.fiber.dispose())
+  return ctx
+}
+
 async function running(config = {}, adapter = new Adapter()) {
   const fixture = await setup(config, adapter)
   fixtures.push(fixture)
@@ -646,9 +655,9 @@ describe('background summaries through a real agent loop', () => {
     const recorded = requestRecordSchema.parse(request?.data)
     expect(recorded.prefixLength).toBeGreaterThan(0)
     const session = f.agent.session
-    const replay = Session.create(
-      session.id, session.snapshotEvents(SessionLogOffset(0), SessionLogOffset(recorded.contextSeq + 1)), session.header,
-    )
+    const replay = await createUnpublishedSession(await memoryContext(), {
+      id: session.id, seed: session.snapshotEvents(SessionLogOffset(0), SessionLogOffset(recorded.contextSeq + 1)), header: session.header,
+    })
     const suffix = recorded.request as { messages: unknown[]; purpose: string }
     expect(suffix.purpose).toBe('timeline-report')
     expect([...replay.deriveMessages().slice(0, recorded.prefixLength), ...suffix.messages]).toEqual(

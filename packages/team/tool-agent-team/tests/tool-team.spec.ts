@@ -254,6 +254,7 @@ describe('dsh-tool-team', () => {
     const leadAssembly = await assembly(ctx, lead)
     expect(teamTools(leadAssembly)).toEqual(TEAM_TOOLS)
     const teamTool = (name: string) => ctx.tools.get(name, scopeOf(lead.ctx))
+    expect(TEAM_TOOLS.map(name => teamTool(name)?.environment)).toEqual(TEAM_TOOLS.map(() => 'independent'))
     expect(teamTool('team_task_get')?.isConcurrencySafe?.({ task_id: '1' })).toBe(true)
     expect(teamTool('team_task_list')?.isConcurrencySafe?.({})).toBe(true)
     for (const name of ['team_task_create', 'team_task_update']) {

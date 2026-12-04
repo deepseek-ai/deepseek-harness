@@ -75,14 +75,14 @@ it.each([
   let observed: {
     ctx: Context
     facility: DomainFacility
-    agent: ReturnType<typeof agentFor>
+    agent: Awaited<ReturnType<typeof agentFor>>
     resolveCalls: () => number
   } | undefined
   const changed = vi.fn()
   await expect(harness({
     backend: new JsonStorageBackend(root), onContext: ctx => contexts.push(ctx),
     beforeService: async (ctx, facility) => {
-      const agent = agentFor(ctx)
+      const agent = await agentFor(ctx)
       ctx.effect(() => ctx.agents.enter(agent))
       ctx.on('schedule/changed', changed)
       const resolve = vi.spyOn(ctx.sessionController, 'resolveAgent')
