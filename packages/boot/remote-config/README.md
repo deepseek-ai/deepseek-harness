@@ -96,7 +96,8 @@ This package changes no model request tokens or reusable prefixes.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- Consumers for channel recommendations and experimental plugin preferences are not implemented here.
+- Desktop consumers for channel recommendations and experimental plugin preferences are pending.
+- Cache lookup uses the endpoint alone. After an account switch, a restored snapshot can belong to the previous account. Before serving account-specific configuration, scope cached snapshots and in-flight responses to the requesting identity.
 - A cached configuration can remain stale indefinitely while retrieval fails. Applications requiring expiration must define that policy before consuming it.
 
 <a id="dev-note"></a>
