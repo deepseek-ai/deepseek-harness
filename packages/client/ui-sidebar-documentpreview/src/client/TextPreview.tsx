@@ -9,6 +9,9 @@
  * with the same reload. The type's controls, viewer choice, wrap and reload, sit at the end of
  * the path row; the Sidebar's strip carries none of them.
  *
+ * A file address that names a directory is not a file at all: the tab hands
+ * its place to the file browser, which shows that folder's contents.
+ *
  * Every state renders inside `PreviewFrame`, which places the workspace
  * navigator and its header toggle from the files Factories, in docked and
  * floating panes. Both render empty when unregistered and stay mounted across
@@ -25,10 +28,14 @@ import {
   IconRefreshOutlineRegular, IconWrapFillRegular, Menu, Tooltip, classifyFileType,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { pathPartsOf } from '@deepseek-ai/dsh-util-workspace-path'
+// The `files` page type's parameters travel with an open of that kind.
+import type {} from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
 import type { TextInjected } from './face.ts'
-import { emptyFailureRecourse, failureLine } from './failure-line.ts'
+import { revealableDirectory } from './directory-handoff.ts'
+import { emptyFailureRecourse, failureLine, namesDirectory } from './failure-line.ts'
 import { LoadingIndicator } from './LoadingIndicator.tsx'
 import { PreviewFrame } from './PreviewFrame.tsx'
+import { selectSessionDirectory } from '@deepseek-ai/dsh-api-session-controller/client/directories'
 import { hostFileOf } from './rpc.ts'
 import type { TextStore } from './store.ts'
 import type { DocumentContent } from './document/contract.ts'
@@ -42,9 +49,14 @@ import css from './TextPreview.module.css'
 export { linesOf, loadedPages, lastLineLoaded, scrollToLine } from './text/lines.ts'
 export type { LoadedPage } from './text/lines.ts'
 
-/** Private registration inputs; the framework binds the registry source to useDocumentPreviews. */
+/** Private registration inputs; the framework binds each `hooks` source to its `use<Name>` hook. */
 export interface TextPreviewInjected extends TextInjected {
-  readonly hooks: { readonly documentPreviews: ObservableSnapshot<readonly DocumentPreviewDefinition[]> }
+  readonly hooks: {
+    /** The registered document renderers, bound to `useDocumentPreviews`. */
+    readonly documentPreviews: ObservableSnapshot<readonly DocumentPreviewDefinition[]>
+    /** Whether the `files` page type is registered to show a directory, bound to `useDirectoryPreviews`. */
+    readonly directoryPreviews: ObservableSnapshot<boolean>
+  }
 }
 
 /** The body's composed props: the tab, its navigation, the shared store and face, and copy. */
@@ -67,7 +79,7 @@ export type TextPreviewProps =
 export function TextPreview({
   useTabInfo, useResource, useStore, actions, loadPage, reloadPages,
   loadAll, reloadAll, prepareRenderer, useDocumentPreviews, renderSlot, renderFactorySlot, t,
-  addResource, setResources, useContextMenu, sessionId,
+  addResource, setResources, useContextMenu, sessionId, useDirectoryPreviews, useSessions,
 }: TextPreviewProps): ReactNode {
   const { tab, panel } = useTabInfo()
   const { getTriggerProps } = useContextMenu()
@@ -201,6 +213,22 @@ export function TextPreview({
   }, [actions, tab.id])
   const closeViewerMenu = useCallback((): void => { setMenuOpen(false) }, [])
   useEffect(() => tab.actions.bindCommands({ refresh: reload }), [tab.actions, reload])
+  // A link may name a directory, which the Host refuses to read as a file: the
+  // tab hands its place to the file browser, which reveals that folder. When
+  // the browser is already open, the open focuses it and this tab closes. A
+  // folder the browser cannot take — no `files` page registered, another
+  // Session's workspace, or a folder that Session's tree cannot expand to (it
+  // lies outside the tree, is the tree's root itself, or carries a `..`
+  // segment) — keeps this tab and the failure that says what could not be read.
+  const directory = namesDirectory(meta.failure) || namesDirectory(current?.failure)
+  const cwd = useSessions(sessions => selectSessionDirectory(sessions, sessionId))
+  const browsable = useDirectoryPreviews(registered => registered)
+  const handOver = directory && browsable && revealableDirectory(file, sessionId, cwd)
+  useEffect(() => {
+    if (!handOver) return
+    tab.actions.openTab('files', { params: { path: file.path }, replaceTab: true })
+    tab.actions.close()
+  }, [handOver, tab.actions, file])
   useEffect(() => {
     if (state?.autoRefresh && changed && current !== undefined && !current.loading && meta.status === 'live') reload()
   }, [state?.autoRefresh, changed, current?.loading, meta.status, reload])
@@ -229,6 +257,18 @@ export function TextPreview({
   }
   const handoff = fileOwner !== undefined && renderSlot('sidebar.right.tab.document.actions', fileOwner)
 
+  // The tab is on its way to the file browser: it shows the ordinary progress
+  // line rather than the file's failure, which never described what the reader
+  // asked for.
+  if (handOver) {
+    return (
+      <PreviewFrame {...frame} handoff={handoff} data-textpreview-state="directory" data-textpreview-url={tab.contentId}>
+        <div className={css.status}>
+          <LoadingIndicator label={t('loading')} />
+        </div>
+      </PreviewFrame>
+    )
+  }
   // A known binary suffix with no matching renderer never reads: no plain-text
   // fallback, no viewer control, only the path, the unsupported line, and the
   // contributions that hand the file to the Host.

@@ -51,6 +51,7 @@ const NO_MODEL_EXPERIENCE_SECTION: Readonly<Record<string, string>> = {
  * blocks. A package moves on or off this list with its context behavior.
  */
 const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
+  'packages/boot/remote-config': { kind: 'none', reason: 'Configuration retrieval contributes no model context or tools.' },
   'packages/experimental/im-bundle': { kind: 'indirect', reason: 'The application bundle delegates message context and tools to the IM packages.' },
   'packages/experimental/llm-mock': { kind: 'none', reason: 'The mock route answers every call with fixed text and sends no model request.' },
   'packages/shared-texture/shared-texture': { kind: 'none', reason: 'Shared-texture service definitions and renderer bridge types add no model input.' },
@@ -62,6 +63,7 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/experimental/office-frame-forwarding-bundle': { kind: 'none', reason: 'Desktop preview composition adds no model inputs or Session events.' },
   'packages/client/ui-entry-customization': { kind: 'none', reason: 'Controls browser launchers and prepares a reviewable Creator draft without submitting model input.' },
   'packages/experimental/client-ui-cot-translation': { kind: 'indirect', reason: 'The translator owns optional paid queries; normal Session activation delegates startup context to the preset.' },
+  'packages/experimental/client-ui-environment': { kind: 'indirect', reason: 'The bundle mounts tool-environment, whose selected-host runtime context and tool routing follow the selection the option records.' },
   'packages/experimental/frame-forwarding': { kind: 'none', reason: 'Native frame transport between Host plugins and the Desktop renderer; it contributes no model context or Session events.' },
   'packages/experimental/client-ui-office-frame-forwarding': { kind: 'none', reason: 'Office document interaction remains in Desktop UI and does not contribute model context or Session events.' },
   'packages/experimental/cot-translation-bundle': { kind: 'indirect', reason: 'The GUI consumer delegates paid query prompts to the translator and normal activation context to the Session preset.' },
@@ -221,6 +223,7 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/context/file-reference': { kind: 'indirect', reason: 'The discovery seam and grammar delegate model guidance to the composed provider.' },
   'packages/fs/fs': { kind: 'indirect', reason: 'The service interface delegates model rendering to dsh-tool-fs.' },
   'packages/fs/fs-local': { kind: 'indirect', reason: 'The provider backend delegates model rendering to dsh-tool-fs.' },
+  'packages/fs/fs-env': { kind: 'indirect', reason: 'The environment backend delegates model rendering to dsh-tool-fs.' },
   'packages/experimental/hook-protocol': { kind: 'indirect', reason: 'Only the hook bridge plugins render decoded hook output to a model.' },
   'packages/host/directory-picker': { kind: 'none', reason: 'The GUI-host picking seam registers nothing model-facing.' },
   'packages/host/directory-picker-auto': { kind: 'none', reason: 'The GUI-host picking chooser only mounts a backend row; it registers nothing model-facing.' },
@@ -296,6 +299,8 @@ const SENTENCE_MODEL_EXPERIENCE: Readonly<Record<string, SentenceContract>> = {
   'packages/interaction/user-questions': { kind: 'indirect', reason: 'Model-facing consumers render provider answers and seam errors.' },
   'packages/util/timeout': { kind: 'indirect', reason: 'Only timeout consumers render timeout outcomes.' },
   'packages/util/output-retention': { kind: 'indirect', reason: 'Only retention consumers render retained content and omission metadata.' },
+  'packages/util/file-operations': { kind: 'indirect', reason: 'Filesystem providers run these rules; dsh-tool-fs renders their results and failures.' },
+  'packages/util/bwrap': { kind: 'indirect', reason: 'dsh-sandbox-local carries its denial and runner-failure signatures; sandbox consumers render the resulting facts.' },
   'packages/util/native-command': { kind: 'none', reason: 'The host-side subprocess runner registers nothing model-facing.' },
   'packages/web/web': { kind: 'indirect', reason: 'The provider registry delegates model rendering to dsh-tool-web.' },
   'packages/web/web-fetch-http': { kind: 'indirect', reason: 'The provider backend delegates model rendering to dsh-tool-web.' },

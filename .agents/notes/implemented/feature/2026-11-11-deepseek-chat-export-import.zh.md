@@ -174,11 +174,11 @@ Assistant 消息的 `source` 为 `{ kind: 'model', provider: 'deepseek-chat-expo
 
 ### Session 写入
 
-导入不创建 live Agent，直接写持久化层。在扫描之前检测到的失败（压缩包不可读、manifest 缺失、超限或版本不支持、没有可导入的会话、上传超限）不写入任何内容；压缩包结构在扫描中途损坏时，会以 `unreadable-archive` 失败，而在那之前交付的会话已经写入。每个会话在写入前都完成转换，并经 `Session.create` 校验种子；失败的会话被跳过，不影响其他会话。每个选中的会话在压缩包条目到达时转换并写入；失败后补位的会话则按名读取。对每个会话：
+导入不创建 live Agent，直接写持久化层。在扫描之前检测到的失败（压缩包不可读、manifest 缺失、超限或版本不支持、没有可导入的会话、上传超限）不写入任何内容；压缩包结构在扫描中途损坏时，会以 `unreadable-archive` 失败，而在那之前交付的会话已经写入。每个会话在写入前都完成转换，并经 `validateSessionLog` 做种子校验；失败的会话被跳过，不影响其他会话。每个选中的会话在压缩包条目到达时转换并写入；失败后补位的会话则按名读取。对每个会话：
 
 1. 检查目标工作区仍已登记且目录存在；否则以 `workspace-not-found` 停止，之前写入的会话保留。
 2. 用图片扫描已保存的引用转换会话。转换或种子校验后来失败的会话，其图片已经保存，并且没有任何事件引用它们。
-3. `Session.create(id, seed, header)` 做与 live append 相同的种子校验（JSON 可序列化、seq 连续、surface 转换合法、消息字段合法），校验用的分离实例随即丢弃。
+3. `validateSessionLog` 做与 live append 相同的种子校验（JSON 可序列化、seq 连续、surface 转换合法、消息字段合法）；校验既不使用 Session 数据也不构造 Session，成功转换后继续进入持久化创建。
 4. `ctx.sessionPersistence.create(header)` → `handle.append(events)` → `handle.flush()` → `handle.close()`（失败时也关闭）。header 为 `{ version: SESSION_FORMAT_VERSION, id, createdAt, cwd, isSeeded: false }`，`cwd` 是工作区的规范路径。存储的事件不含 `session/end-seed`；首次打开时普通恢复路径追加该标记。
 5. 若投影缓存可用，`coldSnapshot(header, SessionLogOffset(0), events)` 刷新侧栏读取的缓存行（标题、最后提问时间、非空白）。
 6. `workspace.attachSession(id)`。失败时该会话以“stored as Session {id} but not added to the workspace”为原因记入 `skipped`；`SessionPersistence` 不提供删除，所以这个会话留在存储中、不属于该工作区。
@@ -204,13 +204,13 @@ Assistant 消息的 `source` 为 `{ kind: 'model', provider: 'deepseek-chat-expo
 - 图片扫描按压缩包顺序遍历选中会话的每个图片条目，不解析会话。它只解压 `chat_sessions/{id}_files/…` 中 id 属于索引所选会话的条目，以条目的扩展名与文件名调用 `ctx.attachments.saveImage({ data, mediaType, name })`，并按条目名记录引用或失败原因。扩展名不是 png / jpg / jpeg / webp / gif 时记为类型不支持，且不解压该条目。
 - `convertConversation` 为 `export_path` 已被扫描保存的每个 `FILE` 条目写一个 `image` 块（在文本之前），否则写伪造的文件卡片。
 - 单张图片缺失、类型不支持、超过上限、损坏或被拒绝时只把该图片写成伪造的文件卡片并记一条 Host 警告，会话照常导入。条目缺失报告 `not in the export`；大小、损坏、类型不支持或存储失败报告自身原因。附件存储按内容去重。
-- 图片扫描在选中分支与转换之前保存选中会话的每个图片条目。被撤回轮次的图片、导入丢弃的分支的图片，以及转换或 `Session.create` 种子校验后来失败的会话的图片，因此都会存成没有任何事件引用的附件。`SessionPersistence` 与附件存储都不提供删除。
+- 图片扫描在选中分支与转换之前保存选中会话的每个图片条目。被撤回轮次的图片、导入丢弃的分支的图片，以及转换或 `validateSessionLog` 种子校验后来失败的会话的图片，因此都会存成没有任何事件引用的附件。`SessionPersistence` 与附件存储都不提供删除。
 
 ### 测试
 
 | 层 | 文件 | 覆盖 |
 |---|---|---|
-| 纯转换 | `tests/conversation.host.spec.ts` | `current_message_id` 选择与 id 最大兜底；按 id 线性化；REQUEST / THINK / RESPONSE；`stage_id` 与搜索/打开网页的 step 切分；失败、未完成与缺少状态的搜索；图搜与无地址的打开网页丢弃；页内查找、部分读取、提示均丢弃；Markdown 链接行；被排除回答的 turn-error 与固定错误码；丢弃被内容过滤的轮次；首个与后续 turn 的空文本块；标题规范化；伪造文件卡片；无效树。输出经 `Session.create` 校验，并用 `deriveMessages` 断言模型历史 |
+| 纯转换 | `tests/conversation.host.spec.ts` | `current_message_id` 选择与 id 最大兜底；按 id 线性化；REQUEST / THINK / RESPONSE；`stage_id` 与搜索/打开网页的 step 切分；失败、未完成与缺少状态的搜索；图搜与无地址的打开网页丢弃；页内查找、部分读取、提示均丢弃；Markdown 链接行；被排除回答的 turn-error 与固定错误码；丢弃被内容过滤的轮次；首个与后续 turn 的空文本块；标题规范化；伪造文件卡片；无效树。输出经 `validateSessionLog` 校验，并用 `deriveMessages` 断言模型历史 |
 | 压缩包 | `tests/archive.host.spec.ts` | 列出条目、单条目读取按声明大小截断、流式扫描、用高压缩比条目验证声明大小上限、声明大小不实、重复条目名、stored 条目大小不一致、损坏条目、取消 |
 | 编排 | `tests/importer.host.spec.ts` | 带进度地从旧到新导入最近 K 个；携带全部新字段的 2026-11-12 合成归档；超限、损坏与无效的会话文件；失败后补足上限；补位链在某候选无效后继续；附加失败；工作区被移除；压缩包级失败；取消；图片由图片扫描保存（与压缩包顺序无关）或写成伪造文件卡片，主路径不按名读取图片 |
 | 路由 | `tests/upload.host.spec.ts` | 请求校验；`too-large`；按声明长度分配缓冲区；一次一个导入；NDJSON 行；由应答、请求与卸载触发的取消 |

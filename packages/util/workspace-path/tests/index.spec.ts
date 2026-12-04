@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  abbreviateHomePath, fileAddressFor, isAbsoluteWorkspacePath, parseFileAddress, pathPartsOf, relativizeToCwd,
-  resolveWorkspacePath, workspaceTitleOf,
+  abbreviateHomePath, fileAddressFor, isAbsoluteWorkspacePath, parseFileAddress, pathPartsOf, relativeDirectoryUnder,
+  relativePathUnder,
+  relativizeToCwd, resolveWorkspacePath, workspaceTitleOf,
 } from '@deepseek-ai/dsh-util-workspace-path'
 
 describe('Workspace path helpers', () => {
@@ -90,6 +91,49 @@ describe('Workspace path helpers', () => {
   it('makes a separator-less or separator-only path all name', () => {
     expect(pathPartsOf('notes.md')).toEqual({ directory: '', name: 'notes.md' })
     expect(pathPartsOf('/')).toEqual({ directory: '', name: '/' })
+  })
+
+  it('returns what an absolute path spells below a root, leaving its segments as written', () => {
+    expect(relativePathUnder('/work/app', '/work/app/src/deep')).toBe('src/deep')
+    // The caller owns what a trailing, `.`, `..`, or empty segment means here.
+    expect(relativePathUnder('/work/app', '/work/app/src/')).toBe('src/')
+    expect(relativePathUnder('/work/app', '/work/app/src/./deep')).toBe('src/./deep')
+    expect(relativePathUnder('/work/app', '/work/app/src/../deep')).toBe('src/../deep')
+    // Outside the root, the root itself, and a prefix that only looks like it.
+    expect(relativePathUnder('/work/app', '/work/other')).toBeUndefined()
+    expect(relativePathUnder('/work/app', '/work/app')).toBeUndefined()
+    expect(relativePathUnder('/work/app', '/work/appendix/src')).toBeUndefined()
+    expect(relativePathUnder('C:\\work\\app', 'c:/work/app/src')).toBe('src')
+  })
+
+  it('names an absolute directory under a root, as a tree keys one', () => {
+    expect(relativeDirectoryUnder('/work/app', '/work/app/src')).toBe('src')
+    // A link may spell the folder with a trailing separator; the tree's keys never carry one.
+    expect(relativeDirectoryUnder('/work/app', '/work/app/src/deep/')).toBe('src/deep')
+    // Trailing separators on the root are not part of the prefix it matches.
+    expect(relativeDirectoryUnder('/work/app/', '/work/app/src')).toBe('src')
+    // `.` names the directory it sits in, so it drops out wherever it appears.
+    expect(relativeDirectoryUnder('/work/app', '/work/app/src/./deep')).toBe('src/deep')
+    expect(relativeDirectoryUnder('/work/app', '/work/app/./src')).toBe('src')
+    expect(relativeDirectoryUnder('/work/app/', '/work/./app/src')).toBe('src')
+  })
+
+  it('names nothing the tree could not look up by name', () => {
+    // Nothing to name: absent, the root itself, or outside it.
+    expect(relativeDirectoryUnder('/work/app', undefined)).toBeUndefined()
+    expect(relativeDirectoryUnder('/work/app', '/work/app')).toBeUndefined()
+    expect(relativeDirectoryUnder('/work/app', '/work/app/.')).toBeUndefined()
+    expect(relativeDirectoryUnder('/work/app', '/work/other')).toBeUndefined()
+    // A relative spelling is not the tree's own key, and neither is a segment naming no entry.
+    expect(relativeDirectoryUnder('/work/app', 'src')).toBeUndefined()
+    expect(relativeDirectoryUnder('/work/app', '/work/app/src/../other')).toBeUndefined()
+    expect(relativeDirectoryUnder('/work/app', '/work/app/src//deep')).toBeUndefined()
+  })
+
+  it('compares a Windows root regardless of case and separator', () => {
+    expect(relativeDirectoryUnder('C:\\work\\app', 'c:/work/app/src')).toBe('src')
+    expect(relativeDirectoryUnder(String.raw`C:\work\app`, String.raw`C:\work\app\src`)).toBe('src')
+    expect(relativeDirectoryUnder('C:\\work\\app', '/work/app/src')).toBeUndefined()
   })
 
   it.each([

@@ -108,6 +108,14 @@ const GROUP_ORDER = [
 
 const SERVICE_ROLES: ServiceRole[] = [
   {
+    key: 'remoteConfig',
+    pkg: 'remote-config',
+    title: 'Remote configuration',
+    mode: 'core',
+    consumers: [],
+    note: 'Retrieves and persists validated configuration by default on Desktop; consumers own the resulting product behavior.',
+  },
+  {
     key: 'remoteConnection',
     pkg: 'client-remote-connection',
     title: 'Remote browser login',
@@ -136,6 +144,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'DeepSeek chat export import',
     mode: 'service',
     note: 'Serves the owner-only upload route that imports each conversation of a DeepSeek chat export as a Session, and the upload limits the browser checks first.',
+  },
+  {
+    key: 'sessionAutoResume',
+    pkg: 'session-auto-resume',
+    title: 'Startup Session resumption',
+    mode: 'service',
+    note: 'Resumes the Sessions the previous Host process interrupted and serves the recovery card view and decisions.',
   },
   {
     key: 'headlessStartup',
@@ -230,6 +245,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Streams the MCP server rows of the profile\'s composition to the Connectors tab and runs each save, removal, and switch as one Host operation over the configuration editor, the plugin manager, credentials, and the MCP manager; registers the account of each OAuth server row that is on with `ctx.mcpAccounts` while that service is loaded.',
   },
   {
+    key: 'environmentOption',
+    pkg: 'client-ui-environment',
+    title: 'Execution environment a Session\'s tool calls run in',
+    mode: 'service',
+    consumers: ['tool-environment'],
+    note: 'Serves the New Session option that lists the registered execution environments, browses one environment\'s directories, and records the Session\'s environment and directory through `ctx.toolEnvironments`, which owns the `workspace-root/change` record and the directory check in that environment.',
+  },
+  {
     key: 'pluginMarket',
     pkg: 'plugin-market',
     title: 'Plugin market index reader',
@@ -302,6 +325,15 @@ const SERVICE_ROLES: ServiceRole[] = [
     mode: 'seam',
     implementations: ['environment-ssh', 'environment-ssh-config', 'environment-local'],
     note: 'Providers contribute stable handles, display names and transports. The registry executes each run through the selected handle with one shared protocol.',
+  },
+  {
+    key: 'toolEnvironments',
+    pkg: 'tool-environment',
+    title: 'Tool call host selection',
+    mode: 'service',
+    implementations: ['tool-environment'],
+    consumers: ['tool-fs', 'tool-bash', 'tool-fs-search'],
+    note: 'A Host plugin reads the selectable hosts and records the host a Session\'s tool calls run on; the same selection decides which entries the environment registry offers and where a bound call runs.',
   },
   {
     key: 'workingDirectory',
@@ -467,11 +499,18 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Stores owner reading acknowledgements and manual unread marks outside Session history; its Client half follows committed changes over Remote, acknowledges loaded completions, and serves the Session status table.',
   },
   {
+    key: 'desktopFiles',
+    pkg: 'api-workspace-files',
+    title: 'Native desktop file actions',
+    mode: 'service',
+    note: 'Verifies Host paths before invoking the native opener or listing available applications.',
+  },
+  {
     key: 'sessionController',
     pkg: 'api-session-controller',
     title: 'Host Session Remote controller',
     mode: 'core',
-    note: 'Owns Session commands, cold reads, durable-event following, live control state, workspace opening, and Agent activation policy.',
+    note: 'Owns Session commands, cold reads, durable-event following, live control state, and Agent activation policy.',
   },
   {
     key: 'sessionSkillCatalog',

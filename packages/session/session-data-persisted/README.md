@@ -45,7 +45,7 @@ The service has no configuration fields. It does not inject `sessionPersistence`
 
 ### Create Session data
 
-`create(header, options)` validates the header, seed, and inherited cut, then asks the mounted backend for a write handle. Ordinary creation passes no events to the backend; the data writes its seed and any events appended before the Session enters the store at its first `flush()`. A fork child (`parentSource` present) gets its inherited marker appended, passes surface replay with the store's message projections, and gives the backend its complete log at creation, so an invalid fork log fails before anything is stored. A cancelled `signal` reaches the backend. Without a backend, `create` returns the same data class without a write handle; its `flush()` and `close()` do nothing.
+`create(header, options)` validates the header, seed, and inherited cut, while `create(id, meta, options)` builds the header first; either form then asks the mounted backend for a write handle. Ordinary creation passes no events to the backend; the data writes its seed and any events appended before the Session enters the store at its first `flush()`. A fork child (`parentSource` present) gets its inherited marker appended, passes surface replay with the store's message projections, and gives the backend its complete log at creation, so an invalid fork log fails before anything is stored. A cancelled `signal` reaches the backend. Without a backend, `create` returns the same data class without a write handle; its `flush()` and `close()` do nothing.
 
 ### Open stored Session data
 

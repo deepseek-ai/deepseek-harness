@@ -25,8 +25,7 @@ import type {
 } from '@deepseek-ai/dsh-agent'
 import { modelSelectionProjectionDefinition } from '@deepseek-ai/dsh-agent'
 import { errorChain, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
-import { buildSessionHeader } from '@deepseek-ai/dsh-session'
-import type { Session, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import type { Session, SessionHeader, SessionHeaderMeta, SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionData, SessionDataCreateOptions } from '@deepseek-ai/dsh-session-data'
 import { SessionPreparation } from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-system-prompt'
@@ -665,10 +664,10 @@ export class AgentLoop extends Service implements AgentFactory {
    * @returns the published running agent.
    */
   async create(id: SessionId, options: AgentOptions = {}, meta: Pick<SessionHeader, 'cwd'> = {}): Promise<Agent> {
-    const data = await this.createStoredSession(buildSessionHeader(id, meta))
+    const data = await this.createStoredSession(id, meta)
     let session: Session
     try {
-      session = this.runtime.ctx.sessions.prepareFromData(data, { mode: 'create' })
+      session = this.runtime.ctx.sessions.prepare(data, { mode: 'create' })
     } catch (error: unknown) {
       await data.close().catch(() => {})
       throw error
@@ -687,12 +686,17 @@ export class AgentLoop extends Service implements AgentFactory {
    * The constructor seed is stored before Session store entry. Setup then
    * appends through the live event feed; creation failure retains any events
    * already written to the handle.
-   * @param header - the new session's header.
+   * @param id - the new session's identity.
+   * @param meta - optional storage metadata folded into the new header.
    * @param options - seed, inherited cut, fork parent (whose log is stored at creation), and cancellation.
    * @returns the owned data.
    */
-  private createStoredSession(header: SessionHeader, options: SessionDataCreateOptions = {}): Promise<SessionData> {
-    return this.runtime.ctx.sessionData.create(header, options)
+  private createStoredSession(
+    id: SessionId,
+    meta: SessionHeaderMeta | undefined,
+    options: SessionDataCreateOptions = {},
+  ): Promise<SessionData> {
+    return this.runtime.ctx.sessionData.create(id, meta, options)
   }
 
   /**
@@ -710,21 +714,22 @@ export class AgentLoop extends Service implements AgentFactory {
    * @returns the published handle.
    */
   async createAgent(ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> {
-    const header = buildSessionHeader(options.sessionId, options.meta)
+    const sessionId = options.sessionId
+    const meta = options.meta === undefined ? undefined : { ...options.meta }
     const published = (async () => {
       // raceAbortCall closes data that finishes creating after cancellation.
       const data = options.signal === undefined
-        ? await this.createStoredSession(header, options)
+        ? await this.createStoredSession(sessionId, meta, options)
         : await raceAbortCall(
-          () => this.createStoredSession(header, options),
+          () => this.createStoredSession(sessionId, meta, options),
           options.signal,
-          options.sessionId,
+          sessionId,
           (abandoned) => { void abandoned.close().catch(() => {}) },
         )
       let session: Session
       /* jscpd:ignore-start -- Each creation entry closes the data it acquired and hands it to initializeAgent inline. */
       try {
-        session = this.runtime.ctx.sessions.prepareFromData(data, { mode: 'create' })
+        session = this.runtime.ctx.sessions.prepare(data, { mode: 'create' })
       } catch (error: unknown) {
         await data.close().catch(() => {})
         throw error
@@ -756,7 +761,7 @@ export class AgentLoop extends Service implements AgentFactory {
       let session: Session
       /* jscpd:ignore-start -- Each creation entry closes the data it acquired and hands it to initializeAgent inline. */
       try {
-        session = this.runtime.ctx.sessions.prepareFromData(data, { mode: options.mode })
+        session = this.runtime.ctx.sessions.prepare(data, { mode: options.mode })
         // A cancelled handover stores no resume marker; initializeAgent reports the cancellation.
         if (options.mode === 'restore' && options.signal?.aborted !== true) await this.appendUnstoredSuffix(data)
       } catch (error: unknown) {
@@ -826,7 +831,7 @@ export class AgentLoop extends Service implements AgentFactory {
           // Reading the stored log, closing an interrupted final turn, and
           // storing the closers happen in SessionDataService.open (persisted
           // implementation: @deepseek-ai/dsh-session-data-persisted).
-          preparation = SessionPreparation.create(this.runtime.ctx.sessions.prepareFromData(data, { mode: 'restore' }))
+          preparation = SessionPreparation.create(this.runtime.ctx.sessions.prepare(data, { mode: 'restore' }))
           await this.appendUnstoredSuffix(data)
         } finally {
           await unfollowOwner()

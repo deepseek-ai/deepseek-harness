@@ -15,8 +15,8 @@
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-session-store/use-this-package:
-  en: 54fc88758be19468
-  zh: 58723da5a88ea15e
+  en: 01da5c2585a5d238
+  zh: 3aca6dbb9c01ad62
 /deepseek-ai-dsh-session-store/use-this-package/when-to-choose-it:
   en: 1e15a47d11892a76
   zh: a8032c57ec0a5758
@@ -24,20 +24,20 @@
   en: cb34484323b15a8d
   zh: 2c71471a656acebb
 /deepseek-ai-dsh-session-store/use-this-package/exports:
-  en: b88d425a54c94b01
-  zh: f489b21dd7f08509
+  en: 6be4244d9defd0f7
+  zh: b1c9eb963fded6dc
 /deepseek-ai-dsh-session-store/use-this-package/create-and-inspect-sessions:
-  en: c91c1c7ae9f079c8
-  zh: cb45dcd4974a5e89
+  en: 3154d51706eea404
+  zh: f1f86c7f833cc021
 /deepseek-ai-dsh-session-store/use-this-package/interface-and-class-names:
-  en: 35ac14d36cd80c75
-  zh: ca8548987c0d4999
+  en: 0916807c7bb58de0
+  zh: c888bc5ddc5a5492
 /deepseek-ai-dsh-session-store/use-this-package/validate-a-log:
-  en: 79fd3c20346ad7cd
-  zh: 10f0f8493d6ace1a
+  en: 26016510ed0e75b4
+  zh: 76bd6be90a5f630f
 /deepseek-ai-dsh-session-store/use-this-package/append-and-derive:
-  en: 65fc75f9389b1e6a
-  zh: 31c3382140867ef8
+  en: e843ca72b4510b1a
+  zh: f520d4375cca7d1a
 /deepseek-ai-dsh-session-store/use-this-package/read-the-log:
   en: c03fe1d97817a10f
   zh: 5c4829fc1e625313
@@ -45,8 +45,8 @@
   en: 2f61f52f0e50bdca
   zh: 2e6de2a84edb0c46
 /deepseek-ai-dsh-session-store/use-this-package/fork-a-session:
-  en: 8c9815315dd96b06
-  zh: aeb5f6b37d96eaca
+  en: e430516d8c6e8d94
+  zh: 59ebddc22f8e0306
 /deepseek-ai-dsh-session-store/use-this-package/flush-durable-state:
   en: 70a7673145c851ad
   zh: 0dd1667d9518993d
@@ -57,8 +57,8 @@
   en: 45399e9efb4c51a7
   zh: 1a9b2dc3497c1e39
 /deepseek-ai-dsh-session-store/understand-the-implementation/source-map:
-  en: b82c1d8a1bc37c44
-  zh: 62fbded310d3c9bd
+  en: e64abfa237027f1b
+  zh: 74dc367754faf0bc
 /deepseek-ai-dsh-session-store/understand-the-implementation/append-validation:
   en: 6a3c112126fb8db7
   zh: 995e299f87426ceb
@@ -99,8 +99,8 @@
   en: 5eb30cfb410d52c0
   zh: da56365b8ab896da
 /deepseek-ai-dsh-session-store/known-limitations-and-deferred-work:
-  en: a9f2e0ca0720a455
-  zh: a2edb368f5a6e83a
+  en: b67ed986feddd0e9
+  zh: a8acef2b2f18b603
 /deepseek-ai-dsh-session-store/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Run environment functions on a machine reachable through OpenSSH. This provider contributes one stable handle and display name to the environment registry, using your SSH configuration for users, keys, proxies and jump hosts. It installs missing or older execution daemons; each new connection starts a fresh process, while a live connection reuses that process. Unknown host keys require a pinned fingerprint or human confirmation; changed keys fail. The package is experimental and is composed explicitly.
+Run environment functions on a machine reachable through OpenSSH. This provider contributes one stable handle and display name to the environment registry, using your SSH configuration for users, keys, proxies and jump hosts. It installs a missing execution daemon and replaces one that predates a capability this release requires; each new connection starts a fresh process, while a live connection reuses that process. Unknown host keys require a pinned fingerprint or human confirmation; changed keys fail. The package is experimental and is composed explicitly.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Run environment functions on a machine reachable through OpenSSH. This provider 
 <a id="use-this-package"></a>
 ## Use this package
 
-Install `ssh` and `ssh-keygen` locally. The destination needs an SSH server, a POSIX shell and Node `^24.22.3 || >=26.13.1`. Mount this provider beside the registry. Connections and daemon bootstrap start on first execution. By default, remote Node resolves `os.homedir()` and stores the daemon at `~/.cache/dsh/environment/daemon.js` for the SSH user. Set `daemonPath` to an absolute remote path to override this location.
+Install `ssh` and `ssh-keygen` locally. The destination needs an SSH server, a POSIX shell and Node `^24.22.3 || >=26.13.1`. Mount this provider beside the registry. Connections and daemon bootstrap start on first execution. By default, remote Node resolves `os.homedir()` and stores the daemon at `~/.cache/dsh/environment/daemon-<protocol major>.js` for the SSH user, so releases of different protocol majors share one destination; this release speaks protocol 1.0 and uses `daemon-1.js`. Set `daemonPath` to an absolute remote path to override this location.
 
 ```yaml
 - name: '@deepseek-ai/dsh-environment'
@@ -41,7 +41,7 @@ Install `ssh` and `ssh-keygen` locally. The destination needs an SSH server, a P
 | `handle` | `ssh-` followed by `host` | Opaque stable registry identifier |
 | `displayName` | `host` | User-facing label; it may repeat |
 | `host` | required | OpenSSH destination or alias |
-| `daemonPath` | Remote `~/.cache/dsh/environment/daemon.js` | Optional absolute destination path; missing or older daemons are installed automatically |
+| `daemonPath` | Remote `~/.cache/dsh/environment/daemon-<protocol major>.js` | Optional absolute destination path; a missing daemon, and one that predates a required capability, is installed automatically |
 | `node` | `node` | Node executable on the destination |
 | `configFile` | OpenSSH search | Configuration passed with `-F` to every SSH operation |
 | `hostKeys` | `[]` | Verified `SHA256:` fingerprints accepted for unknown hosts |
@@ -49,6 +49,10 @@ Install `ssh` and `ssh-keygen` locally. The destination needs an SSH server, a P
 | `ssh`, `sshKeygen` | `ssh`, `ssh-keygen` | Executable argv prefixes without options |
 | `killGraceMs` | 2000 | Grace before forcibly terminating SSH processes |
 | `maxOutputBytes` | 64 KiB | Retained helper output and SSH stderr |
+| `npmRegistry` | `https://registry.npmjs.org` | npm registry base URL of the ripgrep tarball, for the destination and this host |
+| `downloadTimeoutMs` | 10000 | Time one ripgrep tarball download may take |
+| `downloadStallTimeoutMs` | 5000 | Time one ripgrep tarball download may go without receiving bytes |
+| `ripgrepInstallTimeoutMs` | 20000 | Time the whole ripgrep installation may take, below the registry's `connectTimeoutMs` |
 
 The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-environment-ssh) owns the exhaustive field reference. Set a distinct handle when separate registrations would otherwise collide. Display names never select an environment.
 
@@ -60,13 +64,23 @@ For an unknown host, OpenSSH fetches the offered key through the user's configur
 
 ### Daemon bootstrap
 
-After host trust is established, the provider checks that the configured `node` executable exists, meets the supported version range and provides the required Node built-in modules. It resolves the standalone bundle through the installed `@deepseek-ai/dsh-environment/daemon.js` export. An existing regular daemon file is reused without rewriting only when its first-line metadata has the exact environment package version and protocol version, and its full SHA-256 digest matches the local bundle.
+After host trust is established, the provider checks that the configured `node` executable exists, meets the supported version range and provides the required Node built-in modules. It resolves the standalone bundle through the installed `@deepseek-ai/dsh-environment/daemon.js` export. A daemon file's first line carries its package version, protocol `{ major, minor }`, capability names and the Node engine range; the provider validates that line and the complete file's SHA-256 digest without executing anything.
 
-If the daemon is absent or its recognized semantic version is lower than the local bundle's version, the provider sends the bundle over SSH stdin to remote Node. Node validates the upload digest in a private random temporary file and acquires a directory lock before publication. It rechecks the destination, creates an absent target with an exclusive hard link, or atomically replaces the previously inspected older file. A changed destination must match the requested bundle or installation fails. A busy lock reports an error and requires retry after the other installer finishes. Bootstrap requires no `scp`, SFTP, `cat` or `mv`.
+An installed daemon is reused, without rewriting it, when its protocol major equals the bundle's and its capabilities cover every capability the bundle requires, whatever its release. A different patch version, a newer minor and an identical release stay untouched, so one destination serves Harness releases of the same major and a rolled-back Harness keeps working. A same-release file with different bytes is replaced, because the local build differs. A daemon that lacks a required capability is replaced when it comes from an older release.
+
+If the daemon is absent, or an older one must be replaced, the provider sends the bundle over SSH stdin to remote Node. Node validates the upload digest in a private random temporary file and acquires a directory lock before publication. It rechecks the destination, creates an absent target with an exclusive hard link, or atomically replaces the file it inspected. A changed destination must match the requested bundle or installation fails. A busy lock reports an error and requires retry after the other installer finishes. Bootstrap requires no `scp`, SFTP, `cat` or `mv`.
 
 If the remote installer is killed, a private random `<daemonPath>.upload-*` file or `<daemonPath>.install-lock` directory may remain. The installer never publishes a partially written daemon at the final path. Inspect leftovers and remove them manually only when no installer is using them.
 
-A newer or unrecognized daemon, or an equal-version daemon with a different protocol or digest, fails unchanged with `ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE`. Inspect the file, then remove or replace it manually, or configure an absent destination path. Automatic replacement applies only to a recognized lower semantic version; the provider never downgrades a newer daemon. `SshEnvironmentError` also reports `ENVIRONMENT_SSH_NODE_NOT_FOUND`, `ENVIRONMENT_SSH_NODE_UNSUPPORTED`, `ENVIRONMENT_SSH_DEPENDENCY_MISSING` or `ENVIRONMENT_SSH_BOOTSTRAP_FAILED`, with the missing prerequisite or corrective action.
+The provider never replaces a daemon of another protocol major, nor a newer daemon that lacks a required capability. It reports `ENVIRONMENT_DAEMON_UPGRADE_REQUIRED` naming both versions and protocols, the missing capabilities, the absolute daemon path and the side to upgrade, then stops opening connections for that environment until the provider reloads; later runs fail with the same report instead of repeating the SSH round trips. Neither case downgrades a file, and no connection mixes protocols. A daemon whose banner names a single-integer protocol, such as the protocol 3 daemon that release 0.2.3-alpha.3 installs at `~/.cache/dsh/environment/daemon.js`, is refused the same way, naming its version and protocol; the default path never names such a file, so only a `daemonPath` shared with that release reaches it. A file that is not a regular file, a symlink, an unreadable or unrecognized banner, or a version that cannot be ordered against the bundle fails with `ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE` and is left unchanged. `SshEnvironmentError` also reports `ENVIRONMENT_SSH_NODE_NOT_FOUND`, `ENVIRONMENT_SSH_NODE_UNSUPPORTED`, `ENVIRONMENT_SSH_DEPENDENCY_MISSING` or `ENVIRONMENT_SSH_BOOTSTRAP_FAILED`, with the missing prerequisite or corrective action.
+
+### ripgrep
+
+The `glob` and `grep` tools run ripgrep on the destination. Once the daemon is in place, the provider installs ripgrep from the `@vscode/ripgrep` release that local search runs, beside the daemon at `rg-<version>-<platform>-<arch>`, where the platform and architecture are those of the destination's Node, and starts the daemon with `--ripgrep` naming that file. The source pins, for every Linux and macOS package of that release, the version, the tarball integrity and the SHA-256 digest of its `package/bin/rg`. A regular file at that path whose digest matches is reused, so later connections download nothing; a file with another digest is replaced.
+
+Otherwise, when the daemon's directory admits a new file, remote Node downloads `<npmRegistry>/@vscode/ripgrep-<platform>-<arch>/-/ripgrep-<platform>-<arch>-<version>.tgz`, refuses a response over 64 MiB, verifies the tarball's `sha512` integrity and the executable's digest, and publishes it atomically: it writes a private `rg-*.upload-*` file, sets mode 0755 and renames it into place, so a symlink at the path is replaced, never followed. A download fails when it does not finish within `downloadTimeoutMs` or receives nothing for `downloadStallTimeoutMs`. When the destination's download fails, this host downloads and verifies the same tarball and uploads the executable over SSH stdin, and remote Node checks it against the pinned digest before publishing it. A killed installer can leave a private `rg-*.upload-*` file beside the daemon. The whole installation runs while the environment connects and ends after `ripgrepInstallTimeoutMs`, which stays below the registry's `connectTimeoutMs`.
+
+When both downloads fail, the installation outlasts its budget, the daemon's directory admits no new file, or the release has no build for the destination's platform and architecture, the daemon starts without `--ripgrep`: the provider logs a warning naming the cause, and `glob` and `grep` fail there with `SEARCH_FAILED`. The provider remembers that outcome, so later connections start the daemon without ripgrep and download nothing until the provider reloads.
 
 ### Independent environments
 
@@ -80,12 +94,13 @@ Each new channel starts its own remote daemon process, including channels to the
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The provider contributes metadata and a transport; it implements no function-execution protocol. After trust checks and daemon bootstrap, SSH launches the bundled daemon in module mode with `serve --stdio` on the destination. The registry authenticates that channel before running functions over its common peer. The transport owns the SSH process and closes it when the registry releases the channel. Standard input and output carry frames; exit status and retained stderr explain connection termination. SSH config discovery composes this same plugin for each selected alias.
+The provider contributes metadata and a transport; it implements no function-execution protocol. After trust checks and daemon bootstrap, SSH launches the bundled daemon in module mode with `serve --stdio`, and `--ripgrep` when ripgrep is installed, on the destination. The registry authenticates that channel before running functions over its common peer. The transport owns the SSH process and closes it when the registry releases the channel. Standard input and output carry frames; exit status and retained stderr explain connection termination. SSH config discovery composes this same plugin for each selected alias.
 
 | File | Owns |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Configuration, registry contribution, trust decisions and SSH connection |
-| [`src/bootstrap.ts`](src/bootstrap.ts) | Remote prerequisites, daemon compatibility and atomic installation |
+| [`src/bootstrap.ts`](src/bootstrap.ts) | Remote prerequisites, daemon protocol and capability reconciliation, and atomic installation of the daemon and ripgrep |
+| [`src/ripgrep.ts`](src/ripgrep.ts) | Pinned ripgrep release, and the tarball download, verification and extraction the destination and this host share |
 | [`src/openssh.ts`](src/openssh.ts) | Effective settings, key lookup, fingerprints and POSIX command quoting |
 
 </details>
@@ -115,10 +130,11 @@ None; this package neither assembles nor sends model requests.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- The provider does not install remote Node. The SSH user needs permission to create the daemon directory and install or replace its file. Newer, unrecognized or equal-version incompatible files require manual review; they are never replaced automatically.
+- The provider does not install remote Node. The SSH user needs permission to create the daemon directory and install or replace its file. A daemon of another protocol major, a newer daemon that lacks a required capability, and an unrecognized file require human review; they are never replaced automatically.
 - Each open starts an SSH process and a fresh remote daemon. OpenSSH `ControlMaster` settings govern underlying connection sharing. Closing SSH ends remote functions only once the remote daemon observes its closed input; this provider supplies no remote process supervisor.
 - Remote login output on stdout corrupts the protocol channel.
 - Trust records are managed through `knownHostsFile`; there is no dedicated trust-settings page.
+- The destination's download ignores proxy environment variables, because Node's `fetch` reads them only when started with `NODE_USE_ENV_PROXY`; a destination that reaches the registry only through a proxy installs ripgrep through this host's download.
 
 <a id="dev-note"></a>
 ### Dev Note

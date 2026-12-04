@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -200,7 +201,10 @@ describe('read-only Session list tools', () => {
       headers: [cold, live, missing],
       cached: [['cold', checkpoint(cold, 'Cold title', 100)], ['live', checkpoint(live, 'Old title', 90)]],
     })
-    const session = mounted.ctx.sessions.create(live.id, { meta: { createdAt: live.createdAt } })
+    // HeaderPersistence is listing-only and rejects create(); this live row comes from the test's own Memory data scope.
+    const memory = mounted.ctx.isolate('sessionData')
+    await memory.plugin(MemorySessionDataService)
+    const session = await createLiveSession(memory, { id: live.id, meta: { createdAt: live.createdAt } })
     expect(value(await mounted.call('list_session'))).toEqual([
       item('cold', 10, 100, 'Cold title'), item('missing', 30), item('live', 20),
     ])
@@ -328,6 +332,7 @@ describe('read-only Session list tools', () => {
     for (const name of ['list_workspace', 'list_session']) {
       const tool = mounted.ctx.tools.get(name)
       expect(tool?.isConcurrencySafe?.({})).toBe(true)
+      expect(tool?.environment).toBe('independent')
       expect(tool?.presentCall?.({})).toMatchObject({ card: 'generic', kind: 'read' })
     }
     const page = { limit: 5, offset: 10 }

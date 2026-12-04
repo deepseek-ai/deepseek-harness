@@ -81,9 +81,6 @@
       "path": "../../util/deque"
     },
     {
-      "path": "../../util/native-command"
-    },
-    {
       "path": "../../preset/agent-preset-registry"
     },
     {

@@ -647,8 +647,11 @@ export class ScheduleService extends TypertRemoteService {
     } catch (error: unknown) {
       // Swallows synchronous observer exceptions only: emit dispatches
       // listeners inline and nothing else runs in the try. The event is a
-      // notification, not a transaction participant.
-      this.ctx.logger.warn(`schedule: schedule/changed listener failed: ${String(error)}`)
+      // notification, not a transaction participant; emit aggregates the
+      // listener errors, so name their messages.
+      /* v8 ignore next -- the dispatch contract throws AggregateError */
+      const members = error instanceof AggregateError ? ` [${error.errors.map(String).join('; ')}]` : ''
+      this.ctx.logger.warn(`schedule: schedule/changed listener failed: ${String(error)}${members}`)
     }
   }
 

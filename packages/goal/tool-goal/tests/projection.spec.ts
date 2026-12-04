@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { GoalId } from '@deepseek-ai/dsh-goal/types'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -19,7 +19,7 @@ import {
   SessionLogOffset,
   SessionSeq,
 } from '@deepseek-ai/dsh-session'
-import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import SessionStore, { type Session } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ProjectionCheckpoint, ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { goalToolTurnProjectionDefinition } from '@deepseek-ai/dsh-tool-goal/src/projection.ts'
@@ -183,7 +183,7 @@ function persisted(rows: ProjectionCheckpoint): ProjectionCheckpoint {
  * Create a seeded fork child inheriting the recorded `prefix`. The seed carries the
  * child's inherited-cut marker, so construction appends nothing and the seed is its whole log.
  */
-function forkOf(parent: Session, prefix: readonly SessionEvent[], id: string): RecordedLog {
+async function forkOf(ctx: Context, parent: Session, prefix: readonly SessionEvent[], id: string): Promise<RecordedLog> {
   const forkId = brandString<SessionId>(id)
   const marker: SessionEvent<'session/end-seed'> = {
     type: 'session/end-seed',
@@ -192,13 +192,18 @@ function forkOf(parent: Session, prefix: readonly SessionEvent[], id: string): R
     data: { inherited: true },
   }
   const seed = [...prefix, marker]
-  return recordedLog(Session.create(forkId, seed, {
-    version: SESSION_FORMAT_VERSION,
+  return recordedLog(await createUnpublishedSession(ctx, {
     id: forkId,
-    createdAt: Date.now(),
-    parentSession: parent.id,
-    isSeeded: true,
-  }, SessionLogOffset(prefix.length)), seed)
+    seed,
+    header: {
+      version: SESSION_FORMAT_VERSION,
+      id: forkId,
+      createdAt: Date.now(),
+      parentSession: parent.id,
+      isSeeded: true,
+    },
+    inheritedEventCount: SessionLogOffset(prefix.length),
+  }), seed)
 }
 
 describe('goal-tool open-turn projection', () => {
@@ -207,7 +212,7 @@ describe('goal-tool open-turn projection', () => {
     const { ctx } = fixture
     for (let trial = 0; trial < 150; trial += 1) {
       const next = generator(trial + 1)
-      const log = recordedLog(Session.create(brandString<SessionId>(`goal-turn-${trial}`)))
+      const log = recordedLog(await createUnpublishedSession(ctx, { id: brandString<SessionId>(`goal-turn-${trial}`) }))
       const length = next(24)
       const cut = next(length + 1)
       let rows: ProjectionCheckpoint = persisted(ctx.sessionProjections.checkpoint(log.session))
@@ -222,7 +227,7 @@ describe('goal-tool open-turn projection', () => {
       )
       expect(restored.checkpoint['goalToolTurn']).toEqual(ctx.sessionProjections.checkpoint(log.session)['goalToolTurn'])
 
-      const fork = forkOf(log.session, log.events.slice(0, cut), `goal-turn-fork-${trial}`)
+      const fork = await forkOf(ctx, log.session, log.events.slice(0, cut), `goal-turn-fork-${trial}`)
       expectScanEquivalent(fixture, fork)
       const forkLength = next(8)
       for (let step = 0; step < forkLength; step += 1) {
@@ -234,7 +239,7 @@ describe('goal-tool open-turn projection', () => {
 
   it('keeps an inherited open turn and records nothing between turns', async () => {
     const fixture = await bench()
-    const parent = recordedLog(Session.create(brandString<SessionId>('goal-turn-parent')))
+    const parent = recordedLog(await createUnpublishedSession(fixture.ctx, { id: brandString<SessionId>('goal-turn-parent') }))
     appendMessage(parent, { kind: 'user' })
     startTurn(parent, 1)
     appendMessage(parent, { kind: 'user' })
@@ -246,7 +251,7 @@ describe('goal-tool open-turn projection', () => {
     }
     expect(fixture.handle.stateOf(parent.session)).toEqual(expected)
 
-    const fork = forkOf(parent.session, parent.events, 'goal-turn-inherited')
+    const fork = await forkOf(fixture.ctx, parent.session, parent.events, 'goal-turn-inherited')
     expect(fixture.handle.stateOf(fork.session)).toEqual(expected)
     endTurn(fork, 1)
     appendMessage(fork, { kind: 'user' })
@@ -259,7 +264,7 @@ describe('goal-tool open-turn projection', () => {
   it('refolds a missing or incompatible checkpoint row from the full log', async () => {
     const fixture = await bench()
     const { ctx } = fixture
-    const log = recordedLog(Session.create(brandString<SessionId>('goal-turn-rows')))
+    const log = recordedLog(await createUnpublishedSession(ctx, { id: brandString<SessionId>('goal-turn-rows') }))
     startTurn(log, 1)
     appendMessage(log, { kind: 'goal', goalId: GOAL_IDS[1]!, revision: 2, round: 1 })
     const rows = persisted(ctx.sessionProjections.checkpoint(log.session))
@@ -280,7 +285,7 @@ describe('goal-tool open-turn projection', () => {
   it('skips damaged goal sources so the state stays persistable and matches no goal', async () => {
     const fixture = await bench()
     const { ctx } = fixture
-    const stored = recordedLog(Session.create(brandString<SessionId>('goal-turn-stored')))
+    const stored = recordedLog(await createUnpublishedSession(ctx, { id: brandString<SessionId>('goal-turn-stored') }))
     startTurn(stored, 1)
     for (const field of ['id', 'revision', 'round']) {
       appendMessage(stored, { kind: 'goal', goalId: brandString<GoalId>(`goal-damaged-${field}`), revision: 1, round: 1 })
@@ -295,7 +300,7 @@ describe('goal-tool open-turn projection', () => {
     expect(text).toContain('"revision":"1"')
     expect(text).toContain('"round":null')
     const damaged = JSON.parse(text) as SessionEvent[]
-    const loaded = recordedLog(Session.create(brandString<SessionId>('goal-turn-loaded'), damaged), damaged)
+    const loaded = recordedLog(await createUnpublishedSession(ctx, { id: brandString<SessionId>('goal-turn-loaded'), seed: damaged }), damaged)
     expect(fixture.handle.stateOf(loaded.session)).toEqual({ directHuman: false, goalRounds: [] })
     expectScanEquivalent(fixture, loaded)
 

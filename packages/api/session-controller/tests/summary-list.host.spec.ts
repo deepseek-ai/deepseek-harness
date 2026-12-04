@@ -10,7 +10,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { type SessionId } from '@deepseek-ai/dsh-session'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionFollowFrame } from '@deepseek-ai/dsh-api-session-controller/types'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
@@ -85,8 +87,8 @@ async function harness(): Promise<{ ctx: Context; sessionContext: Context }> {
 }
 
 /** One Session with a closed turn, a tool-free todo write, and a preset. */
-function seedSession(ctx: Context): { id: SessionId } {
-  const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace', agentPreset: 'standard' } })
+async function seedSession(ctx: Context): Promise<{ id: SessionId }> {
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('summary-seeded-standard-preset'), meta: { cwd: '/workspace', agentPreset: 'standard' } })
   session.append('turn/start', { turn: 1 })
   session.append('todo/write', { todos: [{ content: 'ship it', status: 'in_progress' }] })
   session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
@@ -96,7 +98,7 @@ function seedSession(ctx: Context): { id: SessionId } {
 describe('session.list summary payload', () => {
   it('carries every registered wire key except the summary-excluded units', async () => {
     const { ctx } = await harness()
-    const { id } = seedSession(ctx)
+    const { id } = await seedSession(ctx)
     const session = ctx.sessions.get(id)
     if (session === undefined) throw new Error('session was not created')
     const everyWireKey = Object.keys(ctx.sessionProjections.snapshot(session).values)
@@ -119,7 +121,7 @@ describe('session.list summary payload', () => {
 
   it('keeps the excluded units on an opened Session\'s follow snapshot', async () => {
     const { ctx } = await harness()
-    const { id } = seedSession(ctx)
+    const { id } = await seedSession(ctx)
     const session = ctx.sessions.get(id)
     if (session === undefined) throw new Error('session was not created')
     const everyValue = ctx.sessionProjections.snapshot(session).values
@@ -136,7 +138,7 @@ describe('session.list summary payload', () => {
 
   it('drops the excluded units from the list while a Session is still attached', async () => {
     const { ctx } = await harness()
-    const { id } = seedSession(ctx)
+    const { id } = await seedSession(ctx)
     // Two consecutive pulls: a refresh must not reintroduce a dropped unit.
     for (const attempt of [0, 1]) {
       const response = await (await remote(ctx)).list({})

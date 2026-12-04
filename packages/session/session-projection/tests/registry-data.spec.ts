@@ -7,6 +7,7 @@ import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import type { SessionStateDefinition } from '@deepseek-ai/dsh-session-data'
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { z } from 'zod'
 
@@ -56,6 +57,7 @@ async function registryContext(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   return ctx
 }
@@ -71,7 +73,7 @@ describe('projection state over Session data', () => {
     const ctx = await registryContext()
     const definition = countDefinition('testDataCount')
     const handle = await ctx.sessionProjections.register(definition)
-    const session = ctx.sessions.create(id('data-keyed'))
+    const session = await createLiveSession(ctx, { id: id('data-keyed') })
     session.append('turn/start', { turn: 1 })
     const view = session.readonlyView()
     expect(handle.stateOf(session)).toBe(REGISTERED_START + 1)
@@ -171,7 +173,7 @@ describe('projection state over Session data', () => {
     const ctx = await registryContext()
     const definition = countDefinition('testStoreFold')
     const handle = await ctx.sessionProjections.register(definition)
-    const session = ctx.sessions.create(id('store-fold'))
+    const session = await createLiveSession(ctx, { id: id('store-fold') })
     session.append('turn/start', { turn: 1 })
     const inMemory: SessionStateDefinition<'testStoreFold', number> = {
       key: 'testStoreFold',
@@ -188,7 +190,7 @@ describe('projection state over Session data', () => {
     const definition = countDefinition('testDetached')
     const firstHandle = await first.sessionProjections.register(definition)
     const secondHandle = await second.sessionProjections.register(definition)
-    const detached = Session.create(id('detached-shared'), [turnStart(0), turnStart(1)])
+    const detached = await createUnpublishedSession(first, { id: id('detached-shared'), seed: [turnStart(0), turnStart(1)] })
     expect(firstHandle.stateOf(detached)).toBe(REGISTERED_START + 2)
     expect(secondHandle.stateOf(detached)).toBe(REGISTERED_START + 2)
     const view = detached.readonlyView()

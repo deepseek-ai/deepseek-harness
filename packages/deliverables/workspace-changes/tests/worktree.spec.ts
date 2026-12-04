@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -56,7 +56,7 @@ it('snapshots the worktree the Session entered, lists paths relative to it, and 
   await ctx.plugin(LocalFileSystem, { cwd: main })
   await ctx.plugin(WorkingDirectoryService, {})
   await ctx.plugin(WorkspaceChanges, {} as WorkspaceChanges.Config)
-  const session = ctx.sessions.create(brandString<SessionId>('worktree-turns'), { meta: { cwd: main } })
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('worktree-turns'), meta: { cwd: main } })
   const agent = agentFor(ctx, session)
   await ctx.workingDirectory.set(agent, worktree)
 

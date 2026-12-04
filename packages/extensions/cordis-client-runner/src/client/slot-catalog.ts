@@ -1566,6 +1566,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'factory \'conversation.content\' (client-ui-conversation), so it exists while that definition is registered',
     occupants: [
+      'client-ui-environment EnvironmentOption',
       'experimental-client-ui-forge WorktreeToggle id \'forge-panel.worktree\'',
     ],
     replaceRisk: 'none',
@@ -1644,8 +1645,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'an entry in \'conversation.hero.workspace\' (client-ui-workspace), so it exists while that entry is mounted',
     occupants: [
-      'client-ui-directory-picker-browse BrowseDirectoryFlow',
-      'client-ui-directory-picker-native NativeDirectoryFlow',
+      'host-directory-picker-auto DirectoryFlowOutlet',
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.hero.workspace.directoryFlow\', () => ctx.slots.register(\n      { name: \'conversation.hero.workspace.directoryFlow\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
@@ -2913,6 +2913,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     declaredBy: 'an entry in \'conversation.session.panel.section\' (client-ui-session-panel), so it exists while that entry is mounted',
     occupants: [
       'client-ui-session-panel ProjectRow id \'project\'',
+      'client-ui-environment EnvironmentRow',
       'experimental-client-ui-forge CheckoutRow id \'forge.checkout\'',
       'experimental-client-ui-forge LocalChangesRow id \'forge.local\'',
       'experimental-client-ui-forge ConnectionRow id \'forge.connection\'',
@@ -5820,6 +5821,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-office-frame-forwarding RetainedViews id \'office.retained-views\'',
       'client-ui-sidechat SidechatToast id \'sidechat.notice\'',
       'cua PermissionToast id \'cua-permission-outcome\'',
+      'session-auto-resume RecoveryCard id \'session-auto-resume.card\'',
       'session-log-export SessionMarkdownCopyToast id \'session-log-download.copy-toast\'',
       'session-log-export SessionLogDownloadDialog id \'session-log-download\'',
     ],
@@ -7556,8 +7558,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'an entry in \'sidebar.workspaces\' (client-ui-workspace), so it exists while that entry is mounted',
     occupants: [
-      'client-ui-directory-picker-browse BrowseDirectoryFlow',
-      'client-ui-directory-picker-native NativeDirectoryFlow',
+      'host-directory-picker-auto DirectoryFlowOutlet',
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidebar.workspaces.directoryFlow\', () => ctx.slots.register(\n      { name: \'sidebar.workspaces.directoryFlow\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
@@ -8002,8 +8003,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     slotInject: '',
     declaredBy: 'factory \'workspace.picker\' (client-ui-workspace), so it exists while that definition is registered',
     occupants: [
-      'client-ui-directory-picker-browse BrowseDirectoryFlow',
-      'client-ui-directory-picker-native NativeDirectoryFlow',
+      'host-directory-picker-auto DirectoryFlowOutlet',
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'workspace.picker.directoryFlow\', () => ctx.slots.register(\n      { name: \'workspace.picker.directoryFlow\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',

@@ -23,8 +23,8 @@ import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, createAssistantMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { openSyntheticSession } from './synthetic-session.ts'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type {} from '@deepseek-ai/dsh-session-title'
 import {
@@ -211,8 +211,9 @@ const CALLS: GalleryCall[] = [
  * @param imageUrl - scaffold-hosted image the prose embeds (kept same-origin so
  *   the tripwire stays clean; the varying origin is tokenized in the golden).
  */
-function galleryFixture(imageUrl: string): string {
-  const session = Session.create(brandString<SessionId>('clickable-links-gallery-source'))
+async function galleryFixture(imageUrl: string): Promise<string> {
+  await using fixture = await openSyntheticSession('clickable-links-gallery-source')
+  const { session } = fixture
   session.append('turn/start', { turn: 1 })
   const user = session.append('user/message', createUserMessage({
     content: text('Assemble the link gallery: write the report and styles, inspect the sources, and summarize.'),
@@ -329,7 +330,7 @@ describe('web e2e: clickable links gallery', () => {
   beforeAll(async () => {
     scaffold = await launchWebScaffold({ extraOverlayPath: OVERLAY })
     imageUrl = new URL('/favicon.svg', scaffold.baseUrl).toString()
-    await seedSession(scaffold, galleryFixture(imageUrl), SEED_ID, undefined, { createdAt: GALLERY_TIME })
+    await seedSession(scaffold, await galleryFixture(imageUrl), SEED_ID, undefined, { createdAt: GALLERY_TIME })
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
     await page.context().route(/https?:\/\/docs\.example\.test\/.*/u, async route => route.fulfill({

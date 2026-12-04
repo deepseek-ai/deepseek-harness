@@ -24,6 +24,7 @@ final class HeldInputs: @unchecked Sendable {
     private let lock = NSLock()
     private var pressed: [Press] = []
 
+    let systemEvents = SystemInputEvents()
     private let systemFlags: () -> CGEventFlags
 
     init(systemFlags: @escaping () -> CGEventFlags = { CGEventSource.flagsState(.combinedSessionState) }) {
@@ -183,7 +184,7 @@ final class HeldInputs: @unchecked Sendable {
                 event = try SystemPointerInput.event(.mouseMoved, source: nil, at: screen, button: .left, group: 0)
             }
             try checkCancellation()
-            SystemPointerInput.post(event)
+            systemEvents.post(event)
             press?.up.location = screen
         }
     }

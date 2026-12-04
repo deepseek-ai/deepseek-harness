@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for 2026-12-03-directory-picker-surfaces-and-boot-advertisement.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-03-directory-picker-surfaces-and-boot-advertisement.md
+/agent-note-always-registered-directory-picker-surfaces-with-a-boot-time-backend-advertisement:
+  en: 3148a4957d4dd948
+  zh: 9e388cdc1ef0cb45
+/agent-note-always-registered-directory-picker-surfaces-with-a-boot-time-backend-advertisement/problem:
+  en: 4d7da33f31bad0a4
+  zh: 635ab9a2f8f690b7
+/agent-note-always-registered-directory-picker-surfaces-with-a-boot-time-backend-advertisement/decision:
+  en: a15c7c13f167e5ac
+  zh: ff261e3705c47ff0
+/agent-note-always-registered-directory-picker-surfaces-with-a-boot-time-backend-advertisement/decision/both-client-surfaces-are-always-registered-factory-providers:
+  en: c154791a23307a7e
+  zh: 4867e7b57693e10d
+/agent-note-always-registered-directory-picker-surfaces-with-a-boot-time-backend-advertisement/decision/directory-picker-auto-is-a-dual-face-package-its-host-half-mounts-only-the-backend:
+  en: a284dcfbe61e6a01
+  zh: 4d3f4faa176d21e0
+/agent-note-always-registered-directory-picker-surfaces-with-a-boot-time-backend-advertisement/decision/the-boot-advertisement-is-one-page-global-not-a-remote-call:
+  en: a0045d66411b4687
+  zh: 1746a02973c97662
+/agent-note-always-registered-directory-picker-surfaces-with-a-boot-time-backend-advertisement/decision/the-browser-half-selects-at-activation-and-fills-the-holes-through-one-unified-factory:
+  en: ad81a8967c8f9e8b
+  zh: 888c0a4b35e89d24
+/agent-note-always-registered-directory-picker-surfaces-with-a-boot-time-backend-advertisement/lifecycle-and-failure-behavior:
+  en: ab60da47d6d4a759
+  zh: 52ade6cbfaed569f
+/agent-note-always-registered-directory-picker-surfaces-with-a-boot-time-backend-advertisement/what-deliberately-does-not-change:
+  en: cfc011886e1aa36b
+  zh: 0f066e082ba40cc9
+/agent-note-always-registered-directory-picker-surfaces-with-a-boot-time-backend-advertisement/alternatives-considered:
+  en: ce3b95187a4ab72c
+  zh: 5f80ef944bd4218a
+/agent-note-always-registered-directory-picker-surfaces-with-a-boot-time-backend-advertisement/consequences:
+  en: 3d207e61ed6d2138
+  zh: d464d3cd403e53c2

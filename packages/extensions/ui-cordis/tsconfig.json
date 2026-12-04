@@ -39,7 +39,7 @@
       "path": "../../client/ui-slots"
     },
     {
-      "path": "../../client/ui-tool"
+      "path": "../../client/ui-tool/tsconfig.client.json"
     }
   ]
 }

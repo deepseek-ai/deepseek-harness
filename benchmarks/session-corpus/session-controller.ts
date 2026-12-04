@@ -43,7 +43,7 @@ export async function createBenchmarkSessionController(ctx: Context, config: Con
   await ctx.plugin({
     inject: SessionController.inject,
     apply: async (owner: Context) => {
-      controller = new BenchmarkSessionController(owner, config, { canOpenPath: () => false })
+      controller = new BenchmarkSessionController(owner, config)
       await controller.initialize()
     },
   })

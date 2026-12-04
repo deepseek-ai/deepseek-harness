@@ -6,7 +6,8 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionTitleService, { type SessionTitleProvider } from '@deepseek-ai/dsh-session-title'
@@ -109,7 +110,7 @@ function textOf(options: GenerateOptions | undefined): string {
 describe('first-prompt LLM title provider', () => {
   it('registers itself and always selects only the first eligible human message, including refresh', async () => {
     const { ctx, adapter } = await harness()
-    const session = ctx.sessions.create(brandString<SessionId>('first-plugin'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('first-plugin') })
     session.append('turn/start', { turn: 1 })
     const first = appendHumanPrompt(session, 'first input')
     await settle()
@@ -141,7 +142,7 @@ describe('first-prompt LLM title provider', () => {
 
   it('frames the first message as data and logs the exact system and input', async () => {
     const { ctx, adapter } = await harness()
-    const session = ctx.sessions.create(brandString<SessionId>('first-logging'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('first-logging') })
     const first = appendHumanPrompt(session, 'Room "quote" and 番茄')
 
     await ctx.sessionTitle.refresh(session)
@@ -167,7 +168,7 @@ describe('first-prompt LLM title provider', () => {
 
   it('selects the route least supported reasoning effort for its own model calls', async () => {
     const { ctx, adapter } = await harness(FIRST_TITLE_SCRIPT, ['low', 'high'])
-    const session = ctx.sessions.create(brandString<SessionId>('first-floor-effort'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('first-floor-effort') })
     appendHumanPrompt(session, 'first input')
 
     await ctx.sessionTitle.refresh(session)
@@ -189,7 +190,7 @@ describe('first-prompt LLM title provider', () => {
       ...deltas.map((text): StreamChunk => ({ type: 'text-delta', index: 0, text })),
       { type: 'finish', reason: { kind: 'stop' } },
     ])
-    const session = ctx.sessions.create(brandString<SessionId>(`first-parse-${title}`))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>(`first-parse-${title}`) })
     appendHumanPrompt(session, 'first input')
 
     await ctx.sessionTitle.refresh(session)
@@ -203,7 +204,7 @@ describe('first-prompt LLM title provider', () => {
       { type: 'text-delta', index: 0, text: 'Title from text' },
       { type: 'finish', reason: { kind: 'tool-calls' } },
     ])
-    const toolCallsSession = toolCalls.ctx.sessions.create(brandString<SessionId>('first-tool-calls-finish'))
+    const toolCallsSession = await createLiveSession(toolCalls.ctx, { id: brandString<SessionId>('first-tool-calls-finish') })
     appendHumanPrompt(toolCallsSession, 'first input')
     await expect(toolCalls.ctx.sessionTitle.refresh(toolCallsSession)).rejects.toThrow(/output must contain text only/)
 
@@ -212,7 +213,7 @@ describe('first-prompt LLM title provider', () => {
       { type: 'text-delta', index: 0, text: 'Partial title' },
       { type: 'finish', reason: { kind: 'max-tokens' } },
     ])
-    const maxTokensSession = maxTokens.ctx.sessions.create(brandString<SessionId>('first-max-tokens-finish'))
+    const maxTokensSession = await createLiveSession(maxTokens.ctx, { id: brandString<SessionId>('first-max-tokens-finish') })
     appendHumanPrompt(maxTokensSession, 'first input')
     await expect(maxTokens.ctx.sessionTitle.refresh(maxTokensSession)).rejects.toThrow(/reached maxOutputTokens/)
   })
@@ -223,7 +224,7 @@ describe('first-prompt LLM title provider', () => {
       { type: 'tool-call-delta', index: 0, id: brandString<ToolCallId>('title-tool'), name: 'unexpected', argumentsDelta: '{}' },
       { type: 'finish', reason: { kind: 'stop' } },
     ])
-    const toolSession = tool.ctx.sessions.create(brandString<SessionId>('first-tool'))
+    const toolSession = await createLiveSession(tool.ctx, { id: brandString<SessionId>('first-tool') })
     appendHumanPrompt(toolSession, 'first input')
     await expect(tool.ctx.sessionTitle.refresh(toolSession)).rejects.toThrow(/output must contain text only/)
 
@@ -232,7 +233,7 @@ describe('first-prompt LLM title provider', () => {
       { type: 'reasoning-delta', index: 0, text: 'no final title' },
       { type: 'finish', reason: { kind: 'stop' } },
     ])
-    const reasoningSession = reasoning.ctx.sessions.create(brandString<SessionId>('first-reasoning'))
+    const reasoningSession = await createLiveSession(reasoning.ctx, { id: brandString<SessionId>('first-reasoning') })
     appendHumanPrompt(reasoningSession, 'first input')
     await expect(reasoning.ctx.sessionTitle.refresh(reasoningSession)).rejects.toThrow(/produced no text/)
   })
@@ -253,7 +254,7 @@ describe('first-prompt LLM title provider', () => {
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SessionTitleService, TITLE_CONFIG)
@@ -267,7 +268,7 @@ describe('first-prompt LLM title provider', () => {
     }
     await ctx.plugin(providerPlugin, LLM_CONFIG)
     await expect(registered!.generate({
-      session: Session.create(brandString<SessionId>('empty-first-provider')),
+      session: await createUnpublishedSession(ctx, { id: brandString<SessionId>('empty-first-provider') }),
       messages: [],
       signal: new AbortController().signal,
     })).rejects.toThrow(/requires one human message/)

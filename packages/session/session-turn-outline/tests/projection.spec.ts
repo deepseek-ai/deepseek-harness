@@ -22,6 +22,7 @@ import * as SessionTurnOutlinePlugin from '@deepseek-ai/dsh-session-turn-outline
 import { turnOutlineProjectionDefinition } from '@deepseek-ai/dsh-session-turn-outline/src/projection.ts'
 import type { TurnOutlineEntry, TurnOutlineState } from '@deepseek-ai/dsh-session-turn-outline/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -35,7 +36,7 @@ async function harness(withOutlinePlugin: boolean): Promise<{ ctx: Context; sess
   await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   if (withOutlinePlugin) await ctx.plugin(SessionTurnOutlinePlugin)
-  return { ctx, session: ctx.sessions.create(brandString<SessionId>('outlined')) }
+  return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('outlined') }) }
 }
 
 /** Append one human prompt; returns its seq. */

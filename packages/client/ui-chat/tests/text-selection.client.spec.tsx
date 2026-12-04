@@ -63,6 +63,41 @@ describe('quote selection', () => {
     expect(readSelection(root, selection)).toBeNull()
   })
 
+  it('ends a selection at its source only when no text follows the source end', () => {
+    const view = render(
+      <div data-chat-flow="">
+        <div data-text-interaction-source=""><p>first</p><p>last line.</p></div>
+        {'\n'}
+        <div data-actions=""><button type="button">Copy</button></div>
+      </div>,
+    )
+    const root = view.container.querySelector<HTMLElement>('[data-chat-flow]')!
+    const sourceRoot = view.container.querySelector<HTMLElement>('[data-text-interaction-source]')!
+    const range = document.createRange()
+    range.setStart(sourceRoot.lastChild!.firstChild!, 0)
+    range.setEnd(view.container.querySelector('[data-actions]')!, 0)
+    const selection = window.getSelection()!
+    selection.removeAllRanges()
+    selection.addRange(range)
+    const result = readTextSelection(root, selection)!
+    expect(result.range.endContainer).toBe(sourceRoot)
+    expect(selectedText(result)).toBe('last line.')
+
+    range.setEnd(view.container.querySelector('button')!.firstChild!, 4)
+    expect(readSelection(root, selection)).toBeNull()
+
+    range.setStart(sourceRoot, sourceRoot.childNodes.length)
+    range.setEnd(view.container.querySelector('[data-actions]')!, 0)
+    expect(readSelection(root, selection)).toBeNull()
+
+    const nested = document.createElement('span')
+    nested.setAttribute('data-text-interaction-source', '')
+    nested.textContent = 'nested'
+    sourceRoot.append(nested)
+    range.setEnd(nested.firstChild!, 3)
+    expect(readSelection(root, selection)).toBeNull()
+  })
+
   it('keeps one visible newline for the Markdown hard-break DOM pair', () => {
     const view = render(
       <div data-chat-flow="">

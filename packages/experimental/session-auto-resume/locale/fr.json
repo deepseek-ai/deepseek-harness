@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Reprise automatique des sessions",
+    "description": "Après un redémarrage, poursuit les sessions dont les agents travaillaient encore lorsque l’application s’est fermée. Chacune démarre un nouveau tour, qui utilise des appels au modèle, si bien que quitter l’application n’arrête pas le travail. Si l’application s’est fermée peu après son démarrage, une carte en haut à droite demande d’abord lesquelles poursuivre.",
+    "detail": "docs/DETAIL.md"
+  }
+}

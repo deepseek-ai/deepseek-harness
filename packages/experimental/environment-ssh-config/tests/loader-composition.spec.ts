@@ -16,8 +16,16 @@ import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import * as SshEnvironment from '@deepseek-ai/dsh-environment-ssh'
 import * as Bootstrap from '@deepseek-ai/dsh-environment-ssh/src/bootstrap.ts'
+import {  } from '@deepseek-ai/dsh-environment'
+import { daemonSourceHook } from '@deepseek-ai/dsh-environment-local/src/launch.ts'
 import * as SshConfigEnvironment from '../src/index.ts'
 import { DirectoryWatch } from '../src/watch.ts'
+
+// No pinned ripgrep build matches this host, so a connection never downloads one.
+vi.mock('@deepseek-ai/dsh-environment-ssh/src/ripgrep.ts', async importOriginal => ({
+  ...await importOriginal<typeof import('@deepseek-ai/dsh-environment-ssh/src/ripgrep.ts')>(),
+  RIPGREP_RELEASE: { version: '0.0.0-test', builds: {} },
+}))
 
 const watching = vi.hoisted(() => ({ refusal: undefined as Error | undefined }))
 vi.mock('node:fs', async (importOriginal) => {
@@ -145,8 +153,11 @@ async function remote(directory: string): Promise<Record<string, unknown>> {
   const node = process.execPath
   const fake = fileURLToPath(new URL('../../environment-ssh/tests/fixtures/fake-openssh.ts', import.meta.url))
   const entry = fileURLToPath(new URL('../../environment/src/daemon-entry.ts', import.meta.url))
-  const metadata = { version: 'test-source', protocol: 3, node: '^24.22.3 || >=26.13.1' }
-  const source = `// dsh-environment-daemon ${JSON.stringify(metadata)}\nawait import(${JSON.stringify(pathToFileURL(entry).href)})\n`
+  const metadata = { version: '1.0.0-test-source', protocol: { major: 1, minor: 0 }, capabilities: [], node: '^24.22.3 || >=26.13.1' }
+  // A source daemon imports the tsx hook first, so its workspace imports resolve to `src/` without a built `lib/`.
+  const hook = daemonSourceHook(entry)
+  const source = `// dsh-environment-daemon ${JSON.stringify(metadata)}\n`
+    + `${hook === undefined ? '' : `await import(${JSON.stringify(hook)})\n`}await import(${JSON.stringify(pathToFileURL(entry).href)})\n`
   vi.spyOn(Bootstrap, 'loadDaemon').mockResolvedValue({ source, ...metadata, digest: createHash('sha256').update(source).digest('hex') })
   const keyBase64 = randomBytes(32).toString('base64')
   const state = join(directory, 'state.json')

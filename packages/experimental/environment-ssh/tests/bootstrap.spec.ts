@@ -2,22 +2,47 @@ import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import * as fs from 'node:fs/promises'
 import { tmpdir } from 'node:os'
+import type { Server } from 'node:http'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bootstrapDaemon, loadDaemon, SshEnvironmentError, type DaemonBundle } from '../src/bootstrap.ts'
 import { remoteCommand, shellQuote, type SshCommandResult } from '../src/openssh.ts'
+import type { RipgrepRelease } from '../src/ripgrep.ts'
+import { gzipTar, integrityOf, serve, type Answer } from './fixtures/tarball.ts'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:fs/promises')>()
   return { ...original, readFile: vi.fn(original.readFile) }
 })
 
-const metadata = { version: '1.2.3-test', protocol: 2, node: '^24.22.3 || >=26.13.1' }
-const source = `// dsh-environment-daemon ${JSON.stringify(metadata)}\nthrow new Error('daemon source must never execute during bootstrap')\n`
-const bundle: DaemonBundle = { source, ...metadata, digest: createHash('sha256').update(source).digest('hex') }
-const active = () => new AbortController().signal
+/** First-line metadata of a daemon artifact, as the environment package's build writes it. */
+interface Metadata {
+  readonly version: string
+  readonly protocol: { readonly major: number; readonly minor: number }
+  readonly capabilities: readonly string[]
+  readonly node: string
+}
 
-async function execute(command: string, input?: string): Promise<SshCommandResult> {
+const metadata: Metadata = {
+  version: '1.2.3-test', protocol: { major: 1, minor: 0 }, capabilities: [], node: '^24.22.3 || >=26.13.1',
+}
+const banner = (value: object): string => `// dsh-environment-daemon ${JSON.stringify(value)}\n`
+const artifact = (value: Metadata): string => `${banner(value)}throw new Error('daemon source must never execute during bootstrap')\n`
+const digestOf = (source: string | Uint8Array): string => createHash('sha256').update(source).digest('hex')
+const bundleOf = (value: Metadata): DaemonBundle => {
+  const source = artifact(value)
+  return { source, ...value, digest: digestOf(source) }
+}
+const bundle = bundleOf(metadata)
+/** Protocol 1.0 defines no capability names; this bundle stands for a later minor whose daemon implements `later`. */
+const laterBundle = bundleOf({ ...metadata, protocol: { major: 1, minor: 1 }, capabilities: ['later'] })
+const active = () => new AbortController().signal
+/** A release with no build for any target, so a test about the daemon downloads nothing. */
+const release: RipgrepRelease = { version: '0.0.0-test', builds: {} }
+/** Download settings of a registry nothing listens on. */
+const settings = { npmRegistry: 'http://127.0.0.1:9', downloadTimeoutMs: 10_000, downloadStallTimeoutMs: 10_000, ripgrepInstallTimeoutMs: 10_000 }
+
+async function execute(command: string, input?: string | Uint8Array): Promise<SshCommandResult> {
   return await new Promise((resolve, reject) => {
     const child = spawn('/bin/sh', ['-c', command], { stdio: ['pipe', 'pipe', 'pipe'] })
     let stdout = ''
@@ -35,11 +60,27 @@ async function execute(command: string, input?: string): Promise<SshCommandResul
   })
 }
 
+const target = `${process.platform}-${process.arch}`
+const executable = Buffer.from('#!/bin/sh\necho "installed rg $*"\n')
+const tarball = gzipTar([{ name: 'package/bin/rg', body: executable }])
+/** A release whose only build, for this host's target, is `tarball`. */
+const build = { integrity: integrityOf(tarball), sha256: digestOf(executable) }
+const ripgrepRelease: RipgrepRelease = { version: '9.9.9-test', builds: { [target]: build } }
+const tarballPath = `/@vscode/ripgrep-${target}/-/ripgrep-${target}-9.9.9-test.tgz`
+const servers: Server[] = []
+
 describe('SSH daemon bootstrap', () => {
   let root: string
-  let config: { host: string; node: string; daemonPath: string }
-  let calls: { command: string; input: string | undefined }[]
+  let config: { host: string; node: string; daemonPath: string } & typeof settings
+  let calls: { command: string; input: string | Uint8Array | undefined }[]
   let run: typeof execute
+  /** Write a daemon artifact with the given first-line metadata to the configured destination. */
+  const publish = async (value: Partial<Metadata>): Promise<string> => {
+    const source = artifact({ ...metadata, ...value })
+    await fs.mkdir(join(root, "daemon folder's path"), { recursive: true })
+    await fs.writeFile(config.daemonPath, source)
+    return source
+  }
 
   beforeEach(async () => {
     root = await fs.mkdtemp(join(tmpdir(), 'dsh-bootstrap-'))
@@ -48,68 +89,183 @@ describe('SSH daemon bootstrap', () => {
     await fs.writeFile(preload, "Object.defineProperty(process.versions, 'node', { value: '24.22.3' })\n")
     const node = join(root, "node executable's path")
     await fs.writeFile(node, `#!/bin/sh\nexec ${shellQuote(process.execPath)} --require ${shellQuote(preload)} "$@"\n`, { mode: 0o700 })
-    config = { host: 'test-box', node, daemonPath: join(root, "daemon folder's path", 'daemon.js') }
+    config = { ...settings, host: 'test-box', node, daemonPath: join(root, "daemon folder's path", 'daemon.js') }
     calls = []
     run = async (command, input) => { calls.push({ command, input }); return await execute(command, input) }
   })
 
   afterEach(async () => {
     vi.restoreAllMocks()
+    for (const server of servers.splice(0)) {
+      server.closeAllConnections()
+      await new Promise(resolve => server.close(resolve))
+    }
     await fs.rm(root, { recursive: true, force: true })
   })
 
   it('uploads an absent daemon privately, then reuses identical bytes without an upload', async () => {
-    await bootstrapDaemon(run, config, bundle, active())
-    expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(source)
+    await bootstrapDaemon(run, config, bundle, release, active())
+    expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(bundle.source)
     expect((await fs.stat(config.daemonPath)).mode & 0o777).toBe(0o600)
     expect((await fs.stat(join(root, "daemon folder's path"))).mode & 0o777).toBe(0o700)
-    expect(calls.map(call => call.input)).toEqual([undefined, source])
+    expect(calls.map(call => call.input)).toEqual([undefined, bundle.source])
     expect(await fs.readdir(join(root, "daemon folder's path"))).toEqual(['daemon.js'])
-    await bootstrapDaemon(run, config, bundle, active())
+    await bootstrapDaemon(run, config, bundle, release, active())
     expect(calls).toHaveLength(3)
     expect(calls[2]?.input).toBeUndefined()
   })
 
-  it('resolves an omitted daemonPath from the remote home directory', async () => {
+  it('resolves an omitted daemonPath from the remote home directory, naming the protocol major', async () => {
     await fs.appendFile(join(root, 'supported.cjs'), `require('node:os').homedir = () => ${JSON.stringify(root)};\n`)
-    const destination = await bootstrapDaemon(run, { host: config.host, node: config.node }, bundle, active())
-    expect(destination).toBe(join(root, '.cache', 'dsh', 'environment', 'daemon.js'))
-    expect(await fs.readFile(destination, 'utf8')).toBe(source)
+    const remote = { ...settings, host: config.host, node: config.node }
+    const { daemonPath: destination } = await bootstrapDaemon(run, remote, bundle, release, active())
+    expect(destination).toBe(join(root, '.cache', 'dsh', 'environment', 'daemon-1.js'))
+    expect(await fs.readFile(destination, 'utf8')).toBe(bundle.source)
   })
 
-  it('upgrades a lower daemon version and preserves newer or invalid versions', async () => {
-    await fs.mkdir(join(root, "daemon folder's path"))
-    for (const version of ['1.0.0', '1.2.3-alpha.1']) {
-      await fs.writeFile(config.daemonPath, source.replace('1.2.3-test', version))
-      await expect(bootstrapDaemon(run, config, bundle, active())).resolves.toBe(config.daemonPath)
+  it('lets two protocol majors share one destination through their default paths', async () => {
+    await fs.appendFile(join(root, 'supported.cjs'), `require('node:os').homedir = () => ${JSON.stringify(root)};\n`)
+    const remote = { ...settings, host: config.host, node: config.node }
+    const first = bundleOf({ ...metadata, version: '1.0.0-test', protocol: { major: 1, minor: 0 } })
+    const second = bundleOf({ ...metadata, version: '1.0.0-test', protocol: { major: 2, minor: 0 } })
+    const [{ daemonPath: older }, { daemonPath: newer }] = [
+      await bootstrapDaemon(run, remote, first, release, active()), await bootstrapDaemon(run, remote, second, release, active()),
+    ]
+    expect([older, newer]).toEqual([
+      join(root, '.cache', 'dsh', 'environment', 'daemon-1.js'), join(root, '.cache', 'dsh', 'environment', 'daemon-2.js'),
+    ])
+    expect(await fs.readFile(older, 'utf8')).toBe(first.source)
+    expect(await fs.readFile(newer, 'utf8')).toBe(second.source)
+    // Each release keeps reusing its own file: the other major's daemon is never consulted.
+    const reuses = calls.length
+    await expect(bootstrapDaemon(run, remote, first, release, active())).resolves.toMatchObject({ daemonPath: older })
+    await expect(bootstrapDaemon(run, remote, second, release, active())).resolves.toMatchObject({ daemonPath: newer })
+    expect(calls.slice(reuses).map(call => call.input)).toEqual([undefined, undefined])
+  })
+
+  it('reuses a daemon that covers every required capability, whatever its release', async () => {
+    const installed: Partial<Metadata>[] = [
+      { version: '0.9.0', protocol: { major: 1, minor: 0 } },
+      // A patch difference is not an upgrade: the installed daemon keeps running.
+      { version: '1.2.4-test', protocol: { major: 1, minor: 0 } },
+      // A newer minor covers the capabilities this release requires, so a rolled-back Harness still works.
+      { version: '1.3.0', protocol: { major: 1, minor: 1 }, capabilities: ['later'] },
+    ]
+    for (const value of installed) {
+      await fs.rm(config.daemonPath, { force: true })
+      const source = await publish(value)
+      calls = []
+      await expect(bootstrapDaemon(run, config, bundle, release, active())).resolves.toMatchObject({ daemonPath: config.daemonPath })
+      expect(calls.map(call => call.input)).toEqual([undefined])
       expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(source)
-      expect(await fs.readdir(join(root, "daemon folder's path"))).toEqual(['daemon.js'])
     }
-    for (const version of ['2.0.0', 'invalid']) {
-      const existing = source.replace('1.2.3-test', version)
-      await fs.writeFile(config.daemonPath, existing)
-      await expect(bootstrapDaemon(run, config, bundle, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE' })
-      expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(existing)
-    }
+  })
+
+  it('re-bootstraps a daemon that predates a required capability and then reuses it', async () => {
+    await publish({ version: '1.0.0', protocol: { major: 1, minor: 0 }, capabilities: [] })
+    await expect(bootstrapDaemon(run, config, laterBundle, release, active())).resolves.toMatchObject({ daemonPath: config.daemonPath })
+    expect(calls.map(call => call.input)).toEqual([undefined, laterBundle.source])
+    expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(laterBundle.source)
+    expect(await fs.readdir(join(root, "daemon folder's path"))).toEqual(['daemon.js'])
+    const uploads = calls.length
+    await bootstrapDaemon(run, config, laterBundle, release, active())
+    expect(calls.slice(uploads).map(call => call.input)).toEqual([undefined])
+  })
+
+  it('replaces a different build of the same release', async () => {
+    const existing = await publish({})
+    await fs.writeFile(config.daemonPath, `${existing}// a local build difference\n`)
+    const other = await fs.readFile(config.daemonPath, 'utf8')
+    await expect(bootstrapDaemon(run, config, bundle, release, active())).resolves.toMatchObject({ daemonPath: config.daemonPath })
+    expect(calls.map(call => call.input)).toEqual([undefined, bundle.source])
+    expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(bundle.source)
+    expect(other).not.toBe(bundle.source)
+  })
+
+  it.each([
+    [
+      'an older', bundleOf({ ...metadata, version: '2.0.0', protocol: { major: 2, minor: 0 } }),
+      { version: '1.0.0', protocol: { major: 1, minor: 7 }, capabilities: [] }, 'provides no capabilities',
+      'Upgrade the Harness that installed this daemon to protocol 2',
+    ],
+    [
+      'a newer', bundle, { version: '2.0.0', protocol: { major: 2, minor: 0 }, capabilities: ['later'] }, 'provides capabilities later',
+      'Upgrade this Harness to one that speaks protocol 2',
+    ],
+  ])('refuses %s protocol major without replacing the file', async (_name, local, existing, provided, action) => {
+    const source = await publish(existing)
+    const refusal = bootstrapDaemon(run, config, local, release, active())
+    await expect(refusal).rejects.toMatchObject({
+      name: 'SshEnvironmentError',
+      code: 'ENVIRONMENT_DAEMON_UPGRADE_REQUIRED',
+      message: expect.stringContaining(config.daemonPath) as string,
+    })
+    await expect(refusal).rejects.toMatchObject({
+      message: expect.stringContaining(`${existing.version} protocol ${existing.protocol.major}.${existing.protocol.minor}`) as string,
+    })
+    await expect(refusal).rejects.toMatchObject({ message: expect.stringContaining(provided) as string })
+    await expect(refusal).rejects.toMatchObject({
+      message: expect.stringContaining(`${local.version} protocol ${local.protocol.major}.0 and requires no capabilities`) as string,
+    })
+    await expect(refusal).rejects.toMatchObject({ message: expect.stringContaining(action) as string })
+    expect(calls.map(call => call.input)).toEqual([undefined])
+    expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(source)
+  })
+
+  it('refuses the single-integer protocol daemon of an earlier release at a shared daemonPath without replacing it', async () => {
+    await fs.mkdir(join(root, "daemon folder's path"))
+    // The banner of release 0.2.3-alpha.3, which installs at `daemon.js` and speaks protocol 3.
+    const source = `${banner({ version: '0.2.3-alpha.3', protocol: 3, node: metadata.node })}process.exit(99)\n`
+    await fs.writeFile(config.daemonPath, source)
+    const refusal = bootstrapDaemon(run, config, bundle, release, active())
+    await expect(refusal).rejects.toMatchObject({ name: 'SshEnvironmentError', code: 'ENVIRONMENT_DAEMON_UPGRADE_REQUIRED' })
+    await expect(refusal).rejects.toThrow(
+      `SSH daemon bootstrap on test-box: ${config.daemonPath} holds daemon version 0.2.3-alpha.3 speaking single-integer protocol 3, which releases before protocol 1.0 use; this Harness speaks protocol 1.0 and never replaces it. Upgrade the Harness that installed it to a release that speaks protocol 1, or configure a distinct daemonPath for each Harness; remove the file after inspection only when no Harness uses it.`,
+    )
+    expect(calls.map(call => call.input)).toEqual([undefined])
+    expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(source)
+  })
+
+  it.each([
+    ['a newer minor', { version: '1.2.3-test', protocol: { major: 1, minor: 2 } }],
+    ['a newer patch', { version: '1.2.4-test', protocol: { major: 1, minor: 1 } }],
+  ])('refuses to overwrite %s that lacks a required capability', async (_name, existing) => {
+    const source = await publish({ ...existing, capabilities: [] })
+    const refusal = bootstrapDaemon(run, config, laterBundle, release, active())
+    await expect(refusal).rejects.toMatchObject({ code: 'ENVIRONMENT_DAEMON_UPGRADE_REQUIRED' })
+    await expect(refusal).rejects.toMatchObject({
+      message: expect.stringContaining('requires capabilities later. It lacks later') as string,
+    })
+    await expect(refusal).rejects.toMatchObject({ message: expect.stringContaining('never downgrades') as string })
+    expect(calls.map(call => call.input)).toEqual([undefined])
+    expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(source)
+  })
+
+  it('refuses a daemon whose release cannot be ordered against the bundle', async () => {
+    const source = await publish({ version: 'not-a-version', capabilities: [] })
+    await expect(bootstrapDaemon(run, config, laterBundle, release, active())).rejects.toMatchObject({
+      code: 'ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE', message: expect.stringContaining('not a semantic version') as string,
+    })
+    expect(calls.map(call => call.input)).toEqual([undefined])
+    expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(source)
   })
 
   it('does not downgrade a newer release published after the upgrade probe', async () => {
-    await fs.mkdir(join(root, "daemon folder's path"))
-    await fs.writeFile(config.daemonPath, source.replace('1.2.3-test', '1.0.0'))
-    const newer = source.replace('1.2.3-test', '2.0.0')
-    const competingRun = async (command: string, input?: string) => {
+    await publish({ version: '1.0.0', capabilities: [] })
+    const newer = artifact({ ...metadata, version: '2.0.0', capabilities: [] })
+    const competingRun = async (command: string, input?: string | Uint8Array) => {
       if (input !== undefined) await fs.writeFile(config.daemonPath, newer)
       return await run(command, input)
     }
-    await expect(bootstrapDaemon(competingRun, config, bundle, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE' })
+    await expect(bootstrapDaemon(competingRun, config, laterBundle, release, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE' })
     expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(newer)
   })
 
   it('refuses to execute bytes replaced after bootstrap', async () => {
     const executableSource = `// dsh-environment-daemon ${JSON.stringify(metadata)}\nprocess.stdout.write('original')\n`
-    const executableBundle = { ...bundle, source: executableSource, digest: createHash('sha256').update(executableSource).digest('hex') }
-    await bootstrapDaemon(run, config, executableBundle, active())
-    const command = remoteCommand({ ...config, digest: executableBundle.digest })
+    const executableBundle = { ...bundle, source: executableSource, digest: digestOf(executableSource) }
+    await bootstrapDaemon(run, config, executableBundle, release, active())
+    const command = remoteCommand({ ...config, digest: executableBundle.digest, ripgrep: undefined })
     expect((await execute(command)).stdout).toBe('original')
     await fs.writeFile(config.daemonPath, executableSource.replace("'original'", "'replacement'"))
     const refused = await execute(command)
@@ -119,71 +275,73 @@ describe('SSH daemon bootstrap', () => {
   })
 
   it('preserves another installer lock and permits retry after its release', async () => {
-    await fs.mkdir(join(root, "daemon folder's path"))
-    const older = source.replace('1.2.3-test', '1.0.0')
-    await fs.writeFile(config.daemonPath, older)
+    const older = await publish({ version: '1.0.0', capabilities: [] })
     await fs.mkdir(`${config.daemonPath}.install-lock`)
-    await expect(bootstrapDaemon(run, config, bundle, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_BOOTSTRAP_FAILED', message: expect.stringContaining('installation is busy') as string })
+    await expect(bootstrapDaemon(run, config, laterBundle, release, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_BOOTSTRAP_FAILED', message: expect.stringContaining('installation is busy') as string })
     expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(older)
     expect((await fs.stat(`${config.daemonPath}.install-lock`)).isDirectory()).toBe(true)
     await fs.rmdir(`${config.daemonPath}.install-lock`)
-    await bootstrapDaemon(run, config, bundle, active())
-    expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(source)
+    await bootstrapDaemon(run, config, laterBundle, release, active())
+    expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(laterBundle.source)
   })
 
   it.each([
     ['unrecognized source', 'process.exit(99)\n'],
-    ['different version', source.replace('1.2.3-test', '2.0.0')],
-    ['different protocol', source.replace('"protocol":2', '"protocol":3')],
-    ['same version with a different digest', `${source}// other build\n`],
+    ['extra metadata fields', banner({ ...metadata, extra: true })],
+    ['an integer protocol beside capability names', banner({ ...metadata, protocol: 1 })],
+    ['protocol fields beyond major and minor', banner({ ...metadata, protocol: { major: 1, minor: 0, patch: 1 } })],
+    ['a negative protocol major', banner({ ...metadata, protocol: { major: -1, minor: 0 } })],
+    ['capabilities that are not an array', banner({ ...metadata, capabilities: 'later' })],
+    ['an empty capability name', banner({ ...metadata, capabilities: ['later', ''] })],
+    ['a repeated capability name', banner({ ...metadata, capabilities: ['later', 'later'] })],
+    ['a missing version', banner({ ...metadata, version: '' })],
     ['invalid JSON', '// dsh-environment-daemon {\n'],
-    ['extra metadata fields', source.replace('"protocol":2', '"extra":true,"protocol":2')],
     ['missing metadata line ending', `// dsh-environment-daemon ${JSON.stringify(metadata)}`],
   ])('preserves a preexisting daemon with %s', async (_name, existing) => {
     await fs.mkdir(join(root, "daemon folder's path"))
     await fs.writeFile(config.daemonPath, existing)
-    await expect(bootstrapDaemon(run, config, bundle, active())).rejects.toMatchObject({ name: 'SshEnvironmentError', code: 'ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE' })
+    await expect(bootstrapDaemon(run, config, bundle, release, active())).rejects.toMatchObject({ name: 'SshEnvironmentError', code: 'ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE' })
     expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(existing)
     expect(calls).toHaveLength(1)
   })
 
   it('rejects directories and symlinks without replacing them', async () => {
     await fs.mkdir(config.daemonPath, { recursive: true })
-    await expect(bootstrapDaemon(run, config, bundle, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE' })
+    await expect(bootstrapDaemon(run, config, bundle, release, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE' })
     await fs.rmdir(config.daemonPath)
     const target = join(root, 'target.js')
-    await fs.writeFile(target, source)
+    await fs.writeFile(target, bundle.source)
     await fs.symlink(target, config.daemonPath)
-    await expect(bootstrapDaemon(run, config, bundle, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE' })
+    await expect(bootstrapDaemon(run, config, bundle, release, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE' })
     expect(await fs.readlink(config.daemonPath)).toBe(target)
   })
 
   it('classifies a missing configured Node executable before attempting upload', async () => {
     config.node = join(root, 'absent-node')
-    await expect(bootstrapDaemon(run, config, bundle, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_NODE_NOT_FOUND', message: expect.stringContaining('test-box') as string })
+    await expect(bootstrapDaemon(run, config, bundle, release, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_NODE_NOT_FOUND', message: expect.stringContaining('test-box') as string })
     expect(calls).toHaveLength(1)
   })
 
   it.each(['24.22.2', '25.0.0', '26.13.0'])('rejects unsupported Node %s', async (version) => {
     await fs.writeFile(join(root, 'supported.cjs'), `Object.defineProperty(process.versions, 'node', { value: ${JSON.stringify(version)} })\n`)
-    await expect(bootstrapDaemon(run, config, bundle, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_NODE_UNSUPPORTED', message: expect.stringContaining(version) as string })
+    await expect(bootstrapDaemon(run, config, bundle, release, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_NODE_UNSUPPORTED', message: expect.stringContaining(version) as string })
     expect(calls).toHaveLength(1)
   })
 
   it.each(['24.23.0', '26.13.1', '26.14.0', '27.0.0'])('accepts supported Node %s', async (version) => {
     await fs.writeFile(join(root, 'supported.cjs'), `Object.defineProperty(process.versions, 'node', { value: ${JSON.stringify(version)} })\n`)
-    await bootstrapDaemon(run, config, bundle, active())
-    expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(source)
+    await bootstrapDaemon(run, config, bundle, release, active())
+    expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(bundle.source)
   })
 
   it('uses the daemon engine range when selecting supported Node versions', async () => {
     const custom = { ...bundle, node: '>=28.1.0 <29' }
-    await expect(bootstrapDaemon(run, config, custom, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_NODE_UNSUPPORTED' })
+    await expect(bootstrapDaemon(run, config, custom, release, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_NODE_UNSUPPORTED' })
     expect(calls).toHaveLength(1)
     await expect(fs.stat(config.daemonPath)).rejects.toMatchObject({ code: 'ENOENT' })
     await fs.writeFile(join(root, 'supported.cjs'), "Object.defineProperty(process.versions, 'node', { value: '28.1.0' })\n")
-    await bootstrapDaemon(run, config, custom, active())
-    expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(source)
+    await bootstrapDaemon(run, config, custom, release, active())
+    expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(custom.source)
   })
 
   it('reports a required builtin that the configured runtime cannot load', async () => {
@@ -195,47 +353,47 @@ Module._load = function(name, ...args) {
   return original.call(this, name, ...args);
 };
 `)
-    await expect(bootstrapDaemon(run, config, bundle, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_DEPENDENCY_MISSING', message: expect.stringContaining('node:child_process') as string })
+    await expect(bootstrapDaemon(run, config, bundle, release, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_DEPENDENCY_MISSING', message: expect.stringContaining('node:child_process') as string })
   })
 
   it('publishes only one daemon when two uploads reach the absent target together', async () => {
     let arrivals = 0
-    let release!: () => void
-    const barrier = new Promise<void>((resolve) => { release = resolve })
-    const concurrentRun = async (command: string, input?: string) => {
+    let releaseUploads!: () => void
+    const barrier = new Promise<void>((resolve) => { releaseUploads = resolve })
+    const concurrentRun = async (command: string, input?: string | Uint8Array) => {
       if (input !== undefined) {
         arrivals++
-        if (arrivals === 2) release()
+        if (arrivals === 2) releaseUploads()
         await barrier
       }
       return await run(command, input)
     }
     const results = await Promise.allSettled([
-      bootstrapDaemon(concurrentRun, config, bundle, active()), bootstrapDaemon(concurrentRun, config, bundle, active()),
+      bootstrapDaemon(concurrentRun, config, bundle, release, active()), bootstrapDaemon(concurrentRun, config, bundle, release, active()),
     ])
     expect(results.some(result => result.status === 'fulfilled')).toBe(true)
     for (const result of results) if (result.status === 'rejected') expect(result.reason).toMatchObject({ code: 'ENVIRONMENT_SSH_BOOTSTRAP_FAILED', message: expect.stringContaining('installation is busy') as string })
-    expect(await bootstrapDaemon(run, config, bundle, active())).toBe(config.daemonPath)
+    expect((await bootstrapDaemon(run, config, bundle, release, active())).daemonPath).toBe(config.daemonPath)
     expect(arrivals).toBe(2)
-    expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(source)
+    expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(bundle.source)
     expect(await fs.readdir(join(root, "daemon folder's path"))).toEqual(['daemon.js'])
   })
 
-  it('rejects an incompatible winner between the probe and upload without changing it', async () => {
-    const existing = `${source}// competing build\n`
-    const competingRun = async (command: string, input?: string) => {
+  it('rejects a different build published between the probe and the upload without changing it', async () => {
+    const existing = `${bundle.source}// competing build\n`
+    const competingRun = async (command: string, input?: string | Uint8Array) => {
       if (input !== undefined) {
         await fs.mkdir(join(root, "daemon folder's path"))
         await fs.writeFile(config.daemonPath, existing)
       }
       return await run(command, input)
     }
-    await expect(bootstrapDaemon(competingRun, config, bundle, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE' })
+    await expect(bootstrapDaemon(competingRun, config, bundle, release, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE' })
     expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(existing)
   })
 
   it('rejects corrupted upload bytes and leaves the target absent', async () => {
-    await expect(bootstrapDaemon((command, input) => run(command, input === undefined ? undefined : `${input}corrupt`), config, bundle, active()))
+    await expect(bootstrapDaemon((command, input) => run(command, input === undefined ? undefined : `${input}corrupt`), config, bundle, release, active()))
       .rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_BOOTSTRAP_FAILED', message: expect.stringContaining('SHA-256 mismatch') as string })
     await expect(fs.stat(config.daemonPath)).rejects.toMatchObject({ code: 'ENOENT' })
   })
@@ -244,20 +402,20 @@ Module._load = function(name, ...args) {
     const controller = new AbortController()
     const reason = new Error('cancel bootstrap')
     controller.abort(reason)
-    await expect(bootstrapDaemon(run, config, bundle, controller.signal)).rejects.toBe(reason)
+    await expect(bootstrapDaemon(run, config, bundle, release, controller.signal)).rejects.toBe(reason)
     expect(calls).toHaveLength(0)
     const midway = new AbortController()
     await expect(bootstrapDaemon(async (command, input) => {
       const result = await run(command, input)
       midway.abort(reason)
       return result
-    }, config, bundle, midway.signal)).rejects.toBe(reason)
+    }, config, bundle, release, midway.signal)).rejects.toBe(reason)
     expect(calls).toHaveLength(1)
     const rejected = new AbortController()
     await expect(bootstrapDaemon(async () => {
       rejected.abort(reason)
       throw reason
-    }, config, bundle, rejected.signal)).rejects.toBe(reason)
+    }, config, bundle, release, rejected.signal)).rejects.toBe(reason)
   })
 
   it('preserves cancellation during a real upload without publishing partial bytes', async () => {
@@ -279,7 +437,7 @@ fs.openSync = function(file, ...args) {
     let terminate: (() => void) | undefined
     let closed: Promise<void> | undefined
     let stopped = false
-    const uploading = async (command: string, input?: string): Promise<SshCommandResult> => {
+    const uploading = async (command: string, input?: string | Uint8Array): Promise<SshCommandResult> => {
       if (input === undefined) return await execute(command)
       return await new Promise((resolve, reject) => {
         const child = spawn('/bin/sh', ['-c', command], { stdio: ['pipe', 'pipe', 'pipe'] })
@@ -300,7 +458,7 @@ fs.openSync = function(file, ...args) {
         child.stdin.end(input)
       })
     }
-    const pending = bootstrapDaemon(uploading, config, bundle, controller.signal)
+    const pending = bootstrapDaemon(uploading, config, bundle, release, controller.signal)
     const rejected = expect(pending).rejects.toBe(reason)
     try {
       await vi.waitFor(async () => { expect(await fs.readFile(ready, 'utf8')).toBe('ready') }, { timeout: 10_000 })
@@ -322,28 +480,193 @@ fs.openSync = function(file, ...args) {
 
   it('converts runner failures and malformed process responses into bootstrap errors', async () => {
     const cause = new Error('ssh unavailable')
-    await expect(bootstrapDaemon(async () => { throw cause }, config, bundle, active())).rejects.toMatchObject({ name: 'SshEnvironmentError', code: 'ENVIRONMENT_SSH_BOOTSTRAP_FAILED', cause })
+    await expect(bootstrapDaemon(async () => { throw cause }, config, bundle, release, active())).rejects.toMatchObject({ name: 'SshEnvironmentError', code: 'ENVIRONMENT_SSH_BOOTSTRAP_FAILED', cause })
     for (const result of [
       { exitCode: 255, stdout: '', stderr: 'permission denied' },
       { exitCode: 0, stdout: 'not JSON', stderr: '' },
       { exitCode: 0, stdout: '{"status":"ready","nodeVersion":"24.22.3","daemonPath":"/test/daemon.js","unexpected":true}', stderr: '' },
       { exitCode: 0, stdout: '{"status":"error","nodeVersion":"24.22.3","daemonPath":"/test/daemon.js","code":"FOREIGN","message":"bad"}', stderr: '' },
-    ]) await expect(bootstrapDaemon(async () => result, config, bundle, active())).rejects.toBeInstanceOf(SshEnvironmentError)
-    await expect(bootstrapDaemon(async () => ({ exitCode: 0, stdout: '{"status":"missing","nodeVersion":"24.22.3","daemonPath":"/test/daemon.js"}', stderr: '' }), config, bundle, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_BOOTSTRAP_FAILED' })
+    ]) await expect(bootstrapDaemon(async () => result, config, bundle, release, active())).rejects.toBeInstanceOf(SshEnvironmentError)
+    // Every phase answers as a probe would, so the upload is refused for its answer.
+    const probed = { status: 'missing', nodeVersion: '24.22.3', platform: 'linux', arch: 'x64', daemonPath: '/test/daemon.js', ripgrep: { path: '/test/rg', digest: null, writable: true } }
+    await expect(bootstrapDaemon(async () => ({ exitCode: 0, stdout: JSON.stringify(probed), stderr: '' }), config, bundle, release, active())).rejects.toMatchObject({
+      code: 'ENVIRONMENT_SSH_BOOTSTRAP_FAILED', message: expect.stringContaining('a upload phase answered missing') as string,
+    })
   })
 
   it('reports filesystem installation failures without changing an existing parent file', async () => {
     await fs.writeFile(join(root, "daemon folder's path"), 'parent is a file')
-    await expect(bootstrapDaemon(run, config, bundle, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_BOOTSTRAP_FAILED' })
+    await expect(bootstrapDaemon(run, config, bundle, release, active())).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_BOOTSTRAP_FAILED' })
     expect(await fs.readFile(join(root, "daemon folder's path"), 'utf8')).toBe('parent is a file')
   })
 
+  /** Start a registry whose answers follow `answers`, the last one repeating; records each requested path. */
+  const registry = async (...answers: Answer[]): Promise<{ url: string; requested: string[] }> => {
+    const requested: string[] = []
+    const url = await serve(servers, (path) => {
+      requested.push(path)
+      return answers[Math.min(requested.length, answers.length) - 1]!
+    })
+    return { url, requested }
+  }
+  const ripgrepPath = (): string => join(root, "daemon folder's path", `rg-9.9.9-test-${target}`)
+  const served: Answer = { status: 200, body: tarball }
+  const missing: Answer = { status: 404, body: Buffer.from('not found') }
+
+  it('downloads ripgrep on the destination beside the daemon, then reuses it without a download', async () => {
+    const { url, requested } = await registry(served)
+    // A trailing slash on the registry URL is not doubled.
+    const settings = { ...config, npmRegistry: `${url}/` }
+    await expect(bootstrapDaemon(run, settings, bundle, ripgrepRelease, active())).resolves
+      .toEqual({ daemonPath: config.daemonPath, ripgrep: { path: ripgrepPath() } })
+    expect(await fs.readFile(ripgrepPath())).toEqual(executable)
+    expect((await fs.stat(ripgrepPath())).mode & 0o777).toBe(0o755)
+    expect(requested).toEqual([tarballPath])
+    expect(calls.map(call => call.input)).toEqual([undefined, bundle.source, undefined])
+    expect((await execute(`${shellQuote(ripgrepPath())} --version`)).stdout).toBe('installed rg --version\n')
+    await expect(bootstrapDaemon(run, settings, bundle, ripgrepRelease, active())).resolves
+      .toEqual({ daemonPath: config.daemonPath, ripgrep: { path: ripgrepPath() } })
+    expect(calls).toHaveLength(4)
+    expect(requested).toHaveLength(1)
+  })
+
+  it('downloads on this host and uploads ripgrep over standard input when the destination cannot download it', async () => {
+    const { url, requested } = await registry({ status: 503, body: Buffer.from('unavailable') }, served)
+    await expect(bootstrapDaemon(run, { ...config, npmRegistry: url }, bundle, ripgrepRelease, active())).resolves
+      .toEqual({ daemonPath: config.daemonPath, ripgrep: { path: ripgrepPath() } })
+    expect(requested).toEqual([tarballPath, tarballPath])
+    expect(calls.map(call => call.input)).toEqual([undefined, bundle.source, undefined, executable])
+    expect(await fs.readFile(ripgrepPath())).toEqual(executable)
+    expect((await fs.stat(ripgrepPath())).mode & 0o777).toBe(0o755)
+  })
+
+  it('connects without ripgrep when both downloads fail, naming both failures', async () => {
+    const { url } = await registry(missing)
+    const { daemonPath, ripgrep } = await bootstrapDaemon(run, { ...config, npmRegistry: url }, bundle, ripgrepRelease, active())
+    expect(daemonPath).toBe(config.daemonPath)
+    expect(ripgrep).toEqual({
+      failure: 'ripgrep could not be installed on test-box; downloading on the destination failed: SSH daemon bootstrap on test-box: '
+        + `Cannot download ${url}${tarballPath}: the registry answered HTTP 404; downloading on this host and uploading failed: `
+        + `Cannot download ${url}${tarballPath}: the registry answered HTTP 404`,
+    })
+    await expect(fs.lstat(ripgrepPath())).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('refuses uploaded ripgrep bytes whose digest differs from the pinned one', async () => {
+    const { url } = await registry({ status: 503, body: Buffer.from('unavailable') }, served)
+    const corrupting = (command: string, input?: string | Uint8Array) =>
+      run(command, input instanceof Uint8Array ? Buffer.concat([input, Buffer.from('corrupt')]) : input)
+    const { ripgrep } = await bootstrapDaemon(corrupting, { ...config, npmRegistry: url }, bundle, ripgrepRelease, active())
+    const mismatch = /uploading failed: SSH daemon bootstrap on test-box: ripgrep SHA-256 mismatch: expected [0-9a-f]{64}/
+    expect(ripgrep).toEqual({ failure: expect.stringMatching(mismatch) as string })
+    await expect(fs.lstat(ripgrepPath())).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('names a destination whose platform and architecture the release has no build for, without downloading', async () => {
+    const { url, requested } = await registry(served)
+    const elsewhere: RipgrepRelease = { version: '9.9.9-test', builds: { 'aix-ppc64': build } }
+    await expect(bootstrapDaemon(run, { ...config, npmRegistry: url }, bundle, elsewhere, active())).resolves.toEqual({
+      daemonPath: config.daemonPath, ripgrep: { failure: `test-box runs ${target}, for which @vscode/ripgrep 9.9.9-test has no build` },
+    })
+    expect(requested).toEqual([])
+    expect(calls).toHaveLength(2)
+  })
+
+  it('replaces a symlink at the ripgrep path without following it', async () => {
+    const { url } = await registry(served)
+    await fs.mkdir(join(root, "daemon folder's path"))
+    const linked = join(root, 'linked-target')
+    await fs.writeFile(linked, 'kept')
+    await fs.symlink(linked, ripgrepPath())
+    await bootstrapDaemon(run, { ...config, npmRegistry: url }, bundle, ripgrepRelease, active())
+    expect((await fs.lstat(ripgrepPath())).isFile()).toBe(true)
+    expect(await fs.readFile(ripgrepPath())).toEqual(executable)
+    expect(await fs.readFile(linked, 'utf8')).toBe('kept')
+  })
+
+  it('replaces a file at the ripgrep path whose digest differs from the pinned one', async () => {
+    const { url, requested } = await registry(served)
+    await fs.mkdir(join(root, "daemon folder's path"))
+    await fs.writeFile(ripgrepPath(), 'a different executable', { mode: 0o755 })
+    await expect(bootstrapDaemon(run, { ...config, npmRegistry: url }, bundle, ripgrepRelease, active())).resolves
+      .toEqual({ daemonPath: config.daemonPath, ripgrep: { path: ripgrepPath() } })
+    expect(requested).toEqual([tarballPath])
+    expect(await fs.readFile(ripgrepPath())).toEqual(executable)
+  })
+
+  it('reports a directory at the ripgrep path without replacing it', async () => {
+    const { url } = await registry(served)
+    await fs.mkdir(ripgrepPath(), { recursive: true })
+    const { daemonPath, ripgrep } = await bootstrapDaemon(run, { ...config, npmRegistry: url }, bundle, ripgrepRelease, active())
+    expect(daemonPath).toBe(config.daemonPath)
+    expect(ripgrep).toEqual({
+      failure: expect.stringMatching(/^ripgrep could not be installed on test-box; downloading on the destination failed: /) as string,
+    })
+    expect((await fs.stat(ripgrepPath())).isDirectory()).toBe(true)
+  })
+
+  it.skipIf(process.getuid?.() === 0)('reports a daemon directory that admits no new file before downloading', async () => {
+    const { url, requested } = await registry(served)
+    await bootstrapDaemon(run, config, bundle, release, active())
+    const directory = join(root, "daemon folder's path")
+    await fs.chmod(directory, 0o555)
+    try {
+      await expect(bootstrapDaemon(run, { ...config, npmRegistry: url }, bundle, ripgrepRelease, active())).resolves.toEqual({
+        daemonPath: config.daemonPath, ripgrep: { failure: `ripgrep cannot be installed on test-box, because ${directory} admits no new file` },
+      })
+      expect(requested).toEqual([])
+    } finally {
+      await fs.chmod(directory, 0o700)
+    }
+  })
+
+  it('ends an installation that outlasts its budget and still returns the daemon', async () => {
+    const { url } = await registry({ status: 503, body: Buffer.from('unavailable') }, served)
+    // The upload never finishes; like a real runner, this one ends its command when the signal aborts.
+    const stalling = async (command: string, input: string | Uint8Array | undefined, signal: AbortSignal) => {
+      if (!(input instanceof Uint8Array)) return await run(command, input)
+      calls.push({ command, input })
+      return await new Promise<SshCommandResult>((_resolve, reject) => {
+        signal.addEventListener('abort', () => { reject(new Error('ssh terminated')) }, { once: true })
+      })
+    }
+    const started = Date.now()
+    const budget = { ...config, npmRegistry: url, ripgrepInstallTimeoutMs: 1000 }
+    const { daemonPath, ripgrep } = await bootstrapDaemon(stalling, budget, bundle, ripgrepRelease, active())
+    expect(Date.now() - started).toBeLessThan(10_000)
+    expect(daemonPath).toBe(config.daemonPath)
+    const expired = /failed: the ripgrep installation did not finish within ripgrepInstallTimeoutMs \(1000 ms\)$/
+    expect(ripgrep).toEqual({ failure: expect.stringMatching(expired) as string })
+    expect(calls.at(-1)?.input).toEqual(executable)
+  })
+
+  it('stops at a cancellation while ripgrep installs', async () => {
+    const controller = new AbortController()
+    const reason = new Error('cancel ripgrep')
+    const cancelling = async (command: string, input?: string | Uint8Array) => {
+      if (command.includes('"mode":"ripgrep"')) {
+        controller.abort(reason)
+        throw reason
+      }
+      return await run(command, input)
+    }
+    await expect(bootstrapDaemon(cancelling, { ...config, npmRegistry: 'http://127.0.0.1:9' }, bundle, ripgrepRelease, controller.signal))
+      .rejects.toBe(reason)
+  })
+
   it('loads the installed artifact banner and hashes its complete source', async () => {
-    vi.spyOn(fs, 'readFile').mockResolvedValueOnce(source)
+    vi.spyOn(fs, 'readFile').mockResolvedValueOnce(bundle.source)
     await expect(loadDaemon()).resolves.toEqual(bundle)
   })
 
-  it.each(['unrecognized\n', '// dsh-environment-daemon {\n', `// dsh-environment-daemon ${JSON.stringify(metadata)}`, `// dsh-environment-daemon ${' '.repeat(4097)}\n`])('rejects a missing or invalid local daemon banner', async (invalid) => {
+  it.each([
+    'unrecognized\n',
+    '// dsh-environment-daemon {\n',
+    banner({ ...metadata, protocol: 1 }),
+    banner({ ...metadata, capabilities: ['later', 'later'] }),
+    `// dsh-environment-daemon ${JSON.stringify(metadata)}`,
+    `// dsh-environment-daemon ${' '.repeat(4097)}\n`,
+  ])('rejects a missing or invalid local daemon banner', async (invalid) => {
     vi.spyOn(fs, 'readFile').mockResolvedValueOnce(invalid)
     await expect(loadDaemon()).rejects.toMatchObject({ code: 'ENVIRONMENT_SSH_BOOTSTRAP_FAILED' })
   })

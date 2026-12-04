@@ -11,6 +11,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type {
   ProjectionCheckpoint,
@@ -64,6 +65,7 @@ const excludedNullableUnit = () => ({
 async function mount(): Promise<{ ctx: Context; registry: SessionProjectionRegistry }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   return { ctx, registry: ctx.sessionProjections }
 }
@@ -150,7 +152,7 @@ describe('session projection summary keys', () => {
     try {
       await registry.register(keptUnit())
       await registry.register(excludedUnit())
-      const session = ctx.sessions.create(brandString<SessionId>('summary-cached'), { meta: { cwd: '/workspace' } })
+      const session = await createLiveSession(ctx, { id: brandString<SessionId>('summary-cached'), meta: { cwd: '/workspace' } })
       session.append('turn/start', { turn: 1 })
 
       // The derived set is passed as a set: no key-list copy inside the read.
@@ -173,7 +175,7 @@ describe('session projection summary keys', () => {
     try {
       await registry.register(excludedUnit())
       await registry.register(excludedNullableUnit())
-      const session = ctx.sessions.create(brandString<SessionId>('summary-empty'), { meta: { cwd: '/workspace' } })
+      const session = await createLiveSession(ctx, { id: brandString<SessionId>('summary-empty'), meta: { cwd: '/workspace' } })
       session.append('turn/start', { turn: 1 })
 
       expect([...registry.summaryKeys()]).toEqual([])
@@ -193,7 +195,7 @@ describe('session projection summary keys', () => {
     const { ctx, registry } = await mount()
     try {
       await registry.register(excludedNullableUnit())
-      const before = ctx.sessions.create(brandString<SessionId>('summary-nullable'), { meta: { cwd: '/workspace' } })
+      const before = await createLiveSession(ctx, { id: brandString<SessionId>('summary-nullable'), meta: { cwd: '/workspace' } })
       expect(registry.snapshot(before).values['test/summary-excluded-nullable']).toBeNull()
     } finally {
       await ctx.fiber.dispose()
@@ -204,7 +206,7 @@ describe('session projection summary keys', () => {
     const { ctx, registry } = await mount()
     try {
       await registry.register(keptUnit())
-      const session = ctx.sessions.create(brandString<SessionId>('summary-unmaterialized'), { meta: { cwd: '/workspace' } })
+      const session = await createLiveSession(ctx, { id: brandString<SessionId>('summary-unmaterialized'), meta: { cwd: '/workspace' } })
       // oxlint-disable-next-line typescript/no-deprecated -- This case pins the deprecated cached face itself.
       expect(registry.cachedSnapshot(session, registry.summaryKeys())?.values).toEqual({
         'test/summary-kept': null,

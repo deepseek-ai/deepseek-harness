@@ -2,13 +2,8 @@
   ".github/issue-management/policy.test.mjs": {
     "f779ef0ca7d42717705a2c8c77877bea3c4b0664bf6597d2d250b58c0b2d2395": 1
   },
-  ".github/review-ownership/check-approval.mjs": {
-    "050a7343115f2fc761d9dea965a1464258ed3ded5aeb560426f52da68f8d3ca2": 1,
-    "e11c3095581b5515e68283fca9fbfee46b7100787c59ee844011520262d7480a": 1
-  },
   ".github/review-ownership/check-approval.test.mjs": {
-    "2305804952a13cff9d19f106bb5945502fe354f41c090e9167bbbdd8f7767c88": 1,
-    "ab6fd831df5d597e4741452a749f35bd146a8def318b50b6b53a7dd882180a21": 1
+    "2305804952a13cff9d19f106bb5945502fe354f41c090e9167bbbdd8f7767c88": 1
   },
   ".github/review-ownership/publish-approval.mjs": {
     "050a7343115f2fc761d9dea965a1464258ed3ded5aeb560426f52da68f8d3ca2": 1,
@@ -284,7 +279,6 @@
     "046ccaea15d757d69c8acaf193c645aeebce7053c620069e8e3fdd41cb5afa79": 1,
     "0d1b20b64468ac3d4d481aee03dc5a7e45fb0cbac3ebe1be8136d8bace52ecdf": 1,
     "3430ce3114eb7e9e0e34cec3de7209169b7be848367d2b7950198ead4e7dc61a": 1,
-    "6ee31c89cd97b07c9d4b669c2be5f8c993ba7cd8033d8c1057e623f8cf5ae71b": 1,
     "fb4ec6b186d0a335bac09b736b722197ec8fa49bf3a10e7c5cab4e41eccc27d3": 1
   },
   "apps/web/tests/schedule-after.e2e.ts": {
@@ -908,7 +902,6 @@
     "7695aa9bf67fe4608740f984467c0889034e6929d207512f75b17ddbc0729520": 1,
     "7728c9f332b822063aa58ce7c936694a057b3f83ace362bcb3370e47609c082e": 1,
     "a2e3aad6b7d25c1187ecd45e3000a29b4ab8152d644896dd150f82dc5a42f66f": 1,
-    "b538b49653309eaf62ee8054581337fcbbb9049c03ce6d82350e5f69d4604c74": 1,
     "c480f5e1c13dd50ab45c75b04644f1deafc2fd5a17ccbbd1669cf02b50c1a757": 1,
     "c8f5ee9f5a24ce426cfd8d1778ced5580e9d599acff2fbde197f8cfb57671c4c": 1,
     "ca7f1912e7840d1de548f3f88e2fe1edb0fef4f87090f6a2fa7733599dcf6415": 1,
@@ -1413,9 +1406,6 @@
     "249d333eeb00db8773e696a53d9e2f4e61ee198299fecae4ebd5f108f7dd1602": 1,
     "5a254f1afb4f24e58edddb205a7e956b24e7e8394cb781f72f74ca7c622b8e91": 1
   },
-  "packages/client/ui-sidebar-files/src/client/store.ts": {
-    "266388a7b5204a052c4ac2a9d789697339b9035f54413d2badb75c83c6a29a08": 1
-  },
   "packages/client/ui-sidebar-right/src/client/service.ts": {
     "721536b59c2e8019b0efb9c51c08ee9d7d3c83f0034a00f82fdbfab71397681a": 1,
     "9dfb4cd6027bf3e4125e9d2e83faed9843c72e908c94b371137a05e1162ef82b": 1,
@@ -1555,7 +1545,7 @@
   "packages/client/ui-tool/src/client/tool/toolviews/web-row.tsx": {
     "f5bfc0eadd16dcfa5c3074015f34d60a28e9ad5fdecd914735605c2057c5a1ab": 1
   },
-  "packages/client/ui-tool/tests/spill-policy-terminal.client.spec.ts": {
+  "packages/client/ui-tool/tests/spill-policy-terminal.host.spec.ts": {
     "dcf4c6a3f915ce3ee723322b0b08ecabea40f5e50b4e1753b1afffa03a29ae49": 1
   },
   "packages/client/ui-trajectory/src/client/layout.ts": {
@@ -2595,9 +2585,6 @@
     "612978ac93dc4c79cde3450d4f67749fcd6d13124fdc0a0d8d35c22182b81898": 1,
     "76b1ae71385a799fec32596431c5f00a9c0f319bfbe89268502c02d0f6419384": 1
   },
-  "packages/goal/goal/tests/goal.spec.ts": {
-    "4ca8ad3ee3e991abd41cf548756781bc11d8ae9c137afa56f3df6c5d9ba40b03": 1
-  },
   "packages/goal/tool-goal/src/index.ts": {
     "8aabdb59a931e49312058f33060a1407762e49fedf62e310554d79825080b93b": 1,
     "8e91e2e4d644ac38ed760d6b82a4955cbdddd0e7b80a333cbe3a528af7af749b": 1
@@ -2847,11 +2834,6 @@
   "packages/session/session-format-v3-to-v4/tests/retired-content.spec.ts": {
     "092994aa873304fc43419946316acbad7deee8cddf9dd696fd4ebd8d2da354f9": 1
   },
-  "packages/session/session-log-deepseek/tests/feedback-composition.spec.ts": {
-    "0f32a8ea0c6b4ca7c61024d09045fc1c45b7f05a8353f8a6b48102e9f57454aa": 1,
-    "cb270048f3230e57fd4abc35f05fe8e19748560b6b4bf278cece5b951287dacf": 1,
-    "efc999bbede5d5275d0ca10274355756bbd7d81ec8c79ac8d94c8aa29d1bc86f": 1
-  },
   "packages/session/session-persistence-jsonl/src/zstd.ts": {
     "725443d2b7ed98365855fdd6b27c346c991fed78db346232ad624c70adaf95b8": 1
   },
@@ -2862,10 +2844,6 @@
   },
   "packages/session/session-persistence-jsonl/tests/content-admission.spec.ts": {
     "3f484bdceec45bc3770a3dcce3bd69cfcdf4b79209a236cb67e5e18839e96489": 1
-  },
-  "packages/session/session-persistence-jsonl/tests/fork-delivery.spec.ts": {
-    "53074ffdb30332e67d557bbc2bb2a95970750c35154d2473f2090f3af56bfd63": 1,
-    "75e20e8013ff37caec334c2e079929e82fa82a1205c7dc19880c5acb0dd3d04c": 1
   },
   "packages/session/session-persistence-jsonl/tests/generation.spec.ts": {
     "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1,
@@ -2906,7 +2884,6 @@
     "4cb8ffcd165f68805e066a4d6d2a3fedfb612864f8b963e18326f7ce35f5b723": 1
   },
   "packages/shell/tool-bash/src/index.ts": {
-    "4bace9232509c36b0f02ee4b82aa9c2554f6772b2ab5b2284a7bd98f45e4f383": 1,
     "f5c9775637ce23e0d8efd6c08c120833e056fdd62b051b493822540a0db1aa57": 1
   },
   "packages/shell/tool-bash/src/render.ts": {
@@ -2933,9 +2910,6 @@
   },
   "packages/shell/tool-pwsh/src/render.ts": {
     "674395d8332cec8c4dc3124e9f8596328d0639708811927aad7df9db36136972": 1
-  },
-  "packages/skill/skill-filesystem/src/index.ts": {
-    "44ba07b04577d7d2f82611895c780ffd4a77b0779508e697f42fd3d8f5b01931": 1
   },
   "packages/skill/skill-filesystem/tests/skill-filesystem.spec.ts": {
     "471117bc36781326441c12edfc7312e7f12e8a2528da9f3e1f70e580d919ae17": 1,
@@ -3313,8 +3287,7 @@
   "scripts/verify-package-dependencies.ts": {
     "2775d18dc22c7bf3a70bde76a26da0dfb1a4808b3db9cbcc71757183d24b5493": 1,
     "2de2df6da9dc83baf8c50c3b2a284adc12dcc770deaa243872adc9a4852f26f2": 1,
-    "32284b9a53bf23150e92f8d79b6211a22b1c99003225da6d3905a70739fbc34d": 1,
-    "fad1dd7fb45aa1922b6ce3257eb5e4b94cb8bca08b0e60b291aaf73fb3a180c0": 1
+    "32284b9a53bf23150e92f8d79b6211a22b1c99003225da6d3905a70739fbc34d": 1
   },
   "scripts/verify-package-meta.ts": {
     "2397929257127156fa095b8706f13aac8c2555ecd2c7f8b0f0f1ee6aaa01c0c6": 1

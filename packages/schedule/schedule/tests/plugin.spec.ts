@@ -8,6 +8,7 @@ import { createRRuleScheduleRecord } from '../src/domain.ts'
 import type { ScheduleCatalogEntry, ScheduleId } from '../src/types.ts'
 import { createAfterScheduleRecord, createAtScheduleRecord, createEveryScheduleRecord } from '../src/domain.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const NOW = '2026-09-16T00:00:00.000Z'
 const tests: Awaited<ReturnType<typeof harness>>[] = []
@@ -49,7 +50,7 @@ describe('shared Schedule management', () => {
   it('delivers overdue tasks when the Web controller mounts and remounts', async () => {
     const test = await harness({ sessionController: false })
     tests.push(test)
-    const agent = agentFor(test.ctx)
+    const agent = await agentFor(test.ctx)
     await test.ctx.agents.register(agent)
     test.resolve.mockResolvedValue({ agent })
     const warn = vi.spyOn(test.ctx.logger, 'warn').mockImplementation(() => {})
@@ -81,7 +82,7 @@ describe('shared Schedule management', () => {
   it('does not resume delivery after Schedule unload when the Web controller arrives', async () => {
     const test = await harness({ sessionController: false })
     tests.push(test)
-    const agent = agentFor(test.ctx)
+    const agent = await agentFor(test.ctx)
     await test.ctx.agents.register(agent)
     test.resolve.mockResolvedValue({ agent })
     await test.service.create({ prompt: 'Stopped', title: 'Stopped', timing: { kind: 'after', after_seconds: 1 }, target: { kind: 'session', sessionId: agent.session.id } }, agent.session.id)
@@ -138,7 +139,7 @@ describe('shared Schedule management', () => {
     }, sessionId)
     if (created.target.kind === 'new') throw new Error('expected a stable target')
     sessionId = created.target.sessionId
-    ctx.sessions.create(sessionId)
+    await createLiveSession(ctx, { id: sessionId })
     expect(created.target.kind).toBe(kind)
     // The armed row is the reason to refuse the archive, and it names what must stop.
     expect(await ask()).toEqual([{ kind: 'schedule', items: [{ id: created.id, label: 'Check the build' }] }])
@@ -300,12 +301,12 @@ describe('shared Schedule management', () => {
     expect(ctx.sessions.get(firstSession)).toBeUndefined()
     expect(ctx.sessions.get(secondSession)).toBeUndefined()
     const readSession = vi.spyOn(ctx.sessions, 'get')
-    const createSession = vi.spyOn(ctx.sessions, 'create')
+    const prepareSession = vi.spyOn(ctx.sessions, 'prepare')
     const expected = [rrule, delayed, absolute, recurring]
     expect((await service.catalog()).map(recordOf)).toEqual(expected)
     expect((await service.list({ active: true })).items.map(recordOf)).toEqual(expected)
     expect(readSession).not.toHaveBeenCalled()
-    expect(createSession).not.toHaveBeenCalled()
+    expect(prepareSession).not.toHaveBeenCalled()
     expect(resolve).not.toHaveBeenCalled()
     expect(stat).not.toHaveBeenCalled()
     expect(flush).not.toHaveBeenCalled()
@@ -400,7 +401,7 @@ describe('shared Schedule management', () => {
     expect((await service.list({ active: true })).items).toEqual([record])
     expect(storedValue(pool, record.id)).toEqual(createdValue(sessionId, record))
     expect(vi.getTimerCount()).toBe(1)
-    expect(warn).toHaveBeenCalledWith('schedule: schedule/changed listener failed: Error: observer failed')
+    expect(warn).toHaveBeenCalledWith('schedule: schedule/changed listener failed: AggregateError: one or more listeners of event "schedule/changed" failed [Error: observer failed]')
   })
 
   it('contains a throwing change listener when a delivered execution finishes and still delivers the next occurrence', async () => {
@@ -408,13 +409,13 @@ describe('shared Schedule management', () => {
     const warn = vi.spyOn(test.ctx.logger, 'warn')
     test.ctx.on('schedule/changed', () => { throw new Error('observer failed') })
     const sessionId = brandString<SessionId>('throwing-finish')
-    const agent = agentFor(test.ctx, sessionId)
+    const agent = await agentFor(test.ctx, sessionId)
     test.resolve.mockResolvedValue({ agent })
     await test.service.create({ prompt: 'Recurring', title: 'Recurring', timing: { kind: 'every', every_seconds: 300 }, target: { kind: 'session', sessionId: sessionId } }, sessionId)
     await vi.advanceTimersByTimeAsync(300_000)
     expect(agent.followup).toHaveBeenCalledTimes(1)
     // The creation, the receipt write, and the end of the target Agent's execution each reach the listener.
-    expect(warn.mock.calls).toEqual(Array.from({ length: 3 }, () => ['schedule: schedule/changed listener failed: Error: observer failed']))
+    expect(warn.mock.calls).toEqual(Array.from({ length: 3 }, () => ['schedule: schedule/changed listener failed: AggregateError: one or more listeners of event "schedule/changed" failed [Error: observer failed]']))
     expect(vi.getTimerCount()).toBe(1)
     await vi.advanceTimersByTimeAsync(300_000)
     expect(agent.followup).toHaveBeenCalledTimes(2)
@@ -426,7 +427,7 @@ describe('retained Schedule delivery', () => {
   it('keeps ended tasks through restart without redelivery and deletes only within their Session binding', async () => {
     const first = await setup()
     const sessionId = brandString<SessionId>('retained')
-    const agent = agentFor(first.ctx, sessionId)
+    const agent = await agentFor(first.ctx, sessionId)
     const followup = vi.spyOn(agent, 'followup')
     first.resolve.mockResolvedValue({ agent })
     const record = await first.service.create({ prompt: 'Retain me', title: 'Retain me', timing: { kind: 'after', after_seconds: 1 }, target: { kind: 'session', sessionId: sessionId } }, sessionId)
@@ -466,7 +467,7 @@ describe('retained Schedule delivery', () => {
   it.each(['flush', 'write'] as const)('keeps an active task without a receipt or change notification after %s failure', async (failure) => {
     const test = await setup()
     const sessionId = brandString<SessionId>('failed-delivery')
-    const agent = agentFor(test.ctx, sessionId)
+    const agent = await agentFor(test.ctx, sessionId)
     const followup = vi.spyOn(agent, 'followup')
     test.resolve.mockResolvedValue({ agent })
     const record = await test.service.create({ prompt: 'Keep pending', title: 'Keep pending', timing: { kind: 'after', after_seconds: 1 }, target: { kind: 'session', sessionId: sessionId } }, sessionId)
@@ -493,7 +494,7 @@ describe('Schedule activation and shutdown', () => {
     const pending = createAfterScheduleRecord(brandString<ScheduleId>('persisted'), 'Restored', 1, Date.now(), 'Restored')
     const test = await harness({ beforeService: (_ctx, facility) => seedTasks(facility, [boundTask(sessionId, pending)]) })
     tests.push(test)
-    const agent = agentFor(test.ctx, 'restored')
+    const agent = await agentFor(test.ctx, 'restored')
     const followup = vi.spyOn(agent, 'followup')
     test.resolve.mockResolvedValue({ agent })
     await test.service.create({ prompt: 'Recurring', title: 'Recurring', timing: { kind: 'every', every_seconds: 300 }, target: { kind: 'session', sessionId: sessionId } }, sessionId)
@@ -568,12 +569,12 @@ describe('Schedule activation and shutdown', () => {
 
   it('registers no tools for existing roots or their owned children', async () => {
     const test = await harness({ beforeService: async (ctx) => {
-      const parent = agentFor(ctx, 'existing-root')
+      const parent = await agentFor(ctx, 'existing-root')
       ctx.effect(() => ctx.agents.enter(parent))
     } })
     tests.push(test)
     const parent = test.ctx.agents.get(brandString<SessionId>('existing-root'))!
-    const child = agentFor(test.ctx, 'owned-child')
+    const child = await agentFor(test.ctx, 'owned-child')
     test.ctx.effect(() => test.ctx.agents.enter(child))
     expect(test.ctx.agents.list()).toEqual([parent, child])
     for (const name of ['schedule_create', 'schedule_list', 'schedule_view', 'schedule_edit']) {
@@ -585,7 +586,7 @@ describe('Schedule activation and shutdown', () => {
 
   it('registers no tools for a new root and rejects management after service teardown', async () => {
     const test = await setup()
-    const agent = agentFor(test.ctx, 'new-root')
+    const agent = await agentFor(test.ctx, 'new-root')
     await test.ctx.agents.register(agent)
     expect(test.ctx.tools.get('schedule_create', agent)).toBeUndefined()
     await test.ctx.fiber.dispose()
@@ -608,7 +609,7 @@ describe('Schedule activation and shutdown', () => {
       type: 'schedule/change' as const, seq: SessionSeq(0), time: Date.now(),
       data: { version: 1 as const, operation: 'create' as const, schedule: record },
     }
-    const session = test.ctx.sessions.create(brandString<SessionId>('historical-session'), { seed: [creation] })
+    const session = await createLiveSession(test.ctx, { id: brandString<SessionId>('historical-session'), seed: [creation] })
     expect(session.ownEvents()).toContainEqual(creation)
     expect((await test.service.list({ active: true })).items).toEqual([])
     expect(test.resolve).not.toHaveBeenCalled()

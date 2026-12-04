@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-11-27-workspace-root-change-environment.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-11-27-workspace-root-change-environment.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-11-27-workspace-root-change-environment:
+  en: d3bf57340eff429c
+  zh: 9606d7222865ae46
+/2026-11-27-workspace-root-change-environment/summary:
+  en: d3a491b80f2e0ec4
+  zh: 9d8885bafd08f83d
+/2026-11-27-workspace-root-change-environment/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-11-27-workspace-root-change-environment/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-11-27-workspace-root-change-environment/compatibility:
+  en: 3bfbf60ca0292092
+  zh: d5187662956845e4
+/2026-11-27-workspace-root-change-environment/verification:
+  en: d4446223a73f1fe8
+  zh: 791c14c9cab0c47c
+/2026-11-27-workspace-root-change-environment/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

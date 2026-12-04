@@ -1,5 +1,5 @@
 ---
-description: "In-app directory-browsing surface: the Miller-column Select Workspace Directory dialog that fills workspace directory flows; for users and maintainers of the Web picking experience."
+description: "In-app directory-browsing surface: provider of the directory.browser.web Component Factory, the Miller-column Select Workspace Directory dialog used by workspace directory flows."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package provides the in-app directory-browsing surface for the Web GUI: a Select Workspace Directory dialog that lists, navigates, and creates folders through the local Host, with no operating-system chooser involved. It fills the three directory-flow slots declared by `ui-workspace`, composing the client side of the browse picking interaction in one cordis.yml row. Choose it when the browser is remote or in-process and no local OS chooser exists; local deployments may prefer the [`-native`](../ui-directory-picker-native/README.md) surface.
+This package provides the in-app directory-browsing surface for the Web GUI as the reusable Component Factory `directory.browser.web`: a Select Workspace Directory dialog that lists, navigates, and creates folders through the Host, with no operating-system chooser involved. The web-app roster registers the Factory in every browser independently of which backend the Host mounted; [`dsh-host-directory-picker-auto`](../../host/directory-picker-auto/README.md)'s browser half selects it and fills the three directory-flow holes declared by `ui-workspace`. Choose the browse interaction when the browser is remote or in-process and no local OS chooser exists; local deployments may prefer [`-native`](../ui-directory-picker-native/README.md).
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ This package provides the in-app directory-browsing surface for the Web GUI: a S
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount this plugin alongside `ui-workspace` and the host backend [`dsh-host-directory-picker-browse`](../../host/directory-picker-browse/README.md); one cordis.yml row then composes the whole browse picking interaction. When a workspace flow opens a directory request, the user sees the in-app dialog: a header with the path breadcrumb and an editable path zone, then a single full-width level until a row is selected, after which the row splits into level and children columns.
+Compose the web-app bundle only. Its roster already carries this Factory; the adaptive `directory-picker` row inside the bundle mounts a backend and the browser half of [`dsh-host-directory-picker-auto`](../../host/directory-picker-auto/README.md) selects this Factory on a host that resolves to `browse`. Adding a concrete backend row beside the adaptive row fails loud (duplicate `directoryPicker` service). The same dialog is also registered as the reusable `directory.browser.dialog` Factory for an owner with its own directory source: the owner renders it through the slot renderer with its listing call, optional creation, state, and callbacks, and the Factory injects this package's translated labels. When a workspace flow opens a directory request, the user sees the in-app dialog: a header with the path breadcrumb and an editable path zone, then a single full-width level until a row is selected, after which the row splits into level and children columns.
 
 ### Navigating and creating
 
@@ -39,7 +39,7 @@ Step through folders, edit the path directly, or filter the last pane by prefix;
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The dialog is a 680×500 Miller-column view (clamped on short or narrow viewports), driven by the host `listDirectory` and `createDirectory` primitives through `ctx.workspaces`. The three registrations install as one transactional effect through nested `ctx.slots.inject()` calls, because each declaring entry or Factory may activate later or replace its declaration; the dialog's copy lives in this package's own locale namespace so the two dictionaries land as a unit. Browse failures stay inside the dialog's own alert surfaces, so this occupant never drives the owner's `onError` arm. The node half is an empty `apply` that keeps the plugin on the host roster.
+The dialog is this package's `DirectoryBrowser.tsx`, a 680×500 Miller-column view (clamped on short or narrow viewports) built from ui-primitives atoms; the owner supplies the listing call and optionally child creation, and workspace picks reach the Host `listDirectory` and `createDirectory` primitives through `ctx.uiWorkspace`. Its copy lives in this package's `directory-browser` locale namespace, whose typed dictionaries in `locales.ts` register in one call. `ctx.slots.registerFactory()` installs two definitions: `directory.browser.web`, with `DirectoryFlowOwnerProps` as input props and `BrowseFlowInjected` (the listing/creation callbacks and translated copy) as its injected face, and `directory.browser.dialog`, which accepts any owner's listing source and optional creation call while injecting this package's translated labels. Both depend on no parent declaration and live for this plugin's fiber. Browse failures stay inside the dialog's own alert surfaces, so neither definition drives the owner's `onError` arm. The node half is an empty `apply` that keeps the plugin on the host roster.
 
 The New folder and Cancel actions use the shared [Button](../ui-primitives/README.md)'s inset hairline, which preserves their layout border and keeps the stroke complete at fractional button widths.
 

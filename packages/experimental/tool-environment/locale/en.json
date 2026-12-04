@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Tool environments",
+    "description": "Let the model run file tools on another registered execution environment."
+  }
+}

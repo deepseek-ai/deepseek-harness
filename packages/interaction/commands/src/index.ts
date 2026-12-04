@@ -473,9 +473,9 @@ export class CommandRuntime extends TypertRemoteService {
 
   /** Notify every registry observer without making UI refresh load-bearing. */
   private notifyChange(): void {
-    // Cordis emit uses Array.map: one synchronous throw starves later listeners,
-    // and returned promises are discarded. Registry notifications are
-    // non-vetoing, so contain each callback independently.
+    // `emit()` runs every listener but throws an AggregateError for any that
+    // fails, and logs rejected promises through the listener's logger. Registry
+    // notifications are non-vetoing, so contain each callback independently.
     for (const callback of this.ctx.events.dispatch('emit', ['commands/change'])) {
       try {
         const returned: unknown = callback()

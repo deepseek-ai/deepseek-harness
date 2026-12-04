@@ -23,6 +23,9 @@
     },
     {
       "path": "../../subprocess/subprocess"
+    },
+    {
+      "path": "../../util/ripgrep"
     }
   ]
 }

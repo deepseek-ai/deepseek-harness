@@ -7,6 +7,7 @@ import { monitorEventLoopDelay, performance } from 'node:perf_hooks'
 import { scheduler, setTimeout as delay } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import RemoteAccessService from '@deepseek-ai/dsh-api-remote-access'
 import type SessionController from '@deepseek-ai/dsh-api-session-controller'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -192,7 +193,7 @@ async function mountHost(ctx: Context, root: string, workload: typeof WORKLOADS[
   if (workload.live) {
     for (let ordinal = 0; ordinal < workload.sessions; ordinal++) {
       const header = headerOf(ordinal)
-      ctx.sessions.create(header.id, { meta: header })
+      await createLiveSession(ctx, { id: header.id, meta: header })
     }
   }
   await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'zstd' })
@@ -210,7 +211,7 @@ async function mountHost(ctx: Context, root: string, workload: typeof WORKLOADS[
   ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'synthetic', model: 'generated-model' }) } as never)
   ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
   new RemoteAccessService(ctx)
-  return createBenchmarkSessionController(ctx, { nativeOpen: false, ...(listWorkSliceMs === undefined ? {} : { listWorkSliceMs }) })
+  return createBenchmarkSessionController(ctx, listWorkSliceMs === undefined ? {} : { listWorkSliceMs })
 }
 
 async function memory(): Promise<Memory> {

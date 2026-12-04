@@ -4,8 +4,9 @@ import type { PostToolDecision, ToolDefinition, ToolExecution, ToolExecutionResu
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 
 /**
- * Return the accepted canonical value only when this tool's definition ran a
- * direct successful top-level call and no downstream policy replaced either projection.
+ * Return the accepted canonical value only when this tool's definition, or an entry a root derived from it
+ * through `origin` such as its offer in an execution environment, ran a direct successful top-level call and no
+ * downstream policy replaced either projection.
  * @param tool - the exact registered definition whose value may be projected.
  * @param exec - the completed execution identity and the definition it ran.
  * @param result - the canonical result before post-policy decisions are applied.
@@ -19,7 +20,9 @@ export function acceptedDirectCallValue(
   decision: PostToolDecision,
 ): JsonValue | undefined {
   if (decision.kind !== 'accept' || decision.content !== undefined || Object.hasOwn(decision, 'value')
-    || exec.parent !== undefined || exec.name !== tool.name || result.isError
-    || exec.definition !== tool) return undefined
-  return result.value
+    || exec.parent !== undefined || result.isError) return undefined
+  for (let definition = exec.definition; definition !== undefined; definition = definition.origin) {
+    if (definition === tool) return result.value
+  }
+  return undefined
 }

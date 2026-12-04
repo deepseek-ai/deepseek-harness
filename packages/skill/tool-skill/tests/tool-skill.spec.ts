@@ -1,9 +1,8 @@
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { afterEach, describe, expect, it } from 'vitest'
-import { unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { mkdir, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -15,7 +14,7 @@ import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
 import {
   SESSION_FORMAT_VERSION, type SessionId, type SessionEvent, type UserMessage,
 } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import type { Session } from '@deepseek-ai/dsh-session-store'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
@@ -58,10 +57,19 @@ async function writeSkill(root: string, name: string, description: string, body:
   await writeFile(join(dir, 'SKILL.md'), `---\nname: ${name}\ndescription: ${description}\n---\n\n${body}\n`)
 }
 
-async function setup(home: string, config: toolSkill.Config = {}): Promise<Context> {
+async function setup(
+  home: string, config: toolSkill.Config = {},
+  environment?: (session: Session) => { readonly id: string; readonly cwd: string } | undefined,
+): Promise<Context> {
   const ctx = new Context()
-  provideWorkingDirectoryFixture(ctx, home)
-  await ctx.plugin(PersistedSessionDataService)
+  if (environment === undefined) provideWorkingDirectoryFixture(ctx, home)
+  else {
+    ctx.provide('workingDirectory', {
+      ensure: (agent: Agent) => Promise.resolve(agent.session.header.cwd ?? home),
+      environment,
+    })
+  }
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -73,10 +81,12 @@ async function setup(home: string, config: toolSkill.Config = {}): Promise<Conte
   return ctx
 }
 
-function agentForCwd(cwd: string): Agent {
+async function agentForCwd(ctx: Context, cwd: string): Promise<Agent> {
   const id = brandString<SessionId>(`tool-skill-${cwd}`)
-  const session = Session.create(id, [], {
-    version: SESSION_FORMAT_VERSION, id, createdAt: 0, cwd, isSeeded: false,
+  const session = await createUnpublishedSession(ctx, {
+    id,
+    seed: [],
+    header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, cwd, isSeeded: false },
   })
   return {
     ctx: new Context(),
@@ -172,7 +182,7 @@ function catalogContent(entries: string[]): Message['content'] {
 }
 
 async function composePrefix(ctx: Context, cwd: string, signal = new AbortController().signal): Promise<Message[]> {
-  return await composePrefixForAgent(ctx, agentForCwd(cwd), signal)
+  return await composePrefixForAgent(ctx, await agentForCwd(ctx, cwd), signal)
 }
 
 async function composePrefixForAgent(ctx: Context, agent: Agent, signal = new AbortController().signal): Promise<Message[]> {
@@ -190,7 +200,7 @@ async function composePrefixForAgent(ctx: Context, agent: Agent, signal = new Ab
 }
 
 async function mintAgentScope(ctx: Context, subject: string | Agent): Promise<{ agent: Agent; scope: Scope }> {
-  const agent = typeof subject === 'string' ? agentForCwd(subject) : subject
+  const agent = typeof subject === 'string' ? await agentForCwd(ctx, subject) : subject
   let scope!: Scope
   await ctx.plugin(Object.assign((inner: Context) => { scope = createScope(inner, agent) }, {
     inject: ['tools'],
@@ -202,7 +212,7 @@ describe('dsh-tool-skill', () => {
   it('registers the skill tool schema and removes it on dispose', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
-    await ctx.plugin(PersistedSessionDataService)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -216,6 +226,7 @@ describe('dsh-tool-skill', () => {
     const fiber = await ctx.plugin(toolSkill)
     expect(ctx.tools.getAll().map(tool => tool.name)).toEqual(['skill'])
     expect(await composePrefix(ctx, '/workspace')).toHaveLength(1)
+    expect(ctx.tools.get('skill')?.environment).toBe('independent')
     expect(ctx.tools.get('skill')?.presentCall?.({ name: 'project-skill' })).toEqual({
       card: 'generic',
       title: 'Load skill project-skill',
@@ -228,6 +239,51 @@ describe('dsh-tool-skill', () => {
 
     toolSkill.apply(ctx)
     expect(ctx.tools.getAll().map(tool => tool.name)).toEqual(['skill'])
+  })
+
+  it('looks skills up in the checkout of the selected tool environment for the catalog, loads, and invocations', async () => {
+    const home = await tempDir('tool-environment-lookup')
+    // The interface an Agent carries, which the store's class satisfies.
+    const selected = new Set<Agent['session']>()
+    const ctx = await setup(home, {}, session => selected.has(session) ? { id: 'build', cwd: '/srv/app' } : undefined)
+    const lookups: { cwd?: string | undefined; environment?: string | undefined }[] = []
+    const candidate = (environment: string | undefined) => ({
+      name: 'checkout-skill',
+      description: environment === undefined ? 'Local checkout skill' : `Checkout skill on ${environment}`,
+      invocation: { modelInvocable: true, userInvocable: true },
+      source: 'project-agents',
+      provider: 'checkout-probe',
+      rank: 10,
+      locator: environment ?? 'local',
+    })
+    ctx.skills.registerProvider(() => ({
+      name: 'checkout-probe',
+      async list({ cwd, environment }) {
+        lookups.push({ cwd, environment })
+        return [candidate(environment)]
+      },
+      async get(found, { environment }) {
+        const where = environment ?? 'local'
+        return { ...candidate(environment), content: `Body from ${String(found.locator)} read in ${where}.` }
+      },
+    }))
+    const agent = await agentForCwd(ctx, '/workspace/local')
+    selected.add(agent.session)
+
+    const catalog = JSON.stringify(await composePrefixForAgent(ctx, agent))
+    expect(catalog).toContain('Checkout skill on build')
+    const loaded = await executeToolFixture(ctx, {
+      signal: testToolSignal, callId: brandString<ToolCallId>('checkout-load'), name: 'skill', arguments: { name: 'checkout-skill' }, agent,
+    })
+    expect(JSON.stringify(loaded.content)).toContain('Body from build read in build.')
+    const invoked = await proposeStep(ctx, agent, [createUserMessage({ content: [{ type: 'text', text: '/checkout-skill' }], source: { kind: 'user' } })])
+    if (invoked.kind !== 'enter') throw new Error('expected enter')
+    expect(JSON.stringify(invoked.messages.at(-1)?.content)).toContain('Body from build read in build.')
+    expect(lookups.every(lookup => lookup.cwd === '/srv/app' && lookup.environment === 'build')).toBe(true)
+
+    selected.delete(agent.session)
+    expect(JSON.stringify(await composePrefixForAgent(ctx, agent))).toContain('Local checkout skill')
+    expect(lookups.at(-1)).toEqual({ cwd: '/workspace/local', environment: undefined })
   })
 
   it('forwards the step abort signal to skill discovery', async () => {
@@ -345,7 +401,7 @@ describe('dsh-tool-skill', () => {
     expect(rendered).not.toContain('/secret/path')
     expect(rendered).not.toContain('Secret body')
     expect(rendered).not.toContain('user-only-skill')
-    expect(renderPrompt(await ctx.systemPrompt.assemble({ agent: agentForCwd('/workspace') }))).not.toContain('<available_skills>')
+    expect(renderPrompt(await ctx.systemPrompt.assemble({ agent: await agentForCwd(ctx, '/workspace') }))).not.toContain('<available_skills>')
   })
 
   it('does not inject a catalog when no model-invocable skills are available', async () => {
@@ -359,7 +415,7 @@ describe('dsh-tool-skill', () => {
       content: 'User-only body.',
     })
 
-    const agent = agentForCwd('/workspace')
+    const agent = await agentForCwd(ctx, '/workspace')
     expect(await composePrefixForAgent(ctx, agent)).toEqual([])
     expect(await composePrefixForAgent(ctx, agent)).toEqual([])
   })
@@ -383,7 +439,7 @@ describe('dsh-tool-skill', () => {
       invalidate = control.invalidate
       return provider
     })
-    const session = Session.create(brandString<SessionId>('incomplete-prefix'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('incomplete-prefix') })
     const agent = sessionAgent(session)
     openMessageTurn(session)
 
@@ -411,7 +467,7 @@ describe('dsh-tool-skill', () => {
     const ctx = await setup(home)
     const definition = { name: 'recovering-skill', description: 'Recovering skill', source: 'runtime' as const, content: 'Recovered body.' }
     const unregister = ctx.skills.register(definition)
-    const session = Session.create(brandString<SessionId>('incomplete-empty-update'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('incomplete-empty-update') })
     const agent = sessionAgent(session)
     openMessageTurn(session)
     await composePrefixForAgent(ctx, agent)
@@ -446,7 +502,7 @@ describe('dsh-tool-skill', () => {
   it('records an empty baseline across repeated step observations', async () => {
     const home = await tempDir('tool-empty-step')
     const ctx = await setup(home)
-    const session = Session.create(brandString<SessionId>('empty-step'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('empty-step') })
     const agent = sessionAgent(session)
     openMessageTurn(session)
 
@@ -465,7 +521,7 @@ describe('dsh-tool-skill', () => {
       source: 'runtime',
       content: 'First body.',
     })
-    const session = Session.create(brandString<SessionId>('proposed-catalog'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('proposed-catalog') })
     const agent = sessionAgent(session)
     openMessageTurn(session)
     await fireStep(ctx, agent, 1, 1)
@@ -499,7 +555,7 @@ describe('dsh-tool-skill', () => {
   it('removes a stale proposed catalog before the first empty baseline', async () => {
     const home = await tempDir('tool-proposed-empty-catalog')
     const ctx = await setup(home)
-    const session = Session.create(brandString<SessionId>('proposed-empty-catalog'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('proposed-empty-catalog') })
     const malformed = createUserMessage({
       content: [{ type: 'text', text: 'preserve unreadable claimed context' }],
       source: { kind: 'skill-catalog', form: 'catalog' } as never,
@@ -527,7 +583,7 @@ describe('dsh-tool-skill', () => {
       source: 'runtime',
       content: 'First body.',
     })
-    const session = Session.create(brandString<SessionId>('matching-proposal'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('matching-proposal') })
     const proposed = createUserMessage({
       content: catalogContent(['- `first-skill`: First skill']),
       source: {
@@ -551,7 +607,7 @@ describe('dsh-tool-skill', () => {
       source: 'runtime',
       content: 'First body.',
     })
-    const session = Session.create(brandString<SessionId>('dynamic-catalog'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('dynamic-catalog') })
     const agent = sessionAgent(session)
     openMessageTurn(session)
 
@@ -600,7 +656,7 @@ describe('dsh-tool-skill', () => {
       source: 'runtime',
       content: 'Resumed body.',
     })
-    const session = Session.create(brandString<SessionId>('catalog-resume'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('catalog-resume') })
     const agent = sessionAgent(session)
     openMessageTurn(session)
     session.append('user/message', createUserMessage({
@@ -650,7 +706,7 @@ describe('dsh-tool-skill', () => {
       source: 'runtime',
       content: 'Live body.',
     })
-    const session = Session.create(brandString<SessionId>('catalog-malformed'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('catalog-malformed') })
     const agent = sessionAgent(session)
     openMessageTurn(session)
     for (const source of [
@@ -681,7 +737,7 @@ describe('dsh-tool-skill', () => {
   it('rejects a missing event below the current Session length', async () => {
     const home = await tempDir('tool-catalog-missing-event')
     const ctx = await setup(home)
-    const session = Session.create(brandString<SessionId>('catalog-missing-event'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('catalog-missing-event') })
     const agent = sessionAgent(session)
     openMessageTurn(session)
     Object.defineProperty(session, 'eventAt', { value: () => undefined })
@@ -699,7 +755,7 @@ describe('dsh-tool-skill', () => {
       source: 'runtime',
       content: 'First body.',
     })
-    const session = Session.create(brandString<SessionId>('catalog-compaction'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('catalog-compaction') })
     const agent = sessionAgent(session)
     openMessageTurn(session)
     expect(JSON.stringify(await composePrefixForAgent(ctx, agent))).toContain('first-skill')
@@ -724,7 +780,7 @@ describe('dsh-tool-skill', () => {
     const root = join(home, '.dsh/skills')
     await writeSkill(root, 'body-skill', 'Stable description', 'First body.')
     const ctx = await setup(home)
-    const session = Session.create(brandString<SessionId>('body-refresh'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('body-refresh') })
     const agent = sessionAgent(session)
     openMessageTurn(session)
 
@@ -776,7 +832,7 @@ describe('dsh-tool-skill', () => {
       callId: brandString<ToolCallId>('foreign-load'),
       name: 'skill',
       arguments: { name: 'preset-only-skill' },
-      agent: agentForCwd('/workspace/other'),
+      agent: await agentForCwd(ctx, '/workspace/other'),
     })
     expect(foreign.isError).toBe(true)
     await scope.dispose()
@@ -791,7 +847,7 @@ describe('dsh-tool-skill', () => {
       source: 'runtime',
       content: 'Stable body.',
     })
-    const session = Session.create(brandString<SessionId>('incomplete-catalog'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('incomplete-catalog') })
     const agent = sessionAgent(session)
     openMessageTurn(session)
     expect(JSON.stringify(await composePrefixForAgent(ctx, agent))).toContain('stable-skill')
@@ -838,7 +894,7 @@ describe('dsh-tool-skill', () => {
       async get() { return undefined },
     }))
     ctx.skills.register({ name: 'readable-skill', description: 'Readable', source: 'runtime', content: 'Body.' })
-    const session = Session.create(brandString<SessionId>('partial-initial'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('partial-initial') })
     const agent = sessionAgent(session)
     openMessageTurn(session)
     await composePrefixForAgent(ctx, agent)
@@ -858,7 +914,7 @@ describe('dsh-tool-skill', () => {
     const home = await tempDir('tool-restricted-catalog')
     const ctx = await setup(home)
     ctx.skills.register({ name: 'listed-skill', description: 'Listed', source: 'runtime', content: 'body' })
-    const session = Session.create(brandString<SessionId>('restricted-catalog'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('restricted-catalog') })
     const agent = sessionAgent(session)
     openMessageTurn(session)
     const { scope } = await mintAgentScope(ctx, agent)
@@ -896,7 +952,7 @@ describe('dsh-tool-skill', () => {
     const home = await tempDir('tool-invalid-catalog-cap')
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx, home)
-    await ctx.plugin(PersistedSessionDataService)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -1131,7 +1187,7 @@ describe('user-explicit invocation injection', () => {
     await writePolicySkill(skillsRoot, 'shared-skill', 'Ordinary skill', '', 'Shared instructions.')
     await writePolicySkill(skillsRoot, 'model-only-skill', 'Model only', 'user-invocable: false', 'Model-only instructions.')
     const ctx = await setup(home)
-    return { ctx, agent: agentForCwd(home) }
+    return { ctx, agent: await agentForCwd(ctx, home) }
   }
 
   it('omits excluded names from user invocations and the session catalog', async () => {
@@ -1140,7 +1196,7 @@ describe('user-explicit invocation injection', () => {
     for (const name of ['visible', 'hidden']) {
       ctx.skills.register({ name, description: name, source: 'runtime', content: name })
     }
-    const decision = await proposeStep(ctx, agentForCwd(home), [gesture('/hidden /visible')])
+    const decision = await proposeStep(ctx, await agentForCwd(ctx, home), [gesture('/hidden /visible')])
     if (decision.kind !== 'enter') throw new Error('expected enter')
     expect(decision.messages.flatMap(({ source }) => source.kind === 'skill-invocation' ? [source.name] : [])).toEqual(['visible'])
     expect(decision.messages.flatMap(({ source }) => source.kind === 'skill-catalog' ? source.entries.map(entry => entry.name) : [])).toEqual(['visible'])

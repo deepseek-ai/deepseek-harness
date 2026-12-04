@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/boot/remote-config/README.md
+/:
+  en: c7af16687c5b9a96
+  zh: 95a580e7fd09358e
+/deepseek-ai-dsh-remote-config:
+  en: d0cfee3d79f583aa
+  zh: 2a5dd86a9d85f3b0
+/deepseek-ai-dsh-remote-config/summary:
+  en: 55d645d8dde8167f
+  zh: d468ae6c32667a17
+/deepseek-ai-dsh-remote-config/table-of-contents:
+  en: e6747830a09a09aa
+  zh: 4bbe46cc3f81ce76
+/deepseek-ai-dsh-remote-config/use-this-package:
+  en: f63bbf04d93b0fdc
+  zh: e25184b44254afe2
+/deepseek-ai-dsh-remote-config/use-this-package/reading-and-subscribing:
+  en: 973df8b0edbfe654
+  zh: a385e9380b9e11d8
+/deepseek-ai-dsh-remote-config/understand-the-implementation:
+  en: 9ab9d64288518d76
+  zh: 06d7087907339438
+/deepseek-ai-dsh-remote-config/further-exploration:
+  en: 3b06f7e22013ccbe
+  zh: fd141be770080c16
+/deepseek-ai-dsh-remote-config/model-experience:
+  en: a2f7ebe226bc0e2e
+  zh: f031b6ffacfc93fe
+/deepseek-ai-dsh-remote-config/model-experience/kv-cache-effect:
+  en: fa60e05e57fa5aaf
+  zh: 9b52066118101cb5
+/deepseek-ai-dsh-remote-config/known-limitations-and-deferred-work:
+  en: 28234cead0bf80e5
+  zh: 9ec7e47ec15072a4
+/deepseek-ai-dsh-remote-config/known-limitations-and-deferred-work/dev-note:
+  en: 0a1253c6f7b5e8b9
+  zh: 9f56528562c7c914

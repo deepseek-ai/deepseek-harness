@@ -49,7 +49,7 @@ it('paginates more than one full page by identity across appended arrivals and c
   const records = Array.from({ length: 103 }, (_, index) => receipt(index))
   const test = await setup({ beforeService: (_ctx, facility) => seedTasks(facility, [stored(records)]) })
   const read = vi.spyOn(test.ctx.sessions, 'get')
-  const create = vi.spyOn(test.ctx.sessions, 'create')
+  const prepareSession = vi.spyOn(test.ctx.sessions, 'prepare')
   const changed = vi.fn()
   test.ctx.on('schedule/changed', changed)
   const first = await test.service.history({ id, limit: 100 })
@@ -84,7 +84,7 @@ it('paginates more than one full page by identity across appended arrivals and c
   }])
   expect((await test.service.list({ active: true })).items).toEqual([])
   expect(read).not.toHaveBeenCalled()
-  expect(create).not.toHaveBeenCalled()
+  expect(prepareSession).not.toHaveBeenCalled()
   expect(test.resolve).not.toHaveBeenCalled()
   expect(test.flush).not.toHaveBeenCalled()
   expect(changed).not.toHaveBeenCalled()
@@ -124,7 +124,7 @@ it.each([0, -1, 101, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])('rejects 
 
 it.each(['every', 'daily'] as const)('retains real %s receipts and immutable prompt snapshots across restart and catchup', async (kind) => {
   const first = await setup()
-  const agent = agentFor(first.ctx, sessionId)
+  const agent = await agentFor(first.ctx, sessionId)
   const followup = vi.spyOn(agent, 'followup')
   first.resolve.mockResolvedValue({ agent })
   const record = await first.service.create({ prompt: 'Original prompt', title: 'Original prompt', timing: kind === 'every' ? { kind: 'every', every_seconds: 300 } : { kind: 'daily', daily: { time: '00:05:00', time_zone: 'UTC' } }, target: { kind: 'session', sessionId: sessionId } }, sessionId)
@@ -142,9 +142,9 @@ it.each(['every', 'daily'] as const)('retains real %s receipts and immutable pro
   await table.put(record.id, { ...task, record: nextRecord })
   await first.ctx.fiber.dispose()
   vi.setSystemTime(new Date('2026-09-19T00:06:00.000Z'))
-  let restartedAgent: ReturnType<typeof agentFor> | undefined
+  let restartedAgent: Awaited<ReturnType<typeof agentFor>> | undefined
   const second = await setup({ pool: first.pool, beforeService: async (ctx) => {
-    restartedAgent = agentFor(ctx, sessionId)
+    restartedAgent = await agentFor(ctx, sessionId)
     vi.spyOn(ctx.sessionController, 'resolveAgent').mockResolvedValue({ agent: restartedAgent })
   } })
   await vi.advanceTimersByTimeAsync(0)
@@ -175,7 +175,7 @@ it.each(['every', 'daily'] as const)('retains real %s receipts and immutable pro
 
 it.each(['flush-false', 'flush-reject', 'put'] as const)('publishes no additional history or notification after %s failure', async (failure) => {
   const test = await setup()
-  const agent = agentFor(test.ctx, sessionId)
+  const agent = await agentFor(test.ctx, sessionId)
   const followup = vi.spyOn(agent, 'followup')
   test.resolve.mockResolvedValue({ agent })
   const record = await test.service.create({ prompt: 'Keep first receipt', title: 'Keep first receipt', timing: { kind: 'every', every_seconds: 300 }, target: { kind: 'session', sessionId: sessionId } }, sessionId)
@@ -199,7 +199,7 @@ it.each(['flush-false', 'flush-reject', 'put'] as const)('publishes no additiona
 
 it('deletes an ended task together with its complete history', async () => {
   const test = await setup()
-  const agent = agentFor(test.ctx, sessionId)
+  const agent = await agentFor(test.ctx, sessionId)
   test.resolve.mockResolvedValue({ agent })
   const record = await test.service.create({ prompt: 'Only once', title: 'Only once', timing: { kind: 'after', after_seconds: 1 }, target: { kind: 'session', sessionId: sessionId } }, sessionId)
   await vi.advanceTimersByTimeAsync(1000)
@@ -224,7 +224,7 @@ it('deletes an ended task together with its complete history', async () => {
 
 it('removes the row across restart while the task stops running and leaves both listings', async () => {
   const first = await setup()
-  const agent = agentFor(first.ctx, sessionId)
+  const agent = await agentFor(first.ctx, sessionId)
   const followup = vi.spyOn(agent, 'followup')
   first.resolve.mockResolvedValue({ agent })
   const record = await first.service.create({ prompt: 'Keep records', title: 'Keep records', timing: { kind: 'every', every_seconds: 300 }, target: { kind: 'session', sessionId: sessionId } }, sessionId)
@@ -271,7 +271,7 @@ it('does not infer pruning from earlier unavailability when appending a receipt'
 
 it('publishes confirmed pruning and the configured policy across restart', async () => {
   const first = await setup({ config: { deliveryHistoryDays: 7, deliveryHistoryRecords: 2 } })
-  const agent = agentFor(first.ctx, sessionId)
+  const agent = await agentFor(first.ctx, sessionId)
   first.resolve.mockResolvedValue({ agent })
   const record = await first.service.create({ prompt: 'Retained history', title: 'Retained history', timing: { kind: 'every', every_seconds: 300 }, target: { kind: 'session', sessionId: sessionId } }, sessionId)
   await vi.advanceTimersByTimeAsync(600_000)

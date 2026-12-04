@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Reanudación automática de sesiones",
+    "description": "Tras un reinicio, continúa las sesiones cuyos agentes seguían trabajando cuando se cerró la aplicación. Cada una inicia un turno nuevo, que usa llamadas al modelo, así que cerrar la aplicación no detiene el trabajo. Si la aplicación se cerró poco después de iniciarse, una tarjeta en la esquina superior derecha pregunta primero cuáles continuar.",
+    "detail": "docs/DETAIL.md"
+  }
+}

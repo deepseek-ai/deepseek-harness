@@ -70,7 +70,7 @@ export function attachStructuredRuntime(
    */
   const staged = new Map<ToolExecution, { value: unknown }>()
   /** Successful nested capture waiting for its enclosing transport to commit. */
-  let pending: { parent: ToolExecution['token']; value: unknown } | undefined
+  let pending: { parent: NonNullable<ToolExecution['parent']>['token']; value: unknown } | undefined
   let captured: { value: unknown } | undefined
 
   const schemaEntry: ToolSchema = {
@@ -83,6 +83,7 @@ export function attachStructuredRuntime(
 
   childCtx.tools.register({
     ...schemaEntry,
+    environment: 'independent',
     output: {
       schema: {
         type: 'object',
@@ -138,7 +139,7 @@ export function attachStructuredRuntime(
       } else {
         /* v8 ignore else -- PTC mode serializes sub-dispatches, so the guard blocks every later supported call */
         if (captured === undefined && pending === undefined) {
-          pending = { parent: exec.parent, value: entry.value }
+          pending = { parent: exec.parent.token, value: entry.value }
         }
       }
       return

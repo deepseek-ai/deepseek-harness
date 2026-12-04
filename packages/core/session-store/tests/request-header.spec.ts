@@ -1,9 +1,10 @@
+import { memoryContext } from './context.ts'
+import { fixtureSession } from './fixtures.ts'
 /** Request-header canonicalization and equality, the request-header and request-context state definitions, and their Session reads. */
 
 import { describe, expect, it } from 'vitest'
 import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { EpochHeader, RequestContext, SessionEvent } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import {
   canonicalHeader, headerEquals, requestContextStateDefinition, requestHeaderStateDefinition,
 } from '../src/request-header.ts'
@@ -92,8 +93,9 @@ describe('requestHeaderStateDefinition', () => {
     expect(logged).toEqual({ config: { provider: 'mock', model: 'other' }, adapterDefaults: {}, tools: [] })
   })
 
-  it('folds a log from its init to the latest full snapshot and skips unrelated events', () => {
-    const session = Session.create(brandString<SessionId>('fold'))
+  it('folds a log from its init to the latest full snapshot and skips unrelated events', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('fold')))
     session.append('turn/start', { turn: 1 })
     session.append('request/header', { header: { config: CONFIG, tools: [tool('first')] }, reason: 'initial' })
     session.append('user/message', createUserMessage({
@@ -129,20 +131,23 @@ describe('requestContextStateDefinition', () => {
 })
 
 describe('Session.requestHeader', () => {
-  it('reads undefined from an empty log', () => {
-    expect(Session.create(brandString<SessionId>('no-header')).requestHeader()).toBeUndefined()
+  it('reads undefined from an empty log', async () => {
+    const ctx = await memoryContext()
+    expect((await fixtureSession(ctx, brandString<SessionId>('no-header'))).requestHeader()).toBeUndefined()
   })
 
-  it('reads undefined from a log that holds only request/context events', () => {
-    const session = Session.create(brandString<SessionId>('context-only'))
+  it('reads undefined from a log that holds only request/context events', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('context-only')))
     session.append('turn/start', { turn: 1 })
     session.append('request/context', { provider: 'mock', model: 'm' })
     expect(session.requestHeader()).toBeUndefined()
     expect(session.requestContext()).toEqual({ provider: 'mock', model: 'm' })
   })
 
-  it('returns one deeply frozen header per state and a new one after the next header event', () => {
-    const session = Session.create(brandString<SessionId>('frozen-header'))
+  it('returns one deeply frozen header per state and a new one after the next header event', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('frozen-header')))
     session.append('turn/start', { turn: 1 })
     session.append('request/header', { header: { config: CONFIG, tools: [tool('first')] }, reason: 'initial' })
     const held = session.requestHeader()
@@ -175,30 +180,34 @@ describe('Session.requestContext', () => {
     return events
   }
 
-  it('reads undefined before any record exists', () => {
-    expect(Session.create(brandString<SessionId>('no-capacity')).requestContext()).toBeUndefined()
+  it('reads undefined before any record exists', async () => {
+    const ctx = await memoryContext()
+    expect((await fixtureSession(ctx, brandString<SessionId>('no-capacity'))).requestContext()).toBeUndefined()
   })
 
-  it('reads undefined from a log that holds only request/header events', () => {
-    const session = Session.create(brandString<SessionId>('header-only'))
+  it('reads undefined from a log that holds only request/header events', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('header-only')))
     session.append('turn/start', { turn: 1 })
     session.append('request/header', { header: { config: CONFIG }, reason: 'initial' })
     expect(session.requestContext()).toBeUndefined()
     expect(session.requestHeader()).toEqual({ config: CONFIG })
   })
 
-  it('folds a seeded log on first read, taking the last record', () => {
+  it('folds a seeded log on first read, taking the last record', async () => {
+    const ctx = await memoryContext()
     // The fold watermark starts at 0 with the seed already in the log, so the
     // first read must consume the whole seed rather than skip it.
-    const session = Session.create(brandString<SessionId>('seeded-capacity'), seedWith(
+    const session = (await fixtureSession(ctx, brandString<SessionId>('seeded-capacity'), seedWith(
       CAPACITY,
       { ...CAPACITY, model: 'later', contextWindow: 256_000 },
-    ))
+    )))
     expect(session.requestContext()).toEqual({ provider: 'mock', model: 'later', contextWindow: 256_000 })
   })
 
-  it('advances incrementally across appends and skips unrelated events', () => {
-    const session = Session.create(brandString<SessionId>('incremental-capacity'), seedWith(CAPACITY))
+  it('advances incrementally across appends and skips unrelated events', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('incremental-capacity'), seedWith(CAPACITY)))
     expect(session.requestContext()).toEqual(CAPACITY)
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'unrelated' }], source: { kind: 'user' },
@@ -210,8 +219,9 @@ describe('Session.requestContext', () => {
     expect(session.requestContext()).toEqual({ provider: 'mock', model: 'unknown' })
   })
 
-  it('folds a batch appended between two reads', () => {
-    const session = Session.create(brandString<SessionId>('batched-capacity'), seedWith(CAPACITY))
+  it('folds a batch appended between two reads', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('batched-capacity'), seedWith(CAPACITY)))
     expect(session.requestContext()).toEqual(CAPACITY)
     session.append('request/context', { ...CAPACITY, contextWindow: 200_000 })
     session.append('user/message', createUserMessage({
@@ -221,16 +231,18 @@ describe('Session.requestContext', () => {
     expect(session.requestContext()?.contextWindow).toBe(300_000)
   })
 
-  it('exposes a frozen record so a reader cannot desync later comparisons', () => {
-    const session = Session.create(brandString<SessionId>('frozen-capacity'), seedWith(CAPACITY))
+  it('exposes a frozen record so a reader cannot desync later comparisons', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('frozen-capacity'), seedWith(CAPACITY)))
     const held = session.requestContext()
     if (held === undefined) throw new Error('expected a folded capacity record')
     expect(Object.isFrozen(held)).toBe(true)
     expect(() => { (held as { contextWindow?: number }).contextWindow = 1 }).toThrow()
   })
 
-  it('returns the same record until the next request/context event', () => {
-    const session = Session.create(brandString<SessionId>('stable-capacity'), seedWith(CAPACITY))
+  it('returns the same record until the next request/context event', async () => {
+    const ctx = await memoryContext()
+    const session = (await fixtureSession(ctx, brandString<SessionId>('stable-capacity'), seedWith(CAPACITY)))
     const held = session.requestContext()
     session.append('request/header', { header: { config: CONFIG }, reason: 'initial' })
     expect(session.requestContext()).toBe(held)

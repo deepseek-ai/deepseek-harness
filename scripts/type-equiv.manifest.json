@@ -612,7 +612,7 @@
     },
     {
       "doc": "docs/subsystems/persistence.md",
-      "symbol": "CreateSessionOptions",
+      "symbol": "SessionConstructionOptions",
       "source": "packages/core/session/src/types.ts"
     },
     {
@@ -623,16 +623,6 @@
     {
       "doc": "docs/subsystems/persistence.md",
       "symbol": "SessionSeedEventState",
-      "source": "packages/core/session/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/persistence.md",
-      "symbol": "RestoredSessionOptions",
-      "source": "packages/core/session/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/persistence.md",
-      "symbol": "PrepareSessionOptions",
       "source": "packages/core/session/src/types.ts"
     },
     {
@@ -828,6 +818,11 @@
     },
     {
       "doc": "docs/subsystems/tools.md",
+      "symbol": "ToolEnvironmentMode",
+      "source": "packages/core/tools/src/contracts.ts"
+    },
+    {
+      "doc": "docs/subsystems/tools.md",
       "symbol": "ToolGuidance",
       "source": "packages/core/tools/src/contracts.ts"
     },
@@ -864,6 +859,11 @@
     {
       "doc": "docs/subsystems/tools.md",
       "symbol": "ToolExecutionInput",
+      "source": "packages/core/tools/src/contracts.ts"
+    },
+    {
+      "doc": "docs/subsystems/tools.md",
+      "symbol": "ToolCallParent",
       "source": "packages/core/tools/src/contracts.ts"
     },
     {
@@ -2255,11 +2255,6 @@
     },
     {
       "doc": "docs/subsystems/feedback.md",
-      "symbol": "MessageFeedbackListRequest",
-      "source": "packages/feedback/message-feedback/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/feedback.md",
       "symbol": "MessageFeedbackListValue",
       "source": "packages/feedback/message-feedback/src/types.ts"
     },
@@ -2276,11 +2271,6 @@
     {
       "doc": "docs/subsystems/feedback.md",
       "symbol": "MessageFeedbackDeleteValue",
-      "source": "packages/feedback/message-feedback/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/feedback.md",
-      "symbol": "MessageFeedbackSessionNotFound",
       "source": "packages/feedback/message-feedback/src/types.ts"
     },
     {

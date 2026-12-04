@@ -1,10 +1,11 @@
 /** Session creation identity and consumer teardown across persistence instances. @module */
+import { prepareStoredSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { SESSION_FORMAT_VERSION, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { SessionHeader, SessionEvent } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, SESSION_FORMAT_VERSION, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import type { Session, SessionHeader, SessionEvent } from '@deepseek-ai/dsh-session'
 import { SessionAlreadyExistsError, SessionAlreadyOwnedError } from '@deepseek-ai/dsh-session-persistence'
 import { SessionWriteLease } from '../src/lease.ts'
 import { generationLogPath, toHeaderLine } from '../../session-persistence-jsonl/src/format.ts'
@@ -91,7 +92,21 @@ it.each(['provider', 'root', 'consumer-first'] as const)('preserves the final ev
   const consumer = await ctx.plugin({ name: 'final-writer', inject: ['sessionPersistence', 'sessions'],
     async apply(consumerCtx: Context) {
       const sessions = consumerCtx.sessions
-      const live = sessions.prepare(SessionId('final'))
+      // `final`'s data stays in the testkit Memory provider; the SQLite write handle below is created by this test alone.
+      await consumerCtx.plugin(MemorySessionDataService)
+      const provider = consumerCtx.get('sessionData')
+      if (provider === undefined) throw new Error('the testkit Memory provider is not mounted on the consumer')
+      const data = await provider.create(buildSessionHeader(SessionId('final')))
+      let live: Session
+      try {
+        live = prepareStoredSession(consumerCtx, data, { mode: 'create' })
+        await data.flush()
+      } catch (error: unknown) {
+        await data.close().catch((_closeError: unknown) => {
+          // The preparation or flush failure stays primary when releasing the unreleased data also fails.
+        })
+        throw error
+      }
       // Own the Session and final dependency use in one ordered effect, as the Agent factory does.
       consumerCtx.effect(function* () {
         yield sessions.enter(live)

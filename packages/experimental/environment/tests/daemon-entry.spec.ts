@@ -5,7 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ENVIRONMENT_PROTOCOL_VERSION, RpcPeer } from '../src/protocol.ts'
+import { daemonLaunchArgv } from '@deepseek-ai/dsh-environment-local/src/launch.ts'
+import { RpcPeer } from '../src/protocol.ts'
+import { authRequest } from './fixtures/auth.ts'
 import { shipped } from './fixtures/definitions.ts'
 import { exists } from './fixtures/processes.ts'
 
@@ -18,14 +20,16 @@ afterEach(async () => {
 })
 
 async function started(args = ['serve', '--stdio']): Promise<{ child: ChildProcess; peer: RpcPeer; exited: Promise<[number | null, NodeJS.Signals | null]> }> {
-  const child = spawn(process.execPath, [entry, ...args], { stdio: ['pipe', 'pipe', 'pipe'] })
+  // The daemon entry is TypeScript source here, so its launch carries the tsx hook that maps workspace imports to `src/`.
+  const [program, ...launch] = daemonLaunchArgv(process.execPath, entry)
+  const child = spawn(program as string, [...launch, ...args], { stdio: ['pipe', 'pipe', 'pipe'] })
   const exited = once(child, 'exit') as Promise<[number | null, NodeJS.Signals | null]>
   cleanups.push(async () => {
     if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL')
     await exited
   })
   const peer = new RpcPeer(child.stdout, child.stdin, limits)
-  await peer.request('auth', { protocol: ENVIRONMENT_PROTOCOL_VERSION, mechanisms: ['transport'], limits: { ...limits, killGraceMs: 100 } })
+  await peer.request('auth', authRequest({ ...limits, killGraceMs: 100 }))
   return { child, peer, exited }
 }
 
@@ -40,6 +44,17 @@ describe('provider-owned stdio execution process', () => {
     const second = await started()
     expect(second.child.pid).not.toBe(first.child.pid)
     await expect(second.peer.request('run', request)).resolves.toBe('ready')
+  })
+
+  it('gives runs an absolute --ripgrep executable and refuses a relative one', async () => {
+    const { peer } = await started(['serve', '--stdio', '--ripgrep', '/opt/dsh/rg'])
+    await expect(peer.request('run', { run: 1, ...shipped('(_args, env) => env.ripgrep'), args: null })).resolves.toBe('/opt/dsh/rg')
+    const [program, ...launch] = daemonLaunchArgv(process.execPath, entry)
+    const refused = spawn(program as string, [...launch, 'serve', '--stdio', '--ripgrep', 'rg'], { stdio: ['ignore', 'ignore', 'pipe'] })
+    let stderr = ''
+    refused.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk })
+    expect((await once(refused, 'close'))[0]).toBe(1)
+    expect(stderr).toBe('execution environment daemon: requires an absolute --ripgrep path\n')
   })
 
   it('discards worker output, which would otherwise corrupt the protocol on standard output', async () => {

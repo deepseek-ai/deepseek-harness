@@ -1,8 +1,9 @@
 /** Synthetic current-generation history whose turns are mostly Tool calls. */
+import type { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createAssistantMessage, createSystemMessage, createToolResultMessage, createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import { type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
 import type {} from '@deepseek-ai/dsh-session-title'
 
 /** Closed turns in the workload. */
@@ -28,10 +29,11 @@ function toolCall(turn: number, step: number, index: number): { name: string; ar
 
 /**
  * Create turns of four Tool steps with four calls each, then a text answer, without reading user data.
+ * @param ctx - benchmark Context with its own Memory provider mounted.
  * @returns Current Session JSONL accepted by the shared Web seeder.
  */
-export function syntheticHistory(): string {
-  const session = Session.create(brandString<SessionId>(SESSION_ID))
+export async function syntheticHistory(ctx: Context): Promise<string> {
+  const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>(SESSION_ID) })
   for (let turn = 1; turn <= HISTORY_TURNS; turn++) {
     session.append('turn/start', { turn })
     session.append('step/start', { turn, step: 1 })

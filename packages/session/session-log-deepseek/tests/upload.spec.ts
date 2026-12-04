@@ -5,12 +5,13 @@ import {
   type SessionId,
   SessionLogOffset,
   SessionSeq,
-  type CreateSessionOptions,
   type SessionEvent,
   type SessionHeader,
 } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, createUnpublishedSession, MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { LiveSessionOptions } from '@deepseek-ai/dsh-agent-loop-testkit'
+import SessionStore, { type Session } from '@deepseek-ai/dsh-session-store'
 import { createSessionFormatCatalogWithChildren } from '@deepseek-ai/dsh-session-format-catalog'
 import DeepSeekLlmApiExtensionRegistry from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
 import { createDeveloperMessage, createAssistantMessage, createSystemMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -32,7 +33,7 @@ afterEach(async () => {
 async function harness(
   id: string,
   seed?: readonly SessionEvent[],
-  creation?: Omit<CreateSessionOptions, 'seed'>,
+  creation?: Omit<LiveSessionOptions, 'id' | 'seed'>,
 ): Promise<{
   ctx: Context
   session: SessionInterface
@@ -41,13 +42,14 @@ async function harness(
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
   const upload = ctx.plugin(SessionLogDeepSeek, { enabled: true })
   await upload
   const options = seed === undefined
     ? undefined
     : { seed, ...creation }
-  const session = ctx.sessions.create(brandString<SessionId>(id), options)
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>(id), ...options })
   return { ctx, session, disposeUpload: () => upload.dispose() }
 }
 
@@ -211,9 +213,10 @@ describe('incremental DeepSeek session-log upload', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(DeepSeekLlmApiExtensionRegistry)
     await ctx.plugin(SessionLogDeepSeek, { enabled: false })
-    const session = ctx.sessions.create(brandString<SessionId>('explicit-off'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('explicit-off') })
     session.append('turn/start', { turn: 1 })
 
     const prepared = await ctx.deepseekLlmApiExtensions.prepare({
@@ -294,9 +297,11 @@ describe('incremental DeepSeek session-log upload', () => {
       data: { sessionId: id, throughSeq: 0, sessionFormatVersion: 3 },
     })
     const artifact = reader.finish()
-    const session = Session.fromRestore(id, artifact.events as SessionEvent[],
-      artifact.header as unknown as SessionHeader, SessionLogOffset(artifact.inheritedEventCount), 'detached')
     const { ctx } = await harness('delivery-migration-owner')
+    const session = replaySessionFixture(ctx, {
+      id, events: artifact.events as SessionEvent[], header: artifact.header as unknown as SessionHeader,
+      inheritedEventCount: SessionLogOffset(artifact.inheritedEventCount), eventState: 'detached',
+    })
     ctx.effect(() => ctx.sessions.enter(session))
     ctx.sessions.announce(session)
 
@@ -375,8 +380,11 @@ describe('incremental DeepSeek session-log upload', () => {
     expect(reads).toBe(2)
   })
 
-  it('rejects a missing event below the captured Session length', () => {
-    const session = Session.create(brandString<SessionId>('missing-event'))
+  it('rejects a missing event below the captured Session length', async () => {
+    const fixtureCtx = new Context()
+    contexts.push(fixtureCtx)
+    await fixtureCtx.plugin(MemorySessionDataService)
+    const session = await createUnpublishedSession(fixtureCtx, { id: brandString<SessionId>('missing-event') })
     session.append('turn/start', { turn: 1 })
     vi.spyOn(session, 'eventAt').mockReturnValue(undefined)
 
@@ -697,7 +705,10 @@ describe('incremental DeepSeek session-log upload', () => {
         sessionFormatVersion: SESSION_FORMAT_VERSION,
       },
     }] as unknown as SessionEvent[]
-    const session = Session.create(brandString<SessionId>('malformed'), malformed)
+    const fixtureCtx = new Context()
+    contexts.push(fixtureCtx)
+    await fixtureCtx.plugin(MemorySessionDataService)
+    const session = await createUnpublishedSession(fixtureCtx, { id: brandString<SessionId>('malformed'), seed: malformed })
     expect(() => SessionLogDeepSeek.acceptedThrough(session)).toThrow(/malformed acceptance watermark/)
   })
 

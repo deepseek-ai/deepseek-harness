@@ -7,9 +7,9 @@ const exec = promisify(execFile)
 /** GitHub account syntax shared by policy and commit-author validation. */
 export const LOGIN = /^[A-Za-z0-9-]+(?:\[bot\])?$/u
 const SHA = /^[0-9a-f]{40}$/u
-// Write-scoped credentials both publishers remove from their own environment after reading them;
-// CREDENTIAL_VARIABLES also keeps them out of child environments.
-const WRITE_CREDENTIAL_VARIABLES = ['APPROVAL_TOKEN', 'COMMENT_TOKEN', 'DECISION_TOKEN', 'LEGACY_WRITE_TOKEN']
+// Strip current and retired write-token names from the CLI and child environments.
+// A runner may still supply a retired name; neither CLI uses it to authenticate.
+const WRITE_CREDENTIAL_VARIABLES = ['APPROVAL_TOKEN', 'COMMENT_TOKEN', 'DELEGATION_TOKEN', 'DECISION_TOKEN', 'LEGACY_WRITE_TOKEN']
 // Credentials that must not reach child environments. The git fetch receives the read token
 // separately in its scoped http extraheader, never as a credential variable.
 const CREDENTIAL_VARIABLES = [

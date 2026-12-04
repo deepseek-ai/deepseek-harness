@@ -90,7 +90,9 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
 }))
 
 const config = {
-  permissionPollIntervalMs: 1000, recentActivityWindowMs: 60_000, blockSystemInput: false, requireSystemInputApproval: true,
+  permissionPollIntervalMs: 1000, recentActivityWindowMs: 60_000,
+  inputGap: NativeProvider.Config({}).inputGap,
+  blockSystemInput: false, requireSystemInputApproval: true,
   agentPreset: false,
   standaloneRunCode: CuaConfig({}).standaloneRunCode,
   helperPath: resolve('fixture-helper'), sourceSigning: 'ad-hoc', buildTimeoutMs: 300_000, timeoutMs: 10_000, connectTimeoutMs: 5000, screenshotTimeoutMs: 5000, axTimeoutMs: 3000, maxRequestBytes: 1024, maxResponseBytes: 4096, maxClipboardBytes: 8192, pasteReadTimeoutMs: 1000, maxAppMatches: 20,
@@ -105,6 +107,27 @@ it('keeps the activity lookback macOS-owned and validates integer milliseconds',
   expect(CuaConfig({})).not.toHaveProperty('recentActivityWindowMs')
   for (const recentActivityWindowMs of [0, -1, 0.5, 2 ** 31]) {
     expect(() => NativeProvider.Config({ recentActivityWindowMs })).toThrow()
+  }
+})
+
+it('resolves input gap overrides independently for each macOS action', () => {
+  const defaults = {
+    show: { quietForMs: 500, maxWaitMs: 2000, events: 'keyboard' },
+    activate: { quietForMs: 1000, maxWaitMs: 4000, events: 'keyboard' },
+    useSystemInput: { quietForMs: 500, maxWaitMs: 1000, events: 'all' },
+  }
+  expect(NativeProvider.Config({}).inputGap).toEqual(defaults)
+  for (const action of ['show', 'activate', 'useSystemInput'] as const) {
+    for (const override of [{ quietForMs: 123 }, { maxWaitMs: 321 }, { events: action === 'useSystemInput' ? 'keyboard' : 'all' }]) {
+      expect(NativeProvider.Config({ inputGap: { [action]: override } }).inputGap)
+        .toEqual({ ...defaults, [action]: { ...defaults[action], ...override } })
+    }
+    for (const key of ['quietForMs', 'maxWaitMs']) {
+      for (const invalid of [0, -1, 0.5, 2 ** 31]) {
+        expect(() => NativeProvider.Config({ inputGap: { [action]: { [key]: invalid } } })).toThrow()
+      }
+    }
+    expect(() => NativeProvider.Config({ inputGap: { [action]: { events: 'mouse' } } })).toThrow()
   }
 })
 
@@ -282,6 +305,35 @@ it('delivers window activity at the next accepted step and clears it at turn end
   native.request.mockClear()
   expect(await step()).toMatchObject({ messages: [] })
   expect(native.request).not.toHaveBeenCalled()
+})
+
+it.each([
+  { method: 'activate', caught: false }, { method: 'activate', caught: true }, { method: 'pressKey', caught: false },
+])('reports a busy input refusal only through PTC ($method, caught: $caught)', async ({ method, caught }) => {
+  const f = await setup(undefined, PTC_MODES[0], { requireSystemInputApproval: false })
+  await selectApplication(f)
+  const message = method === 'activate' ? 'Recent keyboard activity on this Mac. activate was not performed.'
+    : 'Recent user input on this Mac. pressKey was not performed.'
+  const sent: string[] = []
+  native.request.mockImplementation(async (op) => {
+    sent.push(op)
+    if (op === method) throw new NativeError('USER_ACTIVE', message)
+    return { dispatched: true }
+  })
+  const show = "await tools.cua({ method: 'show', params: { appHandle: 'app-one' } });"
+  const params = { appHandle: 'app-one', ...method === 'pressKey' && { key: 'w', useSystemInput: true } }
+  const operation = `await tools.cua(${JSON.stringify({ method, params })});`
+  const handleRefusal = `try { ${operation} } catch (e) { if (!e.message.includes(${JSON.stringify(message)})) throw e }`
+  const program = show + (caught ? handleRefusal : operation) + show
+  const result = await executeProgram(f, 'run_code', program, 'Show a window, activate it and show it again')
+  expect(result.isError).toBe(!caught)
+  if (result.isError) expect(result.error.message).toContain(message)
+  expect(sent).toEqual(caught ? ['show', method, 'show'] : ['show', method])
+  const step = await f.ctx.waterfall('agent/pre-step', {
+    agent: f.handle.agent, messages: [], turn: 1, step: 2, modelSelection: { provider: 'test', model: 'test' },
+    signal: new AbortController().signal,
+  }, async () => ({ kind: 'enter' as const, messages: [] }))
+  expect(step).toMatchObject({ messages: [] })
 })
 
 it('accepts directional input on the Agent connection outside a turn', async () => {
@@ -1281,7 +1333,7 @@ it('routes permission actions through the macOS provider with the Client languag
   await f.ctx.cuaAccess.requestPermission('accessibility', 'zh')
   expect(native.request).toHaveBeenLastCalledWith('requestPermission', {
     permission: 'accessibility', pollIntervalMs: 1000,
-    instruction: '将 {application} 拖入上方列表以允许辅助功能', backLabel: '返回', finderLabel: '在 Finder 中显示',
+    instruction: '将 {application} 拖入系统设置中的列表以允许辅助功能', backLabel: '返回', finderLabel: '在 Finder 中显示',
     unavailableMessage: '找不到此应用。请重新启用“自动电脑操作”插件后重试',
     settingsMessage: '请手动打开系统设置 > 隐私与安全性 > 辅助功能',
   }, expect.any(AbortSignal))
@@ -1509,7 +1561,7 @@ it.each([true, false])('uses the declared systemInput capability for a non-macOS
   await f.ctx.plugin({ name: 'fixture-window-provider', inject: NativeProvider.inject, apply(ctx: Context) {
     installCua(ctx, CuaConfig(config), {
       helperPath: config.helperPath,
-      createChannel: (owner, nativeConfig) => native.connect(owner, nativeConfig, config.recentActivityWindowMs),
+      createChannel: (owner, nativeConfig) => native.connect(owner, nativeConfig, config),
       getGuidance: () => COMMON_GUIDANCE.replace(PLATFORM_INPUT_NOTES, ''),
       permissionParameters: () => ({}),
       capabilities: { platform: 'fixture', methods: ['getApp', 'getCapabilities', 'mouseMove'], systemInput,

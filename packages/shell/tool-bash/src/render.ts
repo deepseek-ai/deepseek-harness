@@ -11,7 +11,8 @@ import { escalationHintMarker, sandboxDenialMarker } from '@deepseek-ai/dsh-sand
 /** Append the truncation notice (with the full-output spill path) to a stream's text. */
 function streamText(output: CollectedOutput): string {
   if (!output.truncated) return output.text
-  return `${output.text}\n[output truncated; full output: ${output.spillPath ?? '(unavailable)'}]`
+  const notice = `[output truncated; full output: ${output.spillPath ?? '(unavailable)'}]`
+  return output.text.length === 0 ? notice : `${output.text}\n${notice}`
 }
 
 /**

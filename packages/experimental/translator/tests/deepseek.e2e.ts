@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import Translator from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const enabled = process.env.DSH_TRANSLATION_DEEPSEEK_LIVE === '1' && (process.env.DEEPSEEK_API_KEY?.length ?? 0) > 0
 
@@ -52,7 +53,8 @@ it.skipIf(!enabled)('translates a small independent billed query with exact Flas
       host.loader.internal = source
     })
     close = async () => { await ctx.fiber.dispose() }
-    const session = ctx.sessions.create(brandString<SessionId>('paid-live-translation'), { meta: { cwd: root } })
+    await ctx.plugin(MemorySessionDataService)
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('paid-live-translation'), meta: { cwd: root } })
     await using _writer = await ctx.sessionPersistence.create(session.header)
     expect(await ctx.translator.availableProviders()).toContain('deepseek-official')
     const result = await ctx.translator.translate(ctx.translator.resolve({ provider: 'deepseek-official', text: 'Hello world.',

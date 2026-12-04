@@ -18,7 +18,7 @@ Required performance gates live under top-level `benchmarks/`, grouped by measur
 
 The Session benchmarks synthesize a released-v0 input from fixed parameters: 200 turns with 500 text deltas and 125 reasoning deltas per turn, for 127,400 logical events. The input uses Zstandard with fixed logical-row grouping and frame partitioning, so every run processes the same events, bytes, and frame distribution. Each synthetic turn starts its step before appending user surface input, allowing the V2-to-V3 migration to reserve a protected system head without reordering history. The fixture constructs released-v0 physical rows directly instead of depending on a current-runtime historical encoder; compression and every measured read or migration entry point still use production code. Setup writes the input into a private temporary directory for each sample before timing starts; benchmarks never use recorded Sessions.
 
-Every Session endpoint runs at two user-lifecycle points. `first-open` starts with only the released V0 generation and includes migration; read-only consumers do not publish a successor, while writable Agent resume does. Setup produces `post-upgrade-reopen` once through that same production migration outside measurement, then copies both the unchanged V0 predecessor and published current-generation successor into each sample root. Reopen samples use a fresh process, so they measure an upgraded user's later disk open without migration or process-local caches.
+Every Session endpoint runs at two user-lifecycle points. `first-open` starts with only the released V0 generation and includes migration; read-only consumers such as first history do not publish a successor, while the writable phase-profile open and Agent resume do. Setup produces `post-upgrade-reopen` once through that same production migration outside measurement, then copies both the unchanged V0 predecessor and published current-generation successor into each sample root. Reopen samples use a fresh process, so they measure an upgraded user's later disk open without migration or process-local caches.
 
 A separate retry-heavy workload covers released V4 relationship validation, whose cost follows `llm/retry` and `llm/retry-started` events rather than streamed deltas. Its fixture writes a current-generation Zstandard Session directly: 20 turns, each with one step whose request fails 500 times before its reply succeeds. Each failed attempt appends `assistant/attempt` and `llm/retry` in one write batch and `llm/retry-started` in the next, and each write batch is one frame, giving 30,123 events, 20,000 retry events, and 20,041 frames. Only fresh-process first history measures it, because every endpoint performs the same validated read. It runs five normal-heap samples and no constrained-heap run, because its retained heap is smaller than that of the 127,400-event workload, which the 128 MB checks already cover.
 
@@ -28,13 +28,13 @@ The lane contains four independent Session-opening benchmarks and retains the Cl
 
 | Benchmark | Measured path | Timing metrics |
 |---|---|---|
-| Phase profile | Executes the real persistence open, handle read, Session restore, and projection for both first open and post-upgrade reopen | `openMs`, `readMs`, `sessionRestoreMs`, and `projectionMs` each have a fixed budget; read-only migration belongs to first-open `openMs`; successor encoding, verification, and publication belong to writable Agent resume |
+| Phase profile | Executes the real Session data open, Session restore, and projection for both first open and post-upgrade reopen | `openMs`, `sessionRestoreMs`, and `projectionMs` each have a fixed budget; first-open `openMs` includes the write handle, stored read and validation, and successor generation encoding, verification, and publication; restore and projection run while the write handle remains open; `snapshotEvents()` materialization is outside every phase budget |
 | First history | Reads each access kind through the Host Session history controller until it produces the first paginated snapshot | Separate first-open and reopen end-to-end budgets; each includes source stat, reading, restoration, projection, pagination, and snapshot construction, while first open additionally includes migration; both exclude Gateway network transport, Client fold, and browser paint |
 | Agent resume | Calls `ctx.agents.resume()` for each access kind until Agent creation, setup, publication, and loop startup finish | Separate first-open and reopen end-to-end budgets; neither path runs after first-history or reuses that benchmark's cache |
 | Retry-heavy first history | Reads the retry-heavy current-generation Session through the same Host history controller until its first paginated snapshot | One end-to-end budget with the reopen first-history inclusions and exclusions |
 | Client fold | Folds small and large v2 history windows through the real `ConversationNodeAssembler` and every Chat Definition | The large window's absolute time and scaling relative to the small window each have a fixed budget |
 
-The phase profile invokes each layer's production entry point explicitly and does not copy any decode, migration, restore, or projection algorithm. First-history and Agent-resume each run their real higher-level entry point against fresh first-open and reopen roots, so component measurements do not stand in for end-to-end results and one scenario cannot warm another's process or Session cache. The sum of the four phases is diagnostic only; an outer clock independently measures each end-to-end result.
+The phase profile invokes each layer's production entry point explicitly and does not copy any decode, migration, restore, or projection algorithm. First-history and Agent-resume each run their real higher-level entry point against fresh first-open and reopen roots, so component measurements do not stand in for end-to-end results and one scenario cannot warm another's process or Session cache. The sum of the three phases is diagnostic only; an outer clock independently measures each end-to-end result.
 
 Normal-heap mode performs a fixed pair of explicit garbage collections after Host initialization and before the cold Session is touched, then records starting memory. It stops operation timing before performing the same garbage-collection sequence while the scenario's intended long-lived objects remain explicitly reachable, then records ending memory. The Agent-resume endpoint retains the Agent, Session, complete events, and normal service caches; its `heapUsed` delta is the primary resident-Session memory budget. Every scenario also reports `external`, `arrayBuffers`, post-GC RSS, and `process.resourceUsage().maxRSS`; the 128 MB mode prevents transient allocation peaks from being hidden by endpoint collection. Explicit garbage-collection time is excluded from operation timing.
 
@@ -48,7 +48,7 @@ The comparison is orthogonal by user lifecycle, not by artifact representation. 
 
 Five-sample medians on the same Node 24 reference machine establish the positive and negative controls:
 
-| Access kind | Implementation | Four-phase total | First history | Agent resume | Agent retained heap | 128 MB old space |
+| Access kind | Implementation | Phase total | First history | Agent resume | Agent retained heap | 128 MB old space |
 |---|---|---:|---:|---:|---:|---|
 | First open | Pre-stack reference | 249.0 ms | 253.8 ms | 100.7 ms | 26.1 MB | Completes |
 | First open | Repeated-snapshot regression | 4,197.5 ms | 4,284.8 ms | 4,197.9 ms | 4.4 MB | Exhausts heap |
@@ -69,7 +69,6 @@ The calibrated source budgets are:
 |---|---:|---:|
 | First-open `open` | 220 ms | 550 ms |
 | Current-generation `open` | 12 ms (historical reference; CI expectation: 50 ms) | 63 ms |
-| Complete read | 8 ms | 20 ms |
 | Session restore | 24 ms | 60 ms |
 | Projection | 14 ms | 35 ms |
 | First-open first history | 220 ms | 550 ms |
@@ -118,9 +117,9 @@ Run 1 had the lower load; against the 250 ms budget, its original median fails a
 
 **Measure only first open from V0.** Rejected because migration is a one-time upgrade cost and cannot protect later opens of the settled current generation from regressions. The two access kinds need separate measurements and budgets.
 
-**Measure only the four component phases.** Rejected because component measurements locate cost but omit source stat, orchestration, pagination, and snapshot construction, and cannot prove that the complete first-history path remains usable and fast enough.
+**Measure only the component phases.** Rejected because component measurements locate cost but omit source stat, orchestration, pagination, and snapshot construction, and cannot prove that the complete first-history path remains usable and fast enough.
 
-**Measure only first-history or Agent-resume total time.** Rejected because an end-to-end number protects the result but cannot identify whether storage, reading, Session restoration, or projection regressed; four phase budgets retain actionable attribution.
+**Measure only first-history or Agent-resume total time.** Rejected because an end-to-end number protects the result but cannot identify whether storage, reading, Session restoration, or projection regressed; phase budgets retain actionable attribution.
 
 **Add fine-grained timing instrumentation inside production implementations.** Rejected because those probes would expand production APIs and couple the benchmark to implementation details. Tests use existing service and object boundaries; costs that those boundaries cannot attribute remain part of the end-to-end result.
 

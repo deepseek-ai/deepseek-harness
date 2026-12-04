@@ -24,8 +24,8 @@
   en: ca0cfe83eca367c0
   zh: 9d3a6d61952f180e
 /deepseek-ai-dsh-fs-local/use-this-package/what-you-can-do:
-  en: 0f05ec25037a6d39
-  zh: d67d80a04c148f3b
+  en: f3398566845f5298
+  zh: 324d66f5edfb226c
 /deepseek-ai-dsh-fs-local/understand-the-implementation:
   en: 6ffc93e09381bd3d
   zh: 57c3192c26a080ef
@@ -33,8 +33,8 @@
   en: 197876fc5f05cdc3
   zh: a6e7a9eb921d394b
 /deepseek-ai-dsh-fs-local/understand-the-implementation/source-map:
-  en: e69aa171af80b6b4
-  zh: 5ebf652092c70aad
+  en: 34b9c35e129bc770
+  zh: a60a756d7a8d5216
 /deepseek-ai-dsh-fs-local/understand-the-implementation/write-path:
   en: eefa5c3b69af4614
   zh: d5ac6b2e14efe268
@@ -42,11 +42,11 @@
   en: 1e130ab16c931821
   zh: b3690b8e13292027
 /deepseek-ai-dsh-fs-local/understand-the-implementation/ownership-and-invariants:
-  en: f094e3ea30517cb4
-  zh: b213bb41b7a0201d
+  en: 99e0b6ada58373db
+  zh: bb6ba6b291fe5a85
 /deepseek-ai-dsh-fs-local/further-exploration:
-  en: 876ca2a87a361f41
-  zh: d2855979b1d2bda9
+  en: 89d1d9498b6dc3cd
+  zh: 77aabc97746cd66c
 /deepseek-ai-dsh-fs-local/model-experience:
   en: 72536bc0452cccaa
   zh: 298f94b78e8364f4

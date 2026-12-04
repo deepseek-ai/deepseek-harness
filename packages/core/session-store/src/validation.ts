@@ -51,9 +51,9 @@ export function replaySurfaceEvents(
  * in event order. Because the stages do not interleave, a log with several
  * invalid points can report a different first error than an interleaved
  * per-event check.
- * Without `eventState` the checks match `Session.create`: events and header are
- * copied before validation. With it they match `Session.fromRestore`, which
- * validates and deeply freezes `header` in place and leaves events uncopied.
+ * Without `eventState` the checks use the borrowed seed mode: events and header
+ * are copied before validation. With it they validate and deeply freeze
+ * `header` in place and leave events uncopied.
  * Embedded Assistant streams are not replayed.
  * @param header - header whose `id` is the Session identity.
  * @param events - seed events; omitted means no seed.

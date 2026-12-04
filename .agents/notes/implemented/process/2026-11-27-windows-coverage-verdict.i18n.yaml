@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-11-27-windows-coverage-verdict.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-11-27-windows-coverage-verdict.md
+/agent-note-require-coverage-through-the-windows-verdict:
+  en: 155393fe4f1fd1c8
+  zh: 0b5a2d1cc654da86
+/agent-note-require-coverage-through-the-windows-verdict/problem:
+  en: f43b1ce64218b4cd
+  zh: d3457f623dfb675f
+/agent-note-require-coverage-through-the-windows-verdict/decision:
+  en: c0f1646debd8177a
+  zh: cff727f313753750
+/agent-note-require-coverage-through-the-windows-verdict/alternatives-considered:
+  en: 722067c7a34c718c
+  zh: 24379513469d8888
+/agent-note-require-coverage-through-the-windows-verdict/consequences:
+  en: ee2af08869430f56
+  zh: acb39ffdc3711709

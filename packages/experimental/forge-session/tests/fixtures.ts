@@ -7,13 +7,14 @@ import type {
 import { createAssistantMessage, createToolResultMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
-import type { Session } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { GH_COMMANDS } from '@deepseek-ai/dsh-experimental-forge-github/src/commands.ts'
 import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import ForgeSessionService from '../src/index.ts'
 import type { Config, ForgeCommandRule } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /**
  * A rule with reference commands only, no JSON URL members, and no options: `tea pulls checkout <url>` names the pull
@@ -185,7 +186,7 @@ export async function bench(config: Config = {}, rules: readonly ForgeCommandRul
   })
   await registered
   await settled()
-  return { ctx, provider, session: ctx.sessions.create(), service, rules: registered }
+  return { ctx, provider, session: await createLiveSession(ctx, { id: brandString<SessionId>('forge-bench-live') }), service, rules: registered }
 }
 
 /** One shell call and the text its result carries. */

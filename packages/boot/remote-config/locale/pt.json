@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Configuração remota",
+    "description": "Obter a configuração periodicamente e fornecer valores em cache a outros plugins."
+  }
+}

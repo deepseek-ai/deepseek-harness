@@ -1,12 +1,12 @@
+import { prepareStoredSession, createLiveSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
-import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { SESSION_FORMAT_VERSION, SessionSeq, type SessionId } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, SESSION_FORMAT_VERSION, SessionSeq, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface, SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -49,6 +49,15 @@ afterEach(async () => {
   await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
 })
 
+/** Publish through this test's own Memory provider; the bench's persistence double only lists and inspects stored records. */
+async function liveSession(
+  ctx: Context, options: { readonly id: SessionId; readonly meta?: { readonly createdAt?: number; readonly cwd?: string } },
+): Promise<SessionInterface> {
+  const fixtures = ctx.isolate('sessionData')
+  await fixtures.plugin(MemorySessionDataService)
+  return createLiveSession(fixtures, options)
+}
+
 async function bench() {
   const ctx = new Context()
   contexts.push(ctx)
@@ -76,7 +85,7 @@ describe('SessionController subagent catalog', () => {
     const stream = controller.control(signal.signal)[Symbol.asyncIterator]()
     try {
       await stream.next()
-      const parent = ctx.sessions.create(PARENT, { meta: { createdAt: 7, cwd: '/workspace' } })
+      const parent = await liveSession(ctx, { id: PARENT, meta: { createdAt: 7, cwd: '/workspace' } })
       parent.append('subagent/catalog', {
         version: 0, childId: CHILD, childCreatedAt: 8, mode: 'continuable', label: 'worker',
       })
@@ -142,7 +151,7 @@ describe('SessionController subagent catalog', () => {
 
   it('serves a live parent from its maintained registry state without folding its log', async () => {
     const { ctx, controller } = await bench()
-    const parent = ctx.sessions.create(PARENT, { meta: { createdAt: 7, cwd: '/workspace' } })
+    const parent = await liveSession(ctx, { id: PARENT, meta: { createdAt: 7, cwd: '/workspace' } })
     parent.append('turn/start', { turn: 1 })
     parent.append('subagent/catalog', {
       version: 0,
@@ -166,7 +175,7 @@ describe('SessionController subagent catalog', () => {
 
   it('reports Agent availability through Session summaries independently of projections', async () => {
     const { ctx, controller } = await bench()
-    const parent = ctx.sessions.create(PARENT, { meta: { createdAt: 1, cwd: '/workspace' } })
+    const parent = await liveSession(ctx, { id: PARENT, meta: { createdAt: 1, cwd: '/workspace' } })
     parent.append('subagent/catalog', {
       version: 0, childId: CHILD, childCreatedAt: 8, mode: 'one-shot',
     })
@@ -187,15 +196,30 @@ describe('SessionController subagent catalog', () => {
 
   it('does not republish a Session when its Agent outlives the Session registration', async () => {
     const { ctx } = await bench()
-    const session = ctx.sessions.prepare(brandString<SessionId>('detached'), { meta: { cwd: '/workspace' } })
+    // Entering without announce() is the lifecycle precondition under test: only a published Session can notify the catalog.
+    const fixtures = ctx.isolate('sessionData')
+    await fixtures.plugin(MemorySessionDataService)
+    const provider = fixtures.get('sessionData')
+    if (provider === undefined) throw new Error('Memory provider was not mounted')
+    const id = brandString<SessionId>('detached')
+    const data = await provider.create(buildSessionHeader(id, { cwd: '/workspace' }))
+    const session = prepareStoredSession(ctx, data, { mode: 'create' })
+    await data.flush()
     const detach = ctx.sessions.enter(session)
-    const disposeAgent = ctx.agents.register({ id: session.id, session, status: 'idle', ctx } as Agent)
-    await disposeAgent
-    const added = vi.fn()
-    ctx.on('api-session/added', added)
-    detach()
-    await disposeAgent()
-    expect(added).not.toHaveBeenCalled()
+    let entered = true
+    try {
+      const disposeAgent = ctx.agents.register({ id: session.id, session, status: 'idle', ctx } as Agent)
+      await disposeAgent
+      const added = vi.fn()
+      ctx.on('api-session/added', added)
+      detach()
+      entered = false
+      await disposeAgent()
+      expect(added).not.toHaveBeenCalled()
+    } finally {
+      if (entered) detach()
+      await data.close()
+    }
   })
 
   it('reads registered projections without a subagent provider or catalog key', async () => {
@@ -207,7 +231,7 @@ describe('SessionController subagent catalog', () => {
     await ctx.plugin(AgentRegistry)
     await installSessionReadTestServices(ctx)
     const controller = await createSessionTestController(ctx, defaults)
-    const session = ctx.sessions.create(PARENT, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: PARENT, meta: { cwd: '/workspace' } })
     const expected = ctx.sessionProjections.snapshot(session)
     expect(expected.values.subagentCatalog).toBeUndefined()
     await expect(controller.projections({ sessionId: PARENT }, new AbortController().signal))
@@ -231,7 +255,7 @@ describe('SessionController subagent catalog', () => {
 
   it('reports a live snapshot failure without falling back to stored metadata', async () => {
     const { ctx, controller } = await bench()
-    const parent = ctx.sessions.create(PARENT, { meta: { cwd: '/workspace' } })
+    const parent = await liveSession(ctx, { id: PARENT, meta: { cwd: '/workspace' } })
     const failure = new Error('projection snapshot failed')
     const snapshot = vi.spyOn(ctx.sessionProjections, 'snapshot').mockImplementationOnce(() => {
       throw failure

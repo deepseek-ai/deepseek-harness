@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Entorno",
+    "description": "Añade una opción a la sesión nueva que ejecuta las llamadas a herramientas en un entorno de ejecución registrado, en el directorio que elijas.",
+    "detail": "docs/DETAIL.md"
+  }
+}

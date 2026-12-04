@@ -37,6 +37,7 @@
     "tests/plugin-recommendations.e2e.ts",
     "tests/connector-recommendations.e2e.ts",
     "tests/deepseek-chat-import.e2e.ts",
+    "tests/session-auto-resume.e2e.ts",
     "tests/japanese-plugin-metadata.e2e.ts",
     "tests/context-menus.e2e.ts",
     "tests/additional-locales.e2e.ts",
@@ -102,6 +103,7 @@
     "tests/focus-rings.e2e.ts",
     "tests/document-hooks.e2e.ts",
     "tests/chat-scroll-fixture.ts",
+    "tests/synthetic-session.ts",
     "tests/trajectory-virtualization.e2e.ts",
     "tests/lifecycle-chrome.e2e.ts",
     "tests/reasoning-preview.e2e.ts",
@@ -303,7 +305,8 @@
     "tests/tencent-docs-connection.e2e.ts",
     "tests/tencent-docs-oauth-fixture.ts",
     "tests/feishu-connection.e2e.ts",
-    "tests/client-isolation.e2e.ts"
+    "tests/client-isolation.e2e.ts",
+    "tests/environment-directory-browser.e2e.ts"
   ],
   "references": [
     { "path": "../../packages/experimental/auto-review" },

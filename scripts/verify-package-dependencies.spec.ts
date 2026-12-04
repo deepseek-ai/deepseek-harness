@@ -92,6 +92,7 @@ function facts(manifest: PackageDependencyManifest): PackageDependencyFacts {
     configurationOnlyDevDependencies: new Set(),
     bundledHostImports: new Set(),
     clientInject: new Set(),
+    bundlePlugins: new Set(),
   }
 }
 
@@ -182,6 +183,7 @@ function hostRuntimeFixture(): {
     configurationOnlyDevDependencies: new Set(),
     bundledHostImports: new Set(),
     clientInject: new Set(),
+    bundlePlugins: new Set(),
   }
   return { provider, workspaceNames, consumerFacts }
 }
@@ -221,6 +223,7 @@ describe('package dependency scope', () => {
     expect(PACKAGE_DEPENDENCY_POLICY.requiredServicePeers).toEqual({
       '@deepseek-ai/dsh-api-terminal-controller': ['@deepseek-ai/dsh-subprocess'],
       '@deepseek-ai/dsh-session': ['@deepseek-ai/dsh-llm'],
+      '@deepseek-ai/dsh-session-store': ['@deepseek-ai/dsh-session-data'],
     })
     expect(PACKAGE_DEPENDENCY_POLICY.configurationOnlyDevDependencies).toEqual({
       '@deepseek-ai/dsh-client-locale': ['@deepseek-ai/dsh-api-remotes'],
@@ -261,7 +264,7 @@ describe('package dependency scope', () => {
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@deepseek-ai/dsh-agent']).toEqual(['emitAgentEvent', 'installModelSelection'])
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@deepseek-ai/dsh-session']).toEqual([
       'SESSION_FORMAT_VERSION', 'SessionLogOffset', 'buildForkSeed',
-      'MESSAGE_PROJECTION_EVENT_TYPES', 'SessionForkError', 'SessionSeq', 'assertSourceEventReferences', 'buildSessionHeader', 'checkSessionLog',
+      'MESSAGE_PROJECTION_EVENT_TYPES', 'SessionSeq', 'assertSourceEventReferences', 'checkSessionLog',
       'deriveEventMessage', 'needsInheritedSeedMarker', 'validateSessionEventData', 'validateSurfaceMetadata',
     ])
     expect(PACKAGE_DEPENDENCY_POLICY.peerRequiredHostExports['@deepseek-ai/dsh-session-store'])
@@ -841,6 +844,66 @@ describe('face-aware source classification', () => {
     expect([...found.allSourceUses.keys()].sort()).toEqual([
       '@f/browser', '@f/hidden', '@f/nested', '@f/runtime', '@f/types',
     ])
+  })
+
+  it('requires the packages a Bundle patch mounts in dependencies or optionalDependencies, even when the source imports only their types', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'dsh-package-bundle-'))
+    roots.push(root)
+    const subject = pkg('@f/bundle', 'packages/g/bundle/package.json', {
+      dsh: { client: {}, bundle: { patch: ['./first.yml', './second.yml'] } },
+      optionalDependencies: { '@f/optional': 'workspace:~' },
+    })
+    const files = {
+      'packages/g/bundle/src/index.ts': "import type { Registry } from '@f/registry'\nimport type { Local } from '@f/local'",
+      'packages/g/bundle/first.yml': [
+        '- insert:',
+        "    - name: '@f/registry'",
+        "    - name: '@f/bundle'",
+        '    - name: cordis:builtin',
+        '    - group: true',
+        '      config:',
+        "        - name: '@f/grouped/sub'",
+        "    - name: '@deepseek-ai/dsh-agent-preset'",
+        '      config:',
+        '        id: preset',
+        '        plugins:',
+        "          - name: '@f/preset-child'",
+        "    - name: '@deepseek-ai/cordis-plugin-include'",
+        '      config:',
+        '        patches:',
+        "          - name: '@f/included'",
+        '            insert:',
+        "              - name: '@f/included-row'",
+        "    - name: '@f/optional'",
+      ].join('\n'),
+      'packages/g/bundle/second.yml': "- id: registry\n  name: '@f/targeted'\n",
+    }
+    for (const [path, source] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true })
+      writeFileSync(join(root, path), source)
+    }
+    const workspace = new Set([
+      CORDIS, '@f/registry', '@f/local', '@f/grouped', '@f/preset-child', '@f/targeted', '@f/included', '@f/included-row', '@f/optional',
+      '@deepseek-ai/cordis-plugin-include',
+    ])
+    const found = await readPackageDependencyFacts(root, subject, 'client-only', workspace, policy())
+
+    expect([...found.bundlePlugins].sort()).toEqual([
+      '@deepseek-ai/cordis-plugin-include', '@deepseek-ai/dsh-agent-preset', '@f/grouped', '@f/included', '@f/included-row',
+      '@f/optional', '@f/preset-child', '@f/registry', '@f/targeted',
+    ])
+    const expected = expectedPackageDependencies(found)
+    expect(expected.get('@f/registry')).toEqual({ section: 'dependencies', origins: ['dsh.bundle.patch', 'packages/g/bundle/src/index.ts'] })
+    expect(expected.get('@f/included-row')?.section).toBe('dependencies')
+    expect(expected.get('@f/optional')?.section).toBe('optionalDependencies')
+    const violations = collectPackageDependencyViolations({ facts: [found], packages: [], policyViolations: [], workspaceNames: workspace })
+    expect(violations).toContain('packages/g/bundle/package.json: @f/registry (dsh.bundle.patch, packages/g/bundle/src/index.ts) must be dependencies-only at workspace:~; found no dependency section')
+    expect(violations.join('\n')).not.toContain('@f/optional')
+    expect(expected.get('@f/local')?.section).toBe('devDependencies')
+    // A row naming a package outside the workspace leaves its section to the other rules.
+    expect(expected.has('@deepseek-ai/dsh-agent-preset')).toBe(false)
+    const unbundled = await readPackageDependencyFacts(root, pkg('@f/plain', 'packages/g/bundle/package.json'), 'client-only', workspace, policy())
+    expect(unbundled.bundlePlugins.size).toBe(0)
   })
 
   it('identifies exact runtime exports without treating type imports as values', () => {

@@ -2,6 +2,7 @@
 import { readFile } from 'node:fs/promises'
 import { bundleCatalogEntry } from '@deepseek-ai/dsh-plugin-manager/catalog'
 import type { Context } from '@deepseek-ai/cordis'
+import { HIDDEN_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 import { BUNDLED_SKILL_RANK, type SkillCandidate } from '@deepseek-ai/dsh-skill'
 
 /** Register the page planning skill behind the card switch, without a system-prompt section.
@@ -24,7 +25,8 @@ export function registerCreationSkill(ctx: Context): void {
     return {
       ...summary,
       content: instructions + '\n## Existing capabilities to check against this page plan\n\n'
-        + JSON.stringify(bundles.filter(bundle => bundle.official).map(bundleCatalogEntry)),
+        // The policy points the user to Plugins, which has no entry for a hidden bundle.
+        + JSON.stringify(bundles.filter(bundle => bundle.official && !HIDDEN_BUNDLES.has(bundle.name)).map(bundleCatalogEntry)),
     }
   }))
 }

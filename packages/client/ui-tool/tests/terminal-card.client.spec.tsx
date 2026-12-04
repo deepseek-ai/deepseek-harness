@@ -12,12 +12,15 @@ import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
 import { zh as commonZh } from '@deepseek-ai/dsh-client-locale/src/locales/zh.ts'
 import {
-  localizeTerminalCardModel, terminalCardModel, terminalFailed, terminalExitLabel,
+  isSpilledShellCall, localizeTerminalCardModel, terminalCardModel, terminalFailed, terminalExitLabel,
 } from '../src/client/tool/models/terminal-card-model.ts'
 import { GenericToolCard, type GenericToolCardProps } from '../src/client/tool/toolviews/GenericToolCard.tsx'
 import { BashRow } from '../src/client/tool/toolviews/bash-sample.tsx'
 import { en, zh } from '@deepseek-ai/dsh-client-ui-conversation/src/client/locales.ts'
 import { PartialArguments } from '@deepseek-ai/dsh-util-values'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SpillLocator } from '@deepseek-ai/dsh-spill'
+import { formatSpillNotice } from '@deepseek-ai/dsh-spill-policy/notice'
 
 type BashRowProps = Parameters<typeof BashRow>[0]
 
@@ -296,6 +299,40 @@ describe('terminalCardModel', () => {
       call: { name, argsRaw: ARGS },
       content: [{ type: 'text', text: `${notice}\nordinary output` }],
     }))).not.toBeNull()
+  })
+
+  describe.each(['bash', 'pwsh'])('%s results bounded by the spill policy', (name) => {
+    const spillReference = {
+      locator: brandString<SpillLocator>('/spill/shell.txt'),
+      retrievalHint: 'Read the saved text.',
+    }
+    const spillNotice = (omittedBytes: number): string => formatSpillNotice({ kind: 'exact', count: omittedBytes }, spillReference)
+    const inline = { outcome: 'terminal output within the inline budget', text: 'short output\n[exit code: 7]', spilled: false } as const
+    const preview = (tail: string) => ({ spilled: true, text: `HEAD 雪\nHEAD 雪\n\n[...]\n\n${tail}\n\n${spillNotice(4_864)}` }) as const
+    const outcomes = [
+      { outcome: 'a spilled preview ending in an exit marker', ...preview('HEAD 雪\n[exit code: 7]') },
+      { outcome: 'a spilled preview ending in a signal marker', ...preview('HEAD 雪\n[killed by signal: SIGTERM]') },
+      { outcome: 'a spilled preview without a marker', ...preview('HEAD 雪') },
+      { outcome: 'only the formatted spill notice', text: spillNotice(3_072), spilled: true },
+      inline,
+    ] as const
+
+    describe.each([undefined, 'parent'])('parent call: %s', (parentCallId) => {
+      const parent = parentCallId === undefined ? {} : { parentCallId }
+
+      it.each(outcomes)('classifies $outcome', ({ text, spilled }) => {
+        const block = settled({ ...parent, call: { name, argsRaw: ARGS }, content: [{ type: 'text', text }] })
+        expect(isSpilledShellCall(block)).toBe(spilled)
+        if (spilled) {
+          expect(terminalCardModel(block)).toBeNull()
+        } else {
+          expect(terminalCardModel(block)).toEqual({
+            copy: { kind: 'shell', command: 'ls -la', description: 'List files' },
+            card: { cwd: undefined, output: 'short output', exitCode: 7, signal: undefined, running: false },
+          })
+        }
+      })
+    })
   })
 
   it.each(['bash', 'pwsh'])('derives %s background launch commands without treating acknowledgement as output', (name) => {

@@ -63,10 +63,24 @@ declare module '@deepseek-ai/dsh-session/types' {
       /** Absolute directory the Session worked in after the change. */
       cwd: string
     }
-    /** Host move of the Session's directory; the immutable Session header retains the original project. */
+    /**
+     * Host move of the Session's directory, or a selection of the tool environment its Agent's following
+     * calls target; the immutable Session header retains the original project. An event without
+     * `environment` selects the local environment, so a Host move returns tool calls to it.
+     */
     'workspace-root/change': {
-      /** Absolute directory the Session works in from this event on. */
+      /** Absolute local directory the Session works in from this event on. */
       cwd: string
+      /**
+       * Non-local tool environment that the Agent's following tool calls target, and the absolute directory
+       * in it that their relative paths resolve against. Directory readers ignore it.
+       */
+      environment?: {
+        /** Environment handle. */
+        id: string
+        /** Absolute directory in the environment. */
+        cwd: string
+      }
     }
   }
 }
@@ -99,6 +113,7 @@ export class WorkingDirectoryService extends Service {
   private readonly lifecycle = new AbortController()
 
   private workingDirectoryProjectionHandle!: ProjectionHandle<string | null>
+  private environmentProjectionHandle!: ProjectionHandle<{ readonly id: string; readonly cwd: string } | null>
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'workingDirectory')
@@ -117,6 +132,21 @@ export class WorkingDirectoryService extends Service {
       init: header => header.cwd ?? null,
       apply: (state, event) => event.type === 'workspace-root/change' ? event.data.cwd : state,
       wire: { viewSchema: directorySchema, view: state => state },
+    })
+    const environmentSchema = zod.object({ id: zod.string().min(1), cwd: zod.string() }).nullable()
+    this.environmentProjectionHandle = await ctx.sessionProjections.register({
+      key: 'workingDirectoryEnvironment',
+      stateVersion: 1,
+      stateSchema: environmentSchema,
+      init: () => null,
+      apply: (state, event) => {
+        if (event.type !== 'workspace-root/change') return state
+        const { environment } = event.data
+        if (environment === undefined) return null
+        return state?.id === environment.id && state.cwd === environment.cwd ? state : { id: environment.id, cwd: environment.cwd }
+      },
+      // `apply` keeps the state's reference while the selection is unchanged, so the view publishes only real changes.
+      wire: { viewSchema: environmentSchema, view: state => state, summary: false },
     })
     ctx.systemPrompt.context({
       name: 'working-directory:current',
@@ -154,6 +184,17 @@ export class WorkingDirectoryService extends Service {
    */
   get(session: Session): string {
     return this.workingDirectoryProjectionHandle.stateOf(session) ?? this.defaultDirectory
+  }
+
+  /**
+   * Read the tool environment the Session's last `workspace-root/change` selected, without I/O. Project
+   * discovery that follows the Agent's tool calls reads its files there instead of in {@link get}.
+   * @param session - Session whose selection is requested.
+   * @returns the environment handle and its absolute directory, or undefined while the local environment is
+   *   selected.
+   */
+  environment(session: Session): { readonly id: string; readonly cwd: string } | undefined {
+    return this.environmentProjectionHandle.stateOf(session) ?? undefined
   }
 
   /**

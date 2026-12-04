@@ -10,6 +10,8 @@ Session 的当前目录由 [`dsh-working-directory`](../../packages/session/work
 
 `get` 是读取 Session 目录的唯一接口：相对路径从它解析，跟随 Session 检出的一切也以它为工作区根。服务记录的每次变更都是 `workspace-root/change`。写于模型还能移动目录时期的日志含有 `working-directory/change` 事件，现在没有写入方。服务忽略它们：这样的 Session 在原始项目中恢复，或在最近一条 `workspace-root/change` 的目录中恢复，下一次请求的上下文会报告该目录。
 
+`environment(session)` 读取最近一条 `workspace-root/change` 选定的工具环境，调用在宿主上运行时为空；该记录选择的是检出目录，而不是目录。需要与 Agent 的工具调用触及同一批文件的插件（例如项目指令与 skill 发现）由它取得该检出目录，并把宿主级文件（如用户全局指令链与已安装 skill）留在宿主上。
+
 变更仅影响一个 Session。相对路径文件系统操作、新启动的进程、指令发现、技能和文件补全使用当前目录。沙箱 `workspace-write` 边界、文件树与目录列举以及变更摘要也跟随它。已有终端和持久 shell 保留自己的目录。项目归属继续绑定原始项目。
 
 ## 模型上下文
@@ -41,6 +43,15 @@ A Session works in one directory. Relative paths resolve from it, and it is the 
  * default when none is recorded.
  */
 get(session: Session): string
+
+/**
+ * Read the tool environment the Session's last `workspace-root/change` selected, without I/O. Project
+ * discovery that follows the Agent's tool calls reads its files there instead of in {@link get}.
+ * @param session - Session whose selection is requested.
+ * @returns the environment handle and its absolute directory, or undefined while the local environment is
+ *   selected.
+ */
+environment(session: Session): { readonly id: string; readonly cwd: string } | undefined
 
 /**
  * Validate the current directory and restore the original project when it disappeared.

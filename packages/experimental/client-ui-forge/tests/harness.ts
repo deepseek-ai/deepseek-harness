@@ -9,7 +9,7 @@ import { expect } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
-import { createInboxStub, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, createUnpublishedSession, createInboxStub, MemorySessionDataService, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ForgeService, { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
   ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestStateChange, ForgeActionFailure, ForgeCommitList, ForgeFailure,
@@ -26,7 +26,7 @@ import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import type { ConfinedArgv, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
-import SessionStore, { pluginRecordOf, Session as SessionRecord } from '@deepseek-ai/dsh-session-store'
+import SessionStore, { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, UserMessage } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -146,9 +146,18 @@ export async function repository(parent: string, name = 'repo'): Promise<string>
  * @param cwd - the Session's directory.
  * @returns the Session.
  */
-export function plainSession(cwd: string): Session {
+export async function plainSession(cwd: string): Promise<Session> {
   const id = brandString<SessionId>('forge-git')
-  return SessionRecord.create(id, [], { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd })
+  const ctx = new Context()
+  try {
+    await ctx.plugin(MemorySessionDataService)
+    return await createUnpublishedSession(ctx, {
+      id,
+      header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false, cwd },
+    })
+  } finally {
+    await ctx.fiber.dispose()
+  }
 }
 
 /**
@@ -584,7 +593,7 @@ export async function runtime(cwd: string, options: BenchOptions = {}): Promise<
     await new Promise((resolve) => { setImmediate(resolve) })
     const worktrees = options.worktrees === true ? ctx.plugin(WorktreeService, {}) : undefined
     if (worktrees !== undefined) await worktrees
-    const session = ctx.sessions.create(brandString<SessionId>(`forge-panel-${Math.random().toString(36).slice(2)}`), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>(`forge-panel-${Math.random().toString(36).slice(2)}`), meta: { cwd } })
     const records: unknown[] = []
     const created: unknown[] = []
     ctx.on('session/event', (target: Session, event: SessionEvent) => {

@@ -8,7 +8,6 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { TerminalController } from '@deepseek-ai/dsh-api-terminal-controller'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
-import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import TerminalSessionService from '@deepseek-ai/dsh-terminal'
@@ -24,7 +23,6 @@ describe.skipIf(process.platform === 'win32')('sidebar terminals in a real shell
     const ctx = new Context()
     try {
       provideWorkingDirectoryFixture(ctx, root)
-      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(AgentRegistry)
       await ctx.plugin(TerminalSessionService)
@@ -39,7 +37,7 @@ describe.skipIf(process.platform === 'win32')('sidebar terminals in a real shell
         open: (agent, request, signal) => controller.openForAgent(agent, request, signal),
         policy: session => ctx.sandboxPolicy.resolve({ session }),
       }, config))
-      const owner = agentFor(ctx, 'panel-session', { cwd: root })
+      const owner = await agentFor(ctx, 'panel-session', { cwd: root })
       await ctx.agents.register(owner)
 
       const opened = await ctx.terminals.spawn(owner, { type: 'shell', name: 'dev server', cwd: root })

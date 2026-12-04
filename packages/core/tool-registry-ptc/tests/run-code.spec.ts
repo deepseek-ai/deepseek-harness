@@ -1,6 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type ToolCallId, type ContentBlock } from '@deepseek-ai/dsh-llm'
 import { PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
@@ -60,7 +60,7 @@ async function setup(definition: ToolDefinition, limits?: Partial<Config>) {
   ctx.tools.setRoot(native)
   await runtimeContext.plugin(ControlledRuntime)
   const runtime = runtimeContext.ptcRuntime as ControlledRuntime
-  const session = ctx.sessions.create(brandString<SessionId>('private-program'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('private-program') })
   session.append('turn/start', { turn: 1 })
   const agent = { ctx: agentContext, id: session.id, session } as Agent
   let programs!: PtcToolRegistry
@@ -119,6 +119,8 @@ describe('included PTC registry', () => {
     expect(body).toHaveBeenCalledOnce()
     expect(unrelated).not.toHaveBeenCalled()
     expect(Object.isFrozen(definition.parameters)).toBe(false)
+    // An entry declares the mode its registry was given, and none by default.
+    expect(schema).not.toHaveProperty('environment')
   })
 
   it('preserves approval rejection and guard identity for unregistered nested tools', async () => {

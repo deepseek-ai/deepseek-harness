@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Retomada automática de sessões",
+    "description": "Após um reinício, continua as sessões cujos agentes ainda estavam trabalhando quando o aplicativo foi fechado. Cada uma inicia um novo turno, que usa chamadas ao modelo, então fechar o aplicativo não interrompe o trabalho. Se o aplicativo fechou logo após iniciar, um cartão no canto superior direito pergunta primeiro quais continuar.",
+    "detail": "docs/DETAIL.md"
+  }
+}

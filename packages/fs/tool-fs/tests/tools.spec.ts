@@ -8,7 +8,7 @@ import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
-import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
@@ -189,6 +189,11 @@ describe('registration', () => {
   it('registers read, write, edit, and apply_patch, which follows edit unless set', async () => {
     const { ctx } = await setup()
     expect(ctx.tools.getAll().map(s => s.name).sort()).toEqual(['apply_patch', 'edit', 'read', 'write'])
+  })
+
+  it('declares every file tool bound to the machine its call runs on', async () => {
+    const { ctx } = await setup()
+    for (const name of ['read', 'write', 'edit', 'apply_patch']) expect(ctx.tools.get(name)?.environment).toBe('bound')
   })
 
   it.each([
@@ -870,6 +875,7 @@ describe('read caps are plugin config', () => {
 /** Session owner for escalation agents, so their Sessions append and fold like live ones. */
 const sessionHost = new Context()
 await sessionHost.plugin(SessionStore)
+await sessionHost.plugin(MemorySessionDataService)
 afterAll(() => sessionHost.fiber.dispose())
 /** Escalation Sessions created by the running test; the first keeps the stable id the stamps assert. */
 let escalationSessions = 0
@@ -921,13 +927,13 @@ describe('sandbox escalation API (write/edit)', () => {
   }
 
   /** A fake agent whose live Session records appends (the approval audit trail), mid-turn, carrying the given events for the fold. */
-  function escalationAgent(records: Array<{ type: 'sandbox/mode'; data: { mode: SandboxMode } }> = []): object {
+  async function escalationAgent(records: Array<{ type: 'sandbox/mode'; data: { mode: SandboxMode } }> = []): Promise<object> {
     const ordinal = ++escalationSessions
     if (ordinal === 1) onTestFinished(() => { escalationSessions = 0 })
     const owner = sessionHost.plugin({ inject: ['sessions'], apply: () => {} })
     onTestFinished(() => owner.dispose())
     const id = brandString<SessionId>(ordinal === 1 ? 'sess-fs-esc' : `sess-fs-esc-${ordinal}`)
-    const session = owner.ctx.sessions.create(id, { meta: { cwd: '/session-project' } })
+    const session = await createLiveSession(owner.ctx, { id, meta: { cwd: '/session-project' } })
     session.append('turn/start', { turn: 1 })
     for (const record of records) session.append(record.type, record.data)
     return { id: session.id, session }
@@ -972,7 +978,7 @@ describe('sandbox escalation API (write/edit)', () => {
 
   it('a plain write stamps the default mode with the calling session root', async () => {
     const { ctx, fs } = await setupConfining()
-    await call(ctx, 'write', { file_path: 'a.txt', content: 'x' }, escalationAgent())
+    await call(ctx, 'write', { file_path: 'a.txt', content: 'x' }, await escalationAgent())
     expect(fs.stamped).toEqual([{
       mode: 'workspace-write',
       workspaceRoot: '/session-project',
@@ -982,7 +988,7 @@ describe('sandbox escalation API (write/edit)', () => {
 
   it('a standing session override folds onto the stamp', async () => {
     const { ctx, fs } = await setupConfining()
-    await call(ctx, 'write', { file_path: 'a.txt', content: 'x' }, escalationAgent([{ type: 'sandbox/mode', data: { mode: 'read-only' } }]))
+    await call(ctx, 'write', { file_path: 'a.txt', content: 'x' }, await escalationAgent([{ type: 'sandbox/mode', data: { mode: 'read-only' } }]))
     expect(fs.stamped).toEqual([{
       mode: 'read-only',
       workspaceRoot: '/session-project',
@@ -993,7 +999,7 @@ describe('sandbox escalation API (write/edit)', () => {
   it('a denied write maps to the shared marker plus the escalation hint (isError)', async () => {
     const { ctx, fs } = await setupConfining()
     fs.rejectWith = new FsError('denied', 'FS_SANDBOX_DENIED')
-    const result = await call(ctx, 'write', { file_path: 'a.txt', content: 'x' }, escalationAgent())
+    const result = await call(ctx, 'write', { file_path: 'a.txt', content: 'x' }, await escalationAgent())
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('[sandbox: file access denied under workspace-write mode]')
     expect(text(result)).toContain('retry this exact operation once with sandbox_permissions')
@@ -1006,7 +1012,7 @@ describe('sandbox escalation API (write/edit)', () => {
       ctx.on('approval/request', approval)
       fs.rejectWith = new FsError('denied', 'FS_SANDBOX_DENIED')
       const result = await call(ctx, 'write', { file_path: 'a.txt', content: 'x', justification: '' },
-        escalationAgent([{ type: 'sandbox/mode', data: { mode: 'read-only' } }]))
+        await escalationAgent([{ type: 'sandbox/mode', data: { mode: 'read-only' } }]))
       expect(result.isError).toBe(true)
       expect(text(result)).toContain('[sandbox: file access denied under read-only mode]')
       expect(fs.stamped[0]?.mode).toBe('read-only')
@@ -1020,7 +1026,7 @@ describe('sandbox escalation API (write/edit)', () => {
   it('a non-FS_SANDBOX_DENIED provider error passes through unchanged', async () => {
     const { ctx, fs } = await setupConfining()
     fs.rejectWith = new FsError('boom', 'FS_IO_ERROR')
-    const result = await call(ctx, 'write', { file_path: 'a.txt', content: 'x' }, escalationAgent())
+    const result = await call(ctx, 'write', { file_path: 'a.txt', content: 'x' }, await escalationAgent())
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('boom')
     expect(text(result)).not.toContain('[sandbox:')
@@ -1035,7 +1041,7 @@ describe('sandbox escalation API (write/edit)', () => {
       callId: brandString<ToolCallId>('call-fs-esc-grant'),
       name: 'write',
       arguments: { file_path: 'a.txt', content: 'x', sandbox_permissions: 'danger-full-access', justification: 'the test needs it' },
-      agent: escalationAgent() as never,
+      agent: (await escalationAgent()) as never,
       signal: new AbortController().signal,
     })
     expect(fs.stamped).toEqual([{
@@ -1049,7 +1055,7 @@ describe('sandbox escalation API (write/edit)', () => {
     const { ctx, fs } = await setupConfining()
     const result = await call(ctx, 'write', {
       file_path: 'a.txt', content: 'x', sandbox_permissions: mode, justification: 'use the current permissions',
-    }, escalationAgent([{ type: 'sandbox/mode', data: { mode } }]))
+    }, await escalationAgent([{ type: 'sandbox/mode', data: { mode } }]))
     expect(result.isError).toBe(false)
     expect(fs.stamped).toEqual([{
       mode, workspaceRoot: '/session-project', sessionId: brandString<SessionId>('sess-fs-esc'),
@@ -1062,7 +1068,7 @@ describe('sandbox escalation API (write/edit)', () => {
     ctx.on('approval/request', () => { prompted(); return Promise.resolve('allowed-once' as const) })
     const result = await call(ctx, 'write', {
       file_path: 'a.txt', content: 'x', sandbox_permissions: 'workspace-write', justification: 'use fewer permissions',
-    }, escalationAgent([{ type: 'sandbox/mode', data: { mode: 'danger-full-access' } }]))
+    }, await escalationAgent([{ type: 'sandbox/mode', data: { mode: 'danger-full-access' } }]))
     expect(result.isError, JSON.stringify(result)).toBe(false)
     expect(prompted).not.toHaveBeenCalled()
     expect(fs.stamped).toEqual([{
@@ -1075,7 +1081,7 @@ describe('sandbox escalation API (write/edit)', () => {
     try {
       const approval = vi.fn(() => Promise.resolve('allowed-once' as const))
       ctx.on('approval/request', approval)
-      const agent = escalationAgent([{ type: 'sandbox/mode', data: { mode } }])
+      const agent = await escalationAgent([{ type: 'sandbox/mode', data: { mode } }])
       for (const [index, justification] of ['', undefined, ' \t\n'].entries()) {
         for (const repeatMode of [true, false]) {
           const file_path = `unused-reason-${index}-${repeatMode}.txt`
@@ -1109,7 +1115,7 @@ describe('sandbox escalation API (write/edit)', () => {
           file_path: 'denied.txt', content: 'x', old_string: 'x', new_string: 'y',
           sandbox_permissions: 'workspace-write',
           ...justification === undefined ? {} : { justification },
-        }, escalationAgent([{ type: 'sandbox/mode', data: { mode: 'read-only' } }]))
+        }, await escalationAgent([{ type: 'sandbox/mode', data: { mode: 'read-only' } }]))
         expect(result.isError).toBe(true)
         expect(text(result)).toContain(justification === undefined ? 'requires a justification' : 'expected a non-empty sentence')
       }
@@ -1124,7 +1130,7 @@ describe('sandbox escalation API (write/edit)', () => {
   it('a rejected escalation fails closed with its own text and never mutates', async () => {
     const { ctx, fs } = await setupConfining({ approval: true })
     ctx.on('approval/request', () => Promise.resolve('rejected' as const))
-    const result = await call(ctx, 'edit', { file_path: 'a.txt', old_string: 'x', new_string: 'y', sandbox_permissions: 'danger-full-access', justification: 'the test needs it' }, escalationAgent())
+    const result = await call(ctx, 'edit', { file_path: 'a.txt', old_string: 'x', new_string: 'y', sandbox_permissions: 'danger-full-access', justification: 'the test needs it' }, await escalationAgent())
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('the user rejected escalating this operation to "danger-full-access"')
     expect(fs.stamped).toEqual([])
@@ -1132,7 +1138,7 @@ describe('sandbox escalation API (write/edit)', () => {
 
   it('escalation without an approval service fails closed', async () => {
     const { ctx } = await setupConfining()
-    const result = await call(ctx, 'write', { file_path: 'a.txt', content: 'x', sandbox_permissions: 'danger-full-access', justification: 'why' }, escalationAgent())
+    const result = await call(ctx, 'write', { file_path: 'a.txt', content: 'x', sandbox_permissions: 'danger-full-access', justification: 'why' }, await escalationAgent())
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('no approval service is composed')
   })
@@ -1146,10 +1152,10 @@ describe('sandbox escalation API (write/edit)', () => {
 
   it('rejects the escalation argument pairing (one field without the other)', async () => {
     const { ctx } = await setupConfining()
-    const missing = await call(ctx, 'write', { file_path: 'a.txt', content: 'x', sandbox_permissions: 'danger-full-access' }, escalationAgent())
+    const missing = await call(ctx, 'write', { file_path: 'a.txt', content: 'x', sandbox_permissions: 'danger-full-access' }, await escalationAgent())
     expect(missing.isError).toBe(true)
     expect(text(missing)).toContain('sandbox_permissions requires a justification')
-    const orphan = await call(ctx, 'write', { file_path: 'a.txt', content: 'x', justification: 'why' }, escalationAgent())
+    const orphan = await call(ctx, 'write', { file_path: 'a.txt', content: 'x', justification: 'why' }, await escalationAgent())
     expect(orphan.isError).toBe(true)
     expect(text(orphan)).toContain('justification is only valid together with sandbox_permissions')
   })
@@ -1160,7 +1166,7 @@ describe('sandbox escalation API (write/edit)', () => {
     { justification: 'why' },
   ])('rejects unadvertised escalation fields under a non-confining backend as argument errors: %o', async (fields) => {
     const { ctx } = await setup()
-    const result = await call(ctx, 'write', { file_path: 'a.txt', content: 'x', ...fields }, escalationAgent())
+    const result = await call(ctx, 'write', { file_path: 'a.txt', content: 'x', ...fields }, await escalationAgent())
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('invalid arguments: sandbox_permissions and justification are not available in this composition')
     expect(result.error?.info).toEqual({ name: 'ToolArgsError', code: 'INVALID_ARGS' })

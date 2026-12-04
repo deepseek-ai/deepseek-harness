@@ -23,6 +23,7 @@ import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { onTestFinished, vi } from 'vitest'
 import * as ToolFs from '../../src/index.ts'
 import { executePatch } from '../../src/patch/index.ts'
+import { CallFileSelection, localFiles } from '../../src/environment.ts'
 import type { PatchOperationRecord } from '../../src/patch/types.ts'
 import { FsSandboxController } from '../../src/sandbox.ts'
 
@@ -63,7 +64,8 @@ export async function setup(options: { policy?: boolean; mode?: SandboxMode; pro
     // Only the session header and owner identity are consumed by these services.
     agent: { session: { header: { cwd: workspace } } } as never,
   }
-  const sandbox = new FsSandboxController(ctx)
+  const selection = new CallFileSelection(ctx)
+  const sandbox = new FsSandboxController(ctx, selection)
   const policy = options.mode === undefined ? undefined : { mode: options.mode, workspaceRoot: workspace }
   const observations: { path: string; observation: FsObservation }[] = []
   ctx.on('fs/observed', (target, observation) => { observations.push({ path: target.displayPath, observation }) })
@@ -89,7 +91,7 @@ export async function setup(options: { policy?: boolean; mode?: SandboxMode; pro
     kind, path: resolve(workspace, name), index, patchLine,
     ...(destination === undefined ? {} : { destination: resolve(workspace, destination) }),
   })
-  const run = (text: string) => executePatch(ctx, sandbox, exec, { patch: text, sandboxPolicy: policy })
+  const run = async (text: string) => executePatch(ctx, await localFiles(ctx, exec), sandbox, exec, { patch: text, policy })
   const bytes = (name: string) => readFile(resolve(workspace, name), 'utf8')
   const editIntent = async (name: string) => ctx.waterfall('fs/edit-intent', await target(name), exec, () => undefined)
   const version = async (name: string) => (await fs.stat(await target(name)))?.version ?? brandString<FsVersion>('missing-fixture')

@@ -12,6 +12,7 @@ import type { GenerateOptions, LlmCallConfig, StreamChunk } from '@deepseek-ai/d
 import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Session, SessionSeq } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -117,7 +118,7 @@ async function promptThenRequest(
   id: string,
   config: LlmCallConfig,
 ): Promise<{ session: Session; messageSeq: SessionSeq }> {
-  const session = ctx.sessions.create(brandString<SessionId>(id))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>(id) })
   session.append('turn/start', {
     turn: 1,
   })

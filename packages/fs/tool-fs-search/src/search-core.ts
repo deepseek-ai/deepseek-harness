@@ -2,8 +2,9 @@
  * Shared execution plumbing for the `glob` / `grep` search tools: the
  * package-owned `SEARCH_*` error vocabulary, one spawn helper that runs the
  * PACKAGED ripgrep binary (`@vscode/ripgrep`) with a plain argv vector and
- * returns complete raw stdout, the best-effort formatted-result spill handoff,
- * and workdir-relative path display.
+ * returns complete raw stdout, the interpretation of a finished `rg` process
+ * that local and execution-environment searches share, the best-effort
+ * formatted-result spill handoff, and workdir-relative path display.
  *
  * Both tools execute as ordinary foreground spawns through `ctx.subprocess` —
  * never `ctx.shell`, never `ctx.shell.start()`, never a model-visible background
@@ -26,7 +27,7 @@ export { resolveRgPath } from '@deepseek-ai/dsh-util-ripgrep'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { ItemRetainer, TextRetainer } from '@deepseek-ai/dsh-output-retention'
 import type { RetainedItems } from '@deepseek-ai/dsh-output-retention'
-import type { SubprocessHandle, SubprocessOutcome, SubprocessOutputRead, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
+import type { SubprocessHandle, SubprocessOutcome, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import type { SaveTextSpill, SpillRef } from '@deepseek-ai/dsh-spill'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 
@@ -130,29 +131,57 @@ function classifyRunFailure(toolName: string, exitCode: number, stderrText: stri
   return new SearchError(`${toolName} search failed (exit ${exitCode})${stderr.length > 0 ? `: ${stderr}` : ''}`, 'SEARCH_FAILED')
 }
 
+/** Exit facts and retained output of one finished `rg` process, run locally or in an execution environment. */
+export interface RipgrepOutcome {
+  /** Exit code; null when a signal ended the process. */
+  readonly exitCode: number | null
+  /** Terminating signal; null after a normal exit. */
+  readonly signal: string | null
+  /** Retained standard output. */
+  readonly stdout: string
+  /** Whether earlier standard output was discarded. */
+  readonly stdoutTruncated: boolean
+  /** Retained standard error. */
+  readonly stderr: string
+  /** Whether earlier standard error was discarded. */
+  readonly stderrTruncated: boolean
+}
+
 /**
- * Acquire the COMPLETE raw stdout of a finished run, enforcing
- * `rawOutputMaxBytes` on the in-memory transport. A truncated result means the
- * subprocess seam could not retain complete stdout within the requested
- * budget, so the tool fails clearly instead of parsing a silently-partial
- * stream.
+ * Interpret one finished `rg` process, wherever it ran: an aborted call is `SEARCH_ABORTED`, a signal `SEARCH_FAILED`,
+ * exit 0 or 1 success with 1 meaning no matches, and any other exit `SEARCH_INVALID_PATTERN` or `SEARCH_FAILED` by
+ * its stderr. Discarded stdout, or complete stdout over `rawOutputMaxBytes`, fails as `SEARCH_RAW_OUTPUT_OVERFLOW`
+ * before anything parses a partial result.
+ * @param toolName - `glob` or `grep`, used in error messages.
+ * @param signal - the call's abort signal.
+ * @param outcome - the process's exit facts and retained output.
+ * @param rawOutputMaxBytes - cap on the complete raw stdout the tool will parse.
+ * @param discarded - what the overflow failure says, after the tool name, about stdout whose earlier bytes were discarded.
+ * @returns the complete stdout and the zero-result flag.
+ * @throws SearchError for every outcome other than success.
  */
-function completeStdout(toolName: string, stdout: SubprocessOutputRead, rawOutputMaxBytes: number): string {
-  const narrow = 'narrow pattern, path, or include and retry'
-  if (!stdout.lossy) {
-    const inlineBytes = Buffer.byteLength(stdout.text, 'utf8')
-    if (inlineBytes > rawOutputMaxBytes) {
-      throw new SearchError(
-        `${toolName} produced ${inlineBytes} bytes of raw output, over the ${rawOutputMaxBytes}-byte cap; ${narrow}`,
-        'SEARCH_RAW_OUTPUT_OVERFLOW',
-      )
-    }
-    return stdout.text
+export function interpretRipgrep(
+  toolName: string, signal: AbortSignal, outcome: RipgrepOutcome, rawOutputMaxBytes: number, discarded: string,
+): Omit<RipgrepRun, 'workdir'> {
+  if (signal.aborted) {
+    throw new SearchError(`${toolName} was aborted before completion (tool timeout or caller cancellation)`, 'SEARCH_ABORTED')
   }
-  throw new SearchError(
-    `${toolName} produced more raw output than the subprocess seam retained within the ${rawOutputMaxBytes}-byte cap; ${narrow}`,
-    'SEARCH_RAW_OUTPUT_OVERFLOW',
-  )
+  if (outcome.signal !== null || outcome.exitCode === null) {
+    throw new SearchError(`${toolName} search command was killed by signal ${outcome.signal ?? '(unknown)'}`, 'SEARCH_FAILED')
+  }
+  if (outcome.exitCode !== 0 && outcome.exitCode !== 1) {
+    throw classifyRunFailure(toolName, outcome.exitCode, outcome.stderr, outcome.stderrTruncated)
+  }
+  const narrow = 'narrow pattern, path, or include and retry'
+  if (outcome.stdoutTruncated) throw new SearchError(`${toolName} ${discarded}; ${narrow}`, 'SEARCH_RAW_OUTPUT_OVERFLOW')
+  const bytes = Buffer.byteLength(outcome.stdout, 'utf8')
+  if (bytes > rawOutputMaxBytes) {
+    throw new SearchError(
+      `${toolName} produced ${bytes} bytes of raw output, over the ${rawOutputMaxBytes}-byte cap; ${narrow}`,
+      'SEARCH_RAW_OUTPUT_OVERFLOW',
+    )
+  }
+  return { stdout: outcome.stdout, noMatches: outcome.exitCode === 1 }
 }
 
 /**
@@ -242,20 +271,12 @@ export async function runRipgrep(
   if (stdout === undefined || stderr === undefined) {
     throw new SearchError(`${toolName} search command produced no collected output streams`, 'SEARCH_FAILED')
   }
-  // The signal can abort while the spawn is awaited; the static narrowing that
-  // proves this re-check "always false" cannot see AbortSignal state changes.
-  // oxlint-disable-next-line typescript/no-unnecessary-condition
-  if (exec.signal.aborted) {
-    throw new SearchError(`${toolName} was aborted before completion (tool timeout or caller cancellation)`, 'SEARCH_ABORTED')
+  const finished: RipgrepOutcome = {
+    exitCode: outcome.exitCode, signal: outcome.signal,
+    stdout: stdout.text, stdoutTruncated: stdout.lossy, stderr: stderr.text, stderrTruncated: stderr.lossy,
   }
-  if (outcome.signal !== null || outcome.exitCode === null) {
-    throw new SearchError(`${toolName} search command was killed by signal ${outcome.signal ?? '(unknown)'}`, 'SEARCH_FAILED')
-  }
-  if (outcome.exitCode !== 0 && outcome.exitCode !== 1) {
-    throw classifyRunFailure(toolName, outcome.exitCode, stderr.text, stderr.lossy)
-  }
-  const text = completeStdout(toolName, stdout, rawOutputMaxBytes)
-  return { stdout: text, noMatches: outcome.exitCode === 1, workdir }
+  const discarded = `produced more raw output than the subprocess seam retained within the ${rawOutputMaxBytes}-byte cap`
+  return { ...interpretRipgrep(toolName, exec.signal, finished, rawOutputMaxBytes, discarded), workdir }
 }
 
 /**

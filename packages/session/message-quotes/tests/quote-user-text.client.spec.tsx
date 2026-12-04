@@ -35,6 +35,14 @@ describe('quote UserText', () => {
     expect(view.container.textContent).toBe('before @file.ts /review after')
   })
 
+  it('shows a blank line beside a quote inline and each further newline as a line break', () => {
+    const renderText = createUserTextFixture()
+    const text = '> first\n\nanswer\n\n\n> second\n\n\n> third\n\n\n\n> fourth\n\n> fifth\n\n\nnext\ncontinue'
+    const view = render(<>{renderText({ text, facts: {} })}</>)
+    expect(view.container.querySelectorAll('[data-quote-preview]')).toHaveLength(5)
+    expect(view.container.textContent).toBe('first answer\nsecond\nthird\n\nfourth fifth\nnext\ncontinue')
+  })
+
   it('keeps nested quote markers literal in the excerpt', () => {
     const renderText = createUserTextFixture()
     const view = render(<>{renderText({ text: '> > nested', facts: {} })}</>)

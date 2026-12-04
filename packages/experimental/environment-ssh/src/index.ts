@@ -16,9 +16,12 @@ import schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import {
   commandRunner, describeEnd, fetchHostKeys, isKnownHost, remoteCommand, resolveDestination, sshOptionQuote,
-  type CommandRunner, type ScannedKey, type SshDestination,
+  type CommandRunner, type RemoteDaemon, type ScannedKey, type SshDestination,
 } from './openssh.ts'
-import { bootstrapDaemon, loadDaemon } from './bootstrap.ts'
+import { bootstrapDaemon, loadDaemon, type Installation } from './bootstrap.ts'
+import { SshEnvironmentError } from './errors.ts'
+import { RIPGREP_RELEASE } from './ripgrep.ts'
+import { ENVIRONMENT_DAEMON_UPGRADE_REQUIRED } from '@deepseek-ai/dsh-environment'
 
 export { SshEnvironmentError } from './bootstrap.ts'
 
@@ -37,7 +40,10 @@ export interface Config {
   configFile?: string
   /** OpenSSH destination or `ssh_config` alias; user, key and proxy settings come from the user's OpenSSH configuration. */
   host: string
-  /** Absolute daemon destination; omission uses ~/.cache/dsh/environment/daemon.js on the remote machine. */
+  /**
+   * Absolute daemon destination. Omission uses `~/.cache/dsh/environment/daemon-<protocol major>.js` on the remote
+   * machine, so releases of different protocol majors share one destination.
+   */
   daemonPath?: string
   /** Node executable on the destination. */
   node: string
@@ -53,6 +59,20 @@ export interface Config {
   killGraceMs: number
   /** Retained bytes of OpenSSH standard error and helper output. */
   maxOutputBytes: number
+  /**
+   * npm registry base URL from which the destination, and failing that this host, downloads the pinned
+   * `@vscode/ripgrep-<platform>-<arch>` tarball that `glob` and `grep` run on the destination.
+   */
+  npmRegistry: string
+  /** Time one ripgrep tarball download may take, on the destination and then on this host. */
+  downloadTimeoutMs: number
+  /** Time one ripgrep tarball download may go without receiving bytes. */
+  downloadStallTimeoutMs: number
+  /**
+   * Time the whole ripgrep installation may take: both downloads and the upload. It runs while the environment connects,
+   * so it stays below the registry's `connectTimeoutMs`; when it runs out, the daemon starts without ripgrep.
+   */
+  ripgrepInstallTimeoutMs: number
 }
 
 /** Loader configuration with defaults. */
@@ -70,6 +90,10 @@ export const Config: schema<Partial<Config>, Config> = schema.object({
   sshKeygen: schema.array(schema.string().min(1).pattern(/^[^-]/)).min(1).default(['ssh-keygen']),
   killGraceMs: schema.natural().min(1).max(2_147_483_647).default(2000),
   maxOutputBytes: schema.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(64 * 1024),
+  npmRegistry: schema.string().pattern(/^https?:\/\//).default('https://registry.npmjs.org'),
+  downloadTimeoutMs: schema.natural().min(1).max(2_147_483_647).default(10_000),
+  downloadStallTimeoutMs: schema.natural().min(1).max(2_147_483_647).default(5000),
+  ripgrepInstallTimeoutMs: schema.natural().min(1).max(2_147_483_647).default(20_000),
 })
 
 // OpenSSH keeps the first value of each option, so a prefix option could override the enforced ones.
@@ -80,6 +104,10 @@ const configSchema = z.object({
   hostKeys: z.array(z.string().startsWith('SHA256:')),
   knownHostsFile: z.string().refine(isAbsolute, 'knownHostsFile must be an absolute path').optional(), ssh: argv, sshKeygen: argv,
   killGraceMs: z.number().int().positive().max(2_147_483_647), maxOutputBytes: z.number().int().positive(),
+  npmRegistry: z.url({ protocol: /^https?$/, error: 'npmRegistry must be an http or https URL' }),
+  downloadTimeoutMs: z.number().int().positive().max(2_147_483_647),
+  downloadStallTimeoutMs: z.number().int().positive().max(2_147_483_647),
+  ripgrepInstallTimeoutMs: z.number().int().positive().max(2_147_483_647),
 }).strict()
 
 /** No trusted host key was available and no person confirmed one; code `ENVIRONMENT_SSH_HOST_KEY_UNTRUSTED`. */
@@ -105,17 +133,37 @@ export function apply(ctx: Context, config: Config): void {
   const knownHostsFile = resolved.knownHostsFile ?? dshPath('state', 'environment-ssh', 'known_hosts')
   const cwd = dirname(knownHostsFile)
   const run = commandRunner(ctx.subprocess, cwd, resolved.killGraceMs, resolved.maxOutputBytes)
+  // A daemon this provider cannot reconcile is reported once: later opens fail with that report instead of repeating
+  // the SSH round trips, and only a provider reload clears it, including after the file is replaced.
+  let refused: SshEnvironmentError | undefined
+  // A failed ripgrep installation is reported once: later connections start the daemon without ripgrep and download
+  // nothing, until a provider reload clears it.
+  let ripgrepFailure: string | undefined
   const transport: EnvironmentTransport = {
     async open(context) {
+      if (refused !== undefined) throw refused
       await mkdir(cwd, { recursive: true, mode: 0o700 })
       const destination = await resolveDestination(run, resolved.ssh, resolved.host, context.signal)
       await trust(run, resolved, knownHostsFile, destination, context)
       const knownHostsFiles = [knownHostsFile, ...destination.userKnownHostsFiles]
       const bundle = await loadDaemon()
-      const daemonPath = await bootstrapDaemon((command, input) => run(resolved.ssh, [
-        ...connectionArgs(knownHostsFiles), '--', resolved.host, command,
-      ], { signal: context.signal, ...input === undefined ? {} : { input } }), resolved, bundle, context.signal)
-      return connect(ctx, { ...resolved, daemonPath, digest: bundle.digest }, cwd, knownHostsFiles, context.signal)
+      let installed: Installation
+      try {
+        const release = ripgrepFailure === undefined ? RIPGREP_RELEASE : undefined
+        installed = await bootstrapDaemon((command, input, signal) => run(resolved.ssh, [
+          ...connectionArgs(knownHostsFiles), '--', resolved.host, command,
+        ], { signal, ...input === undefined ? {} : { input } }), resolved, bundle, release, context.signal)
+      } catch (error) {
+        if (error instanceof SshEnvironmentError && error.code === ENVIRONMENT_DAEMON_UPGRADE_REQUIRED) refused = error
+        throw error
+      }
+      const { daemonPath, ripgrep } = installed
+      if (ripgrep !== undefined && 'failure' in ripgrep) {
+        ripgrepFailure = ripgrep.failure
+        ctx.logger.warn('environment-ssh: %s, so glob and grep fail in environment "%s" until this provider reloads', ripgrep.failure, info.handle)
+      }
+      const remote = { ...resolved, daemonPath, digest: bundle.digest, ripgrep: ripgrep !== undefined && 'path' in ripgrep ? ripgrep.path : undefined }
+      return connect(ctx, remote, cwd, knownHostsFiles, context.signal)
     },
   }
   ctx.effect(() => ctx.environments.register(info, transport), 'environment-ssh.environment')
@@ -161,7 +209,7 @@ function connectionArgs(knownHostsFiles: readonly string[]): string[] {
 }
 
 async function connect(
-  ctx: Context, config: z.infer<typeof configSchema> & { readonly daemonPath: string; readonly digest: string },
+  ctx: Context, config: z.infer<typeof configSchema> & RemoteDaemon,
   cwd: string, knownHostsFiles: readonly string[], signal: AbortSignal,
 ): Promise<EnvironmentChannel> {
   const [program, ...prefix] = config.ssh

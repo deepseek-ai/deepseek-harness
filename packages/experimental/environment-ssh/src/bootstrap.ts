@@ -2,19 +2,25 @@
 
 import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
+import { posix } from 'node:path'
+import { ENVIRONMENT_DAEMON_UPGRADE_REQUIRED } from '@deepseek-ai/dsh-environment'
+import { gt, satisfies, valid } from 'semver'
 import { z } from 'zod'
-import { lt, satisfies, valid } from 'semver'
-import { shellQuote, type SshCommandResult } from './openssh.ts'
 import { SshEnvironmentError } from './errors.ts'
+import { shellQuote, type SshCommandResult } from './openssh.ts'
+import { downloadRipgrep, RIPGREP_TARBALL_MAX_BYTES, type RipgrepDownload, type RipgrepRelease } from './ripgrep.ts'
 
 export { SshEnvironmentError } from './errors.ts'
 
 const metadataPrefix = '// dsh-environment-daemon '
-const metadataSchema = z.object({ version: z.string().min(1), protocol: z.number().int().positive(), node: z.string().min(1) }).strict()
-const errorCodes = [
-  'ENVIRONMENT_SSH_NODE_NOT_FOUND', 'ENVIRONMENT_SSH_DEPENDENCY_MISSING', 'ENVIRONMENT_SSH_NODE_UNSUPPORTED',
-  'ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE', 'ENVIRONMENT_SSH_BOOTSTRAP_FAILED',
-] as const
+
+/** Wire protocol a daemon artifact speaks: both ends of a connection require an equal major. */
+export interface DaemonProtocol {
+  /** Protocol generation; a different major is never upgraded, replaced or downgraded automatically. */
+  readonly major: number
+  /** Capability generation; a release with a higher minor adds capabilities without changing existing behavior. */
+  readonly minor: number
+}
 
 /** Installed daemon source and the metadata required for remote verification. */
 export interface DaemonBundle {
@@ -22,13 +28,21 @@ export interface DaemonBundle {
   readonly source: string
   /** Exact package version. */
   readonly version: string
-  /** Wire protocol version. */
-  readonly protocol: number
+  /** Wire protocol the artifact speaks. */
+  readonly protocol: DaemonProtocol
+  /** Capabilities the artifact implements; an installed daemon lacking one of them is replaced. */
+  readonly capabilities: readonly string[]
   /** Required Node engine range. */
   readonly node: string
   /** Lowercase SHA-256 digest of the complete UTF-8 source. */
   readonly digest: string
 }
+
+const protocolSchema = z.object({ major: z.number().int().nonnegative(), minor: z.number().int().nonnegative() }).strict()
+const capabilitiesSchema = z.array(z.string().min(1)).refine(names => new Set(names).size === names.length, 'capability names repeat')
+const metadataSchema = z.object({
+  version: z.string().min(1), protocol: protocolSchema, capabilities: capabilitiesSchema, node: z.string().min(1),
+}).strict()
 
 /**
  * Read the installed environment package's daemon artifact without executing it.
@@ -48,28 +62,111 @@ export async function loadDaemon(): Promise<DaemonBundle> {
   }
 }
 
+/** Banner metadata, digest and resolved location of the daemon file a probe found. */
+interface DaemonFile {
+  readonly daemonPath: string
+  readonly nodeVersion: string
+  readonly version: string
+  readonly protocol: DaemonProtocol
+  readonly capabilities: readonly string[]
+  readonly digest: string
+}
+
+const errorCodes = [
+  'ENVIRONMENT_SSH_NODE_NOT_FOUND', 'ENVIRONMENT_SSH_DEPENDENCY_MISSING', 'ENVIRONMENT_SSH_NODE_UNSUPPORTED',
+  'ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE', 'ENVIRONMENT_SSH_BOOTSTRAP_FAILED', ENVIRONMENT_DAEMON_UPGRADE_REQUIRED,
+] as const
+
+/** Facts every response states about the destination process. */
+const machine = { nodeVersion: z.string(), platform: z.string(), arch: z.string() }
+/**
+ * The versioned ripgrep path beside the daemon, the SHA-256 digest of the regular file there, null when there is none,
+ * and whether its directory admits a new file.
+ */
+const ripgrepFile = z.object({ path: z.string().min(1), digest: z.string().nullable(), writable: z.boolean() }).strict()
 const responseSchema = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('ready'), daemonPath: z.string(), nodeVersion: z.string() }).strict(),
-  z.object({ status: z.literal('missing'), daemonPath: z.string(), nodeVersion: z.string() }).strict(),
-  z.object({ status: z.literal('existing'), daemonPath: z.string(), nodeVersion: z.string(), version: z.string(), protocol: z.number().int(), digest: z.string() }).strict(),
-  z.object({ status: z.literal('error'), code: z.enum(errorCodes), message: z.string(), daemonPath: z.string().optional(), nodeVersion: z.string() }).strict(),
+  z.object({ status: z.literal('ready'), daemonPath: z.string().min(1), ...machine }).strict(),
+  z.object({ status: z.literal('missing'), daemonPath: z.string().min(1), ...machine, ripgrep: ripgrepFile }).strict(),
+  z.object({
+    status: z.literal('existing'), daemonPath: z.string().min(1), ...machine, ripgrep: ripgrepFile,
+    version: z.string().min(1), protocol: protocolSchema, capabilities: capabilitiesSchema, digest: z.string(),
+  }).strict(),
+  z.object({ status: z.literal('error'), code: z.enum(errorCodes), message: z.string(), daemonPath: z.string().optional(), ...machine }).strict(),
 ])
 
-// This script runs in a separate Node process; the daemon source is only read as bytes.
+// This script runs in a separate Node process; the daemon source is only read as bytes. Its one report ends the process,
+// so a download it abandoned cannot keep the process waiting. The no-op `__name` serves esbuild `keepNames` output.
 const remoteScript = String.raw`
+const __name = (target) => target;
 const request = JSON.parse(process.argv[1]);
 let daemonPath = request.daemonPath;
-const report = (value) => process.stdout.write(JSON.stringify({ ...value, daemonPath, nodeVersion: process.versions.node }) + '\n');
+const report = (value) => process.stdout.write(JSON.stringify({
+  ...value, daemonPath, nodeVersion: process.versions.node, platform: process.platform, arch: process.arch,
+}) + '\n', () => process.exit());
 const fail = (code, message) => { const error = new Error(message); error.bootstrapCode = code; throw error; };
-try {
+const downloadRipgrep = ${downloadRipgrep.toString()};
+(async () => { try {
   const dependencies = {};
   for (const name of ['fs', 'fs/promises', 'path', 'crypto', 'os', 'stream', 'util', 'v8', 'vm', 'child_process', 'worker_threads']) {
     try { dependencies[name] = require('node:' + name); }
     catch (error) { fail('ENVIRONMENT_SSH_DEPENDENCY_MISSING', 'Node builtin node:' + name + ' is unavailable: ' + error.message); }
   }
   const { fs, path, crypto, os } = dependencies;
-  daemonPath = daemonPath || path.join(os.homedir(), '.cache', 'dsh', 'environment', 'daemon.js');
+  // A daemon serves the protocol major it was built for, so releases of different majors keep their own file.
+  daemonPath = daemonPath || path.join(os.homedir(), '.cache', 'dsh', 'environment', 'daemon-' + request.protocol.major + '.js');
+  // The name carries the release and target, so Harness releases that pin different ripgrep releases keep their own file.
+  const ripgrepPath = path.join(path.dirname(daemonPath), 'rg-' + request.ripgrep + '-' + process.platform + '-' + process.arch);
+  const sha256 = (bytes) => crypto.createHash('sha256').update(bytes).digest('hex');
+  // Hash an open file from its start without loading it whole.
+  const hashFile = (fd) => {
+    const digest = crypto.createHash('sha256');
+    const chunk = Buffer.alloc(65536);
+    let position = 0;
+    for (;;) {
+      const bytes = fs.readSync(fd, chunk, 0, chunk.length, position);
+      if (bytes === 0) break;
+      digest.update(chunk.subarray(0, bytes));
+      position += bytes;
+    }
+    return digest.digest('hex');
+  };
+  // The digest of the regular file at a path, never following a symlink; null when no regular file is there.
+  const regularDigest = (file) => {
+    try { if (!fs.lstatSync(file).isFile()) return null; }
+    catch (error) { if (error.code === 'ENOENT') return null; throw error; }
+    const fd = fs.openSync(file, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+    try { return hashFile(fd); } finally { fs.closeSync(fd); }
+  };
+  // A missing daemon directory is created by the daemon installation that precedes ripgrep's.
+  const writable = (directory) => {
+    try { fs.accessSync(directory, fs.constants.W_OK | fs.constants.X_OK); return true; }
+    catch (error) { return error.code === 'ENOENT'; }
+  };
   const incompatible = (detail) => fail('ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE', daemonPath + ': ' + detail + '. Choose an absent daemon path or remove the incompatible file after inspection.');
+  const parseBanner = (line) => {
+    let metadata;
+    try { metadata = JSON.parse(line); }
+    catch (error) { incompatible('invalid daemon metadata JSON: ' + error.message); }
+    const fields = metadata !== null && typeof metadata === 'object' && !Array.isArray(metadata) ? Object.keys(metadata).sort().join(',') : '';
+    // Releases before protocol 1.0 name one integer protocol; their daemon serves no host of this protocol.
+    if (fields === 'node,protocol,version' && Number.isInteger(metadata.protocol) && typeof metadata.version === 'string') {
+      const speaks = request.protocol.major + '.' + request.protocol.minor;
+      fail('ENVIRONMENT_DAEMON_UPGRADE_REQUIRED', daemonPath + ' holds daemon version ' + metadata.version + ' speaking single-integer protocol '
+        + metadata.protocol + ', which releases before protocol 1.0 use; this Harness speaks protocol ' + speaks + ' and never replaces it.'
+        + ' Upgrade the Harness that installed it to a release that speaks protocol ' + request.protocol.major
+        + ', or configure a distinct daemonPath for each Harness; remove the file after inspection only when no Harness uses it.');
+    }
+    if (fields !== 'capabilities,node,protocol,version') incompatible('invalid daemon metadata fields');
+    if (typeof metadata.version !== 'string' || metadata.version === '' || typeof metadata.node !== 'string') incompatible('invalid daemon metadata fields');
+    const protocol = metadata.protocol;
+    if (protocol === null || typeof protocol !== 'object' || Array.isArray(protocol)
+      || Object.keys(protocol).sort().join(',') !== 'major,minor'
+      || !Number.isInteger(protocol.major) || protocol.major < 0 || !Number.isInteger(protocol.minor) || protocol.minor < 0) incompatible('invalid daemon metadata protocol');
+    if (!Array.isArray(metadata.capabilities)
+      || metadata.capabilities.some((name) => typeof name !== 'string' || name === '')
+      || new Set(metadata.capabilities).size !== metadata.capabilities.length) incompatible('invalid daemon metadata capabilities');
+    return { version: metadata.version, protocol: { major: protocol.major, minor: protocol.minor }, capabilities: metadata.capabilities };
+  };
   const inspect = () => {
     let stat;
     try { stat = fs.lstatSync(daemonPath); }
@@ -81,38 +178,41 @@ try {
       const first = Buffer.alloc(4096);
       const count = fs.readSync(fd, first, 0, first.length, 0);
       const newline = first.subarray(0, count).indexOf(10);
-      const prefix = '// dsh-environment-daemon ';
       if (newline < 0) incompatible('missing or oversized daemon metadata banner');
       const line = first.subarray(0, newline).toString('utf8');
+      const prefix = '// dsh-environment-daemon ';
       if (!line.startsWith(prefix)) incompatible('unrecognized daemon metadata banner');
-      let metadata;
-      try { metadata = JSON.parse(line.slice(prefix.length)); }
-      catch (error) { incompatible('invalid daemon metadata JSON: ' + error.message); }
-      if (metadata === null || typeof metadata !== 'object' || Array.isArray(metadata)
-        || Object.keys(metadata).sort().join(',') !== 'node,protocol,version'
-        || typeof metadata.version !== 'string' || !Number.isInteger(metadata.protocol) || typeof metadata.node !== 'string') incompatible('invalid daemon metadata fields');
-      const digest = crypto.createHash('sha256');
-      const chunk = Buffer.alloc(65536);
-      let position = 0;
-      for (;;) {
-        const bytes = fs.readSync(fd, chunk, 0, chunk.length, position);
-        if (bytes === 0) break;
-        digest.update(chunk.subarray(0, bytes));
-        position += bytes;
-      }
-      const actual = digest.digest('hex');
-      return { version: metadata.version, protocol: metadata.protocol, digest: actual };
+      const metadata = parseBanner(line.slice(prefix.length));
+      return { ...metadata, digest: hashFile(fd) };
     } finally { fs.closeSync(fd); }
   };
-  const matches = (current) => current !== null && current.version === request.version && current.protocol === request.protocol && current.digest === request.digest;
+  const matchesBundle = (current) => current !== null && current.version === request.version
+    && current.protocol.major === request.protocol.major && current.protocol.minor === request.protocol.minor
+    && current.digest === request.digest;
+  const matchesPrevious = (current) => current !== null && request.previous !== undefined
+    && current.version === request.previous.version && current.digest === request.previous.digest;
   const initial = inspect();
   if (request.mode === 'probe') {
-    report(initial === null ? { status: 'missing' } : { status: 'existing', ...initial });
-  } else if (matches(initial)) {
+    const ripgrep = { path: ripgrepPath, digest: regularDigest(ripgrepPath), writable: writable(path.dirname(ripgrepPath)) };
+    report(initial === null ? { status: 'missing', ripgrep } : { status: 'existing', ...initial, ripgrep });
+  } else if (request.mode === 'ripgrep') {
+    // Both the downloaded and the uploaded executable must have the pinned digest.
+    const executable = request.download === undefined ? fs.readFileSync(0) : await downloadRipgrep(request.download);
+    const actual = sha256(executable);
+    if (actual !== request.sha256) fail('ENVIRONMENT_SSH_BOOTSTRAP_FAILED', 'ripgrep SHA-256 mismatch: expected ' + request.sha256 + ', found ' + actual);
+    // The file stays private until it is complete; a rename replaces a symlink at the path rather than following it.
+    const temporary = ripgrepPath + '.upload-' + crypto.randomUUID();
+    try {
+      fs.writeFileSync(temporary, executable, { flag: 'wx', mode: 0o600 });
+      fs.chmodSync(temporary, 0o755);
+      fs.renameSync(temporary, ripgrepPath);
+    } finally { fs.rmSync(temporary, { force: true }); }
+    report({ status: 'ready' });
+  } else if (matchesBundle(initial)) {
     report({ status: 'ready' });
   } else {
     const source = fs.readFileSync(0);
-    const actual = crypto.createHash('sha256').update(source).digest('hex');
+    const actual = sha256(source);
     if (actual !== request.digest) fail('ENVIRONMENT_SSH_BOOTSTRAP_FAILED', 'Upload SHA-256 mismatch: expected ' + request.digest + ', found ' + actual);
     fs.mkdirSync(path.dirname(daemonPath), { recursive: true, mode: 0o700 });
     const temporary = daemonPath + '.upload-' + crypto.randomUUID();
@@ -124,18 +224,18 @@ try {
       try { fs.mkdirSync(lock, { mode: 0o700 }); locked = true; }
       catch (error) {
         if (error.code !== 'EEXIST') throw error;
-        if (!matches(inspect())) fail('ENVIRONMENT_SSH_BOOTSTRAP_FAILED', 'Daemon installation is busy at ' + lock + '. Retry after the installer finishes; inspect a leftover lock before removing it.');
+        if (!matchesBundle(inspect())) fail('ENVIRONMENT_SSH_BOOTSTRAP_FAILED', 'Daemon installation is busy at ' + lock + '. Retry after the installer finishes; inspect a leftover lock before removing it.');
       }
       if (locked) {
         const current = inspect();
-        if (!matches(current)) {
+        if (!matchesBundle(current)) {
           if (current === null) {
             try { fs.linkSync(temporary, daemonPath); }
             catch (error) { if (error.code !== 'EEXIST') throw error; }
-          } else if (current.version === request.previousVersion && current.digest === request.previousDigest) {
+          } else if (matchesPrevious(current)) {
             fs.renameSync(temporary, daemonPath);
           } else incompatible('daemon changed during installation; retry to check its version');
-          if (!matches(inspect())) incompatible('published daemon does not match the requested version and digest');
+          if (!matchesBundle(inspect())) incompatible('published daemon does not match the requested version, protocol and digest');
         }
       }
       report({ status: 'ready' });
@@ -145,43 +245,151 @@ try {
   }
 } catch (error) {
   report({ status: 'error', code: error.bootstrapCode || 'ENVIRONMENT_SSH_BOOTSTRAP_FAILED', message: error.message });
-}
+} })();
 `
 
+/** Version and protocol of one daemon, as bootstrap messages name them. */
+function describe(version: string, protocol: DaemonProtocol): string {
+  return `version ${version} protocol ${protocol.major}.${protocol.minor}`
+}
+
+/** A capability list as a sentence names it, or the absence of any. */
+function describeCapabilities(names: readonly string[]): string {
+  return names.length === 0 ? 'no capabilities' : `capabilities ${names.join(', ')}`
+}
+
 /**
- * Resolve the remote daemon path, install a missing daemon or atomically upgrade a lower version.
- * Matching releases must have the expected protocol and digest; newer and unrecognized files fail unchanged.
- * A publication lock prevents concurrent installers from downgrading a newer release.
- * @param run - strict-host-key SSH command runner; omitted input leaves stdin unused.
- * @param config - destination, Node executable, and optional absolute daemon path.
+ * Order a found daemon against the local bundle by protocol identity and then by version.
+ * @param file - the daemon found at the destination.
+ * @param bundle - locally installed artifact.
+ * @returns whether the found daemon comes from a newer release than the bundle.
+ */
+function isNewer(file: DaemonFile, bundle: DaemonBundle): boolean {
+  if (file.protocol.minor !== bundle.protocol.minor) return file.protocol.minor > bundle.protocol.minor
+  return gt(file.version, bundle.version)
+}
+
+/** The daemon found at the destination cannot be upgraded automatically; no retry can change that. */
+function upgradeRequired(host: string, file: DaemonFile, bundle: DaemonBundle, detail: string, action: string): SshEnvironmentError {
+  return new SshEnvironmentError(
+    ENVIRONMENT_DAEMON_UPGRADE_REQUIRED,
+    `The execution daemon on ${host} at ${file.daemonPath} speaks ${describe(file.version, file.protocol)} and provides ${describeCapabilities(file.capabilities)}; this Harness speaks ${describe(bundle.version, bundle.protocol)} and requires ${describeCapabilities(bundle.capabilities)}. ${detail} ${action}`,
+  )
+}
+
+/**
+ * Decide how the daemon a probe found relates to the local bundle.
+ *
+ * An equal protocol major with every capability the bundle requires is reused as it stands, including a newer same-major
+ * minor and different patch releases, so one destination serves several Harness versions. A same-release file with
+ * different bytes, or one that predates a required capability, is replaced. A different major, and a file that a
+ * capability gap would force this older Harness to overwrite with a lower protocol, fail instead: neither is silently
+ * downgraded.
+ * @param file - the daemon found at the destination.
+ * @param bundle - locally installed artifact.
+ * @param host - destination named in refusals.
+ * @returns whether the found file is reused or replaced by the bundle.
+ * @throws SshEnvironmentError with `ENVIRONMENT_DAEMON_UPGRADE_REQUIRED` for a protocol a person must upgrade, and
+ * `ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE` for a file this provider cannot identify or order.
+ */
+function decide(host: string, file: DaemonFile, bundle: DaemonBundle): 'reuse' | 'replace' {
+  if (file.protocol.major !== bundle.protocol.major) {
+    const action = file.protocol.major < bundle.protocol.major
+      ? `Upgrade the Harness that installed this daemon to protocol ${bundle.protocol.major} and reload it, or configure a distinct daemonPath for each Harness; remove ${file.daemonPath} after inspection only when no Harness uses it.`
+      : `Upgrade this Harness to one that speaks protocol ${file.protocol.major}, or configure a distinct daemonPath for each Harness; remove ${file.daemonPath} after inspection only when no Harness uses it.`
+    throw upgradeRequired(host, file, bundle, 'A protocol major difference is never upgraded, replaced or downgraded automatically, and one connection never mixes majors.', action)
+  }
+  const missing = bundle.capabilities.filter(name => !file.capabilities.includes(name))
+  if (missing.length === 0) {
+    return file.version === bundle.version && file.digest !== bundle.digest ? 'replace' : 'reuse'
+  }
+  if (valid(file.version) === null) {
+    throw new SshEnvironmentError('ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE', `Daemon on ${host} at ${file.daemonPath} speaks protocol ${file.protocol.major}.${file.protocol.minor} of version ${file.version}, which is not a semantic version, and lacks ${missing.join(', ')}. Its release cannot be ordered against ${bundle.version}; remove the file after inspection or configure an absent daemon path.`)
+  }
+  if (isNewer(file, bundle)) {
+    throw upgradeRequired(host, file, bundle, `It lacks ${missing.join(', ')}, so it would have to be replaced, and it comes from a newer release: this Harness never downgrades a daemon in place.`, `Upgrade this Harness to ${file.version} or later, configure a distinct daemonPath for each Harness, or remove ${file.daemonPath} after inspection and let this Harness install its own.`)
+  }
+  return 'replace'
+}
+
+/** What bootstrap leaves installed on a destination. */
+export interface Installation {
+  /** Resolved absolute path of a daemon that covers every required capability. */
+  readonly daemonPath: string
+  /**
+   * Absolute path of the installed ripgrep executable, or why none could be installed there; undefined when bootstrap
+   * was given no release to install.
+   */
+  readonly ripgrep: { readonly path: string } | { readonly failure: string } | undefined
+}
+
+/** Destination settings bootstrap reads. */
+export interface BootstrapConfig {
+  /** SSH destination named in messages. */
+  readonly host: string
+  /** Node executable on the destination. */
+  readonly node: string
+  /** Absolute daemon path; omission uses the protocol major's default path in the remote home directory. */
+  readonly daemonPath?: string | undefined
+  /** npm registry base URL of the ripgrep tarball. */
+  readonly npmRegistry: string
+  /** Time one tarball download may take. */
+  readonly downloadTimeoutMs: number
+  /** Time one tarball download may go without receiving bytes. */
+  readonly downloadStallTimeoutMs: number
+  /** Time the whole ripgrep installation may take: both downloads and the upload. */
+  readonly ripgrepInstallTimeoutMs: number
+}
+
+type Response = z.infer<typeof responseSchema>
+
+/**
+ * Resolve the remote daemon path and reconcile the daemon there with the local bundle: install a missing one, reuse one
+ * that covers every required capability, or atomically replace one that predates a required capability or is a
+ * different build of the same release. Then make the pinned ripgrep available beside it, at
+ * `rg-<version>-<platform>-<arch>`: a regular file there with the pinned SHA-256 digest is reused; otherwise, when that
+ * directory admits a new file, the destination downloads and verifies the tarball itself, and when that fails this host
+ * downloads and verifies it and uploads the executable, which the destination checks against the pinned digest. Either
+ * way the executable is written privately and published atomically with mode 0755, and a symlink at its path is
+ * replaced, never followed. The installation as a whole is bounded by `ripgrepInstallTimeoutMs`.
+ * @param run - strict-host-key SSH command runner; omitted input leaves stdin unused, and the signal ends the command.
+ * @param config - destination, Node executable, optional absolute daemon path and the ripgrep download settings.
  * @param bundle - locally loaded daemon artifact.
+ * @param release - pinned ripgrep release; undefined installs no ripgrep.
  * @param signal - cancellation checked before each remote phase and after it settles.
- * @returns the resolved absolute destination after successful verification or installation.
- * @throws SshEnvironmentError for incompatible prerequisites, artifacts, or failed installation.
+ * @returns the daemon's path, and ripgrep's path or why it could not be installed. A destination whose platform and
+ * architecture the release has no build for, a directory that admits no new file, a failure of both downloads and an
+ * installation that outlasts its budget leave the daemon usable.
+ * @throws SshEnvironmentError for incompatible prerequisites, artifacts, a protocol a person must upgrade, or a failed
+ * daemon installation; the reason of `signal` when it aborts.
  */
 export async function bootstrapDaemon(
-  run: (command: string, input?: string) => Promise<SshCommandResult>,
-  config: { readonly host: string; readonly node: string; readonly daemonPath?: string | undefined },
+  run: (command: string, input: string | Uint8Array | undefined, signal: AbortSignal) => Promise<SshCommandResult>,
+  config: BootstrapConfig,
   bundle: DaemonBundle,
+  release: RipgrepRelease | undefined,
   signal: AbortSignal,
-): Promise<string> {
+): Promise<Installation> {
   let daemonPath = config.daemonPath
-  const phase = async (mode: 'probe' | 'upload', previous?: { readonly version: string; readonly digest: string }) => {
-    signal.throwIfAborted()
+  const phase = async <S extends Response['status']>(
+    fields: { readonly mode: 'probe' | 'upload' | 'ripgrep' } & Record<string, unknown>, statuses: readonly S[],
+    input?: string | Uint8Array, stop = signal,
+  ): Promise<Extract<Response, { status: S }>> => {
+    stop.throwIfAborted()
     const request = JSON.stringify({
-      mode, daemonPath, version: bundle.version, protocol: bundle.protocol, digest: bundle.digest,
-      previousVersion: previous?.version, previousDigest: previous?.digest,
+      daemonPath, version: bundle.version, protocol: bundle.protocol, capabilities: bundle.capabilities, digest: bundle.digest,
+      ripgrep: release?.version, ...fields,
     })
     const executable = shellQuote(config.node)
     const command = `command -v ${executable} >/dev/null 2>&1 || { printf '%s\\n' 'DSH_NODE_NOT_FOUND' >&2; exit 127; }; exec ${executable} -e ${shellQuote(remoteScript)} ${shellQuote(request)}`
     let result: SshCommandResult
     try {
-      result = await run(command, mode === 'upload' ? bundle.source : undefined)
+      result = await run(command, input, stop)
     } catch (cause) {
-      signal.throwIfAborted()
+      stop.throwIfAborted()
       throw new SshEnvironmentError('ENVIRONMENT_SSH_BOOTSTRAP_FAILED', `SSH daemon bootstrap on ${config.host} failed. Check the SSH connection and destination permissions.`, { cause })
     }
-    signal.throwIfAborted()
+    stop.throwIfAborted()
     if (result.exitCode === 127 && result.stderr.trim() === 'DSH_NODE_NOT_FOUND') {
       throw new SshEnvironmentError('ENVIRONMENT_SSH_NODE_NOT_FOUND', `Node executable ${config.node} was not found on ${config.host}. Install Node ${bundle.node} or configure its executable path.`)
     }
@@ -192,25 +400,65 @@ export async function bootstrapDaemon(
         throw new SshEnvironmentError('ENVIRONMENT_SSH_NODE_UNSUPPORTED', `Node ${response.nodeVersion} on ${config.host} is unsupported; expected ${bundle.node}. Configure a supported Node executable.`)
       }
       if (response.status === 'error') throw new SshEnvironmentError(response.code, `SSH daemon bootstrap on ${config.host}: ${response.message}`)
+      if (!(statuses as readonly string[]).includes(response.status)) throw new Error(`a ${fields.mode} phase answered ${response.status}`)
       daemonPath = response.daemonPath
-      return response
+      return response as Extract<Response, { status: S }>
     } catch (cause) {
       if (cause instanceof SshEnvironmentError) throw cause
       throw new SshEnvironmentError('ENVIRONMENT_SSH_BOOTSTRAP_FAILED', `Invalid daemon bootstrap response from ${config.host}: ${String(cause)}. Check the SSH connection and remote Node executable.`, { cause })
     }
   }
-  const current = await phase('probe')
-  if (current.status === 'existing') {
-    if (current.version === bundle.version && current.protocol === bundle.protocol && current.digest === bundle.digest) {
-      return current.daemonPath
+
+  const installRipgrep = async (
+    pinned: RipgrepRelease, { platform, arch, ripgrep }: Extract<Response, { status: 'missing' | 'existing' }>,
+  ): Promise<NonNullable<Installation['ripgrep']>> => {
+    const target = `${platform}-${arch}`
+    const build = pinned.builds[target]
+    if (build === undefined) return { failure: `${config.host} runs ${target}, for which @vscode/ripgrep ${pinned.version} has no build` }
+    if (ripgrep.digest === build.sha256) return { path: ripgrep.path }
+    if (!ripgrep.writable) {
+      return { failure: `ripgrep cannot be installed on ${config.host}, because ${posix.dirname(ripgrep.path)} admits no new file` }
     }
-    if (valid(current.version) === null || !lt(current.version, bundle.version)) {
-      throw new SshEnvironmentError('ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE', `Daemon on ${config.host} at ${current.daemonPath}: expected version ${bundle.version} protocol ${bundle.protocol}, found version ${current.version} protocol ${current.protocol}. Equal versions must match the bundle digest; newer or unrecognized files are not replaced.`)
+    const download: RipgrepDownload = {
+      ...build,
+      url: `${config.npmRegistry.replace(/\/+$/, '')}/@vscode/ripgrep-${target}/-/ripgrep-${target}-${pinned.version}.tgz`,
+      maxBytes: RIPGREP_TARBALL_MAX_BYTES, timeoutMs: config.downloadTimeoutMs, stallTimeoutMs: config.downloadStallTimeoutMs,
+    }
+    // Every step stops when the budget runs out, which ends the installation without failing the connection.
+    const budget = new AbortController()
+    const timer = setTimeout(() => {
+      budget.abort(new Error(`the ripgrep installation did not finish within ripgrepInstallTimeoutMs (${config.ripgrepInstallTimeoutMs} ms)`))
+    }, config.ripgrepInstallTimeoutMs)
+    const stop = AbortSignal.any([signal, budget.signal])
+    const attempts = [
+      async () => { await phase({ mode: 'ripgrep', sha256: build.sha256, download }, ['ready'], undefined, stop) },
+      async () => { await phase({ mode: 'ripgrep', sha256: build.sha256 }, ['ready'], await downloadRipgrep(download, stop), stop) },
+    ]
+    const failures: string[] = []
+    try {
+      for (const attempt of attempts) {
+        try {
+          await attempt()
+          return { path: ripgrep.path }
+        } catch (error) {
+          signal.throwIfAborted()
+          // Both attempts fail with errors: a bootstrap phase's, the download's or the budget's.
+          failures.push((error as Error).message)
+        }
+      }
+    } finally {
+      clearTimeout(timer)
+    }
+    return {
+      failure: `ripgrep could not be installed on ${config.host}; downloading on the destination failed: ${failures[0]}; `
+        + `downloading on this host and uploading failed: ${failures[1]}`,
     }
   }
-  const installed = await phase('upload', current.status === 'existing' ? current : undefined)
-  if (installed.status !== 'ready') {
-    throw new SshEnvironmentError('ENVIRONMENT_SSH_BOOTSTRAP_FAILED', `Daemon upload to ${config.host} did not publish the daemon.`)
+
+  const current = await phase({ mode: 'probe' }, ['missing', 'existing'])
+  if (current.status === 'missing' || decide(config.host, current, bundle) === 'replace') {
+    const previous = current.status === 'existing' ? { version: current.version, digest: current.digest } : undefined
+    await phase({ mode: 'upload', previous }, ['ready'], bundle.source)
   }
-  return installed.daemonPath
+  return { daemonPath: current.daemonPath, ripgrep: release === undefined ? undefined : await installRipgrep(release, current) }
 }
