@@ -40,6 +40,8 @@ const root = resolve(import.meta.dirname, '..')
 const SUBSYSTEMS_DIR = 'docs/subsystems'
 const OUT_INHERITED = 'docs/cordis-api/inherited.md'
 const OUT_RUNTIME_API = 'packages/extensions/cordis-host-runner/src/api-catalog.ts'
+const OUT_RUNTIME_TYPES = 'packages/extensions/cordis-host-runner/src/api-catalog-types.ts'
+const HOST_RUNTIME_FILE_MAX_BYTES = 1024 * 1024
 
 export { REGION_BEGIN, REGION_END }
 
@@ -1658,10 +1660,29 @@ export function walkPartitionProblems(input: WalkPartitionInput, maps: WalkParti
  * curated entry whose key/scope the projection no longer discovers, a declared
  * Context key or Events member the projection cannot see without a named walk
  * exemption, and a mapped page missing its markers are all aggregated errors.
- * @returns `[repo-relative path, exact content]` for every generated artifact.
+ * @param runtimeOnly - omit documentation artifacts when regenerating the Host lookup modules.
+ * @returns `[repo-relative path, exact content]` for the selected artifacts.
  */
-export function computeOutputs(): [string, string][] {
+export function computeOutputs(runtimeOnly = false): [string, string][] {
   const { projector, model } = projectCordisCatalog(root, CORDIS_CATALOG_POLICY)
+  const { catalog, types } = projector.renderSplitRuntimeApi(model, {
+    catalog: './api-catalog.ts',
+    types: './api-catalog-types.ts',
+  })
+  const runtimeOutputs: [string, string][] = [
+    [OUT_RUNTIME_API, catalog],
+    [OUT_RUNTIME_TYPES, types],
+  ]
+  for (const [file, content] of runtimeOutputs) {
+    const bytes = Buffer.byteLength(content)
+    if (bytes > HOST_RUNTIME_FILE_MAX_BYTES) {
+      throw new Error(
+        `gen-cordis-catalog: ${file} requires ${bytes} bytes, above the repository limit of ${HOST_RUNTIME_FILE_MAX_BYTES}. Split its generated data into smaller modules.`,
+      )
+    }
+  }
+  if (runtimeOnly) return runtimeOutputs
+
   const services = [...model.services]
   const events = [...model.events]
 
@@ -1692,7 +1713,7 @@ export function computeOutputs(): [string, string][] {
   const pages = [...new Set([...Object.values(SERVICE_PAGE), ...Object.values(EVENT_SCOPE_PAGE)])].sort()
   const outputs: [string, string][] = [
     [OUT_INHERITED, renderInheritedPage(CORDIS_CATALOG_POLICY)],
-    [OUT_RUNTIME_API, projector.renderRuntimeApi(model)],
+    ...runtimeOutputs,
   ]
   for (const page of pages) {
     const region = renderPageRegion(
@@ -1724,16 +1745,13 @@ export function computeOutputs(): [string, string][] {
   return outputs
 }
 
-/** CLI entry: default regenerates every artifact, `--check` fails if any is
- * stale. Guarded behind an entry-point check so importing this module for
- * tests neither regenerates the committed files nor calls process.exit.
+/** CLI entry. `--runtime-only` selects the Host catalog and `--check` reports stale outputs.
  * @returns nothing; writes files or reports freshness through the process.
  */
 export function main(): void {
-  const outputs: [string, string][] = [
-    ...computeOutputs(),
-    ...renderCordisCoreApiPages(),
-  ]
+  const runtimeOnly = process.argv.includes('--runtime-only')
+  const outputs = computeOutputs(runtimeOnly)
+  if (!runtimeOnly) outputs.push(...renderCordisCoreApiPages())
   if (process.argv.includes('--check')) {
     const stale: string[] = []
     for (const [out, content] of outputs) {

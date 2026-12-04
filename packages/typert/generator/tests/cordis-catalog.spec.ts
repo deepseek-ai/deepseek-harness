@@ -86,9 +86,12 @@ describe('Typert-backed Cordis catalog', () => {
         )
       }
     }
-    expect(projector.renderRuntimeApi(model)).toBe(
-      expected('packages/extensions/cordis-host-runner/src/api-catalog.ts'),
-    )
+    const { catalog, types } = projector.renderSplitRuntimeApi(model, {
+      catalog: './api-catalog.ts',
+      types: './api-catalog-types.ts',
+    })
+    expect(catalog).toBe(expected('packages/extensions/cordis-host-runner/src/api-catalog.ts'))
+    expect(types).toBe(expected('packages/extensions/cordis-host-runner/src/api-catalog-types.ts'))
   })
 
   it('includes referenced framework enums in the runtime declaration closure', () => {
