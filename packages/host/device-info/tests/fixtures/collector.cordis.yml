@@ -1,0 +1,7 @@
+- id: device-info
+  name: '@deepseek-ai/dsh-device-info'
+  config:
+    queryTimeoutMillis: 5000
+    queryMaxOutputBytes: 16384
+- id: consumer
+  name: ./consumer.ts

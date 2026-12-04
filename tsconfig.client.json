@@ -113,6 +113,7 @@
     { "path": "./packages/client/hmr/tsconfig.client.json" },
     { "path": "./packages/client/connection/tsconfig.client.json" },
     { "path": "./packages/client/file-upload/tsconfig.client.json" },
+    { "path": "./packages/host/device-info/tsconfig.client.json" },
     { "path": "./packages/client/remote-connection/tsconfig.client.json" },
     { "path": "./packages/typert/registry" },
     { "path": "./packages/api/gateway/tsconfig.client.json" },

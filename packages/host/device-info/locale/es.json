@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Información del dispositivo",
+    "description": "Recopila información del navegador y del sistema operativo local cuando se solicita."
+  }
+}

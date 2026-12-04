@@ -62,6 +62,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   productAnalytics: 'product-telemetry.md',
   connection: 'web-server.md',
   remoteConnection: 'web-server.md',
+  deviceInfo: 'device-info.md',
   'connection.authentication': 'web-server.md',
   pluginManager: 'boot.md',
   actionCards: 'boot.md',
@@ -358,6 +359,7 @@ export const EVENT_WALK_EXEMPTIONS: Record<string, string> = {
  * appear on more than one page.
  */
 export const LINK_MAP: Readonly<Record<string, string>> = {
+  CollectedDeviceInfo: '../../packages/host/device-info/README.md#interpret-results',
   RemoteConnectionStatus: 'web-server.md',
   RemoteLoginId: 'web-server.md',
   RemoteLoginTicket: 'web-server.md',

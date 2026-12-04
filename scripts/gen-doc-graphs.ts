@@ -108,6 +108,13 @@ const GROUP_ORDER = [
 
 const SERVICE_ROLES: ServiceRole[] = [
   {
+    key: 'deviceInfo',
+    pkg: 'device-info',
+    title: 'Device information collection',
+    mode: 'service',
+    note: 'Collects browser signals or local operating-system information on demand, preserving source-specific fields and missing-data reasons.',
+  },
+  {
     key: 'remoteConfig',
     pkg: 'remote-config',
     title: 'Remote configuration',

@@ -1,0 +1,55 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/host/device-info/README.md
+/:
+  en: 1ca575e28fda50f5
+  zh: 3680b615e803ece3
+/deepseek-ai-dsh-device-info:
+  en: 89041010c19bcd7b
+  zh: a4c862e0e86270f1
+/deepseek-ai-dsh-device-info/summary:
+  en: 112d56c2ce812e43
+  zh: b7149f0a5fb3d0c3
+/deepseek-ai-dsh-device-info/table-of-contents:
+  en: 024f226fc821412f
+  zh: b19597fddc37f2d4
+/deepseek-ai-dsh-device-info/best-effort-collection:
+  en: 64718a2230364307
+  zh: bd3ed0520ed3df6f
+/deepseek-ai-dsh-device-info/collect-information:
+  en: d12eb3ff3cc00cfb
+  zh: 35cb2851666f657f
+/deepseek-ai-dsh-device-info/use-the-plugin:
+  en: 92515e1dad594848
+  zh: e2ca8b74f8136279
+/deepseek-ai-dsh-device-info/interpret-results:
+  en: 80b28903223678a1
+  zh: 67f6f7ddc56b3646
+/deepseek-ai-dsh-device-info/interpret-results/system-results:
+  en: bb64975fe91404c6
+  zh: 32b71d044b7a99ea
+/deepseek-ai-dsh-device-info/interpret-results/browser-results:
+  en: 67b45ef5ccc3019a
+  zh: 4b07258f58472ebc
+/deepseek-ai-dsh-device-info/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-device-info/model-experience/device-descriptions:
+  en: f18c943b7861f1c1
+  zh: 6aa24a91f4fb31a7
+/deepseek-ai-dsh-device-info/model-experience/device-descriptions/what-the-model-sees:
+  en: 30e20a5d6b108a5b
+  zh: de4e89b3e2a4f9ae
+/deepseek-ai-dsh-device-info/model-experience/device-descriptions/token-effect:
+  en: 9d96f5e86dcc37be
+  zh: 8e6bf1f845f6b2b9
+/deepseek-ai-dsh-device-info/model-experience/device-descriptions/kv-cache-effect:
+  en: dc749081a96e6c89
+  zh: 77ab594a2aeb5052
+/deepseek-ai-dsh-device-info/known-limitations-and-deferred-work:
+  en: fe99c023fea4e758
+  zh: 250d07d85364debc
+/deepseek-ai-dsh-device-info/known-limitations-and-deferred-work/dev-note:
+  en: 702d7f566a7ba440
+  zh: 95887f780f331db5

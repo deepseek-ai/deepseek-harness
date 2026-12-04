@@ -1,0 +1,84 @@
+/** Small UA fallbacks for explicit browser, operating-system and Android model tokens. */
+import type { BrowserDeviceInfo } from './types.ts'
+
+type UserAgentInfo = Pick<BrowserDeviceInfo, 'platform' | 'model' | 'browserName' | 'browserVersion' | 'osVersion' | 'formFactor'>
+type MutableUserAgentInfo = { -readonly [K in keyof UserAgentInfo]: UserAgentInfo[K] }
+
+const browserTokens: readonly (readonly [string, RegExp])[] = [
+  ['Edge', /\bEdg(?:e|A|iOS)?\/([\d.]+)/i],
+  ['Opera', /\b(?:OPR|OPiOS)\/([\d.]+)/i],
+  ['Samsung Internet', /\bSamsungBrowser\/([\d.]+)/i],
+  ['Electron', /\bElectron\/([\d.]+)/i],
+  ['Firefox', /\b(?:Firefox|FxiOS)\/([\d.]+)/i],
+  ['Chrome', /\b(?:Chrome|CriOS|HeadlessChrome)\/([\d.]+)/i],
+  ['Chromium', /\bChromium\/([\d.]+)/i],
+  ['Safari', /\bVersion\/([\d.]+).*\bSafari\//i],
+]
+
+/**
+ * Omit generic and reduced-UA model placeholders while preserving disclosed model codes.
+ * @param model - a browser-disclosed or UA-extracted model.
+ * @returns a nonempty model or undefined when it does not identify a model.
+ */
+export function readBrowserModel(model: string | undefined): string | undefined {
+  const value = model?.trim()
+  const generic = /^(?:K|unknown|generic|android|mobile|tablet|phone|iPhone|iPad|iPod|Macintosh|MacIntel|Linux|wv|arm\w*|aarch64|x86\w*)$/i
+  if (!value || generic.test(value)) return undefined
+  if (/^(?:rv:|Build\/)/i.test(value)) return undefined
+  return value
+}
+
+/**
+ * Read only explicit UA tokens; omitted fields cannot be recovered reliably from this string.
+ * @param userAgent - the browser's UA string.
+ * @returns browser identity, OS and device categories or model codes when present.
+ */
+export function readBrowserUserAgent(userAgent: string): UserAgentInfo {
+  const result: MutableUserAgentInfo = {}
+  for (const [name, pattern] of browserTokens) {
+    const version = pattern.exec(userAgent)?.[1]
+    if (!version) continue
+    result.browserName = name
+    result.browserVersion = version.replace(/^(\d+)\.0\.0\.0$/, '$1')
+    break
+  }
+
+  if (/\b(?:iPhone|iPad|iPod)\b/i.test(userAgent)) {
+    result.platform = 'iOS'
+    result.formFactor = /\biPad\b/i.test(userAgent) ? 'tablet' : 'mobile'
+    const version = /\b(?:CPU(?: iPhone)? OS|iPhone OS) ([\d_]+)/i.exec(userAgent)?.[1]?.replaceAll('_', '.')
+    const safariVersion = /\bVersion\/(\d+)/.exec(userAgent)?.[1]
+    if (version && !(Number(safariVersion) >= 26 && Number(version.split('.')[0]) <= 18)) result.osVersion = version
+  } else if (/\bAndroid\b/i.test(userAgent)) {
+    result.platform = 'Android'
+    const model = /\bAndroid(?:\s+[\d.]+)?;\s*(?:U;\s*)?(?:[a-z]{2}(?:[-_][a-z]{2})?;\s*)?([^;)]+)/i.exec(userAgent)?.[1]?.replace(/\s+Build\/.*$/i, '').trim()
+    const deviceModel = readBrowserModel(model)
+    if (deviceModel !== undefined) result.model = deviceModel
+    const version = /\bAndroid\s+([\d.]+)/i.exec(userAgent)?.[1]
+    if (version && !(version === '10' && model === 'K')) result.osVersion = version
+    if (/\bMobile\b/i.test(userAgent)) result.formFactor = 'mobile'
+    else if (/\bTablet\b/i.test(userAgent)) result.formFactor = 'tablet'
+  } else if (/\bWindows NT\b/i.test(userAgent)) {
+    result.platform = 'Windows'
+    result.formFactor = 'desktop'
+    const versions: Readonly<Record<string, string>> = { '6.1': '7', '6.2': '8', '6.3': '8.1' }
+    const version = /\bWindows NT ([\d.]+)/i.exec(userAgent)?.[1]
+    const osVersion = version && versions[version]
+    if (osVersion) result.osVersion = osVersion
+  } else if (/\bCrOS\b/.test(userAgent)) {
+    result.platform = 'Chrome OS'
+    result.formFactor = 'desktop'
+  } else if (/\bMacintosh\b/.test(userAgent)) {
+    result.platform = 'macOS'
+    result.formFactor = 'desktop'
+    const version = /\bMac OS X ([\d_]+)/.exec(userAgent)?.[1]?.replaceAll('_', '.')
+    if (version && version !== '10.15.7') result.osVersion = version
+  } else if (/\bLinux\b/.test(userAgent)) {
+    result.platform = 'Linux'
+    result.formFactor = 'desktop'
+  }
+
+  if (/\b(?:SmartTV|Smart-TV|HbbTV|Android TV)\b/i.test(userAgent)) result.formFactor = 'tv'
+  else if (/\b(?:Quest|OculusBrowser)\b/i.test(userAgent)) result.formFactor = 'xr'
+  return result
+}

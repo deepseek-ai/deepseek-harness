@@ -1312,6 +1312,24 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-deepseek-chat-import -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-device-info -->
+<a id="deepseek-aidsh-device-info"></a>
+
+## `@deepseek-ai/dsh-device-info`
+
+- `source`: [`packages/host/device-info/src/index.ts:8`](../packages/host/device-info/src/index.ts)
+
+```ts config-catalog
+/** Bounds applied separately to each fixed operating-system query. */
+export interface Config {
+  /** Maximum execution time per query, in milliseconds. */
+  queryTimeoutMillis: number
+  /** Maximum bytes captured from a metadata file or either command output stream. */
+  queryMaxOutputBytes: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-device-info -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-dingtalk -->
 <a id="deepseek-aidsh-dingtalk"></a>
 
