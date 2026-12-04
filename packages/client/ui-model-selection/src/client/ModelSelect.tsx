@@ -159,20 +159,22 @@ export function ModelSelect(
         ? t('effort.providerDefault')
         : reasoning.efforts.find(level => level.id === effectiveEffort)?.name ?? effectiveEffort
   const hidesOff = currentChoice !== undefined && OFF_HIDDEN_PROVIDERS.has(currentChoice.selection.provider)
-  const effortChoices = useMemo<readonly EffortChoice[]>(() => reasoning === undefined
-    ? []
-    : [
+  const effortChoices = useMemo<readonly EffortChoice[]>(() => {
+    if (reasoning === undefined) return []
+    const offered = hidesOff
+      ? reasoning.efforts.filter(effort => effort.id !== 'off' || effort.id === reasoning.defaultEffort)
+      : reasoning.efforts
+    return [
       ...reasoning.defaultEffort === undefined
         ? [{ key: 'provider-default', effort: undefined, label: t('effort.providerDefault') }]
         : [],
-      ...reasoning.efforts
-        .filter(effort => !hidesOff || effort.id !== 'off' || effort.id === reasoning.defaultEffort)
-        .map((effort: ModelReasoningEffort) => ({
-          key: `effort:${effort.id}`,
-          effort: effort.id,
-          label: effort.name,
-        })),
-    ], [reasoning, hidesOff, t])
+      ...offered.map((effort: ModelReasoningEffort) => ({
+        key: `effort:${effort.id}`,
+        effort: effort.id,
+        label: effort.name,
+      })),
+    ]
+  }, [reasoning, hidesOff, t])
   const { pending } = state
   const busy = pending !== null
 
