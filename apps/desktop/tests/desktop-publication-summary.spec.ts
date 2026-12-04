@@ -56,3 +56,9 @@ it('shows the fixed website replacement before production approval only when sel
   expect(await desktopPublicationSummary({ ...source, preset: 'test', testReleaseId: 'a'.repeat(32) },
     [{ channel: 'stable', plan: { ...plan, environment: 'test' } }], 'c'.repeat(64), true)).not.toContain('官网固定安装包')
 })
+
+it('shows the automatic deployment environment for a production nightly-only publication', async () => {
+  const summary = await desktopPublicationSummary({ ...source, channel: 'nightly' }, [{ channel: 'nightly', plan }], 'c'.repeat(64), false)
+  expect(summary).toContain('desktop-production-nightly')
+  expect(summary).not.toContain('Review deployments')
+})
