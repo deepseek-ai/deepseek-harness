@@ -39,7 +39,7 @@ class StoredReadonlyData extends ReadonlyArraySessionData {
 
 /** A `sessionData` double with no storage. */
 class UnusedDataService extends SessionDataService {
-  create(): Promise<SessionData> {
+  protected override createData(): Promise<SessionData> {
     return Promise.reject(new Error('not created'))
   }
 
@@ -189,6 +189,37 @@ describe('buildForkCreation', () => {
     expect(options.seed?.slice(2).map(event => event.type)).toEqual(['session/end-seed'])
   })
 
+  it('inherits only the source cwd unless meta overrides it', () => {
+    const sourceId = id('fork-meta-source')
+    const source = new ArraySessionData(checkSessionLog(
+      sourceId,
+      buildSessionHeader(sourceId, {
+        cwd: '/source',
+        parentSession: id('source-parent'),
+        origin: 'side',
+        delegationDepth: 2,
+        agentPreset: 'source-preset',
+      }),
+      open,
+      undefined,
+      'snapshot',
+    ))
+    const inherited = buildForkCreation(source, id('fork-meta-child'), { at: SessionSeq(1) })
+    expect(inherited.header).toMatchObject({ cwd: '/source', isSeeded: true })
+    expect(inherited.header.parentSession).toBeUndefined()
+    expect(inherited.header.origin).toBeUndefined()
+    expect(inherited.header.delegationDepth).toBeUndefined()
+    expect(inherited.header.agentPreset).toBeUndefined()
+    const overridden = buildForkCreation(source, id('fork-meta-override'), {
+      at: SessionSeq(1),
+      meta: { cwd: '/child', agentPreset: 'child-preset' },
+    })
+    expect(overridden.header).toMatchObject({ cwd: '/child', agentPreset: 'child-preset', isSeeded: true })
+    expect(overridden.header.parentSession).toBeUndefined()
+    const withoutSourceCwd = buildForkCreation(detached('fork-no-cwd', open), id('fork-no-cwd-child'), { at: SessionSeq(1) })
+    expect(withoutSourceCwd.header.cwd).toBeUndefined()
+  })
+
   it('closes a turn left open at the fork point and bounds the shared prefix by the stored count', () => {
     const log = (raw: string): CheckSessionLogResult => checkSessionLog(id(raw), undefined, open, undefined, 'snapshot')
     const stored = buildForkCreation(new StoredReadonlyData(log('fork-cold'), SessionLogOffset(3)), id('fork-open'), { at: SessionSeq(2) })
@@ -236,6 +267,21 @@ describe('appendInheritedSeedMarker', () => {
 })
 
 describe('Session over SessionData', () => {
+  it('creates data from identity and metadata or from a complete header', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(MemorySessionDataService)
+    const byMeta = await ctx.sessionData.create(id('created-by-meta'), { cwd: '/work', createdAt: 42 })
+    expect(byMeta.header).toEqual(buildSessionHeader(id('created-by-meta'), { cwd: '/work', createdAt: 42 }))
+    expect(Object.isFrozen(byMeta.header)).toBe(true)
+    const header = buildSessionHeader(id('created-by-header'), { cwd: '/other' })
+    const byHeader = await ctx.sessionData.create(header)
+    expect(byHeader.header).toEqual(header)
+    expect(byHeader.header).not.toBe(header)
+    const seeded = await ctx.sessionData.create(id('created-with-options'), undefined, { seed: turn(0) })
+    expect(seeded.snapshotEvents().map(event => event.type)).toEqual(['turn/start', 'turn/end'])
+  })
+
   it('reads events, folded state, and views through its data', async () => {
     const data = detached('session-over-data')
     const session = Session.fromData(data, { mode: 'restore' })

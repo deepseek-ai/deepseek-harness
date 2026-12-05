@@ -29,8 +29,9 @@ struct AXReadDelivery {
     private let capture: WindowCapture
     private let permissions: SystemPermissions
     private let connectionID: UUID
-    private let activity: RecentActivity
     private let inputMonitor: ExternalInputMonitor
+    private let activity: RecentActivity
+    private let desktopInput: DesktopInputActivity
     private let clipboard = ClipboardPaste()
     private let input: JSONLInput
     private let writer: JSONLWriter
@@ -58,8 +59,10 @@ struct AXReadDelivery {
         self.capture = capture
         self.permissions = permissions
         self.connectionID = connectionID
-        self.activity = activity
+        let systemEvents = scheduler.heldInputs.systemEvents
+        self.desktopInput = DesktopInputActivity(configuration: configuration, sample: systemEvents.idleTime)
         self.inputMonitor = inputMonitor
+        self.activity = activity
         if let lookback = configuration.recentActivityWindowMs { activity.connect(connectionID, lookbackMs: lookback) }
         self.cancellation = cancellation
         self.channel = channel
@@ -132,11 +135,11 @@ struct AXReadDelivery {
             do {
                 let request = try NativeRequest(data: data)
                 requestID = .string(request.id)
+                let params = try RequestParameters(request)
                 if request.method == "screenshot" { try self.capture.requireAvailable() }
                 let result: JSONValue
                 if request.method == "takeWindowActivity" || request.method == "clearWindowActivity" {
                     // This query reads in-memory history and must not wait for another client's desktop operation.
-                    let params = try RequestParameters(request)
                     if request.method == "takeWindowActivity" {
                         guard let values = params.values["observations"]?.object else { throw RequestParameters.invalid("Missing window observations") }
                         let observations = try values.mapValues { value in
@@ -150,9 +153,13 @@ struct AXReadDelivery {
                     }
                     if !activity.hasInterests { inputMonitor.stop() }
                 } else {
-                    result = try await self.scheduler.perform(cancellation: self.cancellation) {
-                        control.startOperation()
-                        return try await self.execute(request, deadline: requestDeadline, trace: trace)
+                    let protection = DesktopInputActivity.protection(request.method, params: params)
+                    result = try await desktopInput.perform(request.method, protection: protection) { deadline, check in
+                        try await self.scheduler.perform(cancellation: self.cancellation, queueDeadline: deadline) {
+                            try check()
+                            control.startOperation()
+                            return try await self.execute(request, params: params, deadline: requestDeadline, trace: trace)
+                        }
                     }
                 }
                 if let failure = control.failure { throw failure }
@@ -211,8 +218,7 @@ struct AXReadDelivery {
             onFatal(NativeFailure(code: "NATIVE_UNRESPONSIVE", message: "Native operation did not stop after cancellation"), grace)
         }, blockedReply: { channel.shutdown() })
     }
-    private func execute(_ request: NativeRequest, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?) async throws -> JSONValue {
-        let params = try RequestParameters(request)
+    private func execute(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?) async throws -> JSONValue {
         try cancellation.check()
         if request.method == "getHeldInputs" {
             return try scheduler.heldInputs.held(connection: connectionID)

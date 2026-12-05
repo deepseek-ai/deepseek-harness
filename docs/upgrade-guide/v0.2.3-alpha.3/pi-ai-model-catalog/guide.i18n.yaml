@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/pi-ai-model-catalog/guide.md
 /:
-  en: d37c342b5314b885
-  zh: 3d79af56d1f59af9
-/pi-ai-1-7-0-model-catalog-changes:
-  en: 8417452b294eb39a
-  zh: cbd4bc2075432e76
-/pi-ai-1-7-0-model-catalog-changes/change:
-  en: 9814ff1bdcabf98f
-  zh: 0c165d49f2f67a67
-/pi-ai-1-7-0-model-catalog-changes/migration:
+  en: a0d76cd264fa91d4
+  zh: b14a830412705025
+/pi-ai-1-8-0-model-catalog-changes:
+  en: 33024be32b094f89
+  zh: 4bdea0e00f91c6fc
+/pi-ai-1-8-0-model-catalog-changes/change:
+  en: e2c9c62bf73b10f2
+  zh: 766b098f42c87ecf
+/pi-ai-1-8-0-model-catalog-changes/migration:
   en: 5d7c320bf204b463
   zh: 2f72a481f430defd

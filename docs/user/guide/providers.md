@@ -108,7 +108,7 @@ If every model you entered by hand takes images, set the fallback once on the ro
     providers:
       anthropic:
         modelOverrides:
-          claude-sonnet-4-5:
+          claude-sonnet-4-6:
             input: [text]
 ```
 
@@ -171,7 +171,7 @@ What an empty `off` sends depends on the route's API protocol: `openai-responses
               max: max
 ```
 
-A built-in provider's model whose gateway does not reason loses its levels with `reasoningEfforts: false` under `modelOverrides`; selecting an effort for it is then refused as `UNSUPPORTED_REASONING_EFFORT`. DeepSeek's own route needs none of this: its models already offer `off`, `low`, `high`, and `max`, and `llm-deepseek.reasoningEffort` sets the default the picker starts from:
+A built-in provider's model whose gateway does not reason loses its levels with `reasoningEfforts: false` under `modelOverrides`; selecting an effort for it is then refused as `UNSUPPORTED_REASONING_EFFORT`. DeepSeek's own route needs none of this: its models already offer `low`, `high`, and `max` in the picker, and `llm-deepseek.reasoningEffort` sets the default the picker starts from; `off` appears in the picker only as that default:
 
 ```yaml
 - id: llm-deepseek

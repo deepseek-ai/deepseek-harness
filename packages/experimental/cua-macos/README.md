@@ -70,6 +70,9 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 | `buildTimeoutMs` | `300000` | Maximum native preparation time. |
 | `timeoutMs` | `30000` | Per-operation deadline; cancellation can leave partial input. |
 | `recentActivityWindowMs` | `60000` | Lookback in milliseconds. Set `recentActivityWindowMs: "off"` to disable activity tracking and notices for this connection. |
+| `inputGap.show` | `{ quietForMs: 500, maxWaitMs: 2000, events: keyboard }` | Before showing a window. |
+| `inputGap.activate` | `{ quietForMs: 1000, maxWaitMs: 4000, events: keyboard }` | Before activating an application. |
+| `inputGap.useSystemInput` | `{ quietForMs: 500, maxWaitMs: 1000, events: all }` | Before dispatching system keyboard or mouse input. |
 | `connectTimeoutMs` | `5000` | Deadline for connecting to or starting the shared helper. |
 | `permissionPollIntervalMs` | `1000` | Interval in milliseconds between permission and position checks while the native guide is open. |
 | `screenshotTimeoutMs` | `5000` | Screenshot deadline including queue time, capped by `timeoutMs`. |
@@ -86,6 +89,18 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 After a window accessibility read or screenshot, the plugin warns the Agent when other input may have changed the window. Before the next scheduled model step, it checks for activity since the start of the last successfully delivered read, within the configured lookback. Each window can produce one notice until the Agent uses it again. Watches end with the turn or connection.
 
 The external input listener subscribes only to mouse button presses and scrolling. For a watched window, the helper keeps the latest timestamp per source (another Agent or external input) in memory. The activity notice sent to the model and recorded in the Session contains only the window ID, source and elapsed time. The listener does not record keystrokes, typed text, pointer coordinates or scroll distances.
+
+Each `inputGap` action accepts independent overrides. Set `events` to `keyboard` for key presses, releases and modifier changes, or `all` for any desktop input, including pointer movement and scrolling. The helper checks immediately, every `quietForMs` while busy, and at `maxWaitMs`. It dispatches on the first quiet check, including after approval. For example, to allow more time for the pointer to settle after approval, set only the following field in the plugin’s `config`.
+
+```yaml
+inputGap:
+  useSystemInput:
+    maxWaitMs: 1500
+```
+
+Three errors mean the action was never dispatched. `USER_ACTIVE` means the selected input was still active at the last check. `DESKTOP_QUEUE_TIMEOUT` means the action could not acquire the desktop slot in time. `INPUT_GAP_TIMEOUT` means a delayed check could not confirm a full quiet interval by the deadline. Stop steps that depend on the refused action.
+
+User input during an admitted drag is considered when admitting the next action. A drag posts its release at the endpoint unless the gesture itself fails or the task is cancelled. Releases and cleanup bypass admission. Disabling window activity notices still permits these checks.
 
 The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-cua-macos) lists all fields. Native tool calls use `{method, params}`; the complete method-specific schema is exposed to the model. `getApp` returns the `appHandle` used by every app-targeted operation, and `app.getWindow(windowId)` returns the object that owns screenshots and pointer input.
 
@@ -270,6 +285,13 @@ Available at app or window level depending on the platform.
 Explicit downs from sendKeyEvent and toggleMouse remain held across programs and turns until an explicit up releases them through the same target. After a successful run_code or cua_run_code, a system reminder lists any remaining keys and mouse buttons, their targets and input modes. No reminder is added when none remain. Program failure, a received cancellation, connection closure, and disposal release owned inputs together in reverse dispatch order. After a DSH stop, the next CUA operation waits for any pending cleanup. A client pause between completed MCP calls is not observable by the server, so held input can remain pressed. pressKey, typeText, click, and complete drag release their own inputs within the operation.
 
 click, drag, and pressKey are convenience operations; sendKeyEvent, mouseMove, and toggleMouse are primitive operations. For complex action combinations, decompose convenience operations into sequences of primitive operations supported by the current platform.
+
+Before dispatch, macOS checks for a quiet interval. If input is recent, it checks again at the interval shown below and once at the deadline.
+
+- `show()` requires 500 ms without keyboard input and waits up to 2000 ms.
+- `activate()` requires 1000 ms without keyboard input and waits up to 4000 ms.
+
+USER_ACTIVE means the helper exhausted the wait budget and the action was not dispatched. Continue with background work if possible, or wait for the user before retrying.
 
 Recent activity notices identify when another agent or external input was last detected on a window you observed. You may continue using the window. Recheck its state if your next action depends on what you saw.
 ```

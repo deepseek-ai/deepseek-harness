@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-04-desktop-develop-package-default.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-04-desktop-develop-package-default.md
+/agent-note-default-update-channel-for-develop-packages:
+  en: f8d6dd0371663a1a
+  zh: e8471f977bf906ae
+/agent-note-default-update-channel-for-develop-packages/problem:
+  en: 422e28ba904702f3
+  zh: a2b224cd63533ef4
+/agent-note-default-update-channel-for-develop-packages/decision:
+  en: 37d050909b549897
+  zh: 80919ac7d6e662ca
+/agent-note-default-update-channel-for-develop-packages/alternatives-considered:
+  en: e17a661bde9ebe2f
+  zh: edffe40b67859a8c
+/agent-note-default-update-channel-for-develop-packages/consequences:
+  en: 6a6196eb88fdf41e
+  zh: 1fe9cf75d08fc731

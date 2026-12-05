@@ -70,6 +70,9 @@ pnpm dsh headless --patch packages/experimental/cua-macos/examples/macos.cordis.
 | `buildTimeoutMs` | `300000` | 原生组件准备的最长时间。 |
 | `timeoutMs` | `30000` | 单次操作截止时间，取消后可能已发生部分输入。 |
 | `recentActivityWindowMs` | `60000` | 近期活动的回看时长，单位为毫秒。设置 `recentActivityWindowMs: "off"` 可关闭此连接的活动检测和提醒。 |
+| `inputGap.show` | `{ quietForMs: 500, maxWaitMs: 2000, events: keyboard }` | 显示窗口前检查。 |
+| `inputGap.activate` | `{ quietForMs: 1000, maxWaitMs: 4000, events: keyboard }` | 激活应用前检查。 |
+| `inputGap.useSystemInput` | `{ quietForMs: 500, maxWaitMs: 1000, events: all }` | 派发系统键鼠输入前检查。 |
 | `connectTimeoutMs` | `5000` | 连接或启动共享 helper 的截止时间。 |
 | `permissionPollIntervalMs` | `1000` | 原生引导打开期间检查权限和窗口位置的间隔，单位为毫秒。 |
 | `screenshotTimeoutMs` | `5000` | 截图总期限，包含排队时间，且不超过 `timeoutMs`。 |
@@ -86,6 +89,18 @@ pnpm dsh headless --patch packages/experimental/cua-macos/examples/macos.cordis.
 模型读取窗口辅助功能树或截图后，其他输入可能已改变窗口。插件在下一次模型请求前提醒 Agent。检查范围从最近一次成功读取开始采样时算起，且限于配置的回看时长。每个窗口最多提醒一次，直到 Agent 再次使用该窗口。本轮结束或连接断开时停止关注。
 
 外部输入监听器只订阅鼠标按下和滚动事件。对于关注的窗口，helper 在内存中分别保留其他 Agent 和外部输入最近一次活动的时间。发给模型并写入 Session 日志的活动提醒只包含窗口 ID、来源和距今时间。监听器不记录按键、输入文本、鼠标坐标或滚动距离。
+
+每个 `inputGap` 动作都可以单独覆盖任一字段。`events` 选 `keyboard` 时检查按键按下、松开和修饰键变化，选 `all` 时检查全部桌面输入，包括鼠标移动和滚动。helper 立即检查，遇忙每隔 `quietForMs` 复查，到 `maxWaitMs` 做最后一次检查。首次查到足够长的空闲间隔就派发，审批后的第一次操作也按此处理。例如，要给用户多留一点时间在审批后挪动鼠标，在插件的 `config` 中只需设置下面这一项。
+
+```yaml
+inputGap:
+  useSystemInput:
+    maxWaitMs: 1500
+```
+
+以下三种错误都表示本次动作尚未派发。`USER_ACTIVE` 表示最后一次检查时仍检测到近期输入。`DESKTOP_QUEUE_TIMEOUT` 表示未能在期限内排到桌面执行队列的队首。`INPUT_GAP_TIMEOUT` 表示检查发生延迟，无法确认截止时已满足空闲时长。程序应停止依赖这次动作的后续步骤。
+
+拖动开始后的用户输入由下一次调用检查。拖动正常执行至终点后松开鼠标，任务取消或手势本身出错时仍会清理。显式松开和清理无需等待。关闭窗口活动提醒时仍会执行这些检查。
 
 [配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-cua-macos)列出全部字段。原生工具调用使用 `{method, params}`，模型可以看到每个方法的完整参数定义。`getApp` 返回每个面向应用的操作所需的 `appHandle`，`app.getWindow(windowId)` 返回负责截图和指针输入的对象。
 
@@ -270,6 +285,13 @@ Available at app or window level depending on the platform.
 Explicit downs from sendKeyEvent and toggleMouse remain held across programs and turns until an explicit up releases them through the same target. After a successful run_code or cua_run_code, a system reminder lists any remaining keys and mouse buttons, their targets and input modes. No reminder is added when none remain. Program failure, a received cancellation, connection closure, and disposal release owned inputs together in reverse dispatch order. After a DSH stop, the next CUA operation waits for any pending cleanup. A client pause between completed MCP calls is not observable by the server, so held input can remain pressed. pressKey, typeText, click, and complete drag release their own inputs within the operation.
 
 click, drag, and pressKey are convenience operations; sendKeyEvent, mouseMove, and toggleMouse are primitive operations. For complex action combinations, decompose convenience operations into sequences of primitive operations supported by the current platform.
+
+Before dispatch, macOS checks for a quiet interval. If input is recent, it checks again at the interval shown below and once at the deadline.
+
+- `show()` requires 500 ms without keyboard input and waits up to 2000 ms.
+- `activate()` requires 1000 ms without keyboard input and waits up to 4000 ms.
+
+USER_ACTIVE means the helper exhausted the wait budget and the action was not dispatched. Continue with background work if possible, or wait for the user before retrying.
 
 Recent activity notices identify when another agent or external input was last detected on a window you observed. You may continue using the window. Recheck its state if your next action depends on what you saw.
 ```

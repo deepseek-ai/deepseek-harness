@@ -6,7 +6,6 @@ export const NS = 'job'
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
   'list.aria': '后台任务',
-  'indicator.running': '{count} 个后台任务运行中',
   'section.settledCount': '已结束 {count}',
   'section.clear': '清空',
   'live.more': '显示其余 {count} 个运行中',
@@ -50,7 +49,6 @@ export const zh = {
 /** English dictionary, key-identical to the Chinese source of truth. */
 export const en: Record<JobKey, string> = {
   'list.aria': 'Background jobs',
-  'indicator.running': 'Background jobs running: {count}',
   'section.settledCount': 'Finished {count}',
   'section.clear': 'Clear',
   'live.more': 'Show {count} more running',
@@ -97,7 +95,6 @@ export type JobKey = keyof typeof zh
 /** Japanese copy, checked against the English keys. */
 export const ja = {
   'list.aria': 'バックグラウンドジョブ',
-  'indicator.running': '実行中のバックグラウンドジョブ: {count}',
   'section.settledCount': '完了 {count} 件',
   'section.clear': 'クリア',
   'live.more': '実行中の残り{count}件を表示',
@@ -141,7 +138,6 @@ export const ja = {
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
   'list.aria': 'Trabajos en segundo plano',
-  'indicator.running': 'Trabajos en segundo plano en ejecución: {count}',
   'section.settledCount': 'Terminado {count}',
   'section.clear': 'Borrar',
   'live.more': 'Mostrar {count} más en ejecución',
@@ -185,7 +181,6 @@ export const es = {
 /** French dictionary, checked against the English keys. */
 export const fr = {
   'list.aria': 'Travaux en arrière-plan',
-  'indicator.running': 'Travaux en arrière-plan en cours : {count}',
   'section.settledCount': 'Terminé {count}',
   'section.clear': 'Effacer',
   'live.more': 'Afficher {count} de plus en cours',
@@ -229,7 +224,6 @@ export const fr = {
 /** German dictionary, checked against the English keys. */
 export const de = {
   'list.aria': 'Hintergrundjobs',
-  'indicator.running': 'Laufende Hintergrundjobs: {count}',
   'section.settledCount': 'Fertig {count}',
   'section.clear': 'Klar',
   'live.more': '{count} weitere laufende anzeigen',
@@ -273,7 +267,6 @@ export const de = {
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
   'list.aria': 'Фоновые задания',
-  'indicator.running': 'Выполняется фоновых заданий: {count}',
   'section.settledCount': 'Закончено {count}',
   'section.clear': 'Очистить',
   'live.more': 'Показать ещё {count} выполняющихся',
@@ -317,7 +310,6 @@ export const ru = {
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
   'list.aria': 'Trabalhos em segundo plano',
-  'indicator.running': 'Trabalhos em segundo plano em execução: {count}',
   'section.settledCount': 'Concluído {count}',
   'section.clear': 'Limpar',
   'live.more': 'Mostrar mais {count} em execução',

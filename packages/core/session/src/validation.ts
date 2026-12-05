@@ -521,7 +521,11 @@ export function checkSessionLog(
 /**
  * Build the header of a new Session: the current format version, `createdAt`
  * (the current time when omitted), `isSeeded` (false when omitted), and the
- * other supplied fields. The result is not validated; Session construction validates it.
+ * other supplied fields. The result is not validated; the SessionData provider
+ * or persistence service that receives it validates it.
+ * `SessionDataService.create(id, meta)` builds its header through this helper;
+ * callers need it directly only for persistence writes, import, or an explicit
+ * complete header.
  * @param id - identity of the new Session.
  * @param meta - caller-supplied storage fields.
  * @returns a fresh, unfrozen header.

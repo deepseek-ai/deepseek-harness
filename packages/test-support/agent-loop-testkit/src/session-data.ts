@@ -25,7 +25,7 @@ export interface DecodedSessionLog {
 
 /** {@link SessionDataService} whose data stays in memory; no stored Session exists to open. */
 export class MemorySessionDataService extends SessionDataService {
-  create(header: SessionHeader, options: SessionDataCreateOptions = {}): Promise<SessionData> {
+  protected override createData(header: SessionHeader, options: SessionDataCreateOptions): Promise<SessionData> {
     return Promise.resolve().then(() => {
       const log = checkSessionLog(header.id, header, options.seed, options.inheritedEventCount, 'snapshot')
       if (options.parentSource !== undefined) appendInheritedSeedMarker(log)

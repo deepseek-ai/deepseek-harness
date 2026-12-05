@@ -9,17 +9,15 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
-import { credentialProbe } from './review-fixtures.mjs'
+import { assertNoApprovalCheckRequests, credentialProbe } from './review-fixtures.mjs'
 
 const exec = promisify(execFile)
 const cli = fileURLToPath(new URL('check-approval.mjs', import.meta.url))
 
 const READ_TOKEN = 'read-installation-token'
-const WRITE_TOKEN = 'legacy-write-installation-token'
-const DECISION_TOKEN = 'decision-check-installation-token'
-const DECISION_APP_SLUG = 'dsh-weighted-approval'
+const WRITE_TOKEN = 'delegation-installation-token'
 const JOB_TOKEN = 'github-actions-job-token'
-const TOKEN_ROLES = new Map([[READ_TOKEN, 'read'], [WRITE_TOKEN, 'write'], [DECISION_TOKEN, 'check']])
+const TOKEN_ROLES = new Map([[READ_TOKEN, 'read'], [WRITE_TOKEN, 'write']])
 const REPO = 'example/test'
 const SHA = '1'.repeat(40)
 
@@ -50,11 +48,6 @@ const initialState = () => ({
   comments: [],
   permissions: {},
   requested: [],
-  checkRuns: [],
-  statuses: [],
-  dismissed: 0,
-  denyCheckWrite: false,
-  nextCheckId: 100,
 })
 
 const pageOf = (url, records) => {
@@ -63,30 +56,20 @@ const pageOf = (url, records) => {
   return records.slice((page - 1) * perPage, page * perPage)
 }
 
-function graphql(state, body) {
-  const ids = body?.variables?.ids
-  if (Array.isArray(ids)) {
-    return {
-      data: {
-        nodes: ids.map(id => {
-          const entry = state.comments.find(comment => comment.node_id === id)
-          return entry === undefined ? null : {
-            id,
-            body: entry.body,
-            createdAt: entry.created_at,
-            author: { id: entry.user.node_id },
-            lastEditedAt: null,
-            editor: null,
-          }
-        }),
-      },
-    }
-  }
+function commentEditors(state, ids) {
   return {
     data: {
-      repository: {
-        pullRequests: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } },
-      },
+      nodes: ids.map(id => {
+        const entry = state.comments.find(comment => comment.node_id === id)
+        return entry === undefined ? null : {
+          id,
+          body: entry.body,
+          createdAt: entry.created_at,
+          author: { id: entry.user.node_id },
+          lastEditedAt: null,
+          editor: null,
+        }
+      }),
     },
   }
 }
@@ -135,20 +118,15 @@ async function startStub(t, state) {
       if (method === 'GET' && permission) {
         return send(200, { permission: state.permissions[decodeURIComponent(permission[1]).toLowerCase()] ?? 'write' })
       }
-      if (method === 'POST' && path === '/graphql') return send(200, graphql(state, body))
+      if (method === 'POST' && path === '/graphql' && Array.isArray(body?.variables?.ids)) return send(200, commentEditors(state, body.variables.ids))
       return forbidden()
     }
 
     if (role === 'write') {
-      if (method === 'POST' && path === `/statuses/${SHA}`) {
-        state.statuses.push(body)
-        return send(201, { id: state.statuses.length })
-      }
       const dismissal = /^\/pulls\/7\/reviews\/([0-9]+)\/dismissals$/u.exec(path)
       if (method === 'PUT' && dismissal) {
         const review = state.reviews.find(entry => entry.id === Number(dismissal[1]))
         if (!review) return send(404, { message: 'Not Found' })
-        state.dismissed += 1
         review.state = 'DISMISSED'
         return send(200, { ...review, state: 'DISMISSED' })
       }
@@ -159,28 +137,6 @@ async function startStub(t, state) {
       return forbidden()
     }
 
-    if (method === 'GET' && path === `/commits/${SHA}/check-runs`) {
-      return send(200, { total_count: state.checkRuns.length, check_runs: state.checkRuns })
-    }
-    if (method === 'POST' && path === '/check-runs') {
-      if (state.denyCheckWrite) return forbidden()
-      const run = {
-        id: state.nextCheckId++,
-        app: { slug: DECISION_APP_SLUG },
-        conclusion: body.conclusion,
-        external_id: body.external_id,
-      }
-      state.checkRuns.push(run)
-      return send(201, run)
-    }
-    const patch = /^\/check-runs\/([0-9]+)$/u.exec(path)
-    if (method === 'PATCH' && patch) {
-      if (state.denyCheckWrite) return forbidden()
-      const run = state.checkRuns.find(entry => entry.id === Number(patch[1]))
-      if (!run) return send(404, { message: 'Not Found' })
-      Object.assign(run, { conclusion: body.conclusion, external_id: body.external_id })
-      return send(200, run)
-    }
     return forbidden()
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -198,7 +154,7 @@ function eventFor(state, route) {
       repository,
       action: 'created',
       issue: { number: 7, pull_request: {}, state: 'open' },
-      comment: { id: 55, body: 'status update' },
+      comment: { id: 55, body: '/delegate @writer' },
     }
   }
   if (route === 'workflow_run') {
@@ -218,7 +174,7 @@ function eventFor(state, route) {
 }
 
 async function sandbox(t) {
-  const directory = await mkdtemp(join(tmpdir(), 'dsh-legacy-approval-cli-'))
+  const directory = await mkdtemp(join(tmpdir(), 'dsh-delegation-cli-'))
   t.after(() => rm(directory, { recursive: true, force: true }))
   let next = 0
   return {
@@ -236,13 +192,9 @@ async function runCli(stub, eventPath, overrides = {}, args = []) {
   const env = {
     PATH: process.env.PATH,
     GITHUB_API_URL: stub.url,
-    GITHUB_SERVER_URL: stub.url,
     GITHUB_EVENT_PATH: eventPath,
-    GITHUB_RUN_URL: 'https://github.example/actions/runs/1',
     READ_TOKEN,
-    LEGACY_WRITE_TOKEN: WRITE_TOKEN,
-    DECISION_TOKEN,
-    DECISION_APP_SLUG,
+    DELEGATION_TOKEN: WRITE_TOKEN,
     ...overrides,
   }
   for (const [key, value] of Object.entries(env)) {
@@ -253,10 +205,12 @@ async function runCli(stub, eventPath, overrides = {}, args = []) {
     return { code: 0, stdout, stderr }
   } catch (error) {
     return { code: error.code, stdout: error.stdout ?? '', stderr: error.stderr ?? '' }
+  } finally {
+    assertNoApprovalCheckRequests(stub.requests)
   }
 }
 
-test('publishes through the read, legacy write, and decision tokens on every event route', async t => {
+test('all event routes skip review reads and writes when there are no delegation commands', async t => {
   for (const route of ['pull_request_target', 'issue_comment', 'workflow_run']) {
     const state = initialState()
     state.reviews = [human('turtle2099', 'APPROVED', 10), human('writer', 'APPROVED', 20)]
@@ -265,20 +219,10 @@ test('publishes through the read, legacy write, and decision tokens on every eve
     const eventPath = await box.writeEvent(eventFor(state, route))
     const result = await runCli(stub, eventPath, { GITHUB_TOKEN: JOB_TOKEN })
     assert.equal(result.code, 0, `${route}: ${result.stderr}`)
-    assert.ok(stub.requests.length > 0, route)
     assert.ok(stub.requests.every(request => request.rejected === undefined), route)
-    assert.ok(stub.requests.every(request => ['read', 'write', 'check'].includes(request.role)), route)
-    assert.deepEqual(stub.state.statuses.map(body => body.state), ['pending', 'success'], route)
-    assert.ok(stub.requests.filter(request => request.path === `/statuses/${SHA}`).every(request => request.role === 'write'), route)
-    const checks = stub.requests.filter(request => request.path.includes('/check-runs'))
-    assert.ok(checks.length > 0, route)
-    assert.ok(checks.every(request => request.role === 'check'), route)
-    assert.ok(stub.requests.filter(request => request.role === 'read')
-      .every(request => !request.path.includes('/check-runs') && !request.path.includes('/statuses/')
-        && !request.path.endsWith('/dismissals')), route)
-    assert.ok(stub.requests.filter(request => request.role === 'write')
-      .every(request => request.path === `/statuses/${SHA}` || request.path.endsWith('/dismissals')
-        || request.path.endsWith('/requested_reviewers')), route)
+    assert.deepEqual(stub.requests.map(({ role, method, path }) => [role, method, path]), [
+      ['read', 'GET', '/pulls/7'], ['read', 'GET', '/issues/7/comments'],
+    ], route)
   }
 })
 
@@ -294,13 +238,15 @@ test('removes every write credential from the environment before evaluation', as
     DSH_CREDENTIAL_PROBE: output,
     APPROVAL_TOKEN: 'machine-test-token',
     COMMENT_TOKEN: 'comment-test-token',
+    DECISION_TOKEN: 'decision-test-token',
+    LEGACY_WRITE_TOKEN: 'legacy-write-test-token',
   })
   assert.equal(result.code, 0, result.stderr)
-  assert.deepEqual(stub.state.statuses.map(body => body.state), ['pending', 'success'])
   assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')), {
     READ_TOKEN,
     APPROVAL_TOKEN: null,
     COMMENT_TOKEN: null,
+    DELEGATION_TOKEN: null,
     DECISION_TOKEN: null,
     LEGACY_WRITE_TOKEN: null,
   })
@@ -324,16 +270,11 @@ test('dismisses delegated reviews with the write token and a repeated event is b
   assert.match(dismissals[0].body.message, /delegated approval to @writer/u)
   assert.equal(state.reviews[0].state, 'DISMISSED')
   assert.equal(await readFile(box.output, 'utf8'), 'dismissed=true\n')
-  assert.deepEqual(state.statuses.map(body => body.state), ['pending', 'success'])
 
-  // The App-authored dismissal emits a review event, which the review-event workflow hands to the
-  // publisher as a workflow_run. The dismissed review no longer supplies a dismissal target, and the
-  // score is unchanged.
   const reentryPath = await box.writeEvent(eventFor(state, 'workflow_run'))
   const second = await runCli(stub, reentryPath)
   assert.equal(second.code, 0, second.stderr)
   assert.equal(stub.requests.filter(request => request.path.endsWith('/dismissals')).length, 1)
-  assert.deepEqual(state.statuses.map(body => body.state), ['pending', 'success', 'pending', 'success'])
   assert.ok(stub.requests.every(request => request.rejected === undefined))
 })
 
@@ -352,40 +293,6 @@ test('reads requested reviewers with the read token and requests them with the w
   assert.equal(request?.role, 'write')
   assert.deepEqual(request?.body, { reviewers: ['writer'] })
   assert.deepEqual(state.requested, ['writer'])
-  assert.deepEqual(state.statuses.map(body => body.state), ['pending', 'pending'])
-})
-
-test('updates only the decision App run owned by the check token', async t => {
-  const state = initialState()
-  state.reviews = [human('writer-a', 'APPROVED', 10), human('writer-b', 'APPROVED', 20)]
-  state.checkRuns = [
-    { id: 42, app: { slug: DECISION_APP_SLUG }, conclusion: 'action_required', external_id: 'weighted-approval-decision' },
-    { id: 7, app: { slug: 'github-actions' }, conclusion: 'success', external_id: 'weighted-approval-decision' },
-  ]
-  const stub = await startStub(t, state)
-  const box = await sandbox(t)
-  const eventPath = await box.writeEvent(eventFor(state, 'pull_request_target'))
-  const result = await runCli(stub, eventPath)
-  assert.equal(result.code, 0, result.stderr)
-  const patches = stub.requests.filter(request => request.method === 'PATCH')
-  assert.deepEqual(patches.map(request => request.path), ['/check-runs/42'])
-  assert.ok(patches.every(request => request.role === 'check'))
-  assert.equal(stub.requests.filter(request => request.method === 'POST' && request.path === '/check-runs').length, 0)
-})
-
-test('keeps the success status when the decision check cannot be written', async t => {
-  const state = initialState()
-  state.reviews = [human('turtle2099', 'APPROVED', 10), human('writer', 'APPROVED', 20)]
-  state.denyCheckWrite = true
-  const stub = await startStub(t, state)
-  const box = await sandbox(t)
-  const eventPath = await box.writeEvent(eventFor(state, 'pull_request_target'))
-  const result = await runCli(stub, eventPath)
-  assert.equal(result.code, 0, result.stderr)
-  assert.deepEqual(state.statuses.map(body => body.state), ['pending', 'success'])
-  assert.match(result.stdout, /Decision check run not published.*Resource not accessible by integration/u)
-  assert.ok(stub.requests.filter(request => request.path === `/statuses/${SHA}`).every(request => request.role === 'write'))
-  assert.ok(stub.requests.filter(request => request.path.includes('/check-runs')).every(request => request.role === 'check'))
 })
 
 test('refuses to run without READ_TOKEN even when GITHUB_TOKEN is present', async t => {
@@ -399,78 +306,38 @@ test('refuses to run without READ_TOKEN even when GITHUB_TOKEN is present', asyn
   assert.deepEqual(stub.requests, [])
 })
 
-test('refuses to run without LEGACY_WRITE_TOKEN even when GITHUB_TOKEN is present', async t => {
+test('refuses to run without DELEGATION_TOKEN even when GITHUB_TOKEN is present', async t => {
   const state = initialState()
   const stub = await startStub(t, state)
   const box = await sandbox(t)
   const eventPath = await box.writeEvent(eventFor(state, 'pull_request_target'))
-  const result = await runCli(stub, eventPath, { LEGACY_WRITE_TOKEN: undefined, GITHUB_TOKEN: JOB_TOKEN })
+  const result = await runCli(stub, eventPath, { DELEGATION_TOKEN: undefined, GITHUB_TOKEN: JOB_TOKEN })
   assert.notEqual(result.code, 0)
-  assert.match(result.stderr, /LEGACY_WRITE_TOKEN is not set/u)
+  assert.match(result.stderr, /DELEGATION_TOKEN is not set/u)
   assert.deepEqual(stub.requests, [])
 })
 
-test('revokes the pending status before a missing decision token is reported', async t => {
+test('rejects obsolete setup phases before any API request', async t => {
   const state = initialState()
   const stub = await startStub(t, state)
   const box = await sandbox(t)
   const eventPath = await box.writeEvent(eventFor(state, 'pull_request_target'))
-  const result = await runCli(stub, eventPath, {
-    DECISION_TOKEN: undefined,
-    DECISION_APP_SLUG: undefined,
-    GITHUB_TOKEN: JOB_TOKEN,
-    GITHUB_OUTPUT: box.output,
-  }, ['pending'])
-  assert.equal(result.code, 0, result.stderr)
-  assert.deepEqual(state.statuses.map(body => body.state), ['pending'])
-  assert.ok(stub.requests.filter(request => request.path === `/statuses/${SHA}`).every(request => request.role === 'write'))
-  assert.ok(stub.requests.every(request => !request.path.includes('/check-runs')))
-  assert.match(result.stdout, /DECISION_TOKEN and DECISION_APP_SLUG are not both set/u)
-  assert.equal(await readFile(box.output, 'utf8'), 'active=true\n')
+  for (const phase of ['pending', 'error']) {
+    const result = await runCli(stub, eventPath, {}, [phase])
+    assert.equal(result.code, 1)
+    assert.match(result.stderr, /takes no arguments/u)
+  }
+  assert.deepEqual(stub.requests, [])
 })
 
-test('evaluates without a decision token and leaves the check unpublished', async t => {
+test('reports invalid delegation state without writing', async t => {
   const state = initialState()
-  state.reviews = [human('turtle2099', 'APPROVED', 10), human('writer', 'APPROVED', 20)]
+  state.comments = [{ ...delegation('writer', 'reviewer'), node_id: null }]
   const stub = await startStub(t, state)
   const box = await sandbox(t)
-  const eventPath = await box.writeEvent(eventFor(state, 'pull_request_target'))
-  const result = await runCli(stub, eventPath, {
-    DECISION_TOKEN: undefined,
-    DECISION_APP_SLUG: undefined,
-    GITHUB_TOKEN: JOB_TOKEN,
-  })
-  assert.equal(result.code, 0, result.stderr)
-  assert.deepEqual(state.statuses.map(body => body.state), ['pending', 'success'])
-  assert.ok(stub.requests.every(request => !request.path.includes('/check-runs')))
-  assert.ok(stub.requests.every(request => request.rejected === undefined))
-  assert.match(result.stdout, /DECISION_TOKEN and DECISION_APP_SLUG are not both set/u)
-})
-
-test('publishes the error status without a decision token', async t => {
-  const state = initialState()
-  const stub = await startStub(t, state)
-  const box = await sandbox(t)
-  const eventPath = await box.writeEvent(eventFor(state, 'pull_request_target'))
-  const result = await runCli(stub, eventPath, {
-    DECISION_TOKEN: undefined,
-    DECISION_APP_SLUG: undefined,
-    GITHUB_TOKEN: JOB_TOKEN,
-  }, ['error'])
-  assert.equal(result.code, 0, result.stderr)
-  assert.deepEqual(state.statuses.map(body => body.state), ['error'])
-  assert.ok(stub.requests.every(request => !request.path.includes('/check-runs')))
-  assert.match(result.stdout, /DECISION_TOKEN and DECISION_APP_SLUG are not both set/u)
-})
-
-test('skips the check when only one decision credential is set', async t => {
-  const state = initialState()
-  const stub = await startStub(t, state)
-  const box = await sandbox(t)
-  const eventPath = await box.writeEvent(eventFor(state, 'pull_request_target'))
-  const result = await runCli(stub, eventPath, { DECISION_APP_SLUG: undefined }, ['pending'])
-  assert.equal(result.code, 0, result.stderr)
-  assert.deepEqual(state.statuses.map(body => body.state), ['pending'])
-  assert.ok(stub.requests.every(request => !request.path.includes('/check-runs')))
-  assert.match(result.stdout, /DECISION_TOKEN and DECISION_APP_SLUG are not both set/u)
+  const eventPath = await box.writeEvent(eventFor(state, 'issue_comment'))
+  const result = await runCli(stub, eventPath)
+  assert.equal(result.code, 1)
+  assert.match(result.stderr, /no account or node ID/u)
+  assert.deepEqual(stub.requests.map(({ method }) => method), ['GET', 'GET'])
 })

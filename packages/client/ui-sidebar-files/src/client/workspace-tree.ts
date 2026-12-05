@@ -74,15 +74,28 @@ function drawnEntries(level: DirLevel, showHidden: boolean): DirLevel['entries']
  * hidden entries were shown is not drawn again through its descendants.
  * @param levels - the pane's level states.
  * @param showHidden - whether hidden entries are drawn.
+ * @param asked - the tree keys of the directory a link opened the page at and
+ *   its ancestors, whose rows are drawn with it even while hidden entries stay
+ *   hidden; `locateFile` supplies the keys, so they match the ones drawn here.
  * @returns the entries keyed as the tree draws them.
  */
-export function workspaceEntries(levels: FilesTreeState['levels'], showHidden: boolean): TreeEntry[] {
+export function workspaceEntries(
+  levels: FilesTreeState['levels'],
+  showHidden: boolean,
+  asked?: readonly string[],
+): TreeEntry[] {
   const ready = Object.entries(levels).flatMap(([path, level]) => level.kind === 'ready' ? [{ path, level: level.level }] : [])
-  const hiddenPrefixes = showHidden ? [] : ready.flatMap(({ path, level }) => level.entries
-    .filter(entry => entry.type === 'directory' && isHiddenEntry(entry)).map(entry => childPath(childPath(path, entry.name), '')))
+  // The reader asked for this folder by name, so the tree shows the way to it.
+  const revealed = new Set(showHidden || asked === undefined ? [] : asked)
+  const drawsEntry = (parent: string, entry: DirLevel['entries'][number]): boolean =>
+    showHidden || !isHiddenEntry(entry) || revealed.has(childPath(parent, entry.name))
+  const hiddenPrefixes = ready.flatMap(({ path, level }) => level.entries
+    .filter(entry => entry.type === 'directory' && !drawsEntry(path, entry))
+    .map(entry => childPath(childPath(path, entry.name), '')))
   return ready
     .filter(({ path }) => !hiddenPrefixes.some(prefix => `${path}/`.startsWith(prefix)))
-    .flatMap(({ path, level }) => drawnEntries(level, showHidden)
+    .flatMap(({ path, level }) => level.entries
+      .filter(entry => drawsEntry(path, entry))
       .map(entry => ({ path: childPath(path, entry.name), name: entry.name, meta: { kind: entry.type } })))
 }
 

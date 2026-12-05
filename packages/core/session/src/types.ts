@@ -146,7 +146,8 @@ export interface SessionHeader {
 export type SessionOrigin = 'subagent' | 'side'
 
 /**
- * Caller-supplied storage fields that `buildSessionHeader` folds into a new {@link SessionHeader}.
+ * Caller-supplied storage fields that `SessionDataService.create(id, meta)` and
+ * `buildSessionHeader` fold into a new {@link SessionHeader}.
  * `isSeeded` marks fork lineage; supplying replay history alone does not make it inherited.
  */
 export interface SessionHeaderMeta {
@@ -158,6 +159,16 @@ export interface SessionHeaderMeta {
   readonly origin?: SessionOrigin
   readonly delegationDepth?: number
   readonly agentPreset?: string
+}
+
+/**
+ * Shared construction semantics for a Session built from writable Session data.
+ * `create` marks a fresh log, including fork lineage; `restore` adopts an opened
+ * stored log and applies its resume marker rules.
+ */
+export interface SessionConstructionOptions {
+  /** Whether the data was newly created (`create`) or restored from storage (`restore`). */
+  readonly mode: 'create' | 'restore'
 }
 
 /**

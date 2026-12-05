@@ -869,7 +869,7 @@ describe('SessionObservationReader Session data', () => {
       const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'first')], revision: 'r1' }]])
       const counters = { stat: 0, open: 0, read: 0 }
       ctx.provide('sessionPersistence', stubPersistence(store, counters))
-      const prepare = vi.spyOn(ctx.sessions, 'prepareFromData')
+      const prepare = vi.spyOn(ctx.sessions, 'prepare')
       const reader = new SessionObservationReader(ctx, 1)
       {
         using observed = await reader.read(meta.id)

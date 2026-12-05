@@ -103,9 +103,9 @@ final class AXAccess {
     }
     deinit { if let framework { dlclose(framework) } }
 
-    private func prepare(_ element: AXUIElement) throws {
+    private func prepare(_ element: AXUIElement, timeout limit: Float? = nil) throws {
         try cancellation.check()
-        let error = AXUIElementSetMessagingTimeout(element, timeout)
+        let error = AXUIElementSetMessagingTimeout(element, limit ?? timeout)
         guard error == .success else { throw failure(error, "set AX messaging timeout") }
     }
     func failure(_ error: AXError, _ operation: String, attribute: String? = nil) -> NativeFailure {
@@ -154,14 +154,25 @@ final class AXAccess {
         guard let value = try attribute(element, name) else { return nil }
         return try elementValue(value, name)
     }
-    func element(at point: CGPoint, owner: ProcessIdentity) throws -> AXUIElement? {
-        let app = AXUIElementCreateApplication(owner.pid)
-        try prepare(app)
+    func hoverElement(at point: WindowPoint, in route: WindowRoute, deadline: ContinuousClock.Instant,
+                      isolation: isolated (any Actor)? = #isolation) async throws -> AXUIElement? {
+        let app = AXUIElementCreateApplication(route.owner.pid)
+        let limit = min(deadline, ContinuousClock.now + .seconds(Double(timeout)))
         var hit: AXUIElement?
-        let error = AXUIElementCopyElementAtPosition(app, Float(point.x), Float(point.y), &hit)
+        let error = try await AXHover.hitTest(until: limit, pause: cancellation.pause) { remaining in
+            try cancellation.check()
+            try NativePlatform.verify(route.owner)
+            let window = try NativePlatform.ownedWindow(route.owner.pid, route.windowID)
+            try WindowGeometry.validateObservedSize(observed: route.bounds, current: window.bounds)
+            try prepare(app, timeout: Float(remaining / .seconds(1)))
+            hit = nil
+            return AXUIElementCopyElementAtPosition(app, Float(window.bounds.x + point.x), Float(window.bounds.y + point.y), &hit)
+        }
+        try cancellation.check()
         // No window of the app at the point, such as a window on another Space, reports an illegal argument.
         if absent(error) || error == .illegalArgument { return nil }
         guard error == .success else { throw failure(error, "find element at hover point") }
+        guard let hit, try hoverWindowID(hit) == route.windowID else { return nil }
         return hit
     }
     func children(_ element: AXUIElement, _ name: String = "AXChildren") throws -> [AXUIElement] {
@@ -232,6 +243,14 @@ final class AXAccess {
         if absent(error) { return nil }
         guard error == .success else { throw failure(error, "resolve window ID") }
         return id == 0 ? nil : id
+    }
+    /// If the direct window ID query returns kAXErrorIllegalArgument, use the hit element’s top-level element or window.
+    func hoverWindowID(_ hit: AXUIElement) throws -> UInt32? {
+        do { return try windowID(hit) }
+        catch let failure as NativeFailure where failure.accessibilityError == AXError.illegalArgument.rawValue {
+            guard let container = try element(hit, kAXTopLevelUIElementAttribute) ?? element(hit, kAXWindowAttribute) else { throw failure }
+            return try windowID(container)
+        }
     }
     func focusedWindowID(_ pid: Int32) throws -> UInt32? {
         guard let focused = try element(AXUIElementCreateApplication(pid), "AXFocusedWindow") else { return nil }

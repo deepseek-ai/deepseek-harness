@@ -105,6 +105,13 @@ Available at app or window level depending on the platform.
 
 click, drag, and pressKey are convenience operations; sendKeyEvent, mouseMove, and toggleMouse are primitive operations. For complex action combinations, decompose convenience operations into sequences of primitive operations supported by the current platform.
 
+Before dispatch, macOS checks for a quiet interval. If input is recent, it checks again at the interval shown below and once at the deadline.
+
+- `show()` requires 500 ms without keyboard input and waits up to 2000 ms.
+- `activate()` requires 1000 ms without keyboard input and waits up to 4000 ms.
+
+USER_ACTIVE means the helper exhausted the wait budget and the action was not dispatched. Continue with background work if possible, or wait for the user before retrying.
+
 Recent activity notices identify when another agent or external input was last detected on a window you observed. You may continue using the window. Recheck its state if your next action depends on what you saw.
 
 Accessibility tree defaults: maxElements=2000, maxDepth=25.

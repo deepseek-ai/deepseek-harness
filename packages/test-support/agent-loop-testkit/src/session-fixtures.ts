@@ -148,7 +148,7 @@ function assertCallerActive(ctx: Context): void {
  * entry for them. The fixture builds the header with
  * `buildSessionHeader(id, meta)`, creates the data through the mounted
  * provider's `create`, and prepares the
- * Store-owned Session with `ctx.sessions.prepareFromData(data, { mode:
+ * Store-owned Session with `ctx.sessions.prepare(data, { mode:
  * 'create' })` so the Store's registered message projections apply. Buffered
  * seed events and constructor markers reach the provider's write handle
  * through `data.flush()` before publication, after which a persistence
@@ -172,7 +172,7 @@ function assertCallerActive(ctx: Context): void {
  * Failure never leaves a half-published Session. A provider `create` rejection
  * propagates with nothing acquired. After data was acquired, the returned
  * promise rejects only once rollback and `data.close()` have settled: a
- * `prepareFromData`, `flush`, or caller-unload failure enters nothing, while a
+ * `prepare`, `flush`, or caller-unload failure enters nothing, while a
  * throwing `session/created` listener detaches the entry and publishes the
  * paired `session/disposed` before closing. The original failure is rethrown
  * even when close also fails. A backend that already stored the flushed prefix
@@ -302,7 +302,7 @@ export interface PrepareStoredSessionOptions {
 /**
  * Prepare a Store-owned, unentered Session from writable Session data through
  * the calling test Context's mounted Store. This test helper forwards directly
- * to the public `ctx.sessions.prepareFromData` contract and does not flush,
+ * to the public `ctx.sessions.prepare` contract and does not flush,
  * enter, announce, or take ownership of `data`; the caller still owns those
  * lifecycle steps and releases the data when preparation or publication fails.
  * @param ctx - calling test Context with `ctx.sessions` mounted.
@@ -316,5 +316,5 @@ export function prepareStoredSession(
   data: SessionData,
   options: PrepareStoredSessionOptions,
 ): SessionInterface {
-  return ctx.sessions.prepareFromData(data, options)
+  return ctx.sessions.prepare(data, options)
 }

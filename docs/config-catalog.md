@@ -118,7 +118,7 @@ export interface Config {
 
 - `inject`: `agents` · `sessions` · `llm` · `tools` · `systemPrompt` · `sessionProjections` · `sessionData`
 - `refs`: [`AgentOptions`](subsystems/core.md) · [`SessionId`](subsystems/core.md) · `Volatile` (`@deepseek-ai/cosmokit`)
-- `source`: [`packages/core/agent-loop/src/index.ts:247`](../packages/core/agent-loop/src/index.ts)
+- `source`: [`packages/core/agent-loop/src/index.ts:246`](../packages/core/agent-loop/src/index.ts)
 
 ```ts config-catalog
 /** Agent-loop plugin configuration. */
@@ -1086,13 +1086,22 @@ export interface Config {
 
 - `inject`: `computerUse` · `tools` · `systemPrompt` · `subprocess` · `agents`
 - `refs`: [`CuaConfig`](../packages/experimental/cua/src/index.ts)
-- `source`: [`packages/experimental/cua-macos/src/index.ts:35`](../packages/experimental/cua-macos/src/index.ts)
+- `source`: [`packages/experimental/cua-macos/src/index.ts:45`](../packages/experimental/cua-macos/src/index.ts)
 
 ```ts config-catalog
 /** Native preparation, source-build signing, operation bounds, and profile-local application grants. */
 export interface Config extends CuaConfig {
   /** Activity lookback in milliseconds. The literal "off" disables tracking and notices for this connection. */
   recentActivityWindowMs: number | 'off'
+  /** Desktop input checked before dispatching each foreground action. */
+  inputGap: {
+    /** Before showing an application or window. */
+    show: InputGap
+    /** Before bringing an application to the foreground. */
+    activate: InputGap
+    /** Before dispatching system keyboard or pointer input. */
+    useSystemInput: InputGap
+  }
   /** Interval in milliseconds between permission and position checks while the native guide is open. */
   permissionPollIntervalMs: number
   /**
@@ -1101,6 +1110,15 @@ export interface Config extends CuaConfig {
    * Installed packages and `helperPath` keep their own signature.
    */
   sourceSigning: SourceSigning
+}
+
+interface InputGap {
+  /** Required idle time and recheck interval, in milliseconds. */
+  quietForMs: number
+  /** Maximum time to wait before dispatch, in milliseconds. */
+  maxWaitMs: number
+  /** Input events that restart the idle interval. */
+  events: 'keyboard' | 'all'
 }
 
 /** Signature selected for source builds; certificates are created and unlocked by the developer. */

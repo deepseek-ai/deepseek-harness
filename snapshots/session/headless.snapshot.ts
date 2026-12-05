@@ -518,7 +518,11 @@ const workspaceSetups: Record<string, (cwd: string) => Promise<void>> = {
     await cp(join(source, face), join(target, face), { recursive: true })
     await copyFile(join(source, 'package.json'), join(target, 'package.json'))
     await symlink(join(source, 'node_modules'), join(target, 'node_modules'), 'dir')
-    await copyFile(join(repoRoot, `packages/experimental/cua-macos/${guidanceDirectory}/guidance.${extension}`), join(target, `guidance.${extension}`))
+    const macos = join(repoRoot, 'packages/experimental/cua-macos', guidanceDirectory)
+    for (const module of ['guidance', 'input-gap']) {
+      const filename = `${module}.${extension}`
+      await copyFile(join(macos, filename), join(target, filename))
+    }
   },
   async 'dsh-doc-resources'(cwd) {
     await cp(join(repoRoot, 'packages/preset/agent-preset/skills/dsh-doc'), join(cwd, '.dsh/skills/dsh-doc'), { recursive: true })

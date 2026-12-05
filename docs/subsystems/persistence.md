@@ -199,11 +199,12 @@ A backend refuses a log it cannot faithfully interpret with `SessionFormatUnsupp
 
 ## Session headers and metadata
 
-Session construction consumes Session data that carries the header, inherited cut, event log, and writable handle. `SessionHeaderMeta` names the caller-supplied storage fields; `SessionDataService.create(header, options?)` validates a complete header and seed and creates the data, so header creation, storage handles, fork parent sources, and interrupted-turn repair belong to the data provider. `buildSessionHeader(id, meta?)` builds the current-format header, fills `version`/`id`, and defaults `createdAt`; the caller may supply the validated absolute `cwd`, `parentSession` lineage, `isSeeded` lineage bit, optional coarse `origin`, `delegationDepth`, `agentPreset`, and an existing `createdAt`. A seeded creation requires an explicit seed equal to its inherited prefix and an exact cut; construction appends the child-owned tagged end-seed marker at that cut before setup adds child-owned events. `origin: 'subagent'` lets product navigation hide duplicate child rows; it does not prove that a descriptor is valid or that the child can resume.
+Session data carries the header, inherited cut, event log, and writable handle. `SessionHeaderMeta` names the caller-supplied storage fields; `SessionDataService.create(id, meta?, options?)` builds the header internally through `buildSessionHeader(id, meta?)`, which also remains public for callers that need an explicit complete header for persistence writes or import. Header creation, storage handles, fork parent sources, and interrupted-turn repair belong to `SessionDataService`; constructing a `Session` consumes the resulting data.
 
 ```ts type-equiv
 /**
- * Caller-supplied storage fields that `buildSessionHeader` folds into a new {@link SessionHeader}.
+ * Caller-supplied storage fields that `SessionDataService.create(id, meta)` and
+ * `buildSessionHeader` fold into a new {@link SessionHeader}.
  * `isSeeded` marks fork lineage; supplying replay history alone does not make it inherited.
  */
 interface SessionHeaderMeta {
@@ -222,7 +223,19 @@ Direct replay uses `ctx.agents.create({ sessionId, seed, meta })`. A fork instea
 
 ## Construction modes and preparation ownership
 
-Writable and read-only Session data carry validated headers, seeds, and alias state before a Session is constructed; `SessionSeedEventState` describes values returned by persistence reads. `Session.fromData` and `SessionStore.prepareFromData` consume that data with the explicit inline `{ mode: 'create' | 'restore' }` option: `create` marks new or fork data, and `restore` adopts data opened from storage and applies the resume marker rules. `SessionPreparation` then owns the exact unpublished Session until publication or rollback; disposal is synchronous and idempotent. agent-loop's resume reads this result through the session's write handle and appends independently owned `interruptedTurnClosers` before preparation.
+Writable and read-only Session data carry validated headers, seeds, and alias state before a Session is constructed; `SessionSeedEventState` describes values returned by persistence reads. `SessionConstructionOptions` carries the shared explicit `{ mode: 'create' | 'restore' }` choice: `create` marks new or fork data, and `restore` adopts data opened from storage and applies the resume marker rules. `SessionPreparation` then owns the exact unpublished Session until publication or rollback; disposal is synchronous and idempotent. agent-loop's resume reads this result through the session's write handle and appends independently owned `interruptedTurnClosers` before preparation.
+
+```ts type-equiv
+/**
+ * Shared construction semantics for a Session built from writable Session data.
+ * `create` marks a fresh log, including fork lineage; `restore` adopts an opened
+ * stored log and applies its resume marker rules.
+ */
+interface SessionConstructionOptions {
+  /** Whether the data was newly created (`create`) or restored from storage (`restore`). */
+  readonly mode: 'create' | 'restore'
+}
+```
 
 ```ts type-equiv
 /**

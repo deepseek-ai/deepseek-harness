@@ -15,7 +15,7 @@ description: "会话数据迁入新的库包 `@deepseek-ai/dsh-session-data`；�
 
 本版本新增两个包：数据层库 `@deepseek-ai/dsh-session-data` 与 provider 插件 `@deepseek-ai/dsh-session-data-persisted`。它导出的名字全部是新增的：`SessionDataService`、`ReadonlySessionData`、`SessionData`、各 `SessionData*Options` 类型、`ArraySessionData`、`ReadonlyArraySessionData`、`appendInheritedSeedMarker`、`buildForkCreation`、`SessionStateDefinition`，以及三个 `SESSION_DATA_*` 错误码。直接从 `@deepseek-ai/dsh-session-data` 导入它们；没有现有导入需要迁移。`validateSessionLog` 仍位于 `dsh-session-store`。
 
-`Session.readonlyView(): ReadonlySessionData` 与 `SessionStore.prepareFromData(data, options): Session` 经模块增强加入 `dsh-session` 的接口；调用方必须依赖 `@deepseek-ai/dsh-session-data`。自定义 `AgentFactory` 实现增加 `createFromData`，`SessionObservation` 对象增加 `data`。
+`Session.readonlyView(): ReadonlySessionData` 与 `SessionStore.prepare(data, options): Session` 经模块增强加入 `dsh-session` 的接口；调用方必须依赖 `@deepseek-ai/dsh-session-data`。自定义 `AgentFactory` 实现增加 `createFromData`，`SessionObservation` 对象增加 `data`。
 
 状态按定义读取。`evaluateState(definition)` 首次读取时从 `init` 起把一个 `SessionStateDefinition` 折叠到整条日志上，之后只应用新追加的事件；每个数据对象按定义对象各保留一份折叠结果，无需登记。`Session.requestHeader()` 与 `Session.requestContext()` 对 Store 内部的内核状态定义求值。
 
@@ -37,5 +37,5 @@ description: "会话数据迁入新的库包 `@deepseek-ai/dsh-session-data`；�
 2. 使用 `ctx.plugin` 时，在 `SessionStore` 之后加载 `PersistedSessionDataService`。测试可以使用 `mountAgentLoopTestDependencies`；其 `MemorySessionDataService` 不能打开已存储的数据。
 3. 从 `@deepseek-ai/dsh-session-data` 新增导入这些新的数据层名称；现有的 `@deepseek-ai/dsh-session` 导入不变。
 4. 实现 `AgentFactory.createFromData`，在失败与拆除时关闭已交接的数据；自定义 `SessionObservation` 对象提供 `data`。
-5. 通过 `ctx.sessionData.create(header)` 与 `ctx.sessions.prepareFromData(data, { mode: 'create' })` 构造可作为 fork 来源的 Session，或经 `session.readonlyView().fork(childId, { at })` 执行 fork。
+5. 通过 `ctx.sessionData.create(id, meta)` 与 `ctx.sessions.prepare(data, { mode: 'create' })` 构造可作为 fork 来源的 Session，或经 `session.readonlyView().fork(childId, { at })` 执行 fork。
 6. 确认：创建一个 agent，重启，恢复其 Session ID，然后对它 fork。

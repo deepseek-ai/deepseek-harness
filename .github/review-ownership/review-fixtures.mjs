@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -9,7 +10,7 @@ const policySource = readFileSync(new URL('approval-policy.json', import.meta.ur
 
 // Variables both publishers must purge after reading them; the probe records the process's copy
 // when the CLI exits.
-const CREDENTIAL_PROBE_NAMES = ['READ_TOKEN', 'APPROVAL_TOKEN', 'COMMENT_TOKEN', 'DECISION_TOKEN', 'LEGACY_WRITE_TOKEN']
+const CREDENTIAL_PROBE_NAMES = ['READ_TOKEN', 'APPROVAL_TOKEN', 'COMMENT_TOKEN', 'DELEGATION_TOKEN', 'DECISION_TOKEN', 'LEGACY_WRITE_TOKEN']
 
 /**
  * Write an import hook that records the credential variables its process inherits at exit.
@@ -26,6 +27,16 @@ export async function credentialProbe(directory) {
     '',
   ].join('\n'))
   return { nodeOptions: `--import ${pathToFileURL(module).href}`, output }
+}
+
+/**
+ * Fail the fixture on any commit status or check-run request, including errors the CLI catches.
+ * @param {Array<{method: string, path: string}>} requests Requests recorded by the CLI's HTTP fixture.
+ * @returns {void}
+ */
+export function assertNoApprovalCheckRequests(requests) {
+  const attempts = requests.filter(({ path }) => /\/(?:status(?:es)?|check-runs)(?:\/|$)/u.test(path))
+  assert.deepEqual(attempts.map(({ method, path }) => `${method} ${path}`), [], 'unexpected commit status or check-run API requests')
 }
 
 export const HEAD_SHA = '1234567890abcdef1234567890abcdef12345678'

@@ -295,6 +295,11 @@ function createApplicationState(socket, record, application, captureBroker, conn
       application.value += params.text
       return { dispatched: true }
     }
+    const busyInput = new URL('./fixture-system-input-busy', import.meta.url)
+    if (method === 'pressKey' && params.useSystemInput && existsSync(busyInput)) {
+      unlinkSync(busyInput)
+      refuse('USER_ACTIVE', 'Recent user input on this Mac. pressKey was not performed.')
+    }
     if (method === 'sendKeyEvent' || method === 'toggleMouse') {
       const input = method === 'sendKeyEvent'
         ? { kind: 'key', key: params.key, appHandle: params.appHandle, mode: params.useSystemInput ? 'system' : 'application' }

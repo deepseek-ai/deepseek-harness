@@ -27,6 +27,7 @@ import type {
   SessionEventInput,
   SessionEventMap,
   SessionEventType,
+  SessionConstructionOptions,
   SessionHeader,
   SessionId,
   SessionMessageProjection,
@@ -245,10 +246,7 @@ export class Session implements SessionInterface {
    */
   static fromData(
     data: SessionData,
-    options: {
-      readonly mode: 'create' | 'restore'
-      readonly projections?: readonly SessionMessageProjection[]
-    },
+    options: SessionConstructionOptions & { readonly projections?: readonly SessionMessageProjection[] },
   ): Session {
     return new Session(data, options.mode, options.projections)
   }
@@ -633,7 +631,7 @@ export class SessionStore extends Service implements SessionStoreInterface {
    * @returns the store-owned session, not yet entered and read-only until announced.
    * @throws if a session with the data's id already exists or surface replay fails.
    */
-  prepareFromData(data: SessionData, options: { readonly mode: 'create' | 'restore' }): Session {
+  prepare(data: SessionData, options: SessionConstructionOptions): Session {
     const id = data.header.id
     if (this.store.has(id)) throw new Error(`session "${id}" already exists`)
     const session = Session.fromData(data, { mode: options.mode, projections: this.projections })

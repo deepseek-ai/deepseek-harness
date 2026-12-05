@@ -9,15 +9,10 @@ on:
     workflows: [weighted-approval-review-event]
     types: [completed]
 
-# No step reads the job token. Repository reads use the App read token, the required commit status
-# and delegated dismissals use the App legacy-write token, and the decision check run uses its own
-# checks-only App token.
 permissions: {}
 
 concurrency:
-  # Events the publisher skips take a run-scoped group so they cannot replace queued scoring
-  # work; a base-branch retarget is not skipped. Bot-authored issue_comment events start no
-  # evaluation and do not use the PR queue.
+  # Skipped events use a run-specific group so they cannot replace queued delegation updates.
   group: >-
     weighted-approval-${{ ((github.event_name == 'pull_request_target' && (github.event.pull_request.state != 'open' ||
     (github.event.action == 'edited' && github.event.changes.base.ref == null))) ||
@@ -35,7 +30,7 @@ env:
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
 jobs:
-  publish-status:
+  reconcile-delegations:
     if: >-
       (github.event_name != 'pull_request_target' || github.event.pull_request.state == 'open') &&
       (github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null) &&
@@ -43,19 +38,13 @@ jobs:
       (github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.issue.state == 'open' &&
         github.event.comment.user.id != 345756341 &&
         (contains(github.event.comment.body, '/delegate') || contains(github.event.changes.body.from, '/delegate'))))
-    name: weighted approval publisher
+    name: weighted approval delegations
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      dismissed: ${{ steps.publish.outputs.dismissed }}
+      dismissed: ${{ steps.reconcile.outputs.dismissed }}
     steps:
-      # SECURITY: the status-writing job executes policy from the trusted default branch and reads
-      # pull-request reviews and comments only as API data. The read token is minted before checkout
-      # so actions/checkout and actions/setup-python receive it explicitly instead of their implicit
-      # `github.token` default, which this workflow leaves without permissions. A failed mint leaves
-      # the output empty; the next step stops the run before any fetch instead of falling back to an
-      # unprivileged or default token. A mint or checkout failure also stops before the pending
-      # status write, so an earlier success can remain on the head until a later run evaluates.
+      # Use default-branch code and a read-only App token; PR reviews and comments are API data.
       - name: Create read token
         id: read-token
         continue-on-error: true
@@ -82,86 +71,27 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           token: ${{ steps.read-token.outputs.token }}
           persist-credentials: false
-      # The legacy status and delegated review dismissals need statuses write and pull-requests
-      # write. This token is separate from the read token so a write cannot widen the checkout or
-      # setup credentials.
-      - name: Create legacy write token
-        id: legacy-write-token
+      - name: Create delegation token
+        id: delegation-token
         uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
         with:
           client-id: ${{ vars.DSH_APPROVAL_APP_CLIENT_ID }}
           private-key: ${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}
           owner: deepseek-harness
           repositories: deepseek-harness
-          permission-statuses: write
           permission-pull-requests: write
-      # The decision check run is published by the dedicated approval App so GitHub associates its
-      # check suite with the pull request and no other workflow owns that identity. This token is
-      # limited to Checks write and is the only credential the decision check may use; there is no
-      # job-token fallback. The check is advisory: continue-on-error keeps a failed mint from
-      # blocking the calculated required status, and the publisher logs the missing check credential
-      # while still publishing that status.
-      - name: Create decision check token
-        id: decision-token
-        continue-on-error: true
-        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
-        with:
-          client-id: ${{ vars.DSH_APPROVAL_APP_CLIENT_ID }}
-          private-key: ${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}
-          owner: deepseek-harness
-          repositories: deepseek-harness
-          permission-checks: write
-      - name: Revoke previous approval status
-        id: revoke
+      - name: Reconcile delegated reviews
+        id: reconcile
         env:
           READ_TOKEN: ${{ steps.read-token.outputs.token }}
-          LEGACY_WRITE_TOKEN: ${{ steps.legacy-write-token.outputs.token }}
-          DECISION_TOKEN: ${{ steps.decision-token.outputs.token }}
-          DECISION_APP_SLUG: ${{ vars.DSH_APPROVAL_APP_SLUG }}
-          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: node .github/review-ownership/check-approval.mjs pending
-      # SECURITY: dependency setup runs in the status-writing job.
-      - if: steps.revoke.outputs.active == 'true'
-        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6.3.0
-        with:
-          python-version: '3.10'
-          cache: pip
-          cache-dependency-path: .github/review-ownership/requirements.txt
-          token: ${{ steps.read-token.outputs.token }}
-      - name: Install production lexer
-        if: steps.revoke.outputs.active == 'true'
-        run: python3 -m pip install -r .github/review-ownership/requirements.txt
-      - name: Publish weighted approval status
-        id: publish
-        if: steps.revoke.outputs.active == 'true'
-        env:
-          READ_TOKEN: ${{ steps.read-token.outputs.token }}
-          LEGACY_WRITE_TOKEN: ${{ steps.legacy-write-token.outputs.token }}
-          DECISION_TOKEN: ${{ steps.decision-token.outputs.token }}
-          DECISION_APP_SLUG: ${{ vars.DSH_APPROVAL_APP_SLUG }}
-          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DELEGATION_TOKEN: ${{ steps.delegation-token.outputs.token }}
         run: node .github/review-ownership/check-approval.mjs
-      - name: Publish approval setup failure
-        if: failure() && steps.revoke.outputs.active == 'true'
-        env:
-          READ_TOKEN: ${{ steps.read-token.outputs.token }}
-          LEGACY_WRITE_TOKEN: ${{ steps.legacy-write-token.outputs.token }}
-          DECISION_TOKEN: ${{ steps.decision-token.outputs.token }}
-          DECISION_APP_SLUG: ${{ vars.DSH_APPROVAL_APP_SLUG }}
-          GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: node .github/review-ownership/check-approval.mjs error
 
-  # The legacy publisher is the only writer of delegated-review dismissals. The machine pilot
-  # re-evaluates from the confirmed dismissal signal instead of waiting for another review, push,
-  # or manual dispatch. An App-token dismissal can also start the review-event path, so both
-  # evaluations may queue under the shared machine concurrency group.
-  # The called job uses a distinct machine-user concurrency group, so this run holds only the
-  # legacy group while it waits and does not collide with the pilot's group.
+  # Re-evaluate after a confirmed dismissal even if a later operation in the same step fails.
+  # The called workflow applies the machine review scope and uses a separate concurrency group.
   evaluate-machine:
-    needs: publish-status
-    # always(): a failure after the confirmed dismissal still needs the pilot to see the new state.
-    # The called workflow owns the review scope and the event filters, so this caller adds none.
-    if: always() && needs.publish-status.outputs.dismissed == 'true'
+    needs: reconcile-delegations
+    if: always() && needs.reconcile-delegations.outputs.dismissed == 'true'
     permissions: {}
     uses: ./.github/workflows/weighted-approval-machine.yml
     # Forward only these names, never inherit. The called job's protected environment supplies the

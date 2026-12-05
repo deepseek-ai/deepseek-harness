@@ -30,9 +30,9 @@ Status: implemented
 
 ### 持久化 provider
 
-`PersistedSessionDataService extends SessionDataService`，实现三个抽象操作。
+`PersistedSessionDataService extends SessionDataService`；它实现 protected `createData(header, options)` 钩子与写入/读取 `open` 重载。
 
-- `create(header, options)` 用 `checkSessionLog` 校验 id、header 与 seed，该校验已不再重放 surface。对分叉子会话，它先追加继承的种子标记并运行 `validateSessionLog`，因为存储会在创建时收到完整的子日志，绝不能存下无法重放的日志。随后它创建存储句柄；没有挂载后端时则完全留在内存中。
+- 基类的 `create(id, meta, options)` 先用 `buildSessionHeader` 构建当前格式头部，`create(header, options)` 接受完整头部；provider 的 protected `createData(header, options)` 用 `checkSessionLog` 校验 id、header 与 seed，该校验已不再重放 surface。对分叉子会话，它先追加继承的种子标记并运行 `validateSessionLog`，因为存储会在创建时收到完整的子日志，绝不能存下无法重放的日志。随后它创建存储句柄；没有挂载后端时则完全留在内存中。
 - `open(id, { mode: 'write' })` 先取得写句柄，从而排除对同一 id 的并发恢复。它读取已存日志，用 `interruptedTurnClosers` 为被中断的最后一轮合成 closers，校验修补后的日志，并在任何 Session 存在之前把 closers 写盘。
 - `open(id, { mode: 'read' })` 读取完整日志后立即释放句柄，只在内存里关闭被中断的最后一轮，完成校验，并把校验失败映射为带 `SESSION_DATA_CORRUPT` 错误码的 `HarnessError`。它返回记录 `persistedEventCount` 的快照。
 
@@ -40,13 +40,13 @@ Status: implemented
 
 ### Agent 会话从数据开始
 
-`AgentLoop.createAgent` 与 `AgentLoop.create` 构造 header，调用 `ctx.sessionData.create`，并把结果交给 `ctx.sessions.prepareFromData(data, { mode: 'create' })`。`resume` 调用 `ctx.sessionData.open(id, { mode: 'write' })`，再调用 `prepareFromData(data, { mode: 'restore' })`。`Session.fromData` 通过 `replaySurfaceEvents` 重放被受理的 surface，并应用继承标记与恢复标记。循环在 `enter` 与 `announce` 之前把缓冲的数据 flush，因此每个种子事件在会话发布之前就已持久。`createFromData(ownerCtx, data, options)` 让已经拥有可写数据的调用方——分叉出的子数据、导入的日志、修补过的会话——走同一条路径进入。`AgentRegistry` 与 `AgentFactory` 把它暴露出来。
+`AgentLoop.createAgent` 与 `AgentLoop.create` 调用 `ctx.sessionData.create(id, meta, options)`（由服务构建 header），并把结果交给 `ctx.sessions.prepare(data, { mode: 'create' })`；随后 loop 在自己的有序事务内负责 flush、enter、announce 与 agent teardown。`resume` 以写模式打开已存数据，用 `mode: 'restore'` 准备，刷新后初始化 Agent。Store 的 `create(data, { mode })` 为 loop 之外的调用方提供同步 enter/announce 便利；调用方仍负责数据 flush 与 close。
 
 surface 重放从日志校验中移出：定义包里的 `checkSessionLog` 独立校验一份日志，不再接触 surface；Session Store 里的 `replaySurfaceEvents` 驱动校验器。因此对于有多处非法的日志，最先报告的错误可能与先前逐事件交错的校验不同。
 
 ### 由模块增强贡献的成员
 
-数据包通过增强 `@deepseek-ai/dsh-session` 声明 `Session.readonlyView(): ReadonlySessionData` 与 `SessionStore.prepareFromData(data, options): Session`。Session Store 中的类照常声明并实现它们；少实现一个成员编译器就会拒绝。`Session.readEvents` 只涉及定义包的类型，直接声明在接口上。这样定义包不含任何数据层类型，而每个消费者仍然面对同一个 `Session` 类型。
+数据包通过增强 `@deepseek-ai/dsh-session` 声明 `Session.readonlyView(): ReadonlySessionData` 与 `SessionStore.prepare(data, options): Session`。Session Store 中的类实现这两个接口，`Session.fromData(data, options)` 是作用于相同数据与 mode 的类级构造入口；`SessionConstructionOptions` 携带共享的 `{ mode: 'create' | 'restore' }`。[构造决策](2026-12-04-session-construction-over-data.zh.md)拥有所有权、失败、fork 与 mode 边界。
 
 ### 请求态即定义
 
@@ -86,3 +86,4 @@ surface 重放从日志校验中移出：定义包里的 `checkSessionLog` 独�
 - [会话 surface](2026-06-18-session-surface.zh.md)拥有 `SurfaceManager` 维护、`Session.fromData` 重放的有序视图。
 - [弃用同步会话事件读取](2026-09-09-deprecate-synchronous-session-event-reads.zh.md)拥有 `ReadonlySessionData` 承载的过渡读法。
 - `docs/upgrade-guide/v0.2.3-alpha.3/` 下的 `dsh-session-data-package` 升级指南列出了新包与新说明符。
+- [Session 构造消费 Session 数据](2026-12-04-session-construction-over-data.zh.md)拥有构造、所有权与 fork 边界。

@@ -45,7 +45,7 @@ it.each(['mac-arm64', 'win-x64'] as const)('preflights a complete retained %s bu
       DSH_DESKTOP_TARGET_PLATFORM: target === 'win-x64' ? 'win32' : 'darwin', DSH_DESKTOP_TARGET_ARCH: target === 'win-x64' ? 'x64' : 'arm64',
       PACKAGE_SOURCE_REF: 'master', PACKAGE_SOURCE_SHA: 'b'.repeat(40), PACKAGE_VERSION: '1.0.0', PACKAGE_SIGNING: 'signed', PACKAGE_SKIP_NOTARIZATION: 'false',
       GITHUB_RUN_ID: '10', GITHUB_RUN_ATTEMPT: '2', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: commit, RUNNER_NAME: 'fixture-runner',
-      DESKTOP_PUBLISH_ROUTE: JSON.stringify({ sourceRef: 'master', channel: 'nightly', runId: '10', attempt: '2', commit, runnerName: 'fixture-runner', target, preset: 'test' }),
+      DESKTOP_PUBLISH_ROUTE: JSON.stringify({ sourceRef: 'master', channel: 'nightly', runId: '10', attempt: '2', commit, runnerName: 'fixture-runner', target, preset: 'test', deploymentEnvironment: 'desktop-test' }),
     }
     const retained = await retainDesktopCi(env, app)
     await rm(app, { recursive: true })
@@ -61,7 +61,7 @@ it.each(['mac-arm64', 'win-x64'] as const)('preflights a complete retained %s bu
     await expect(prepareDesktopPublication({ ...env, DESKTOP_UPLOAD_WEBSITE: 'true' }, signature))
       .rejects.toThrow('installer must be built for stable')
     expect(signatureChecks).toBe(1)
-    const summary = await desktopPublicationSummary(prepared.manifest.source, prepared.plans, 'c'.repeat(64), false)
+    const summary = await desktopPublicationSummary(prepared.manifest.source, prepared.plans, 'c'.repeat(64), false, prepared.route.deploymentEnvironment!)
     await expect(summary).toMatchFileSnapshot(`./expected/publication-${target}.md`)
     const feed = preparedPlan.artifacts.find(file => file.channelMetadata)!
     expect(summary).toContain(createHash('sha256').update(feed.contents!).digest('hex'))
@@ -75,7 +75,7 @@ it.each(['mac-arm64', 'win-x64'] as const)('preflights a complete retained %s bu
       const stagedFeed = stagedPlan.artifacts.find(file => file.channelMetadata)!
       expect(load(stagedFeed.contents!)).toMatchObject({ stagingPercentage: Number(percentage) })
       expect(staged.approval).not.toBe(prepared.approval)
-      expect(await desktopPublicationSummary(staged.manifest.source, staged.plans, staged.approval, false)).toContain(`${percentage}%`)
+      expect(await desktopPublicationSummary(staged.manifest.source, staged.plans, staged.approval, false, staged.route.deploymentEnvironment!)).toContain(`${percentage}%`)
       await expect(prepareDesktopPublication({ ...env, DESKTOP_STAGING_PERCENTAGE: percentage,
         DESKTOP_APPROVED_PACKAGE: prepared.approval }, signature)).rejects.toThrow(/changed after approval/u)
     }
@@ -129,7 +129,7 @@ it('verifies signatures once when publishing a stable-marked build to all three 
       DSH_DESKTOP_TARGET_PLATFORM: 'darwin', DSH_DESKTOP_TARGET_ARCH: 'arm64',
       PACKAGE_SOURCE_REF: 'master', PACKAGE_SOURCE_SHA: commit, PACKAGE_VERSION: '1.0.0', PACKAGE_SKIP_NOTARIZATION: 'false',
       GITHUB_RUN_ID: '11', GITHUB_RUN_ATTEMPT: '1', GITHUB_REPOSITORY: 'owner/repo', GITHUB_SHA: commit, RUNNER_NAME: 'fixture-runner',
-      DESKTOP_PUBLISH_ROUTE: JSON.stringify({ sourceRef: 'master', channel: 'stable', runId: '11', attempt: '1', commit, runnerName: 'fixture-runner', target: 'mac-arm64', preset: 'production' }),
+      DESKTOP_PUBLISH_ROUTE: JSON.stringify({ sourceRef: 'master', channel: 'stable', runId: '11', attempt: '1', commit, runnerName: 'fixture-runner', target: 'mac-arm64', preset: 'production', deploymentEnvironment: 'desktop-production' }),
     }
     await retainDesktopCi(env, app)
     await rm(app, { recursive: true })
@@ -142,7 +142,7 @@ it('verifies signatures once when publishing a stable-marked build to all three 
     expect(dual.plans.map(entry => entry.plan.artifacts.find(file => file.channelMetadata)!.filename))
       .toEqual(['stable-mac.yml', 'develop-mac.yml', 'nightly-mac.yml'])
     const dualSummary = await desktopPublicationSummary(
-      dual.manifest.source, dual.plans, 'c'.repeat(64), true, dual.config.bucket,
+      dual.manifest.source, dual.plans, 'c'.repeat(64), true, dual.route.deploymentEnvironment!, dual.config.bucket,
     )
     await expect(dualSummary).toMatchFileSnapshot('./expected/publication-three-channels.md')
     expect(dualSummary).toContain('<code>stable</code>、<code>develop</code>、<code>nightly</code>')

@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-04-session-construction-over-data.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-04-session-construction-over-data.md
+/agent-note-session-construction-consumes-session-data:
+  en: dc02c55af02d7692
+  zh: 0e5edad429716e7b
+/agent-note-session-construction-consumes-session-data/problem:
+  en: eb37b5e1262c6069
+  zh: 0bc0abfb16f7d6f1
+/agent-note-session-construction-consumes-session-data/decision:
+  en: e01f3deb847a017e
+  zh: 1a9cd44d906d87cd
+/agent-note-session-construction-consumes-session-data/decision/ownership-and-failure:
+  en: 8f15a69e51032ba1
+  zh: f358a2f17f2e34d2
+/agent-note-session-construction-consumes-session-data/decision/deliberate-exclusions:
+  en: 37220a0aaab8545e
+  zh: 7aa5b866e9aae85d
+/agent-note-session-construction-consumes-session-data/alternatives-considered:
+  en: ba188a35edaa87c0
+  zh: c579d461e0120115
+/agent-note-session-construction-consumes-session-data/consequences:
+  en: 4b1915cdfdecc911
+  zh: b7f6289d7903080f
+/agent-note-session-construction-consumes-session-data/related:
+  en: 5e1851b9eef9924e
+  zh: f780e6b49fc6102b
