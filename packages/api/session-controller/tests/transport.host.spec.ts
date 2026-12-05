@@ -11,7 +11,9 @@ import { subagentIdentityProjectionDefinition } from '@deepseek-ai/dsh-subagent/
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HistoryController } from '../src/history/controller.ts'
 import { WebController } from '../src/web/controller.ts'
-import { installSessionReadTestServices, observationData, testSessionPersistence } from './test-remote.ts'
+import {
+  attachStoredSession, installSessionReadTestServices, mountTestPersistence, observationData, storeSession, testSessionPersistence,
+} from './test-remote.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const signal = (): AbortSignal => new AbortController().signal
@@ -292,18 +294,16 @@ describe('Session history and Web follow', () => {
       cwd: '/workspace',
       isSeeded: false,
     }
-    const seed = [event('fixture/start', SessionSeq(0))]
-    cold(ctx, header, seed)
+    await mountTestPersistence(ctx)
+    await storeSession(ctx, header, [event('fixture/start', SessionSeq(0))])
     const abort = new AbortController()
     const iterator = web.follow({ address: { kind: 'session', sessionId } }, abort.signal)
       [Symbol.asyncIterator]()
 
     await expect(iterator.next()).resolves.toMatchObject({ done: false, value: { type: 'snapshot', cursor: 0 } })
-    // The root `sessionData` provider persists through the read-only inspection double; this Session is built from Memory.
-    const memoryCtx = agentCtx.isolate('sessionData')
-    await memoryCtx.plugin(MemorySessionDataService)
-    await createLiveSession(memoryCtx, { id: brandString<SessionId>('unrelated-created'), meta: { cwd: '/workspace' } })
-    const attached = await createLiveSession(memoryCtx, { id: sessionId, meta: header, seed })
+    await createLiveSession(agentCtx, { id: brandString<SessionId>('unrelated-created'), meta: { cwd: '/workspace' } })
+    // The stored log attaches the way a resume publishes it: its resume marker is the first live event.
+    const attached = await attachStoredSession(agentCtx, sessionId)
     append(attached, 'fixture/setup-one', {})
     append(attached, 'fixture/setup-two', {})
     await expect(iterator.next()).resolves.toMatchObject({

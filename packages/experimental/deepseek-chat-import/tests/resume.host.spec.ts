@@ -74,7 +74,8 @@ it('continues an imported conversation with its finished history and without exc
   const workspace = join(root, 'workspace')
   await mkdir(workspace)
   const result = await importDeepseekChatExport({
-    persistence: ctx.sessionPersistence,
+    sessionData: ctx.sessionData,
+    agents: ctx.agents,
     workspaceRegistered: () => true,
     createId: () => randomUUID(),
     warn: (message) => { throw new Error(message) },

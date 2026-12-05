@@ -11,11 +11,11 @@
 import { stat } from 'node:fs/promises'
 import { extname } from 'node:path'
 import type { ImageAttachmentRef, ImageMediaType, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
-import { brandNumber, brandString } from '@deepseek-ai/dsh-brand'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
-import type { SessionEvent, SessionHeader, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionData } from '@deepseek-ai/dsh-session-data'
 import { validateSessionLog } from '@deepseek-ai/dsh-session-store'
-import type { SessionHandle } from '@deepseek-ai/dsh-session-persistence'
 import { convertConversation, selectBranch } from './conversation.ts'
 import type { ConvertConversationOptions, ConvertedConversation } from './conversation.ts'
 import {
@@ -37,14 +37,23 @@ const IMAGE_ENTRY = /^chat_sessions\/([^/]+)_files\/[^/]+$/u
 
 /** Services and inputs one import uses. */
 export interface DeepseekChatImportDependencies {
-  /** Durable store receiving each imported Session; a `SessionPersistence` satisfies it. */
-  readonly persistence: {
-    create(header: SessionHeader, options: { signal: AbortSignal }): Promise<Pick<SessionHandle, 'append' | 'flush' | 'close'>>
+  /** Session data service creating each imported Session's data; a `SessionDataService` satisfies it. */
+  readonly sessionData: {
+    create(
+      header: SessionHeader,
+      options: { readonly seed: readonly SessionEvent[]; readonly signal: AbortSignal },
+    ): Promise<SessionData>
   }
-  /** Optional Session-list projection cache refreshed after each write. */
-  readonly projectionCache?: {
-    coldSnapshot(header: SessionHeader, inheritedEventCount: SessionLogOffset, events: readonly SessionEvent[]): unknown
-  } | undefined
+  /**
+   * Agent registry that takes each imported data over as a created Agent, storing the seed and
+   * announcing the Session, and releases it on dispose; an `AgentRegistry` satisfies it.
+   */
+  readonly agents: {
+    createFromData(
+      data: SessionData,
+      options: { readonly mode: 'create'; readonly signal: AbortSignal },
+    ): Promise<{ dispose(): Promise<void> }>
+  }
   /** Optional image store; without it, exported images become synthetic file cards. */
   readonly attachments?: { saveImage(input: SaveImageAttachment): Promise<ImageAttachmentRef> } | undefined
   /**
@@ -565,14 +574,11 @@ async function writeSession(
   // Run the seed validation of a live Session before storing the log.
   validateSessionLog(header, conversion.events)
   signal.throwIfAborted()
-  const handle = await deps.persistence.create(header, { signal })
-  try {
-    await handle.append(conversion.events)
-    await handle.flush()
-  } finally {
-    await handle.close()
-  }
-  deps.projectionCache?.coldSnapshot(header, brandNumber<SessionLogOffset>(0), conversion.events)
+  const data = await deps.sessionData.create(header, { seed: conversion.events, signal })
+  // The Agent factory owns the data from here: it stores the seed, announces the Session
+  // (the projection cache writes the Session's creation rows), and closes the data.
+  const handle = await deps.agents.createFromData(data, { mode: 'create', signal })
+  await handle.dispose()
   return id
 }
 
