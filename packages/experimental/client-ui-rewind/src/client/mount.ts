@@ -3,6 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
@@ -17,30 +18,27 @@ import { RetractAction, type RetractActionInjected } from './RetractAction.tsx'
 export const inject = ['remote', 'slots', 'locale', 'sessions', 'uiWorkspace']
 
 /**
- * Mount the `rewind` Remote and the retract action for the plugin's lifetime,
- * withdrawing the action before the Remote.
+ * Mount the `rewind` Remote and the retract action for the plugin's lifetime;
+ * Cordis unloads the dependent action fiber before tearing down the Remote.
  * @param ctx - Client plugin lifetime with Remote, slot, locale, Session, and Workspace services.
  * @param contribution - generated `rewind` Remote definitions.
- * @returns disposer joining action and Remote withdrawal.
  */
-export async function mountRewind(ctx: Context, contribution: TypertRemoteContribution): Promise<() => Promise<void>> {
-  const unmountRemote = await ctx.remote.$mount(contribution)
-  const ui = ctx.inject(['remote.rewind', 'remote.session', 'slots', 'locale', 'sessions', 'uiWorkspace'], registerAction)
-  try { await ui } catch (error) { await ui.dispose(); await unmountRemote(); throw error }
-  return async () => { await ui.dispose(); await unmountRemote() }
+export async function mountRewind(ctx: Context, contribution: TypertRemoteContribution): Promise<void> {
+  await ctx.remote.$mount(contribution)
+  await ctx.inject(['remote.rewind', 'remote.session', 'slots', 'locale', 'sessions', 'uiWorkspace'], registerAction)
 }
 
 /**
  * Retracts through the `rewind` Remote and hands the child to the main area,
  * one retraction per Session at a time: a second request for a Session
  * whose retraction is in flight joins it, and the controls of that Session
- * read the in-flight state to stay disabled together. Once released, a
+ * select from {@link inFlightIds} to stay disabled together. Once released, a
  * Remote response that lands afterwards touches nothing.
  */
 class Retraction {
+  readonly inFlightIds = createSnapshotStore<ReadonlySet<SessionId>>(new Set())
   private closed = false
   private readonly inFlight = new Map<SessionId, Promise<boolean>>()
-  private readonly listeners = new Set<() => void>()
   /** Waits for the Host's announcement of a created child, released at disposal. */
   private readonly waiting = new Set<() => void>()
 
@@ -53,42 +51,21 @@ class Retraction {
     for (const release of this.waiting) release()
   }
 
-  /**
-   * Whether a retraction of the Session is in flight.
-   * @param sessionId - the Session a control belongs to.
-   * @returns true from the request until it settles, however many controls asked.
-   */
-  pending(sessionId: SessionId): boolean {
-    return this.inFlight.has(sessionId)
-  }
-
-  /**
-   * Follow in-flight changes of every Session.
-   * @param listener - called after a retraction starts or settles.
-   * @returns the unsubscribe.
-   */
-  subscribe(listener: () => void): () => void {
-    this.listeners.add(listener)
-    return () => { this.listeners.delete(listener) }
-  }
-
   /** Read the release state again after each await, as disposal may land during any of them. */
   private released(): boolean {
     return this.closed
   }
 
-  private notify(): void {
-    for (const listener of [...this.listeners]) listener()
-  }
-
   /**
    * Rewind the Session to before the message, give the child the source's
-   * current title as the Branch action titles its child, and open it once the
-   * Client lists it, unless the main view moved to another Session meanwhile,
-   * which keeps that Session with the child listed. A child whose Workspace
-   * attachment failed is published, so it opens as well. A refusal or a
-   * refused title is logged. A request for a Session whose retraction is in flight
-   * returns that retraction's outcome instead of asking the Host again.
+   * current title as the Branch action titles its child, retry archiving the
+   * source when the Host archive failed, and open the child once the Client
+   * lists it, unless the main view moved to another Session meanwhile, which
+   * keeps that Session with the child listed. A child whose Workspace
+   * attachment failed is published, so it opens as well. A refusal, a refused
+   * title, or a failed archive retry is logged. A request for a Session whose
+   * retraction is in flight returns that retraction's outcome instead of
+   * asking the Host again.
    * @param sessionId - source conversation.
    * @param messageId - the retracted message.
    * @returns whether the child opened.
@@ -98,10 +75,10 @@ class Retraction {
     if (running !== undefined) return running
     const task = this.run(sessionId, messageId).finally(() => {
       this.inFlight.delete(sessionId)
-      this.notify()
+      this.inFlightIds.set(new Set(this.inFlight.keys()))
     })
     this.inFlight.set(sessionId, task)
-    this.notify()
+    this.inFlightIds.set(new Set(this.inFlight.keys()))
     return task
   }
 
@@ -119,6 +96,12 @@ class Retraction {
     } else {
       ctx.logger.error(`rewind: session "${sessionId}" was not rewound`, result.error)
       return false
+    }
+    if (result.ok && !result.value.sourceArchived) {
+      await ctx.uiWorkspace.archiveSession(sessionId, { stopActivity: true }).catch((error: unknown) => {
+        if (!this.released()) ctx.logger.error(`rewind: source "${sessionId}" could not be archived`, error)
+      })
+      if (this.released()) return false
     }
     if (title !== undefined) {
       const renamed = await ctx.remote.session.rename({ sessionId: childId, title })
@@ -163,7 +146,7 @@ class Retraction {
 
 /**
  * Register the dictionaries and the action, whose injected verb retracts through one {@link Retraction}
- * released with the scope and whose injected state keeps a Session's controls disabled together.
+ * released with the scope and whose injected store keeps a Session's controls disabled together.
  * @param ctx - Client scope that holds the `rewind` and `session` Remotes.
  */
 function registerAction(ctx: Context): void {
@@ -173,9 +156,8 @@ function registerAction(ctx: Context): void {
   ctx.effect(() => ctx.slots.inject('conversation.chat.user-actions', () => ctx.slots.register({
     name: 'conversation.chat.user-actions', id: 'rewind-retract', order: 90, locale: NS,
     inject: (sessionId): RetractActionInjected => ({
+      hooks: { retracting: retraction.inFlightIds },
       retract: messageId => retraction.retract(sessionId, messageId),
-      pending: () => retraction.pending(sessionId),
-      subscribe: listener => retraction.subscribe(listener),
     }),
   }, RetractAction)), 'rewind: retract action')
 }

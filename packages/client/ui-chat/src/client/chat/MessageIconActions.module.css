@@ -44,7 +44,7 @@
   :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering']):has(
     ~ :is([data-chat-flow-kind='user'], [data-chat-flow-kind='steering'])
   ) .actions {
-    opacity: 0;
+    opacity: var(--dsh-actions-ongoing-opacity, 0);
     transition: opacity 80ms ease;
   }
 
@@ -59,11 +59,10 @@
     opacity: 1;
   }
 
-  /* A slot entry marks an action in progress with data-action-ongoing, such as
-     a reply being read aloud. Its row stays revealed so the action can be
-     stopped without hovering the row first. */
-  [data-actions-reveal='hover'] .actions:has([data-action-ongoing]) {
-    opacity: 1;
+  /* A slot entry marks an action in progress or reporting a sticky outcome
+     with data-action-ongoing. Its row stays revealed without hovering. */
+  .actions:has([data-action-ongoing]) {
+    --dsh-actions-ongoing-opacity: 1;
   }
 }
 

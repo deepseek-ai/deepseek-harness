@@ -8,7 +8,6 @@
   "include": [
     "src/client",
     "src/css-modules.d.ts",
-    "src/lineage.ts",
     "src/types.ts"
   ],
   "references": [
@@ -25,7 +24,13 @@
       "path": "../../client/locale/tsconfig.client.json"
     },
     {
+      "path": "../../client/store"
+    },
+    {
       "path": "../../client/ui-chat/tsconfig.client.json"
+    },
+    {
+      "path": "../../client/ui-conversation/tsconfig.client.json"
     },
     {
       "path": "../../client/ui-primitives"

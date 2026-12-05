@@ -17,10 +17,6 @@
       "types": "./lib/types/client/index.d.ts",
       "default": "./lib/client.js"
     },
-    "./lineage": {
-      "types": "./lib/types/lineage.d.ts",
-      "default": "./lib/lineage.js"
-    },
     "./remote": {
       "types": "./lib/typert.remote-client.d.ts",
       "default": "./lib/typert.remote-client.js"
@@ -42,7 +38,6 @@
     "lib/index.js",
     "lib/client.js",
     "cordis.patch.yml",
-    "lib/lineage.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
@@ -78,7 +73,6 @@
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/dsh-agent": "workspace:*",
-    "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-session-query": "workspace:*"
   },
   "dependencies": {

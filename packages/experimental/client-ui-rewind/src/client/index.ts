@@ -11,8 +11,7 @@ export type { RetractActionInjected, RetractActionProps } from './RetractAction.
 /**
  * Mount the retract action and its Remote for this plugin's lifetime.
  * @param ctx - Client root.
- * @returns the disposer that withdraws the action, then the Remote.
  */
-export async function apply(ctx: Context): Promise<() => Promise<void>> {
-  return await mountRewind(ctx, remote)
+export async function apply(ctx: Context): Promise<void> {
+  await mountRewind(ctx, remote)
 }

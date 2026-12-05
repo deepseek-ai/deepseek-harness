@@ -5,7 +5,7 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
-import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import { createSnapshotStore, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -30,13 +30,14 @@ async function fixture(options: { title?: string; failSlot?: boolean } = {}) {
     constructor() { super(ctx, 'remote') }
     async $mount(contribution: TypertRemoteContribution) {
       expect(contribution).toBe(REMOTE)
-      return unmount
+      const owned = this.ctx.effect(() => unmount)
+      return async () => { await owned() }
     }
   }
   new Remote()
-  type RewindOutcome = RemoteOutcome<{ sessionId: SessionId }>
+  type RewindOutcome = RemoteOutcome<{ sessionId: SessionId; sourceArchived: boolean }>
   const rewind = vi.fn(async (_request: { sessionId: SessionId; messageId: MessageId }): Promise<RewindOutcome> =>
-    ({ ok: true, value: { sessionId: childId } }))
+    ({ ok: true, value: { sessionId: childId, sourceArchived: true } }))
   const rename = vi.fn(async (_request: { sessionId: SessionId; title: string }): Promise<RemoteOutcome<{ title: string; seq: number }>> =>
     ({ ok: true, value: { title: 'Release checklist', seq: 9 } }))
   ctx.provide('remote.rewind', { rewind })
@@ -60,10 +61,11 @@ async function fixture(options: { title?: string; failSlot?: boolean } = {}) {
   let announced = true
   rewind.mockImplementation(async (request) => {
     if (announced) announce(childOf(request.sessionId))
-    return { ok: true, value: { sessionId: childOf(request.sessionId) } }
+    return { ok: true, value: { sessionId: childOf(request.sessionId), sourceArchived: true } }
   })
   const openSession = vi.fn((_id: SessionId) => {})
-  ctx.provide('uiWorkspace', { openSession } as never)
+  const archiveSession = vi.fn(async (_id: SessionId, _opts?: { stopActivity?: boolean }) => {})
+  ctx.provide('uiWorkspace', { openSession, archiveSession } as never)
   ctx.provide('sessions', { list } as never)
   const errors: string[] = []
   vi.spyOn(ctx.logger, 'error').mockImplementation((message: string) => { errors.push(message) })
@@ -72,22 +74,24 @@ async function fixture(options: { title?: string; failSlot?: boolean } = {}) {
   if (options.failSlot === true) vi.spyOn(ctx.slots, 'inject').mockImplementationOnce(() => { throw new Error('slot failed') })
   const mount = () => ctx.plugin({ inject: [...inject], apply: scope => mountRewind(scope, REMOTE) })
   /** Call the entry's inject as the renderer does for a session-scoped slot. */
-  const action = (id: SessionId = sessionId): RetractActionInjected => {
+  const action = (id: SessionId = sessionId) => {
     const entry = ctx.slots.entries('conversation.chat.user-actions').find(candidate => candidate.component === RetractAction)
     const injected = entry?.inject
     if (injected === undefined) throw new Error('retract action entry is not registered')
     const face = injected(id as never)
-    if (typeof face['retract'] !== 'function' || typeof face['pending'] !== 'function' || typeof face['subscribe'] !== 'function') {
-      throw new Error('retract action entry injects no retract verb or state')
+    const hooks = face['hooks'] as { retracting?: ObservableSnapshot<ReadonlySet<SessionId>> } | undefined
+    if (typeof face['retract'] !== 'function' || hooks?.retracting === undefined) {
+      throw new Error('retract action entry injects no retract verb or retracting store')
     }
+    const retracting = hooks.retracting
     return {
       retract: face['retract'] as RetractActionInjected['retract'],
-      pending: face['pending'] as RetractActionInjected['pending'],
-      subscribe: face['subscribe'] as RetractActionInjected['subscribe'],
+      pending: () => retracting.getSnapshot().has(id),
+      subscribe: (listener: () => void) => retracting.subscribe(listener),
     }
   }
   const holdAnnouncement = (): void => { announced = false }
-  return { ctx, unmount, rewind, rename, announce, holdAnnouncement, view, openSession, errors, mount, action }
+  return { ctx, unmount, rewind, rename, announce, holdAnnouncement, view, openSession, archiveSession, errors, mount, action }
 }
 
 it('registers the action; a retraction rewinds, titles the child after the source, and opens the child once the Host lists it', async () => {
@@ -100,11 +104,12 @@ it('registers the action; a retraction rewinds, titles the child after the sourc
   expect(b.rewind).toHaveBeenCalledExactlyOnceWith({ sessionId, messageId })
   expect(b.rename).toHaveBeenCalledExactlyOnceWith({ sessionId: childId, title: 'Release checklist' })
   expect(b.openSession).toHaveBeenCalledExactlyOnceWith(childId)
+  expect(b.archiveSession).not.toHaveBeenCalled()
   expect(b.errors).toEqual([])
   // An announcement that lands after the response holds the open, and the Session's controls, until it arrives;
   // another Session's announcement in between releases nothing.
   const second = brandString<SessionId>('child-2')
-  b.rewind.mockResolvedValueOnce({ ok: true, value: { sessionId: second } })
+  b.rewind.mockResolvedValueOnce({ ok: true, value: { sessionId: second, sourceArchived: true } })
   const later = b.action().retract(messageId)
   await settled()
   expect(b.rename).toHaveBeenCalledTimes(2)
@@ -137,7 +142,7 @@ it('retracts one message per Session at a time: a second request joins the retra
   await expect(b.action(other).retract(messageId)).resolves.toBe(true)
   expect(b.rewind).toHaveBeenCalledTimes(2)
   expect(b.rewind).toHaveBeenLastCalledWith({ sessionId: other, messageId })
-  first.resolve({ ok: true, value: { sessionId: childId } })
+  first.resolve({ ok: true, value: { sessionId: childId, sourceArchived: true } })
   b.announce()
   await expect(retraction).resolves.toBe(true)
   await expect(joined).resolves.toBe(true)
@@ -150,15 +155,32 @@ it('retracts one message per Session at a time: a second request joins the retra
   expect(changes).toHaveLength(4)
 })
 
-it('opens an untitled source\'s child without renaming it, and a child whose Workspace attachment failed', async () => {
+it('opens an untitled source\'s child without renaming it, retries a failed Host archive, and opens a child whose Workspace attachment failed', async () => {
   const b = await fixture()
   await b.mount()
   await expect(b.action().retract(messageId)).resolves.toBe(true)
   expect(b.rename).not.toHaveBeenCalled()
+  b.rewind.mockImplementationOnce(async () => {
+    b.announce()
+    return { ok: true, value: { sessionId: childId, sourceArchived: false } }
+  })
+  await expect(b.action().retract(messageId)).resolves.toBe(true)
+  expect(b.archiveSession).toHaveBeenCalledExactlyOnceWith(sessionId, { stopActivity: true })
+  expect(b.errors).toEqual([])
+  b.rewind.mockImplementationOnce(async () => {
+    b.announce()
+    return { ok: true, value: { sessionId: childId, sourceArchived: false } }
+  })
+  b.archiveSession.mockRejectedValueOnce(new Error('archive offline'))
+  await expect(b.action().retract(messageId)).resolves.toBe(true)
+  expect(b.archiveSession).toHaveBeenCalledTimes(2)
   b.rewind.mockResolvedValueOnce({ ok: false, error: { code: 'session/workspace-attach-failed', message: 'full', details: { sessionId: childId, workspaceId: 'ws' } } })
   await expect(b.action().retract(messageId)).resolves.toBe(true)
-  expect(b.openSession).toHaveBeenCalledTimes(2)
-  expect(b.errors).toEqual(['rewind: session "s1" was rewound into an unattached child'])
+  expect(b.openSession).toHaveBeenCalledTimes(4)
+  expect(b.errors).toEqual([
+    'rewind: source "s1" could not be archived',
+    'rewind: session "s1" was rewound into an unattached child',
+  ])
 })
 
 it('reports a refused rewind and a refused title, opening the child only after the title refusal', async () => {
@@ -177,19 +199,28 @@ it('reports a refused rewind and a refused title, opening the child only after t
 })
 
 it.each([
-  { name: 'the rewind', title: undefined, settle: (b: Awaited<ReturnType<typeof fixture>>) => b.rewind, value: { ok: true, value: { sessionId: childId } } },
+  { name: 'the rewind', title: undefined, settle: (b: Awaited<ReturnType<typeof fixture>>) => b.rewind, value: { ok: true, value: { sessionId: childId, sourceArchived: true } } },
+  { name: 'the archive retry', title: undefined, settle: (b: Awaited<ReturnType<typeof fixture>>) => b.archiveSession, value: undefined, unarchived: true },
   { name: 'the title', title: 'Release checklist', settle: (b: Awaited<ReturnType<typeof fixture>>) => b.rename, value: { ok: true, value: { title: 'Release checklist', seq: 9 } } },
-] as const)('lets a response to $name that lands after disposal touch nothing', async ({ title, settle, value }) => {
-  const b = await fixture(title === undefined ? {} : { title })
+] as const)('lets a response to $name that lands after disposal touch nothing', async (entry) => {
+  const b = await fixture(entry.title === undefined ? {} : { title: entry.title })
   const fiber = b.mount()
   await fiber
+  if ('unarchived' in entry) {
+    b.rewind.mockImplementationOnce(async () => {
+      b.announce()
+      return { ok: true, value: { sessionId: childId, sourceArchived: false } }
+    })
+  }
   const pending = Promise.withResolvers<never>()
-  settle(b).mockReturnValueOnce(pending.promise)
+  entry.settle(b).mockReturnValueOnce(pending.promise)
   const retraction = b.action().retract(messageId)
+  await settled()
   await fiber.dispose()
   expect(b.unmount).toHaveBeenCalledOnce()
   expect(b.ctx.slots.entries('conversation.chat.user-actions')).toHaveLength(0)
-  pending.resolve(value as never)
+  if ('unarchived' in entry) pending.reject(new Error('disposed'))
+  else pending.resolve(entry.value as never)
   await expect(retraction).resolves.toBe(false)
   expect(b.openSession).not.toHaveBeenCalled()
   expect(b.errors).toEqual([])

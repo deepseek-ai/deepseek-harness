@@ -1,8 +1,7 @@
 /**
- * Rewind through the retract action: retracting a sent message continues the
- * conversation from before it in a new Session under the same title and
- * archives the source; a message whose Turn nothing precedes reports its
- * refusal beside the control.
+ * Rewind through the retract action: the first Turn offers no retract button,
+ * while retracting a later Turn's sent message continues the conversation from
+ * before it in a new Session under the same title and archives the source.
  */
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -33,7 +32,7 @@ describe('web e2e: rewind', () => {
     source = await seedSession(scaffold, await readFile(SEED, 'utf8'), 'rewind')
     await workspace.attachSession(source)
     await scaffold.ctx.sessionController.rename({ sessionId: source, title: TITLE })
-    // A second completed Turn whose prompt the test retracts; the fixture's first Turn starts the log, so its prompt cannot be.
+    // A second completed Turn whose prompt the test retracts; the first Turn offers no retract control.
     const resolved = await scaffold.ctx.sessionController.resolveAgent(source)
     if ('error' in resolved) throw resolved.error
     const session = resolved.agent.session
@@ -55,24 +54,20 @@ describe('web e2e: rewind', () => {
     await scaffold?.close()
   })
 
-  it('refuses the prompt that starts the log beside its control, then continues from before the second prompt under the same title and archives the source', async () => {
+  it('withholds the control on the first Turn, then continues from before the second prompt under the same title and archives the source', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-rewind'))
     const mainInput = page.locator('[data-composer-input]')
     const mainEditable = mainInput.and(page.locator('[contenteditable="true"]'))
     await mainEditable.waitFor()
 
+    const userRows = page.locator('[data-chat-flow-kind="user"]')
+    await expect.poll(() => userRows.count(), { timeout: 10_000 }).toBe(2)
+    await expect.poll(() => userRows.first().locator(`button[aria-label="${RETRACT_LABEL}"]`).count(), { timeout: 10_000 }).toBe(0)
     const retractions = page.locator(`button[aria-label="${RETRACT_LABEL}"]`)
-    await page.getByRole('button', { name: 'Copy' }).first().focus()
-    await expect.poll(() => retractions.count(), { timeout: 10_000 }).toBe(2)
+    await expect.poll(() => retractions.count(), { timeout: 10_000 }).toBe(1)
 
-    // The first prompt opens the log: the Host refuses it, and the control reports the refusal in place.
     const existing = new Set(scaffold.ctx.sessions.list().map(session => session.id))
-    await retractions.first().click()
-    await expect.poll(() => page.getByRole('status').filter({ hasText: 'Could not retract this message' }).count(), { timeout: 10_000 }).toBe(1)
-    expect(scaffold.ctx.sessions.list().filter(session => !existing.has(session.id))).toEqual([])
-    expect(scaffold.ctx.workspaceRegistry.archivedSessionIds).not.toContain(source)
-
-    await retractions.last().click()
+    await retractions.click()
     await expect.poll(() => scaffold.ctx.sessions.list().find(session => !existing.has(session.id)), { timeout: 15_000 }).toBeDefined()
     const child = scaffold.ctx.sessions.list().find(session => !existing.has(session.id))!
     expect(child.header.isSeeded).toBe(true)

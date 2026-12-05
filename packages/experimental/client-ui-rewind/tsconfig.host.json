@@ -8,7 +8,6 @@
   "files": [
     "src/fork.ts",
     "src/index.ts",
-    "src/lineage.ts",
     "src/types.ts"
   ],
   "references": [

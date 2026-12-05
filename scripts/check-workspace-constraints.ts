@@ -212,8 +212,6 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
     'lib/owner-gateway/cli.js',
     'lib/retry-backoff-*.js',
   ],
-  // The rewind lineage reader is a dependency-free module other client plugins inline.
-  '@deepseek-ai/dsh-client-ui-rewind': ['lib/lineage.js'],
   // Owned Worker bundles import this public bootstrap before their business entry.
   '@deepseek-ai/dsh-app-boot': ['lib/worker/profile-resolution-bootstrap.js'],
   '@deepseek-ai/dsh-client-ui-primitives': ['lib/client.*.js'],
