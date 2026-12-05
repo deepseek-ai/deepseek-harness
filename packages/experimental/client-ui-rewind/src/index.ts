@@ -55,14 +55,15 @@ export default class RewindController extends TypertRemoteService {
    * @param request - source Session and the message to retract.
    * @returns the child identity and whether the source archive committed.
    * @throws {RemoteError} `session/not-found`, `gateway/bad-request` for a subagent or side-conversation source,
-   * `session/fork-unavailable` if a rewind of the source is in flight or the message is outside a Turn or has
-   * no preceding completed Turn, `session/workspace-attach-failed` after publication, or `gateway/internal`.
+   * `rewind/in-flight` if a rewind of the source is already running, `session/fork-unavailable` if the message is
+   * outside a Turn or has no preceding completed Turn, `session/workspace-attach-failed` after publication, or
+   * `gateway/internal`.
    */
   @Remote('rewind')
   async rewind(request: RewindRequest): Promise<RewindValue> {
     const { sessionId } = request
     if (this.rewinding.has(sessionId)) {
-      throw new RemoteError('session/fork-unavailable', `session "${sessionId}" is already being rewound`, { sessionId })
+      throw new RemoteError('rewind/in-flight', `session "${sessionId}" is already being rewound`, { sessionId })
     }
     this.rewinding.add(sessionId)
     try {

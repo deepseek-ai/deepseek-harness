@@ -1,9 +1,17 @@
 /**
  * Types both faces of the rewind plugin share: the `rewind.rewind` Remote
- * request and value. Types only.
+ * request, value, and failure details. Types only.
  */
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type {} from '@deepseek-ai/dsh-typert-protocol'
+
+declare module '@deepseek-ai/dsh-typert-protocol' {
+  interface RemoteErrorDetailsMap {
+    /** Another rewind of `sessionId` is already in flight on the Host. */
+    'rewind/in-flight': { readonly sessionId: SessionId }
+  }
+}
 
 /** `rewind.rewind` request: the conversation and the sent message to retract. */
 export interface RewindRequest {

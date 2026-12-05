@@ -133,7 +133,7 @@ export async function forkBeforeMessage(ctx: Context, request: RewindRequest): P
     throw new RemoteError('gateway/bad-request', 'a side conversation cannot be rewound', {})
   }
   const boundary = boundaryBeforeTurn(source.events, request.messageId)
-  if (boundary === undefined || source.events[boundary]?.seq !== boundary) {
+  if (boundary === undefined) {
     throw new RemoteError(
       'session/fork-unavailable',
       `session "${sessionId}" has no completed prefix before message "${request.messageId}"`,
@@ -153,7 +153,6 @@ export async function forkBeforeMessage(ctx: Context, request: RewindRequest): P
     const child = await source.data.fork(childId, {
       at: boundary,
       meta: {
-        ...(source.header.cwd === undefined ? {} : { cwd: source.header.cwd }),
         origin: 'rewind',
         parentSession: sessionId,
         ...(composition.agentPreset === undefined ? {} : { agentPreset: composition.agentPreset }),

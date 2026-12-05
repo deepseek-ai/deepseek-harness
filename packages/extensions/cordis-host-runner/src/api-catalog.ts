@@ -3898,7 +3898,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Continue the conversation from before one sent message in a new Session that takes this one\'s place. The child inherits the completed prefix before the message\'s Turn and cancels the pending input it inherits, so the retracted message runs in neither Session again; once the child is published, the source\'s running work is stopped through `workspace/session-stop`, as an archive stops it, and a listener\'s failure is logged. A source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once; a settled rewind leaves the source open to another.',
         parameters: [{ name: 'request', description: 'source Session and the message to retract.' }],
         returns: 'the child identity and whether the source archive committed.',
-        throws: ['{RemoteError} `session/not-found`, `gateway/bad-request` for a subagent or side-conversation source, `session/fork-unavailable` if a rewind of the source is in flight or the message is outside a Turn or has no preceding completed Turn, `session/workspace-attach-failed` after publication, or `gateway/internal`.'],
+        throws: ['{RemoteError} `session/not-found`, `gateway/bad-request` for a subagent or side-conversation source, `rewind/in-flight` if a rewind of the source is already running, `session/fork-unavailable` if the message is outside a Turn or has no preceding completed Turn, `session/workspace-attach-failed` after publication, or `gateway/internal`.'],
       },
     ],
   },

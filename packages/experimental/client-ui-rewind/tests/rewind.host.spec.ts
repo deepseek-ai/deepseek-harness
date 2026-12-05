@@ -318,7 +318,7 @@ describe('rewind.rewind', () => {
     const first = b.ctx.rewind.rewind({ sessionId: source.id, messageId: prompts[2]!.id })
     // The second control, or a second page, asks for another message while the first rewind still runs.
     const second = await failure(b.ctx.rewind.rewind({ sessionId: source.id, messageId: prompts[1]!.id }))
-    expect(second).toMatchObject({ code: 'session/fork-unavailable', details: { sessionId: source.id } })
+    expect(second).toMatchObject({ code: 'rewind/in-flight', details: { sessionId: source.id } })
     expect(second?.message).toContain('already being rewound')
     archiving.resolve(undefined)
     const { sessionId: childId } = await first
