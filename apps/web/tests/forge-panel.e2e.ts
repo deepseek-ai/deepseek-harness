@@ -971,6 +971,64 @@ it.skipIf(MODE === 'record')('shows the activity of a pull request on the Code r
   expect(tripwire.warnings).toEqual([])
 })
 
+it.skipIf(MODE === 'record')('names the page where its list does not show and clears the macOS window controls on the Code review page', async () => {
+  const { scaffold, page, tripwire } = await launchPanel('web-e2e-forge-review-chrome', 'normal', {
+    lists: { 'review-requested': [7], 'authored': [], 'involved': [] },
+  })
+  // The scaffold expects its recorded model call to be consumed, so the borrowed conversation runs first.
+  const { settled } = await sendPrompt(page, scaffold)
+  await settled
+  await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '代码评审', exact: true }).click()
+  await page.locator(`[data-forge-review-item="${PULL}"]`).click()
+  const detail = page.locator(`[data-forge-review-detail="${PULL}"]`)
+  await detail.getByRole('heading', { level: 1, name: 'Add the pull request panel' }).waitFor()
+  const heading = page.locator('[data-forge-review-list]').getByRole('heading', { level: 2, name: '代码评审', exact: true })
+  const box = async (target: Locator): Promise<{ x: number; y: number; width: number; height: number }> => {
+    const found = await target.boundingBox()
+    if (found === null) throw new Error('the control is not drawn')
+    return found
+  }
+  const middle = async (target: Locator): Promise<number> => { const { y, height } = await box(target); return y + height / 2 }
+
+  // While the list shows, its heading names the page and the toggle is the list mark alone; hidden, the toggle names
+  // the page, and its accessible name is that drawn name followed by its action.
+  const hide = detail.getByRole('button', { name: '隐藏列表', exact: true })
+  expect(await hide.locator('[data-forge-list-panel]').count()).toBe(1)
+  expect(await hide.getByText('代码评审', { exact: true }).count()).toBe(0)
+  await hide.click()
+  const show = detail.getByRole('button', { name: '代码评审 显示列表', exact: true })
+  expect(await show.getByText('代码评审', { exact: true }).isVisible()).toBe(true)
+  expect(await heading.isVisible()).toBe(false)
+
+  // The desktop shell marks the root, and the frame reads the mark as it draws. With the sidebar folded it keeps its
+  // two controls beside the window's traffic lights, over the page's top-left corner: the detail bar starts after them.
+  await page.evaluate(() => { document.documentElement.dataset.platform = 'darwin' })
+  await page.locator('[data-sidebar-toggle]').click()
+  const seat = page.locator('[data-shell-leading]')
+  await seat.waitFor()
+  const band = await box(seat)
+  const clearance = Number.parseFloat(await page.locator('[data-sidebar-collapsed]')
+    .evaluate(frame => getComputedStyle(frame).getPropertyValue('--dsh-frame-leading-clearance')))
+  expect(clearance).toBeGreaterThanOrEqual(band.x + band.width)
+  // The sidebar folds over a moment; the bar's first control comes to rest where the band ends.
+  await expect.poll(async () => (await box(show)).x).toBe(clearance)
+  expect(await middle(show)).toBe(await middle(seat))
+
+  // With the list shown, its column starts below the band's row, and both top rows stay on the line of the controls.
+  await show.click()
+  expect((await box(heading)).y).toBeGreaterThanOrEqual(band.y + band.height)
+  expect(await middle(hide)).toBe(await middle(seat))
+  const refresh = page.locator('[data-forge-review-list]').getByRole('button', { name: '刷新状态', exact: true })
+  expect(await middle(refresh)).toBe(await middle(seat) + 48)
+
+  // Once the sidebar shows again nothing covers the corner, and the list column starts at the top.
+  await page.locator('[data-sidebar-opener]').click()
+  await seat.waitFor({ state: 'detached' })
+  await expect.poll(async () => await middle(refresh)).toBe(25)
+  expect(tripwire.pageErrors).toEqual([])
+  expect(tripwire.warnings).toEqual([])
+})
+
 it.skipIf(MODE === 'record')('keeps the link actions in the detail header, folds them when it is narrow, and turns the automatic merge on and off', async () => {
   const { scaffold, page, root, tripwire } = await launchPanel('web-e2e-forge-review-header', 'normal', {
     lists: { 'review-requested': [7], 'authored': [], 'involved': [] },

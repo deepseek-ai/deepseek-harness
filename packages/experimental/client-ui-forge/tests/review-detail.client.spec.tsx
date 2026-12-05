@@ -100,14 +100,37 @@ describe('ReviewDetail before a status', () => {
     expect(b.actions.copyLink).toHaveBeenCalledWith(URL7)
     fireEvent.click(b.view.getByRole('button', { name: 'Refresh status' }))
     expect(b.actions.retry).toHaveBeenCalledOnce()
-    fireEvent.click(b.view.getByRole('button', { name: 'Back to list' }))
+    fireEvent.click(b.view.getByRole('button', { name: 'Code review Back to list' }))
     expect(b.props.onBack).toHaveBeenCalledOnce()
     const toggle = b.view.getByRole('button', { name: 'Hide list' })
     expect(toggle.getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(toggle)
     expect(b.props.onToggleList).toHaveBeenCalledOnce()
     b.rerender({ listHidden: true })
-    expect(b.view.getByRole('button', { name: 'Show list' }).getAttribute('aria-pressed')).toBe('false')
+    expect(b.view.getByRole('button', { name: 'Code review Show list' }).getAttribute('aria-pressed')).toBe('false')
+  })
+
+  it('names the page on the control that brings the list back, and marks the list toggle with rows', () => {
+    const b = renderDetail()
+    const drawn = (control: HTMLElement): string | undefined => control.querySelector(`.${css.pageName}`)?.textContent
+    const undrawn = (control: HTMLElement): string | undefined => control.querySelector(`.${css.visuallyHidden}`)?.textContent
+    // Where the page shows one column, the detail has no list beside it: going back names the page. A control's
+    // accessible name is the text drawn on it followed by its action, so asking for it by what it shows finds it.
+    const back = b.view.getByRole('button', { name: 'Code review Back to list' })
+    expect(drawn(back)).toBe('Code review')
+    expect(undrawn(back)).toBe('Back to list')
+    expect(back.hasAttribute('aria-label')).toBe(false)
+    // The list column's heading names the page while it shows, so the toggle is its mark alone, named by its action.
+    const hide = b.view.getByRole('button', { name: 'Hide list' })
+    expect(hide.querySelector('[data-forge-list-panel]')?.getAttribute('aria-hidden')).toBe('true')
+    expect(drawn(hide)).toBeUndefined()
+    expect(hide.matches(`.${css.namedButton}`)).toBe(false)
+    b.rerender({ listHidden: true })
+    const show = b.view.getByRole('button', { name: 'Code review Show list' })
+    expect(show.querySelector('[data-forge-list-panel]')).not.toBeNull()
+    expect(drawn(show)).toBe('Code review')
+    expect(show.hasAttribute('aria-label')).toBe(false)
+    expect(show.matches(`.${css.namedButton}`)).toBe(true)
   })
 
   it('keeps the skeleton while the latest poll has not returned a status yet, naming the code host once a frame did', () => {
