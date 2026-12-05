@@ -78,6 +78,7 @@ None; the package does not modify model requests.
 
 <a id="known-limitations-and-deferred-work"></a>
 
+- **No confirmation step** — clicking the control immediately stops the source's running work and archives the conversation; the source remains restorable from the archive list.
 - **No composer refill** — the retracted message's text and attachments are not returned to the child's composer; they remain readable in the archived source.
 - **Workspace file changes stay on disk** — rewinding forks the Session log without reverting filesystem edits or external side effects made during retracted Turns.
 - **Lost Remote response** — if the response is lost after the Host placed the child, the child remains stored and listed while the page still shows the archived source until it is left.
