@@ -35,10 +35,19 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const fork = vi.fn(() => Promise.resolve({ ok: false as const, error: new RemoteError('gateway/internal', 'offline', {}) }))
   const renameRpc = vi.fn(() => Promise.resolve({ ok: true as const, value: { title: 'Renamed', seq: 1 } }))
   const remote = new MountingRemote(ctx, { sidechat: { fork }, session: { rename: renameRpc } })
-  const records = new Map<string, { inject?: (id: SessionId) => object; label?: () => string }>()
+  const records = new Map<string, {
+    select?: (owner: { sessionId: SessionId | undefined }) => unknown
+    inject?: (id: SessionId) => object
+    label?: () => string
+  }>()
   ctx.provide('slots', {
     inject: (_name: string, register: () => () => void) => ctx.effect(register),
-    register: (options: { name: string; inject?: (id: SessionId) => object; label?: () => string }) => {
+    register: (options: {
+      name: string
+      select?: (owner: { sessionId: SessionId | undefined }) => unknown
+      inject?: (id: SessionId) => object
+      label?: () => string
+    }) => {
       records.set(options.name, options)
       return () => { records.delete(options.name) }
     },
@@ -59,8 +68,9 @@ it('mounts the Remote, registers contributions through effects, and removes all 
     held: { id: 'held', retainedBy: { mainView: 1 } },
     listed: { id: 'listed', retainedBy: {} },
     failing: { id: 'failing', retainedBy: { sidechat: 1 } },
+    child: { id: 'child', origin: 'side', retainedBy: {} },
   }
-  const list = { getSnapshot: () => ({ ids: Object.keys(byId), byId }), subscribe: () => () => {} }
+  const list = createSnapshotStore({ ids: Object.keys(byId), byId })
   const refreshProjections = vi.fn((id: string) => id === 'failing' ? Promise.reject(new Error('offline')) : Promise.resolve())
   const binding = { sessionId: 'child' as SessionId }
   ctx.provide('sessions', { retain: vi.fn(() => ({ release, binding })), list, refreshProjections } as never)
@@ -78,7 +88,19 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const unregisterTabs = vi.fn()
   ctx.provide('sidebarRightTabs', { register: (value: typeof definition) => { definition = value; return unregisterTabs } } as never)
   const openResource = vi.fn()
-  ctx.provide('sidebarRight', { mounted: { getSnapshot: () => 'main', subscribe: () => () => {} }, openResourceIn: vi.fn(), openResource } as never)
+  const openResourceIn = vi.fn()
+  const closeIn = vi.fn()
+  const openTabs = createSnapshotStore([
+    { sessionId: 'main' as SessionId, tabId: 'tab-child', kind: 'sidechat', contentId: sidechatAddress('child' as SessionId) },
+    { sessionId: 'main' as SessionId, tabId: 'tab-file', kind: 'file', contentId: 'dsh-resource://file/session/main/a.ts' },
+  ])
+  ctx.provide('sidebarRight', {
+    mounted: { getSnapshot: () => 'main', subscribe: () => () => {} },
+    openTabs,
+    closeIn,
+    openResourceIn,
+    openResource,
+  } as never)
   ctx.provide('uiSession.sessionStatus', {} as never)
   const opener = { getSnapshot: () => null, subscribe: () => () => {} }
   const menus = new Map<string, MenuContribution<'sidechat'>>()
@@ -151,8 +173,9 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   overlay.undoArchive('child' as SessionId)
   expect(unarchiveSession).toHaveBeenCalledExactlyOnceWith('child')
 
-  // Access denial or an already archived target withholds rename and archive while keeping copy ID.
-  workspaceList.set({ archivedSessionIds: ['child' as SessionId] })
+  // Archiving in `workspaces.list` closes open sidechat tabs automatically while leaving other tabs alone.
+  workspaceList.set({ archivedSessionIds: ['listed' as SessionId, 'child' as SessionId] })
+  expect(closeIn).toHaveBeenCalledWith('main', 'tab-child')
   expect(await menus.get('sidechat.archive')!.resolve(target, signal)).toEqual([])
   workspaceList.set({ archivedSessionIds: [] })
   allowed.set(false)
@@ -202,7 +225,7 @@ it('loads the browser entry through its generated Remote contribution', async ()
   ctx.provide('uiWorkspace', {} as never)
   ctx.provide('remoteAccess', { source: () => ({ getSnapshot: () => true, subscribe: () => () => {} }) } as never)
   for (const name of ['resources', 'sidebarRightTabs', 'commandUi', 'contextMenus']) ctx.provide(name, { register: () => () => {} } as never)
-  ctx.provide('sidebarRight', {} as never)
+  ctx.provide('sidebarRight', { openTabs: { getSnapshot: () => [], subscribe: () => () => {} } } as never)
   ctx.provide('uiConversation', {} as never)
   const fiber = ctx.plugin({ inject: [...browser.inject], apply: browser.apply })
   await fiber.await()

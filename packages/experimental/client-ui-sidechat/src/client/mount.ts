@@ -64,7 +64,7 @@ function registerUi(ctx: Context): void {
         archiveConfirm: control.archiveConfirm,
       },
       dismiss: () => { control.dismiss() },
-      undoArchive: (sessionId) => { control.undoArchive(sessionId) },
+      undoArchive: (sessionId, reopenIn) => { control.undoArchive(sessionId, reopenIn) },
       rename: (sessionId, title) => control.rename(sessionId, title),
       closeRename: () => { control.closeRename() },
       stopAndArchive: sessionId => control.stopAndArchive(sessionId),
@@ -86,6 +86,7 @@ function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.slots.inject('sidechat.conversation', () => ctx.slots.register({
     name: 'sidechat.conversation',
   }, SidechatConversation)), 'sidechat: embedded Conversation')
+  ctx.effect(() => control.watchArchivedTabs(), 'sidechat: close archived tabs')
   // The section reads the `useSessionStatus` seat, so it follows the status service; its rows open the plugin's
   // `sidechat` context menu, whose `opener` tells each row whether its own menu is open.
   ctx.inject(['uiSession.sessionStatus'], (scope) => {

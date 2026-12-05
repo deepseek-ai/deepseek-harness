@@ -28,7 +28,12 @@ function makeArchiveError(code: 'workspace/session-active' | 'workspace/not-foun
 function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side', title?: string, listsChild = true) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  const opened: { main: SessionId; address: string }[] = []
+  const opened: { main: SessionId; address: string; options?: { readonly kind?: string } }[] = []
+  const closedTabs: { sessionId: SessionId; tabId: string }[] = []
+  const unclosableSessions = new Set<SessionId>()
+  const mountedStore = createSnapshotStore<SessionId | undefined>(mounted ?? undefined)
+  const openTabs = createSnapshotStore<{ sessionId: SessionId; tabId: string; kind: string; contentId: string }[]>([])
+  const workspaceList = createSnapshotStore<{ archivedSessionIds: readonly SessionId[] }>({ archivedSessionIds: [] })
   const fork = vi.fn((_request: { sessionId: SessionId }) => Promise.resolve(ok({ sessionId: CHILD })))
   const rename = vi.fn((_request: { sessionId: SessionId; title: string }) => Promise.resolve(ok({ title: 'renamed', seq: 1 })))
   const archiveSession = vi.fn((_sessionId: SessionId, _options?: { readonly stopActivity?: boolean }) => Promise.resolve())
@@ -47,14 +52,27 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
     list.set({ ids: [...current.ids, id], byId: { ...current.byId, [id]: { id } } })
   }
   ctx.provide('sessions', { list })
+  ctx.provide('workspaces', { list: workspaceList })
   ctx.provide('uiWorkspace', { archiveSession, unarchiveSession })
   ctx.provide('sidebarRight', {
-    mounted: createSnapshotStore<SessionId | undefined>(mounted ?? undefined),
-    openResourceIn: (main: SessionId, address: string) => { opened.push({ main, address }) },
+    mounted: mountedStore,
+    openTabs,
+    closeIn: (sessionId: SessionId, tabId: string) => {
+      closedTabs.push({ sessionId, tabId })
+      if (!unclosableSessions.has(sessionId)) {
+        openTabs.set(openTabs.getSnapshot().filter(entry => !(entry.sessionId === sessionId && entry.tabId === tabId)))
+      }
+    },
+    openResourceIn: (main: SessionId, address: string, options?: { readonly kind?: string }) => {
+      opened.push({ main, address, ...(options === undefined ? {} : { options }) })
+    },
   })
   const error = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-  return { control: new SidechatControl(ctx), fork, rename, archiveSession, unarchiveSession, announce, opened, error, warn }
+  return {
+    control: new SidechatControl(ctx), fork, rename, archiveSession, unarchiveSession,
+    announce, opened, closedTabs, openTabs, workspaceList, unclosableSessions, mountedStore, error, warn,
+  }
 }
 
 describe('SidechatControl.fork', () => {
@@ -65,7 +83,7 @@ describe('SidechatControl.fork', () => {
     expect(fork).toHaveBeenCalledExactlyOnceWith({ sessionId: SOURCE })
     // `(1)` is taken by a listed Session, so the child receives the next number.
     expect(rename).toHaveBeenCalledExactlyOnceWith({ sessionId: CHILD, title: 'Release checklist (2)' })
-    expect(opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD) }])
+    expect(opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD), options: { kind: 'sidechat' } }])
   })
 
   it.each([
@@ -87,7 +105,7 @@ describe('SidechatControl.fork', () => {
     expect(h.opened).toEqual([])
     // The announcement lands after the fork response.
     h.announce()
-    await vi.waitFor(() => { expect(h.opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD) }]) })
+    await vi.waitFor(() => { expect(h.opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD), options: { kind: 'sidechat' } }]) })
   })
 
   it('releases a wait for an announcement at disposal without opening', async () => {
@@ -153,7 +171,7 @@ describe('SidechatControl.fork', () => {
     h.fork.mockResolvedValueOnce(failed(new RemoteError('session/workspace-attach-failed', 'full', { sessionId: CHILD, workspaceId: 'ws' })))
     h.rename.mockResolvedValueOnce(failed(new RemoteError('session/title-invalid', 'empty', { sessionId: CHILD })))
     h.control.fork(SOURCE)
-    await vi.waitFor(() => { expect(h.opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD) }]) })
+    await vi.waitFor(() => { expect(h.opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD), options: { kind: 'sidechat' } }]) })
     expect(h.control.notice.getSnapshot()).toBeNull()
     expect(h.error).toHaveBeenCalledTimes(2)
     expect(h.error).toHaveBeenCalledWith('Side conversation setup failed after creation', expect.any(RemoteError))
@@ -243,15 +261,25 @@ describe('SidechatControl row actions', () => {
     expect(h.control.notice.getSnapshot()).toBeNull()
   })
 
-  it('archives an idle side conversation with an Undo notice, raises confirmation on active work, and reports other failures', async () => {
+  it('archives an idle side conversation, closes its open tabs, raises confirmation on active work, and reports other failures', async () => {
     const h = harness()
+    h.unclosableSessions.add(TAKEN)
+    h.openTabs.set([
+      { sessionId: MAIN, tabId: 'tab-child', kind: 'sidechat', contentId: sidechatAddress(CHILD) },
+      { sessionId: TAKEN, tabId: 'tab-saved', kind: 'sidechat', contentId: sidechatAddress(CHILD) },
+      { sessionId: MAIN, tabId: 'tab-other', kind: 'sidechat', contentId: sidechatAddress(SECOND) },
+    ])
     h.control.archive(target)
     await vi.waitFor(() => {
       expect(h.control.notice.getSnapshot()).toEqual({
-        serial: 1, key: 'archived', tone: 'success', holdMs: 6000, undoSessionId: CHILD,
+        serial: 1, key: 'archived', tone: 'success', holdMs: 6000, undoSessionId: CHILD, reopenIn: [MAIN],
       })
     })
     expect(h.archiveSession).toHaveBeenCalledExactlyOnceWith(CHILD)
+    expect(h.closedTabs).toEqual([
+      { sessionId: MAIN, tabId: 'tab-child' },
+      { sessionId: TAKEN, tabId: 'tab-saved' },
+    ])
 
     // Active work on a listed child uses the current Session list displayTitle; an unlisted child falls back to the captured title.
     const activity = [{ kind: 'turn' as never }]
@@ -280,16 +308,39 @@ describe('SidechatControl row actions', () => {
     expect(h.error).toHaveBeenCalledTimes(3)
   })
 
-  it('stops and archives on confirmation, restores on Undo, and drops late outcomes after disposal', async () => {
+  it('stops and archives on confirmation, watches archived tabs across windows, reopens closed tabs on Undo, and drops late outcomes after disposal', async () => {
     const h = harness()
+    const stopWatching = h.control.watchArchivedTabs()
+    onTestFinished(() => { stopWatching() })
+    // Simulate workspace archive arriving inside `archiveSession` before its Promise settles (and across other tabs).
+    h.openTabs.set([
+      { sessionId: MAIN, tabId: 'tab-running', kind: 'sidechat', contentId: sidechatAddress(CHILD) },
+      { sessionId: MAIN, tabId: 'tab-file', kind: 'file', contentId: 'dsh-resource://file/session/main/a.ts' },
+    ])
+    h.archiveSession.mockImplementationOnce(async () => {
+      h.workspaceList.set({ archivedSessionIds: [CHILD] })
+    })
     await h.control.stopAndArchive(CHILD)
     expect(h.archiveSession).toHaveBeenCalledWith(CHILD, { stopActivity: true })
+    expect(h.closedTabs).toEqual([{ sessionId: MAIN, tabId: 'tab-running' }])
     expect(h.control.notice.getSnapshot()).toEqual({
-      serial: 1, key: 'stoppedAndArchived', tone: 'success', holdMs: 6000, undoSessionId: CHILD,
+      serial: 1, key: 'stoppedAndArchived', tone: 'success', holdMs: 6000, undoSessionId: CHILD, reopenIn: [MAIN],
     })
 
-    h.control.undoArchive(CHILD)
+    // A tab opened or restored for an already-archived side conversation closes immediately as well.
+    h.openTabs.set([{ sessionId: SOURCE, tabId: 'tab-restored', kind: 'sidechat', contentId: sidechatAddress(CHILD) }])
+    expect(h.closedTabs).toEqual([
+      { sessionId: MAIN, tabId: 'tab-running' },
+      { sessionId: SOURCE, tabId: 'tab-restored' },
+    ])
+
+    h.workspaceList.set({ archivedSessionIds: [] })
+    h.control.undoArchive(CHILD, [MAIN])
+    await vi.waitFor(() => {
+      expect(h.opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD), options: { kind: 'sidechat' } }])
+    })
     expect(h.unarchiveSession).toHaveBeenCalledExactlyOnceWith(CHILD)
+
     h.unarchiveSession.mockRejectedValueOnce(new Error('gone'))
     h.control.undoArchive(CHILD)
     await vi.waitFor(() => { expect(h.control.notice.getSnapshot()?.key).toBe('unarchiveFailed') })
@@ -314,6 +365,12 @@ describe('SidechatControl row actions', () => {
     lateStop.archiveSession.mockImplementationOnce(() => { lateStop.control.dispose(); return Promise.resolve() })
     await lateStop.control.stopAndArchive(CHILD)
     expect(lateStop.control.notice.getSnapshot()).toBeNull()
+
+    const lateRestoreOk = harness()
+    lateRestoreOk.unarchiveSession.mockImplementationOnce(() => { lateRestoreOk.control.dispose(); return Promise.resolve() })
+    lateRestoreOk.control.undoArchive(CHILD, [MAIN])
+    await Promise.resolve()
+    expect(lateRestoreOk.opened).toEqual([])
 
     const lateUndo = harness()
     lateUndo.unarchiveSession.mockImplementationOnce(() => { lateUndo.control.dispose(); return Promise.reject(new Error('late')) })

@@ -128,7 +128,7 @@ it('renders plain and Undo archive notices without a sidebar-filter button', () 
   expect(document.body.textContent).toContain(en.createFailed)
 
   view.rerender(<SidechatToast {...overlayProps({
-    notice: { serial: 2, key: 'archived', tone: 'success', holdMs: 6000, undoSessionId: CHILD },
+    notice: { serial: 2, key: 'archived', tone: 'success', holdMs: 6000, undoSessionId: CHILD, reopenIn: ['main' as SessionId] },
     dismiss,
     undoArchive,
   })} />)
@@ -136,7 +136,7 @@ it('renders plain and Undo archive notices without a sidebar-filter button', () 
   expect(alert.textContent).toBe('Side conversation archived. Undo')
   fireEvent.click(within(alert).getByRole('button', { name: 'Undo' }))
   expect(dismiss).toHaveBeenCalledOnce()
-  expect(undoArchive).toHaveBeenCalledExactlyOnceWith(CHILD)
+  expect(undoArchive).toHaveBeenCalledExactlyOnceWith(CHILD, ['main'])
 })
 
 it('validates, guards IME composition, submits, and surfaces failures in the rename modal', async () => {

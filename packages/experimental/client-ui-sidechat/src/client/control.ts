@@ -9,7 +9,7 @@ import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-client-ui-sidechat/remote'
-import { sidechatAddress } from './resource.ts'
+import { parseSidechatAddress, sidechatAddress } from './resource.ts'
 import type { SidechatMenuTarget } from './section.tsx'
 
 /** Locale keys that {@link SidechatNotice} renders as a top-level Toast. */
@@ -32,6 +32,7 @@ export interface SidechatNotice {
   readonly tone?: 'success' | undefined
   readonly holdMs?: number | undefined
   readonly undoSessionId?: SessionId | undefined
+  readonly reopenIn?: readonly SessionId[] | undefined
 }
 
 /** Pending side conversation rename opened from a Session panel row. */
@@ -95,6 +96,8 @@ export class SidechatControl {
   private closed = false
   /** Waits for the Host's announcement of a created child, released at disposal. */
   private readonly waiting = new Set<() => void>()
+  /** Closed tab owners accumulated while a local archive request is in flight, keyed by archived child Session. */
+  private readonly pendingArchive = new Map<SessionId, Set<SessionId>>()
 
   /** @param ctx - Client Remote, Session, Workspace and right-Sidebar services. */
   constructor(private readonly ctx: Context) {}
@@ -159,14 +162,35 @@ export class SidechatControl {
   }
 
   /**
-   * Archive a side conversation; if the Host reports running work, open the stop-and-archive confirmation instead.
+   * Close open Sidebar tabs whose side conversation is in `workspaces.list`'s archive set, whether archived in this
+   * window, in another window, or before reload.
+   * @returns the subscription disposer.
+   */
+  watchArchivedTabs(): () => void {
+    const sync = (): void => {
+      const archived = new Set(this.ctx.workspaces.list.getSnapshot().archivedSessionIds)
+      if (archived.size === 0) return
+      for (const entry of this.ctx.sidebarRight.openTabs.getSnapshot()) {
+        const childId = parseSidechatAddress(entry.contentId)
+        if (childId !== undefined && archived.has(childId)) this.closeOpenTabs(childId)
+      }
+    }
+    sync()
+    const offWorkspaces = this.ctx.workspaces.list.subscribe(sync)
+    const offOpenTabs = this.ctx.sidebarRight.openTabs.subscribe(sync)
+    return () => {
+      offOpenTabs()
+      offWorkspaces()
+    }
+  }
+
+  /**
+   * Archive a side conversation and close its open Sidebar tabs in mounted Sessions; if the Host reports running
+   * work, open the stop-and-archive confirmation instead.
    * @param target - captured row target.
    */
   archive(target: SidechatMenuTarget): void {
-    this.ctx.uiWorkspace.archiveSession(target.sessionId).then(() => {
-      if (this.closed) return
-      this.publish({ key: 'archived', tone: 'success', holdMs: 6000, undoSessionId: target.sessionId })
-    }).catch((reason: unknown) => {
+    this.archiveAndCloseTabs(target.sessionId, 'archived').catch((reason: unknown) => {
       if (this.closed) return
       const activity = activeSessionRefusal(reason)
       if (activity !== undefined) {
@@ -185,25 +209,60 @@ export class SidechatControl {
   }
 
   /**
-   * Stop running work on the side conversation and archive it, then offer Undo on the root notice.
+   * Stop running work on the side conversation, archive it, close its open Sidebar tabs in mounted Sessions, and
+   * offer Undo.
    * @param sessionId - side conversation to stop and archive.
    */
   async stopAndArchive(sessionId: SessionId): Promise<void> {
-    await this.ctx.uiWorkspace.archiveSession(sessionId, { stopActivity: true })
-    if (this.closed) return
-    this.publish({ key: 'stoppedAndArchived', tone: 'success', holdMs: 6000, undoSessionId: sessionId })
+    await this.archiveAndCloseTabs(sessionId, 'stoppedAndArchived', true)
   }
 
   /**
-   * Restore an archived side conversation from the archive notice's Undo action.
+   * Restore an archived side conversation and reopen any Sidebar tabs closed when it was archived.
    * @param sessionId - archived side conversation to restore.
+   * @param reopenIn - parent Sessions whose open side tab was closed on archive.
    */
-  undoArchive(sessionId: SessionId): void {
-    this.ctx.uiWorkspace.unarchiveSession(sessionId).catch((reason: unknown) => {
+  undoArchive(sessionId: SessionId, reopenIn: readonly SessionId[] = []): void {
+    this.ctx.uiWorkspace.unarchiveSession(sessionId).then(() => {
+      if (this.closed) return
+      const address = sidechatAddress(sessionId)
+      for (const ownerId of reopenIn) this.ctx.sidebarRight.openResourceIn(ownerId, address, { kind: 'sidechat' })
+    }).catch((reason: unknown) => {
       if (this.closed) return
       this.ctx.logger.error('Side conversation unarchive failed', reason)
       this.publish({ key: 'unarchiveFailed' })
     })
+  }
+
+  private async archiveAndCloseTabs(
+    sessionId: SessionId,
+    key: 'archived' | 'stoppedAndArchived',
+    stopActivity?: boolean,
+  ): Promise<void> {
+    const reopened = new Set<SessionId>()
+    this.pendingArchive.set(sessionId, reopened)
+    try {
+      await (stopActivity === true
+        ? this.ctx.uiWorkspace.archiveSession(sessionId, { stopActivity: true })
+        : this.ctx.uiWorkspace.archiveSession(sessionId))
+      if (this.closed) return
+      this.closeOpenTabs(sessionId)
+      this.publish({ key, tone: 'success', holdMs: 6000, undoSessionId: sessionId, reopenIn: [...reopened] })
+    } finally {
+      this.pendingArchive.delete(sessionId)
+    }
+  }
+
+  private closeOpenTabs(sessionId: SessionId): void {
+    const address = sidechatAddress(sessionId)
+    const tracked = this.pendingArchive.get(sessionId)
+    for (const entry of this.ctx.sidebarRight.openTabs.getSnapshot()) {
+      if (entry.contentId !== address) continue
+      this.ctx.sidebarRight.closeIn(entry.sessionId, entry.tabId)
+      const stillOpen = this.ctx.sidebarRight.openTabs.getSnapshot()
+        .some(current => current.sessionId === entry.sessionId && current.tabId === entry.tabId)
+      if (!stillOpen && tracked !== undefined) tracked.add(entry.sessionId)
+    }
   }
 
   /**
@@ -261,7 +320,7 @@ export class SidechatControl {
     await this.listed(childId)
     if (this.closed) return
     // A released main Session store makes the open a no-op; the stored child then has no left sidebar row.
-    this.ctx.sidebarRight.openResourceIn(main, sidechatAddress(childId))
+    this.ctx.sidebarRight.openResourceIn(main, sidechatAddress(childId), { kind: 'sidechat' })
   }
 
   /**
