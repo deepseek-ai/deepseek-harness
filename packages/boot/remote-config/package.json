@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-remote-config",
   "description": "Periodic remote configuration retrieval with persistent validated snapshots",
-  "version": "0.2.3-alpha.3",
+  "version": "0.2.3-alpha.4",
   "publishConfig": {
     "access": "public"
   },
