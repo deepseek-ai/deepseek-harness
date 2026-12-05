@@ -33,7 +33,7 @@ function inFlight() {
   const store = createSnapshotStore<ReadonlySet<SessionId>>(new Set())
   return {
     useRetracting: <R,>(selector: (ids: ReadonlySet<SessionId>) => R): R =>
-      useSyncExternalStore(store.subscribe, () => selector(store.getSnapshot())),
+      useSyncExternalStore(listener => store.subscribe(listener), () => selector(store.getSnapshot())),
     set: (ongoing: boolean) => { store.set(ongoing ? new Set([SID]) : new Set()) },
   }
 }

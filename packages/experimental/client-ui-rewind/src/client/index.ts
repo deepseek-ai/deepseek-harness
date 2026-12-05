@@ -4,9 +4,9 @@ import remote from '@deepseek-ai/dsh-client-ui-rewind/remote'
 import { mountRewind } from './mount.ts'
 
 export { inject } from './mount.ts'
-// Type-only re-exports publish the locale and Remote augmentations through the `/client` entry.
+// Type-only re-exports publish the locale, Session reference, and Remote augmentations through `/client`.
 export type {} from './locales.ts'
-export type { RetractActionInjected, RetractActionProps } from './RetractAction.tsx'
+export type {} from './mount.ts'
 
 /**
  * Mount the retract action and its Remote for this plugin's lifetime.
