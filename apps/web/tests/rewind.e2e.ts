@@ -1,8 +1,8 @@
 /**
  * Rewind through the retract action: every sent message offers the control,
- * confirming on the first Turn shows the no-completed-turn Toast, and
- * confirming on a later Turn's sent message continues the conversation from
- * before it in a new Session under the same title and archives the source.
+ * clicking it on the first Turn shows the no-completed-turn Toast, and clicking
+ * it on a later Turn's sent message continues the conversation from before it
+ * in a new Session under the same title and archives the source.
  */
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -17,8 +17,6 @@ const SEED = fileURLToPath(new URL('../../../snapshots/web/seeded-history/sessio
 const REWIND = fileURLToPath(new URL('../../../packages/experimental/client-ui-rewind', import.meta.url))
 const TITLE = 'Release checklist'
 const RETRACT_LABEL = 'Retract and redo from here'
-const CONFIRM_TITLE = 'Confirm retract'
-const CONFIRM_ACTION = 'Retract and archive'
 const NO_TURN_NOTICE = 'This conversation has no completed turn before this message'
 const SECOND_PROMPT = 'Now summarize what you read'
 
@@ -57,7 +55,7 @@ describe('web e2e: rewind', () => {
     await scaffold?.close()
   })
 
-  it('shows the no-completed-turn Toast on the first Turn, then confirms and continues from before the second prompt', async () => {
+  it('shows the no-completed-turn Toast on the first Turn, then continues from before the second prompt', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-rewind'))
     const mainInput = page.locator('[data-composer-input]')
     const mainEditable = mainInput.and(page.locator('[contenteditable="true"]'))
@@ -66,18 +64,13 @@ describe('web e2e: rewind', () => {
     const retractions = page.locator(`button[aria-label="${RETRACT_LABEL}"]`)
     await expect.poll(() => retractions.count(), { timeout: 10_000 }).toBe(2)
 
-    // Confirming on the first Turn shows the Toast and leaves the conversation unarchived.
+    // Clicking on the first Turn shows the Toast and leaves the conversation unarchived.
     await retractions.first().click()
-    const dialog = page.getByRole('dialog', { name: CONFIRM_TITLE })
-    await dialog.waitFor()
-    await dialog.getByRole('button', { name: CONFIRM_ACTION }).click()
     await page.getByText(NO_TURN_NOTICE).waitFor()
     expect(scaffold.ctx.workspaceRegistry.archivedSessionIds.includes(source)).toBe(false)
 
     const existing = new Set(scaffold.ctx.sessions.list().map(session => session.id))
     await retractions.nth(1).click()
-    await dialog.waitFor()
-    await dialog.getByRole('button', { name: CONFIRM_ACTION }).click()
     await expect.poll(() => scaffold.ctx.sessions.list().find(session => !existing.has(session.id)), { timeout: 15_000 }).toBeDefined()
     const child = scaffold.ctx.sessions.list().find(session => !existing.has(session.id))!
     expect(child.header.isSeeded).toBe(true)

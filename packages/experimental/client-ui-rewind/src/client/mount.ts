@@ -1,4 +1,4 @@
-/** Mounts the `rewind` Remote, the sent-message retract action, and the root confirmation and failure overlay. */
+/** Mounts the `rewind` Remote, the sent-message retract action, and the root failure Toast overlay. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
@@ -12,7 +12,6 @@ import type {} from '@deepseek-ai/dsh-client-ui-rewind/remote'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
-import type { RewindRequest } from '../types.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import {
   RetractAction, RewindOverlay, type RetractActionInjected, type RewindNotice, type RewindOverlayInjected,
@@ -33,15 +32,14 @@ export async function mountRewind(ctx: Context, contribution: TypertRemoteContri
 }
 
 /**
- * Owns confirmation state, failure notices, and in-flight retractions through
- * the `rewind` Remote, one retraction per Session at a time: a second request
- * for a Session whose retraction is in flight joins it, and the controls of
- * that Session select from {@link inFlightIds} to stay disabled together. Once
- * released, a Remote response that lands afterwards touches nothing.
+ * Owns failure notices and in-flight retractions through the `rewind` Remote,
+ * one retraction per Session at a time: a second click for a Session whose
+ * retraction is in flight joins it, and the controls of that Session select
+ * from {@link inFlightIds} to stay disabled together. Once released, a Remote
+ * response that lands afterwards touches nothing.
  */
 class Retraction {
   readonly inFlightIds = createSnapshotStore<ReadonlySet<SessionId>>(new Set())
-  readonly confirmTarget = createSnapshotStore<RewindRequest | null>(null)
   readonly notice = createSnapshotStore<RewindNotice | null>(null)
   private serial = 0
   private closed = false
@@ -55,7 +53,6 @@ class Retraction {
   /** Stop handing children over; a rewind already issued settles on the Host without further effect here. */
   dispose(): void {
     this.closed = true
-    this.confirmTarget.set(null)
     this.notice.set(null)
     for (const release of this.waiting) release()
   }
@@ -63,26 +60,6 @@ class Retraction {
   /** Read the release state again after each await, as disposal may land during any of them. */
   private released(): boolean {
     return this.closed
-  }
-
-  /** Open confirmation for `messageId` unless disposed or `sessionId` already has a retraction in flight. */
-  request(sessionId: SessionId, messageId: MessageId): void {
-    if (this.released() || this.inFlight.has(sessionId)) return
-    this.confirmTarget.set({ sessionId, messageId })
-  }
-
-  /** Dismiss the confirmation dialog while its Session has no retraction in flight. */
-  cancel(): void {
-    const target = this.confirmTarget.getSnapshot()
-    if (target === null || this.inFlight.has(target.sessionId)) return
-    this.confirmTarget.set(null)
-  }
-
-  /** Run the pending confirmation's retraction, closing the dialog when it settles. */
-  confirm(): Promise<boolean> {
-    const target = this.confirmTarget.getSnapshot()
-    if (target === null) return Promise.resolve(false)
-    return this.retract(target.sessionId, target.messageId)
   }
 
   /** Clear the displayed failure Toast. */
@@ -104,14 +81,12 @@ class Retraction {
    * @returns whether the child opened.
    */
   retract(sessionId: SessionId, messageId: MessageId): Promise<boolean> {
+    if (this.released()) return Promise.resolve(false)
     const running = this.inFlight.get(sessionId)
     if (running !== undefined) return running
     const task = this.run(sessionId, messageId).finally(() => {
       this.inFlight.delete(sessionId)
       this.inFlightIds.set(new Set(this.inFlight.keys()))
-      if (this.confirmTarget.getSnapshot()?.sessionId === sessionId) {
-        this.confirmTarget.set(null)
-      }
     })
     this.inFlight.set(sessionId, task)
     this.inFlightIds.set(new Set(this.inFlight.keys()))
@@ -183,8 +158,8 @@ class Retraction {
 }
 
 /**
- * Register the dictionaries, the root confirmation and failure overlay, and the
- * sent-message retract action backed by one scope-owned {@link Retraction}.
+ * Register the dictionaries, the root failure overlay, and the sent-message
+ * retract action backed by one scope-owned {@link Retraction}.
  * @param ctx - Client scope that holds the `rewind` and `session` Remotes.
  */
 function registerAction(ctx: Context): void {
@@ -194,21 +169,15 @@ function registerAction(ctx: Context): void {
   ctx.effect(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
     name: 'shell.overlay', id: 'rewind.overlay', locale: NS,
     inject: (): RewindOverlayInjected => ({
-      hooks: {
-        confirmTarget: retraction.confirmTarget,
-        retracting: retraction.inFlightIds,
-        notice: retraction.notice,
-      },
-      confirm: () => retraction.confirm(),
-      cancel: () => { retraction.cancel() },
+      hooks: { notice: retraction.notice },
       dismissNotice: () => { retraction.dismissNotice() },
     }),
-  }, RewindOverlay)), 'rewind: confirmation and failure overlay')
+  }, RewindOverlay)), 'rewind: failure overlay')
   ctx.effect(() => ctx.slots.inject('conversation.chat.user-actions', () => ctx.slots.register({
     name: 'conversation.chat.user-actions', id: 'rewind-retract', order: 90, locale: NS,
     inject: (sessionId): RetractActionInjected => ({
       hooks: { retracting: retraction.inFlightIds },
-      requestRetract: (messageId) => { retraction.request(sessionId, messageId) },
+      retract: messageId => retraction.retract(sessionId, messageId),
     }),
   }, RetractAction)), 'rewind: retract action')
 }

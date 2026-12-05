@@ -1,9 +1,8 @@
 // @vitest-environment jsdom
 /**
- * The retract control and root confirmation/failure overlay: offered on every
- * durable sent message to a Peer who may rewind a main conversation, opening
- * the confirmation Modal on click, disabling controls while a retraction runs,
- * and rendering transient failure Toasts.
+ * The retract control and root failure overlay: offered on every durable sent
+ * message to a Peer who may rewind a main conversation, disabling controls
+ * while a retraction runs, and rendering transient failure Toasts.
  */
 import { useSyncExternalStore } from 'react'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -13,7 +12,6 @@ import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { RewindRequest } from '../src/types.ts'
 import { zh } from '../src/client/locales.ts'
 import {
   RetractAction, RewindOverlay, type RetractActionProps, type RewindNotice, type RewindOverlayProps,
@@ -37,42 +35,34 @@ function actionFixture(over: {
   messageId?: MessageId
 } = {}) {
   const retracting = over.retracting ?? createSnapshotStore<ReadonlySet<SessionId>>(new Set())
-  const requestRetract = vi.fn((_messageId: MessageId) => {})
+  const retract = vi.fn(async (_messageId: MessageId) => true)
   const byId = { [SID]: { id: SID, ...over.origin === undefined ? {} : { origin: over.origin } } }
   const useAccess = vi.fn((_action: string) => over.allowed ?? true)
   const partial: Partial<RetractActionProps> = {
     sessionId: SID,
     messageId: over.messageId ?? MID,
-    requestRetract,
+    retract,
     useRetracting: useStoreSelector(retracting),
     t: makeTranslate(zh),
     useAccess,
     useSessions: selector => selector({ byId } as never),
   }
-  return { requestRetract, retracting, useAccess, props: partial as RetractActionProps }
+  return { retract, retracting, useAccess, props: partial as RetractActionProps }
 }
 
 function overlayFixture() {
-  const confirmTarget = createSnapshotStore<RewindRequest | null>(null)
-  const retracting = createSnapshotStore<ReadonlySet<SessionId>>(new Set())
   const notice = createSnapshotStore<RewindNotice | null>(null)
-  const confirm = vi.fn(async () => true)
-  const cancel = vi.fn(() => {})
   const dismissNotice = vi.fn(() => { notice.set(null) })
   const partial: Partial<RewindOverlayProps> = {
-    useConfirmTarget: useStoreSelector(confirmTarget),
-    useRetracting: useStoreSelector(retracting),
     useNotice: useStoreSelector(notice),
-    confirm,
-    cancel,
     dismissNotice,
     t: makeTranslate(zh),
   }
-  return { confirmTarget, retracting, notice, confirm, cancel, dismissNotice, props: partial as RewindOverlayProps }
+  return { notice, dismissNotice, props: partial as RewindOverlayProps }
 }
 
 describe('RetractAction', () => {
-  it('requests confirmation on every durable sent message, including the first Turn, and disables all Session controls together while running', () => {
+  it('retracts on every durable sent message, including the first Turn, and disables all Session controls together while running', () => {
     const retracting = createSnapshotStore<ReadonlySet<SessionId>>(new Set())
     const first = actionFixture({ retracting, messageId: brandString<MessageId>('m1') })
     const second = actionFixture({ retracting, messageId: MID })
@@ -82,7 +72,7 @@ describe('RetractAction', () => {
     expect(first.useAccess).toHaveBeenCalledWith('rewind/rewind')
 
     fireEvent.click(one!)
-    expect(first.requestRetract).toHaveBeenCalledExactlyOnceWith(brandString<MessageId>('m1'))
+    expect(first.retract).toHaveBeenCalledExactlyOnceWith(brandString<MessageId>('m1'))
 
     act(() => { retracting.set(new Set([SID])) })
     expect(one!.hasAttribute('disabled')).toBe(true)
@@ -104,35 +94,14 @@ describe('RetractAction', () => {
 })
 
 describe('RewindOverlay', () => {
-  it('renders the confirmation Modal while targeted, disables buttons while retracting, and renders failure Toasts', async () => {
+  it('renders nothing while idle and dismisses transient failure Toasts on completion', async () => {
     vi.useFakeTimers()
     try {
       const b = overlayFixture()
-      render(<RewindOverlay {...b.props} />)
-      expect(screen.queryByRole('dialog')).toBeNull()
+      const view = render(<RewindOverlay {...b.props} />)
+      expect(view.container.innerHTML).toBe('')
 
-      act(() => { b.confirmTarget.set({ sessionId: SID, messageId: MID }) })
-      const dialog = screen.getByRole('dialog', { name: '确认撤回' })
-      expect(dialog.textContent).toContain('这条消息及之后的内容将被归档，对话将从这条消息之前继续。')
-      const cancelBtn = screen.getByRole('button', { name: '取消' })
-      const confirmBtn = screen.getByRole('button', { name: '确认并归档' })
-
-      fireEvent.click(cancelBtn)
-      expect(b.cancel).toHaveBeenCalledOnce()
-
-      fireEvent.click(confirmBtn)
-      expect(b.confirm).toHaveBeenCalledOnce()
-
-      act(() => { b.retracting.set(new Set([SID])) })
-      expect(cancelBtn.hasAttribute('disabled')).toBe(true)
-      expect(confirmBtn.hasAttribute('disabled')).toBe(true)
-
-      act(() => {
-        b.retracting.set(new Set())
-        b.confirmTarget.set(null)
-        b.notice.set({ serial: 1, key: 'noTurn' })
-      })
-      expect(screen.queryByRole('dialog')).toBeNull()
+      act(() => { b.notice.set({ serial: 1, key: 'noTurn' }) })
       expect(screen.getByText('这条消息之前没有已完成的轮次')).toBeDefined()
 
       await act(async () => { vi.runAllTimers() })
