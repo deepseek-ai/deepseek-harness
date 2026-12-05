@@ -68,11 +68,13 @@ interface MessageFeedbackListValue {
 
 ```ts type-equiv
 /**
- * Create or replace feedback for one assistant message. Typert resolves the
- * target from the call's `sessionId` wire argument into a live Session before
- * this request reaches the service, so it carries no Session identity.
+ * Create or replace feedback for one assistant message. The service resolves
+ * the owning Session from `sessionId` itself, so a subagent child whose Agent
+ * is live stays ratable.
  */
 interface MessageFeedbackPutRequest {
+  /** Session that owns the target assistant message. */
+  readonly sessionId: SessionId
   /** Target assistant-message identity. */
   readonly messageId: MessageId
   /** Desired overall judgment. */
@@ -89,9 +91,11 @@ interface MessageFeedbackPutRequest {
 ```ts type-equiv
 /**
  * Delete feedback for one message after observing its current version. The
- * Session arrives resolved, as for {@link MessageFeedbackPutRequest}.
+ * Session is resolved from `sessionId`, as for {@link MessageFeedbackPutRequest}.
  */
 interface MessageFeedbackDeleteRequest {
+  /** Session that owns the target message. */
+  readonly sessionId: SessionId
   /** Message whose feedback should be absent after this operation. */
   readonly messageId: MessageId
   /** Observed item version; ignored when the item is already absent. */
@@ -263,7 +267,7 @@ The package-internal `messageFeedback` Session projection folds current items fr
 
 ## Target and lifecycle authority
 
-`put`, `delete`, and `list` each receive the live Session resolved for the call. Typert maps the wire `sessionId` through the configured Session lookup; the Web composition resumes an ordinary stored Session before the service runs. A Session that cannot be opened rejects the call with the Session controller's error code rather than a message-feedback business result. The same projection records every accepted, non-empty append-origin `assistant/message`; `put` accepts only such a message with the requested `MessageId`, and replacement-origin, usage-only empty, and non-assistant records are not feedback targets.
+`put`, `delete`, and `list` each carry the wire `sessionId` and resolve it to a live Session themselves: an attached Session answers directly, so a running or parked continuable subagent child is readable and ratable, and any other id goes through the optional `sessionController` service, which resumes an ordinary stored Session. A Session that cannot be resolved rejects the call with the Session controller's error code rather than a message-feedback business result. The same projection records every accepted, non-empty append-origin `assistant/message`; `put` accepts only such a message with the requested `MessageId`, and replacement-origin, usage-only empty, and non-assistant records are not feedback targets.
 
 Fork seeds can contain parent feedback events, but their payload retains the parent `sessionId`, so they do not become current feedback for the child. Deleting an item appends a tombstone; earlier ratings and notes remain in the log.
 
@@ -277,11 +281,11 @@ By default, [`session-log-deepseek`](../../packages/session/session-log-deepseek
 
 ## Web surface
 
-[`@deepseek-ai/dsh-client-ui-message-feedback`](../../packages/client/ui-message-feedback) is the browser consumer. `@deepseek-ai/dsh-api-remotes` mounts the generated `messageFeedback` and `sessionFeedback` contributions, so the plugin calls `ctx.remote.messageFeedback` and `ctx.remote.sessionFeedback` and never touches the transport. Calls run under a retained Client reference that waits for the shared opening; listing or rating a stored Session resumes it on the Host through the configured Session lookup.
+[`@deepseek-ai/dsh-client-ui-message-feedback`](../../packages/client/ui-message-feedback) is the browser consumer. `@deepseek-ai/dsh-api-remotes` mounts the generated `messageFeedback` and `sessionFeedback` contributions, so the plugin calls `ctx.remote.messageFeedback` and `ctx.remote.sessionFeedback` and never touches the transport. Calls run under a retained Client reference that waits for the shared opening; the Remote resolves the wire id itself, so a stored ordinary Session is resumed by the Session controller rather than by a Typert lookup.
 
 The controls are the `feedback` entry (order 10) of the `conversation.chat.assistant-actions` list slot, which `ui-conversation` declares and renders inside the finalized assistant message's IconActions row. `AssistantMessageNode` carries the optional `messageId` from the `assistant/message` event. The field is absent on interruption-frozen partials, and the render site skips the slot when it is absent. The strip renders once per turn, on the closing assistant message: the Host accepts every append-origin step message as a target, but earlier steps of a multi-step turn render tool rows rather than a rateable body, so the UI exposes a narrower set than the Host contract allows.
 
-One `MessageFeedbackController` per Session backs every message control in that Session: a single `list` read seeds the whole transcript, deferred to first hover or focus rather than fired on mount. Each mutation sends the version that controller last observed as `ifVersion`; a `version-conflict` reply carries the authoritative item, so the controller reconciles from the reply instead of refetching. Mutations serialize per Session so a queued operation compares against the committed version. The injected `retract` operation rechecks the committed rating inside that queue and becomes a no-op after a concurrent change, so stale UI cannot bypass the dialog by recording a bare rating. A `connection/reset` refreshes only Sessions already read.
+One `MessageFeedbackController` per Session backs every message control in that Session: a single `list` read seeds the whole transcript, deferred to first hover or focus rather than fired on mount. Each mutation sends the version that controller last observed as `ifVersion`; a `version-conflict` reply carries the authoritative item, so the controller reconciles from the reply instead of refetching. Mutations serialize per Session so a queued operation compares against the committed version. The injected `retract` operation rechecks the committed rating inside that queue and becomes a no-op after a concurrent change, so stale UI cannot bypass the dialog by recording a bare rating. A `connection/reset` refreshes only Sessions already read. A failed list read renders nothing beside the controls.
 
 Either unrecorded rating opens the Session's feedback dialog, the `feedback-dialog` entry of `conversation.input.overlay`: the shared Modal card with seven category chips and a detail box. Submit puts the selected judgment carrying the chosen category and the trimmed description, or neither; success closes the dialog and shows the acknowledgement toast, while failure keeps the dialog and draft open and shows a warning toast. The same dialog opens for the Session from a bare `/feedback` — a decoration `ui-commands` routes as an `action` — and then records through `sessionFeedback.record`; `/feedback <text>` keeps the Host command path. Clicking a recorded rating retracts it without opening the dialog.
 
@@ -289,7 +293,7 @@ Either unrecorded rating opens the Session's feedback dialog, the `feedback-dial
 
 - The operation queue is process-local; exclusion of concurrent writers across processes belongs to Session ownership.
 - Deletion removes the current item, not earlier note text from the append-only log or an already delivered suffix.
-- A Session lookup that cannot resolve or resume the target rejects `list`, `put`, and `delete` outside the service; `list` has no message-feedback business failure code.
+- A Session id the service cannot resolve rejects `list`, `put`, and `delete` instead of returning a business result; `list` has no message-feedback business failure code.
 - The projection retains every ratable assistant message id and every current item; there is no item-count or aggregate-byte cap. `maxNoteBytes` bounds only each note.
 - The Host contract records no authenticated actor or audit identity and therefore assumes a trusted caller boundary.
 - The Web controls appear in the chat view only. The trajectory and waterfall views render no feedback entry even though their assistant nodes carry the same `messageId`.
@@ -327,38 +331,31 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.messageFeedback` — `MessageFeedbackService`
 
-Canonical message-feedback service. Every operation receives a live Session resolved for the call: Typert maps the wire `sessionId` through the configured Session lookup, which resumes a stored Session before the call arrives. Mutations append to the live log; `list` reads the final state of the Session's feedback projection.
+Canonical message-feedback service. Every operation resolves the wire `sessionId` to a live Session before touching the log. It does so itself rather than through Typert's `session` lookup, because that lookup is Agent-bound and refuses a subagent child by design, while feedback needs only the Session behind the id: a live child's log is readable and ratable like any other. Mutations append to the live log; `list` reads the final state of the Session's feedback projection.
 
 ```ts cordis-catalog
 /**
  * Read current feedback from the resolved live Session's projection state.
- * Typert resolves the wire session id through the configured `session`
- * lookup, so a stored Session is resumed before this method runs and a
- * Session that cannot be resolved rejects outside the service.
- * @param session - live Session resolved by Typert from the wire session id.
+ * @param request - Session to read, by wire id.
  * @returns immutable current items in log order.
  */
-@Remote('list') list(session: Session): Promise<MessageFeedbackListResult>
+@Remote('list') list(request: MessageFeedbackListRequest): Promise<MessageFeedbackListResult>
 
 /**
  * Create or replace feedback after checking its current version.
  * Matching no-ops retain the version and append no event.
- * @param session - live Session resolved by Typert from the wire session id.
- * @param request - desired value and observed item version.
+ * @param request - Session, desired value, and observed item version.
  * @returns the durable item or an explicit business failure.
  */
-@Remote('put') put(session: Session, request: MessageFeedbackPutRequest): Promise<MessageFeedbackPutResult>
+@Remote('put') put(request: MessageFeedbackPutRequest): Promise<MessageFeedbackPutResult>
 
 /**
  * Delete one item after checking its version; absence succeeds without an event.
- * @param session - live Session resolved by Typert from the wire session id.
- * @param request - message and observed item version.
+ * @param request - Session, message, and observed item version.
  * @returns the stable absent postcondition or an explicit failure.
  */
-@Remote('delete') delete(session: Session, request: MessageFeedbackDeleteRequest): Promise<MessageFeedbackDeleteResult>
+@Remote('delete') delete(request: MessageFeedbackDeleteRequest): Promise<MessageFeedbackDeleteResult>
 ```
-
-Types: [Session](session.md)
 
 Source: [`packages/feedback/message-feedback/src/index.ts`](../../packages/feedback/message-feedback/src/index.ts)
 

@@ -3402,7 +3402,7 @@ export interface McpManagedServerEntry {
 ## `@deepseek-ai/dsh-message-feedback`
 
 - `inject`: `sessions` · `sessionProjections`
-- `source`: [`packages/feedback/message-feedback/src/index.ts:35`](../packages/feedback/message-feedback/src/index.ts)
+- `source`: [`packages/feedback/message-feedback/src/index.ts:38`](../packages/feedback/message-feedback/src/index.ts)
 
 ```ts config-catalog
 /** Required deployment policy for optional notes. */

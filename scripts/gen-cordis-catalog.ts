@@ -595,6 +595,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   MessageFeedbackItem: 'feedback.md',
   SessionFeedbackRecordRequest: 'feedback.md',
   SessionFeedbackRecordResult: 'feedback.md',
+  MessageFeedbackListRequest: 'feedback.md',
   MessageFeedbackListResult: 'feedback.md',
   MessageFeedbackListValue: 'feedback.md',
   MessageFeedbackNoteBlank: 'feedback.md',

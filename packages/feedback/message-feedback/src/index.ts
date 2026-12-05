@@ -11,12 +11,15 @@ import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { messageFeedbackProjection, type MessageFeedbackState, type ProjectedItem } from './message-feedback-projection.ts'
-import { TypertRemoteService, Remote } from '@deepseek-ai/dsh-typert-protocol'
+import { RemoteError, TypertRemoteService, Remote } from '@deepseek-ai/dsh-typert-protocol'
+// Type-only: pulls the Session controller's Context merge (`resolveAgent`).
+import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {
   MessageFeedbackDeleteRequest,
   MessageFeedbackDeleteResult,
   MessageFeedbackFailure,
   MessageFeedbackItem,
+  MessageFeedbackListRequest,
   MessageFeedbackListResult,
   MessageFeedbackNoteBlank,
   MessageFeedbackNoteTooLarge,
@@ -71,10 +74,12 @@ function rejected<E extends MessageFeedbackFailure>(error: E): MessageFeedbackRe
 }
 
 /**
- * Canonical message-feedback service. Every operation receives a live Session
- * resolved for the call: Typert maps the wire `sessionId` through the
- * configured Session lookup, which resumes a stored Session before the call
- * arrives. Mutations append to the live log; `list` reads the final state of
+ * Canonical message-feedback service. Every operation resolves the wire
+ * `sessionId` to a live Session before touching the log. It does so itself
+ * rather than through Typert's `session` lookup, because that lookup is
+ * Agent-bound and refuses a subagent child by design, while feedback needs only
+ * the Session behind the id: a live child's log is readable and ratable like
+ * any other. Mutations append to the live log; `list` reads the final state of
  * the Session's feedback projection.
  */
 export class MessageFeedbackService extends TypertRemoteService {
@@ -112,77 +117,103 @@ export class MessageFeedbackService extends TypertRemoteService {
 
   /**
    * Read current feedback from the resolved live Session's projection state.
-   * Typert resolves the wire session id through the configured `session`
-   * lookup, so a stored Session is resumed before this method runs and a
-   * Session that cannot be resolved rejects outside the service.
-   * @param session - live Session resolved by Typert from the wire session id.
+   * @param request - Session to read, by wire id.
    * @returns immutable current items in log order.
    */
   @Remote('list')
-  list(session: Session): Promise<MessageFeedbackListResult> {
-    return this.enqueue(session.id, () => Promise.resolve(success(Object.freeze({
-      items: Object.freeze(this.stateOf(session).items.map(snapshotItem)),
-    }))))
+  list(request: MessageFeedbackListRequest): Promise<MessageFeedbackListResult> {
+    return this.enqueue(request.sessionId, async () => {
+      const session = await this.liveSession(request.sessionId)
+      return success(Object.freeze({
+        items: Object.freeze(this.stateOf(session).items.map(snapshotItem)),
+      }))
+    })
   }
 
   /**
    * Create or replace feedback after checking its current version.
    * Matching no-ops retain the version and append no event.
-   * @param session - live Session resolved by Typert from the wire session id.
-   * @param request - desired value and observed item version.
+   * @param request - Session, desired value, and observed item version.
    * @returns the durable item or an explicit business failure.
    */
   @Remote('put')
-  put(session: Session, request: MessageFeedbackPutRequest): Promise<MessageFeedbackPutResult> {
+  put(request: MessageFeedbackPutRequest): Promise<MessageFeedbackPutResult> {
     const note = this.resolveNote(request.note)
     if (!note.ok) return Promise.resolve(note)
-    return this.enqueue(session.id, () => this.applyToLiveSession(session, async (append) => {
-      const state = this.stateOf(session)
-      if (!state.targets.includes(request.messageId)) {
-        return rejected({ code: 'target-not-found', sessionId: session.id, messageId: request.messageId })
-      }
-      const existing = state.items.find(item => item.messageId === request.messageId)
-      if (request.ifVersion !== (existing?.version ?? null)) {
-        return rejected(this.versionConflict(existing ?? null))
-      }
-      if (existing !== undefined && existing.rating === request.rating && existing.note === note.value
-        && existing.category === request.category) {
-        await append()
-        return success(snapshotItem(existing))
-      }
-      const now = Date.now()
-      const item: MessageFeedbackItem = {
-        messageId: request.messageId,
-        rating: request.rating,
-        ...(note.value === undefined ? {} : { note: note.value }),
-        ...(request.category === undefined ? {} : { category: request.category }),
-        version: randomUUID() as MessageFeedbackVersion,
-        createdAt: existing?.createdAt ?? now,
-        updatedAt: existing === undefined ? now : Math.max(now, existing.updatedAt),
-      }
-      await append({ type: 'feedback/message-put', data: { sessionId: session.id, item } })
-      return success(snapshotItem(item))
-    }))
+    return this.enqueue(request.sessionId, async () => {
+      const session = await this.liveSession(request.sessionId)
+      return this.applyToLiveSession(session, async (append) => {
+        const state = this.stateOf(session)
+        if (!state.targets.includes(request.messageId)) {
+          return rejected({ code: 'target-not-found', sessionId: session.id, messageId: request.messageId })
+        }
+        const existing = state.items.find(item => item.messageId === request.messageId)
+        if (request.ifVersion !== (existing?.version ?? null)) {
+          return rejected(this.versionConflict(existing ?? null))
+        }
+        if (existing !== undefined && existing.rating === request.rating && existing.note === note.value
+          && existing.category === request.category) {
+          await append()
+          return success(snapshotItem(existing))
+        }
+        const now = Date.now()
+        const item: MessageFeedbackItem = {
+          messageId: request.messageId,
+          rating: request.rating,
+          ...(note.value === undefined ? {} : { note: note.value }),
+          ...(request.category === undefined ? {} : { category: request.category }),
+          version: randomUUID() as MessageFeedbackVersion,
+          createdAt: existing?.createdAt ?? now,
+          updatedAt: existing === undefined ? now : Math.max(now, existing.updatedAt),
+        }
+        await append({ type: 'feedback/message-put', data: { sessionId: session.id, item } })
+        return success(snapshotItem(item))
+      })
+    })
   }
 
   /**
    * Delete one item after checking its version; absence succeeds without an event.
-   * @param session - live Session resolved by Typert from the wire session id.
-   * @param request - message and observed item version.
+   * @param request - Session, message, and observed item version.
    * @returns the stable absent postcondition or an explicit failure.
    */
   @Remote('delete')
-  delete(session: Session, request: MessageFeedbackDeleteRequest): Promise<MessageFeedbackDeleteResult> {
-    return this.enqueue(session.id, () => this.applyToLiveSession(session, async (append) => {
-      const existing = this.stateOf(session).items.find(item => item.messageId === request.messageId)
-      if (existing !== undefined) {
-        if (request.ifVersion !== existing.version) return rejected(this.versionConflict(existing))
-        await append({ type: 'feedback/message-delete', data: { sessionId: session.id, messageId: request.messageId } })
-      } else {
-        await append()
-      }
-      return success(Object.freeze({ absent: true as const }))
-    }))
+  delete(request: MessageFeedbackDeleteRequest): Promise<MessageFeedbackDeleteResult> {
+    return this.enqueue(request.sessionId, async () => {
+      const session = await this.liveSession(request.sessionId)
+      return this.applyToLiveSession(session, async (append) => {
+        const existing = this.stateOf(session).items.find(item => item.messageId === request.messageId)
+        if (existing !== undefined) {
+          if (request.ifVersion !== existing.version) return rejected(this.versionConflict(existing))
+          await append({ type: 'feedback/message-delete', data: { sessionId: session.id, messageId: request.messageId } })
+        } else {
+          await append()
+        }
+        return success(Object.freeze({ absent: true as const }))
+      })
+    })
+  }
+
+  /**
+   * Resolve one wire Session id to the live Session that owns its log.
+   *
+   * An attached Session answers directly, which is what makes a running or
+   * parked subagent child's log readable and ratable: only ordinary stored
+   * Sessions need the Session controller's Agent resume. A child whose Agent is
+   * gone stays unresolvable and rejects with the controller's own failure.
+   * @param sessionId - ordinary Session or subagent child identity.
+   * @returns the live Session owning the log.
+   */
+  private async liveSession(sessionId: SessionId): Promise<Session> {
+    const attached = this.ctx.sessions.get(sessionId)
+    if (attached !== undefined) return attached
+    const controller = this.ctx.get('sessionController')
+    if (controller === undefined) {
+      throw new RemoteError('session/not-found', `session "${sessionId}" is not live`, { sessionId })
+    }
+    const resolved = await controller.resolveAgent(sessionId)
+    if ('error' in resolved) throw resolved.error
+    return resolved.agent.session
   }
 
   /** Read the final projection state of a live Session. */

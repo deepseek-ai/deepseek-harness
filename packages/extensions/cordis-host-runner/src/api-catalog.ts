@@ -3258,24 +3258,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'messageFeedback',
     summary: 'Canonical message-feedback service.',
-    description: 'Canonical message-feedback service. Every operation receives a live Session resolved for the call: Typert maps the wire `sessionId` through the configured Session lookup, which resumes a stored Session before the call arrives. Mutations append to the live log; `list` reads the final state of the Session\'s feedback projection.',
+    description: 'Canonical message-feedback service. Every operation resolves the wire `sessionId` to a live Session before touching the log. It does so itself rather than through Typert\'s `session` lookup, because that lookup is Agent-bound and refuses a subagent child by design, while feedback needs only the Session behind the id: a live child\'s log is readable and ratable like any other. Mutations append to the live log; `list` reads the final state of the Session\'s feedback projection.',
     methods: [
       {
-        signature: '@Remote(\'list\') list(session: Session): Promise<MessageFeedbackListResult>',
-        description: 'Read current feedback from the resolved live Session\'s projection state. Typert resolves the wire session id through the configured `session` lookup, so a stored Session is resumed before this method runs and a Session that cannot be resolved rejects outside the service.',
-        parameters: [{ name: 'session', description: 'live Session resolved by Typert from the wire session id.' }],
+        signature: '@Remote(\'list\') list(request: MessageFeedbackListRequest): Promise<MessageFeedbackListResult>',
+        description: 'Read current feedback from the resolved live Session\'s projection state.',
+        parameters: [{ name: 'request', description: 'Session to read, by wire id.' }],
         returns: 'immutable current items in log order.',
       },
       {
-        signature: '@Remote(\'put\') put(session: Session, request: MessageFeedbackPutRequest): Promise<MessageFeedbackPutResult>',
+        signature: '@Remote(\'put\') put(request: MessageFeedbackPutRequest): Promise<MessageFeedbackPutResult>',
         description: 'Create or replace feedback after checking its current version. Matching no-ops retain the version and append no event.',
-        parameters: [{ name: 'session', description: 'live Session resolved by Typert from the wire session id.' }, { name: 'request', description: 'desired value and observed item version.' }],
+        parameters: [{ name: 'request', description: 'Session, desired value, and observed item version.' }],
         returns: 'the durable item or an explicit business failure.',
       },
       {
-        signature: '@Remote(\'delete\') delete(session: Session, request: MessageFeedbackDeleteRequest): Promise<MessageFeedbackDeleteResult>',
+        signature: '@Remote(\'delete\') delete(request: MessageFeedbackDeleteRequest): Promise<MessageFeedbackDeleteResult>',
         description: 'Delete one item after checking its version; absence succeeds without an event.',
-        parameters: [{ name: 'session', description: 'live Session resolved by Typert from the wire session id.' }, { name: 'request', description: 'message and observed item version.' }],
+        parameters: [{ name: 'request', description: 'Session, message, and observed item version.' }],
         returns: 'the stable absent postcondition or an explicit failure.',
       },
     ],
@@ -10131,7 +10131,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'MessageFeedbackDeleteRequest',
-    declaration: 'export interface MessageFeedbackDeleteRequest {\n    readonly messageId: MessageId;\n    readonly ifVersion: MessageFeedbackVersion;\n}',
+    declaration: 'export interface MessageFeedbackDeleteRequest {\n    readonly sessionId: SessionId;\n    readonly messageId: MessageId;\n    readonly ifVersion: MessageFeedbackVersion;\n}',
   },
   {
     name: 'MessageFeedbackDeleteResult',
@@ -10148,6 +10148,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'MessageFeedbackItem',
     declaration: 'export interface MessageFeedbackItem {\n    readonly messageId: MessageId;\n    readonly rating: MessageFeedbackRating;\n    readonly note?: string;\n    readonly category?: FeedbackCategory;\n    readonly version: MessageFeedbackVersion;\n    readonly createdAt: number;\n    readonly updatedAt: number;\n}',
+  },
+  {
+    name: 'MessageFeedbackListRequest',
+    declaration: 'export interface MessageFeedbackListRequest {\n    readonly sessionId: SessionId;\n}',
   },
   {
     name: 'MessageFeedbackListResult',
@@ -10167,7 +10171,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'MessageFeedbackPutRequest',
-    declaration: 'export interface MessageFeedbackPutRequest {\n    readonly messageId: MessageId;\n    readonly rating: MessageFeedbackRating;\n    readonly note?: string;\n    readonly category?: FeedbackCategory;\n    readonly ifVersion: MessageFeedbackVersion | null;\n}',
+    declaration: 'export interface MessageFeedbackPutRequest {\n    readonly sessionId: SessionId;\n    readonly messageId: MessageId;\n    readonly rating: MessageFeedbackRating;\n    readonly note?: string;\n    readonly category?: FeedbackCategory;\n    readonly ifVersion: MessageFeedbackVersion | null;\n}',
   },
   {
     name: 'MessageFeedbackPutResult',
