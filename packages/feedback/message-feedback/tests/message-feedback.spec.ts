@@ -20,7 +20,10 @@ import {
 
 const harnesses: TestHarness[] = []
 
-async function harness(maxNoteBytes = 64, options?: { durabilityListener?: boolean }): Promise<TestHarness> {
+async function harness(
+  maxNoteBytes = 64,
+  options?: { durabilityListener?: boolean; sessionController?: boolean },
+): Promise<TestHarness> {
   const value = await setupHarness(maxNoteBytes, options)
   harnesses.push(value)
   return value
@@ -106,6 +109,15 @@ describe('messageFeedback.list', () => {
     expect(ctx.sessions.get(fixture.session.id)).toBeDefined()
     expect(persistence.openCalls).toEqual([])
     expect(stored.events).toEqual(before)
+  })
+
+  it('rejects a cold id in a composition that mounts no Session controller', async () => {
+    const h = await harness(64, { sessionController: false })
+    const missing = brandString<SessionId>('no-controller')
+
+    await expect(h.remoteList(missing)).rejects.toMatchObject({
+      name: 'RemoteError', code: 'session/not-found', details: { sessionId: missing },
+    })
   })
 
   it('rejects an id that is neither live nor stored at the Session controller', async () => {

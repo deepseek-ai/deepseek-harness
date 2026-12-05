@@ -352,7 +352,7 @@ export interface TestHarness {
  */
 export async function setupHarness(
   maxNoteBytes = 64,
-  options: { readonly durabilityListener?: boolean } = {},
+  options: { readonly durabilityListener?: boolean; readonly sessionController?: boolean } = {},
 ): Promise<TestHarness> {
   const root = await mkdtemp(join(tmpdir(), 'dsh-message-feedback-test-'))
   const ctx = new Context()
@@ -365,7 +365,8 @@ export async function setupHarness(
     const sessionController = new TestSessionController(ctx, persistence)
     // The service resolves a cold id through this service, exactly as the Web
     // composition does; `SessionController` owns the resume the stand-in mirrors.
-    ctx.provide('sessionController', sessionController as never)
+    // A composition that mounts none is modelled by `sessionController: false`.
+    if (options.sessionController !== false) ctx.provide('sessionController', sessionController as never)
     if (options.durabilityListener !== false) {
       ctx.on('session/flush', async (session) => {
         await persistence.onFlush?.(session)
