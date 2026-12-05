@@ -2,6 +2,7 @@
  * The retract control under each sent message and the root confirmation and
  * failure overlay that serves it.
  */
+import { useCallback } from 'react'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -74,6 +75,7 @@ export function RetractAction({
   const allowed = useAccess('rewind/rewind')
   const origin = useSessions(s => s.byId[sessionId]?.origin)
   const ongoing = useRetracting(ids => ids.has(sessionId))
+  const onRequest = useCallback((): void => { requestRetract(messageId) }, [requestRetract, messageId])
   if (!allowed || origin === 'subagent' || origin === 'side') return null
   return (
     <Tooltip label={t('action')} side="bottom">
@@ -82,8 +84,7 @@ export function RetractAction({
         className={css.action}
         aria-label={t('action')}
         disabled={ongoing}
-        data-action-ongoing={ongoing || undefined}
-        onClick={() => { requestRetract(messageId) }}
+        onClick={onRequest}
       >
         <IconTrashOutlineRegular />
       </button>
@@ -103,6 +104,7 @@ export function RewindOverlay({
   const target = useConfirmTarget(value => value)
   const retracting = useRetracting(ids => target !== null && ids.has(target.sessionId))
   const notice = useNotice(value => value)
+  const onConfirm = useCallback((): void => { void confirm() }, [confirm])
   return (
     <>
       <Modal
@@ -114,7 +116,7 @@ export function RewindOverlay({
         footer={(
           <>
             <Button variant="outline" disabled={retracting} onClick={cancel}>{t('cancel')}</Button>
-            <Button variant="primary" data-modal-autofocus disabled={retracting} onClick={confirm}>
+            <Button variant="primary" data-modal-autofocus disabled={retracting} onClick={onConfirm}>
               {t('confirm.action')}
             </Button>
           </>

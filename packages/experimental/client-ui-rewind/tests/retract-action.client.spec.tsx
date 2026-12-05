@@ -87,12 +87,9 @@ describe('RetractAction', () => {
     act(() => { retracting.set(new Set([SID])) })
     expect(one!.hasAttribute('disabled')).toBe(true)
     expect(two!.hasAttribute('disabled')).toBe(true)
-    expect(one!.getAttribute('data-action-ongoing')).toBe('true')
-    expect(two!.getAttribute('data-action-ongoing')).toBe('true')
 
     act(() => { retracting.set(new Set()) })
     expect(one!.hasAttribute('disabled')).toBe(false)
-    expect(one!.hasAttribute('data-action-ongoing')).toBe(false)
   })
 
   it.each([

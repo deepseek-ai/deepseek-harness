@@ -87,13 +87,14 @@ async function fixture(options: { title?: string; failSlot?: boolean } = {}) {
     const entry = ctx.slots.entries('shell.overlay').find(candidate => candidate.component === RewindOverlay)
     const injected = entry?.inject
     if (injected === undefined) throw new Error('rewind overlay entry is not registered')
-    const face = injected('root' as never) as unknown as RewindOverlayInjected
+    const face = injected('root' as never)
+    const hooks = face['hooks'] as RewindOverlayInjected['hooks']
     return {
-      target: () => face.hooks.confirmTarget.getSnapshot(),
-      notice: () => face.hooks.notice.getSnapshot(),
-      confirm: face.confirm,
-      cancel: face.cancel,
-      dismissNotice: face.dismissNotice,
+      target: () => hooks.confirmTarget.getSnapshot(),
+      notice: () => hooks.notice.getSnapshot(),
+      confirm: face['confirm'] as RewindOverlayInjected['confirm'],
+      cancel: face['cancel'] as RewindOverlayInjected['cancel'],
+      dismissNotice: face['dismissNotice'] as RewindOverlayInjected['dismissNotice'],
     }
   }
   /** Call the entry's inject as the renderer does for a session-scoped slot. */
@@ -243,15 +244,20 @@ it('publishes noTurn Toast without logging an error for fork-unavailable, failed
   b.overlay().dismissNotice()
   expect(b.overlay().notice()).toBeNull()
 
-  b.rewind.mockResolvedValueOnce({ ok: false, error: { code: 'gateway/internal', message: 'offline', details: {} } })
+  b.rewind.mockResolvedValueOnce({ ok: false, error: { code: 'rewind/in-flight', message: 'already rewinding', details: { sessionId } } })
   await expect(b.action().retract(messageId)).resolves.toBe(false)
   expect(b.overlay().notice()).toEqual<RewindNotice>({ serial: 2, key: 'failed' })
+
+  b.rewind.mockResolvedValueOnce({ ok: false, error: { code: 'gateway/internal', message: 'offline', details: {} } })
+  await expect(b.action().retract(messageId)).resolves.toBe(false)
+  expect(b.overlay().notice()).toEqual<RewindNotice>({ serial: 3, key: 'failed' })
   expect(b.openSession).not.toHaveBeenCalled()
 
   b.rename.mockResolvedValueOnce({ ok: false, error: { code: 'gateway/internal', message: 'title offline', details: {} } })
   await expect(b.action().retract(messageId)).resolves.toBe(true)
   expect(b.openSession).toHaveBeenCalledExactlyOnceWith(childId)
   expect(b.errors).toEqual([
+    'rewind: session "s1" was not rewound',
     'rewind: session "s1" was not rewound',
     'rewind: child "child" keeps its inherited title',
   ])
