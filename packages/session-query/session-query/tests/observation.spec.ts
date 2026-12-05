@@ -23,7 +23,7 @@ import type {
 } from '@deepseek-ai/dsh-session-persistence'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, prepareStoredSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, vi } from 'vitest'
 import { SessionObservationReader } from '../src/observation.ts'
 
@@ -87,7 +87,7 @@ interface StubHooks {
   statFailure?: unknown
 }
 
-/** Object-stub persistence: only the members the observation reader touches. */
+/** Object-stub persistence: the members the observation reader touches, plus `create` and write handles for the mounted provider. */
 function stubPersistence(
   store: Map<SessionIdType, StoredEntry>,
   counters: StubCounters,
@@ -137,14 +137,48 @@ function stubPersistence(
         hooks.onReadResult?.(events)
         return Promise.resolve({ eventState: 'detached', events })
       },
-      append: () => Promise.reject(new SessionReadOnlyError(id, 'append')),
-      flush: () => Promise.reject(new SessionReadOnlyError(id, 'flush')),
+      append: (events) => {
+        if (access !== 'write') return Promise.reject(new SessionReadOnlyError(id, 'append'))
+        entry.events.push(...structuredClone(events))
+        return Promise.resolve()
+      },
+      flush: () => access === 'write' ? Promise.resolve() : Promise.reject(new SessionReadOnlyError(id, 'flush')),
       close: () => Promise.resolve(),
       [Symbol.asyncDispose]: () => Promise.resolve(),
     }
     return Promise.resolve(handle)
   }
-  return { stat, open } as never
+  const create = (header: SessionHeader): Promise<SessionHandle> => {
+    store.set(header.id, { header: structuredClone(header), events: [], revision: `created:${header.id}` })
+    return open(header.id, 'write')
+  }
+  return { stat, open, create } as never
+}
+
+/**
+ * Resume the stored Session `id` through the mounted provider while a cold
+ * read of it is in flight, as a concurrent resume does: the provider opens a
+ * write handle on the same stub, the Store prepares the Session in restore
+ * mode, and the calling fiber enters and announces it. Runs once per stub
+ * hook; the resume's own read of the stub re-enters the hook and returns.
+ * @param ctx - test context with the stub mounted as `sessionPersistence`.
+ * @param id - stored Session to attach.
+ * @returns a hook body that attaches the Session once.
+ */
+function attachOnce(ctx: Context, id: SessionIdType): () => Promise<void> {
+  let attaching = false
+  return async () => {
+    if (attaching) return
+    attaching = true
+    const data = await ctx.sessionData.open(id, { mode: 'write' })
+    const session = prepareStoredSession(ctx, data, { mode: 'restore' })
+    await data.flush()
+    ctx.effect(function* () {
+      yield ctx.sessions.enter(session)
+      ctx.sessions.announce(session)
+      yield () => data.close()
+    }, 'observation.spec attachOnce()')
+  }
 }
 
 /** A context with the Session store, the projection registry, and the persisted SessionData service that requires it. */
@@ -562,16 +596,7 @@ describe('SessionObservationReader cold path', () => {
     const meta = header('attached-during-read')
     const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'stale')], revision: 'r1' }]])
     const counters = { stat: 0, open: 0, read: 0 }
-    const memory = ctx.isolate('sessionData')
-    await memory.plugin(MemorySessionDataService)
-    ctx.provide('sessionPersistence', stubPersistence(store, counters, {
-      onRead: async () => {
-        await createLiveSession(memory, {
-          id: meta.id,
-          meta: { createdAt: meta.createdAt, ...meta.cwd === undefined ? {} : { cwd: meta.cwd } },
-        })
-      },
-    }))
+    ctx.provide('sessionPersistence', stubPersistence(store, counters, { onRead: attachOnce(ctx, meta.id) }))
 
     using observed = await new SessionObservationReader(ctx).read(meta.id, { projectionMode: 'none' })
 
@@ -584,21 +609,13 @@ describe('SessionObservationReader cold path', () => {
     const meta = header('attached-during-stat')
     const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'stale')], revision: 'r1' }]])
     const counters = { stat: 0, open: 0, read: 0 }
-    const memory = ctx.isolate('sessionData')
-    await memory.plugin(MemorySessionDataService)
-    ctx.provide('sessionPersistence', stubPersistence(store, counters, {
-      onStat: async () => {
-        await createLiveSession(memory, {
-          id: meta.id,
-          meta: { createdAt: meta.createdAt, ...meta.cwd === undefined ? {} : { cwd: meta.cwd } },
-        })
-      },
-    }))
+    ctx.provide('sessionPersistence', stubPersistence(store, counters, { onStat: attachOnce(ctx, meta.id) }))
 
     using observed = await new SessionObservationReader(ctx).read(meta.id, { projectionMode: 'none' })
 
     expect(observed.source).toBe('live')
-    expect(counters.open).toBe(0)
+    // The one open is the resume's write handle; the reader itself never opened the stored log.
+    expect(counters.open).toBe(1)
     await ctx.fiber.dispose()
   })
 
@@ -959,10 +976,9 @@ describe('SessionObservationReader Session data', () => {
       events: [{ ...messageEvent(0, 'gap'), seq: SessionSeq(5) }],
       revision: 'r1',
     }]])
-    const memory = ctx.isolate('sessionData')
-    await memory.plugin(MemorySessionDataService)
+    // The corrupt log cannot be resumed, so the live owner is created through the mounted provider while the read is in flight.
     ctx.provide('sessionPersistence', stubPersistence(store, { stat: 0, open: 0, read: 0 }, {
-      onRead: async () => { await createLiveSession(memory, { id: meta.id, meta: { createdAt: meta.createdAt, cwd: '/workspace' } }) },
+      onRead: async () => { await createLiveSession(ctx, { id: meta.id, meta: { createdAt: meta.createdAt, cwd: '/workspace' } }) },
     }))
     using observed = await new SessionObservationReader(ctx).read(meta.id, { projectionMode: 'none' })
     expect(observed.source).toBe('live')

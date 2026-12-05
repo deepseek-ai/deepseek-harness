@@ -4,7 +4,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { buildForkSeed, SessionLogOffset, type Session, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createLiveSession, MemorySessionDataService, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type {} from '@deepseek-ai/dsh-experimental-worktree'
 
 declare module '@deepseek-ai/dsh-session/types' {
@@ -38,9 +38,9 @@ describe('environment selection', () => {
     expect(selection.selected(session)).toBeUndefined()
     expect(selection.cwd(session, 'build')).toBeUndefined()
     // A local directory move while the local environment is selected changes nothing.
-    const before = ctx.sessionProjections.checkpoint(session).toolEnvironment!.val
+    const before = checkpointRowsOf(ctx, session).toolEnvironment!.val
     session.append('workspace-root/change', { cwd: '/local' })
-    expect(ctx.sessionProjections.checkpoint(session).toolEnvironment!.val).toEqual(before)
+    expect(checkpointRowsOf(ctx, session).toolEnvironment!.val).toEqual(before)
     selection.select(session, '/local', { environment: 'build', cwd: '/srv/a' })
     selection.select(session, '/local', { environment: 'test', cwd: '/srv/t' })
     expect(selection.selected(session)).toEqual({ id: 'test', cwd: '/srv/t' })
@@ -74,7 +74,7 @@ describe('environment selection', () => {
     // Registration after the events folds the existing log.
     const selection = await EnvironmentSelection.register(ctx)
     expect(selection.current(session)).toBe('build')
-    const middle = ctx.sessionProjections.checkpoint(session)
+    const middle = checkpointRowsOf(ctx, session)
     session.append('workspace-root/change', { cwd: '/local' })
     session.append('workspace-root/change', { cwd: '/local', environment: { id: 'test', cwd: '/srv/t' } })
     expect(selection.worktreeUsed(session)).toBe(false)
@@ -83,10 +83,12 @@ describe('environment selection', () => {
     appendPluginRecord(session, 'plugin:worktree/entered', { path: '/checkouts/a', repositoryRoot: '/local' })
     appendPluginRecord(session, 'plugin:worktree/created', { path: '/checkouts/b', branch: 'b', baseCommit: 'c', repositoryRoot: '/local' })
     const events = session.snapshotEvents()
-    const base = SessionLogOffset(middle.toolEnvironment!.seq + 1)
-    const restored = ctx.sessionProjections.restore(middle, events.slice(base), base, session.header, SessionLogOffset(0))
+    // The middle rows seed the replay, so only the events after them fold on top.
+    const restored = restoreCheckpoint(ctx, middle, {
+      header: session.header, events, inheritedEventCount: SessionLogOffset(0), eventState: 'shared-frozen',
+    })
     const expected = { cwds: { build: '/srv/a', test: '/srv/t' }, worktreeUsed: true }
-    expect(restored.checkpoint.toolEnvironment!.val).toEqual(ctx.sessionProjections.checkpoint(session).toolEnvironment!.val)
+    expect(restored.checkpoint.toolEnvironment!.val).toEqual(checkpointRowsOf(ctx, session).toolEnvironment!.val)
     expect(restored.checkpoint.toolEnvironment!.val).toEqual(expected)
     const cut = events.at(-1)!.seq
     const fork = await createLiveSession(ctx, {

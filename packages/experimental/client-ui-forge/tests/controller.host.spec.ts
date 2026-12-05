@@ -18,7 +18,7 @@ import {
 } from './harness.ts'
 import type { Bench, BenchOptions, Follower } from './harness.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const cleanups: (() => Promise<void>)[] = []
 
@@ -2436,13 +2436,13 @@ describe('forgePanel lifecycle', () => {
     const opened = await open(repo, {}, { worktrees: true })
     await opened.ctx.forgePanel.requestWorktree(opened.session, null, null, signal)
     const proposed = prompt('go')
-    const row = opened.ctx.sessionProjections.checkpoint(opened.session).forgeWorktree
+    const row = checkpointRowsOf(opened.ctx, opened.session).forgeWorktree
 
     await opened.panel.dispose()
 
     expect(opened.ctx.get('forgePanel')).toBeUndefined()
-    expect(opened.ctx.sessionProjections.checkpoint(opened.session)).toHaveProperty('forgeWorktree', row)
-    expect(opened.ctx.sessionProjections.checkpoint(await createLiveSession(opened.ctx, { id: brandString<SessionId>('forge-panel-after-unload') }))).not.toHaveProperty('forgeWorktree')
+    expect(checkpointRowsOf(opened.ctx, opened.session)).toHaveProperty('forgeWorktree', row)
+    expect(checkpointRowsOf(opened.ctx, await createLiveSession(opened.ctx, { id: brandString<SessionId>('forge-panel-after-unload') }))).not.toHaveProperty('forgeWorktree')
     sendPrompt(opened.agent, 'go')
     await expect(proposeStep(opened.ctx, opened.agent, { turn: 1, step: 1, messages: [proposed] })).resolves.toEqual({ kind: 'enter', messages: [proposed] })
     expect(opened.ctx.workingDirectory.get(opened.session)).toBe(repo)
@@ -2451,7 +2451,7 @@ describe('forgePanel lifecycle', () => {
 
     await opened.ctx.plugin(ForgePanelController, {})
 
-    expect(opened.ctx.sessionProjections.checkpoint(opened.session).forgeWorktree?.val)
+    expect(checkpointRowsOf(opened.ctx, opened.session).forgeWorktree?.val)
       .toEqual({ request: { from: null, name: null }, created: null, locked: false, stepped: false, cwd: repo, restoring: false })
   })
 })

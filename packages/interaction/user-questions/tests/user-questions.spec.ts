@@ -12,7 +12,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import { createToolResultMessage, createUserMessage, type ToolCallId, type ToolSchema, type UserMessage } from '@deepseek-ai/dsh-llm'
 import { type SessionId, SESSION_FORMAT_VERSION, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 
@@ -926,7 +926,7 @@ describe('late replies', () => {
       .toEqual({ answers })
     // The call is recorded, but a blocking ask writes no tool result of its own, so
     // the projection keeps it `open` and never makes it a continued, answerable one.
-    expect(ctx.sessionProjections.checkpoint(agent.session).userQuestions?.val)
+    expect(checkpointRowsOf(ctx, agent.session).userQuestions?.val)
       .toMatchObject({ questions: { active: [{ callId: timedCallId, state: 'open' }], settled: [] } })
     expect(ctx.userQuestions.answer(agent, timedCallId, { answers })).toBe(false)
     expect(agent.steer).not.toHaveBeenCalled()
@@ -946,7 +946,7 @@ describe('late replies', () => {
       .rejects.toMatchObject({ code: 'ASK_ABORTED' })
     // The cancelled approval's own result, when the turn records one, is an error result
     // or an abort before dispatch, neither of which the fold reads as continued.
-    expect(ctx.sessionProjections.checkpoint(agent.session).userQuestions?.val).toMatchObject({
+    expect(checkpointRowsOf(ctx, agent.session).userQuestions?.val).toMatchObject({
       questions: { active: [{}, { callId, state: 'open' }], settled: [] },
     })
     expect(ctx.userQuestions.answer(agent, callId, { answers })).toBe(false)
@@ -967,7 +967,7 @@ describe('late replies', () => {
       error: { name: 'SessionFormatError', code: TOOL_OUTCOME_UNKNOWN },
     }, { surfaceOp: 'append' })
 
-    expect(ctx.sessionProjections.checkpoint(agent.session).userQuestions?.val).toMatchObject({ questions: { active: [], settled: [] } })
+    expect(checkpointRowsOf(ctx, agent.session).userQuestions?.val).toMatchObject({ questions: { active: [], settled: [] } })
     expect(ctx.userQuestions.answer(agent, timedCallId, { answers: [{ id: 'scope', selected: [] }] })).toBe(false)
     expect(agent.steer).not.toHaveBeenCalled()
     await ctx.fiber.dispose()

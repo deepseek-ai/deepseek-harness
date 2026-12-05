@@ -1,26 +1,36 @@
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionSeq as SessionSeqType } from '@deepseek-ai/dsh-session'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionTitleService from '@deepseek-ai/dsh-session-title'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createLiveSession, MemorySessionDataService, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { DecodedSessionLog } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const CONFIG = { fallbackMaxWords: 8, fallbackMaxBytes: 64, maxTitleBytes: 256 }
 
 async function harness(withTitleService: boolean): Promise<{ ctx: Context; session: Session }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   if (withTitleService) await ctx.plugin(SessionTitleService, CONFIG)
   return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('titled') }) }
+}
+
+/** The complete decoded log of a live Session, for a checkpoint replay. */
+function logOf(session: Session): DecodedSessionLog {
+  return {
+    header: session.header,
+    events: session.snapshotEvents(),
+    inheritedEventCount: session.inheritedEventCount,
+    eventState: 'shared-frozen',
+  }
 }
 
 function appendTitle(session: Session, title: string): SessionSeqType {
@@ -40,7 +50,7 @@ describe('title projection unit', () => {
     const { ctx, session } = await harness(true)
     const snapshot = ctx.sessionProjections.snapshot(session)
     expect(snapshot.values.title).toBeNull()
-    expect(ctx.sessionProjections.checkpoint(session).title).toEqual({ ver: 1, seq: -1, val: null })
+    expect(checkpointRowsOf(ctx, session).title).toEqual({ ver: 1, seq: -1, val: null })
   })
 
   it('serves the latest title last-wins and notifies the change feed with the causing seq', async () => {
@@ -97,14 +107,14 @@ describe('title projection unit', () => {
     }
     await ctx.plugin(SessionTitleService, CONFIG)
 
-    const state = ctx.sessionProjections.checkpoint(session).titleInput?.val
+    const state = checkpointRowsOf(ctx, session).titleInput?.val
     expect(state).toMatchObject({ count: 5_000, first: { text: 'message 0' }, lastSeq: session.seq - 1 })
-    expect(ctx.sessionProjections.checkpoint(session).titleInput).toBeDefined()
+    expect(checkpointRowsOf(ctx, session).titleInput).toBeDefined()
   })
 
   it('rejects a version-matching checkpoint with inconsistent title input counters', async () => {
     const { ctx, session } = await harness(true)
-    const checkpoint = ctx.sessionProjections.checkpoint(session)
+    const checkpoint = checkpointRowsOf(ctx, session)
     const row = checkpoint.titleInput
     expect(row).toBeDefined()
     const invalidStates = [
@@ -118,18 +128,16 @@ describe('title projection unit', () => {
         ...checkpoint,
         titleInput: { ...row!, val: state },
       }
-      expect(() => ctx.sessionProjections.restore(
-        malformed, [], SessionLogOffset(0), session.header, session.inheritedEventCount,
-      ))
+      expect(() => restoreCheckpoint(ctx, malformed, logOf(session)))
         .toThrow(/title input state must pair its count with first and last message seqs/)
     }
 
-    expect(() => ctx.sessionProjections.restore({
+    expect(() => restoreCheckpoint(ctx, {
       ...checkpoint,
       titleInput: {
         ...row!,
         val: { first: { seq: 1, text: 'first' }, count: 1, lastSeq: 1 },
       },
-    }, [], SessionLogOffset(0), session.header, session.inheritedEventCount)).not.toThrow()
+    }, logOf(session))).not.toThrow()
   })
 })

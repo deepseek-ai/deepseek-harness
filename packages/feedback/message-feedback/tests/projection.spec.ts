@@ -11,7 +11,7 @@ import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import { buildSessionHeader, SessionLogOffset, type SessionEvent, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createLiveSession, MemorySessionDataService, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { MessageFeedbackItem, MessageFeedbackVersion } from '../src/types.ts'
 import { messageFeedbackProjection, type MessageFeedbackState } from '../src/message-feedback-projection.ts'
 
@@ -160,7 +160,7 @@ describe('messageFeedbackProjection', () => {
       const liveAtCheckpoint = handle.stateOf(session)
       expect(liveAtCheckpoint.targets).toEqual([first.id, second.id])
       expect(liveAtCheckpoint.items.map(entry => entry.messageId)).toEqual([first.id])
-      const checkpoint = ctx.sessionProjections.checkpoint(session).messageFeedback
+      const checkpoint = checkpointRowsOf(ctx, session).messageFeedback
       if (checkpoint === undefined) throw new Error('projection checkpoint row is missing')
       expect(checkpoint.ver).toBe(1)
       expect(checkpoint.seq).toBe(session.seq - 1)
@@ -177,7 +177,9 @@ describe('messageFeedbackProjection', () => {
       for (const event of events.slice(checkpoint.seq + 1)) replayed = apply(replayed, event)
       expect(replayed).toEqual(full)
 
-      const restored = ctx.sessionProjections.restore({}, events, SessionLogOffset(0), session.header, session.inheritedEventCount)
+      const restored = restoreCheckpoint(ctx, {}, {
+        header: session.header, events, inheritedEventCount: session.inheritedEventCount, eventState: 'shared-frozen',
+      })
       const row = restored.checkpoint[messageFeedbackProjection.key]
       if (row === undefined) throw new Error('restored projection row is missing')
       expect(row.ver).toBe(1)

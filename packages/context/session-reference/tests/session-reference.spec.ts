@@ -1,4 +1,4 @@
-import { prepareStoredSession, createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { prepareStoredSession, createDetachedSession, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
@@ -417,9 +417,7 @@ describe('session reference spill outcomes', () => {
       const context = result.additionalContext!
       target.append('user/message', context, { surfaceOp: 'append' })
       for (const detach of detachSources) detach()
-      const replayCtx = ctx.isolate('sessionData')
-      await replayCtx.plugin(MemorySessionDataService)
-      const replayed = (await createUnpublishedSession(replayCtx, { id: brandString<SessionId>('replayed'), seed: target.snapshotEvents() })).deriveMessages()
+      const replayed = (await createDetachedSession(ctx, { id: brandString<SessionId>('replayed'), seed: target.snapshotEvents() })).deriveMessages()
       expect(replayed).toEqual(target.deriveMessages())
       expect(JSON.stringify(replayed)).toContain('memory:session-reference-1.txt')
       expect(JSON.stringify(replayed)).toContain('memory:session-reference-3.txt')
@@ -1346,9 +1344,7 @@ describe('session reference discovery and preparation', () => {
     expect(JSON.stringify(before)).toContain('durable referenced fact')
     expect(JSON.stringify(before)).toContain('use @source')
     expect(JSON.stringify(before)).not.toContain('later source mutation')
-    const replayCtx = ctx.isolate('sessionData')
-    await replayCtx.plugin(MemorySessionDataService)
-    expect((await createUnpublishedSession(replayCtx, { id: brandString<SessionId>('replayed-target'), seed: target.snapshotEvents() })).deriveMessages()).toEqual(before)
+    expect((await createDetachedSession(ctx, { id: brandString<SessionId>('replayed-target'), seed: target.snapshotEvents() })).deriveMessages()).toEqual(before)
   })
 
   it('rejects direct invalid configuration before service publication', async () => {

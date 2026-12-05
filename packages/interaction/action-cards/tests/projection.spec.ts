@@ -6,7 +6,9 @@ import {
   SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq, type SessionEvent, type SessionHeader,
 } from '@deepseek-ai/dsh-session'
 import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
-import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { checkpointRowsOf, createUnpublishedSession, MemorySessionDataService, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { CheckpointRows } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { actionCardProjection, type ActionCardState } from '../src/projection.ts'
 import type { ActionCardDecision, ActionCardId } from '../src/types.ts'
 import { ACTION, fixture, proposal } from './fixture.ts'
@@ -100,20 +102,25 @@ it('replays v3 replacements from the log and restores a current checkpoint with 
   const dismissed = f.offer(proposal, f.agent, 3)
   const dismissal = { cardId: dismissed, action: ACTION, phase: 'dismissed' }
   f.ctx.actionCards.record(f.agent, dismissal)
-  const prefix = registry.checkpoint(session)
+  const prefix = checkpointRowsOf(f.ctx, session)
   const row = prefix['actionCards']!
   const legacy = projection.stateSchema.parse(row.val)
   legacy.view.decisions[open] = { cardId: open, action: ACTION, phase: 'replaced' }
   const stale = { ...prefix, actionCards: { ...row, ver: 3, val: legacy } }
   const example = f.offer({ ...proposal, action: 'my_example' }, f.agent, 4)
   const events = session.snapshotEvents()
-  const restore = (checkpoint: typeof prefix, offset: number) => registry.restore(
-    checkpoint, events.slice(offset), SessionLogOffset(offset), session.header, session.inheritedEventCount,
-  )
-  const full = restore({}, 0)
+  // A checkpoint replay runs through a Memory provider that registers the unit alone.
+  const replayCtx = await memoryFixtureContext()
+  await replayCtx.plugin(SessionProjectionRegistry)
+  await replayCtx.sessionProjections.register(projection)
+  const restore = (checkpoint: CheckpointRows) => restoreCheckpoint(replayCtx, checkpoint, {
+    header: session.header, events, inheritedEventCount: session.inheritedEventCount, eventState: 'shared-frozen',
+  })
+  const full = restore({})
   expect(registry.restoreFloor(stale)).toBe(0)
-  expect(restore(stale, 0)).toEqual(full)
-  expect(restore(prefix, row.seq + 1)).toEqual(full)
+  // The v3 row is discarded, so the key refolds from init; the current row folds only its suffix.
+  expect(restore(stale)).toEqual(full)
+  expect(restore(prefix)).toEqual(full)
   const recovered = projection.stateSchema.parse(full.checkpoint['actionCards']!.val)
   expect(Object.keys(recovered.view.proposals)).toEqual([open, started, dismissed, example])
   expect(recovered.view.decisions).toEqual({ [started]: creating, [dismissed]: dismissal })
