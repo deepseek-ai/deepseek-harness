@@ -145,7 +145,7 @@ describe('chat flow font-size axis', () => {
     // absence, not an override, keeps the latest turn's row shown.
     const css = read('MessageIconActions.module.css')
     expect(css).toContain("[data-actions-reveal='hover'] .actions,")
-    expect(css).toMatch(/\) \.actions \{\s*opacity: var\(--dsh-actions-ongoing-opacity, 0\)/)
+    expect(css).toMatch(/\) \.actions \{\s*opacity: 0/)
     expect(css).toContain("[data-actions-reveal='hover']:hover .actions,")
     expect(css).toContain("[data-actions-reveal='hover']:focus-within .actions,")
     expect(css).toMatch(/\):focus-within \.actions \{\s*opacity: 1/)

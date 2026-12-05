@@ -1,6 +1,7 @@
 /**
- * Rewind through the retract action: the first Turn offers no retract button,
- * while retracting a later Turn's sent message continues the conversation from
+ * Rewind through the retract action: every sent message offers the control,
+ * confirming on the first Turn shows the no-completed-turn Toast, and
+ * confirming on a later Turn's sent message continues the conversation from
  * before it in a new Session under the same title and archives the source.
  */
 import { readFile } from 'node:fs/promises'
@@ -15,7 +16,10 @@ import { newEnglishPage, saveFailureShot } from './support.ts'
 const SEED = fileURLToPath(new URL('../../../snapshots/web/seeded-history/session.v3.jsonl', import.meta.url))
 const REWIND = fileURLToPath(new URL('../../../packages/experimental/client-ui-rewind', import.meta.url))
 const TITLE = 'Release checklist'
-const RETRACT_LABEL = 'Retract and redo from here (archives this message and what follows)'
+const RETRACT_LABEL = 'Retract and redo from here'
+const CONFIRM_TITLE = 'Confirm retract'
+const CONFIRM_ACTION = 'Retract and archive'
+const NO_TURN_NOTICE = 'This conversation has no completed turn before this message'
 const SECOND_PROMPT = 'Now summarize what you read'
 
 describe('web e2e: rewind', () => {
@@ -32,7 +36,6 @@ describe('web e2e: rewind', () => {
     source = await seedSession(scaffold, await readFile(SEED, 'utf8'), 'rewind')
     await workspace.attachSession(source)
     await scaffold.ctx.sessionController.rename({ sessionId: source, title: TITLE })
-    // A second completed Turn whose prompt the test retracts; the first Turn offers no retract control.
     const resolved = await scaffold.ctx.sessionController.resolveAgent(source)
     if ('error' in resolved) throw resolved.error
     const session = resolved.agent.session
@@ -54,20 +57,27 @@ describe('web e2e: rewind', () => {
     await scaffold?.close()
   })
 
-  it('withholds the control on the first Turn, then continues from before the second prompt under the same title and archives the source', async () => {
+  it('shows the no-completed-turn Toast on the first Turn, then confirms and continues from before the second prompt', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-rewind'))
     const mainInput = page.locator('[data-composer-input]')
     const mainEditable = mainInput.and(page.locator('[contenteditable="true"]'))
     await mainEditable.waitFor()
 
-    const userRows = page.locator('[data-chat-flow-kind="user"]')
-    await expect.poll(() => userRows.count(), { timeout: 10_000 }).toBe(2)
-    await expect.poll(() => userRows.first().locator(`button[aria-label="${RETRACT_LABEL}"]`).count(), { timeout: 10_000 }).toBe(0)
     const retractions = page.locator(`button[aria-label="${RETRACT_LABEL}"]`)
-    await expect.poll(() => retractions.count(), { timeout: 10_000 }).toBe(1)
+    await expect.poll(() => retractions.count(), { timeout: 10_000 }).toBe(2)
+
+    // Confirming on the first Turn shows the Toast and leaves the conversation unarchived.
+    await retractions.first().click()
+    const dialog = page.getByRole('dialog', { name: CONFIRM_TITLE })
+    await dialog.waitFor()
+    await dialog.getByRole('button', { name: CONFIRM_ACTION }).click()
+    await page.getByText(NO_TURN_NOTICE).waitFor()
+    expect(scaffold.ctx.workspaceRegistry.archivedSessionIds.includes(source)).toBe(false)
 
     const existing = new Set(scaffold.ctx.sessions.list().map(session => session.id))
-    await retractions.click()
+    await retractions.nth(1).click()
+    await dialog.waitFor()
+    await dialog.getByRole('button', { name: CONFIRM_ACTION }).click()
     await expect.poll(() => scaffold.ctx.sessions.list().find(session => !existing.has(session.id)), { timeout: 15_000 }).toBeDefined()
     const child = scaffold.ctx.sessions.list().find(session => !existing.has(session.id))!
     expect(child.header.isSeeded).toBe(true)

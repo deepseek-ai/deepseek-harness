@@ -1,18 +1,22 @@
-/** Mounts the `rewind` Remote and the sent-message retract action; the entry supplies the generated Remote definitions. */
+/** Mounts the `rewind` Remote, the sent-message retract action, and the root confirmation and failure overlay. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
+import type {} from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-client-ui-rewind/remote'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
+import type { RewindRequest } from '../types.ts'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
-import { RetractAction, type RetractActionInjected } from './RetractAction.tsx'
+import {
+  RetractAction, RewindOverlay, type RetractActionInjected, type RewindNotice, type RewindOverlayInjected,
+} from './RetractAction.tsx'
 
 /** Services the browser half uses; the action also waits for the `rewind` and `session` Remotes. */
 export const inject = ['remote', 'slots', 'locale', 'sessions', 'uiWorkspace']
@@ -29,14 +33,17 @@ export async function mountRewind(ctx: Context, contribution: TypertRemoteContri
 }
 
 /**
- * Retracts through the `rewind` Remote and hands the child to the main area,
- * one retraction per Session at a time: a second request for a Session
- * whose retraction is in flight joins it, and the controls of that Session
- * select from {@link inFlightIds} to stay disabled together. Once released, a
- * Remote response that lands afterwards touches nothing.
+ * Owns confirmation state, failure notices, and in-flight retractions through
+ * the `rewind` Remote, one retraction per Session at a time: a second request
+ * for a Session whose retraction is in flight joins it, and the controls of
+ * that Session select from {@link inFlightIds} to stay disabled together. Once
+ * released, a Remote response that lands afterwards touches nothing.
  */
 class Retraction {
   readonly inFlightIds = createSnapshotStore<ReadonlySet<SessionId>>(new Set())
+  readonly confirmTarget = createSnapshotStore<RewindRequest | null>(null)
+  readonly notice = createSnapshotStore<RewindNotice | null>(null)
+  private serial = 0
   private closed = false
   private readonly inFlight = new Map<SessionId, Promise<boolean>>()
   /** Waits for the Host's announcement of a created child, released at disposal. */
@@ -48,6 +55,8 @@ class Retraction {
   /** Stop handing children over; a rewind already issued settles on the Host without further effect here. */
   dispose(): void {
     this.closed = true
+    this.confirmTarget.set(null)
+    this.notice.set(null)
     for (const release of this.waiting) release()
   }
 
@@ -56,16 +65,40 @@ class Retraction {
     return this.closed
   }
 
+  /** Open confirmation for `messageId` unless disposed or `sessionId` already has a retraction in flight. */
+  request(sessionId: SessionId, messageId: MessageId): void {
+    if (this.released() || this.inFlight.has(sessionId)) return
+    this.confirmTarget.set({ sessionId, messageId })
+  }
+
+  /** Dismiss the confirmation dialog while its Session has no retraction in flight. */
+  cancel(): void {
+    const target = this.confirmTarget.getSnapshot()
+    if (target === null || this.inFlight.has(target.sessionId)) return
+    this.confirmTarget.set(null)
+  }
+
+  /** Run the pending confirmation's retraction, closing the dialog when it settles. */
+  confirm(): Promise<boolean> {
+    const target = this.confirmTarget.getSnapshot()
+    if (target === null) return Promise.resolve(false)
+    return this.retract(target.sessionId, target.messageId)
+  }
+
+  /** Clear the displayed failure Toast. */
+  dismissNotice(): void {
+    this.notice.set(null)
+  }
+
   /**
    * Rewind the Session to before the message, give the child the source's
    * current title as the Branch action titles its child, retry archiving the
    * source when the Host archive failed, and open the child once the Client
    * lists it, unless the main view moved to another Session meanwhile, which
    * keeps that Session with the child listed. A child whose Workspace
-   * attachment failed is published, so it opens as well. A refusal, a refused
-   * title, or a failed archive retry is logged. A request for a Session whose
-   * retraction is in flight returns that retraction's outcome instead of
-   * asking the Host again.
+   * attachment failed is published, so it opens as well. A message without a
+   * preceding completed Turn publishes the `noTurn` Toast; any other Remote
+   * refusal logs an error and publishes the `failed` Toast.
    * @param sessionId - source conversation.
    * @param messageId - the retracted message.
    * @returns whether the child opened.
@@ -76,6 +109,9 @@ class Retraction {
     const task = this.run(sessionId, messageId).finally(() => {
       this.inFlight.delete(sessionId)
       this.inFlightIds.set(new Set(this.inFlight.keys()))
+      if (this.confirmTarget.getSnapshot()?.sessionId === sessionId) {
+        this.confirmTarget.set(null)
+      }
     })
     this.inFlight.set(sessionId, task)
     this.inFlightIds.set(new Set(this.inFlight.keys()))
@@ -94,7 +130,9 @@ class Retraction {
       childId = result.error.details.sessionId
       ctx.logger.error(`rewind: session "${sessionId}" was rewound into an unattached child`, result.error)
     } else {
-      ctx.logger.error(`rewind: session "${sessionId}" was not rewound`, result.error)
+      const unavailable = result.error.code === 'session/fork-unavailable'
+      this.notice.set({ serial: ++this.serial, key: unavailable ? 'noTurn' : 'failed' })
+      if (!unavailable) ctx.logger.error(`rewind: session "${sessionId}" was not rewound`, result.error)
       return false
     }
     if (result.ok && !result.value.sourceArchived) {
@@ -145,19 +183,32 @@ class Retraction {
 }
 
 /**
- * Register the dictionaries and the action, whose injected verb retracts through one {@link Retraction}
- * released with the scope and whose injected store keeps a Session's controls disabled together.
+ * Register the dictionaries, the root confirmation and failure overlay, and the
+ * sent-message retract action backed by one scope-owned {@link Retraction}.
  * @param ctx - Client scope that holds the `rewind` and `session` Remotes.
  */
 function registerAction(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'rewind: dictionaries')
   const retraction = new Retraction(ctx)
   ctx.effect(() => () => { retraction.dispose() }, 'rewind: in-flight retractions')
+  ctx.effect(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+    name: 'shell.overlay', id: 'rewind.overlay', locale: NS,
+    inject: (): RewindOverlayInjected => ({
+      hooks: {
+        confirmTarget: retraction.confirmTarget,
+        retracting: retraction.inFlightIds,
+        notice: retraction.notice,
+      },
+      confirm: () => retraction.confirm(),
+      cancel: () => { retraction.cancel() },
+      dismissNotice: () => { retraction.dismissNotice() },
+    }),
+  }, RewindOverlay)), 'rewind: confirmation and failure overlay')
   ctx.effect(() => ctx.slots.inject('conversation.chat.user-actions', () => ctx.slots.register({
     name: 'conversation.chat.user-actions', id: 'rewind-retract', order: 90, locale: NS,
     inject: (sessionId): RetractActionInjected => ({
       hooks: { retracting: retraction.inFlightIds },
-      retract: messageId => retraction.retract(sessionId, messageId),
+      requestRetract: (messageId) => { retraction.request(sessionId, messageId) },
     }),
   }, RetractAction)), 'rewind: retract action')
 }

@@ -6,7 +6,7 @@ import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/
 import type { FileAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type {
-  CommandNode, CompactionSummaryNode, ConversationLocation, ConversationLocationDataStore, ConversationTurnDataMap,
+  CommandNode, CompactionSummaryNode, ConversationLocationDataStore, ConversationTurnDataMap,
   TextInteractionGesture, TextInteractionSurface,
   ConversationGroupData, GroupSnapshot,
   MessageImageLoader, MessageImageSource, MessageImagesOwnerProps, RenderEntry, TurnLocation, UserTextFacts, UserTextInput,
@@ -72,8 +72,6 @@ export interface AssistantActionOwnerProps {
 export interface UserActionOwnerProps {
   /** Durable identity of the message; a synthetic projection without one offers no actions. */
   messageId: MessageId
-  /** Engine-resolved placement of the message in the Session hierarchy. */
-  location: ConversationLocation
 }
 
 /** Stable quota failure codes retained in the Session log; both raise the frame-wide notice. */

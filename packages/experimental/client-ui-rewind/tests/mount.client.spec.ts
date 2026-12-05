@@ -1,6 +1,7 @@
 /**
- * The browser half: the sent-message action entry, its retract verb over the mounted Remotes, the one-at-a-time
- * retraction per Session its controls follow, the child hand-off once the Host lists the child, and disposal.
+ * The browser half: the sent-message action entry, the root confirmation and
+ * failure overlay, the one-at-a-time retraction per Session, the child hand-off
+ * once the Host lists the child, and disposal.
  */
 import { Context, Service } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -11,8 +12,11 @@ import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
+import type { RewindRequest } from '../src/types.ts'
 import { inject, mountRewind } from '../src/client/mount.ts'
-import { RetractAction, type RetractActionInjected } from '../src/client/RetractAction.tsx'
+import {
+  RetractAction, RewindOverlay, type RetractActionInjected, type RewindNotice, type RewindOverlayInjected,
+} from '../src/client/RetractAction.tsx'
 
 const REMOTE: TypertRemoteContribution = { package: '@deepseek-ai/dsh-client-ui-rewind', descriptors: [] }
 const sessionId = brandString<SessionId>('s1'), childId = brandString<SessionId>('child'), messageId = brandString<MessageId>('m2')
@@ -70,9 +74,28 @@ async function fixture(options: { title?: string; failSlot?: boolean } = {}) {
   const errors: string[] = []
   vi.spyOn(ctx.logger, 'error').mockImplementation((message: string) => { errors.push(message) })
   await ctx.plugin(SlotRegistry)
-  ctx.slots.register({ name: 'root', children: { 'conversation.chat.user-actions': { kind: 'list', scope: 'session' } } } as never, () => null)
+  ctx.slots.register({
+    name: 'root',
+    children: {
+      'shell.overlay': { kind: 'list', scope: 'root' },
+      'conversation.chat.user-actions': { kind: 'list', scope: 'session' },
+    },
+  } as never, () => null)
   if (options.failSlot === true) vi.spyOn(ctx.slots, 'inject').mockImplementationOnce(() => { throw new Error('slot failed') })
   const mount = () => ctx.plugin({ inject: [...inject], apply: scope => mountRewind(scope, REMOTE) })
+  const overlay = () => {
+    const entry = ctx.slots.entries('shell.overlay').find(candidate => candidate.component === RewindOverlay)
+    const injected = entry?.inject
+    if (injected === undefined) throw new Error('rewind overlay entry is not registered')
+    const face = injected('root' as never) as unknown as RewindOverlayInjected
+    return {
+      target: () => face.hooks.confirmTarget.getSnapshot(),
+      notice: () => face.hooks.notice.getSnapshot(),
+      confirm: face.confirm,
+      cancel: face.cancel,
+      dismissNotice: face.dismissNotice,
+    }
+  }
   /** Call the entry's inject as the renderer does for a session-scoped slot. */
   const action = (id: SessionId = sessionId) => {
     const entry = ctx.slots.entries('conversation.chat.user-actions').find(candidate => candidate.component === RetractAction)
@@ -80,32 +103,56 @@ async function fixture(options: { title?: string; failSlot?: boolean } = {}) {
     if (injected === undefined) throw new Error('retract action entry is not registered')
     const face = injected(id as never)
     const hooks = face['hooks'] as { retracting?: ObservableSnapshot<ReadonlySet<SessionId>> } | undefined
-    if (typeof face['retract'] !== 'function' || hooks?.retracting === undefined) {
-      throw new Error('retract action entry injects no retract verb or retracting store')
+    if (typeof face['requestRetract'] !== 'function' || hooks?.retracting === undefined) {
+      throw new Error('retract action entry injects no requestRetract verb or retracting store')
     }
     const retracting = hooks.retracting
+    const request = face['requestRetract'] as RetractActionInjected['requestRetract']
     return {
-      retract: face['retract'] as RetractActionInjected['retract'],
+      request,
+      retract: (mid: MessageId): Promise<boolean> => {
+        request(mid)
+        return overlay().confirm()
+      },
       pending: () => retracting.getSnapshot().has(id),
       subscribe: (listener: () => void) => retracting.subscribe(listener),
     }
   }
   const holdAnnouncement = (): void => { announced = false }
-  return { ctx, unmount, rewind, rename, announce, holdAnnouncement, view, openSession, archiveSession, errors, mount, action }
+  return {
+    ctx, unmount, rewind, rename, announce, holdAnnouncement, view,
+    openSession, archiveSession, errors, mount, action, overlay,
+  }
 }
 
-it('registers the action; a retraction rewinds, titles the child after the source, and opens the child once the Host lists it', async () => {
+it('registers the action and overlay; confirming a requested retraction rewinds, titles the child, opens it, and clears confirmation', async () => {
   const b = await fixture({ title: 'Release checklist' })
   await b.mount()
   expect(b.ctx.slots.entries('conversation.chat.user-actions').find(entry => entry.component === RetractAction))
     .toMatchObject({ options: { id: 'rewind-retract', order: 90 }, locale: 'rewind' })
-  expect(b.ctx.locale.bind('rewind')('action')).toBe('Retract and redo from here (archives this message and what follows)')
+  expect(b.ctx.slots.entries('shell.overlay').find(entry => entry.component === RewindOverlay))
+    .toMatchObject({ options: { id: 'rewind.overlay' }, locale: 'rewind' })
+  expect(b.ctx.locale.bind('rewind')('action')).toBe('Retract and redo from here')
+
+  // Idle cancel and idle confirm are safe no-ops.
+  b.overlay().cancel()
+  await expect(b.overlay().confirm()).resolves.toBe(false)
+
+  // Requesting opens confirmation; cancelling dismisses it without calling the Remote.
+  b.action().request(messageId)
+  expect(b.overlay().target()).toEqual<RewindRequest>({ sessionId, messageId })
+  b.overlay().cancel()
+  expect(b.overlay().target()).toBeNull()
+  expect(b.rewind).not.toHaveBeenCalled()
+
   await expect(b.action().retract(messageId)).resolves.toBe(true)
+  expect(b.overlay().target()).toBeNull()
   expect(b.rewind).toHaveBeenCalledExactlyOnceWith({ sessionId, messageId })
   expect(b.rename).toHaveBeenCalledExactlyOnceWith({ sessionId: childId, title: 'Release checklist' })
   expect(b.openSession).toHaveBeenCalledExactlyOnceWith(childId)
   expect(b.archiveSession).not.toHaveBeenCalled()
   expect(b.errors).toEqual([])
+
   // An announcement that lands after the response holds the open, and the Session's controls, until it arrives;
   // another Session's announcement in between releases nothing.
   const second = brandString<SessionId>('child-2')
@@ -123,7 +170,7 @@ it('registers the action; a retraction rewinds, titles the child after the sourc
   expect(b.openSession).toHaveBeenLastCalledWith(second)
 })
 
-it('retracts one message per Session at a time: a second request joins the retraction in flight, which every control of the Session follows, while another Session is independent', async () => {
+it('retracts one message per Session at a time: a second confirm joins the retraction in flight, ignores cancel/request while running, and leaves another Session independent', async () => {
   const b = await fixture({ title: 'Release checklist' })
   await b.mount()
   const other = brandString<SessionId>('s2')
@@ -132,13 +179,17 @@ it('retracts one message per Session at a time: a second request joins the retra
   const changes: boolean[][] = []
   const unsubscribe = b.action().subscribe(() => { changes.push([b.action().pending(), b.action(other).pending()]) })
   expect(b.action().pending()).toBe(false)
-  const retraction = b.action().retract(messageId)
+  b.action().request(messageId)
+  const retraction = b.overlay().confirm()
   expect(b.action().pending()).toBe(true)
   expect(b.action(other).pending()).toBe(false)
-  // The other control asks while the first retraction runs: no second Remote call, the same outcome.
-  const joined = b.action().retract(brandString<MessageId>('m3'))
+  // Cancel and new requests on the same Session are ignored while in flight; a second confirm joins the running task.
+  b.overlay().cancel()
+  b.action().request(brandString<MessageId>('m3'))
+  expect(b.overlay().target()).toEqual({ sessionId, messageId })
+  const joined = b.overlay().confirm()
   expect(b.rewind).toHaveBeenCalledOnce()
-  // Another Session retracts on its own.
+  // Another Session retracts on its own (leaving s1's in-flight confirmation target untouched until s1 settles).
   await expect(b.action(other).retract(messageId)).resolves.toBe(true)
   expect(b.rewind).toHaveBeenCalledTimes(2)
   expect(b.rewind).toHaveBeenLastCalledWith({ sessionId: other, messageId })
@@ -149,7 +200,6 @@ it('retracts one message per Session at a time: a second request joins the retra
   expect(b.action().pending()).toBe(false)
   expect(changes).toEqual([[true, false], [true, true], [true, false], [false, false]])
   unsubscribe()
-  // Settled, the Session accepts a new retraction.
   await expect(b.action().retract(messageId)).resolves.toBe(true)
   expect(b.rewind).toHaveBeenCalledTimes(3)
   expect(changes).toHaveLength(4)
@@ -183,12 +233,21 @@ it('opens an untitled source\'s child without renaming it, retries a failed Host
   ])
 })
 
-it('reports a refused rewind and a refused title, opening the child only after the title refusal', async () => {
+it('publishes noTurn Toast without logging an error for fork-unavailable, failed Toast with logged error for other refusals, and opens after a title refusal', async () => {
   const b = await fixture({ title: 'Release checklist' })
   await b.mount()
   b.rewind.mockResolvedValueOnce({ ok: false, error: { code: 'session/fork-unavailable', message: 'no completed prefix', details: { sessionId } } })
   await expect(b.action().retract(messageId)).resolves.toBe(false)
+  expect(b.overlay().notice()).toEqual<RewindNotice>({ serial: 1, key: 'noTurn' })
+  expect(b.errors).toEqual([])
+  b.overlay().dismissNotice()
+  expect(b.overlay().notice()).toBeNull()
+
+  b.rewind.mockResolvedValueOnce({ ok: false, error: { code: 'gateway/internal', message: 'offline', details: {} } })
+  await expect(b.action().retract(messageId)).resolves.toBe(false)
+  expect(b.overlay().notice()).toEqual<RewindNotice>({ serial: 2, key: 'failed' })
   expect(b.openSession).not.toHaveBeenCalled()
+
   b.rename.mockResolvedValueOnce({ ok: false, error: { code: 'gateway/internal', message: 'title offline', details: {} } })
   await expect(b.action().retract(messageId)).resolves.toBe(true)
   expect(b.openSession).toHaveBeenCalledExactlyOnceWith(childId)
@@ -206,6 +265,7 @@ it.each([
   const b = await fixture(entry.title === undefined ? {} : { title: entry.title })
   const fiber = b.mount()
   await fiber
+  const heldAction = b.action()
   if ('unarchived' in entry) {
     b.rewind.mockImplementationOnce(async () => {
       b.announce()
@@ -214,9 +274,10 @@ it.each([
   }
   const pending = Promise.withResolvers<never>()
   entry.settle(b).mockReturnValueOnce(pending.promise)
-  const retraction = b.action().retract(messageId)
+  const retraction = heldAction.retract(messageId)
   await settled()
   await fiber.dispose()
+  heldAction.request(messageId)
   expect(b.unmount).toHaveBeenCalledOnce()
   expect(b.ctx.slots.entries('conversation.chat.user-actions')).toHaveLength(0)
   if ('unarchived' in entry) pending.reject(new Error('disposed'))

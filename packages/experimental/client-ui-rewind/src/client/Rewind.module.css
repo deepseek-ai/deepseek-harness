@@ -32,10 +32,3 @@
   cursor: default;
   opacity: 0.4;
 }
-
-.failure {
-  padding-left: 4px;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 13px;
-  line-height: 20px;
-}

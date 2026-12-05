@@ -501,7 +501,7 @@ function makeHarness(
   // The stub names the one owner type the view supplies; the generic seat type accepts it.
   const renderUserActions = ((key: string, owner: UserActionOwnerProps) => {
     if (key !== 'conversation.chat.user-actions') throw new Error(`Undeclared user action slot: ${key}`)
-    userActionOwners.push({ messageId: owner.messageId, location: owner.location })
+    userActionOwners.push({ messageId: owner.messageId })
     return <span data-user-action-probe={owner.messageId} />
   }) as PropsRenderSlots<'conversation.chat.user-actions'>['renderSlot']
   const renderUserChain: PropsRenderSlots<'conversation.chat.user.before'>['renderSlotChain'] = (key, owner, opts) => {
@@ -3940,7 +3940,7 @@ describe('ChatView', () => {
     const view = render(<h.ChatView {...h.props} />)
     // The durable prompt offers the actions; the steering message does not.
     expect(view.container.querySelectorAll('[data-user-action-probe]')).toHaveLength(1)
-    expect(h.userActionOwners).toEqual([{ messageId, location: { kind: 'turn', turn } }])
+    expect(h.userActionOwners).toEqual([{ messageId }])
     view.unmount()
     // A synthetic projection carries no messageId, so it addresses no durable message and offers no actions.
     const synthetic = new ChatSnapshotBuilder().replace({
