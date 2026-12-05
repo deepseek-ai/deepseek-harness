@@ -1148,10 +1148,10 @@ A rewind is one Remote call: the plugin forks the source at the completed prefix
 /**
  * Continue the conversation from before one sent message in a new Session that takes this one's place. The
  * child inherits the completed prefix before the message's Turn and cancels the pending input it inherits,
- * so the retracted message runs in neither Session again; once the child is published, the source's running
- * work is stopped through `workspace/session-stop`, as an archive stops it, and a listener's failure is
- * logged. A source whose rewind is in flight is refused, so two controls or two pages cannot rewind one
- * source at once; a settled rewind leaves the source open to another.
+ * so the retracted message runs in neither Session again; once the child is published, the source is archived
+ * with its running work stopped, and an archive failure is logged and reported through `sourceArchived: false`.
+ * A source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once;
+ * a settled rewind leaves the source open to another.
  * @param request - source Session and the message to retract.
  * @returns the child identity and whether the source archive committed.
  * @throws {RemoteError} `session/not-found`, `gateway/bad-request` for a subagent or side-conversation source,
