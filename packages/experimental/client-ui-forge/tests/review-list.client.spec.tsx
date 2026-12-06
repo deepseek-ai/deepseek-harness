@@ -623,6 +623,16 @@ describe('ReviewList filter menu', () => {
     expect(unmarked.matches(`.${css.iconButtonActive}`)).toBe(false)
   })
 
+  it('shows the time the lists are ordered by on each item: the creation time in the two creation orders', () => {
+    // The fixture's change request was created eight days before the clock and updated five minutes before it.
+    const one = frame(host({ authored: list([summary(1)]) }))
+    expect(renderList({ frame: one }).item(prUrl(1)).querySelector(`.${css.itemTime}`)?.textContent).toBe('5min')
+    cleanup()
+    expect(renderList({ frame: one, order: 'newest' }).item(prUrl(1)).querySelector(`.${css.itemTime}`)?.textContent).toBe('8d')
+    cleanup()
+    expect(renderList({ frame: one, order: 'oldest', view: 'compact' }).item(prUrl(1)).querySelector(`.${css.compactTime}`)?.textContent).toBe('8d')
+  })
+
   it('narrows the lists to one author from a submenu of the authors the lists name, the remembered ones, and the chosen one', () => {
     const named = frame(host({ authored: list([summary(1), summary(2, { author: { login: 'Zed', avatarUrl: null, bot: false } }), summary(3, { author: null })]) }))
     const b = renderList({ frame: named, authors: ['amy'] })

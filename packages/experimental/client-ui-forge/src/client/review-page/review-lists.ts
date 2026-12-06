@@ -269,6 +269,16 @@ export function reviewHint(summary: ChangeRequestSummary, filter: ForgeViewerFil
 }
 
 /**
+ * The time a listed change request shows: the one its lists are ordered by.
+ * @param summary - the listed change request.
+ * @param order - the order of the lists.
+ * @returns the ISO 8601 creation time in the two creation orders, else the update time.
+ */
+export function summaryTime(summary: ChangeRequestSummary, order: ForgeViewerOrder): string {
+  return order === 'updated' ? summary.updatedAt : summary.createdAt
+}
+
+/**
  * The tone of a listed change request as its glyph draws it.
  * @param summary - the item.
  * @returns the tone.

@@ -23,7 +23,7 @@ import { CopyCommandButton } from '../CopyCommandButton.tsx'
 import { toolMissingText } from '../forge-tools.ts'
 import {
   mergeAuthors, mergeRepositories, pastedUrl, REVIEW_ORDERS, REVIEW_STATES, reviewAuthors, reviewFailures, reviewHint, reviewRepositories,
-  reviewSearchKeys, reviewSections, sameScope, scopeRepository, summaryChecks, summaryTone,
+  reviewSearchKeys, reviewSections, sameScope, scopeRepository, summaryChecks, summaryTime, summaryTone,
   type ReviewHostFailure, type ReviewItem, type ReviewRepository, type ReviewScope, type ReviewSection,
 } from './review-lists.ts'
 import type { ReviewView } from './review-store.ts'
@@ -271,6 +271,8 @@ interface ItemProps {
   readonly qualified: boolean
   /** Whether the item's hover card names its host, because the lists span more than one. */
   readonly hosted: boolean
+  /** The order of the lists, which names the time the item shows. */
+  readonly order: ForgeViewerOrder
   readonly now: number
   readonly onSelect: (url: string) => void
   readonly t: Translate
@@ -280,11 +282,12 @@ interface ItemProps {
  * What the hover card of a compact item shows: the full title, the host where the lists span several, and every fact the
  * detailed item names.
  */
-function CompactDetails({ item, filter, qualified, hosted, now, t }: Pick<ItemProps, 'item' | 'filter' | 'qualified' | 'hosted' | 'now' | 't'>): ReactNode {
+function CompactDetails(props: Pick<ItemProps, 'item' | 'filter' | 'qualified' | 'hosted' | 'order' | 'now' | 't'>): ReactNode {
+  const { item, filter, qualified, hosted, order, now, t } = props
   const { summary } = item
   const { repository, number } = summary.ref
   const hint = reviewHint(summary, filter)
-  const ago = formatAgo(summary.updatedAt, now, t)
+  const ago = formatAgo(summaryTime(summary, order), now, t)
   return (
     <span className={css.compactCard}>
       <span className={css.compactCardTitle}>{summary.title}</span>
@@ -299,13 +302,13 @@ function CompactDetails({ item, filter, qualified, hosted, now, t }: Pick<ItemPr
   )
 }
 
-/** One listed change request on one line: its glyph, its title, which marquees while hovered, and its update time. */
-function CompactItem({ item, filter, selected, qualified, hosted, now, onSelect, t }: ItemProps): ReactNode {
+/** One listed change request on one line: its glyph, its title, which marquees while hovered, and the time its list is ordered by. */
+function CompactItem({ item, filter, selected, qualified, hosted, order, now, onSelect, t }: ItemProps): ReactNode {
   const { summary } = item
   const title = useRef<HTMLSpanElement>(null)
   const marquee = useHoverMarquee(title)
   const checks = summaryChecks(summary)
-  const time = formatShortAgo(summary.updatedAt, now, t)
+  const time = formatShortAgo(summaryTime(summary, order), now, t)
   return (
     <li>
       <HoverCard
@@ -314,7 +317,7 @@ function CompactItem({ item, filter, selected, qualified, hosted, now, onSelect,
         copyText={summary.title}
         copyLabel={t('reviewPage.copyTitle')}
         copiedLabel={t('toast.copied')}
-        content={<CompactDetails item={item} filter={filter} qualified={qualified} hosted={hosted} now={now} t={t} />}
+        content={<CompactDetails item={item} filter={filter} qualified={qualified} hosted={hosted} order={order} now={now} t={t} />}
         anchor={(
           <button type="button" className={css.compactItem} aria-current={selected ? 'true' : undefined} data-forge-review-item={summary.url}
             onPointerEnter={marquee.onPointerEnter} onPointerLeave={marquee.onPointerLeave} onClick={() => { onSelect(summary.url) }}>
@@ -330,14 +333,14 @@ function CompactItem({ item, filter, selected, qualified, hosted, now, onSelect,
 
 /**
  * One listed change request: its title on at most two lines, then its small text on at most two. The small text names
- * the repository where the lists span several, the number, and the author, with the update time at the end of that
- * line; the hint follows the author where both fit, and takes the second line where they do not.
+ * the repository where the lists span several, the number, and the author, with the time its list is ordered by at the
+ * end of that line; the hint follows the author where both fit, and takes the second line where they do not.
  */
-function Item({ item, filter, selected, qualified, now, onSelect, t }: ItemProps): ReactNode {
+function Item({ item, filter, selected, qualified, order, now, onSelect, t }: ItemProps): ReactNode {
   const { summary } = item
   const { repository, number } = summary.ref
   const hint = reviewHint(summary, filter)
-  const time = formatShortAgo(summary.updatedAt, now, t)
+  const time = formatShortAgo(summaryTime(summary, order), now, t)
   const checks = summaryChecks(summary)
   return (
     <li>
@@ -523,7 +526,7 @@ export function ReviewList(props: ReviewListProps): ReactNode {
                       {shown.map((item) => {
                         const Row = view === 'compact' ? CompactItem : Item
                         return <Row key={item.summary.url} item={item} filter={section.filter} selected={item.summary.url === selected}
-                          qualified={qualified} hosted={hosted} now={now} onSelect={onSelect} t={t} />
+                          qualified={qualified} hosted={hosted} order={order} now={now} onSelect={onSelect} t={t} />
                       })}
                     </ul>
                   )

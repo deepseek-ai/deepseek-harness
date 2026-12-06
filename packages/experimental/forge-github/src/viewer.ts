@@ -99,15 +99,16 @@ export function searchText(query: Pick<ForgeViewerQuery, 'filter' | 'repository'
   if (repository !== null && (!isSegment(repository.owner) || !isSegment(repository.name))) return undefined
   if (author !== null && !isSegment(author)) return undefined
   const scope = repository === null ? '' : ` repo:${repository.owner}/${repository.name}`
-  // A second author qualifier narrows the list: the Created by me list of another author is empty.
-  const by = author === null ? '' : ` author:${author}`
+  // GitHub joins two author qualifiers with OR, so the Created by me list takes no second one; `readViewerList`
+  // answers that list for another author.
+  const by = author === null || filter === 'authored' ? '' : ` author:${author}`
   return `is:pr ${STATES[state]} archived:false ${QUALIFIERS[filter]}${by}${scope} ${ORDERS[order]}`
 }
 
 /**
  * Read one list through one search request: GitHub answers a search of several lists in one document with a gateway
  * error, so every list is its own request. A search result that is not a pull request, or names a repository this
- * provider cannot address, is left out.
+ * provider cannot address, is left out. The `authored` list of another author than the user is empty.
  * @param read - runs one GraphQL request.
  * @param query - host, list, state, order, repository, author, and a limit the caller already bounded.
  * @param signal - cancellation of the read.
@@ -123,6 +124,11 @@ export async function readViewerList(
   if (!output.ok) return output.failure
   const parsed = listSchema.safeParse(output.body)
   if (!parsed.success) return { code: 'unavailable', message: 'unexpected GitHub response to the pull request search' }
+  const viewer = parsed.data.data.viewer.login
+  // Logins compare without case.
+  if (query.filter === 'authored' && query.author !== null && query.author.toLowerCase() !== viewer.toLowerCase()) {
+    return { viewer, items: [], total: 0 }
+  }
   const items: ChangeRequestSummary[] = []
   for (const node of parsed.data.data.search.nodes) {
     const row = rowSchema.safeParse(node)
@@ -130,7 +136,7 @@ export async function readViewerList(
     const item = summaryOf(query, row.data)
     if (item !== undefined) items.push(item)
   }
-  return { viewer: parsed.data.data.viewer.login, items, total: parsed.data.data.search.issueCount }
+  return { viewer, items, total: parsed.data.data.search.issueCount }
 }
 
 /**

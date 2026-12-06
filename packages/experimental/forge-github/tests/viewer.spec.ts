@@ -77,8 +77,8 @@ describe('GitHub viewer lists', () => {
       .toBe('is:pr is:closed is:unmerged archived:false review-requested:@me sort:created-asc')
     expect(searchText({ ...query, author: 'turtle', repository: { owner: 'octo', name: 'demo' } }))
       .toBe('is:pr is:open archived:false review-requested:@me author:turtle repo:octo/demo sort:updated-desc')
-    // The author of the Created by me list is the user, so another author leaves the search nothing to match.
-    expect(searchText({ ...query, filter: 'authored', author: 'turtle' })).toBe('is:pr is:open archived:false author:@me author:turtle sort:updated-desc')
+    // GitHub joins two author qualifiers with OR, so the Created by me list is searched without a second one.
+    expect(searchText({ ...query, filter: 'authored', author: 'turtle' })).toBe('is:pr is:open archived:false author:@me sort:updated-desc')
     expect(searchText({ ...query, author: 'tur tle' })).toBeUndefined()
   })
 
@@ -155,6 +155,17 @@ describe('GitHub viewer lists', () => {
     await expect(provider(gh.run).listForViewer({ ...query, state: 'merged', order: 'oldest', author: 'turtle' }, signal))
       .resolves.toMatchObject({ total: 122, items: [{ state: 'merged', createdAt: '2026-11-01T08:00:00Z' }] })
     expect(gh.calls[0]).toContain('q=is:pr is:merged archived:false review-requested:@me author:turtle sort:created-asc')
+  })
+
+  it('answers the Created by me list of another author with no pull request, and of the user with the list', async () => {
+    const gh = fakeGh(() => output(listBody([row(5)], 19)))
+    const subject = provider(gh.run)
+    await expect(subject.listForViewer({ ...query, filter: 'authored', author: 'turtle' }, signal))
+      .resolves.toEqual({ viewer: 'LegGasai', items: [], total: 0 })
+    // Logins compare without case.
+    await expect(subject.listForViewer({ ...query, filter: 'authored', author: 'leggasai' }, signal))
+      .resolves.toMatchObject({ viewer: 'LegGasai', total: 19, items: [{ title: 'Change 5' }] })
+    expect(gh.calls.map(call => call.find(arg => arg.startsWith('q=')))).toEqual(Array.from({ length: 2 }, () => 'q=is:pr is:open archived:false author:@me sort:updated-desc'))
   })
 
   it.each([0, -1, 1.5, 51])('rejects a limit of %s outside 1 to maxViewerItems', async (limit) => {
