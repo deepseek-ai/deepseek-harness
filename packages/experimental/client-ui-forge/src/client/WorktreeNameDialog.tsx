@@ -80,7 +80,8 @@ export function WorktreeNameDialog({
   }, [close, prefix, prefixChoice, submit, t])
   const confirmable = !busy && error === null && !blank
   const base = from === null ? null : branchLabel(from)
-  const hint = blank && prefixed ? t('nameDialog.prefixOnly') : base === null ? t('nameDialog.hintHead') : t('nameDialog.hint', { branch: base })
+  let hint = base === null ? t('nameDialog.hintHead') : t('nameDialog.hint', { branch: base })
+  if (blank && prefixed) hint = t('nameDialog.prefixOnly')
   const sendGenerated = useCallback((): void => { send(null) }, [send])
   const sendValue = useCallback((): void => { send(value) }, [send, value])
   const changeValue = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setValue(event.target.value) }, [])
