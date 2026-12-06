@@ -29,7 +29,7 @@ A Session's preset was selectable only before its first turn, and the choice liv
 
 ## Consequences
 
-An imported chat can continue under any preset the roster offers, and the log names the preset of every turn a roster composes. A Session created without a roster and continued in the Web GUI records the preset of that turn; the headless one-shot runner then refuses it, which the [upgrade guide](../../../../docs/upgrade-guide/v0.2.3-alpha.3/unrecorded-session-preset/guide.md) describes. Selecting another preset for a Session with turns replaces its system prompt and tool schemas, so the next request shares no cached prefix with the earlier ones, and tool calls in the earlier history may name tools the new preset does not declare. A pick made before a turn is durable and survives a restart.
+An imported chat can continue under any preset the roster offers, and the log names the preset of every turn a roster composes. A Session created without a roster and continued in the Web GUI records the preset of that turn; the headless one-shot runner then refuses it, which the [upgrade guide](../../../../docs/upgrade-guide/v0.2.3-alpha.4/unrecorded-session-preset/guide.md) describes. Selecting another preset for a Session with turns replaces its system prompt and tool schemas, so the next request shares no cached prefix with the earlier ones, and tool calls in the earlier history may name tools the new preset does not declare. A pick made before a turn is durable and survives a restart.
 
 ## Testing
 

@@ -9,11 +9,11 @@ description: "没有 Agent 预设记录的会话在 Web 或桌面端 profile 中
 
 ## 变更
 
-在 0.2.3-alpha.3 中，日志里没有 Agent 预设记录的会话在 Web 或桌面端 profile 中续聊后仍然没有记录。这类会话来自 SDK、ACP 和 headless profile，以及导入器。Agent 按恢复那一刻的新任务默认预设运行，之后再次恢复时可能换成另一个预设，`dsh --profile headless --session-id <id>` 也一直可以接管该会话。
+在 0.2.3-alpha.4 中，日志里没有 Agent 预设记录的会话在 Web 或桌面端 profile 中续聊后仍然没有记录。这类会话来自 SDK、ACP 和 headless profile，以及导入器。Agent 按恢复那一刻的新任务默认预设运行，之后再次恢复时可能换成另一个预设，`dsh --profile headless --session-id <id>` 也一直可以接管该会话。
 
 下一个版本在这类会话于装配预设的 profile 中开始第一轮之前追加 `agent-preset/selected`，此后会话保持该预设。在这一轮之前，输入框显示预设选择器，`agentPresets/select` 接受该会话，不再返回 `agent-preset/locked`。只打开会话不会记录任何内容。
 
-headless 的一次性运行拒绝记录了预设的会话：`session "<id>" runs under agent preset "<preset>", which the one-shot runner does not compose`。0.2.3-alpha.3 写入的会话日志照常读取，事件类型也不是新增的。
+headless 的一次性运行拒绝记录了预设的会话：`session "<id>" runs under agent preset "<preset>", which the one-shot runner does not compose`。0.2.3-alpha.4 写入的会话日志照常读取，事件类型也不是新增的。
 
 ## 迁移
 

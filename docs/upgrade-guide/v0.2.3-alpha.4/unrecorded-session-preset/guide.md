@@ -9,11 +9,11 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-In 0.2.3-alpha.3, a Session whose log recorded no agent preset stayed unrecorded when it continued in a Web or Desktop profile. Such Sessions come from SDK, ACP, and headless profiles and from importers. The Agent ran under the new-task default of the moment it was resumed, a later resume could run it under another preset, and `dsh --profile headless --session-id <id>` kept adopting the Session.
+In 0.2.3-alpha.4, a Session whose log recorded no agent preset stayed unrecorded when it continued in a Web or Desktop profile. Such Sessions come from SDK, ACP, and headless profiles and from importers. The Agent ran under the new-task default of the moment it was resumed, a later resume could run it under another preset, and `dsh --profile headless --session-id <id>` kept adopting the Session.
 
 The next release appends `agent-preset/selected` to such a Session before its first turn in a profile that composes presets, and the Session keeps that preset from then on. Before that turn, the composer shows a preset picker, and `agentPresets/select` accepts the Session instead of answering `agent-preset/locked`. Opening a Session records nothing.
 
-The headless one-shot runner refuses a Session that records a preset: `session "<id>" runs under agent preset "<preset>", which the one-shot runner does not compose`. Session logs written by 0.2.3-alpha.3 are read unchanged, and the event type is not new.
+The headless one-shot runner refuses a Session that records a preset: `session "<id>" runs under agent preset "<preset>", which the one-shot runner does not compose`. Session logs written by 0.2.3-alpha.4 are read unchanged, and the event type is not new.
 
 ## Migration
 
