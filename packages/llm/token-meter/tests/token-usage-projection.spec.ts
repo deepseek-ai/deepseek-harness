@@ -141,7 +141,11 @@ describe('tokenUsage session projection', () => {
       cacheReadTokens: 7,
       cacheWriteTokens: 2,
     })
-    expect(changes).toHaveLength(1)
+    // The first driven event publishes the unit's initial view once; the chunk/final pair counts once.
+    expect(changes).toEqual([
+      { uncachedInputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      { uncachedInputTokens: 10, outputTokens: 4, cacheReadTokens: 7, cacheWriteTokens: 2 },
+    ])
   })
 
   it('replaces an earlier same-step chunk sample with the final usage', async () => {

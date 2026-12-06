@@ -505,18 +505,21 @@ export interface SessionControlBaseline {
 }
 
 /**
- * Projection changes caused by one committed Session event; the Host emits one
- * update per event that changed at least one client-visible projection view.
+ * Projection changes published for one driven Session event: the Host emits one
+ * update per driven event that publishes at least one client-visible view; a
+ * batch append publishes only at the log's end, carrying the batch's final values.
  */
 export interface SessionProjectionUpdate {
   readonly sessionId: SessionId
-  /** Seq of the committed event that caused every listed change. */
+  /** Seq of the driven event: the log watermark every listed value reflects through. */
   readonly seq: number
   /**
-   * One entry per client-visible key whose view the event changed, in
+   * One entry per client-visible key whose view the event published, in
    * registration order without duplicate keys, with the key's new value as
-   * `val`. A key absent from `changes` is unchanged; unlike a baseline, absence
-   * does not mean an absent capability.
+   * `val`: a key appears when its view changed by `Object.is` since the prior
+   * publication, or when the unit is compared for the first time. A key absent
+   * from `changes` is unchanged; unlike a baseline, absence does not mean an
+   * absent capability.
    */
   readonly changes: readonly { readonly key: string; readonly val: SessionProjectionValue }[]
 }
@@ -596,10 +599,10 @@ export type SessionEventFrame =
   | { readonly type: 'ready' }
   | SessionEventEntry
 
-/** Projection changes caused by one committed event of the observed Session. */
+/** Projection changes published for one driven event of the observed Session. */
 export type SessionProjectionChange = { readonly type: 'projection' } & Omit<SessionProjectionUpdate, 'sessionId'>
 
-/** Subscription readiness without a baseline, followed by one change frame per committed event. */
+/** Subscription readiness without a baseline, followed by one change frame per driven event. */
 export type SessionProjectionFrame =
   | { readonly type: 'ready' }
   | SessionProjectionChange

@@ -178,8 +178,9 @@ interface CachedSnapshotOptions {
 ```ts type-equiv
 /**
  * Change-feed listener: one unit's raw `view` result changed by `Object.is`
- * for one session. `value` is the schema-validated output; `seq` is the
- * unit's watermark at emission (the seq of the event that caused the change).
+ * for one session, or this view pass compared the unit for the first time.
+ * `value` is the schema-validated output; `seq` is the unit's watermark at
+ * emission: the driven event's seq, the log position the value reflects through.
  */
 type ProjectionChangeListener = (
   session: Session,
@@ -191,11 +192,12 @@ type ProjectionChangeListener = (
 
 ```ts type-equiv
 /**
- * Event-level change-feed listener: one committed event changed the raw `view`
- * result of at least one client-visible unit by `Object.is` for one session.
+ * Event-level change-feed listener: one driven event changed the raw `view`
+ * result of at least one client-visible unit by `Object.is`, or compared a
+ * unit for the first time, for one session.
  * `changes` holds one entry per such unit in registration order, each with the
  * unit's `key` and its schema-validated view as `val`; `seq` is the seq of the
- * causing event.
+ * driven event, the log position the values reflect through.
  */
 type ProjectionEventChangeListener = (
   session: Session,
@@ -380,7 +382,7 @@ Source: [`packages/session/session-projection-cache/src/index.ts`](../../package
 
 ### `ctx.sessionProjections` — `SessionProjectionRegistry`
 
-`ctx.sessionProjections`: the projection unit table and its drive. The service subscribes to `session/event` once; every committed event passes every registered unit's `apply` (eager drive). A changed state reference computes the next client view; the change feed is notified only when its raw result changes by `Object.is`. Cells build lazily — a unit registered after events flowed, or a session older than the registry, folds `init` over the in-memory log on first touch (event or read). Consumers declare `sessionProjections` as a required injection, await registration during activation, and retain its ready handle. A transition that throws stops its unit for that Session at the event before the throw: the cell keeps the accepted prefix and folds nothing more, while other units keep driving; a stop met by the drive is warned once. Reads report the stopped unit through the snapshot's `meta`/`error`, handle reads throw the value, and checkpoints keep its row at the stopped seq. Registrants sharing a key share one unit and are counted. The last release removes the unit from live drives, restores, and client snapshots, while checkpoints keep each Session's last cell of it until the key registers again and the new unit refolds the log; retained handles still fold new events on demand using the original unit.
+`ctx.sessionProjections`: the projection unit table and its drive. The service subscribes to `session/event` once and runs two passes: `deriveState` folds every registered unit's state through the event, then `publishView` compares each client-visible unit's state with the reference it last compared and notifies the change feed only when its raw view changes by `Object.is`. Cells build lazily — a unit registered after events flowed, or a session older than the registry, folds `init` over the in-memory log on first touch (event or read). Consumers declare `sessionProjections` as a required injection, await registration during activation, and retain its ready handle. A transition that throws stops its unit for that Session at the event before the throw: the cell keeps the accepted prefix and folds nothing more, while other units keep driving; a stop met by the state pass is warned once. Reads report the stopped unit through the snapshot's `meta`/`error`, handle reads throw the value, and checkpoints keep its row at the stopped seq. Registrants sharing a key share one unit and are counted. The last release removes the unit from live drives, restores, and client snapshots, while checkpoints keep each Session's last cell of it until the key registers again and the new unit refolds the log; retained handles still fold new events on demand using the original unit.
 
 ```ts cordis-catalog
 /**
@@ -405,7 +407,8 @@ register<K extends string, S>( definition: ProjectionDefinition<K, S> & { key: E
 /**
  * Subscribe to the change feed. The registration is an effect on the
  * calling context's fiber.
- * @param listener - called once per client-visible unit whose raw view changed by `Object.is`, per committed event.
+ * @param listener - called once per client-visible unit whose raw view changed by `Object.is` or that this pass
+ *   compares for the first time, per driven event; `seq` is the driven event's seq, the watermark the value reflects through.
  * @returns the exact disposer that unsubscribes.
  */
 onChanged(listener: ProjectionChangeListener): () => void
@@ -417,7 +420,8 @@ onChanged(listener: ProjectionChangeListener): () => void
  * driven and after every {@link onChanged} call for that event. If an
  * {@link onChanged} listener throws during that drive, the listener still
  * receives the changes made before the throw.
- * @param listener - called once per committed event that changed at least one client-visible unit's raw view by `Object.is`.
+ * @param listener - called once per driven event that changed at least one client-visible unit's raw view by
+ *   `Object.is`, or compared one for the first time; `seq` is that event's seq, the watermark the values reflect through.
  * @returns the exact disposer that unsubscribes.
  */
 onEventChanged(listener: ProjectionEventChangeListener): () => void

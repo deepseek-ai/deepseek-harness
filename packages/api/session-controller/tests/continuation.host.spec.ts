@@ -97,8 +97,10 @@ it('publishes a complete-log result independently of the visible page and releas
   ctx.on('session/event', (_session, event) => { history.push(event) })
   const changed = vi.fn<Parameters<typeof ctx.sessionProjections.onChanged>[0]>()
   ctx.sessionProjections.onChanged(changed)
-  session.append('turn/start', { turn: 1 })
-  expect(changed).not.toHaveBeenCalled()
+  const started = session.append('turn/start', { turn: 1 }).seq
+  // The first driven event publishes the initial view once.
+  expect(changed.mock.calls.map(([, key, value, seq]) => [key, value, seq]))
+    .toEqual([['conversationContinuation', null, started]])
   session.append('step/start', { turn: 1, step: 1 })
   session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'task' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
   // A long failed turn exceeds the browser's 500-message page budget.

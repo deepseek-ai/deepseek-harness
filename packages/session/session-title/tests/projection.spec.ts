@@ -63,6 +63,8 @@ describe('title projection unit', () => {
     const secondSeq = appendTitle(session, 'Second title')
     session.append('turn/start', { turn: 1 })
     expect(changes.filter(change => change.key === 'title')).toEqual([
+      // The first driven event (the appended user/message) publishes the initial null view once.
+      { key: 'title', value: null, seq: SessionSeq(firstSeq - 1) },
       { key: 'title', value: 'First title', seq: firstSeq },
       { key: 'title', value: 'Second title', seq: secondSeq },
     ])

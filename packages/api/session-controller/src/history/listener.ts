@@ -127,7 +127,7 @@ export function eventItem(item: EventItem, next?: number): {
   return { events, next }
 }
 
-/** Projection changes of one Session, one change per committed event that changed a projection. */
+/** Projection changes of one Session, one change frame per driven event that publishes a projection view. */
 export class ProjectionListener implements Disposable {
   private readonly buffer: ListenerBuffer<{ session: Session; change: SessionProjectionChange }>
 
@@ -156,7 +156,7 @@ export class ProjectionListener implements Disposable {
   }
 
   /** Consume per-event projection changes.
-   * @returns validated change frames, one per committed event; projection seqs need not be contiguous. */
+   * @returns validated change frames, one per driven event; projection seqs need not be contiguous. */
   async *changes(): AsyncIterable<SessionProjectionChange> {
     try {
       for await (const { change } of this.buffer.items()) {

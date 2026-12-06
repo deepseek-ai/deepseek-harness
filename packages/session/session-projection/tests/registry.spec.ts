@@ -534,8 +534,11 @@ describe('SessionProjectionRegistry drive', () => {
       changedKeys.push(key)
     })
     session.append('turn/start', { turn: 1 })
-    expect(changedKeys).toEqual([])
-    expect(count.stateOf(session)).toBe(1)
+    // A client-visible unit the drive sees for the first time publishes its view; the host-only unit never does.
+    expect(changedKeys).toEqual(['test/marks'])
+    session.append('turn/start', { turn: 2 })
+    expect(changedKeys).toEqual(['test/marks'])
+    expect(count.stateOf(session)).toBe(2)
     expect(ctx.sessionProjections.snapshot(session).values).toEqual({ 'test/marks': { marks: [] } })
   })
 
@@ -1402,6 +1405,46 @@ describe('SessionProjectionRegistry drive', () => {
     expect(seen).toEqual([1, 2])
     expect(apply.mock.calls.map(([, event]) => event)).toEqual([first, second])
     expect(count.stateOf(session)).toBe(2)
+    expect(changed.mock.calls).toEqual([
+      [session, 'test/marks', { marks: ['a'] }, first.seq],
+      [session, 'test/marks', { marks: ['b'] }, second.seq],
+    ])
+  })
+
+  it('publishes a batch append once, at its last event, with the batch\'s final values', async () => {
+    const { ctx, session } = await harness()
+    const apply = vi.fn(marksUnit().apply)
+    await ctx.sessionProjections.register({ ...marksUnit(), apply })
+    const changed = vi.fn()
+    ctx.sessionProjections.onChanged(changed)
+    const events: SessionSeq[] = []
+    ctx.sessionProjections.onEventChanged((_session, _changes, seq) => { events.push(seq) })
+
+    const [first, second] = session.append([
+      ['test/mark', { marks: ['a'] }],
+      ['test/mark', { marks: ['a', 'b'] }],
+    ])
+    // The value is the batch's final state and carries the last member's seq.
+    expect(changed.mock.calls).toEqual([[session, 'test/marks', { marks: ['a', 'b'] }, second?.seq]])
+    expect(events).toEqual([second?.seq])
+    // Both members folded exactly once.
+    expect(apply.mock.calls.map(([, event]) => event.seq)).toEqual([first?.seq, second?.seq])
+    expect(ctx.sessionProjections.snapshot(session)).toMatchObject({ asOfSeq: second?.seq, values: { 'test/marks': { marks: ['a', 'b'] } } })
+  })
+
+  it('publishes a change that a read advanced past before the drive compared it', async () => {
+    const { ctx, session } = await harness()
+    const marks = await ctx.sessionProjections.register(marksUnit())
+    const changed = vi.fn()
+    ctx.sessionProjections.onChanged(changed)
+    // A listener ahead of the registry reads the unit, advancing its cell through the event first.
+    const seen: MarksState[] = []
+    ctx.on('session/event', (target: Session) => { seen.push(marks.stateOf(target)) }, { prepend: true })
+
+    const first = mark(session, ['a'])
+    const second = mark(session, ['b'])
+    expect(seen).toEqual([{ marks: ['a'] }, { marks: ['b'] }])
+    // The read moved the state, not the drive's comparison point: every change still publishes.
     expect(changed.mock.calls).toEqual([
       [session, 'test/marks', { marks: ['a'] }, first.seq],
       [session, 'test/marks', { marks: ['b'] }, second.seq],
