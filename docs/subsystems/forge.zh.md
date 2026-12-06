@@ -60,11 +60,11 @@ interface ForgeProvider {
    */
   readonly viewer?: ForgeViewerCapability
   /**
-   * Read one viewer list, most recently updated first. A query outside {@link ForgeProvider.viewer} resolves to an
-   * `unsupported` failure.
+   * Read the change requests of one viewer list that are in the query's state, in the query's order, of the query's
+   * author when it names one. A query outside {@link ForgeProvider.viewer} resolves to an `unsupported` failure.
    */
   listForViewer?(query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure>
-  /** Count the change requests in every list of {@link ForgeViewerCapability.filters} on one of its hosts. */
+  /** Count the open change requests in every list of {@link ForgeViewerCapability.filters} on one of its hosts. */
   countForViewer?(host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure>
   /** Read the description and labels of a change request. Omission declares that this provider reads no descriptions. */
   readDescription?(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestDescription | ForgeFailure>
@@ -258,8 +258,11 @@ interface ForgeCommitList {
 ```ts type-equiv
 /** Whether a provider can reach one host with the current credentials. */
 interface ForgeReadiness {
-  /** `ready`, `unauthenticated` (sign-in needed), or `unavailable` (tool missing or host unreachable). */
-  readonly state: 'ready' | 'unauthenticated' | 'unavailable'
+  /**
+   * `ready`, `unauthenticated` (sign-in needed), `tool-missing` (the command-line tool the provider runs was not found
+   * on the host machine), or `unavailable` (the host is unreachable or the check failed in another way).
+   */
+  readonly state: 'ready' | 'unauthenticated' | 'tool-missing' | 'unavailable'
   /** Human-readable detail, or null when ready. */
   readonly message: string | null
   /** Shell command the user runs on the host to sign in, while `unauthenticated`; null otherwise or when the provider names none. */
@@ -427,10 +430,11 @@ interface ForgeFailure {
    * `too-large`: the host or the provider refuses an answer over its size limit, so reading again fails
    * the same way; `stale`: the head is no longer the commit the read named, so reading again at the head of
    * a later status can succeed; `rate-limited`: the host refused the read under its rate limit, so reading again
-   * succeeds only after the limit resets; `unsupported`: the provider does not offer the read; `unavailable`: any other
-   * failure.
+   * succeeds only after the limit resets; `unsupported`: the provider does not offer the read; `tool-missing`: the
+   * command-line tool the provider runs was not found on the host machine, so every read fails until it is installed;
+   * `unavailable`: any other failure.
    */
-  readonly code: 'not-found' | 'unauthenticated' | 'too-large' | 'stale' | 'rate-limited' | 'unsupported' | 'unavailable'
+  readonly code: 'not-found' | 'unauthenticated' | 'too-large' | 'stale' | 'rate-limited' | 'unsupported' | 'tool-missing' | 'unavailable'
   /** Human-readable cause. */
   readonly message: string
 }
@@ -920,13 +924,13 @@ interface ForgeViewedRequest {
 
 ## 登录用户的列表与描述
 
-声明了 `viewer` 的提供方在它的每个主机上读取与登录用户有关的三类打开的变更请求：`review-requested`、`authored` 与 `involved`，三者互不重叠。`ctx.forge.viewerSources()` 列出每个提供方的主机、列表与 `maxItems`；`ctx.forge.listForViewer` 按最近更新在前读取一个列表，每项是 `ChangeRequestSummary`，不含快照的检查、评审者与合并状态；`ctx.forge.countForViewer` 读取一个主机上每个列表的总数。两者都不进入状态轮询：调用方自行轮询列表，并对完整展示的变更请求单独 watch。提供方、主机或列表不提供查看者列表时返回 `unsupported`，主机按限流拒绝时返回 `rate-limited`。
+声明了 `viewer` 的提供方在它的每个主机上读取与登录用户有关的三类变更请求：`review-requested`、`authored` 与 `involved`，三者互不重叠。`ctx.forge.viewerSources()` 列出每个提供方的主机、列表与 `maxItems`；`ctx.forge.listForViewer` 读取一个列表里处于一种状态（`open`、`merged`，或不含已合并的 `closed`）的变更请求，按一种顺序（`updated`、`newest` 或 `oldest`），可以只读一位作者的，每项是 `ChangeRequestSummary`，不含快照的检查、评审者与合并状态；`ctx.forge.countForViewer` 读取一个主机上每个列表里打开的变更请求数。要显示多种状态的调用方对每种状态各读一次。两者都不进入状态轮询：调用方自行轮询列表，并对完整展示的变更请求单独 watch。提供方、主机或列表不提供查看者列表时返回 `unsupported`，主机按限流拒绝时返回 `rate-limited`。
 
 `ctx.forge.readDescription` 读取变更请求的 Markdown 描述与标签；`body` 中的原始 HTML 不得按 HTML 渲染。`images` 把浏览器在没有用户托管平台会话时无法加载的图片地址，映射为托管平台签发、无需会话即可加载该图片的地址；这些地址在 `imagesExpireAt` 之后失效，之后读者应重新读取描述。搜索与图片配对由 [GitHub 提供方 README](../../packages/experimental/forge-github/README.zh.md#use-this-package) 说明。
 
 ```ts type-equiv
 /**
- * A list of open change requests that involve the signed-in user: `review-requested` asks the user or one of the user's
+ * A list of change requests that involve the signed-in user: `review-requested` asks the user or one of the user's
  * teams for a review; `authored` names the user as author; `involved` names the user in any other way, as an assignee,
  * a commenter, a reviewer, or a mention, and holds none of the other two lists' change requests.
  */
@@ -954,7 +958,7 @@ interface ForgeViewerSource extends ForgeViewerCapability {
 ```
 
 ```ts type-equiv
-/** One read of a list of open change requests that involve the signed-in user on one host. */
+/** One read of a list of change requests in one state that involve the signed-in user on one host. */
 interface ForgeViewerQuery {
   /** Lowercase host name from the provider's {@link ForgeViewerCapability.hosts}. */
   readonly host: string
@@ -964,6 +968,12 @@ interface ForgeViewerQuery {
   readonly repository: Pick<ForgeRepository, 'owner' | 'name'> | null
   /** Most change requests returned, a positive integer no greater than {@link ForgeViewerCapability.maxItems}. */
   readonly limit: number
+  /** The state of the change requests to list; `closed` leaves out the merged ones. */
+  readonly state: ChangeRequestState
+  /** The order the host cuts the list to `limit` in and returns it in. */
+  readonly order: ForgeViewerOrder
+  /** Login of the one author whose change requests to list, as a list named it, or null for every author. */
+  readonly author: string | null
 }
 ```
 
@@ -982,6 +992,8 @@ interface ChangeRequestViewerReview {
 interface ChangeRequestSummary {
   /** The change request. */
   readonly ref: ChangeRequestRef
+  /** The state the list was read for. */
+  readonly state: ChangeRequestState
   /** Web page of the change request. */
   readonly url: string
   /** Title as the author wrote it. */
@@ -1005,15 +1017,17 @@ interface ChangeRequestSummary {
   readonly viewerRequest: { readonly team: string | null } | null
   /** ISO 8601 time of the host's last update to the change request. */
   readonly updatedAt: string
+  /** ISO 8601 time the change request was created. */
+  readonly createdAt: string
 }
 ```
 
 ```ts type-equiv
-/** One page of a viewer list, most recently updated first. */
+/** One page of a viewer list, in the query's order. */
 interface ForgeViewerList {
   /** Login of the signed-in user the provider read as. */
   readonly viewer: string
-  /** Change requests most recently updated first, at most the query's limit. */
+  /** Change requests in the query's order, at most the query's limit. */
   readonly items: readonly ChangeRequestSummary[]
   /** Number of change requests the host reports in the whole list; more than `items` holds when the list was cut. */
   readonly total: number
@@ -1807,7 +1821,7 @@ interface ForgeLocalChanges {
 
 ### 代码评审页
 
-[代码评审页](../../packages/experimental/client-ui-forge/README.zh.md#use-this-package)按 URL 读取变更请求，而不经过会话绑定。它的 `forgePanel` 方法（`reviewLists`、`reviewCount`、`reviewChangeRequest`、`reviewDescription`、`reviewActivity`、`reviewComment`、`reviewSetAutoMerge`，以及与会话绑定版本对应的各个 `review*` 读取与操作）用 `ForgeService.changeRequestFromUrl` 解析 URL，没有提供方能处理时以 `forgePanel/unrecognized-url` 失败；它们不指向任何会话资源，因此只有可以使用 Host 代码托管凭据的调用方能访问。一个列表中心只在列表流或计数流存在时读取[登录用户的列表](#viewer-lists-and-descriptions)：同一仓库范围的流共用一个读取器，它每隔 `reviewListIntervalMs` 读取每个主机的每个列表，各主机并行、同一主机的列表依次读取；某主机拒绝当前用户或触发限流时，本轮不再读取它的其余列表；读取失败的主机每次间隔更久再读，以 `reviewMaxBackoffMs` 为上限，其他主机保持原来的间隔。计数每隔 `reviewCountIntervalMs` 以同样的方式读取，全部仓库范围的列表读取也会更新它。范围是全部主机的全部仓库，或一个 `ForgeReviewRepository`；后者带有主机，只在该主机上读取。`reviewLists` 流式返回 `ForgeReviewFrame`，含每个主机的列表、最近一次成功读取的条目、最近一次读取的失败，以及主机拒绝当前用户时其提供方的 `readiness` 给出的登录命令；`reviewCount` 流式返回 `ForgeReviewCountFrame`；`reviewChangeRequest` 为显示中的变更请求流式返回 `ForgeReviewChangeRequest`，该变更请求在其流存在期间经 `ForgeService.watch` 轮询。
+[代码评审页](../../packages/experimental/client-ui-forge/README.zh.md#use-this-package)按 URL 读取变更请求，而不经过会话绑定。它的 `forgePanel` 方法（`reviewLists`、`reviewCount`、`reviewChangeRequest`、`reviewDescription`、`reviewActivity`、`reviewComment`、`reviewSetAutoMerge`，以及与会话绑定版本对应的各个 `review*` 读取与操作）用 `ForgeService.changeRequestFromUrl` 解析 URL，没有提供方能处理时以 `forgePanel/unrecognized-url` 失败；它们不指向任何会话资源，因此只有可以使用 Host 代码托管凭据的调用方能访问。一个列表中心只在列表流或计数流存在时读取[登录用户的列表](#viewer-lists-and-descriptions)：同一个 `ForgeReviewQuery`（仓库范围、状态、顺序和作者）的流共用一个读取器，它每隔 `reviewListIntervalMs` 读取每个主机的每个列表，各主机并行、同一主机的列表依次读取、同一列表的各状态依次读取；某主机拒绝当前用户或触发限流时，本轮不再读取它的其余列表；读取失败的主机每次间隔更久再读，以 `reviewMaxBackoffMs` 为上限，其他主机保持原来的间隔。计数每隔 `reviewCountIntervalMs` 以同样的方式读取，全部仓库、全部作者的打开列表读取也会更新它。范围是全部主机的全部仓库，或一个 `ForgeReviewRepository`；后者带有主机，只在该主机上读取。`reviewLists` 流式返回 `ForgeReviewFrame`，含每个主机的列表、最近一次成功读取时各状态依次相接的条目、最近一次读取的失败，以及主机拒绝当前用户时其提供方的 `readiness` 给出的登录命令；`reviewCount` 流式返回 `ForgeReviewCountFrame`；`reviewChangeRequest` 为显示中的变更请求流式返回 `ForgeReviewChangeRequest`，该变更请求在其流存在期间经 `ForgeService.watch` 轮询。
 
 对话标签在 `connectWorkspace` 解析出的空白会话中开始，并用 `reviewStage` 记录该变更请求；Host 只在内存中保存这个选择，等该会话的下一条消息进入收件箱时再绑定，因此未使用的空白会话保持未绑定。
 
@@ -2188,9 +2202,9 @@ async mergeBase(ref: ChangeRequestRef, base: string, head: string, signal: Abort
 viewerSources(): ForgeViewerSource[]
 
 /**
- * Read one list of open change requests that involve the signed-in user.
+ * Read the change requests of one list, in one state, that involve the signed-in user.
  * @param forge - forge family of a registered provider.
- * @param query - host, list, repository, and limit of the read.
+ * @param query - host, list, state, order, repository, author, and limit of the read.
  * @param signal - cancellation of the read.
  * @returns the list, or why the host did not provide it; `unsupported` when the provider does not offer the host or list.
  * @throws when no provider serves `forge`, or with `signal.reason` when it aborts.
@@ -2354,22 +2368,25 @@ Serves the forge panel. Following a Session inspects the checkout of its current
 @Remote({ mode: 'stream' }) async *changeRequestStates(signal: AbortSignal): AsyncIterable<ForgeChangeRequestStatesFrame>
 
 /**
- * Stream the review page's lists of the signed-in user's open change requests on every host a provider lists them on:
- * the lists read so far first, then a frame after each read settles. Readers of one repository scope share one
- * reader, which reads each host every `reviewListIntervalMs` while some stream lasts and reads a host whose read failed
- * again later each time, up to `reviewMaxBackoffMs`, without delaying the other hosts; nothing is read while no stream
- * lasts. The stream ends when `signal` aborts or the Remote stops.
- * @param repository - one repository to list in, read on its host only, or null for every repository the user can
- * read on every host.
+ * Stream the review page's lists of the signed-in user's change requests on every host a provider lists them on:
+ * the lists read so far first, then a frame after each read settles. Streams of the same repository, states, order,
+ * and author share one reader, which reads each host every `reviewListIntervalMs` while some stream lasts, one state
+ * after the other, and reads a host whose read failed again later each time, up to `reviewMaxBackoffMs`, without
+ * delaying the other hosts; nothing is read while no stream lasts. The stream ends when `signal` aborts or the
+ * Remote stops.
+ * @param query - the repository to list in, or every repository the user can read on every host; the states, whose
+ * change requests each list holds up to `reviewPageSize` of; the order each host cuts a state to that size in; and
+ * the one author to list, or every author.
  * @param signal - ends the stream.
  * @returns frames, each complete.
  */
-@Remote({ mode: 'stream' }) async *reviewLists( repository: ForgeReviewRepository | null, signal: AbortSignal, ): AsyncIterable<ForgeReviewFrame>
+@Remote({ mode: 'stream' }) async *reviewLists(query: ForgeReviewQuery, signal: AbortSignal): AsyncIterable<ForgeReviewFrame>
 
 /**
  * Stream the number of open change requests that ask the signed-in user for a review, summed over the hosts read:
  * the latest count first, then each change. It is read every `reviewCountIntervalMs` while some stream lasts, and a
- * list stream of every repository updates it as well. The stream ends when `signal` aborts or the Remote stops.
+ * list stream of the open change requests of every author in every repository updates it as well. The stream ends
+ * when `signal` aborts or the Remote stops.
  * @param signal - ends the stream.
  * @returns frames, each complete.
  */
