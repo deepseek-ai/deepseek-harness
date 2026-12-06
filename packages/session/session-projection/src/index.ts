@@ -262,6 +262,7 @@ interface UnitCell {
   state: unknown
   /** Seq of the last event `apply` accepted (regardless of change). */
   observedSeq: SessionSeqCursor
+  previousState?: unknown
   /** `[previousView, currentView]`; undefined slots mean no cached comparison. */
   readonly views: [unknown, unknown]
   /** Set when `apply` threw on the event after `observedSeq`; the cell then folds nothing more. */
@@ -360,8 +361,8 @@ export class SessionProjectionRegistry extends Service {
       }
     })
     ctx.on('session/event', (session: Session, event: SessionEvent) => {
-      const results = this.deriveState(session, event)
-      this.publishView(session, event, results)
+      this.deriveState(session, event)
+      this.publishView(session, event)
     })
   }
 
@@ -1035,11 +1036,7 @@ export class SessionProjectionRegistry extends Service {
    * A unit whose transition throws stops at the event before, is warned once,
    * publishes nothing for this or any later event, and does not fail the drive.
    */
-  private deriveState(
-    session: Session,
-    event: SessionEvent,
-  ): { registration: Registration; cell: UnitCell; state: unknown }[] {
-    const results: { registration: Registration; cell: UnitCell; state: unknown }[] = []
+  private deriveState(session: Session, event: SessionEvent): void {
     const view = session.readonlyView()
     for (const registration of this.registrations.values()) {
       if (registration.refs === 0) continue
@@ -1074,12 +1071,9 @@ export class SessionProjectionRegistry extends Service {
         this.ctx.logger.warn(`session "${session.id}" projection ${JSON.stringify(registration.def.key)} stopped at seq ${String(cell.observedSeq)}: ${String(error)}`)
         continue
       }
-      const changed = !Object.is(next, previousState)
       cell.state = next
       cell.observedSeq = event.seq
-      if (changed) results.push({ registration, cell, state: next })
     }
-    return results
   }
 
   /**
@@ -1088,17 +1082,22 @@ export class SessionProjectionRegistry extends Service {
    * When a per-key listener throws, event listeners still receive
    * the changes collected before the throw, and the error then propagates.
    */
-  private publishView(
-    session: Session,
-    event: SessionEvent,
-    results: readonly { readonly registration: Registration; readonly cell: UnitCell; readonly state: unknown }[],
-  ): void {
+  private publishView(session: Session, event: SessionEvent): void {
     const observed = this.listeners.size > 0 || this.eventListeners.size > 0
     const changes: { key: Extract<keyof SessionProjectionMap, string>; val: unknown }[] = []
+    const view = session.readonlyView()
     try {
-      for (const { registration, cell, state } of results) {
+      for (const registration of this.registrations.values()) {
+        if (registration.refs === 0) continue
+        const cell = registration.cells.get(view)
+        /* v8 ignore next -- deriveState installs a cell for every live registration on the same event. */
+        if (cell === undefined) continue
+        if (cell.failure !== undefined) continue
+        const state = cell.state
+        const changed = !Object.hasOwn(cell, 'previousState') || !Object.is(state, cell.previousState)
+        cell.previousState = state
         const wire = registration.def.wire
-        if (wire === undefined) continue
+        if (!changed || wire === undefined) continue
         const views = cell.views
         views[0] = views[1]
         if (observed) {
