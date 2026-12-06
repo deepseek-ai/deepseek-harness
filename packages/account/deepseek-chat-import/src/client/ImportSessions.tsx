@@ -6,7 +6,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEven
 import clsx from 'clsx'
 import {
   Button, fileSizeText, FileTypeIcon, IconCheckCircleFillRegular, IconChevronDownOutlineRegular, IconFolderCloseRegular,
-  IconUploadOutlineMedium, IconUserOutlineMedium, IconUserOutlineRegular, IconWarningOutlineRegular, Modal, SegmentedTabs,
+  IconUploadOutlineMedium, IconUserOutlineRegular, IconWarningOutlineRegular, Modal, SegmentedTabs,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
@@ -193,15 +193,22 @@ function ImportDialog({
   const [chosenSource, setChosenSource] = useState<ImportSource>('account')
   const source: ImportSource = account.offered ? chosenSource : 'file'
   const [profile, setProfile] = useState<DeepseekChatImportAccount | null>(null)
+  const [profileLoading, setProfileLoading] = useState(false)
   const accountShown = source === 'account' && account.signedIn
   useEffect(() => {
     if (!accountShown) return undefined
     let current = true
-    void loadAccount().then((loaded) => { if (current) setProfile(loaded) })
+    setProfileLoading(true)
+    void loadAccount().then((loaded) => {
+      if (!current) return
+      setProfile(loaded)
+      setProfileLoading(false)
+    })
     return () => {
       current = false
       // Another sign-in may follow; its card must not open with this account's identity.
       setProfile(null)
+      setProfileLoading(false)
     }
   }, [accountShown, loadAccount])
   const fileInput = useRef<HTMLInputElement>(null)
@@ -360,10 +367,9 @@ function ImportDialog({
         )}
         <div className={css.sourceBlock} {...panel}>
           {source === 'account' && (account.signedIn
-            ? <AccountCard name={accountName} contact={accountContact} avatarUrl={accountAvatarUrl} />
+            ? <AccountCard name={accountName} contact={accountContact} avatarUrl={accountAvatarUrl} loading={profileLoading} />
             : (
               <div className={clsx(css.source, css.stack, css.signedOut)}>
-                <IconUserOutlineMedium size={20} className={css.stackIcon} />
                 {account.canSignIn && <Button className={css.signIn} variant="outline" size="sm" onClick={signIn}>{t('dialog.signIn')}</Button>}
                 <span className={css.stackHint}>{t('dialog.accountSignedOut')}</span>
               </div>
@@ -378,7 +384,7 @@ function ImportDialog({
                 onClick={pickFile}
                 {...dropTarget}
               >
-                <IconUploadOutlineMedium size={20} className={css.stackIcon} />
+                <IconUploadOutlineMedium size={16} className={css.stackIcon} />
                 <span className={css.stackTitle}>{dropTitle}</span>
                 <span className={css.stackHint} id={`${ids}-hint`}>{t('dialog.dropHint')}</span>
               </button>
@@ -440,7 +446,6 @@ function ImportDialog({
           <span className={css.noteLines}>
             <span>{t('dialog.oneTimeNote')}</span>
             {maxSessions !== null && <span>{t('dialog.limitNote', { count: String(maxSessions) })}</span>}
-            <span>{t('dialog.repeatNote')}</span>
           </span>
         </p>
       </div>
@@ -477,21 +482,42 @@ function ChosenFile({ file, invalid = false, dragging = false, dropTarget, child
 
 /**
  * The signed-in account, stacked like the empty drop zone: the portrait where the upload glyph is, then the name and
- * the masked contact. The contact line keeps its height before the profile arrives, so the card does not shift.
+ * the masked contact. Before the profile arrives both text lines are skeleton bars of the same height, so the card
+ * neither shows a placeholder name nor shifts when the real values land.
  */
-function AccountCard({ name, contact, avatarUrl }: { name: string; contact: string | null; avatarUrl: string | null }) {
+function AccountCard({ name, contact, avatarUrl, loading = false }: {
+  name: string
+  contact: string | null
+  avatarUrl: string | null
+  loading?: boolean
+}) {
   return (
-    <div className={clsx(css.source, css.stack)}>
-      <AccountPortrait avatarUrl={avatarUrl} />
-      <span className={css.fileName} title={name}>{name}</span>
-      <span className={css.fileSize}>{contact ?? '\u00a0'}</span>
+    <div className={clsx(css.source, css.stack)} aria-busy={loading || undefined}>
+      <AccountPortrait avatarUrl={avatarUrl} loading={loading} />
+      {loading
+        ? (
+          <>
+            <span className={clsx(css.skeletonBar, css.skeletonName)} aria-hidden="true" />
+            <span className={clsx(css.skeletonBar, css.skeletonContact)} aria-hidden="true" />
+          </>
+        )
+        : (
+          <>
+            <span className={css.fileName} title={name}>{name}</span>
+            <span className={css.fileSize}>{contact ?? '\u00a0'}</span>
+          </>
+        )}
     </div>
   )
 }
 
-/** The account's picture; an account without one, or a picture that does not load, shows the placeholder glyph. */
-function AccountPortrait({ avatarUrl }: { avatarUrl: string | null }) {
+/**
+ * The account's picture; while the profile loads the circle is bare. Without one, or with a picture that does not
+ * load, it shows the placeholder glyph.
+ */
+function AccountPortrait({ avatarUrl, loading }: { avatarUrl: string | null; loading: boolean }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
+  if (loading) return <span className={css.portrait} aria-hidden="true" />
   return (
     <span className={css.portrait}>
       {avatarUrl !== null && avatarUrl !== failedUrl

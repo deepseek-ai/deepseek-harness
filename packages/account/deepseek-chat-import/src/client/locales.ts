@@ -6,7 +6,7 @@ export const NS = 'deepseekChatImport'
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
   'settings.title': '导入 DeepSeek 会话',
-  'settings.description': '从 DeepSeek 账号或官网导出的 ZIP 文件导入聊天记录，在 DSH 中继续对话',
+  'settings.description': '从 DeepSeek 账号或官网导出的 ZIP 文件导入聊天记录，在 DeepSeek Harness 中继续对话',
   'settings.action': '导入',
   'dialog.title': '导入 DeepSeek 会话',
   'dialog.drop': '将 ZIP 文件拖到此处，或点击选择',
@@ -23,8 +23,7 @@ export const zh = {
   'dialog.workspace': '导入到',
   'dialog.chooseWorkspace': '选择工作区',
   'dialog.oneTimeNote': '导入是一次性的，之后在 DeepSeek 官网的对话不会自动同步。',
-  'dialog.limitNote': '每次导入最近更新的对话，最多 {count} 个。',
-  'dialog.repeatNote': '再次导入会产生重复的会话。',
+  'dialog.limitNote': '每次导入最近更新的对话，最多 {count} 个。再次导入可能产生重复的会话。',
   'dialog.cancel': '取消',
   'dialog.close': '关闭',
   'dialog.import': '导入',
@@ -70,7 +69,7 @@ export type DeepseekChatImportKey = keyof typeof zh
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
   'settings.title': 'Import DeepSeek chats',
-  'settings.description': 'Import your chats from your DeepSeek account or from a ZIP export of the DeepSeek website, and continue them in DSH.',
+  'settings.description': 'Import your chats from your DeepSeek account or from a ZIP export of the DeepSeek website, and continue them in DeepSeek Harness.',
   'settings.action': 'Import',
   'dialog.title': 'Import DeepSeek chats',
   'dialog.drop': 'Drop a ZIP file here, or click to choose',
@@ -87,8 +86,7 @@ export const en = {
   'dialog.workspace': 'Import into',
   'dialog.chooseWorkspace': 'Choose workspace',
   'dialog.oneTimeNote': 'The import runs once. Later chats on the DeepSeek website are not synced automatically.',
-  'dialog.limitNote': 'Each import takes the most recently updated conversations, up to a limit of {count}.',
-  'dialog.repeatNote': 'Importing again creates duplicate sessions.',
+  'dialog.limitNote': 'Each import takes the most recently updated conversations, up to a limit of {count}. Importing again can create duplicate sessions.',
   'dialog.cancel': 'Cancel',
   'dialog.close': 'Close',
   'dialog.import': 'Import',
@@ -131,7 +129,7 @@ export const en = {
 /** Japanese dictionary, checked complete against the zh key set. */
 export const ja = {
   'settings.title': 'DeepSeek のチャットをインポート',
-  'settings.description': 'DeepSeek アカウント、または DeepSeek の Web サイトからエクスポートした ZIP ファイルからチャット履歴をインポートし、DSH で続けられます。',
+  'settings.description': 'DeepSeek アカウント、または DeepSeek の Web サイトからエクスポートした ZIP ファイルからチャット履歴をインポートし、DeepSeek Harness で続けられます。',
   'settings.action': 'インポート',
   'dialog.title': 'DeepSeek のチャットをインポート',
   'dialog.drop': 'ZIP ファイルをここにドロップするか、クリックして選択',
@@ -148,8 +146,7 @@ export const ja = {
   'dialog.workspace': 'インポート先',
   'dialog.chooseWorkspace': 'ワークスペースを選択',
   'dialog.oneTimeNote': 'インポートは 1 回限りです。その後の DeepSeek Web サイトでのチャットは自動的に同期されません。',
-  'dialog.limitNote': 'インポートするのは最近更新された会話で、上限は {count} 件です。',
-  'dialog.repeatNote': '再度インポートするとセッションが重複します。',
+  'dialog.limitNote': 'インポートするのは最近更新された会話で、上限は {count} 件です。再度インポートするとセッションが重複する可能性があります。',
   'dialog.cancel': 'キャンセル',
   'dialog.close': '閉じる',
   'dialog.import': 'インポート',
@@ -192,7 +189,7 @@ export const ja = {
 /** Spanish dictionary, checked complete against the zh key set. */
 export const es = {
   'settings.title': 'Importar chats de DeepSeek',
-  'settings.description': 'Importa tus chats desde tu cuenta de DeepSeek o desde un ZIP exportado del sitio web de DeepSeek y continúalos en DSH.',
+  'settings.description': 'Importa tus chats desde tu cuenta de DeepSeek o desde un ZIP exportado del sitio web de DeepSeek y continúalos en DeepSeek Harness.',
   'settings.action': 'Importar',
   'dialog.title': 'Importar chats de DeepSeek',
   'dialog.drop': 'Suelta aquí un archivo ZIP o haz clic para elegirlo',
@@ -209,8 +206,7 @@ export const es = {
   'dialog.workspace': 'Importar a',
   'dialog.chooseWorkspace': 'Elegir espacio de trabajo',
   'dialog.oneTimeNote': 'La importación se realiza una sola vez. Los chats posteriores en el sitio web de DeepSeek no se sincronizan automáticamente.',
-  'dialog.limitNote': 'Cada importación trae las conversaciones actualizadas más recientemente, con un límite de {count}.',
-  'dialog.repeatNote': 'Volver a importar crea sesiones duplicadas.',
+  'dialog.limitNote': 'Cada importación trae las conversaciones actualizadas más recientemente, con un límite de {count}. Volver a importar puede crear sesiones duplicadas.',
   'dialog.cancel': 'Cancelar',
   'dialog.close': 'Cerrar',
   'dialog.import': 'Importar',
@@ -253,7 +249,7 @@ export const es = {
 /** French dictionary, checked complete against the zh key set. */
 export const fr = {
   'settings.title': 'Importer des discussions DeepSeek',
-  'settings.description': 'Importez vos discussions depuis votre compte DeepSeek ou depuis un ZIP exporté du site DeepSeek, puis poursuivez-les dans DSH.',
+  'settings.description': 'Importez vos discussions depuis votre compte DeepSeek ou depuis un ZIP exporté du site DeepSeek, puis poursuivez-les dans DeepSeek Harness.',
   'settings.action': 'Importer',
   'dialog.title': 'Importer des discussions DeepSeek',
   'dialog.drop': 'Déposez un fichier ZIP ici ou cliquez pour le choisir',
@@ -270,8 +266,7 @@ export const fr = {
   'dialog.workspace': 'Importer dans',
   'dialog.chooseWorkspace': 'Choisir un espace de travail',
   'dialog.oneTimeNote': 'L’importation est ponctuelle. Les discussions ultérieures sur le site DeepSeek ne sont pas synchronisées automatiquement.',
-  'dialog.limitNote': 'Chaque importation reprend les conversations mises à jour le plus récemment, dans la limite de {count}.',
-  'dialog.repeatNote': 'Importer à nouveau crée des sessions en double.',
+  'dialog.limitNote': 'Chaque importation reprend les conversations mises à jour le plus récemment, dans la limite de {count}. Importer à nouveau peut créer des sessions en double.',
   'dialog.cancel': 'Annuler',
   'dialog.close': 'Fermer',
   'dialog.import': 'Importer',
@@ -314,7 +309,7 @@ export const fr = {
 /** German dictionary, checked complete against the zh key set. */
 export const de = {
   'settings.title': 'DeepSeek-Chats importieren',
-  'settings.description': 'Importiere deine Chats aus deinem DeepSeek-Konto oder aus einem ZIP-Export der DeepSeek-Website und setze sie in DSH fort.',
+  'settings.description': 'Importiere deine Chats aus deinem DeepSeek-Konto oder aus einem ZIP-Export der DeepSeek-Website und setze sie in DeepSeek Harness fort.',
   'settings.action': 'Importieren',
   'dialog.title': 'DeepSeek-Chats importieren',
   'dialog.drop': 'ZIP-Datei hier ablegen oder klicken, um sie auszuwählen',
@@ -331,8 +326,7 @@ export const de = {
   'dialog.workspace': 'Importieren in',
   'dialog.chooseWorkspace': 'Arbeitsbereich auswählen',
   'dialog.oneTimeNote': 'Der Import erfolgt einmalig. Spätere Chats auf der DeepSeek-Website werden nicht automatisch synchronisiert.',
-  'dialog.limitNote': 'Jeder Import übernimmt die zuletzt aktualisierten Unterhaltungen, höchstens {count}.',
-  'dialog.repeatNote': 'Ein erneuter Import erzeugt doppelte Sitzungen.',
+  'dialog.limitNote': 'Jeder Import übernimmt die zuletzt aktualisierten Unterhaltungen, höchstens {count}. Ein erneuter Import kann doppelte Sitzungen erzeugen.',
   'dialog.cancel': 'Abbrechen',
   'dialog.close': 'Schließen',
   'dialog.import': 'Importieren',
@@ -375,7 +369,7 @@ export const de = {
 /** Russian dictionary, checked complete against the zh key set. */
 export const ru = {
   'settings.title': 'Импортировать чаты DeepSeek',
-  'settings.description': 'Импортируйте чаты из аккаунта DeepSeek или из ZIP-экспорта с сайта DeepSeek и продолжайте их в DSH.',
+  'settings.description': 'Импортируйте чаты из аккаунта DeepSeek или из ZIP-экспорта с сайта DeepSeek и продолжайте их в DeepSeek Harness.',
   'settings.action': 'Импортировать',
   'dialog.title': 'Импорт чатов DeepSeek',
   'dialog.drop': 'Перетащите ZIP-файл сюда или нажмите, чтобы выбрать',
@@ -392,8 +386,7 @@ export const ru = {
   'dialog.workspace': 'Импортировать в',
   'dialog.chooseWorkspace': 'Выбрать рабочее пространство',
   'dialog.oneTimeNote': 'Импорт выполняется один раз. Последующие чаты на сайте DeepSeek не синхронизируются автоматически.',
-  'dialog.limitNote': 'Каждый импорт переносит недавно обновлённые беседы, но не более {count}.',
-  'dialog.repeatNote': 'Повторный импорт создаёт дубликаты сеансов.',
+  'dialog.limitNote': 'Каждый импорт переносит недавно обновлённые беседы, но не более {count}. Повторный импорт может создать дубликаты сеансов.',
   'dialog.cancel': 'Отмена',
   'dialog.close': 'Закрыть',
   'dialog.import': 'Импортировать',
@@ -436,7 +429,7 @@ export const ru = {
 /** Portuguese dictionary, checked complete against the zh key set. */
 export const pt = {
   'settings.title': 'Importar conversas do DeepSeek',
-  'settings.description': 'Importe suas conversas da sua conta DeepSeek ou de um ZIP exportado do site do DeepSeek e continue-as no DSH.',
+  'settings.description': 'Importe suas conversas da sua conta DeepSeek ou de um ZIP exportado do site do DeepSeek e continue-as no DeepSeek Harness.',
   'settings.action': 'Importar',
   'dialog.title': 'Importar conversas do DeepSeek',
   'dialog.drop': 'Solte um arquivo ZIP aqui ou clique para escolher',
@@ -453,8 +446,7 @@ export const pt = {
   'dialog.workspace': 'Importar para',
   'dialog.chooseWorkspace': 'Escolher espaço de trabalho',
   'dialog.oneTimeNote': 'A importação é feita uma única vez. Conversas posteriores no site do DeepSeek não são sincronizadas automaticamente.',
-  'dialog.limitNote': 'Cada importação traz as conversas atualizadas mais recentemente, até o limite de {count}.',
-  'dialog.repeatNote': 'Importar de novo cria sessões duplicadas.',
+  'dialog.limitNote': 'Cada importação traz as conversas atualizadas mais recentemente, até o limite de {count}. Importar de novo pode criar sessões duplicadas.',
   'dialog.cancel': 'Cancelar',
   'dialog.close': 'Fechar',
   'dialog.import': 'Importar',
