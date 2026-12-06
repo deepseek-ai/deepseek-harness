@@ -12,8 +12,8 @@ description: "投影变更通知对每个被驱动事件发布一帧、以其值
 `ctx.sessionProjections` 现在对每个事件分两遍驱动：state 遍折叠每个单元；view 遍把每个客户端可见单元的 state 与它上次比较过的引用比较并推导视图。由此有三点可观察结果：
 
 - 在注册表驱动前推进了单元状态的读取（排在前面的 `session/event` 监听器调用 `stateOf`/`snapshot`/`checkpoint`）不再吞掉该事件的帧。监听器可能收到旧版本会丢弃的帧。
-- `onChanged` 与 `onEventChanged` 的 `seq` 是值反映到的 watermark。`session.append([...])` 只驱动日志末尾的成员：监听器对整批收到一次调用，携带最后一个成员的 seq 与整批的最终值，而不再是每个成员一次调用。
-- view 遍尚未比较过的客户端可见单元会在下一次被驱动的事件发布一次当前视图（它的首个观测值），即使该事件未改变其 state。Session 创建时就存在的单元仍然只发布相对其初始状态的变化。
+- `onChanged` 与 `onEventChanged` 的 `seq` 是值反映到的 watermark。`session.append([...])` 只发布日志末尾成员的那一帧：监听器对整批收到一次调用，携带最后一个成员的 seq 与整批的最终值，而不再是每个成员一次调用。
+- view 遍尚未比较过的客户端可见单元会在下一次被驱动的事件发布一次当前视图（它的首个观测值），即使该事件未改变其 state。
 
 host-only 单元仍不发布；快照、检查点、停止以及 restore/hydrate 读取不变。受影响方：变更通知监听器、`observeProjections` 订阅方、`SessionControl` `projection` 帧的消费方，以及统计帧数的测试。
 
