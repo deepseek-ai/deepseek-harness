@@ -1453,9 +1453,13 @@ describe('creation and resume cancellation edges', () => {
       const ctx = await mountPersistentHarness(root, new MockAdapter([]))
       const controller = new AbortController()
       const originalOpen = ctx.sessionPersistence.open.bind(ctx.sessionPersistence)
+      let handleClose: ReturnType<typeof vi.fn> | undefined
       ctx.sessionPersistence.open = async (id, access, options) => {
         const handle = await originalOpen(id, access, options)
         const realAppend = handle.append.bind(handle)
+        const realClose = handle.close.bind(handle)
+        handleClose = vi.fn(realClose)
+        Object.defineProperty(handle, 'close', { value: handleClose })
         Object.defineProperty(handle, 'append', {
           value: (events: readonly SessionEvent[]) => {
             controller.abort(reason)
@@ -1470,6 +1474,8 @@ describe('creation and resume cancellation edges', () => {
         signal: controller.signal,
       }).then(() => undefined, (error: unknown) => error)
       expect(ctx.agents.get(sessionId)).toBeUndefined()
+      // The abandoned open still settles with data on the live context; the loop releases its handle.
+      await expect.poll(() => handleClose?.mock.calls.length).toBe(1)
       await ctx.fiber.dispose()
       return rejection
     }

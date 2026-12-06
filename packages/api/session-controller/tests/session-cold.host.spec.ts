@@ -161,10 +161,11 @@ describe('sessions.list cold merge', () => {
       inspect,
     })
     ctx.provide('sessionProjectionCache', {
-      cachedSnapshot: () => undefined,
-      cachedPredecessorTitle: (meta: SessionHeader) => meta.id === sid('legacy-title')
-        ? { asOfSeq: 2, values: { title: 'Cached predecessor title' } }
-        : undefined,
+      // The current-format read misses; only the predecessor read (`checkSchemaVersion: false`, title only) serves.
+      cachedSnapshot: (meta: SessionHeader, keys: readonly string[] | undefined, options?: { checkSchemaVersion?: boolean }) =>
+        options?.checkSchemaVersion === false && meta.id === sid('legacy-title') && keys?.length === 1 && keys[0] === 'title'
+          ? { asOfSeq: 2, values: { title: 'Cached predecessor title' } }
+          : undefined,
     } as never)
     const remote = await createSessionTestRemote(ctx, {
       defaultModelSelection: () => ({ provider: 'p', model: 'm' }),
@@ -226,7 +227,6 @@ describe('sessions.list cold merge', () => {
         }
         return undefined
       },
-      cachedPredecessorTitle: () => undefined,
     } as never)
     const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
 

@@ -1196,6 +1196,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ProjectionEventChangeListener: 'session-projection.md',
   ProjectionSnapshot: 'session-projection.md',
   ProjectionCheckpoint: 'session-projection.md',
+  CachedSnapshotOptions: 'session-projection.md',
   DirectoryPickerCapability: 'workspace.md',
   DirectoryListing: 'workspace.md',
   TypertContribution: 'typert.md',

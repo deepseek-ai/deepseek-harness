@@ -21,8 +21,8 @@
   en: a15c7c13f167e5ac
   zh: a15c7c13f167e5ac
 /agent-note-projection-cache-read-only-face-matches-the-lifecycle-identity-the-client-store-separates-cached-and-sequenced-rows/decision/two-read-faces-the-cut-is-compared-only-on-the-fold-face:
-  en: 30bb0f92e2ba046b
-  zh: 25ae7e78a5887643
+  en: fd48212ae89090e0
+  zh: 83cf05e094282315
 /agent-note-projection-cache-read-only-face-matches-the-lifecycle-identity-the-client-store-separates-cached-and-sequenced-rows/decision/why-the-read-only-face-may-skip-the-cut:
   en: 1138b58239be186b
   zh: cf5fc5f1d3f21bd3
@@ -45,5 +45,5 @@
   en: 525ea6842ad2e19a
   zh: 595da1db20255617
 /agent-note-projection-cache-read-only-face-matches-the-lifecycle-identity-the-client-store-separates-cached-and-sequenced-rows/testing:
-  en: 8faa78adc442992c
-  zh: 29cb78232985fd47
+  en: f89d62f17c8c6b90
+  zh: 0b1ab1801b52ba92

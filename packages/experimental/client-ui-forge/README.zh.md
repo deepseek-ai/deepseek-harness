@@ -86,7 +86,7 @@ Session 在所创建的 worktree 中工作时，`localDiff` 以它的 `baseCommi
 
 `hostReadiness(forge, host)` 不指定 Session。它在 `readinessTimeoutMs` 内询问该 forge 家族的提供方能否用 Host 的凭据访问该主机；没有提供方服务该家族、探测失败或超时时，返回 `unavailable` 及原因；调用被取消时拒绝。提供方行的主机页面对每个已保存的主机读取一次。
 
-`changeRequestStates` 为会话列表推送调用方可读的、已列出的 Session 所绑定的每个变更请求的最近编号、标题、状态、草稿标记、检查汇总、评审结论与可合并性：先是一个 `baseline` 帧，之后是 `changed` 帧。所有流共用一次运行。初始化之前和帧之间均响应取消；最后一条流结束及插件卸载会等待初始化与已接受的写入完成，再关闭本次运行的存储域。后续运行会等待该域关闭后重新打开，并读取已存状态。列举期间收到的绑定更新优先于初始快照。它经 `sessionQuery` 列出 Session 而不加载它们，已加载 Session 的可见绑定取自 `ctx.forgeSession`，其他 Session 的取自缓存的 `forgeChangeRequests` 摘要；它跟随已加载 Session 的绑定变化，并经 `ctx.forge.watchBrief` 监听每个已绑定变更请求的简报，同时告知自己持有的状态：已合并的不再读取，本进程此前的运行读过的等到间隔到期，其他已存的立即读取。已关闭的按空闲间隔轮询，已合并的保留监听，以接收显式刷新和面板的快照读取结果。每个变化了的状态以其 URL 的 SHA-256 摘要为键存入 `forge_panel_change_requests` 存储域，仅在所有已列出 Session 的绑定均已知时删除无人绑定的已存状态；写入失败时记录日志，状态仍保留在内存中。宿主缺少 Session 查询、投影缓存、存储或 Session 存储服务时，流以失败结束。
+`changeRequestStates` 为会话列表推送调用方可读的、已列出的 Session 所绑定的每个变更请求的最近编号、标题、状态、草稿标记、检查汇总、评审结论与可合并性：先是一个 `baseline` 帧，之后是 `changed` 帧。所有流共用一次运行。初始化之前和帧之间均响应取消；最后一条流结束及插件卸载会等待初始化与已接受的写入完成，再关闭本次运行的存储域。后续运行会等待该域关闭后重新打开，并读取已存状态。列举期间收到的绑定更新优先于初始快照。它经 `sessionQuery` 列出 Session 而不加载它们，已加载 Session 的可见绑定取自 `ctx.forgeSession`，其他 Session 的在投影缓存已挂载时取自缓存的 `forgeChangeRequests` 摘要，否则视为未知；它跟随已加载 Session 的绑定变化，并经 `ctx.forge.watchBrief` 监听每个已绑定变更请求的简报，同时告知自己持有的状态：已合并的不再读取，本进程此前的运行读过的等到间隔到期，其他已存的立即读取。已关闭的按空闲间隔轮询，已合并的保留监听，以接收显式刷新和面板的快照读取结果。每个变化了的状态以其 URL 的 SHA-256 摘要为键存入 `forge_panel_change_requests` 存储域，仅在所有已列出 Session 的绑定均已知时删除无人绑定的已存状态；写入失败时记录日志，状态仍保留在内存中。宿主缺少 Session 查询、存储或 Session 存储服务时，流以失败结束。
 
 `follow` 与 `reviewChangeRequest` 监听所显示的每个变更请求的快照，并要求 `ctx.forge` 提供不早于 `statusMaxAgeMs`（默认 10 秒）的状态。Session 的面板或评审页的流开始时，如果最近一次快照结果更旧，就立即读取状态；如果结果更新，或者还没有其他快照监听方读过，就跟随常规轮询。
 

@@ -38,11 +38,15 @@ export interface ReplayDecodedLogOptions {
 
 /** {@link SessionDataService} whose data stays in memory; no stored Session exists to open. */
 export class MemorySessionDataService extends SessionDataService {
-  protected override createData(header: SessionHeader, options: SessionDataCreateOptions): Promise<SessionData> {
+  protected override createData(
+    header: SessionHeader,
+    options: SessionDataCreateOptions,
+    service: SessionDataService,
+  ): Promise<SessionData> {
     return Promise.resolve().then(() => {
       const log = checkSessionLog(header.id, header, options.seed, options.inheritedEventCount, 'snapshot')
       if (options.parentSource !== undefined) appendInheritedSeedMarker(log)
-      return new ArraySessionData(log)
+      return new ArraySessionData(log, service)
     })
   }
 
@@ -57,12 +61,13 @@ export class MemorySessionDataService extends SessionDataService {
    * @param options - optional checkpoint rows that seed the unit cells.
    * @returns new writable data over the validated log.
    * @throws when the header, envelopes, sequence, inherited cut, or surface log fails validation,
+   *   when the calling context resolves no `sessionData` service (`SESSION_DATA_SERVICE_UNAVAILABLE`),
    *   or when `options.checkpoint` is supplied without a mounted projection registry.
    */
   replayDecodedLog(log: DecodedSessionLog, options?: ReplayDecodedLogOptions): SessionData {
     const data = new ArraySessionData(checkSessionLog(
       log.header.id, log.header, log.events, log.inheritedEventCount, log.eventState,
-    ))
+    ), this.resolveService(log.header.id))
     if (options?.checkpoint !== undefined) {
       const registry = this.ctx.get('sessionProjections')
       if (registry === undefined) {

@@ -2,9 +2,8 @@ import { z } from 'zod'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SessionLogOffset, SessionSeq, SESSION_FORMAT_VERSION, checkSessionLog, type SessionId } from '@deepseek-ai/dsh-session'
+import { SessionLogOffset, SessionSeq, SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader, SessionId as SessionIdType } from '@deepseek-ai/dsh-session'
-import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
 import type { ReadonlySessionData, SessionStateDefinition } from '@deepseek-ai/dsh-session-data'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionPersistence, {
@@ -805,14 +804,14 @@ describe('SessionObservationReader cold projections', () => {
     const events = [messageEvent(0, 'plain')]
     const store = new Map([[meta.id, { header: meta, events, revision: 'r1' }]])
     ctx.provide('sessionPersistence', stubPersistence(store, { stat: 0, open: 0, read: 0 }))
-    // The persisted provider requires the registry, so this composition opens data through another provider.
-    const data = new ArraySessionData(checkSessionLog(meta.id, meta, events, undefined, 'snapshot')).readonlyView()
-    ctx.provide('sessionData', { open: () => Promise.resolve(data) } as never)
+    // The persisted provider opens the stored log without a registry; only the cold projections need one.
+    await ctx.plugin(PersistedSessionDataService)
 
     using observed = await new SessionObservationReader(ctx).read(meta.id)
 
     expect(observed.source).toBe('prepared')
     expect(observed.projections).toBeUndefined()
+    expect(observed.persistedEventCount).toBe(1)
     await ctx.fiber.dispose()
   })
 
@@ -954,17 +953,22 @@ describe('SessionObservationReader Session data', () => {
     await ctx.plugin(SessionStore)
     const meta = header('data-raw')
     const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'raw')], revision: 'r1' }]])
-    ctx.provide('sessionPersistence', stubPersistence(store, { stat: 0, open: 0, read: 0 }))
-    const missing = new SessionPersistenceNotFoundError(meta.id)
-    const data = new ArraySessionData(checkSessionLog(meta.id, meta, [messageEvent(0, 'raw')], undefined, 'snapshot')).readonlyView()
-    const open = vi.fn()
-      .mockRejectedValueOnce(missing)
-      .mockResolvedValueOnce(data)
-    ctx.provide('sessionData', { open } as never)
+    // The stored log vanishes between the stat and the provider's open: the provider reports the raw absence.
+    let vanish = true
+    ctx.provide('sessionPersistence', stubPersistence(store, { stat: 0, open: 0, read: 0 }, {
+      onStat: () => { if (vanish) { vanish = false; store.delete(meta.id) } return Promise.resolve() },
+    }))
+    await ctx.plugin(PersistedSessionDataService)
     const reader = new SessionObservationReader(ctx)
-    await expect(reader.read(meta.id)).rejects.toMatchObject({ code: 'SESSION_QUERY_SESSION_NOT_FOUND', cause: missing })
+    await expect(reader.read(meta.id)).rejects.toMatchObject({
+      code: 'SESSION_QUERY_SESSION_NOT_FOUND', cause: expect.any(SessionPersistenceNotFoundError) as Error,
+    })
+    // Data the provider created reports no stored count; the reader then counts every event as stored.
+    const created = await ctx.sessionData.create(meta, { seed: [messageEvent(0, 'raw')] })
+    vi.spyOn(ctx.sessionData, 'open').mockResolvedValueOnce(created.readonlyView())
     using observed = await reader.read(meta.id, { projectionMode: 'none' })
     expect(observed.persistedEventCount).toBe(1)
+    await created.close()
     await ctx.fiber.dispose()
   })
 

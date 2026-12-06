@@ -137,7 +137,7 @@ function readListMetadata(
   }
   const cache = ctx.get('sessionProjectionCache')
   const snapshot = cache?.cachedSnapshot(header, ['title', 'sessionListMetadata'])
-    ?? cache?.cachedPredecessorTitle(header)
+    ?? cache?.cachedSnapshot(header, ['title'], { checkSchemaVersion: false })
   return {
     title: snapshot?.values.title ?? null,
     lastPromptAt: snapshot?.values.sessionListMetadata?.lastPromptAt ?? null,
