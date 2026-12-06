@@ -1081,6 +1081,7 @@ export class SessionProjectionRegistry extends Service {
    * the changes collected before the throw, and the error then propagates.
    */
   private publishView(session: Session, event: SessionEvent): void {
+    if (event.seq !== session.seq - 1) return
     const observed = this.listeners.size > 0 || this.eventListeners.size > 0
     const changes: { key: Extract<keyof SessionProjectionMap, string>; val: unknown }[] = []
     const view = session.readonlyView()
