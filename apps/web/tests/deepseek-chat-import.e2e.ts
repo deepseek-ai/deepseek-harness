@@ -128,7 +128,17 @@ it('continues a Session imported from a DeepSeek chat export with one model turn
   let browser: Browser | undefined
   try {
     const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)
+    // The import stores each conversation through a short-lived Agent. No preset composes that Agent
+    // and none is recorded, so the imported Session keeps its preset choice for the composer.
+    const presets = scaffold.ctx.agentPresets
+    const importAgents: Array<{ composed: string | null; recorded: string | null }> = []
+    const stopWatching = scaffold.ctx.on('agent/created', ({ agent }) => {
+      importAgents.push({ composed: presets.composedPreset(agent.ctx) ?? null, recorded: presets.presetForSession(agent.session) })
+      return undefined
+    })
     const outcome = await importArchive(scaffold, workspace.id)
+    stopWatching()
+    expect(importAgents).toEqual([{ composed: null, recorded: null }, { composed: null, recorded: null }])
     expect(outcome).toMatchObject({ ok: true, value: { workspaceId: workspace.id, conversationCount: 2, omittedByLimit: 0, skipped: [] } })
     const sessionIds = outcome.ok ? outcome.value.sessionIds : []
     expect(sessionIds).toHaveLength(2)
