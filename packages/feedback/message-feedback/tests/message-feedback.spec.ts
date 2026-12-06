@@ -4,7 +4,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
-import { buildForkSeed, SessionLogOffset, type SessionId } from '@deepseek-ai/dsh-session'
+import { buildForkSeed, SessionLogOffset, type SessionHeaderMeta, type SessionId } from '@deepseek-ai/dsh-session'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
 import MessageFeedbackService from '../src/index.ts'
 import type {
@@ -20,7 +20,10 @@ import {
 
 const harnesses: TestHarness[] = []
 
-async function harness(maxNoteBytes = 64, options?: { durabilityListener?: boolean }): Promise<TestHarness> {
+async function harness(
+  maxNoteBytes = 64,
+  options?: { durabilityListener?: boolean; sessionController?: boolean },
+): Promise<TestHarness> {
   const value = await setupHarness(maxNoteBytes, options)
   harnesses.push(value)
   return value
@@ -86,12 +89,12 @@ describe('messageFeedback.list', () => {
     const h = await harness()
     const { ctx, persistence } = h
     const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'list-live')
-    const item = expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'positive', ifVersion: null }))
-    await expect(ctx.messageFeedback.list(session)).resolves.toEqual({ ok: true, value: { items: [item] } })
+    const item = expectItem(await ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'positive', ifVersion: null }))
+    await expect(ctx.messageFeedback.list({ sessionId: session.id })).resolves.toEqual({ ok: true, value: { items: [item] } })
     expect(persistence.openCalls).toEqual([])
   })
 
-  it('resolves a stored Session through the session lookup before reading its projection', async () => {
+  it('resolves a stored Session through the Session controller before reading its projection', async () => {
     const h = await harness()
     const { ctx, persistence, sessionController } = h
     const fixture = await messageFixture('stored-feedback')
@@ -108,7 +111,16 @@ describe('messageFeedback.list', () => {
     expect(stored.events).toEqual(before)
   })
 
-  it('rejects an id that neither is live nor stored at the session lookup', async () => {
+  it('rejects a cold id in a composition that mounts no Session controller', async () => {
+    const h = await harness(64, { sessionController: false })
+    const missing = brandString<SessionId>('no-controller')
+
+    await expect(h.remoteList(missing)).rejects.toMatchObject({
+      name: 'RemoteError', code: 'session/not-found', details: { sessionId: missing },
+    })
+  })
+
+  it('rejects an id that is neither live nor stored at the Session controller', async () => {
     const h = await harness()
     const { ctx, persistence, sessionController } = h
     const missing = brandString<SessionId>('missing-list')
@@ -130,8 +142,12 @@ describe('messageFeedback.put on a live Session', () => {
 
     vi.useFakeTimers()
     vi.setSystemTime(1_700_000_001_000)
-    const created = expectItem(await ctx.messageFeedback.put(session, {
-      messageId, rating: 'positive', note: '  exact prose  ', ifVersion: null,
+    const created = expectItem(await ctx.messageFeedback.put({
+      sessionId: session.id,
+      messageId,
+      rating: 'positive',
+      note: '  exact prose  ',
+      ifVersion: null,
     }))
     expect(created).toMatchObject({
       messageId,
@@ -145,14 +161,19 @@ describe('messageFeedback.put on a live Session', () => {
 
     // A Host clock that steps backwards must not move updatedAt before createdAt.
     vi.setSystemTime(1_700_000_000_000)
-    const updated = expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'negative', ifVersion: created.version }))
+    const updated = expectItem(await ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'negative', ifVersion: created.version }))
     expect(updated).toMatchObject({ messageId, rating: 'negative', createdAt: created.createdAt, updatedAt: created.updatedAt })
     expect(updated).not.toHaveProperty('note')
     expect(updated.version).not.toBe(created.version)
 
     vi.setSystemTime(1_700_000_005_000)
-    const annotated = expectItem(await ctx.messageFeedback.put(session, {
-      messageId, rating: 'negative', note: 'later detail', category: 'other', ifVersion: updated.version,
+    const annotated = expectItem(await ctx.messageFeedback.put({
+      sessionId: session.id,
+      messageId,
+      rating: 'negative',
+      note: 'later detail',
+      category: 'other',
+      ifVersion: updated.version,
     }))
     expect(annotated).toMatchObject({
       rating: 'negative', note: 'later detail', category: 'other', createdAt: created.createdAt, updatedAt: 1_700_000_005_000,
@@ -160,13 +181,18 @@ describe('messageFeedback.put on a live Session', () => {
     expect(annotated.version).not.toBe(updated.version)
 
     // Repeating the current value is a retry: same item, no new version, no new event.
-    const retry = expectItem(await ctx.messageFeedback.put(session, {
-      messageId, rating: 'negative', note: 'later detail', category: 'other', ifVersion: annotated.version,
+    const retry = expectItem(await ctx.messageFeedback.put({
+      sessionId: session.id,
+      messageId,
+      rating: 'negative',
+      note: 'later detail',
+      category: 'other',
+      ifVersion: annotated.version,
     }))
     expect(retry).toEqual(annotated)
     expect(feedbackEvents(session.snapshotEvents())).toHaveLength(3)
 
-    const listed = await ctx.messageFeedback.list(session)
+    const listed = await ctx.messageFeedback.list({ sessionId: session.id })
     expect(listed.value.items).toEqual([annotated])
     expect(listed.value.items[0]).not.toBe(annotated)
     expect(Object.isFrozen(listed.value)).toBe(true)
@@ -178,7 +204,7 @@ describe('messageFeedback.put on a live Session', () => {
     const h = await harness()
     const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'absent-version-conflict')
     const before = session.snapshotEvents().length
-    await expect(h.ctx.messageFeedback.put(session, { messageId, rating: 'positive', ifVersion: staleVersion() })).resolves.toEqual({
+    await expect(h.ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'positive', ifVersion: staleVersion() })).resolves.toEqual({
       ok: false,
       error: { code: 'version-conflict', current: null },
     })
@@ -190,27 +216,42 @@ describe('messageFeedback.put on a live Session', () => {
     const { ctx } = h
     const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'categories')
 
-    const created = expectItem(await ctx.messageFeedback.put(session, {
-      messageId, rating: 'negative', note: 'wrong file', category: 'task-result', ifVersion: null,
+    const created = expectItem(await ctx.messageFeedback.put({
+      sessionId: session.id,
+      messageId,
+      rating: 'negative',
+      note: 'wrong file',
+      category: 'task-result',
+      ifVersion: null,
     }))
     expect(created).toMatchObject({ rating: 'negative', note: 'wrong file', category: 'task-result' })
-    const same = expectItem(await ctx.messageFeedback.put(session, {
-      messageId, rating: 'negative', note: 'wrong file', category: 'task-result', ifVersion: created.version,
+    const same = expectItem(await ctx.messageFeedback.put({
+      sessionId: session.id,
+      messageId,
+      rating: 'negative',
+      note: 'wrong file',
+      category: 'task-result',
+      ifVersion: created.version,
     }))
     expect(same).toEqual(created)
-    const recategorized = expectItem(await ctx.messageFeedback.put(session, {
-      messageId, rating: 'negative', note: 'wrong file', category: 'other', ifVersion: created.version,
+    const recategorized = expectItem(await ctx.messageFeedback.put({
+      sessionId: session.id,
+      messageId,
+      rating: 'negative',
+      note: 'wrong file',
+      category: 'other',
+      ifVersion: created.version,
     }))
     expect(recategorized.version).not.toBe(created.version)
     expect(recategorized.category).toBe('other')
-    const dropped = expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'negative', ifVersion: recategorized.version }))
+    const dropped = expectItem(await ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'negative', ifVersion: recategorized.version }))
     expect(dropped).not.toHaveProperty('category')
     expect(dropped).not.toHaveProperty('note')
 
     const categories = feedbackEvents(session.snapshotEvents())
       .map(event => event.type === 'feedback/message-put' ? event.data.item.category : 'not-a-put')
     expect(categories).toEqual(['task-result', 'other', undefined])
-    expect(expectList(await ctx.messageFeedback.list(session))).toEqual([dropped])
+    expect(expectList(await ctx.messageFeedback.list({ sessionId: session.id }))).toEqual([dropped])
   })
 
   it('rejects blank notes and notes over the UTF-8 byte limit before touching the Session', async () => {
@@ -219,9 +260,9 @@ describe('messageFeedback.put on a live Session', () => {
     const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'note-limits')
     const before = session.snapshotEvents().length
 
-    await expect(ctx.messageFeedback.put(session, { messageId, rating: 'positive', note: ' \n\t ', ifVersion: null }))
+    await expect(ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'positive', note: ' \n\t ', ifVersion: null }))
       .resolves.toEqual({ ok: false, error: { code: 'note-blank' } })
-    await expect(ctx.messageFeedback.put(session, { messageId, rating: 'positive', note: 'ééé', ifVersion: null }))
+    await expect(ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'positive', note: 'ééé', ifVersion: null }))
       .resolves.toEqual({ ok: false, error: { code: 'note-too-large', maxBytes: 4, actualBytes: 6 } })
     expect(session.snapshotEvents()).toHaveLength(before)
     expect(persistence.openCalls).toEqual([])
@@ -229,7 +270,7 @@ describe('messageFeedback.put on a live Session', () => {
     expect(feedbackEvents(persistence.durable.get(session.id)?.events ?? [])).toEqual([])
 
     // Four UTF-8 bytes of emoji fit exactly.
-    const accepted = expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'positive', note: '😀', ifVersion: null }))
+    const accepted = expectItem(await ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'positive', note: '😀', ifVersion: null }))
     expect(accepted.note).toBe('😀')
   })
 
@@ -241,7 +282,7 @@ describe('messageFeedback.put on a live Session', () => {
     const unknown = brandString<MessageId>('unknown-message')
 
     for (const target of [userMessageId, emptyAssistantMessageId, unknown]) {
-      await expect(ctx.messageFeedback.put(session, { messageId: target, rating: 'positive', ifVersion: null })).resolves.toEqual({
+      await expect(ctx.messageFeedback.put({ sessionId: session.id, messageId: target, rating: 'positive', ifVersion: null })).resolves.toEqual({
         ok: false,
         error: { code: 'target-not-found', sessionId: session.id, messageId: target },
       })
@@ -249,7 +290,7 @@ describe('messageFeedback.put on a live Session', () => {
     expect(session.snapshotEvents()).toHaveLength(before)
     expect(persistence.openCalls).toEqual([])
     expect(feedbackEvents(persistence.durable.get(session.id)?.events ?? [])).toEqual([])
-    expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'positive', ifVersion: null }))
+    expectItem(await ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'positive', ifVersion: null }))
   })
 })
 
@@ -259,9 +300,12 @@ describe('serialized live mutations', () => {
     const { ctx, persistence } = h
     const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'same-item-race')
     const before = session.snapshotEvents().length
-    const request: MessageFeedbackPutRequest = { messageId, rating: 'positive', ifVersion: null }
+    const request: Omit<MessageFeedbackPutRequest, 'sessionId'> = { messageId, rating: 'positive', ifVersion: null }
 
-    const [first, second] = await Promise.all([ctx.messageFeedback.put(session, request), ctx.messageFeedback.put(session, request)])
+    const [first, second] = await Promise.all([
+      ctx.messageFeedback.put({ sessionId: session.id, ...request }),
+      ctx.messageFeedback.put({ sessionId: session.id, ...request }),
+    ])
     const item = expectItem(first)
     expect(second).toEqual({ ok: false, error: { code: 'version-conflict', current: item } })
     expect(feedbackEvents(session.snapshotEvents().slice(before))).toEqual([
@@ -286,11 +330,11 @@ describe('serialized live mutations', () => {
       await release.promise
     }
 
-    const firstPending = ctx.messageFeedback.put(session, { messageId: firstId, rating: 'positive', ifVersion: null })
+    const firstPending = ctx.messageFeedback.put({ sessionId: session.id, messageId: firstId, rating: 'positive', ifVersion: null })
     await entered.promise
     // The first operation appended and is suspended awaiting its durability flush.
     expect(feedbackEvents(session.snapshotEvents().slice(before))).toHaveLength(1)
-    const secondPending = ctx.messageFeedback.put(session, { messageId: secondId, rating: 'negative', ifVersion: null })
+    const secondPending = ctx.messageFeedback.put({ sessionId: session.id, messageId: secondId, rating: 'negative', ifVersion: null })
     await Promise.resolve()
     expect(session.snapshotEvents()).toHaveLength(before + 1)
     release.resolve(undefined)
@@ -303,13 +347,21 @@ describe('serialized live mutations', () => {
       { type: 'feedback/message-put', data: { sessionId: session.id, item: second } },
     ])
 
-    const updated = expectItem(await ctx.messageFeedback.put(session, {
-      messageId: firstId, rating: 'negative', note: 'changed', ifVersion: first.version,
+    const updated = expectItem(await ctx.messageFeedback.put({
+      sessionId: session.id,
+      messageId: firstId,
+      rating: 'negative',
+      note: 'changed',
+      ifVersion: first.version,
     }))
-    await expect(ctx.messageFeedback.put(session, {
-      messageId: firstId, rating: 'positive', note: 'stale change', ifVersion: first.version,
+    await expect(ctx.messageFeedback.put({
+      sessionId: session.id,
+      messageId: firstId,
+      rating: 'positive',
+      note: 'stale change',
+      ifVersion: first.version,
     })).resolves.toEqual({ ok: false, error: { code: 'version-conflict', current: updated } })
-    const items = expectList(await ctx.messageFeedback.list(session))
+    const items = expectList(await ctx.messageFeedback.list({ sessionId: session.id }))
     expect(items).toEqual([updated, second])
     expect(items[1]?.version).toBe(second.version)
     expect(persistence.durable.get(session.id)?.events).toEqual(session.snapshotEvents())
@@ -319,11 +371,11 @@ describe('serialized live mutations', () => {
     const h = await harness()
     const { ctx } = h
     const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'put-aba')
-    const first = expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'positive', ifVersion: null }))
-    const second = expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'negative', ifVersion: first.version }))
-    const current = expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'positive', ifVersion: second.version }))
+    const first = expectItem(await ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'positive', ifVersion: null }))
+    const second = expectItem(await ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'negative', ifVersion: first.version }))
+    const current = expectItem(await ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'positive', ifVersion: second.version }))
 
-    await expect(ctx.messageFeedback.put(session, { messageId, rating: 'positive', ifVersion: first.version })).resolves.toEqual({
+    await expect(ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'positive', ifVersion: first.version })).resolves.toEqual({
       ok: false,
       error: { code: 'version-conflict', current },
     })
@@ -333,39 +385,39 @@ describe('serialized live mutations', () => {
     const h = await harness()
     const { ctx, persistence } = h
     const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'delete-aba')
-    const created = expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'positive', ifVersion: null }))
+    const created = expectItem(await ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'positive', ifVersion: null }))
     const afterCreate = session.snapshotEvents().length
 
-    await expect(ctx.messageFeedback.delete(session, { messageId, ifVersion: staleVersion() })).resolves.toEqual({
+    await expect(ctx.messageFeedback.delete({ sessionId: session.id, messageId, ifVersion: staleVersion() })).resolves.toEqual({
       ok: false,
       error: { code: 'version-conflict', current: created },
     })
     expect(session.snapshotEvents()).toHaveLength(afterCreate)
 
     const request = { messageId, ifVersion: created.version }
-    await expect(ctx.messageFeedback.delete(session, request)).resolves.toEqual({ ok: true, value: { absent: true } })
+    await expect(ctx.messageFeedback.delete({ sessionId: session.id, ...request })).resolves.toEqual({ ok: true, value: { absent: true } })
     expect(feedbackEvents(session.snapshotEvents().slice(afterCreate))).toEqual([
       { type: 'feedback/message-delete', data: { sessionId: session.id, messageId } },
     ])
     expect(persistence.durable.get(session.id)?.events).toEqual(session.snapshotEvents())
-    expect(expectList(await ctx.messageFeedback.list(session))).toEqual([])
+    expect(expectList(await ctx.messageFeedback.list({ sessionId: session.id }))).toEqual([])
 
     // Deleting an absent item still flushes and verifies, but records nothing.
     const afterDelete = session.snapshotEvents().length
-    await expect(ctx.messageFeedback.delete(session, request)).resolves.toEqual({ ok: true, value: { absent: true } })
-    await expect(ctx.messageFeedback.delete(session, { messageId: brandString<MessageId>('never-rated'), ifVersion: staleVersion() }))
+    await expect(ctx.messageFeedback.delete({ sessionId: session.id, ...request })).resolves.toEqual({ ok: true, value: { absent: true } })
+    await expect(ctx.messageFeedback.delete({ sessionId: session.id, messageId: brandString<MessageId>('never-rated'), ifVersion: staleVersion() }))
       .resolves.toEqual({ ok: true, value: { absent: true } })
     expect(session.snapshotEvents()).toHaveLength(afterDelete)
     expect(persistence.openCalls).toEqual([])
 
     // A recreated item is a new revision; the withdrawn token cannot delete it.
-    const recreated = expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'negative', ifVersion: null }))
+    const recreated = expectItem(await ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'negative', ifVersion: null }))
     expect(recreated.version).not.toBe(created.version)
-    await expect(ctx.messageFeedback.delete(session, request)).resolves.toEqual({
+    await expect(ctx.messageFeedback.delete({ sessionId: session.id, ...request })).resolves.toEqual({
       ok: false,
       error: { code: 'version-conflict', current: recreated },
     })
-    expect(expectList(await ctx.messageFeedback.list(session))).toEqual([recreated])
+    expect(expectList(await ctx.messageFeedback.list({ sessionId: session.id }))).toEqual([recreated])
   })
 
   it('keeps fork-inherited feedback with the parent and writes the child log independently', async () => {
@@ -373,7 +425,7 @@ describe('serialized live mutations', () => {
     const { ctx } = h
     const parent = await liveMessageFixture(h, 'feedback-parent')
     const messageId = parent.assistantMessageIds[0]
-    const parentItem = expectItem(await ctx.messageFeedback.put(parent.session, { messageId, rating: 'positive', ifVersion: null }))
+    const parentItem = expectItem(await ctx.messageFeedback.put({ sessionId: parent.session.id, messageId, rating: 'positive', ifVersion: null }))
     const events = parent.session.snapshotEvents()
     const cut = events.at(-1)!.seq
     const child = await createLiveSession(ctx, {
@@ -385,13 +437,13 @@ describe('serialized live mutations', () => {
 
     // The child inherited the parent's put event verbatim, but it belongs to the parent.
     expect(feedbackEvents(child.snapshotEvents())).toEqual([{ type: 'feedback/message-put', data: { sessionId: parent.session.id, item: parentItem } }])
-    expect(expectList(await ctx.messageFeedback.list(child))).toEqual([])
+    expect(expectList(await ctx.messageFeedback.list({ sessionId: child.id }))).toEqual([])
 
-    const childItem = expectItem(await ctx.messageFeedback.put(child, { messageId, rating: 'negative', ifVersion: null }))
-    await expect(ctx.messageFeedback.delete(parent.session, { messageId, ifVersion: parentItem.version }))
+    const childItem = expectItem(await ctx.messageFeedback.put({ sessionId: child.id, messageId, rating: 'negative', ifVersion: null }))
+    await expect(ctx.messageFeedback.delete({ sessionId: parent.session.id, messageId, ifVersion: parentItem.version }))
       .resolves.toEqual({ ok: true, value: { absent: true } })
-    expect(expectList(await ctx.messageFeedback.list(child))).toEqual([childItem])
-    expect(expectList(await ctx.messageFeedback.list(parent.session))).toEqual([])
+    expect(expectList(await ctx.messageFeedback.list({ sessionId: child.id }))).toEqual([childItem])
+    expect(expectList(await ctx.messageFeedback.list({ sessionId: parent.session.id }))).toEqual([])
   })
 
   it('drains admitted mutations before disposal and rejects later admission', async () => {
@@ -412,13 +464,13 @@ describe('serialized live mutations', () => {
     }
     const before = session.snapshotEvents().length
 
-    const first = service.put(session, { messageId: firstId, rating: 'positive', ifVersion: null })
+    const first = service.put({ sessionId: session.id, messageId: firstId, rating: 'positive', ifVersion: null })
     await started.promise
-    const second = service.put(session, { messageId: secondId, rating: 'negative', ifVersion: null })
+    const second = service.put({ sessionId: session.id, messageId: secondId, rating: 'negative', ifVersion: null })
     const disposal = h.disposeFeedback()
     await vi.waitFor(() => { expect(lifecycle.mutationAdmissionOpen).toBe(false) })
 
-    await expect(service.delete(session, { messageId: firstId, ifVersion: staleVersion() }))
+    await expect(service.delete({ sessionId: session.id, messageId: firstId, ifVersion: staleVersion() }))
       .rejects.toThrow('message-feedback: service is disposing')
     release.resolve(undefined)
 
@@ -443,10 +495,10 @@ describe('canonical message feedback history', () => {
     const prefix = session.snapshotEvents()
     const transcript = session.deriveMessages()
 
-    const created = expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'positive', note: '  exact\ntext  ', ifVersion: null }))
-    const edited = expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'negative', ifVersion: created.version }))
-    const retried = expectItem(await ctx.messageFeedback.put(session, { messageId, rating: 'negative', ifVersion: edited.version }))
-    await ctx.messageFeedback.delete(session, { messageId, ifVersion: edited.version })
+    const created = expectItem(await ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'positive', note: '  exact\ntext  ', ifVersion: null }))
+    const edited = expectItem(await ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'negative', ifVersion: created.version }))
+    const retried = expectItem(await ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'negative', ifVersion: edited.version }))
+    await ctx.messageFeedback.delete({ sessionId: session.id, messageId, ifVersion: edited.version })
 
     const events = session.snapshotEvents()
     expect(retried).toEqual(edited)
@@ -462,7 +514,7 @@ describe('canonical message feedback history', () => {
     expect(persistence.openCalls).toEqual([])
 
     // An absent delete passes the same flush barrier without recording anything.
-    const absentDelete = ctx.messageFeedback.delete(session, { messageId, ifVersion: edited.version })
+    const absentDelete = ctx.messageFeedback.delete({ sessionId: session.id, messageId, ifVersion: edited.version })
     await expect(absentDelete).resolves.toEqual({ ok: true, value: { absent: true } })
     expect(session.snapshotEvents()).toHaveLength(events.length)
     expect(persistence.openCalls).toEqual([])
@@ -484,16 +536,16 @@ describe('canonical message feedback history', () => {
       checkpoint(current)
     })
 
-    const request: MessageFeedbackPutRequest = { messageId, rating: 'positive', ifVersion: null }
-    await expect(ctx.messageFeedback.put(session, request)).rejects.toBe(failure)
+    const request: Omit<MessageFeedbackPutRequest, 'sessionId'> = { messageId, rating: 'positive', ifVersion: null }
+    await expect(ctx.messageFeedback.put({ sessionId: session.id, ...request })).rejects.toBe(failure)
     expect(session.snapshotEvents()).toHaveLength(before + 1)
     expect(feedbackEvents(persistence.durable.get(session.id)?.events ?? [])).toEqual([])
 
     // The committed event is already the live value; its versioned retry flushes it durably.
-    const listed = await ctx.messageFeedback.list(session)
+    const listed = await ctx.messageFeedback.list({ sessionId: session.id })
     const item = listed.value.items[0]!
     fail = false
-    const retried = expectItem(await ctx.messageFeedback.put(session, { ...request, ifVersion: item.version }))
+    const retried = expectItem(await ctx.messageFeedback.put({ sessionId: session.id, ...request, ifVersion: item.version }))
     expect(retried).toEqual(item)
     expect(session.snapshotEvents()).toHaveLength(before + 1)
     expect(persistence.durable.get(session.id)?.events).toEqual(session.snapshotEvents())
@@ -504,7 +556,7 @@ describe('canonical message feedback history', () => {
     const { ctx, persistence } = h
     const { session, assistantMessageIds: [messageId] } = await liveMessageFixture(h, 'no-durability-listener')
     const before = session.snapshotEvents().length
-    await expect(ctx.messageFeedback.put(session, { messageId, rating: 'positive', ifVersion: null }))
+    await expect(ctx.messageFeedback.put({ sessionId: session.id, messageId, rating: 'positive', ifVersion: null }))
       .rejects.toThrow(`message-feedback: no durability listener participated for live session '${session.id}'`)
     expect(session.snapshotEvents()).toHaveLength(before + 1)
     expect(persistence.durable.has(session.id)).toBe(false)
@@ -546,7 +598,7 @@ describe('Remote session activation', () => {
 
     // A second Remote call resolves the now-live Session without resuming it again.
     await expect(h.remoteDelete(sessionId, { messageId, ifVersion: item.version })).resolves.toEqual({ ok: true, value: { absent: true } })
-    expect(sessionController.activationCalls).toEqual([sessionId, sessionId])
+    expect(sessionController.activationCalls).toEqual([sessionId])
     expect(sessionController.resumeCalls).toEqual([sessionId])
     expect(feedbackEvents(persistence.durable.get(sessionId)!.events).at(-1))
       .toEqual({ type: 'feedback/message-delete', data: { sessionId, messageId } })
@@ -571,7 +623,7 @@ describe('Remote session activation', () => {
     expect(ctx.sessions.list().map(session => session.id)).toEqual([sessionId])
     const live = ctx.sessions.get(sessionId)
     if (live === undefined) throw new Error('expected the resolved Session to be live')
-    await expect(ctx.messageFeedback.list(live)).resolves.toEqual({ ok: true, value: { items: [] } })
+    await expect(ctx.messageFeedback.list({ sessionId: live.id })).resolves.toEqual({ ok: true, value: { items: [] } })
 
     // Neither the listing nor the mutation opened a storage handle.
     expect(persistence.openCalls).toEqual([])
@@ -596,7 +648,7 @@ describe('Remote session activation', () => {
     expect(persistence.durable.size).toBe(0)
   })
 
-  it('rejects a Remote mutation for a stored subagent-origin fixture with the lookup ownership error and writes nothing', async () => {
+  it('rejects a stored subagent child whose Agent is gone with the controller ownership error and writes nothing', async () => {
     const h = await harness()
     const { ctx, persistence, sessionController } = h
     const fixture = await messageFixture('subagent-owned', {
@@ -615,6 +667,29 @@ describe('Remote session activation', () => {
     expect(ctx.sessions.list()).toEqual([])
     expect(persistence.durable.get(sessionId)!.events).toEqual(prefix)
     expect(persistence.openCalls).toEqual([])
+  })
+
+  it('rates and reads an attached subagent child through its live Session', async () => {
+    const h = await harness()
+    const { sessionController } = h
+    const child = await liveMessageFixture(h, 'live-child', {
+      origin: 'subagent', parentSession: brandString<SessionId>('ordinary-parent'), delegationDepth: 1,
+    } satisfies SessionHeaderMeta)
+    const [messageId] = child.assistantMessageIds
+
+    const item = expectItem(await h.remotePut(child.session.id, { messageId, rating: 'positive', ifVersion: null }))
+    expect(expectList(await h.remoteList(child.session.id))).toEqual([item])
+    await expect(h.remoteDelete(child.session.id, { messageId, ifVersion: item.version }))
+      .resolves.toEqual({ ok: true, value: { absent: true } })
+
+    // Generic Session routing refuses this child; its attached Session answers
+    // directly, so no resume runs and both mutations reach the child's own log.
+    expect(sessionController.activationCalls).toEqual([])
+    expect(sessionController.resumeCalls).toEqual([])
+    expect(feedbackEvents(child.session.snapshotEvents())).toEqual([
+      { type: 'feedback/message-put', data: { sessionId: child.session.id, item } },
+      { type: 'feedback/message-delete', data: { sessionId: child.session.id, messageId } },
+    ])
   })
 
   it('rejects with the resolver resume failure and leaves the cold-stored Session unactivated and unchanged', async () => {

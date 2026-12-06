@@ -5,7 +5,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionLogOffset, type SessionEvent, type SessionEventMap, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { inboxProjectionDefinition as projection, type InboxProjectionState } from '../src/inbox.ts'
 
 /** A fresh Memory-backed provider owned by the calling test. */
@@ -231,7 +231,10 @@ describe('inbox settlement replay', () => {
     }
 
     expect(ctx.sessionProjections.restoreFloor(oldRows)).toBe(0)
-    const restored = ctx.sessionProjections.restore(oldRows, events, SessionLogOffset(0), session.header, SessionLogOffset(0))
+    // An older row version is unusable, so the key refolds from init over the whole log.
+    const restored = restoreCheckpoint(ctx, oldRows, {
+      header: session.header, events, inheritedEventCount: SessionLogOffset(0), eventState: 'shared-frozen',
+    })
     expect(restored.checkpoint).toEqual({ inbox: { ver: 3, seq: returned.seq, val: fold(events) } })
     expect(restored.snapshot.values).toEqual({ inbox: queues })
   })

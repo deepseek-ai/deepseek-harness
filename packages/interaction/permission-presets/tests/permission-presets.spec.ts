@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
-import { createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies, mountAgentLoopTestHarness, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import {
+  checkpointRowsOf, createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies, mountAgentLoopTestHarness,
+  replaySessionFixture,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import {
   SessionId,
@@ -82,7 +85,7 @@ describe('permission preset fold', () => {
   it('folds the latest preset selection and steps over unrelated events', async () => {
     const ctx = await mounted()
     const session = await freshSession(fixtureCtx, 'sess-fold')
-    const presetOf = () => ctx.sessionProjections.checkpoint(session).permissions?.val
+    const presetOf = () => checkpointRowsOf(ctx, session).permissions?.val
     expect(presetOf()).toMatchObject({ preset: null })
     session.append('permission/preset', { preset: 'danger-full-access' })
     session.append('permission/preset', { preset: 'workspace-write' })
@@ -95,7 +98,7 @@ describe('permission preset fold', () => {
     const restored = replaySessionFixture(fixtureCtx, {
       id: stored.id, events: [], header: stored.header, inheritedEventCount: SessionLogOffset(0), eventState: 'detached',
     })
-    expect(ctx.sessionProjections.checkpoint(restored).permissions?.val).toMatchObject({ seeded: true })
+    expect(checkpointRowsOf(ctx, restored).permissions?.val).toMatchObject({ seeded: true })
   })
 })
 

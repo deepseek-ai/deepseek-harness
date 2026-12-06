@@ -18,13 +18,19 @@ import {
 } from '../src/catalog.ts'
 import type { SubagentCatalogState } from '../src/catalog.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { DecodedSessionLog } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const header: SessionHeader = {
   version: SESSION_FORMAT_VERSION,
   id: brandString<SessionId>('catalog-parent'),
   createdAt: 0,
   isSeeded: false,
+}
+
+/** A complete decoded log under {@link header} for checkpoint replays. */
+function restoreLog(events: readonly SessionEvent[]): DecodedSessionLog {
+  return { header, events, inheritedEventCount: SessionLogOffset(0), eventState: 'detached' }
 }
 
 /** Fold one event list through the pure definition, as the registry does for a log. */
@@ -208,14 +214,14 @@ describe('subagent catalog projection', () => {
     const ctx = new Context()
     try {
       await ctx.plugin(SessionStore)
-      await ctx.plugin(PersistedSessionDataService)
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.sessionProjections.register(subagentCatalogProjectionDefinition)
       const events = [
         fact(0, 'valid-child', 0, { mode: 'one-shot' }),
         { type: 'subagent/catalog', seq: SessionSeq(1), time: 0, data } as unknown as SessionEvent,
       ]
-      expect(() => ctx.sessionProjections.restore({}, events, SessionLogOffset(0), header, SessionLogOffset(0))).toThrow(z.ZodError)
+      expect(() => restoreCheckpoint(ctx, {}, restoreLog(events))).toThrow(z.ZodError)
     } finally {
       await ctx.fiber.dispose()
     }
@@ -251,7 +257,7 @@ describe('named catalog membership', () => {
   it('reuses version-6 unnamed checkpoints and folds only the named suffix', async () => {
     const ctx = new Context()
     try {
-      await ctx.plugin(PersistedSessionDataService)
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       const apply = vi.fn(subagentCatalogProjectionDefinition.apply)
       await ctx.sessionProjections.register({ ...subagentCatalogProjectionDefinition, apply })
@@ -279,9 +285,10 @@ describe('named catalog membership', () => {
         { id: 'legacy-external', createdAt: 3, mode: 'external' },
       ])
       expect(apply).not.toHaveBeenCalled()
-      const restored = ctx.sessionProjections.restore(checkpoint, suffix, SessionLogOffset(3), header, SessionLogOffset(0))
+      // The row sits at the end of the historical log, so only the named suffix folds on top of it.
+      const restored = restoreCheckpoint(ctx, checkpoint, restoreLog([...historical, ...suffix]))
       expect(apply.mock.calls.map(([, event]) => event)).toEqual(suffix)
-      const full = ctx.sessionProjections.restore({}, [...historical, ...suffix], SessionLogOffset(0), header, SessionLogOffset(0))
+      const full = restoreCheckpoint(ctx, {}, restoreLog([...historical, ...suffix]))
       expect(restored).toEqual(full)
       expect(restored.checkpoint['subagentCatalog']!.ver).toBe(6)
       expect(restored.snapshot.values.subagentCatalog?.map(entry => 'name' in entry ? entry.name : undefined))

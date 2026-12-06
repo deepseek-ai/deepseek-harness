@@ -14,7 +14,7 @@ import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import type { Session } from '@deepseek-ai/dsh-session-store'
 import SandboxPolicyService, { SANDBOX_MODES, setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
-import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderContextSnapshot, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
@@ -395,10 +395,10 @@ describe('the sandbox/mode session kit', () => {
   it('the sandboxMode projection folds to the last switch, or null without one', async () => {
     const ctx = await mounted()
     const session = await createUnpublishedSession(fixtureCtx, { id: brandString<SessionId>('sess-fold') })
-    expect(ctx.sessionProjections.checkpoint(session).sandboxMode?.val).toBeNull()
+    expect(checkpointRowsOf(ctx, session).sandboxMode?.val).toBeNull()
     setSandboxMode(session, 'workspace-write')
     setSandboxMode(session, 'read-only')
-    expect(ctx.sessionProjections.checkpoint(session).sandboxMode?.val).toBe('read-only')
+    expect(checkpointRowsOf(ctx, session).sandboxMode?.val).toBe('read-only')
   })
 
   it('setSandboxMode appends exactly one sandbox/mode event per switch', async () => {

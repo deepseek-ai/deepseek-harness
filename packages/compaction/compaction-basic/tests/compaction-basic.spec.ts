@@ -30,14 +30,14 @@ import type {
 } from '@deepseek-ai/dsh-llm'
 import { type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import SessionStore, { type Session } from '@deepseek-ai/dsh-session-store'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import type { ProjectionCheckpoint } from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { agentEvents, type Agent, type RequestErrorAction } from '@deepseek-ai/dsh-agent'
 import ToolResultPruner from '@deepseek-ai/dsh-compaction-tool-result-pruner'
-import { createUnpublishedSession, MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { CheckpointRows } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -1442,13 +1442,20 @@ async function summarizerHarness(
 ): Promise<{ ctx: Context; adapter: ScriptedAdapter; compact: ExposedCompactionEngine }> {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
-  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   void new TokenMeter(ctx)
   const adapter = new ScriptedAdapter(blocks, finish)
   ctx.llm.registerAdapter([model], adapter)
   const compact = new ExposedCompactionEngine(ctx, config)
   return { ctx, adapter, compact }
+}
+
+/** The Memory provider of a {@link summarizerHarness} context, for replays that seed unit cells from stored rows. */
+function memoryProvider(ctx: Context): MemorySessionDataService {
+  const provider = ctx.get('sessionData')
+  if (!(provider instanceof MemorySessionDataService)) throw new Error('summarizerHarness() mounts the Memory provider')
+  return provider
 }
 
 describe('default one-shot summarizer', () => {
@@ -1671,7 +1678,7 @@ describe('default one-shot summarizer', () => {
     const { ctx, compact } = await summarizerHarness([{ type: 'text', text: 'summary' }])
     ctx.llm.registerAdapter(['later'], new ScriptedAdapter([{ type: 'text', text: 'later summary' }]))
     const session = await conversation(fixtureCtx, 1)
-    const checkpoint = JSON.parse(JSON.stringify(ctx.sessionProjections.checkpoint(session))) as ProjectionCheckpoint
+    const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, session))) as CheckpointRows
     expect(checkpoint['compactionAnsweredRoute']).toMatchObject({ ver: 1, val: { provider: MODEL, model: MODEL } })
     const cut = session.seq
     session.append('step/start', { turn: 2, step: 1 })
@@ -1689,17 +1696,18 @@ describe('default one-shot summarizer', () => {
       }, { surfaceOp: 'append' })
     }
     const events = session.snapshotEvents()
-    const restored = replaySessionFixture(fixtureCtx, {
-      id: session.id, events, header: session.header, inheritedEventCount: SessionLogOffset(0), eventState: 'detached',
-    })
     const apply = vi.spyOn(answeredRouteProjectionDefinition, 'apply')
     onTestFinished(() => { apply.mockRestore() })
-    ctx.sessionProjections.hydrate(restored, checkpoint, events.slice(cut), cut)
-    expect(apply.mock.calls.map(([, event]) => event.seq)).toEqual(events.slice(cut).map(event => event.seq))
+    // The rows seed the replayed data's cells as a read open seeds them from
+    // the cache; the engine's first read then folds only the events after the cut.
+    const restored = Session.fromData(memoryProvider(ctx).replayDecodedLog({
+      header: session.header, events, inheritedEventCount: SessionLogOffset(0), eventState: 'shared-frozen',
+    }, { checkpoint }), { mode: 'restore' })
 
     const expected = answerInSuffix ? 'later' : MODEL
     await expect(compact.runSummarize(promptInput('history'), agent(restored))).resolves
       .toMatchObject({ provider: expected, model: expected })
+    expect(apply.mock.calls.map(([, event]) => event.seq)).toEqual(restored.snapshotEvents().slice(cut).map(event => event.seq))
     await expect(compact.runSummarize(promptInput('history'), agent(session))).resolves
       .toMatchObject({ provider: expected, model: expected })
   })
@@ -1724,10 +1732,10 @@ describe('default one-shot summarizer', () => {
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(TokenMeter)
     const fiber = await ctx.plugin(BasicCompactionEngine, { auto: false })
-    expect(ctx.sessionProjections.checkpoint(await conversation(fixtureCtx, 1))).toHaveProperty('compactionAnsweredRoute')
+    expect(checkpointRowsOf(ctx, await conversation(fixtureCtx, 1))).toHaveProperty('compactionAnsweredRoute')
 
     await fiber.dispose()
-    expect(ctx.sessionProjections.checkpoint(await conversation(fixtureCtx, 2))).not.toHaveProperty('compactionAnsweredRoute')
+    expect(checkpointRowsOf(ctx, await conversation(fixtureCtx, 2))).not.toHaveProperty('compactionAnsweredRoute')
   })
 
   it('fails plugin activation when the answered-route projection cannot register', async () => {

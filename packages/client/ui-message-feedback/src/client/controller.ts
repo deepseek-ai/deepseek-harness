@@ -216,7 +216,8 @@ export class MessageFeedbackController implements HostObservable<MessageFeedback
     entry: FeedbackRecord,
     observed: MessageFeedbackItem | undefined,
   ): Promise<MessageFeedbackActionResult> {
-    const carried = await this.underReference(remote => remote.put(this.sessionId, {
+    const carried = await this.underReference(remote => remote.put({
+      sessionId: this.sessionId,
       messageId,
       rating,
       ...(entry.text === undefined ? {} : { note: entry.text }),
@@ -238,7 +239,8 @@ export class MessageFeedbackController implements HostObservable<MessageFeedback
     messageId: MessageId,
     observed: MessageFeedbackItem,
   ): Promise<MessageFeedbackActionResult> {
-    const carried = await this.underReference(remote => remote.delete(this.sessionId, {
+    const carried = await this.underReference(remote => remote.delete({
+      sessionId: this.sessionId,
       messageId,
       ifVersion: observed.version,
     }))
@@ -261,7 +263,7 @@ export class MessageFeedbackController implements HostObservable<MessageFeedback
 
   /** Fetch the whole sidecar and publish it as the seeded view. */
   private async load(): Promise<MessageFeedbackActionResult> {
-    const carried = await this.underReference(remote => remote.list(this.sessionId))
+    const carried = await this.underReference(remote => remote.list({ sessionId: this.sessionId }))
     if (this.disposed) return OK
     if (!carried.ok) {
       this.publish({ status: 'error', items: this.view.items, error: carried.error.message })

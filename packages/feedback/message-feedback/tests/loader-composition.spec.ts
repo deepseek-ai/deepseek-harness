@@ -93,7 +93,8 @@ describe('message feedback through a real Loader composition', () => {
     // to this write handle, and the service's flush barrier waits for that listener.
     const writeHandle = await first.sessionPersistence.create(live.header)
     const fixture = appendMessageFixture(live)
-    const put = await first.messageFeedback.put(live, {
+    const put = await first.messageFeedback.put({
+      sessionId: live.id,
       messageId: fixture.assistantMessageIds[0],
       rating: 'positive',
       note: 'survives restart',
@@ -108,7 +109,7 @@ describe('message feedback through a real Loader composition', () => {
     expect(feedbackEvents(durable)).toEqual([
       { type: 'feedback/message-put', data: { sessionId: live.id, item: put.value } },
     ])
-    await expect(first.messageFeedback.list(live)).resolves.toEqual({
+    await expect(first.messageFeedback.list({ sessionId: live.id })).resolves.toEqual({
       ok: true,
       value: { items: [put.value] },
     })

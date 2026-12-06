@@ -57,9 +57,9 @@ kind: "package-reference"
 
 ### 对 Session 数据执行 fork
 
-创建和打开得到的数据，无论可写还是只读，都在调用时取得本服务所在隔离域中的 `sessionData` 服务。状态读取不是 provider 的职责：对任意 Session 数据调用 `evaluateState(definition)`，都会从定义的 `init` 起步，在该数据自己的日志上折叠，并在之后的读取中只推进新增事件。
+创建和打开得到的数据，无论可写还是只读，都在整个生命周期内绑定创建它的 `sessionData` 服务，之后挂载的服务永远不会接管这份数据。`fork` 经该绑定服务的 `create` 进入，`create` 在触及存储之前先从其上下文解析 `sessionData` 服务并让子数据绑定它：服务仍挂载时就是它自己，重载或原地 restart 之后则是接替它的服务，因此旧 Session 的 fork 在 provider 重载后仍然可用，子会话归当前 provider 所有。上下文解析不到 `sessionData` 服务时，`create` 与 `open` 在触及存储之前就以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝；一旦解析到，该服务就交给数据的构造函数，因此已写入存储的内容永远不会缺少它的数据。状态读取不是 provider 的职责：对任意 Session 数据调用 `evaluateState(definition)`，都会从定义的 `init` 起步，在该数据自己的日志上折叠，并在之后的读取中只推进新增事件。
 
-`fork(childId, { at, meta })` 通过 `ctx.sessionData.create` 创建可写的子数据，以本 Session 为父来源，以事件 `[0..at]` 为继承前缀。对只读数据，当 `persistedEventCount` 小于 `at + 1` 时，共享的父前缀止于 `persistedEventCount`，因此内存中的结束事件不会被共享。`at` 不是该数据的事件时，fork 以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝；隔离域中没有 `sessionData` 服务时以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝。
+`fork(childId, { at, meta })` 通过绑定的 `sessionData` 服务的 `create` 创建可写的子数据，以本 Session 为父来源，以事件 `[0..at]` 为继承前缀。对只读数据，当 `persistedEventCount` 小于 `at + 1` 时，共享的父前缀止于 `persistedEventCount`，因此内存中的结束事件不会被共享。`at` 不是该数据的事件时，fork 以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝；数据所在上下文为子会话解析不到 `sessionData` 服务时，在触及存储之前以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝。
 
 -----
 
@@ -73,7 +73,7 @@ kind: "package-reference"
 
 ### 设计理念
 
-本服务建立在 `dsh-session-data` 的数组支撑 Session 数据之上。`ReadonlyPersistedSessionData` 包含全部持久化数据行为：创建它的上下文、一个可选的自有持久化写句柄及该句柄已存储事件的计数、为读取而打开的数据的 `persistedEventCount`，以及对 `fork` 的覆写，因为 fork 需要创建上下文的 `sessionData` 服务。`flush()` 追加尚未存储的后缀，一个串行队列为 `flush()` 与 `close()` 排序；没有句柄时两者都不做任何事。继承来的 `writable` 标志区分两种实例：`create` 和写打开返回的 `PersistedSessionData` 只置位该标志。崩溃修复在存储之上运行：后端返回物理有效的日志，本服务添加中断轮次的结束事件。Agent 循环把 Session 放入 Store 之后，后端的 `session/event` 监听器按 Session id 把实时事件路由到同一个写句柄，因此 `flush()` 只覆盖该时刻之前追加的事件。数据保留其创建上下文，并在调用时于该隔离域中解析服务，因此本服务的 fiber 重载后数据仍可使用。
+本服务建立在 `dsh-session-data` 的数组支撑 Session 数据之上。`ReadonlyPersistedSessionData` 包含全部持久化数据行为：绑定的 `sessionData` 服务、一个可选的自有持久化写句柄及该句柄已存储事件的计数、为读取而打开的数据的 `persistedEventCount`，以及对 `fork` 的覆写，因为 fork 经绑定的 `sessionData` 服务进行。`flush()` 追加尚未存储的后缀，一个串行队列为 `flush()` 与 `close()` 排序；没有句柄时两者都不做任何事。继承来的 `writable` 标志区分两种实例：`create` 和写打开返回的 `PersistedSessionData` 只置位该标志。崩溃修复在存储之上运行：后端返回物理有效的日志，本服务添加中断轮次的结束事件。Agent 循环把 Session 放入 Store 之后，后端的 `session/event` 监听器按 Session id 把实时事件路由到同一个写句柄，因此 `flush()` 只覆盖该时刻之前追加的事件。`create` 与 `open` 在触及存储之前先从调用上下文解析 `sessionData` 服务，之后再用它构造数据，因此存储创建句柄期间卸载的服务仍会收到它的数据，绑定的是先前解析到的服务。
 
 `ReadonlyPersistedSessionData` 与 `PersistedSessionData` 定义在 [`src/data.ts`](src/data.ts)，实现或测试可从 `@deepseek-ai/dsh-session-data-persisted/src/data.ts` 子路径导入。插件根入口只导出 `PersistedSessionDataService`。
 

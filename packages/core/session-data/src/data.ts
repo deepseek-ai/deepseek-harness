@@ -5,6 +5,7 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { buildForkSeed, buildSessionHeader, SessionForkError, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader, SessionHeaderMeta, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 
@@ -104,9 +105,11 @@ export interface ReadonlySessionData {
   /**
    * Create writable child data whose log inherits events `[0..at]`, marks the
    * inherited cut, and closes a turn left open at `at` with forked results.
-   * Service-backed data creates the child through the `sessionData` service of
-   * its context with this Session as the parent source, so storage receives the
-   * complete child log at creation; the shared parent prefix ends at `at + 1`,
+   * Service-backed data creates the child through the `create` of the
+   * `sessionData` service bound at its construction, with this Session as the
+   * parent source, so storage receives the complete child log at creation; the
+   * child binds the service that `create` resolves from its context before
+   * storing, which is the same service unless it was replaced meanwhile. The shared parent prefix ends at `at + 1`,
    * or at {@link ReadonlySessionData.persistedEventCount} when that is smaller.
    * The child inherits the source header's `cwd` unless `options.meta.cwd`
    * overrides it; other header fields come only from `options.meta`.
@@ -114,7 +117,8 @@ export interface ReadonlySessionData {
    * @param options - fork point and child header fields.
    * @returns writable child data owned by the caller until handed to `agents.createFromData`.
    * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not an event of this data.
-   * @throws `HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} when no `sessionData` service backs the data.
+   * @throws `HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} from array data, which does not implement
+   *   fork, and when the bound service's context resolves no `sessionData` service for the child; nothing is stored then.
    */
   fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData>
 }
@@ -151,9 +155,9 @@ export const SESSION_DATA_CORRUPT = 'SESSION_DATA_CORRUPT'
 export const SESSION_DATA_READONLY = 'SESSION_DATA_READONLY'
 
 /**
- * `HarnessError` code session data rejects a fork with when no `sessionData`
- * service backs it: the core array data, or service-backed data whose context
- * lacks the service.
+ * `HarnessError` code of `create` and `open` called from a context that
+ * resolves no `sessionData` service, and of the core array data's `fork`,
+ * which does not create children through a service.
  */
 export const SESSION_DATA_SERVICE_UNAVAILABLE = 'SESSION_DATA_SERVICE_UNAVAILABLE'
 
@@ -244,7 +248,14 @@ export interface SessionDataReadOptions {
   readonly signal?: AbortSignal
 }
 
-/** Service (`ctx.sessionData`) that creates and opens {@link SessionData}. */
+/**
+ * Service (`ctx.sessionData`) that creates and opens {@link SessionData}. The
+ * data it returns binds the `sessionData` service the calling context resolves
+ * when the call starts, normally this service: `create` and a provider's `open`
+ * resolve it through {@link resolveService} before any storage access and
+ * refuse when there is none, so the data is constructed with a service in hand
+ * and storage is never written for data that could not be constructed.
+ */
 export abstract class SessionDataService extends Service {
   constructor(ctx: Context) {
     super(ctx, 'sessionData')
@@ -255,7 +266,8 @@ export abstract class SessionDataService extends Service {
    * @param header - complete new header supplied by the caller.
    * @param options - seed, inherited cut, fork parent, and cancellation.
    * @returns writable data owned by the caller, not yet used to construct a Session.
-   * @throws when validation or storage creation fails; nothing is left open.
+   * @throws `HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} when the calling context resolves
+   *   no `sessionData` service, before any storage access; when validation or storage creation fails, nothing is left open.
    */
   create(header: SessionHeader, options?: SessionDataCreateOptions): Promise<SessionData>
   /**
@@ -265,38 +277,61 @@ export abstract class SessionDataService extends Service {
    * @param meta - caller-supplied storage metadata folded into the header.
    * @param options - seed, inherited cut, fork parent, and cancellation.
    * @returns writable data owned by the caller, not yet used to construct a Session.
-   * @throws when validation or storage creation fails; nothing is left open.
+   * @throws as the header overload.
    */
   create(id: SessionId, meta?: SessionHeaderMeta, options?: SessionDataCreateOptions): Promise<SessionData>
-  create(
+  async create(
     headerOrId: SessionHeader | SessionId,
     metaOrOptions?: SessionHeaderMeta | SessionDataCreateOptions,
     options?: SessionDataCreateOptions,
   ): Promise<SessionData> {
+    // Resolved before anything else so that the refusal precedes every storage access.
+    const service = this.resolveService(typeof headerOrId === 'string' ? headerOrId : headerOrId.id)
     if (typeof headerOrId === 'string') {
-      return this.createData(
+      return await this.createData(
         buildSessionHeader(headerOrId, metaOrOptions as SessionHeaderMeta | undefined),
         options ?? {},
+        service,
       )
     }
-    return this.createData(headerOrId, (metaOrOptions as SessionDataCreateOptions | undefined) ?? {})
+    return await this.createData(headerOrId, (metaOrOptions as SessionDataCreateOptions | undefined) ?? {}, service)
+  }
+
+  /**
+   * The `sessionData` service the calling context resolves now, which the data
+   * of this call binds. Resolving it first keeps every fallible step ahead of
+   * storage access: a provider's `open` calls it before opening a handle.
+   * @param id - the Session the caller asked for, named in the error.
+   * @returns the resolved service.
+   * @throws `HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} when the context resolves none.
+   */
+  protected resolveService(id: SessionId): SessionDataService {
+    const service = this.ctx.get('sessionData')
+    if (service !== undefined) return service
+    throw new HarnessError(
+      `session "${id}" data needs a "sessionData" service in its context`,
+      SESSION_DATA_SERVICE_UNAVAILABLE,
+    )
   }
 
   /**
    * Validate a complete header and create provider storage for its data.
    * @param header - complete new header to validate.
    * @param options - seed, inherited cut, fork parent, and cancellation.
+   * @param service - the resolved service the data binds.
    * @returns writable data owned by the caller.
    */
-  protected abstract createData(header: SessionHeader, options: SessionDataCreateOptions): Promise<SessionData>
+  protected abstract createData(header: SessionHeader, options: SessionDataCreateOptions, service: SessionDataService): Promise<SessionData>
 
   /**
    * Open a stored Session for writing, close an interrupted final turn, and store the closers.
    * @param id - stored Session identity.
    * @param options - access mode and cancellation.
    * @returns writable data owned by the caller.
-   * @throws `SessionPersistenceNotFoundError` from `@deepseek-ai/dsh-session-persistence` when no stored
-   *   Session has `id` or no persistence backend is mounted; other storage and validation errors unchanged.
+   * @throws `HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} when the calling context resolves no
+   *   `sessionData` service, before any storage access; `SessionPersistenceNotFoundError` from
+   *   `@deepseek-ai/dsh-session-persistence` when no stored Session has `id` or no persistence backend is mounted;
+   *   other storage and validation errors unchanged.
    */
   abstract open(id: SessionId, options: SessionDataWriteOptions): Promise<SessionData>
   /**
@@ -305,7 +340,7 @@ export abstract class SessionDataService extends Service {
    * @param id - stored Session identity.
    * @param options - access mode and cancellation.
    * @returns a snapshot taken at open.
-   * @throws `SessionPersistenceNotFoundError` as for write opens; `HarnessError` with code
+   * @throws `SESSION_DATA_SERVICE_UNAVAILABLE` and `SessionPersistenceNotFoundError` as for write opens; `HarnessError` with code
    *   {@link SESSION_DATA_CORRUPT} when the stored log fails Session validation; other storage errors unchanged.
    */
   abstract open(id: SessionId, options: SessionDataReadOptions): Promise<ReadonlySessionData>

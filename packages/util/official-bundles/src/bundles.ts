@@ -43,7 +43,7 @@ export const RETIRED_BUNDLES: ReadonlySet<string> = new Set([
   // ([upgrade guide](../../../../docs/upgrade-guide/v0.2.2-rc.5/personalized-recommendations-bundle-retired/guide.md)).
   '@deepseek-ai/dsh-personalized-recommendations',
   // The Web composition mounts the DeepSeek chat import row itself; the package stays installed as its plugin
-  // ([upgrade guide](../../../../docs/upgrade-guide/v0.2.3-alpha.3/deepseek-chat-import-bundle-retired/guide.md)).
+  // ([upgrade guide](../../../../docs/upgrade-guide/v0.2.3-alpha.4/deepseek-chat-import-bundle-retired/guide.md)).
   '@deepseek-ai/dsh-deepseek-chat-import',
 ])
 

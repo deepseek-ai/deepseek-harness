@@ -8,16 +8,20 @@ import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import { needsInheritedSeedMarker, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { CheckSessionLogResult, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import { SESSION_DATA_READONLY, SESSION_DATA_SERVICE_UNAVAILABLE } from './data.ts'
-import type { ReadonlySessionData, SessionData, SessionForkOptions, SessionStateDefinition } from './data.ts'
+import type { ReadonlySessionData, SessionData, SessionDataService, SessionForkOptions, SessionStateDefinition } from './data.ts'
 
 /**
  * Array-backed Session data holding all array behavior. The `writable` flag
  * alone separates read-only instances (this class) from {@link ArraySessionData}.
- * `flush` and `close` do nothing.
+ * `flush` and `close` do nothing. The data binds the `sessionData` service it
+ * is constructed with, which the creating service resolved before any storage
+ * access, for its whole lifetime: a service mounted later never adopts the data.
  */
 export class ReadonlyArraySessionData implements ReadonlySessionData {
   readonly header: SessionHeader
   readonly inheritedEventCount: SessionLogOffset
+  /** The `sessionData` service the data was constructed with. */
+  readonly #service: SessionDataService
   /** Accepted events; `append` grows them only on writable instances. */
   protected readonly events: SessionEvent[]
   /** Cached immutable full snapshot, reused until the next append. */
@@ -28,11 +32,22 @@ export class ReadonlyArraySessionData implements ReadonlySessionData {
 
   /**
    * @param log - log from `checkSessionLog`; the data takes ownership of `log.events`.
+   * @param service - the `sessionData` service the data binds, resolved by the caller before any storage access.
    */
-  constructor(log: CheckSessionLogResult) {
+  constructor(log: CheckSessionLogResult, service: SessionDataService) {
     this.header = log.header
     this.inheritedEventCount = log.inheritedEventCount
     this.events = log.events
+    this.#service = service
+  }
+
+  /**
+   * The bound `sessionData` service. A private field behind a getter keeps the
+   * service out of structural comparisons of data, which would otherwise walk
+   * into its Cordis proxy.
+   */
+  protected get service(): SessionDataService {
+    return this.#service
   }
 
   get seq(): SessionLogOffset {
@@ -85,7 +100,7 @@ export class ReadonlyArraySessionData implements ReadonlySessionData {
 
   fork(_childId: SessionId, _options: SessionForkOptions): Promise<SessionData> {
     return Promise.reject(new HarnessError(
-      `session "${this.header.id}" data is not backed by a session data service; forking is unavailable`,
+      `session "${this.header.id}" array data does not implement fork`,
       SESSION_DATA_SERVICE_UNAVAILABLE,
     ))
   }

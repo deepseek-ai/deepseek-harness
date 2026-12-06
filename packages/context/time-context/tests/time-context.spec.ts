@@ -5,15 +5,19 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type ToolCallId, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import { type SessionId, SessionLogOffset, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, type SessionId, SessionLogOffset, type SessionEvent } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import type { Session } from '@deepseek-ai/dsh-session-store'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import AgentRegistry, { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { createUnpublishedSession, MemorySessionDataService, unsupportedModel, unsupportedInbox, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import {
+  checkpointRowsOf, createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies, restoreCheckpoint,
+  unsupportedInbox, unsupportedModel,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { CheckpointRows, DecodedSessionLog } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as timeContext from '@deepseek-ai/dsh-time-context'
 import type { Config } from '@deepseek-ai/dsh-time-context'
 
@@ -48,6 +52,33 @@ async function mount(config: Config = {}) {
   await ctx.plugin(AgentRegistry)
   const fiber = await ctx.plugin(timeContext, config)
   return { ctx, fiber }
+}
+
+/** The Session's complete log, as a checkpoint replay resumes it. */
+function logOf(session: SessionInterface): DecodedSessionLog {
+  return {
+    header: session.header,
+    events: session.snapshotEvents(),
+    inheritedEventCount: session.inheritedEventCount,
+    eventState: 'shared-frozen',
+  }
+}
+
+/**
+ * Replay `events` as an independent restored Session in `ctx` whose unit cells
+ * resume from `rows`, as a read open seeds them from the projection cache.
+ * The returned view is the one the registry reads the log through.
+ */
+function restoredSession(ctx: Context, id: string, events: readonly SessionEvent[], rows: CheckpointRows) {
+  const provider = ctx.get('sessionData')
+  if (!(provider instanceof MemorySessionDataService)) throw new Error('mount() mounts the Memory provider')
+  const data = provider.replayDecodedLog({
+    header: buildSessionHeader(brandString<SessionId>(id)),
+    events,
+    inheritedEventCount: SessionLogOffset(0),
+    eventState: 'shared-frozen',
+  }, { checkpoint: rows })
+  return { session: Session.fromData(data, { mode: 'restore' }), view: data.readonlyView() }
 }
 
 function sessionAgent(session: Session, id = 'agent'): Agent {
@@ -445,30 +476,27 @@ describe('time-context projection fold edges', () => {
     const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('browser-checkpoint') })
     openMessageTurn(session, 1, 'Asia/Shanghai')
     const cut = session.seq
-    const rows = structuredClone(ctx.sessionProjections.checkpoint(session))
+    const rows = structuredClone(checkpointRowsOf(ctx, session))
     session.append('user/message', createUserMessage({
       content: [],
       source: { kind: 'user', rpcId: 'steer', clientTimeZone: 'America/New_York' } as never,
     }), { surfaceOp: 'append' })
     const events = session.snapshotEvents()
-    const suffix = session.snapshotEvents(cut)
     const jsonRows = JSON.parse(JSON.stringify(rows)) as typeof rows
-    const restored = ctx.sessionProjections.restore(jsonRows, suffix, cut, session.header, session.inheritedEventCount)
-    expect(restored.checkpoint.timeContext).toEqual(ctx.sessionProjections.checkpoint(session).timeContext)
+    // The rows taken at `cut` seed the replay; only the steer after them folds.
+    const restored = restoreCheckpoint(ctx, jsonRows, logOf(session))
+    expect(restored.checkpoint.timeContext).toEqual(checkpointRowsOf(ctx, session).timeContext)
 
-    const cold = await createUnpublishedSession(ctx, { id: brandString<SessionId>('browser-cold'), seed: events })
-    const lookup = vi.spyOn(cold, 'eventAt')
-    const snapshot = vi.spyOn(cold, 'snapshotEvents')
-    const own = vi.spyOn(cold, 'ownEvents')
-    ctx.sessionProjections.hydrate(cold, jsonRows, suffix, cut)
+    const { session: cold, view } = restoredSession(ctx, 'browser-cold', events, jsonRows)
+    const lookup = vi.spyOn(view, 'eventAt')
+    const snapshot = vi.spyOn(view, 'snapshotEvents')
     await fire(ctx, sessionAgent(cold), 1, 1)
-    // The supplied suffix is already hydrated; later lifecycle records may still be read.
-    expect(lookup.mock.calls.every(([seq]) => seq >= events.length)).toBe(true)
+    // The seeded cell folds on from the cut: the suffix and later lifecycle records are read, never the prefix.
+    expect(lookup.mock.calls.length).toBeGreaterThan(0)
+    expect(lookup.mock.calls.every(([seq]) => seq >= cut)).toBe(true)
     expect(snapshot).not.toHaveBeenCalled()
-    expect(own).not.toHaveBeenCalled()
     lookup.mockRestore()
     snapshot.mockRestore()
-    own.mockRestore()
     expect(contextTexts(cold).at(-1)).toContain('mixed ["America/New_York","Asia/Shanghai"]')
   })
 
@@ -477,7 +505,7 @@ describe('time-context projection fold edges', () => {
     onTestFinished(() => ctx.fiber.dispose())
     const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('browser-old-row') })
     openMessageTurn(session, 1, 'Asia/Shanghai')
-    const rows = ctx.sessionProjections.checkpoint(session)
+    const rows = checkpointRowsOf(ctx, session)
     const oldRows = {
       ...rows,
       timeContext: {
@@ -486,17 +514,17 @@ describe('time-context projection fold edges', () => {
         val: { lastMessageTime: BASE, lastInjectionTime: null, lastTurnInjectionTime: null },
       },
     }
-    const cold = await createUnpublishedSession(ctx, { id: brandString<SessionId>('browser-old-cold'), seed: session.snapshotEvents() })
-    ctx.sessionProjections.hydrate(cold, oldRows, cold.snapshotEvents(), SessionLogOffset(0))
-    expect(ctx.sessionProjections.checkpoint(cold).timeContext).toEqual({
+    // The version-2 row is unusable: the key refolds from init over the whole journal.
+    const { session: cold } = restoredSession(ctx, 'browser-old-cold', session.snapshotEvents(), oldRows)
+    expect(checkpointRowsOf(ctx, cold).timeContext).toEqual({
       ver: 3, seq: cold.seq - 1, val: rows.timeContext!.val,
     })
-    const row = ctx.sessionProjections.checkpoint(cold).timeContext
+    const row = checkpointRowsOf(ctx, cold).timeContext
     await fiber.dispose()
     openMessageTurn(cold, 2, 'UTC')
-    // The released unit keeps the hydrated row and folds no event after the unload.
-    expect(ctx.sessionProjections.checkpoint(cold)).toHaveProperty('timeContext', row)
-    expect(ctx.sessionProjections.checkpoint(await createUnpublishedSession(ctx, { id: brandString<SessionId>('browser-after-unload') }))).not.toHaveProperty('timeContext')
+    // The released unit keeps the refolded row and folds no event after the unload.
+    expect(checkpointRowsOf(ctx, cold)).toHaveProperty('timeContext', row)
+    expect(checkpointRowsOf(ctx, await createUnpublishedSession(ctx, { id: brandString<SessionId>('browser-after-unload') }))).not.toHaveProperty('timeContext')
   })
 
   it('retains reported invalid zones without validating rejected or throttled requests', async () => {
@@ -510,7 +538,7 @@ describe('time-context projection fold edges', () => {
       content: [],
       source: { kind: 'user', rpcId: 'invalid', clientTimeZone: '+08:00' } as never,
     }), { surfaceOp: 'append' })
-    expect(ctx.sessionProjections.checkpoint(session).timeContext?.val).toMatchObject({
+    expect(checkpointRowsOf(ctx, session).timeContext?.val).toMatchObject({
       browserTimeZones: ['UTC', '+08:00'],
     })
     vi.setSystemTime(BASE + 500)
@@ -533,7 +561,7 @@ describe('time-context projection fold edges', () => {
       content: [],
       source: { kind: 'user', rpcId: 'before-turn', clientTimeZone: 'Europe/London' } as never,
     }), { surfaceOp: 'append' })
-    expect(ctx.sessionProjections.checkpoint(session).timeContext?.val).toMatchObject({
+    expect(checkpointRowsOf(ctx, session).timeContext?.val).toMatchObject({
       browserTurn: null, browserTimeZones: [],
     })
     openMessageTurn(session, 1, 'Asia/Shanghai')
@@ -541,11 +569,11 @@ describe('time-context projection fold edges', () => {
       content: [],
       source: { kind: 'user', rpcId: 'duplicate', clientTimeZone: 'Asia/Shanghai' } as never,
     }), { surfaceOp: 'append' })
-    expect(ctx.sessionProjections.checkpoint(session).timeContext?.val).toMatchObject({
+    expect(checkpointRowsOf(ctx, session).timeContext?.val).toMatchObject({
       browserTurn: 1, browserTimeZones: ['Asia/Shanghai'],
     })
     openMessageTurn(session, 2, 'America/New_York')
-    expect(ctx.sessionProjections.checkpoint(session).timeContext?.val).toMatchObject({
+    expect(checkpointRowsOf(ctx, session).timeContext?.val).toMatchObject({
       browserTurn: 2, browserTimeZones: ['America/New_York'],
     })
     await fire(ctx, sessionAgent(session), 2, 1)
@@ -560,10 +588,10 @@ describe('time-context projection fold edges', () => {
       content: [{ type: 'text', text: 'reading' }],
       source: { kind: 'time-context' },
     }), { surfaceOp: 'append' })
-    expect(ctx.sessionProjections.checkpoint(session).timeContext?.val).toHaveProperty('lastTurnInjectionTime', expect.any(Number))
+    expect(checkpointRowsOf(ctx, session).timeContext?.val).toHaveProperty('lastTurnInjectionTime', expect.any(Number))
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     session.append('turn/start', { turn: 2 })
-    expect(ctx.sessionProjections.checkpoint(session).timeContext?.val).toMatchObject({
+    expect(checkpointRowsOf(ctx, session).timeContext?.val).toMatchObject({
       lastTurnInjectionTime: null,
     })
   })
@@ -572,7 +600,7 @@ describe('time-context projection fold edges', () => {
     const { ctx } = await mount()
     const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('end-without-start') })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    expect(ctx.sessionProjections.checkpoint(session).timeContext?.val).toMatchObject({
+    expect(checkpointRowsOf(ctx, session).timeContext?.val).toMatchObject({
       lastTurnInjectionTime: null,
     })
   })

@@ -1,9 +1,12 @@
 /** Test-only direct Remote face over the Session Controller's internal controllers. */
 
-import { prepareStoredSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { MemorySessionDataService, prepareStoredSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { buildSessionHeader, SessionLogOffset, checkSessionLog } from '@deepseek-ai/dsh-session'
 import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
-import { Service, type Context } from '@deepseek-ai/cordis'
+import { Context, Service } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ModelSelection as AgentModelSelection } from '@deepseek-ai/dsh-agent'
 import type {
@@ -26,6 +29,7 @@ import {
   type SessionPersistenceSnapshot,
   type SessionPersistenceStatOptions,
 } from '@deepseek-ai/dsh-session-persistence'
+import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
@@ -204,13 +208,17 @@ export function testSessionPersistence(
   return adapted
 }
 
+/** A context whose Memory `sessionData` service binds the detached data of hand-built Observations. */
+const detachedContext = new Context()
+new MemorySessionDataService(detachedContext)
+
 /**
  * Detached Session data members for a hand-built Observation over an unseeded header.
  * @param header - header the Observation reports.
  * @returns `data`, whose state reads fold in memory.
  */
 export function observationData(header: SessionHeader): Pick<SessionObservation, 'data'> {
-  const data = new ArraySessionData(checkSessionLog(header.id, header, undefined, undefined, 'snapshot')).readonlyView()
+  const data = new ArraySessionData(checkSessionLog(header.id, header, undefined, undefined, 'snapshot'), detachedContext.sessionData).readonlyView()
   return { data }
 }
 
@@ -228,6 +236,61 @@ export async function createServiceBackedSession(ctx: Context, id: SessionId, me
     yield ctx.sessions.enter(session)
     ctx.sessions.announce(session)
   }, 'test-remote.createServiceBackedSession()')
+  return session
+}
+
+/**
+ * Mount the JSONL persistence backend on a temporary root that the context's disposal removes,
+ * so the mounted `sessionData` provider stores every Session it creates and serves stored ones.
+ * @param ctx - test context; its fiber owns the backend and the directory.
+ * @returns the backend's session root directory.
+ */
+export async function mountTestPersistence(ctx: Context): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-session-controller-'))
+  ctx.effect(() => () => rm(root, { recursive: true, force: true }), 'test-remote.mountTestPersistence()')
+  const sessions = join(root, 'sessions')
+  await ctx.plugin(JsonlSessionPersistence, { root: sessions, compression: 'none' })
+  return sessions
+}
+
+/**
+ * Store one Session log through the mounted persistence backend and release it, so it is listed,
+ * inspected, and opened as a cold record.
+ * @param ctx - test context with `sessionPersistence`.
+ * @param header - stored header.
+ * @param events - stored events in seq order; none for an empty log.
+ * @returns the stored header.
+ */
+export async function storeSession(
+  ctx: Context, header: SessionHeader, events: readonly SessionEvent[] = [],
+): Promise<SessionHeader> {
+  const handle = await ctx.sessionPersistence.create(header, { inheritedEventCount: SessionLogOffset(0) })
+  try {
+    if (events.length > 0) await handle.append(events)
+    await handle.flush()
+  } finally {
+    await handle.close()
+  }
+  return header
+}
+
+/**
+ * Publish the stored log of `id` as a live Session the way a resume does: the mounted `sessionData`
+ * provider opens it for write, the Store prepares it in restore mode (appending the resume marker),
+ * and the calling fiber enters and announces it.
+ * @param ctx - test context with `sessions`, `sessionData`, and a stored log under `id`; its fiber owns the Session.
+ * @param id - identity of the stored Session.
+ * @returns the entered and announced Session.
+ */
+export async function attachStoredSession(ctx: Context, id: SessionId): Promise<Session> {
+  const data = await ctx.sessionData.open(id, { mode: 'write' })
+  const session = prepareStoredSession(ctx, data, { mode: 'restore' })
+  await data.flush()
+  ctx.effect(function* () {
+    yield ctx.sessions.enter(session)
+    ctx.sessions.announce(session)
+    yield () => data.close()
+  }, 'test-remote.attachStoredSession()')
   return session
 }
 
