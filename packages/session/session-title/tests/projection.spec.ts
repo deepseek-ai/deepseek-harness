@@ -123,21 +123,22 @@ describe('title projection unit', () => {
       { first: { seq: 1, text: 'first' }, count: 0, lastSeq: 1 },
       { first: { seq: 2, text: 'first' }, count: 1, lastSeq: 1 },
     ]
+    // A rejected row is discarded: the key refolds from `init` as if the row were absent.
+    const fromInit = restoreCheckpoint(ctx, {}, logOf(session))
     for (const state of invalidStates) {
       const malformed = {
         ...checkpoint,
         titleInput: { ...row!, val: state },
       }
-      expect(() => restoreCheckpoint(ctx, malformed, logOf(session)))
-        .toThrow(/title input state must pair its count with first and last message seqs/)
+      const restored = restoreCheckpoint(ctx, malformed, logOf(session))
+      expect(restored.checkpoint.titleInput).toEqual(fromInit.checkpoint.titleInput)
+      expect(restored.snapshot.error).toBeUndefined()
     }
 
-    expect(() => restoreCheckpoint(ctx, {
+    const consistent = { first: { seq: 1, text: 'first' }, count: 1, lastSeq: 1 }
+    expect(restoreCheckpoint(ctx, {
       ...checkpoint,
-      titleInput: {
-        ...row!,
-        val: { first: { seq: 1, text: 'first' }, count: 1, lastSeq: 1 },
-      },
-    }, logOf(session))).not.toThrow()
+      titleInput: { ...row!, val: consistent },
+    }, logOf(session)).checkpoint.titleInput?.val).toEqual(consistent)
   })
 })

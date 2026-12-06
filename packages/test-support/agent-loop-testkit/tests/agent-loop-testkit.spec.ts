@@ -164,8 +164,11 @@ describe('dsh-agent-loop-testkit', () => {
           data: { target: 'next-turn', start: 99, inserted: [] },
         }],
       })
-      expect(() => checkpointRowsOf(ctx, invalid).inbox?.val)
-        .toThrow(/invalid persisted inbox splice/)
+      // The unit stops at the invalid splice: the read carries the rejection and the row stays at the empty prefix.
+      expect(ctx.sessionProjections.snapshot(invalid, ['inbox']).error).toEqual(expect.objectContaining({
+        message: expect.stringMatching(/invalid persisted inbox splice/) as string,
+      }))
+      expect(checkpointRowsOf(ctx, invalid).inbox).toMatchObject({ seq: -1 })
     } finally {
       await memory.fiber.dispose()
     }

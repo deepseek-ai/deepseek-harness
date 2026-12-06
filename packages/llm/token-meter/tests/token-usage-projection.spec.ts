@@ -319,7 +319,10 @@ describe('tokenUsage session projection', () => {
 })
 
 const pressure = (ctx: Context, session: Session): ContextPressureProjection => {
-  const value = ctx.sessionProjections.snapshot(session).values.contextPressure
+  const snapshot = ctx.sessionProjections.snapshot(session)
+  // A unit stopped by a failed transition fails this read as its own fold did.
+  if ('error' in snapshot) throw snapshot.error
+  const value = snapshot.values.contextPressure
   if (value === undefined) throw new Error('contextPressure projection is not registered')
   return value
 }

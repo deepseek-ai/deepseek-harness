@@ -314,6 +314,19 @@ describe('Session queue commands', () => {
     await ctx.fiber.dispose()
   })
 
+  it('fails the ownership check with the thrown value of a stopped subagent unit', async () => {
+    const { ctx, controller, agent, inbox } = await commandHarness('continuable')
+    const queued = createUserMessage({ content: [{ type: 'text', text: 'queued' }], source: { kind: 'user' } })
+    inbox.append('next-turn', queued)
+    const failure = new Error('subagent unit stopped')
+    vi.spyOn(ctx.sessionProjections, 'snapshot').mockReturnValue({ asOfSeq: -1, values: {}, meta: {}, error: failure })
+    await expect(controller.updateQueue({
+      sessionId: agent.id, itemId: queued.id, action: { kind: 'remove' },
+    })).rejects.toBe(failure)
+    expect(inbox.nextTurn).toEqual([queued])
+    await ctx.fiber.dispose()
+  })
+
   it('keeps one-shot, seed-only, missing, and malformed child descriptors behind the ownership fence', async () => {
     for (const mode of ['one-shot', 'seed-only', 'unknown', 'corrupt'] as const) {
       const { ctx, controller, agent, inbox } = await commandHarness(mode)

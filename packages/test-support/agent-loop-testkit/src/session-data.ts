@@ -29,9 +29,9 @@ export interface ReplayDecodedLogOptions {
   /**
    * Stored checkpoint rows that seed the replayed data's unit cells, as the
    * persisted provider seeds a read open from the projection cache: a row is
-   * used when its key is registered at the row's `stateVersion` and its seq
-   * does not pass the log end; any other unit folds from `init` over the
-   * whole log.
+   * used when its key is registered at the row's `stateVersion`, its seq does
+   * not pass the log end, and the unit accepts and folds through its state;
+   * any other unit folds from `init` over the whole log.
    */
   readonly checkpoint?: ProjectionCheckpoint
 }

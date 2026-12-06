@@ -130,8 +130,11 @@ function readListMetadata(
 ): { title: string | null; lastPromptAt: number | null } {
   const live = ctx.sessions.get(header.id)
   if (live !== undefined) {
+    const snapshot = ctx.sessionProjections.snapshot(live, ['title'])
+    // A stopped title unit fails the row as its own fold did.
+    if ('error' in snapshot) throw snapshot.error
     return {
-      title: ctx.sessionProjections.snapshot(live, ['title']).values.title ?? null,
+      title: snapshot.values.title ?? null,
       lastPromptAt: ctx.sessionQuery.getListMetadata(live).lastPromptAt,
     }
   }

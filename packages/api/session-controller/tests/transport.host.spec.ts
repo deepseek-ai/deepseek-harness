@@ -426,7 +426,7 @@ describe('Session history and Web follow', () => {
       inheritedEventCount: SessionLogOffset(0),
       events: [],
       cursor: -1,
-      projections: { asOfSeq: -1, values: {} },
+      projections: { asOfSeq: -1, values: {}, meta: {} },
       retain: () => source,
       [Symbol.dispose]: disposeSource,
     }
@@ -458,7 +458,7 @@ describe('Session history and Web follow', () => {
       inheritedEventCount: SessionLogOffset(0),
       events: [],
       cursor: -1,
-      projections: { asOfSeq: -1, values: {} },
+      projections: { asOfSeq: -1, values: {}, meta: {} },
       retain: vi.fn(),
       [Symbol.dispose]: () => { disposed.push('promotion') },
     }

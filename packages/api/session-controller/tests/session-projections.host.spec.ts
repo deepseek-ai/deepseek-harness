@@ -771,6 +771,57 @@ describe('session.list projections column', () => {
     expect(row).toBeDefined()
     expect(row !== undefined && 'projections' in row).toBe(false)
   })
+
+  it('a stopped host-only unit leaves the control baseline, history read, and listing intact', async () => {
+    const { ctx, session } = await harness(true)
+    vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    await ctx.sessionProjections.register({
+      ...internalCountUnit(),
+      apply: (_state, event) => { if (event.type === 'user/message') throw new Error('host-only unit stopped'); return 0 },
+    })
+    const proxy = await remote(ctx)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    seedMessages(session, 1)
+    const abort = new AbortController()
+    const iterator = proxy.control(abort.signal)[Symbol.asyncIterator]()
+    const baseline = await iterator.next()
+    if (baseline.done || baseline.value.type !== 'baseline') throw new Error('control stream ended before its baseline')
+    expect(baseline.value.value.projections[session.id]?.values['test/last-user']).toBeUndefined()
+    abort.abort()
+    await iterator.return?.()
+    expect(await proxy.projections({ sessionId: session.id })).toMatchObject({ ok: true, value: { kind: 'sequenced' } })
+    const listing = await proxy.list(request({}))
+    if (!listing.ok) throw new Error('listing failed')
+    expect(listing.value.items.find(item => item.sessionId === session.id)?.projections).toBeDefined()
+  })
+
+  it('a unit stopped by a failed transition fails every live read as its own fold did', async () => {
+    const { ctx, session } = await harness(true)
+    vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const failure = new Error('unit stopped')
+    await ctx.sessionProjections.register({
+      ...lastUserUnit(),
+      apply: (state, event) => { if (event.type === 'user/message') throw failure; return state },
+    })
+    const proxy = await remote(ctx)
+    await new Promise(resolve => setTimeout(resolve, 0))
+    seedMessages(session, 1)
+    // Listing: the row loses its projection column, the listing survives.
+    const listing = await proxy.list(request({}))
+    if (!listing.ok) throw new Error('listing failed')
+    const row = listing.value.items.find(item => item.sessionId === session.id)
+    expect(row).toBeDefined()
+    expect(row !== undefined && 'projections' in row).toBe(false)
+    // History read: the stopped unit's value fails the read.
+    expect(await proxy.projections({ sessionId: session.id })).toMatchObject({
+      ok: false, error: { code: 'gateway/internal', cause: failure },
+    })
+    // Control baseline: the stream fails before its baseline.
+    const abort = new AbortController()
+    const iterator = proxy.control(abort.signal)[Symbol.asyncIterator]()
+    await expect(iterator.next()).rejects.toThrow('unit stopped')
+    abort.abort()
+  })
 })
 
 describe('Session control projection frames', () => {

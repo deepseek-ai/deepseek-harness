@@ -221,7 +221,12 @@ describe('subagent catalog projection', () => {
         fact(0, 'valid-child', 0, { mode: 'one-shot' }),
         { type: 'subagent/catalog', seq: SessionSeq(1), time: 0, data } as unknown as SessionEvent,
       ]
-      expect(() => restoreCheckpoint(ctx, {}, restoreLog(events))).toThrow(z.ZodError)
+      // The fold stops at the invalid fact: the valid prefix is served, the rejection is the read's error,
+      // and the refreshed row stays at the last accepted fact.
+      const { snapshot, checkpoint } = restoreCheckpoint(ctx, {}, restoreLog(events))
+      expect(snapshot.error).toBeInstanceOf(z.ZodError)
+      expect(snapshot.meta.subagentCatalog).toMatchObject({ seq: 0, error: true })
+      expect(checkpoint.subagentCatalog).toMatchObject({ seq: 0 })
     } finally {
       await ctx.fiber.dispose()
     }

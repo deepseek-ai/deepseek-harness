@@ -8,7 +8,7 @@ import type { SessionStateDefinition } from '@deepseek-ai/dsh-session-data'
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { describe, expect, it, onTestFinished } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
@@ -205,7 +205,11 @@ describe('projection state over Session data', () => {
     await ctx.sessionProjections.register(definition)
     const data = detachedData(ctx, 'restored')
     const restoredFromLog = ctx.sessionProjections.hydrate(data.readonlyView(), {}, data.snapshotEvents(), SessionLogOffset(0))
-    expect(restoredFromLog).toEqual({ asOfSeq: 1, values: { testRestore: REGISTERED_START + 2 } })
+    expect(restoredFromLog).toEqual({
+      asOfSeq: 1,
+      values: { testRestore: REGISTERED_START + 2 },
+      meta: { testRestore: { seq: 1, stateVersion: 1, registered: true, error: false } },
+    })
     expect(ctx.sessionProjections.snapshotData(data.readonlyView(), ['testRestore']).values).toEqual({ testRestore: REGISTERED_START + 2 })
     const fromRow = detachedData(ctx, 'restored-row')
     const restored = ctx.sessionProjections.hydrate(fromRow.readonlyView(), {
@@ -215,10 +219,30 @@ describe('projection state over Session data', () => {
     expect(ctx.sessionProjections.snapshotData(fromRow.readonlyView(), ['testRestore']).values).toEqual({ testRestore: 11 })
   })
 
-  it('throws a unit failure synchronously during hydration', async () => {
+  it('reports a unit stopped during hydration through meta and installs the stopped cell', async () => {
     const ctx = await registryContext()
-    await ctx.sessionProjections.register(countDefinition('testRestoreFailure', () => { throw new Error('fold failed') }))
+    const failure = new Error('fold failed')
+    const apply = vi.fn((_state: number, _event: SessionEvent): number => { throw failure })
+    await ctx.sessionProjections.register(countDefinition('testRestoreFailure', apply))
+    await ctx.sessionProjections.register(countDefinition('testRestore'))
     const data = detachedData(ctx, 'restore-failure')
-    expect(() => ctx.sessionProjections.hydrate(data.readonlyView(), {}, data.snapshotEvents(), SessionLogOffset(0))).toThrow('fold failed')
+    const hydrated = ctx.sessionProjections.hydrate(data.readonlyView(), {}, data.snapshotEvents(), SessionLogOffset(0))
+    expect(hydrated).toEqual({
+      asOfSeq: 1,
+      values: { testRestoreFailure: REGISTERED_START, testRestore: REGISTERED_START + 2 },
+      meta: {
+        testRestoreFailure: { seq: -1, stateVersion: 1, registered: true, error: true },
+        testRestore: { seq: 1, stateVersion: 1, registered: true, error: false },
+      },
+      error: failure,
+    })
+    // The installed cell is stopped at the same prefix (the restore fold and the install each met the event once);
+    // later reads and hydrations reuse it without folding again.
+    expect(apply).toHaveBeenCalledTimes(2)
+    expect(ctx.sessionProjections.snapshotData(data.readonlyView(), ['testRestoreFailure'])).toMatchObject({
+      values: { testRestoreFailure: REGISTERED_START }, error: failure,
+    })
+    expect(ctx.sessionProjections.hydrate(data.readonlyView(), {}, data.snapshotEvents(), SessionLogOffset(0))).toEqual(hydrated)
+    expect(apply).toHaveBeenCalledTimes(2)
   })
 })

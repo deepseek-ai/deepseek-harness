@@ -76,6 +76,8 @@ export class HistoryController {
       const live = this.ctx.sessions.get(sessionId)
       if (live !== undefined) {
         const snapshot = this.ctx.sessionProjections.snapshot(live)
+        // A unit stopped by a failed transition fails the read as its own fold did.
+        if ('error' in snapshot) throw snapshot.error
         return { kind: 'sequenced', asOfSeq: snapshot.asOfSeq, values: snapshot.values as SessionProjectionValues }
       } else {
         const stored = await this.ctx.get('sessionPersistence')?.stat(sessionId, { signal })

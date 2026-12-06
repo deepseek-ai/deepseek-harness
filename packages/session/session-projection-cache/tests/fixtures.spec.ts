@@ -217,6 +217,7 @@ describe('archived version recovery', () => {
     )).toEqual({
       asOfSeq: record.rows.title?.seq,
       values: { title: record.rows.title?.val },
+      meta: { title: { seq: record.rows.title?.seq, stateVersion: 1, registered: true, error: false } },
     })
 
     // The one-time bootstrap materialized a current-version document.
@@ -251,6 +252,7 @@ describe('archived version recovery', () => {
       )).toEqual({
         asOfSeq: doc.record.rows.title?.seq,
         values: { title: doc.record.rows.title?.val },
+        meta: { title: { seq: doc.record.rows.title?.seq, stateVersion: 1, registered: true, error: false } },
       })
 
       await assertRewrite(ctx, root, id)
@@ -293,6 +295,7 @@ describe('archived version recovery', () => {
     expect(predecessorTitle('older')).toEqual({
       asOfSeq: 2,
       values: { title: 'older title' },
+      meta: { title: { seq: 2, stateVersion: 1, registered: true, error: false } },
     })
     expect(predecessorTitle('current')).toBeUndefined()
     expect(predecessorTitle('newer')).toBeUndefined()

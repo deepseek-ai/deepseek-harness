@@ -466,7 +466,7 @@ describe('contextBreakdown session projection', () => {
     const replayed = restoreCheckpoint(ctx, stale, logOf(session))
     expect(replayed.snapshot.values.contextBreakdown).toEqual(projected(ctx, session))
     expect(replayed.checkpoint['contextBreakdown']?.ver).toBe(7)
-    // A current-version row whose state fails the schema is rejected by the replay.
+    // A current-version row whose state fails the schema is discarded: the key refolds from init, not from the row.
     const invalid = {
       ...checkpoint,
       contextBreakdown: {
@@ -474,7 +474,9 @@ describe('contextBreakdown session projection', () => {
         val: { systems: [{ seq: 0, tokens: -1 }], surfaceTokens: 0, breakdown: { systemTokens: 0, toolsTokens: 0, messageTokens: 0 } },
       },
     }
-    expect(() => restoreCheckpoint(ctx, invalid, logOf(session))).toThrow()
+    const refolded = restoreCheckpoint(ctx, invalid, logOf(session))
+    expect(refolded.snapshot.error).toBeUndefined()
+    expect(refolded.snapshot.values.contextBreakdown).toEqual(projected(ctx, session))
   })
 
   it('discards lower-layer version-3 scalar caches and refolds the full surface', async () => {

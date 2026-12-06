@@ -55,8 +55,11 @@ export interface ProjectionHandle<S> {
    * Session events with this handle's original unit. Do not mutate the live value.
    * After the final release, a read also advances the released cell that
    * `checkpoint(session)` serves, until the key registers again.
+   * A unit whose transition threw stays at the prefix it accepted; reading it
+   * throws that value.
    * @param session - Session whose committed events are folded.
    * @returns the projection state at the Session's current cursor.
+   * @throws the value the unit's `apply` threw, once it has thrown for this Session.
    */
   stateOf(session: Session): S
   /**
@@ -180,15 +183,43 @@ function selectedKeys(keys: ProjectionKeySelection | undefined): ReadonlySet<str
 }
 
 /**
- * One consistent read cut over every registered client-visible unit for one session.
- * `asOfSeq` is the shared watermark — the seq of the last event every value
- * reflects (`-1` for an empty log).
+ * Position and registration status of one key a {@link ProjectionSnapshot} read.
+ */
+export interface ProjectionStateMeta {
+  /** Seq of the last event folded into the served state; for a stopped unit, the end of the prefix it accepted. */
+  seq: SessionSeqCursor
+  /** The unit's `stateVersion` that produced the state. */
+  stateVersion: number
+  /** Whether a live registration still advances this key. Always `true` here: a released unit appears in no snapshot. */
+  registered: boolean
+  /**
+   * Whether the unit's transition threw on the event after {@link seq}. The key then stays at
+   * `seq` for this Session: its state is the prefix the transition accepted, and no later event
+   * reaches it. The thrown value is the read's `error`.
+   */
+  error: boolean
+}
+
+/**
+ * One consistent read cut over one session. `asOfSeq` is the shared watermark —
+ * the seq of the last event every live value reflects (`-1` for an empty log).
+ * `values` holds the client-visible units only; `meta` covers every key the read
+ * folded or decoded, so a selection-free fold also reports its host-only keys.
  */
 export interface ProjectionSnapshot {
-  /** Seq of the last event the values reflect; -1 for an empty log. */
+  /** Seq of the last event the values reflect; -1 for an empty log. A stopped key's value reflects only `meta[key].seq`. */
   asOfSeq: SessionSeqCursor
   /** Whole current client value per registered key. */
   values: Partial<SessionProjectionMap>
+  /** Position and status per key the read folded or decoded; a superset of the `values` keys. */
+  meta: Record<string, ProjectionStateMeta>
+  /**
+   * The value the first stopped key among those in `values` threw, present exactly when
+   * such a key failed; a caller that treats any failed transition as its own failure throws
+   * it. A Host-only key's stop shows in `meta` only, so a client-visible read never fails
+   * for a unit it does not serve.
+   */
+  error?: unknown
 }
 
 /**
@@ -229,10 +260,12 @@ interface ErasedDefinition {
 /** Per-session per-unit watermark and fixed live-drive view buffer. */
 interface UnitCell {
   state: unknown
-  /** Seq of the last event passed through `apply` (regardless of change). */
+  /** Seq of the last event `apply` accepted (regardless of change). */
   observedSeq: SessionSeqCursor
   /** `[previousView, currentView]`; undefined slots mean no cached comparison. */
   readonly views: [unknown, unknown]
+  /** Set when `apply` threw on the event after `observedSeq`; the cell then folds nothing more. */
+  failure?: { readonly error: unknown }
 }
 
 /**
@@ -272,6 +305,11 @@ function cursorBefore(offset: SessionLogOffset): SessionSeqCursor {
   return offset === 0 ? -1 : SessionSeq(offset - 1)
 }
 
+/** The meta of one live unit's cell. */
+function metaOf(def: ErasedDefinition, cell: UnitCell): ProjectionStateMeta {
+  return { seq: cell.observedSeq, stateVersion: def.stateVersion, registered: true, error: cell.failure !== undefined }
+}
+
 /**
  * `ctx.sessionProjections`: the projection unit table and its drive. The
  * service subscribes to `session/event` once; every committed event passes
@@ -282,6 +320,11 @@ function cursorBefore(offset: SessionLogOffset): SessionSeqCursor {
  * older than the registry, folds `init` over the in-memory log on first
  * touch (event or read). Consumers declare `sessionProjections` as a required
  * injection, await registration during activation, and retain its ready handle.
+ * A transition that throws stops its unit for that Session at the event
+ * before the throw: the cell keeps the accepted prefix and folds nothing
+ * more, while other units keep driving; a stop met by the drive is warned
+ * once. Reads report the stopped unit through the snapshot's `meta`/`error`,
+ * handle reads throw the value, and checkpoints keep its row at the stopped seq.
  * Registrants sharing a key share one unit and are counted. The last release
  * removes the unit from live drives, restores, and client snapshots, while
  * checkpoints keep each Session's last cell of it until the key registers
@@ -446,7 +489,9 @@ export class SessionProjectionRegistry extends Service {
         await dispose()
       },
       stateOf: (session) => {
-        return this.cellFor(registration, session.readonlyView()).state as S
+        const cell = this.cellFor(registration, session.readonlyView())
+        if (cell.failure !== undefined) throw cell.failure.error
+        return cell.state as S
       },
       readerFor: session => () => handle.stateOf(session),
     }
@@ -461,6 +506,7 @@ export class SessionProjectionRegistry extends Service {
    * @param session - Session whose committed events are folded.
    * @param key - key of the registered projection.
    * @returns the current state, or `undefined` when the unit is not registered.
+   * @throws the value the unit's `apply` threw, once it has thrown for this Session.
    * @deprecated Use an awaited registration's `handle.stateOf(session)` or the owning domain service.
    */
   stateOf(session: Session, key: string): unknown {
@@ -472,7 +518,9 @@ export class SessionProjectionRegistry extends Service {
     if (registration === undefined || registration.refs === 0) return undefined
     const view = session.readonlyView()
     this.materializeCells(view)
-    return this.cellFor(registration, view).state
+    const cell = this.cellFor(registration, view)
+    if (cell.failure !== undefined) throw cell.failure.error
+    return cell.state
   }
 
   /**
@@ -495,8 +543,8 @@ export class SessionProjectionRegistry extends Service {
    * Subscribe to the event-level change feed. The registration is an effect on
    * the calling context's fiber. The listener runs synchronously inside the
    * committed event's `session/event` handling, once after every unit has been
-   * driven and after every {@link onChanged} call for that event. If a unit or
-   * an {@link onChanged} listener throws during that drive, the listener still
+   * driven and after every {@link onChanged} call for that event. If an
+   * {@link onChanged} listener throws during that drive, the listener still
    * receives the changes made before the throw.
    * @param listener - called once per committed event that changed at least one client-visible unit's raw view by `Object.is`.
    * @returns the exact disposer that unsubscribes.
@@ -514,7 +562,7 @@ export class SessionProjectionRegistry extends Service {
   /**
    * {@link snapshotData} for a Session's data.
    * @param session - the session whose projection values are read.
-   * @param keys - optional client-visible outputs; only these units are computed.
+   * @param keys - optional key selection; only these units are computed.
    * @returns the snapshot; `values` is empty when no selected client-visible unit is registered.
    */
   snapshot(session: Session, keys?: ProjectionKeySelection): ProjectionSnapshot {
@@ -522,14 +570,17 @@ export class SessionProjectionRegistry extends Service {
   }
 
   /**
-   * One consistent cut over every registered client-visible unit for one session, read from
+   * One consistent cut over the selected registered units for one session, read from
    * the watermark cache (missing cells fold lazily over the in-memory log).
-   * Only the returned units are computed: other units, including Host-only
-   * units without `wire`, are neither folded nor advanced by this read.
+   * Only the selected units are computed; a selection-free read folds every
+   * registered unit, reporting Host-only units in `meta` without a value.
    * Fully synchronous — every value and `asOfSeq` reflect the same log
    * position. Each value passes its unit's `viewSchema` before leaving.
+   * A unit whose transition threw does not fail the read: its value is the
+   * view of the prefix it accepted, its `meta.error` is `true`, and the first
+   * such client-visible unit's thrown value is the snapshot's `error`.
    * @param data - the session data's view (`readonlyView()`); state is keyed by it.
-   * @param keys - optional client-visible outputs; only these units are computed.
+   * @param keys - optional key selection; only these units are computed.
    * @returns the snapshot; `values` is empty when no selected client-visible unit is registered.
    */
   snapshotData(
@@ -537,15 +588,19 @@ export class SessionProjectionRegistry extends Service {
     keys?: ProjectionKeySelection,
   ): ProjectionSnapshot {
     const values: Record<string, unknown> = {}
+    const meta: Record<string, ProjectionStateMeta> = {}
+    let failure: UnitCell['failure']
     const selected = selectedKeys(keys)
     for (const registration of this.registrations.values()) {
       if (registration.refs === 0) continue
-      if (registration.def.wire === undefined) continue
       if (selected !== undefined && !selected.has(registration.def.key)) continue
       const cell = this.cellFor(registration, data)
+      meta[registration.def.key] = metaOf(registration.def, cell)
+      if (registration.def.wire === undefined) continue
+      failure ??= cell.failure
       values[registration.def.key] = this.viewCell(registration, cell)
     }
-    return { asOfSeq: cursorBefore(data.seq), values }
+    return { asOfSeq: cursorBefore(data.seq), values, meta, ...failure }
   }
 
   /**
@@ -563,6 +618,8 @@ export class SessionProjectionRegistry extends Service {
     keys?: ProjectionKeySelection,
   ): ProjectionSnapshot | undefined {
     const values: Record<string, unknown> = {}
+    const meta: Record<string, ProjectionStateMeta> = {}
+    let failure: UnitCell['failure']
     let asOfSeq: SessionSeqCursor | undefined
     const selected = selectedKeys(keys)
     const view = session.readonlyView()
@@ -573,11 +630,13 @@ export class SessionProjectionRegistry extends Service {
       const cell = registration.cells.get(view)
       if (cell === undefined) continue
       values[registration.def.key] = this.viewCell(registration, cell)
+      meta[registration.def.key] = metaOf(registration.def, cell)
+      failure ??= cell.failure
       if (asOfSeq === undefined || cell.observedSeq < asOfSeq) {
         asOfSeq = cell.observedSeq
       }
     }
-    return asOfSeq === undefined ? undefined : { asOfSeq, values }
+    return asOfSeq === undefined ? undefined : { asOfSeq, values, meta, ...failure }
   }
 
   /**
@@ -621,6 +680,9 @@ export class SessionProjectionRegistry extends Service {
    * forward, so a writer running after a plugin unloads keeps that unit's
    * latest state; a Session that has no cell of it gets no row. {@link restore}
    * folds only live units, so its refreshed rows omit released units.
+   * A unit whose transition threw keeps its row at the seq it stopped at:
+   * the accepted prefix is exact up to there, and a later fold seeded from it
+   * stops at the same event.
    * @param session - the session whose unit states are checkpointed.
    * @returns one row per registered key, plus one per released key with a cell for this Session.
    */
@@ -719,7 +781,15 @@ export class SessionProjectionRegistry extends Service {
    * and its key refolds from `init` — which is only sound over the full
    * log, so a discarded row with `baseSeq > 0` throws (the caller re-reads
    * from seq 0, e.g. after a crash-repair truncation shrank the log below
-   * a row's watermark).
+   * a row's watermark). Over the full log a row the unit's `stateSchema`
+   * rejects or that its transition cannot fold through is discarded the same
+   * way, key by key. A transition that throws while folding from `init`
+   * stops that key at the prefix it accepted, as a live fold would: the
+   * snapshot reports it through `meta`/`error`, serves the accepted prefix,
+   * and the refreshed row sits at the stopped seq. A row whose folded result
+   * the `viewSchema` rejects is discarded the same way over the full log; a
+   * rejected view of the `init`-folded state, or any rejection over a suffix,
+   * still throws.
    * @param checkpoint - persisted rows for one session (possibly stale or empty).
    * @param events - the stored events with `seq >= baseSeq`, in seq order.
    * @param baseSeq - the seq `events` starts at (its first event's seq when non-empty).
@@ -742,6 +812,8 @@ export class SessionProjectionRegistry extends Service {
     const endSeq: SessionSeqCursor = events.at(-1)?.seq ?? cursorBefore(baseSeq)
     const beforeBase = cursorBefore(baseSeq)
     const values: Record<string, unknown> = {}
+    const meta: Record<string, ProjectionStateMeta> = {}
+    let failure: UnitCell['failure']
     const refreshed: ProjectionCheckpoint = {}
     for (const registration of this.registrations.values()) {
       if (registration.refs === 0) continue
@@ -757,38 +829,72 @@ export class SessionProjectionRegistry extends Service {
           + 'its checkpoint row is missing, version-mismatched, or beyond the supplied log end; re-read from seq 0',
         )
       }
-      let state = usable
-        ? def.stateSchema.parse(row.val)
-        : def.init(header, inheritedEventCount)
+      let seeded = usable
+      let state: unknown
+      try {
+        state = usable ? def.stateSchema.parse(row.val) : def.init(header, inheritedEventCount)
+      } catch (error: unknown) {
+        // Over a suffix the row is the only start; over the full log the key starts from `init` instead.
+        if (!usable || baseSeq > 0) throw error
+        seeded = false
+        state = def.init(header, inheritedEventCount)
+      }
       const from = usable ? row.seq : beforeBase
-      const startIndex = from - baseSeq + 1
-      for (let index = startIndex; index < events.length; index++) {
+      let observedSeq: SessionSeqCursor = seeded ? from : beforeBase
+      let stop: UnitCell['failure']
+      let view: unknown
+      for (let index = observedSeq - baseSeq + 1; index <= events.length; index++) {
         const event = events[index]
         const expectedSeq = SessionSeq(baseSeq + index)
-        if (event === undefined || event.seq !== expectedSeq) {
+        if (event === undefined && index < events.length || event !== undefined && event.seq !== expectedSeq) {
           throw new Error(`session projection ${JSON.stringify(def.key)} cannot restore across missing seq ${String(expectedSeq)}`)
         }
-        state = def.apply(state, event)
+        try {
+          // The step past the last event views the folded state; a view the schema rejects is a bad result too.
+          if (event === undefined) view = def.wire === undefined ? undefined : def.wire.viewSchema.parse(def.wire.view(state))
+          else state = def.apply(state, event)
+        } catch (error: unknown) {
+          // A row the unit cannot fold or view through the full log is discarded like a rejected one: start over from `init`.
+          if (seeded && baseSeq === 0) {
+            seeded = false
+            state = def.init(header, inheritedEventCount)
+            observedSeq = beforeBase
+            index = beforeBase - baseSeq
+            continue
+          }
+          if (event === undefined) throw error
+          stop = { error }
+          break
+        }
+        if (event !== undefined) observedSeq = expectedSeq
       }
-      if (def.wire !== undefined) values[def.key] = def.wire.viewSchema.parse(def.wire.view(state))
-      refreshed[def.key] = { ver: def.stateVersion, seq: endSeq, val: state }
+      const cell: UnitCell = { state, observedSeq, views: [undefined, undefined], ...stop === undefined ? {} : { failure: stop } }
+      if (def.wire !== undefined) {
+        values[def.key] = stop === undefined ? view : this.viewCell(registration, cell)
+        failure ??= stop
+      }
+      meta[def.key] = metaOf(def, cell)
+      refreshed[def.key] = { ver: def.stateVersion, seq: observedSeq, val: state }
     }
     return {
-      snapshot: { asOfSeq: endSeq, values: values },
+      snapshot: { asOfSeq: endSeq, values, meta, ...failure },
       checkpoint: refreshed,
     }
   }
 
   /**
-   * Restore an exact cut and install its states on the supplied prepared Session.
-   * A later publication reuses these cells; ordinary live reads and event drive
-   * advance any constructor-owned suffix exactly once.
+   * Restore an exact cut as {@link restore} does and install its states on the
+   * supplied prepared Session, a unit {@link restore} stopped included, stopped
+   * at the same prefix. A later publication reuses these cells; ordinary live
+   * reads and event drive advance any constructor-owned suffix exactly once.
+   * A cell is served as it is when it represents the cut: a live cell at the
+   * cut's seq, or a stopped cell whose failing event lies inside the cut.
    * @param session - exact prepared Session or read-only session data that owns the restored log prefix;
    *   states are keyed by its data's view.
    * @param checkpoint - persisted rows for this Session lifecycle.
    * @param events - exact events at the observation cut.
    * @param baseSeq - first supplied event sequence.
-   * @returns all projection values at the supplied cut.
+   * @returns all projection values at the supplied cut, with `meta`/`error` as {@link restore} reports them.
    */
   hydrate(
     session: Session | ReadonlySessionData,
@@ -802,20 +908,27 @@ export class SessionProjectionRegistry extends Service {
     for (const registration of this.registrations.values()) {
       if (registration.refs === 0) continue
       const current = registration.cells.get(view)
-      if (current?.observedSeq !== endSeq) {
+      // A stopped cell represents the cut only when the event it stopped on lies inside it.
+      const atCut = current !== undefined
+        && (current.failure === undefined ? current.observedSeq === endSeq : current.observedSeq < endSeq)
+      if (!atCut) {
         complete = false
         break
       }
     }
     if (complete) {
       const values: Record<string, unknown> = {}
+      const meta: Record<string, ProjectionStateMeta> = {}
+      let failure: UnitCell['failure']
       for (const registration of this.registrations.values()) {
         if (registration.refs === 0) continue
-        if (registration.def.wire === undefined) continue
         const current = registration.cells.get(view) as UnitCell
+        meta[registration.def.key] = metaOf(registration.def, current)
+        if (registration.def.wire === undefined) continue
+        failure ??= current.failure
         values[registration.def.key] = this.viewCell(registration, current)
       }
-      return { asOfSeq: endSeq, values }
+      return { asOfSeq: endSeq, values, meta, ...failure }
     }
     const restored = this.restore(
       checkpoint,
@@ -831,11 +944,10 @@ export class SessionProjectionRegistry extends Service {
       if (row === undefined) continue
       const current = registration.cells.get(view)
       if (current !== undefined && current.observedSeq > row.seq) continue
-      registration.cells.set(view, {
-        state: row.val,
-        observedSeq: row.seq,
-        views: [undefined, undefined],
-      })
+      const cell: UnitCell = { state: row.val, observedSeq: row.seq, views: [undefined, undefined] }
+      registration.cells.set(view, cell)
+      // A stopped unit's row ends at the event before the throw: meet it again so the cell records the stop.
+      if (restored.snapshot.meta[registration.def.key]?.error === true) this.advanceCell(registration.def, cell, view, endSeq)
     }
     return restored.snapshot
   }
@@ -848,7 +960,7 @@ export class SessionProjectionRegistry extends Service {
     }
   }
 
-  /** Fold one unit from init over `events`, producing a cell watermarked at the last folded event. */
+  /** Fold one unit from init over `events`, producing a cell watermarked at the last accepted event. */
   private buildCell(
     def: ErasedDefinition,
     header: SessionHeader,
@@ -856,8 +968,16 @@ export class SessionProjectionRegistry extends Service {
     events: readonly SessionEvent[],
   ): UnitCell {
     let state = def.init(header, inheritedEventCount)
-    for (const event of events) state = def.apply(state, event)
-    return { state, observedSeq: (events.at(-1)?.seq ?? -1), views: [undefined, undefined] }
+    let observedSeq: SessionSeqCursor = -1
+    for (const event of events) {
+      try {
+        state = def.apply(state, event)
+      } catch (error: unknown) {
+        return { state, observedSeq, views: [undefined, undefined], failure: { error } }
+      }
+      observedSeq = event.seq
+    }
+    return { state, observedSeq, views: [undefined, undefined] }
   }
 
   /** Read (or lazily build, folding the full in-memory log) one unit's cell. */
@@ -877,21 +997,27 @@ export class SessionProjectionRegistry extends Service {
     return cell
   }
 
-  /** Advance one existing cell through a contiguous Session prefix. */
+  /** Advance one existing cell through a contiguous Session prefix; a stopped cell stays where it is. */
   private advanceCell(
     def: ErasedDefinition,
     cell: UnitCell,
     view: ReadonlySessionData,
     throughSeq: SessionSeqCursor,
   ): void {
-    if (cell.observedSeq >= throughSeq) return
+    if (cell.failure !== undefined || cell.observedSeq >= throughSeq) return
     for (let seq = cell.observedSeq + 1; seq <= throughSeq; seq++) {
       const event = view.eventAt(SessionSeq(seq))
       /* v8 ignore next 3 -- throughSeq never exceeds the committed log, whose seqs are contiguous by the Session invariant. */
       if (event === undefined || event.seq !== seq) {
         throw new Error(`session projection ${JSON.stringify(def.key)} cannot advance across missing seq ${String(seq)}`)
       }
-      const next = def.apply(cell.state, event)
+      let next: unknown
+      try {
+        next = def.apply(cell.state, event)
+      } catch (error: unknown) {
+        cell.failure = { error }
+        return
+      }
       if (!Object.is(next, cell.state)) {
         cell.views[0] = cell.views[1]
         cell.views[1] = undefined
@@ -904,7 +1030,10 @@ export class SessionProjectionRegistry extends Service {
   /**
    * Eager drive: pass one committed event through every unit; notify per-key
    * listeners on each changed raw view reference, then event listeners once.
-   * When a unit or a per-key listener throws, event listeners still receive
+   * A unit whose transition throws during this drive stops at the event
+   * before, is warned once, publishes nothing for this or any later event,
+   * and does not fail the drive.
+   * When a per-key listener throws, event listeners still receive
    * the changes collected before the throw, and the error then propagates.
    */
   private drive(session: Session, event: SessionEvent): void {
@@ -915,7 +1044,7 @@ export class SessionProjectionRegistry extends Service {
       for (const registration of this.registrations.values()) {
         if (registration.refs === 0) continue
         let cell = registration.cells.get(view)
-        if (cell !== undefined && cell.observedSeq >= event.seq) continue
+        if (cell !== undefined && (cell.failure !== undefined || cell.observedSeq >= event.seq)) continue
         if (cell === undefined) {
           // Late build mid-stream: fold history before this event (seq = log
           // index, so the prefix slice is exact), then take the normal gate.
@@ -935,7 +1064,16 @@ export class SessionProjectionRegistry extends Service {
           )
         }
         const previousState = cell.state
-        const next = registration.def.apply(previousState, event)
+        let next: unknown
+        try {
+          // A stop during the prefix fold leaves this event unapplied too.
+          if (cell.failure !== undefined) throw cell.failure.error
+          next = registration.def.apply(previousState, event)
+        } catch (error: unknown) {
+          cell.failure ??= { error }
+          this.ctx.logger.warn(`session "${session.id}" projection ${JSON.stringify(registration.def.key)} stopped at seq ${String(cell.observedSeq)}: ${String(error)}`)
+          continue
+        }
         const changed = !Object.is(next, previousState)
         cell.state = next
         cell.observedSeq = event.seq

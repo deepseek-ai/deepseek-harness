@@ -42,8 +42,12 @@ export interface RestoredCheckpoint {
  * Replay a complete decoded log through the test's Memory Session data
  * provider, resuming every registered unit from its row in `rows` as a cold
  * read resumes it from the projection cache, then read every unit at the log
- * end. A row the registry rejects (absent, another `stateVersion`, or a seq
- * past the log end) leaves its unit to fold from `init` over the whole log.
+ * end. A row the registry rejects (absent, another `stateVersion`, a seq
+ * past the log end, a state the unit's `stateSchema` refuses, or one the
+ * unit's transition cannot fold through) leaves its unit to fold from `init`
+ * over the whole log; a unit whose transition throws while folding from
+ * `init` stops at the prefix it accepted, reported through the snapshot's
+ * `meta` and `error`, its refreshed row at that seq.
  * @param ctx - test context with `MemorySessionDataService` and the projection registry mounted.
  * @param rows - stored rows the replay resumes from.
  * @param log - the complete log, contiguous from seq 0.
