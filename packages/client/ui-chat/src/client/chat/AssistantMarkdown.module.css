@@ -28,14 +28,15 @@
   --dsh-assistant-block-gap: 4px;
 }
 
-/* The wrapper stays in the reply column (or inside its list item). Auto table
-   sizing leaves short tables at their content width and wraps longer cells
-   before their minimum widths require a horizontal scrollbar. */
+/* Replies override MarkdownText's hover reveal and its resting padding so
+   native scrolling stays available without changing table height on hover. */
 .body > :where(:not(.reasoning)) :global(.md-table-wide) {
   overflow-x: auto;
   padding-bottom: 0;
 }
 
+/* Auto sizing preserves the natural width of short tables and wraps long
+   cells before their minimum widths require horizontal scrolling. */
 .body > :where(:not(.reasoning)) :global(.md-table-wide) > table {
   width: auto;
   max-width: none;

@@ -209,7 +209,8 @@
   overscroll-behavior-x: contain;
 }
 
-/* Hover-capable inputs reveal a wide table's bar on hover or keyboard focus.
+/* Hosts can override these defaults without matching the hover or focus selectors.
+   Hover-capable inputs reveal a wide table's bar on hover or keyboard focus.
    Other inputs keep native horizontal scrolling. Chromium never repaints state-conditioned
    scrollbar STYLES (neither hover-conditioned `::-webkit-scrollbar*` rules
    nor a :hover `scrollbar-color` change reaches the painted bar), so the
@@ -443,10 +444,6 @@
   max-width: 100%;
   margin: 4px 0;
   padding-left: 0;
-}
-
-.markdown.compact .tableScroll > table {
-  z-index: auto;
 }
 
 .compact :is(th, td) {
