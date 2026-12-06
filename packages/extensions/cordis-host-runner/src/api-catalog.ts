@@ -4183,14 +4183,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'sessionData',
     summary: 'Service (`ctx.sessionData`) that creates and opens SessionData.',
-    description: 'Service (`ctx.sessionData`) that creates and opens SessionData. The data it returns binds the `sessionData` service the calling context resolves when the call starts, normally this service: `create` and a provider\'s `open` resolve it through resolveService before any storage access and refuse when there is none, so the data is constructed with a service in hand and storage is never written for data that could not be constructed.',
+    description: 'Service (`ctx.sessionData`) that creates and opens SessionData. Data binds the service instance that created it for its whole lifetime. Once this instance expires, because its plugin unloads or restarts, it creates and opens nothing more: `create` and a provider\'s `open` refuse with SESSION_DATA_SERVICE_UNAVAILABLE before any storage access, so a fork of data bound to an expired instance is refused and nothing is stored, as if the Session\'s persistence had failed. A replacement service never adopts existing data.',
     methods: [
       {
         signature: 'create(header: SessionHeader, options?: SessionDataCreateOptions): Promise<SessionData>',
         description: 'Validate a new Session\'s header and seed and create its storage.',
         parameters: [{ name: 'header', description: 'complete new header supplied by the caller.' }, { name: 'options', description: 'seed, inherited cut, fork parent, and cancellation.' }],
         returns: 'writable data owned by the caller, not yet used to construct a Session.',
-        throws: ['`HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} when the calling context resolves no `sessionData` service, before any storage access; when validation or storage creation fails, nothing is left open.'],
+        throws: ['`HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} once this service instance expired, before any storage access; when validation or storage creation fails, nothing is left open.'],
       },
       {
         signature: 'create(id: SessionId, meta?: SessionHeaderMeta, options?: SessionDataCreateOptions): Promise<SessionData>',
@@ -4204,7 +4204,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Open a stored Session for writing, close an interrupted final turn, and store the closers.',
         parameters: [{ name: 'id', description: 'stored Session identity.' }, { name: 'options', description: 'access mode and cancellation.' }],
         returns: 'writable data owned by the caller.',
-        throws: ['`HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} when the calling context resolves no `sessionData` service, before any storage access; `SessionPersistenceNotFoundError` from `@deepseek-ai/dsh-session-persistence` when no stored Session has `id` or no persistence backend is mounted; other storage and validation errors unchanged.'],
+        throws: ['`HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} once this service instance expired, before any storage access; `SessionPersistenceNotFoundError` from `@deepseek-ai/dsh-session-persistence` when no stored Session has `id` or no persistence backend is mounted; other storage and validation errors unchanged.'],
       },
       {
         signature: 'abstract open(id: SessionId, options: SessionDataReadOptions): Promise<ReadonlySessionData>',

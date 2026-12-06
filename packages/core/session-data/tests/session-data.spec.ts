@@ -76,22 +76,35 @@ describe('ArraySessionData', () => {
     expect(data.persistedEventCount).toBeUndefined()
   })
 
-  it('refuses to create or open from a context that resolves no sessionData service, before creating anything', async () => {
+  it('refuses to create or open once its plugin unloaded, before creating anything', async () => {
     const ctx = new Context()
     await ctx.plugin(MemorySessionDataService)
     const service = ctx.sessionData
     await ctx.fiber.dispose()
     expect(ctx.get('sessionData')).toBeUndefined()
-    // The retained service still answers, but its context resolves no service for the data to bind.
-    await expect(service.create(id('unresolved'))).rejects.toMatchObject({
+    // The retained instance still answers, but it has expired with its plugin.
+    const expired = {
       name: 'HarnessError',
       code: SESSION_DATA_SERVICE_UNAVAILABLE,
-      message: 'session "unresolved" data needs a "sessionData" service in its context',
-    })
-    await expect(service.open(id('unresolved'), { mode: 'read' })).rejects.toMatchObject({ name: 'SessionPersistenceNotFoundError' })
+      message: 'session "unresolved" data needs a live "sessionData" service; this one has unloaded',
+    }
+    await expect(service.create(id('unresolved'))).rejects.toMatchObject(expired)
+    await expect(service.open(id('unresolved'), { mode: 'read' })).rejects.toMatchObject(expired)
     expect(() => (service as MemorySessionDataService).replayDecodedLog({
       header: buildSessionHeader(id('unresolved')), events: [], inheritedEventCount: SessionLogOffset(0), eventState: 'detached',
-    })).toThrow(expect.objectContaining({ code: SESSION_DATA_SERVICE_UNAVAILABLE }))
+    })).toThrow(expect.objectContaining(expired))
+  })
+
+  it('expires with an in-place restart of its plugin, while the restarted instance creates', async () => {
+    const ctx = new Context()
+    const fiber = await ctx.plugin(MemorySessionDataService)
+    const first = ctx.sessionData
+    await fiber.restart()
+    expect(original(ctx.sessionData)).not.toBe(original(first))
+    await expect(first.create(id('restarted'))).rejects.toMatchObject({ code: SESSION_DATA_SERVICE_UNAVAILABLE })
+    const data = await ctx.sessionData.create(id('restarted'))
+    expect(data).toBeInstanceOf(ArraySessionData)
+    await ctx.fiber.dispose()
   })
 
   it('binds the service it is constructed with, and a service mounted later never adopts it', async () => {

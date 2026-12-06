@@ -31,7 +31,7 @@ export class ReadonlyPersistedSessionData extends ReadonlyArraySessionData {
 
   /**
    * @param log - validated log; the data takes ownership of `log.events`.
-   * @param service - the `sessionData` service the data binds, resolved by the creating service before any storage access.
+   * @param service - the `sessionData` service the data binds: the service that creates or opens it.
    * @param options.handle - owned write handle, released by {@link close}; omitted without a persistence backend or for reading.
    * @param options.storedCount - number of leading events the handle already stores.
    * @param options.persistedEventCount - events read from storage, excluding in-memory interrupted-turn closers; read opens always pass it.
@@ -77,10 +77,8 @@ export class ReadonlyPersistedSessionData extends ReadonlyArraySessionData {
   }
 
   /**
-   * Create the fork child through the bound `sessionData` service's `create`; the child binds the service
-   * that `create` resolves from its context before storing, which is the bound one unless it was replaced meanwhile.
-   * @throws `HarnessError` with code `SESSION_DATA_SERVICE_UNAVAILABLE` when that context resolves no `sessionData`
-   *   service; nothing is stored then.
+   * Create the fork child through the bound `sessionData` service's `create`; the child binds that same service.
+   * @throws `HarnessError` with code `SESSION_DATA_SERVICE_UNAVAILABLE` when the bound service has expired; nothing is stored then.
    */
   override async fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData> {
     const { header, options: creation } = buildForkCreation(this, childId, options)

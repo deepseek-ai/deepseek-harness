@@ -41,12 +41,11 @@ export class MemorySessionDataService extends SessionDataService {
   protected override createData(
     header: SessionHeader,
     options: SessionDataCreateOptions,
-    service: SessionDataService,
   ): Promise<SessionData> {
     return Promise.resolve().then(() => {
       const log = checkSessionLog(header.id, header, options.seed, options.inheritedEventCount, 'snapshot')
       if (options.parentSource !== undefined) appendInheritedSeedMarker(log)
-      return new ArraySessionData(log, service)
+      return new ArraySessionData(log, this)
     })
   }
 
@@ -61,13 +60,14 @@ export class MemorySessionDataService extends SessionDataService {
    * @param options - optional checkpoint rows that seed the unit cells.
    * @returns new writable data over the validated log.
    * @throws when the header, envelopes, sequence, inherited cut, or surface log fails validation,
-   *   when the calling context resolves no `sessionData` service (`SESSION_DATA_SERVICE_UNAVAILABLE`),
+   *   when this service instance has expired (`SESSION_DATA_SERVICE_UNAVAILABLE`),
    *   or when `options.checkpoint` is supplied without a mounted projection registry.
    */
   replayDecodedLog(log: DecodedSessionLog, options?: ReplayDecodedLogOptions): SessionData {
+    this.assertLive(log.header.id)
     const data = new ArraySessionData(checkSessionLog(
       log.header.id, log.header, log.events, log.inheritedEventCount, log.eventState,
-    ), this.resolveService(log.header.id))
+    ), this)
     if (options?.checkpoint !== undefined) {
       const registry = this.ctx.get('sessionProjections')
       if (registry === undefined) {
@@ -81,6 +81,9 @@ export class MemorySessionDataService extends SessionDataService {
   open(id: SessionId, options: SessionDataWriteOptions): Promise<SessionData>
   open(id: SessionId, options: SessionDataReadOptions): Promise<ReadonlySessionData>
   open(id: SessionId, _options: SessionDataWriteOptions | SessionDataReadOptions): Promise<ReadonlySessionData> {
-    return Promise.reject(new SessionPersistenceNotFoundError(id))
+    return Promise.resolve().then(() => {
+      this.assertLive(id)
+      throw new SessionPersistenceNotFoundError(id)
+    })
   }
 }
