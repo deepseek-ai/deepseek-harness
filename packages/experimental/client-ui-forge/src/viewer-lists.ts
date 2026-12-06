@@ -409,15 +409,16 @@ export class ViewerLists {
   }
 
   /**
-   * Read one list in each of `states`, one after the other, and join what they hold: the change requests state after
-   * state and the sum of their sizes. The first state that fails fails the list.
+   * Read one list in each of `states` at the same time and join what they hold: the change requests state after state
+   * and the sum of their sizes. The first state in that order that fails fails the list.
    */
   private async readStates(
     forge: string, page: Omit<ForgeViewerQuery, 'state'>, states: readonly ChangeRequestState[], signal: AbortSignal,
   ): Promise<ListRead | ForgeFailure> {
+    const reads = await Promise.all(states.map(async state =>
+      await this.read(() => this.sources.list(forge, { ...page, state }, signal), signal)))
     let joined: ListRead = { viewer: null, items: [], total: 0 }
-    for (const state of states) {
-      const read = await this.read(() => this.sources.list(forge, { ...page, state }, signal), signal)
+    for (const read of reads) {
       if ('code' in read) return read
       joined = { viewer: read.viewer, items: [...joined.items, ...read.items], total: joined.total + read.total }
     }

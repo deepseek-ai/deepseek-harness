@@ -494,21 +494,26 @@ describe('Reader', () => {
 describe('review list states, order, and author', () => {
   const wait = async (): Promise<void> => { await vi.advanceTimersByTimeAsync(0) }
 
-  it('reads each chosen state of a list in turn, in list order, and joins their change requests and sizes', async () => {
+  it('reads the chosen states of a list at the same time and joins their change requests and sizes in list order', async () => {
     vi.useFakeTimers()
     const fake = registry([{ forge: 'github', hosts: ['github.com'], filters: new Set(['authored']), maxItems: 50 }])
-    fake.answer = async query => await Promise.resolve({
-      viewer: 'octo', items: [{ ...summary(query.state === 'merged' ? 2 : 1), state: query.state }], total: query.state === 'merged' ? 40 : 3,
-    })
+    const gate = Promise.withResolvers<undefined>()
+    fake.answer = async (query) => {
+      await gate.promise
+      return { viewer: 'octo', items: [{ ...summary(query.state === 'merged' ? 2 : 1), state: query.state }], total: query.state === 'merged' ? 40 : 3 }
+    }
     const lists = hub(fake)
     const controller = new AbortController()
     // The states arrive in another order and with a repeat; the list holds open before merged.
     const read = follow(lists.lists({ repository: null, states: ['merged', 'open', 'merged'], order: 'oldest', author: 'turtle' }, controller.signal))
     await wait()
+    // Both states are asked for before either answers.
     expect(fake.calls).toEqual([
       { host: 'github.com', filter: 'authored', repository: null, limit: 20, order: 'oldest', author: 'turtle', state: 'open' },
       { host: 'github.com', filter: 'authored', repository: null, limit: 20, order: 'oldest', author: 'turtle', state: 'merged' },
     ])
+    gate.resolve(undefined)
+    await wait()
     const list = read.frames.at(-1)?.hosts[0]?.lists.authored
     expect([list?.total, list?.items?.map(item => [item.ref.number, item.state])]).toEqual([43, [[1, 'open'], [2, 'merged']]])
     controller.abort()
