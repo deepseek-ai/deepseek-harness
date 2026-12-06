@@ -1028,6 +1028,60 @@ export class SessionProjectionRegistry extends Service {
   }
 
   /**
+   * Eager drive, state pass: pass one committed event through every unit,
+   * applying it in registration order and collecting the units whose state
+   * reference changed.
+   * A unit whose transition throws stops at the event before, is warned once,
+   * publishes nothing for this or any later event, and does not fail the drive.
+   */
+  private deriveState(
+    session: Session,
+    event: SessionEvent,
+  ): { registration: Registration; cell: UnitCell; state: unknown }[] {
+    const results: { registration: Registration; cell: UnitCell; state: unknown }[] = []
+    const view = session.readonlyView()
+    for (const registration of this.registrations.values()) {
+      if (registration.refs === 0) continue
+      let cell = registration.cells.get(view)
+      if (cell !== undefined && (cell.failure !== undefined || cell.observedSeq >= event.seq)) continue
+      if (cell === undefined) {
+        // Late build mid-stream: fold history before this event (seq = log
+        // index, so the prefix slice is exact), then take the normal gate.
+        cell = this.buildCell(
+          registration.def,
+          session.header,
+          session.inheritedEventCount,
+          view.snapshotEvents(SessionLogOffset(0), SessionLogOffset(event.seq)),
+        )
+        registration.cells.set(view, cell)
+      } else {
+        this.advanceCell(
+          registration.def,
+          cell,
+          view,
+          event.seq === 0 ? -1 : SessionSeq(event.seq - 1),
+        )
+      }
+      const previousState = cell.state
+      let next: unknown
+      try {
+        // A stop during the prefix fold leaves this event unapplied too.
+        if (cell.failure !== undefined) throw cell.failure.error
+        next = registration.def.apply(previousState, event)
+      } catch (error: unknown) {
+        cell.failure ??= { error }
+        this.ctx.logger.warn(`session "${session.id}" projection ${JSON.stringify(registration.def.key)} stopped at seq ${String(cell.observedSeq)}: ${String(error)}`)
+        continue
+      }
+      const changed = !Object.is(next, previousState)
+      cell.state = next
+      cell.observedSeq = event.seq
+      if (changed) results.push({ registration, cell, state: next })
+    }
+    return results
+  }
+
+  /**
    * Eager drive: pass one committed event through every unit; notify per-key
    * listeners on each changed raw view reference, then event listeners once.
    * A unit whose transition throws during this drive stops at the event
@@ -1037,67 +1091,31 @@ export class SessionProjectionRegistry extends Service {
    * the changes collected before the throw, and the error then propagates.
    */
   private drive(session: Session, event: SessionEvent): void {
+    const results = this.deriveState(session, event)
     const observed = this.listeners.size > 0 || this.eventListeners.size > 0
     const changes: { key: Extract<keyof SessionProjectionMap, string>; val: unknown }[] = []
-    const view = session.readonlyView()
     try {
-      for (const registration of this.registrations.values()) {
-        if (registration.refs === 0) continue
-        let cell = registration.cells.get(view)
-        if (cell !== undefined && (cell.failure !== undefined || cell.observedSeq >= event.seq)) continue
-        if (cell === undefined) {
-          // Late build mid-stream: fold history before this event (seq = log
-          // index, so the prefix slice is exact), then take the normal gate.
-          cell = this.buildCell(
-            registration.def,
-            session.header,
-            session.inheritedEventCount,
-            view.snapshotEvents(SessionLogOffset(0), SessionLogOffset(event.seq)),
-          )
-          registration.cells.set(view, cell)
-        } else {
-          this.advanceCell(
-            registration.def,
-            cell,
-            view,
-            event.seq === 0 ? -1 : SessionSeq(event.seq - 1),
-          )
-        }
-        const previousState = cell.state
-        let next: unknown
-        try {
-          // A stop during the prefix fold leaves this event unapplied too.
-          if (cell.failure !== undefined) throw cell.failure.error
-          next = registration.def.apply(previousState, event)
-        } catch (error: unknown) {
-          cell.failure ??= { error }
-          this.ctx.logger.warn(`session "${session.id}" projection ${JSON.stringify(registration.def.key)} stopped at seq ${String(cell.observedSeq)}: ${String(error)}`)
-          continue
-        }
-        const changed = !Object.is(next, previousState)
-        cell.state = next
-        cell.observedSeq = event.seq
+      for (const { registration, cell, state } of results) {
         const wire = registration.def.wire
-        if (changed && wire !== undefined) {
-          const views = cell.views
-          views[0] = views[1]
-          if (observed) {
-            views[1] = wire.view(next)
-            if (!Object.is(views[0], views[1])) {
-              const key = registration.def.key as Extract<keyof SessionProjectionMap, string>
-              const value = wire.viewSchema.parse(views[1])
-              changes.push({ key, val: value })
-              for (const listener of this.listeners) {
-                listener(session, key, value, event.seq)
-              }
+        if (wire === undefined) continue
+        const views = cell.views
+        views[0] = views[1]
+        if (observed) {
+          views[1] = wire.view(state)
+          if (!Object.is(views[0], views[1])) {
+            const key = registration.def.key as Extract<keyof SessionProjectionMap, string>
+            const value = wire.viewSchema.parse(views[1])
+            changes.push({ key, val: value })
+            for (const listener of this.listeners) {
+              listener(session, key, value, event.seq)
             }
-          } else {
-            views[1] = undefined
           }
+        } else {
+          views[1] = undefined
         }
-        // An unchanged state keeps its current view as the valid comparison
-        // value for the next state change.
       }
+      // An unchanged state keeps its current view as the valid comparison
+      // value for the next state change.
     } finally {
       if (changes.length > 0) {
         for (const listener of this.eventListeners) {
