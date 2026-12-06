@@ -1013,18 +1013,12 @@ export class SessionProjectionRegistry extends Service {
       if (event === undefined || event.seq !== seq) {
         throw new Error(`session projection ${JSON.stringify(def.key)} cannot advance across missing seq ${String(seq)}`)
       }
-      let next: unknown
       try {
-        next = def.apply(cell.state, event)
+        cell.state = def.apply(cell.state, event)
       } catch (error: unknown) {
         cell.failure = { error }
         return
       }
-      if (!Object.is(next, cell.state)) {
-        cell.views[0] = cell.views[1]
-        cell.views[1] = undefined
-      }
-      cell.state = next
       cell.observedSeq = SessionSeq(seq)
     }
   }
