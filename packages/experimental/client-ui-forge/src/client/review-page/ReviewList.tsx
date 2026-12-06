@@ -19,6 +19,7 @@ import { ChangeRequestGlyph } from '../glyphs.tsx'
 import type { ForgePanelKey, NS } from '../locales.ts'
 import { RefreshGlyph } from '../RefreshGlyph.tsx'
 import { CopyCommandButton } from '../CopyCommandButton.tsx'
+import { toolMissingText } from '../forge-tools.ts'
 import {
   mergeRepositories, pastedUrl, reviewFailures, reviewHint, reviewRepositories, reviewSearchKeys, reviewSections, sameScope,
   scopeRepository, summaryTone, type ReviewHostFailure, type ReviewItem, type ReviewRepository, type ReviewScope, type ReviewSection,
@@ -288,9 +289,19 @@ function Item({ item, filter, selected, qualified, now, onSelect, t }: ItemProps
   )
 }
 
+/** What a notice says of a host whose lists could not be read. */
+function failureText({ forge, host, failure }: ReviewHostFailure, t: Translate): string {
+  if (failure.code === 'unauthenticated') return t('reviewPage.signIn', { host })
+  const failed = (message: string): string => t('reviewPage.listFailed', { host, message })
+  if (failure.code === 'tool-missing') return toolMissingText(t, forge, failed(failure.message))
+  if (failure.code === 'rate-limited') return failed(t('change.failure.rateLimited'))
+  return failed(failure.message)
+}
+
 /**
- * One notice per host whose lists could not be read: what failed, the sign-in command for a host that needs sign-in
- * when its provider names one, and the way to the providers' settings while that page can be opened.
+ * One notice per host whose lists could not be read: what failed, or the tool to install when the provider's
+ * command-line tool was not found, the sign-in command for a host that needs sign-in when its provider names one, and
+ * the way to the providers' settings while that page can be opened.
  */
 function HostFailures({ failures, copyText, onOpenSettings, t }: {
   readonly failures: readonly ReviewHostFailure[]
@@ -301,14 +312,12 @@ function HostFailures({ failures, copyText, onOpenSettings, t }: {
   if (failures.length === 0) return null
   return (
     <div className={css.notices}>
-      {failures.map(({ forge, host, failure, signIn }) => {
+      {failures.map((entry) => {
+        const { forge, host, failure, signIn } = entry
         const command = failure.code === 'unauthenticated' ? signIn : null
         return (
           <div key={`${forge} ${host}`} className={css.notice} role="status" data-forge-review-failure={host}>
-            <span>
-              {failure.code === 'unauthenticated' ? t('reviewPage.signIn', { host })
-                : t('reviewPage.listFailed', { host, message: failure.code === 'rate-limited' ? t('change.failure.rateLimited') : failure.message })}
-            </span>
+            <span>{failureText(entry, t)}</span>
             {command !== null && <span className={css.noticeCommand}><code>{command}</code></span>}
             {(command !== null || onOpenSettings !== undefined) && (
               <span className={css.noticeActions}>

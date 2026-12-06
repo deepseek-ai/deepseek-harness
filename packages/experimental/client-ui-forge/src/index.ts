@@ -2089,6 +2089,7 @@ function readError(failure: ForgeFailure): RemoteError {
     case 'unauthenticated':
     case 'rate-limited':
     case 'unsupported':
+    case 'tool-missing':
     case 'unavailable': return new RemoteError('forgePanel/diff-failed', failure.message, {})
     /* v8 ignore next -- closed ForgeFailure code union exhaustiveness guard */
     default: return assertNever(failure.code, 'ForgeFailure.code')
@@ -2118,6 +2119,7 @@ function reviewError(failure: ForgeFailure): RemoteError {
     case 'unauthenticated':
     case 'too-large':
     case 'rate-limited':
+    case 'tool-missing':
     case 'unavailable': return new RemoteError('forgePanel/review-failed', failure.message, {})
     /* v8 ignore next -- closed ForgeFailure code union exhaustiveness guard */
     default: return assertNever(failure.code, 'ForgeFailure.code')

@@ -436,7 +436,7 @@ export class ViewerLists {
 const EMPTY_LIST: ForgeReviewList = { items: null, total: 0, fetchedAt: null, failure: null }
 
 /** Failures that the other lists of the host would meet in the same round, so the round reads them no further. */
-const HOST_FAILURES: ReadonlySet<ForgeFailure['code']> = new Set(['unauthenticated', 'rate-limited', 'unavailable'])
+const HOST_FAILURES: ReadonlySet<ForgeFailure['code']> = new Set(['unauthenticated', 'rate-limited', 'tool-missing', 'unavailable'])
 
 /** The identity of one host of one provider. */
 function hostKey(forge: string, host: string): string {

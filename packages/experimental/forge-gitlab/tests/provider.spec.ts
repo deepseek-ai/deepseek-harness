@@ -1,6 +1,7 @@
 import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type { ChangeRequestSnapshot, ForgeFailure, ForgeReviewData } from '@deepseek-ai/dsh-experimental-forge'
 import { describe, expect, it } from 'vitest'
+import { GlabMissingError } from '../src/glab.ts'
 import type { GlabOutput } from '../src/glab.ts'
 import { GitLabProvider } from '../src/provider.ts'
 import type { GitLabLimits } from '../src/provider.ts'
@@ -240,6 +241,8 @@ describe('GitLab provider lookups and readiness', () => {
     await expect(provider(() => output('', 1, 'glab: dial tcp: lookup failed')).subject.readiness(HOST, signal))
       .resolves.toEqual({ state: 'unavailable', message: 'dial tcp: lookup failed', signIn: null })
     await expect(provider(() => json({})).subject.readiness('elsewhere.test', signal)).resolves.toMatchObject({ state: 'unavailable', signIn: null })
+    await expect(provider(() => { throw new GlabMissingError('glab was not found: glab') }).subject.readiness(HOST, signal))
+      .resolves.toEqual({ state: 'tool-missing', message: 'glab was not found: glab', signIn: null })
   })
 })
 

@@ -199,10 +199,11 @@ export interface ForgeFailure {
    * `too-large`: the host or the provider refuses an answer over its size limit, so reading again fails
    * the same way; `stale`: the head is no longer the commit the read named, so reading again at the head of
    * a later status can succeed; `rate-limited`: the host refused the read under its rate limit, so reading again
-   * succeeds only after the limit resets; `unsupported`: the provider does not offer the read; `unavailable`: any other
-   * failure.
+   * succeeds only after the limit resets; `unsupported`: the provider does not offer the read; `tool-missing`: the
+   * command-line tool the provider runs was not found on the host machine, so every read fails until it is installed;
+   * `unavailable`: any other failure.
    */
-  readonly code: 'not-found' | 'unauthenticated' | 'too-large' | 'stale' | 'rate-limited' | 'unsupported' | 'unavailable'
+  readonly code: 'not-found' | 'unauthenticated' | 'too-large' | 'stale' | 'rate-limited' | 'unsupported' | 'tool-missing' | 'unavailable'
   /** Human-readable cause. */
   readonly message: string
 }
@@ -692,8 +693,11 @@ export interface ChangeRequestActivity {
 
 /** Whether a provider can reach one host with the current credentials. */
 export interface ForgeReadiness {
-  /** `ready`, `unauthenticated` (sign-in needed), or `unavailable` (tool missing or host unreachable). */
-  readonly state: 'ready' | 'unauthenticated' | 'unavailable'
+  /**
+   * `ready`, `unauthenticated` (sign-in needed), `tool-missing` (the command-line tool the provider runs was not found
+   * on the host machine), or `unavailable` (the host is unreachable or the check failed in another way).
+   */
+  readonly state: 'ready' | 'unauthenticated' | 'tool-missing' | 'unavailable'
   /** Human-readable detail, or null when ready. */
   readonly message: string | null
   /** Shell command the user runs on the host to sign in, while `unauthenticated`; null otherwise or when the provider names none. */

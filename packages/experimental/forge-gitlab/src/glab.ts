@@ -27,9 +27,14 @@ export interface GlabConfig {
   readonly maxOutputBytes: number
 }
 
-/** Thrown when the `glab` executable cannot start, for example because it is not installed. */
+/** Thrown when the `glab` executable cannot start. */
 export class GlabUnavailableError extends Error {
   override name = 'GlabUnavailableError'
+}
+
+/** Thrown when no `glab` executable is found at the configured command. */
+export class GlabMissingError extends GlabUnavailableError {
+  override name = 'GlabMissingError'
 }
 
 /** Thrown when one invocation outlives `timeoutMs`; the process is killed. */
@@ -84,8 +89,12 @@ export function glabRunner(config: GlabConfig): GlabRunner {
     if (result.isCanceled) throw signal.reason
     if (result.timedOut) throw new GlabTimeoutError(`${command} timed out after ${config.timeoutMs}ms`)
     if (result.isMaxBuffer) throw new GlabOutputLimitError(`${command} output exceeds maxOutputBytes`)
-    // A result without an exit code failed before the process ran; execa then always sets shortMessage.
-    if (result.exitCode === undefined) throw new GlabUnavailableError(`glab could not start: ${String(result.shortMessage)}`)
+    // A result without an exit code failed before the process ran; execa then names the cause in originalMessage,
+    // without the command line that shortMessage repeats.
+    if (result.exitCode === undefined) {
+      if (result.code === 'ENOENT') throw new GlabMissingError(`glab was not found: ${config.glabCommand}`)
+      throw new GlabUnavailableError(`glab could not start: ${String(result.originalMessage)}`)
+    }
     return { exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr }
   }
 }

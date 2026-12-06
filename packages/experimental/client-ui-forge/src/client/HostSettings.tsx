@@ -11,6 +11,7 @@ import type { ForgePanelKey, NS } from './locales.ts'
 import { CopyCommandButton } from './CopyCommandButton.tsx'
 import type { HostFormActions, HostFormState, HostProblem } from './host-settings-form.ts'
 import type { HostSignIn } from './host-sign-in.ts'
+import { GITHUB_TOOL, GITLAB_TOOL, toolMissingText } from './forge-tools.ts'
 import { rowFormLabels } from './row-form-labels.ts'
 import css from './HostSettings.module.css'
 
@@ -50,13 +51,14 @@ interface ForgeCopy {
 }
 
 const FORGES: Record<HostForge, ForgeCopy> = {
-  github: { noun: 'noun.pullRequest', cli: 'gh', example: 'github.example.com', taken: 'hosts.taken.gitlab' },
-  gitlab: { noun: 'noun.mergeRequest', cli: 'glab', example: 'gitlab.example.com', taken: 'hosts.taken.github' },
+  github: { noun: 'noun.pullRequest', cli: GITHUB_TOOL.command, example: 'github.example.com', taken: 'hosts.taken.gitlab' },
+  gitlab: { noun: 'noun.mergeRequest', cli: GITLAB_TOOL.command, example: 'gitlab.example.com', taken: 'hosts.taken.github' },
 }
 
 const STATES: Record<HostSignIn['state'], { readonly dot: StateDotState; readonly key: ForgePanelKey }> = {
   ready: { dot: 'done', key: 'hosts.state.ready' },
   unauthenticated: { dot: 'warning', key: 'hosts.state.unauthenticated' },
+  'tool-missing': { dot: 'error', key: 'hosts.state.unavailable' },
   unavailable: { dot: 'error', key: 'hosts.state.unavailable' },
   checking: { dot: 'ongoing', key: 'hosts.state.checking' },
 }
@@ -73,12 +75,21 @@ function problemText(problem: HostProblem, forge: HostForge, t: Translate): stri
   }
 }
 
+/** Why a saved host could not be checked: the tool to install when the provider's was not found, else what the check reported. */
+function reasonOf(signIn: HostSignIn | undefined, forge: HostForge, t: Translate): string | null {
+  if (signIn === undefined || signIn.state === 'checking' || signIn.state === 'ready') return null
+  if (signIn.state === 'tool-missing') return toolMissingText(t, forge, signIn.message ?? '')
+  return signIn.message
+}
+
 /**
  * One host of the list: its name, its sign-in state once saved, and its removal. A host that needs sign-in shows the
  * provider's command to copy; a host that could not be checked shows why.
  */
-function HostRow({ host, signIn, removable, disabled, onRemove, onCopy, t }: {
+function HostRow({ host, forge, signIn, removable, disabled, onRemove, onCopy, t }: {
   readonly host: string
+  /** The provider the row mounts, whose tool a failed check may ask to install. */
+  readonly forge: HostForge
   /** The sign-in state of a saved host, or undefined for a host a save would add. */
   readonly signIn: HostSignIn | undefined
   /** Whether another host would remain. */
@@ -89,7 +100,7 @@ function HostRow({ host, signIn, removable, disabled, onRemove, onCopy, t }: {
   readonly t: Translate
 }): ReactNode {
   const command = signIn?.state === 'unauthenticated' ? signIn.signIn?.command : undefined
-  const reason = signIn !== undefined && signIn.state !== 'checking' && signIn.state !== 'ready' && command === undefined ? signIn.message : null
+  const reason = command === undefined ? reasonOf(signIn, forge, t) : null
   return (
     <li className={css.host} data-forge-host={host}>
       <div className={css.row}>
@@ -169,7 +180,7 @@ export function HostSettings(props: HostSettingsProps): ReactNode {
         </div>
         <ul className={css.hosts} aria-labelledby={labelId}>
           {state.draft.map(host => (
-            <HostRow key={host} host={host} signIn={state.saved.includes(host) ? signIn.get(host) ?? CHECKING : undefined}
+            <HostRow key={host} host={host} forge={forge} signIn={state.saved.includes(host) ? signIn.get(host) ?? CHECKING : undefined}
               removable={state.draft.length > 1} disabled={disabled} onRemove={props.remove} onCopy={props.copyCommand} t={t} />
           ))}
         </ul>

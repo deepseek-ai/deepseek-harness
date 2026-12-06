@@ -187,6 +187,19 @@ describe('ReviewList sections', () => {
 })
 
 describe('ReviewList hosts that could not be read', () => {
+  it('asks to install the command-line tool a provider did not find, and gives another provider\'s own message', () => {
+    const b = renderList({ frame: frame(
+      host({ authored: failedList('tool-missing', 'gh was not found: gh') }),
+      host({ involved: failedList('tool-missing', 'glab was not found: glab') }, { forge: 'gitlab', host: 'gitlab.com' }),
+      host({ involved: failedList('tool-missing', 'ger was not found') }, { forge: 'gerrit', host: 'review.example' }),
+    ) })
+    expect(b.view.getAllByRole('status').map(notice => notice.textContent)).toEqual([
+      'The gh command was not found. Install GitHub CLI and sign in first.',
+      'The glab command was not found. Install GitLab CLI and sign in first.',
+      'Couldn\'t read the list on review.example: ger was not found',
+    ])
+  })
+
   it('reports each host once after the sections, with its sign-in command and the way to the settings', () => {
     const onOpenSettings = vi.fn()
     const b = renderList({ onOpenSettings, frame: frame(
