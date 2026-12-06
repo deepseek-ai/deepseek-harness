@@ -107,7 +107,6 @@ async function harness(rows: readonly Row[], summaryMs = 8, workSliceMs = 8) {
       recordSummary('cold', header.id)
       return { asOfSeq: -1, values: { sessionListMetadata: { blank: false, lastPromptAt: null } } }
     },
-    cachedPredecessorTitle: () => undefined,
   } as never)
   const summaryFor = list.summaryFor.bind(list)
   vi.spyOn(list, 'summaryFor').mockImplementation((session) => {

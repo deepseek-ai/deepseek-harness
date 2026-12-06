@@ -2,30 +2,30 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
 import LlmRuntime, { type ToolCallId, type GenerateOptions, LlmAdapter, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import SessionPersistence, { type SessionHandle, type SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
+import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { TOOL_ABORTED_BEFORE_DISPATCH } from '@deepseek-ai/dsh-tools'
 import * as checkpointPolicy from '../src/index.ts'
 
 const contexts: Context[] = []
 
-// The policy only requires the service's presence; it flushes through
-// `ctx.sessions`, so no handle is ever opened in these tests.
-class TestPersistence extends SessionPersistence {
-  create(): Promise<SessionHandle> { return Promise.reject(new Error('not used')) }
-  open(): Promise<SessionHandle> { return Promise.reject(new Error('not used')) }
-  flush(): Promise<void> { return Promise.resolve() }
-  stat(): Promise<SessionPersistenceSnapshot | undefined> { return Promise.resolve(undefined) }
-  list(): Promise<readonly SessionPersistenceSnapshot[]> { return Promise.resolve([]) }
+/** Mount the JSONL backend on a temporary root the context's disposal removes, so every live Session of the test is stored. */
+async function mountPersistence(ctx: Context): Promise<void> {
+  const root = await mkdtemp(join(tmpdir(), 'dsh-checkpoint-policy-'))
+  ctx.effect(() => () => rm(root, { recursive: true, force: true }), 'session-checkpoint-policy.spec mountPersistence()')
+  await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
 }
 
 class RecordingAdapter extends LlmAdapter {
@@ -46,16 +46,14 @@ async function setup(): Promise<Context> {
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(TestPersistence)
+  await mountPersistence(ctx)
   await ctx.plugin(checkpointPolicy)
   return ctx
 }
 
-/** A Store-published Session on this test's Memory data scope; TestPersistence only satisfies the service-presence requirement. */
-async function liveSession(ctx: Context, id: SessionId): Promise<Awaited<ReturnType<typeof createLiveSession>>> {
-  const memory = ctx.isolate('sessionData')
-  await memory.plugin(MemorySessionDataService)
-  return createLiveSession(memory, { id })
+/** A Store-published Session stored through the mounted JSONL backend; the policy flushes it through `ctx.sessions`. */
+function liveSession(ctx: Context, id: SessionId): ReturnType<typeof createLiveSession> {
+  return createLiveSession(ctx, { id })
 }
 
 async function drain(stream: AsyncIterable<StreamChunk>): Promise<void> {
@@ -261,7 +259,7 @@ describe('session-checkpoint-policy lifecycle', () => {
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(TestPersistence)
+    await mountPersistence(ctx)
     const session = await liveSession(ctx, brandString<SessionId>('disposed-policy'))
     let flushes = 0
     ctx.on('session/flush', () => { flushes += 1 })

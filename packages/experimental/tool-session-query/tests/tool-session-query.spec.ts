@@ -38,7 +38,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import type { Config as ToolSessionQueryConfig } from '@deepseek-ai/dsh-tool-session-query'
 import * as ToolSessionQuery from '@deepseek-ai/dsh-tool-session-query'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -1684,7 +1684,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
       signal: new AbortController().signal,
       agent: fakeAgent(session),
     })
-    expect(ctx.sessionProjections.checkpoint(session).turnBoundary).toBeDefined()
+    expect(checkpointRowsOf(ctx, session).turnBoundary).toBeDefined()
     expect(errorCode(result)).toBe('SESSION_QUERY_INVALID_FILTER')
   })
 

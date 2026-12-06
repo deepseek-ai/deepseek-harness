@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -19,7 +19,7 @@ import {
   ApiSessionAgentController,
   ApiSessionCwdConflict,
 } from '../src/agent.ts'
-import { installSessionReadTestServices, testSessionPersistence } from './test-remote.ts'
+import { attachStoredSession, installSessionReadTestServices, mountTestPersistence, storeSession } from './test-remote.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const roots: Context[] = []
@@ -40,6 +40,7 @@ async function harness(): Promise<{ ctx: Context; agents: ApiSessionAgentControl
   await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
+  await mountTestPersistence(ctx)
   await installSessionReadTestServices(ctx)
   await ctx.sessionProjections.register(agentPresetProjectionDefinition)
   ctx.provide('agentDefaultModel', {
@@ -61,15 +62,23 @@ function header(id: string, cwd: string | null = '/workspace'): SessionHeader {
   }
 }
 
-function providePersistence(ctx: Context, persistence: Record<string, unknown>): () => void {
-  return ctx.provide('sessionPersistence', testSessionPersistence(ctx, persistence) as never)
+/** An Agent over a Session created live on the mounted provider, which stores it. */
+async function agent(ctx: Context, meta: SessionHeader): Promise<Agent> {
+  const session = await createLiveSession(ctx, { id: meta.id, meta })
+  return { id: meta.id, session, status: 'idle', ctx } as Agent
 }
 
-async function agent(ctx: Context, meta: SessionHeader): Promise<Agent> {
-  const fixtures = ctx.isolate('sessionData')
-  await fixtures.plugin(MemorySessionDataService)
-  const session = await createLiveSession(fixtures, { id: meta.id, meta })
-  return { id: meta.id, session, status: 'idle', ctx } as Agent
+/** A retained observation of an ordinary stored Session, as the Host hands one to a resume. */
+function observationOf(meta: SessionHeader): SessionObservation {
+  return {
+    source: 'prepared',
+    header: meta,
+    events: [],
+    cursor: -1,
+    projections: { asOfSeq: -1, values: {} },
+    retain: vi.fn(),
+    [Symbol.dispose]: vi.fn(),
+  } as unknown as SessionObservation
 }
 
 function unpublishedAgent(ctx: Context, meta: SessionHeader): Agent {
@@ -99,15 +108,7 @@ describe('ApiSession Agent lookup and recovery', () => {
       agent: resumed,
       dispose: () => Promise.resolve(),
     })
-    const observed = {
-      source: 'prepared',
-      header: meta,
-      events: [],
-      cursor: -1,
-      projections: { asOfSeq: -1, values: {} },
-      retain: vi.fn(),
-      [Symbol.dispose]: vi.fn(),
-    } as unknown as SessionObservation
+    const observed = observationOf(meta)
 
     await expect(agents.resolveObservedAgent(observed)).resolves.toEqual({ agent: resumed })
     expect(resume).toHaveBeenCalledWith(expect.objectContaining({ resumeSessionId: meta.id }))
@@ -125,10 +126,6 @@ describe('ApiSession Agent lookup and recovery', () => {
     const { ctx } = await harness()
     const live = await agent(ctx, header('live'))
     await ctx.agents.register(live)
-    providePersistence(ctx, {
-      list: () => Promise.resolve([]),
-      inspect: vi.fn(),
-    })
     const host = ctx.typert.contexts.getHost('agent')
     if (host === undefined) throw new Error('Agent Context resolver was not registered')
 
@@ -138,49 +135,36 @@ describe('ApiSession Agent lookup and recovery', () => {
 
   it('returns raced ordinary Agents and ownership failures after resume throws', async () => {
     const ordinary = await harness()
-    const ordinaryMeta = header('ordinary-race')
-    providePersistence(ordinary.ctx, {
-      list: () => Promise.resolve([ordinaryMeta]),
-      inspect: () => Promise.resolve({ meta: ordinaryMeta, events: [] }),
-    })
-    const winner = await agent(ordinary.ctx, ordinaryMeta)
+    const ordinaryMeta = await storeSession(ordinary.ctx, header('ordinary-race'))
+    // The raced winner publishes the stored log live, as another resume of the same Session would.
     vi.spyOn(ordinary.ctx.agents, 'resume').mockImplementation(async () => {
-      await ordinary.ctx.agents.register(winner)
+      const session = await attachStoredSession(ordinary.ctx, ordinaryMeta.id)
+      await ordinary.ctx.agents.register({ id: session.id, session, status: 'idle', ctx: ordinary.ctx } as Agent)
       throw new Error('raced publication')
     })
-    await expect(ordinary.agents.resolveAgent(ordinaryMeta.id)).resolves.toEqual({ agent: winner })
+    const resolved = await ordinary.agents.resolveAgent(ordinaryMeta.id)
+    expect(resolved).toEqual({ agent: ordinary.ctx.agents.get(ordinaryMeta.id) })
 
+    // A retained observation of an ordinary Session races with a subagent child created under its id.
     const child = await harness()
     const childMeta = header('child-race')
-    providePersistence(child.ctx, {
-      list: () => Promise.resolve([childMeta]),
-      inspect: () => Promise.resolve({ meta: childMeta, events: [] }),
-    })
     vi.spyOn(child.ctx.agents, 'resume').mockImplementation(async () => {
       await agent(child.ctx, { ...childMeta, parentSession: brandString<SessionId>('parent'), origin: 'subagent' })
       throw new Error('raced child publication')
     })
-    await expect(child.agents.resolveAgent(childMeta.id)).resolves.toMatchObject({
+    await expect(child.agents.resolveObservedAgent(observationOf(childMeta))).resolves.toMatchObject({
       error: { code: 'session/agent-busy' },
     })
   })
 
   it('reports not-found and ordinary resume failures without fabricating an Agent', async () => {
     const missing = await harness()
-    providePersistence(missing.ctx, {
-      list: () => Promise.resolve([]),
-      inspect: vi.fn(),
-    })
     await expect(missing.agents.resolveAgent(brandString<SessionId>('missing'))).resolves.toMatchObject({
       error: { code: 'session/not-found' },
     })
 
     const failed = await harness()
-    const meta = header('failed')
-    providePersistence(failed.ctx, {
-      list: () => Promise.resolve([meta]),
-      inspect: () => Promise.resolve({ meta, events: [] }),
-    })
+    const meta = await storeSession(failed.ctx, header('failed'))
     vi.spyOn(failed.ctx.agents, 'resume').mockRejectedValue(new Error('factory unavailable'))
     await expect(failed.agents.resolveAgent(meta.id)).resolves.toMatchObject({
       error: { code: 'gateway/internal', message: expect.stringContaining('factory unavailable') as string },
@@ -189,11 +173,7 @@ describe('ApiSession Agent lookup and recovery', () => {
 
   it('identifies a held Session writer without classifying other resume failures as contention', async () => {
     const { ctx, agents } = await harness()
-    const meta = header('owned-session')
-    providePersistence(ctx, {
-      list: () => Promise.resolve([meta]),
-      inspect: () => Promise.resolve({ meta, events: [] }),
-    })
+    const meta = await storeSession(ctx, header('owned-session'))
     const resume = vi.spyOn(ctx.agents, 'resume').mockRejectedValue(new SessionAlreadyOwnedError(meta.id))
     await expect(agents.resolveAgent(meta.id)).resolves.toMatchObject({
       error: { code: 'session/writer-held', details: { sessionId: meta.id } },
@@ -208,9 +188,9 @@ describe('ApiSession Agent lookup and recovery', () => {
     })
   })
 
-  it('retains resume diagnostics without a persistence service', async () => {
+  it('retains resume diagnostics for a Session the backend stores', async () => {
     const { ctx, agents } = await harness()
-    const meta = header('memory-only-resume')
+    const meta = header('stored-resume')
     await createLiveSession(ctx, { id: meta.id, meta })
     vi.spyOn(ctx.agents, 'resume').mockRejectedValue(new Error('factory unavailable'))
     await expect(agents.resolveAgent(meta.id)).resolves.toMatchObject({
@@ -240,10 +220,7 @@ describe('ApiSession creation', () => {
   it('rejects a resume that subagent routing adopts before publication', async () => {
     const child = await harness()
     const childMeta = header('resume-child-race')
-    providePersistence(child.ctx, {
-      list: () => Promise.resolve([childMeta]),
-      inspect: () => Promise.resolve({ meta: childMeta, events: [] }),
-    })
+    // The preset resolution of a retained observation overlaps with a subagent child created under its id.
     child.ctx.provide('agentPresets', {
       resolve: async () => {
         await agent(child.ctx, { ...childMeta, parentSession: brandString<SessionId>('parent'), origin: 'subagent' })
@@ -251,7 +228,7 @@ describe('ApiSession creation', () => {
       },
       mount: () => Promise.resolve(),
     } as never)
-    await expect(child.agents.resolveAgent(childMeta.id)).resolves.toMatchObject({
+    await expect(child.agents.resolveObservedAgent(observationOf(childMeta))).resolves.toMatchObject({
       error: { code: 'session/agent-busy' },
     })
   })

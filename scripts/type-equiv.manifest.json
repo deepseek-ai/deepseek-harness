@@ -2200,6 +2200,11 @@
     },
     {
       "doc": "docs/subsystems/session-projection.md",
+      "symbol": "CachedSnapshotOptions",
+      "source": "packages/session/session-projection-cache/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-projection.md",
       "symbol": "ProjectionChangeListener",
       "source": "packages/session/session-projection/src/index.ts"
     },

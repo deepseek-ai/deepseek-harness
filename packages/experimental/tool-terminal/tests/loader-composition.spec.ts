@@ -1,7 +1,7 @@
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
-import { createUnpublishedSession, MemorySessionDataService, unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSession, unsupportedModel, provideWorkingDirectoryFixture, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -42,10 +42,10 @@ class PassthroughSandbox extends SandboxProvider {
   }
 }
 
-async function agent(ctx: Context, fixtureCtx: Context): Promise<Agent> {
+async function agent(ctx: Context): Promise<Agent> {
   const scope = ctx.plugin(() => {})
   const id = brandString<SessionId>('pty-loader-agent')
-  const session = await createUnpublishedSession(fixtureCtx, { id })
+  const session = await createDetachedSession(ctx, { id })
   const value: Agent = {
     id, options: {}, session, model: unsupportedModel(),
     inbox: unsupportedInbox(),
@@ -126,9 +126,7 @@ suite('terminal real Loader composition through cordis.yml', () => {
     await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
     await context.loader.await()
 
-    const fixtureCtx = context.isolate('sessionData')
-    await fixtureCtx.plugin(MemorySessionDataService)
-    const owner = await agent(context, fixtureCtx)
+    const owner = await agent(context)
     const signal = new AbortController().signal
     const spawn = await executeToolFixture(context, {
       signal, callId: brandString<ToolCallId>('spawn'), name: 'terminal_open', arguments: { type: 'shell', name: 'main', cwd: root }, agent: owner,

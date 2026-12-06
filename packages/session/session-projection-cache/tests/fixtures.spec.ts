@@ -210,8 +210,10 @@ describe('archived version recovery', () => {
       headerFor(brandString<SessionId>(sid), record.identity),
       ['title'],
     )).toBeUndefined()
-    expect(cache.cachedPredecessorTitle(
+    expect(cache.cachedSnapshot(
       headerFor(brandString<SessionId>(sid), record.identity),
+      ['title'],
+      { checkSchemaVersion: false },
     )).toEqual({
       asOfSeq: record.rows.title?.seq,
       values: { title: record.rows.title?.val },
@@ -242,8 +244,10 @@ describe('archived version recovery', () => {
         headerFor(id, doc.record.identity),
         ['title'],
       )).toBeUndefined()
-      expect(cache.cachedPredecessorTitle(
+      expect(cache.cachedSnapshot(
         headerFor(id, doc.record.identity),
+        ['title'],
+        { checkSchemaVersion: false },
       )).toEqual({
         asOfSeq: doc.record.rows.title?.seq,
         values: { title: doc.record.rows.title?.val },
@@ -253,7 +257,7 @@ describe('archived version recovery', () => {
     })
   }
 
-  it('serves an explicitly older format title but never a current or newer one through the predecessor path', async () => {
+  it('serves an explicitly older format title but never a current or newer one with checkSchemaVersion false', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-projcache-fx-'))
     const sessionsDir = join(root, projectionCacheDomainSpec.name, 'sessions')
     await mkdir(sessionsDir, { recursive: true })
@@ -285,14 +289,15 @@ describe('archived version recovery', () => {
       cwd: '/work',
       isSeeded: false,
     })
-    expect(cache.cachedPredecessorTitle(listed('older'))).toEqual({
+    const predecessorTitle = (id: string) => cache.cachedSnapshot(listed(id), ['title'], { checkSchemaVersion: false })
+    expect(predecessorTitle('older')).toEqual({
       asOfSeq: 2,
       values: { title: 'older title' },
     })
-    expect(cache.cachedPredecessorTitle(listed('current'))).toBeUndefined()
-    expect(cache.cachedPredecessorTitle(listed('newer'))).toBeUndefined()
-    expect(cache.cachedPredecessorTitle(listed('stale-title'))).toBeUndefined()
-    expect(cache.cachedPredecessorTitle(listed('missing'))).toBeUndefined()
+    expect(predecessorTitle('current')).toBeUndefined()
+    expect(predecessorTitle('newer')).toBeUndefined()
+    expect(predecessorTitle('stale-title')).toBeUndefined()
+    expect(predecessorTitle('missing')).toBeUndefined()
   })
 
   it('refuses a lineage-less archive for a seeded caller (lifecycle mismatch, cold rebuild)', async () => {
@@ -303,7 +308,7 @@ describe('archived version recovery', () => {
     const { cache } = await harness(root)
     const seeded = { ...headerFor(id, doc.record.identity), isSeeded: true }
     expect(cache.cachedSnapshot(seeded, ['title'])).toBeUndefined()
-    expect(cache.cachedPredecessorTitle(seeded)).toBeUndefined()
+    expect(cache.cachedSnapshot(seeded, ['title'], { checkSchemaVersion: false })).toBeUndefined()
   })
 
   it('backs up and skips a record that fails schema validation instead of failing the boot', async () => {

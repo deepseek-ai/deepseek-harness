@@ -150,7 +150,7 @@ session.deriveMessages()         // the derived model history
 
 `writable` 或只读 Session 数据上的 `data.fork(childId, { at, meta? })` 通过该数据上下文的 `sessionData` 服务创建可写子数据。`at` 是必填的包含端点源事件序号：子数据继承 `[0..at]`，获得带标记的继承事件，并以 fork 工具结果及 step/turn 结束事件关闭开放尾部。对只读数据，当 `persistedEventCount` 更小时，共享父前缀以它为界。
 
-把子数据交给 `ctx.agents.createFromData(child, options)`，或通过 `ctx.sessions.prepare(child, { mode: 'create' })`、`await child.flush()`、`enter` 与 `announce` 发布；数据归调用方所有，并在 teardown 后关闭。非法边界会从 `@deepseek-ai/dsh-session` 抛出错误码为 `INVALID_BOUNDARY` 的 `SessionForkError`；没有服务的数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝。
+把子数据交给 `ctx.agents.createFromData(child, options)`，或通过 `ctx.sessions.prepare(child, { mode: 'create' })`、`await child.flush()`、`enter` 与 `announce` 发布；数据归调用方所有，并在 teardown 后关闭。非法边界会从 `@deepseek-ai/dsh-session` 抛出错误码为 `INVALID_BOUNDARY` 的 `SessionForkError`；未实现 fork 的数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝。
 
 `SessionHeader.isSeeded` 报告是否存在 fork 历史，而不暴露位置整数。`Session.inheritedEventCount` 保留精确校验过的 `SessionLogOffset`；`ownEvents()` 返回该切点及之后的事件，`isOwnSeq(seq)` 只接受实际存在的子级位置。
 

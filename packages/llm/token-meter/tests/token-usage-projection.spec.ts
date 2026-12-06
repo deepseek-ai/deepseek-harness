@@ -12,7 +12,8 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { RetryId } from '@deepseek-ai/dsh-llm-retry/types'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { CheckpointRows } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -302,9 +303,7 @@ describe('tokenUsage session projection', () => {
     const { ctx, session, meterFiber } = await harness()
     startStep(session, 1, 1)
     usageChunk(session, { inputTokens: 8, outputTokens: 2, cacheReadTokens: 5 }, 1, 1)
-    const checkpoint = JSON.parse(JSON.stringify(
-      ctx.sessionProjections.checkpoint(session),
-    )) as ReturnType<typeof ctx.sessionProjections.checkpoint>
+    const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, session))) as CheckpointRows
 
     await meterFiber.dispose()
     expect(ctx.sessionProjections.snapshot(session).values).not.toHaveProperty('tokenUsage')
@@ -448,9 +447,7 @@ describe('contextPressure session projection', () => {
     startStep(session, 1, 1)
     recordContext(session, 'small', 64_000)
     usageChunk(session, { inputTokens: 42, outputTokens: 2 }, 1, 1)
-    const checkpoint = JSON.parse(JSON.stringify(
-      ctx.sessionProjections.checkpoint(session),
-    )) as ReturnType<typeof ctx.sessionProjections.checkpoint>
+    const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, session))) as CheckpointRows
     expect(checkpoint.contextPressure?.ver).toBe(6)
 
     await meterFiber.dispose()

@@ -1322,6 +1322,29 @@ button.activityLine:focus-visible,
   display: inline-flex;
 }
 
+/* The list toggle and the back button name the page while the list column, whose heading names it, does not show. */
+.namedButton {
+  gap: 6px;
+  width: auto;
+  padding: 0 8px 0 6px;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* A bar too narrow for the name keeps the control as its icon. */
+@container forge-review-bar (max-width: 520px) {
+  .namedButton {
+    width: 28px;
+    padding: 0;
+  }
+
+  .pageName {
+    display: none;
+  }
+}
+
 .navCount {
   color: var(--dsw-alias-label-tertiary);
   font-size: 12px;
@@ -1370,11 +1393,6 @@ button.activityLine:focus-visible,
     display: none;
   }
 
-  .pageListHidden.pageDetail > .detail,
-  .pageListHidden:not(.pageDetail) > .list {
-    display: flex;
-  }
-
   .backButton {
     display: inline-flex;
   }
@@ -1392,6 +1410,51 @@ button.activityLine:focus-visible,
   .summary {
     padding: 12px;
   }
+}
+
+/* macOS desktop. While the application sidebar is folded, the frame keeps the window's traffic lights and its own two
+   controls over the page's top-left corner and publishes the width of that band as --dsh-frame-leading-clearance; the
+   variable is unset while the sidebar shows. The list column starts below the band's row, because its heading does not
+   fit beside the band in every language. A detail bar at the page's left edge starts after the band.
+   The min() below is what turns the list column's inset on and off: --dsh-frame-top-clearance is the height of the
+   band's row at all times, and the unset leading clearance counts as 0px, so the smaller value is 0px while the
+   sidebar shows. */
+:global([data-platform='darwin']) .list {
+  padding-top: min(var(--dsh-frame-top-clearance, 0px), var(--dsh-frame-leading-clearance, 0px));
+}
+
+:global([data-platform='darwin']) .pageListHidden .detailHeader > .detailBar {
+  padding-left: max(0px, calc(var(--dsh-frame-leading-clearance, 0px) - 20px));
+}
+
+:global([data-platform='darwin']) .pageListHidden .detail > .detailBar {
+  padding-left: max(20px, var(--dsh-frame-leading-clearance, 0px));
+}
+
+@container forge-review (max-width: 880px) {
+  :global([data-platform='darwin']) .pageDetail .detailHeader > .detailBar {
+    padding-left: max(0px, calc(var(--dsh-frame-leading-clearance, 0px) - 12px));
+  }
+
+  :global([data-platform='darwin']) .pageDetail .detail > .detailBar {
+    padding-left: max(12px, var(--dsh-frame-leading-clearance, 0px));
+  }
+}
+
+/* The frame's controls are centred 25px below the window's top. The page's two top rows are centred on that line and
+   keep their heights, so what follows them stays where it is. */
+:global([data-platform='darwin']) .listHeader {
+  padding-top: 11px;
+  padding-bottom: 11px;
+}
+
+:global([data-platform='darwin']) .detailHeader,
+:global([data-platform='darwin']) .detail > .detailBar {
+  padding-top: 9px;
+}
+
+:global([data-platform='darwin']) .detailHeader > .detailBar {
+  padding-bottom: 3px;
 }
 
 /* The chat tab: suggested prompts and conversation actions above the embedded conversation. */

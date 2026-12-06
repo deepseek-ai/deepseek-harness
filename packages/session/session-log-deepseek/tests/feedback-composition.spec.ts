@@ -101,7 +101,7 @@ it('uploads freeform feedback and message put/edit/delete through the unchanged 
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     const messages = session.deriveMessages()
     recordFeedback(session, { text: '  The session needs a clearer explanation.  ' })
-    const created = await ctx.messageFeedback.put(session, { messageId: assistant.id, rating: 'negative', note: 'Explain the result.', ifVersion: null })
+    const created = await ctx.messageFeedback.put({ sessionId: session.id, messageId: assistant.id, rating: 'negative', note: 'Explain the result.', ifVersion: null })
     if (!created.ok) throw new Error(created.error.code)
     const initialPrefix = session.snapshotEvents()
     const request = async () => {
@@ -122,13 +122,18 @@ it('uploads freeform feedback and message put/edit/delete through the unchanged 
     ])
     expect(SessionLogDeepSeek.acceptedThrough(session)).toBe(first.throughSeq)
 
-    const edited = await ctx.messageFeedback.put(session, {
-      messageId: assistant.id, rating: 'positive',
-      note: 'The explanation is clear now.', ifVersion: created.value.version,
+    const edited = await ctx.messageFeedback.put({
+      sessionId: session.id,
+      messageId: assistant.id,
+      rating: 'positive',
+      note: 'The explanation is clear now.',
+      ifVersion: created.value.version,
     })
     if (!edited.ok) throw new Error(edited.error.code)
-    expect(await ctx.messageFeedback.delete(session, {
-      messageId: assistant.id, ifVersion: edited.value.version,
+    expect(await ctx.messageFeedback.delete({
+      sessionId: session.id,
+      messageId: assistant.id,
+      ifVersion: edited.value.version,
     })).toEqual({ ok: true, value: { absent: true } })
     expect(await request()).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
     const suffix = (server.requests[2]!.body as { dsh_session_log: DeepSeekSessionLogExtension }).dsh_session_log
@@ -141,7 +146,7 @@ it('uploads freeform feedback and message put/edit/delete through the unchanged 
     expect(suffix.events.every(event => event.seq > first.throughSeq)).toBe(true)
     expect(SessionLogDeepSeek.acceptedThrough(session)).toBe(suffix.throughSeq)
     expect(session.deriveMessages()).toEqual(messages)
-    expect(await ctx.messageFeedback.list(session)).toEqual({ ok: true, value: { items: [] } })
+    expect(await ctx.messageFeedback.list({ sessionId: session.id })).toEqual({ ok: true, value: { items: [] } })
     for (const wire of server.requests) {
       expect(wire.path).toBe('/v1/messages')
       expect(wire.body).not.toHaveProperty('dsh_feedback')

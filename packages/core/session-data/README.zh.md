@@ -73,7 +73,7 @@ const turns: number = session.readonlyView().evaluateState(countTurns)
 |---|---|
 | `SESSION_DATA_CORRUPT` | 读取打开时发现已存储日志未通过 Session 校验；`cause` 携带校验错误 |
 | `SESSION_DATA_READONLY` | 对只读数据调用 `append` |
-| `SESSION_DATA_SERVICE_UNAVAILABLE` | 数组数据拒绝 `fork`，或 provider 数据在其上下文中无法取得 `sessionData` 服务 |
+| `SESSION_DATA_SERVICE_UNAVAILABLE` | 从解析不到 `sessionData` 服务的上下文调用 `create` 或 `open`，或核心数组数据拒绝它未实现的 `fork` |
 
 已存储 Session 不存在或没有挂载持久化后端时，provider 原样传出 `dsh-session-persistence` 的 `SessionPersistenceNotFoundError`。在数据中不存在的事件处 fork 会从 `dsh-session` 抛出错误码为 `INVALID_BOUNDARY` 的 `SessionForkError`。
 
@@ -93,7 +93,7 @@ const turns: number = session.readonlyView().evaluateState(countTurns)
 | [`src/data-array.ts`](src/data-array.ts) | `ReadonlyArraySessionData`、`ArraySessionData`、转发的只读视图、增量状态求值，以及 `appendInheritedSeedMarker` |
 | [`src/augment.ts`](src/augment.ts) | 对 `Session` 与 `SessionStore` 的模块增强 |
 
-`ReadonlyArraySessionData` 承载全部数组行为；仅凭 `writable` 标志就把它与 `SessionData` 的数组实现 `ArraySessionData` 区分开。`evaluateState` 从一个以定义对象为键的 `WeakMap` 读取上一次的状态及其已反映的事件数，再按顺序对该定义应用之后的每个事件。`Session` 的数据在类本身已持有的 surface 日志之外保留自己的事件数组；每次追加同时提交到两者。`buildForkCreation` 计算带种子的子会话头部、`buildForkSeed` 日志与父来源边界，provider 的 `fork` 把它们交给 `create`。
+`ReadonlyArraySessionData` 承载全部数组行为；仅凭 `writable` 标志就把它与 `SessionData` 的数组实现 `ArraySessionData` 区分开。其构造函数接收数据在整个生命周期内绑定的 `sessionData` 服务；扩展该类的 provider 通过受保护的 `service` getter 取得它，之后挂载的服务永远不会接管这份数据。`SessionDataService.create` 与 provider 的 `open` 在触及存储之前先用 `resolveService` 从调用上下文解析该服务（通常就是服务自身），解析不到时以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝；数据用解析到的服务构造，因此写入存储之后不再有可能失败的步骤。服务支撑的数据的 `fork` 经绑定服务的 `create` 进入，因此子数据绑定的是 `create` 在那一刻解析到的服务，provider 重载后即为接替者。`evaluateState` 从一个以定义对象为键的 `WeakMap` 读取上一次的状态及其已反映的事件数，再按顺序对该定义应用之后的每个事件。`Session` 的数据在类本身已持有的 surface 日志之外保留自己的事件数组；每次追加同时提交到两者。`buildForkCreation` 计算带种子的子会话头部、`buildForkSeed` 日志与父来源边界，provider 的 `fork` 把它们交给 `create`。
 
 </details>
 
@@ -115,7 +115,7 @@ const turns: number = session.readonlyView().evaluateState(countTurns)
 - **求值是当前的主读法。** 定义由持有数据的数据对象求值；没有登记，没有按 key 读取，也没有多状态快照。按 key 读取已登记定义将随投影注册表接入提供。
 - **一份折叠属于一个数据对象。** 基于同一日志的新数据对象会从 `init` 重新开始；只有同一数据的只读视图共享其折叠结果。
 - **返回的状态未冻结。** `evaluateState` 按引用返回状态，冻结留给将状态暴露出去的读取方；`Session.requestHeader()` 与 `Session.requestContext()` 会深度冻结每个新状态。深度冻结每个中间状态的开销超过大多数定义所需。
-- **数组数据不能 fork，也不能打开存储。** 对数组数据调用 `fork` 以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝；打开已存储数据是 provider 的职责。
+- **数组数据不能 fork，也不能打开存储。** 对数组数据调用 `fork` 以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝，因为该类不经服务创建子数据；打开已存储数据是 provider 的职责。
 
 <a id="dev-note"></a>
 ## 开发备注

@@ -197,7 +197,17 @@ function contextOf(logs: readonly string[]): NormalizeContext {
   }
 }
 
-async function persistedSessions(cwd: string): Promise<SessionLog[]> {
+/**
+ * Read every persisted Session of a run, primary first. The primary is the
+ * root Session carrying `task`, the scenario's user task; a scenario that
+ * seeds other root Sessions before its conversation (the session-list tools)
+ * lists them after it as child roles in creation order. Without `task` the
+ * earliest root Session is the primary.
+ * @param cwd - the run's working directory.
+ * @param task - the scenario task text that identifies the primary Session.
+ * @returns the persisted logs in fixture-role order.
+ */
+async function persistedSessions(cwd: string, task?: string): Promise<SessionLog[]> {
   const root = join(cwd, '.dsh', 'sessions')
   const files = latestPersistedSessionPaths(await readdir(root, { recursive: true }))
   const logs = await Promise.all(files.map(async (file): Promise<SessionLog> => {
@@ -221,6 +231,9 @@ async function persistedSessions(cwd: string): Promise<SessionLog[]> {
       const childOrder = (catalogOrder?.get(left.header.id) ?? Infinity) - (catalogOrder?.get(right.header.id) ?? Infinity)
       if (childOrder) return childOrder
     }
+    const leftPrimary = task !== undefined && taskFromSession(left.content) === task
+    const rightPrimary = task !== undefined && taskFromSession(right.content) === task
+    if (leftPrimary !== rightPrimary) return leftPrimary ? -1 : 1
     return Number(left.header.createdAt) - Number(right.header.createdAt)
   })
 }
@@ -1519,7 +1532,7 @@ describe('headless recorded-session snapshots', () => {
             })
           },
           inspect: async (cwd) => {
-            actualLogs = await persistedSessions(cwd)
+            actualLogs = await persistedSessions(cwd, task)
             if (scenario.name === 'empty-response-retry-current') {
               const events = parseSessionLog(actualLogs[0]!.content)
               expect(events.filter(event => event.type === 'assistant/attempt' || event.type === 'llm/retry'

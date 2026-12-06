@@ -3,14 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionHeader } from '@deepseek-ai/dsh-session'
-import SessionPersistence, { SessionPersistenceRevision } from '@deepseek-ai/dsh-session-persistence'
-import type { SessionHandle, SessionPersistenceListOptions, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionProjectionCache, { projectionCacheDomainSpec } from '@deepseek-ai/dsh-session-projection-cache'
 import type { CheckpointRecord } from '@deepseek-ai/dsh-session-projection-cache'
@@ -38,24 +37,6 @@ afterEach(async () => {
   for (const ctx of contexts.splice(0)) await ctx.fiber.dispose()
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true })
 })
-
-class HeaderPersistence extends SessionPersistence {
-  readonly headers: SessionHeader[]
-
-  constructor(ctx: Context, config: { headers: SessionHeader[] }) {
-    super(ctx)
-    this.headers = config.headers
-  }
-
-  override create = vi.fn((): Promise<SessionHandle> => Promise.reject(new Error('listing must not create a stored Session')))
-  override open = vi.fn((): Promise<SessionHandle> => Promise.reject(new Error('listing must not open an event log')))
-  override flush = vi.fn((): Promise<void> => Promise.resolve())
-  override stat = vi.fn((): Promise<SessionPersistenceSnapshot | undefined> => Promise.reject(new Error('listing must not stat each Session')))
-  override list = vi.fn((options?: SessionPersistenceListOptions): Promise<SessionPersistenceSnapshot[]> => {
-    options?.signal?.throwIfAborted()
-    return Promise.resolve(this.headers.map(header => ({ header, revision: SessionPersistenceRevision(`rev-${header.id}`) })))
-  })
-}
 
 class ListingQuery extends SessionQueryEngine {
   override searchSessions(): Promise<SessionSearchPage<SessionSearchHit>> {
@@ -135,7 +116,13 @@ async function mount(options: {
   const cacheDomain = await ctx.storageDomain.open(projectionCacheDomainSpec)
   for (const [id, record] of options.cached ?? []) await cacheDomain.table('sessions').put(SessionId(id), record)
   await cacheDomain.close()
-  await ctx.plugin(HeaderPersistence, { headers: options.headers ?? [] })
+  // Stored headers are real empty logs of the JSONL backend; the listing reads them from the index alone.
+  await ctx.plugin(JsonlSessionPersistence, { root: join(await directory(), 'sessions'), compression: 'none' })
+  for (const header of options.headers ?? []) {
+    const stored = await ctx.sessionPersistence.create(header)
+    await stored.flush()
+    await stored.close()
+  }
   await ctx.plugin(WorkspaceRegistry)
   if (options.cache !== false) {
     await ctx.plugin(SessionProjectionCache, { writeEveryEvents: 1000, writeIntervalMs: 60_000 })
@@ -145,7 +132,8 @@ async function mount(options: {
   const fiber = await ctx.plugin(ToolSessionList)
   const read = vi.spyOn(ctx.sessionQuery, 'readSession')
   const titles = vi.spyOn(ctx.sessionQuery, 'readTitleSnapshots')
-  const open = vi.spyOn(ctx.sessionPersistence, 'open')
+  const open = vi.spyOn(ctx.sessionPersistence, 'open').mockRejectedValue(new Error('listing must not open an event log'))
+  vi.spyOn(ctx.sessionPersistence, 'stat').mockRejectedValue(new Error('listing must not stat each Session'))
   let callId = 0
   return {
     ctx,
@@ -198,13 +186,11 @@ describe('read-only Session list tools', () => {
     const live = header('live', 20)
     const missing = header('missing', 30)
     const mounted = await mount({
-      headers: [cold, live, missing],
+      headers: [cold, missing],
       cached: [['cold', checkpoint(cold, 'Cold title', 100)], ['live', checkpoint(live, 'Old title', 90)]],
     })
-    // HeaderPersistence is listing-only and rejects create(); this live row comes from the test's own Memory data scope.
-    const memory = mounted.ctx.isolate('sessionData')
-    await memory.plugin(MemorySessionDataService)
-    const session = await createLiveSession(memory, { id: live.id, meta: { createdAt: live.createdAt } })
+    // The live row is created on the mounted provider, so the backend stores it beside the cold ones.
+    const session = await createLiveSession(mounted.ctx, { id: live.id, meta: { createdAt: live.createdAt } })
     expect(value(await mounted.call('list_session'))).toEqual([
       item('cold', 10, 100, 'Cold title'), item('missing', 30), item('live', 20),
     ])

@@ -20,7 +20,7 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { MockAdapter, textResponse } from './mock-adapter.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 async function harnessWithLoop(adapter: MockAdapter = new MockAdapter([textResponse('ok')])): Promise<{ ctx: Context; loopFiber: Fiber }> {
   const ctx = new Context()
@@ -308,21 +308,21 @@ describe('agent scope lifecycle', () => {
       })
     }, { inject: ['agents'] }))
 
-    expect(ctx.sessionProjections.checkpoint(first.agent.session).inbox?.val).toBeDefined()
+    expect(checkpointRowsOf(ctx, first.agent.session).inbox?.val).toBeDefined()
     await firstOwner.dispose()
-    expect(ctx.sessionProjections.checkpoint(second.agent.session).inbox?.val).toBeDefined()
+    expect(checkpointRowsOf(ctx, second.agent.session).inbox?.val).toBeDefined()
     await secondOwner.dispose()
-    expect(ctx.sessionProjections.checkpoint(second.agent.session).inbox?.val).toBeDefined()
+    expect(checkpointRowsOf(ctx, second.agent.session).inbox?.val).toBeDefined()
 
     await Promise.all([first.dispose(), second.dispose()])
-    const row = ctx.sessionProjections.checkpoint(second.agent.session).inbox
-    const coldRow = ctx.sessionProjections.checkpoint(cold).inbox
+    const row = checkpointRowsOf(ctx, second.agent.session).inbox
+    const coldRow = checkpointRowsOf(ctx, cold).inbox
     await loopFiber.dispose()
     cold.append('turn/start', { turn: 1 })
     // The released unit keeps each Session's last row and folds no event after the unload.
-    expect(ctx.sessionProjections.checkpoint(second.agent.session)).toHaveProperty('inbox', row)
-    expect(ctx.sessionProjections.checkpoint(cold)).toHaveProperty('inbox', coldRow)
-    expect(ctx.sessionProjections.checkpoint(await createLiveSession(ctx, { id: brandString<SessionId>('projection-after-unload') }))).not.toHaveProperty('inbox')
+    expect(checkpointRowsOf(ctx, second.agent.session)).toHaveProperty('inbox', row)
+    expect(checkpointRowsOf(ctx, cold)).toHaveProperty('inbox', coldRow)
+    expect(checkpointRowsOf(ctx, await createLiveSession(ctx, { id: brandString<SessionId>('projection-after-unload') }))).not.toHaveProperty('inbox')
   })
 
   it('agent.ctx listeners hear only their own agent (scoped dispatch end to end)', async () => {

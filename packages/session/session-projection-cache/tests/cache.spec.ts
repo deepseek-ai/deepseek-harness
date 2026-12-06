@@ -553,7 +553,7 @@ describe('SessionProjectionCache listing read', () => {
       .toEqual({ marks: ['logged'] })
   })
 
-  it('serves a seeded lifecycle\'s predecessor title by header alone', async () => {
+  it('serves a seeded lifecycle\'s predecessor rows by header alone with checkSchemaVersion false', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-projcache-'))
     roots.push(root)
     const id = brandString<SessionId>('seeded-predecessor')
@@ -575,13 +575,14 @@ describe('SessionProjectionCache listing read', () => {
     await ctx.sessionProjections.register(titleUnit)
     const seededHeader = { ...headerOf(id), isSeeded: true }
 
-    // An older format generation never serves the full block, but its title
-    // survives the format edge, for a seeded lifecycle as for an unseeded one.
+    // An older format generation never serves the current-format block; the
+    // keys the caller selects survive the format edge, for a seeded lifecycle
+    // as for an unseeded one.
     expect(cache.cachedSnapshot(seededHeader)).toBeUndefined()
-    expect(cache.cachedPredecessorTitle(seededHeader))
+    expect(cache.cachedSnapshot(seededHeader, ['title'], { checkSchemaVersion: false }))
       .toEqual({ asOfSeq: 3, values: { title: 'forked title' } })
-    // An unseeded header names another lifecycle: no title either.
-    expect(cache.cachedPredecessorTitle(headerOf(id))).toBeUndefined()
+    // An unseeded header names another lifecycle: no rows either.
+    expect(cache.cachedSnapshot(headerOf(id), ['title'], { checkSchemaVersion: false })).toBeUndefined()
   })
 
   it('serves a creation-time checkpoint at the before-first-event cursor', async () => {
@@ -596,24 +597,36 @@ describe('SessionProjectionCache listing read', () => {
       .toEqual({ asOfSeq: -1, values: { 'cache-test/marks': { marks: [] } } })
   })
 
-  it('refuses a checkpoint folded from another Session format generation', async () => {
+  it.each([
+    ['an earlier', SESSION_FORMAT_VERSION - 1, true],
+    ['the current', SESSION_FORMAT_VERSION, false],
+    ['a later', SESSION_FORMAT_VERSION + 1, false],
+  ])('serves a record written under %s Session format only through the matching checkSchemaVersion', async (_name, formatVersion, predecessor) => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-projcache-'))
     roots.push(root)
     const id = brandString<SessionId>('format-identity')
     await seedRecord(
       root,
       id,
-      { 'cache-test/marks': { ver: 1, seq: SessionSeq(0), val: { marks: ['stale'] } } },
+      { 'cache-test/marks': { ver: 1, seq: SessionSeq(0), val: { marks: ['stored'] } } },
       {
-        formatVersion: SESSION_FORMAT_VERSION + 1,
+        formatVersion,
         createdAt: 0,
         isSeeded: false,
         inheritedEventCount: SessionLogOffset(0),
       },
     )
     const { cache } = await harness({ root })
+    const block = { asOfSeq: 0, values: { 'cache-test/marks': { marks: ['stored'] } } }
+    const current = formatVersion === SESSION_FORMAT_VERSION ? block : undefined
 
-    expect(cache.cachedSnapshot(headerOf(id))).toBeUndefined()
+    // `true`, the default, accepts only the header's format; `false` accepts only an earlier one.
+    expect(cache.cachedSnapshot(headerOf(id))).toEqual(current)
+    expect(cache.cachedSnapshot(headerOf(id), undefined, { checkSchemaVersion: true })).toEqual(current)
+    expect(cache.cachedSnapshot(headerOf(id), undefined, { checkSchemaVersion: false })).toEqual(predecessor ? block : undefined)
+    // A lifecycle mismatch refuses the record under either setting.
+    expect(cache.cachedSnapshot(headerOf(id, 777), undefined, { checkSchemaVersion: true })).toBeUndefined()
+    expect(cache.cachedSnapshot(headerOf(id, 777), undefined, { checkSchemaVersion: false })).toBeUndefined()
   })
 
   it('keeps host-only checkpoint state out of cached wire snapshots', async () => {

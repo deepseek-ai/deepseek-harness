@@ -7,7 +7,7 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ApprovalService, { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
 
@@ -52,7 +52,7 @@ describe('approval state', () => {
       session.append('turn/start', { turn: turn + 1 })
       setApprovalPolicy(session, 'ask')
     }
-    expect(ctx.sessionProjections.checkpoint(session)['approvalState']?.val).toEqual({ policy: 'ask', turnOpen: true })
+    expect(checkpointRowsOf(ctx, session)['approvalState']?.val).toEqual({ policy: 'ask', turnOpen: true })
     expect(ctx.approval.overrideOf(session)).toBe('ask')
   })
 
@@ -87,7 +87,7 @@ describe('approval state', () => {
     setApprovalPolicy(session, 'never')
     setApprovalPolicy(session, 'never')
     session.append('step/start', { turn: 1, step: 1 })
-    const rows = ctx.sessionProjections.checkpoint(session)
+    const rows = checkpointRowsOf(ctx, session)
     const cut = session.seq
     expect(rows['approvalState']).toEqual({
       ver: 1,
@@ -113,7 +113,7 @@ describe('approval state', () => {
     await expect(ctx.approval.request({ agent: agentFor(session), toolName: 'echo' })).resolves.toBe('allowed-once')
     expect(answerer).toHaveBeenCalledOnce()
     expect(session.snapshotEvents().slice(-2).map(event => event.type)).toEqual(['approval/asked', 'approval/decided'])
-    expect(ctx.sessionProjections.checkpoint(session)['approvalState']?.val).toEqual({ policy: 'ask', turnOpen: true })
+    expect(checkpointRowsOf(ctx, session)['approvalState']?.val).toEqual({ policy: 'ask', turnOpen: true })
   })
 
   it('uses the retained reader for current reads and releases the unit with the service', async () => {
@@ -128,17 +128,17 @@ describe('approval state', () => {
     expect(ctx.approval.overrideOf(session)).toBe('never')
     expect(read).not.toHaveBeenCalled()
     expect(snapshot).not.toHaveBeenCalled()
-    const row = ctx.sessionProjections.checkpoint(session)['approvalState']
+    const row = checkpointRowsOf(ctx, session)['approvalState']
 
     await service.dispose()
     session.append('turn/start', { turn: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     // The released unit keeps its last row and folds no event after the unload.
-    expect(ctx.sessionProjections.checkpoint(session)).toHaveProperty('approvalState', row)
-    expect(ctx.sessionProjections.checkpoint(await createLiveSession(ctx, { id: brandString<SessionId>('approval-after-unit-release') }))).not.toHaveProperty('approvalState')
+    expect(checkpointRowsOf(ctx, session)).toHaveProperty('approvalState', row)
+    expect(checkpointRowsOf(ctx, await createLiveSession(ctx, { id: brandString<SessionId>('approval-after-unit-release') }))).not.toHaveProperty('approvalState')
     await ctx.plugin(ApprovalService)
     expect(ctx.approval.overrideOf(session)).toBe('never')
-    expect(ctx.sessionProjections.checkpoint(session)['approvalState']?.val).toEqual({ policy: 'never', turnOpen: false })
+    expect(checkpointRowsOf(ctx, session)['approvalState']?.val).toEqual({ policy: 'never', turnOpen: false })
   })
 
   it('waits for registration before activating its synchronous readers and prompt', async () => {
@@ -211,7 +211,7 @@ describe('approval state', () => {
     const next = await createLiveSession(ctx, { id: brandString<SessionId>('approval-registry-restored') })
     setApprovalPolicy(next, 'ask')
     expect(ctx.approval.overrideOf(next)).toBe('ask')
-    expect(ctx.sessionProjections.checkpoint(next)['approvalState']?.val).toEqual({ policy: 'ask', turnOpen: false })
+    expect(checkpointRowsOf(ctx, next)['approvalState']?.val).toEqual({ policy: 'ask', turnOpen: false })
   })
 
   it('does not publish a handle delivered after its owning service is disposed', async () => {
@@ -224,13 +224,13 @@ describe('approval state', () => {
     await registration.entered
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('approval-handle-after-dispose') })
     setApprovalPolicy(session, 'never')
-    const row = ctx.sessionProjections.checkpoint(session)['approvalState']
+    const row = checkpointRowsOf(ctx, session)['approvalState']
     const unloading = fiber.dispose()
     registration.release()
     await unloading
     session.append('turn/start', { turn: 1 })
-    expect(ctx.sessionProjections.checkpoint(session)).toHaveProperty('approvalState', row)
-    expect(ctx.sessionProjections.checkpoint(await createLiveSession(ctx, { id: brandString<SessionId>('approval-after-service-unload') }))).not.toHaveProperty('approvalState')
+    expect(checkpointRowsOf(ctx, session)).toHaveProperty('approvalState', row)
+    expect(checkpointRowsOf(ctx, await createLiveSession(ctx, { id: brandString<SessionId>('approval-after-service-unload') }))).not.toHaveProperty('approvalState')
     expect(ctx.get('approval')).toBeUndefined()
     const prompt = await ctx.systemPrompt.assemble({ agent: agentFor(session) })
     expect(prompt.contexts).not.toContainEqual(expect.objectContaining({ name: 'approval:policy' }))

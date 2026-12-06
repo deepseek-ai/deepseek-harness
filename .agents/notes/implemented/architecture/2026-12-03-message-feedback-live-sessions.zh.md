@@ -13,8 +13,8 @@ Status: implemented
 ## 决策
 
 - **由唯一一个 host-only 投影拥有派生状态。** 包内私有的 `messageFeedback` Session 投影（`stateVersion: 1`）保存 `{ owner, items, targets }`。`apply` 把被接受的、非空的 append-origin `assistant/message` 记为可评分目标，原位替换或追加属于本 Session 的 `feedback/message-put` 条目，并移除 `feedback/message-delete` 条目。无关事件与其他 owner 保持同一状态引用。注册表对每个已提交事件只折叠一次。条目与目标都不进入客户端投影快照或 Session 摘要。
-- **三项操作都接收解析后的活跃 Session。** `messageFeedback/put`、`delete` 与 `list` 以 Session 作为第一个参数；Typert 通过配置的 Session 查找映射 wire 上的 `sessionId`。Web 组合解析普通 Session，或从存储中恢复它。因此对已存储 Session 打开反馈界面会恢复该 Session，并让它常驻直到 Host 退出。无法打开的 Session 会以 Session 控制器的错误码被拒绝，而不是返回反馈业务失败。
-- **`list` 只返回投影已计算的状态。** 它读取 `stateOf(session).items`。服务从不读取缓存行、header 元数据或存储事件，也从不自行折叠事件。已有评分不会被迁移或重写：恢复后的 Session 投影折叠权威日志时，`list` 会立即返回它们。wire 结果只有成功一种形态；`MessageFeedbackListRequest` 与 `MessageFeedbackSessionNotFound` 已移除。
+- **三项操作各自解析活跃 Session。** `messageFeedback/put`、`delete` 与 `list` 携带 wire 上的 `sessionId` 并在服务内解析：已挂载的 Session 直接返回，其余 id 交给可选的 Session 控制器，由它恢复普通的已存储 Session。该解析刻意绕开 Typert 的 `session` 查找，因为那个查找绑定 Agent 且拒绝子会话；因此只要子会话的 Agent 存活，它的日志既可读也可评分。对已存储 Session 打开反馈界面会恢复该 Session，并让它常驻直到 Host 退出。无法解析的 Session 会以 Session 控制器的错误码被拒绝，而不是返回反馈业务失败。
+- **`list` 只返回投影已计算的状态。** 它读取 `stateOf(session).items`。服务从不读取缓存行、header 元数据或存储事件，也从不自行折叠事件。已有评分不会被迁移或重写：恢复后的 Session 投影折叠权威日志时，`list` 会立即返回它们。wire 结果仍只有成功一种形态：服务无法解析的 Session 会让调用 reject，因此不存在 `MessageFeedbackSessionNotFound` 业务结果。
 - **写入使用 live 持久化路径。** `put` 与 `delete` 通过 `Session.append` 追加，并等待 `sessions.flush`。没有监听器参与的 flush 会让调用失败；监听器错误原样传播。服务不会重新打开存储核对写入，因为这种读取既无法让不落盘的监听器变得持久，也会要求业务代码读取存储内部。持久性由监听器契约承担。flush 失败可能留下可观测的内存条目以供重试。
 - **版本与目标规则不变。** `ifVersion: null` 要求条目不存在；非 null 版本必须匹配当前条目；陈旧 token 一律冲突，即使请求值与当前值相等。同版本同值的无变更操作不追加事件，但仍等待持久化。可评分目标是由投影记录的被接受的 append-origin assistant 消息。
 - **`feedback/committed` 已移除。** 只有追加到活跃 Session 的、自身新的权威反馈事件才通过 `session/event` 授权 OTel 捕获。加载 `list` 或恢复 Session 不会上传任何内容。

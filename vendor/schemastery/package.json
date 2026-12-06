@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/schemastery",
   "description": "Type driven schema validator",
-  "version": "3.20.0-alpha.2",
+  "version": "3.20.0-alpha.3",
   "publishConfig": {
     "access": "public"
   },
