@@ -1177,6 +1177,31 @@ select.input {
   color: var(--dsw-alias-state-error-primary);
 }
 
+/* A stored provider failure with the guide link that follows it. */
+.failure {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.guideNote {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.guideLink {
+  color: var(--dsw-alias-link);
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .guideLink:hover {
+    text-decoration: underline;
+  }
+}
+
 .deleteDialog {
   width: min(480px, 100%);
 }
