@@ -1353,6 +1353,57 @@ describe('web e2e: long Chat scroll contract', () => {
     })
   })
 
+  it.skipIf(MODE === 'record')('keeps the access mode menu anchored while the transcript follows streamed output', async () => {
+    const initial = 'ACCESS_MENU_INITIAL\n\n' + 'Initial paragraph in a scrollable response.\n\n'.repeat(32)
+    const growth = 'New paragraph in the same response.\n\n'.repeat(8) + 'ACCESS_MENU_GROWTH\n\n'
+    const end = 'ACCESS_MENU_END'
+    await withScrollWorld({
+      failureShot: 'web-e2e-chat-access-menu-anchor',
+      replay: [replayEntry([
+        { type: 'block-start', index: 0, blockType: 'text' },
+        ...[initial, growth, end].map(text => ({ type: 'text-delta' as const, index: 0, text })),
+        { type: 'block-end', index: 0, block: { type: 'text', text: initial + growth + end } },
+        { type: 'finish', reason: { kind: 'stop' } },
+      ])],
+      seeds: [{ fixture: HISTORY_FIXTURE, id: HISTORY_SESSION_ID }],
+    }, async (world) => {
+      const { page } = world
+      await openSeed(page, HISTORY_FIXTURE, HISTORY_FIXTURE.markers.assistant(HISTORY_FIXTURE.turns))
+      const releaseGrowth = holdTextAfter(world, 1)
+      const releaseEnd = holdTextAfter(world, 2)
+      try {
+        const input = page.locator('[data-composer-input][contenteditable="true"]').last()
+        await input.fill('Continue the conversation while the access mode menu is open.')
+        await input.press('Enter')
+        await page.getByText('ACCESS_MENU_INITIAL', { exact: true }).waitFor({ state: 'attached' })
+        await expectBottom(page)
+        const trigger = page.getByRole('button', { name: /^Access mode, current:/ })
+        await trigger.click()
+        const menu = page.getByRole('menu').filter({ has: page.getByRole('menuitem', { name: 'Read Only', exact: true }) })
+        const gap = async (): Promise<number> => {
+          const [button, popup] = await Promise.all([trigger.boundingBox(), menu.boundingBox()])
+          return button === null || popup === null ? Infinity : Math.round(button.y - popup.y - popup.height)
+        }
+        await expect.poll(gap).toBe(4)
+        const before = await scrollGeometry(page)
+        releaseGrowth()
+        await page.getByText('ACCESS_MENU_GROWTH', { exact: true }).waitFor({ state: 'attached' })
+        await expect.poll(async () => (await scrollGeometry(page)).scrollTop).toBeGreaterThan(before.scrollTop + 100)
+        await expectBottom(page)
+        await expect.poll(gap).toBe(4)
+        await page.keyboard.press('Escape')
+        await menu.waitFor({ state: 'hidden' })
+        assertClean(world)
+      } finally {
+        const settled = world.events.some(event => event.type === 'turn/start')
+          && !world.events.some(event => event.type === 'turn/end') ? world.scaffold.whenTurnSettled() : undefined
+        releaseGrowth()
+        releaseEnd()
+        await settled
+      }
+    })
+  })
+
   it.skipIf(MODE === 'record')('preserves the reader anchor when history and streaming arrive concurrently', async () => {
     await withScrollWorld({
       failureShot: 'web-e2e-chat-scroll-history-stream',

@@ -8,6 +8,7 @@ const cases = [
   { name: 'start alignment near the right edge', side: 'bottom', align: 'start', x: 570, y: 100, width: 255, height: 100, left: 333, top: 132, clearance: 12 },
   { name: 'above placement near the desktop titlebar', side: 'top', align: 'start', x: 120, y: 110, width: 160, height: 80, left: 120, top: 142, clearance: 60 },
   { name: 'below placement near the bottom edge', side: 'bottom', align: 'start', x: 120, y: 330, width: 160, height: 100, left: 120, top: 226, clearance: 12 },
+  { name: 'cursor anchor on the bottom edge retains the window margin', side: 'bottom', align: 'start', x: 120, y: 399, width: 160, height: 100, left: 120, top: 288, clearance: 12, contextual: true },
   { name: 'right placement near the right edge', side: 'right', align: 'start', x: 540, y: 100, width: 160, height: 100, left: 376, top: 100, clearance: 12 },
   { name: 'window fallback retains horizontal anchoring when neither vertical side fits', side: 'bottom', align: 'start', x: 120, y: 180, width: 300, height: 320, left: 120, top: 60, clearance: 60 },
 ] as const
@@ -15,9 +16,11 @@ const cases = [
 type Placement = (typeof cases)[number]
 
 async function showMenu(page: Page, css: string, placement: Placement): Promise<void> {
+  const cursor = 'contextual' in placement
   await page.setContent(`<style>${css}</style><style>:root{--dsh-frame-overlay-top:${placement.clearance}px}</style>
-    <button style="position:fixed;left:${placement.x}px;top:${placement.y}px;width:24px;height:28px;anchor-name:--test-menu">Anchor</button>
-    <div role="menu" class="list portal scrollable" data-anchor-side="${placement.side}" data-anchor-align="${placement.align}"
+    <div style="position:fixed;left:${placement.x}px;top:${placement.y}px;width:${cursor ? 0 : 24}px;height:${cursor ? 0 : 28}px;anchor-name:--test-menu"></div>
+    <div role="menu" class="list portal scrollable" data-menu-popup ${cursor ? 'data-context-menu' : ''}
+      data-anchor-side="${placement.side}" data-anchor-align="${placement.align}"
       style="position-anchor:--test-menu;width:${placement.width}px;height:${placement.height}px">Menu</div>`)
 }
 
