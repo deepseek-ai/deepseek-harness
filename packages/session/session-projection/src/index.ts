@@ -1041,7 +1041,7 @@ export class SessionProjectionRegistry extends Service {
     for (const registration of this.registrations.values()) {
       if (registration.refs === 0) continue
       let cell = registration.cells.get(view)
-      if (cell !== undefined && (cell.failure !== undefined || cell.observedSeq >= event.seq)) continue
+      if (cell?.failure !== undefined) continue
       if (cell === undefined) {
         // Late build mid-stream: fold history before this event (seq = log
         // index, so the prefix slice is exact), then take the normal gate.
@@ -1060,19 +1060,17 @@ export class SessionProjectionRegistry extends Service {
           event.seq === 0 ? -1 : SessionSeq(event.seq - 1),
         )
       }
-      const previousState = cell.state
-      let next: unknown
       try {
         // A stop during the prefix fold leaves this event unapplied too.
         if (cell.failure !== undefined) throw cell.failure.error
-        next = registration.def.apply(previousState, event)
+        if (cell.observedSeq < event.seq) {
+          cell.state = registration.def.apply(cell.state, event)
+          cell.observedSeq = event.seq
+        }
       } catch (error: unknown) {
         cell.failure ??= { error }
         this.ctx.logger.warn(`session "${session.id}" projection ${JSON.stringify(registration.def.key)} stopped at seq ${String(cell.observedSeq)}: ${String(error)}`)
-        continue
       }
-      cell.state = next
-      cell.observedSeq = event.seq
     }
   }
 
