@@ -19,7 +19,7 @@ import { type ToolCallId, createMessage, createUserMessage, type ReasoningEffort
 import { TOOL_OUTCOME_UNKNOWN, SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq, buildSessionHeader, checkSessionLog } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import { appendInheritedSeedMarker } from '@deepseek-ai/dsh-session-data'
-import type { SessionData, SessionDataCreateOptions, SessionDataService } from '@deepseek-ai/dsh-session-data'
+import type { SessionData, SessionDataCreateOptions } from '@deepseek-ai/dsh-session-data'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import { PersistedSessionData } from '@deepseek-ai/dsh-session-data-persisted/src/data.ts'
 import SessionStore from '@deepseek-ai/dsh-session-store'
@@ -43,14 +43,10 @@ function request<P>(payload: P): P {
 
 /** Reads stored sources like the persisted service but keeps created children in memory: the persistence doubles here only serve reads. */
 class InMemoryChildSessionData extends PersistedSessionDataService {
-  protected override async createData(
-    header: SessionHeader,
-    options: SessionDataCreateOptions,
-    service: SessionDataService,
-  ): Promise<SessionData> {
+  protected override async createData(header: SessionHeader, options: SessionDataCreateOptions): Promise<SessionData> {
     const log = checkSessionLog(header.id, header, options.seed, options.inheritedEventCount, 'snapshot')
     if (options.parentSource !== undefined) appendInheritedSeedMarker(log)
-    return new PersistedSessionData(log, service)
+    return new PersistedSessionData(log, this)
   }
 }
 
