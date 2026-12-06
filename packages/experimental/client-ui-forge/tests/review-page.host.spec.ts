@@ -10,7 +10,7 @@ import type {
   ForgeViewerList, ForgeViewerQuery,
 } from '@deepseek-ai/dsh-experimental-forge'
 import ForgePanelController from '../src/index.ts'
-import type { Config, ForgeReviewChangeRequest, ForgeReviewCountFrame, ForgeReviewFrame } from '../src/index.ts'
+import type { Config, ForgeReviewChangeRequest, ForgeReviewCountFrame, ForgeReviewFrame, ForgeReviewQuery } from '../src/index.ts'
 import { bench, demo, pullUrl, scratch, sendPrompt, snapshot } from './harness.ts'
 import type { Bench } from './harness.ts'
 
@@ -25,6 +25,10 @@ const HEAD = 'a'.repeat(40)
 const UNSERVED = 'https://unserved.test/a/b/pull/3'
 /** Matches the epoch milliseconds of a read. */
 const ANY_TIME: unknown = expect.any(Number)
+/** The lists as the page first reads them: the open change requests of every author in every repository. */
+const EVERY: ForgeReviewQuery = { repository: null, states: ['open'], order: 'updated', author: null }
+/** The page fields of every read of {@link EVERY}. */
+const OPEN = { state: 'open', order: 'updated', author: null } as const
 const PATCH = 'diff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new\n'
 
 /** A panel Remote whose Session directory is no checkout; review page methods read nothing locally. */
@@ -508,7 +512,7 @@ describe('forgePanel review page actions', () => {
     const url = pullUrl(7)
     const first = async <T>(stream: AsyncIterable<T>): Promise<unknown> => await stream[Symbol.asyncIterator]().next()
     const requests: (() => Promise<unknown>)[] = [
-      () => first(panel.reviewLists(null, aborted)),
+      () => first(panel.reviewLists(EVERY, aborted)),
       () => first(panel.reviewCount(aborted)),
       () => first(panel.reviewChangeRequest(url, aborted)),
       () => panel.reviewRefresh(aborted),
@@ -574,7 +578,7 @@ describe('forgePanel.reviewStage', () => {
 describe('forgePanel review lists', () => {
   it('streams the lists of every provider that reads them, follows providers that come and go, and reads again on refresh', async () => {
     const opened = await page({ reviewPageSize: 10 })
-    const lists = streamed<ForgeReviewFrame>(stop => opened.ctx.forgePanel.reviewLists(null, stop))
+    const lists = streamed<ForgeReviewFrame>(stop => opened.ctx.forgePanel.reviewLists(EVERY, stop))
 
     await expect(lists.until(frame => !frame.reading)).resolves.toEqual({ hosts: [], reading: false })
     const { provider, registration } = await registerViewer(opened)
@@ -582,8 +586,8 @@ describe('forgePanel review lists', () => {
     const listed = { items: [], total: 2, fetchedAt: ANY_TIME, failure: null }
     expect(read.hosts).toEqual([{ forge: 'viewer', host: 'view.test', viewer: 'mona', signIn: null, lists: { 'review-requested': listed, authored: listed } }])
     expect(provider.queries).toEqual([
-      { host: 'view.test', filter: 'review-requested', repository: null, limit: 10 },
-      { host: 'view.test', filter: 'authored', repository: null, limit: 10 },
+      { host: 'view.test', filter: 'review-requested', repository: null, limit: 10, ...OPEN },
+      { host: 'view.test', filter: 'authored', repository: null, limit: 10, ...OPEN },
     ])
 
     await opened.ctx.forgePanel.reviewRefresh(signal)
@@ -597,11 +601,11 @@ describe('forgePanel review lists', () => {
     const { provider } = await registerViewer(opened)
     provider.list = () => Promise.reject(new Error('gh crashed'))
     const warn = vi.spyOn(opened.ctx.logger, 'warn').mockImplementation(() => undefined)
-    const lists = streamed<ForgeReviewFrame>(stop => opened.ctx.forgePanel.reviewLists({ host: 'view.test', owner: 'octo', name: 'demo' }, stop))
+    const lists = streamed<ForgeReviewFrame>(stop => opened.ctx.forgePanel.reviewLists({ ...EVERY, repository: { host: 'view.test', owner: 'octo', name: 'demo' } }, stop))
 
     const failed = await lists.until(frame => !frame.reading && (frame.hosts[0]?.lists.authored?.failure ?? null) !== null)
     expect(failed.hosts[0]?.lists['review-requested']?.failure).toEqual({ code: 'unavailable', message: 'gh crashed' })
-    expect(provider.queries).toEqual([{ host: 'view.test', filter: 'review-requested', repository: { owner: 'octo', name: 'demo' }, limit: 30 }])
+    expect(provider.queries).toEqual([{ host: 'view.test', filter: 'review-requested', repository: { owner: 'octo', name: 'demo' }, limit: 30, ...OPEN }])
     expect(warn).toHaveBeenCalledWith('forge-panel: reading a review list failed: Error: gh crashed')
   })
 
@@ -609,7 +613,7 @@ describe('forgePanel review lists', () => {
     const opened = await page()
     const { provider } = await registerViewer(opened)
     provider.list = () => Promise.resolve({ code: 'unauthenticated', message: 'sign in' })
-    const lists = streamed<ForgeReviewFrame>(stop => opened.ctx.forgePanel.reviewLists(null, stop))
+    const lists = streamed<ForgeReviewFrame>(stop => opened.ctx.forgePanel.reviewLists(EVERY, stop))
 
     // A provider that names no command leaves the host without one.
     const unnamed = await lists.until(frame => !frame.reading && (frame.hosts[0]?.lists.authored?.failure ?? null) !== null)
@@ -627,7 +631,7 @@ describe('forgePanel review lists', () => {
 
     await expect(count.pull()).resolves.toEqual({ reviewRequested: null })
     await expect(count.until(frame => frame.reviewRequested !== null)).resolves.toEqual({ reviewRequested: 4 })
-    const lists = streamed<ForgeReviewFrame>(stop => opened.ctx.forgePanel.reviewLists(null, stop))
+    const lists = streamed<ForgeReviewFrame>(stop => opened.ctx.forgePanel.reviewLists(EVERY, stop))
     await lists.pull()
     await expect(count.until(frame => frame.reviewRequested === 2)).resolves.toEqual({ reviewRequested: 2 })
     await registration.dispose()
@@ -636,7 +640,7 @@ describe('forgePanel review lists', () => {
 
   it('ends the review list and count streams when the Remote stops', async () => {
     const opened = await page()
-    const lists = streamed<ForgeReviewFrame>(stop => opened.ctx.forgePanel.reviewLists(null, stop))
+    const lists = streamed<ForgeReviewFrame>(stop => opened.ctx.forgePanel.reviewLists(EVERY, stop))
     const count = streamed<ForgeReviewCountFrame>(stop => opened.ctx.forgePanel.reviewCount(stop))
     await lists.pull()
     await count.pull()

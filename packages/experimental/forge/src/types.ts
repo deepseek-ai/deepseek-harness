@@ -542,11 +542,17 @@ export interface ForgeViewedRequest {
 }
 
 /**
- * A list of open change requests that involve the signed-in user: `review-requested` asks the user or one of the user's
+ * A list of change requests that involve the signed-in user: `review-requested` asks the user or one of the user's
  * teams for a review; `authored` names the user as author; `involved` names the user in any other way, as an assignee,
  * a commenter, a reviewer, or a mention, and holds none of the other two lists' change requests.
  */
 export type ForgeViewerFilter = 'review-requested' | 'authored' | 'involved'
+
+/**
+ * The order of a viewer list: `updated` puts the most recently updated change request first, `newest` the most
+ * recently created one, and `oldest` the least recently created one.
+ */
+export type ForgeViewerOrder = 'updated' | 'newest' | 'oldest'
 
 /** Hosts a provider lists change requests on for the signed-in user, and the lists it offers there. */
 export interface ForgeViewerCapability {
@@ -564,7 +570,7 @@ export interface ForgeViewerSource extends ForgeViewerCapability {
   readonly forge: string
 }
 
-/** One read of a list of open change requests that involve the signed-in user on one host. */
+/** One read of a list of change requests in one state that involve the signed-in user on one host. */
 export interface ForgeViewerQuery {
   /** Lowercase host name from the provider's {@link ForgeViewerCapability.hosts}. */
   readonly host: string
@@ -574,6 +580,12 @@ export interface ForgeViewerQuery {
   readonly repository: Pick<ForgeRepository, 'owner' | 'name'> | null
   /** Most change requests returned, a positive integer no greater than {@link ForgeViewerCapability.maxItems}. */
   readonly limit: number
+  /** The state of the change requests to list; `closed` leaves out the merged ones. */
+  readonly state: ChangeRequestState
+  /** The order the host cuts the list to `limit` in and returns it in. */
+  readonly order: ForgeViewerOrder
+  /** Login of the one author whose change requests to list, as a list named it, or null for every author. */
+  readonly author: string | null
 }
 
 /** The signed-in user's latest submitted review of a change request. */
@@ -588,6 +600,8 @@ export interface ChangeRequestViewerReview {
 export interface ChangeRequestSummary {
   /** The change request. */
   readonly ref: ChangeRequestRef
+  /** The state the list was read for. */
+  readonly state: ChangeRequestState
   /** Web page of the change request. */
   readonly url: string
   /** Title as the author wrote it. */
@@ -611,13 +625,15 @@ export interface ChangeRequestSummary {
   readonly viewerRequest: { readonly team: string | null } | null
   /** ISO 8601 time of the host's last update to the change request. */
   readonly updatedAt: string
+  /** ISO 8601 time the change request was created. */
+  readonly createdAt: string
 }
 
-/** One page of a viewer list, most recently updated first. */
+/** One page of a viewer list, in the query's order. */
 export interface ForgeViewerList {
   /** Login of the signed-in user the provider read as. */
   readonly viewer: string
-  /** Change requests most recently updated first, at most the query's limit. */
+  /** Change requests in the query's order, at most the query's limit. */
   readonly items: readonly ChangeRequestSummary[]
   /** Number of change requests the host reports in the whole list; more than `items` holds when the list was cut. */
   readonly total: number

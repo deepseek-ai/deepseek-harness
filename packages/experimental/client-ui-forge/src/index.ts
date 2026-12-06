@@ -47,7 +47,7 @@ import { Reader, ViewerLists } from './viewer-lists.ts'
 import type { KeptPanel, PanelConfig } from './panel.ts'
 import type {
   Config, ForgeBaseBranches, ForgeChangeCommits, ForgeChangeRequestDiff, ForgeChangeRequestStatesFrame, ForgeCommitRange, ForgeDiffFile,
-  ForgeReviewChangeRequest, ForgeReviewCountFrame, ForgeReviewFrame, ForgeReviewRepository,
+  ForgeReviewChangeRequest, ForgeReviewCountFrame, ForgeReviewFrame, ForgeReviewQuery,
   ForgeExtensionState, ForgeLens, ForgeLensFrame, ForgeLensRequest, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalScope,
   ForgeLocalWrite, ForgeLocalWriteResult,
   ForgeMissingWorktree, ForgePanelState, ForgeSessionWorktree, ForgeWorktreeBases, ForgeWorktreeState,
@@ -306,27 +306,28 @@ export class ForgePanelController extends TypertRemoteService {
   }
 
   /**
-   * Stream the review page's lists of the signed-in user's open change requests on every host a provider lists them on:
-   * the lists read so far first, then a frame after each read settles. Readers of one repository scope share one
-   * reader, which reads each host every `reviewListIntervalMs` while some stream lasts and reads a host whose read failed
-   * again later each time, up to `reviewMaxBackoffMs`, without delaying the other hosts; nothing is read while no stream
-   * lasts. The stream ends when `signal` aborts or the Remote stops.
-   * @param repository - one repository to list in, read on its host only, or null for every repository the user can
-   * read on every host.
+   * Stream the review page's lists of the signed-in user's change requests on every host a provider lists them on:
+   * the lists read so far first, then a frame after each read settles. Streams of the same repository, states, order,
+   * and author share one reader, which reads each host every `reviewListIntervalMs` while some stream lasts, one state
+   * after the other, and reads a host whose read failed again later each time, up to `reviewMaxBackoffMs`, without
+   * delaying the other hosts; nothing is read while no stream lasts. The stream ends when `signal` aborts or the
+   * Remote stops.
+   * @param query - the repository to list in, or every repository the user can read on every host; the states, whose
+   * change requests each list holds up to `reviewPageSize` of; the order each host cuts a state to that size in; and
+   * the one author to list, or every author.
    * @param signal - ends the stream.
    * @returns frames, each complete.
    */
   @Remote({ mode: 'stream' })
-  async *reviewLists(
-    repository: ForgeReviewRepository | null, signal: AbortSignal,
-  ): AsyncIterable<ForgeReviewFrame> {
-    yield* this.viewerLists.lists(repository, signal)
+  async *reviewLists(query: ForgeReviewQuery, signal: AbortSignal): AsyncIterable<ForgeReviewFrame> {
+    yield* this.viewerLists.lists(query, signal)
   }
 
   /**
    * Stream the number of open change requests that ask the signed-in user for a review, summed over the hosts read:
    * the latest count first, then each change. It is read every `reviewCountIntervalMs` while some stream lasts, and a
-   * list stream of every repository updates it as well. The stream ends when `signal` aborts or the Remote stops.
+   * list stream of the open change requests of every author in every repository updates it as well. The stream ends
+   * when `signal` aborts or the Remote stops.
    * @param signal - ends the stream.
    * @returns frames, each complete.
    */
