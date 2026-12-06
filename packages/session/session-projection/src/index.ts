@@ -360,7 +360,8 @@ export class SessionProjectionRegistry extends Service {
       }
     })
     ctx.on('session/event', (session: Session, event: SessionEvent) => {
-      this.drive(session, event)
+      const results = this.deriveState(session, event)
+      this.publishView(session, event, results)
     })
   }
 
@@ -1082,16 +1083,16 @@ export class SessionProjectionRegistry extends Service {
   }
 
   /**
-   * Eager drive: pass one committed event through every unit; notify per-key
-   * listeners on each changed raw view reference, then event listeners once.
-   * A unit whose transition throws during this drive stops at the event
-   * before, is warned once, publishes nothing for this or any later event,
-   * and does not fail the drive.
+   * Eager drive, view pass: notify per-key listeners on each changed raw view
+   * reference, then event listeners once.
    * When a per-key listener throws, event listeners still receive
    * the changes collected before the throw, and the error then propagates.
    */
-  private drive(session: Session, event: SessionEvent): void {
-    const results = this.deriveState(session, event)
+  private publishView(
+    session: Session,
+    event: SessionEvent,
+    results: readonly { readonly registration: Registration; readonly cell: UnitCell; readonly state: unknown }[],
+  ): void {
     const observed = this.listeners.size > 0 || this.eventListeners.size > 0
     const changes: { key: Extract<keyof SessionProjectionMap, string>; val: unknown }[] = []
     try {
