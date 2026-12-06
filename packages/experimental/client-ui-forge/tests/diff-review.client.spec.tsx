@@ -492,3 +492,80 @@ it('hands the comment text to a plugin action, keeping the form with the message
   await act(async () => { fireEvent.click(m.getByRole('button', { name: 'Pin' })) })
   expect(m.queryByRole('region', { name: 'Comment on R4' })).toBeNull()
 })
+
+/** The row a saved comment follows in the side-by-side view: the row before the notes row that holds its card. */
+function rowBefore(card: HTMLElement): Element {
+  const row = card.closest('[data-forge-notes]')?.previousElementSibling
+  if (row === null || row === undefined) throw new Error('the card follows a row')
+  return row
+}
+
+it('moves a saved comment with its lines under their new numbers and tags it once one of them changed', () => {
+  const m = mount()
+  act(() => { m.records.recordAgent({ source, comment: { ...selectReviewLines(file, 'R', 3, 4)!, body: 'Moved' } }) })
+  const hunk = file.hunks[0]!
+  const shifted: ForgeDiffFile = { ...file, additions: 4, hunks: [{ ...hunk, newLines: 5, lines: ['+inserted', ...hunk.lines] }] }
+  m.rerender(<DiffFile {...m.props} file={shifted} />)
+  const moved = m.getByRole('region', { name: 'Comment on R4–5' })
+  expect(within(moved).queryByText('Code updated')).toBeNull()
+  expect(rowBefore(moved).querySelector('[data-new-line="5"]')).not.toBeNull()
+
+  // The second commented line was rewritten: the comment names the lines it was written on and stays at their place.
+  const changed: ForgeDiffFile = { ...file, hunks: [{ ...hunk, lines: [' same', '-old first', '-old last', '+new first', '+rewritten', '+'] }] }
+  m.rerender(<DiffFile {...m.props} file={changed} />)
+  const outdated = m.getByRole('region', { name: 'Comment on R3–4' })
+  expect(within(outdated).getByText('Code updated')).toBeTruthy()
+  expect(rowBefore(outdated).querySelector('[data-new-line="4"]')).not.toBeNull()
+})
+
+it('puts saved comments whose place no row draws after the collapsed or folded lines that hold it, else after the lines, by line', () => {
+  const two: ForgeDiffFile = { ...file, additions: 4, deletions: 3, hunks: [file.hunks[0]!, { oldStart: 20, oldLines: 1, newStart: 21, newLines: 2, lines: ['-o', '+n', '+m'] }] }
+  const gone = (side: 'L' | 'R', line: number, body: string) => ({ source, comment: { path: 'a.txt', side, startLine: line, endLine: line, hunk: 'gone', body } })
+  const m = mount({ file: two, split: false })
+  act(() => {
+    m.records.recordAgent(gone('R', 12, 'Later'))
+    m.records.recordAgent(gone('R', 10, 'Earlier'))
+    m.records.recordAgent(gone('L', 9, 'Old side'))
+  })
+  const bodies = (from: Element | undefined): (string | undefined)[] => {
+    const found: (string | undefined)[] = []
+    for (let row = from?.nextElementSibling; row?.hasAttribute('data-forge-review-thread') === true; row = row.nextElementSibling) {
+      found.push(row.querySelector('[class*="plain"]')?.textContent ?? undefined)
+    }
+    return found
+  }
+  // The unchanged lines between the two hunks hold all three places.
+  const gaps = (): Element[] => [...m.container.querySelectorAll('[data-forge-diff-gap]')]
+  expect(bodies(gaps()[1])).toEqual(['Old side', 'Earlier', 'Later'])
+  expect(m.getAllByText('Code updated')).toHaveLength(3)
+
+  // A lens that folds both hunks folds the lines between them too, and the comments follow the fold.
+  m.rerender(<DiffFile {...m.props} file={two} split={false} folded={{ hunks: new Set([0, 1]), lens: 'Exports' }} />)
+  expect(bodies(m.container.querySelector('[data-forge-lens-fold]') ?? undefined)).toEqual(['Old side', 'Earlier', 'Later'])
+
+  // A new file has no lines after its hunk, so a place past them follows the lines.
+  const added: ForgeDiffFile = { ...file, status: 'added', deletions: 0, additions: 2, hunks: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: 2, lines: ['+a', '+b'] }] }
+  m.rerender(<DiffFile {...m.props} file={added} split={false} />)
+  const rows = [...m.container.querySelector('[data-review]')!.children]
+  expect(rows.slice(-2).map(row => row.querySelector('[class*="plain"]')?.textContent)).toEqual(['Earlier', 'Later'])
+})
+
+it('tags a comment draft kept in the browser once its hunk or the head changed and then offers no move into the review', () => {
+  const change = { kind: 'change' as const, url: 'https://github.com/o/r/pull/1', headSha: 'a', commits: null }
+  localStorage.setItem('draft-place', JSON.stringify({
+    comments: [{ source: change, comment: { ...selectReviewLines(file, 'R', 3, 4)!, body: 'Draft' } }], records: [], body: '', event: 'comment', uncertain: null,
+  }))
+  const records = new ReviewQueue('draft-place')
+  const queue = vi.fn<NonNullable<ReviewActions['queue']>>()
+  const review = (headSha: string): ReviewActions => ({ source: { ...change, headSha }, addToInput: () => true, records, queue })
+  const m = mount({ review: review('a') })
+  expect(m.getByRole('button', { name: 'Start review' })).toBeTruthy()
+  expect(m.queryByText('Code updated')).toBeNull()
+
+  // The same lines at another head: the draft keeps its line, and it can no longer be published as written.
+  m.rerender(<DiffFile {...m.props} review={review('b')} />)
+  const draft = m.getByRole('region', { name: 'Comment on R3–4' })
+  expect(within(draft).getByText('Code updated')).toBeTruthy()
+  expect(m.queryByRole('button', { name: 'Start review' })).toBeNull()
+  expect(rowBefore(draft).querySelector('[data-new-line="4"]')).not.toBeNull()
+})
