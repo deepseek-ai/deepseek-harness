@@ -123,6 +123,25 @@ interface ProjectionSnapshot {
 }
 ```
 
+持久化缓存的 `cachedSnapshot(header, keys?, options?)` 把一个 header 所属生命周期的存储行视为同样的 block；`options.checkSchemaVersion` 在 header 的 Session 格式写下的记录与更早格式写下的记录之间选择。
+
+```ts type-equiv
+/** Options of {@link SessionProjectionCache.cachedSnapshot}. */
+interface CachedSnapshotOptions {
+  /**
+   * Whether the stored record's Session format version must equal the header's.
+   * `false` accepts only a record written under an earlier Session format and
+   * rejects one written under the header's format; a caller that wants either
+   * reads with `true` first and falls back to `false`. `false` does not skip the
+   * check: it inverts it, and the caller then names the keys whose meaning it
+   * trusts across the format edge, since an omitted selection serves every
+   * version- and schema-matching row of the record.
+   * @default true
+   */
+  readonly checkSchemaVersion?: boolean
+}
+```
+
 ```ts type-equiv
 /**
  * Change-feed listener: one unit's raw `view` result changed by `Object.is`
@@ -257,6 +276,15 @@ The persisted projection cache service. Opens the `session_projcache` domain at 
  * `cwd`, `isSeeded`) and not the inherited cut: within one format
  * generation the cut is fixed at fork time, so it distinguishes no
  * lifecycle the other fields do not, and a viewed value never seeds a fold.
+ * With `checkSchemaVersion: false` the record must instead predate the
+ * header's Session format: a cache checkpoint can lag the log but cannot
+ * lead it because writes flush the log first, so a lifecycle-matching
+ * predecessor row is a genuine, possibly stale, fact from this Session, and
+ * the registry still requires the current row version and schema of every
+ * served key. Format normalization can change the meaning of other
+ * predecessor keys, so a caller passes `keys` naming only those whose text is
+ * invariant across the adjacent format edges, such as `title`; omitting
+ * `keys` serves every matching row.
  * The view is as stale as the last durable checkpoint but never wrong and
  * never from an unrelated log. Its `asOfSeq` is the lowest watermark among
  * the served rows: the stored record's own position, which the header
@@ -265,27 +293,11 @@ The persisted projection cache service. Opens the `session_projcache` domain at 
  * connected Session produces supersede it whatever this number says.
  * @param meta - the listed session's header (identity witness; no log read).
  * @param keys - optional projection keys required by the caller's audience.
+ * @param options - whether the record's Session format version must equal the header's.
  * @returns the viewed block, or `undefined` when no usable row exists for
- *   this lifecycle at the current Session format.
+ *   this lifecycle at the accepted Session formats.
  */
-cachedSnapshot( meta: SessionHeader, keys?: ProjectionKeySelection, ): ProjectionSnapshot | undefined
-
-/**
- * Read only a predecessor checkpoint's title as a zero-I/O listing hint.
- *
- * The authoritative Session header supplies the lifecycle identity. A cache
- * checkpoint can lag that log but cannot lead it because writes flush the
- * log first, so a matching predecessor title is a genuine (possibly stale)
- * fact from this Session. The registry still requires the current title
- * projection's row version and schema. No other predecessor projection is
- * exposed: format normalization can change their current meaning, and the
- * {@link cachedSnapshot} / hydration paths continue to reject them.
- * @param meta - authoritative listed Session header.
- * @returns a title-only block at the stored title row's watermark, or
- *   `undefined` when the record is current, newer, unrelated, missing, or
- *   incompatible with the title unit.
- */
-cachedPredecessorTitle(meta: SessionHeader): ProjectionSnapshot | undefined
+cachedSnapshot( meta: SessionHeader, keys?: ProjectionKeySelection, options?: CachedSnapshotOptions, ): ProjectionSnapshot | undefined
 
 /**
  * Hydrate projection cells for an already-prepared Session or opened session

@@ -9,6 +9,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import {
+  checkpointRowsOf,
   createInboxStub,
   createUnpublishedSession,
   MemorySessionDataService,
@@ -163,7 +164,7 @@ describe('dsh-agent-loop-testkit', () => {
           data: { target: 'next-turn', start: 99, inserted: [] },
         }],
       })
-      expect(() => ctx.sessionProjections.checkpoint(invalid).inbox?.val)
+      expect(() => checkpointRowsOf(ctx, invalid).inbox?.val)
         .toThrow(/invalid persisted inbox splice/)
     } finally {
       await memory.fiber.dispose()

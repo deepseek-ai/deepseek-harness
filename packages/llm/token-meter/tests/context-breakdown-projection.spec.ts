@@ -6,7 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { createMessage, createSystemMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, ToolSchema } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import { SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionSeq } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, SessionId, SessionSeq as SessionSeqType } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
@@ -15,7 +15,8 @@ import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import type { ContextBreakdownProjection } from '@deepseek-ai/dsh-token-meter/client'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createLiveSession, MemorySessionDataService, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { CheckpointRows, DecodedSessionLog } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { contextBreakdownProjectionDefinition } from '../src/breakdown-projection.ts'
 import {
   estimateContent,
@@ -49,10 +50,20 @@ async function harness(): Promise<{ ctx: Context; session: Session }> {
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(TokenMeter)
   return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('token-breakdown-harness') }) }
+}
+
+/** The Session's complete log, as a checkpoint replay resumes it. */
+function logOf(session: Session): DecodedSessionLog {
+  return {
+    header: session.header,
+    events: session.snapshotEvents(),
+    inheritedEventCount: session.inheritedEventCount,
+    eventState: 'shared-frozen',
+  }
 }
 
 const projected = (ctx: Context, session: Session): ContextBreakdownProjection => {
@@ -429,7 +440,7 @@ describe('contextBreakdown session projection', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('token-breakdown-late-registration') })
     appendSystem(session, 'head')
@@ -437,32 +448,25 @@ describe('contextBreakdown session projection', () => {
     const last = appendSystem(session, 'x'.repeat(4000))
     await ctx.plugin(TokenMeter)
     expect(projected(ctx, session)).toMatchObject({ systemTokens: 1009, messageTokens: 10 })
-    const checkpoint = JSON.parse(JSON.stringify(
-      ctx.sessionProjections.checkpoint(session),
-    )) as ReturnType<typeof ctx.sessionProjections.checkpoint>
+    const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, session))) as CheckpointRows
     const row = checkpoint['contextBreakdown']!
     expect(row.ver).toBe(7)
     expect(ctx.sessionProjections.viewCheckpoint(checkpoint).contextBreakdown).toEqual(projected(ctx, session))
     appendSummaryMeter(ctx, session, first, last)
-    const meter = session.snapshotEvents().at(-1)!
-    const replacement = session.append('user/message', createUserMessage({
+    session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'summary' }], source: { kind: 'user' },
     }), { surfaceOp: { op: 'replace', startSeq: first, endSeq: last }, sourceEventSeqs: [first, last] })
-    const restored = ctx.sessionProjections.restore(
-      checkpoint, [meter, replacement], SessionLogOffset(meter.seq), session.header, session.inheritedEventCount,
-    )
+    // The compact row resumes the fold: only the meter and the replacement fold on top of it.
+    const restored = restoreCheckpoint(ctx, checkpoint, logOf(session))
     expect(restored.snapshot.values.contextBreakdown).toEqual({ systemTokens: 5, toolsTokens: 0, messageTokens: 10 })
+    // A scalar version-2 row is unusable: the key refolds from init over the whole log.
     const stale = { ...checkpoint, contextBreakdown: { ...row, ver: 2, val: { systemTokens: 1004, toolsTokens: 0, messageTokens: -989 } } }
     expect(ctx.sessionProjections.viewCheckpoint(stale).contextBreakdown).toBeUndefined()
     expect(ctx.sessionProjections.restoreFloor(stale)).toBe(0)
-    expect(() => ctx.sessionProjections.restore(
-      stale, [meter, replacement], SessionLogOffset(meter.seq), session.header, session.inheritedEventCount,
-    )).toThrow('re-read from seq 0')
-    const replayed = ctx.sessionProjections.restore(
-      stale, session.snapshotEvents(), SessionLogOffset(0), session.header, session.inheritedEventCount,
-    )
+    const replayed = restoreCheckpoint(ctx, stale, logOf(session))
     expect(replayed.snapshot.values.contextBreakdown).toEqual(projected(ctx, session))
     expect(replayed.checkpoint['contextBreakdown']?.ver).toBe(7)
+    // A current-version row whose state fails the schema is rejected by the replay.
     const invalid = {
       ...checkpoint,
       contextBreakdown: {
@@ -470,9 +474,7 @@ describe('contextBreakdown session projection', () => {
         val: { systems: [{ seq: 0, tokens: -1 }], surfaceTokens: 0, breakdown: { systemTokens: 0, toolsTokens: 0, messageTokens: 0 } },
       },
     }
-    expect(() => ctx.sessionProjections.restore(
-      invalid, session.snapshotEvents(), SessionLogOffset(0), session.header, session.inheritedEventCount,
-    )).toThrow()
+    expect(() => restoreCheckpoint(ctx, invalid, logOf(session))).toThrow()
   })
 
   it('discards lower-layer version-3 scalar caches and refolds the full surface', async () => {
@@ -481,7 +483,7 @@ describe('contextBreakdown session projection', () => {
       appendSystem(session, 'You are terse.')
       session.append('request/header', { header: { config: CONFIG, tools: TOOLS }, reason: 'initial' })
       appendUser(session, 'abcd')
-      const current = ctx.sessionProjections.checkpoint(session)
+      const current = checkpointRowsOf(ctx, session)
       const staleValue = { systemTokens: 0, toolsTokens: estimateToolsTokens({ config: CONFIG, tools: TOOLS }), messageTokens: 17 }
       const checkpoint = {
         ...current,
@@ -489,9 +491,8 @@ describe('contextBreakdown session projection', () => {
       }
       expect.soft(ctx.sessionProjections.viewCheckpoint(checkpoint)).not.toHaveProperty('contextBreakdown')
       expect.soft(ctx.sessionProjections.restoreFloor(checkpoint)).toBe(0)
-      const restored = ctx.sessionProjections.restore(
-        checkpoint, session.snapshotEvents(), SessionLogOffset(0), session.header, session.inheritedEventCount,
-      )
+      // The version-3 row is discarded: the key refolds from init over the whole log.
+      const restored = restoreCheckpoint(ctx, checkpoint, logOf(session))
       expect(restored.snapshot.values.contextBreakdown).toEqual({
         systemTokens: 8, toolsTokens: staleValue.toolsTokens, messageTokens: 9,
       })
@@ -512,9 +513,7 @@ describe('contextBreakdown session projection', () => {
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('token-breakdown-checkpoint-restore') })
     appendSystem(session, 'You are terse.')
     appendUser(session, 'abcd')
-    const checkpoint = JSON.parse(JSON.stringify(
-      ctx.sessionProjections.checkpoint(session),
-    )) as ReturnType<typeof ctx.sessionProjections.checkpoint>
+    const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, session))) as CheckpointRows
 
     await meterFiber.dispose()
     expect(ctx.sessionProjections.snapshot(session).values).not.toHaveProperty('contextBreakdown')

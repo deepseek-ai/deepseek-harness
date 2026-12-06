@@ -79,8 +79,8 @@ function registerUi(ctx: Context): void {
       : { ok: true, result: answer.value, reusedExportAt: answer.reusedExportAt }
   }
   /**
-   * Imported Sessions are written without a live Agent, so the list learns of them only by reloading, including
-   * Sessions written before a failure or cancellation. A failed reload leaves the outcome intact.
+   * Reload the list after every attempt, so that it shows the imported Sessions, including Sessions written before
+   * a failure or cancellation. A failed reload leaves the outcome intact.
    */
   const refreshSessions = (): Promise<void> =>
     ctx.sessions.refresh().catch((error: unknown) => { ctx.logger.warn('deepseek-chat-import: session list refresh failed', error) })

@@ -1157,7 +1157,8 @@ export function stabilizeRefreshLog(
     let record = records[i] as Record<string, unknown>
     const existingRecord = existingRecords[existingIndex]
     const memberCount = packedTimes(record)?.length ?? 1
-    const insertedTitle = record.type === 'session/title' && existingRecord?.type !== 'session/title'
+    // A role without a prior fixture has nothing to align against: every record is new, so its own time stands.
+    const insertedTitle = existingRecords.length > 0 && record.type === 'session/title' && existingRecord?.type !== 'session/title'
     if (insertedTitle) {
       /* v8 ignore next -- a title is turn-enclosed, so a preceding event time exists in every valid fixture. */
       if (typeof previousEventTime !== 'number') throw new Error('acp-snapshot: inserted title has no preceding event time')

@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SubagentService from '@deepseek-ai/dsh-subagent'
@@ -217,7 +217,7 @@ for (const backend of backends) {
       const history = rootHandle.agent.session.snapshotEvents()
       expect(history.filter(event => event.type === 'team/member')).toHaveLength(1)
       expect(history.find(event => event.type === 'team/message/queued')).toMatchObject({ data: { message } })
-      const checkpoint = second.ctx.sessionProjections.checkpoint(rootHandle.agent.session)
+      const checkpoint = checkpointRowsOf(second.ctx, rootHandle.agent.session)
       const state = teamProjectionDefinition.stateSchema.parse(checkpoint['agentTeam']!.val)
       expect(Object.keys(state).sort()).toEqual(['enabled', 'id', 'inheritedEventCount', 'nextTaskNumber', 'tasks'])
       await expect(second.ctx.agentTeams.updateTask(rootHandle.agent, {

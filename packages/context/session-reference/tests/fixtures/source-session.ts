@@ -10,7 +10,9 @@ export const name = 'session-reference-source-fixture'
 export const inject = ['sessions']
 
 /**
- * Create a live source without publishing a persisted agent session.
+ * Publish a live source that no persistence backend stores: the recorded
+ * snapshot that composes this fixture inventories exactly the Agent's own
+ * stored Session, so the source lives on an isolated Memory provider.
  * @param ctx - fixture composition.
  */
 export async function apply(ctx: Context): Promise<void> {

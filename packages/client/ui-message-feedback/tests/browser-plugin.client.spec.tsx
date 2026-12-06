@@ -46,12 +46,12 @@ async function bench(options: { recordResult?: unknown; recordCarrier?: unknown 
       calls.push({ method: 'list', request })
       return carried({ ok: true as const, value: { items: [seeded] } })
     },
-    put: (sessionId: unknown, request: unknown) => {
-      calls.push({ method: 'put', request: { sessionId, ...request as object } })
+    put: (request: unknown) => {
+      calls.push({ method: 'put', request })
       return carried({ ok: true as const, value: seeded })
     },
-    delete: (sessionId: unknown, request: unknown) => {
-      calls.push({ method: 'delete', request: { sessionId, ...request as object } })
+    delete: (request: unknown) => {
+      calls.push({ method: 'delete', request })
       return carried({ ok: true as const, value: { absent: true as const } })
     },
   }
@@ -264,7 +264,9 @@ describe('ui-message-feedback browser plugin', () => {
 
     await one.ensure()
     await two.ensure()
-    expect(b.calls.filter(call => call.method === 'list').map(call => call.request)).toEqual(['s1', 's2'])
+    expect(b.calls.filter(call => call.method === 'list').map(call => call.request)).toEqual([
+      { sessionId: 's1' }, { sessionId: 's2' },
+    ])
   })
 
   it('routes only a matching retraction to the Remote', async () => {
@@ -297,7 +299,7 @@ describe('ui-message-feedback browser plugin', () => {
 
     const reads = b.calls.filter(call => call.method === 'list')
     expect(reads).toHaveLength(before + 1)
-    expect(reads.at(-1)?.request).toBe('warm')
+    expect(reads.at(-1)?.request).toEqual({ sessionId: 'warm' })
   })
 
   it('withdraws the registrations and disposes surfaces with the plugin fiber', async () => {

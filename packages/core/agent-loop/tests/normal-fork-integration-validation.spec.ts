@@ -8,27 +8,18 @@ import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import { buildForkSeed } from '@deepseek-ai/dsh-session'
 import * as persistence from '@deepseek-ai/dsh-session-persistence-jsonl'
-import {
-  createLiveSession, createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies,
-} from '@deepseek-ai/dsh-agent-loop-testkit'
-
-/** An isolated child of `ctx` whose Memory-backed `sessionData` serves unpublished fixtures; `ctx`'s own provider is untouched. */
-async function memoryFixtureContext(ctx: Context): Promise<Context> {
-  const fixtureCtx = ctx.isolate('sessionData')
-  await fixtureCtx.plugin(MemorySessionDataService)
-  return fixtureCtx
-}
+import { createDetachedSession, createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 async function fixture(cold: boolean) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-fork-load-cancel-'))
   const ctx = new Context()
   onTestFinished(async () => { try { await ctx.fiber.dispose() } finally { await rm(root, { recursive: true, force: true }) } })
   await mountAgentLoopTestDependencies(ctx)
+  // A cold parent is a log the mounted provider builds in memory before the backend mounts; it is then stored as a closed record.
+  const detached = cold ? await createDetachedSession(ctx, { id: SessionId('parent') }) : undefined
   await ctx.plugin(persistence, { root, compression: 'none' })
   await ctx.plugin(AgentLoop, { agents: [] })
-  const parent = cold
-    ? await createUnpublishedSession(await memoryFixtureContext(ctx), { id: SessionId('parent') })
-    : await createLiveSession(ctx, { id: SessionId('parent') })
+  const parent = detached ?? await createLiveSession(ctx, { id: SessionId('parent') })
   parent.append('turn/start', { turn: 1 })
   parent.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
   if (cold) {
@@ -83,7 +74,7 @@ it('creates a fork from the supplied history when no persistence backend is moun
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(AgentLoop, { agents: [] })
-  const parent = await createUnpublishedSession(await memoryFixtureContext(ctx), { id: SessionId('parent') })
+  const parent = await createDetachedSession(ctx, { id: SessionId('parent') })
   const detach = ctx.sessions.enter(parent)
   ctx.sessions.announce(parent)
   parent.append('turn/start', { turn: 1 })

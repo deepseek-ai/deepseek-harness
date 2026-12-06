@@ -11,9 +11,11 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type ReasoningEffortId, type UserMessage } from '@deepseek-ai/dsh-llm'
 import { type SessionId, SessionLogOffset, SessionSeq, type EpochHeader } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import {
+  checkpointRowsOf, createLiveSession, createUnpublishedSession, MemorySessionDataService, restoreCheckpoint,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { DecodedSessionLog } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { AgentModel, modelSelectionProjectionDefinition } from '../src/model-selection.ts'
 
 const INITIAL = { provider: 'alpha', model: 'a0' }
@@ -27,7 +29,7 @@ async function harness(options: AgentOptions = INITIAL) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
-  await ctx.plugin(PersistedSessionDataService)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   const projection = await ctx.sessionProjections.register(modelSelectionProjectionDefinition)
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('model-selection') })
@@ -198,18 +200,23 @@ describe('Session model selection', () => {
     const model = new AgentModel(() => projection.stateOf(child), child, {})
     const ownSelection = { provider: 'child', model: 'selected' }
     model.select(ownSelection)
-    const rows = h.ctx.sessionProjections.checkpoint(child)
-    const suffixStart = child.seq
+    const rows = checkpointRowsOf(h.ctx, child)
+    const checkpointSeq = SessionSeq(child.seq - 1)
     child.append('request/header', {
       header: { config: { ...ownSelection, reasoningEffort: brandString<ReasoningEffortId>('high') }, adapterDefaults: { reasoningEffort: true } },
       reason: 'initial',
     })
-    const events = child.snapshotEvents()
-    const complete = h.ctx.sessionProjections.restore({}, events, SessionLogOffset(0), child.header, child.inheritedEventCount)
-    const old = h.ctx.sessionProjections.restore({
+    const log: DecodedSessionLog = {
+      header: child.header, events: child.snapshotEvents(), inheritedEventCount: child.inheritedEventCount, eventState: 'shared-frozen',
+    }
+    const complete = restoreCheckpoint(h.ctx, {}, log)
+    // An old row version is unusable: the key refolds from init over the whole log.
+    const old = restoreCheckpoint(h.ctx, {
       modelSelection: { ver: 2, seq: SessionSeq(h.session.seq - 1), val: { lastUsed: INITIAL, pending: inheritedSelection } },
-    }, events, SessionLogOffset(0), child.header, child.inheritedEventCount)
-    const suffix = h.ctx.sessionProjections.restore(rows, events.slice(suffixStart), suffixStart, child.header, child.inheritedEventCount)
+    }, log)
+    // The current row seeds the fold, so only the events after its seq apply.
+    expect(rows.modelSelection?.seq).toBe(checkpointSeq)
+    const suffix = restoreCheckpoint(h.ctx, rows, log)
     expect(complete.snapshot.values.modelSelection).toEqual({ lastUsed: ownSelection, next: ownSelection })
     expect(old).toEqual(complete)
     expect(suffix).toEqual(complete)

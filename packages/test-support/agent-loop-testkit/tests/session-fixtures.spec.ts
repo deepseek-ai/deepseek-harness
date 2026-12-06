@@ -17,11 +17,12 @@ import type {
   SessionHeader,
   SessionMessageProjection,
 } from '@deepseek-ai/dsh-session'
-import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import { ArraySessionData, SessionDataService } from '@deepseek-ai/dsh-session-data'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import {
   MemorySessionDataService,
+  createDetachedSession,
   createLiveSession,
   createUnpublishedSession,
   mountAgentLoopTestDependencies,
@@ -350,6 +351,50 @@ describe('createUnpublishedSession', () => {
   })
 })
 
+describe('createDetachedSession', () => {
+  it('creates an unentered Session over the persisted provider without a backend and closes its data on unload', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
+    const created = vi.fn()
+    ctx.on('session/created', created)
+    const closes: string[] = []
+    const owner = await ctx.plugin({
+      inject: ['sessionData'],
+      async apply(owner: Context) {
+        const session = await createDetachedSession(owner, { id: id('detached-persisted'), seed: completedTurn(), meta: { cwd: '/work' } })
+        const data = await owner.sessionData.create(buildSessionHeader(id('detached-probe')))
+        const close = vi.spyOn(Object.getPrototypeOf(data) as { close(): Promise<void> }, 'close')
+          .mockImplementation(async function (this: { header: SessionHeader }) { closes.push(this.header.id) })
+        expect(session.header.cwd).toBe('/work')
+        expect(session.snapshotEvents().map(event => event.type)).toEqual(['turn/start', 'turn/end', 'session/end-seed'])
+        session.append('turn/start', { turn: 2 })
+        expect(session.seq).toBe(4)
+        expect(ctx.sessions.get(session.id)).toBeUndefined()
+        expect(close).not.toHaveBeenCalled()
+      },
+    })
+    expect(created).not.toHaveBeenCalled()
+    await owner.dispose()
+    expect(closes).toEqual([id('detached-persisted')])
+    await ctx.fiber.dispose()
+  })
+
+  it('validates the explicit header id and requires a mounted provider', async () => {
+    const ctx = new Context()
+    await expect(createDetachedSession(ctx, { id: id('detached-missing') }))
+      .rejects.toThrow('createDetachedSession requires ctx.sessionData mounted in the calling test setup')
+    await ctx.plugin(MemorySessionDataService)
+    await expect(createDetachedSession(ctx, { id: id('detached-other'), header: buildSessionHeader(id('detached-header')) }))
+      .rejects.toThrow('session header id "detached-header" does not match session id "detached-other"')
+    const projected = await createDetachedSession(ctx, { id: id('detached-projected'), projections: [editProjection] })
+    const source = projected.append('user/message', prompt('original text'), { surfaceOp: 'append' })
+    projected.append('testkit/message-edit', { seq: source.seq, text: 'projected text' })
+    expect(projected.deriveMessages()[0]?.content).toEqual([{ type: 'text', text: 'projected text' }])
+    await ctx.fiber.dispose()
+  })
+})
+
 describe('createLiveSession', () => {
   it('publishes a Session through the Memory provider mounted by the test and accepts appends', async () => {
     const ctx = await storeContext()
@@ -604,7 +649,6 @@ describe('createLiveSession', () => {
   it('waits for provider creation on owner unload and releases the acquired data without entering it', async () => {
     const ctx = await storeContext()
     const sessionId = id('live-unload-during-create')
-    const originalCreate = MemorySessionDataService.prototype.create.bind(MemorySessionDataService.prototype)
     const entered = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
     const create = vi.spyOn(MemorySessionDataService.prototype, 'create').mockImplementationOnce(async function (
@@ -612,7 +656,8 @@ describe('createLiveSession', () => {
     ) {
       entered.resolve(undefined)
       await release.promise
-      return await originalCreate.apply(this, args)
+      // The inherited `create` runs on the mounted provider, which creates data on its own context.
+      return await SessionDataService.prototype.create.apply(this, args)
     })
     const close = vi.spyOn(ArraySessionData.prototype, 'close')
     const events: string[] = []

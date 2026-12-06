@@ -1,4 +1,6 @@
 /** Incremental state evaluation on array-backed Session data. */
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
 import { checkSessionLog, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
@@ -6,6 +8,10 @@ import { ArraySessionData, ReadonlyArraySessionData } from '@deepseek-ai/dsh-ses
 import type { SessionStateDefinition } from '@deepseek-ai/dsh-session-data'
 
 const id = (raw: string): SessionId => raw as SessionId
+
+/** A context whose Memory `sessionData` service binds the data of this file. */
+const bound = new Context()
+new MemorySessionDataService(bound)
 
 function closedTurn(seq: number): SessionEvent[] {
   return [
@@ -15,7 +21,7 @@ function closedTurn(seq: number): SessionEvent[] {
 }
 
 function data(raw: string, events: SessionEvent[] = closedTurn(0)): ArraySessionData {
-  return new ArraySessionData(checkSessionLog(id(raw), undefined, events, undefined, 'snapshot'))
+  return new ArraySessionData(checkSessionLog(id(raw), undefined, events, undefined, 'snapshot'), bound.sessionData)
 }
 
 describe('ReadonlySessionData.evaluateState', () => {
@@ -80,7 +86,7 @@ describe('ReadonlySessionData.evaluateState', () => {
   })
 
   it('evaluates on read-only array data', () => {
-    const readonly = new ReadonlyArraySessionData(checkSessionLog(id('read-only'), undefined, closedTurn(0), undefined, 'snapshot'))
+    const readonly = new ReadonlyArraySessionData(checkSessionLog(id('read-only'), undefined, closedTurn(0), undefined, 'snapshot'), bound.sessionData)
     const types: SessionStateDefinition<'types', string[]> = { key: 'types', init: () => [], apply: (state, event) => [...state, event.type] }
     expect(readonly.readonlyView()).toBe(readonly)
     expect(readonly.evaluateState(types)).toEqual(['turn/start', 'turn/end'])

@@ -260,7 +260,8 @@ export function ReviewPage(props: ReviewPageProps): ReactNode {
   const cardActions = useMemo(() => selected === null ? null : actionsFor(selected, showChanges), [actionsFor, selected, showChanges])
   return (
     <div className={css.root} data-forge-review-page="">
-      <div className={clsx(css.page, listHidden && css.pageListHidden, selected !== null && css.pageDetail)}>
+      {/* The control that shows the list again is in the detail, so the list hides only while a change request shows. */}
+      <div className={clsx(css.page, listHidden && selected !== null && css.pageListHidden, selected !== null && css.pageDetail)}>
         <ReviewList
           frame={lists.frame}
           stopped={lists.stopped}

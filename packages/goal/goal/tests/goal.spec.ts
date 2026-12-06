@@ -18,7 +18,9 @@ import GoalService, {
   foldGoal,
 } from '@deepseek-ai/dsh-goal'
 import type { GoalChangeMeta, GoalRef, GoalSnapshotChangeMeta } from '@deepseek-ai/dsh-goal'
-import { createLiveSession, createUnpublishedSession, MemorySessionDataService, unsupportedModel, createInboxStub } from '@deepseek-ai/dsh-agent-loop-testkit'
+import {
+  checkpointRowsOf, createLiveSession, createUnpublishedSession, MemorySessionDataService, unsupportedModel, createInboxStub,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
 
 /** A fresh Memory-backed provider owned by the calling test. */
@@ -317,14 +319,14 @@ describe('GoalService creation and replay', () => {
     const stub = await stubAgent('goal-hmr')
     await ctx.agents.register(stub.agent)
     const goal = ctx.goals.create(stub.agent, { objective: 'survive service reload' })
-    const row = ctx.sessionProjections.checkpoint(stub.session).goal
+    const row = checkpointRowsOf(ctx, stub.session).goal
 
     await fiber.dispose()
     expect(ctx.get('goals')).toBeUndefined()
     stub.session.append('turn/start', { turn: 1 })
     // The released unit keeps its last row and folds no event after the unload.
-    expect(ctx.sessionProjections.checkpoint(stub.session)).toHaveProperty('goal', row)
-    expect(ctx.sessionProjections.checkpoint(await createUnpublishedSession(await memoryFixtureContext(), { id: brandString<SessionId>('goal-after-unload') }))).not.toHaveProperty('goal')
+    expect(checkpointRowsOf(ctx, stub.session)).toHaveProperty('goal', row)
+    expect(checkpointRowsOf(ctx, await createUnpublishedSession(await memoryFixtureContext(), { id: brandString<SessionId>('goal-after-unload') }))).not.toHaveProperty('goal')
     expect(() => first.get(stub.agent)).toThrow('cannot get required service "agents" in inactive context')
 
     await ctx.plugin(GoalService)

@@ -13,7 +13,7 @@ import SessionStore, { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { buildForkSeed, SessionLogOffset, type Session, type SessionId } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import SidechatController from '../src/index.ts'
 import { FORKED_RECORD, sideConversationsProjection } from '../src/projection.ts'
@@ -141,7 +141,7 @@ describe('side conversation Host half', () => {
     const main = await createLiveSession(ctx, { id: sid('checkpoint-main'), meta: { cwd: '/proj' } })
     await started(ctx, 'checkpoint-side', { origin: 'side', parentSession: main.id })
     await settled()
-    const row = ctx.sessionProjections.checkpoint(main).sideConversations
+    const row = checkpointRowsOf(ctx, main).sideConversations
     expect(row?.ver).toBe(sideConversationsProjection.stateVersion)
     const restored = sideConversationsProjection.stateSchema.parse(JSON.parse(JSON.stringify(row?.val)))
     expect(restored).toEqual({ self: main.id, ids: [sid('checkpoint-side')] })
