@@ -21,13 +21,6 @@ export const REVIEW_STATES: readonly ChangeRequestState[] = ['open', 'merged', '
 /** The orders in the order the menu offers them. */
 export const REVIEW_ORDERS: readonly ForgeViewerOrder[] = ['updated', 'newest', 'oldest']
 
-/** Compare two listed change requests in a list order. */
-const BY_ORDER: Readonly<Record<ForgeViewerOrder, (left: ChangeRequestSummary, right: ChangeRequestSummary) => number>> = {
-  updated: (left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt),
-  newest: (left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt),
-  oldest: (left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt),
-}
-
 /** One listed change request with the host it was listed on. */
 export interface ReviewItem {
   /** The change request. */
@@ -135,7 +128,9 @@ export function reviewSections(
         items.push({ summary, forge: entry.forge, host: entry.host })
       }
     }
-    items?.sort((left, right) => BY_ORDER[order](left.summary, right.summary))
+    // Each list is ordered by the time its items show: the earliest first in the Oldest order, else the latest first.
+    const direction = order === 'oldest' ? 1 : -1
+    items?.sort((left, right) => direction * (Date.parse(summaryTime(left.summary, order)) - Date.parse(summaryTime(right.summary, order))))
     sections.push({ filter, items, total, truncated, pending })
   }
   return sections

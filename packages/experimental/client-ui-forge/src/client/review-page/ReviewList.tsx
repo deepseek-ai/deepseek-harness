@@ -512,6 +512,21 @@ export function ReviewList(props: ReviewListProps): ReactNode {
           const open = folded[section.filter] !== true
           const shown = index.search(query)
           const awaited = awaits(section)
+          // The items of an open section, or the text of one that a host listed nothing in or the search left nothing of.
+          let rows: ReactNode = null
+          if (open && shown.length > 0) {
+            const Row = view === 'compact' ? CompactItem : Item
+            rows = (
+              <ul className={css.items} data-view={view}>
+                {shown.map(item => (
+                  <Row key={item.summary.url} item={item} filter={section.filter} selected={item.summary.url === selected}
+                    qualified={qualified} hosted={hosted} order={order} now={now} onSelect={onSelect} t={t} />
+                ))}
+              </ul>
+            )
+          } else if (open && section.items !== null && !awaited) {
+            rows = <p className={css.sectionEmpty}>{t(query.trim() === '' ? 'reviewPage.empty.section' : 'reviewPage.empty.search')}</p>
+          }
           return (
             <section key={section.filter} className={css.section} data-forge-review-section={section.filter}>
               <button type="button" className={css.sectionHeader} aria-expanded={open} onClick={() => { onFold(section.filter) }}>
@@ -520,18 +535,7 @@ export function ReviewList(props: ReviewListProps): ReactNode {
                 {section.items !== null && !awaited && <span className={css.sectionCount}>{section.total.toLocaleString()}</span>}
               </button>
               {open && <>
-                {shown.length > 0
-                  ? (
-                    <ul className={css.items} data-view={view}>
-                      {shown.map((item) => {
-                        const Row = view === 'compact' ? CompactItem : Item
-                        return <Row key={item.summary.url} item={item} filter={section.filter} selected={item.summary.url === selected}
-                          qualified={qualified} hosted={hosted} order={order} now={now} onSelect={onSelect} t={t} />
-                      })}
-                    </ul>
-                  )
-                  : section.items !== null && !awaited
-                    && <p className={css.sectionEmpty}>{t(query.trim() === '' ? 'reviewPage.empty.section' : 'reviewPage.empty.search')}</p>}
+                {rows}
                 {awaited && <div aria-busy="true"><SkeletonItems view={view} count={shown.length > 0 ? 1 : 3} /></div>}
                 {section.truncated && query.trim() === '' && (
                   <p className={css.sectionMore}>{t('reviewPage.truncated', { count: section.total - shown.length })}</p>
