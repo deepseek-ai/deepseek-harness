@@ -687,7 +687,11 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   }
 
   return (
-    <div ref={card} className={props.credentialOnly === true ? styles['addBlock'] : styles['editor']}>
+    <div
+      ref={card}
+      className={props.credentialOnly === true ? styles['addBlock'] : styles['editor']}
+      data-footer-note={failure !== undefined || undefined}
+    >
       {props.hideTitle === true
         ? null
         : (

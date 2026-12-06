@@ -450,6 +450,14 @@
   scroll-margin-bottom: 84px;
 }
 
+/* The card renders data-footer-note exactly when its footer holds a note. A
+   note makes the stuck row taller, and the row rests above the scroll area's
+   end padding of up to 24px. This clears a 200px row: a six-line failure with
+   the guide link above actions that wrapped below it. */
+.editor[data-footer-note] :is(input, select, button) {
+  scroll-margin-bottom: 224px;
+}
+
 .addBlock {
   display: flex;
   flex-direction: column;
