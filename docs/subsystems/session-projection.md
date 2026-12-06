@@ -178,9 +178,9 @@ interface CachedSnapshotOptions {
 ```ts type-equiv
 /**
  * Change-feed listener: one unit's raw `view` result changed by `Object.is`
- * for one session. `value` is the schema-validated output; `seq` is the
- * unit's watermark at emission: the driven event's seq, the log position the
- * value reflects through.
+ * for one session, or this view pass compared the unit for the first time.
+ * `value` is the schema-validated output; `seq` is the unit's watermark at
+ * emission: the driven event's seq, the log position the value reflects through.
  */
 type ProjectionChangeListener = (
   session: Session,
@@ -193,7 +193,8 @@ type ProjectionChangeListener = (
 ```ts type-equiv
 /**
  * Event-level change-feed listener: one driven event changed the raw `view`
- * result of at least one client-visible unit by `Object.is` for one session.
+ * result of at least one client-visible unit by `Object.is`, or compared a
+ * unit for the first time, for one session.
  * `changes` holds one entry per such unit in registration order, each with the
  * unit's `key` and its schema-validated view as `val`; `seq` is the seq of the
  * driven event, the log position the values reflect through.
@@ -406,8 +407,8 @@ register<K extends string, S>( definition: ProjectionDefinition<K, S> & { key: E
 /**
  * Subscribe to the change feed. The registration is an effect on the
  * calling context's fiber.
- * @param listener - called once per client-visible unit whose raw view changed by `Object.is`, per driven event;
- *   `seq` is the driven event's seq, the watermark the value reflects through.
+ * @param listener - called once per client-visible unit whose raw view changed by `Object.is` or that this pass
+ *   compares for the first time, per driven event; `seq` is the driven event's seq, the watermark the value reflects through.
  * @returns the exact disposer that unsubscribes.
  */
 onChanged(listener: ProjectionChangeListener): () => void
@@ -419,8 +420,8 @@ onChanged(listener: ProjectionChangeListener): () => void
  * driven and after every {@link onChanged} call for that event. If an
  * {@link onChanged} listener throws during that drive, the listener still
  * receives the changes made before the throw.
- * @param listener - called once per driven event that changed at least one client-visible unit's raw view by `Object.is`;
- *   `seq` is that event's seq, the watermark the values reflect through.
+ * @param listener - called once per driven event that changed at least one client-visible unit's raw view by
+ *   `Object.is`, or compared one for the first time; `seq` is that event's seq, the watermark the values reflect through.
  * @returns the exact disposer that unsubscribes.
  */
 onEventChanged(listener: ProjectionEventChangeListener): () => void
