@@ -8,6 +8,7 @@ permissions:
   actions: read
 
 env:
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
   DSH_INTERNAL_API_URL: ${{ vars.DSH_INTERNAL_API_URL }}
 
 jobs:
