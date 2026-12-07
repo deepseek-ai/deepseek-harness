@@ -141,10 +141,11 @@ export class SidechatControl {
    * Persist a new title for a side conversation through `session.rename`.
    * @param sessionId - side conversation to rename.
    * @param title - trimmed non-empty title.
+   * @throws {RemoteError} The failure returned by `session.rename`.
    */
   async rename(sessionId: SessionId, title: string): Promise<void> {
     const result = await this.ctx.remote.session.rename({ sessionId, title })
-    if (!result.ok) throw new Error(result.error.message)
+    if (!result.ok) throw result.error
   }
 
   /**
