@@ -95,7 +95,7 @@ export class ApplicationAccess {
   }
 
   /**
-   * Remove saved and session consent, announce each revoked identity once saved, and join affected native operations.
+   * Remove saved and session consent and join affected native operations.
    * @param id Application identity shown in the permission page.
    * @returns Completion after persistence and cancellation, including other processes' admitted operations.
    */
@@ -127,7 +127,6 @@ export class ApplicationAccess {
           return true
         }))
     }
-    for (const member of members) this.announceRevoked(member)
     const results = await Promise.allSettled([
       ...[...clients].map(client => client.dispose()),
       ...[...this.active].filter(operation => members.has(operation.identity.id)).map(operation => operation.done.promise),
@@ -428,17 +427,6 @@ export class ApplicationAccess {
     }
     for (const client of clients) client.invalidate()
     return [...clients]
-  }
-  /** Announce one saved revocation; a failing listener is only logged and cannot interrupt revocation cleanup. */
-  private announceRevoked(appId: CuaApplicationId): void {
-    const event = { appId }
-    const failed = (error: unknown): void => { this.ctx.logger.warn('cua/app-revoked listener failed: %s', error) }
-    for (const listener of this.ctx.events.dispatch('emit', ['cua/app-revoked', event])) {
-      try {
-        const returned: unknown = listener(event)
-        void Promise.resolve(returned).catch(failed)
-      } catch (error) { failed(error) }
-    }
   }
   private empty(): ApplicationPermission { return { revoked: 0, sessions: {} } }
   private withApplications<T>(ids: readonly CuaApplicationId[], operation: () => Promise<T>): Promise<T> {

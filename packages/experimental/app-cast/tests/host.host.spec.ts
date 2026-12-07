@@ -461,15 +461,16 @@ test('invalid presentation metadata reports a failed visit without opening a cha
   expect(f.frames.channel).not.toHaveBeenCalled()
 })
 
-test('revocation discards pending and queued lookups only for that application', async () => {
+test('disposing the Session’s Agent discards its pending and queued lookups', async () => {
   const f = fixture(), blocked = Promise.withResolvers<Record<string, unknown>>()
   f.onCommand((command) => { if (command.windowId === 'menu') blocked.resolve(command); else f.answer(command) })
   await f.next()
-  const first = f.access('menu')(), queued = f.access('another')(), kept = f.access('B', { app: 'other' })()
+  const first = f.access('menu')(), queued = f.access('another')()
   const request = await blocked.promise
-  f.ctx.emit('cua/app-revoked', { appId: application() })
+  f.ctx.emit('agent/disposed', { agent: { id: session } as Agent })
   f.send({ id: request.id, ok: false, error: { code: 'window-not-found', message: 'Closed' } })
-  await Promise.all([first, queued, kept])
+  await Promise.all([first, queued])
+  await f.access('B')()
   expect((await f.state('streaming')).window?.title).toBe('Window B')
   expect(f.commands.filter(command => command.op === 'resolveWindow').map(command => command.windowId)).toEqual(['menu', 'B'])
   expect(f.starts().map(command => command.windowId)).toEqual(['B'])
@@ -580,7 +581,7 @@ test('a close from an older visit preserves the new visit, a current close only 
   expect((await f.state('streaming')).id).not.toBe(current.id)
 })
 
-test('revocation removes a capture while its native start is pending', async () => {
+test('disposing the Session’s Agent removes a capture while its native start is pending', async () => {
   const f = fixture(), started = Promise.withResolvers<Record<string, unknown>>()
   f.onCommand((command) => {
     if (command.op === 'start') started.resolve(command)
@@ -589,7 +590,7 @@ test('revocation removes a capture while its native start is pending', async () 
   await f.next()
   const finish = f.access('42')
   const request = await started.promise
-  f.ctx.emit('cua/app-revoked', { appId: application() })
+  f.ctx.emit('agent/disposed', { agent: { id: session } as Agent })
   expect(await f.next()).toEqual([])
   await finish()
   f.answer(request)
@@ -623,18 +624,7 @@ test('accesses, turn ends and Agent disposal in another Session leave this viewe
   expect(f.stops()).toEqual([])
 })
 
-test('a saved revocation ends only the captures of the revoked application', async () => {
-  const f = fixture()
-  await f.next()
-  await f.access('42', { app: 'revoked' })()
-  await f.access('42', { app: 'kept' })()
-  const [revoked, kept] = await f.until(states => states.length === 2 && states.every(state => state.status === 'streaming'))
-  f.ctx.emit('cua/app-revoked', { appId: application('revoked') })
-  expect(await f.next()).toEqual([kept])
-  await vi.waitFor(() => { expect(f.stops()).toEqual([expect.objectContaining({ cast: revoked!.id })]) })
-})
-
-test('revocation during channel allocation closes the late channel before starting capture and logs a failed close', async () => {
+test('Agent disposal during channel allocation closes the late channel before starting capture and logs a failed close', async () => {
   const f = fixture(), entered = Promise.withResolvers<undefined>(), channel = Promise.withResolvers<FrameChannel>()
   const failure = new Error('Receive channel close failed')
   f.frames.channel.mockImplementationOnce(() => { entered.resolve(undefined); return channel.promise })
@@ -642,7 +632,7 @@ test('revocation during channel allocation closes the late channel before starti
   await f.next()
   f.access('42')
   await entered.promise
-  f.ctx.emit('cua/app-revoked', { appId: application() })
+  f.ctx.emit('agent/disposed', { agent: { id: session } as Agent })
   expect(await f.next()).toEqual([])
   channel.resolve({ tx: brandString<FrameTx>('late-tx'), rx: brandString<FrameRxId>('late-rx') })
   await vi.waitFor(() => {
@@ -1070,12 +1060,12 @@ test('companion EOF fails the active preview and a retry starts a replacement', 
   expect(f.launches).toHaveLength(2)
 })
 
-test('a revoked lookup cannot open a window from a concurrent native reply', async () => {
+test('a lookup of a disposed Agent cannot open a window from a concurrent native reply', async () => {
   const f = fixture()
   await f.next()
   f.onCommand((command) => {
     f.answer(command)
-    f.ctx.emit('cua/app-revoked', { appId: application() })
+    f.ctx.emit('agent/disposed', { agent: { id: session } as Agent })
   })
   await f.access('A')()
   expect(f.frames.channel).not.toHaveBeenCalled()

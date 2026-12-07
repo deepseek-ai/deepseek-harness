@@ -6637,14 +6637,6 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'ref', description: 'the reference whose stored value changed.' }],
   },
   {
-    name: 'cua/app-revoked',
-    mode: 'emit',
-    signature: '\'cua/app-revoked\'(event: { readonly appId: CuaApplicationId }): void',
-    summary: 'This Host saved the revocation of an application\'s access, once for each revoked application identity.',
-    description: 'This Host saved the revocation of an application\'s access, once for each revoked application identity. Revocations saved by another Host sharing the profile are not announced.',
-    parameters: [{ name: 'event', description: 'Revoked application.' }],
-  },
-  {
     name: 'cua/window-access',
     mode: 'emit',
     signature: '\'cua/window-access\'(event: CuaWindowAccessEvent): void',

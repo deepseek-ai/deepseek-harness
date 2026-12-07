@@ -108,7 +108,7 @@ it('does not equate equal values from different attributes or match display name
   expect(ApplicationAuthorizationResult.safeParse({ ...identity, attributes: { 'cua.id': ['b'.repeat(64)] } }).success).toBe(false)
 })
 
-it('revokes and announces all existing grants connected by a later observation', async () => {
+it('revokes all existing grants connected by a later observation', async () => {
   const f = await setup('Always allow')
   const first = alias('a', { 'windows.aumid': ['A'] })
   const second = alias('b', { 'windows.executablePath': ['B'] })
@@ -118,10 +118,7 @@ it('revokes and announces all existing grants connected by a later observation',
     alias('c', { 'windows.aumid': ['A'], 'windows.executablePath': ['B'] }), signal)
   expect(f.answer).toHaveBeenCalledTimes(2)
   expect((await f.access.status()).allowedApps).toHaveLength(1)
-  const announced: string[] = []
-  f.ctx.on('cua/app-revoked', ({ appId }) => { announced.push(appId) })
   await f.access.revoke(second.id)
-  expect(announced.sort()).toEqual([first.id, second.id])
   expect((await f.access.status()).allowedApps).toEqual([])
   await expect(f.access.run(f.client, handle, signal, async () => 'read')).rejects.toThrow('APP_ACCESS_REVOKED')
   await expect(f.access.run(f.client, 'second' as CuaAppHandle, signal, async () => 'read')).rejects.toThrow('APP_ACCESS_REVOKED')

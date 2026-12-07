@@ -45,9 +45,8 @@ interface Viewer {
 
 /**
  * Owns native captures and receive channels for the windows that CUA operations access in a viewed Session.
- * A capture ends at dismissal, idle expiry, the deadline that a turn end sets, its Agent's disposal, a revocation of
- * its application saved by this Host, source loss, the end of its viewing connection or the Computer Use preference
- * that stops previews.
+ * A capture ends at dismissal, idle expiry, the deadline that a turn end sets, its Agent's disposal, source loss,
+ * the end of its viewing connection or the Computer Use preference that stops previews.
  * While that preference is set, window accesses start no capture.
  */
 export default class AppCast extends TypertRemoteService {
@@ -84,7 +83,6 @@ export default class AppCast extends TypertRemoteService {
       }
     })
     ctx.on('agent/disposed', ({ agent }) => { this.retireWhere(id => id === agent.id) })
-    ctx.on('cua/app-revoked', ({ appId }) => { this.retireWhere((_id, app) => app === appId) })
     ctx.inject(['cuaPreviewPreference'], (scope) => {
       const preference = scope.cuaPreviewPreference
       const follow = (): void => {
@@ -312,11 +310,11 @@ export default class AppCast extends TypertRemoteService {
     void this.close(capture)
   }
 
-  private retireWhere(matches: (session: SessionId, app: Capture['appId']) => boolean): void {
+  private retireWhere(matches: (session: SessionId) => boolean): void {
     for (const viewer of this.viewers) {
-      for (const [event, lookup] of viewer.pending) if (matches(viewer.sessionId, event.appId)) lookup.cancel.abort()
+      if (matches(viewer.sessionId)) for (const lookup of viewer.pending.values()) lookup.cancel.abort()
     }
-    for (const capture of this.captures.values()) if (matches(capture.viewer.sessionId, capture.appId)) this.retire(capture)
+    for (const capture of this.captures.values()) if (matches(capture.viewer.sessionId)) this.retire(capture)
   }
 
   /** Remove a capture from its viewer and stop it. The completion never rejects: `work` already contains failures. */

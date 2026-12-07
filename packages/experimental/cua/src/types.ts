@@ -38,13 +38,6 @@ declare module '@deepseek-ai/cordis' {
      * @mode emit
      */
     'cua/window-access'(event: CuaWindowAccessEvent): void
-    /**
-     * This Host saved the revocation of an application's access, once for each revoked application identity.
-     * Revocations saved by another Host sharing the profile are not announced.
-     * @param event - Revoked application.
-     * @mode emit
-     */
-    'cua/app-revoked'(event: { readonly appId: CuaApplicationId }): void
   }
 }
 
