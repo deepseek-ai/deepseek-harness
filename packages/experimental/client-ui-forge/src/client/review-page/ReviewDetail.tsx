@@ -5,14 +5,15 @@
  * status column. While the change request is read, a skeleton of the same layout stands in for it. The header starts
  * with the control that hides or shows the list column, or goes back to it where the page shows one column; that
  * control names the page while the list column, whose heading names it, does not show, and its accessible name then
- * starts with that name.
+ * starts with that name. Where the page shows one column, the header folds to its first row and the tabs: by the button
+ * at the end of that row, and by itself once the shown tab's content has scrolled.
  */
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState, type ReactNode, type UIEvent } from 'react'
 import clsx from 'clsx'
 import {
-  Button, IconCheckOutlineRegular, IconChevronLeftOutlineRegular, IconCopyOutlineRegular, IconEllipsisOutlineRegular,
-  MarkdownText, Menu, Tooltip, type MenuEntry,
+  Button, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular, IconChevronUpOutlineRegular,
+  IconCopyOutlineRegular, IconEllipsisOutlineRegular, MarkdownText, Menu, Tooltip, type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
@@ -104,6 +105,68 @@ export interface ReviewDetailProps extends ReviewSummaryFace {
   readonly coarsePointer: boolean
   /** Forge panel copy. */
   readonly t: Translate
+}
+
+/** How far, in pixels, a tab's content scrolls down before the header folds. */
+const FOLD_AFTER = 48
+
+/**
+ * The header's fold on one tab: folded, or unfolded until the content has scrolled {@link FOLD_AFTER} past `from`.
+ * A null `from` stands for the position the content scrolls to next, which is where the reader unfolded the header.
+ */
+type HeaderFold = { readonly folded: true } | { readonly folded: false; readonly from: number | null }
+
+/**
+ * The fold of the two tabs that draw anew each time they show: the summary from its top, so unfolded, and the chat
+ * with its content kept at its end, so folded. The changes view keeps its place across tabs, and so its fold.
+ */
+const FOLD_ON_ENTRY = {
+  summary: { folded: false, from: 0 }, chat: { folded: true },
+} as const satisfies Partial<Record<ReviewTab, HeaderFold>>
+
+/**
+ * Fold the detail's header by the shown tab's content: folded once the content has scrolled down, unfolded once it
+ * is back at its top, and either way by the reader's button until the content scrolls on. The stylesheet draws the
+ * fold only where the page shows one column.
+ * @param tab - the shown tab.
+ * @returns whether the header is folded, the button's action, and the handler of scrolls inside the tab panel.
+ */
+function useHeaderFold(tab: ReviewTab): {
+  readonly folded: boolean
+  readonly toggle: () => void
+  readonly scrolled: (event: UIEvent<HTMLElement>) => void
+} {
+  const [folds, setFolds] = useState<Readonly<Record<ReviewTab, HeaderFold>>>({
+    ...FOLD_ON_ENTRY, changes: { folded: false, from: 0 },
+  })
+  const [shown, setShown] = useState(tab)
+  // Decided while rendering, so a tab never draws a frame with the fold it had when it last showed.
+  if (shown !== tab) {
+    setShown(tab)
+    setFolds(current => ({ ...current, ...FOLD_ON_ENTRY }))
+  }
+  const fold = folds[tab]
+  const setFold = (next: HeaderFold): void => { setFolds(current => ({ ...current, [tab]: next })) }
+  const toggle = (): void => { setFold(fold.folded ? { folded: false, from: null } : { folded: true }) }
+  const scrolled = (event: UIEvent<HTMLElement>): void => {
+    // The tab's content scrolls in the panel itself on the summary tab and in the changes view's file list. Lines of
+    // code, tables, and the conversation scroll inside the panel too, and say nothing about the header.
+    const panel = event.currentTarget
+    const content = event.target === panel ? panel : panel.querySelector<HTMLElement>('[data-forge-changes-scroll]')
+    if (content !== event.target) return
+    const top = content.scrollTop
+    if (fold.folded) {
+      if (top <= 0) setFold({ folded: false, from: 0 })
+    } else if (fold.from === null) {
+      setFold({ folded: false, from: top })
+    } else if (top > fold.from + FOLD_AFTER && content.scrollHeight - window.innerHeight >= top) {
+      // Folding makes the content's box taller, though never taller than the window. Content too short to stay at
+      // this position in a box that tall would be pushed back to its top, which unfolds the header, and would fold it
+      // again at the next scroll.
+      setFold({ folded: true })
+    }
+  }
+  return { folded: fold.folded, toggle, scrolled }
 }
 
 /** One description read, keyed by URL, update time, and attempt. */
@@ -332,6 +395,11 @@ export function ReviewDetail({
   const frame = read.frame
   const snapshot = frame?.snapshot ?? null
   const description = useDescription(url, snapshot?.updatedAt ?? null, readDescription)
+  const fold = useHeaderFold(tab)
+  const foldId = useId()
+  // The changes view is the detail's largest subtree. It is the same element while its inputs are the same, so a
+  // render of the detail for another reason, such as the header's fold, does not render the view again.
+  const changes = useMemo(() => frame === undefined ? null : renderChanges(frame), [frame, renderChanges])
   // The list column's heading names the page. While that column does not show, the control that brings it back does.
   const pageName = <span className={css.pageName}>{t('reviewPage.title')}</span>
   // A control's accessible name is its content: the page name where it is drawn, then the action, which is never
@@ -439,9 +507,10 @@ export function ReviewDetail({
       : <>{t('reviewPage.tab.chat')}{unseenQuotes > 0 && (
         <span className={css.tabBadge} aria-label={t('reviewPage.chatQuotes', { count: unseenQuotes })}>{unseenQuotes}</span>
       )}</>
+  const foldLabel = t(fold.folded ? 'reviewPage.unfoldHeader' : 'reviewPage.foldHeader')
   return (
     <div className={css.detail} data-forge-review-detail={url}>
-      <header className={css.detailHeader}>
+      <header className={css.detailHeader} data-folded={fold.folded ? '' : undefined}>
         <div className={css.detailBar}>
           {listToggle}
           <span className={css.stateChip} data-tone={tone}>
@@ -466,15 +535,25 @@ export function ReviewDetail({
                   t={t} />
               )}
             <LinkActions url={snapshot.url} forge={forge} actions={actions} onRefresh={actions.retry} t={t} />
+            <Tooltip label={foldLabel} side="bottom" align="end">
+              <button type="button" className={clsx(css.iconButton, css.foldToggle)} aria-label={foldLabel} aria-expanded={!fold.folded}
+                aria-controls={foldId} data-forge-review-header-fold="" onClick={fold.toggle}>
+                {fold.folded ? <IconChevronDownOutlineRegular size={16} /> : <IconChevronUpOutlineRegular size={16} />}
+              </button>
+            </Tooltip>
           </span>
         </div>
-        <h1 className={css.detailTitle}>{snapshot.title}</h1>
-        <div className={css.detailMeta}>
-          {snapshot.author !== null && <span>{snapshot.author}</span>}
-          {created !== undefined && <><span aria-hidden="true">·</span><span>{t('reviewPage.created', { time: created })}</span></>}
-          {updated !== undefined && <><span aria-hidden="true">·</span><span>{t('reviewPage.updated', { time: updated })}</span></>}
-          <span aria-hidden="true">·</span>
-          <span className={css.branches}>{`${snapshot.headBranch} → ${snapshot.baseBranch}`}</span>
+        <div className={css.headerFold} id={foldId}>
+          <div className={css.headerFoldBody}>
+            <h1 className={css.detailTitle}>{snapshot.title}</h1>
+            <div className={css.detailMeta}>
+              {snapshot.author !== null && <span>{snapshot.author}</span>}
+              {created !== undefined && <><span aria-hidden="true">·</span><span>{t('reviewPage.created', { time: created })}</span></>}
+              {updated !== undefined && <><span aria-hidden="true">·</span><span>{t('reviewPage.updated', { time: updated })}</span></>}
+              <span aria-hidden="true">·</span>
+              <span className={css.branches}>{`${snapshot.headBranch} → ${snapshot.baseBranch}`}</span>
+            </div>
+          </div>
         </div>
         <div className={css.tabs} role="tablist" aria-label={t('reviewPage.tabs')}>
           {TAB_ORDER.map(value => (
@@ -486,13 +565,13 @@ export function ReviewDetail({
         </div>
       </header>
       <div className={clsx(css.panel, tab !== 'summary' && css.panelFill)} role="tabpanel" id="forge-review-panel"
-        aria-labelledby={`forge-review-tab-${tab}`}>
+        aria-labelledby={`forge-review-tab-${tab}`} onScrollCapture={fold.scrolled}>
         {tab === 'summary' && (
           <Summary frame={frame} snapshot={snapshot} description={description} readActivity={readActivity} addComment={addComment}
             onOpenChanges={openChanges} onOpenCommit={onOpenCommit} now={now} locale={locale} actions={actions}
             coarsePointer={coarsePointer} t={t} />
         )}
-        <div className={css.changes} hidden={tab !== 'changes'}>{renderChanges(frame)}</div>
+        <div className={css.changes} hidden={tab !== 'changes'}>{changes}</div>
         {tab === 'chat' && renderChat(frame)}
       </div>
     </div>

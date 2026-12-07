@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
  * The review page's detail of one change request: its loading and failure states, the header with state, repository,
- * labels, times, and actions, the tabs, and the summary's description read with its signed images renewed.
+ * labels, times, and actions, the header's fold, the tabs, and the summary's description read with its signed images
+ * renewed.
  */
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -78,6 +79,16 @@ function renderDetail(overrides: Partial<ReviewDetailProps> = {}) {
 
 function changed(overrides: Partial<ChangeRequestSnapshot>): ForgeReviewChangeRequest {
   return reviewed(7, snapshot(7, overrides))
+}
+
+/**
+ * Scroll an element to a position. jsdom lays nothing out, so the position and the height of the content are set by
+ * hand; its window is 768px high.
+ */
+function scrollTo(element: Element, top: number, contentHeight = 5000): void {
+  Object.defineProperty(element, 'scrollTop', { configurable: true, value: top })
+  Object.defineProperty(element, 'scrollHeight', { configurable: true, value: contentHeight })
+  fireEvent.scroll(element)
 }
 
 describe('ReviewDetail before a status', () => {
@@ -392,6 +403,117 @@ describe('ReviewDetail tabs', () => {
     expect(within(chat()).getByLabelText('2 quotes to send').matches(`.${css.tabBadge}`)).toBe(true)
     b.rerender({ unseenQuotes: 0 })
     expect(chat().textContent).toBe('Chat')
+  })
+})
+
+describe('ReviewDetail header fold', () => {
+  /** The fold button by the action it names, or null while it names the other one. */
+  function button(b: ReturnType<typeof renderDetail>, name: 'Collapse title' | 'Expand title'): HTMLElement | null {
+    return b.view.queryByRole('button', { name })
+  }
+
+  it('folds and unfolds the title with the button at the end of the bar, which names its action and the block it controls', () => {
+    const b = renderDetail()
+    const header = b.view.container.querySelector('header') as HTMLElement
+    const fold = button(b, 'Collapse title') as HTMLElement
+    expect(fold.getAttribute('aria-expanded')).toBe('true')
+    expect(header.hasAttribute('data-folded')).toBe(false)
+    // The block the button controls holds the title and the line under it; the bar and the tabs are outside it.
+    const block = b.view.container.ownerDocument.getElementById(fold.getAttribute('aria-controls') ?? '') as HTMLElement
+    expect(within(block).getByRole('heading', { level: 1 }).textContent).toBe('Change 7')
+    expect(block.textContent).toContain('feat → main')
+    expect(within(block).queryByRole('tab')).toBeNull()
+    expect(block.contains(fold)).toBe(false)
+
+    fireEvent.click(fold)
+    expect(button(b, 'Collapse title')).toBeNull()
+    expect(button(b, 'Expand title')?.getAttribute('aria-expanded')).toBe('false')
+    expect(header.hasAttribute('data-folded')).toBe(true)
+    // The same button and the same title: folding changes neither element.
+    expect(button(b, 'Expand title')).toBe(fold)
+    expect(b.view.getByRole('heading', { level: 1, hidden: true }).textContent).toBe('Change 7')
+    fireEvent.click(fold)
+    expect(button(b, 'Collapse title')?.getAttribute('aria-expanded')).toBe('true')
+    expect(header.hasAttribute('data-folded')).toBe(false)
+  })
+
+  it('folds once the summary has scrolled more than 48 pixels down, and unfolds only when it is back at its top', () => {
+    const b = renderDetail()
+    const panel = b.view.getByRole('tabpanel')
+    scrollTo(panel, 48)
+    expect(button(b, 'Collapse title')).not.toBeNull()
+    scrollTo(panel, 49)
+    expect(button(b, 'Expand title')).not.toBeNull()
+    scrollTo(panel, 3000)
+    scrollTo(panel, 10)
+    expect(button(b, 'Expand title')).not.toBeNull()
+    scrollTo(panel, 0)
+    expect(button(b, 'Collapse title')).not.toBeNull()
+  })
+
+  it('keeps the header while the content is too short to stay scrolled in a box as tall as the window', () => {
+    const b = renderDetail()
+    const panel = b.view.getByRole('tabpanel')
+    // 867px of content in a 768px window can scroll 99px at most; folding at 100px would push it back to its top.
+    scrollTo(panel, 100, 867)
+    expect(button(b, 'Collapse title')).not.toBeNull()
+    scrollTo(panel, 100, 868)
+    expect(button(b, 'Expand title')).not.toBeNull()
+  })
+
+  it('ignores what else scrolls inside the panel, such as a wide table of the description', async () => {
+    const b = renderDetail()
+    await settle()
+    scrollTo(b.view.getByRole('region', { name: 'Description' }), 400)
+    expect(button(b, 'Collapse title')).not.toBeNull()
+  })
+
+  it('after the reader unfolds a scrolled tab, folds again once its content has scrolled 48 pixels on', () => {
+    const b = renderDetail()
+    const panel = b.view.getByRole('tabpanel')
+    scrollTo(panel, 300)
+    fireEvent.click(button(b, 'Expand title') as HTMLElement)
+    expect(button(b, 'Collapse title')).not.toBeNull()
+    // The first scroll after the press says where the content was.
+    scrollTo(panel, 320)
+    scrollTo(panel, 368)
+    expect(button(b, 'Collapse title')).not.toBeNull()
+    scrollTo(panel, 369)
+    expect(button(b, 'Expand title')).not.toBeNull()
+  })
+
+  it('folds by the file list of the changes tab and keeps that fold, starts the chat folded, and starts the summary unfolded', () => {
+    const renderChanges = vi.fn(() => <div data-forge-changes-scroll=""><pre>one file</pre></div>)
+    const b = renderDetail({ tab: 'changes', renderChanges })
+    const files = b.view.container.querySelector('[data-forge-changes-scroll]') as HTMLElement
+    // A file's own lines scroll sideways inside the list.
+    scrollTo(b.view.getByText('one file'), 400)
+    expect(button(b, 'Collapse title')).not.toBeNull()
+    scrollTo(files, 200)
+    expect(button(b, 'Expand title')).not.toBeNull()
+
+    b.rerender({ tab: 'chat', renderChanges })
+    expect(button(b, 'Expand title')).not.toBeNull()
+    fireEvent.click(button(b, 'Expand title') as HTMLElement)
+    expect(button(b, 'Collapse title')).not.toBeNull()
+    b.rerender({ tab: 'summary', renderChanges })
+    expect(button(b, 'Collapse title')).not.toBeNull()
+    scrollTo(b.view.getByRole('tabpanel'), 100)
+    expect(button(b, 'Expand title')).not.toBeNull()
+
+    // The changes kept their place, so their header is still folded; the other two start over.
+    b.rerender({ tab: 'changes', renderChanges })
+    expect(button(b, 'Expand title')).not.toBeNull()
+    b.rerender({ tab: 'summary', renderChanges })
+    expect(button(b, 'Collapse title')).not.toBeNull()
+    b.rerender({ tab: 'chat', renderChanges })
+    expect(button(b, 'Expand title')).not.toBeNull()
+  })
+
+  it('shows a detail opened on the chat tab folded from its first frame', () => {
+    const b = renderDetail({ tab: 'chat' })
+    expect(button(b, 'Expand title')).not.toBeNull()
+    expect(b.view.container.querySelector('header')?.hasAttribute('data-folded')).toBe(true)
   })
 })
 
