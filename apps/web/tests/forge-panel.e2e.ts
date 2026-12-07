@@ -285,12 +285,20 @@ if (args[0] === 'api' && args[1] === 'graphql') {
     }
     const q = args.find(arg => arg.startsWith('q=')).slice(2)
     const filter = q.includes('involves:@me') ? 'involved' : q.includes('review-requested:@me') ? 'review-requested' : 'authored'
+    // A state other than open lists the numbers the fixture names under it; a pull request above 50 is by \`turtle\`,
+    // a smaller number is created earlier, and a search for one author keeps that author's.
+    const state = q.includes('is:merged') ? 'merged' : q.includes('is:closed') ? 'closed' : 'open'
+    const by = number => number > 50 ? 'turtle' : 'octo'
+    const wanted = / author:([\\w-]+)/.exec(q)?.[1]
+    const numbers = (state === 'open' ? lists[filter] : lists[state]?.[filter] ?? []).filter(number => wanted === undefined || by(number) === wanted)
+    if (q.includes('sort:created-')) numbers.sort((left, right) => q.includes('sort:created-asc') ? left - right : right - left)
     const row = number => ({ __typename: 'PullRequest', number, title: 'Pull request ' + number, url: 'https://github.com/octo/demo/pull/' + number, isDraft: false,
-      updatedAt: new Date(Date.now() - 5 * 60000).toISOString(), headRefOid: 'a'.repeat(40), reviewDecision: null,
-      repository: { name: 'demo', owner: { login: 'octo' } }, author: { __typename: 'User', login: 'octo', avatarUrl: null },
+      updatedAt: new Date(Date.now() - 5 * 60000).toISOString(), createdAt: new Date(Date.UTC(2026, 0, number)).toISOString(),
+      headRefOid: 'a'.repeat(40), reviewDecision: null,
+      repository: { name: 'demo', owner: { login: 'octo' } }, author: { __typename: 'User', login: by(number), avatarUrl: null },
       commits: { nodes: [{ commit: { statusCheckRollup: { state: 'SUCCESS' } } }] }, viewerLatestReview: null,
       viewerLatestReviewRequest: filter === 'review-requested' ? { requestedReviewer: { __typename: 'User' } } : null })
-    process.stdout.write(JSON.stringify({ data: { viewer: { login: VIEWER }, search: { issueCount: lists[filter].length, nodes: lists[filter].map(row) } } }))
+    process.stdout.write(JSON.stringify({ data: { viewer: { login: VIEWER }, search: { issueCount: numbers.length, nodes: numbers.map(row) } } }))
     process.exit(0)
   }
   const requested = (state.requested ?? []).map(login => ({ asCodeOwner: false, requestedReviewer: { __typename: 'User', login, avatarUrl: null } }))
@@ -539,6 +547,9 @@ interface PanelLaunch {
   readonly tripwire: ReturnType<typeof watchConsole>
 }
 
+/** A list of the Code review page. */
+type ReviewListName = 'review-requested' | 'authored' | 'involved'
+
 /**
  * A GitLab CLI double for the review page's lists on gitlab.com: user `lin` is asked to review merge request 12 of the
  * nested-group project `group/sub/app`, updated three minutes before each read, and has no other merge request.
@@ -549,11 +560,13 @@ const args = process.argv.slice(2)
 if (args[0] === 'api' && args[1] === 'graphql') {
   const { query, variables } = JSON.parse(readFileSync(0, 'utf8'))
   const row = { iid: '12', title: 'Fix the gateway timeout', webUrl: 'https://gitlab.com/group/sub/app/-/merge_requests/12', draft: false,
-    updatedAt: new Date(Date.now() - 3 * 60000).toISOString(), diffHeadSha: 'c'.repeat(40), approved: false,
+    updatedAt: new Date(Date.now() - 3 * 60000).toISOString(), createdAt: '2026-01-12T00:00:00Z', diffHeadSha: 'c'.repeat(40), approved: false,
     author: { username: 'mona', avatarUrl: null, bot: false }, project: { fullPath: 'group/sub/app' }, headPipeline: { status: 'SUCCESS' },
     reviewers: { nodes: [{ username: 'lin', mergeRequestInteraction: { reviewState: 'UNREVIEWED' } }] } }
   const page = nodes => ({ count: nodes.length, nodes })
-  const listed = variables.project === null || variables.project === 'group/sub/app' ? [row] : []
+  // The merge request is open and by \`mona\`.
+  const asked = variables.state === 'opened' && (variables.author == null || variables.author === 'mona')
+  const listed = asked && (variables.project === null || variables.project === 'group/sub/app') ? [row] : []
   const user = query.includes('awaited:') ? { awaited: { count: 1 }, authored: { count: 0 }, reviewed: { count: 0 }, assigned: { count: 0 } }
     : query.includes('reviewed:') ? { reviewed: page([]), assigned: page([]) }
       : query.includes('list: reviewRequestedMergeRequests') ? { list: page(listed) }
@@ -586,8 +599,10 @@ async function launchPanel(failureShot: string, scenario: 'normal' | 'follow-up'
     missingSandbox?: boolean
     maxDiffBytes?: number
     extension?: boolean
-    lists?: Readonly<Record<'review-requested' | 'authored' | 'involved', readonly number[]>>
-    glab?: boolean
+    /** The open pull requests of each review list, and the merged and closed ones of the lists that have any. */
+    lists?: Readonly<Record<ReviewListName, readonly number[]>> & Readonly<Partial<Record<'merged' | 'closed', Readonly<Partial<Record<ReviewListName, readonly number[]>>>>>>
+    /** Serve gitlab.com from the GitLab CLI double; `missing` configures a command that does not exist. */
+    glab?: boolean | 'missing'
   } = {}): Promise<PanelLaunch> {
   const { desktop } = options
   const resources: { scaffold?: WebScaffold; browser?: Browser } = {}
@@ -614,7 +629,7 @@ async function launchPanel(failureShot: string, scenario: 'normal' | 'follow-up'
   await writeFile(join(root, 'contents.json'), JSON.stringify({ [`src/panel.ts@${HEAD7}`]: panelText }))
   const overlay = join(root, 'forge.patch.yml')
   await writeFile(overlay, `- id: forge-github\n  config: ${JSON.stringify({ ghCommand: gh })}\n`
-    + (options.glab === true ? `- id: forge-gitlab\n  config: ${JSON.stringify({ glabCommand: glab })}\n` : '')
+    + (options.glab === undefined || options.glab === false ? '' : `- id: forge-gitlab\n  config: ${JSON.stringify({ glabCommand: glab })}\n`)
     + (options.maxDiffBytes === undefined ? '' : `- id: forge-panel\n  config: ${JSON.stringify({ maxDiffBytes: options.maxDiffBytes })}\n`)
     + (options.missingSandbox ? `- id: sandbox\n  config: ${JSON.stringify({ runnerCommand: [join(root, 'missing-sandbox')], runnerFailureSignatures: ['sandbox startup failed'] })}\n` : ''))
   const override = join(root, 'replay.override.json')
@@ -916,6 +931,50 @@ it.skipIf(MODE === 'record')('lists the change requests of a GitHub and a GitLab
   await expect.poll(shown).toEqual([expect.stringMatching(/^Fix the gateway timeout#12·mona\d+分钟$/)])
   expect(await list.locator('[data-forge-review-item]').count()).toBe(1)
   expect(await list.locator('[data-forge-review-failure]').count()).toBe(0)
+  expect(tripwire.pageErrors).toEqual([])
+  expect(tripwire.warnings).toEqual([])
+})
+
+it.skipIf(MODE === 'record')('lists merged and closed change requests, orders them, narrows them to one author, and names a missing command-line tool', async () => {
+  const { scaffold, page, tripwire } = await launchPanel('web-e2e-forge-review-states', 'normal', {
+    glab: 'missing', lists: { 'review-requested': [7], 'authored': [], 'involved': [], 'merged': { 'review-requested': [61, 3] }, 'closed': { 'review-requested': [5] } },
+  })
+  const { settled } = await sendPrompt(page, scaffold)
+  await settled
+  await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '代码评审', exact: true }).click()
+  const list = page.locator('[data-forge-review-list]')
+  const requested = list.locator('[data-forge-review-section="review-requested"]')
+  const rows = async (): Promise<(string | null)[][]> => await requested.locator('[data-forge-review-item]').evaluateAll(items =>
+    items.map(item => [/#\d+/.exec(item.textContent)?.[0] ?? null, item.querySelector('[data-forge-glyph]')?.getAttribute('data-forge-glyph') ?? null]))
+  await expect.poll(rows).toEqual([['#7', 'open']])
+
+  // The provider whose command-line tool does not exist names the tool to install instead of the start failure.
+  const notice = list.locator('[data-forge-review-failure="gitlab.com"]')
+  expect(await notice.locator('span').first().textContent()).toBe('未找到 glab 命令。请先安装 GitLab CLI 并登录。')
+
+  // A state joins the lists at a click that keeps the menu open; its change requests draw their own glyph.
+  const filter = list.getByRole('button', { name: '筛选', exact: true })
+  await filter.click()
+  await page.getByRole('menuitem', { name: '已合并', exact: true }).click()
+  await page.getByRole('menuitem', { name: '已关闭', exact: true }).click()
+  expect(await filter.getAttribute('aria-expanded')).toBe('true')
+  await expect.poll(async () => (await rows()).map(row => row.join(' ')).sort()).toEqual(['#3 merged', '#5 closed', '#61 merged', '#7 open'])
+  expect(await requested.getByRole('button', { name: /待我评审/ }).textContent()).toBe('待我评审4')
+
+  // The oldest first, as each host returns them and the page merges them.
+  await page.getByRole('menuitem', { name: /^排序/ }).click()
+  await page.getByRole('menu').last().getByRole('menuitem', { name: '最早创建', exact: true }).click()
+  await expect.poll(async () => (await rows()).map(row => row[0])).toEqual(['#3', '#5', '#7', '#61'])
+
+  // One author, read by the host: the author menu offers the authors the lists named.
+  await filter.click()
+  expect(await page.getByRole('menuitem', { name: /^排序/ }).textContent()).toBe('排序最早创建')
+  await page.getByRole('menuitem', { name: /^作者/ }).click()
+  const authors = page.getByRole('menu').last().getByRole('menuitem')
+  await expect.poll(async () => await authors.allTextContents()).toEqual(['全部作者', 'octo', 'turtle'])
+  await authors.filter({ hasText: 'turtle' }).click()
+  await expect.poll(rows).toEqual([['#61', 'merged']])
+  expect(await requested.getByRole('button', { name: /待我评审/ }).textContent()).toBe('待我评审1')
   expect(tripwire.pageErrors).toEqual([])
   expect(tripwire.warnings).toEqual([])
 })

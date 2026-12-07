@@ -22,7 +22,6 @@ export class PersistedSessionDataService extends SessionDataService {
   protected override async createData(
     header: SessionHeader,
     options: SessionDataCreateOptions,
-    service: SessionDataService,
   ): Promise<SessionData> {
     const { seed, inheritedEventCount, parentSource, signal } = options
     const log = checkSessionLog(header.id, header, seed, inheritedEventCount, 'snapshot')
@@ -33,21 +32,21 @@ export class PersistedSessionDataService extends SessionDataService {
       validateSessionLog(log.header, log.events, log.inheritedEventCount, 'shared-frozen', this.ctx.get('sessions')?.messageProjections)
     }
     const persistence = this.ctx.get('sessionPersistence')
-    if (persistence === undefined) return new PersistedSessionData(log, service)
+    if (persistence === undefined) return new PersistedSessionData(log, this)
     const handle = await persistence.create(log.header, {
       inheritedEventCount: log.inheritedEventCount,
       ...parentSource === undefined ? {} : { parentSource: { ...parentSource, events: log.events } },
       ...signal === undefined ? {} : { signal },
     })
-    return new PersistedSessionData(log, service, { handle, storedCount: parentSource === undefined ? 0 : log.events.length })
+    return new PersistedSessionData(log, this, { handle, storedCount: parentSource === undefined ? 0 : log.events.length })
   }
 
   open(id: SessionId, options: SessionDataWriteOptions): Promise<SessionData>
   open(id: SessionId, options: SessionDataReadOptions): Promise<ReadonlySessionData>
   async open(id: SessionId, options: SessionDataWriteOptions | SessionDataReadOptions): Promise<ReadonlySessionData> {
-    // Resolved before the handle opens so that the refusal precedes every storage access.
-    const service = this.resolveService(id)
-    return options.mode === 'write' ? await this.openWrite(id, service, options.signal) : await this.openRead(id, service, options.signal)
+    // Checked before the handle opens so that an expired service touches no storage.
+    this.assertLive(id)
+    return options.mode === 'write' ? await this.openWrite(id, options.signal) : await this.openRead(id, options.signal)
   }
 
   /** Open a stored Session through the persistence backend mounted in this service's domain; the caller owns the handle. */
@@ -57,7 +56,7 @@ export class PersistedSessionDataService extends SessionDataService {
     return persistence.open(id, access, signal === undefined ? {} : { signal })
   }
 
-  private async openWrite(id: SessionId, service: SessionDataService, signal: AbortSignal | undefined): Promise<SessionData> {
+  private async openWrite(id: SessionId, signal: AbortSignal | undefined): Promise<SessionData> {
     const handle = await this.openHandle(id, 'write', signal)
     try {
       // The read, crash repair, and closer write of the agent loop's resume
@@ -71,7 +70,7 @@ export class PersistedSessionDataService extends SessionDataService {
         id, structuredClone(handle.header), [...read.events, ...closers], handle.inheritedEventCount, read.eventState,
       )
       if (closers.length > 0) await handle.append(closers)
-      return new PersistedSessionData(log, service, { handle, storedCount: log.events.length })
+      return new PersistedSessionData(log, this, { handle, storedCount: log.events.length })
     } catch (error: unknown) {
       await handle.close().catch((_closeError: unknown) => {
         // The open failure remains primary when releasing the write handle fails.
@@ -80,7 +79,7 @@ export class PersistedSessionDataService extends SessionDataService {
     }
   }
 
-  private async openRead(id: SessionId, service: SessionDataService, signal: AbortSignal | undefined): Promise<ReadonlySessionData> {
+  private async openRead(id: SessionId, signal: AbortSignal | undefined): Promise<ReadonlySessionData> {
     const handle = await this.openHandle(id, 'read', signal)
     let read: SessionHandleReadResult
     try {
@@ -104,7 +103,7 @@ export class PersistedSessionDataService extends SessionDataService {
     } catch (error: unknown) {
       throw new HarnessError(error instanceof Error ? error.message : 'unknown error', SESSION_DATA_CORRUPT, { cause: error })
     }
-    return new ReadonlyPersistedSessionData(log, service, { persistedEventCount: SessionLogOffset(stored.length) })
+    return new ReadonlyPersistedSessionData(log, this, { persistedEventCount: SessionLogOffset(stored.length) })
   }
 }
 

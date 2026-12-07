@@ -143,6 +143,10 @@ describe('projection registration compatibility', () => {
     expect(ctx.sessionProjections.cachedSnapshot(session)).toEqual({
       asOfSeq: 1,
       values: { 'test/legacy': 2, 'test/legacy-unread-wire': 2 },
+      meta: {
+        'test/legacy': { seq: 1, stateVersion: 1, registered: true, error: false },
+        'test/legacy-unread-wire': { seq: 1, stateVersion: 1, registered: true, error: false },
+      },
     })
     expect(hostInit).toHaveBeenCalledOnce()
   })

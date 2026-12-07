@@ -4,7 +4,9 @@
  * read failed.
  */
 
-import type { ChangeRequestSummary, ForgeFailure, ForgeViewerFilter } from '@deepseek-ai/dsh-experimental-forge/types'
+import type {
+  ChangeRequestState, ChangeRequestSummary, ForgeFailure, ForgeViewerFilter, ForgeViewerOrder,
+} from '@deepseek-ai/dsh-experimental-forge/types'
 import type { SearchKeys } from '@deepseek-ai/dsh-util-text-search'
 import type { ForgeReviewFrame } from '../../types.ts'
 import type { ForgePanelKey } from '../locales.ts'
@@ -12,6 +14,12 @@ import { toneOf, type ChangeRequestTone } from '../status.ts'
 
 /** The lists in the order the page shows them. */
 export const REVIEW_FILTERS: readonly ForgeViewerFilter[] = ['review-requested', 'authored', 'involved']
+
+/** The states in the order the menu offers them and a choice of several names them. */
+export const REVIEW_STATES: readonly ChangeRequestState[] = ['open', 'merged', 'closed']
+
+/** The orders in the order the menu offers them. */
+export const REVIEW_ORDERS: readonly ForgeViewerOrder[] = ['updated', 'newest', 'oldest']
 
 /** One listed change request with the host it was listed on. */
 export interface ReviewItem {
@@ -27,7 +35,7 @@ export interface ReviewItem {
 export interface ReviewSection {
   /** The list. */
   readonly filter: ForgeViewerFilter
-  /** Items most recently updated first; null before any host read the list. */
+  /** Items of every host and state in the lists' order; null before any host read the list. */
   readonly items: readonly ReviewItem[] | null
   /** Size of the whole list summed over the hosts read. */
   readonly total: number
@@ -89,9 +97,12 @@ export function sameScope(left: ReviewScope | null, right: ReviewScope | null): 
  * @param frame - the latest frame, or undefined before the first.
  * @param directOnly - whether the review-requested list leaves out requests made only of one of the user's teams.
  * @param host - the host the reader narrowed the lists to, or null for every host of the frame.
- * @returns one section per list some host offers, in page order, each with every item most recently updated first.
+ * @param order - the order the lists were read in, which the items of several hosts and states are merged in.
+ * @returns one section per list some host offers, in page order, each with every item in `order`.
  */
-export function reviewSections(frame: ForgeReviewFrame | undefined, directOnly: boolean, host: string | null): readonly ReviewSection[] {
+export function reviewSections(
+  frame: ForgeReviewFrame | undefined, directOnly: boolean, host: string | null, order: ForgeViewerOrder,
+): readonly ReviewSection[] {
   if (frame === undefined) return []
   const sections: ReviewSection[] = []
   for (const filter of REVIEW_FILTERS) {
@@ -117,7 +128,9 @@ export function reviewSections(frame: ForgeReviewFrame | undefined, directOnly: 
         items.push({ summary, forge: entry.forge, host: entry.host })
       }
     }
-    items?.sort((left, right) => Date.parse(right.summary.updatedAt) - Date.parse(left.summary.updatedAt))
+    // Each list is ordered by the time its items show: the earliest first in the Oldest order, else the latest first.
+    const direction = order === 'oldest' ? 1 : -1
+    items?.sort((left, right) => direction * (Date.parse(summaryTime(left.summary, order)) - Date.parse(summaryTime(right.summary, order))))
     sections.push({ filter, items, total, truncated, pending })
   }
   return sections
@@ -170,6 +183,33 @@ export function reviewListsComplete(frame: ForgeReviewFrame | undefined): boolea
     && frame.hosts.every(host => Object.values(host.lists).every(list => list.items !== null && list.failure === null))
 }
 
+/**
+ * List the authors the lists name.
+ * @param frame - the latest frame, or undefined before the first.
+ * @returns distinct logins, as {@link mergeAuthors} orders them.
+ */
+export function reviewAuthors(frame: ForgeReviewFrame | undefined): readonly string[] {
+  return mergeAuthors((frame?.hosts ?? []).flatMap(host =>
+    Object.values(host.lists).flatMap(list => (list.items ?? []).flatMap(item => item.author === null ? [] : [item.author.login]))))
+}
+
+/** Order two different logins by name without regard to case, and two that differ only by case with the capital first. */
+function byLogin(left: string, right: string): number {
+  const one = left.toLowerCase()
+  const other = right.toLowerCase()
+  if (one !== other) return one < other ? -1 : 1
+  return left < right ? -1 : 1
+}
+
+/**
+ * Merge author logins into one list without duplicates, by name without regard to case.
+ * @param groups - lists of logins.
+ * @returns the distinct logins, sorted.
+ */
+export function mergeAuthors(...groups: readonly (readonly string[])[]): string[] {
+  return [...new Set(groups.flat())].sort(byLogin)
+}
+
 /** A repository's place in the order {@link mergeRepositories} sorts by, which is also its identity. */
 function repositoryKey({ host, owner, name }: ReviewRepository): string {
   return `${host}\n${owner}/${name}`.toLowerCase()
@@ -197,14 +237,15 @@ export interface ReviewHint {
 }
 
 /**
- * Pick the one hint an item shows, most urgent first: the user requested changes and a review is asked again, a review
- * asked of one of the user's teams, the user approved the latest commit, a draft, and on the user's own change
- * requests the review decision.
+ * Pick the one hint an open item shows, most urgent first: the user requested changes and a review is asked again, a
+ * review asked of one of the user's teams, the user approved the latest commit, a draft, and on the user's own change
+ * requests the review decision. A merged or closed item shows none, since no step of its review is left.
  * @param summary - the item.
  * @param filter - the list the item shows in.
  * @returns the hint, or undefined without one.
  */
 export function reviewHint(summary: ChangeRequestSummary, filter: ForgeViewerFilter): ReviewHint | undefined {
+  if (summary.state !== 'open') return undefined
   const { viewerReview, viewerRequest } = summary
   if (viewerReview?.verdict === 'changes-requested' && viewerRequest !== null) {
     return { key: 'reviewPage.hint.rerequested', params: {}, tone: 'error' }
@@ -223,13 +264,33 @@ export function reviewHint(summary: ChangeRequestSummary, filter: ForgeViewerFil
 }
 
 /**
- * The tone of a listed change request, which is open, as its glyph draws it.
+ * The time a listed change request shows: the one its lists are ordered by.
+ * @param summary - the listed change request.
+ * @param order - the order of the lists.
+ * @returns the ISO 8601 creation time in the two creation orders, else the update time.
+ */
+export function summaryTime(summary: ChangeRequestSummary, order: ForgeViewerOrder): string {
+  return order === 'updated' ? summary.updatedAt : summary.createdAt
+}
+
+/**
+ * The tone of a listed change request as its glyph draws it.
  * @param summary - the item.
  * @returns the tone.
  */
 export function summaryTone(summary: ChangeRequestSummary): ChangeRequestTone {
-  return toneOf({ state: 'open', draft: summary.draft, checksRollup: summary.checksRollup, reviewDecision: summary.reviewDecision,
+  return toneOf({ state: summary.state, draft: summary.draft, checksRollup: summary.checksRollup, reviewDecision: summary.reviewDecision,
     mergeability: 'unknown' })
+}
+
+/**
+ * The checks outcome the glyph of a listed change request marks.
+ * @param summary - the item.
+ * @returns the outcome of an open item whose head commit has checks, else undefined.
+ */
+export function summaryChecks(summary: ChangeRequestSummary): Exclude<ChangeRequestSummary['checksRollup'], 'none'> | undefined {
+  if (summary.state !== 'open' || summary.checksRollup === 'none') return undefined
+  return summary.checksRollup
 }
 
 /**

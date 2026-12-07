@@ -8,9 +8,9 @@
  */
 
 import type {
-  ForgeFailure, ForgeViewerFilter, ForgeViewerList, ForgeViewerQuery, ForgeViewerSource,
+  ChangeRequestState, ForgeFailure, ForgeViewerFilter, ForgeViewerList, ForgeViewerQuery, ForgeViewerSource,
 } from '@deepseek-ai/dsh-experimental-forge/types'
-import type { ForgeReviewCountFrame, ForgeReviewFrame, ForgeReviewHost, ForgeReviewList, ForgeReviewRepository } from './types.ts'
+import type { ForgeReviewCountFrame, ForgeReviewFrame, ForgeReviewHost, ForgeReviewList, ForgeReviewQuery } from './types.ts'
 
 /** The lists in the order the page shows them. */
 const FILTERS: readonly ForgeViewerFilter[] = ['review-requested', 'authored', 'involved']
@@ -41,8 +41,11 @@ export interface ViewerListTiming {
   readonly pageSize: number
 }
 
-/** One repository on one host to list in, or null for every repository of every host. */
-export type ViewerScope = ForgeReviewRepository | null
+/** The states in the order a list holds them. */
+const STATES: readonly ChangeRequestState[] = ['open', 'merged', 'closed']
+
+/** One list read without its viewer: a list of no state names none. */
+type ListRead = Omit<ForgeViewerList, 'viewer'> & { readonly viewer: string | null }
 
 /** A stream's latest undelivered frame; a newer frame replaces one the reader has not taken. */
 export class Reader<T> {
@@ -174,7 +177,7 @@ interface Target {
   readonly key: string
 }
 
-/** The readers of one repository scope, the poller they share, when each host is read next, and what was read. */
+/** The readers of one query, the poller they share, when each host is read next, and what was read. */
 class Scope {
   readonly readers = new Set<Reader<ForgeReviewFrame>>()
   readonly hosts = new Map<string, ForgeReviewHost>()
@@ -183,12 +186,12 @@ class Scope {
   readonly poller: Poller
 
   /**
-   * @param repository - the repository the scope lists in, or null for every repository of every host.
+   * @param query - what the scope lists, with its states each once and in list order.
    * @param round - reads the scope's due hosts once, every host when `forced`; resolves to the wait before the next round.
    * @param delay - milliseconds between two reads of a host after the given number of consecutive failed reads.
    */
   constructor(
-    readonly repository: ViewerScope,
+    readonly query: ForgeReviewQuery,
     round: (scope: Scope, signal: AbortSignal, forced: boolean) => Promise<number>,
     delay: (failures: number) => number,
   ) {
@@ -198,7 +201,7 @@ class Scope {
 
   /** The hosts the scope reads, in registration and configuration order: every host, or the one its repository is on. */
   targets(order: readonly ForgeViewerSource[]): Target[] {
-    const only = this.repository?.host.toLowerCase()
+    const only = this.query.repository?.host.toLowerCase()
     return order.flatMap(source => source.hosts.filter(host => only === undefined || host === only)
       .map(host => ({ source, host, key: hostKey(source.forge, host) })))
   }
@@ -225,20 +228,24 @@ export class ViewerLists {
   constructor(private readonly sources: ViewerListSources, private readonly timing: ViewerListTiming) {}
 
   /**
-   * Stream the lists of one repository scope: the lists read so far first, then a frame after each read settles.
-   * The stream ends when `signal` aborts or the hub is disposed; the last stream of a scope stops its reads.
-   * @param scope - one repository on its host, or null for every repository of every host.
+   * Stream the lists of one query: the lists read so far first, then a frame after each read settles. Streams of the
+   * same repository, states, order, and author share their reads. The stream ends when `signal` aborts or the hub is
+   * disposed; the last stream of a query stops its reads.
+   * @param query - the repository, states, order, and author to list.
    * @param signal - ends the stream.
    * @returns frames, each complete.
    */
-  async *lists(scope: ViewerScope, signal: AbortSignal): AsyncIterable<ForgeReviewFrame> {
+  async *lists(query: ForgeReviewQuery, signal: AbortSignal): AsyncIterable<ForgeReviewFrame> {
     signal.throwIfAborted()
     if (this.disposed) return
-    const key = scope === null ? '' : `${scope.host}\n${scope.owner}/${scope.name}`.toLowerCase()
+    const { repository } = query
+    const states = STATES.filter(name => query.states.includes(name))
+    const place = repository === null ? '' : `${repository.host}\n${repository.owner}/${repository.name}`.toLowerCase()
+    const key = JSON.stringify([place, states, query.order, query.author])
     let state = this.scopes.get(key)
     if (state === undefined) {
       state = new Scope(
-        scope, (created, round, forced) => this.readScope(created, round, forced),
+        { ...query, states }, (created, round, forced) => this.readScope(created, round, forced),
         failures => this.delay(this.timing.listIntervalMs, failures),
       )
       this.scopes.set(key, state)
@@ -327,7 +334,10 @@ export class ViewerLists {
   private async readScope(scope: Scope, signal: AbortSignal, forced: boolean): Promise<number> {
     const started = Date.now()
     const targets = scope.targets(this.sources.sources())
-    const repository = scope.repository === null ? null : { owner: scope.repository.owner, name: scope.repository.name }
+    const { states, order, author } = scope.query
+    const repository = scope.query.repository === null ? null : { owner: scope.query.repository.owner, name: scope.query.repository.name }
+    // The navigation counts the open requests of every author in every repository, which only such a list also totals.
+    const counted = repository === null && author === null && states.length === 1 && states[0] === 'open'
     scope.reading = true
     this.publish(scope)
     await Promise.all(targets.filter(target => forced || scope.schedule.due(target.key, started)).map(async ({ source, host, key }) => {
@@ -335,12 +345,12 @@ export class ViewerLists {
       let hostFailure: ForgeFailure | undefined
       for (const filter of FILTERS) {
         if (!source.filters.has(filter)) continue
-        const query: ForgeViewerQuery = { host, filter, repository, limit: Math.min(source.maxItems, this.timing.pageSize) }
-        const result = hostFailure ?? await this.read(() => this.sources.list(source.forge, query, signal), signal)
+        const page = { host, filter, repository, limit: Math.min(source.maxItems, this.timing.pageSize), order, author }
+        const result = hostFailure ?? await this.readStates(source.forge, page, states, signal)
         if (signal.aborted) return
         if ('code' in result && HOST_FAILURES.has(result.code)) hostFailure = result
         succeeded = this.settle(scope, source, host, filter, result) && succeeded
-        if (repository === null && !('code' in result) && filter === 'review-requested') {
+        if (counted && !('code' in result) && filter === 'review-requested') {
           this.counts.set(key, result.total)
           this.publishCount()
         }
@@ -398,20 +408,37 @@ export class ViewerLists {
     }
   }
 
+  /**
+   * Read one list in each of `states` at the same time and join what they hold: the change requests state after state
+   * and the sum of their sizes. The first state in that order that fails fails the list.
+   */
+  private async readStates(
+    forge: string, page: Omit<ForgeViewerQuery, 'state'>, states: readonly ChangeRequestState[], signal: AbortSignal,
+  ): Promise<ListRead | ForgeFailure> {
+    const reads = await Promise.all(states.map(async state =>
+      await this.read(() => this.sources.list(forge, { ...page, state }, signal), signal)))
+    let joined: ListRead = { viewer: null, items: [], total: 0 }
+    for (const read of reads) {
+      if ('code' in read) return read
+      joined = { viewer: read.viewer, items: [...joined.items, ...read.items], total: joined.total + read.total }
+    }
+    return joined
+  }
+
   /** Record one list read; resolves to whether it succeeded. */
   private settle(
-    scope: Scope, source: ForgeViewerSource, host: string, filter: ForgeViewerFilter, result: ForgeViewerList | ForgeFailure,
+    scope: Scope, source: ForgeViewerSource, host: string, filter: ForgeViewerFilter, result: ListRead | ForgeFailure,
   ): boolean {
     const key = hostKey(source.forge, host)
     const current = scope.hosts.get(key) ?? emptyHost(source, host)
     const previous = current.lists[filter] ?? EMPTY_LIST
-    const list: ForgeReviewList = 'code' in result
-      ? { ...previous, failure: result }
-      : { items: result.items, total: result.total, fetchedAt: Date.now(), failure: null }
-    scope.hosts.set(key, {
-      ...current, viewer: 'code' in result ? current.viewer : result.viewer, lists: { ...current.lists, [filter]: list },
-    })
-    return !('code' in result)
+    if ('code' in result) {
+      scope.hosts.set(key, { ...current, lists: { ...current.lists, [filter]: { ...previous, failure: result } } })
+      return false
+    }
+    const list: ForgeReviewList = { items: result.items, total: result.total, fetchedAt: Date.now(), failure: null }
+    scope.hosts.set(key, { ...current, viewer: result.viewer ?? current.viewer, lists: { ...current.lists, [filter]: list } })
+    return true
   }
 
   private publish(scope: Scope): void {
@@ -436,7 +463,7 @@ export class ViewerLists {
 const EMPTY_LIST: ForgeReviewList = { items: null, total: 0, fetchedAt: null, failure: null }
 
 /** Failures that the other lists of the host would meet in the same round, so the round reads them no further. */
-const HOST_FAILURES: ReadonlySet<ForgeFailure['code']> = new Set(['unauthenticated', 'rate-limited', 'unavailable'])
+const HOST_FAILURES: ReadonlySet<ForgeFailure['code']> = new Set(['unauthenticated', 'rate-limited', 'tool-missing', 'unavailable'])
 
 /** The identity of one host of one provider. */
 function hostKey(forge: string, host: string): string {

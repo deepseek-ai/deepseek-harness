@@ -31,6 +31,7 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
     testColdEarlyMessages: number
     testColdLateMessages: number
     testObservedEvents: number
+    testStoppedUnit: number
   }
 }
 
@@ -222,6 +223,31 @@ describe('SessionObservationReader live path', () => {
     await ctx.fiber.dispose()
   })
 
+  it('classifies a live unit stopped by a failed transition as a corrupt-session error', async () => {
+    const ctx = await readerContext()
+    vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const failure = new Error('transition failed')
+    await ctx.sessionProjections.register({
+      key: 'testStoppedUnit', stateVersion: 1, stateSchema: z.number(), init: () => 0,
+      apply: (state: number, event: SessionEvent) => { if (event.type === 'turn/start') throw failure; return state },
+      wire: { viewSchema: z.number(), view: (state: number) => state },
+    })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('live-stopped-unit') })
+    const reader = new SessionObservationReader(ctx)
+    {
+      using observed = await reader.read(session.id)
+      expect(observed.projections?.error).toBeUndefined()
+    }
+    session.append('turn/start', { turn: 1 })
+    // The stopped unit's thrown value is the cause: the read fails as the fold would have.
+    await expect(reader.read(session.id)).rejects.toMatchObject({
+      code: 'SESSION_QUERY_CORRUPT_SESSION',
+      message: `failed to project session "${session.id}": transition failed`,
+      cause: failure,
+    })
+    await ctx.fiber.dispose()
+  })
+
   it('materializes live events only on first read and shares them across leases', async () => {
     const ctx = await readerContext()
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('live-lazy-events') })
@@ -289,7 +315,7 @@ describe('SessionObservationReader cold path', () => {
     expect(Object.isFrozen(restoredSource?.[0]?.data)).toBe(false)
     expect(observed.cursor).toBe(2)
     // No client-visible projection is registered, so the cut at the in-memory closer carries no values.
-    expect(observed.projections).toEqual({ asOfSeq: 2, values: {} })
+    expect(observed.projections).toEqual({ asOfSeq: 2, values: {}, meta: {} })
     // Balancing is in-memory only: nothing was written back to the store.
     expect(store.get(meta.id)?.events).toHaveLength(2)
     await ctx.fiber.dispose()
@@ -835,7 +861,11 @@ describe('SessionObservationReader cold projections', () => {
     {
       using first = await reader.read(meta.id)
       expect(first.source).toBe('prepared')
-      expect(first.projections).toEqual({ asOfSeq: 1, values: { testColdEarlyMessages: 40 } })
+      expect(first.projections).toEqual({
+        asOfSeq: 1,
+        values: { testColdEarlyMessages: 40 },
+        meta: { testColdEarlyMessages: { seq: 1, stateVersion: 1, registered: true, error: false } },
+      })
     }
 
     const lateApply = vi.fn(countMessages())
@@ -845,7 +875,14 @@ describe('SessionObservationReader cold projections', () => {
     // The stored log is not read again: the cached cold entry serves the second observation.
     expect(counters.read).toBe(1)
     expect(hydratePrepared).toHaveBeenCalledTimes(2)
-    expect(second.projections).toEqual({ asOfSeq: 1, values: { testColdEarlyMessages: 40, testColdLateMessages: 2 } })
+    expect(second.projections).toEqual({
+      asOfSeq: 1,
+      values: { testColdEarlyMessages: 40, testColdLateMessages: 2 },
+      meta: {
+        testColdEarlyMessages: { seq: 1, stateVersion: 1, registered: true, error: false },
+        testColdLateMessages: { seq: 1, stateVersion: 1, registered: true, error: false },
+      },
+    })
     expect(lateApply.mock.calls.map(([state, event]) => [state, event.seq])).toEqual([[0, 0], [1, 1]])
     expect(ctx.sessionProjections.snapshotData(second.data, ['testColdLateMessages']).values).toEqual({ testColdLateMessages: 2 })
     const lateDefinition: SessionStateDefinition<'testColdLateMessages', number> = {
@@ -870,6 +907,26 @@ describe('SessionObservationReader cold projections', () => {
     await expect(new SessionObservationReader(ctx).read(meta.id)).rejects.toMatchObject({
       code: 'SESSION_QUERY_CORRUPT_SESSION',
       message: expect.stringContaining('failed to project') as string,
+    })
+    await ctx.fiber.dispose()
+  })
+
+  it('classifies a prepared unit stopped by a failed transition as a corrupt-session error', async () => {
+    const ctx = await readerContext()
+    const meta = header('cold-stopped-unit')
+    const store = new Map([[meta.id, { header: meta, events: [messageEvent(0, 'stopped')], revision: 'r1' }]])
+    ctx.provide('sessionPersistence', stubPersistence(store, { stat: 0, open: 0, read: 0 }))
+    const failure = new Error('transition failed')
+    await ctx.sessionProjections.register({
+      key: 'testStoppedUnit', stateVersion: 1, stateSchema: z.number(), init: () => 0,
+      apply: (state: number, event: SessionEvent) => { if (event.type === 'user/message') throw failure; return state },
+      wire: { viewSchema: z.number(), view: (state: number) => state },
+    })
+
+    await expect(new SessionObservationReader(ctx).read(meta.id)).rejects.toMatchObject({
+      code: 'SESSION_QUERY_CORRUPT_SESSION',
+      message: `failed to project session "${meta.id}": transition failed`,
+      cause: failure,
     })
     await ctx.fiber.dispose()
   })

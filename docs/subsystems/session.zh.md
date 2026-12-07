@@ -893,8 +893,7 @@ interface ReadonlySessionData {
    * Service-backed data creates the child through the `create` of the
    * `sessionData` service bound at its construction, with this Session as the
    * parent source, so storage receives the complete child log at creation; the
-   * child binds the service that `create` resolves from its context before
-   * storing, which is the same service unless it was replaced meanwhile. The shared parent prefix ends at `at + 1`,
+   * child binds that same service. The shared parent prefix ends at `at + 1`,
    * or at {@link ReadonlySessionData.persistedEventCount} when that is smaller.
    * The child inherits the source header's `cwd` unless `options.meta.cwd`
    * overrides it; other header fields come only from `options.meta`.
@@ -903,7 +902,7 @@ interface ReadonlySessionData {
    * @returns writable child data owned by the caller until handed to `agents.createFromData`.
    * @throws {@link SessionForkError} with code `INVALID_BOUNDARY` when `at` is not an event of this data.
    * @throws `HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} from array data, which does not implement
-   *   fork, and when the bound service's context resolves no `sessionData` service for the child; nothing is stored then.
+   *   fork, and when the bound service has expired; nothing is stored then.
    */
   fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData>
 }
@@ -984,7 +983,7 @@ interface SessionStateDefinition<K extends string, S> {
 }
 ```
 
-`fork(childId, { at, meta })` 通过创建该数据的 `sessionData` 服务创建可写子数据，以本数据为父来源，以事件 `[0..at]` 为继承前缀。对只读数据，当 `persistedEventCount` 小于 `at + 1` 时，共享的父前缀止于 `persistedEventCount`，因此内存中的结束事件不会被共享。`at` 不是该数据的事件时，fork 以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝；核心数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝它未实现的 fork，服务支撑的数据在绑定服务的上下文为子会话解析不到 `sessionData` 服务时以同一错误码拒绝，且不写入存储。`ctx.agents.createFromData(data, { mode })` 在子数据上构建 agent。
+`fork(childId, { at, meta })` 通过创建该数据的 `sessionData` 服务创建可写子数据，以本数据为父来源，以事件 `[0..at]` 为继承前缀。对只读数据，当 `persistedEventCount` 小于 `at + 1` 时，共享的父前缀止于 `persistedEventCount`，因此内存中的结束事件不会被共享。`at` 不是该数据的事件时，fork 以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝；核心数组数据以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝它未实现的 fork，服务支撑的数据在绑定的服务已随其插件过期时以同一错误码拒绝，且不写入存储。`ctx.agents.createFromData(data, { mode })` 在子数据上构建 agent。
 
 <a id="why-a-turn-ended-turnendreasonmap"></a>
 
@@ -1277,7 +1276,7 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
  * Subscribe to Session projection changes.
  * @param request - target Session.
  * @param signal - subscription cancellation.
- * @returns readiness followed by one projection change frame per committed event.
+ * @returns readiness followed by one projection change frame per driven event.
  */
 @Remote({ mode: 'stream' }) observeProjections(request: SessionProjectionsRequest, signal: AbortSignal): AsyncIterable<SessionProjectionFrame>
 
@@ -1338,7 +1337,7 @@ Source: [`packages/api/session-controller/src/index.ts`](../../packages/api/sess
 
 ### `ctx.sessionData` — `SessionDataService` (abstract seam)
 
-Service (`ctx.sessionData`) that creates and opens SessionData. The data it returns binds the `sessionData` service the calling context resolves when the call starts, normally this service: `create` and a provider's `open` resolve it through resolveService before any storage access and refuse when there is none, so the data is constructed with a service in hand and storage is never written for data that could not be constructed.
+Service (`ctx.sessionData`) that creates and opens SessionData. Data binds the service instance that created it for its whole lifetime. Once this instance expires, because its plugin unloads or restarts, it creates and opens nothing more: `create` and a provider's `open` refuse with SESSION_DATA_SERVICE_UNAVAILABLE before any storage access, so a fork of data bound to an expired instance is refused and nothing is stored, as if the Session's persistence had failed. A replacement service never adopts existing data.
 
 ```ts cordis-catalog
 /**
@@ -1346,8 +1345,8 @@ Service (`ctx.sessionData`) that creates and opens SessionData. The data it retu
  * @param header - complete new header supplied by the caller.
  * @param options - seed, inherited cut, fork parent, and cancellation.
  * @returns writable data owned by the caller, not yet used to construct a Session.
- * @throws `HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} when the calling context resolves
- *   no `sessionData` service, before any storage access; when validation or storage creation fails, nothing is left open.
+ * @throws `HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} once this service instance expired,
+ *   before any storage access; when validation or storage creation fails, nothing is left open.
  */
 create(header: SessionHeader, options?: SessionDataCreateOptions): Promise<SessionData>
 
@@ -1367,8 +1366,8 @@ create(id: SessionId, meta?: SessionHeaderMeta, options?: SessionDataCreateOptio
  * @param id - stored Session identity.
  * @param options - access mode and cancellation.
  * @returns writable data owned by the caller.
- * @throws `HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} when the calling context resolves no
- *   `sessionData` service, before any storage access; `SessionPersistenceNotFoundError` from
+ * @throws `HarnessError` with code {@link SESSION_DATA_SERVICE_UNAVAILABLE} once this service instance expired,
+ *   before any storage access; `SessionPersistenceNotFoundError` from
  *   `@deepseek-ai/dsh-session-persistence` when no stored Session has `id` or no persistence backend is mounted;
  *   other storage and validation errors unchanged.
  */

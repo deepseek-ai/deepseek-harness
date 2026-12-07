@@ -141,7 +141,11 @@ describe('tokenUsage session projection', () => {
       cacheReadTokens: 7,
       cacheWriteTokens: 2,
     })
-    expect(changes).toHaveLength(1)
+    // The first driven event publishes the unit's initial view once; the chunk/final pair counts once.
+    expect(changes).toEqual([
+      { uncachedInputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      { uncachedInputTokens: 10, outputTokens: 4, cacheReadTokens: 7, cacheWriteTokens: 2 },
+    ])
   })
 
   it('replaces an earlier same-step chunk sample with the final usage', async () => {
@@ -319,7 +323,10 @@ describe('tokenUsage session projection', () => {
 })
 
 const pressure = (ctx: Context, session: Session): ContextPressureProjection => {
-  const value = ctx.sessionProjections.snapshot(session).values.contextPressure
+  const snapshot = ctx.sessionProjections.snapshot(session)
+  // A unit stopped by a failed transition fails this read as its own fold did.
+  if ('error' in snapshot) throw snapshot.error
+  const value = snapshot.values.contextPressure
   if (value === undefined) throw new Error('contextPressure projection is not registered')
   return value
 }

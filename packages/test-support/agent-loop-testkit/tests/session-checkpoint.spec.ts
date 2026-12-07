@@ -90,7 +90,11 @@ describe('restoreCheckpoint', () => {
     const restored = restoreCheckpoint(ctx, rows, logOf(session))
     expect(folded).toEqual([2, 3])
     expect(restored.checkpoint).toEqual(full)
-    expect(restored.snapshot).toEqual({ asOfSeq: SessionSeq(3), values: { 'testkit/turns': 2 } })
+    expect(restored.snapshot).toEqual({
+      asOfSeq: SessionSeq(3),
+      values: { 'testkit/turns': 2 },
+      meta: { 'testkit/turns': { seq: SessionSeq(3), stateVersion: 1, registered: true, error: false } },
+    })
   })
 
   it('refolds a unit from init over the whole log when its row is unusable', async () => {
@@ -108,6 +112,9 @@ describe('restoreCheckpoint', () => {
     expect(folded).toEqual([0, 1])
     folded.length = 0
     expect(restoreCheckpoint(ctx, { 'testkit/turns': { ver: 1, seq: SessionSeq(5), val: 7 } }, log).checkpoint).toEqual(full)
+    expect(folded).toEqual([0, 1])
+    folded.length = 0
+    expect(restoreCheckpoint(ctx, { 'testkit/turns': { ver: 1, seq: SessionSeq(1), val: 'seven' } }, log).checkpoint).toEqual(full)
     expect(folded).toEqual([0, 1])
   })
 

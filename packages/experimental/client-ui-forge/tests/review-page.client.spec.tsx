@@ -31,12 +31,14 @@ import type { StreamSnapshot } from '../src/client/source.ts'
 import { ViewedFiles } from '../src/client/viewed-files.ts'
 import css from '../src/client/review-page/ReviewPage.module.css'
 import type {
-  ForgeChangeRequestDiff, ForgeDiffFile, ForgeExtensionState, ForgeReviewChangeRequest, ForgeReviewFrame,
+  ForgeChangeRequestDiff, ForgeDiffFile, ForgeExtensionState, ForgeReviewChangeRequest, ForgeReviewFrame, ForgeReviewQuery,
 } from '../src/types.ts'
 import { entry, ready, ref, snapshot } from './client-fixtures.client.ts'
 import { description, failedList, fed, frame, host, list, prUrl, reviewed, summary, type Fed } from './review-fixtures.client.ts'
-import type { ReviewRepository } from '../src/client/review-page/review-lists.ts'
 import { reviewThread } from './thread-fixtures.client.ts'
+
+/** The lists as the page first reads them: the open change requests of every author in every repository. */
+const EVERY: ForgeReviewQuery = { repository: null, states: ['open'], order: 'updated', author: null }
 
 const t = makeTranslate(en)
 const S1 = brandString<SessionId>('s1')
@@ -152,7 +154,7 @@ function renderPage(threads: readonly ForgeReviewThread[] = []) {
   const props: ReviewPageProps = {
     useLocale: bindSnapshotSelector(createSnapshotStore('en')),
     usePluginNavigation: bindSnapshotSelector(pluginNavigation),
-    openLists: vi.fn((repository: ReviewRepository | null, signal: AbortSignal) => {
+    openLists: vi.fn(({ repository }: ForgeReviewQuery, signal: AbortSignal) => {
       const stream = fed<ForgeReviewFrame>(repository === null ? '' : `${repository.host} ${repository.owner}/${repository.name}`, signal)
       lists.push(stream)
       return stream
@@ -238,7 +240,7 @@ async function quoteComment(section: HTMLElement, body: string): Promise<void> {
 describe('ReviewPage lists', () => {
   it('lists the change requests of every repository beside a placeholder until one is chosen', async () => {
     const b = renderPage()
-    expect(b.props.openLists).toHaveBeenCalledWith(null, b.list().signal)
+    expect(b.props.openLists).toHaveBeenCalledWith(EVERY, b.list().signal)
     expect(b.props.openChangeRequest).not.toHaveBeenCalled()
     expect(b.view.getByText('Select a change request')).toBeTruthy()
     b.list().push(frame(host({ authored: list([summary(7)]) })))
@@ -255,7 +257,7 @@ describe('ReviewPage lists', () => {
     fireEvent.click(within(document.body).getByRole('menuitem', { name: 'octo/demo' }))
     expect(b.store.getSnapshot().scope).toEqual({ host: 'github.com', owner: 'octo', name: 'demo' })
     expect(b.lists[0]?.disposed).toHaveBeenCalledOnce()
-    expect(b.props.openLists).toHaveBeenLastCalledWith({ host: 'github.com', owner: 'octo', name: 'demo' }, b.list().signal)
+    expect(b.props.openLists).toHaveBeenLastCalledWith({ ...EVERY, repository: { host: 'github.com', owner: 'octo', name: 'demo' } }, b.list().signal)
     fireEvent.click(b.view.getByRole('button', { name: 'Filter' }))
     fireEvent.click(within(document.body).getByRole('menuitem', { name: 'Only requests made of me' }))
     expect(b.store.getSnapshot().directOnly).toBe(true)
@@ -272,6 +274,36 @@ describe('ReviewPage lists', () => {
     await settle()
     fireEvent.click(b.view.getByRole('button', { name: /Review requested/ }))
     expect(b.store.getSnapshot().folded).toEqual({ 'review-requested': true })
+  })
+
+  it('reads the lists again for the chosen states, order, and author, and remembers the authors of every author\'s lists', async () => {
+    const b = renderPage()
+    b.list().push(frame(host({ 'review-requested': list([summary(7)]) })))
+    await settle()
+    expect(b.store.getSnapshot().authors).toEqual(['octo'])
+    fireEvent.click(b.view.getByRole('button', { name: 'Filter' }))
+    // A state is shown at a click that keeps the menu open.
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: 'Merged' }))
+    expect(b.store.getSnapshot().states).toEqual(['open', 'merged'])
+    expect(b.props.openLists).toHaveBeenLastCalledWith({ ...EVERY, states: ['open', 'merged'] }, b.list().signal)
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: /^Sort by/ }))
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: 'Oldest' }))
+    expect(b.props.openLists).toHaveBeenLastCalledWith({ ...EVERY, states: ['open', 'merged'], order: 'oldest' }, b.list().signal)
+    b.list().push(frame(host({ 'review-requested': list([summary(7), summary(8, { author: { login: 'amy', avatarUrl: null, bot: false } })]) })))
+    await settle()
+    expect(b.store.getSnapshot().authors).toEqual(['amy', 'octo'])
+    fireEvent.click(b.view.getByRole('button', { name: 'Filter' }))
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: /^Author/ }))
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: 'amy' }))
+    expect(b.props.openLists).toHaveBeenLastCalledWith({ repository: null, states: ['open', 'merged'], order: 'oldest', author: 'amy' }, b.list().signal)
+    // Lists read for one author name only that author, so they leave the remembered authors as they are.
+    b.list().push(frame(host({ 'review-requested': list([summary(8, { author: { login: 'amy', avatarUrl: null, bot: false } })]) })))
+    await settle()
+    expect(b.store.getSnapshot().authors).toEqual(['amy', 'octo'])
+    fireEvent.click(b.view.getByRole('button', { name: 'Filter' }))
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: /^Author/ }))
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: 'All authors' }))
+    expect(b.store.getSnapshot().author).toBeNull()
   })
 
   it('keeps offering every repository after one is chosen, and refreshes the offer from the next complete read of all', async () => {

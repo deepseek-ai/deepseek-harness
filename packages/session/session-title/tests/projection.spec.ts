@@ -63,6 +63,8 @@ describe('title projection unit', () => {
     const secondSeq = appendTitle(session, 'Second title')
     session.append('turn/start', { turn: 1 })
     expect(changes.filter(change => change.key === 'title')).toEqual([
+      // The first driven event (the appended user/message) publishes the initial null view once.
+      { key: 'title', value: null, seq: SessionSeq(firstSeq - 1) },
       { key: 'title', value: 'First title', seq: firstSeq },
       { key: 'title', value: 'Second title', seq: secondSeq },
     ])
@@ -123,21 +125,22 @@ describe('title projection unit', () => {
       { first: { seq: 1, text: 'first' }, count: 0, lastSeq: 1 },
       { first: { seq: 2, text: 'first' }, count: 1, lastSeq: 1 },
     ]
+    // A rejected row is discarded: the key refolds from `init` as if the row were absent.
+    const fromInit = restoreCheckpoint(ctx, {}, logOf(session))
     for (const state of invalidStates) {
       const malformed = {
         ...checkpoint,
         titleInput: { ...row!, val: state },
       }
-      expect(() => restoreCheckpoint(ctx, malformed, logOf(session)))
-        .toThrow(/title input state must pair its count with first and last message seqs/)
+      const restored = restoreCheckpoint(ctx, malformed, logOf(session))
+      expect(restored.checkpoint.titleInput).toEqual(fromInit.checkpoint.titleInput)
+      expect(restored.snapshot.error).toBeUndefined()
     }
 
-    expect(() => restoreCheckpoint(ctx, {
+    const consistent = { first: { seq: 1, text: 'first' }, count: 1, lastSeq: 1 }
+    expect(restoreCheckpoint(ctx, {
       ...checkpoint,
-      titleInput: {
-        ...row!,
-        val: { first: { seq: 1, text: 'first' }, count: 1, lastSeq: 1 },
-      },
-    }, logOf(session))).not.toThrow()
+      titleInput: { ...row!, val: consistent },
+    }, logOf(session)).checkpoint.titleInput?.val).toEqual(consistent)
   })
 })

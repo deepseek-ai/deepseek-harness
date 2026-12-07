@@ -238,7 +238,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   }, [create, ready, refused.attempt, unmet])
 
   return (
-    <div ref={card} className={styles['editor']}>
+    <div ref={card} className={styles['editor']} data-footer-note={failure !== undefined || undefined}>
       {/* The two names of the route sit side by side, as do the protocol and
           the endpoint whose example it decides; a narrow card stacks each pair. */}
       <div className={styles['fieldPair']}>

@@ -31,6 +31,7 @@ import type {
   ProjectionCheckpoint,
   ProjectionKeySelection,
   ProjectionSnapshot,
+  ProjectionStateMeta,
 } from '@deepseek-ai/dsh-session-projection'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { projectionCacheDomainSpec } from './spec.ts'
@@ -202,29 +203,36 @@ export class SessionProjectionCache extends Service {
    * watermark: the seq every served value has folded through at least. The
    * number is the record's own; whether a consumer may compare it with a
    * live Session's seqs is decided by the face that serves the block, not
-   * here.
+   * here. Each served row's `meta` carries the row's own seq and version
+   * with `error: false`: a row holds no stop, so a unit whose transition
+   * threw is served as the accepted prefix its row stores. A reader that
+   * needs the stop signal uses a face that folds the log.
    */
   private viewRecord(
     record: CheckpointRecord,
     keys?: ProjectionKeySelection,
   ): ProjectionSnapshot | undefined {
     const values = this.ctx.sessionProjections.viewCheckpoint(record.rows, keys)
+    const meta: Record<string, ProjectionStateMeta> = {}
     let asOfSeq: ProjectionSnapshot['asOfSeq'] | undefined
     for (const [key, row] of Object.entries(record.rows)) {
       if (!Object.hasOwn(values, key)) continue
+      meta[key] = { seq: row.seq, stateVersion: row.ver, registered: true, error: false }
       if (asOfSeq === undefined || row.seq < asOfSeq) asOfSeq = row.seq
     }
-    return asOfSeq === undefined ? undefined : { asOfSeq, values }
+    return asOfSeq === undefined ? undefined : { asOfSeq, values, meta }
   }
 
   /**
    * Hydrate projection cells for an already-prepared Session or opened session
    * data without another persistence read. The cache seeds matching rows; the supplied exact log
-   * advances every unit to the observation cut. No checkpoint is written
-   * because the logical observation may contain recovery events not yet durable.
+   * advances every unit to the observation cut. A row the registry cannot
+   * decode or fold through the log only sends its own key back to `init`; the
+   * other rows still seed. No checkpoint is written because the logical
+   * observation may contain recovery events not yet durable.
    * @param session - exact unpublished Session or read-only session data retained by the observation.
    * @param events - exact logical event prefix represented by the observation.
-   * @returns all projection values at the event cut.
+   * @returns all projection values at the event cut, with `meta`/`error` as the registry's `hydrate` reports them.
    */
   hydratePrepared(
     session: Session | ReadonlySessionData,
@@ -234,21 +242,7 @@ export class SessionProjectionCache extends Service {
       session.header.id,
       identityOf(session.header, session.inheritedEventCount),
     )
-    if (record === undefined) {
-      return this.ctx.sessionProjections.hydrate(session, {}, events, SessionLogOffset(0))
-    }
-    try {
-      return this.ctx.sessionProjections.hydrate(
-        session,
-        record.rows,
-        events,
-        SessionLogOffset(0),
-      )
-    } catch {
-      // Cached rows are disposable derived data. Retry from the exact log so a
-      // stale schema cannot make a valid Session unreadable.
-      return this.ctx.sessionProjections.hydrate(session, {}, events, SessionLogOffset(0))
-    }
+    return this.ctx.sessionProjections.hydrate(session, record?.rows ?? {}, events, SessionLogOffset(0))
   }
 
   /**

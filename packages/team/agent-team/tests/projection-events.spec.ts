@@ -370,7 +370,8 @@ describe('Agent Teams projection events', () => {
       ...checkpoint.agentTeam.val, tasks: [task({ ownerName: 'reviewer' })],
     } } }
     expect(ctx.sessionProjections.viewCheckpoint(invalid)).not.toHaveProperty('agentTeam')
-    expect(() => restoreCheckpoint(ctx, invalid, restoreLog(records))).toThrow(/ownerName requires ownerId/)
+    // A rejected row is discarded: the key refolds from init over the whole log, matching the full replay.
+    expect(restoreCheckpoint(ctx, invalid, restoreLog(records))).toEqual(full)
   })
 
   it('records unsupported event versions without applying them', () => {

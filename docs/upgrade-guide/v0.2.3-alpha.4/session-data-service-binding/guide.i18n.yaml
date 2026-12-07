@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/session-data-service-binding/guide.md
 /:
-  en: 6597aaf728b0fc42
-  zh: 0078fe78223ef6cc
+  en: 1182f0990eade422
+  zh: eb345028337958e1
 /array-session-data-is-constructed-with-the-sessiondata-service-it-binds:
   en: b7e48432572be2fa
   zh: 87dd9b762773e118
 /array-session-data-is-constructed-with-the-sessiondata-service-it-binds/change:
-  en: b986d2e96a85bf8e
-  zh: 8db738d8590d00eb
+  en: d2705f49b58fc0a9
+  zh: ad9dcf403620f606
 /array-session-data-is-constructed-with-the-sessiondata-service-it-binds/migration:
-  en: 78e1724b36a17316
-  zh: 01e4a93d16c71ff0
+  en: a52fc3a3e1b830b9
+  zh: da8feb3628025e1a
