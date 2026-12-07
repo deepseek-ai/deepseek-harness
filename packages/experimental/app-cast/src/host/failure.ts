@@ -1,6 +1,6 @@
 /** Capture failures carry a code the Client localizes; native text stays a diagnostic. */
 import { HelperError } from './protocol.ts'
-import type { AppCastFailureCode } from './types.ts'
+import type { AppCastFailureCode } from '../types.ts'
 
 /** A capture failure with a stable classification. */
 export class AppCastError extends Error {

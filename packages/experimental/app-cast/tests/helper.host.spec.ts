@@ -3,7 +3,7 @@ import { once } from 'node:events'
 import { PassThrough, Writable } from 'node:stream'
 import type { SubprocessHandle, SubprocessOutcome } from '@deepseek-ai/dsh-subprocess'
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-import { Helper } from '../src/helper.ts'
+import { Helper } from '../src/host/helper.ts'
 
 type HelperEvent = Parameters<ConstructorParameters<typeof Helper>[2]>[0]
 type HelperFixture = ReturnType<typeof spawnHelper>

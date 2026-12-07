@@ -9,11 +9,7 @@
     "src/index.ts",
     "src/config.ts",
     "src/types.ts",
-    "src/protocol.ts",
-    "src/helper.ts",
-    "src/companion.ts",
-    "src/desktop-capture.ts",
-    "src/failure.ts"
+    "src/host"
   ],
   "references": [
     {

@@ -1,7 +1,6 @@
 /** Desktop capture helper and its GPU receive channels. */
 import { existsSync } from 'node:fs'
-import { dirname } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { dirname, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-cua'
 import type {} from '@deepseek-ai/dsh-frame-forwarding'
@@ -10,8 +9,8 @@ import { startCompanion } from './companion.ts'
 import { AppCastError, failureOf } from './failure.ts'
 import { Helper, type HelperProcess } from './helper.ts'
 import { HelperError, startResultSchema } from './protocol.ts'
-import type { Config } from './config.ts'
-import type { AppCastId, AppCastMedia, AppCastWindow } from './types.ts'
+import type { Config } from '../config.ts'
+import type { AppCastId, AppCastMedia, AppCastWindow } from '../types.ts'
 
 interface Display {
   ready(media: AppCastMedia, window: AppCastWindow): void
@@ -32,8 +31,12 @@ export class DesktopCapture {
   private users = 0
   private readonly producers = new Map<AppCastId, Producer>()
 
-  /** @param ctx Host owning the helper. @param config Capture limits and timeouts. */
-  constructor(private readonly ctx: Context, private readonly config: Config) {}
+  /**
+   * @param ctx Host owning the helper.
+   * @param config Capture limits and timeouts.
+   * @param packageRoot Package directory that holds `native/bin`.
+   */
+  constructor(private readonly ctx: Context, private readonly config: Config, private readonly packageRoot: string) {}
 
   /** Require the GPU transport before a viewer observes window accesses.
    * @returns Completion after checking Desktop support.
@@ -174,7 +177,7 @@ export class DesktopCapture {
     if (launcher) return startCompanion(launcher)
     const suffix = process.platform === 'win32' ? '.exe' : ''
     // A packaged Desktop loads this module from app.asar, while the helper it spawns is unpacked beside it.
-    const path = fileURLToPath(new URL(`../native/bin/${process.platform}-${process.arch}/dsh-app-cast-helper${suffix}`, import.meta.url))
+    const path = resolve(this.packageRoot, 'native/bin', `${process.platform}-${process.arch}`, 'dsh-app-cast-helper' + suffix)
       .replace(/([\\/])app\.asar(?=[\\/])/u, '$1app.asar.unpacked')
     if (!existsSync(path)) throw new AppCastError('capture-unavailable', 'The application capture helper has not been built.')
     return this.ctx.subprocess.spawn({ argv: [path], cwd: dirname(path),

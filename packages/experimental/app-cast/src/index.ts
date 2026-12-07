@@ -1,5 +1,6 @@
 /** Session-owned application capture; only control state and receive identities reach the Client. */
 import { randomUUID } from 'node:crypto'
+import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -8,8 +9,8 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-subprocess'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { Config } from './config.ts'
-import { DesktopCapture } from './desktop-capture.ts'
-import { type AppCastError, failureOf } from './failure.ts'
+import { DesktopCapture } from './host/desktop-capture.ts'
+import { type AppCastError, failureOf } from './host/failure.ts'
 import type { AppCastId, AppCastState, AppCastWindow } from './types.ts'
 
 export type * from './types.ts'
@@ -64,7 +65,7 @@ export default class AppCast extends TypertRemoteService {
   constructor(ctx: Context, readonly config: Config) {
     super(ctx, 'appCast')
     this.owner = ctx
-    this.output = new DesktopCapture(ctx, config)
+    this.output = new DesktopCapture(ctx, config, fileURLToPath(new URL('..', import.meta.url)))
     // oxlint-disable-next-line typescript/no-misused-promises -- CUA observes asynchronous listener failures without delaying input.
     ctx.on('cua/window-access', async (event) => {
       if (this.blocked) return
