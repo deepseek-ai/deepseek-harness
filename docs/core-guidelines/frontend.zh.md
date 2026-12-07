@@ -43,6 +43,7 @@ const tick = () => { x += 2; el.style.transform = `translateX(${x}px)`; requestA
 
 - 尺寸、位置、可见性：clamp()、容器查询单位与 container-type、写在被设置样式元素自身、带键的 :has()、sticky、scroll-snap 代替 JS 计算；选择器范围遵循[带键选择器规则](../defensive-patterns/client-components.zh.md#keyed-selectors)，变量就近声明。
 - 动画：逐帧读写布局，或逐帧写样式推进 CSS 动画、滚动与视图时间线能表达的动画时，用 transition、@keyframes、滚动与视图时间线代替 rAF；只动 transform 与 opacity 以便合成。
+- 动效时序：用 CSS 动画配置和可合成的关键帧表达延时、同相、循环和呼吸效果。不要用 Web Animations API 控制这类时序。例如，在设置 `startTime` 之前通过 `getAnimations()` 读取动画状态，可能强制同步重算样式。如果由合成器推进的 CSS 动画无法达到目标，只在界面允许时简化或省略该效果；否则说明限制，不实施这项变更。
 - 确需测量：集中到注入的测量 hook，一次读取、同帧批量提交；ResizeObserver、MutationObserver 仅用于外部变化源，并说明 CSS 为何做不到。
 
 ### 例外
@@ -59,3 +60,5 @@ JS 实时标定指在运行时读取布局结果或逐帧写样式，并据此�
 ### 检查方式
 
 审查：标记新改动中的实时标定写法：在 useLayoutEffect 中读取布局属性并 setState 或写样式；高频或不必要的 getBoundingClientRect、offsetHeight、scrollHeight 读取；用 ResizeObserver、MutationObserver 处理尺寸或可见性；用 requestAnimationFrame 逐帧读取或写入布局，或逐帧写样式推进 CSS 动画、滚动与视图时间线能表达的动画（CSS 没有对应机制时除外）；影响范围过大的选择器或 CSS 变量。要求作者说明哪些必须精确、哪些可以放宽、浏览器机制为何不行。
+
+拒绝通过 Web Animations API 控制动效时序的方案，即使只有该方案能满足时序要求。对于符合本条的 CSS 动效，在目标浏览器中验证时序，并用性能记录确认动画由合成器推进，不增加逐帧主线程开销。如果多个实例必须同相，在有负载时错开启动和重启，测量相位差并核对是否在容差内。
