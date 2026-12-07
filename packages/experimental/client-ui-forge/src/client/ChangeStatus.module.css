@@ -5,37 +5,33 @@
   flex: none;
 }
 
+/* The mark alone in an outlined square, as the review page's Status button is drawn. */
 .toggle {
   display: inline-flex;
   flex: none;
   align-items: center;
-  gap: 6px;
+  justify-content: center;
+  width: 28px;
   height: 28px;
-  padding: 0 8px;
-  border: 0;
+  padding: 0;
+  border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-sm);
   background: transparent;
-  color: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-label-secondary);
   font: inherit;
-  white-space: nowrap;
   cursor: pointer;
 }
 
-/* From the header's first fold level, a button with an outcome mark draws the mark alone. The label keeps its place in
-   the accessibility tree at no width, which also tells the button's tooltip that the text is cut off. */
-:is([data-header-fold='1'], [data-header-fold='2'], [data-header-fold='3']) .toggle:has(> [data-forge-check]) {
-  gap: 0;
+.toggle[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
 }
-
-:is([data-header-fold='1'], [data-header-fold='2'], [data-header-fold='3']) .toggle > [data-forge-check] + .label {
-  width: 0;
-  overflow: hidden;
-}
-
-.toggle[aria-expanded='true'] { background: var(--dsw-alias-interactive-bg-hover); }
 
 @media (hover: hover) {
-  .toggle:hover { background: var(--dsw-alias-interactive-bg-hover); }
+  .toggle:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .toggle:focus-visible {

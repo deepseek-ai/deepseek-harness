@@ -20,7 +20,8 @@ import {
 import type { PanelDetailsProps } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
-  AutoMergeRequest, ChangeRequestAutoMerge, ChangeRequestSnapshot, CheckState, ChecksRollup, ForgeFailure, MergeMethod, MergeRequest,
+  AutoMergeRequest, ChangeRequestAutoMerge, ChangeRequestSnapshot, ChangeRequestStateChange, CheckState, ChecksRollup, ForgeFailure,
+  MergeMethod, MergeRequest,
 } from '@deepseek-ai/dsh-experimental-forge/types'
 import type { ForgePanelChangeRequest } from '../types.ts'
 import {
@@ -32,7 +33,7 @@ import { ChangeRequestGlyph, CheckGlyph, ForgeGlyph } from './glyphs.tsx'
 import type { ForgePanelKey, NS } from './locales.ts'
 import type { ForgeChangeRequestCardActionsProps } from './slots.ts'
 import {
-  ciSummary, flagOf, mergeBlockers, numberOf, TONE_LABEL, toneOf, type ChangeRequestEntry, type ChangeRequestTone,
+  ciSummary, flagOf, mergeBlockers, numberOf, overallStatus, TONE_LABEL, toneOf, type ChangeRequestEntry, type ChangeRequestTone,
 } from './status.ts'
 import css from './Forge.module.css'
 
@@ -53,6 +54,8 @@ export interface ChangeRequestActions extends OverviewActions {
   readonly remove?: ((entry: ChangeRequestEntry) => void) | undefined
   /** Mark a draft ready for review; settles once the outcome is reported. */
   readonly markReady?: ((entry: ChangeRequestEntry) => Promise<void>) | undefined
+  /** Change the state of the change request; settles once the outcome is reported. */
+  readonly changeState?: ((entry: ChangeRequestEntry, change: ChangeRequestStateChange) => Promise<void>) | undefined
   /** Merge the change request as `request` describes; settles once the outcome is reported. */
   readonly merge?: ((entry: ChangeRequestEntry, request: MergeRequest) => Promise<void>) | undefined
   /** Turn the code host's automatic merge on or off as `request` describes; settles once the outcome is reported. */
@@ -191,17 +194,29 @@ function finished(snapshot: ChangeRequestSnapshot, now: number, t: Translate): s
 }
 
 /**
- * Render the checks outcome of a change request as one glyph: a spinner before the first read, the combined outcome of
- * an open change request that has checks, and nothing for a finished one, whose own glyph already says how it ended.
+ * Render the checks outcome of a change request as one glyph on its card's line, whose rows state the review and the
+ * merge state: a spinner before the first read, the combined outcome of an open change request that has checks, and
+ * nothing for a finished one, whose own glyph already says how it ended.
  * @param props.snapshot - the latest snapshot, or null before the first read.
  * @returns the glyph, or null.
  */
-export function ChecksMark({ snapshot }: { readonly snapshot: ChangeRequestSnapshot | null }): ReactNode {
+function ChecksMark({ snapshot }: { readonly snapshot: ChangeRequestSnapshot | null }): ReactNode {
   if (snapshot === null) return <StateDot state="ongoing" size={12} />
   if (snapshot.state !== 'open') return null
   const ci = ciSummary(snapshot)
   if (ci.kind === 'none') return null
   return <CheckGlyph state={ci.kind === 'cancelled' ? 'cancelled' : ROLLUP[snapshot.checksRollup]} size={12} />
+}
+
+/**
+ * Render the outcome of everything a change request's status shows as one 16px glyph, which is all that the button
+ * that opens that status draws: the worst of the merge state, the checks, and the review of an open change request,
+ * and the neutral dash for a finished one, whose state glyph already says how it ended.
+ * @param props.snapshot - the latest snapshot.
+ * @returns the glyph.
+ */
+export function StatusMark({ snapshot }: { readonly snapshot: ChangeRequestSnapshot }): ReactNode {
+  return <CheckGlyph state={snapshot.state === 'open' ? overallStatus(snapshot) : 'neutral'} size={16} />
 }
 
 /**
@@ -541,7 +556,24 @@ export function FinishedRow({ snapshot, now, t }: {
 }
 
 /**
- * The aggregate review outcome of an open change request in words, with its tone.
+ * The review outcome in words. A code host reports no decision where no rule requires a review; the reviewers asked
+ * there are awaited all the same, so the words name the first of them and count the others.
+ */
+function reviewWords(snapshot: ChangeRequestSnapshot, t: Translate): string {
+  if (snapshot.reviewDecision === 'none') {
+    const asked = snapshot.reviewers.filter(reviewer => reviewer.requested)
+    const [first] = asked
+    if (first !== undefined) {
+      return asked.length === 1 ? t('change.review.waiting', { login: first.login })
+        : t('change.review.waitingMore', { login: first.login, count: asked.length - 1 })
+    }
+  }
+  return t(REVIEW[snapshot.reviewDecision])
+}
+
+/**
+ * The aggregate review outcome of an open change request in words, with its tone. Without a decision, the outcome
+ * names a reviewer whose review is requested, and says that none is requested only when that is so.
  * @param snapshot - the snapshot.
  * @param t - forge panel copy.
  * @returns the outcome and its tone.
@@ -550,7 +582,7 @@ export function reviewOutcome(
   snapshot: ChangeRequestSnapshot, t: Translate,
 ): { readonly value: string; readonly tone: string | undefined } {
   return {
-    value: t(REVIEW[snapshot.reviewDecision]),
+    value: reviewWords(snapshot, t),
     tone: snapshot.reviewDecision === 'changes-requested' ? 'error' : snapshot.reviewDecision === 'approved' ? 'success' : undefined,
   }
 }

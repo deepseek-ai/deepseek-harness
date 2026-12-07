@@ -471,10 +471,15 @@ export function ReviewList(props: ReviewListProps): ReactNode {
   const failures = useMemo(() => reviewFailures(frame, host), [frame, host])
   const pasted = pastedUrl(query)
   const changeSearch = useCallback((event: ChangeEvent<HTMLInputElement>): void => { onSearch(event.target.value) }, [onSearch])
+  // A link that opened its change request leaves the search box: the lists hold no links, so it would empty them all.
+  const openUrl = useCallback((url: string): void => {
+    onSelect(url)
+    onSearch('')
+  }, [onSearch, onSelect])
   const pressSearchKey = useCallback((event: KeyboardEvent<HTMLInputElement>): void => {
-    if (event.key === 'Enter' && pasted !== undefined) onSelect(pasted)
+    if (event.key === 'Enter' && pasted !== undefined) openUrl(pasted)
     if (event.key === 'Escape' && query !== '') onSearch('')
-  }, [onSearch, onSelect, pasted, query])
+  }, [onSearch, openUrl, pasted, query])
   const named = reviewRepositories(frame).filter(item => host === null || item.host === host)
   const qualified = named.length > 1
   const hosted = new Set(named.map(item => item.host)).size > 1
@@ -566,7 +571,7 @@ export function ReviewList(props: ReviewListProps): ReactNode {
       </div>
       <div className={css.listBody}>
         {pasted !== undefined && (
-          <button type="button" className={css.openUrl} onClick={() => { onSelect(pasted) }}>{t('reviewPage.openUrl', { url: pasted })}</button>
+          <button type="button" className={css.openUrl} onClick={() => { openUrl(pasted) }}>{t('reviewPage.openUrl', { url: pasted })}</button>
         )}
         {body}
       </div>

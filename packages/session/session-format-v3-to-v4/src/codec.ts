@@ -11,19 +11,25 @@ import { assertV4ForkResult } from './fork-result.ts'
 import { assertV4ToolResultMessage } from './tool-role.ts'
 import { assertReleasedV4Header } from './validation.ts'
 
+/** The origins V4 admits beyond the frozen V2 header codec's `subagent`. */
+type V4Origin = 'side' | 'rewind'
+
 /**
- * Split the V4-only `side` origin from a header, because the frozen V2 header codec admits only `subagent`.
+ * Split the V4-only `side` and `rewind` origins from a header, because the frozen V2 header codec admits only
+ * `subagent`.
  * @param header - V4 header object.
  * @returns the header for the V2 codec and the origin fields to restore on its result.
  */
-function splitSideOrigin(header: Readonly<Record<string, unknown>>): readonly [Readonly<Record<string, unknown>>, { readonly origin?: 'side' }] {
+function splitV4Origin(
+  header: Readonly<Record<string, unknown>>,
+): readonly [Readonly<Record<string, unknown>>, { readonly origin?: V4Origin }] {
   const { origin, ...rest } = header
-  return origin === 'side' ? [rest, { origin }] : [header, {}]
+  return origin === 'side' || origin === 'rewind' ? [rest, { origin }] : [header, {}]
 }
 
-function physicalV2(value: unknown): readonly [SessionFormatHeader, { readonly origin?: 'side' }] {
+function physicalV2(value: unknown): readonly [SessionFormatHeader, { readonly origin?: V4Origin }] {
   if (!isSessionFormatJsonObject(value) || value['version'] !== 4) throw new SessionFormatError('expected format v4 physical header')
-  const [header, side] = splitSideOrigin(value)
+  const [header, side] = splitV4Origin(value)
   return [{ ...header, version: 2 } as SessionFormatHeader, side]
 }
 
@@ -54,7 +60,7 @@ export const releasedV4SessionFormatCodec = Object.freeze({
   },
   encodeHeader(header, inheritedEventCount) {
     assertReleasedV4Header(header)
-    const [v2, side] = splitSideOrigin(header)
+    const [v2, side] = splitV4Origin(header)
     const physical = releasedV2SessionFormatCodec.encodeHeader({ ...v2, version: 2 } as SessionFormatHeader, inheritedEventCount)
     return { ...physical, ...side, version: 4 }
   },

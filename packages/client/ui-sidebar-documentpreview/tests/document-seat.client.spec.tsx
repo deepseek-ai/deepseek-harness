@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Document extension registration and dispatch through the production Sidebar and Slot renderer. */
 import { contextMenuHook, syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
-import { byteResult } from './fixtures.client.ts'
+import { byteResult, unservedConfigForms } from './fixtures.client.ts'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, screen, waitFor } from '@testing-library/react'
@@ -45,7 +45,7 @@ async function boot() {
   rt.slots.provideRoot({ props: {
     useContextMenu: contextMenuHook((target, point) => { rt.ctx.contextMenus.open(target, point) }),
   } })
-  rt.ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) } } as never)
+  rt.ctx.provide('configForms', unservedConfigForms())
   rt.ctx.provide('layout', { openRightbar: vi.fn(), closeRightbar: vi.fn(), panelInfo: rt.panelInfo } as never)
   rt.ctx.provide('shortcuts', { register: () => () => {}, catalog: { getSnapshot: () => SHORTCUT_CATALOG, subscribe: () => () => {} } } as never)
   const locale = new LocaleRuntime(rt.ctx)
