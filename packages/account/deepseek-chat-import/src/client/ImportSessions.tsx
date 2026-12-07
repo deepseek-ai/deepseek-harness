@@ -241,20 +241,32 @@ function ImportDialog({
       setState({ phase: 'editing', error: { text: t('error.unreadable-archive'), file: true } })
     }
   }
+  /**
+   * Keep a file drag over this target from the composer behind the dialog, which adds every dropped file that reaches
+   * `document` and sets the drop effect there. Dragged text or links pass through and keep the browser default.
+   */
+  const claimFileDrag = (event: DragEvent<HTMLElement>): boolean => {
+    if (!event.dataTransfer.types.includes('Files')) return false
+    event.stopPropagation()
+    return true
+  }
+  const acceptDrag = (event: DragEvent<HTMLElement>): void => {
+    if (!claimFileDrag(event)) return
+    event.preventDefault()
+    setDragging(true)
+  }
   const dropTarget: DropTarget = {
-    onDragOver: (event) => {
-      // Only a dragged file makes this a drop target; dragged text or links keep the browser default.
-      if (!event.dataTransfer.types.includes('Files')) return
-      event.preventDefault()
-      setDragging(true)
-    },
+    onDragEnter: acceptDrag,
+    onDragOver: acceptDrag,
     onDragLeave: (event) => {
+      claimFileDrag(event)
       // Moving onto a child element still reports a leave of the target.
       if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
       setDragging(false)
     },
     onDrop: (event) => {
       event.preventDefault()
+      event.stopPropagation()
       setDragging(false)
       const dropped = event.dataTransfer.files[0]
       if (dropped !== undefined) choose(dropped)
@@ -457,6 +469,7 @@ function ImportDialog({
 
 /** Drag handlers shared by the empty drop zone and the chosen-file card, so a dropped archive replaces the choice. */
 interface DropTarget {
+  readonly onDragEnter: (event: DragEvent<HTMLElement>) => void
   readonly onDragOver: (event: DragEvent<HTMLElement>) => void
   readonly onDragLeave: (event: DragEvent<HTMLElement>) => void
   readonly onDrop: (event: DragEvent<HTMLElement>) => void
