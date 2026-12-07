@@ -430,6 +430,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   OfficeKitPriority: 'office-kit.md',
   OfficeKitGeneration: 'office-kit.md',
   AddShareSessionsRequest: 'liveshare.md',
+  RemoveShareSessionsRequest: 'liveshare.md',
+  SetSharePrimarySessionRequest: 'liveshare.md',
   CreatedShare: 'liveshare.md',
   CreateShareRequest: 'liveshare.md',
   ShareSessions: 'liveshare.md',

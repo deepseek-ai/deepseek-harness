@@ -4,7 +4,7 @@
 
 可选的 LiveShare bundle（`@deepseek-ai/dsh-experimental-liveshare`）让一位所有者通过独立的 Liveshare 服务端把一个或多个会话分享给外部 viewer。viewer 永远拿不到所有者的工具：所有者宿主机自己读取 viewer 的每个请求，以该 viewer 自己的 Peer 分派它，Gateway 依据本包注册的 [remote access](../../packages/api/remote-access/README.zh.md) 策略判定该 Peer 的 `share-viewer` principal，并把共享会话代表 viewer 运行的一切限制在分享所授予的工作区内。[包 README](../../packages/experimental/liveshare/README.zh.md)负责配置、客户端界面与限制；[Owner 说明](../../.agents/notes/implemented/feature/2026-09-13-liveshare-protocol-and-owner-surfaces.zh.md)负责其背后的安全姿态。
 
-分享以创建它时的会话来开始，`liveshareShares.addSessions` 可以为它增加更多源会话。每个源会话都按该分享的 ACL、档位、有效期、fork 开关与暴露的插件端点提供服务；Relay 注册与 viewer 页面保留第一个源会话，读者通过策略现在绑定的会话列表访问其余源会话。每个源会话必须属于该分享的同一个工作区：Host 会拒绝无法放进该工作区的源，因此所有读者都停留在同一个工作区根目录内。停止该分享会结束它的全部源会话。
+分享以创建它时的会话来开始，`liveshareShares.addSessions` 可以为它增加更多源会话。每个源会话都按该分享的 ACL、档位、有效期、fork 开关与暴露的插件端点提供服务；Relay 注册与 viewer 页面保留第一个源会话，读者通过策略现在绑定的会话列表访问其余源会话。每个源会话必须属于该分享的同一个工作区：Host 会拒绝无法放进该工作区的源，因此所有读者都停留在同一个工作区根目录内。`setPrimarySession` 重排该列表，并重新注册同一条分享，使 Relay 与 viewer 页面指向新的第一个源会话。`removeSessions` 从列表中移除源会话，关闭该分享当前的 viewer 调用与查看流，取消被移除源会话上由 viewer 发起的轮次并重算其源访问权限，拒绝移除最后一个源会话，且仅在 primary 改变时重新注册。移除源会话保持分享的 ID、链接、token、ACL、权限与有效期不变，该会话仍属于它的工作区。停止该分享会结束它的全部源会话。
 
 源码：[`packages/experimental/liveshare/src/host/fork-enforcement.ts`](../../packages/experimental/liveshare/src/host/fork-enforcement.ts)
 
@@ -88,6 +88,20 @@ The Gateway decides each call through remote access, so a `share-viewer` Peer is
  * @returns The source Sessions the share now serves.
  */
 @Remote('addSessions') addSessions(request: AddShareSessionsRequest): Promise<ShareSessions>
+
+/**
+ * Remove source Sessions from one share this host already publishes.
+ * @param request - Share and the Sessions to remove.
+ * @returns The source Sessions the share still serves.
+ */
+@Remote('removeSessions') removeSessions(request: RemoveShareSessionsRequest): Promise<ShareSessions>
+
+/**
+ * Make one existing source Session the share's primary Session.
+ * @param request - Share and the Session to move to the front.
+ * @returns The source Sessions in their new primary-first order.
+ */
+@Remote('setPrimarySession') setPrimarySession(request: SetSharePrimarySessionRequest): Promise<ShareSessions>
 
 /**
  * List this host's shares, refreshing titles and Liveshare server authority when this host owns the state.

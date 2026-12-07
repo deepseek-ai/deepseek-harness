@@ -4,7 +4,7 @@ English | [中文](liveshare.zh.md)
 
 The opt-in LiveShare bundle (`@deepseek-ai/dsh-experimental-liveshare`) lets one owner share one or more Sessions with an external viewer through the separate Liveshare server. A viewer never receives the owner's tools: the owner host reads each viewer request itself, dispatches it as that viewer's own Peer, whose `share-viewer` principal the Gateway decides through the [remote access](../../packages/api/remote-access/README.md) policy this package registers, and constrains everything a shared Session runs on the viewer's behalf to the workspace the share granted. The [package README](../../packages/experimental/liveshare/README.md) owns configuration, the client faces, and the limitations; the [Owner note](../../.agents/notes/implemented/feature/2026-09-13-liveshare-protocol-and-owner-surfaces.md) owns the security posture behind them.
 
-A share starts with the Session it was created for, and `liveshareShares.addSessions` adds more source Sessions to it. Every source is served under the share's ACL, tier, lifetime, fork switch, and exposed endpoints; the Relay registration and the viewer page keep the first source, and a reader reaches the others through the Session list the policy now binds. Every source must belong to the share's one Workspace: the Host refuses an addition it cannot place there, so all readers stay inside one workspace root. Stopping the share ends all of its sources.
+A share starts with the Session it was created for, and `liveshareShares.addSessions` adds more source Sessions to it. Every source is served under the share's ACL, tier, lifetime, fork switch, and exposed endpoints; the Relay registration and the viewer page keep the first source, and a reader reaches the others through the Session list the policy now binds. Every source must belong to the share's one Workspace: the Host refuses an addition it cannot place there, so all readers stay inside one workspace root. `setPrimarySession` reorders that list and re-registers the same share so the Relay and viewer page target the new first source. `removeSessions` filters the list, closes the share's open viewer calls and streams, cancels viewer-started turns and reconciles source access for the removed Sessions, refuses the last source, and re-registers only when the primary changes. Removing a source leaves the share's id, link, token, ACL, permissions, and deadline unchanged, and the Session stays in its Workspace. Stopping the share ends all of its sources.
 
 Source: [`packages/experimental/liveshare/src/host/fork-enforcement.ts`](../../packages/experimental/liveshare/src/host/fork-enforcement.ts)
 
@@ -88,6 +88,20 @@ The Gateway decides each call through remote access, so a `share-viewer` Peer is
  * @returns The source Sessions the share now serves.
  */
 @Remote('addSessions') addSessions(request: AddShareSessionsRequest): Promise<ShareSessions>
+
+/**
+ * Remove source Sessions from one share this host already publishes.
+ * @param request - Share and the Sessions to remove.
+ * @returns The source Sessions the share still serves.
+ */
+@Remote('removeSessions') removeSessions(request: RemoveShareSessionsRequest): Promise<ShareSessions>
+
+/**
+ * Make one existing source Session the share's primary Session.
+ * @param request - Share and the Session to move to the front.
+ * @returns The source Sessions in their new primary-first order.
+ */
+@Remote('setPrimarySession') setPrimarySession(request: SetSharePrimarySessionRequest): Promise<ShareSessions>
 
 /**
  * List this host's shares, refreshing titles and Liveshare server authority when this host owns the state.
