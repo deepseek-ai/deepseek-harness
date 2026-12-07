@@ -116,6 +116,18 @@ type ScrolledTab = Exclude<ReviewTab, 'chat'>
 /** Whether the header is folded on each tab. */
 type HeaderFolds = Readonly<Record<ReviewTab, boolean>>
 
+/** What the scrolls of one tab's content remember between events. Nothing draws it. */
+interface FoldMemory {
+  /**
+   * While the header is unfolded: the position the content must scroll {@link FOLD_AFTER} past before the header
+   * folds, which is the lowest one since the header unfolded. Null stands for the next position, which is where the
+   * reader unfolded the header.
+   */
+  lowest: number | null
+  /** While the header is folded: whether the reader's button folded it, not the content's scrolling. */
+  byButton: boolean
+}
+
 /**
  * The fold of the two tabs that draw anew each time they show: the summary from its top, so unfolded, and the chat
  * with its content kept at its end, so folded. The changes view keeps its place across tabs, and so its fold.
@@ -157,35 +169,42 @@ function useHeaderFold(tab: ReviewTab): {
     setFolds(current => ({ ...current, ...FOLD_ON_ENTRY }))
   }
   const folded = folds[tab]
-  // Per tab, the position its content must scroll FOLD_AFTER past before the unfolded header folds: the lowest one
-  // since the header unfolded. Null stands for the next position, which is where the reader unfolded the header.
-  // Scrolls read and write it; nothing draws it.
-  const lowest = useRef<Record<ScrolledTab, number | null>>({ summary: 0, changes: 0 })
+  const memory = useRef<Record<ScrolledTab, FoldMemory>>({
+    summary: { lowest: 0, byButton: false }, changes: { lowest: 0, byButton: false },
+  })
   const setFolded = (next: boolean): void => { setFolds(current => ({ ...current, [tab]: next })) }
   const toggle = (): void => {
-    if (folded && tab !== 'chat') lowest.current[tab] = null
+    if (tab !== 'chat') {
+      const seen = memory.current[tab]
+      if (folded) seen.lowest = null
+      else seen.byButton = true
+    }
     setFolded(!folded)
   }
   const scrolled = (event: UIEvent<HTMLElement>): void => {
     if (tab === 'chat') return
     const content = scrolledContent(tab, event)
     if (content === null) return
+    const seen = memory.current[tab]
     const top = content.scrollTop
     if (folded) {
-      // Back at its top. Content that no longer overflows did not scroll there: folding made its box tall enough to
-      // hold it, and the reader's fold stays.
-      if (top <= 0 && content.scrollHeight > content.clientHeight) {
-        lowest.current[tab] = 0
+      // Back at its top. After the reader's button folded the header, content that no longer overflows did not scroll
+      // there: the fold made its box tall enough to hold it, and the reader's fold stays.
+      if (top <= 0 && (!seen.byButton || content.scrollHeight > content.clientHeight)) {
+        seen.lowest = 0
         setFolded(false)
       }
       return
     }
-    const from = Math.min(lowest.current[tab] ?? top, top)
-    lowest.current[tab] = from
+    const from = Math.min(seen.lowest ?? top, top)
+    seen.lowest = from
     // Folding makes the content's box taller, though never taller than the window. Content too short to stay at
     // this position in a box that tall would be pushed back to its top, which unfolds the header, and would fold it
     // again at the next scroll.
-    if (top > from + FOLD_AFTER && content.scrollHeight - window.innerHeight >= top) setFolded(true)
+    if (top > from + FOLD_AFTER && content.scrollHeight - window.innerHeight >= top) {
+      seen.byButton = false
+      setFolded(true)
+    }
   }
   return { folded, toggle, scrolled }
 }

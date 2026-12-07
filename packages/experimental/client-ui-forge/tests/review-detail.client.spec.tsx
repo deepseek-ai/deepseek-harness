@@ -567,6 +567,16 @@ describe('ReviewDetail header fold', () => {
     expect(button(b, 'Collapse title')).not.toBeNull()
   })
 
+  it('unfolds a header the scrolling folded when its content shrinks until it fits and is back at its top', () => {
+    const b = renderDetail()
+    const panel = b.view.getByRole('tabpanel')
+    scrollTo(panel, 300, 5000, 472)
+    expect(button(b, 'Expand title')).not.toBeNull()
+    // Every file of a short change collapsed, say: 400px of content in the 472px box, which the browser takes to its top.
+    scrollTo(panel, 0, 400, 472)
+    expect(button(b, 'Collapse title')).not.toBeNull()
+  })
+
   it('shows a detail opened on the chat tab folded from its first frame', () => {
     const b = renderDetail({ tab: 'chat' })
     expect(button(b, 'Expand title')).not.toBeNull()

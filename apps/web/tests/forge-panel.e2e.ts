@@ -1231,6 +1231,12 @@ it.skipIf(MODE === 'record')('folds the detail header of a phone-sized Code revi
   expect(await fold.getAttribute('aria-expanded')).toBe('false')
   await expect.poll(async () => await title.isVisible()).toBe(false)
   expect(await files.evaluate(list => list.scrollTop)).toBe(160)
+
+  // With its one file collapsed the list fits its box and is back at its top: the header the scrolling folded returns.
+  await detail.getByRole('button', { name: '收起 long.ts', exact: true }).click()
+  await expect.poll(async () => await files.evaluate(list => list.scrollTop)).toBe(0)
+  await expect.poll(async () => await title.isVisible()).toBe(true)
+  expect(await fold.getAttribute('aria-expanded')).toBe('true')
   expect(tripwire.pageErrors).toEqual([])
   expect(tripwire.warnings).toEqual([])
 })
