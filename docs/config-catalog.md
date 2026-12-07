@@ -408,7 +408,10 @@ export interface Config {
 export interface SearchLimits {
   /** Cap on returned matches; additional matches report truncation after the bounded scan. */
   readonly maxResults: number
-  /** Cap on files considered from rg output; an extra file terminates rg and reports the search incomplete. */
+  /**
+   * Cap on files considered from rg output. An extra file in the unsorted listing starts a path-sorted listing;
+   * an extra file there terminates rg and reports the search incomplete.
+   */
   readonly maxEntries: number
   /** Search process termination grace in milliseconds. */
   readonly graceMs: number

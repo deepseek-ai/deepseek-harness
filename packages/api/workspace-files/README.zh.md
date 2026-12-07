@@ -63,7 +63,7 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 
 `respectGitignore` 使用 ripgrep 原生忽略规则，包括其仓库检测、嵌套与祖先 `.gitignore`、`.git/info/exclude`、全局 Git 排除文件及 `.ignore`。关闭时传入 `--no-ignore`。本服务不解析 Git 配置，也不把 `core.ignorecase` 用于忽略匹配。`maxFileBytes` 不限制忽略文件；读取错误沿用 rg 的退出语义。
 
-每次调用通过按需获取的 `subprocess` 运行打包的 `rg --files --sort=path`。最多处理 rg 列出的 `search.maxEntries` 个文件，在此有界文件集内按深度与路径排序并截到 `search.maxResults`；匹配数超过结果上限时置 `truncated`。额外的一条文件记录只用于检测超限，不贡献匹配。超过文件数上限会终止 rg 并置 `incomplete`，rg 退出码 2 同样表示部分结果；退出码 1 表示无结果。链接文件与目录均不返回，也不跟随。取消信号传给子进程，调用等待进程清理后以 signal 的 reason 拒绝。缺少 subprocess、启动或执行失败以及超时均以 `workspace-file/search-failed` 失败，消息说明具体原因；不回退到 JS 遍历，其他文件操作不受影响。
+每次调用通过按需获取的 `subprocess` 运行不排序的打包 `rg --files`，使 rg 并行遍历目录。该列举超过 `search.maxEntries` 个文件时，调用丢弃其结果并以 `--sort=path` 重新列举，使有界文件集是按路径顺序的前 `search.maxEntries` 个路径，而不是取决于遍历顺序的任意前缀。调用对此有界文件集内的匹配按深度与路径排序，并截到 `search.maxResults`；匹配数超过结果上限时置 `truncated`。额外的一条文件记录只用于检测超限，不贡献匹配。按路径排序的列举超过文件数上限会终止 rg 并置 `incomplete`，rg 退出码 2 同样表示部分结果；退出码 1 表示无结果。链接文件与目录均不返回，也不跟随。取消信号传给子进程，调用等待进程清理后以 signal 的 reason 拒绝。缺少 subprocess、启动或执行失败以及超时均以 `workspace-file/search-failed` 失败，消息说明具体原因；不回退到 JS 遍历，其他文件操作不受影响。
 
 ### 变更流
 
@@ -79,7 +79,7 @@ Host 的 `ctx.desktopFiles.hostDesktop()` 返回桌面名称、文件管理器�
 | `maxLines` | `5000` | 页大小的缺省值与上限（行）；更大的 `limit` 被拒绝 |
 | `maxEntries` | `2000` | 返回目录条目数上限；其余丢弃并报告截断 |
 | `search.maxResults` | `512` | 返回匹配数上限；更多匹配置 `truncated` |
-| `search.maxEntries` | `100000` | 处理 rg 输出的文件数上限；发现额外文件时终止进程并置 `incomplete` |
+| `search.maxEntries` | `100000` | 处理 rg 输出的文件数上限；发现额外文件时启动按路径排序的列举，该列举中再出现额外文件时终止进程并置 `incomplete` |
 | `search.graceMs` | `3000` | 进程终止宽限期（毫秒） |
 | `search.timeoutMs` | `30000` | 搜索截止时间（毫秒）；到期拒绝调用 |
 | `search.stderrMaxBytes` | `65536` | 子进程 stderr 诊断保留字节上限 |
