@@ -55,6 +55,9 @@ describe('openExportArchive', () => {
   it('rejects a file that is not a ZIP archive', async () => {
     await expect(openBytes(strToU8('plain text')))
       .rejects.toThrow(new ExportSourceError('unreadable-archive', 'the uploaded file is not a readable ZIP archive'))
+    // The failure is one coded class; the category the browser reads is its `reason`.
+    await expect(openBytes(strToU8('plain text')))
+      .rejects.toMatchObject({ name: 'ExportSourceError', code: 'CHAT_IMPORT_FAILED', reason: 'unreadable-archive' })
   })
 
   it('rejects an archive that lists two entries under one name before any pass starts', async () => {
@@ -93,7 +96,7 @@ describe('openExportArchive', () => {
   it('reports an entry that yields more or fewer bytes than it declares as damaged', async () => {
     const more = await openBytes(misdeclaredZip({ 'chat_sessions/a.json': [new Uint8Array(LIMIT * 64), { level: 9 }] }, 'chat_sessions/a.json', 16))
     await expect(more.read('chat_sessions/a.json', live())).rejects.toMatchObject({
-      name: 'ExportEntryError', oversized: false, message: 'chat_sessions/a.json cannot be decompressed',
+      name: 'ExportEntryError', code: 'CHAT_IMPORT_ENTRY_CORRUPT', oversized: false, message: 'chat_sessions/a.json cannot be decompressed',
     })
     const fewer = await openBytes(misdeclaredZip({ 'chat_sessions/a.json': [new Uint8Array(16), { level: 9 }] }, 'chat_sessions/a.json', LIMIT))
     await expect(fewer.read('chat_sessions/a.json', live())).rejects.toMatchObject({
@@ -135,7 +138,7 @@ describe('openExportArchive', () => {
     expect(bomb.byteLength).toBeLessThan(LIMIT)
     const archive = await openBytes(bomb)
     await expect(archive.read('chat_sessions/bomb.json', live())).rejects.toMatchObject({
-      oversized: true,
+      name: 'ExportEntryError', code: 'CHAT_IMPORT_ENTRY_TOO_LARGE', oversized: true,
       message: `chat_sessions/bomb.json declares ${LIMIT * 64} uncompressed bytes, more than the ${LIMIT}-byte entry limit`,
     })
   })
