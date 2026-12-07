@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Run tools that support execution environments, such as `read`, `write`, and `edit`, on another machine registered in the [environment registry](../environment/README.md). In the default `switch` style, the Session's recorded selection names the host and directory of its following calls, and it survives resume and fork. By default a Host plugin selects the host through `ctx.toolEnvironments`; setting `allowHostSwitch` also offers the model `change_host`. The `parameter` style adds an optional host argument to these tools instead; the `prefix` style adds per-host copies, such as `build_read`. Other tools fail on another host, except tools that touch no machine. This experimental package requires explicit composition.
+Run tools that support execution environments, such as `read`, `write`, and `edit`, on another machine registered in the [environment registry](../environment/README.md). In the default `switch` style, the selected host and directory apply to later calls and survive resume and fork. By default a Host plugin selects the host through `ctx.toolEnvironments`; setting `allowHostSwitch` lets the model list and switch hosts. The `parameter` style adds an optional host argument to these tools instead; the `prefix` style adds per-host copies, such as `build_read`. Other tools fail on another host, except tools that touch no machine. This experimental package requires explicit composition.
 
 ## Table of Contents
 
@@ -41,7 +41,7 @@ Insert the environment registry, at least one environment provider, and this plu
       name: '@deepseek-ai/dsh-tool-environment'
 ```
 
-Over a PTC root, the plugin offers `run_code` on the selected host, and the calls of each program inherit the host and directory of their `run_code` call. With `allowHostSwitch`, a program calls `change_host` as a binding, and the selection applies from the next `run_code` call. The `prefix` style over a PTC root fails at load, since a prefixed `run_code` would lose its program-entry role. Unloading the plugin removes the environment registry, and the root's entries run locally again.
+Over a PTC root, the plugin offers `run_code` on the selected host, and the calls of each program inherit the host and directory of their `run_code` call. With `allowHostSwitch`, a program can call `list_host` and `change_host`. A selection applies from the next `run_code` call. The `prefix` style over a PTC root fails at load, since a prefixed `run_code` would lose its program-entry role. Unloading the plugin removes the environment registry, and the root's entries run locally again.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -49,9 +49,11 @@ Over a PTC root, the plugin offers `run_code` on the selected host, and the call
 | `parameter` | `host` | Parameter name of the `parameter` style |
 | `separator` | `_` | Separator between host and tool name in the `prefix` style |
 | `localAlias` | `local` | Host name of the machine dsh runs on |
-| `allowHostSwitch` | `false` | Offer `change_host` to the model, letting it switch hosts itself |
+| `allowHostSwitch` | `false` | Let the model discover and switch hosts in the `switch` style |
 
-The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-tool-environment) is the exhaustive field reference. `change_host`, offered only with `allowHostSwitch`, accepts a registered environment handle or `localAlias`. Its optional `cwd` selects the host's directory for relative paths; a relative `cwd` resolves against the host's last directory. Without `cwd`, the host's last directory in this Session is selected again, else the daemon's working directory. Each call targets a host and a directory: in the `switch` style, the selected ones; in the `parameter` and `prefix` styles, the named host and the directory last selected there, else the host's default directory. The local host always uses the Session's working directory. An environment handle equal to `localAlias` fails every `change_host` call with `ENVIRONMENT_ALIAS_CONFLICT`; the `change_host` description and the `prefix` style leave that environment out. Once the Session's log records the worktree plugin creating or entering a checkout, every `change_host` call fails with `HOST_SWITCH_AFTER_WORKTREE` before it contacts a host or changes the selection, also after the Session leaves the checkout or resumes, and from a `run_code` program; installing the worktree plugin alone does not block switching.
+If you restrict which tools the model can call, include `list_host` so it can discover host names before it switches.
+
+The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-tool-environment) is the exhaustive field reference. `list_host` lists the local alias and registered host names without connecting to them or switching hosts. `change_host`, offered only with `allowHostSwitch`, accepts a registered environment handle or `localAlias`. Its optional `cwd` selects the host's directory for relative paths; a relative `cwd` resolves against the host's last directory. Without `cwd`, the host's last directory in this Session is selected again, else the daemon's working directory. Each call targets a host and a directory: in the `switch` style, the selected ones; in the `parameter` and `prefix` styles, the named host and the directory last selected there, else the host's default directory. The local host always uses the Session's working directory. An environment handle equal to `localAlias` fails every `change_host` call with `ENVIRONMENT_ALIAS_CONFLICT`; `list_host` and the `prefix` style leave that environment out. Once the Session's log records the worktree plugin creating or entering a checkout, every `change_host` call fails with `HOST_SWITCH_AFTER_WORKTREE` before it contacts a host or changes the selection, also after the Session leaves the checkout or resumes, and from a `run_code` program; installing the worktree plugin alone does not block switching.
 
 -----
 
@@ -75,7 +77,7 @@ Tools that support environments read the target from `exec.environment` and run 
 | [`src/parameter-style.ts`](src/parameter-style.ts), [`src/prefix-style.ts`](src/prefix-style.ts) | Parameter and prefix styles |
 | [`src/aliases.ts`](src/aliases.ts) | Host names of the local and registered environments |
 | [`src/selection.ts`](src/selection.ts) | Selection projection over `workspace-root/change` |
-| [`src/change-host.ts`](src/change-host.ts) | `change_host` tool and the remote directory check |
+| [`src/list-host.ts`](src/list-host.ts), [`src/change-host.ts`](src/change-host.ts) | Host discovery, selection, and the remote directory check |
 | [`src/service.ts`](src/service.ts) | `ctx.toolEnvironments`: hosts, selection, and recording one |
 
 </details>
@@ -94,13 +96,13 @@ Tools that support environments read the target from `exec.environment` and run 
 <a id="model-experience"></a>
 ## Model Experience
 
-### `change_host` tool schema
+### Host discovery and selection schemas
 
 #### What the model sees
 
-In the switch style with `allowHostSwitch`, the model sees the [`change_host` tool schema](../../../docs/tool-catalog.md#deepseek-aidsh-tool-environment); it has a required `host` and an optional `cwd`. Without the setting, the tool and its schema are absent. The description ends with the available hosts, such as `Available hosts: "local" (Local machine), "build" (Build machine).`, and its result states the selected host and directory.
+In the switch style with `allowHostSwitch`, the plugin registers the [`list_host` and `change_host` tool schemas](../../../docs/tool-catalog.md#deepseek-aidsh-tool-environment). `list_host` takes no arguments and returns the host names and their display names, local first. `change_host` takes a `host` and an optional `cwd`, then reports the selected host and directory. Without the setting, the plugin registers neither tool.
 
-##### Verbatim text for the description
+##### Verbatim text for the `change_host` description
 
 ```markdown
 Select the host that your following tool calls run on; tool names and parameters stay the same. Tools that do not support the selected host fail; select the local host to use them again. Called from a run_code program, the selection applies from the next run_code call, and the program keeps running on its current host.
@@ -108,11 +110,11 @@ Select the host that your following tool calls run on; tool names and parameters
 
 #### Token effect
 
-A fixed schema of about 150 tokens plus about 8 tokens per registered environment, in every request of a switch-style composition.
+The two schemas have a fixed token cost. The host list adds result tokens only when the model calls `list_host`.
 
 #### KV Cache effect
 
-The schema is prefix-stable while the set of registered environments stays the same; registering or removing an environment changes the description and invalidates reuse from the tool schemas onward.
+Registering or removing a host does not change the tool schemas. `list_host` adds its result to the conversation like any tool result.
 
 ### Selected host context
 
@@ -144,7 +146,7 @@ The runtime context follows the cached system prompt; selecting another host or 
 
 #### What the model sees
 
-Tools that support environments receive an optional string parameter named by `parameter`, described as `Host to run this call on. Omit it, or pass "<local alias>", to run on the local machine.` Other tool schemas are unchanged; `change_host` and the selected-host context are absent.
+Tools that support environments receive an optional string parameter named by `parameter`, described as `Host to run this call on. Omit it, or pass "<local alias>", to run on the local machine.` Other tool schemas are unchanged; this style registers neither host tool nor selected-host context.
 
 #### Token effect
 
@@ -158,7 +160,7 @@ Prefix-stable; the parameter text does not change with registrations.
 
 #### What the model sees
 
-For each registered environment, each supporting tool appears again as `<host><separator><tool>`, with its handle reduced to `[a-zA-Z0-9_-]`, and its description starts with `Runs on host "<handle>". `. Unprefixed tools run locally; `change_host` and the selected-host context are absent.
+For each registered environment, each supporting tool appears again as `<host><separator><tool>`, with its handle reduced to `[a-zA-Z0-9_-]`, and its description starts with `Runs on host "<handle>". `. Unprefixed tools run locally; this style registers neither host tool nor selected-host context.
 
 #### Token effect
 
@@ -194,7 +196,6 @@ Append-only: results join the transcript like any tool result.
 - **Child Agents start on this machine** — subagent and workflow children have Sessions of their own, whose selection starts at the local host.
 - **Selecting a host notifies directory observers** — readers of `workspace-root/change`, such as the change-request panel, receive each selection as an event with an unchanged `cwd` and may re-inspect the local checkout.
 - **Result paths carry no host** — `path` values in results are paths on the selected host, with no marker naming it.
-- **No recorded-session snapshot** — the plugin is opt-in and shipped profiles leave the Environment bundle disabled, so no keyless session snapshot covers its model-visible text.
 - **Remote confinement needs a runner for commands only** — a call on another host runs under the mode it resolved, or the wider mode a person approved on this host. The daemon's file guard fences the writes of `write`, `edit`, and `apply_patch` there on any platform, while a `bash` command under `read-only` or `workspace-write` needs a usable sandbox runner on that host (`bwrap` on Linux) and otherwise fails with `SANDBOX_UNAVAILABLE` instead of running unconfined. No additional writable roots are sent.
 - **This plugin requests no approval** — a call on another host runs without an approval prompt; policy is the only gate.
 - **Windows is not covered** — the composition test starts POSIX-tested environment daemons.

@@ -17,6 +17,7 @@ import type {} from '@deepseek-ai/dsh-system-prompt'
 import z from '@deepseek-ai/schemastery'
 import { EnvironmentAliases } from './aliases.ts'
 import { changeHostTool, directorySchema, resolveDirectory } from './change-host.ts'
+import { listHostTool } from './list-host.ts'
 import { EnvironmentToolRegistry, type EnvironmentStyle, type TargetIn } from './style.ts'
 import { EnvironmentSelection } from './selection.ts'
 import { ToolEnvironmentService } from './service.ts'
@@ -52,8 +53,8 @@ export interface Config {
   /** Name the model uses for the local environment. */
   localAlias: string
   /**
-   * Whether the switch style offers `change_host` to the model. False by default: the model then runs every call on
-   * the locally selected host, and only a Host plugin selects another one through `ctx.toolEnvironments`.
+   * Whether the switch style offers `list_host` and `change_host` to the model. False by default: the model then
+   * runs every call on the locally selected host, and only a Host plugin selects another one through `ctx.toolEnvironments`.
    */
   allowHostSwitch: boolean
 }
@@ -90,6 +91,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     case 'switch':
       // A program call inherits the target of its run_code call, so a selection inside the program applies later.
       style = new SwitchStyle(exec => exec.agent === undefined ? undefined : selection.selected(exec.agent.session))
+      if (config.allowHostSwitch) ctx.tools.register(listHostTool(aliases))
       // The model switches hosts only when configured; a Host plugin records a selection through the service.
       const resolve = ctx.environments.define(resolveDirectory, { result: directorySchema })
       new ToolEnvironmentService(ctx, ctx.environments, aliases, selection, ctx.workingDirectory, resolve)
@@ -122,6 +124,6 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   }
 
   ctx.tools.setEnvironments(new EnvironmentToolRegistry(style))
-  // Registered environments name prefixed entries and the change_host description.
-  ctx.on('environments/change', () => { ctx.emit('tools/change') })
+  // Environment registrations can change prefix-style entries.
+  if (config.style === 'prefix') ctx.on('environments/change', () => { ctx.emit('tools/change') })
 }

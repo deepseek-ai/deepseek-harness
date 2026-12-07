@@ -242,8 +242,10 @@ describe('tool environments through real Loader composition', () => {
   it('runs read, write and edit on the selected host, refuses other tools there, and returns to this machine', async () => {
     const { ctx, local, remote } = await boot()
     const owner = await agent(ctx)
-    expect(ctx.tools.getAll().map(tool => tool.name)).toEqual(expect.arrayContaining(['read', 'write', 'edit', 'change_host', 'local_only']))
+    expect(ctx.tools.getAll().map(tool => tool.name)).toEqual(expect.arrayContaining(['read', 'write', 'edit', 'list_host', 'change_host', 'local_only']))
 
+    const listed = await run(ctx, owner, 'list_host', {})
+    expect(listed.text).toBe('Available hosts:\n"local" ("Local machine")\n"build" ("Build box")')
     const selected = await run(ctx, owner, 'change_host', { host: 'build' })
     expect(selected.text).toBe(`Tool calls now run on "build" (Build box) in ${JSON.stringify(remote)}.`)
     const prompt = await ctx.systemPrompt.assemble({ agent: owner, scope: owner, session: owner.session })

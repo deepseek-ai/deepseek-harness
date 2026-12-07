@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在[环境注册表](../environment/README.zh.md)中注册的另一台机器上运行支持执行环境的工具，例如 `read`、`write` 和 `edit`。在默认的 `switch` 风格下，Session 记录的选择决定其后续调用所在的主机和目录，并在恢复和 fork 后保留。默认由 Host 插件通过 `ctx.toolEnvironments` 选择主机；设置 `allowHostSwitch` 后额外向模型提供 `change_host`。`parameter` 风格改为给这些工具增加可选的主机参数；`prefix` 风格增加按主机区分的副本，例如 `build_read`。其他工具在其他主机上调用失败，不访问任何机器的工具除外。该实验包需要显式组合。
+在[环境注册表](../environment/README.zh.md)中注册的另一台机器上运行支持执行环境的工具，例如 `read`、`write` 和 `edit`。在默认的 `switch` 风格下，选中的主机和目录适用于后续调用，并在恢复和 fork 后保留。默认由 Host 插件通过 `ctx.toolEnvironments` 选择主机；设置 `allowHostSwitch` 后，模型可以列出并切换主机。`parameter` 风格改为给这些工具增加可选的主机参数；`prefix` 风格增加按主机区分的副本，例如 `build_read`。其他工具在其他主机上调用失败，不访问任何机器的工具除外。该实验包需要显式组合。
 
 ## 目录
 
@@ -41,7 +41,7 @@ kind: "package-reference"
       name: '@deepseek-ai/dsh-tool-environment'
 ```
 
-在 PTC 根之上，插件在选中的主机上提供 `run_code`，每个程序的调用都继承其 `run_code` 调用的主机和目录。启用 `allowHostSwitch` 时，程序以 binding 形式调用 `change_host`，选择从下一次 `run_code` 调用起生效。`prefix` 风格搭配 PTC 根会在加载时失败，因为带前缀的 `run_code` 会失去程序入口的作用。卸载插件会移除该环境注册表，根的条目重新在本地运行。
+在 PTC 根之上，插件在选中的主机上提供 `run_code`，每个程序的调用都继承其 `run_code` 调用的主机和目录。启用 `allowHostSwitch` 时，程序可以调用 `list_host` 和 `change_host`。选择从下一次 `run_code` 调用起生效。`prefix` 风格搭配 PTC 根会在加载时失败，因为带前缀的 `run_code` 会失去程序入口的作用。卸载插件会移除该环境注册表，根的条目重新在本地运行。
 
 | 字段 | 默认值 | 含义 |
 |---|---|---|
@@ -49,9 +49,11 @@ kind: "package-reference"
 | `parameter` | `host` | `parameter` 风格的参数名 |
 | `separator` | `_` | `prefix` 风格中主机与工具名之间的分隔符 |
 | `localAlias` | `local` | dsh 所在机器的主机名 |
-| `allowHostSwitch` | `false` | 向模型提供 `change_host`，让它自行切换主机 |
+| `allowHostSwitch` | `false` | 让模型在 `switch` 风格下查看并切换主机 |
 
-生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-environment)是完整的字段参考。仅在启用 `allowHostSwitch` 时提供的 `change_host` 接受已注册的环境标识或 `localAlias`。可选的 `cwd` 选择该主机上解析相对路径的目录；相对的 `cwd` 基于该主机上次的目录解析。省略 `cwd` 时，重新选择本 Session 在该主机上次使用的目录，否则使用守护进程的工作目录。每次调用都针对一台主机和一个目录：`switch` 风格下是所选的主机和目录；`parameter` 和 `prefix` 风格下是指定的主机及其上次选中的目录，否则是该主机的默认目录。本地主机始终使用 Session 的工作目录。环境标识与 `localAlias` 相同时，每次 `change_host` 调用都以 `ENVIRONMENT_ALIAS_CONFLICT` 失败；`change_host` 的描述和 `prefix` 风格都不包含该环境。一旦 Session 的日志记录了 worktree 插件创建或进入 checkout，每次 `change_host` 调用都会在联系任何主机或更改选择之前以 `HOST_SWITCH_AFTER_WORKTREE` 失败，Session 离开该 checkout 或恢复之后、以及从 `run_code` 程序中调用时同样如此；仅安装 worktree 插件不会阻止切换。
+如果你限制模型可以调用的工具，请包含 `list_host`，以便模型在切换前查找主机名。
+
+生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-environment)是完整的字段参考。`list_host` 列出本地主机别名和已注册的主机名，不连接或切换主机。仅在启用 `allowHostSwitch` 时提供的 `change_host` 接受已注册的环境标识或 `localAlias`。可选的 `cwd` 选择该主机上解析相对路径的目录；相对的 `cwd` 基于该主机上次的目录解析。省略 `cwd` 时，重新选择本 Session 在该主机上次使用的目录，否则使用守护进程的工作目录。每次调用都针对一台主机和一个目录：`switch` 风格下是所选的主机和目录；`parameter` 和 `prefix` 风格下是指定的主机及其上次选中的目录，否则是该主机的默认目录。本地主机始终使用 Session 的工作目录。环境标识与 `localAlias` 相同时，每次 `change_host` 调用都以 `ENVIRONMENT_ALIAS_CONFLICT` 失败；`list_host` 和 `prefix` 风格都不包含该环境。一旦 Session 的日志记录了 worktree 插件创建或进入 checkout，每次 `change_host` 调用都会在联系任何主机或更改选择之前以 `HOST_SWITCH_AFTER_WORKTREE` 失败，Session 离开该 checkout 或恢复之后、以及从 `run_code` 程序中调用时同样如此；仅安装 worktree 插件不会阻止切换。
 
 -----
 
@@ -75,7 +77,7 @@ kind: "package-reference"
 | [`src/parameter-style.ts`](src/parameter-style.ts)、[`src/prefix-style.ts`](src/prefix-style.ts) | parameter 和 prefix 风格 |
 | [`src/aliases.ts`](src/aliases.ts) | 本地环境和已注册环境的主机名 |
 | [`src/selection.ts`](src/selection.ts) | 基于 `workspace-root/change` 的选择 projection |
-| [`src/change-host.ts`](src/change-host.ts) | `change_host` 工具和远程目录校验 |
+| [`src/list-host.ts`](src/list-host.ts)、[`src/change-host.ts`](src/change-host.ts) | 主机发现、选择和远程目录校验 |
 | [`src/service.ts`](src/service.ts) | `ctx.toolEnvironments`：主机、选择以及记录选择 |
 
 </details>
@@ -94,13 +96,13 @@ kind: "package-reference"
 <a id="model-experience"></a>
 ## 模型体验
 
-### `change_host` 工具 schema
+### 主机发现和选择的工具 schema
 
 #### 模型可见内容
 
-在启用 `allowHostSwitch` 的 switch 风格下，模型看到 [`change_host` 工具 schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-environment)，带有必填的 `host` 和可选的 `cwd`；未启用时该工具及其 schema 都不存在。描述以可用主机列表结尾，例如 `Available hosts: "local" (Local machine), "build" (Build machine).`，结果说明选中的主机和目录。
+在启用 `allowHostSwitch` 的 switch 风格下，插件注册 [`list_host` 和 `change_host` 的工具 schema](../../../docs/tool-catalog.zh.md#deepseek-aidsh-tool-environment)。`list_host` 不接收参数，返回主机名和显示名称，本地主机排在首位。`change_host` 接收 `host` 和可选的 `cwd`，并报告选中的主机和目录。未启用该配置时，插件不注册这两个工具。
 
-##### 描述的原文
+##### `change_host` 描述的原文
 
 ```markdown
 Select the host that your following tool calls run on; tool names and parameters stay the same. Tools that do not support the selected host fail; select the local host to use them again. Called from a run_code program, the selection applies from the next run_code call, and the program keeps running on its current host.
@@ -108,11 +110,11 @@ Select the host that your following tool calls run on; tool names and parameters
 
 #### Token 影响
 
-在 switch 风格组合的每个请求中，固定 schema 约 150 个 token，每个已注册环境另加约 8 个 token。
+两个 schema 的 token 开销固定。只有模型调用 `list_host` 时，主机列表才会占用工具结果的 token。
 
 #### KV Cache 影响
 
-只要已注册环境的集合不变，该 schema 保持前缀稳定；注册或移除环境会改变描述，从工具 schema 起使缓存复用失效。
+注册或移除主机不会改变工具 schema。`list_host` 的结果和其他工具结果一样加入对话。
 
 ### 选中主机的上下文
 
@@ -144,7 +146,7 @@ Tool calls run on host "<host>" (<display name>) in directory "<cwd>"; relative 
 
 #### 模型可见内容
 
-支持环境的工具获得一个由 `parameter` 命名的可选字符串参数，描述为 `Host to run this call on. Omit it, or pass "<local alias>", to run on the local machine.`。其他工具的 schema 不变；没有 `change_host`，也没有选中主机的上下文。
+支持环境的工具获得一个由 `parameter` 命名的可选字符串参数，描述为 `Host to run this call on. Omit it, or pass "<local alias>", to run on the local machine.`。其他工具的 schema 不变；该风格不注册这两个主机工具，也不提供选中主机的上下文。
 
 #### Token 影响
 
@@ -158,7 +160,7 @@ Tool calls run on host "<host>" (<display name>) in directory "<cwd>"; relative 
 
 #### 模型可见内容
 
-对每个已注册环境，每个支持环境的工具以 `<host><separator><tool>` 再出现一次，其中环境标识只保留 `[a-zA-Z0-9_-]` 字符，描述以 `Runs on host "<handle>". ` 开头。不带前缀的工具在本地运行；没有 `change_host`，也没有选中主机的上下文。
+对每个已注册环境，每个支持环境的工具以 `<host><separator><tool>` 再出现一次，其中环境标识只保留 `[a-zA-Z0-9_-]` 字符，描述以 `Runs on host "<handle>". ` 开头。不带前缀的工具在本地运行；该风格不注册这两个主机工具，也不提供选中主机的上下文。
 
 #### Token 影响
 
@@ -194,7 +196,6 @@ Tool calls run on host "<host>" (<display name>) in directory "<cwd>"; relative 
 - **子 Agent 从本机开始**——subagent 和 workflow 的子级拥有各自的 Session，其选择从本地主机开始。
 - **选择主机会通知目录观察方**——`workspace-root/change` 的读取方（例如变更请求面板）会把每次选择当作 `cwd` 不变的事件接收，并可能重新检查本地 checkout。
 - **结果路径不标明主机**——结果中的 `path` 值是所选主机上的路径，没有标明是哪台主机。
-- **没有录制的 session 快照**——该插件需按需启用，内置 profile 也不启用环境 bundle，因此没有免密钥的 session 快照覆盖其模型可见文本。
 - **远程约束只有命令需要 runner**——其他主机上的调用按其解析出的模式运行，或按有人在本机批准的更宽模式运行。守护进程的文件围栏在任何平台上都约束 `write`、`edit` 和 `apply_patch` 在该主机上的写入，而 `read-only` 或 `workspace-write` 下的 `bash` 命令需要该主机上有可用的沙箱 runner（Linux 上是 `bwrap`），否则以 `SANDBOX_UNAVAILABLE` 失败，而不是不受约束地运行。不会发送额外的可写根目录。
 - **本插件不请求审批**——在其他主机上的调用不会弹出审批提示，策略是唯一的关卡。
 - **未覆盖 Windows**——组合测试启动的环境守护进程只在 POSIX 上测试。
