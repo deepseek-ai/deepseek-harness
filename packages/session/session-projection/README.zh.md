@@ -123,18 +123,19 @@ Session 摘要包含每个已注册客户端视图，但排除 `SessionProjectio
 
 ### 设计理念
 
-本包是能力 seam 的 Service Definition 与驱动角色：框架负责驱动，领域负责计算。注册表只订阅一次 `session/event`，每个事件跑两遍：`deriveState` 把每个已注册单元主动折叠到该事件（cell 在首次触达时惰性构建；读路径共享同一折叠且只推进 state）；`publishView` 把每个客户端可见单元的 state 与该遍自己上次比较过的引用比较——该引用存在 cell 上、读路径从不设置，因此单元第一次被驱动时发布一次当前视图——并拥有 views 缓存：双槽复用前一个原始 view，第二层 `Object.is` 闸门在原始 view 引用不变时抑制发布。载体在切出页面切片的同一 tick 内读取 `snapshot()`，`asOfSeq` 之所以是一个一致切面正系于此；误写成异步的 view 会返回 Promise，并被 `wire.viewSchema.parse` 拒绝。
+本包是能力 seam 的 Service Definition 与驱动角色：框架负责驱动，领域负责计算。注册表只订阅一次 `session/event`，每个事件跑两遍：state 注册表把每个已注册单元主动折叠到该事件（cell 在首次触达时惰性构建；读路径共享同一折叠且只推进 state）；`publishView` 把每个客户端可见单元的 state 与该遍自己上次比较过的引用比较——该引用存在 cell 上、读路径从不设置，因此单元第一次被驱动时发布一次当前视图——并拥有 views 缓存：双槽复用前一个原始 view，第二层 `Object.is` 闸门在原始 view 引用不变时抑制发布。载体在切出页面切片的同一 tick 内读取 `snapshot()`，`asOfSeq` 之所以是一个一致切面正系于此；误写成异步的 view 会返回 Promise，并被 `wire.viewSchema.parse` 拒绝。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件入口：`SessionProjectionRegistry` 服务、`ProjectionDefinition`、快照与检查点机制 |
+| [`src/state.ts`](src/state.ts) | `ProjectionStateRegistry`：服务背后的 state 注册表、按数据划分的 cell、事件驱动与按 key 读取 state |
 | [`src/types.ts`](src/types.ts) | 可合并扩展的 客户端 `SessionProjectionMap` 类型表，以及摘要排除标记及其派生的视图与摘要类型 |
 
 ### 驱动与检查点流程
 
-一个已提交事件分两遍驱动每个已注册单元：`deriveState` 按注册顺序折叠每个单元的 state，随后 `publishView` 只在 seq 等于日志末尾的事件上运行（批量追加只在最后一个成员发布，携带整批最终值），把每个客户端可见单元的 state 与它上次比较过的引用比较（首次见到的单元会发布），原始 view 通过 `Object.is` 判定为变化的单元会以经 schema 校验的视图与被驱动事件的 seq 通知每个 `onChanged` 监听器，该 seq 是值反映到的 watermark。所有单元发布完成后，每个 `onEventChanged` 监听器收到一次调用，携带按注册顺序排列、每个变化的客户端可见单元一项的 `{ key, val }`（`val` 为经 schema 校验的视图）以及被驱动事件的 seq；未改变任何客户端可见视图的事件不产生事件级调用。某个单元的 `apply` 抛错时，该单元在这个 Session 上停在抛错前的那个事件：cell 保留已接受的前缀，后续事件不再到达它，其它单元照常驱动；state 遍遇到的停止只警告一次。`snapshot` 通过 `meta[key].error` 报告停止的单元，并把第一个停止的客户端可见单元抛出的值放在 `error` 里返回而不是抛出（host-only 单元的停止只出现在 `meta`），把任一失败单元视为自身失败的消费方自行抛出该值；`handle.stateOf(session)` 与已废弃的按 key 读取会抛出它；`checkpoint(session)` 把该单元的行保留在它停住的 seq。驱动中 `onChanged` 监听器抛错时，事件级监听器仍会收到抛错前已产生的变化，随后错误继续抛给 Session 的监听器兜底处理。live drive 保留前后两个原始 view；snapshot 与冷读仍是彼此独立的完整读取。`checkpoint(session)` 为持久缓存返回每个单元一份独立的 `(key → {ver, seq, val})` 行；`restoreFloor` 把尾部读取锚定在最低可用水位之前一个事件处，使缩短的日志可被检出；`restore` 把持久行在存储后缀上重新折叠，丢弃任何 `ver` 不匹配或声称越过存储末尾的行。
+一个已提交事件分两遍驱动每个已注册单元：state 注册表按注册顺序折叠每个单元的 state，随后 `publishView` 只在 seq 等于日志末尾的事件上运行（批量追加只在最后一个成员发布，携带整批最终值），把每个客户端可见单元的 state 与它上次比较过的引用比较（首次见到的单元会发布），原始 view 通过 `Object.is` 判定为变化的单元会以经 schema 校验的视图与被驱动事件的 seq 通知每个 `onChanged` 监听器，该 seq 是值反映到的 watermark。所有单元发布完成后，每个 `onEventChanged` 监听器收到一次调用，携带按注册顺序排列、每个变化的客户端可见单元一项的 `{ key, val }`（`val` 为经 schema 校验的视图）以及被驱动事件的 seq；未改变任何客户端可见视图的事件不产生事件级调用。某个单元的 `apply` 抛错时，该单元在这个 Session 上停在抛错前的那个事件：cell 保留已接受的前缀，后续事件不再到达它，其它单元照常驱动；state 遍遇到的停止只警告一次。`snapshot` 通过 `meta[key].error` 报告停止的单元，并把第一个停止的客户端可见单元抛出的值放在 `error` 里返回而不是抛出（host-only 单元的停止只出现在 `meta`），把任一失败单元视为自身失败的消费方自行抛出该值；`handle.stateOf(session)` 与已废弃的按 key 读取会抛出它；`checkpoint(session)` 把该单元的行保留在它停住的 seq。驱动中 `onChanged` 监听器抛错时，事件级监听器仍会收到抛错前已产生的变化，随后错误继续抛给 Session 的监听器兜底处理。live drive 保留前后两个原始 view；snapshot 与冷读仍是彼此独立的完整读取。`checkpoint(session)` 为持久缓存返回每个单元一份独立的 `(key → {ver, seq, val})` 行；`restoreFloor` 把尾部读取锚定在最低可用水位之前一个事件处，使缩短的日志可被检出；`restore` 把持久行在存储后缀上重新折叠，丢弃任何 `ver` 不匹配或声称越过存储末尾的行。
 
 </details>
 
