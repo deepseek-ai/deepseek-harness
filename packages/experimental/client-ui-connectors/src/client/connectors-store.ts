@@ -75,7 +75,7 @@ export class ConnectorsController {
     const read = ++this.read
     // A ready list stays visible while a later read runs.
     if (this.store.getSnapshot().status !== 'ready') this.patch({ status: 'loading' })
-    const answer = await this.ctx.remote.pluginManager.listBundles()
+    const answer = await this.ctx.remote.pluginManager.listBundles({})
     if (this.disposed || read !== this.read) return
     if (!answer.ok) {
       this.patch({ status: 'error' })

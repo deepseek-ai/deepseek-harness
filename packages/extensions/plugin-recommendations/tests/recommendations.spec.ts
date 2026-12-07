@@ -20,8 +20,9 @@ describe('official recommendations', () => {
     expect(discovered).toMatchSnapshot('skill discovery')
     // The skill catalog cuts entries longer than its default 500 characters, which would drop the exclusions at the end.
     expect(discovered[0]!.description.length).toBeLessThanOrEqual(500)
-    // Listing reads the profile once to compose the entry.
-    expect(f.manager.listBundles).toHaveBeenCalledOnce()
+    // Listing reads the connectors' records once to compose the entry.
+    expect(f.listingRequests).toHaveLength(1)
+    expect(Array.isArray(f.listingRequests[0]?.names)).toBe(true)
     const noMeta = { ...bundle }
     delete noMeta.meta
     f.manager.listBundles.mockResolvedValue([

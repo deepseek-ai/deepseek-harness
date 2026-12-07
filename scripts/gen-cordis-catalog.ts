@@ -409,6 +409,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   UpdateBundleOptions: 'boot.md',
   PluginRegistries: 'boot.md',
   InspectOptions: 'boot.md',
+  ListBundlesOptions: 'boot.md',
   BrowserUseProviderName: 'browser-use.md',
   ComputerUseProviderName: 'computer-use.md',
   CuaApplicationId: 'computer-use.md',
