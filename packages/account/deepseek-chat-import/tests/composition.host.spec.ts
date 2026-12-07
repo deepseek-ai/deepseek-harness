@@ -250,9 +250,12 @@ it('imports an uploaded archive through the registered route into a chosen Works
   const stored = await ctx.sessionPersistence.list()
   expect(stored.map(snapshot => [snapshot.header.id, snapshot.header.cwd, snapshot.header.createdAt]))
     .toEqual([[sessionId, workspacePath, BASE + 1_999]])
-  // The Agent created on the imported data announced the Session, so the cache wrote its rows and the cold list reads the title.
+  // The Agent created on the imported data announced the Session, so the cache writes its rows and the cold list reads
+  // the title. The cache starts that write without the import waiting for it, so the row is read once it has landed.
   expect(ctx.sessions.get(sessionId)).toBeUndefined()
-  expect(ctx.sessionProjectionCache.cachedSnapshot(stored[0]!.header, ['title'])?.values).toEqual({ title: 'title new' })
+  await vi.waitFor(() => {
+    expect(ctx.sessionProjectionCache.cachedSnapshot(stored[0]!.header, ['title'])?.values).toEqual({ title: 'title new' })
+  })
   const handle = await ctx.sessionPersistence.open(sessionId, 'read')
   try {
     const { events } = await handle.read()
