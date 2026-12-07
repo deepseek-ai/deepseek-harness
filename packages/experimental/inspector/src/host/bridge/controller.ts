@@ -167,8 +167,8 @@ export interface InspectorHandle {
   setFetchCapture(enabled: boolean): Promise<void>
   /**
    * Replace the stall limits of the running Inspector without restarting the Worker.
-   * Limits start or reconfigure the Worker's profiler and the Host heartbeat; `null` stops both and drops the retained
-   * captures. A call after `close()` or a Worker failure changes nothing.
+   * With `profileStalls` on, the Worker's profiler and the Host heartbeat start or take the new limits; with it off,
+   * both stop and the retained captures are dropped. A call after `close()` or a Worker failure changes nothing.
    * @param spec - Resolved options; only the stall fields are read.
    */
   configureStalls(spec: InspectorSpec): void

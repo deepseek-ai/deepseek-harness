@@ -400,7 +400,7 @@ describe('stall profiler lifecycle', () => {
     expect(fakeInspector.expressions.at(-1)).toMatch(/^profile\(.+\); profileEnd\(.+\)$/u)
   })
 
-  it('stops flushing and stays quiet when a pending request fails after close', async () => {
+  it('stops every timer and stays quiet when it closes during a rotation whose request fails afterwards', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const fake = await startFakeProfiler(5)
     fakeInspector.hold = true
@@ -409,8 +409,10 @@ describe('stall profiler lifecycle', () => {
     const before = fakeInspector.sessions
     await vi.advanceTimersByTimeAsync(3_000)
     expect(fakeInspector.sessions).toBe(before)
+    expect(vi.getTimerCount()).toBe(0)
     fakeInspector.release?.(new Error('session closed'))
     await vi.advanceTimersByTimeAsync(10)
+    expect(vi.getTimerCount()).toBe(0)
     expect(error).not.toHaveBeenCalled()
   })
 })

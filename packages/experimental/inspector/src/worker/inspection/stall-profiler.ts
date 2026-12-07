@@ -70,6 +70,8 @@ export class StallProfiler implements StallProfileFeed {
   private captured = 0
   private closed = false
   private timer: NodeJS.Timeout | undefined
+  /** Interval sampling the heartbeat during a rotation; `close()` clears it for a rotation that failed or is still pending. */
+  private watch: NodeJS.Timeout | undefined
   /** Limits from {@link StallProfiler.reconfigure} that the next observation adopts. */
   private replacement: InspectorStallConfig | undefined
   private maxProfiles: number
@@ -150,6 +152,7 @@ export class StallProfiler implements StallProfileFeed {
     if (this.closed) return
     this.closed = true
     clearTimeout(this.timer)
+    clearInterval(this.watch)
     for (const waiter of this.finished.values()) waiter(undefined)
     this.finished.clear()
     this.listeners.clear()
@@ -280,10 +283,10 @@ export class StallProfiler implements StallProfileFeed {
       const gap = now - Atomics.load(this.heartbeat, 0)
       if (gap > largest) largest = gap
     }
-    const timer = setInterval(sample, this.config.heartbeatIntervalMs)
+    this.watch = setInterval(sample, this.config.heartbeatIntervalMs)
     return {
       stop: () => {
-        clearInterval(timer)
+        clearInterval(this.watch)
         sample()
         return late ? undefined : largest
       },
