@@ -42,6 +42,12 @@
   max-width: none;
 }
 
+/* Match the last body cell's right inset so header padding alone cannot
+   make an otherwise fitting table scroll. */
+.body > :where(:not(.reasoning)) :global(.md-table-wide) > table th:last-child {
+  padding-right: 0;
+}
+
 /* hidden="until-found" keeps a zero-height reasoning box in flex layout, and
    so does the wrapper of a reasoning block whose row renders nothing
    (signature-only reasoning has no display text). Cancel the one gap each box

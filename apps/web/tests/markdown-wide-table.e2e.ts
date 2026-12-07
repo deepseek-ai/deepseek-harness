@@ -468,7 +468,9 @@ describe('web e2e: Markdown tables wrap before scrolling inside the message colu
       .toBeLessThan(before.tables[1]!.clientWidth - 50)
     const resized = await readStop(page, 1680)
     const wrapped = resized.tables[1]!
+    expect(wrapped.clientWidth).toBe(640)
     expect(withinProse(wrapped, resized.prose)).toBe(true)
+    expect(wrapped.overflow, 'the five columns fit at the minimum dragged width').toBe(0)
     expect(wrapped.tableRight - wrapped.tableLeft)
       .toBeLessThan(before.tables[1]!.tableRight - before.tables[1]!.tableLeft - 50)
     expect(withinProse(resized.tables[2]!, resized.prose)).toBe(true)
