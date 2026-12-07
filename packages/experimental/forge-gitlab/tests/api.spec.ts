@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { failureOf, GitLabApi } from '../src/api.ts'
-import { GlabOutputLimitError, GlabTimeoutError, GlabUnavailableError } from '../src/glab.ts'
+import { GlabMissingError, GlabOutputLimitError, GlabTimeoutError, GlabUnavailableError } from '../src/glab.ts'
 import type { GlabOutput } from '../src/glab.ts'
 import { fakeGlab, HOST, json, output, sent } from './fixtures.ts'
 
@@ -34,7 +34,8 @@ describe('GitLab REST reads', () => {
 
   it.each([
     [new GlabOutputLimitError('glab api output exceeds maxOutputBytes'), 'too-large'],
-    [new GlabUnavailableError('glab could not start: spawn glab ENOENT'), 'unavailable'],
+    [new GlabUnavailableError('glab could not start: spawn glab EACCES'), 'unavailable'],
+    [new GlabMissingError('glab was not found: glab'), 'tool-missing'],
     [new GlabTimeoutError('glab api timed out after 10ms'), 'unavailable'],
   ] as const)('maps a runner that cannot finish to %s', async (error, code) => {
     await expect(new GitLabApi(fakeGlab(() => { throw error }).run).rest(HOST, 'user', signal))
