@@ -17,7 +17,7 @@ import { gitIn, GitOutputTooLarge } from './git.ts'
 import type { Git, GitConfig, GitOutput, Inspection } from './git.ts'
 import { ATTRIBUTES_PATH } from './layers.ts'
 import type { FileLayers } from './layers.ts'
-import { branchLabel } from './branch-name.ts'
+import { branchLabel, LOCAL_REF_PREFIX } from './branch-name.ts'
 import { BASE_REF_PREFIXES, parseBaseBranches, parseName, parseWorktrees, remoteOrder } from './parse.ts'
 import type {
   ForgeBaseBranches, ForgeCheckout, ForgeCommitRange, ForgeLocalChanges, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalScope,
@@ -39,7 +39,10 @@ export interface ForkPoint {
   readonly commit: string
   /** Branch such as `origin/master`, the created worktree's base branch, or an abbreviated commit. */
   readonly label: string
-  /** Whether `commit` is the base commit of the worktree the Session created rather than a merge base. */
+  /**
+   * Whether `commit` is the commit the worktree the Session created started at, which stands in while that
+   * worktree has no base branch to find a merge base with.
+   */
   readonly worktree: boolean
 }
 
@@ -139,9 +142,10 @@ export async function sessionHead(git: Git, checkout: ForgeCheckout): Promise<Se
 
 /**
  * Find where the `branch` scope forks while no base branch is chosen. For a branch shown in place of the Session's
- * checkout: the merge base of the tip with the Session's own HEAD. For the Session's checkout: the base commit of the
- * worktree the Session created while the checkout is that worktree, else the merge base of HEAD with the default
- * branch of the first remote that names one, in the order the panel recognizes code hosts.
+ * checkout: the merge base of the tip with the Session's own HEAD. For the Session's checkout: the fork point of the
+ * worktree the Session created while the checkout is that worktree, as {@link worktreeForkPoint} finds it, else the
+ * merge base of HEAD with the default branch of the first remote that names one, in the order the panel recognizes
+ * code hosts.
  * @param git - runner bound to the checkout.
  * @param inspection - the checkout and its remotes.
  * @param created - worktree the checkout's Session created, or null.
@@ -153,25 +157,72 @@ export async function sessionHead(git: Git, checkout: ForgeCheckout): Promise<Se
 export async function forkPoint(
   git: Git, inspection: Inspection, created: ForgeSessionWorktree | null, tip = 'HEAD', against: SessionHead | null = null,
 ): Promise<ForkPoint | null> {
-  if (against !== null) return await mergeBase(git, tip, against.commit, against.label)
-  if (tip === 'HEAD' && created !== null && created.path === inspection.checkout.root) {
-    const label = created.from === null ? created.baseCommit.slice(0, 7) : branchLabel(created.from)
-    return { commit: created.baseCommit, label, worktree: true }
-  }
+  if (against !== null) return await mergeBase(git, tip, [against.commit], against.label)
+  if (tip === 'HEAD' && created !== null && created.path === inspection.checkout.root) return await worktreeForkPoint(git, created)
   for (const remote of remoteOrder(inspection.upstream, inspection.remotes)) {
     const head = await git('remote-head', ['symbolic-ref', '--quiet', '--short', `refs/remotes/${remote.name}/HEAD`], [0, 1, 128])
     const base = head.exitCode === 0 ? parseName(head.stdout) : null
     if (base === null) continue
-    return await mergeBase(git, tip, base, base)
+    return await mergeBase(git, tip, [base], base)
   }
   return null
 }
 
-/** The merge base of the tip with a revision, under the name the panel shows for that revision; null without shared history. */
-async function mergeBase(git: Git, tip: string, revision: string, label: string): Promise<ForkPoint | null> {
-  const merge = await git('merge-base', ['merge-base', tip, revision], [0, 1, 128])
+/**
+ * The merge base of the tip with revisions, under the name the panel shows for them; null without shared history or
+ * when Git cannot read a revision. For several revisions Git answers with the best common ancestor of the tip and
+ * their merge, which is the nearest commit the tip shares with any of them.
+ */
+async function mergeBase(git: Git, tip: string, revisions: readonly string[], label: string): Promise<ForkPoint | null> {
+  const merge = await git('merge-base', ['merge-base', tip, ...revisions], [0, 1, 128])
   const commit = merge.exitCode === 0 ? parseName(merge.stdout) : null
   return commit === null ? null : { commit, label, worktree: false }
+}
+
+/**
+ * Find where the worktree the Session created forks: the nearest commit HEAD shares with the branch the worktree
+ * started from, with the upstream Git has configured for that branch, or with the commit the worktree started at.
+ * Taking the base branch into the worktree by a merge or a rebase therefore moves the fork point to the base's
+ * tip, whether the worktree took the local branch or its upstream, and the starting commit keeps the fork point from
+ * moving back when the base branch is rewritten. A worktree that started from a detached HEAD, or whose base branch
+ * no longer exists, forks at its starting commit.
+ * @param git - runner bound to the worktree.
+ * @param created - the worktree.
+ * @returns the fork point, named by the base branch, or by the abbreviated starting commit without one.
+ */
+async function worktreeForkPoint(git: Git, created: ForgeSessionWorktree): Promise<ForkPoint> {
+  const start = { commit: created.baseCommit, worktree: true }
+  if (created.from === null) return { ...start, label: created.baseCommit.slice(0, 7) }
+  const label = branchLabel(created.from)
+  for (const refs of await baseRefSets(git, created.from)) {
+    const fork = await mergeBase(git, 'HEAD', [...refs, created.baseCommit], label)
+    if (fork !== null) return fork
+  }
+  return { ...start, label }
+}
+
+/**
+ * The refs to measure a created worktree's fork point against, as the sets to try in order: the base branch with
+ * its upstream, then the base branch alone, because Git's configuration keeps naming an upstream whose ref a pruning
+ * fetch removed. Empty when the base is not a branch that exists.
+ */
+async function baseRefSets(git: Git, from: string): Promise<string[][]> {
+  let ref = from
+  // Earlier panels recorded a local branch by its short name.
+  if (!from.startsWith('refs/')) ref = `${LOCAL_REF_PREFIX}${from}`
+  if (!isBranchRef(ref)) return []
+  const listed = await git('base-branch', ['for-each-ref', '--count=1', '--format=%(refname)%00%(upstream)', ref])
+  const [name, upstream = ''] = (parseName(listed.stdout) ?? '').split('\0')
+  // The pattern also matches the refs below a namespace of that name, so only the ref of that exact name counts.
+  if (name !== ref) return []
+  // No upstream, or a ref outside the branch namespaces, which a branch tracking its own repository can name.
+  if (!isBranchRef(upstream)) return [[ref]]
+  return [[ref, upstream], [ref]]
+}
+
+/** Whether a name is the full name of a local or remote-tracking branch. */
+function isBranchRef(ref: string): boolean {
+  return BASE_REF_PREFIXES.some(prefix => ref.startsWith(prefix) && ref.length > prefix.length)
 }
 
 /**
@@ -185,7 +236,7 @@ async function mergeBase(git: Git, tip: string, revision: string, label: string)
 export async function chosenForkPoint(git: Git, ref: string, tip = 'HEAD'): Promise<ForkPoint | null> {
   const { name, present } = await branchOf(git, ref)
   if (!present) throw new BaseMissing(`The base branch ${name} does not exist`)
-  return await mergeBase(git, tip, ref, name)
+  return await mergeBase(git, tip, [ref], name)
 }
 
 /**

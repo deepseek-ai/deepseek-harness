@@ -1586,9 +1586,10 @@ type ForgeLocalScope =
   /**
    * The working tree and untracked files against a fork point: the merge base of HEAD with the `base` ref. While
    * `base` is null, a scope with a `head` uses the merge base with the commit the Session's own HEAD names; a scope
-   * without one uses the base commit of the worktree the Session created, else the merge base of HEAD with the
-   * default branch of the code host remote. With `commits`, only the changes of those commits between the fork
-   * point and HEAD, without uncommitted or untracked files.
+   * without one uses, in the worktree the Session created, the nearest commit HEAD shares with the worktree's base
+   * branch, with that branch's upstream, or with the commit the worktree started at, and elsewhere the merge base of
+   * HEAD with the default branch of the code host remote. With `commits`, only the changes of those commits between
+   * the fork point and HEAD, without uncommitted or untracked files.
    */
   | { readonly kind: 'branch'; readonly head?: string; readonly base: string | null; readonly commits: ForgeCommitRange | null }
   /** The working tree and untracked files against HEAD. */
@@ -1622,7 +1623,10 @@ interface ForgeAutomaticBase {
    * for a scope with a `head`, the Session's checked-out branch, or its abbreviated HEAD commit when detached.
    */
   readonly name: string
-  /** Whether the fork point is the base commit of the worktree the Session created rather than a merge base. */
+  /**
+   * Whether the fork point is the commit the worktree the Session created started at, which stands in while that
+   * worktree has no base branch to find a merge base with.
+   */
   readonly worktree: boolean
 }
 ```
