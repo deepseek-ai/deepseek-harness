@@ -1106,6 +1106,18 @@ function isTimeContextReading(value: unknown): boolean {
   return record.type === 'user/message' && record.data?.source?.kind === 'time-context'
 }
 
+/** Replace the date, weekday, and Host language a latest-reminder line carries; the empty location and platform stay. */
+function tokenizeLatestReminder(text: string): string {
+  return text.replace(/\d{4}-\d{2}-\d{2},[^,\n]+,,Web,[^,\n]+/, '{{reminderDate}},{{reminderWeekday}},,Web,{{reminderLanguage}}')
+}
+
+/** Whether one parsed Session record is a durable latest-reminder line. */
+function isLatestReminder(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false
+  const record = value as { type?: unknown; data?: { source?: { kind?: unknown } } }
+  return record.type === 'user/message' && record.data?.source?.kind === 'latest-reminder'
+}
+
 /** Tokenize the browser timezone carried by user message sources. */
 function normalizeClientTimeZones(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(item => normalizeClientTimeZones(item))
@@ -1205,6 +1217,9 @@ export function normalizeWebSessionVolatiles(log: string, workspaceCwd?: string,
     }
     if (isTimeContextReading(record)) {
       record = mapJsonStringValues(record, tokenizeTimeContextReading) as typeof record
+    }
+    if (isLatestReminder(record)) {
+      record = mapJsonStringValues(record, tokenizeLatestReminder) as typeof record
     }
     return JSON.stringify(record)
   }).join('\n')
