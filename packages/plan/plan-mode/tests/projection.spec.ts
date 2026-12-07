@@ -39,7 +39,7 @@ async function harness(withPlanMode: boolean): Promise<Bench> {
   return {
     ctx,
     session,
-    values: () => ctx.sessionProjections.snapshot(session).values,
+    values: () => ctx.sessionProjections.getProjections(session).values,
   }
 }
 

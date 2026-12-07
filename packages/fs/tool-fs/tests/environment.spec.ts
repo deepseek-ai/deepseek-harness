@@ -18,6 +18,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ApprovalService, { type ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import * as ToolFs from '@deepseek-ai/dsh-tool-fs'
 import { buildHost, callIn, mountEnvironment } from './environment-daemon.ts'
 import { sessionAgent } from './session-fixture.ts'
@@ -57,6 +58,7 @@ async function setup(options: {
 } = {}): Promise<Context> {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx, '/local/project')
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

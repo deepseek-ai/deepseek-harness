@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for 2026-12-07-session-state-ownership.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-07-session-state-ownership.md
+/agent-note-session-state-ownership-sessiondata-owns-the-event-log-and-the-state-map-projection-only-produces-views:
+  en: cb99033bd6ee34e4
+  zh: f1768e531f421ae6
+/agent-note-session-state-ownership-sessiondata-owns-the-event-log-and-the-state-map-projection-only-produces-views/problem:
+  en: 9af4e36ef4a29539
+  zh: 264cbe4b2eaa6e5f
+/agent-note-session-state-ownership-sessiondata-owns-the-event-log-and-the-state-map-projection-only-produces-views/decision:
+  en: b677b9f769262204
+  zh: fa2965aad9672fdc
+/agent-note-session-state-ownership-sessiondata-owns-the-event-log-and-the-state-map-projection-only-produces-views/decision/shipped-interfaces:
+  en: 032a5a7f5d192583
+  zh: c6445f9303db1ea8
+/agent-note-session-state-ownership-sessiondata-owns-the-event-log-and-the-state-map-projection-only-produces-views/decision/dependency-and-injection-direction:
+  en: fd1572f3c0c7aef7
+  zh: d82d9002159e731b
+/agent-note-session-state-ownership-sessiondata-owns-the-event-log-and-the-state-map-projection-only-produces-views/decision/runtime-paths:
+  en: 0ee7cf7ccb759252
+  zh: 7c74b249858e1d31
+/agent-note-session-state-ownership-sessiondata-owns-the-event-log-and-the-state-map-projection-only-produces-views/relationship-to-existing-agent-notes:
+  en: 842786d5d77cd48a
+  zh: ded37a14da1c517a
+/agent-note-session-state-ownership-sessiondata-owns-the-event-log-and-the-state-map-projection-only-produces-views/alternatives-considered:
+  en: a1951cb6f0c774b4
+  zh: b3c6ed5c1389b08f
+/agent-note-session-state-ownership-sessiondata-owns-the-event-log-and-the-state-map-projection-only-produces-views/consequences:
+  en: f5310849749ab9c7
+  zh: 8367106f0ca7a546

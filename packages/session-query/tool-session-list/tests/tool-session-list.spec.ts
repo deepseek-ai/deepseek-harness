@@ -211,7 +211,7 @@ describe('read-only Session list tools', () => {
     const mounted = await mount({ headers: [] })
     await createLiveSession(mounted.ctx, { id: live.id, meta: { createdAt: live.createdAt } })
     const failure = new Error('title unit stopped')
-    vi.spyOn(mounted.ctx.sessionProjections, 'snapshot').mockReturnValue({ asOfSeq: -1, values: {}, meta: {}, error: failure })
+    vi.spyOn(mounted.ctx.sessionProjections, 'getProjections').mockReturnValue({ asOfSeq: -1, values: {}, meta: {}, error: failure })
     expect((await mounted.call('list_session')).error?.message).toContain('title unit stopped')
   })
 

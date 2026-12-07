@@ -253,8 +253,10 @@ it('imports an uploaded archive through the registered route into a chosen Works
   // The Agent created on the imported data announced the Session, so the cache writes its rows and the cold list reads
   // the title. The cache starts that write without the import waiting for it, so the row is read once it has landed.
   expect(ctx.sessions.get(sessionId)).toBeUndefined()
+  const header = stored[0]!.header
   await vi.waitFor(() => {
-    expect(ctx.sessionProjectionCache.cachedSnapshot(stored[0]!.header, ['title'])?.values).toEqual({ title: 'title new' })
+    expect(ctx.sessionProjectionCache.checkpointRowsForHeader(header)).toBeDefined()
+    expect(ctx.sessionProjections.getProjectionsFromCache(header, ['title'])?.values).toEqual({ title: 'title new' })
   })
   const handle = await ctx.sessionPersistence.open(sessionId, 'read')
   try {

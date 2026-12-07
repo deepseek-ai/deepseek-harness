@@ -1546,6 +1546,23 @@ describe('ChatView', () => {
     expect(preview.textContent).toContain('first response')
   })
 
+  it('returns focus to the transcript only when the focused rail becomes hidden', async () => {
+    const h = makeHarness({ nodes: [userInTurn(1, 'first prompt', 1), userInTurn(2, 'second prompt', 2)] })
+    const view = render(<h.ChatView {...h.props} />)
+    const rail = view.getByRole('navigation')
+    const mark = await view.findByRole('button', { name: '跳转到第 1 轮' })
+    act(() => { mark.focus(); mark.blur() })
+    expect(document.activeElement).toBe(document.body)
+
+    act(() => {
+      mark.focus()
+      rail.style.display = 'none'
+      mark.blur()
+    })
+    expect(document.activeElement?.contains(view.getByText('second prompt'))).toBe(true)
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
   it('jumps to a turn anchor and reflows stable marks after an older page arrives', async () => {
     const later = [
       userInTurn(4, 'second prompt', 2), assistant(5, 'second response', 2),

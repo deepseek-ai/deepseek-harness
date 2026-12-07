@@ -7,7 +7,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -54,7 +54,6 @@ it.each([0, 1, 2])('retains Agent resources until all work exits with %i failed 
     scopeDisposed = true
     scopeDisposedBeforeWorkExit = !workExited
   })
-  const projections = ctx.sessionProjections
   const work = agent.runMaintenance(async (signal) => {
     signal.addEventListener('abort', () => { aborted.resolve(undefined) }, { once: true })
     await release.promise
@@ -73,9 +72,9 @@ it.each([0, 1, 2])('retains Agent resources until all work exits with %i failed 
   expect(scopeDisposed).toBe(true)
   expect(abortHandled).toBe(1)
   // The released inbox unit keeps this Session's last row; a Session created after the unload gets none.
-  expect(projections.checkpoint(agent.session)).toHaveProperty('inbox')
-  expect(projections.checkpoint(await createLiveSession(ctx, { id: brandString<SessionId>('resource-after-inbox-release') }))).not.toHaveProperty('inbox')
-  expect(projections.checkpoint(agent.session).turnBoundary).toBeDefined()
+  expect(checkpointRowsOf(ctx, agent.session)).toHaveProperty('inbox')
+  expect(checkpointRowsOf(ctx, await createLiveSession(ctx, { id: brandString<SessionId>('resource-after-inbox-release') }))).not.toHaveProperty('inbox')
+  expect(checkpointRowsOf(ctx, agent.session).turnBoundary).toBeDefined()
   expect(ctx.agents.get(agent.id)).toBeUndefined()
   expect(ctx.sessions.get(agent.session.id)).toBeUndefined()
 })

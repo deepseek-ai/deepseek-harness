@@ -316,6 +316,8 @@ function decide(host: string, file: DaemonFile, bundle: DaemonBundle): 'reuse' |
 export interface Installation {
   /** Resolved absolute path of a daemon that covers every required capability. */
   readonly daemonPath: string
+  /** Lowercase SHA-256 digest of the daemon bytes verified or installed at `daemonPath`. */
+  readonly digest: string
   /**
    * Absolute path of the installed ripgrep executable, or why none could be installed there; undefined when bootstrap
    * was given no release to install.
@@ -357,7 +359,7 @@ type Response = z.infer<typeof responseSchema>
  * @param bundle - locally loaded daemon artifact.
  * @param release - pinned ripgrep release; undefined installs no ripgrep.
  * @param signal - cancellation checked before each remote phase and after it settles.
- * @returns the daemon's path, and ripgrep's path or why it could not be installed. A destination whose platform and
+ * @returns the daemon's path and SHA-256 digest, and ripgrep's path or why it could not be installed. A destination whose platform and
  * architecture the release has no build for, a directory that admits no new file, a failure of both downloads and an
  * installation that outlasts its budget leave the daemon usable.
  * @throws SshEnvironmentError for incompatible prerequisites, artifacts, a protocol a person must upgrade, or a failed
@@ -456,9 +458,12 @@ export async function bootstrapDaemon(
   }
 
   const current = await phase({ mode: 'probe' }, ['missing', 'existing'])
+  let digest = bundle.digest
   if (current.status === 'missing' || decide(config.host, current, bundle) === 'replace') {
     const previous = current.status === 'existing' ? { version: current.version, digest: current.digest } : undefined
     await phase({ mode: 'upload', previous }, ['ready'], bundle.source)
+  } else {
+    digest = current.digest
   }
-  return { daemonPath: current.daemonPath, ripgrep: release === undefined ? undefined : await installRipgrep(release, current) }
+  return { daemonPath: current.daemonPath, digest, ripgrep: release === undefined ? undefined : await installRipgrep(release, current) }
 }

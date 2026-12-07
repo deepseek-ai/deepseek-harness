@@ -81,7 +81,7 @@ describe('Session working directories', () => {
     session.append('workspace-root/change', { cwd: f.root, environment: { id: 'build', cwd: '/srv/other' } })
     expect(f.ctx.workingDirectory.environment(session)).toEqual({ id: 'build', cwd: '/srv/other' })
     // An open Session's client view carries the selection; a Session list row's summary does not.
-    expect(f.ctx.sessionProjections.snapshot(session).values.workingDirectoryEnvironment).toEqual({ id: 'build', cwd: '/srv/other' })
+    expect(f.ctx.sessionProjections.getProjections(session).values.workingDirectoryEnvironment).toEqual({ id: 'build', cwd: '/srv/other' })
     expect(f.ctx.sessionProjections.summaryKeys()).not.toContain('workingDirectoryEnvironment')
     const restored = await createLiveSession(f.ctx, {
       id: brandString<SessionId>('restored-selection'), meta: { cwd: f.root }, seed: session.snapshotEvents(),
@@ -89,7 +89,7 @@ describe('Session working directories', () => {
     expect(f.ctx.workingDirectory.environment(restored)).toEqual({ id: 'build', cwd: '/srv/other' })
     await f.ctx.workingDirectory.set(f.agent, child)
     expect(f.ctx.workingDirectory.environment(session)).toBeUndefined()
-    expect(f.ctx.sessionProjections.snapshot(session).values.workingDirectoryEnvironment).toBeNull()
+    expect(f.ctx.sessionProjections.getProjections(session).values.workingDirectoryEnvironment).toBeNull()
   })
 
   it('keeps the local directory of a change that selects a tool environment', async () => {
@@ -111,15 +111,15 @@ describe('Session working directories', () => {
     const directory = join(f.root, 'moved')
     await mkdir(directory)
     const withoutOrigin = await createLiveSession(f.ctx, { id: brandString<SessionId>('wire-without-origin') })
-    expect(f.ctx.sessionProjections.snapshot(withoutOrigin).values.workingDirectory).toBeNull()
-    expect(f.ctx.sessionProjections.snapshot(f.agent.session).values.workingDirectory).toBe(f.root)
+    expect(f.ctx.sessionProjections.getProjections(withoutOrigin).values.workingDirectory).toBeNull()
+    expect(f.ctx.sessionProjections.getProjections(f.agent.session).values.workingDirectory).toBe(f.root)
     await f.ctx.workingDirectory.set(f.agent, directory)
     const restored = await createLiveSession(f.ctx, {
       id: brandString<SessionId>('wire-restored'),
       meta: { cwd: f.root }, seed: f.agent.session.snapshotEvents(),
     })
     expect(f.ctx.agents.get(restored.id)).toBeUndefined()
-    expect(f.ctx.sessionProjections.snapshot(restored).values.workingDirectory).toBe(directory)
+    expect(f.ctx.sessionProjections.getProjections(restored).values.workingDirectory).toBe(directory)
     expect(restored.header.cwd).toBe(f.root)
   })
 

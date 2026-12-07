@@ -906,7 +906,7 @@ describe('dsh-tool-subagent local activation', () => {
     )
     expect(started.isError, text(started)).toBe(false)
     expect(text(started)).toBe('started subagent agent-1')
-    const childId = ctx.sessionProjections.snapshot(parent.session).values.subagentCatalog?.find(entry => entry.mode === 'continuable' && entry.name === 'agent-1')?.id
+    const childId = ctx.sessionProjections.getProjections(parent.session).values.subagentCatalog?.find(entry => entry.mode === 'continuable' && entry.name === 'agent-1')?.id
     expect(childId).toBeDefined()
     expect(started.isError ? undefined : started.value).toEqual({ kind: 'activation', name: 'agent-1' })
     // No Task was created for the continuable child.
@@ -925,7 +925,7 @@ describe('dsh-tool-subagent local activation', () => {
     const named = await callSubagent(ctx, { description: 'review', prompt: 'review it', name: 'reviewer' }, { agent: parent })
     expect(named.isError, text(named)).toBe(false)
     expect(text(named)).toBe('started subagent reviewer')
-    const childId = ctx.sessionProjections.snapshot(parent.session).values.subagentCatalog?.find(entry => entry.mode === 'continuable' && entry.name === 'reviewer')?.id
+    const childId = ctx.sessionProjections.getProjections(parent.session).values.subagentCatalog?.find(entry => entry.mode === 'continuable' && entry.name === 'reviewer')?.id
     expect(childId).toBeDefined()
     expect(ctx.tools.get('subagent')?.output.presentationMeta?.({}, { kind: 'activation', name: 'reviewer' }))
       .toEqual({ kind: 'activation', name: 'reviewer' })

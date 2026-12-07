@@ -26,7 +26,7 @@ Status: implemented
 
 `ReadonlySessionData` 是一个 Session 经校验、深冻结的 header、继承的分叉切点、已提交事件日志以及由日志派生的读取。`readEvents(range)` 与 `readonlyView()` 是稳定读法；`eventAt` 与 `snapshotEvents` 仍是过渡读法，只给投影注册表使用。`SessionData` 增加由 `Session` 类驱动的写侧：校验之后的 `append(events)`、把存储尚未收到的事件写出的 `flush()`，以及幂等的 `close()`——释放写句柄而视图保持可读。可写数据由取得它的一方拥有，在拆除时以 `close()` 释放；它在任何 `Session` 被构造之前就已存在，并且可以被持久地写入种子。
 
-`evaluateState(definition)` 是数据层的状态计算。给定任意 `SessionStateDefinition<K, S>`——一个 `key`、一个 `init(header, inheritedEventCount)`，以及一个纯函数 `apply(state, event)`（事件不改变状态时返回同一引用）——数据对象对自己的已提交事件做增量折叠：首次调用从 `init` 折叠整份日志，之后的调用只推进自上次以来新增的事件。状态按数据对象、按定义对象保存，所以同一个定义在同一会话上求值两次只付出增量的代价。求值不涉及任何登记；数据对象对递给它的任何定义求值。`apply` 是纯转移：事件改变状态时它只分配下一个状态对象，从不冻结该对象。`evaluateState` 返回数据内部持有的引用，不做冻结；调用方必须把返回的状态视为只读。需要不可变内核视图的代码通过 `Session.requestHeader()` 或 `Session.requestContext()` 读取。按 key 读取已登记状态的 `getState(key)` 有意不属于本次变更。
+数据层的状态计算是[Session 状态归属](2026-12-07-session-state-ownership.zh.md)的 State Map：一个 `SessionStateDefinition<K, S>`——一个 `key`、一个 `init(header, inheritedEventCount)`，以及一个纯函数 `apply(state, event)`（事件不改变状态时返回同一引用）——登记到服务上，经 `getState(key)` 按 key 读取，它对数据的已提交事件做增量折叠。`apply` 是纯转移：事件改变状态时它只分配下一个状态对象，从不冻结该对象。`getState` 返回数据内部持有的引用，不做冻结；调用方必须把返回的状态视为只读。需要不可变内核视图的代码通过 `Session.requestHeader()` 或 `Session.requestContext()` 读取。本次变更交付的是收定义的 `evaluateState(definition)`：按定义对象为键的本地折叠，不涉及登记；State Map 取代了它。
 
 ### 持久化 provider
 
@@ -50,11 +50,11 @@ surface 重放从日志校验中移出：定义包里的 `checkSessionLog` 独�
 
 ### 请求态即定义
 
-已经拥有 `canonicalHeader` 与 `headerEquals` 的 `session-store/src/request-header.ts` 现在声明 `requestHeaderStateDefinition` 与 `requestContextStateDefinition`。它们留在包内：只有 Session 读取它们，因此包根入口不再导出。每个都是朴素的 `{ key, init, apply }` 对象：`init` 为 `null`，只有匹配的事件才产生新状态——规范化后的 header，或路由元数据的副本。这些转移是纯函数，只分配下一个状态，从不冻结它。拥有该状态的 Session 在首次通过 `Session.requestHeader()` 或 `Session.requestContext()` 把内核状态交给读者时，对其深冻结一次，之后持续返回同一个冻结对象。因此没有任何读者会收到的中间状态不承担冻结开销。`Session` 用 `this.data.evaluateState(requestHeaderStateDefinition) ?? undefined` 读取它们；初始的 `null` 映射为接口承诺的 `undefined`。静态工厂构造的 detached 会话与 store 拥有的会话读到相同的值，因为计算发生在它们各自持有的那份数据对象上。
+已经拥有 `canonicalHeader` 与 `headerEquals` 的 `session-store/src/request-header.ts` 现在声明 `requestHeaderStateDefinition` 与 `requestContextStateDefinition`。它们留在包内：只有 Session 读取它们，因此包根入口不再导出。每个都是朴素的 `{ key, init, apply }` 对象：`init` 为 `null`，只有匹配的事件才产生新状态——规范化后的 header，或路由元数据的副本。这些转移是纯函数，只分配下一个状态，从不冻结它。拥有该状态的 Session 在首次通过 `Session.requestHeader()` 或 `Session.requestContext()` 把内核状态交给读者时，对其深冻结一次，之后持续返回同一个冻结对象。因此没有任何读者会收到的中间状态不承担冻结开销。`Session` 用 `this.data.getState(requestHeaderStateDefinition.key)?.value ?? undefined` 读取它们；初始的 `null` 映射为接口承诺的 `undefined`。静态工厂构造的 detached 会话与 store 拥有的会话读到相同的值，因为计算发生在它们各自持有的那份数据对象上。
 
 ## 本变更有意不做的事
 
-向 `SessionDataService` 登记状态定义、在每个已提交事件上推进它们、按 key 读取（`getState`）、对所有已登记状态做快照，以及持久化已登记状态，都不属于本次变更。它们随投影下沉的后续变更一起到来：届时请求态被登记为携带持久化形式的投影定义，登记与推进移入数据服务。在那之前有两个过渡事实：`evaluateState` 是读取派生状态的唯一方式；`requestHeader` 与 `requestContext` 的 checkpoint 行暂不写出。这两行是 host-only，没有任何客户端视图读取它们，其值仍按需计算，而 checkpoint 行是可丢弃的派生数据，所以缺少这两行的已有缓存依然有效。`SessionProjectionRegistry` 保留既有的 `snapshot(session, keys?)`；其 cells 在内部以该 Session 数据的只读视图为键，并额外公开 `snapshotData(data, keys?)`，供只读数据视图读取。`hydrate` 与 `hydratePrepared` 接受 `Session | ReadonlySessionData`。provider 不登记内核状态，也不读取注册表：数据上的 `evaluateState` 与注册表读取互不依赖。投影缓存接受预处理的只读数据；`session-query` 的冷读经 `ctx.sessionData.open(id, { mode: 'read' })` 打开数据，并把只读数据暴露为 `SessionObservation.data`。除此之外，checkpoint、视图与 change feed 均不变。
+向 `SessionDataService` 登记状态定义、在每个已提交事件上推进它们、按 key 读取（`getState`）、对所有已登记状态做快照，以及持久化已登记状态，都不属于本次变更；[Session 状态归属](2026-12-07-session-state-ownership.zh.md)补上了它们并删除了 `evaluateState`。`requestHeader` 与 `requestContext` 的 checkpoint 行仍不写出：这两行是 host-only，没有任何客户端视图读取它们，而 checkpoint 行是可丢弃的派生数据，所以缺少这两行的已有缓存依然有效。`SessionProjectionRegistry` 保留既有的 `snapshot(session, keys?)`；状态 cell 以该 Session 数据的只读视图为键，并额外公开 `snapshotData(data, keys?)`，供只读数据视图读取。provider 不登记内核状态：由 Session Store 登记。`session-query` 的冷读经 `ctx.sessionData.open(id, { mode: 'read' })` 打开数据，并把只读数据暴露为 `SessionObservation.data`。除此之外，checkpoint、视图与 change feed 均不变。
 
 ## 考虑过的替代方案
 
@@ -62,7 +62,7 @@ surface 重放从日志校验中移出：定义包里的 `checkSessionLog` 独�
 
 **把请求态定义放进 `dsh-session-data`。** 这样数据包既是消费者又是登记者，还得为 `callConfigEquals` 依赖 `dsh-llm`。谁使用状态谁定义它；承诺 `requestHeader()` 与 `requestContext()` 的是 Session 接口，而 master 本来就把它们的纯函数放在 Session Store。不采用。
 
-**在数据接口上暴露 `foldThrough` 之类的折叠原语。** 它们描述的是实现手法而不是能力，唯一将来的调用方是投影注册表。不采用；`evaluateState` 是唯一的、由定义驱动的入口。
+**在数据接口上暴露 `foldThrough` 之类的折叠原语。** 它们描述的是实现手法而不是能力，唯一将来的调用方是投影注册表。不采用；由定义驱动的读法（当时是 `evaluateState`，现在是对已登记定义的 `getState`）是唯一入口。
 
 **移植早先草案里由注册表支撑的读取。** `stateOf(definition)` 委托给投影注册表、带类型的 key 重载、注册表拥有的 `stateSnapshot` 确实给数据层带来了读法，但它们已被推翻，因为两层都在计算状态，而且 provider 不得不依赖投影层。照原样重建等于写下这一系列明知会被移除的代码。推迟到后续变更，以"状态登记进数据服务"的形态出现。
 
@@ -74,7 +74,7 @@ surface 重放从日志校验中移出：定义包里的 `checkSessionLog` 独�
 
 - Session 的数据是一个对象、一项服务。Agent 会话从 `ctx.sessionData` 创建、恢复、读取和分叉；内存实现可以替换持久化实现，而无需改动 Session Store 或循环。
 - 大多数消费者继续原样导入 `dsh-session`；命名数据类型或驱动数据的包导入 `dsh-session-data`，产品组合挂载 `dsh-session-data-persisted`。
-- `evaluateState` 是一个公开的、收定义的读法。后续变更之后预计仍保留，作为不属于任何登记域的数据计算状态的方式；若这种需求消失，也可以收回包内。
+- `evaluateState` 曾是一个公开的、收定义的读法。后续变更删除了它：它仅有的生产调用方——内核读取——改用 `getState`，而第二条按对象为键的计算路径会让“状态归 SessionData”出现例外。
 - 请求态现在是两个有名字、有稳定 key 的定义。后续变更只需登记它们并把主读法切到 key；转移函数本身已是最终形态。
 - 四个私有折叠字段与两段手写循环由两个内核状态定义取代；类保留 `frozenHeader` 与 `frozenContext`，以便把每个新内核状态只冻结一次，随后把同一个对象交给读者。
 - 持久化格式没有任何变化：header、事件、标记与 closers 的写出方式与之前完全相同。

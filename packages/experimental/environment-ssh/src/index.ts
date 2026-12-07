@@ -157,12 +157,12 @@ export function apply(ctx: Context, config: Config): void {
         if (error instanceof SshEnvironmentError && error.code === ENVIRONMENT_DAEMON_UPGRADE_REQUIRED) refused = error
         throw error
       }
-      const { daemonPath, ripgrep } = installed
+      const { daemonPath, digest, ripgrep } = installed
       if (ripgrep !== undefined && 'failure' in ripgrep) {
         ripgrepFailure = ripgrep.failure
         ctx.logger.warn('environment-ssh: %s, so glob and grep fail in environment "%s" until this provider reloads', ripgrep.failure, info.handle)
       }
-      const remote = { ...resolved, daemonPath, digest: bundle.digest, ripgrep: ripgrep !== undefined && 'path' in ripgrep ? ripgrep.path : undefined }
+      const remote = { ...resolved, daemonPath, digest, ripgrep: ripgrep !== undefined && 'path' in ripgrep ? ripgrep.path : undefined }
       return connect(ctx, remote, cwd, knownHostsFiles, context.signal)
     },
   }

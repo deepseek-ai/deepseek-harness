@@ -11,6 +11,7 @@ import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import type { ProjectionSnapshot } from '@deepseek-ai/dsh-session-projection'
 import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
 import SessionTitleService from '@deepseek-ai/dsh-session-title'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -66,9 +67,9 @@ async function harness(config: Config = {}): Promise<Context> {
 }
 
 /**
- * Stand in for the projection cache with a fixed checkpoint table: the
- * resolver reads `cachedSnapshot` alone, and the point under test is which
- * sessions still reach a log fold.
+ * Stand in for the stored projection rows with a fixed table: the resolver's
+ * zero-I/O read (`sessionProjections.getProjectionsFromCache`) serves it, and
+ * the point under test is which sessions still reach a log fold.
  */
 function withProjectionCache(
   ctx: Context,
@@ -81,15 +82,12 @@ function withProjectionCache(
     } | null
   }>,
 ): void {
-  ctx.provide('sessionProjectionCache', {
-    cachedSnapshot: (meta: { id: SessionId }) => {
-      const row = rows[meta.id]
-      if (!(meta.id in rows)) return undefined
-      return {
-        asOfSeq: SessionSeq(0),
-        values: row !== null && typeof row === 'object' ? row : { title: row },
-      }
-    },
+  vi.spyOn(ctx.sessionProjections, 'getProjectionsFromCache').mockImplementation((meta): ProjectionSnapshot | undefined => {
+    const row = rows[meta.id]
+    if (!(meta.id in rows)) return undefined
+    // The table's rows are the test's own partial shapes; the read serves them as the stored values.
+    const values = (row !== null && typeof row === 'object' ? row : { title: row }) as ProjectionSnapshot['values']
+    return { asOfSeq: SessionSeq(0), values, meta: {} }
   })
 }
 
@@ -739,7 +737,7 @@ describe('session reference discovery and preparation', () => {
     const target = await createLiveSession(ctx, { id: brandString<SessionId>('target'), meta: { cwd: '/same' } })
     await createLiveSession(ctx, { id: brandString<SessionId>('live'), meta: { cwd: '/same' } })
     const failure = new Error('label unit stopped')
-    vi.spyOn(ctx.sessionProjections, 'snapshot').mockReturnValue({ asOfSeq: -1, values: {}, meta: {}, error: failure })
+    vi.spyOn(ctx.sessionProjections, 'getProjections').mockReturnValue({ asOfSeq: -1, values: {}, meta: {}, error: failure })
     await expect(ctx.sessionReferenceResolver.listCandidates(fakeAgent(target))).rejects.toBe(failure)
     vi.restoreAllMocks()
   })

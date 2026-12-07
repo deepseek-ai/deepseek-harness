@@ -280,7 +280,7 @@ describe('goal tool registration and presentation', () => {
     })
     const errors = captureErrors(ctx)
     const fiber = ctx.plugin(toolGoal, {})
-    const message = 'session projection key "goalToolTurn" is already registered at stateVersion 2'
+    const message = 'session state key "goalToolTurn" is already registered at stateVersion 2'
     await expect(fiber).rejects.toThrow(message)
     expect(fiber.state).toBe(FiberState.FAILED)
     expect(await hasGoalContributions(ctx)).toBe(false)

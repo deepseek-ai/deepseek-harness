@@ -67,13 +67,16 @@ function turn(session: Session, turnNumber: number): void {
 }
 
 describe('checkpointRowsOf', () => {
-  it('reads the registry rows of a Session', async () => {
+  it('encodes the persisted states of a Session or its data as rows', async () => {
     const { ctx } = await harness()
     const session = await createUnpublishedSession(ctx, { id: id('rows-of') })
     turn(session, 1)
     const rows = checkpointRowsOf(ctx, session)
     expect(rows).toEqual({ 'testkit/turns': { ver: 1, seq: SessionSeq(1), val: 1 } })
-    expect(rows).toEqual(ctx.sessionProjections.checkpoint(session))
+    expect(checkpointRowsOf(ctx, session.readonlyView())).toEqual(rows)
+    // A key registered without a persisted form has no row.
+    await ctx.sessionData.register({ key: 'testkit/unpersisted', init: () => 0, apply: state => state })
+    expect(Object.keys(checkpointRowsOf(ctx, session))).toEqual(['testkit/turns'])
   })
 })
 
@@ -161,14 +164,36 @@ describe('MemorySessionDataService.replayDecodedLog with a checkpoint', () => {
     expect(folded).toEqual([2, 3, 4, 5, 6])
   })
 
-  it('refuses a checkpoint without a mounted projection registry', async () => {
+  it('seeds a state registered on sessionData alone, without a projection registry', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(MemorySessionDataService)
     const provider = ctx.get('sessionData')
     if (!(provider instanceof MemorySessionDataService)) throw new Error('the Memory provider is mounted')
-    expect(() => provider.replayDecodedLog({
-      header: buildSessionHeader(id('seeded-no-registry')), events: [], inheritedEventCount: SessionLogOffset(0), eventState: 'detached',
-    }, { checkpoint: {} })).toThrow('replayDecodedLog with a checkpoint needs the projection registry mounted as ctx.sessionProjections')
+    const folded: number[] = []
+    await ctx.sessionData.register({
+      key: 'testkit/turns',
+      stateSchema: z.number().int().nonnegative(),
+      init: () => 0,
+      apply: (state: number, event) => {
+        folded.push(event.seq)
+        return event.type === 'turn/start' ? state + 1 : state
+      },
+      stateVersion: 1,
+    })
+    const data = provider.replayDecodedLog({
+      header: buildSessionHeader(id('seeded-no-registry')),
+      events: [
+        { type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 1 } },
+        { type: 'turn/end', seq: SessionSeq(1), time: 0, data: { turn: 1, reason: { kind: 'completed' } } },
+      ],
+      inheritedEventCount: SessionLogOffset(0),
+      eventState: 'detached',
+    }, { checkpoint: { 'testkit/turns': { ver: 1, seq: SessionSeq(0), val: 1 } } })
+    expect(folded).toEqual([1])
+    expect(data.getState('testkit/turns')).toEqual({
+      value: 1,
+      meta: { seq: SessionSeq(1), stateVersion: 1, registered: true, error: false },
+    })
   })
 })

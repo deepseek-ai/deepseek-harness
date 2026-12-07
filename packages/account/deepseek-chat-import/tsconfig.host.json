@@ -29,7 +29,6 @@
     { "path": "../../core/session-store" },
     { "path": "../../llm/llm" },
     { "path": "../../session/session-persistence" },
-    { "path": "../../session/session-projection-cache" },
     { "path": "../../session/session-title" },
     { "path": "../../typert/protocol" },
     { "path": "../../util/error" },

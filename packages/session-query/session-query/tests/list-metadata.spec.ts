@@ -52,7 +52,7 @@ describe('Session-list metadata', () => {
     expect(read(session)).toBe(active)
     const latest = prompt(session)
     expect(read(session)).toEqual({ blank: false, lastPromptAt: latest.time })
-    expect(ctx.sessionProjections.snapshot(session).values.sessionListMetadata).toEqual(read(session))
+    expect(ctx.sessionProjections.getProjections(session).values.sessionListMetadata).toEqual(read(session))
     expect(checkpointRowsOf(ctx, session).sessionListMetadata?.ver).toBe(1)
   })
 
@@ -61,11 +61,11 @@ describe('Session-list metadata', () => {
     const fiber = await ctx.plugin(TestSessionQueryEngine)
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('list-metadata-released-registration') })
     session.append('turn/start', { turn: 1 })
-    expect(ctx.sessionProjections.snapshot(session).values.sessionListMetadata)
+    expect(ctx.sessionProjections.getProjections(session).values.sessionListMetadata)
       .toEqual({ blank: false, lastPromptAt: null })
 
     await fiber.dispose()
-    expect(ctx.sessionProjections.snapshot(session).values).not.toHaveProperty('sessionListMetadata')
+    expect(ctx.sessionProjections.getProjections(session).values).not.toHaveProperty('sessionListMetadata')
   })
 
   it('folds existing live history when the query service starts', async () => {
