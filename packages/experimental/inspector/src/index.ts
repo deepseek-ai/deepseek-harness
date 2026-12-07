@@ -5,13 +5,15 @@ import z from '@deepseek-ai/schemastery'
 import {
   apply as applyHost,
 } from './host/plugin.ts'
-import { resolveInspectorOptions, type InspectorOptions } from './host/bridge/controller.ts'
+import { MAX_STALL_PROFILES, resolveInspectorOptions, type InspectorOptions } from './host/bridge/controller.ts'
 import type { CordisRuntimeTreeReader } from './shared/cordis/reader.ts'
 import type { InspectorJsonValue } from './shared/json.ts'
+import type { StallProfileReader } from './shared/stalls.ts'
 
 export { resolveInspectorOptions, startInspector } from './host/plugin.ts'
 export type { InspectorEndpoint, InspectorHandle, InspectorOptions, InspectorSpec } from './host/plugin.ts'
 export type { CordisRuntimeTreeReader } from './shared/cordis/reader.ts'
+export type { StallProfileReader, StallProfileSummary } from './shared/stalls.ts'
 export type {
   CordisRuntimeConnection,
   CordisRuntimeContext,
@@ -47,6 +49,9 @@ export interface InspectorService {
 
   /** Read-only Cordis topology queries independent of CDP sessions. */
   readonly cordis: CordisRuntimeTreeReader
+
+  /** Read and observe retained Host stall metadata through the authenticated source transport. */
+  readonly stalls: StallProfileReader
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -66,6 +71,8 @@ export const inject = ['webServer', 'connection']
 export interface Config extends Omit<InspectorOptions, 'clientOrigins'> {
   /** Browser origins allowed to open the Client ingest WebSocket. */
   clientOrigins?: string[]
+  /** Whether to register the `inspector-trace` skill, which adds one entry to every Agent's skill catalog. */
+  traceSkill?: boolean
 }
 
 const libraryDefaults = resolveInspectorOptions()
@@ -96,6 +103,14 @@ export const Config: z<Config> = z.object({
   maxClientSourceBytes: z.natural().min(1).default(libraryDefaults.maxClientSourceBytes),
   maxCordisNodes: z.natural().min(1).default(libraryDefaults.maxCordisNodes),
   maxDisconnectedCordisTrees: z.natural().default(libraryDefaults.maxDisconnectedCordisTrees),
+  profileStalls: z.boolean().default(libraryDefaults.profileStalls),
+  stallThresholdMs: z.natural().min(1).default(libraryDefaults.stallThresholdMs),
+  stallHeartbeatIntervalMs: z.natural().min(1).default(libraryDefaults.stallHeartbeatIntervalMs),
+  stallSamplingIntervalUs: z.natural().min(1).default(libraryDefaults.stallSamplingIntervalUs),
+  stallWindowMs: z.natural().min(1).default(libraryDefaults.stallWindowMs),
+  stallMaxCaptureMs: z.natural().min(1).default(libraryDefaults.stallMaxCaptureMs),
+  maxStallProfiles: z.natural().min(1).max(MAX_STALL_PROFILES).default(libraryDefaults.maxStallProfiles),
+  traceSkill: z.boolean().default(true),
 })
 
 /**

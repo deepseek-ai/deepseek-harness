@@ -98,6 +98,13 @@ export default defineConfig([
   },
   {
     ...shared,
+    entry: { 'web-startup.worker': 'web-startup/web-startup.worker.ts' },
+    outDir: '.dsh-build/web-startup',
+    clean: true,
+    tsconfig: 'tsconfig.host.json',
+  },
+  {
+    ...shared,
     entry: {
       'conversation-fold.worker': 'conversation-fold/conversation-fold.worker.client.ts',
     },

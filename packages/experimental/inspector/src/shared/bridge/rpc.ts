@@ -1,5 +1,7 @@
 /** Shared Host/Client owner of correlated non-CDP query requests. */
 
+import type { StallProfileSummary } from '../stalls.ts'
+import { isStallProfilesSnapshotEnvelope, parseStallProfilesSnapshotFrame, stallFrameByteLength, type StallProfilesWatchFrame, type StallProfilesAckFrame } from './messages/query/stalls.ts'
 import { inspectorId, type InspectorSourceGeneration, type InspectorSourceId } from './ids.ts'
 import { jsonByteLength, type InspectorJsonValue } from '../json.ts'
 import { INSPECTOR_PROTOCOL_VERSION } from './version.ts'
@@ -19,7 +21,7 @@ export interface InspectorQuerySender {
    * Send one validated query request frame.
    * @param frame - Request belonging to the active source generation.
    */
-  send(frame: InspectorQueryRequestFrame): void
+  send(frame: InspectorQueryRequestFrame | StallProfilesWatchFrame | StallProfilesAckFrame): void
 }
 
 /** Bounds applied by one Host or Client query connection. */
@@ -54,6 +56,9 @@ export class InspectorQueryConnection implements InspectorQueryRequester {
   private active: QueryGeneration | undefined
   private nextRequestId = 0
   private closed = false
+  private readonly stallListeners = new Set<(profiles: readonly StallProfileSummary[]) => void>()
+  private lastStallSequence = 0
+  private stallSnapshot: readonly StallProfileSummary[] = Object.freeze([])
 
   constructor(private readonly options: InspectorQueryConnectionOptions) {}
 
@@ -67,6 +72,26 @@ export class InspectorQueryConnection implements InspectorQueryRequester {
     if (this.closed) throw new Error('inspector query connection is closed')
     this.disconnect('Inspector source generation replaced')
     this.active = { sourceId, generation, sender }
+    this.lastStallSequence = 0
+    if (this.stallListeners.size > 0) this.sendStallWatch(true)
+  }
+
+  /**
+   * Observe immutable retained metadata, including the latest cached snapshot immediately.
+   * @param listener - Callback isolated from transport and other subscribers.
+   * @returns An idempotent listener disposer; closed connections do not retain listeners.
+   */
+  subscribeStalls(listener: (profiles: readonly StallProfileSummary[]) => void): () => void {
+    if (this.closed) return () => {}
+    const startWatch = this.stallListeners.size === 0
+    const subscriber = (profiles: readonly StallProfileSummary[]): void => { listener(profiles) }
+    this.stallListeners.add(subscriber)
+    this.notifyStallListener(subscriber)
+    if (startWatch) this.sendStallWatch(true)
+    return () => {
+      if (!this.stallListeners.delete(subscriber)) return
+      if (this.stallListeners.size === 0) this.sendStallWatch(false)
+    }
   }
 
   /**
@@ -112,6 +137,39 @@ export class InspectorQueryConnection implements InspectorQueryRequester {
    * @returns Whether the value belonged to the query protocol.
    */
   receive(value: unknown): boolean {
+    if (isStallProfilesSnapshotEnvelope(value)) {
+      let frame
+      try {
+        frame = parseStallProfilesSnapshotFrame(value)
+        if (stallFrameByteLength(frame) > this.options.maxFrameBytes) {
+          throw /* plain-error: Peers of this package bound their frames; an oversized one is a defect. */ new Error(
+            `inspector protocol: stall snapshot exceeds ${String(this.options.maxFrameBytes)} bytes`,
+          )
+        }
+      } catch (error) {
+        this.disconnect(`Invalid Inspector stall snapshot: ${renderError(error).message}`)
+        throw error
+      }
+      const active = this.active
+      if (this.closed || active === undefined || frame.sourceId !== active.sourceId || frame.generation !== active.generation) return true
+      if (frame.sequence > this.lastStallSequence) {
+        this.lastStallSequence = frame.sequence
+        this.stallSnapshot = Object.freeze(frame.profiles.map(profile => Object.freeze(profile)))
+        for (const listener of [...this.stallListeners]) {
+          if (this.stallListeners.has(listener)) this.notifyStallListener(listener)
+        }
+      }
+      if (this.active === active) {
+        this.sendStallControl({
+          v: INSPECTOR_PROTOCOL_VERSION,
+          t: 'stall-profiles/ack',
+          sourceId: active.sourceId,
+          generation: active.generation,
+          sequence: frame.sequence,
+        })
+      }
+      return true
+    }
     if (!isInspectorQueryResponseEnvelope(value)) return false
     let frame
     try {
@@ -164,8 +222,46 @@ export class InspectorQueryConnection implements InspectorQueryRequester {
    */
   close(reason = 'Inspector query connection closed'): void {
     if (this.closed) return
+    if (this.stallListeners.size > 0) this.sendStallWatch(false)
     this.closed = true
+    this.stallListeners.clear()
+    this.stallSnapshot = Object.freeze([])
     this.disconnect(reason)
+  }
+
+  private sendStallWatch(enabled: boolean): void {
+    const active = this.active
+    if (this.closed || active === undefined) return
+    const frame: StallProfilesWatchFrame = {
+      v: INSPECTOR_PROTOCOL_VERSION,
+      t: 'stall-profiles/watch',
+      sourceId: active.sourceId,
+      generation: active.generation,
+      enabled,
+    }
+    this.sendStallControl(frame)
+  }
+
+  private sendStallControl(frame: StallProfilesWatchFrame | StallProfilesAckFrame): void {
+    const active = this.active
+    if (this.closed || active === undefined) return
+    try {
+      if (stallFrameByteLength(frame) > this.options.maxFrameBytes) {
+        throw /* plain-error: Caught below and reported as the disconnect reason. */ new Error('Inspector stall control exceeds the frame limit')
+      }
+      active.sender.send(frame)
+    } catch (error) {
+      this.disconnect(`Inspector stall control failed: ${renderError(error).message}`)
+    }
+  }
+
+  private notifyStallListener(listener: (profiles: readonly StallProfileSummary[]) => void): void {
+    try {
+      listener(this.stallSnapshot)
+    } catch (error) {
+      // Consumer failures must not reject the source carrier or suppress other listeners.
+      void error
+    }
   }
 
   private rejectPending(requestId: InspectorQueryRequestId, error: Error): void {

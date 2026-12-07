@@ -1,0 +1,5 @@
+# The replayed Session was recorded without the Inspector's trace skill in its catalog; keep the replay identical.
+- id: experimental-inspector
+  config:
+    captureFetch: true
+    traceSkill: false

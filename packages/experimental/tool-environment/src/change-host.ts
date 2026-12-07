@@ -69,12 +69,16 @@ export function changeHostTool(
 ): ToolDefinition {
   const resolve = environments.define(resolveDirectory, { result: directorySchema })
 
-  const definition = defineTool({
+  return defineTool({
     name: CHANGE_HOST_NAME,
     environment: 'explicit',
-    description: '',
+    description: [
+      'Select the host that your following tool calls run on; tool names and parameters stay the same.',
+      'Tools that do not support the selected host fail; select the local host to use them again.',
+      `Called from a ${RUN_CODE_NAME} program, the selection applies from the next ${RUN_CODE_NAME} call, and the program keeps running on its current host.`,
+    ].join(' '),
     parameters: {
-      host: { type: 'string', required: true, description: 'Host to run the following tool calls on.' },
+      host: { type: 'string', required: true, description: 'Host to run the following tool calls on. Use list_host to find host names.' },
       cwd: {
         type: 'string',
         description: 'Directory on the host that relative paths resolve against; relative to the host\'s last directory. Defaults to the last directory used on that host, else the host\'s default directory. Not accepted for the local host.',
@@ -130,16 +134,4 @@ export function changeHostTool(
     },
     presentCall: args => ({ card: 'generic', title: `Change host to ${args.host}`, kind: 'other', rawInput: args }),
   })
-  // The host list follows registrations, so the description is read at each schema projection.
-  Object.defineProperty(definition, 'description', {
-    enumerable: true,
-    configurable: true,
-    get: () => [
-      'Select the host that your following tool calls run on; tool names and parameters stay the same.',
-      'Tools that do not support the selected host fail; select the local host to use them again.',
-      `Called from a ${RUN_CODE_NAME} program, the selection applies from the next ${RUN_CODE_NAME} call, and the program keeps running on its current host.`,
-      `Available hosts: ${aliases.list().map(({ alias, displayName }) => `${JSON.stringify(alias)} (${displayName})`).join(', ')}.`,
-    ].join(' '),
-  })
-  return definition
 }

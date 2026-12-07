@@ -87,11 +87,11 @@ The browser half contributes one entry to `conversation.hero.options` with the i
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the [`tool-environment` plugin](../tool-environment/README.md#model-experience) that this bundle mounts, which adds a line naming the selected host to the runtime context of every request, also while the local machine is selected, and runs the tool calls that support environments on that host.
+Indirectly, through the [`tool-environment` plugin](../tool-environment/README.md#model-experience), which runs supported tool calls in the chosen environment and, under this bundle's default settings, does not name the selected host in the model's runtime context.
 
 #### KV Cache effect
 
-Each selection the option records, of an environment, a directory, or the local machine, replaces that runtime-context line, which follows the cached system prompt, so reuse ends there; the option itself sends no model request.
+The option itself sends no model request.
 
 ## Known Limitations and Deferred Work
 
