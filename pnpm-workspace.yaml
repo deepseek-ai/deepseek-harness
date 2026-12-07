@@ -64,8 +64,8 @@ allowBuilds:
   # Update the version here together with packages/connector/feishu/package.json.
   '@larksuite/cli@1.0.100': false
   # The Tencent Meeting plugin's CLI ships executable binaries; its install script only
-  # restores their mode and runs `tmeet auth logout`, so repository installs skip it.
-  '@tencentcloud/tmeet@1.0.18': false
+  # restores their mode and stops tmeet's event daemon, so repository installs skip it.
+  '@tencentcloud/tmeet@1.1.3': false
 
 minimumReleaseAgeExclude:
   # Native Codex and Claude tests qualify this exact release with its local patches.

@@ -12,17 +12,18 @@ const LOGIN_LINK = /^authorize url: (https:\/\/\S+)[ \t]*$/u
 type Control = CliOperationControl<TencentMeetingAccountState, TencentMeetingPhase, TencentMeetingCommand>
 
 /**
- * Read the text `auth status` prints; tmeet 1.0.18 has no machine-readable status and exits 0 whether or not a user is
- * signed in. `Logged in` alone does not show that the server accepts the sign-in: the CLI prints the user name only
- * after its user-info request succeeds, refreshing the token first when needed.
+ * Read the text `auth status` prints; tmeet 1.1.3 has no machine-readable status and exits 0 whether or not a user is
+ * signed in. The command reads only the sign-in stored on this computer and sends no request, so `Logged in` does not
+ * show that the server still accepts the sign-in. The stored sign-in holds a user name once tmeet 1.1.1 or later has
+ * signed in or refreshed its token.
  * @returns the account, or undefined for output this version does not print.
  */
 function readStatus(stdout: string): TencentMeetingAccountState | undefined {
-  if (/^[ \t]*(?:Not logged in|Session has expired)\./mu.test(stdout)) return { state: 'signed-out' }
+  if (/^[ \t]*Not logged in\./mu.test(stdout)) return { state: 'signed-out' }
   if (!/^Logged in$/mu.test(stdout)) return undefined
   if (/^[ \t]*RefreshToken:[ \t]+expired\b/mu.test(stdout)) return { state: 'signed-out' }
   const userName = /^[ \t]*UserName:[ \t]+(\S.*?)[ \t]*$/mu.exec(stdout)?.[1]
-  return userName === undefined ? { state: 'unverified' } : { state: 'connected', userName }
+  return { state: 'connected', ...userName === undefined ? {} : { userName } }
 }
 
 /**
@@ -31,7 +32,7 @@ function readStatus(stdout: string): TencentMeetingAccountState | undefined {
  * @param control - phase changes, link offers, command runs, and account updates for this operation.
  * @param signal - aborts on cancellation and when the plugin unloads.
  * @returns after the operation finishes.
- * @throws when a command fails, prints an unknown status, or leaves no verified sign-in after a sign-in.
+ * @throws when a command fails, prints an unknown status, or leaves no sign-in after a sign-in.
  */
 export async function perform(kind: TencentMeetingOperationKind, control: Control, signal: AbortSignal): Promise<void> {
   switch (kind) {
@@ -45,7 +46,7 @@ export async function perform(kind: TencentMeetingOperationKind, control: Contro
   }
 }
 
-/** Sign in through the CLI's authorization page, then confirm that the server accepts the new sign-in. */
+/** Sign in through the CLI's authorization page, then confirm that tmeet stored the new sign-in. */
 async function signIn(control: Control, signal: AbortSignal): Promise<void> {
   control.stage('authorizing')
   const login = await control.run('auth-login', ['auth', 'login', '--no-browser'], signal, {
@@ -57,7 +58,7 @@ async function signIn(control: Control, signal: AbortSignal): Promise<void> {
   })
   if (login.exitCode !== 0) throw new Error(`tencent-meeting: auth login exited with ${String(login.exitCode)}`)
   control.stage('checking')
-  if ((await check(control, signal)).state !== 'connected') throw new Error('tencent-meeting: auth login left no verified sign-in')
+  if ((await check(control, signal)).state !== 'connected') throw new Error('tencent-meeting: auth login left no sign-in')
 }
 
 /** Clear the default sign-in, which also signs out the user's own terminal, then check again. */
