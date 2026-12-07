@@ -7,7 +7,7 @@ export type MissingReason = 'unavailable' | 'invalid-value' | 'query-failed' | '
 /** Successful stdout or an isolated query failure. */
 export type QueryResult = { kind: 'value'; stdout: string } | { kind: 'missing'; reason: MissingReason }
 
-/** Deployment limits and the owning analytics lifetime. */
+/** Deployment limits and the caller-owned lifetime of the query. */
 export interface QueryOptions {
   /** Maximum execution time of each query, in milliseconds. */
   timeoutMillis: number
@@ -33,8 +33,8 @@ export async function queryEnvironment(command: string, args: readonly string[],
       timeout: options.timeoutMillis, maxBuffer: options.maxOutputBytes,
     }, (error, stdout) => {
       if (error === null) { result.resolve({ kind: 'value', stdout }); return }
-      const reason = error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'output-limit'
-        : error.killed && !options.signal.aborted ? 'timeout' : 'query-failed'
+      if (error.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') { result.resolve({ kind: 'missing', reason: 'output-limit' }); return }
+      const reason = error.killed && !options.signal.aborted ? 'timeout' : 'query-failed'
       result.resolve({ kind: 'missing', reason })
     })
   } catch (_error) {

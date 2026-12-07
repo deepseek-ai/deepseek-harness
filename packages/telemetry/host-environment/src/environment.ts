@@ -1,4 +1,4 @@
-/** Static Desktop environment fields, independent of account and credential availability. */
+/** Static host environment fields shared by telemetry consumers, independent of account and credential availability. */
 import { cpus, platform, release, totalmem } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
@@ -8,7 +8,7 @@ import { queryEnvironment, type MissingReason, type QueryOptions, type QueryResu
 export interface EnvironmentAttributes {
   /** Platform name: windows, macos, or the unsupported Node platform. */
   os_name: string
-  /** Legacy platform and kernel release string. */
+  /** Windows `major.minor.build.UBR` (falling back to `win32 <kernel release>`), or `<platform> <kernel release>` on other platforms. */
   os_version?: string
   /** Windows major.minor.build.revision or macOS product version. */
   os_version_full?: string
@@ -48,15 +48,22 @@ $ErrorActionPreference = 'Stop'
 ConvertTo-Json -Compress -InputObject @(Get-CimInstance -ClassName Win32_Processor -Property NumberOfCores,Architecture | ForEach-Object { @{ cores = $_.NumberOfCores; architecture = $_.Architecture } })
 `
 
+/** Product-analytics platform names for the two hosts with platform queries; other hosts keep the Node name. */
+function platformName(hostPlatform: NodeJS.Platform): string {
+  if (hostPlatform === 'darwin') return 'macos'
+  if (hostPlatform === 'win32') return 'windows'
+  return hostPlatform
+}
+
 /**
  * Collect only approved metadata; a failed source leaves its dependent fields missing.
- * @param options - per-command bounds and analytics disposal signal.
- * @returns a snapshot for reuse throughout this analytics instance, including failed fields.
+ * @param options - per-command bounds and the caller's disposal signal.
+ * @returns a snapshot the caller may reuse for its whole lifetime, including failed fields.
  */
 export async function collectEnvironment(options: QueryOptions): Promise<EnvironmentAttributes> {
   const hostPlatform = platform()
   const fields: EnvironmentAttributes = {
-    os_name: hostPlatform === 'darwin' ? 'macos' : hostPlatform === 'win32' ? 'windows' : hostPlatform,
+    os_name: platformName(hostPlatform),
     app_arch: process.arch, missing_fields: {},
   }
   const missing = (keys: readonly EnvironmentField[], reason: MissingReason): void => {
@@ -100,7 +107,12 @@ export async function collectEnvironment(options: QueryOptions): Promise<Environ
         if (parsed.build === null) missing(['os_build'], 'unavailable')
         else fields.os_build = parsed.build
         if (parsed.major === null || parsed.minor === null || parsed.build === null || parsed.revision === null) missing(['os_version_full'], 'unavailable')
-        else fields.os_version_full = `${parsed.major}.${parsed.minor}.${parsed.build}.${parsed.revision}`
+        else {
+          const fullVersion = `${parsed.major}.${parsed.minor}.${parsed.build}.${parsed.revision}`
+          fields.os_version_full = fullVersion
+          fields.os_version = fullVersion
+          delete fields.missing_fields.os_version
+        }
       }
     }
     if (cpu.kind === 'missing') missing(['os_arch', 'cpu_physical_core_count'], cpu.reason)
@@ -155,6 +167,26 @@ export async function collectEnvironment(options: QueryOptions): Promise<Environ
   }
   return fields
 }
+
+/**
+ * Flatten one snapshot into the scalar attributes OTLP session-log records send.
+ * Unavailable and failed fields are omitted; failure reasons remain on `missing_fields`.
+ * @param attributes - one collected snapshot.
+ * @returns every available scalar host field.
+ */
+export function environmentTelemetryFields(attributes: EnvironmentAttributes): Record<string, string | number> {
+  const fields: Record<string, string | number> = {}
+  for (const key of TELEMETRY_FIELDS) {
+    const value = attributes[key]
+    if (value !== undefined) fields[key] = value
+  }
+  return fields
+}
+
+const TELEMETRY_FIELDS = [
+  'os_name', 'os_version', 'os_version_full', 'os_build', 'os_arch', 'app_arch',
+  'cpu_model', 'cpu_logical_count', 'cpu_physical_core_count', 'memory_total_bytes',
+] as const
 
 function lines(stdout: string): Map<string, string> {
   return new Map(stdout.trim().split(/\r?\n/).map((line) => {
