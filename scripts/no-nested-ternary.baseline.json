@@ -2023,7 +2023,6 @@
   },
   "packages/experimental/cua-macos/tests/provider-lifecycle.spec.ts": {
     "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1,
-    "810b43ef7d98f66d198d6e7f687d96733c01fe4feb3fc50bd97386bdf70e23df": 1,
     "f5c0f1fb24d4dcb21d82212f8df0345eae49e7a34837f88a3fad71314ca9eb04": 1
   },
   "packages/experimental/cua-mcp/tests/composition.spec.ts": {

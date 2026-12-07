@@ -110,7 +110,9 @@ export class ApplicationAccess {
       let changed = false
       for (const [member, app] of matchingApplications(applications, { id })) {
         if (app.always === undefined) continue
-        if (!this.options.store.persistent) throw new Error('Application permissions cannot be saved in this composition')
+        if (!this.options.store.persistent) {
+          throw new NativeError('APP_PERMISSION_NOT_PERSISTENT', 'Application permissions cannot be saved in this composition')
+        }
         changed = true
         const { always: _always, ...rest } = app
         applications[member] = rest
@@ -132,7 +134,7 @@ export class ApplicationAccess {
         const hasSessionDeny = Object.values(app.sessions).some(session => session.decision === 'deny')
         if (app.alwaysDeny === undefined && !hasSessionDeny) continue
         if (app.alwaysDeny !== undefined && !this.options.store.persistent) {
-          throw new Error('Application permissions cannot be saved in this composition')
+          throw new NativeError('APP_PERMISSION_NOT_PERSISTENT', 'Application permissions cannot be saved in this composition')
         }
         changed = true
         const { alwaysDeny: _alwaysDeny, ...rest } = app
@@ -165,7 +167,7 @@ export class ApplicationAccess {
     const allowSavedGrants = legacyPersistable !== false
     const observation = identity
     identity = { ...identity }
-    await this.withOperation(agent, client, identity, signal, (signal, op) => this.selectInOrder(agent, observation, async () => {
+    await this.selectInOrder(agent, observation, () => this.withOperation(agent, client, identity, signal, async (signal, op) => {
       signal.throwIfAborted()
       const existing = client.disposed ? undefined : this.clients.get(client)?.handles.get(handle)
       if (existing) {
@@ -188,11 +190,14 @@ export class ApplicationAccess {
           ?? matches.find(([, app]) => app.sessions[agent.id]?.decision === 'allow')
           ?? matches[0]
         if (resolved) identity.id = resolved[0]
-        return resolved?.[1] ?? this.empty()
+        return {
+          app: resolved?.[1] ?? this.empty(),
+          revoked: new Map(matches.map(([member, permission]) => [member, permission.revoked])),
+        }
       })
-      const savedDenied = allowSavedGrants && observed.alwaysDeny !== undefined
-      const saved = allowSavedGrants && observed.always !== undefined
-      const decision = observed.sessions[agent.id]
+      const savedDenied = allowSavedGrants && observed.app.alwaysDeny !== undefined
+      const saved = allowSavedGrants && observed.app.always !== undefined
+      const decision = observed.app.sessions[agent.id]
       let scope: 'session' | 'persistent' = saved ? 'persistent' : 'session'
       if (savedDenied) throw this.deniedAlways(identity)
       if (!saved && decision?.decision === 'deny') throw this.denied(identity)
@@ -240,10 +245,11 @@ export class ApplicationAccess {
       if (client.disposed) throw new NativeError('NATIVE_CLOSED', 'Helper is closed; acquire fresh application handles')
       const authorized = await this.options.store.withState(signal, async (transaction) => {
         signal.throwIfAborted()
+        const matches = matchingApplications(transaction.state.applications, { ...observation, id: identity.id })
         const app = transaction.state.applications[identity.id] ?? this.empty()
-        if (app.revoked !== observed.revoked
-          || app.alwaysDeny !== undefined
-          || app.sessions[agent.id]?.revision !== observed.sessions[agent.id]?.revision) {
+        if (matches.some(([member, permission]) =>
+          permission.alwaysDeny !== undefined || permission.revoked !== (observed.revoked.get(member) ?? 0))
+          || app.sessions[agent.id]?.revision !== observed.app.sessions[agent.id]?.revision) {
           throw new NativeError('APP_ACCESS_REVOKED', 'Application consent changed while awaiting approval; select the application again')
         }
         if (scope === 'persistent' && !saved && !this.options.store.persistent) throw this.denied(identity)
@@ -445,10 +451,25 @@ export class ApplicationAccess {
       for (const [member, permission] of updatedMatches) applications[member] = { ...permission, attributes }
       await transaction.save({ ...transaction.state, applications })
     })
-    for (const member of members) this.invalidate(member, undefined, currentOperation)
-  }
-  private invalidate(id: CuaApplicationId, agent?: Agent, exclude?: ActiveOperation): void {
     const clients = new Set<NativeClient>()
+    const operations: ActiveOperation[] = []
+    for (const member of members) this.abortMember(member, clients, operations, undefined, currentOperation, true)
+    const results = await Promise.allSettled([
+      ...[...clients].map(client => client.dispose()),
+      ...operations.map(operation => operation.done.promise),
+    ])
+    for (const result of results) if (result.status === 'rejected') {
+      this.ctx.logger.error('dsh-cua helper cleanup failed after persistent denial: %s', result.reason)
+    }
+  }
+  private abortMember(
+    id: CuaApplicationId,
+    clients: Set<NativeClient>,
+    operations: ActiveOperation[],
+    agent?: Agent,
+    exclude?: ActiveOperation,
+    permanent = false,
+  ): void {
     for (const [client, state] of this.clients) for (const selection of state.handles.values()) if (selection.identity.id === id
       && (agent === undefined || state.agent.id === agent.id)) {
       selection.lifetime.abort(new NativeError('APP_ACCESS_REVOKED', 'Application access was revoked; stop using this application'))
@@ -456,9 +477,14 @@ export class ApplicationAccess {
     }
     for (const operation of this.active) if (operation !== exclude && operation.identity.id === id
       && (agent === undefined || operation.agent.id === agent.id)) {
-      operation.controller.abort(this.denied(operation.identity))
+      operation.controller.abort(permanent ? this.deniedAlways(operation.identity) : this.denied(operation.identity))
+      operations.push(operation)
       clients.add(operation.client)
     }
+  }
+  private invalidate(id: CuaApplicationId, agent: Agent): void {
+    const clients = new Set<NativeClient>()
+    this.abortMember(id, clients, [], agent)
     for (const client of clients) client.invalidate()
   }
   private empty(): ApplicationPermission { return { revoked: 0, sessions: {} } }

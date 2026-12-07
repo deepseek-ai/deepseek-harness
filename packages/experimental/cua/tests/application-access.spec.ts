@@ -894,3 +894,61 @@ it('denies existing handles when the stored application record is removed', asyn
   await expect(f.access.run(f.client, handle, signal, dispatch)).rejects.toThrow('APP_ACCESS_REVOKED')
   expect(dispatch).not.toHaveBeenCalled()
 })
+
+it('rejects a delayed approval when another session concurrently records Always deny on a shared-attribute alias', async () => {
+  const f = await setup()
+  const launcher = alias('a', { 'windows.aumid': ['Race.App'] })
+  const runtime = alias('b', { 'windows.aumid': ['Race.App'] })
+  const answer = Promise.withResolvers<AskUserQuestionAnswer>()
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers()
+  onTestFinished(() => { answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Deny'] }] }) })
+  f.answer.mockImplementationOnce(() => { entered.resolve(); return answer.promise })
+  const first = f.access.select(f.agent, f.client, handle, launcher, signal)
+  const rejected = expect(first).rejects.toThrow('APP_ACCESS_REVOKED')
+  await entered.promise
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('alias-deny-race') })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
+  await expect(f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, runtime, signal))
+    .rejects.toThrow('APP_ACCESS_DENIED')
+  answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Always allow'] }] })
+  await rejected
+  const status = await f.access.status()
+  expect(status.allowedApps).toEqual([])
+  expect(status.blockedApps).toHaveLength(1)
+  await expect(f.access.run(f.client, handle, signal, async () => null)).rejects.toThrow('APP_ACCESS_REQUIRED')
+})
+
+it('awaits helper disposal and active operation settlement on Always deny and logs cleanup failures', async () => {
+  const f = await setup('Allow for this session')
+  await f.access.select(f.agent, f.client, handle, identity, signal)
+  const entered = Promise.withResolvers<AbortSignal>()
+  const cancelled = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  onTestFinished(() => { release.resolve(undefined) })
+  const pending = f.access.run(f.client, handle, signal, async (operationSignal) => {
+    operationSignal.addEventListener('abort', () => { cancelled.resolve(undefined) }, { once: true })
+    entered.resolve(operationSignal)
+    await release.promise
+  })
+  const rejected = expect(pending).rejects.toThrow(
+    'User denied this and all future access to "Test application". Do not use another tool to bypass this decision.',
+  )
+  const operationSignal = await entered.promise
+  const invalidate = vi.spyOn(f.client, 'invalidate')
+  const dispose = vi.spyOn(f.client, 'dispose').mockRejectedValueOnce(new Error('helper close refused'))
+  const logged = vi.spyOn(f.ctx.logger, 'error')
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('always-deny-cleanup') })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
+  let settled = false
+  const denying = f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal)
+    .finally(() => { settled = true })
+  const denied = expect(denying).rejects.toThrow('APP_ACCESS_DENIED')
+  await cancelled.promise
+  expect(operationSignal.aborted).toBe(true)
+  expect(invalidate).not.toHaveBeenCalled()
+  expect(dispose).toHaveBeenCalledOnce()
+  expect(settled).toBe(false)
+  release.resolve(undefined)
+  await Promise.all([denied, rejected])
+  expect(logged).toHaveBeenCalledWith('dsh-cua helper cleanup failed after persistent denial: %s', expect.any(Error))
+})
