@@ -1190,7 +1190,8 @@ it.skipIf(MODE === 'record')('folds the detail header of a phone-sized Code revi
   await expect.poll(headerHeight).toBeLessThan(100)
   const folded = await headerHeight()
   expect(await detail.getByRole('tab', { name: /^变更/ }).isVisible()).toBe(true)
-  expect(await detail.getByRole('button', { name: '代码评审 返回列表', exact: true }).isVisible()).toBe(true)
+  // A bar this narrow draws Back to list as its icon, without the page's name.
+  expect(await detail.getByRole('button', { name: '返回列表', exact: true }).isVisible()).toBe(true)
 
   // Scrolling within the list keeps it folded; back at the top the title, the author line, and the merge action return.
   await scrollFiles(120)
@@ -1200,7 +1201,8 @@ it.skipIf(MODE === 'record')('folds the detail header of a phone-sized Code revi
   await expect.poll(async () => await title.isVisible()).toBe(true)
   expect(await merge.isVisible()).toBe(true)
   expect(await fold.getAttribute('aria-label')).toBe('收起标题')
-  await expect.poll(headerHeight).toBeGreaterThan((folded ?? 0) + 100)
+  // The second bar row, one title line, and the author line are back: 40px, 40px, and at least 20px.
+  await expect.poll(headerHeight).toBeGreaterThan((folded ?? 0) + 90)
 
   // The button folds a header at its top and unfolds it again; a short scroll does not fold it, a longer one does.
   await fold.click()
@@ -1214,10 +1216,19 @@ it.skipIf(MODE === 'record')('folds the detail header of a phone-sized Code revi
   await scrollFiles(160)
   await expect.poll(async () => await title.isVisible()).toBe(false)
 
-  // The summary draws from its top, so its header is whole again; the changes keep their place and their fold.
+  // The summary draws from its top, so its header is whole again. Left while scrolled, it takes the panel back to its
+  // top; that scroll is not the changes' own, and they keep their place and their fold.
   await detail.getByRole('tab', { name: '概要', exact: true }).click()
   await expect.poll(async () => await title.isVisible()).toBe(true)
+  const panel = detail.getByRole('tabpanel')
+  await panel.evaluate((element) => { element.scrollTop = 30 })
+  await expect.poll(async () => await panel.evaluate(element => element.scrollTop)).toBe(30)
   await detail.getByRole('tab', { name: /^变更/ }).click()
+  await expect.poll(async () => await panel.evaluate(element => element.scrollTop)).toBe(0)
+  // Two frames, so the panel's scroll event has been delivered before the fold is read. The title leaves the page
+  // when the fold's transition ends.
+  await page.evaluate(async () => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame) })
+  expect(await fold.getAttribute('aria-expanded')).toBe('false')
   await expect.poll(async () => await title.isVisible()).toBe(false)
   expect(await files.evaluate(list => list.scrollTop)).toBe(160)
   expect(tripwire.pageErrors).toEqual([])

@@ -82,12 +82,13 @@ function changed(overrides: Partial<ChangeRequestSnapshot>): ForgeReviewChangeRe
 }
 
 /**
- * Scroll an element to a position. jsdom lays nothing out, so the position and the height of the content are set by
- * hand; its window is 768px high.
+ * Scroll an element to a position. jsdom lays nothing out, so the position, the height of the content, and the height
+ * of the element's box are set by hand; the box is 0px high until one is given, and the window is 768px high.
  */
-function scrollTo(element: Element, top: number, contentHeight = 5000): void {
+function scrollTo(element: Element, top: number, contentHeight = 5000, boxHeight?: number): void {
   Object.defineProperty(element, 'scrollTop', { configurable: true, value: top })
   Object.defineProperty(element, 'scrollHeight', { configurable: true, value: contentHeight })
+  if (boxHeight !== undefined) Object.defineProperty(element, 'clientHeight', { configurable: true, value: boxHeight })
   fireEvent.scroll(element)
 }
 
@@ -508,6 +509,62 @@ describe('ReviewDetail header fold', () => {
     expect(button(b, 'Collapse title')).not.toBeNull()
     b.rerender({ tab: 'chat', renderChanges })
     expect(button(b, 'Expand title')).not.toBeNull()
+  })
+
+  it('keeps the shown tab\'s fold when the panel returns to its top as the summary leaves it', () => {
+    const renderChanges = vi.fn(() => <div data-forge-changes-scroll="">files</div>)
+    const b = renderDetail({ tab: 'changes', renderChanges })
+    scrollTo(b.view.container.querySelector('[data-forge-changes-scroll]') as HTMLElement, 200)
+    b.rerender({ tab: 'summary', renderChanges })
+    const panel = b.view.getByRole('tabpanel')
+    scrollTo(panel, 300)
+    expect(button(b, 'Expand title')).not.toBeNull()
+    // The browser takes the panel back to its top once it no longer scrolls, and reports that as a scroll of the panel.
+    b.rerender({ tab: 'chat', renderChanges })
+    scrollTo(panel, 0)
+    expect(button(b, 'Expand title')).not.toBeNull()
+    b.rerender({ tab: 'summary', renderChanges })
+    scrollTo(panel, 300)
+    b.rerender({ tab: 'changes', renderChanges })
+    scrollTo(panel, 0)
+    expect(button(b, 'Expand title')).not.toBeNull()
+  })
+
+  it('leaves the header to the button on the chat tab, whatever scrolls there', () => {
+    const b = renderDetail({ tab: 'chat', renderChat: vi.fn(() => <div data-forge-changes-scroll=""><p>chat body</p></div>) })
+    fireEvent.click(button(b, 'Expand title') as HTMLElement)
+    scrollTo(b.view.getByText('chat body'), 400)
+    scrollTo(b.view.getByText('chat body').parentElement as HTMLElement, 400)
+    scrollTo(b.view.getByRole('tabpanel'), 400)
+    expect(button(b, 'Collapse title')).not.toBeNull()
+  })
+
+  it('after the reader unfolds it, folds again 48 pixels below the lowest position the content has been at since', () => {
+    const b = renderDetail()
+    const panel = b.view.getByRole('tabpanel')
+    scrollTo(panel, 1000)
+    fireEvent.click(button(b, 'Expand title') as HTMLElement)
+    // Up first, all the way to the top: the header then folds 48 pixels from there, not 48 pixels below 980.
+    scrollTo(panel, 980)
+    scrollTo(panel, 0)
+    scrollTo(panel, 48)
+    expect(button(b, 'Collapse title')).not.toBeNull()
+    scrollTo(panel, 49)
+    expect(button(b, 'Expand title')).not.toBeNull()
+  })
+
+  it('keeps the reader\'s fold when folding makes the box tall enough to hold all the content', () => {
+    const b = renderDetail()
+    const panel = b.view.getByRole('tabpanel')
+    // 550px of content in a 494px box, scrolled as far as it goes.
+    scrollTo(panel, 56, 550, 494)
+    fireEvent.click(button(b, 'Collapse title') as HTMLElement)
+    // The box is now 694px, the content fits, and the browser takes it back to its top.
+    scrollTo(panel, 0, 550, 694)
+    expect(button(b, 'Expand title')).not.toBeNull()
+    // Content that still overflows and comes back to its top unfolds the header.
+    scrollTo(panel, 0, 5000, 694)
+    expect(button(b, 'Collapse title')).not.toBeNull()
   })
 
   it('shows a detail opened on the chat tab folded from its first frame', () => {

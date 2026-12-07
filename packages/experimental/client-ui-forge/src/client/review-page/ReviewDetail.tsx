@@ -9,7 +9,7 @@
  * at the end of that row, and by itself once the shown tab's content has scrolled.
  */
 
-import { useCallback, useEffect, useId, useMemo, useState, type ReactNode, type UIEvent } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type UIEvent } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular, IconChevronUpOutlineRegular,
@@ -110,19 +110,32 @@ export interface ReviewDetailProps extends ReviewSummaryFace {
 /** How far, in pixels, a tab's content scrolls down before the header folds. */
 const FOLD_AFTER = 48
 
-/**
- * The header's fold on one tab: folded, or unfolded until the content has scrolled {@link FOLD_AFTER} past `from`.
- * A null `from` stands for the position the content scrolls to next, which is where the reader unfolded the header.
- */
-type HeaderFold = { readonly folded: true } | { readonly folded: false; readonly from: number | null }
+/** A tab whose content scrolls under the header. The chat keeps its content at its end and scrolls inside its own view. */
+type ScrolledTab = Exclude<ReviewTab, 'chat'>
+
+/** Whether the header is folded on each tab. */
+type HeaderFolds = Readonly<Record<ReviewTab, boolean>>
 
 /**
  * The fold of the two tabs that draw anew each time they show: the summary from its top, so unfolded, and the chat
  * with its content kept at its end, so folded. The changes view keeps its place across tabs, and so its fold.
  */
-const FOLD_ON_ENTRY = {
-  summary: { folded: false, from: 0 }, chat: { folded: true },
-} as const satisfies Partial<Record<ReviewTab, HeaderFold>>
+const FOLD_ON_ENTRY = { summary: false, chat: true } as const satisfies Partial<HeaderFolds>
+
+/**
+ * The element a scroll event moved, when it is the one a tab's content scrolls in: the panel itself on the summary
+ * tab, the changes view's file list on the changes tab. Lines of code and tables scroll inside the panel too, and the
+ * panel returns to its top when the summary leaves it; none of those says where the shown tab's content is.
+ * @param tab - the shown tab.
+ * @param event - a scroll inside the tab panel.
+ * @returns the element, or null for any other scroll.
+ */
+function scrolledContent(tab: ScrolledTab, event: UIEvent<HTMLElement>): HTMLElement | null {
+  // A scroll event inside the panel comes from an element.
+  const target = event.target as HTMLElement
+  if (tab === 'summary') return target === event.currentTarget ? target : null
+  return target.hasAttribute('data-forge-changes-scroll') ? target : null
+}
 
 /**
  * Fold the detail's header by the shown tab's content: folded once the content has scrolled down, unfolded once it
@@ -136,37 +149,45 @@ function useHeaderFold(tab: ReviewTab): {
   readonly toggle: () => void
   readonly scrolled: (event: UIEvent<HTMLElement>) => void
 } {
-  const [folds, setFolds] = useState<Readonly<Record<ReviewTab, HeaderFold>>>({
-    ...FOLD_ON_ENTRY, changes: { folded: false, from: 0 },
-  })
+  const [folds, setFolds] = useState<HeaderFolds>({ ...FOLD_ON_ENTRY, changes: false })
   const [shown, setShown] = useState(tab)
   // Decided while rendering, so a tab never draws a frame with the fold it had when it last showed.
   if (shown !== tab) {
     setShown(tab)
     setFolds(current => ({ ...current, ...FOLD_ON_ENTRY }))
   }
-  const fold = folds[tab]
-  const setFold = (next: HeaderFold): void => { setFolds(current => ({ ...current, [tab]: next })) }
-  const toggle = (): void => { setFold(fold.folded ? { folded: false, from: null } : { folded: true }) }
-  const scrolled = (event: UIEvent<HTMLElement>): void => {
-    // The tab's content scrolls in the panel itself on the summary tab and in the changes view's file list. Lines of
-    // code, tables, and the conversation scroll inside the panel too, and say nothing about the header.
-    const panel = event.currentTarget
-    const content = event.target === panel ? panel : panel.querySelector<HTMLElement>('[data-forge-changes-scroll]')
-    if (content !== event.target) return
-    const top = content.scrollTop
-    if (fold.folded) {
-      if (top <= 0) setFold({ folded: false, from: 0 })
-    } else if (fold.from === null) {
-      setFold({ folded: false, from: top })
-    } else if (top > fold.from + FOLD_AFTER && content.scrollHeight - window.innerHeight >= top) {
-      // Folding makes the content's box taller, though never taller than the window. Content too short to stay at
-      // this position in a box that tall would be pushed back to its top, which unfolds the header, and would fold it
-      // again at the next scroll.
-      setFold({ folded: true })
-    }
+  const folded = folds[tab]
+  // Per tab, the position its content must scroll FOLD_AFTER past before the unfolded header folds: the lowest one
+  // since the header unfolded. Null stands for the next position, which is where the reader unfolded the header.
+  // Scrolls read and write it; nothing draws it.
+  const lowest = useRef<Record<ScrolledTab, number | null>>({ summary: 0, changes: 0 })
+  const setFolded = (next: boolean): void => { setFolds(current => ({ ...current, [tab]: next })) }
+  const toggle = (): void => {
+    if (folded && tab !== 'chat') lowest.current[tab] = null
+    setFolded(!folded)
   }
-  return { folded: fold.folded, toggle, scrolled }
+  const scrolled = (event: UIEvent<HTMLElement>): void => {
+    if (tab === 'chat') return
+    const content = scrolledContent(tab, event)
+    if (content === null) return
+    const top = content.scrollTop
+    if (folded) {
+      // Back at its top. Content that no longer overflows did not scroll there: folding made its box tall enough to
+      // hold it, and the reader's fold stays.
+      if (top <= 0 && content.scrollHeight > content.clientHeight) {
+        lowest.current[tab] = 0
+        setFolded(false)
+      }
+      return
+    }
+    const from = Math.min(lowest.current[tab] ?? top, top)
+    lowest.current[tab] = from
+    // Folding makes the content's box taller, though never taller than the window. Content too short to stay at
+    // this position in a box that tall would be pushed back to its top, which unfolds the header, and would fold it
+    // again at the next scroll.
+    if (top > from + FOLD_AFTER && content.scrollHeight - window.innerHeight >= top) setFolded(true)
+  }
+  return { folded, toggle, scrolled }
 }
 
 /** One description read, keyed by URL, update time, and attempt. */
