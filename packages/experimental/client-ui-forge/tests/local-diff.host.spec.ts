@@ -13,7 +13,7 @@ import {
 import type { DiffConfig, ForkPoint } from '../src/local-diff.ts'
 import { FileLayers } from '../src/layers.ts'
 import type { ForgeLocalScope, ForgeSessionWorktree } from '../src/types.ts'
-import { git, gitContext, plainSession, repository, sandboxRecord, scratch } from './harness.ts'
+import { commitAt, git, gitContext, plainSession, repository, sandboxRecord, scratch } from './harness.ts'
 
 const CONFIG: DiffConfig = {
   gitCommand: 'git', gitTimeoutMs: 10_000, graceMs: 500, maxOutputBytes: 1_048_576, maxDiffBytes: 1_048_576, maxUntrackedFiles: 100,
@@ -49,6 +49,17 @@ async function configure(repo: string): Promise<void> {
   }
 }
 
+/** A clone of a bare `origin` whose `origin/HEAD` names `main`, on `main`, which tracks `origin/main`. */
+async function cloned(root: string): Promise<string> {
+  const seed = await repository(root, 'seed')
+  await git(root, 'init', '--quiet', '--bare', '-b', 'main', 'origin.git')
+  await git(seed, 'push', '--quiet', join(root, 'origin.git'), 'main')
+  await git(root, 'clone', '--quiet', join(root, 'origin.git'), 'repo')
+  const repo = join(root, 'repo')
+  await configure(repo)
+  return repo
+}
+
 /**
  * A clone of a bare `origin` whose `origin/HEAD` names `main`, on branch `feat`
  * with `committed.txt` committed, `staged.txt` staged, `tracked.txt` changed in
@@ -56,12 +67,7 @@ async function configure(repo: string): Promise<void> {
  * untracked nested repository.
  */
 async function forked(root: string): Promise<{ readonly repo: string; readonly fork: string }> {
-  const seed = await repository(root, 'seed')
-  await git(root, 'init', '--quiet', '--bare', '-b', 'main', 'origin.git')
-  await git(seed, 'push', '--quiet', join(root, 'origin.git'), 'main')
-  await git(root, 'clone', '--quiet', join(root, 'origin.git'), 'repo')
-  const repo = join(root, 'repo')
-  await configure(repo)
+  const repo = await cloned(root)
   await git(repo, 'checkout', '--quiet', '-b', 'feat')
   const fork = await git(repo, 'rev-parse', 'HEAD')
   await writeFile(join(repo, 'committed.txt'), 'one\n')
@@ -81,6 +87,38 @@ async function inspected(ctx: Context, repo: string): Promise<Inspection> {
   const inspection = await inspectCheckout(ctx, CONFIG, await plainSession(repo), repo, signal)
   if (inspection === undefined) throw new Error('not a checkout')
   return inspection
+}
+
+const DATE = '2026-01-01T00:00:00Z'
+
+/**
+ * A clone on branch `work`, cut from `main` with one commit of its own, recorded as the worktree a Session created
+ * from `from`. The local `main` and its upstream `origin/main` are both at the returned starting commit.
+ */
+async function createdWorktree(root: string, from: string | null = 'refs/heads/main'): Promise<{
+  readonly repo: string
+  readonly start: string
+  readonly created: ForgeSessionWorktree
+}> {
+  const repo = await cloned(root)
+  const start = await git(repo, 'rev-parse', 'HEAD')
+  await git(repo, 'checkout', '--quiet', '-b', 'work')
+  await commitAt(repo, 'work.txt', DATE)
+  return { repo, start, created: { path: repo, branch: 'work', from, baseCommit: start, repositoryRoot: repo } }
+}
+
+/** Commit one new file on another branch and check `work` out again. */
+async function commitOn(repo: string, branch: string, file: string): Promise<string> {
+  await git(repo, 'checkout', '--quiet', branch)
+  const commit = await commitAt(repo, file, DATE)
+  await git(repo, 'checkout', '--quiet', 'work')
+  return commit
+}
+
+/** The fork point of the created worktree at `repo` while no base branch is chosen. */
+async function worktreeFork(repo: string, created: ForgeSessionWorktree): Promise<ForkPoint | null> {
+  const ctx = await context(repo)
+  return await forkPoint(gitIn(ctx, CONFIG, await plainSession(repo), repo, signal), await inspected(ctx, repo), created)
 }
 
 describe('forkPoint', () => {
@@ -106,15 +144,101 @@ describe('forkPoint', () => {
   })
 
   it.each([
-    ['its base branch', 'release', 'release'],
-    ['the commit it started from', null, 'cccccc0'],
-  ])('forks a worktree the Session created at its recorded base, named by %s', async (_label, from, label) => {
-    const { repo } = await forked(await directory())
-    const ctx = await context(repo)
-    const created: ForgeSessionWorktree = { path: repo, branch: 'feat', from, baseCommit: `cccccc0${'1'.repeat(33)}`, repositoryRoot: repo }
+    ['its full name', 'refs/heads/main', 'main'],
+    ['the short name earlier panels recorded', 'main', 'main'],
+    ['a remote-tracking branch', 'refs/remotes/origin/main', 'origin/main'],
+  ])('forks a created worktree at its starting commit while it has not taken its base branch in, named by %s', async (_label, from, label) => {
+    const { repo, start, created } = await createdWorktree(await directory(), from)
+    await commitOn(repo, 'main', 'other.txt')
+    await git(repo, 'update-ref', 'refs/remotes/origin/main', 'refs/heads/main')
 
-    await expect(forkPoint(gitIn(ctx, CONFIG, await plainSession(repo), repo, signal), await inspected(ctx, repo), created))
-      .resolves.toEqual({ commit: created.baseCommit, label, worktree: true })
+    await expect(worktreeFork(repo, created)).resolves.toEqual({ commit: start, label, worktree: false })
+  })
+
+  it.each([
+    ['merged', ['merge', '--quiet', '--no-edit', 'main']],
+    ['was rebased onto', ['rebase', '--quiet', 'main']],
+  ])('moves the fork point of a created worktree to the tip of the base branch it %s', async (_label, take) => {
+    const { repo, created } = await createdWorktree(await directory())
+    const tip = await commitOn(repo, 'main', 'other.txt')
+    await git(repo, ...take)
+
+    await expect(worktreeFork(repo, created)).resolves.toEqual({ commit: tip, label: 'main', worktree: false })
+  })
+
+  it('moves the fork point to the upstream of the base branch when the created worktree merged that', async () => {
+    const { repo, start, created } = await createdWorktree(await directory())
+    // The remote-tracking branch is ahead of the local branch, as after a fetch without a pull.
+    await git(repo, 'branch', '--quiet', 'fetched', 'main')
+    const tip = await commitOn(repo, 'fetched', 'other.txt')
+    await git(repo, 'update-ref', 'refs/remotes/origin/main', tip)
+    await git(repo, 'merge', '--quiet', '--no-edit', 'origin/main')
+
+    expect(await git(repo, 'rev-parse', 'main')).toBe(start)
+    await expect(worktreeFork(repo, created)).resolves.toEqual({ commit: tip, label: 'main', worktree: false })
+  })
+
+  it('measures against the base branch alone when a pruning fetch removed its upstream ref', async () => {
+    const { repo, created } = await createdWorktree(await directory())
+    const tip = await commitOn(repo, 'main', 'other.txt')
+    await git(repo, 'merge', '--quiet', '--no-edit', 'main')
+    await git(repo, 'update-ref', '-d', 'refs/remotes/origin/main')
+
+    expect(await git(repo, 'for-each-ref', '--format=%(upstream)', 'refs/heads/main')).toBe('refs/remotes/origin/main')
+    await expect(worktreeFork(repo, created)).resolves.toEqual({ commit: tip, label: 'main', worktree: false })
+  })
+
+  it('leaves out an upstream that is not a branch', async () => {
+    const { repo, start, created } = await createdWorktree(await directory())
+    // A branch whose remote is the repository itself tracks whatever ref its configuration names.
+    await git(repo, 'branch', '--quiet', 'tagged', 'main')
+    await git(repo, 'tag', 'v1', await commitOn(repo, 'tagged', 'other.txt'))
+    await git(repo, 'config', 'branch.main.remote', '.')
+    await git(repo, 'config', 'branch.main.merge', 'refs/tags/v1')
+    await git(repo, 'merge', '--quiet', '--no-edit', 'v1')
+
+    expect(await git(repo, 'for-each-ref', '--format=%(upstream)', 'refs/heads/main')).toBe('refs/tags/v1')
+    await expect(worktreeFork(repo, created)).resolves.toEqual({ commit: start, label: 'main', worktree: false })
+  })
+
+  it('keeps the fork point at the starting commit when the base branch is replaced by an unrelated history', async () => {
+    const { repo, start, created } = await createdWorktree(await directory())
+    await git(repo, 'branch', '--quiet', '--unset-upstream', 'main')
+    await git(repo, 'checkout', '--quiet', '--orphan', 'rewritten')
+    await commitAt(repo, 'other.txt', DATE)
+    await git(repo, 'checkout', '--quiet', 'work')
+    await git(repo, 'branch', '--quiet', '--force', 'main', 'rewritten')
+
+    await expect(worktreeFork(repo, created)).resolves.toEqual({ commit: start, label: 'main', worktree: false })
+  })
+
+  it('forks a created worktree at HEAD once its base branch took the worktree in', async () => {
+    const { repo, created } = await createdWorktree(await directory())
+    await git(repo, 'branch', '--quiet', '--force', 'main', 'work')
+
+    await expect(worktreeFork(repo, created)).resolves.toEqual({ commit: await git(repo, 'rev-parse', 'HEAD'), label: 'main', worktree: false })
+  })
+
+  it.each([
+    ['started from a detached HEAD', null, null],
+    ['names a branch that does not exist', 'release', 'release'],
+    ['names a namespace of branches', 'refs/heads/topic', 'topic'],
+    ['names a ref that is not a branch', 'refs/tags/v1', 'refs/tags/v1'],
+  ])('forks a created worktree at its starting commit when it %s', async (_label, from, label) => {
+    const { repo, start, created } = await createdWorktree(await directory(), from)
+    await git(repo, 'branch', '--quiet', 'topic/a', 'main')
+    await git(repo, 'tag', 'v1', 'main')
+    await commitOn(repo, 'main', 'other.txt')
+    await git(repo, 'merge', '--quiet', '--no-edit', 'main')
+
+    await expect(worktreeFork(repo, created)).resolves.toEqual({ commit: start, label: label ?? start.slice(0, 7), worktree: true })
+  })
+
+  it('forks a created worktree at its recorded starting commit when Git cannot read that commit', async () => {
+    const { repo, created } = await createdWorktree(await directory())
+    const lost: ForgeSessionWorktree = { ...created, baseCommit: 'c'.repeat(40) }
+
+    await expect(worktreeFork(repo, lost)).resolves.toEqual({ commit: lost.baseCommit, label: 'main', worktree: true })
   })
 
   it('has no fork point without a remote default branch or a shared history', async () => {
@@ -192,12 +316,13 @@ describe('baseBranches', () => {
     expect([searched.remote, searched.local].map(names)).toEqual([['origin/release/2.4'], ['Release-2']])
   })
 
-  it('names the start of the worktree the Session created, or no automatic fork point without one', async () => {
-    const { repo } = await forked(await directory())
+  it('names the base branch of the worktree the Session created, its start without one, or no automatic fork point', async () => {
+    const { repo, start, created } = await createdWorktree(await directory())
     const ctx = await context(repo)
-    const created: ForgeSessionWorktree = { path: repo, branch: 'feat', from: 'main', baseCommit: 'a'.repeat(40), repositoryRoot: repo }
     const confined = gitIn(ctx, CONFIG, await plainSession(repo), repo, signal)
-    await expect(baseBranches(confined, await inspected(ctx, repo), created, '', 50)).resolves.toMatchObject({ automatic: { name: 'main', worktree: true } })
+    await expect(baseBranches(confined, await inspected(ctx, repo), created, '', 50)).resolves.toMatchObject({ automatic: { name: 'main', worktree: false } })
+    await expect(baseBranches(confined, await inspected(ctx, repo), { ...created, from: null }, '', 50))
+      .resolves.toMatchObject({ automatic: { name: start.slice(0, 7), worktree: true } })
 
     const plain = await repository(await directory(), 'plain')
     const bare = await context(plain)

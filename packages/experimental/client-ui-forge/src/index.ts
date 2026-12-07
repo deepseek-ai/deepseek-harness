@@ -68,7 +68,7 @@ declare module '@deepseek-ai/cordis' {
 interface LocalTarget {
   /** The checkout Git runs in: the Session's own, or the worktree that has the head branch checked out. */
   readonly inspection: Inspection
-  /** The worktree the Session created, while the read targets its own checkout; it fixes the automatic fork point. */
+  /** The worktree the Session created, while the read targets its own checkout; its base gives the automatic fork point. */
   readonly created: ForgeSessionWorktree | null
   /** `HEAD` for the checkout's working tree, or the verified ref of a head branch read from its commits. */
   readonly tip: string
