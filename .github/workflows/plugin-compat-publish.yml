@@ -48,8 +48,8 @@ jobs:
 
   internal:
     name: internal plugin compatibility
-    # Disabled while the GitLab service account cannot read the plugin repositories; publish-internal
-    # skips with it. Remove the leading `false &&` to re-enable.
+    # TODO(plugin-compat-internal): Disabled while the GitLab service account cannot read the
+    # plugin repositories; publish-internal skips with it. Remove the leading `false &&` to re-enable.
     if: >-
       false
       && github.event_name == 'workflow_run'
