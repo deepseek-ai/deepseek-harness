@@ -56,7 +56,7 @@ async function forkWorkspace(ctx: Context, source: SessionHeader): Promise<Works
  * `todo/write` in the inherited seed also clears an unfinished list an earlier turn left for `todoReminder`.
  */
 function dropInheritedState(ctx: Context, agent: Agent, hasUnfinishedTodo: boolean): void {
-  const { todos, plan } = ctx.sessionProjections.snapshot(agent.session, ['todos', 'plan']).values
+  const { todos, plan } = ctx.sessionProjections.getProjections(agent.session, ['todos', 'plan']).values
   if ((todos?.length ?? 0) > 0 || hasUnfinishedTodo) {
     agent.session.append('todo/write', { todos: [] })
   }

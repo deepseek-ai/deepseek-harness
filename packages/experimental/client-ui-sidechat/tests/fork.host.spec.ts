@@ -346,7 +346,7 @@ describe('sidechat.fork', () => {
     const source = await harness.create(sid('source-queued'), { provider: 'mock', model: 'mock' })
     source.followup(message('A'))
     await source.whenIdle()
-    expect(ctx.sessionProjections.snapshot(source.session, ['todos']).values.todos).toEqual(PLAN)
+    expect(ctx.sessionProjections.getProjections(source.session, ['todos']).values.todos).toEqual(PLAN)
     // `/plan` between turns commits plan mode at once and queues its user-switch notice for the next step.
     expect(ctx.planMode.set(source, true)).toBe('committed')
     expect(source.inbox.nextStep.map(item => item.source.kind)).toEqual(['plan-mode'])
@@ -374,10 +374,10 @@ describe('sidechat.fork', () => {
     expect(child.inbox.nextTurn).toEqual([])
     expect(child.inbox.nextStep.map(item => item.source.kind)).toEqual(['test'])
     // The side conversation shows no todo list and is out of plan mode while the source keeps both.
-    expect(ctx.sessionProjections.snapshot(child.session, ['todos']).values.todos).toEqual([])
-    expect(ctx.sessionProjections.snapshot(source.session, ['todos']).values.todos).toEqual(PLAN)
-    expect(ctx.sessionProjections.snapshot(child.session, ['plan']).values.plan).toEqual({ active: false, pending: false })
-    expect(ctx.sessionProjections.snapshot(source.session, ['plan']).values.plan).toEqual({ active: true, pending: false })
+    expect(ctx.sessionProjections.getProjections(child.session, ['todos']).values.todos).toEqual([])
+    expect(ctx.sessionProjections.getProjections(source.session, ['todos']).values.todos).toEqual(PLAN)
+    expect(ctx.sessionProjections.getProjections(child.session, ['plan']).values.plan).toEqual({ active: false, pending: false })
+    expect(ctx.sessionProjections.getProjections(source.session, ['plan']).values.plan).toEqual({ active: true, pending: false })
     const requestCount = adapter.requests.length
     child.followup(message('C'))
     await child.whenIdle()
