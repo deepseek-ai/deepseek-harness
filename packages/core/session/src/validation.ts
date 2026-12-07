@@ -44,7 +44,9 @@ function validateSessionHeader(id: SessionId, input: unknown): SessionHeader {
     throw new Error('session header isSeeded must be a boolean')
   }
   if (record.origin !== undefined && record.origin !== 'subagent' && record.origin !== 'side' && record.origin !== 'rewind') {
-    throw new Error('session header origin must be "subagent", "side", or "rewind"')
+    throw /* plain-error: SessionHeader structural invariant check. */ new Error(
+      'session header origin must be "subagent", "side", or "rewind"',
+    )
   }
   if (record.delegationDepth !== undefined
     && (typeof record.delegationDepth !== 'number' || !Number.isSafeInteger(record.delegationDepth) || record.delegationDepth < 0)) {
