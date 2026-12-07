@@ -569,6 +569,8 @@ flowchart TD
   pkg_client_connection --> pkg_scope
   pkg_credentials --> pkg_launch_environment
   pkg_client_ui_exec_host --> pkg_error
+||||||| parent of cb9e128fd06 (fix(app-cast): refresh the module graph and the built Remote method list)
+  pkg_app_cast --> pkg_error
   pkg_experimental_computer_use_cua_driver_mcp --> pkg_computer_use
   pkg_experimental_inspector --> pkg_error
   pkg_host_directory_picker_auto --> pkg_host_webserver
@@ -1920,7 +1922,6 @@ flowchart TD
 | [`notion`](../packages/connector/notion) | `connector` | — |
 | [`tencent-docs`](../packages/connector/tencent-docs) | `connector` | — |
 | [`office-kit`](../packages/document/office-kit) | `document` | — |
-| [`app-cast`](../packages/experimental/app-cast) | `experimental` | — |
 | [`client-ui-office-frame-forwarding`](../packages/experimental/client-ui-office-frame-forwarding) | `experimental` | — |
 | [`client-ui-read-aloud`](../packages/experimental/client-ui-read-aloud) | `experimental` | — |
 | [`cua-bundle`](../packages/experimental/cua-bundle) | `experimental` | — |
@@ -1977,6 +1978,8 @@ flowchart TD
 | [`client-connection`](../packages/client/connection) | `client` | [`scope`](../packages/core/scope) |
 | [`credentials`](../packages/credentials/credentials) | `credentials` | [`launch-environment`](../packages/util/launch-environment) |
 | [`client-ui-exec-host`](../packages/experimental/client-ui-exec-host) | `experimental` | [`error`](../packages/util/error) |
+||||||| parent of cb9e128fd06 (fix(app-cast): refresh the module graph and the built Remote method list)
+| [`app-cast`](../packages/experimental/app-cast) | `experimental` | [`error`](../packages/util/error) |
 | [`experimental-computer-use-cua-driver-mcp`](../packages/experimental/computer-use-cua-driver-mcp) | `experimental` | [`computer-use`](../packages/computer-use/computer-use) |
 | [`experimental-inspector`](../packages/experimental/inspector) | `experimental` | [`error`](../packages/util/error) |
 | [`host-directory-picker-auto`](../packages/host/directory-picker-auto) | `host` | [`host-webserver`](../packages/host/webserver) |
