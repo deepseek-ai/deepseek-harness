@@ -5450,8 +5450,8 @@ export interface Config {
   /** Name the model uses for the local environment. */
   localAlias: string
   /**
-   * Whether the switch style offers `list_host` and `change_host` to the model. False by default: the model then
-   * runs every call on the locally selected host, and only a Host plugin selects another one through `ctx.toolEnvironments`.
+   * Whether the switch style offers `list_host` and `change_host` and shows the selected host in the model's runtime context.
+   * False by default; a Host plugin can still select the host through `ctx.toolEnvironments`.
    */
   allowHostSwitch: boolean
 }
