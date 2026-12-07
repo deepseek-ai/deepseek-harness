@@ -453,6 +453,7 @@ function sharedHygieneGates(): Gate[] {
     pnpmScript('no-bare-dispatcher', 'verify-no-bare-dispatcher', { label: 'proxy-aware dispatchers' }),
     pnpmScript('typescript-compiler', 'verify-typescript-compiler', { label: 'TypeScript compiler entry and versions' }),
     pnpmScript('plugin-record-callers', 'verify-plugin-record-callers', { label: 'plugin record callers' }),
+    pnpmScript('environment-functions', 'verify-environment-functions', { label: 'self-contained environment functions' }),
     pnpmScript('no-unknown-casts', 'verify-no-unknown-casts', { label: 'no new unknown casts' }),
     pnpmScript('no-new-deprecated-api-uses', 'verify-no-new-deprecated-api-uses', { label: 'no new deprecated API uses' }),
     pnpmScript('no-nested-ternary', 'verify-no-nested-ternary', { label: 'no new nested conditionals' }),
