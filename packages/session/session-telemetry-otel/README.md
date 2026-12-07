@@ -54,6 +54,8 @@ Uploading modes require an exporter URL. Processor settings control the independ
         authorization: !!js `Bearer ${process.env.OTLP_TOKEN}`
     processor: {}            # optional; byte/count batching and per-request watchdog
     recordFormat: per-event  # optional; per-event (default) or per-batch
+    environmentQueryTimeoutMillis: 5000 # optional; per-command deadline for the host snapshot
+    environmentQueryMaxOutputBytes: 16384 # optional; per-stream output ceiling for the host snapshot
     maxBatchEvents: 128      # optional; per-batch only
     maxBatchBytes: 1048576   # optional; per-batch only
     batchDelayMillis: 1000   # optional; per-batch only
@@ -65,6 +67,8 @@ Uploading modes require an exporter URL. Processor settings control the independ
 | `exporter.url` | required in uploading modes | Full OTLP logs endpoint; must parse as `http(s)` |
 | `exporter`, `processor` | — | SDK transport plus byte/count batching; headers/TLS identity are not inherited from the environment. Agent factories own their returned agent settings, including keepAlive |
 | `shutdownTimeoutMillis` | `3,000` | Outer deadline for all queued HTTP requests; remaining queued sends stop at expiry |
+| `environmentQueryTimeoutMillis` | `5,000` | Maximum execution time of each host-environment query |
+| `environmentQueryMaxOutputBytes` | `16,384` | Maximum captured bytes per host-environment query output stream |
 | `maxRequestBytes` | `4,000,000` | Maximum complete OTLP JSON request bytes before gzip; may only be lowered |
 | `recordFormat` | `per-event` | OTLP record granularity: `per-event` keeps the existing one-record-per-event format; `per-batch` sends one record per contiguous Session delivery batch |
 | `maxBatchEvents` | `128` | `per-batch` only: maximum events per record |
@@ -95,12 +99,14 @@ A deployment that enables `per-batch` confirms two things first: the collector a
 
 Each Session event becomes one `eventName: "session-log"` record. `attributes.sessionId` is the collector Session identity; `attributes.content` encodes the complete event envelope with redacted `event.data`. JSON values are preserved, not the original JSONL bytes or key ordering. Legacy `session.id`, `event.seq`, and `event.type` metadata remain for existing consumers. Resources carry application and anonymous-user identity; scope carries the backend package name and version. The base profile uses `https://dsh-otel-collector.deepseeksvc.com/v1/logs`; `DSH_TELEMETRY_OTLP_URL` overrides it. No channel header is added implicitly.
 
+Each captured record also attaches one cached host snapshot from [`@deepseek-ai/dsh-host-environment`](../../telemetry/host-environment/README.md), omitting unavailable fields.
+
 
 The shared OTel channel measures each record once with the SDK OTLP JSON serializer, including its resource/scope envelope, then greedily packs requests using those conservative sizes. A single oversized event produces one rejection diagnostic without truncation. Session logs never mix with product analytics in a request. Capture handoff and shutdown are not collector acknowledgements.
 
 ### Failures and shutdown
 
-Invalid byte limits, non-positive queue/timer values, `maxExportBatchSize > maxQueueSize`, invalid endpoints, invalid shutdown deadlines, an unknown `recordFormat`, and non-positive or out-of-range `per-batch` ceilings fail at load. Processor defaults are 2,048 queued records, 512 records per request, a 1,000 ms scheduling delay, and a 30,000 ms request watchdog. Byte limits may split a count batch into multiple serial HTTP requests. Each request waits for SDK export-queue cleanup after its callback before the next starts. `exportTimeoutMillis` warns per request but never frees an unsettled transport slot; the SDK transport owns network timeout/retry. Shutdown drains these requests until `shutdownTimeoutMillis`; expiry discards the remaining queue and prevents further sends, while an active request may still settle. Large prefixes can therefore remain partially unsent at CLI exit.
+Invalid byte limits, non-positive queue/timer values, `maxExportBatchSize > maxQueueSize`, invalid endpoints, invalid shutdown deadlines, non-positive or out-of-range host-environment query bounds, an unknown `recordFormat`, and non-positive or out-of-range `per-batch` ceilings fail at load. Processor defaults are 2,048 queued records, 512 records per request, a 1,000 ms scheduling delay, and a 30,000 ms request watchdog. Byte limits may split a count batch into multiple serial HTTP requests. Each request waits for SDK export-queue cleanup after its callback before the next starts. `exportTimeoutMillis` warns per request but never frees an unsettled transport slot; the SDK transport owns network timeout/retry. Shutdown drains these requests until `shutdownTimeoutMillis`; expiry discards the remaining queue and prevents further sends, while an active request may still settle. Large prefixes can therefore remain partially unsent at CLI exit.
 
 -----
 

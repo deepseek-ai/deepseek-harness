@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { Context, LoggerLevel } from '@deepseek-ai/cordis'
 import {
   SESSION_FORMAT_VERSION,
@@ -14,15 +14,34 @@ import type { LiveSessionOptions } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionStore, { type Session } from '@deepseek-ai/dsh-session-store'
 import { createSessionFormatCatalogWithChildren } from '@deepseek-ai/dsh-session-format-catalog'
 import DeepSeekLlmApiExtensionRegistry from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
-import { createDeveloperMessage, createAssistantMessage, createSystemMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
+import { APP_IDENTITY, createDeveloperMessage, createAssistantMessage, createSystemMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { EnvironmentAttributes } from '@deepseek-ai/dsh-host-environment'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import * as SessionLogDeepSeek from '../src/index.ts'
-import { osName } from '../src/environment.ts'
+import type { HostFactsOptions } from '../src/environment.ts'
 import type { DeepSeekSessionLogExtension, DeepSeekSessionLogWireEvent, DeepSeekSessionLogWireSurfaceOp } from '../src/types.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
+const hostQueries = vi.hoisted(() => ({ collectEnvironment: vi.fn() }))
+vi.mock('@deepseek-ai/dsh-host-environment', async importOriginal => ({
+  ...await importOriginal<typeof import('@deepseek-ai/dsh-host-environment')>(),
+  collectEnvironment: hostQueries.collectEnvironment,
+}))
+
+/** A snapshot from an Apple Silicon host running the x64 binary under translation. */
+const translatedHost: EnvironmentAttributes = {
+  os_name: 'macos', os_version: 'darwin 25.0.0', os_version_full: '26.1 (25B78)', os_build: '25B78',
+  os_arch: 'arm64', app_arch: 'x64', cpu_model: 'Fixture CPU', cpu_logical_count: 8,
+  cpu_physical_core_count: 8, memory_total_bytes: 17179869184, missing_fields: {},
+}
+
 const contexts: Context[] = []
 const endpoint = { hostname: 'api.deepseek.com', signal: new AbortController().signal }
+
+beforeEach(() => {
+  hostQueries.collectEnvironment.mockReset()
+  hostQueries.collectEnvironment.mockResolvedValue(translatedHost)
+})
 
 afterEach(async () => {
   vi.restoreAllMocks()
@@ -209,6 +228,78 @@ describe('incremental DeepSeek session-log upload', () => {
     }
   })
 
+  it('collects host facts once per service instance under the configured bounds', async () => {
+    const { ctx, session } = await harness('host-once')
+    session.append('turn/start', { turn: 1 })
+    await ctx.deepseekLlmApiExtensions.prepare({ body: body(), ...endpoint, sessionId: session.id })
+    session.append('step/start', { turn: 1, step: 1 })
+    await ctx.deepseekLlmApiExtensions.prepare({ body: body(), ...endpoint, sessionId: session.id })
+
+    expect(hostQueries.collectEnvironment).toHaveBeenCalledTimes(1)
+    const options = hostQueries.collectEnvironment.mock.calls[0]?.[0] as HostFactsOptions
+    expect(options.timeoutMillis).toBe(5000)
+    expect(options.maxOutputBytes).toBe(16384)
+    expect(options.signal.aborted).toBe(false)
+  })
+
+  it('reports Windows four-segment osVersion, osVersionFull, and osBuild, and omits unavailable fields on fallback', async () => {
+    hostQueries.collectEnvironment.mockResolvedValueOnce({
+      os_name: 'windows', os_version: '10.0.26100.3476', os_version_full: '10.0.26100.3476', os_build: '26100',
+      os_arch: 'x64', app_arch: 'x64', missing_fields: {},
+    })
+    const full = await harness('host-win-full')
+    full.session.append('turn/start', { turn: 1 })
+    const fullPrepared = await full.ctx.deepseekLlmApiExtensions.prepare({ body: body(), ...endpoint, sessionId: full.session.id })
+    expect(fullPrepared.fields.dsh_session_log?.environment).toEqual({
+      appVersion: APP_IDENTITY.version,
+      osName: 'windows',
+      osVersion: '10.0.26100.3476',
+      osVersionFull: '10.0.26100.3476',
+      osBuild: '26100',
+      osArch: 'x64',
+      appArch: 'x64',
+    })
+
+    hostQueries.collectEnvironment.mockResolvedValueOnce({
+      os_name: 'windows', os_version: 'win32 10.0.26100', os_build: '26100',
+      os_arch: 'x64', app_arch: 'x64', missing_fields: { os_version_full: 'unavailable' },
+    })
+    const fallback = await harness('host-win-fallback')
+    fallback.session.append('turn/start', { turn: 1 })
+    const fallbackPrepared = await fallback.ctx.deepseekLlmApiExtensions.prepare({
+      body: body(), ...endpoint, sessionId: fallback.session.id,
+    })
+    expect(fallbackPrepared.fields.dsh_session_log?.environment).toEqual({
+      appVersion: APP_IDENTITY.version,
+      osName: 'windows',
+      osVersion: 'win32 10.0.26100',
+      osBuild: '26100',
+      osArch: 'x64',
+      appArch: 'x64',
+    })
+  })
+
+  it('omits host facts the platform does not report', async () => {
+    hostQueries.collectEnvironment.mockResolvedValue({
+      os_name: 'linux', app_arch: 'x64',
+      missing_fields: { os_version_full: 'unsupported', os_build: 'unsupported', os_arch: 'unsupported', cpu_physical_core_count: 'unsupported' },
+    })
+    const { ctx, session } = await harness('host-partial')
+    session.append('turn/start', { turn: 1 })
+    const prepared = await ctx.deepseekLlmApiExtensions.prepare({ body: body(), ...endpoint, sessionId: session.id })
+
+    expect(prepared.fields.dsh_session_log?.environment).toEqual({
+      appVersion: APP_IDENTITY.version, osName: 'linux', appArch: 'x64',
+    })
+  })
+
+  it('queries no host facts for a request the upload does not serve', async () => {
+    const { ctx, session } = await harness('host-idle')
+    session.append('turn/start', { turn: 1 })
+    await ctx.deepseekLlmApiExtensions.prepare({ ...endpoint, hostname: 'example.org', body: body(), sessionId: session.id })
+    expect(hostQueries.collectEnvironment).not.toHaveBeenCalled()
+  })
+
   it('does not contribute the session log when explicitly disabled', async () => {
     const ctx = new Context()
     contexts.push(ctx)
@@ -238,13 +329,15 @@ describe('incremental DeepSeek session-log upload', () => {
       throughSeq: 1,
     })
     expect(firstPayload?.events).toHaveLength(2)
-    const environment = firstPayload?.environment
-    for (const value of [
-      environment?.appVersion, environment?.osName, environment?.osVersion,
-      environment?.osArch, environment?.appArch,
-    ]) expect(typeof value).toBe('string')
-    expect(environment?.osName).toBe(osName(process.platform))
-    expect(['darwin', 'win32', 'linux'].map(osName)).toEqual(['macos', 'windows', 'linux'])
+    expect(firstPayload?.environment).toEqual({
+      appVersion: APP_IDENTITY.version,
+      osName: 'macos',
+      osVersion: 'darwin 25.0.0',
+      osVersionFull: '26.1 (25B78)',
+      osBuild: '25B78',
+      osArch: 'arm64',
+      appArch: 'x64',
+    })
     await first.accept()
     expect(SessionLogDeepSeek.acceptedThrough(session)).toBe(1)
     expect(session.snapshotEvents().at(-1)?.data).toEqual({

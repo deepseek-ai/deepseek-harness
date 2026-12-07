@@ -1161,6 +1161,105 @@ it.skipIf(MODE === 'record')('keeps the link actions in the detail header, folds
   expect(tripwire.warnings).toEqual([])
 })
 
+it.skipIf(MODE === 'record')('folds the detail header of a phone-sized Code review page once the changes scroll, and by its button, and never beside the list', async () => {
+  const { scaffold, page, root, tripwire } = await launchPanel('web-e2e-forge-review-fold', 'normal', {
+    lists: { 'review-requested': [7], 'authored': [], 'involved': [] },
+  })
+  // The merge action takes a second bar row at phone width.
+  await writeFile(join(root, 'overview.json'), JSON.stringify({ viewerPermission: 'WRITE', autoMergeAllowed: true }))
+  // 120 changed lines, so the file list scrolls in either window.
+  await writeFile(join(root, 'pr-7.diff'), ['diff --git a/src/long.ts b/src/long.ts', 'index 1111111..2222222 100644',
+    '--- a/src/long.ts', '+++ b/src/long.ts', '@@ -1,120 +1,120 @@',
+    ...Array.from({ length: 120 }, (_, index) => `-export const value${index} = ${index}\n+export const value${index} = ${index + 1}`), ''].join('\n'))
+  // The scaffold expects its recorded model call to be consumed, so the borrowed conversation runs first.
+  const { settled } = await sendPrompt(page, scaffold)
+  await settled
+  await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '代码评审', exact: true }).click()
+  await page.locator(`[data-forge-review-item="${PULL}"]`).click()
+  const detail = page.locator(`[data-forge-review-detail="${PULL}"]`)
+  const title = detail.getByRole('heading', { level: 1, name: 'Add the pull request panel' })
+  await title.waitFor()
+  const fold = detail.locator('[data-forge-review-header-fold]')
+  const merge = detail.getByRole('button', { name: '自动合并', exact: true })
+  const files = detail.locator('[data-forge-changes-scroll]')
+  const headerHeight = async (): Promise<number | undefined> => (await detail.locator('header').boundingBox())?.height
+  const scrollFiles = async (top: number): Promise<void> => { await files.evaluate((list, value) => { list.scrollTop = value }, top) }
+  await detail.getByRole('tab', { name: /^变更/ }).click()
+  await detail.locator('[data-forge-diff-file="src/long.ts"]').waitFor()
+
+  // Beside the list the header has no fold button, and scrolled changes leave it as it is.
+  const wide = await headerHeight()
+  expect(await fold.isVisible()).toBe(false)
+  await scrollFiles(300)
+  await expect.poll(async () => await files.evaluate(list => list.scrollTop)).toBe(300)
+  expect(await title.isVisible()).toBe(true)
+  expect(await merge.isVisible()).toBe(true)
+  expect(await headerHeight()).toBe(wide)
+
+  // One column at phone size: the scrolled changes show under the bar's first row and the tabs alone.
+  await page.setViewportSize({ width: 390, height: 700 })
+  await fold.waitFor()
+  await expect.poll(async () => await title.isVisible()).toBe(false)
+  expect(await merge.isVisible()).toBe(false)
+  expect(await fold.getAttribute('aria-label')).toBe('展开标题')
+  expect(await fold.getAttribute('aria-expanded')).toBe('false')
+  await expect.poll(headerHeight).toBeLessThan(100)
+  const folded = await headerHeight()
+  expect(await detail.getByRole('tab', { name: /^变更/ }).isVisible()).toBe(true)
+  // A bar this narrow draws Back to list as its icon, without the page's name.
+  expect(await detail.getByRole('button', { name: '返回列表', exact: true }).isVisible()).toBe(true)
+
+  // Scrolling within the list keeps it folded; back at the top the title, the author line, and the merge action return.
+  await scrollFiles(120)
+  await expect.poll(async () => await files.evaluate(list => list.scrollTop)).toBe(120)
+  expect(await title.isVisible()).toBe(false)
+  await scrollFiles(0)
+  await expect.poll(async () => await title.isVisible()).toBe(true)
+  expect(await merge.isVisible()).toBe(true)
+  expect(await fold.getAttribute('aria-label')).toBe('收起标题')
+  // The second bar row, one title line, and the author line are back: 40px, 40px, and at least 20px.
+  await expect.poll(headerHeight).toBeGreaterThan((folded ?? 0) + 90)
+
+  // The button folds a header at its top and unfolds it again; a short scroll does not fold it, a longer one does.
+  await fold.click()
+  await expect.poll(async () => await title.isVisible()).toBe(false)
+  await expect.poll(headerHeight).toBe(folded)
+  await fold.click()
+  await expect.poll(async () => await title.isVisible()).toBe(true)
+  await scrollFiles(40)
+  await expect.poll(async () => await files.evaluate(list => list.scrollTop)).toBe(40)
+  expect(await title.isVisible()).toBe(true)
+  await scrollFiles(160)
+  await expect.poll(async () => await title.isVisible()).toBe(false)
+
+  // The summary draws from its top, so its header is whole again. Left while scrolled, it takes the panel back to its
+  // top; that scroll is not the changes' own, and they keep their place and their fold.
+  await detail.getByRole('tab', { name: '概要', exact: true }).click()
+  await expect.poll(async () => await title.isVisible()).toBe(true)
+  const panel = detail.getByRole('tabpanel')
+  // A shorter window, so the summary of this small pull request overflows its panel and can scroll.
+  await page.setViewportSize({ width: 390, height: 480 })
+  await expect.poll(async () => await panel.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0)
+  await panel.evaluate((element) => { element.scrollTop = element.scrollHeight })
+  await expect.poll(async () => await panel.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
+  await detail.getByRole('tab', { name: /^变更/ }).click()
+  await expect.poll(async () => await panel.evaluate(element => element.scrollTop)).toBe(0)
+  // Two frames, so the panel's scroll event has been delivered before the fold is read. The title leaves the page
+  // when the fold's transition ends.
+  await page.evaluate(async () => { await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame) })
+  expect(await fold.getAttribute('aria-expanded')).toBe('false')
+  await expect.poll(async () => await title.isVisible()).toBe(false)
+  expect(await files.evaluate(list => list.scrollTop)).toBe(160)
+
+  // With its one file collapsed the list fits its box and is back at its top: the header the scrolling folded returns.
+  await detail.getByRole('button', { name: '收起 long.ts', exact: true }).click()
+  await expect.poll(async () => await files.evaluate(list => list.scrollTop)).toBe(0)
+  await expect.poll(async () => await title.isVisible()).toBe(true)
+  expect(await fold.getAttribute('aria-expanded')).toBe('true')
+  expect(tripwire.pageErrors).toEqual([])
+  expect(tripwire.warnings).toEqual([])
+})
+
 it.skipIf(MODE === 'record')('docks the status beside a wide summary, opens it over a narrow one, marks its button with the worst of merge, checks, and review, and empties the search after a pasted link', async () => {
   const { scaffold, page, root, tripwire } = await launchPanel('web-e2e-forge-review-status', 'normal', {
     lists: { 'review-requested': [7], 'authored': [9], 'involved': [7, 9] },

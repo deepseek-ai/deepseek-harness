@@ -82,6 +82,15 @@ Account login, credentials, and client-safe Remote operations.
 @Remote async reportNotificationEvent(id: AccountNotificationId, event: AccountNotificationEvent, client: AccountClientMetadata): Promise<boolean>
 
 /**
+ * Open the chat-history export requests of the account signed in now. Host-only: a consumer that imports the
+ * export requests it, then follows the task. Every request of one access is sent with the grant stored when the
+ * access was opened, so a sequence of requests never continues with another account.
+ * @param client - identity of the requesting UI, sent with each request.
+ * @returns the requests; each answers null once that grant is replaced or removed.
+ */
+openChatHistoryExport(client: AccountClientMetadata): ChatHistoryExportAccess
+
+/**
  * Read existing login identity without creating a device or returning credentials.
  * @returns optional device/account identifiers and the provider's OS version string.
  */

@@ -70,17 +70,21 @@ export type DeepSeekSessionLogWireEvent = {
   readonly sourceEventSeqs?: JsonValue
 }
 
-/** Host facts the sending installation reports once per request. */
+/** Host facts the sending installation reports on its requests. */
 export interface DeepSeekSessionLogWireEnvironment {
   /** Launching application version, the same value the request's `User-Agent` carries. */
   readonly appVersion: string
   /** `macos`, `windows`, or the raw Node platform name. */
   readonly osName: string
-  /** Legacy `<platform> <kernel release>`, matching the product-analytics field. */
-  readonly osVersion: string
+  /** Windows `major.minor.build.UBR` (fallback `win32 <release>`) or `<platform> <release>`; omitted if unavailable. */
+  readonly osVersion?: string
+  /** Windows `major.minor.build.UBR` or macOS product version; omitted if unavailable or unsupported. */
+  readonly osVersionFull?: string
+  /** Windows `CurrentBuildNumber` or macOS `sw_vers` build; omitted if unavailable or unsupported. */
+  readonly osBuild?: string
+  /** Native system architecture, independent of process emulation; omitted where no system source reports it. */
+  readonly osArch?: string
   /** Architecture of the running binary. */
-  readonly osArch: string
-  /** Architecture the runtime reports for this process. */
   readonly appArch: string
 }
 

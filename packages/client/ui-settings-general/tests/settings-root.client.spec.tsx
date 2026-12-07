@@ -492,6 +492,39 @@ describe('SettingsPanel navigation', () => {
     appRoot.remove()
   })
 
+  it('keeps the section it opened on when a row registers ahead of it', () => {
+    const general = { id: 'general', order: 0, label: 'General' }
+    const account = { id: 'account', order: -10, label: 'Account' }
+    const { bump } = mount({ rows: [general] })
+    openPanel()
+    expect(screen.getByTestId('section-general')).toBeTruthy()
+    // A sign-in adds the account section in front of the list while the panel is open.
+    bump([account, general])
+    expect(screen.getByRole('button', { name: 'Account' }).getAttribute('aria-current')).toBeNull()
+    expect(screen.getByRole('button', { name: 'General' }).getAttribute('aria-current')).toBe('true')
+    expect(screen.getByTestId('section-general')).toBeTruthy()
+    expect(screen.queryByTestId('section-account')).toBeNull()
+    // The next opening starts from the first row again.
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    openPanel()
+    expect(screen.getByTestId('section-account')).toBeTruthy()
+    // The section it opened on leaves: the panel shows the first remaining row.
+    bump([general])
+    expect(screen.getByTestId('section-general')).toBeTruthy()
+  })
+
+  it('shows a requested section once it registers', () => {
+    const general = { id: 'general', order: 0, label: 'General' }
+    const { bump, renderSlot } = mount({ rows: [general] })
+    const launcher = renderSlot.mock.calls.find(call => call[0] === 'settings.launcher')
+    act(() => { (launcher?.[1] as { openSettings: (id: string) => void }).openSettings('account') })
+    // The requested section is not registered yet, so the first row stands in for it.
+    expect(screen.getByTestId('section-general')).toBeTruthy()
+    bump([{ id: 'account', order: -10, label: 'Account' }, general])
+    expect(screen.getByTestId('section-account')).toBeTruthy()
+  })
+
   it('falls back to the first row when the active entry unregisters', () => {
     const { bump } = mount()
     openPanel()

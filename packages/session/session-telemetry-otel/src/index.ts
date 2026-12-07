@@ -24,7 +24,7 @@ import {
   type SessionTelemetrySharingStatus,
 } from '@deepseek-ai/dsh-session-telemetry'
 import { APP_IDENTITY } from '@deepseek-ai/dsh-llm'
-import { sessionLogEnvironment } from './environment.ts'
+import { collectEnvironment, environmentTelemetryFields } from '@deepseek-ai/dsh-host-environment'
 import { getOrCreateAnonymousUserId } from '@deepseek-ai/dsh-anonymous-user-id'
 import type { LogExporterOptions, SessionLogProcessorOptions, SessionLogReporter } from '@deepseek-ai/dsh-otel'
 import { DEFAULT_RECORD_FORMAT, type SessionLogRecordFormat } from './record-format.ts'
@@ -217,6 +217,10 @@ export interface Config {
   processor?: SessionLogProcessorOptions
   /** Maximum time spent awaiting the SDK provider's complete shutdown path. */
   shutdownTimeoutMillis?: number
+  /** Maximum execution time of each host environment query, in milliseconds. Defaults to 5,000. */
+  environmentQueryTimeoutMillis?: number
+  /** Maximum captured bytes per host environment query output stream. Defaults to 16,384. */
+  environmentQueryMaxOutputBytes?: number
   /** Uncompressed OTLP request byte limit, at most 4,000,000. */
   maxRequestBytes?: number
   /**
@@ -246,6 +250,8 @@ export const Config: z<Config> = z.object({
   exporter: z.any(),
   processor: z.any(),
   shutdownTimeoutMillis: z.number(),
+  environmentQueryTimeoutMillis: z.number().step(1).min(1).max(2_147_483_647),
+  environmentQueryMaxOutputBytes: z.number().step(1).min(1).max(2_147_483_647),
   maxRequestBytes: z.number().step(1).min(1).max(4_000_000),
   recordFormat: z.union(['per-event', 'per-batch'] as const).default(DEFAULT_RECORD_FORMAT),
   maxBatchEvents: z.number().step(1).min(1),
@@ -255,6 +261,12 @@ export const Config: z<Config> = z.object({
 
 /** Default outer allowance for the SDK's complete shutdown sequence. */
 export const DEFAULT_SHUTDOWN_TIMEOUT_MILLIS = 3_000
+
+/** Default per-command deadline for the one host environment snapshot. */
+const DEFAULT_ENVIRONMENT_QUERY_TIMEOUT_MILLIS = 5_000
+
+/** Default captured-byte ceiling per host environment query output stream. */
+const DEFAULT_ENVIRONMENT_QUERY_MAX_OUTPUT_BYTES = 16_384
 
 // Node clamps larger timer delays to one millisecond. This is a runtime
 // protocol limit, not a deployment default.
@@ -274,6 +286,8 @@ const SEVERITY: Record<SessionTelemetrySeverity, SeverityNumber> = {
  * SDK state and listens only to warn when recorded feedback stays local.
  * `recordFormat: 'per-batch'` assembles contiguous delivery batches before
  * the same byte-bounded channel.
+ * Host facts come from one bounded snapshot of the shared host-environment
+ * package; the first capture holds its records until that snapshot settles.
  */
 export class OpenTelemetrySessionBackend extends SessionTelemetryBackend {
   static inject = ['sessions', 'otel']
@@ -282,6 +296,8 @@ export class OpenTelemetrySessionBackend extends SessionTelemetryBackend {
   private readonly provider: SessionLogReporter | undefined
   private readonly batcher: SessionLogBatcher | undefined
   private readonly shutdownTimeoutMillis: number
+  private readonly environmentLifetime = new AbortController()
+  private environmentGathering: Promise<void> | undefined
   override readonly sharing: SessionTelemetrySharingStatus
 
   constructor(ctx: Context, config: Config) {
@@ -323,6 +339,24 @@ export class OpenTelemetrySessionBackend extends SessionTelemetryBackend {
       throw new Error(`session-telemetry-otel: shutdownTimeoutMillis must be a positive finite number no greater than ${MAX_TIMER_DELAY_MILLIS}, got ${String(shutdownTimeoutMillis)}`)
     }
     this.shutdownTimeoutMillis = shutdownTimeoutMillis
+    const environmentQueryTimeoutMillis = config.environmentQueryTimeoutMillis ?? DEFAULT_ENVIRONMENT_QUERY_TIMEOUT_MILLIS
+    if (!Number.isSafeInteger(environmentQueryTimeoutMillis)
+      || environmentQueryTimeoutMillis < 1
+      || environmentQueryTimeoutMillis > MAX_TIMER_DELAY_MILLIS) {
+      throw /* plain-error: plugin load-time config validation matching sibling checks. */ new Error(
+        `session-telemetry-otel: environmentQueryTimeoutMillis must be a positive integer no greater than ${MAX_TIMER_DELAY_MILLIS},`
+        + ` got ${String(environmentQueryTimeoutMillis)}`,
+      )
+    }
+    const environmentQueryMaxOutputBytes = config.environmentQueryMaxOutputBytes ?? DEFAULT_ENVIRONMENT_QUERY_MAX_OUTPUT_BYTES
+    if (!Number.isSafeInteger(environmentQueryMaxOutputBytes)
+      || environmentQueryMaxOutputBytes < 1
+      || environmentQueryMaxOutputBytes > MAX_TIMER_DELAY_MILLIS) {
+      throw /* plain-error: plugin load-time config validation matching sibling checks. */ new Error(
+        `session-telemetry-otel: environmentQueryMaxOutputBytes must be a positive integer no greater than ${MAX_TIMER_DELAY_MILLIS},`
+        + ` got ${String(environmentQueryMaxOutputBytes)}`,
+      )
+    }
     const batchOptions = recordFormat === 'per-batch' ? resolveBatchOptions(config) : undefined
     const { version } = createRequire(import.meta.url)('../package.json') as { version: string }
     const reporter = ctx.otel.createSessionLogReporter({
@@ -346,30 +380,64 @@ export class OpenTelemetrySessionBackend extends SessionTelemetryBackend {
         (message) => { ctx.logger.warn(message) },
       )
     this.batcher = batcher
-    const environment = sessionLogEnvironment()
+    // Hold first-capture records until the single host snapshot settles.
+    let environment: Readonly<Record<string, string | number>> | undefined
+    const held: ((snapshot: Readonly<Record<string, string | number>>) => void)[] = []
+    const heldFlushes: (() => void)[] = []
+    const publish = (snapshot: Readonly<Record<string, string | number>>): void => {
+      environment = snapshot
+      for (const deliver of held.splice(0)) deliver(snapshot)
+      for (const flush of heldFlushes.splice(0)) flush()
+    }
+    const afterSnapshot = (flush: () => void): void => {
+      if (environment !== undefined || this.environmentGathering === undefined) {
+        flush()
+        return
+      }
+      heldFlushes.push(flush)
+    }
+    const gather = (): void => {
+      this.environmentGathering = collectEnvironment({
+        timeoutMillis: environmentQueryTimeoutMillis,
+        maxOutputBytes: environmentQueryMaxOutputBytes,
+        signal: this.environmentLifetime.signal,
+      }).then((attributes) => { publish(environmentTelemetryFields(attributes)) }, (error: unknown) => {
+        ctx.logger.warn('Session telemetry host environment collection failed', error)
+        publish({})
+      })
+    }
     const enqueue: SessionTelemetrySink['emit'] = (record) => {
-      if (record.sourceEvent === undefined) {
+      const sourceEvent = record.sourceEvent
+      if (sourceEvent === undefined) {
         ctx.logger.warn('Session log record withheld: redaction removed sourceEvent')
         return
       }
-      const event = { ...record.sourceEvent.envelope, data: record.body }
-      if (batcher !== undefined) {
-        batcher.push({
-          sessionId: record.sourceEvent.sessionId,
-          formatVersion: formatVersionOf(record.attributes),
-          ...sessionDimensionsOf(record.attributes),
-          environment,
+      const deliver = (snapshot: Readonly<Record<string, string | number>>): void => {
+        const event = { ...sourceEvent.envelope, data: record.body }
+        if (batcher !== undefined) {
+          batcher.push({
+            sessionId: sourceEvent.sessionId,
+            formatVersion: formatVersionOf(record.attributes),
+            ...sessionDimensionsOf(record.attributes),
+            environment: snapshot,
+            event,
+            severityNumber: SEVERITY[record.severity],
+          })
+          return
+        }
+        reporter.reportSessionLog({
+          sessionId: sourceEvent.sessionId,
           event,
           severityNumber: SEVERITY[record.severity],
+          attributes: { ...record.attributes, ...snapshot },
         })
+      }
+      if (environment !== undefined) {
+        deliver(environment)
         return
       }
-      reporter.reportSessionLog({
-        sessionId: record.sourceEvent.sessionId,
-        event,
-        severityNumber: SEVERITY[record.severity],
-        attributes: { ...record.attributes, ...environment },
-      })
+      held.push(deliver)
+      if (this.environmentGathering === undefined) gather()
     }
     const backend: SessionTelemetrySink = {
       emit: enqueue,
@@ -392,10 +460,11 @@ export class OpenTelemetrySessionBackend extends SessionTelemetryBackend {
     if (batcher !== undefined) {
       // A finished turn is the Session's idle boundary; a disposal closes it for good.
       ctx.on('session/event', (session, event) => {
-        if (event.type === 'turn/end') batcher.flushSession(session.id)
+        if (event.type !== 'turn/end') return
+        afterSnapshot(() => { batcher.flushSession(session.id) })
       })
       ctx.on('session/disposed', (session) => {
-        batcher.closeSession(session.id)
+        afterSnapshot(() => { batcher.closeSession(session.id) })
       })
     }
   }
@@ -415,6 +484,9 @@ export class OpenTelemetrySessionBackend extends SessionTelemetryBackend {
    */
   async shutdown(): Promise<void> {
     if (this.provider === undefined) return
+    // Release held records before batcher flush and provider drain.
+    this.environmentLifetime.abort()
+    await this.environmentGathering
     this.batcher?.shutdown()
     const providerShutdown = this.provider.shutdown()
     let timer: ReturnType<typeof setTimeout> | undefined

@@ -98,12 +98,19 @@ const unusedGrammar = '\0dsh-unused-grammar'
 /**
  * Grammar modules the editor can load: `src/client/source/editor.ts` resolves a language the same way, and only
  * files with a code-highlight suffix reach it, so every other `@codemirror/language-data` grammar is unreachable.
+ * @param fromSource - whether the bundle consumes source files. Artifact builds load the compiled language table.
  * @returns the dynamic-import specifiers of the reachable language descriptions.
  */
-async function reachableGrammars(): Promise<ReadonlySet<string>> {
+async function reachableGrammars(fromSource: boolean): Promise<ReadonlySet<string>> {
   const { LanguageDescription } = await import('@codemirror/language')
   const { languages } = await import('@codemirror/language-data')
-  const { CODE_HIGHLIGHT_EXTENSIONS, languageForPath } = await import('@deepseek-ai/dsh-util-code-language/src/index.ts')
+  let codeLanguage: typeof import('@deepseek-ai/dsh-util-code-language')
+  if (fromSource) {
+    codeLanguage = await import('@deepseek-ai/dsh-util-code-language/src/index.ts')
+  } else {
+    codeLanguage = await import('@deepseek-ai/dsh-util-code-language')
+  }
+  const { CODE_HIGHLIGHT_EXTENSIONS, languageForPath } = codeLanguage
   const specifiers = new Set<string>()
   for (const extension of CODE_HIGHLIGHT_EXTENSIONS) {
     const path = `file.${extension}`
@@ -125,15 +132,16 @@ function withoutPlugin(option: UserConfig['plugins'], name: string): UserConfig[
 
 /** Keep CodeMirror and its grammar imports in one lazy module with one state identity. */
 function sourcePreview(config: UserConfig, onLicenses: (banner: string) => void): NonNullable<UserConfig['plugins']> {
+  const sourceEntry = join(import.meta.dirname, 'src/client/source/source-preview.tsx')
+  const compiledEntry = join(import.meta.dirname, 'lib/types/client/source/source-preview.js')
   return [{
     name: 'dsh-source-preview',
     load: {
       order: 'pre',
       async handler(id) {
-        if (id !== join(import.meta.dirname, 'src/client/source/source-preview.tsx')
-          && id !== join(import.meta.dirname, 'lib/types/client/source/source-preview.js')) return null
+        if (id !== sourceEntry && id !== compiledEntry) return null
         const parent = this
-        const grammars = await reachableGrammars()
+        const grammars = await reachableGrammars(id === sourceEntry)
         const source = await Rolldown.rolldown({
           ...config.inputOptions,
           input: id,

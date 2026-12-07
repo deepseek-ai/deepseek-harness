@@ -1,0 +1,516 @@
+/* General settings row: title and description on the left, the action on the
+   right. The General page draws the divider between this row and its neighbours. */
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 16px 0;
+}
+
+.rowText {
+  min-width: 0;
+}
+
+.rowTitle {
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.rowDescription {
+  margin-top: 4px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* The action matches the other General rows' controls: a 36px filled control
+   without a border. */
+.rowAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  height: 36px;
+  min-width: 58px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .rowAction:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.rowAction:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+/* The dialog is 40px wider than the Modal default so an export file name
+   (`deepseek_data-YYYY-MM-DD.zip`) fits beside its action. */
+.dialog {
+  width: min(420px, 100%);
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.sourceBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* Source cards share a minimum height; taller content grows naturally. */
+.source {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 108px;
+  padding: 12px 16px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-lg);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+}
+
+/* The empty drop zone, the account card, and the sign-in prompt stack a glyph
+   over two lines, so a line of one source sits where the other source has it.
+   The shared source min-height holds the dialog's height; 18px block padding
+   spaces content that grows past it. */
+.stack {
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding-block: 18px;
+  text-align: center;
+}
+
+.drop {
+  border: 1px dashed var(--dsw-alias-border-l3);
+  font: inherit;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .drop:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.drop:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+.source.dragging {
+  border: 1px dashed var(--dsw-alias-brand-primary-new-colorprimary-new-color);
+  background:
+    linear-gradient(color-mix(in srgb, var(--dsw-alias-brand-primary-new-colorprimary-new-color) 8%, transparent)),
+    color-mix(in srgb, var(--dsw-alias-bg-base) 72%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+.replaceable {
+  position: relative;
+  border-width: 1px;
+  border-style: dashed;
+}
+
+.fileSelection {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+
+.selectedFile .fileText {
+  flex: none;
+  align-items: center;
+  width: 100%;
+}
+
+.concealed {
+  visibility: hidden;
+}
+
+/* Keep the selected file's layout space while the shared drop hint covers it. */
+.replacementHint {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 18px 16px;
+  border-radius: inherit;
+}
+
+.stackIcon {
+  flex: none;
+  margin-bottom: 4px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.dragging .stackIcon {
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.stackTitle {
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.stackHint {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.fileIcon {
+  flex: none;
+}
+
+.fileText {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.fileName {
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.fileSize {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.changeFile {
+  flex: none;
+  white-space: nowrap;
+}
+
+.hiddenInput {
+  display: none;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.label {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.workspaceButton {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-button-elevated-fill);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.workspaceButton > svg {
+  flex: none;
+}
+
+@media (hover: hover) {
+  .workspaceButton:hover {
+    background: var(--dsw-alias-button-floating-hover);
+  }
+}
+
+.workspaceButton:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+.workspaceTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.workspaceChevron {
+  color: var(--dsw-alias-label-secondary);
+}
+
+/* States before the import starts that it copies the export once and does not follow the website, and that
+   repeating it writes duplicates. */
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* Centers the 12px glyph on the first 18px line; the glyph takes the note's color. */
+.noteIcon {
+  flex: none;
+  margin-top: 3px;
+}
+
+/* One sentence per line; a sentence longer than the dialog wraps within its own line. */
+.noteLines {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.progressBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.progressText {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A 4px track. The fill is the measured part of a phase; while nothing is
+   measured, two runs sweep the track from its start to its end. */
+.progress {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-border-l3);
+}
+
+.progressFill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-state-business-primary);
+  transition: inline-size 0.2s ease-out;
+}
+
+/* A run is as wide as the track; its transform sets where it starts and how
+   much of the track it covers, so the sweep is composited without layout. */
+.progressRun {
+  position: absolute;
+  inset: 0;
+  transform-origin: left;
+  background: var(--dsw-alias-state-business-primary);
+  animation: dsh-chat-import-run 2.1s cubic-bezier(0.65, 0.815, 0.735, 0.395) infinite;
+}
+
+.progressRunLate {
+  animation: dsh-chat-import-run-late 2.1s cubic-bezier(0.165, 0.84, 0.44, 1) 1.15s infinite both;
+}
+
+/* The first run enters short and leaves long. */
+@keyframes dsh-chat-import-run {
+  from {
+    transform: translateX(-35%) scaleX(0.35);
+  }
+
+  60%,
+  to {
+    transform: translateX(100%) scaleX(0.9);
+  }
+}
+
+/* The second run enters long and leaves short, after the first has passed the middle. */
+@keyframes dsh-chat-import-run-late {
+  from {
+    transform: translateX(-200%) scaleX(2);
+  }
+
+  60%,
+  to {
+    transform: translateX(107%) scaleX(0.08);
+  }
+}
+
+/* Without motion, a fixed part of the track marks the phase as running. */
+@media (prefers-reduced-motion: reduce) {
+  .progressFill {
+    transition: none;
+  }
+
+  .progressRun {
+    transform: translateX(30%) scaleX(0.4);
+    animation: none;
+  }
+
+  .progressRunLate {
+    display: none;
+  }
+}
+
+.done {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+/* Centers the 18px glyph on the first 22px summary line. */
+.doneIcon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--dsw-alias-state-success-primary);
+}
+
+/* The result line in body text; under it the conversations that failed, then the explanatory notes, both small. */
+.summary {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+  overflow-wrap: anywhere;
+}
+
+.summary p {
+  margin: 0;
+}
+
+/* Conversations that could not be imported, in the form's failure style. */
+.summaryFailed {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+/* When the export was written and what the limit left out, in the form's note style. `pretty` keeps a wrapped note
+   from ending in a one-character line. */
+.summaryNote {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+  text-wrap: pretty;
+}
+
+/* Small lines sit 4px apart; the first one keeps the summary's 6px from the result line. */
+.summary > :is(.summaryFailed, .summaryNote) + :is(.summaryFailed, .summaryNote) {
+  margin-top: -2px;
+}
+
+/* The signed-out account source: its sign-in action above the prompt, inside the shared source box. */
+.signedOut {
+  gap: 8px;
+  padding-block: 6px;
+}
+
+.signIn {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* The account's picture or a placeholder glyph, 8px larger than the upload glyph and centered on it: the block
+   margins leave the glyph's 24px of layout height, so the name and the contact sit where the upload tab has its lines. */
+.portrait {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  width: 28px;
+  height: 28px;
+  margin-block: -4px 0;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-bg-skeleton);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.portraitImage {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  corner-shape: round;
+  object-fit: cover;
+}
+
+/* Profile text while it loads: each bar occupies its line's box (name 22px, contact 18px) so the card keeps its
+   height, pulsing through opacity like the menu's pending rows. */
+.skeletonBar {
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-bg-skeleton);
+  animation: dsh-account-skeleton 2s cubic-bezier(0.36, 0, 0.64, 1) infinite;
+}
+
+.skeletonName {
+  width: 96px;
+  height: 14px;
+  margin-block: 4px;
+}
+
+.skeletonContact {
+  width: 132px;
+  height: 12px;
+  margin-block: 3px;
+}
+
+@keyframes dsh-account-skeleton {
+  0% { opacity: 1; }
+  40% { opacity: 0.6; }
+  80%, 100% { opacity: 1; }
+}
+
+/* What the user can do while the server writes the export. */
+.progressHint {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}

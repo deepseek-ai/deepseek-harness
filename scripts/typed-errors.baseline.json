@@ -3001,18 +3001,6 @@
     "5dc4b5ff94273acc5b9a84768287bfb4f10eabecb43629d003a713f7f02127f1": 1,
     "df1b2c404fd1b2a2836f9759acbf9dc68c45521bb29f798035a3d26803293fc2": 1
   },
-  "packages/experimental/deepseek-chat-import/src/archive.ts": {
-    "1388f2bc0992b078eaa5e7d160cf19743ebfb0b5fb9770a8cadb65cfa6ab33d7": 1,
-    "1bd4b07a096e0ec03adb6424c97f95eec7acfb99fa617f5393b184a9f5895fd0": 1
-  },
-  "packages/experimental/deepseek-chat-import/src/conversation.ts": {
-    "361551ce9ffd004abc6d49f6ea262880b0828acbb66b7d4fcf2f7b9498f98545": 1
-  },
-  "packages/experimental/deepseek-chat-import/src/importer.ts": {
-    "19c84d7a0b75ffd52d514e603b4c9c95bccf6aba11b955938feb659ffd98f6a4": 1,
-    "237274321997e57a2771bf8d7856eb2b6bb559115ebbe5cf36e200e1e120dad9": 1,
-    "f59a3a9a6a1ae8dc9f37d613f9a5e9091854cadea0c30f65c3dc1189858d15ba": 1
-  },
   "packages/experimental/environment-local/src/index.ts": {
     "1d81b8a77e9c00b1107c40dfc633a8e659e445cc32fe4c92fcb3ad6a22a9b852": 1,
     "89d78d86ab4bf102f55955ef4f0c36af85062b391b1a37369e974ad3a73d82f9": 1,

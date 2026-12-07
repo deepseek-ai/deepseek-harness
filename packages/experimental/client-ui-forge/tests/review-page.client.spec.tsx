@@ -494,6 +494,21 @@ describe('ReviewPage detail', () => {
     expect(lifetime?.aborted).toBe(true)
   })
 
+  it('folds the detail header once the file list of the embedded changes view scrolls', async () => {
+    const b = renderPage()
+    await select(b)
+    act(() => { b.shown[0]?.() })
+    await settle()
+    // The list the changes view scrolls its files in is the element the detail follows.
+    const files = b.view.container.querySelector('[data-forge-diff-file="src/app.ts"]')?.closest('[data-forge-changes-scroll]')
+    if (files === null || files === undefined) throw new Error('the changes view draws no scrolling file list')
+    expect(b.view.getByRole('button', { name: 'Collapse title' }).getAttribute('aria-expanded')).toBe('true')
+    Object.defineProperty(files, 'scrollTop', { configurable: true, value: 120 })
+    Object.defineProperty(files, 'scrollHeight', { configurable: true, value: 4000 })
+    fireEvent.scroll(files)
+    expect(b.view.getByRole('button', { name: 'Expand title' }).getAttribute('aria-expanded')).toBe('false')
+  })
+
   it('shows the changes of one commit from the commit\'s line in the activity', async () => {
     const b = renderPage()
     const sha = 'a'.repeat(40)

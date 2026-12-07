@@ -56,6 +56,7 @@ Write-Output (Get-CimInstance Win32_Processor | Select-Object -First 1 -ExpandPr
       ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')])
     const [version, build, cores, architecture] = stdout.trim().split(/\r?\n/)
     if (version === undefined || build === undefined) throw new Error('Windows fixture returned no version')
+    reference.os_version = version
     reference.os_version_full = version
     reference.os_build = build
     reference.cpu_physical_core_count = Number(cores)

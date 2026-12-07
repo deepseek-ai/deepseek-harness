@@ -1,6 +1,6 @@
 /**
- * Web snapshot: the optional DeepSeek chat import bundle stores a synthetic
- * export as Sessions through its owner upload route, and one imported Session
+ * Web snapshot: the shipped Web composition stores a synthetic DeepSeek chat
+ * export as Sessions through the owner upload route, and one imported Session
  * continues with one recorded model turn. The committed Session is the imported
  * history the model receives: the newest-leaf branch, reasoning, the
  * `web_search` / `web_fetch` pair, and an excluded reply; a content-filtered
@@ -23,7 +23,6 @@ import { newEnglishPage, saveFailureShot } from './support.ts'
 
 const DIR = fileURLToPath(new URL('../../../snapshots/web/deepseek-chat-import', import.meta.url))
 const FIXTURE = join(DIR, `session.v${SESSION_FORMAT_VERSION}.jsonl`)
-const BUNDLE_DIR = fileURLToPath(new URL('../../../packages/experimental/deepseek-chat-import', import.meta.url))
 const UPLOAD_PATH = '/api/deepseek-chat-import/archive'
 const MODE = webSnapshotMode()
 
@@ -123,10 +122,7 @@ it('continues a Session imported from a DeepSeek chat export with one model turn
   if (MODE !== 'record') {
     expect(fixtureUserPrompts(await readFile(await selectedSessionFixture(FIXTURE), 'utf8')).at(-1)).toBe(PROMPT)
   }
-  const scaffold = await launchWebScaffold({
-    profile: { packages: [{ dir: BUNDLE_DIR, enabled: true }] },
-    ...(MODE === 'record' ? {} : { replayFixture: FIXTURE, compareReplaySession: true }),
-  })
+  const scaffold = await launchWebScaffold(MODE === 'record' ? {} : { replayFixture: FIXTURE, compareReplaySession: true })
   let browser: Browser | undefined
   try {
     const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd)

@@ -8,12 +8,15 @@ import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
+import { collectEnvironment, type EnvironmentAttributes } from '@deepseek-ai/dsh-host-environment'
 import Analytics from '../src/index.ts'
-import { collectEnvironment, type EnvironmentAttributes } from '../src/environment.ts'
 
-vi.mock('../src/environment.ts', () => ({ collectEnvironment: vi.fn() }))
+vi.mock('@deepseek-ai/dsh-host-environment', async importOriginal => ({
+  ...await importOriginal<typeof import('@deepseek-ai/dsh-host-environment')>(),
+  collectEnvironment: vi.fn(),
+}))
 const environment: EnvironmentAttributes = {
-  os_name: 'windows', os_version: 'win32 10.0.26300', os_version_full: '10.0.26300.9457', os_build: '26300',
+  os_name: 'windows', os_version: '10.0.26300.9457', os_version_full: '10.0.26300.9457', os_build: '26300',
   os_arch: 'arm64', app_arch: 'x64', cpu_model: 'Fixture CPU', cpu_logical_count: 16, cpu_physical_core_count: 8,
   memory_total_bytes: 34359738368, missing_fields: {},
 }

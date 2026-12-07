@@ -86,6 +86,7 @@
     "src"
   ],
   "dependencies": {
+    "@deepseek-ai/dsh-host-environment": "workspace:*",
     "@deepseek-ai/dsh-typert-protocol": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "zod": "4.6.6"

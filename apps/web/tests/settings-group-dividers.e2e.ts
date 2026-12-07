@@ -20,12 +20,15 @@ async function setTheme(page: Page, colorScheme: 'dark' | 'light') {
 }
 
 async function assertBuiltInCardEdges(settings: Locator, hairline: string) {
-  for (const group of ['data', 'updates']) {
+  // The default composition registers two Data management rows, Session-log upload and the DeepSeek chat import,
+  // and one Updates row.
+  for (const [group, registrations] of [['data', 2], ['updates', 1]] as const) {
     const outlet = settings.locator(`[data-slot="settings.general.group.${group}.item"]`)
     const roots = outlet.locator(':scope > [data-slot-item] > *')
-    await roots.waitFor()
-    expect(await roots.count()).toBe(1)
-    expect((await borders(roots)).bottom).toBe('0px')
+    await roots.last().waitFor()
+    expect(await roots.count()).toBe(registrations)
+    for (let index = 0; index < registrations - 1; index += 1) expect((await borders(roots.nth(index))).bottom).toBe(hairline)
+    expect((await borders(roots.last())).bottom).toBe('0px')
     expect(await outlet.evaluate(element => getComputedStyle(element.parentElement!.parentElement!.parentElement!).borderBottomWidth))
       .toBe(hairline)
   }
