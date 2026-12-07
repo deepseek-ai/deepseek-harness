@@ -5,6 +5,7 @@ import type { RuntimeScript } from '../../../shared/cdp/index.ts'
 import type { HostInspectorNotification, HostInspectorSession } from './bridge.ts'
 import type { SourceBackend } from '../../../shared/cdp/realm.ts'
 import { hostScriptKey } from './scripts.ts'
+import { STALL_ROTATION_SOURCE_URL } from '../../../shared/stalls.ts'
 
 interface HostScript {
   readonly descriptor: RuntimeScript
@@ -62,6 +63,8 @@ export class HostSourceBackend implements SourceBackend {
     if (params === undefined
       || typeof params.scriptId !== 'string'
       || typeof params.url !== 'string'
+      // One rotation script per stall window would otherwise grow every session's catalog without bound.
+      || params.url === STALL_ROTATION_SOURCE_URL
       || !isInteger(params.startLine)
       || !isInteger(params.startColumn)
       || !isInteger(params.endLine)
