@@ -898,6 +898,21 @@
   overflow-wrap: anywhere;
 }
 
+/* The title and the line under it are one block of a one-row grid, so the row's height can run to nothing where the
+   header folds. The fold and its button apply only where the page shows one column; the rules are with that layout's. */
+.headerFold {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.headerFoldBody {
+  min-height: 0;
+}
+
+.foldToggle {
+  display: none;
+}
+
 /* The tabs, then the Status button at the row's end. The button keeps its place; tabs that do not fit scroll. */
 .tabRow {
   display: flex;
@@ -1545,6 +1560,41 @@ button.activityLine:focus-visible,
 
   .summary {
     padding: 12px;
+  }
+
+  /* One column is also the phone's layout, where a long title, the author line, and a merge action on a second bar
+     row leave the tab under half the screen. Folded, the header keeps its first bar row and the tabs. */
+  .foldToggle {
+    display: inline-flex;
+  }
+
+  .headerFold {
+    transition: grid-template-rows var(--ds-transition-duration) var(--ds-ease-in-out);
+  }
+
+  .headerFoldBody {
+    overflow: hidden;
+  }
+
+  .detailHeader[data-folded] .headerFold {
+    grid-template-rows: 0fr;
+  }
+
+  /* Hidden once the row has closed, so the keyboard and assistive technology pass over the folded title. */
+  .detailHeader[data-folded] .headerFoldBody {
+    visibility: hidden;
+    transition: visibility 0s linear var(--ds-transition-duration);
+  }
+
+  .detailHeader[data-folded] .primary {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .headerFold,
+  .detailHeader[data-folded] .headerFoldBody {
+    transition: none;
   }
 }
 

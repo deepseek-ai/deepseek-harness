@@ -27,6 +27,9 @@
       "path": "../../llm/deepseek-llm-api-extensions"
     },
     {
+      "path": "../../telemetry/host-environment"
+    },
+    {
       "path": "../../util/launch-environment"
     }
   ]

@@ -515,12 +515,6 @@
   "packages/client/modules/tests/loader.client.spec.ts": {
     "95a049ad40396bdd87dad338c57f74e1ebfb08470b4d01b60cec51059dfbc3ac": 1
   },
-  "packages/client/product-analytics/src/environment-query.ts": {
-    "3a1b559ec36278a98017bc71f023c4091995de8aa4a96584b45216f00b78aaad": 1
-  },
-  "packages/client/product-analytics/src/environment.ts": {
-    "2775d18dc22c7bf3a70bde76a26da0dfb1a4808b3db9cbcc71757183d24b5493": 1
-  },
   "packages/client/remote-connection/src/anonymous/pairing.ts": {
     "2a5286a1ffe4640f85193c30e4c45cefea931427cd48834de537192dc9d2a6c8": 1,
     "2e492c0e8d20dca27d8b764c18d52f407960a4687e6f744b179f86416ce05b06": 1,

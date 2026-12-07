@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import * as os from 'node:os'
 import { queryEnvironment } from '../src/environment-query.ts'
-import { collectEnvironment } from '../src/environment.ts'
+import { collectEnvironment, environmentTelemetryFields } from '../src/environment.ts'
 
 vi.mock('node:os', async importOriginal => ({ ...await importOriginal<typeof os>(),
   platform: vi.fn(), cpus: vi.fn(), totalmem: vi.fn(), release: vi.fn(), machine: vi.fn(),
@@ -35,7 +35,7 @@ function outputs(version: unknown = windows, cpu: unknown = processors): void {
 it('preserves Windows revision and sums physical cores across sockets independently of logical count', async () => {
   outputs()
   expect(await collectEnvironment(options())).toEqual({
-    os_name: 'windows', os_version: 'win32 10.0.26300', os_version_full: '10.0.26300.9457', os_build: '26300',
+    os_name: 'windows', os_version: '10.0.26300.9457', os_version_full: '10.0.26300.9457', os_build: '26300',
     os_arch: 'x64', app_arch: process.arch, cpu_model: 'Fixture CPU', cpu_logical_count: 20,
     cpu_physical_core_count: 14, memory_total_bytes: 34359738368, missing_fields: {},
   })
@@ -49,12 +49,15 @@ it('preserves Windows revision and sums physical cores across sockets independen
 
 it.each([0, 9457, 9458])('retains a genuine Windows revision of %s', async (revision) => {
   outputs({ ...windows, revision })
-  expect((await collectEnvironment(options())).os_version_full).toBe(`10.0.26300.${revision}`)
+  const result = await collectEnvironment(options())
+  expect(result.os_version).toBe(`10.0.26300.${revision}`)
+  expect(result.os_version_full).toBe(`10.0.26300.${revision}`)
 })
 
-it('does not invent revision zero when UBR is missing', async () => {
+it('does not invent revision zero when UBR is missing and falls back os_version to kernel release', async () => {
   outputs({ ...windows, revision: null })
   const result = await collectEnvironment(options())
+  expect(result.os_version).toBe('win32 10.0.26300')
   expect(result.os_build).toBe('26300')
   expect(result).not.toHaveProperty('os_version_full')
   expect(result.missing_fields).toEqual({ os_version_full: 'unavailable' })
@@ -63,6 +66,7 @@ it('does not invent revision zero when UBR is missing', async () => {
 it('marks missing build, major, and minor without discarding CPU metadata', async () => {
   outputs({ major: null, minor: null, build: null, revision: null })
   const result = await collectEnvironment(options())
+  expect(result.os_version).toBe('win32 10.0.26300')
   expect(result.missing_fields).toEqual({ os_version_full: 'unavailable', os_build: 'unavailable' })
   expect(result.cpu_physical_core_count).toBe(14)
 })
@@ -99,16 +103,18 @@ it('reads native Windows ARM64 independently of the application binary', async (
   expect(result.app_arch).toBe(process.arch)
 })
 
-it.each([undefined, ''])('omits Windows query fields when SystemRoot is %s', async (root) => {
+it.each([undefined, ''])('omits Windows query fields and keeps os_version fallback when SystemRoot is %s', async (root) => {
   vi.stubEnv('SystemRoot', root)
   const result = await collectEnvironment(options())
   expect(queryEnvironment).not.toHaveBeenCalled()
+  expect(result.os_version).toBe('win32 10.0.26300')
   expect(result.missing_fields).toEqual({ os_version_full: 'unavailable', os_build: 'unavailable', os_arch: 'unavailable', cpu_physical_core_count: 'unavailable' })
 })
 
 it.each(['timeout', 'output-limit', 'query-failed'] as const)('isolates %s from local CPU and memory fields', async (reason) => {
   vi.mocked(queryEnvironment).mockResolvedValue({ kind: 'missing', reason })
   const result = await collectEnvironment(options())
+  expect(result.os_version).toBe('win32 10.0.26300')
   expect(result.cpu_model).toBe('Fixture CPU')
   expect(result.memory_total_bytes).toBe(34359738368)
   expect(result.missing_fields).toEqual({ os_version_full: reason, os_build: reason, os_arch: reason, cpu_physical_core_count: reason })
@@ -166,10 +172,17 @@ it.each([0, Number.NaN, 1.5])('marks unavailable memory %s instead of reporting 
   expect(result.missing_fields).toMatchObject({ memory_total_bytes: 'unavailable', cpu_model: 'unavailable', cpu_logical_count: 'unavailable' })
 })
 
-it('isolates refused synchronous OS sources', async () => {
+it('isolates refused synchronous OS sources and recovers Windows os_version from the registry', async () => {
   for (const source of [os.totalmem, os.cpus, os.release]) vi.mocked(source).mockImplementation(() => { throw new Error('source refused') })
   outputs()
-  expect((await collectEnvironment(options())).missing_fields).toMatchObject({ os_version: 'unavailable', memory_total_bytes: 'unavailable', cpu_model: 'unavailable', cpu_logical_count: 'unavailable' })
+  const recovered = await collectEnvironment(options())
+  expect(recovered.os_version).toBe('10.0.26300.9457')
+  expect(recovered.missing_fields).toEqual({ memory_total_bytes: 'unavailable', cpu_model: 'unavailable', cpu_logical_count: 'unavailable' })
+
+  outputs({ ...windows, revision: null })
+  const unavailable = await collectEnvironment(options())
+  expect(unavailable).not.toHaveProperty('os_version')
+  expect(unavailable.missing_fields).toMatchObject({ os_version: 'unavailable', os_version_full: 'unavailable', memory_total_bytes: 'unavailable', cpu_model: 'unavailable', cpu_logical_count: 'unavailable' })
 })
 
 it('marks unsupported platform queries without spawning commands', async () => {
@@ -191,4 +204,24 @@ it('rejects conflicting macOS response suffixes', async () => {
   vi.mocked(queryEnvironment).mockResolvedValueOnce({ kind: 'value', stdout: macVersion.replace('27.0.1', '13.4.1 (a)') + 'ProductVersionExtra: (b)\n' })
     .mockResolvedValueOnce({ kind: 'value', stdout: macCpu })
   expect((await collectEnvironment(options())).missing_fields.os_version_full).toBe('invalid-value')
+})
+
+it('flattens a snapshot to its available scalar fields', () => {
+  expect(environmentTelemetryFields({
+    os_name: 'macos',
+    os_version: 'darwin 27.0.1',
+    app_arch: 'arm64',
+    cpu_model: 'Fixture CPU',
+    memory_total_bytes: 17179869184,
+    missing_fields: { os_build: 'query-failed' },
+  })).toEqual({
+    os_name: 'macos',
+    os_version: 'darwin 27.0.1',
+    app_arch: 'arm64',
+    cpu_model: 'Fixture CPU',
+    memory_total_bytes: 17179869184,
+  })
+  expect(environmentTelemetryFields({
+    os_name: 'linux', app_arch: 'x64', missing_fields: { os_version_full: 'unsupported', cpu_physical_core_count: 'unsupported' },
+  })).toEqual({ os_name: 'linux', app_arch: 'x64' })
 })

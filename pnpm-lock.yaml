@@ -4329,6 +4329,9 @@ importers:
 
   packages/client/product-analytics:
     dependencies:
+      '@deepseek-ai/dsh-host-environment':
+        specifier: workspace:*
+        version: link:../../telemetry/host-environment
       '@deepseek-ai/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
@@ -20019,6 +20022,9 @@ importers:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@deepseek-ai/dsh-host-environment':
+        specifier: workspace:*
+        version: link:../../telemetry/host-environment
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
@@ -20359,6 +20365,9 @@ importers:
 
   packages/session/session-telemetry-otel:
     dependencies:
+      '@deepseek-ai/dsh-host-environment':
+        specifier: workspace:*
+        version: link:../../telemetry/host-environment
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -22702,6 +22711,16 @@ importers:
       '@deepseek-ai/dsh-tools':
         specifier: workspace:*
         version: link:../../core/tools
+
+  packages/telemetry/host-environment:
+    dependencies:
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
 
   packages/telemetry/otel:
     dependencies:

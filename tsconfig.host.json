@@ -386,6 +386,7 @@
     { "path": "./packages/experimental/frame-forwarding/tsconfig.host.json" },
     { "path": "./packages/experimental/client-ui-office-frame-forwarding/tsconfig.host.json" },
     { "path": "./packages/telemetry/otel" },
+    { "path": "./packages/telemetry/host-environment" },
     { "path": "./packages/experimental/speech-to-text" },
     { "path": "./packages/experimental/speech-to-text-sensevoice" },
     { "path": "./packages/experimental/speech-to-text-deepseek" },
