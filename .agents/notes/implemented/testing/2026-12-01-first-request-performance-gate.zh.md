@@ -10,7 +10,7 @@ DSH 启动后的第一次 skill 目录查询通常发生在第一个新对话里
 
 ## 决定
 
-条目只依赖七个官方连接器的记录。插件推荐用连接器的包名调用 `listBundles({ names })` 组成条目，它只列出这些组合包，每条记录与完整列表中的记录相同，也不读取其他组合包的文件。Client 网关要求调用 Remote 方法时传入声明的参数个数，所以 Client 侧用 `listBundles({})` 取完整列表，进程内调用可以省略参数。组成好的条目一直保留，直到 `plugin-manager/changed` 将其丢弃。加载 skill、卡片操作和插件页读取完整列表。
+条目只依赖七个官方连接器的记录。插件推荐用连接器的包名调用 `listBundles({ names })` 组成条目，它只列出这些组合包，每条记录与完整列表中的记录相同，也不读取其他组合包的文件。Client 网关要求调用 Remote 方法时传入声明的参数个数，所以 Client 侧用 `listBundles({})` 取完整列表，进程内调用可以省略参数。组成好的条目一直保留，直到 `plugin-manager/changed` 将其丢弃。加载 skill 正文和获取插件页的清单都会读取完整列表。
 
 [首个请求基准](../../../../benchmarks/first-request/first-request.bench.ts)通过 SDK 在私有的空 home 中用随附的 `sdk` profile 启动构建后的 dsh，该 profile 挂载 skill 工具、操作卡片和插件推荐。它的 profile patch 禁用 DeepSeek 提供方，并插入一个[编译后的合成适配器](../../../../benchmarks/first-request/request-clock.ts)，对每个请求都回答该请求到达时的挂钟时间。`start()` 完成后，worker 依次运行四个新对话，并为每个对话记录从提交 prompt 到适配器收到第一个请求的时间。两个进程在同一台机器上读取 `performance.timeOrigin + performance.now()`。
 
@@ -44,4 +44,4 @@ Apple M5 Pro，15 核，macOS arm64，Node 26.5.0，共享机器上其他工作�
 
 ## 后果
 
-第一个对话到达模型的时间与之后的对话相近；第一个对话中的一次性工作超过预算时，门禁会失败。它只比较同一进程内的对话，因此每个对话都要付出的成本、Loader 启动、MCP 启动、Web 客户端，以及装有连接器或有大量 profile 组合包的 home 都不在测量范围内。负载较高时差值可能为负。加载 skill 和卡片操作读取完整列表，插件推荐的 README 把这一点列为已知限制。
+第一个对话到达模型的时间与之后的对话相近；第一个对话中的一次性工作超过预算时，门禁会失败。它只比较同一进程内的对话，因此每个对话都要付出的成本、Loader 启动、MCP 启动、Web 客户端，以及装有连接器或有大量 profile 组合包的 home 都不在测量范围内。负载较高时差值可能为负。加载 skill 正文会读取完整列表，插件推荐的 README 把这一点列为已知限制。

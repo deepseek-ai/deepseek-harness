@@ -79,6 +79,7 @@ describe('official recommendations', () => {
     expect(await f.ctx.pluginRecommendations.describe(f.agent, cardId)).toEqual({
       status: 'available', title: { en: 'Search', zh: '搜索' }, description: 'Search past conversations.', enabled: false,
     })
+    expect(f.manager.listBundles).toHaveBeenCalledExactlyOnceWith({ names: [bundle.name] })
     const noMeta = { ...bundle }
     delete noMeta.meta
     f.manager.listBundles.mockResolvedValueOnce([{ ...noMeta, description: 'History search', enabled: true }])
@@ -115,6 +116,7 @@ describe('official recommendations', () => {
     const enabled = { cardId, action: ACTION, phase: 'enabled' }
     expect(await f.ctx.actionCards.act(f.agent, cardId, 'enable')).toEqual({ status: 'settled', decision: enabled })
     expect(await f.ctx.actionCards.act(f.agent, cardId, 'enable')).toEqual({ status: 'settled', decision: enabled })
+    expect(f.manager.listBundles).toHaveBeenCalledExactlyOnceWith({ names: [bundle.name] })
     expect(f.manager.setBundleEnabled).toHaveBeenCalledExactlyOnceWith(bundle.name, true)
     expect(steer).not.toHaveBeenCalled()
     expect(followup).not.toHaveBeenCalled()
@@ -267,6 +269,7 @@ describe('official recommendations', () => {
     f.manager.listBundles.mockResolvedValue([{ ...bundle, enabled: true }])
     const enabled = { cardId, action: ACTION, phase: 'enabled' }
     expect(await f.ctx.actionCards.act(f.agent, cardId, 'dismiss')).toEqual({ status: 'settled', decision: enabled })
+    expect(f.manager.listBundles).toHaveBeenCalledExactlyOnceWith({ names: [bundle.name] })
     expect(f.card()).toEqual(enabled)
     expect(f.manager.setBundleEnabled).not.toHaveBeenCalled()
   })
