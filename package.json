@@ -122,6 +122,7 @@
     "verify-no-unknown-casts": "tsx scripts/verify-no-unknown-casts.ts",
     "verify-no-nested-ternary": "tsx scripts/verify-no-nested-ternary.ts",
     "verify-empty-catch": "tsx scripts/verify-empty-catch.ts",
+    "verify-typed-errors": "tsx scripts/verify-typed-errors.ts",
     "verify-css-selectors": "tsx scripts/verify-css-selectors.ts",
     "verify-theme-attributes": "tsx scripts/verify-theme-attributes.ts",
     "verify-cordis-root": "tsx scripts/verify-cordis-root.ts",
