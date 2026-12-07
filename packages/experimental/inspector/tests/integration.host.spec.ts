@@ -2,81 +2,11 @@
 
 import { createServer, type Server } from 'node:http'
 import { createContext, runInContext } from 'node:vm'
-import WebSocket, { WebSocketServer, type RawData } from 'ws'
+import { WebSocketServer } from 'ws'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { startInspector, type InspectorHandle } from '../src/host/bridge/controller.ts'
+import { TestCdpClient, type CdpMessage } from './fixtures/cdp-client.host.ts'
 import { InspectorClientFixture } from './fixtures/client-source.host.ts'
-import { COVERAGE_TEST_TIMEOUT_ENV, coverageTestTimeoutOptions } from '../../../../scripts/coverage-partitions.ts'
-
-// A fixture request must retain the test lane's deadline under instrumented CI load.
-const CDP_CALL_TIMEOUT_MS = coverageTestTimeoutOptions(process.env[COVERAGE_TEST_TIMEOUT_ENV]).testTimeout ?? 5_000
-
-interface CdpMessage {
-  readonly id?: number
-  readonly method?: string
-  readonly params?: Record<string, unknown>
-  readonly result?: Record<string, unknown>
-  readonly error?: { message: string }
-}
-
-class TestCdpClient {
-  private nextId = 0
-  private readonly pending = new Map<number, {
-    respond(message: CdpMessage): void
-    disconnect(): void
-  }>()
-  readonly events: CdpMessage[] = []
-
-  private constructor(private readonly socket: WebSocket) {
-    socket.on('message', (data) => {
-      const message = JSON.parse(rawText(data)) as CdpMessage
-      if (message.id !== undefined) this.pending.get(message.id)?.respond(message)
-      else this.events.push(message)
-    })
-    socket.on('close', () => {
-      for (const request of this.pending.values()) request.disconnect()
-    })
-  }
-
-  static async connect(url: string): Promise<TestCdpClient> {
-    const socket = new WebSocket(url)
-    await new Promise<void>((resolve, reject) => {
-      socket.once('open', () => { resolve() })
-      socket.once('error', reject)
-    })
-    return new TestCdpClient(socket)
-  }
-
-  call(method: string, params: Record<string, unknown> = {}): Promise<CdpMessage> {
-    const id = ++this.nextId
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id)
-        reject(new Error(`CDP call timed out: ${method}`))
-      }, CDP_CALL_TIMEOUT_MS)
-      this.pending.set(id, {
-        respond: (message) => {
-          clearTimeout(timer)
-          this.pending.delete(id)
-          resolve(message)
-        },
-        disconnect: () => {
-          clearTimeout(timer)
-          this.pending.delete(id)
-          reject(new Error('CDP connection closed'))
-        },
-      })
-      this.socket.send(JSON.stringify({ id, method, params }))
-    })
-  }
-
-  async close(): Promise<void> {
-    if (this.socket.readyState === WebSocket.CLOSED) return
-    const closed = new Promise<void>((resolve) => { this.socket.once('close', () => { resolve() }) })
-    this.socket.close()
-    await closed
-  }
-}
 
 describe('experimental Inspector real Worker', () => {
   let inspector: InspectorHandle | undefined
@@ -121,7 +51,9 @@ describe('experimental Inspector real Worker', () => {
   })
 
   it('limits an embedded connection to its Client while direct connections retain every Client', async (test) => {
-    inspector = await startInspector({ port: 0, captureFetch: false, clientReconnectBaseMs: 10, clientReconnectMaxMs: 20 })
+    inspector = await startInspector({
+      port: 0, captureFetch: false, profileStalls: false, clientReconnectBaseMs: 10, clientReconnectMaxMs: 20,
+    })
     const sourceCatalog = (name: string) => ({
       sourceText: `globalThis.clientName = ${JSON.stringify(name)}`,
       sourceMap: JSON.stringify({ version: 3, sources: [`${name}.ts`], mappings: 'AAAA' }),
@@ -191,7 +123,7 @@ describe('experimental Inspector real Worker', () => {
   })
 
   it('rejects malformed Client selectors before admitting a CDP connection', async () => {
-    inspector = await startInspector({ port: 0, captureFetch: false })
+    inspector = await startInspector({ port: 0, captureFetch: false, profileStalls: false })
     for (const query of ['clientSourceId=', 'clientSourceId=a&clientSourceId=b']) {
       await expect(TestCdpClient.connect(`${inspector.endpoint.webSocketDebuggerUrl}?${query}`))
         .rejects.toThrow('400')
@@ -201,7 +133,9 @@ describe('experimental Inspector real Worker', () => {
   })
 
   it('switches between Host and Client contexts and routes Client RemoteObjects', async () => {
-    inspector = await startInspector({ port: 0, captureFetch: false, clientReconnectBaseMs: 10, clientReconnectMaxMs: 20 })
+    inspector = await startInspector({
+      port: 0, captureFetch: false, profileStalls: false, clientReconnectBaseMs: 10, clientReconnectMaxMs: 20,
+    })
     cdp = await TestCdpClient.connect(inspector.endpoint.webSocketDebuggerUrl)
     inspector.source.publish('host/probe', { value: 1 })
     client = await InspectorClientFixture.start(inspector.endpoint.client, { label: 'Test Client' })
@@ -326,7 +260,7 @@ describe('experimental Inspector real Worker', () => {
   })
 
   it('isolates Client object ids and object groups by DevTools connection', async () => {
-    inspector = await startInspector({ port: 0, captureFetch: false })
+    inspector = await startInspector({ port: 0, captureFetch: false, profileStalls: false })
     client = await InspectorClientFixture.start(inspector.endpoint.client, { label: 'Shared Client' })
     cdp = await TestCdpClient.connect(inspector.endpoint.webSocketDebuggerUrl)
     secondCdp = await TestCdpClient.connect(inspector.endpoint.webSocketDebuggerUrl)
@@ -373,10 +307,10 @@ describe('experimental Inspector real Worker', () => {
   it('cancels Client Runtime work when the Worker deadline expires', async () => {
     // The follow-up evaluation shares this deadline, so it must exceed one real
     // Client Runtime round trip under concurrent CI load and stay below
-    // CDP_CALL_TIMEOUT_MS and the 5 s default test budget. The never-settling
+    // the fixture's CDP call timeout and the 5 s default test budget. The never-settling
     // promise makes the deadline fire regardless of its value.
     const deadlineMs = 1_000
-    inspector = await startInspector({ port: 0, captureFetch: false, clientRuntimeTimeoutMs: deadlineMs })
+    inspector = await startInspector({ port: 0, captureFetch: false, profileStalls: false, clientRuntimeTimeoutMs: deadlineMs })
     client = await InspectorClientFixture.start(inspector.endpoint.client, { label: 'Timeout Client' })
     cdp = await TestCdpClient.connect(inspector.endpoint.webSocketDebuggerUrl)
     await cdp.call('Runtime.enable')
@@ -396,7 +330,7 @@ describe('experimental Inspector real Worker', () => {
   })
 
   it('advertises only the default Host context and preserves its numeric and unique selectors', async () => {
-    inspector = await startInspector({ port: 0, captureFetch: false })
+    inspector = await startInspector({ port: 0, captureFetch: false, profileStalls: false })
     cdp = await TestCdpClient.connect(inspector.endpoint.webSocketDebuggerUrl)
     await cdp.call('Runtime.enable')
     const context = createContext({}, { name: 'Inspector VM Context' })
@@ -433,7 +367,7 @@ describe('experimental Inspector real Worker', () => {
   })
 
   it('uses the same Runtime value model for Host and Client realms', async () => {
-    inspector = await startInspector({ port: 0, captureFetch: false })
+    inspector = await startInspector({ port: 0, captureFetch: false, profileStalls: false })
     client = await InspectorClientFixture.start(inspector.endpoint.client, { label: 'Compatibility Client' })
     cdp = await TestCdpClient.connect(inspector.endpoint.webSocketDebuggerUrl)
     await cdp.call('Runtime.enable')
@@ -488,7 +422,7 @@ describe('experimental Inspector real Worker', () => {
   })
 
   it('forwards Client Console objects through isolated realm sessions', async () => {
-    inspector = await startInspector({ port: 0, captureFetch: false })
+    inspector = await startInspector({ port: 0, captureFetch: false, profileStalls: false })
     client = await InspectorClientFixture.start(inspector.endpoint.client, { label: 'Console Client' })
     cdp = await TestCdpClient.connect(inspector.endpoint.webSocketDebuggerUrl)
     secondCdp = await TestCdpClient.connect(inspector.endpoint.webSocketDebuggerUrl)
@@ -555,7 +489,7 @@ describe('experimental Inspector real Worker', () => {
     const sourceMap = JSON.stringify({ version: 3, sources: ['client/index.ts'], mappings: 'AAAA' })
     const sourceUrl = 'http://client.test/plugins/inspector/client.js?rev=test'
     const sourceMapUrl = 'http://client.test/plugins/inspector/client.js.map?rev=test'
-    inspector = await startInspector({ port: 0, captureFetch: false, maxClientSourceBytes: 1_000_000 })
+    inspector = await startInspector({ port: 0, captureFetch: false, profileStalls: false, maxClientSourceBytes: 1_000_000 })
     client = await InspectorClientFixture.start(inspector.endpoint.client, {
       label: 'Source Client',
       sourceCatalog: { sourceText, sourceMap, sourceUrl, sourceMapUrl },
@@ -618,7 +552,7 @@ describe('experimental Inspector real Worker', () => {
     })
     await new Promise<void>((resolve) => { server!.listen(0, '127.0.0.1', () => { resolve() }) })
     const port = (server.address() as import('node:net').AddressInfo).port
-    inspector = await startInspector({ port: 0 })
+    inspector = await startInspector({ port: 0, profileStalls: false })
     cdp = await TestCdpClient.connect(inspector.endpoint.webSocketDebuggerUrl)
     await cdp.call('Network.enable')
 
@@ -660,7 +594,7 @@ describe('experimental Inspector real Worker', () => {
     })
     await new Promise<void>((resolve) => { server!.listen(0, '127.0.0.1', () => { resolve() }) })
     const port = (server.address() as import('node:net').AddressInfo).port
-    inspector = await startInspector({ port: 0 })
+    inspector = await startInspector({ port: 0, profileStalls: false })
     cdp = await TestCdpClient.connect(inspector.endpoint.webSocketDebuggerUrl)
     await cdp.call('Network.enable')
 
@@ -733,7 +667,7 @@ describe('experimental Inspector real Worker', () => {
     })
     await new Promise<void>((resolve) => { server!.listen(0, '127.0.0.1', () => { resolve() }) })
     const port = (server.address() as import('node:net').AddressInfo).port
-    inspector = await startInspector({ port: 0 })
+    inspector = await startInspector({ port: 0, profileStalls: false })
     cdp = await TestCdpClient.connect(inspector.endpoint.webSocketDebuggerUrl)
     await cdp.call('Network.enable')
     const abort = new AbortController()
@@ -804,10 +738,4 @@ function recordArray(value: unknown): Readonly<Record<string, unknown>>[] {
 function asRecord(value: unknown): Readonly<Record<string, unknown>> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('expected a record')
   return value as Readonly<Record<string, unknown>>
-}
-
-function rawText(data: RawData): string {
-  if (Array.isArray(data)) return Buffer.concat(data).toString('utf8')
-  if (data instanceof ArrayBuffer) return Buffer.from(data).toString('utf8')
-  return Buffer.from(data).toString('utf8')
 }

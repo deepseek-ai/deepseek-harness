@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Bottom Inspector lifetime and shortcuts through the production slot renderer. */
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import { act } from '@testing-library/react'
 import { SlotTestRuntime, syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
@@ -8,6 +8,11 @@ import ShortcutsService from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { registerInspectorPage } from '../src/client/bottom/page.tsx'
 import { inspectorId } from '../src/shared/identity.ts'
+import { INSPECTOR_DEVTOOLS_ROUTE, INSPECTOR_OPEN_CAPTURE_MESSAGE } from '../src/shared/web.ts'
+import type { StallProfileSummary } from '../src/shared/stalls.ts'
+
+const capture = (id: string, capturedAt: number): StallProfileSummary =>
+  ({ id: inspectorId<'StallProfileId'>(id, 'id'), capturedAt, durationMs: 250 })
 
 const ID = 'inspector.toggle' as ShortcutCommandId
 const sourceId = inspectorId<'InspectorSourceId'>('client-page', 'sourceId')
@@ -28,10 +33,19 @@ async function setup() {
   await runtime.ctx.plugin(ShortcutsService, syncedConfig({})).await()
   await expect.poll(() => runtime.ctx.shortcuts.config.getSnapshot().status).toBe('ready')
   await runtime.declare({ 'shell.bottom': { kind: 'single', scope: 'root' } })
-  const plugin = { inject: ['locale', 'shortcuts', 'slots'], apply: (ctx: typeof runtime.ctx) => { registerInspectorPage(ctx, sourceId) } }
+  const listeners = new Set<(capture: StallProfileSummary | undefined) => void>()
+  const captures = {
+    open: (capture?: StallProfileSummary) => { for (const listener of [...listeners]) listener(capture) },
+    subscribe: (listener: (capture: StallProfileSummary | undefined) => void) => {
+      listeners.add(listener)
+      return () => { listeners.delete(listener) }
+    },
+  }
+  const options = { frontendPath: INSPECTOR_DEVTOOLS_ROUTE, openCaptureMessage: INSPECTOR_OPEN_CAPTURE_MESSAGE, captures }
+  const plugin = { inject: ['locale', 'shortcuts', 'slots'], apply: (ctx: typeof runtime.ctx) => { registerInspectorPage(ctx, sourceId, options) } }
   const provider = await runtime.mount(plugin)
   const body = runtime.renderSlot('shell.bottom', {})
-  return { runtime, locale, provider, body, plugin }
+  return { runtime, locale, provider, body, plugin, captures, listeners }
 }
 
 function press(target: EventTarget = window, options: KeyboardEventInit = {}) {
@@ -200,4 +214,32 @@ it('uses Japanese panel and shortcut labels through the production registration'
   expect(body.view.getByTitle('NodeJS インスペクター')).toBeTruthy()
   expect(body.container.querySelector('section')?.getAttribute('aria-label')).toBe('NodeJS インスペクター')
   expect(runtime.ctx.shortcuts.catalog.getSnapshot().find(row => row.id === ID)?.label).toBe('NodeJS インスペクターの表示切り替え')
+})
+
+it('opens the panel for a capture request and loads the capture once its frame has loaded', async () => {
+  const { body, captures, provider, listeners } = await setup()
+  act(() => { captures.open(capture('7', 1_700_000_000_007)) })
+  expect(body.container.querySelector('section')?.hidden).toBe(false)
+  const frame = body.view.getByTitle('NodeJS inspector') as HTMLIFrameElement
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => undefined)
+  expect(post).not.toHaveBeenCalled()
+  act(() => { frame.dispatchEvent(new Event('load')) })
+  expect(post).toHaveBeenCalledTimes(1)
+  expect(post).toHaveBeenLastCalledWith({ type: INSPECTOR_OPEN_CAPTURE_MESSAGE, captureId: '7', capturedAt: 1_700_000_000_007 }, window.location.origin)
+  act(() => { captures.open(capture('8', 1_700_000_000_008)) })
+  expect(post).toHaveBeenLastCalledWith({ type: INSPECTOR_OPEN_CAPTURE_MESSAGE, captureId: '8', capturedAt: 1_700_000_000_008 }, window.location.origin)
+  await provider.dispose()
+  expect(listeners.size).toBe(0)
+})
+
+it('shows the panel for a request without a capture and posts nothing to its frame', async () => {
+  const { body, captures } = await setup()
+  act(() => { captures.open() })
+  expect(body.container.querySelector('section')?.hidden).toBe(false)
+  const frame = body.view.getByTitle('NodeJS inspector') as HTMLIFrameElement
+  const post = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => undefined)
+  act(() => { frame.dispatchEvent(new Event('load')) })
+  act(() => { captures.open() })
+  expect(post).not.toHaveBeenCalled()
+  expect(body.container.querySelector('section')?.hidden).toBe(false)
 })

@@ -2828,6 +2828,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read-only Cordis topology queries independent of CDP sessions.',
         parameters: [],
       },
+      {
+        signature: 'readonly stalls: StallProfileReader',
+        description: 'Read and observe retained Host stall metadata through the authenticated source transport.',
+        parameters: [],
+      },
     ],
   },
   {
@@ -12494,6 +12499,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'StagedAttachment',
     declaration: 'export type StagedAttachment = {\n    readonly type: \'file\';\n    readonly attachment: FileAttachmentRef;\n} | {\n    readonly type: \'image\';\n    readonly attachment: ImageAttachmentRef;\n    readonly encodedBytes: number;\n};',
+  },
+  {
+    name: 'StallProfileReader',
+    declaration: 'export interface StallProfileReader {\n    list(): Promise<readonly StallProfileSummary[]>;\n    subscribe(listener: (profiles: readonly StallProfileSummary[]) => void): () => void;\n}',
+  },
+  {
+    name: 'StallProfileSummary',
+    declaration: 'export interface StallProfileSummary {\n    readonly id: InspectorId<\'StallProfileId\'>;\n    readonly capturedAt: number;\n    readonly durationMs: number;\n}',
   },
   {
     name: 'StopShareRequest',
