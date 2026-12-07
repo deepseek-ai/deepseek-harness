@@ -12,17 +12,20 @@
   en: a3bb70b02556f142
   zh: e89f05b8e7e91954
 /deepseek-ai-dsh-experimental-inspector/table-of-contents:
-  en: a390fc01241b887d
-  zh: d0e9f1c3cfbd8b7e
+  en: 6bd21581793a075b
+  zh: e8e040567536e0f4
 /deepseek-ai-dsh-experimental-inspector/use-this-package:
   en: 520d026cbf26f489
   zh: 234d7b0c20eaf4bc
 /deepseek-ai-dsh-experimental-inspector/runtime-layout:
-  en: 7db0c435e07d5005
-  zh: 1573972326c33893
+  en: f2fbf6194ffabcb1
+  zh: 353d5530e9584cd9
 /deepseek-ai-dsh-experimental-inspector/configuration:
-  en: e5d20f336dce1764
-  zh: 2086cb82bfdf0dee
+  en: b17999dc0b88ce1c
+  zh: 2ced576bb6414f83
+/deepseek-ai-dsh-experimental-inspector/configuration-on-the-plugins-page:
+  en: 5cf62092d713959a
+  zh: 3037acd2e6d7bec4
 /deepseek-ai-dsh-experimental-inspector/observation-api:
   en: d32f994e6c9d0c4a
   zh: ac2f35f5799aeae0
@@ -30,11 +33,11 @@
   en: d2a470558b97acbd
   zh: 2a7d0ce6951b7b52
 /deepseek-ai-dsh-experimental-inspector/host-fetch-capture:
-  en: 03b9b4b4f632de3d
-  zh: e934d6fa4ce48f69
+  en: 5934a3f904110539
+  zh: 042bb716849cb9ce
 /deepseek-ai-dsh-experimental-inspector/host-stall-capture:
-  en: 1b43d869744875cc
-  zh: a7222eba590931b9
+  en: d10c8315bd1c7b09
+  zh: 0e86bf9b61afc522
 /deepseek-ai-dsh-experimental-inspector/security:
   en: dc390db1bce00de1
   zh: c4257690ffcabebc
@@ -42,11 +45,11 @@
   en: 8949d7e65236a006
   zh: 31b77e69bdb427b4
 /deepseek-ai-dsh-experimental-inspector/model-experience/kv-cache-effect:
-  en: 302c1c500059edf3
-  zh: 798b8df3b56589a5
+  en: ead051d4f3a250a2
+  zh: 2cef79dfc1475c0e
 /deepseek-ai-dsh-experimental-inspector/known-limitations-and-deferred-work:
-  en: ea69ed8c7d4cc8c0
-  zh: 6ba924818c0b74e7
+  en: b1587ba0e8cf50ae
+  zh: 11468849a0f9d33f
 /deepseek-ai-dsh-experimental-inspector/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

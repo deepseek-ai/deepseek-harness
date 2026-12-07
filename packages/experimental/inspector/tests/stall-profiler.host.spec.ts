@@ -97,7 +97,11 @@ async function waitDuringRotation(fake: FakeProfiler, waitMs: number, beating: b
   return fake.profiler.retained()
 }
 
-async function startFakeProfiler(maxProfiles: number, paused: () => boolean = () => false): Promise<FakeProfiler> {
+const LIMITS = { thresholdMs: 100, heartbeatIntervalMs: 10, samplingIntervalUs: 500, windowMs: 1000, maxCaptureMs: 1000 }
+
+async function startFakeProfiler(
+  maxProfiles: number, paused: () => boolean = () => false, retainedChanged?: () => void, limits = LIMITS,
+): Promise<FakeProfiler> {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   vi.setSystemTime(1_700_000_000_000)
   let now = 0n
@@ -105,14 +109,7 @@ async function startFakeProfiler(maxProfiles: number, paused: () => boolean = ()
   fakeInspector.advance = (ns) => { now += ns }
   const heartbeat = new SharedArrayBuffer(BigInt64Array.BYTES_PER_ELEMENT)
   const beats = new BigInt64Array(heartbeat)
-  const profiler = await StallProfiler.start({
-    thresholdMs: 100,
-    heartbeatIntervalMs: 10,
-    samplingIntervalUs: 500,
-    windowMs: 1000,
-    maxCaptureMs: 1000,
-    maxProfiles,
-  }, heartbeat, paused)
+  const profiler = await StallProfiler.start({ ...limits, maxProfiles }, heartbeat, paused, retainedChanged)
   return {
     profiler,
     beat: () => { Atomics.store(beats, 0, now) },
@@ -155,6 +152,72 @@ describe('retained stall captures', () => {
     expect(fake.profiler.retained()).toHaveLength(1)
     expect(fake.profiler.retained()[0]).toMatchObject({ id: '2', durationMs: 424.625 })
     expect(first[0]?.id).toBe('1')
+  })
+
+  it('takes new limits in place: evicts the oldest captures beyond a lower bound and judges later gaps by the new threshold', async () => {
+    const changed = vi.fn()
+    const fake = await startFakeProfiler(5, () => false, changed)
+    subject = fake.profiler
+    await fake.observe(110_000_000n)
+    await fake.observe(301_125_000n, 301_125_000n)
+    await fake.observe(411_125_000n)
+    await fake.observe(725_750_000n, 725_750_000n)
+    expect(fake.profiler.retained().map(stall => stall.id)).toEqual(['1', '2'])
+    changed.mockClear()
+
+    fake.profiler.reconfigure({ ...LIMITS, maxProfiles: 2 })
+    expect(changed).not.toHaveBeenCalled()
+    expect(fake.profiler.retained().map(stall => stall.id)).toEqual(['1', '2'])
+
+    fake.profiler.reconfigure({ ...LIMITS, thresholdMs: 500, maxProfiles: 1 })
+    expect(changed).toHaveBeenCalledTimes(1)
+    expect(fake.profiler.retained().map(stall => stall.id)).toEqual(['2'])
+
+    // A gap of 425 ms was a stall under the 100 ms threshold and is none under 500 ms.
+    await fake.observe(835_750_000n)
+    await fake.observe(1_150_375_000n, 1_150_375_000n)
+    expect(fake.profiler.retained().map(stall => stall.id)).toEqual(['2'])
+
+    fake.profiler.reconfigure({ ...LIMITS, maxProfiles: 1 })
+    await fake.observe(1_260_375_000n)
+    await fake.observe(1_575_000_000n, 1_575_000_000n)
+    expect(fake.profiler.retained().map(stall => stall.id)).toEqual(['3'])
+  })
+
+  it('judges a profile restart in progress by the limits it started with', async () => {
+    // Under a 1000 ms threshold a 450 ms heartbeat gap is no stall, although it exceeds the replacement threshold.
+    const fake = await startFakeProfiler(5, () => false, undefined, { ...LIMITS, thresholdMs: 1000 })
+    subject = fake.profiler
+    for (let time = 10_000_000n; time < 1_000_000_000n; time += 10_000_000n) await fake.observe(time, time)
+    fakeInspector.hold = true
+    await fake.observe(1_000_000_000n, 1_000_000_000n)
+    for (let step = 0; step < 45; step += 1) {
+      fakeInspector.advance?.(POLL_NS)
+      await vi.advanceTimersByTimeAsync(10)
+      if (step === 20) fake.profiler.reconfigure({ ...LIMITS, maxProfiles: 5 })
+    }
+    fakeInspector.hold = false
+    fakeInspector.release?.()
+    fake.beat()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(fake.profiler.retained()).toEqual([])
+
+    // Later observations use the replacement: a 110 ms gap is a stall under its 100 ms threshold.
+    await fake.observe(1_470_000_000n, 1_470_000_000n)
+    await fake.observe(1_590_000_000n)
+    await fake.observe(1_800_000_000n, 1_800_000_000n)
+    expect(fake.profiler.retained()).toMatchObject([{ id: '1' }])
+  })
+
+  it('polls at a new heartbeat interval after the pending observation', async () => {
+    const paused = vi.fn(() => false)
+    const fake = await startFakeProfiler(5, paused)
+    subject = fake.profiler
+    fake.profiler.reconfigure({ ...LIMITS, heartbeatIntervalMs: 50, maxProfiles: 5 })
+    await vi.advanceTimersByTimeAsync(10)
+    paused.mockClear()
+    await vi.advanceTimersByTimeAsync(100)
+    expect(paused).toHaveBeenCalledTimes(2)
   })
 
   it('isolates a failing observer and stops delivering to an unsubscribed one', async () => {

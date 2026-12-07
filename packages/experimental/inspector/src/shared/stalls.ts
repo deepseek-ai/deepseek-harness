@@ -28,5 +28,8 @@ export interface StallProfileReader {
   subscribe(listener: (profiles: readonly StallProfileSummary[]) => void): () => void
 }
 
+/** Upper bound and default of retained stall captures; twenty metadata entries fit the smallest source frame. */
+export const MAX_STALL_PROFILES = 20
+
 /** Source URL of the profiler's own main-thread rotation scripts, which the Host Sources catalog omits. */
 export const STALL_ROTATION_SOURCE_URL = 'dsh-inspector-stall-rotation'

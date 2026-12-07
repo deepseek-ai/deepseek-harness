@@ -1765,15 +1765,40 @@ export interface Config {
 ## `@deepseek-ai/dsh-experimental-inspector`
 
 - `inject`: `webServer` · `connection`
-- `source`: [`packages/experimental/inspector/src/index.ts:71`](../packages/experimental/inspector/src/index.ts)
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/experimental/inspector/src/index.ts:69`](../packages/experimental/inspector/src/index.ts)
 
 ```ts config-catalog
 /** Host plugin configuration. Fetch capture is enabled by default. */
-export interface Config extends Omit<InspectorOptions, 'clientOrigins'> {
+export interface Config extends HostPluginConfig {}
+
+/**
+ * Configuration consumed by the Host implementation after package-entry validation.
+ * A `Volatile` field applies to the running Inspector without restarting its Worker; every other field is fixed when
+ * the Worker starts.
+ */
+export interface HostPluginConfig extends Omit<InspectorOptions, 'clientOrigins' | LiveOption> {
   /** Browser origins allowed to open the Client ingest WebSocket. */
   clientOrigins?: string[]
+  /** Whether to observe calls through `globalThis.fetch`; switching it off keeps the Network records already retained. */
+  captureFetch: Volatile<boolean>
+  /**
+   * Whether to keep a rolling CPU profile of the Host main thread and retain the profile covering each stall;
+   * switching it off drops the retained captures.
+   */
+  profileStalls: Volatile<boolean>
+  /** Host main-thread heartbeat gap, in milliseconds, that counts as a stall. */
+  stallThresholdMs: Volatile<number>
+  /** Host heartbeat and Worker polling interval in milliseconds; smaller than `stallThresholdMs`. */
+  stallHeartbeatIntervalMs: Volatile<number>
+  /** Stall-free profile length, in milliseconds, after which the profile is discarded and restarted. */
+  stallWindowMs: Volatile<number>
+  /** Stall length, in milliseconds, at which the profile is captured while the stall continues. */
+  stallMaxCaptureMs: Volatile<number>
+  /** Captured stall profiles retained for DevTools connections; lowering it evicts the oldest captures. */
+  maxStallProfiles: Volatile<number>
   /** Whether to register the `inspector-trace` skill, which adds one entry to every Agent's skill catalog. */
-  traceSkill?: boolean
+  traceSkill: Volatile<boolean>
 }
 
 /** User-facing Host options; every memory and lifecycle bound is configurable. */
@@ -1841,6 +1866,10 @@ export interface InspectorOptions {
   /** Captured stall profiles retained for DevTools connections. */
   readonly maxStallProfiles?: number
 }
+
+/** Inspector options that the Host plugin reads again on every `loader/volatile-update`. */
+type LiveOption = 'captureFetch' | 'profileStalls' | 'stallThresholdMs' | 'stallHeartbeatIntervalMs' | 'stallWindowMs'
+  | 'stallMaxCaptureMs' | 'maxStallProfiles'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-experimental-inspector -->
 

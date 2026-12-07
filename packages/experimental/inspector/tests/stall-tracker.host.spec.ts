@@ -55,6 +55,19 @@ describe('Host stall tracker', () => {
     expect(drive(subject, 5020, 5500, live)).toEqual([[5500, { kind: 'rotate' }]])
   })
 
+  it('judges a gap already in progress by replaced limits', () => {
+    const raised = tracker()
+    expect(drive(raised, 20, 280, live)).toEqual([])
+    expect(drive(raised, 300, 600, stuckAt(280))).toEqual([])
+    raised.retime({ thresholdNs: ms(400), windowNs: ms(1000), maxCaptureNs: ms(500) })
+    expect(drive(raised, 620, 660, live)).toEqual([])
+
+    const shortened = tracker()
+    expect(drive(shortened, 20, 400, stuckAt(0))).toEqual([])
+    shortened.retime({ thresholdNs: ms(200), windowNs: ms(1000), maxCaptureNs: ms(300) })
+    expect(drive(shortened, 420, 420, stuckAt(0))).toEqual([[420, { kind: 'capture', stallNs: ms(420), ongoing: true }]])
+  })
+
   it('does not count the latest rotation toward a gap', () => {
     const subject = tracker()
     subject.rotated(ms(100), ms(280))
