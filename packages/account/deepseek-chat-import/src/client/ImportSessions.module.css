@@ -74,7 +74,7 @@
   gap: 8px;
 }
 
-/* One 88px box holds the empty drop zone, the chosen file, the account card,
+/* One 108px box holds the empty drop zone, the chosen file, the account card,
    and the sign-in prompt, so neither choosing a file nor switching the source
    changes the dialog height. */
 .source {
@@ -83,7 +83,7 @@
   gap: 12px;
   box-sizing: border-box;
   width: 100%;
-  min-height: 88px;
+  min-height: 108px;
   padding: 12px 16px;
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-lg);
@@ -92,13 +92,14 @@
 }
 
 /* The empty drop zone, the account card, and the sign-in prompt stack a glyph
-   over two lines, so a line of one source sits where the other source has it. */
+   over two lines, so a line of one source sits where the other source has it.
+   The shared source min-height holds the dialog's height; 18px block padding
+   spaces content that grows past it. */
 .stack {
   flex-direction: column;
   justify-content: center;
   gap: 2px;
-  /* The glyph and two text lines are 68px tall; 8px block padding keeps the box at the shared 88px. */
-  padding-block: 8px;
+  padding-block: 18px;
   text-align: center;
 }
 
@@ -415,9 +416,9 @@
   margin-top: -2px;
 }
 
-/* The signed-out account source: the prompt on the left, its sign-in action on the right, in the shared 88px box. */
-/* The sign-in button is 6px taller than a title line; 6px block padding keeps the box at the shared 88px. */
+/* The signed-out account source: its sign-in action above the prompt, inside the shared source box. */
 .signedOut {
+  gap: 8px;
   padding-block: 6px;
 }
 
@@ -450,6 +451,32 @@
   border-radius: 50%;
   corner-shape: round;
   object-fit: cover;
+}
+
+/* Profile text while it loads: each bar occupies its line's box (name 22px, contact 18px) so the card keeps its
+   height, pulsing through opacity like the menu's pending rows. */
+.skeletonBar {
+  border-radius: var(--dsw-radius-xs);
+  background: var(--dsw-alias-bg-skeleton);
+  animation: dsh-account-skeleton 2s cubic-bezier(0.36, 0, 0.64, 1) infinite;
+}
+
+.skeletonName {
+  width: 96px;
+  height: 14px;
+  margin-block: 4px;
+}
+
+.skeletonContact {
+  width: 132px;
+  height: 12px;
+  margin-block: 3px;
+}
+
+@keyframes dsh-account-skeleton {
+  0% { opacity: 1; }
+  40% { opacity: 0.6; }
+  80%, 100% { opacity: 1; }
 }
 
 /* What the user can do while the server writes the export. */
