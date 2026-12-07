@@ -97,6 +97,13 @@ function PreviewSetting({ t, useCuaPermissions, useCuaInputPreference, setPrevie
   </div>
 }
 
+function PreferenceSettings(props: PermissionPanelProps) {
+  return <>
+    <SystemInputSetting {...props} />
+    <PreviewSetting {...props} />
+  </>
+}
+
 function ApplicationIcon({ app, icons, iconsBusy, iconsFailed }: {
   app: CuaApplicationGrant
   icons: Record<string, string> | null
@@ -303,15 +310,11 @@ export function PermissionPanel(props: PermissionPanelProps) {
                 granted={state.system.error !== null ? null : mac[permission]}
                 busy={busy} request={props.request} openSettings={props.openSettings} t={t} />
             </div>)}
-          <SystemInputSetting {...props} />
-          <PreviewSetting {...props} />
+          <PreferenceSettings {...props} />
         </div>
       </section>}
     {windows && (systemInputShown(state) || previewShown(state)) && <div className={css.panel}>
-      <div className={css.card}>
-        <SystemInputSetting {...props} />
-        <PreviewSetting {...props} />
-      </div>
+      <div className={css.card}><PreferenceSettings {...props} /></div>
     </div>}
     <section className={css.panel} aria-label={t('applicationsTitle')}>
       <h3>{t('applicationsTitle')}</h3>

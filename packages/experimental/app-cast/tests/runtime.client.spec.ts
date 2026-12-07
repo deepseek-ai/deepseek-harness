@@ -75,7 +75,7 @@ test('reopens an ended subscription in the same Session and reports a refused di
   await vi.waitFor(() => { expect(client.windows.getSnapshot()).toHaveLength(1) })
   remote.remote.appCast.dismiss.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'refused', {}) })
   client.dismiss(initial)
-  await vi.waitFor(() => { expect(report).toHaveBeenCalledWith(new Error('refused')) })
+  await vi.waitFor(() => { expect(report).toHaveBeenCalledWith(expect.objectContaining({ code: 'gateway/internal', message: 'refused' })) })
   remote.streams.end('appCast/events')
   await vi.waitFor(() => { expect(remote.log.streams('appCast/events')).toHaveLength(2) })
   expect(client.windows.getSnapshot()).toEqual([])
@@ -94,7 +94,7 @@ test('retries a failed capture with its visit and reports a refused retry', asyn
   await vi.waitFor(() => { expect(remote.remote.appCast.retry).toHaveBeenCalledWith(id, 1) })
   remote.remote.appCast.retry.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'refused', {}) })
   client.retry(failed)
-  await vi.waitFor(() => { expect(report).toHaveBeenCalledWith(new Error('refused')) })
+  await vi.waitFor(() => { expect(report).toHaveBeenCalledWith(expect.objectContaining({ code: 'gateway/internal', message: 'refused' })) })
 })
 
 test('retries an unavailable endpoint during a Host reload and stops on a terminal error', async () => {

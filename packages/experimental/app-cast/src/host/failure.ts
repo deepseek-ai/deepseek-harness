@@ -1,16 +1,17 @@
 /** Capture failures carry a code the Client localizes; native text stays a diagnostic. */
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { HelperError } from './protocol.ts'
 import type { AppCastFailureCode } from '../types.ts'
 
 /** A capture failure with a stable classification. */
-export class AppCastError extends Error {
+export class AppCastError extends HarnessError {
   /**
    * @param code - Classification the Client shows to the person.
    * @param message - Credential-free diagnostic.
    * @param options - Original failure when one exists.
    */
-  constructor(readonly code: AppCastFailureCode | 'window-not-found', message: string, options?: ErrorOptions) {
-    super(message, options)
+  constructor(override readonly code: AppCastFailureCode | 'window-not-found', message: string, options?: ErrorOptions) {
+    super(message, code, options)
     this.name = 'AppCastError'
   }
 }

@@ -7,6 +7,7 @@ import { PassThrough, Writable } from 'node:stream'
 import type { CuaCompanionLauncher } from '@deepseek-ai/dsh-cua'
 import type { SubprocessOutcome } from '@deepseek-ai/dsh-subprocess'
 import type { HelperProcess } from './helper.ts'
+import { HelperError } from './protocol.ts'
 
 /**
  * Address the companion connects to: a named pipe on Windows, a socket file in the temporary directory elsewhere.
@@ -69,7 +70,7 @@ export function startCompanion(launcher: CuaCompanionLauncher): HelperProcess {
   })
   return {
     stdin, stdout, done: outcome.promise,
-    terminate: () => { fail(new Error('The application capture companion was terminated.')) },
+    terminate: () => { fail(new HelperError('native-error', 'The application capture companion was terminated.')) },
     waitForExit: () => outcome.promise.then(() => true, () => true),
   }
 }

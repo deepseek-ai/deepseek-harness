@@ -130,7 +130,8 @@ export class DesktopCapture {
         const failures = settled.filter(result => result.status === 'rejected')
         if (failures.length) {
           await this.closeHelper(helper)
-          const shutdown = new AggregateError(failures.map((result): unknown => result.reason), 'Application capture shutdown failed')
+          const shutdown = /* plain-error: Groups the shutdown rejections; failureOf classifies the group. */ new AggregateError(
+            failures.map((result): unknown => result.reason), 'Application capture shutdown failed')
           // A capture that already failed keeps its own reason; the shutdown failure is still logged.
           if (failure === undefined) throw shutdown
           this.ctx.logger.warn(shutdown)

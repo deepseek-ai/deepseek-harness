@@ -82,7 +82,7 @@ export class AppCastClient {
     this.dismissed.set(id, visit)
     this.windows.set(this.windows.getSnapshot().filter(state => state.id !== id))
     this.track(this.remote.dismiss(id, visit).then((result) => {
-      if (!result.ok) throw new Error(result.error.message)
+      if (!result.ok) throw result.error
     }))
   }
 
@@ -91,7 +91,7 @@ export class AppCastClient {
   retry(state: AppCastState): void {
     const { id, visit } = state
     this.track(this.remote.retry(id, visit).then((result) => {
-      if (!result.ok) throw new Error(result.error.message)
+      if (!result.ok) throw result.error
     }))
   }
 

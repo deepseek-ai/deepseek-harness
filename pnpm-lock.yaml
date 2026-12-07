@@ -10620,6 +10620,9 @@ importers:
       '@deepseek-ai/dsh-cua':
         specifier: workspace:*
         version: link:../cua
+      '@deepseek-ai/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
       '@deepseek-ai/dsh-frame-forwarding':
         specifier: workspace:*
         version: link:../frame-forwarding

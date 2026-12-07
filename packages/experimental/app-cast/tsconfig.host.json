@@ -22,6 +22,9 @@
       "path": "../../util/brand"
     },
     {
+      "path": "../../util/error"
+    },
+    {
       "path": "../../typert/protocol"
     },
     {
