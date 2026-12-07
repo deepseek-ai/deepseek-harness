@@ -90,7 +90,8 @@ describe('reviewPolicy', () => {
     const [before, after] = reviewPolicy(STANDARD, false).split(judging(STANDARD))
     expect(before).toMatch(/^You are the auto-permission reviewer\./u)
     expect(after).toBe('\n\n## Answer\n\nYou may think first. Then call the verdict tool once, with one entry for each tool call of the last round. '
-      + 'It is your only tool; the agent\'s tools are not yours to call. If any call is denied, none of the calls runs.')
+      + 'It is your only tool; the agent\'s tools are not yours to call. If any call is denied, none of the calls runs. '
+      + 'Write the rationale for a denied call in the same language as the trusted user messages.')
   })
 
   it('describes a transcript without tool results by leaving out their element, their tag, and the result that follows a call', () => {
