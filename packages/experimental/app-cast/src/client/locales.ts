@@ -1,11 +1,11 @@
 /** Locale-owned application casting controls. */
+import { assertNever } from '@deepseek-ai/dsh-util-values'
 import type { AppCastFailureCode } from '../types.ts'
 
 /** en preview controls. */
 export const en = {
   title: 'Application cast',
   active: 'Operating',
-  error: 'Preview unavailable',
   close: 'Close {name}',
   openPermissions: 'Open permissions',
   retry: 'Retry',
@@ -20,7 +20,6 @@ export type AppCastKey = keyof typeof en
 export const zh: Record<AppCastKey, string> = {
   title: '应用投屏',
   active: '操作中',
-  error: '无法显示预览',
   close: '关闭 {name}',
   openPermissions: '打开权限设置',
   retry: '重试',
@@ -33,7 +32,6 @@ export const zh: Record<AppCastKey, string> = {
 export const de: Record<AppCastKey, string> = {
   title: 'Anwendungsansicht',
   active: 'In Bearbeitung',
-  error: 'Vorschau nicht verfügbar',
   close: '{name} schließen',
   openPermissions: 'Berechtigungen öffnen',
   retry: 'Erneut versuchen',
@@ -46,7 +44,6 @@ export const de: Record<AppCastKey, string> = {
 export const es: Record<AppCastKey, string> = {
   title: 'Vista de aplicación',
   active: 'En uso',
-  error: 'Vista previa no disponible',
   close: 'Cerrar {name}',
   openPermissions: 'Abrir permisos',
   retry: 'Reintentar',
@@ -59,7 +56,6 @@ export const es: Record<AppCastKey, string> = {
 export const fr: Record<AppCastKey, string> = {
   title: 'Aperçu de l’application',
   active: 'En cours',
-  error: 'Aperçu indisponible',
   close: 'Fermer {name}',
   openPermissions: 'Ouvrir les autorisations',
   retry: 'Réessayer',
@@ -72,7 +68,6 @@ export const fr: Record<AppCastKey, string> = {
 export const ja: Record<AppCastKey, string> = {
   title: 'アプリの投影',
   active: '操作中',
-  error: 'プレビューを表示できません',
   close: '{name} を閉じる',
   openPermissions: '権限を開く',
   retry: '再試行',
@@ -85,7 +80,6 @@ export const ja: Record<AppCastKey, string> = {
 export const pt: Record<AppCastKey, string> = {
   title: 'Vista da aplicação',
   active: 'Em utilização',
-  error: 'Pré-visualização indisponível',
   close: 'Fechar {name}',
   openPermissions: 'Abrir permissões',
   retry: 'Tentar novamente',
@@ -98,7 +92,6 @@ export const pt: Record<AppCastKey, string> = {
 export const ru: Record<AppCastKey, string> = {
   title: 'Трансляция приложения',
   active: 'В работе',
-  error: 'Просмотр недоступен',
   close: 'Закрыть {name}',
   openPermissions: 'Открыть разрешения',
   retry: 'Повторить',
@@ -117,6 +110,8 @@ export function failureKey(code: AppCastFailureCode): AppCastKey {
   switch (code) {
     case 'screen-recording-required': return 'failureScreenRecordingRequired'
     case 'capture-unavailable': return 'failureUnavailable'
-    default: return 'failureCapture'
+    case 'capture-failed': return 'failureCapture'
+    /* v8 ignore next -- the generated Remote codec validates this closed union. */
+    default: return assertNever(code)
   }
 }

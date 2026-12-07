@@ -18,7 +18,7 @@
       "path": "../../util/brand"
     },
     {
-      "path": "../../util/crypto"
+      "path": "../../util/values"
     },
     {
       "path": "../../typert/protocol"
@@ -37,9 +37,6 @@
     },
     {
       "path": "../../client/ui-slots"
-    },
-    {
-      "path": "../../client/ui-settings/tsconfig.client.json"
     },
     {
       "path": "../../client/ui-layout"

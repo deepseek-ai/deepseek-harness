@@ -10611,9 +10611,6 @@ importers:
       '@deepseek-ai/dsh-client-ui-renderer':
         specifier: workspace:*
         version: link:../../client/ui-renderer
-      '@deepseek-ai/dsh-client-ui-settings':
-        specifier: workspace:*
-        version: link:../../client/ui-settings
       '@deepseek-ai/dsh-client-ui-sidebar-right':
         specifier: workspace:*
         version: link:../../client/ui-sidebar-right
@@ -10635,9 +10632,9 @@ importers:
       '@deepseek-ai/dsh-subprocess':
         specifier: workspace:*
         version: link:../../subprocess/subprocess
-      '@deepseek-ai/dsh-util-crypto':
+      '@deepseek-ai/dsh-util-values':
         specifier: workspace:*
-        version: link:../../util/crypto
+        version: link:../../util/values
       '@deepseek-ai/libreoffice-kit':
         specifier: 0.2.4
         version: 0.2.4
