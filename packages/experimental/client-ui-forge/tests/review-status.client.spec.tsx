@@ -234,6 +234,22 @@ describe('ReviewStatus reviewers', () => {
     expect(block.querySelector('[data-forge-review-request]')).toBeNull()
   })
 
+  it('names an awaited reviewer in the heading while the host reports no decision, and says none is requested only when that is so', () => {
+    const heading = (reviewers: readonly ChangeRequestReviewer[], reviewDecision: ChangeRequestSnapshot['reviewDecision'] = 'none'): string | null => {
+      const b = renderStatus(snapshot(7, { reviewers, reviewDecision }))
+      const text = b.block('reviewers').querySelector('h3')?.textContent ?? null
+      cleanup()
+      return text
+    }
+    expect(heading([reviewer('mona', { requested: true })])).toBe('ReviewWaiting for mona')
+    // Those who reviewed without being asked now are not awaited.
+    expect(heading([reviewer('kai', { verdict: 'commented' }), reviewer('octo/forge', { kind: 'team', requested: true }), reviewer('lin', { requested: true }),
+      reviewer('mona', { requested: true })])).toBe('ReviewWaiting for octo/forge and 2 more')
+    expect(heading([reviewer('kai', { verdict: 'commented' })])).toBe('ReviewNo review requested')
+    // A decision of the host's is the outcome, whoever is asked.
+    expect(heading([reviewer('mona', { requested: true })], 'review-required')).toBe('ReviewReview required')
+  })
+
   it('shows only the outcome when there is no reviewer and no review can be requested', () => {
     const b = renderStatus(snapshot(7, { canRequestReviews: true }), { requestReviews: vi.fn(async () => {}) })
     expect(b.block('reviewers').querySelector('h3')?.textContent).toBe('ReviewNo review requested')

@@ -366,13 +366,19 @@ it('does not persist a delayed exchange after cancellation or replace the next a
   await f.account.cancelSignIn(next.attempt!.id)
 })
 
-it('allows real account credentials only on the exact official HTTPS origin', async () => {
-  const f = await fixture()
+it.each([
+  [null, 'web'], ['darwin', 'desktop-mac'], ['win32', 'desktop-win'],
+] as const)('releases the %s account credential and client headers only on the official HTTPS origin', async (platform, expected) => {
+  const f = await fixture(undefined, {}, false, {}, undefined, undefined, '', platform)
   await f.ctx.credentials.modifyRecord(credentialKey('deepseek-account-platform', 'default'), () => Promise.resolve({
     kind: 'grant', payload: { version: 1, issuer: 'https://platform.deepseek.com', token: 'test-account-token' },
   }))
-  expect((await f.account.resolveRequestCredential('https://api.deepseek.com/v1'))?.headers)
-    .toEqual({ 'x-dsh-auth-token': 'test-account-token' })
+  const { version } = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')) as { version: string }
+  const credential = await f.account.resolveRequestCredential('https://api.deepseek.com/v1')
+  expect(credential?.headers).toEqual({
+    'x-dsh-auth-token': 'test-account-token', 'x-client-platform': expected, 'x-client-version': version,
+  })
+  expect(credential?.credentialHeaders).toEqual({ 'x-dsh-auth-token': 'test-account-token' })
   for (const url of ['http://api.deepseek.com', 'https://api.deepseek.com.evil.test', 'https://api.deepseek.com:8443', 'https://user@api.deepseek.com']) {
     expect(await f.account.resolveRequestCredential(url)).toBeUndefined()
   }
@@ -1026,7 +1032,7 @@ it('sends a development grant only to its configured inference origin', async ()
   await fetch(f.callback(), { redirect: 'manual' })
   await f.wait('succeeded')
   expect((await f.account.resolveRequestCredential('http://inference.example.test:8094/api'))?.headers)
-    .toEqual({ 'x-dsh-auth-token': 'test-account-token' })
+    .toMatchObject({ 'x-dsh-auth-token': 'test-account-token' })
   for (const url of ['https://api.deepseek.com', 'http://inference.example.test:8095/api',
     'https://inference.example.test:8094/api', 'http://user@inference.example.test:8094/api']) {
     expect(await f.account.resolveRequestCredential(url)).toBeUndefined()

@@ -1638,6 +1638,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
       },
       {
+        signature: 'async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined>',
+        description: 'Change the state of a change request, then poll it at once when it is watched.',
+        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'change', description: 'the change of state to ask the host for.' }, { name: 'signal', description: 'cancellation of the request.' }],
+        returns: 'undefined once the host accepted the change, or why it did not; a provider that changes no state fails.',
+        throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
+      },
+      {
         signature: 'async merge(ref: ChangeRequestRef, request: MergeRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>',
         description: 'Merge a change request while its head is still `request.headSha`, then poll it at once when it is watched.',
         parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'request', description: 'merge method and the head commit the user confirmed.' }, { name: 'signal', description: 'cancellation of the request.' }],
@@ -1973,6 +1980,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote async reviewMarkReady(url: string, signal: AbortSignal): Promise<void>',
         description: 'Mark a draft change request the review page shows ready for review.',
         parameters: [{ name: 'url', description: 'web URL of the change request.' }, { name: 'signal', description: 'request cancellation.' }],
+        throws: ['`forgePanel/unrecognized-url` when no provider serves the URL; `forgePanel/action-failed` or `forgePanel/action-unknown` with the host\'s reason.'],
+      },
+      {
+        signature: '@Remote async reviewChangeState(url: string, change: ChangeRequestStateChange, signal: AbortSignal): Promise<void>',
+        description: 'Change the state of a change request the review page shows: mark a draft ready, turn it back into a draft, close it, or reopen it.',
+        parameters: [{ name: 'url', description: 'web URL of the change request.' }, { name: 'change', description: 'the change of state.' }, { name: 'signal', description: 'request cancellation.' }],
         throws: ['`forgePanel/unrecognized-url` when no provider serves the URL; `forgePanel/action-failed` or `forgePanel/action-unknown` with the host\'s reason.'],
       },
       {
@@ -3904,6 +3917,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Approve or deny one displayed code; the first decision is retained across retries.',
         parameters: [{ name: 'id', description: 'request selected after comparing its code with the applicant\'s screen.' }, { name: 'decision', description: 'allow or deny full owner access for the requesting browser.' }, { name: 'signal', description: 'current Remote call\'s cancellation before the decision commits.' }],
         returns: 'committed decision, or unavailable after cancellation, expiry, or collection.',
+      },
+    ],
+  },
+  {
+    key: 'rewind',
+    summary: 'A rewind is one Remote call: the plugin forks the source at the completed prefix before the retracted message\'s Turn, then archives the source with its running work stopped.',
+    description: 'A rewind is one Remote call: the plugin forks the source at the completed prefix before the retracted message\'s Turn, then archives the source with its running work stopped. The child is a seeded Session in the source\'s Workspace with `origin: \'rewind\'` and the source as `parentSession`, which names the lineage a reader follows back through archived sources, and the Chat draws no inherited-history divider in the child, as the inherited history is the conversation\'s own; the caller titles the child and opens it. The archived source keeps the retracted message and everything after it. An archive that fails is logged and reported through `sourceArchived: false`, leaving the source listed; the child is returned either way. A request for a source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once.',
+    methods: [
+      {
+        signature: '@Remote(\'rewind\') async rewind(request: RewindRequest): Promise<RewindResponse>',
+        description: 'Continue the conversation from before one sent message in a new Session that takes this one\'s place. The child inherits the completed prefix before the message\'s Turn and cancels the pending input it inherits, so the retracted message runs in neither Session again; once the child is published, the source is archived with its running work stopped, and an archive failure is logged and reported through `sourceArchived: false`. A source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once; a settled rewind leaves the source open to another.',
+        parameters: [{ name: 'request', description: 'source Session and the message to retract.' }],
+        returns: 'the child identity and whether the source archive committed.',
+        throws: ['{RemoteError} `session/not-found`, `gateway/bad-request` for a subagent or side-conversation source, `rewind/in-flight` if a rewind of the source is already running, `session/fork-unavailable` if the message is outside a Turn or has no preceding completed Turn, `session/workspace-attach-failed` after publication, or `gateway/internal`.'],
       },
     ],
   },
@@ -7272,7 +7299,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AccountRequestCredential',
-    declaration: 'export interface AccountRequestCredential {\n    readonly headers: Readonly<Record<string, string>>;\n    reject(): Promise<void>;\n    readonly revoked: AbortSignal;\n}',
+    declaration: 'export interface AccountRequestCredential {\n    readonly headers: Readonly<Record<string, string>>;\n    readonly credentialHeaders?: Readonly<Record<string, string>> | undefined;\n    reject(): Promise<void>;\n    readonly revoked: AbortSignal;\n}',
   },
   {
     name: 'AccountUpdate',
@@ -7760,11 +7787,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ChangeRequestSnapshot',
-    declaration: 'export interface ChangeRequestSnapshot {\n    readonly ref: ChangeRequestRef;\n    readonly url: string;\n    readonly title: string;\n    readonly state: ChangeRequestState;\n    readonly draft: boolean;\n    readonly author: string | null;\n    readonly headBranch: string;\n    readonly headSha: string;\n    readonly baseBranch: string;\n    readonly baseSha?: string;\n    readonly additions: number;\n    readonly deletions: number;\n    readonly mergeability: Mergeability;\n    readonly mergeReady: boolean;\n    readonly mergeMethods: readonly MergeMethod[];\n    readonly autoMerge?: ChangeRequestAutoMerge;\n    readonly branchUpdates: readonly BranchUpdateMethod[];\n    readonly reviewDecision: ReviewDecision;\n    readonly reviewers: readonly ChangeRequestReviewer[];\n    readonly reviewersTruncated: boolean;\n    readonly canRequestReviews: boolean;\n    readonly checks: readonly ChangeRequestCheck[];\n    readonly checksRollup: ChecksRollup;\n    readonly checksTruncated: boolean;\n    readonly canRerunChecks: boolean;\n    readonly unresolvedThreads: number;\n    readonly threadsTruncated: boolean;\n    readonly closingIssues: readonly ChangeRequestIssue[];\n    readonly closingIssuesTruncated: boolean;\n    readonly updatedAt: string;\n    readonly closedAt: string | null;\n}',
+    declaration: 'export interface ChangeRequestSnapshot {\n    readonly ref: ChangeRequestRef;\n    readonly url: string;\n    readonly title: string;\n    readonly state: ChangeRequestState;\n    readonly draft: boolean;\n    readonly stateChanges?: readonly ChangeRequestStateChange[];\n    readonly author: string | null;\n    readonly headBranch: string;\n    readonly headSha: string;\n    readonly baseBranch: string;\n    readonly baseSha?: string;\n    readonly additions: number;\n    readonly deletions: number;\n    readonly mergeability: Mergeability;\n    readonly mergeReady: boolean;\n    readonly mergeMethods: readonly MergeMethod[];\n    readonly autoMerge?: ChangeRequestAutoMerge;\n    readonly branchUpdates: readonly BranchUpdateMethod[];\n    readonly reviewDecision: ReviewDecision;\n    readonly reviewers: readonly ChangeRequestReviewer[];\n    readonly reviewersTruncated: boolean;\n    readonly canRequestReviews: boolean;\n    readonly checks: readonly ChangeRequestCheck[];\n    readonly checksRollup: ChecksRollup;\n    readonly checksTruncated: boolean;\n    readonly canRerunChecks: boolean;\n    readonly unresolvedThreads: number;\n    readonly threadsTruncated: boolean;\n    readonly closingIssues: readonly ChangeRequestIssue[];\n    readonly closingIssuesTruncated: boolean;\n    readonly updatedAt: string;\n    readonly closedAt: string | null;\n}',
   },
   {
     name: 'ChangeRequestState',
     declaration: 'export type ChangeRequestState = \'open\' | \'closed\' | \'merged\';',
+  },
+  {
+    name: 'ChangeRequestStateChange',
+    declaration: 'export type ChangeRequestStateChange = \'ready\' | \'draft\' | \'close\' | \'reopen\';',
   },
   {
     name: 'ChangeRequestSummary',
@@ -8324,7 +8355,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'DeepSeekAuthorization',
-    declaration: 'export interface DeepSeekAuthorization {\n    readonly kind: DeepSeekAuthKind;\n    readonly endpoint: string;\n    readonly headers: Readonly<Record<string, string>>;\n    readonly reference?: CredentialRef;\n    reject?(): Promise<void>;\n    readonly revoked?: AbortSignal;\n}',
+    declaration: 'export interface DeepSeekAuthorization {\n    readonly kind: DeepSeekAuthKind;\n    readonly endpoint: string;\n    readonly headers: Readonly<Record<string, string>>;\n    readonly credentialHeaders?: Readonly<Record<string, string>> | undefined;\n    readonly reference?: CredentialRef;\n    reject?(): Promise<void>;\n    readonly revoked?: AbortSignal;\n}',
   },
   {
     name: 'DeepSeekAuthRequest',
@@ -11203,6 +11234,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ReviewVerdict = \'approved\' | \'changes-requested\' | \'commented\' | \'dismissed\';',
   },
   {
+    name: 'RewindRequest',
+    declaration: 'export interface RewindRequest {\n    readonly sessionId: SessionId;\n    readonly retractedUserMessageId: MessageId;\n}',
+  },
+  {
+    name: 'RewindResponse',
+    declaration: 'export interface RewindResponse {\n    readonly newSessionId: SessionId;\n    readonly sourceArchived: boolean;\n}',
+  },
+  {
     name: 'RpcId',
     declaration: 'export type RpcId = Branded<\'rpc-id\'>;',
   },
@@ -11812,7 +11851,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionOrigin',
-    declaration: 'export type SessionOrigin = \'subagent\' | \'side\';',
+    declaration: 'export type SessionOrigin = \'subagent\' | \'side\' | \'rewind\';',
   },
   {
     name: 'SessionPage',

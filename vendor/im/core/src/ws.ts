@@ -21,6 +21,7 @@ export abstract class WsClientBase<B extends Bot = Bot> {
   private controller?: AbortController
   private retry?: ReturnType<typeof setTimeout>
   private readonly pending = new Set<Promise<void>>()
+  private readonly closeHandlers = new WeakMap<WebSocket, (error: Error) => void>()
 
   protected abstract prepare(signal: AbortSignal): Awaitable<WebSocket>
   protected abstract accept(socket: WebSocket, signal: AbortSignal): Awaitable<void>
@@ -83,11 +84,19 @@ export abstract class WsClientBase<B extends Bot = Bot> {
       socket.addEventListener('error', () => {
         if (active()) logger.warn('websocket transport error')
       })
-      socket.addEventListener('close', ({ code }) => {
-        connection.abort(new Error('websocket closed'))
+      let settled = false
+      const onClosed = (error: Error) => {
+        if (settled) return
+        settled = true
+        this.closeHandlers.delete(socket)
+        connection.abort(error)
         signal.removeEventListener('abort', abort)
         if (this.socket === socket) this.socket = undefined
-        reconnect(!established, new Error(`websocket closed with ${code}`))
+        reconnect(!established, error)
+      }
+      this.closeHandlers.set(socket, onClosed)
+      socket.addEventListener('close', ({ code }) => {
+        onClosed(new Error(`websocket closed with ${code}`))
       })
       socket.addEventListener('open', () => {
         if (!active() || this.socket !== socket) {
@@ -110,6 +119,19 @@ export abstract class WsClientBase<B extends Bot = Bot> {
       })
     }
     this.track(connect(true))
+  }
+
+  /**
+   * Drop a half-open or failed socket and schedule a reconnect immediately, without waiting for the peer's close
+   * handshake (undici's `WebSocket.close()` waits for a remote Close frame and never fires `close` on a silent zombie
+   * TCP connection). A late `close` event from the abandoned socket becomes a no-op.
+   */
+  protected forceReconnect(socket: WebSocket, code: number, reason: string) {
+    try {
+      socket.close(code, reason)
+    } catch {}
+    const drop = this.closeHandlers.get(socket)
+    if (drop) drop(new Error(reason))
   }
 
   async stop() {
