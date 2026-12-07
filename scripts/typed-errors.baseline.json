@@ -2729,7 +2729,6 @@
     "647d3427aa2ac060a1462dedf9b6820b23a4a45ee5165cb9799f339e3d75c80e": 1
   },
   "packages/experimental/client-ui-environment/src/client/EnvironmentOption.tsx": {
-    "d1f1e2935b2e76072393e2df42c8948a81ea8cf4e7f9cdc16ab672001760caf9": 1,
     "e2a533d9d0eaa6baf96e689737dc0062cefb27013b44b10f08526e8a4e0e290a": 1
   },
   "packages/experimental/client-ui-forge/src/client/changes-service.ts": {
