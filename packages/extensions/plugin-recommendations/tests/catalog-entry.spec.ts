@@ -33,6 +33,8 @@ describe('the official-plugins catalog entry', () => {
     expect(ALL_APPS.length).toBeLessThanOrEqual(500)
     expect(ALL_APPS).toHaveLength(498)
     expect(NO_APP).toHaveLength(408)
+    // Only the connectors' records compose the entry, so the lookup reads no other bundle.
+    expect(f.manager.listBundles).toHaveBeenCalledExactlyOnceWith({ names: CONNECTORS })
   })
 
   it.each([

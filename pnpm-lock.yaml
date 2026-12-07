@@ -2458,9 +2458,9 @@ importers:
       '@deepseek-ai/dsh-session-persistence':
         specifier: workspace:*
         version: link:../../session/session-persistence
-      '@deepseek-ai/dsh-session-projection-cache':
+      '@deepseek-ai/dsh-session-projection':
         specifier: workspace:*
-        version: link:../../session/session-projection-cache
+        version: link:../../session/session-projection
       '@deepseek-ai/dsh-session-store':
         specifier: workspace:*
         version: link:../../core/session-store
@@ -9571,9 +9571,6 @@ importers:
       '@deepseek-ai/dsh-session-projection':
         specifier: workspace:*
         version: link:../../session/session-projection
-      '@deepseek-ai/dsh-session-projection-cache':
-        specifier: workspace:*
-        version: link:../../session/session-projection-cache
       '@deepseek-ai/dsh-session-query':
         specifier: workspace:*
         version: link:../../session-query/session-query
@@ -9971,6 +9968,9 @@ importers:
       '@deepseek-ai/dsh-util-values':
         specifier: workspace:*
         version: link:../../util/values
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~
@@ -10006,6 +10006,9 @@ importers:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@deepseek-ai/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
       '@deepseek-ai/dsh-scope':
         specifier: workspace:*
         version: link:../scope
@@ -11349,6 +11352,9 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: workspace:*
+        version: link:../../session/session-data-persisted
       '@deepseek-ai/dsh-working-directory':
         specifier: workspace:*
         version: link:../../session/working-directory
@@ -11500,9 +11506,6 @@ importers:
       '@deepseek-ai/dsh-session-projection':
         specifier: workspace:*
         version: link:../../session/session-projection
-      '@deepseek-ai/dsh-session-projection-cache':
-        specifier: workspace:*
-        version: link:../../session/session-projection-cache
       '@deepseek-ai/dsh-session-query':
         specifier: workspace:*
         version: link:../../session-query/session-query
@@ -15238,6 +15241,9 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: workspace:*
+        version: link:../../session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: workspace:*
         version: link:../../session/session-projection
@@ -16121,6 +16127,9 @@ importers:
       '@deepseek-ai/dsh-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: workspace:*
+        version: link:../../session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: workspace:*
         version: link:../../session/session-projection
@@ -19604,9 +19613,6 @@ importers:
       '@deepseek-ai/dsh-session-projection':
         specifier: workspace:*
         version: link:../../session/session-projection
-      '@deepseek-ai/dsh-session-projection-cache':
-        specifier: workspace:*
-        version: link:../../session/session-projection-cache
       '@deepseek-ai/dsh-session-store':
         specifier: workspace:*
         version: link:../../core/session-store
@@ -19839,9 +19845,15 @@ importers:
       '@deepseek-ai/dsh-session-persistence-jsonl':
         specifier: workspace:*
         version: link:../session-persistence-jsonl
+      '@deepseek-ai/dsh-session-projection-cache':
+        specifier: workspace:*
+        version: link:../session-projection-cache
       '@deepseek-ai/dsh-session-store':
         specifier: workspace:*
         version: link:../../core/session-store
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
 
   packages/session/session-format:
     dependencies:
@@ -20195,6 +20207,9 @@ importers:
       '@deepseek-ai/dsh-session-data':
         specifier: workspace:*
         version: link:../../core/session-data
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: workspace:*
+        version: link:../session-data-persisted
       '@deepseek-ai/dsh-session-store':
         specifier: workspace:*
         version: link:../../core/session-store
@@ -20226,6 +20241,15 @@ importers:
       '@deepseek-ai/dsh-session-data':
         specifier: workspace:*
         version: link:../../core/session-data
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: workspace:*
+        version: link:../session-data-persisted
+      '@deepseek-ai/dsh-session-persistence':
+        specifier: workspace:*
+        version: link:../session-persistence
+      '@deepseek-ai/dsh-session-persistence-jsonl':
+        specifier: workspace:*
+        version: link:../session-persistence-jsonl
       '@deepseek-ai/dsh-session-projection':
         specifier: workspace:*
         version: link:../session-projection
@@ -21619,6 +21643,9 @@ importers:
       '@deepseek-ai/dsh-sandbox-ssh':
         specifier: workspace:*
         version: link:../sandbox-ssh
+      '@deepseek-ai/dsh-session-data-persisted':
+        specifier: workspace:*
+        version: link:../../session/session-data-persisted
       '@deepseek-ai/dsh-session-projection':
         specifier: workspace:*
         version: link:../../session/session-projection
@@ -24278,6 +24305,9 @@ importers:
       '@deepseek-ai/dsh-session-projection':
         specifier: workspace:*
         version: link:../../packages/session/session-projection
+      '@deepseek-ai/dsh-session-projection-cache':
+        specifier: workspace:*
+        version: link:../../packages/session/session-projection-cache
       '@deepseek-ai/dsh-session-query':
         specifier: workspace:*
         version: link:../../packages/session-query/session-query

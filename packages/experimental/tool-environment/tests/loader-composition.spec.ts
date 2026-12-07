@@ -11,7 +11,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
-import { createUnpublishedSession, MemorySessionDataService, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSession, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import EnvironmentRegistry from '@deepseek-ai/dsh-environment'
 import * as LocalEnvironment from '@deepseek-ai/dsh-environment-local'
@@ -21,6 +21,7 @@ import LlmRuntime, { LlmAdapter, ToolCallId, type GenerateOptions, type LlmModel
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -120,7 +121,8 @@ async function boot(): Promise<Booted> {
   await mkdir(local)
   await mkdir(remote)
   const modules = {
-    'session-projection': SessionProjectionRegistry, 'system-prompt': SystemPrompt, tools: ToolRuntime, agent: AgentRegistry,
+    'session-data': PersistedSessionDataService, 'session-projection': SessionProjectionRegistry, 'system-prompt': SystemPrompt,
+    tools: ToolRuntime, agent: AgentRegistry,
     'fs-local': LocalFileSystem, 'working-directory': WorkingDirectory, 'tool-fs': ToolFs,
     subprocess: LocalSubprocess, sandbox: LocalSandbox, 'sandbox-policy': SandboxPolicy,
     environment: EnvironmentRegistry, 'environment-local': LocalEnvironment,
@@ -131,6 +133,7 @@ async function boot(): Promise<Booted> {
   }
   const file = join(root, 'cordis.yml')
   await writeFile(file, [
+    '- name: cordis:session-data',
     '- name: cordis:session-projection',
     '- name: cordis:system-prompt', '  config:', "    personaPrefix: ''",
     '- name: cordis:tools',
@@ -162,14 +165,13 @@ async function boot(): Promise<Booted> {
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(file).href } })
   await ctx.loader.await()
   for (const entry of ctx.loader.entries()) await entry.fiber?.await()
-  await ctx.plugin(MemorySessionDataService)
   return { ctx, local, remote }
 }
 
 async function agent(ctx: Context): Promise<Agent> {
   const id = brandString<SessionId>('tool-environment-loader')
   const value: Agent = {
-    id, options: { provider: 'visual', model: 'vision-model' }, session: await createUnpublishedSession(ctx, { id }), model: unsupportedModel(), inbox: unsupportedInbox(),
+    id, options: { provider: 'visual', model: 'vision-model' }, session: await createDetachedSession(ctx, { id }), model: unsupportedModel(), inbox: unsupportedInbox(),
     status: 'idle', ctx: ctx.plugin(() => {}).ctx,
     followup: () => {}, steer: () => {}, inject: () => {}, send: () => {}, cancel() {},
     runMaintenance: task => task(new AbortController().signal),

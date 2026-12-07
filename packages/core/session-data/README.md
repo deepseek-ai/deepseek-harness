@@ -1,5 +1,5 @@
 ---
-description: "Session data layer for package authors: the read-only and writable views of one Session's header, inherited cut, and event log, incremental state evaluation over that log, fork at an inclusive event, and the abstract ctx.sessionData service that creates and opens the data."
+description: "Session data layer for package authors: the read-only and writable views of one Session's header, inherited cut, and event log, the State Map of registered states folded over that log, fork at an inclusive event, and the abstract ctx.sessionData service that creates and opens the data."
 kind: "package-library"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-session-data` defines what a Session is built from: `ReadonlySessionData` and `SessionData` carry one Session's header, inherited cut, and event log, plus the write handle that stores appended events. Any data evaluates a state definition over its own log incrementally and forks child data at an inclusive event. `SessionDataService` is the abstract `ctx.sessionData` service whose provider creates and opens data. The package is a library with no plugin row; it also augments the `Session` and `SessionStore` interfaces with `readonlyView`, `prepare`, and `create`.
+`dsh-session-data` defines what a Session is built from: `ReadonlySessionData` and `SessionData` carry one Session's header, inherited cut, and event log, plus the write handle that stores appended events. Any data reads the states registered on its service, folded incrementally over its own log, and forks child data at an inclusive event. `SessionDataService` is the abstract `ctx.sessionData` service whose provider creates and opens data. The package is a library with no plugin row; it also augments the `Session` interface with `readonlyView` and the `SessionStore` interface with `prepare`.
 
 ## Table of Contents
 
@@ -39,18 +39,21 @@ import type { ReadonlySessionData, SessionData, SessionStateDefinition } from '@
 
 ### Read-only and writable data
 
-`ReadonlySessionData` exposes `header`, `inheritedEventCount`, `seq`, `isEmpty`, the optional `persistedEventCount`, `readEvents(from?, to?)`, `eventAt(seq)`, `snapshotEvents(from?, to?)`, `evaluateState(definition)`, and `fork(childId, options)`. `eventAt` and `snapshotEvents` are synchronous transitional reads; new code uses `readEvents`. `SessionData` adds `append(events)`, `flush()`, `close()`, and `readonlyView()`, and owns its write handle until `close()`; a read-only instance rejects `append` with `HarnessError` code `SESSION_DATA_READONLY`. A writable instance returns one cached forwarding read-only view from `readonlyView()`, a read-only instance returns itself, and views stay readable after the data closes; `Session.readonlyView()`, added by module augmentation, returns that same view.
+`ReadonlySessionData` exposes `header`, `inheritedEventCount`, `seq`, `isEmpty`, the optional `persistedEventCount`, `readEvents(from?, to?)`, `eventAt(seq)`, `snapshotEvents(from?, to?)`, `getState(key)`, `getStates(keys?)`, and `fork(childId, options)`. `eventAt` and `snapshotEvents` are synchronous transitional reads; new code uses `readEvents`. `SessionData` adds `append(events)`, `flush()`, `close()`, and `readonlyView()`, and owns its write handle until `close()`; a read-only instance rejects `append` with `HarnessError` code `SESSION_DATA_READONLY`. A writable instance returns one cached forwarding read-only view from `readonlyView()`, a read-only instance returns itself, and views stay readable after the data closes; `Session.readonlyView()`, added by module augmentation, returns that same view.
 
-<a id="evaluate-state-by-definition"></a>
+<a id="register-and-read-state"></a>
 
-### Evaluate state by definition
+### Register and read state
 
-A `SessionStateDefinition` is a key, the state of the empty log, and a pure transition. `evaluateState(definition)` returns the state at the current log end: the first call for a definition object starts from `definition.init(header, inheritedEventCount)` and applies every committed event in order; later calls with the same object apply only the events appended since. Each data object keeps its own folds, keyed by the definition object, and a view shares its source's folds.
+A `SessionStateDefinition` is a key, the state of the empty log, and a pure transition. `ctx.sessionData.register(registration)` installs it on the calling context's fiber and returns the registration's effect disposer, which also awaits to a `SessionStateHandle` (`stateOf(subject)`, `readerFor(subject)`, `dispose()`); a `SessionStateRegistration` may add `stateVersion` and `stateSchema`, the persisted form the projection cache stores and a read open restores; the two come together, and `stateVersion` is a non-negative integer, or `register` throws synchronously. The service holds the State Map: one cell per registered key and data view, advanced by a prepended `session/event` listener and by reads. `data.getState(key)` returns `{ value, meta, error? }` at the log end; `getStates(keys?)` reads several keys as one `SessionStateSnapshot` with `asOfSeq`. `meta` carries `seq`, `stateVersion`, `registered`, and `error`: a transition that throws stops its key at the accepted prefix for that data, reports the thrown value as `error`, and folds nothing more, while other keys keep advancing. Registrants sharing a key share the first definition; the last release keeps the generation's cells readable with `registered: false` until the key registers again from `init`.
 
 ```ts
-import type { ReadonlySessionData, SessionStateDefinition } from '@deepseek-ai/dsh-session-data'
+import type { Context } from '@deepseek-ai/cordis'
+import type { Session } from '@deepseek-ai/dsh-session'
+import type { SessionStateDefinition } from '@deepseek-ai/dsh-session-data'
 
-declare const session: { readonlyView(): ReadonlySessionData }
+declare const ctx: Context
+declare const session: Session
 
 const countTurns: SessionStateDefinition<'turnCount', number> = {
   key: 'turnCount',
@@ -58,10 +61,12 @@ const countTurns: SessionStateDefinition<'turnCount', number> = {
   apply: (count, event) => event.type === 'turn/start' ? count + 1 : count,
 }
 
-const turns: number = session.readonlyView().evaluateState(countTurns)
+const handle = await ctx.sessionData.register(countTurns)
+const turns: number = handle.stateOf(session.readonlyView())
+const entry = session.readonlyView().getState('turnCount')
 ```
 
-The definer owns the definition and passes the same object on every read. `apply` should return `state` itself for events that do not change it. The returned state is shared by reference and is not frozen; do not mutate it. No registration is involved: the Session Store owns `requestHeaderStateDefinition` and `requestContextStateDefinition`, the first two definitions, and its `Session.requestHeader()` and `Session.requestContext()` evaluate them over the Session's data.
+`apply` should return `state` itself for events that do not change it. The returned state is shared by reference and is not frozen; do not mutate it. The Session Store registers its kernel definitions (`requestHeaderStateDefinition`, `requestContextStateDefinition`, `toolHistoryStateDefinition`) on `sessionData`, and its `Session.requestHeader()`, `Session.requestContext()`, and `Session.toolHistory()` read them by key. A provider's `getStatesFromCache(header, keys?, options?)` decodes the stored rows for a header, running no transition and opening no log (`options.acceptLowerFormatVersion: true` also accepts a record written under a lower Session format version); the base service serves nothing.
 
 ### Fork child data
 
@@ -89,11 +94,13 @@ Loading the package root augments the definitions that `dsh-session` declares: `
 
 | File | Role |
 |---|---|
-| [`src/data.ts`](src/data.ts) | Data interfaces, `SessionStateDefinition`, `SessionDataService`, `Context.sessionData`, error codes, and `buildForkCreation` |
-| [`src/data-array.ts`](src/data-array.ts) | `ReadonlyArraySessionData`, `ArraySessionData`, the forwarding read-only view, incremental state evaluation, and `appendInheritedSeedMarker` |
-| [`src/augment.ts`](src/augment.ts) | The module augmentation of `Session` and `SessionStore` |
+| [`src/data.ts`](src/data.ts) | Data interfaces, the State Map types, `SessionDataService` with `register`/`getState`/`getStates`, `Context.sessionData`, error codes, and `buildForkCreation` |
+| [`src/state.ts`](src/state.ts) | `SessionStateRegistry`: the registration table, per-view cells, the event advance, keyed reads, and checkpoint row decoding and restore |
+| [`src/data-array.ts`](src/data-array.ts) | `ReadonlyArraySessionData`, `ArraySessionData`, the forwarding read-only view, and `appendInheritedSeedMarker` |
+| [`src/augment.ts`](src/augment.ts) | The module augmentation of `SessionStore` with `prepare` |
+| [`src/augment-session.ts`](src/augment-session.ts) | The module augmentation of `Session` with `readonlyView` |
 
-`ReadonlyArraySessionData` holds all array behavior; the `writable` flag alone separates it from `SessionData`'s array implementation `ArraySessionData`. Its constructor takes the `sessionData` service the data binds for its lifetime, the service that creates it; providers extending the class reach it through the protected `service` getter, and a service mounted later never adopts the data. A `SessionDataService` instance expires when its plugin unloads or restarts: `create` and a provider's `open` first call the protected `assertLive(id)`, which rejects with `SESSION_DATA_SERVICE_UNAVAILABLE` once the instance expired, before any storage access, so an expired instance stores nothing and construction has no fallible step after storage was written. `fork` on service-backed data enters through the bound service's `create` and therefore binds the child to that same service, or is refused once the service expired. `evaluateState` reads a `WeakMap` from definition object to the last state and the number of events it reflects, then applies the definition to each later event in order. The data of a `Session` keeps its own event array beside the surface log the class already holds; every append commits to both. `buildForkCreation` computes the seeded child header, `buildForkSeed` log, and parent source bounds that a provider's `fork` passes to `create`.
+`ReadonlyArraySessionData` holds all array behavior; the `writable` flag alone separates it from `SessionData`'s array implementation `ArraySessionData`. Its constructor takes the `sessionData` service the data binds for its lifetime, the service that creates it; providers extending the class reach it through the protected `service` getter, and a service mounted later never adopts the data. A `SessionDataService` instance expires when its plugin unloads or restarts: `create` and a provider's `open` first call the protected `assertLive(id)`, which rejects with `SESSION_DATA_SERVICE_UNAVAILABLE` once the instance expired, before any storage access, so an expired instance stores nothing and construction has no fallible step after storage was written. `fork` on service-backed data enters through the bound service's `create` and therefore binds the child to that same service, or is refused once the service expired. `getState` and `getStates` forward to the bound service, whose `SessionStateRegistry` keys every cell by the data's read-only view and advances it to the log end on read. The data of a `Session` keeps its own event array beside the surface log the class already holds; every append commits to both. `buildForkCreation` computes the seeded child header, `buildForkSeed` log, and parent source bounds that a provider's `fork` passes to `create`.
 
 </details>
 
@@ -103,7 +110,7 @@ Loading the package root augments the definitions that `dsh-session` declares: `
 ## Further Exploration
 
 - [`dsh-session`](../session/README.md) — the event, header, and interface definitions the data carries.
-- [`dsh-session-store`](../session-store/README.md) — `Session` and `ctx.sessions`, built on this data, and the two kernel state definitions.
+- [`dsh-session-store`](../session-store/README.md) — `Session` and `ctx.sessions`, built on this data, and the three kernel state definitions it registers.
 - [`dsh-session-data-persisted`](../../session/session-data-persisted/README.md) — the provider that stores events through the mounted persistence backend.
 - [Sessions subsystem](../../../docs/subsystems/session.md#session-data) — the data section of the Session reference.
 
@@ -112,9 +119,8 @@ Loading the package root augments the definitions that `dsh-session` declares: `
 <a id="known-limitations-and-deferred-work"></a>
 ## Known Limitations and Deferred Work
 
-- **Evaluation is the interim main read.** Definitions are evaluated by the data that holds them; there is no registration, no read by key, and no snapshot of several states. Registered definitions read by key arrive with the projection-registry integration.
-- **A fold belongs to one data object.** New data over the same log starts from `init` again; only the read-only view of the same data shares its folds.
-- **Returned states are not frozen.** `evaluateState` returns the state by reference, and freezing is left to the reader that exposes it; `Session.requestHeader()` and `Session.requestContext()` deep-freeze each new state. Deep-freezing every intermediate state would cost more than most definitions need.
+- **A cell belongs to one data view.** New data over the same log starts from `init` again; a Session, its data, and the data's read-only view share one cell per key.
+- **Returned states are not frozen.** `getState` and handle reads return the state by reference, and freezing is left to the reader that exposes it; `Session.requestHeader()` and `Session.requestContext()` deep-freeze each new state. Deep-freezing every intermediate state would cost more than most definitions need.
 - **Array data cannot fork or open.** `fork` on array data rejects with `SESSION_DATA_SERVICE_UNAVAILABLE` because the class does not create children through its service; opening stored data is the provider's job.
 
 <a id="dev-note"></a>

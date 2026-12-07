@@ -2,7 +2,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
@@ -90,7 +90,7 @@ describe('retained projection readers', () => {
     const original = await owner.ctx.sessionProjections.register(definition)
     const reader = original.readerFor(session)
     await owner.dispose()
-    expect(ctx.sessionProjections.checkpoint(session)).toEqual({})
+    expect(checkpointRowsOf(ctx, session)).toEqual({})
     const replacement = await ctx.sessionProjections.register({ ...definition, stateVersion: 2, apply: state => state + 10 })
     const changed = vi.fn()
     ctx.sessionProjections.onChanged(changed)
@@ -98,9 +98,9 @@ describe('retained projection readers', () => {
     expect(reader()).toBe(1)
     expect(original.readerFor(session)()).toBe(1)
     expect(replacement.stateOf(session)).toBe(10)
-    expect(ctx.sessionProjections.snapshot(session).values).toEqual({ 'test/reader': 10 })
+    expect(ctx.sessionProjections.getProjections(session).values).toEqual({ 'test/reader': 10 })
     expect(changed).toHaveBeenCalledOnce()
-    expect(ctx.sessionProjections.checkpoint(session)['test/reader']?.ver).toBe(2)
+    expect(checkpointRowsOf(ctx, session)['test/reader']?.ver).toBe(2)
   })
 
   it('does not read during binding and preserves the original synchronous failure', async () => {
@@ -156,9 +156,9 @@ describe('retained projection readers', () => {
     expect(read()).toBe(2)
     expect(apply).toHaveBeenCalledTimes(2)
     expect(changed).toHaveBeenCalledOnce()
-    expect(ctx.sessionProjections.snapshot(session).values).toEqual({})
+    expect(ctx.sessionProjections.getProjections(session).values).toEqual({})
     // The checkpoint carries the released unit's cell as the retained reader last advanced it.
-    expect(ctx.sessionProjections.checkpoint(session)).toEqual({ 'test/reader': { ver: 1, seq: 1, val: 2 } })
+    expect(checkpointRowsOf(ctx, session)).toEqual({ 'test/reader': { ver: 1, seq: 1, val: 2 } })
     const later = await createLiveSession(ctx, { id: SessionId('registration-reader-later') })
     later.append('turn/start', { turn: 1 })
     expect(handle.stateOf(later)).toBe(1)
@@ -173,7 +173,7 @@ describe('retained projection readers', () => {
     session.append('turn/start', { turn: 1 })
     expect(original.stateOf(session)).toBe(1)
     expect(replacement.stateOf(session)).toBe(10)
-    expect(ctx.sessionProjections.snapshot(session).values).toEqual({ 'test/reader': 10 })
+    expect(ctx.sessionProjections.getProjections(session).values).toEqual({ 'test/reader': 10 })
   })
 
   it('reads only the selected unit without materializing unrelated registrations', async () => {
@@ -194,7 +194,7 @@ describe('retained projection readers', () => {
     const rejected = expect(Promise.resolve(registration)).rejects.toThrow()
     await owner.dispose()
     await rejected
-    expect(ctx.sessionProjections.checkpoint(session)).toEqual({})
+    expect(checkpointRowsOf(ctx, session)).toEqual({})
   })
 
   it.each(['twice', 'owner-unload'] as const)('releases one reference once under %s disposal', async (release) => {
@@ -209,10 +209,10 @@ describe('retained projection readers', () => {
       await expect(handle.dispose()).resolves.toBeUndefined()
     }
     session.append('turn/start', { turn: 1 })
-    expect(ctx.sessionProjections.snapshot(session).values).toEqual({ 'test/reader': 1 })
+    expect(ctx.sessionProjections.getProjections(session).values).toEqual({ 'test/reader': 1 })
     expect(handle.stateOf(session)).toBe(1)
     await retained.dispose()
-    expect(ctx.sessionProjections.snapshot(session).values).toEqual({})
+    expect(ctx.sessionProjections.getProjections(session).values).toEqual({})
   })
 
 })

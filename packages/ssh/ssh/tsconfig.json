@@ -39,6 +39,9 @@
       "path": "../../sandbox/sandbox-policy"
     },
     {
+      "path": "../../session/session-data-persisted"
+    },
+    {
       "path": "../../session/session-projection"
     },
     {

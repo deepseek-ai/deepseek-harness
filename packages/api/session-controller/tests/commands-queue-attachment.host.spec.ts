@@ -319,7 +319,7 @@ describe('Session queue commands', () => {
     const queued = createUserMessage({ content: [{ type: 'text', text: 'queued' }], source: { kind: 'user' } })
     inbox.append('next-turn', queued)
     const failure = new Error('subagent unit stopped')
-    vi.spyOn(ctx.sessionProjections, 'snapshot').mockReturnValue({ asOfSeq: -1, values: {}, meta: {}, error: failure })
+    vi.spyOn(ctx.sessionProjections, 'getProjections').mockReturnValue({ asOfSeq: -1, values: {}, meta: {}, error: failure })
     await expect(controller.updateQueue({
       sessionId: agent.id, itemId: queued.id, action: { kind: 'remove' },
     })).rejects.toBe(failure)

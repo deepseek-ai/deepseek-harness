@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { getDshRuntimeVersion } from '@deepseek-ai/dsh-app-boot'
 import type { ActionCardFields } from '@deepseek-ai/dsh-action-cards'
-import type { BundleInfo, ChangeResult, PluginInstallFailureKind } from '@deepseek-ai/dsh-plugin-manager/types'
+import type { BundleInfo, ChangeResult, ListBundlesOptions, PluginInstallFailureKind } from '@deepseek-ai/dsh-plugin-manager/types'
 import { HIDDEN_BUNDLES, OFFICIAL_CONNECTOR_CATALOG } from '@deepseek-ai/dsh-official-bundles'
 import { CONNECTORS_TAB_BUNDLE } from '../src/connectors.ts'
 import * as PluginRecommendations from '../src/index.ts'
@@ -39,7 +39,10 @@ const alreadyInstalled: ChangeResult = {
 /** A card offering Feishu, with the profile listing `listed`. */
 async function connectorCard(listed: BundleInfo[] = []) {
   const f = await fixture()
-  f.manager.listBundles.mockResolvedValue(listed)
+  f.manager.listBundles.mockImplementation(async ({ names }: ListBundlesOptions = {}) => {
+    if (names === undefined) return listed
+    return listed.filter(item => names.includes(item.name))
+  })
   f.propose(undefined, { title: '飞书', brief: '读取你分享的飞书文档。', details: { name: FEISHU } })
   const act = (verb: string, payload?: ActionCardFields) => f.ctx.actionCards.act(f.agent, cardId, verb, payload)
   return { ...f, act }
@@ -285,6 +288,7 @@ describe('official connector cards', () => {
     const f = await connectorCard([tab, ...verb === 'enable' ? [feishu] : []])
     if (verb === 'approve') f.ctx.actionCards.record(f.agent, { cardId, action: ACTION, phase: 'failed', data: { pendingBuilds: BUILDS } })
     expect(await f.act(verb)).toEqual(decision('enabled'))
+    expect(f.manager.listBundles).toHaveBeenCalledExactlyOnceWith({ names: [FEISHU, CONNECTORS_TAB_BUNDLE] })
     expect(f.manager.setBundleEnabled.mock.calls[0]).toEqual([CONNECTORS_TAB_BUNDLE, true])
   })
 
