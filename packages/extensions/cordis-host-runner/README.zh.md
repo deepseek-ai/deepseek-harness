@@ -109,7 +109,7 @@ runner 基于两项职责划分。**注册表与沙箱是同一个服务。** `D
 | [`src/inspect-providers.ts`](src/inspect-providers.ts) | runner 注册的一方 Host 提供方 |
 | [`src/inspect-config.ts`](src/inspect-config.ts) | `Config.listConfigs`：运行中的 Loader entry 目录与 Config JSON Schema 投影 |
 | [`src/api-catalog.ts`](src/api-catalog.ts) | 由 `pnpm run gen-cordis-catalog` 生成的 Host Service 和 Event 查询入口 |
-| [`src/api-catalog-types.ts`](src/api-catalog-types.ts) | 与查询入口一同生成的引用类型声明，拆分后每个文件均在 1 MiB 以内 |
+| [`src/api-catalog-types.ts`](src/api-catalog-types.ts) | 单独生成的引用类型声明，使目录文件符合 GitHub 仓库的 1 MB 推送限制 |
 | [`src/types.ts`](src/types.ts) | `dynamicCordisRunner` remote namespace 与转发事件共享的 client 安全载荷形态 |
 
 ### 一次 run 的流程

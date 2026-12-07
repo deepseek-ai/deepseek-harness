@@ -41,7 +41,8 @@ const SUBSYSTEMS_DIR = 'docs/subsystems'
 const OUT_INHERITED = 'docs/cordis-api/inherited.md'
 const OUT_RUNTIME_API = 'packages/extensions/cordis-host-runner/src/api-catalog.ts'
 const OUT_RUNTIME_TYPES = 'packages/extensions/cordis-host-runner/src/api-catalog-types.ts'
-const HOST_RUNTIME_FILE_MAX_BYTES = 1024 * 1024
+// The repository's GitHub push rules cap the size of each file at 1 MB.
+const HOST_RUNTIME_FILE_MAX_BYTES = 1_000_000
 
 export { REGION_BEGIN, REGION_END }
 
@@ -1660,10 +1661,9 @@ export function walkPartitionProblems(input: WalkPartitionInput, maps: WalkParti
  * curated entry whose key/scope the projection no longer discovers, a declared
  * Context key or Events member the projection cannot see without a named walk
  * exemption, and a mapped page missing its markers are all aggregated errors.
- * @param runtimeOnly - omit documentation artifacts when regenerating the Host lookup modules.
- * @returns `[repo-relative path, exact content]` for the selected artifacts.
+ * @returns `[repo-relative path, exact content]` for the generated artifacts.
  */
-export function computeOutputs(runtimeOnly = false): [string, string][] {
+export function computeOutputs(): [string, string][] {
   const { projector, model } = projectCordisCatalog(root, CORDIS_CATALOG_POLICY)
   const { catalog, types } = projector.renderSplitRuntimeApi(model, {
     catalog: './api-catalog.ts',
@@ -1681,7 +1681,6 @@ export function computeOutputs(runtimeOnly = false): [string, string][] {
       )
     }
   }
-  if (runtimeOnly) return runtimeOutputs
 
   const services = [...model.services]
   const events = [...model.events]
@@ -1745,13 +1744,11 @@ export function computeOutputs(runtimeOnly = false): [string, string][] {
   return outputs
 }
 
-/** CLI entry. `--runtime-only` selects the Host catalog and `--check` reports stale outputs.
+/** CLI entry. `--check` reports stale generated artifacts.
  * @returns nothing; writes files or reports freshness through the process.
  */
 export function main(): void {
-  const runtimeOnly = process.argv.includes('--runtime-only')
-  const outputs = computeOutputs(runtimeOnly)
-  if (!runtimeOnly) outputs.push(...renderCordisCoreApiPages())
+  const outputs = [...computeOutputs(), ...renderCordisCoreApiPages()]
   if (process.argv.includes('--check')) {
     const stale: string[] = []
     for (const [out, content] of outputs) {

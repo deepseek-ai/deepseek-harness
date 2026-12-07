@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Collect available device, browser and operating-system descriptions before or after login. System collection describes the machine executing the function; browser collection interprets signals exposed to the current page. Each result identifies its source and explains missing fields. Collection is on demand and does not store or transmit the result.
+Collect available device, browser and operating-system descriptions before or after login. System collection reads operating system and hardware information from the machine running the collector. Browser collection interprets signals exposed to the current page. Each result identifies its source and explains missing fields. Collection is on demand and does not store or transmit the result.
 
 ## Table of Contents
 
