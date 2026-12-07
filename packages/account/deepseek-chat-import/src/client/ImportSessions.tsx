@@ -194,9 +194,11 @@ function ImportDialog({
   const source: ImportSource = account.offered ? chosenSource : 'file'
   const [profile, setProfile] = useState<DeepseekChatImportAccount | null>(null)
   const [profileLoading, setProfileLoading] = useState(false)
-  const accountShown = source === 'account' && account.signedIn
+  // The profile belongs to the sign-in, not to the shown source: one read per sign-in lasts while the dialog is
+  // open, so returning to the account source shows the card at once instead of loading it again.
+  const accountSignedIn = account.offered && account.signedIn
   useEffect(() => {
-    if (!accountShown) return undefined
+    if (!accountSignedIn) return undefined
     let current = true
     setProfileLoading(true)
     void loadAccount().then((loaded) => {
@@ -210,7 +212,7 @@ function ImportDialog({
       setProfile(null)
       setProfileLoading(false)
     }
-  }, [accountShown, loadAccount])
+  }, [accountSignedIn, loadAccount])
   const fileInput = useRef<HTMLInputElement>(null)
   const workspaceButton = useRef<HTMLButtonElement>(null)
   const request = useRef<AbortController | null>(null)
