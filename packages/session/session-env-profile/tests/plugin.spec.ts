@@ -1,0 +1,469 @@
+/** When a Session gains and loses the other directories its log records, and when it copies its environment. */
+import { mkdir, rm, symlink } from 'node:fs/promises'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { Context } from '@deepseek-ai/cordis'
+import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
+import * as sessionEnvProfile from '../src/index.ts'
+import { announced, changesOf, cleanup, compose, contextOf, ENV, extraRoots, mountRegistry, proposeStep, scratch } from './harness.ts'
+
+afterEach(cleanup)
+afterEach(() => { vi.restoreAllMocks() })
+
+/** A promise with its resolver, for holding one filesystem read open. */
+function gate(): { promise: Promise<void>; open: () => void } {
+  let open!: () => void
+  const promise = new Promise<void>((resolve) => { open = resolve })
+  return { promise, open }
+}
+
+async function mounted(...names: string[]): Promise<{ ctx: Context; base: string; web: string; api: string; wiki: string }> {
+  const base = await scratch('web', 'api', 'wiki', ...names)
+  const ctx = await compose(base)
+  await ctx.plugin(sessionEnvProfile)
+  return { ctx, base, web: join(base, 'web'), api: join(base, 'api'), wiki: join(base, 'wiki') }
+}
+
+/** The sentence that lists a Session's other directories, or undefined when the context has none. */
+async function otherDirectories(ctx: Context, agent: Parameters<typeof contextOf>[1]): Promise<string | undefined> {
+  return /Other directories of this session: (\[.*?\])\./.exec(await contextOf(ctx, agent))?.[1]
+}
+
+describe('a Session whose log records other directories', () => {
+  it('may write them, and the model context names them; other Sessions and agentless calls gain nothing', async () => {
+    const { ctx, web, api, wiki } = await mounted()
+    const { agent } = await announced(ctx, web, 'follower', [api, wiki])
+    const single = await announced(ctx, web, 'single')
+
+    expect(ctx.sandboxPolicy.resolve({ session: agent.session })).toEqual({
+      mode: 'workspace-write', workspaceRoot: web, additionalWritableRoots: [api, wiki], sessionId: agent.session.id,
+    })
+    const context = await contextOf(ctx, agent)
+    expect(context).toContain(`Current working directory: ${JSON.stringify(web)}. Other directories of this session: ${JSON.stringify([api, wiki])}.`)
+    expect(context).toContain(`Additional writable directories: ${JSON.stringify([api, wiki])}.`)
+    expect(extraRoots(ctx, single.agent)).toBeUndefined()
+    expect(await otherDirectories(ctx, single.agent)).toBeUndefined()
+    expect(ctx.sandboxPolicy.resolve().additionalWritableRoots).toBeUndefined()
+  })
+
+  it('names them under read-only too, where the policy grants no write', async () => {
+    const { ctx, web, api } = await mounted()
+    const { agent } = await announced(ctx, web, 'read-only', [api])
+    setSandboxMode(agent.session, 'read-only')
+    const context = await contextOf(ctx, agent)
+    expect(context).toContain(`Other directories of this session: ${JSON.stringify([api])}.`)
+    expect(context).toContain('Current DSH file policy: read-only.')
+    expect(context).not.toContain('Additional writable directories')
+  })
+
+  it('gains nothing for a directory that is missing, relative, a symlink, inside its main folder, or inside another one', async () => {
+    const { ctx, base, web, api, wiki } = await mounted('web/packages/ui', 'api/src')
+    await symlink(wiki, join(base, 'wiki-link'))
+    const recorded = [join(base, 'missing'), 'wiki', join(base, 'wiki-link'), join(web, 'packages', 'ui'), web, join(api, 'src'), api]
+    const { agent } = await announced(ctx, web, 'filtered', recorded)
+    expect(extraRoots(ctx, agent)).toEqual([api])
+    expect(await otherDirectories(ctx, agent)).toBe(JSON.stringify([api]))
+    // The log keeps the list as recorded.
+    expect(ctx.workingDirectory.envProfile(agent.session)?.additionalRoots).toEqual(recorded)
+  })
+
+  it('may write a recorded directory that contains its main folder', async () => {
+    const { ctx, base, web, api } = await mounted()
+    const { agent } = await announced(ctx, web, 'outer', [api, base])
+    expect(extraRoots(ctx, agent)).toEqual([base])
+  })
+
+  it('compares with the physical main folder when its header records a symlink', async () => {
+    const { ctx, base, web, api } = await mounted('web/docs')
+    await symlink(web, join(base, 'web-link'))
+    const { agent } = await announced(ctx, join(base, 'web-link'), 'linked-main', [join(web, 'docs'), api])
+    expect(extraRoots(ctx, agent)).toEqual([api])
+  })
+
+  it('keeps a recorded directory while its main folder is gone and when its header records no directory', async () => {
+    const { ctx, base, web, api } = await mounted()
+    const gone = await announced(ctx, join(base, 'gone'), 'gone-main', [api])
+    expect(extraRoots(ctx, gone.agent)).toEqual([api])
+    const headerless = await announced(ctx, undefined, 'headerless', [web, api])
+    expect(extraRoots(ctx, headerless.agent)).toEqual([web, api])
+  })
+
+  it('loses a directory that disappeared at the next step and regains it once it is back, without any event', async () => {
+    const { ctx, web, api, wiki } = await mounted()
+    const { agent } = await announced(ctx, web, 'vanishing', [api, wiki])
+    const recorded = changesOf(agent)
+
+    await rm(api, { recursive: true })
+    expect(extraRoots(ctx, agent)).toEqual([api, wiki])
+    await expect(proposeStep(ctx, agent, 2)).resolves.toEqual({ kind: 'enter', messages: [] })
+    expect(extraRoots(ctx, agent)).toEqual([wiki])
+    expect(await otherDirectories(ctx, agent)).toBe(JSON.stringify([wiki]))
+
+    await mkdir(api)
+    await proposeStep(ctx, agent, 3)
+    expect(extraRoots(ctx, agent)).toEqual([api, wiki])
+    expect(await otherDirectories(ctx, agent)).toBe(JSON.stringify([api, wiki]))
+    expect(changesOf(agent)).toEqual(recorded)
+  })
+
+  it('keeps one registration per directory across steps that change nothing', async () => {
+    const { ctx, web, api } = await mounted()
+    const grant = vi.spyOn(ctx.sandboxPolicy, 'registerWritableRoot')
+    const list = vi.spyOn(ctx.workingDirectory, 'registerOtherDirectory')
+    const { agent } = await announced(ctx, web, 'steady', [api])
+    await proposeStep(ctx, agent, 1)
+    await proposeStep(ctx, agent, 2)
+    expect(grant).toHaveBeenCalledTimes(1)
+    expect(list).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads no directory for a Session that records none', async () => {
+    const { ctx, web } = await mounted()
+    const resolve = vi.spyOn(ctx.fs, 'resolve')
+    const { agent } = await announced(ctx, web, 'plain')
+    await proposeStep(ctx, agent, 1)
+    await proposeStep(ctx, agent, 2)
+    expect(resolve).not.toHaveBeenCalled()
+  })
+})
+
+describe('a change of the recorded directories', () => {
+  it('ends the grant of a directory that left the record in the step that commits it, and grants one that joined', async () => {
+    const { ctx, web, api, wiki } = await mounted()
+    const { agent } = await announced(ctx, web, 'changing', [api, wiki])
+    const seen: Array<readonly string[] | undefined> = []
+    ctx.on('session/event', (_session, event) => {
+      if (event.type === 'workspace-root/change') seen.push(extraRoots(ctx, agent))
+    })
+
+    ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [wiki] })
+    // Another observer of the same event already resolves a policy without the removed directory.
+    expect(seen).toEqual([[wiki]])
+    ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [wiki, api] })
+    await proposeStep(ctx, agent, 2)
+    expect(extraRoots(ctx, agent)).toEqual([wiki, api])
+
+    ctx.workingDirectory.setEnvProfile(agent.session, undefined)
+    expect(extraRoots(ctx, agent)).toBeUndefined()
+    expect(await otherDirectories(ctx, agent)).toBeUndefined()
+  })
+
+  it('registers the directories that joined without waiting for the next step', async () => {
+    const { ctx, web, api } = await mounted()
+    const { agent } = await announced(ctx, web, 'joined', [])
+    const granted = gate()
+    const grant = ctx.sandboxPolicy.registerWritableRoot.bind(ctx.sandboxPolicy)
+    vi.spyOn(ctx.sandboxPolicy, 'registerWritableRoot').mockImplementation((session, directory) => {
+      granted.open()
+      return grant(session, directory)
+    })
+    ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [api] })
+    await granted.promise
+    expect(extraRoots(ctx, agent)).toEqual([api])
+    expect(await otherDirectories(ctx, agent)).toBe(JSON.stringify([api]))
+  })
+
+  it('keeps the grants across a move of the Session, whose event repeats the record', async () => {
+    const { ctx, web, api } = await mounted('web/worktree')
+    const { agent } = await announced(ctx, web, 'moving', [api])
+    await ctx.workingDirectory.set(agent, join(web, 'worktree'))
+    expect(extraRoots(ctx, agent)).toEqual([api])
+    expect(await otherDirectories(ctx, agent)).toBe(JSON.stringify([api]))
+  })
+
+  it('ignores the events of a Session that has no Agent', async () => {
+    const { ctx, web, api } = await mounted()
+    const { agent, dispose } = await announced(ctx, web, 'ended', [api])
+    await dispose()
+    ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [] })
+    expect(extraRoots(ctx, agent)).toBeUndefined()
+  })
+
+  it('lets the newer record decide when it lands while an earlier read is still inspecting directories', async () => {
+    const { ctx, web, api, wiki } = await mounted()
+    const { agent } = await announced(ctx, web, 'overtaken', [])
+    const entered = gate()
+    const released = gate()
+    const original = ctx.fs.resolve.bind(ctx.fs)
+    vi.spyOn(ctx.fs, 'resolve').mockImplementationOnce(async (...args) => {
+      entered.open()
+      await released.promise
+      return original(...args)
+    })
+    ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [api] })
+    await entered.promise
+    ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [wiki] })
+    released.open()
+    await proposeStep(ctx, agent, 2)
+    expect(extraRoots(ctx, agent)).toEqual([wiki])
+  })
+})
+
+describe('the lifetime of the registrations', () => {
+  it('ends them when the Agent is disposed and registers again for a later Agent, since nothing is stored', async () => {
+    const { ctx, web, api } = await mounted()
+    const first = await announced(ctx, web, 'resumed', [api])
+    await first.dispose()
+    expect(extraRoots(ctx, first.agent)).toBeUndefined()
+
+    const scope = ctx.plugin(() => {})
+    const second = { ...first.agent, ctx: scope.ctx }
+    const registration = ctx.agents.register(second)
+    await registration
+    expect(extraRoots(ctx, second)).toEqual([api])
+    await registration()
+  })
+
+  it('hands them to an Agent that replaces another on the same Session, and the earlier Agent\'s end changes nothing', async () => {
+    const { ctx, web, api } = await mounted()
+    const first = await announced(ctx, web, 'replaced', [api])
+    const grant = vi.spyOn(ctx.sandboxPolicy, 'registerWritableRoot')
+    const replacement = { ...first.agent, ctx: ctx.plugin(() => {}).ctx }
+    await ctx.parallel('agent/created', { agent: replacement, source: 'compact' })
+    expect(grant).toHaveBeenCalledTimes(1)
+    ctx.emit('agent/disposed', { agent: first.agent })
+    expect(extraRoots(ctx, replacement)).toEqual([api])
+    ctx.emit('agent/disposed', { agent: replacement })
+    expect(extraRoots(ctx, replacement)).toBeUndefined()
+  })
+
+  it('registers at the next step for an Agent that existed before the plugin was mounted', async () => {
+    const base = await scratch('web', 'api')
+    const ctx = await compose(base)
+    const { agent } = await announced(ctx, join(base, 'web'), 'earlier', [join(base, 'api')])
+    await ctx.plugin(sessionEnvProfile)
+    expect(extraRoots(ctx, agent)).toBeUndefined()
+    await proposeStep(ctx, agent, 2)
+    expect(extraRoots(ctx, agent)).toEqual([join(base, 'api')])
+  })
+
+  it('registers nothing for reads that were queued when the Agent was disposed', async () => {
+    const base = await scratch('web', 'api', 'wiki')
+    const ctx = await compose(base)
+    const plugin = await ctx.plugin(sessionEnvProfile)
+    const { agent, dispose } = await announced(ctx, join(base, 'web'), 'disposed-early', [])
+    const grant = vi.spyOn(ctx.sandboxPolicy, 'registerWritableRoot')
+    const entered = gate()
+    const released = gate()
+    const original = ctx.fs.resolve.bind(ctx.fs)
+    vi.spyOn(ctx.fs, 'resolve').mockImplementationOnce(async (...args) => {
+      entered.open()
+      await released.promise
+      return original(...args)
+    })
+    ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [join(base, 'api')] })
+    await entered.promise
+    ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [join(base, 'api'), join(base, 'wiki')] })
+    await dispose()
+    released.open()
+    // The unload waits for both reads: the one that was inspecting and the one queued behind it.
+    await plugin.dispose()
+    expect(grant).not.toHaveBeenCalled()
+  })
+
+  it('ends them when the plugin unloads, after the reads it started', async () => {
+    const base = await scratch('web', 'api')
+    const ctx = await compose(base)
+    const plugin = await ctx.plugin(sessionEnvProfile)
+    const { agent } = await announced(ctx, join(base, 'web'), 'unloaded', [join(base, 'api')])
+    expect(extraRoots(ctx, agent)).toEqual([join(base, 'api')])
+    await plugin.dispose()
+    expect(extraRoots(ctx, agent)).toBeUndefined()
+    expect(await otherDirectories(ctx, agent)).toBeUndefined()
+  })
+
+  it('registers nothing for a read that the plugin\'s unload or the caller cancelled', async () => {
+    const base = await scratch('web', 'api')
+    const ctx = await compose(base)
+    const plugin = await ctx.plugin(sessionEnvProfile)
+    const { agent } = await announced(ctx, join(base, 'web'), 'cancelled', [])
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const entered = gate()
+    const released = gate()
+    vi.spyOn(ctx.fs, 'resolve').mockImplementation(async (_path, options) => {
+      entered.open()
+      await released.promise
+      throw options?.signal?.reason ?? new Error('read failed')
+    })
+    ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [join(base, 'api')] })
+    await entered.promise
+    const unloaded = plugin.dispose()
+    released.open()
+    await unloaded
+    expect(extraRoots(ctx, agent)).toBeUndefined()
+    // A cancelled read reports no directory as unreadable.
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it('skips the copy and the registration of a step whose turn is already cancelled', async () => {
+    const { ctx, web, api } = await mounted()
+    await mountRegistry(ctx)
+    const { agent } = await announced(ctx, web, 'cancelled-turn')
+    const workspace = await ctx.workspaceRegistry.create(web)
+    await workspace.attachSession(agent.session.id)
+    await ctx.workspaceRegistry.envProfiles.update(workspace.defaultEnvId, { folders: [web, api] })
+    const controller = new AbortController()
+    controller.abort(new Error('turn cancelled'))
+    await proposeStep(ctx, agent, 1, controller.signal)
+    expect(changesOf(agent)).toEqual([])
+    expect(extraRoots(ctx, agent)).toBeUndefined()
+  })
+
+  it('logs and registers nothing when a registration is refused, as during its own unload', async () => {
+    const { ctx, web, api, wiki } = await mounted()
+    const debug = vi.spyOn(ctx.logger, 'debug').mockImplementation(() => {})
+    const original = ctx.workingDirectory.registerOtherDirectory.bind(ctx.workingDirectory)
+    vi.spyOn(ctx.workingDirectory, 'registerOtherDirectory').mockImplementation((session, directory) => {
+      if (directory === wiki) throw new Error('inactive context')
+      return original(session, directory)
+    })
+    const { agent } = await announced(ctx, web, 'refused', [api, wiki])
+    // The directory registered before the refusal is released with it.
+    expect(extraRoots(ctx, agent)).toBeUndefined()
+    expect(await otherDirectories(ctx, agent)).toBeUndefined()
+    expect(debug).toHaveBeenCalledWith(expect.stringContaining('could not register the directories of Session "refused"'))
+  })
+
+  it('keeps the registrations and reports a read that fails', async () => {
+    const { ctx, web, api, wiki } = await mounted()
+    const { agent } = await announced(ctx, web, 'failed-read', [api])
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const register = ctx.sandboxPolicy.registerWritableRoot.bind(ctx.sandboxPolicy)
+    vi.spyOn(ctx.sandboxPolicy, 'registerWritableRoot').mockImplementationOnce(() => { throw new Error('policy unavailable') })
+      .mockImplementation(register)
+    ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [api, wiki] })
+    await proposeStep(ctx, agent, 2)
+    expect(extraRoots(ctx, agent)).toEqual([api, wiki])
+    expect(warn).not.toHaveBeenCalled()
+    // A failure outside the registrations themselves rejects the read; the next step reads again.
+    const envProfile = ctx.workingDirectory.envProfile.bind(ctx.workingDirectory)
+    vi.spyOn(ctx.workingDirectory, 'envProfile').mockImplementationOnce(() => { throw new Error('projection unavailable') })
+      .mockImplementation(envProfile)
+    await proposeStep(ctx, agent, 3)
+    expect(extraRoots(ctx, agent)).toEqual([api, wiki])
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not read the directories of Session "failed-read"; its registrations stay as they are: Error: projection unavailable'))
+  })
+
+  it('treats a directory it cannot inspect as missing and reports it once', async () => {
+    const { ctx, web, api, wiki } = await mounted()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const original = ctx.fs.resolve.bind(ctx.fs)
+    vi.spyOn(ctx.fs, 'resolve').mockImplementation(async (path, options) => {
+      if (path === api) throw new Error('EACCES: permission denied')
+      return original(path, options)
+    })
+    const { agent } = await announced(ctx, web, 'unreadable', [api, wiki])
+    await proposeStep(ctx, agent, 2)
+    expect(extraRoots(ctx, agent)).toEqual([wiki])
+    expect(warn).toHaveBeenCalledTimes(1)
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(`could not inspect ${JSON.stringify(api)} for Session "unreadable"; it is treated as missing: Error: EACCES`))
+  })
+})
+
+describe('following a saved environment at the start of a turn', () => {
+  async function followed(...names: string[]) {
+    const fixture = await mounted(...names)
+    await mountRegistry(fixture.ctx)
+    return fixture
+  }
+
+  it('records the default environment of the workspace for a Session that started in its main folder, once', async () => {
+    const { ctx, web, api } = await followed()
+    const { agent } = await announced(ctx, web, 'adopting')
+    const workspace = await ctx.workspaceRegistry.create(web)
+    await workspace.attachSession(agent.session.id)
+    await ctx.workspaceRegistry.envProfiles.update(workspace.defaultEnvId, { folders: [web, api] })
+
+    // Only the first step of a turn copies the environment.
+    await proposeStep(ctx, agent, 2)
+    expect(changesOf(agent)).toEqual([])
+    await proposeStep(ctx, agent, 1)
+    expect(changesOf(agent)).toEqual([{ cwd: web, envProfile: { id: workspace.defaultEnvId, additionalRoots: [api] } }])
+    // The same step already grants and lists what it recorded.
+    expect(extraRoots(ctx, agent)).toEqual([api])
+    expect(await otherDirectories(ctx, agent)).toBe(JSON.stringify([api]))
+    await proposeStep(ctx, agent, 1)
+    expect(changesOf(agent)).toHaveLength(1)
+  })
+
+  it('records a single-folder environment with no other directory', async () => {
+    const { ctx, web } = await followed()
+    const { agent } = await announced(ctx, web, 'single-folder')
+    const workspace = await ctx.workspaceRegistry.create(web)
+    await workspace.attachSession(agent.session.id)
+    await proposeStep(ctx, agent, 1)
+    expect(changesOf(agent)).toEqual([{ cwd: web, envProfile: { id: workspace.defaultEnvId, additionalRoots: [] } }])
+    expect(extraRoots(ctx, agent)).toBeUndefined()
+  })
+
+  it('leaves a Session alone that started elsewhere or belongs to no workspace', async () => {
+    const { ctx, web, api } = await followed()
+    const elsewhere = await announced(ctx, api, 'elsewhere')
+    const unowned = await announced(ctx, web, 'unowned')
+    const workspace = await ctx.workspaceRegistry.create(web)
+    await workspace.attachSession(elsewhere.agent.session.id)
+    const resolve = vi.spyOn(ctx.fs, 'resolve')
+    await proposeStep(ctx, unowned.agent, 1)
+    expect(resolve).not.toHaveBeenCalled()
+    await proposeStep(ctx, elsewhere.agent, 1)
+    expect(changesOf(elsewhere.agent)).toEqual([])
+    expect(changesOf(unowned.agent)).toEqual([])
+  })
+
+  it('copies a folder change of the environment at the next turn, whatever workspace accounts the Session', async () => {
+    const { ctx, web, api, wiki } = await followed()
+    const stack = await ctx.workspaceRegistry.envProfiles.create({ name: 'Stack', folders: [web, api, wiki] })
+    const { agent } = await announced(ctx, web, 'syncing', [api, wiki])
+    ctx.workingDirectory.setEnvProfile(agent.session, { id: stack.id, additionalRoots: [api, wiki] })
+    const recorded = changesOf(agent).length
+
+    // A new order alone, and a new main folder, change nothing for the Session.
+    await ctx.workspaceRegistry.envProfiles.update(stack.id, { folders: [wiki, api, web] })
+    await proposeStep(ctx, agent, 1)
+    expect(changesOf(agent)).toHaveLength(recorded)
+
+    await ctx.workspaceRegistry.envProfiles.update(stack.id, { folders: [web, wiki] })
+    // The running turn keeps what it started with.
+    await proposeStep(ctx, agent, 2)
+    expect(extraRoots(ctx, agent)).toEqual([api, wiki])
+    await proposeStep(ctx, agent, 1)
+    expect(changesOf(agent).at(-1)).toEqual({ cwd: web, envProfile: { id: stack.id, additionalRoots: [wiki] } })
+    expect(extraRoots(ctx, agent)).toEqual([wiki])
+    expect(await otherDirectories(ctx, agent)).toBe(JSON.stringify([wiki]))
+  })
+
+  it('keeps the recorded directories after the environment was deleted', async () => {
+    const { ctx, web, api } = await followed()
+    const stack = await ctx.workspaceRegistry.envProfiles.create({ name: 'Stack', folders: [web, api] })
+    const { agent } = await announced(ctx, web, 'orphaned')
+    ctx.workingDirectory.setEnvProfile(agent.session, { id: stack.id, additionalRoots: [api] })
+    await ctx.workspaceRegistry.envProfiles.delete(stack.id)
+    const recorded = changesOf(agent)
+    await proposeStep(ctx, agent, 1)
+    expect(changesOf(agent)).toEqual(recorded)
+    expect(extraRoots(ctx, agent)).toEqual([api])
+  })
+
+  it('copies nothing where no workspace registry is mounted', async () => {
+    const { ctx, web, api } = await mounted()
+    const { agent } = await announced(ctx, web, 'no-registry', [api])
+    const recorded = changesOf(agent)
+    await proposeStep(ctx, agent, 1)
+    expect(changesOf(agent)).toEqual(recorded)
+    expect(extraRoots(ctx, agent)).toEqual([api])
+  })
+
+  it('starts the turn with the recorded directories when the new record cannot be written', async () => {
+    const { ctx, web, api, wiki } = await followed()
+    const stack = await ctx.workspaceRegistry.envProfiles.create({ name: 'Stack', folders: [web, api] })
+    const { agent } = await announced(ctx, web, 'unwritable')
+    ctx.workingDirectory.setEnvProfile(agent.session, { id: stack.id, additionalRoots: [api] })
+    await ctx.workspaceRegistry.envProfiles.update(stack.id, { folders: [web, wiki] })
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    vi.spyOn(ctx.workingDirectory, 'setEnvProfile').mockImplementation(() => { throw new Error('log closed') })
+
+    await expect(proposeStep(ctx, agent, 1)).resolves.toEqual({ kind: 'enter', messages: [] })
+    expect(extraRoots(ctx, agent)).toEqual([api])
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not record the environment of Session "unwritable"'))
+  })
+})

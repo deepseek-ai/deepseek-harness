@@ -406,7 +406,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
     const fresh = scaffold.ctx.workspaceRegistry.list().find(workspace => workspace.title === title)
     expect(fresh?.id).toBeDefined()
     expect(fresh?.id).not.toBe(oldWorkspace.id)
-    expect(fresh?.path).toBe(join(scaffold.workspaceCwd, title))
+    expect(fresh?.defaultEnv.folders[0].path).toBe(join(scaffold.workspaceCwd, title))
     expect(transientErrors).toEqual([])
     expect(consoleErrors).toEqual([])
     expect(tripwire.pageErrors).toEqual([])
@@ -926,7 +926,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
 
     const matchingWorkspaces = scaffold.ctx.workspaceRegistry.list()
       .filter(workspace => workspace.title === 'xx')
-    expect(matchingWorkspaces.map(workspace => workspace.path).sort())
+    expect(matchingWorkspaces.map(workspace => workspace.defaultEnv.folders[0].path).sort())
       .toEqual([firstPath, secondPath].sort())
     await expect.poll(
       () => page.locator('button[aria-label="Workspace actions for xx"]').count(),
@@ -1181,7 +1181,7 @@ it('web e2e: finds a workspace beyond the picker scroll cap and opens a new Sess
   await search.waitFor({ state: 'hidden' })
   await trigger.getByText(target.title, { exact: true }).waitFor()
   await expect.poll(() => target.sessionIds).toHaveLength(1)
-  expect(scaffold.ctx.sessions.get(target.sessionIds[0]!)?.header.cwd).toBe(target.path)
+  expect(scaffold.ctx.sessions.get(target.sessionIds[0]!)?.header.cwd).toBe(target.defaultEnv.folders[0].path)
   expect(tripwire.pageErrors).toEqual([])
   expect(tripwire.warnings).toEqual([])
 })

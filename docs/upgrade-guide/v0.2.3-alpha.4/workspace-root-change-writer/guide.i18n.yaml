@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/workspace-root-change-writer/guide.md
+/:
+  en: 4a359300a6fd7f60
+  zh: 8ed7ab5a1a3a76a4
+/ctx-workingdirectory-is-the-only-writer-of-workspace-root-change:
+  en: a6d0ae39fd8e0638
+  zh: 40f19877e47a60ae
+/ctx-workingdirectory-is-the-only-writer-of-workspace-root-change/change:
+  en: cb75f275e9f631ac
+  zh: 081098c4b4f5c855
+/ctx-workingdirectory-is-the-only-writer-of-workspace-root-change/migration:
+  en: 72a730278e9d51e1
+  zh: 5aa6394715d1205c

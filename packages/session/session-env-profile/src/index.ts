@@ -1,0 +1,201 @@
+/**
+ * Applies the saved environment a Session follows. At the start of each turn it copies the environment's
+ * current folders into the Session's log through `ctx.workingDirectory.setEnvProfile`, when a workspace
+ * registry is mounted. Before each model request it grants `workspace-write` under the recorded other
+ * directories that can be used and lists them in the model context. Grants and listings are never stored;
+ * the [README](../README.md) states when each directory is read.
+ * @module @deepseek-ai/dsh-session-env-profile
+ */
+
+import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-fs'
+import type {} from '@deepseek-ai/dsh-sandbox-policy'
+import type { Session } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-working-directory'
+import type {} from '@deepseek-ai/dsh-workspace'
+import { physicalDirectory, usableDirectories } from './directories.ts'
+import { followedEnvProfile } from './follow.ts'
+
+/** Cordis plugin name. */
+export const name = 'session-env-profile'
+/** Services that read the directories, hold the grants, and record and list a Session's directories. */
+export const inject = ['fs', 'sandboxPolicy', 'workingDirectory']
+
+/** What one live Session has registered. */
+interface Registered {
+  /** The Agent whose lifetime bounds the registrations. */
+  readonly agent: Agent
+  /** The granted and listed directories, in recorded order. */
+  directories: readonly string[]
+  /** Release every registration of {@link directories}. */
+  dispose: () => void
+}
+
+/** Whether two lists hold the same directories in the same order. */
+function sameOrder(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((directory, index) => directory === right[index])
+}
+
+/**
+ * Keep the other directories of each live Session in step with the saved environment it follows.
+ * @param ctx - plugin context that owns every registration.
+ */
+export function apply(ctx: Context): void {
+  const registered = new WeakMap<Session, Registered>()
+  const disposed = new WeakSet<Agent>()
+  const pending = new WeakMap<Session, Promise<void>>()
+  const reads = new Set<Promise<void>>()
+  const lifetime = new AbortController()
+  ctx.effect(() => async () => {
+    lifetime.abort(/* plain-error: abort reason of this plugin's own reads, which no caller receives */ new Error('session-env-profile disposed'))
+    await Promise.allSettled(reads)
+  })
+
+  /**
+   * What a live Agent's Session has registered. An Agent this plugin first meets, at its creation or at a step
+   * after the plugin was mounted, starts with nothing and takes over from an earlier Agent of the Session.
+   */
+  const stateOf = (agent: Agent): Registered | undefined => {
+    if (disposed.has(agent)) return undefined
+    const known = registered.get(agent.session)
+    if (known?.agent === agent) return known
+    known?.dispose()
+    const state: Registered = { agent, directories: [], dispose: () => {} }
+    registered.set(agent.session, state)
+    return state
+  }
+
+  /** Replace what a Session has registered with `directories`. */
+  const register = (state: Registered, directories: readonly string[]): void => {
+    state.dispose()
+    const session = state.agent.session
+    const disposers: Array<() => void> = []
+    state.directories = directories
+    state.dispose = () => {
+      for (const dispose of disposers.splice(0)) dispose()
+      state.directories = []
+    }
+    try {
+      for (const directory of directories) {
+        disposers.push(ctx.sandboxPolicy.registerWritableRoot(session, directory))
+        disposers.push(ctx.workingDirectory.registerOtherDirectory(session, directory))
+      }
+    } catch (error) {
+      // The plugin's fiber refuses new effects from the start of its unload, before `lifetime` aborts.
+      state.dispose()
+      ctx.logger.debug(`session-env-profile: could not register the directories of Session ${JSON.stringify(session.id)}: ${String(error)}`)
+    }
+  }
+
+  /** Report once per Session and directory that a directory could not be inspected. */
+  const unreadable = new WeakMap<Session, Set<string>>()
+  const reportUnreadable = (session: Session, path: string, error: unknown): void => {
+    const reported = unreadable.get(session) ?? new Set()
+    unreadable.set(session, reported)
+    if (reported.has(path)) return
+    reported.add(path)
+    ctx.logger.warn(`session-env-profile: could not inspect ${JSON.stringify(path)} for Session ${JSON.stringify(session.id)}; it is treated as missing: ${String(error)}`)
+  }
+
+  /**
+   * Resolve a path to the existing physical directory it names; never rejects. A directory that cannot be
+   * inspected counts as missing, because the sandbox refuses a write root it cannot read.
+   */
+  const inspect = async (session: Session, path: string, signal: AbortSignal): Promise<string | undefined> => {
+    try {
+      return await physicalDirectory(ctx.fs, path, signal)
+    } catch (error) {
+      if (!signal.aborted) reportUnreadable(session, path, error)
+      return undefined
+    }
+  }
+
+  /** The physical directory a Session started in, or its recorded spelling while that directory is missing. */
+  const mainFolder = async (session: Session, signal: AbortSignal): Promise<string | undefined> => {
+    const { cwd } = session.header
+    if (cwd === undefined) return undefined
+    return await inspect(session, cwd, signal) ?? cwd
+  }
+
+  /** Choose the usable recorded directories of a Session and register them. */
+  const read = async (agent: Agent, caller: AbortSignal | undefined): Promise<void> => {
+    const session = agent.session
+    const state = stateOf(agent)
+    if (state === undefined) return
+    const signal = caller === undefined ? lifetime.signal : AbortSignal.any([lifetime.signal, caller])
+    const recorded = ctx.workingDirectory.envProfile(session)
+    let directories: readonly string[] = []
+    if (recorded !== undefined && recorded.additionalRoots.length > 0) {
+      const main = await mainFolder(session, signal)
+      directories = await usableDirectories(path => inspect(session, path, signal), main, recorded.additionalRoots)
+    }
+    // A cancelled read decides nothing, and a record written during the read has its own read after it.
+    if (signal.aborted || registered.get(session) !== state || ctx.workingDirectory.envProfile(session) !== recorded) return
+    if (!sameOrder(state.directories, directories)) register(state, directories)
+  }
+
+  /**
+   * Queue one read behind the Session's earlier ones; never rejects, and the plugin's unload waits for it. A
+   * read that fails leaves the registrations as they are, and the next step reads again.
+   */
+  const refresh = (agent: Agent, caller: AbortSignal | undefined): Promise<void> => {
+    const queued = (pending.get(agent.session) ?? Promise.resolve()).then(() => read(agent, caller)).catch((error: unknown) => {
+      ctx.logger.warn(`session-env-profile: could not read the directories of Session ${JSON.stringify(agent.session.id)}; its registrations stay as they are: ${String(error)}`)
+    })
+    const tracked = queued.finally(() => reads.delete(tracked))
+    reads.add(tracked)
+    pending.set(agent.session, tracked)
+    return tracked
+  }
+
+  /**
+   * Copy the folders of the followed environment into the Session's log when they changed; never rejects.
+   * A Session that follows no environment and belongs to no workspace is left without a filesystem read.
+   */
+  const follow = async (agent: Agent, signal: AbortSignal): Promise<void> => {
+    const registry = ctx.get('workspaceRegistry')
+    if (registry === undefined) return
+    const session = agent.session
+    if (ctx.workingDirectory.envProfile(session) === undefined && registry.resolveBySession(session.id) === undefined) return
+    const main = await mainFolder(session, signal)
+    if (signal.aborted || lifetime.signal.aborted) return
+    try {
+      const recorded = ctx.workingDirectory.envProfile(session)
+      const followed = followedEnvProfile(registry, session, recorded, main)
+      if (followed !== recorded) ctx.workingDirectory.setEnvProfile(session, followed)
+    } catch (error) {
+      ctx.logger.warn(`session-env-profile: could not record the environment of Session ${JSON.stringify(session.id)}; its recorded directories stay as they are: ${String(error)}`)
+    }
+  }
+
+  ctx.on('agent/created', async ({ agent, signal }) => {
+    await refresh(agent, signal)
+    return undefined
+  })
+  // The first step of a turn copies the environment; every step then reads the recorded directories again,
+  // so one that disappeared stops being granted and one that returned is granted before the request.
+  ctx.on('agent/pre-step', async ({ agent, step, signal }, next) => {
+    if (step === 1) await follow(agent, signal)
+    await refresh(agent, signal)
+    return await next()
+  })
+  // A directory that left the record loses its grant in the step that commits the record; the read that
+  // follows registers the directories that joined it.
+  ctx.on('session/event', (session, event) => {
+    if (event.type !== 'workspace-root/change') return
+    const state = registered.get(session)
+    if (state === undefined) return
+    const recorded = new Set(event.data.envProfile?.additionalRoots)
+    const kept = state.directories.filter(directory => recorded.has(directory))
+    if (kept.length !== state.directories.length) register(state, kept)
+    void refresh(state.agent, undefined)
+  }, { prepend: true })
+  ctx.on('agent/disposed', ({ agent }) => {
+    disposed.add(agent)
+    const state = registered.get(agent.session)
+    if (state?.agent !== agent) return
+    state.dispose()
+    registered.delete(agent.session)
+  })
+}

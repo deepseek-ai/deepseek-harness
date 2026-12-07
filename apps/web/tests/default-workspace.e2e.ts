@@ -52,11 +52,11 @@ describe.skipIf(MODE === 'record')('web e2e: default Workspace', () => {
         const sessionId = await settled
         const workspace = scaffold.ctx.workspaceRegistry.list()[0]!
         expect(workspace.title).toBe('default-workspace')
-        expect(workspace.path).toBe(join(scaffold.workspaceCwd, 'Documents', 'deepseek-harness', 'default-workspace'))
-        expect((await stat(workspace.path)).isDirectory()).toBe(true)
+        expect(workspace.defaultEnv.folders[0].path).toBe(join(scaffold.workspaceCwd, 'Documents', 'deepseek-harness', 'default-workspace'))
+        expect((await stat(workspace.defaultEnv.folders[0].path)).isDirectory()).toBe(true)
         expect(workspace.sessionIds).toContain(sessionId)
-        expect(scaffold.ctx.sessions.get(sessionId)?.header.cwd).toBe(workspace.path)
-        await assertFinalWorkspaceSnapshot(fileURLToPath(new URL('../../../snapshots/web/default-workspace', import.meta.url)), workspace.path)
+        expect(scaffold.ctx.sessions.get(sessionId)?.header.cwd).toBe(workspace.defaultEnv.folders[0].path)
+        await assertFinalWorkspaceSnapshot(fileURLToPath(new URL('../../../snapshots/web/default-workspace', import.meta.url)), workspace.defaultEnv.folders[0].path)
         await page.getByText('DONE', { exact: true }).waitFor()
         await compareOrRefreshGolden(EXPECTED, await captureStableAria(page, '[class*="centerCol"]', scaffold.workspaceCwd), MODE)
         expect(tripwire.pageErrors).toEqual([])
@@ -178,7 +178,7 @@ describe.skipIf(MODE === 'record')('web e2e: default Workspace', () => {
         await expect.poll(() => scaffold.ctx.workspaceRegistry.list().length).toBe(1)
         await input.waitFor()
         expect(await input.textContent()).toBe('')
-        expect(scaffold.ctx.workspaceRegistry.list()[0]?.path).toBe(chosen)
+        expect(scaffold.ctx.workspaceRegistry.list()[0]?.defaultEnv.folders[0].path).toBe(chosen)
         expect(scaffold.ctx.sessions.list()).toHaveLength(1)
         expect(scaffold.ctx.sessions.list().every(session =>
           session.snapshotEvents().every(event => event.type !== 'user/message'))).toBe(true)

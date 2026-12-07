@@ -24,7 +24,7 @@ runtime 没有队列、重试、去重、执行状态、崩溃重放、Agent 状
 
 ## Session 创建
 
-非 `null` 结果会在异步预检前生成快照。runtime 会验证 permission 与 agent preset，解析或创建规范 Workspace，创建 Session cwd 等于 Workspace 路径的 Agent，在发布前挂载所选 agent preset，并在应用权限、标题与初始 follow-up 前持久附加 Session。
+非 `null` 结果会在异步预检前生成快照。runtime 会验证 permission 与 agent preset，解析或创建规范 Workspace，创建 Agent，其 Session cwd 是该 Workspace 默认环境的主文件夹，在发布前挂载所选 agent preset，并在应用权限、标题与初始 follow-up 前持久附加 Session。
 
 follow-up 是普通持久 user-role 消息，使用 `source.kind: "webhook"`，并携带提供方／来源／交付／规则来源信息。其 inbox 插入被接受时提交 webhook 操作。runtime 不执行特殊 flush，也不等待轮次；之后应用普通 Session persistence 与 Agent 生命周期。
 

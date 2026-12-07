@@ -17,7 +17,7 @@ export type { DirectoryEntry, DirectoryListing } from '@deepseek-ai/dsh-host-dir
 /** One durable Workspace projected for browser consumers. */
 export interface WorkspaceView {
   readonly workspaceId: WorkspaceId
-  /** Canonical host directory path. */
+  /** Main folder of the Workspace's default environment: the physical host directory its new Sessions start in. */
   readonly path: string
   /** User-visible title. */
   readonly title: string

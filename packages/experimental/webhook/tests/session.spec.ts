@@ -23,6 +23,8 @@ interface SessionHarness {
   readonly calls: string[]
   readonly messages: unknown[]
   readonly agentOptions: AgentOptions | undefined
+  /** Header fields the new Session was created with. */
+  readonly sessionMeta: unknown
   readonly agent: unknown
   readonly controller: AbortController
   readonly request: WebhookSessionRequest
@@ -39,6 +41,7 @@ function harness(options: HarnessOptions = {}): SessionHarness {
   const calls: string[] = []
   const messages: unknown[] = []
   let agentOptions: AgentOptions | undefined
+  let sessionMeta: unknown
   const controller = new AbortController()
   const session = {
     id: 'webhook-session',
@@ -61,7 +64,8 @@ function harness(options: HarnessOptions = {}): SessionHarness {
     },
   }
   const workspace = {
-    path: '/workspace',
+    // The registry resolves the requested path to the physical main folder of the default environment.
+    defaultEnv: { folders: [{ path: '/physical/workspace' }, { path: '/physical/beside' }] },
     async attachSession() {
       calls.push('attach')
       if (options.abortAt === 'attach') controller.abort(new Error('abort after attach'))
@@ -120,10 +124,15 @@ function harness(options: HarnessOptions = {}): SessionHarness {
       },
     },
     agents: {
-      async create(createOptions: { agentOptions: AgentOptions; setup?: (ctx: unknown, agent: unknown) => Promise<void> }) {
+      async create(createOptions: {
+        agentOptions: AgentOptions
+        meta: unknown
+        setup?: (ctx: unknown, agent: unknown) => Promise<void>
+      }) {
         calls.push('agent-create')
         if (options.failAt === 'agent') throw new Error('agent failed')
         agentOptions = createOptions.agentOptions
+        sessionMeta = createOptions.meta
         await createOptions.setup?.({}, agent)
         if (options.abortAt === 'agent') controller.abort(new Error('abort after agent'))
         return handle
@@ -142,6 +151,7 @@ function harness(options: HarnessOptions = {}): SessionHarness {
     calls,
     messages,
     get agentOptions() { return agentOptions },
+    get sessionMeta() { return sessionMeta },
     agent,
     controller,
     request: {
@@ -210,6 +220,12 @@ describe('webhook Session creation', () => {
     expect(withoutCap.calls).not.toContain('default-model')
     expect(withoutCap.agentOptions).toEqual({ provider: 'p', model: 'm' })
     expect(test.agentOptions).toEqual({ provider: 'p', model: 'm', maxTokens: 10 })
+  })
+
+  it('starts the Session in the main folder of the default environment of the Workspace', async () => {
+    const test = harness()
+    await create(test)
+    expect(test.sessionMeta).toEqual({ cwd: '/physical/workspace', agentPreset: 'standard' })
   })
 
   it('passes the default route and reasoning effort as initial Agent options', async () => {

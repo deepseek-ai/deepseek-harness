@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/session/session-env-profile/README.md
+/:
+  en: e68f9f01a50ad2dd
+  zh: 04b8d136c92d53bc
+/deepseek-ai-dsh-session-env-profile:
+  en: a861ccb808958681
+  zh: 1e5739ddc5fdf4d0
+/deepseek-ai-dsh-session-env-profile/summary:
+  en: 70b1b95fde26bda2
+  zh: d3321737c638b6ec
+/deepseek-ai-dsh-session-env-profile/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-session-env-profile/use-this-package:
+  en: e1b94933bfa8fe9e
+  zh: 7ad1bfcdda36e3b0
+/deepseek-ai-dsh-session-env-profile/use-this-package/which-directories-a-session-may-use:
+  en: fb4f63428342b09e
+  zh: f42a031e538db473
+/deepseek-ai-dsh-session-env-profile/use-this-package/when-the-directories-are-read:
+  en: 7a34eaa04f6cc4de
+  zh: 9193f115ab83e895
+/deepseek-ai-dsh-session-env-profile/use-this-package/when-the-environment-is-copied:
+  en: b2b200c924d4b874
+  zh: c00d6d85b5ba2ab5
+/deepseek-ai-dsh-session-env-profile/understand-the-implementation:
+  en: 4e34d8802a866eac
+  zh: ca6dc88459b35e58
+/deepseek-ai-dsh-session-env-profile/further-exploration:
+  en: d475f283816f3cae
+  zh: 5a056aeadc03b875
+/deepseek-ai-dsh-session-env-profile/model-experience:
+  en: a867c2196c38fc22
+  zh: 98900b57cb6c2bfb
+/deepseek-ai-dsh-session-env-profile/model-experience/kv-cache-effect:
+  en: a7c533838ada01fc
+  zh: 4d9b6e0eae031de8
+/deepseek-ai-dsh-session-env-profile/known-limitations-and-deferred-work:
+  en: 7f56bee2477c96e5
+  zh: cc0b755f11076c31
+/deepseek-ai-dsh-session-env-profile/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: e88aeb617ffb74ea

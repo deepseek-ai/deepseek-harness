@@ -92,8 +92,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       style = new SwitchStyle(exec => exec.agent === undefined ? undefined : selection.selected(exec.agent.session))
       // The model switches hosts only when configured; a Host plugin records a selection through the service.
       const resolve = ctx.environments.define(resolveDirectory, { result: directorySchema })
-      new ToolEnvironmentService(ctx, ctx.environments, aliases, selection, ctx.workingDirectory, resolve)
-      if (config.allowHostSwitch) ctx.tools.register(changeHostTool(ctx.environments, aliases, selection, ctx.workingDirectory))
+      new ToolEnvironmentService(ctx, ctx.environments, aliases, selection, resolve)
+      if (config.allowHostSwitch) ctx.tools.register(changeHostTool(ctx.environments, aliases, selection))
       ctx.systemPrompt.context({
         name: 'tool-environment:current',
         order: ctx.systemPrompt.getContextOrder('WORKING_DIRECTORY') + CONTEXT_ORDER_OFFSET,

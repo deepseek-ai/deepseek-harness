@@ -6006,7 +6006,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'workingDirectory',
     summary: 'One owner for each Session\'s directory and its model-visible changes.',
-    description: 'One owner for each Session\'s directory and its model-visible changes.\n\nA Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it.',
+    description: 'One owner for each Session\'s directory and its model-visible changes.\n\nA Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it. The service is the only writer of `workspace-root/change`: each of its writes changes one of the directory, the tool environment, and the followed saved environment, and repeats the other two as the Session\'s log last recorded them.',
     methods: [
       {
         signature: 'readonly defaultDirectory: string',
@@ -6026,6 +6026,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the environment handle and its absolute directory, or undefined while the local environment is selected.',
       },
       {
+        signature: 'envProfile(session: Session): WorkingDirectoryEnvProfile | undefined',
+        description: 'Read the saved environment the Session\'s last `workspace-root/change` follows, without I/O. The directories are the recorded ones; whether each exists is not checked here.',
+        parameters: [{ name: 'session', description: 'Session whose record is requested.' }],
+        returns: 'the environment id and the other directories copied from it, or undefined while the Session follows no saved environment. The value keeps its identity until a later event records another.',
+      },
+      {
         signature: 'ensure(agent: Agent, signal?: AbortSignal): Promise<string>',
         description: 'Validate the current directory and restore the original project when it disappeared.',
         parameters: [{ name: 'agent', description: 'live or unpublished Agent owning the Session.' }, { name: 'signal', description: 'cancellation for filesystem inspection.' }],
@@ -6038,6 +6044,22 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'agent', description: 'live or unpublished Agent owning the Session.' }, { name: 'path', description: 'absolute path or a path relative to its current directory.' }, { name: 'signal', description: 'cancellation before the durable change.' }],
         returns: 'the canonical absolute directory, committed before fulfillment. A notice failure is warned; the next request still receives the committed directory.',
         throws: ['{@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a `working-directory/access` listener.'],
+      },
+      {
+        signature: 'setEnvironment(session: Session, environment: WorkingDirectoryEnvironment | undefined): void',
+        description: 'Record the tool environment one Session\'s following tool calls target. The event keeps the Session\'s directory and the saved environment it follows. A call that names the selection already recorded records nothing. The service checks neither the handle nor the directory: the caller that owns the environments does.',
+        parameters: [{ name: 'session', description: 'Session whose selection changes.' }, { name: 'environment', description: 'environment handle and absolute directory in it, or undefined for the local environment.' }],
+      },
+      {
+        signature: 'setEnvProfile(session: Session, envProfile: WorkingDirectoryEnvProfile | undefined): void',
+        description: 'Record the saved environment one Session follows and the complete list of other directories copied from it. The event keeps the Session\'s directory and its selected tool environment. A call that names the environment and the list already recorded, in the same order, records nothing. The record grants nothing by itself: a plugin that reads envProfile decides which directories become writable.',
+        parameters: [{ name: 'session', description: 'Session whose record changes.' }, { name: 'envProfile', description: 'environment id and other directories, or undefined to follow no saved environment.' }],
+      },
+      {
+        signature: 'registerOtherDirectory(session: Session, directory: string): () => void',
+        description: 'List one more directory of a Session in its model context, after the current directory. The calling context owns the effect; disposal removes only this registration, and a directory stays listed while another registration names it. Registrations are runtime-only: register again after resume or fork. The service does not inspect the directory.',
+        parameters: [{ name: 'session', description: 'live Session whose context lists the directory.' }, { name: 'directory', description: 'absolute directory in the execution world.' }],
+        returns: 'the exact Cordis effect disposer for this registration.',
       },
     ],
   },
@@ -6194,18 +6216,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'workspaceRegistry',
     summary: 'Durable workspace registry.',
-    description: 'Durable workspace registry. Startup waits for `sessionPersistence`, builds one canonical-cwd header index, and completes the one-time history bootstrap before the service becomes active. The persistence dependency is mandatory so an unavailable peer can never be mistaken for an empty history and commit the initialized marker.',
+    description: 'Durable workspace registry. Startup waits for `sessionPersistence`, gives every version 2 record a default environment, indexes the stored Session headers, and completes the one-time history bootstrap before the service becomes active. The persistence dependency is mandatory so an unavailable peer can never be mistaken for an empty history and commit the initialized marker.',
     methods: [
       {
         signature: 'async create(path: string, title?: string): Promise<Workspace>',
-        description: 'Create or reuse a workspace for an existing directory. The fully qualified path is canonicalized through `fs.realpath`; a relative, nonexistent, or non-directory path rejects. Repeated calls for the same canonical path return the existing entity without changing its title. A newly created workspace is prepended to the durable registry order. Different canonical paths may share a display title.',
-        parameters: [{ name: 'path', description: 'Existing directory to own, in a fully qualified path spelling.' }, { name: 'title', description: 'Display title used only when a new record is created.' }],
+        description: 'Create a workspace for an existing directory, or return the first one in registry order whose default environment has that directory as its main folder. The fully qualified path is canonicalized through `fs.realpath`; a relative, nonexistent, or non-directory path rejects. A returned existing workspace keeps its title. A new workspace reuses the oldest environment whose only folder is the directory, or saves a new single-folder environment named like the workspace, and is prepended to the durable registry order. A failed creation can leave that new environment stored; the next creation for the directory reuses it.',
+        parameters: [{ name: 'path', description: 'Existing directory new Sessions start in, in a fully qualified path spelling.' }, { name: 'title', description: 'Display title used only when a new record is created.' }],
         returns: 'the existing or newly durable workspace.',
       },
       {
         signature: 'initializeDefault(resolveDirectory: () => Promise<string>): Promise<Workspace | undefined>',
         description: 'Initialize the default Workspace only while both the registry and Session history are empty. Repeated requests reuse its durable identity; deleting that registration permanently disables automatic creation.',
-        parameters: [{ name: 'resolveDirectory', description: 'resolve the absolute directory; called only for eligible creation, inside the registry mutation queue. Missing directories are created recursively before registration, and the initial title is the requested directory\'s own final segment — not the canonical one, so a symlink at that path does not retitle the Workspace after its target. After resolution, caller cancellation does not roll back creation or registration.' }],
+        parameters: [{ name: 'resolveDirectory', description: 'resolve the absolute directory; called only for eligible creation, inside the registry mutation queue. Missing directories are created recursively before registration, and the initial title is the requested directory\'s own final segment — not the canonical one, so a symlink at that path does not retitle the Workspace after its target. The directory becomes the only folder of the Workspace\'s default environment. After resolution, caller cancellation does not roll back creation or registration.' }],
         returns: 'the initialized Workspace, or undefined when automatic creation is ineligible.',
       },
       {
@@ -6216,13 +6238,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'list(): Workspace[]',
-        description: 'Synchronous workspace projection in durable registry order. Every entity\'s `sessionIds` getter is already filtered by the startup/live canonical-cwd header index; this method performs no persistence reads.',
+        description: 'Synchronous workspace projection in durable registry order. Every entity\'s `sessionIds` getter is already filtered by the startup/live header index; this method performs no persistence reads.',
         parameters: [],
         returns: 'a fresh ordered array of workspace entities.',
       },
       {
         signature: 'delete(id: WorkspaceId): Promise<boolean>',
-        description: 'Delete one workspace registration while retaining its directory and every session log. The durable order is updated before the table deletion; a failed table write restores the prior order and keeps the entity published. Unknown ids are an idempotent no-op for domain callers.',
+        description: 'Delete one workspace registration while retaining every directory, every session log, and its default environment. The durable order is updated before the table deletion; a failed table write restores the prior order and keeps the entity published. Unknown ids are an idempotent no-op for domain callers.',
         parameters: [{ name: 'id', description: 'Workspace registration to remove.' }],
         returns: '`true` when a record was deleted, `false` when it was unknown.',
       },
@@ -6264,9 +6286,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async resolveByPath(path: string): Promise<Workspace | undefined>',
-        description: 'Resolve by canonical directory path without creating or mutating a workspace. A missing path rejects during `realpath`; an existing unowned directory returns `undefined`.',
+        description: 'Find the workspace new Sessions in a directory belong to, without creating or mutating anything. A missing path rejects during `realpath`.',
         parameters: [{ name: 'path', description: 'Existing directory path in a fully qualified spelling.' }],
-        returns: 'the workspace owning the canonical path, when one exists.',
+        returns: 'the first workspace in registry order whose default environment has the canonical path as its main folder, or `undefined` when none has.',
+      },
+      {
+        signature: 'resolveBySession(sessionId: SessionId): Workspace | undefined',
+        description: 'Find the workspace that accounts a Session, without persistence reads.',
+        parameters: [{ name: 'sessionId', description: 'Session id.' }],
+        returns: 'the owning workspace, or `undefined` when no workspace accounts the id.',
       },
     ],
   },
@@ -8602,6 +8630,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'EnvironmentValue',
     declaration: 'export type EnvironmentValue = undefined | null | boolean | number | bigint | string | object;',
+  },
+  {
+    name: 'EnvProfile',
+    declaration: 'export interface EnvProfile {\n    readonly id: EnvProfileId;\n    readonly name: string;\n    readonly folders: readonly [\n        EnvProfileFolder,\n        ...EnvProfileFolder[]\n    ];\n    readonly createdAt: string;\n    readonly updatedAt: string;\n}',
+  },
+  {
+    name: 'EnvProfileFolder',
+    declaration: 'export interface EnvProfileFolder {\n    readonly path: string;\n}',
+  },
+  {
+    name: 'EnvProfileId',
+    declaration: 'export type EnvProfileId = Branded<\'EnvProfileId\'>;',
   },
   {
     name: 'EpochHeader',
@@ -13608,8 +13648,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type WorkflowStopReason = \'completed\' | \'cancelled\' | \'error\';',
   },
   {
+    name: 'WorkingDirectoryEnvironment',
+    declaration: 'export interface WorkingDirectoryEnvironment {\n    readonly id: string;\n    readonly cwd: string;\n}',
+  },
+  {
+    name: 'WorkingDirectoryEnvProfile',
+    declaration: 'export interface WorkingDirectoryEnvProfile {\n    readonly id: string;\n    readonly additionalRoots: readonly string[];\n}',
+  },
+  {
     name: 'Workspace',
-    declaration: 'export interface Workspace {\n    readonly id: WorkspaceId;\n    readonly path: string;\n    readonly title: string;\n    readonly createdAt: string;\n    readonly updatedAt: string;\n    readonly sessionIds: readonly SessionId[];\n    getSessionHeaders(): readonly SessionHeader[];\n    setTitle(title: string): Promise<void>;\n    attachSession(sessionId: SessionId): Promise<void>;\n    insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    detachSession(sessionId: SessionId): Promise<void>;\n    status(): Promise<\'ok\' | \'missing-dir\'>;\n}',
+    declaration: 'export interface Workspace {\n    readonly id: WorkspaceId;\n    readonly defaultEnvId: EnvProfileId;\n    readonly defaultEnv: EnvProfile;\n    readonly title: string;\n    readonly createdAt: string;\n    readonly updatedAt: string;\n    readonly sessionIds: readonly SessionId[];\n    getSessionHeaders(): readonly SessionHeader[];\n    setTitle(title: string): Promise<void>;\n    setDefaultEnv(envProfileId: EnvProfileId): Promise<void>;\n    attachSession(sessionId: SessionId): Promise<void>;\n    insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    detachSession(sessionId: SessionId): Promise<void>;\n}',
   },
   {
     name: 'WorkspaceArchiveAllSessionsRequest',

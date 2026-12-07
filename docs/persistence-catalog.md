@@ -85,7 +85,7 @@ The [format references](persistence-changes/historical-formats/README.md) cover 
 | `event:user/message` | event | `8cc318dca5ee446af47adc318b16300d559bf43b27563c484f1b9b8343799fa9` | [`{ type: "user/message" }`](#persistence-type-sha256-8cc318dca5ee446af47adc318b16300d559bf43b27563c484f1b9b8343799fa9) |
 | `event:web/deepseek-search-llm-request` | event | `0c556c9b9f2a96238a6b9bbb99e748206cbff2ed6203041c9571f04ae5802f52` | [`{ type: "web/deepseek-search-llm-request" }`](#persistence-type-sha256-0c556c9b9f2a96238a6b9bbb99e748206cbff2ed6203041c9571f04ae5802f52) |
 | `event:working-directory/change` | event | `124aa62078ca3311353b39cc3bf6c75da281338be6bbf672f8b361d828cddca3` | [`{ type: "working-directory/change" }`](#persistence-type-sha256-124aa62078ca3311353b39cc3bf6c75da281338be6bbf672f8b361d828cddca3) |
-| `event:workspace-root/change` | event | `0eaf45700718a7f5e36eca4a48a4921912005b28785bb41e57121bffccfe18b4` | [`{ type: "workspace-root/change" }`](#persistence-type-sha256-0eaf45700718a7f5e36eca4a48a4921912005b28785bb41e57121bffccfe18b4) |
+| `event:workspace-root/change` | event | `21bceb1a9bbe2b6a90468a8d669ff583c3b368da178a81d0125f41b99cd8d291` | [`{ type: "workspace-root/change" }`](#persistence-type-sha256-21bceb1a9bbe2b6a90468a8d669ff583c3b368da178a81d0125f41b99cd8d291) |
 | `event:workspace/changes` | event | `e308ccf867a5398e316e0af8cb6ce238a8d33a63b9b384c8250a686786285f72` | [`{ type: "workspace/changes" }`](#persistence-type-sha256-e308ccf867a5398e316e0af8cb6ce238a8d33a63b9b384c8250a686786285f72) |
 
 ## Event envelope
@@ -1346,7 +1346,7 @@ Source: [`packages/web/web-search-deepseek/src/provider.ts:90`](../packages/web/
 }
 ```
 
-Source: [`packages/session/working-directory/src/index.ts:62`](../packages/session/working-directory/src/index.ts)
+Source: [`packages/session/working-directory/src/index.ts:63`](../packages/session/working-directory/src/index.ts)
 
 ### `workspace/*`
 
@@ -1373,9 +1373,11 @@ Source: [`packages/deliverables/workspace-changes/src/types.ts:106`](../packages
 
 ```ts persistence-catalog
 /**
- * Host move of the Session's directory, or a selection of the tool environment its Agent's following
- * calls target; the immutable Session header retains the original project. An event without
- * `environment` selects the local environment, so a Host move returns tool calls to it.
+ * Where the Session works from this event on: a Host move of its directory, a selection of the tool
+ * environment its Agent's following calls target, or a change of the saved environment it follows. Every
+ * event states all three, so the last one alone answers each question; the immutable Session header
+ * retains the directory the Session started in. An event without `environment` selects the local
+ * environment, and one without `envProfile` follows no saved environment.
  */
 'workspace-root/change': {
   /** Absolute local directory the Session works in from this event on. */
@@ -1390,10 +1392,20 @@ Source: [`packages/deliverables/workspace-changes/src/types.ts:106`](../packages
     /** Absolute directory in the environment. */
     cwd: string
   }
+  /**
+   * Saved environment the Session follows, and the other directories copied from it. A reader that
+   * ignores it sees a Session with one directory, which never widens what the Session may write.
+   */
+  envProfile?: {
+    /** Identity of the saved environment. */
+    id: string
+    /** Absolute local directories of the environment besides the Session's own; the complete list. */
+    additionalRoots: string[]
+  }
 }
 ```
 
-Source: [`packages/session/working-directory/src/index.ts:71`](../packages/session/working-directory/src/index.ts)
+Source: [`packages/session/working-directory/src/index.ts:74`](../packages/session/working-directory/src/index.ts)
 
 ## Resolved persistence types
 
@@ -6135,6 +6147,19 @@ Sources: [`packages/plan/plan-mode/src/index.ts:59`](../packages/plan/plan-mode/
 |---|---|---|
 | `active` | required | `boolean` |
 
+<a id="persistence-type-sha256-6d3c1dec608011e1f8ebcba2d2b8032256327ab11f1cb81628139a89f831ea4b"></a>
+
+### `{ additionalRoots, id }`
+
+SHA-256: `6d3c1dec608011e1f8ebcba2d2b8032256327ab11f1cb81628139a89f831ea4b`
+
+Sources: [`packages/session/working-directory/src/index.ts:91`](../packages/session/working-directory/src/index.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `additionalRoots` | required | [`string[]`](#persistence-type-sha256-93c33d9687613293f8c95d46c4d922fe9ceae83b84c384beff5c3315abe005f2) |
+| `id` | required | `string` |
+
 <a id="persistence-type-sha256-6e52dd55a1d48954ed5464ec46fe34d9eb65f709baabc9561e7a279910b0c406"></a>
 
 ### `{ agentPreset }`
@@ -6510,23 +6535,24 @@ SHA-256: `792eb6cb1f6bed8331e25d90ebd3b84a5c2c3f0f346ac5f64c4fb1d077eb463b`
 
 SHA-256: `da60ed58a8fa23d7aa4920ab5c1f4e3d28109cb0797ef9e5c8b125721b847582`
 
-Sources: [`packages/session/working-directory/src/index.ts:62`](../packages/session/working-directory/src/index.ts)
+Sources: [`packages/session/working-directory/src/index.ts:63`](../packages/session/working-directory/src/index.ts)
 
 | Property | Presence | Type |
 |---|---|---|
 | `cwd` | required | `string` |
 
-<a id="persistence-type-sha256-251715a0e57e695f6ad73c5bdca670f156cfaae530376ad9aee1efbe29fdc270"></a>
+<a id="persistence-type-sha256-9ec4f6d6676298a6c71c54fdd1034bb976ba37e3dc2cf9c480524af265f4944a"></a>
 
-### `{ cwd, environment? }`
+### `{ cwd, envProfile?, environment? }`
 
-SHA-256: `251715a0e57e695f6ad73c5bdca670f156cfaae530376ad9aee1efbe29fdc270`
+SHA-256: `9ec4f6d6676298a6c71c54fdd1034bb976ba37e3dc2cf9c480524af265f4944a`
 
-Sources: [`packages/session/working-directory/src/index.ts:71`](../packages/session/working-directory/src/index.ts)
+Sources: [`packages/session/working-directory/src/index.ts:74`](../packages/session/working-directory/src/index.ts)
 
 | Property | Presence | Type |
 |---|---|---|
 | `cwd` | required | `string` |
+| `envProfile` | optional | [`{ additionalRoots, id }`](#persistence-type-sha256-6d3c1dec608011e1f8ebcba2d2b8032256327ab11f1cb81628139a89f831ea4b) |
 | `environment` | optional | [`{ cwd, id }`](#persistence-type-sha256-f4c87ddbba2ef55c4a7d7beded7c205ab0ee9c346785b4030b795f32bdcd2577) |
 
 <a id="persistence-type-sha256-f4c87ddbba2ef55c4a7d7beded7c205ab0ee9c346785b4030b795f32bdcd2577"></a>
@@ -6535,7 +6561,7 @@ Sources: [`packages/session/working-directory/src/index.ts:71`](../packages/sess
 
 SHA-256: `f4c87ddbba2ef55c4a7d7beded7c205ab0ee9c346785b4030b795f32bdcd2577`
 
-Sources: [`packages/session/working-directory/src/index.ts:78`](../packages/session/working-directory/src/index.ts)
+Sources: [`packages/session/working-directory/src/index.ts:81`](../packages/session/working-directory/src/index.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -8481,7 +8507,7 @@ Sources: [`packages/experimental/webhook/src/types.ts:75`](../packages/experimen
 
 SHA-256: `2235d957bf4b7c6cf959231d480f0ba1f3a6d72d82981493fb6c7c963021d3d5`
 
-Sources: [`packages/session/working-directory/src/index.ts:49`](../packages/session/working-directory/src/index.ts)
+Sources: [`packages/session/working-directory/src/index.ts:50`](../packages/session/working-directory/src/index.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -9968,17 +9994,17 @@ SHA-256: `124aa62078ca3311353b39cc3bf6c75da281338be6bbf672f8b361d828cddca3`
 | `time` | required | `number` |
 | `type` | required | `"working-directory/change"` |
 
-<a id="persistence-type-sha256-0eaf45700718a7f5e36eca4a48a4921912005b28785bb41e57121bffccfe18b4"></a>
+<a id="persistence-type-sha256-21bceb1a9bbe2b6a90468a8d669ff583c3b368da178a81d0125f41b99cd8d291"></a>
 
 <a id="persistence-type-eventworkspace-rootchange"></a>
 
 ### `{ type: "workspace-root/change" }`
 
-SHA-256: `0eaf45700718a7f5e36eca4a48a4921912005b28785bb41e57121bffccfe18b4`
+SHA-256: `21bceb1a9bbe2b6a90468a8d669ff583c3b368da178a81d0125f41b99cd8d291`
 
 | Property | Presence | Type |
 |---|---|---|
-| `data` | required | [`{ cwd, environment? }`](#persistence-type-sha256-251715a0e57e695f6ad73c5bdca670f156cfaae530376ad9aee1efbe29fdc270) |
+| `data` | required | [`{ cwd, envProfile?, environment? }`](#persistence-type-sha256-9ec4f6d6676298a6c71c54fdd1034bb976ba37e3dc2cf9c480524af265f4944a) |
 | `ignorable` | optional | `true` |
 | `seq` | required | `number` |
 | `time` | required | `number` |

@@ -30,6 +30,9 @@ async function setup(): Promise<{ ctx: Context; session: Session }> {
   return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('tool-environment-selection') }) }
 }
 
+/** The data of every `workspace-root/change` in a Session's log, in order. */
+const rootChanges = (session: Session) => session.snapshotEvents().flatMap(event => event.type === 'workspace-root/change' ? [event.data] : [])
+
 describe('environment selection', () => {
   it('starts local and follows selections, keeping the last directory of each environment and the local directory', async () => {
     const { ctx, session } = await setup()
@@ -41,15 +44,15 @@ describe('environment selection', () => {
     const before = checkpointRowsOf(ctx, session).toolEnvironment!.val
     session.append('workspace-root/change', { cwd: '/local' })
     expect(checkpointRowsOf(ctx, session).toolEnvironment!.val).toEqual(before)
-    selection.select(session, '/local', { environment: 'build', cwd: '/srv/a' })
-    selection.select(session, '/local', { environment: 'test', cwd: '/srv/t' })
+    selection.select(session, { environment: 'build', cwd: '/srv/a' })
+    selection.select(session, { environment: 'test', cwd: '/srv/t' })
     expect(selection.selected(session)).toEqual({ id: 'test', cwd: '/srv/t' })
-    selection.select(session, '/local', undefined)
+    selection.select(session, undefined)
     expect(selection.current(session)).toBeUndefined()
     expect(selection.cwd(session, 'build')).toBe('/srv/a')
     expect(selection.cwd(session, 'test')).toBe('/srv/t')
     expect(selection.cwd(session, 'toString')).toBeUndefined()
-    selection.select(session, '/local', { environment: 'build', cwd: '/srv/b' })
+    selection.select(session, { environment: 'build', cwd: '/srv/b' })
     expect(selection.current(session)).toBe('build')
     expect(selection.cwd(session, 'build')).toBe('/srv/b')
     // A move of the local directory, which carries no environment, selects the local environment.
@@ -106,14 +109,14 @@ describe('environment selection', () => {
   it('agrees with the working-directory selection for the selected host across a mixed sequence', async () => {
     const { ctx, session } = await setup()
     const selection = await EnvironmentSelection.register(ctx)
-    selection.select(session, '/local', { environment: 'a', cwd: '/a/1' })
+    selection.select(session, { environment: 'a', cwd: '/a/1' })
     expect(selection.cwd(session, 'a')).toBe(ctx.workingDirectory.environment(session)?.cwd)
-    selection.select(session, '/local', { environment: 'b', cwd: '/b/1' })
+    selection.select(session, { environment: 'b', cwd: '/b/1' })
     // The map also answers for a host that is no longer selected, and the selected host answers for both.
     expect(selection.cwd(session, 'a')).toBe('/a/1')
     expect(selection.cwd(session, 'b')).toBe('/b/1')
     expect(selection.cwd(session, 'b')).toBe(ctx.workingDirectory.environment(session)?.cwd)
-    selection.select(session, '/local', { environment: 'a', cwd: '/a/2' })
+    selection.select(session, { environment: 'a', cwd: '/a/2' })
     expect(selection.cwd(session, 'a')).toBe('/a/2')
     expect(selection.cwd(session, 'a')).toBe(ctx.workingDirectory.environment(session)?.cwd)
     expect(selection.cwd(session, 'b')).toBe('/b/1')
@@ -124,13 +127,52 @@ describe('environment selection', () => {
     await ctx.fiber.dispose()
   })
 
+  it('keeps the saved environment the Session follows when it selects a host and when it returns to the local one', async () => {
+    const { ctx, session } = await setup()
+    const selection = await EnvironmentSelection.register(ctx)
+    const envProfile = { id: 'env-a', additionalRoots: ['/x', '/y'] }
+    ctx.workingDirectory.setEnvProfile(session, envProfile)
+    selection.select(session, { environment: 'build', cwd: '/srv/a' })
+    expect(selection.selected(session)).toEqual({ id: 'build', cwd: '/srv/a' })
+    expect(ctx.workingDirectory.envProfile(session)).toEqual(envProfile)
+    selection.select(session, undefined)
+    expect(selection.selected(session)).toBeUndefined()
+    expect(ctx.workingDirectory.envProfile(session)).toEqual(envProfile)
+    expect(rootChanges(session)).toEqual([
+      { cwd: '/local', envProfile },
+      { cwd: '/local', environment: { id: 'build', cwd: '/srv/a' }, envProfile },
+      { cwd: '/local', envProfile },
+    ])
+    await ctx.fiber.dispose()
+  })
+
+  it('records one event when the same host and directory, or the local host, is selected twice', async () => {
+    const { ctx, session } = await setup()
+    const selection = await EnvironmentSelection.register(ctx)
+    selection.select(session, undefined)
+    expect(rootChanges(session)).toEqual([])
+    selection.select(session, { environment: 'build', cwd: '/srv/a' })
+    selection.select(session, { environment: 'build', cwd: '/srv/a' })
+    expect(rootChanges(session)).toEqual([{ cwd: '/local', environment: { id: 'build', cwd: '/srv/a' } }])
+    // Another directory of the same host is another selection.
+    selection.select(session, { environment: 'build', cwd: '/srv/b' })
+    selection.select(session, undefined)
+    selection.select(session, undefined)
+    expect(rootChanges(session)).toEqual([
+      { cwd: '/local', environment: { id: 'build', cwd: '/srv/a' } },
+      { cwd: '/local', environment: { id: 'build', cwd: '/srv/b' } },
+      { cwd: '/local' },
+    ])
+    await ctx.fiber.dispose()
+  })
+
   it('refuses to record a selection for a Session that used the worktree plugin', async () => {
     const { ctx, session } = await setup()
     const selection = await EnvironmentSelection.register(ctx)
     appendPluginRecord(session, 'plugin:worktree/entered', { path: '/checkouts/a', repositoryRoot: '/local' })
-    expect(() => { selection.select(session, '/local', { environment: 'a', cwd: '/a' }) })
+    expect(() => { selection.select(session, { environment: 'a', cwd: '/a' }) })
       .toThrow('This Session has used the worktree plugin and cannot switch hosts')
-    expect(() => { selection.select(session, '/local', undefined) }).toThrow('cannot switch hosts')
+    expect(() => { selection.select(session, undefined) }).toThrow('cannot switch hosts')
     expect(selection.selected(session)).toBeUndefined()
     expect(session.snapshotEvents().filter(event => event.type === 'workspace-root/change')).toEqual([])
     await ctx.fiber.dispose()

@@ -8,6 +8,7 @@ import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type {} from '@deepseek-ai/dsh-session-title'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 import WorkspaceRegistry, { WorkspaceId, workspaceDomainSpec } from '@deepseek-ai/dsh-workspace'
+import type { EnvProfileId } from '@deepseek-ai/dsh-workspace'
 
 /** Loader fixture identity. */
 export const name = 'session-list-seed'
@@ -37,19 +38,35 @@ export async function apply(ctx: Context): Promise<void> {
 
   const workspaceId = WorkspaceId('list-workspace')
   const emptyId = WorkspaceId('list-empty')
+  const envId = 'list-workspace-env' as EnvProfileId
+  const emptyEnvId = 'list-empty-env' as EnvProfileId
   const domain = await ctx.storageDomain.open(workspaceDomainSpec)
   try {
+    // Each Workspace starts its Sessions in the only folder of its own environment.
+    const environments = domain.table('env_profiles')
+    await environments.put(envId, {
+      name: 'List fixture',
+      folders: [{ path: cwd }],
+      createdAt: '2000-01-01T00:00:00.000Z',
+      updatedAt: '2000-01-01T00:00:00.000Z',
+    })
+    await environments.put(emptyEnvId, {
+      name: 'Empty workspace',
+      folders: [{ path: emptyPath }],
+      createdAt: '2000-01-03T00:00:00.000Z',
+      updatedAt: '2000-01-03T00:00:00.000Z',
+    })
     const table = domain.table('workspaces')
     await table.put(workspaceId, {
-      path: cwd,
       title: 'List fixture',
+      defaultEnvId: envId,
       sessionIds: [alpha.id, SessionId('list-beta'), SessionId('list-archived')],
       createdAt: '2000-01-01T00:00:00.000Z',
       updatedAt: '2000-01-02T00:00:00.000Z',
     })
     await table.put(emptyId, {
-      path: emptyPath,
       title: 'Empty workspace',
+      defaultEnvId: emptyEnvId,
       sessionIds: [],
       createdAt: '2000-01-03T00:00:00.000Z',
       updatedAt: '2000-01-04T00:00:00.000Z',

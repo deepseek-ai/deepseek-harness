@@ -1,0 +1,129 @@
+---
+description: "Keep a Session's other directories in step with the saved environment it follows, grant workspace-write under them, and list them in the model context, for maintainers composing Sessions that work in several directories."
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-session-env-profile
+
+English | [中文](README.zh.md)
+
+## Summary
+
+Apply the saved environment a Session follows. A Session's log records, in the `envProfile` of `workspace-root/change`, the environment it follows and the other directories copied from it. This plugin copies the environment's current folders into that record when a turn starts, lets `workspace-write` modify files under the recorded directories that can be used, and lists the same directories in the model context. The `dsh-base` bundle mounts it.
+
+## Table of Contents
+
+- [Use this package](#use-this-package)
+- [Understand the implementation](#understand-the-implementation)
+- [Further Exploration](#further-exploration)
+- [Model Experience](#model-experience)
+- [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
+- [Dev Note](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## Use this package
+
+A profile built on `dsh-base` already has this plugin. Another composition mounts it beside `fs`, `sandboxPolicy`, and `workingDirectory` providers; it has no configuration.
+
+```yaml
+- name: '@deepseek-ai/dsh-session-env-profile'
+```
+
+The [workspace registry](../../workspace/workspace/README.md) is optional. Where it is mounted, the plugin follows its saved environments; elsewhere, such as a headless run that resumes a stored Session, the plugin applies the directories the log already records and copies nothing.
+
+### Which directories a Session may use
+
+The Session's log keeps the environment's other directories as the environment listed them. Before the plugin registers them, it leaves out:
+
+- a directory that is not an existing directory under its own physical path. The sandbox refuses a write root that is missing, is no directory, or is reached through a symlink, and would then refuse every confined operation of the Session;
+- the Session's main folder, which is the directory its header records, and any directory inside it. The workspace root already covers those files, and a Session that moved into a worktree of the main folder works on the copy there;
+- a directory that another remaining directory contains.
+
+A recorded directory that contains the main folder stays, so the whole outer directory is writable, including the main checkout while the Session works in a worktree of it.
+
+Each remaining directory is registered through `ctx.sandboxPolicy.registerWritableRoot` and `ctx.workingDirectory.registerOtherDirectory`, in recorded order. The registrations follow those methods' rules: they apply to that Session only, to operations that resolve their policy afterwards, and they are not stored with the Session. `read-only` grants no write, and the directories are still listed. A directory that cannot be inspected counts as missing; the plugin logs one warning per Session and directory.
+
+### When the directories are read
+
+The plugin reads the recorded directories at three points:
+
+- when an Agent is created, which includes resume, fork, clear, and compaction, before the Agent accepts input;
+- before every model request, in the `agent/pre-step` waterfall. A directory that disappeared stops being granted and listed there, and one that returned is granted and listed again. Neither writes an event;
+- after a `workspace-root/change` whose record differs. A directory that left the record loses its grant in the step that commits the event, and the read that follows registers the directories that joined.
+
+An Agent that existed before the plugin was mounted is read at its next model request. Disposing the Agent or unloading the plugin removes the registrations; a read still in flight then registers nothing, and the unload waits for it.
+
+### When the environment is copied
+
+At the first step of each turn, before the directories are read, the plugin compares the Session's record with the registry:
+
+- A Session that follows an environment takes the environment's folders other than its own main folder, in the environment's order, when that set differs from the recorded one. A new order alone, and a new main folder of the environment, change nothing. A deleted environment leaves the record as it is.
+- A Session whose log names no environment adopts the default environment of the workspace that accounts it, when the Session started in that environment's main folder. A Session that started elsewhere, or that no workspace accounts, follows none.
+
+The copy is one `workspace-root/change` written through `ctx.workingDirectory.setEnvProfile`. A turn that is already running keeps its directories, a Session that receives no further message never changes, and the Session's own main folder and current directory never move.
+
+-----
+
+<a id="understand-the-implementation"></a>
+## Understand the implementation
+
+<details>
+<summary>Implementation internals — click to expand</summary>
+
+The plugin listens to `agent/created`, `agent/pre-step`, `agent/disposed`, and a prepended `session/event`. In `agent/pre-step` it copies the environment at step 1, then reads the directories, then calls `next()`, so the loop's context refresh for that request already renders what the step recorded and registered. Reads of one Session run one after another; a read whose record changed while it inspected directories registers nothing, because the event that changed the record queued its own read. The plugin keeps, per Session, the registered directories and the Agent they belong to. Its context owns every registration, so unloading the plugin removes them all.
+
+| Source | Responsibility |
+|---|---|
+| [`src/index.ts`](src/index.ts) | Listeners, the registrations of each Session, and the turn-start copy |
+| [`src/directories.ts`](src/directories.ts) | The three filters over the recorded directories |
+| [`src/follow.ts`](src/follow.ts) | The record a Session should hold, decided from the registry's environments |
+
+No runtime invariant companion is published: the sandbox policy owns the grants, the working-directory service owns the record and the listing, and the workspace registry owns the environments; this package stores none of them.
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## Further Exploration
+
+- [Working directory](../working-directory/README.md) — the `envProfile` record, its single writer, and the context sentence.
+- [Sandbox policy](../../sandbox/sandbox-policy/README.md) — registration rules and the model-visible policy text.
+- [Workspace registry](../../workspace/workspace/README.md) — saved environments and default environments.
+- [Model decision](../../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.md) — why a Session records its directories and why grants are registered again on every creation.
+
+-----
+
+<a id="model-experience"></a>
+## Model Experience
+
+Indirectly, through the working-directory `working-directory:current` context, which appends `Other directories of this session: [...]` for the directories this plugin registered, and the sandbox policy's `sandbox:policy` context, which lists them under `Additional writable directories` while the Session's mode is `workspace-write`.
+
+#### KV Cache effect
+
+This package contributes no prompt text of its own. Both contexts change when a registration is added or removed, which appends one runtime-context message to the conversation; earlier messages and the stable system prompt are unaffected, and a Session without other directories receives no additional message.
+
+## Known Limitations and Deferred Work
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- **Between reads** — a directory that is removed during a step stays registered until the next model request, and the Session's confined operations in that step fail with `SANDBOX_INVALID_ROOT` until then.
+- **Persistent processes** — a persistent shell, terminal, or PTC runtime keeps the permissions it started with, so it can write a directory that left the record until it exits.
+- **Windows** — process confinement ignores additional writable directories there; file tools honor them, sandboxed shell commands cannot write them.
+- **Linked worktrees among the other directories** — the [Git directory grant](../../experimental/sandbox-policy-git/README.md) reads only the Session's current directory, so `git add` and `git commit` in another directory that is itself a linked worktree are denied under `workspace-write`.
+- **Instructions and skills** — `AGENTS.md` files and skills of the other directories are not read; file views, `@` references, change summaries, and language servers cover the current directory only.
+- **Remote tool environments** — the recorded directories are local paths and apply to calls that run on this machine.
+- **Out-of-process children** — a child Agent that runs in another DSH process through the SDK receives only its working directory, not the parent's environment record.
+- **Sessions without an Agent** — only Sessions of live Agents receive registrations.
+
+<a id="dev-note"></a>
+### Dev Note
+
+<details>
+<summary>Working context for maintainers — click to expand</summary>
+
+None.
+
+</details>

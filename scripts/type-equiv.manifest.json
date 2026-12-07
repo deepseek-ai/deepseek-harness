@@ -1980,6 +1980,36 @@
     },
     {
       "doc": "docs/subsystems/workspace.md",
+      "symbol": "EnvProfileId",
+      "source": "packages/workspace/workspace/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/workspace.md",
+      "symbol": "EnvProfileFolder",
+      "source": "packages/workspace/workspace/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/workspace.md",
+      "symbol": "EnvProfile",
+      "source": "packages/workspace/workspace/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/workspace.md",
+      "symbol": "EnvProfileCreateInput",
+      "source": "packages/workspace/workspace/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/workspace.md",
+      "symbol": "EnvProfileChange",
+      "source": "packages/workspace/workspace/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/workspace.md",
+      "symbol": "EnvProfileStore",
+      "source": "packages/workspace/workspace/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/workspace.md",
       "symbol": "Workspace",
       "source": "packages/workspace/workspace/src/types.ts"
     },
@@ -3213,6 +3243,16 @@
       "doc": "docs/subsystems/forge.md",
       "symbol": "ForgeAnnotationSource",
       "source": "packages/experimental/client-ui-forge/src/client/changes-service.ts"
+    },
+    {
+      "doc": "docs/subsystems/working-directory.md",
+      "symbol": "WorkingDirectoryEnvironment",
+      "source": "packages/session/working-directory/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/working-directory.md",
+      "symbol": "WorkingDirectoryEnvProfile",
+      "source": "packages/session/working-directory/src/types.ts"
     }
   ]
 }

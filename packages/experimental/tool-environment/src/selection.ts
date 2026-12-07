@@ -47,7 +47,7 @@ const INITIAL: SelectionState = { cwds: {}, worktreeUsed: false }
 export class EnvironmentSelection {
   private constructor(
     private readonly handle: ProjectionHandle<SelectionState>,
-    private readonly workingDirectory: Pick<WorkingDirectoryService, 'environment'>,
+    private readonly workingDirectory: Pick<WorkingDirectoryService, 'environment' | 'setEnvironment'>,
   ) {}
 
   /**
@@ -119,7 +119,7 @@ export class EnvironmentSelection {
 
   /**
    * Refuse a selection when the Session has used the worktree plugin, whose checkouts are local directories. Every
-   * writer of the event refuses through this check; a caller that would contact a host reads it first.
+   * selection this plugin records passes this check; a caller that would contact a host reads it first.
    * @param session - Session whose selection would change.
    * @throws WorktreeSessionError when the Session's log records worktree use.
    */
@@ -128,19 +128,15 @@ export class EnvironmentSelection {
   }
 
   /**
-   * Record a selection in a `workspace-root/change` that keeps the Session's local directory; calls prepared
-   * afterwards use it. The working-directory service has no operation for it: its moves change the local
-   * directory and select the local environment. Read `localCwd` from the service in the same synchronous
-   * step as this call, so a directory move it commits meanwhile is never undone.
+   * Record a selection through the working-directory service, whose `workspace-root/change` keeps the
+   * Session's local directory and the saved environment it follows; calls prepared afterwards use it. A
+   * selection equal to the recorded one records nothing.
    * @param session - Session whose selection changes.
-   * @param localCwd - the Session's current local directory, which the event keeps.
    * @param target - environment handle and absolute directory in it, or undefined for the local environment.
    * @throws WorktreeSessionError when the Session's log records worktree use.
    */
-  select(session: Session, localCwd: string, target: { readonly environment: string; readonly cwd: string } | undefined): void {
+  select(session: Session, target: { readonly environment: string; readonly cwd: string } | undefined): void {
     this.assertSelectable(session)
-    session.append('workspace-root/change', target === undefined
-      ? { cwd: localCwd }
-      : { cwd: localCwd, environment: { id: target.environment, cwd: target.cwd } })
+    this.workingDirectory.setEnvironment(session, target === undefined ? undefined : { id: target.environment, cwd: target.cwd })
   }
 }

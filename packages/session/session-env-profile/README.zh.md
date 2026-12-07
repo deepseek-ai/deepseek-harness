@@ -1,0 +1,129 @@
+---
+description: "让 Session 的其余目录与它跟随的已保存环境保持一致，在这些目录下授予 workspace-write，并在模型上下文中列出它们，面向组合多目录 Session 的维护者。"
+kind: "package-reference"
+---
+
+# @deepseek-ai/dsh-session-env-profile
+
+[English](README.md) | 中文
+
+## 概述
+
+应用 Session 跟随的已保存环境。Session 的日志在 `workspace-root/change` 的 `envProfile` 里记录它跟随的环境，以及从该环境抄来的其余目录。本插件在每轮开始时把环境当前的文件夹抄进这条记录，让 `workspace-write` 可以修改记录中可用目录下的文件，并在模型上下文中列出同样的目录。`dsh-base` bundle 会挂载它。
+
+## 目录
+
+- [使用本包](#use-this-package)
+- [理解实现](#understand-the-implementation)
+- [进一步探索](#further-exploration)
+- [模型体验](#model-experience)
+- [已知限制与延期工作](#known-limitations-and-deferred-work)
+- [开发备注](#dev-note)
+
+-----
+
+<a id="use-this-package"></a>
+## 使用本包
+
+基于 `dsh-base` 的 profile 已经带有本插件。其他组合把它与 `fs`、`sandboxPolicy`、`workingDirectory` 的提供方一起挂载；它没有配置。
+
+```yaml
+- name: '@deepseek-ai/dsh-session-env-profile'
+```
+
+[工作区注册表](../../workspace/workspace/README.zh.md)是可选的。挂载了它的组合里，本插件跟随它保存的环境；其他组合里，例如恢复已存 Session 的 headless 运行，本插件只应用日志里已经记录的目录，不抄任何内容。
+
+### Session 可以使用哪些目录
+
+Session 的日志按环境列出的原样保存其余目录。本插件在注册之前去掉：
+
+- 在自身物理路径下不是现存目录的目录。沙箱拒绝不存在、不是目录或经由符号链接到达的可写根，那样会拒绝该 Session 的每一次受限操作；
+- Session 的主文件夹（即会话头记录的目录）以及它里面的任何目录。工作区根已经覆盖这些文件，而进入主文件夹工作树的 Session 用的是工作树里的那一份；
+- 被另一个保留下来的目录包含的目录。
+
+记录中包含主文件夹的目录会保留，因此整个外层目录可写，Session 在主文件夹的工作树里工作时主检出也可写。
+
+保留下来的每个目录按记录顺序通过 `ctx.sandboxPolicy.registerWritableRoot` 和 `ctx.workingDirectory.registerOtherDirectory` 注册。注册遵循这两个方法的规则：只对该 Session 生效，只影响之后解析策略的操作，不随 Session 存储。`read-only` 下不授予写权限，目录仍会列出。无法检查的目录按不存在处理；本插件对每个 Session 和目录记录一条警告。
+
+### 何时读取目录
+
+本插件在三个时刻读取记录的目录：
+
+- 创建 Agent 时（包括恢复、fork、清空和压缩），在 Agent 接受输入之前；
+- 每次模型请求之前，在 `agent/pre-step` waterfall 中。消失的目录在这里停止授权和列出，回来的目录重新授权和列出。两者都不写事件；
+- 记录发生变化的 `workspace-root/change` 之后。离开记录的目录在提交该事件的那一步失去授权，随后的读取注册新加入的目录。
+
+在本插件挂载之前就存在的 Agent，在它的下一次模型请求时读取。销毁 Agent 或卸载本插件会移除注册；此时仍在进行的读取不再注册任何目录，卸载会等待它结束。
+
+### 何时抄环境
+
+每一轮的第一步，在读取目录之前，本插件把 Session 的记录与注册表对比：
+
+- 跟随某个环境的 Session，在该环境除它自己主文件夹以外的文件夹集合与记录不同时，按环境的顺序取用这些文件夹。只是顺序变化，或者环境换了主文件夹，都不产生变化。环境被删除时记录保持原样。
+- 日志里没有记环境的 Session，如果起始目录等于所在工作区默认环境的主文件夹，就采用这个默认环境。起始目录在别处的 Session，或者不属于任何工作区的 Session，不跟随环境。
+
+这次抄写是通过 `ctx.workingDirectory.setEnvProfile` 写的一条 `workspace-root/change`。已经在运行的那一轮保持原有目录，之后不再收到消息的 Session 永远不变，Session 自己的主文件夹和当前目录从不移动。
+
+-----
+
+<a id="understand-the-implementation"></a>
+## 理解实现
+
+<details>
+<summary>实现细节——点击展开</summary>
+
+本插件监听 `agent/created`、`agent/pre-step`、`agent/disposed`，以及一个前置的 `session/event`。在 `agent/pre-step` 中，它先在第 1 步抄环境，再读取目录，然后调用 `next()`，所以循环为这次请求刷新上下文时，渲染的已经是这一步记录和注册的内容。同一个 Session 的读取逐个进行；读取检查目录期间记录发生了变化时，这次读取不注册任何目录，因为改变记录的事件已经排入了自己的读取。本插件为每个 Session 保存已注册的目录及其所属的 Agent。所有注册都归本插件的上下文所有，卸载本插件会全部移除。
+
+| 源文件 | 职责 |
+|---|---|
+| [`src/index.ts`](src/index.ts) | 监听器、每个 Session 的注册，以及每轮开始时的抄写 |
+| [`src/directories.ts`](src/directories.ts) | 对记录目录的三条过滤 |
+| [`src/follow.ts`](src/follow.ts) | 根据注册表里的环境决定 Session 应持有的记录 |
+
+本包不发布运行时不变量伴随模块：授权归沙箱策略所有，记录和列表归工作目录服务所有，环境归工作区注册表所有；本包不存储其中任何一项。
+
+</details>
+
+-----
+
+<a id="further-exploration"></a>
+## 进一步探索
+
+- [工作目录](../working-directory/README.zh.md)——`envProfile` 记录、它唯一的写入方，以及上下文里的那一句。
+- [沙箱策略](../../sandbox/sandbox-policy/README.zh.md)——注册规则和模型可见的策略文本。
+- [工作区注册表](../../workspace/workspace/README.zh.md)——已保存环境和默认环境。
+- [模型决策](../../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.zh.md)——为什么由 Session 记录自己的目录，以及为什么每次创建都重新注册授权。
+
+-----
+
+<a id="model-experience"></a>
+## 模型体验
+
+间接地，通过工作目录的 `working-directory:current` 上下文和沙箱策略的 `sandbox:policy` 上下文：前者为本插件注册的目录追加 `Other directories of this session: [...]`，后者在 Session 的模式为 `workspace-write` 时把它们列在 `Additional writable directories` 中。
+
+#### KV Cache 影响
+
+本包自己不贡献提示词文本。注册被添加或移除时这两个上下文都会变化，对话末尾因此追加一条运行时上下文消息；之前的消息和稳定的系统提示词不受影响，没有其余目录的 Session 不会多出消息。
+
+## 已知限制与延期工作
+
+<a id="known-limitations-and-deferred-work"></a>
+
+- **两次读取之间**——在某一步中途被删除的目录，在下一次模型请求之前仍保持注册，在此之前该 Session 这一步里的受限操作以 `SANDBOX_INVALID_ROOT` 失败。
+- **常驻进程**——常驻 shell、终端或 PTC 运行时保留启动时的权限，所以在退出之前仍能写已经离开记录的目录。
+- **Windows**——那里的进程限制忽略额外可写目录；文件工具遵守它们，受沙箱限制的 shell 命令写不到。
+- **其余目录本身是链接工作树**——[Git 目录授权](../../experimental/sandbox-policy-git/README.zh.md)只读取 Session 的当前目录，所以在本身是链接工作树的其余目录里，`git add` 和 `git commit` 在 `workspace-write` 下会被拒绝。
+- **指令文件和技能**——不读取其余目录里的 `AGENTS.md` 和技能；文件视图、`@` 引用、改动摘要和语言服务只覆盖当前目录。
+- **远端工具环境**——记录的目录是本机路径，只对在本机执行的调用生效。
+- **进程外的子 Agent**——通过 SDK 在另一个 DSH 进程中运行的子 Agent 只得到工作目录，得不到父 Session 的环境记录。
+- **没有 Agent 的 Session**——只有活跃 Agent 的 Session 会获得注册。
+
+<a id="dev-note"></a>
+### 开发备注
+
+<details>
+<summary>维护者工作上下文——点击展开</summary>
+
+无。
+
+</details>

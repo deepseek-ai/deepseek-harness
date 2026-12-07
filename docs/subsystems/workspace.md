@@ -2,7 +2,7 @@
 
 English | [中文](workspace.zh.md)
 
-A workspace is the persistent record of a directory the user works in: a stable id over a canonical path, a display title, and the ordered account of sessions that belong to it. The subsystem is one package ([dsh-workspace](../../packages/workspace/workspace), `ctx.workspaceRegistry`) — an optional host-side capability, not part of the agent-loop spine, and adds no model-visible surface of its own (no tools, no prompt text, no session events); the optional [listing tools](../../packages/session-query/tool-session-list) expose Workspace IDs, titles, and paths to models that are granted them. It stores its records through the [storage domain form](storage.md) and validates session membership against [`SessionHeader.cwd`](persistence.md#sessionheader--metadata-beside-the-log), so `storageDomain` and `sessionPersistence` are mandatory startup dependencies: an unavailable persistence peer leaves the plugin pending rather than being mistaken for an empty history. Design record: [domain KV storage Agent Note](../../.agents/notes/proposed/architecture/2026-07-24-domain-kv-storage-and-workspace.md); bootstrap and GUI ordering: [Workspace UI product-flow Agent Note](../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md).
+A workspace is a persistent group of sessions: a stable id, a display title, the ordered account of sessions that belong to it, and the saved environment its new sessions start in. A saved environment is a name and an ordered list of folders on this machine; a workspace names one and holds no directory of its own. The subsystem is one package ([dsh-workspace](../../packages/workspace/workspace), `ctx.workspaceRegistry`) — an optional host-side capability, not part of the agent-loop spine, and adds no model-visible surface of its own (no tools, no prompt text, no session events); the optional [listing tools](../../packages/session-query/tool-session-list) expose Workspace IDs, titles, and main folders to models that are granted them. It stores its records through the [storage domain form](storage.md) and lists only accounted sessions that exist, so `storageDomain` and `sessionPersistence` are mandatory startup dependencies: an unavailable persistence peer leaves the plugin pending rather than being mistaken for an empty history. Design records: [domain KV storage Agent Note](../../.agents/notes/proposed/architecture/2026-07-24-domain-kv-storage-and-workspace.md); environments and membership by id: [Session environment decision](../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.md); bootstrap and GUI ordering: [Workspace UI product-flow Agent Note](../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md).
 
 Source: [`packages/workspace/workspace/src/types.ts`](../../packages/workspace/workspace/src/types.ts)
 
@@ -10,13 +10,143 @@ Source: [`packages/workspace/workspace/src/types.ts`](../../packages/workspace/w
 
 ```ts type-equiv
 /**
- * Identifies one workspace record. A generated uuid, never the path: path
- * normalization rewrites paths, and a reference anchor must stay stable.
+ * Identifies one workspace record. A generated uuid, never a directory: the
+ * record names no directory of its own, and a reference anchor must stay stable.
  */
 type WorkspaceId = Branded<'WorkspaceId'>
 ```
 
-`WorkspaceId` is a [branded id](core.md#branded-ids). Path identity is separate: `realpathNormalize` (`fs.realpath`; trailing slashes, `..`, and symlinks resolved) is the one uniqueness canon — workspace paths are stored canonicalized, uniqueness is string equality of canonical paths (a symlink to an owned directory collides), and attach-time session cwd checks go through the same canon.
+`WorkspaceId` is a [branded id](core.md#branded-ids). A workspace has no path identity: several workspaces may start their sessions in the same directory. `realpathNormalize` (`fs.realpath`; trailing slashes, `..`, and symlinks resolved) is the one canon for every folder an environment stores and for every path lookup.
+
+## Saved environments
+
+A saved environment is the record of where sessions work: a name and an ordered list of folders, the first being the main folder. Environments are global to the registry, and a session that follows one copies its folders into its own log.
+
+```ts type-equiv
+/** Identifies one saved environment. A generated uuid; a Session log stores it as a plain string. */
+type EnvProfileId = Branded<'EnvProfileId'>
+```
+
+```ts type-equiv
+/** One folder of a saved environment. An object, so that a later release can add per-folder settings. */
+interface EnvProfileFolder {
+  /** Physical absolute directory: the `fs.realpath` of the path given when the folder was added. */
+  readonly path: string
+}
+```
+
+```ts type-equiv
+/**
+ * One saved environment: a name and an ordered list of folders on this
+ * machine. Any project may use it as its default environment, and a Session
+ * that follows it copies its folders. The value is an immutable snapshot; the
+ * registry's `envProfiles` writes return the next one.
+ */
+interface EnvProfile {
+  /** Stable record id (generated uuid). */
+  readonly id: EnvProfileId
+
+  /** Display name; duplicates are allowed. */
+  readonly name: string
+
+  /**
+   * The folders, at least one. The first is the main folder, where a new
+   * Session starts; a later change of the order moves no existing Session.
+   * Folders may contain each other.
+   */
+  readonly folders: readonly [EnvProfileFolder, ...EnvProfileFolder[]]
+
+  /** ISO-8601 creation instant, stamped at create and never rewritten. */
+  readonly createdAt: string
+
+  /** ISO-8601 instant of the last durable change (create counts as one). */
+  readonly updatedAt: string
+}
+```
+
+`ctx.workspaceRegistry.envProfiles` is the store. Its writes run in the registry's operation queue, so a deletion cannot interleave with a workspace taking the environment as its default.
+
+```ts type-equiv
+/** Name and folders of a new environment. */
+interface EnvProfileCreateInput {
+  /** Display name; duplicates are allowed. */
+  readonly name: string
+  /** Existing directories in fully qualified spellings, at least one; the first becomes the main folder. */
+  readonly folders: readonly string[]
+}
+```
+
+```ts type-equiv
+/** Fields of an environment to replace; an omitted field keeps its stored value. */
+interface EnvProfileChange {
+  /** New display name. */
+  readonly name?: string
+  /**
+   * The complete new folder list, at least one, the main folder first. A
+   * folder the record already stores keeps its stored path without a
+   * filesystem check, so a list that still names a deleted directory stays
+   * valid; any other entry must be an existing directory.
+   */
+  readonly folders?: readonly string[]
+}
+```
+
+```ts type-equiv
+/**
+ * The saved environments of the registry (`ctx.workspaceRegistry.envProfiles`).
+ * Reads are synchronous; every write resolves after durability and is ordered
+ * with the registry's workspace writes.
+ */
+interface EnvProfileStore {
+  /**
+   * Look up an environment by id.
+   * @param id - Environment id.
+   * @returns the current snapshot, or `undefined` when no record has the id.
+   */
+  get(id: EnvProfileId): EnvProfile | undefined
+
+  /**
+   * List every environment, oldest first; environments created in the same instant order by id.
+   * @returns a fresh array of snapshots.
+   */
+  list(): EnvProfile[]
+
+  /**
+   * Save a new environment. Every folder is resolved through `fs.realpath`
+   * and stored as that physical path; the sandbox refuses a write root that
+   * passes through a symlink.
+   * @param input - Name and folders.
+   * @returns the stored environment.
+   * @throws `EnvProfileFoldersInvalidError` when no folder is given, two entries resolve to one directory, or an
+   *   entry is not an existing directory. Nothing is written.
+   */
+  create(input: EnvProfileCreateInput): Promise<EnvProfile>
+
+  /**
+   * Replace the name, the folder list, or both. The write changes no
+   * Session: one that follows the environment copies the new folders when
+   * its next turn starts.
+   * @param id - Environment to change.
+   * @param change - The fields to replace.
+   * @returns the stored environment after the change.
+   * @throws `EnvProfileUnknownError` when no record has the id.
+   * @throws `EnvProfileFoldersInvalidError` when the new list is empty, repeats a directory, or names a new
+   *   entry that is not an existing directory. Nothing is written.
+   */
+  update(id: EnvProfileId, change: EnvProfileChange): Promise<EnvProfile>
+
+  /**
+   * Delete one environment. A Session that followed it keeps the folders its
+   * log records and stops copying changes; no directory is touched.
+   * @param id - Environment to delete.
+   * @returns `true` when a record was deleted, `false` when the id was unknown.
+   * @throws `EnvProfileInUseError` when a workspace uses it as its default environment. Nothing is written.
+   */
+  delete(id: EnvProfileId): Promise<boolean>
+}
+```
+
+Folders are stored as physical paths because the sandbox refuses a write root reached through a symlink. A changed environment writes no session: the [session environment plugin](../../packages/session/session-env-profile/README.md) copies the new folders into each following session when its next turn starts, and leaves out a folder that no longer exists when it grants the session its directories.
 
 ## The workspace entity
 
@@ -24,24 +154,26 @@ Consumers see only the `Workspace` interface; the implementation stays package-p
 
 ```ts type-equiv
 /**
- * One workspace: a stable id over an existing directory, a display title, and
- * an ordered candidate account of sessions. Membership validates header cwd
- * against the workspace path, but preserves an existing account when its
- * fully qualified cwd is missing. Consumers only see this interface; the
- * implementation stays private.
+ * One workspace: a stable id, a display title, an ordered account of
+ * Sessions, and the saved environment new Sessions of the group start in. The
+ * record names no directory: a Session belongs to the workspace that accounts
+ * its id, whatever directory it works in. Consumers only see this interface;
+ * the implementation stays private.
  */
 interface Workspace {
   /** Stable record id (generated uuid). */
   readonly id: WorkspaceId
 
-  /**
-   * Canonical directory path: the `fs.realpath` of the path given at create
-   * time (trailing slashes, `..`, and symlinks all resolved). Never rewritten
-   * afterwards, even when the directory disappears (see {@link status}).
-   */
-  readonly path: string
+  /** Identity of the default environment. It always names a stored environment: the registry refuses to delete one a workspace names. */
+  readonly defaultEnvId: EnvProfileId
 
-  /** Display title. Defaults to the final path segment, or a filesystem root's own spelling; duplicates are allowed. */
+  /** Current snapshot of the default environment; its first folder is the directory a new Session of this workspace starts in. */
+  readonly defaultEnv: EnvProfile
+
+  /**
+   * Display title. Defaults to the final path segment of the folder the workspace was created for, or a
+   * filesystem root's own spelling; duplicates are allowed.
+   */
   readonly title: string
 
   /** ISO-8601 creation instant, stamped at create and never rewritten. */
@@ -51,15 +183,12 @@ interface Workspace {
   readonly updatedAt: string
 
   /**
-   * Header-validated sessions in manually owned order: a new session is
-   * prepended at attach, explicit reordering goes through
-   * `insertSessionBefore`, and activity never reorders. The durable candidate
-   * account is filtered synchronously: missing headers, invalid cwd values,
-   * and canonical cwd mismatches are never returned. A fully qualified cwd
-   * whose realpath or directory stat fails with ENOENT preserves an existing
-   * candidate, including a dangling symlink; other filesystem failures do not.
-   * A subsequent mutation prunes filtered candidates, not missing-directory
-   * candidates. This does not admit new sessions or recreate directories.
+   * Accounted Sessions in manually owned order: a new Session is prepended at
+   * attach, explicit reordering goes through `insertSessionBefore`, and
+   * activity never reorders. The durable account is filtered synchronously:
+   * an id whose Session header the registry has not indexed is never
+   * returned, and a subsequent mutation prunes it. A Session's directory
+   * decides nothing here.
    */
   readonly sessionIds: readonly SessionId[]
 
@@ -77,13 +206,21 @@ interface Workspace {
   setTitle(title: string): Promise<void>
 
   /**
-   * Prepend a session to this workspace's candidate account. An already
-   * accounted id resolves without writing, aside from the durable
-   * filtered-candidate prune every accepted mutation performs. A new id's
-   * live or persisted
-   * header cwd must resolve to an existing directory equal to {@link path};
-   * unknown ids, missing or invalid cwd values, and mismatches reject without
-   * writing.
+   * Replace the default environment durably. Sessions already created keep
+   * the environment they follow; only Sessions created afterwards start in
+   * the new one.
+   * @param envProfileId - A stored environment; an unknown id rejects without writing.
+   * @returns resolution after durability.
+   */
+  setDefaultEnv(envProfileId: EnvProfileId): Promise<void>
+
+  /**
+   * Prepend a session to this workspace's account. An already accounted id
+   * resolves without writing, aside from the durable filtered-candidate prune
+   * every accepted mutation performs. A new id must name a live or persisted
+   * Session that no other workspace accounts; an unknown id and an id another
+   * workspace accounts reject without writing. The Session's directory is not
+   * compared with anything.
    * @param sessionId - The session to record.
    * @returns resolution after durability.
    */
@@ -112,24 +249,16 @@ interface Workspace {
    * @returns resolution after durability.
    */
   detachSession(sessionId: SessionId): Promise<void>
-
-  /**
-   * Live directory check, uncached: whether {@link path} currently exists and
-   * is a directory. A missing directory never mutates the record — the
-   * directory may only be temporarily moved.
-   * @returns `'ok'` when the directory exists, `'missing-dir'` otherwise.
-   */
-  status(): Promise<'ok' | 'missing-dir'>
 }
 ```
 
-Ownership truth is the record's ordered `sessionIds`, never derived from session cwd. Membership validates the recorded header cwd against the workspace path; an existing candidate remains owned when its fully qualified cwd fails resolution or directory stat with `ENOENT`. This preserves missing-directory and dangling-symlink accounts without admitting new sessions. Failed writes reject (`insertSessionBefore` account errors as `WorkspaceMoveInvalidError`, storage failures as plain errors); every accepted mutation stamps `updatedAt` and durably prunes candidates that no longer pass the membership check.
+Ownership truth is the record's ordered `sessionIds`, never derived from a session's directory. `attachSession` accepts any stored or live session, rejects an unknown id, and rejects an id another workspace accounts with `WorkspaceSessionOwnedError`; `sessionIds` lists the accounted ids whose header the registry has indexed. Failed writes reject (`insertSessionBefore` account errors as `WorkspaceMoveInvalidError`, storage failures as plain errors); every accepted mutation stamps `updatedAt` and durably prunes accounted ids that have no indexed header. `defaultEnv` always resolves: the registry validates the reference at startup, `setDefaultEnv` rejects an unknown environment, and `envProfiles.delete` refuses an environment a workspace names.
 
 ## The registry: `ctx.workspaceRegistry`
 
-`WorkspaceRegistry` ([signatures](#ctxworkspaceregistry--workspaceregistry)) owns registration and resolution. `create(path, title?)` requires a fully qualified path, canonicalizes it, rejects a nonexistent path (the original `ENOENT`) or a non-directory, returns the existing entity unchanged when the canonical path is already owned, and otherwise creates a record with `title ?? defaultWorkspaceTitle(path)` prepended to the durable registry order (different canonical paths may share a display title, and a path with no final segment uses its root spelling). `get(id)` and the ordered `list()` are synchronous cache reads; `resolveByPath(path)` applies the same fully qualified realpath canon without creating. `delete(id)` removes only the registration, order entry, and session account — the directory, user files, live sessions, and persisted logs are never touched, so those sessions become Ungrouped ([reference](../../packages/workspace/workspace/README.md)); unknown ids return `false`. Create and delete persist a pending-mutation marker before their two writes (record + order) can diverge; startup resolves exactly the marked mutation — by deleting the marked table row, which completes an interrupted delete and rolls back an interrupted create (the registration is re-creatable, so rollback is the safe direction) — and an unmarked order/table mismatch fails loud as corruption.
+`WorkspaceRegistry` ([signatures](#ctxworkspaceregistry--workspaceregistry)) owns registration and resolution. `create(path, title?)` requires a fully qualified path, canonicalizes it, rejects a nonexistent path (the original `ENOENT`) or a non-directory, and returns unchanged the first workspace in registry order whose default environment has that directory as its main folder. Otherwise it reuses the oldest environment whose only folder is the directory, or saves a single-folder environment named like the workspace, and creates a record with `title ?? defaultWorkspaceTitle(path)` prepended to the durable registry order (workspaces may share a display title, and a path with no final segment uses its root spelling). `get(id)`, the ordered `list()`, and `resolveBySession(sessionId)` are synchronous cache reads; `resolveByPath(path)` applies the same fully qualified realpath canon without creating and returns the first workspace that starts in the directory. `delete(id)` removes only the registration, order entry, and session account — the default environment, the directories, user files, live sessions, and persisted logs are never touched, so those sessions become Ungrouped ([reference](../../packages/workspace/workspace/README.md)); unknown ids return `false`. Create and delete persist a pending-mutation marker before their two writes (record + order) can diverge; startup resolves exactly the marked mutation — by deleting the marked table row, which completes an interrupted delete and rolls back an interrupted create (the registration is re-creatable, so rollback is the safe direction; an environment the create saved stays and is reused) — and an unmarked order/table mismatch fails loud as corruption.
 
-Sessions get their cwd at create time from whoever creates them, not from this registry — the API gateway resolves a new session's cwd from the chosen workspace's `path` (falling back to an explicit or default cwd), creates the session so the cwd lands in its immutable [`SessionHeader`](persistence.md#sessionheader--metadata-beside-the-log), then calls `attachSession`, which re-validates that stored header cwd against the workspace path. On the first successful start, the registry bootstraps history from persisted headers alone (`id`, `cwd`, `createdAt` — never event bodies), grouping sessions with a valid canonical cwd into per-directory workspaces, newest first; the initialized marker is written last so an interrupted bootstrap resumes safely. The bootstrap is one-time: cwd-less legacy sessions stay Ungrouped, and sessions created afterwards join a workspace only through `attachSession`.
+Sessions get their cwd at create time from whoever creates them, not from this registry — the API gateway resolves a new session's cwd from the main folder of the chosen workspace's default environment (falling back to an explicit or default cwd), creates the session so the cwd lands in its immutable [`SessionHeader`](persistence.md#sessionheader--metadata-beside-the-log), then calls `attachSession`, which accounts the id without comparing directories. Which environment a session follows afterwards is recorded in its own log by the [working-directory service](working-directory.md). On start, the registry first rewrites every record of domain version 2, which owned one directory, into a workspace record plus a single-folder environment stored under the workspace's id; the first write stamps the domain as version 3. On the first successful start, the registry bootstraps history from persisted headers alone (`id`, `cwd`, `createdAt` — never event bodies), grouping sessions whose cwd resolves to a directory into one workspace per directory, newest first; the initialized marker is written last so an interrupted bootstrap resumes safely. The bootstrap is one-time and the only place the registry resolves a session directory: cwd-less legacy sessions stay Ungrouped, and sessions created afterwards join a workspace only through `attachSession`.
 
 ## Default Workspace initialization
 
@@ -595,17 +724,20 @@ Source: [`packages/api/workspace-files/src/index.ts`](../../packages/api/workspa
 
 ### `ctx.workspaceRegistry` — `WorkspaceRegistry`
 
-Durable workspace registry. Startup waits for `sessionPersistence`, builds one canonical-cwd header index, and completes the one-time history bootstrap before the service becomes active. The persistence dependency is mandatory so an unavailable peer can never be mistaken for an empty history and commit the initialized marker.
+Durable workspace registry. Startup waits for `sessionPersistence`, gives every version 2 record a default environment, indexes the stored Session headers, and completes the one-time history bootstrap before the service becomes active. The persistence dependency is mandatory so an unavailable peer can never be mistaken for an empty history and commit the initialized marker.
 
 ```ts cordis-catalog
 /**
- * Create or reuse a workspace for an existing directory. The fully qualified
- * path is canonicalized through `fs.realpath`; a relative, nonexistent, or
- * non-directory path rejects. Repeated calls for the same canonical path
- * return the existing entity without changing its title.
- * A newly created workspace is prepended to the durable registry order.
- * Different canonical paths may share a display title.
- * @param path - Existing directory to own, in a fully qualified path spelling.
+ * Create a workspace for an existing directory, or return the first one in
+ * registry order whose default environment has that directory as its main
+ * folder. The fully qualified path is canonicalized through `fs.realpath`;
+ * a relative, nonexistent, or non-directory path rejects. A returned
+ * existing workspace keeps its title. A new workspace reuses the oldest
+ * environment whose only folder is the directory, or saves a new
+ * single-folder environment named like the workspace, and is prepended to
+ * the durable registry order. A failed creation can leave that new
+ * environment stored; the next creation for the directory reuses it.
+ * @param path - Existing directory new Sessions start in, in a fully qualified path spelling.
  * @param title - Display title used only when a new record is created.
  * @returns the existing or newly durable workspace.
  */
@@ -619,7 +751,8 @@ async create(path: string, title?: string): Promise<Workspace>
  * eligible creation, inside the registry mutation queue. Missing directories
  * are created recursively before registration, and the initial title is the
  * requested directory's own final segment — not the canonical one, so a
- * symlink at that path does not retitle the Workspace after its target.
+ * symlink at that path does not retitle the Workspace after its target. The
+ * directory becomes the only folder of the Workspace's default environment.
  * After resolution, caller cancellation does not roll back creation or registration.
  * @returns the initialized Workspace, or undefined when automatic creation is ineligible.
  */
@@ -635,14 +768,14 @@ get(id: WorkspaceId): Workspace | undefined
 /**
  * Synchronous workspace projection in durable registry order. Every
  * entity's `sessionIds` getter is already filtered by the startup/live
- * canonical-cwd header index; this method performs no persistence reads.
+ * header index; this method performs no persistence reads.
  * @returns a fresh ordered array of workspace entities.
  */
 list(): Workspace[]
 
 /**
- * Delete one workspace registration while retaining its directory and every
- * session log. The durable order is updated before the table deletion; a
+ * Delete one workspace registration while retaining every directory, every
+ * session log, and its default environment. The durable order is updated before the table deletion; a
  * failed table write restores the prior order and keeps the entity
  * published. Unknown ids are an idempotent no-op for domain callers.
  * @param id - Workspace registration to remove.
@@ -725,13 +858,20 @@ pinSession(sessionId: SessionId): Promise<void>
 unpinSession(sessionId: SessionId): Promise<void>
 
 /**
- * Resolve by canonical directory path without creating or mutating a
- * workspace. A missing path rejects during `realpath`; an existing unowned
- * directory returns `undefined`.
+ * Find the workspace new Sessions in a directory belong to, without creating
+ * or mutating anything. A missing path rejects during `realpath`.
  * @param path - Existing directory path in a fully qualified spelling.
- * @returns the workspace owning the canonical path, when one exists.
+ * @returns the first workspace in registry order whose default environment has the canonical path as its
+ *   main folder, or `undefined` when none has.
  */
 async resolveByPath(path: string): Promise<Workspace | undefined>
+
+/**
+ * Find the workspace that accounts a Session, without persistence reads.
+ * @param sessionId - Session id.
+ * @returns the owning workspace, or `undefined` when no workspace accounts the id.
+ */
+resolveBySession(sessionId: SessionId): Workspace | undefined
 ```
 
 Types: [SessionId](core.md)

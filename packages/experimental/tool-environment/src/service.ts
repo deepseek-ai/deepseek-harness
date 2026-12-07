@@ -9,7 +9,6 @@ import { Service, type Context } from '@deepseek-ai/cordis'
 import type { EnvironmentRegistry } from '@deepseek-ai/dsh-environment'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
-import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
 import type { EnvironmentAliases } from './aliases.ts'
 import type { DirectoryRunner } from './change-host.ts'
 import type { EnvironmentSelection } from './selection.ts'
@@ -61,7 +60,6 @@ export class ToolEnvironmentService extends Service {
    * @param environments - registry of the non-local hosts.
    * @param aliases - names of the hosts.
    * @param store - the per-Session selection every switch-style call reads.
-   * @param workingDirectory - the Session's local directory, which a selection keeps.
    * @param resolve - remote directory check of the host a selection names.
    */
   constructor(
@@ -69,7 +67,6 @@ export class ToolEnvironmentService extends Service {
     private readonly environments: Pick<EnvironmentRegistry, 'handle'>,
     private readonly aliases: EnvironmentAliases,
     private readonly store: EnvironmentSelection,
-    private readonly workingDirectory: Pick<WorkingDirectoryService, 'get'>,
     private readonly resolve: DirectoryRunner,
   ) {
     super(ctx, 'toolEnvironments')
@@ -112,7 +109,7 @@ export class ToolEnvironmentService extends Service {
   async set(session: Session, target: ToolEnvironmentSelection | undefined): Promise<ToolEnvironmentSelection | undefined> {
     this.store.assertSelectable(session)
     if (target === undefined) {
-      if (this.store.selected(session) !== undefined) this.store.select(session, this.workingDirectory.get(session), undefined)
+      if (this.store.selected(session) !== undefined) this.store.select(session, undefined)
       return undefined
     }
     if (!isAbsolute(target.cwd)) {
@@ -131,7 +128,7 @@ export class ToolEnvironmentService extends Service {
     if (directory.kind !== 'directory') {
       throw new ToolEnvironmentSelectionError(`${JSON.stringify(directory.path)} ${directory.kind === 'missing' ? 'does not exist' : 'is not a directory'} on host ${JSON.stringify(target.host)}`)
     }
-    this.store.select(session, this.workingDirectory.get(session), { environment: found.alias, cwd: directory.path })
+    this.store.select(session, { environment: found.alias, cwd: directory.path })
     return { host: found.alias, cwd: directory.path }
   }
 }

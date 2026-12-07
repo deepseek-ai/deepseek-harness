@@ -63,7 +63,7 @@ kind: "package-reference"
 
 `EnvironmentToolRegistry` 是环境注册表：它本身没有工具，`ctx.tools` 在其中包含每个查看作用域所选根的视图，并在每次查询时解析。它按 `EnvironmentStyle` 的改写结果提供该视图。`SwitchStyle` 复制每个既未声明 `environment: 'explicit'` 也未声明 `'independent'` 的条目，保留其原型和属性描述符，并添加 `resolveEnvironment`，返回调用方 Agent 的 Session 所选的目标：主机及其目录。每个副本在 `origin` 中指明来源，PTC 根的提示 section 沿该链查找。风格为每个根定义只保留一份副本，因为模型步骤只接受它声明过的条目对象。工具管线在准备根调用时调用一次 `resolveEnvironment`，在策略之前拒绝不支持的组合，并让程序调用使用其 `run_code` 调用的目标。
 
-`ctx.toolEnvironments` 是 Host 插件使用的 Host 服务：`hosts()` 列出可选主机，`selectionOf(session)` 读取选择，`set(session, { host, cwd } | undefined)` 在校验目录（一次远程函数运行）后记录选择。两条路径都追加 `workspace-root/change` `{ cwd, environment: { id, cwd } }`，其中 `cwd` 是 Session 当前的本地目录，`environment` 给出主机及其目录；选择本地主机时只追加 `{ cwd }`。工作目录服务没有记录该事件的操作，因此插件直接追加，并在同一个同步步骤中读取本地目录。目录读取方只读取 `cwd`，因此不会把其他主机上的路径当作本地目录。当前选择由工作目录服务的 `workingDirectoryEnvironment` projection 折叠；仅宿主可见的 `toolEnvironment` projection 只保留每个环境上次的目录以及是否使用过 worktree 插件。
+`ctx.toolEnvironments` 是 Host 插件使用的 Host 服务：`hosts()` 列出可选主机，`selectionOf(session)` 读取选择，`set(session, { host, cwd } | undefined)` 在校验目录（一次远程函数运行）后记录选择。两条路径都通过 `ctx.workingDirectory.setEnvironment` 记录选择，它追加一条 `workspace-root/change`：其中 `cwd` 是 Session 当前的本地目录，`environment` `{ id, cwd }` 给出主机及其目录；选择本地主机时追加的事件不带 `environment`。事件会原样带上 Session 跟随的已保存环境，与已记录内容相同的选择不追加任何事件。目录读取方只读取 `cwd`，因此不会把其他主机上的路径当作本地目录。当前选择由工作目录服务的 `workingDirectoryEnvironment` projection 折叠；仅宿主可见的 `toolEnvironment` projection 只保留每个环境上次的目录以及是否使用过 worktree 插件。
 
 支持环境的工具从 `exec.environment` 读取目标，并自行通过环境注册表运行。
 

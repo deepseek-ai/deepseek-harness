@@ -14,15 +14,15 @@
 /agent-note-workspace-registry-startup-filesystem-work/decision/one-traversal-for-the-first-listing:
   en: 4620fbb1b8aeef0d
   zh: 93f4279b1d0f0991
-/agent-note-workspace-registry-startup-filesystem-work/decision/one-resolution-per-distinct-cwd-per-index-pass:
-  en: ab6020659c1c0ac4
-  zh: 1b55b284f9ecd942
+/agent-note-workspace-registry-startup-filesystem-work/decision/one-resolution-per-distinct-cwd-in-the-history-bootstrap:
+  en: 5957d872a43640e4
+  zh: 6db6144a26efc788
 /agent-note-workspace-registry-startup-filesystem-work/decision/gate:
-  en: c9300b13e34ff85a
-  zh: acbbe12e4b7ca34d
+  en: ea48190f2cb8765e
+  zh: 812705c230e8a2c7
 /agent-note-workspace-registry-startup-filesystem-work/alternatives-considered:
-  en: 790e92e053a29d81
-  zh: abe04f3e593db566
+  en: ce9bd2e32687da6a
+  zh: ecddb2234c4c7b0f
 /agent-note-workspace-registry-startup-filesystem-work/consequences:
-  en: 27941c44563ce45c
-  zh: 4277b0f10b159058
+  en: cdeeffd2654e3a14
+  zh: 0198088220776a93

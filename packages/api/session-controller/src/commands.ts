@@ -129,7 +129,8 @@ export class SessionCommandController {
         })
       }
     }
-    const cwd = workspace?.path ?? request.cwd ?? this.defaultCwd
+    let cwd = request.cwd ?? this.defaultCwd
+    if (workspace !== undefined) cwd = workspace.defaultEnv.folders[0].path
     let created: ApiSessionCreated
     try {
       created = await this.agents.createSession({
