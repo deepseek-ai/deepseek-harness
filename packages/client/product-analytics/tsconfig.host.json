@@ -7,9 +7,7 @@
   },
   "files": [
     "src/index.ts",
-    "src/events.ts",
-    "src/environment.ts",
-    "src/environment-query.ts"
+    "src/events.ts"
   ],
   "references": [
     {
@@ -23,6 +21,9 @@
     },
     {
       "path": "../../host/product-telemetry-otel"
+    },
+    {
+      "path": "../../telemetry/host-environment"
     },
     {
       "path": "../../credentials/credentials"

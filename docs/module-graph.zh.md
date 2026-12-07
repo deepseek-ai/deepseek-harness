@@ -527,6 +527,7 @@ flowchart TD
     pkg_tool_agent_team["tool-agent-team"]
   end
   subgraph group_telemetry["packages/telemetry"]
+    pkg_host_environment["host-environment"]
     pkg_otel["otel"]
   end
   subgraph group_terminal["packages/terminal"]
@@ -1959,6 +1960,7 @@ flowchart TD
 | [`shared-texture`](../packages/shared-texture/shared-texture) | `shared-texture` | — |
 | [`ssh-helper-runtime`](../packages/ssh/ssh-helper-runtime) | `ssh` | — |
 | [`storage`](../packages/storage/storage) | `storage` | — |
+| [`host-environment`](../packages/telemetry/host-environment) | `telemetry` | — |
 | [`llm-mock-server`](../packages/test-support/llm-mock-server) | `test-support` | — |
 | [`typert-generator`](../packages/typert/generator) | `typert` | — |
 | [`typert-registry`](../packages/typert/registry) | `typert` | — |
