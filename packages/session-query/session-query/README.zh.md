@@ -118,9 +118,9 @@ kind: "package-reference"
 
 冷 `SessionObservation` 通过 `persistedEventCount` 区分 `events` 中已存储的前缀与内存中补出的中断轮次修复事件。fork 调用方将这些修复事件保留在孩子的后缀中。实时观察不带该字段，因为实时 log 没有读取时补出的修复。
 
-每个观察都以 `data` 暴露一个 `ReadonlySessionData`：冷数据反映观察到的日志，live 数据是 Session 的转发视图，可以越过 `cursor` 继续前进。观察的 events、cursor、revision、已存储事件计数与投影基线保持固定。任何数据都可以用 `observation.data.evaluateState(definition)` 在自己的事件上对一个状态定义求值；已登记的投影按 key 通过 `sessionProjections.snapshotData(observation.data, keys?)` 或登记句柄读取。
+每个观察都以 `data` 暴露一个 `ReadonlySessionData`：冷数据反映观察到的日志，live 数据是 Session 的转发视图，可以越过 `cursor` 继续前进。观察的 events、cursor、revision、已存储事件计数与投影基线保持固定。任何数据都可以用 `observation.data.getState(key)` 按 key 读取其 `sessionData` 服务上登记的状态；已登记的投影通过 `sessionProjections.getProjections(observation.data, keys?)` 或登记句柄读取。
 
-冷观察从不构造 `Session`，也不追加恢复标记。`projectionMode: 'all'` 时，它通过 `sessionProjections.hydrate(data, {}, events, SessionLogOffset(0))` 或 `sessionProjectionCache.hydratePrepared(data, events)` 同步恢复所有已登记单元；投影失败会拒绝该观察。`projectionMode: 'none'` 时，观察不操作投影状态。每份观察租约都应在读取结束后释放。
+冷观察从不构造 `Session`，也不追加恢复标记。`projectionMode: 'all'` 时，它通过 `sessionProjections.getProjections(data)` 同步读取所有已登记单元；读模式打开已在投影缓存持有匹配记录时从其行恢复了单元状态；投影失败会拒绝该观察。`projectionMode: 'none'` 时，观察不操作投影状态。每份观察租约都应在读取结束后释放。
 
 ### 读取与追踪
 

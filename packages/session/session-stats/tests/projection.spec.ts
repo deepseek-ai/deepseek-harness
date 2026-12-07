@@ -65,7 +65,7 @@ function totals(overrides: Partial<SessionStatsProjection> = {}): SessionStatsPr
 describe('sessionStats projection unit (registry drive)', () => {
   it('serves zero figures on the empty log', async () => {
     const { ctx, session } = await harness(true)
-    expect(ctx.sessionProjections.snapshot(session).values.sessionStats).toEqual(totals())
+    expect(ctx.sessionProjections.getProjections(session).values.sessionStats).toEqual(totals())
   })
 
   it('counts distinct turns and closed steps and notifies the change feed with the causing seq', async () => {
@@ -92,7 +92,7 @@ describe('sessionStats projection unit (registry drive)', () => {
       { seq: firstSeq, value: totals({ turns: 1, steps: 1 }) },
     )
     expect(changes.at(-1)).toEqual({ key: 'sessionStats', value: totals({ turns: 2, steps: 3 }), seq: thirdSeq })
-    const snapshot = ctx.sessionProjections.snapshot(session)
+    const snapshot = ctx.sessionProjections.getProjections(session)
     expect(snapshot.values.sessionStats).toEqual(totals({ turns: 2, steps: 3 }))
     expect(snapshot.asOfSeq).toBe(session.seq - 1)
     expect(changes.map(change => change.seq)).toContain(secondSeq)
@@ -102,7 +102,7 @@ describe('sessionStats projection unit (registry drive)', () => {
     const { ctx, session } = await harness(true)
     session.append('turn/start', { turn: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'blocked' } })
-    expect(ctx.sessionProjections.snapshot(session).values.sessionStats).toEqual(totals())
+    expect(ctx.sessionProjections.getProjections(session).values.sessionStats).toEqual(totals())
   })
 
   it('counts a cancelled step that closed without an assistant message', async () => {
@@ -112,7 +112,7 @@ describe('sessionStats projection unit (registry drive)', () => {
     session.append('turn/start', { turn: 1 })
     closeStep(session, 1, 1)
     session.append('turn/end', { turn: 1, reason: { kind: 'aborted', reason: { kind: 'legacy' } } })
-    expect(ctx.sessionProjections.snapshot(session).values.sessionStats)
+    expect(ctx.sessionProjections.getProjections(session).values.sessionStats)
       .toMatchObject({ turns: 1, steps: 1 })
   })
 
@@ -126,7 +126,7 @@ describe('sessionStats projection unit (registry drive)', () => {
     appendEmptyAssistantMessage(session, 1, 1)
     session.append('step/end', { turn: 1, step: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'max-tokens' } })
-    expect(ctx.sessionProjections.snapshot(session).values.sessionStats)
+    expect(ctx.sessionProjections.getProjections(session).values.sessionStats)
       .toMatchObject({ turns: 1, steps: 1, ttftSteps: 0, decodeTokens: 0 })
   })
 
@@ -137,20 +137,20 @@ describe('sessionStats projection unit (registry drive)', () => {
     closeStep(session, 1, 2)
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     await ctx.plugin(SessionStatsPlugin)
-    expect(ctx.sessionProjections.snapshot(session).values.sessionStats)
+    expect(ctx.sessionProjections.getProjections(session).values.sessionStats)
       .toMatchObject({ turns: 1, steps: 2 })
   })
 
   it('has no sessionStats key without the plugin, and drops it when the plugin unloads (HMR safety)', async () => {
     const { ctx, session } = await harness(false)
-    expect('sessionStats' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+    expect('sessionStats' in ctx.sessionProjections.getProjections(session).values).toBe(false)
     const fiber = await ctx.plugin(SessionStatsPlugin)
     session.append('turn/start', { turn: 1 })
     closeStep(session, 1, 1)
-    expect(ctx.sessionProjections.snapshot(session).values.sessionStats)
+    expect(ctx.sessionProjections.getProjections(session).values.sessionStats)
       .toMatchObject({ turns: 1, steps: 1 })
     await fiber.dispose()
-    expect('sessionStats' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+    expect('sessionStats' in ctx.sessionProjections.getProjections(session).values).toBe(false)
   })
 })
 

@@ -81,7 +81,7 @@ describe('Session model selection', () => {
     expect(h.current()).toBeUndefined()
     h.agent.options.model = 'a0'
     expect(h.current()).toEqual(INITIAL)
-    expect(h.ctx.sessionProjections.snapshot(h.session).values.modelSelection).toEqual({ lastUsed: null, next: null })
+    expect(h.ctx.sessionProjections.getProjections(h.session).values.modelSelection).toEqual({ lastUsed: null, next: null })
 
     h.record(INITIAL)
     expect(h.session.snapshotEvents()).toMatchObject([{ type: 'model/selection', data: INITIAL }])
@@ -132,7 +132,7 @@ describe('Session model selection', () => {
     h.header({ ...selected, reasoningEffort: brandString<ReasoningEffortId>('high') }, { reasoningEffort: true })
     expect(h.state()).toEqual({ lastUsed: selected, pending: null })
     expect(h.current()).toEqual(selected)
-    expect(h.ctx.sessionProjections.snapshot(h.session).values.modelSelection).toEqual({ lastUsed: selected, next: selected })
+    expect(h.ctx.sessionProjections.getProjections(h.session).values.modelSelection).toEqual({ lastUsed: selected, next: selected })
     h.header({ ...selected, reasoningEffort: brandString<ReasoningEffortId>('low') })
     expect(h.current()).toEqual({ ...selected, reasoningEffort: 'low' })
   })
@@ -173,13 +173,13 @@ describe('Session model selection', () => {
     const fallback = { provider: 'child', model: 'initial' }
     const model = new AgentModel(() => projection.stateOf(child), child, fallback)
     expect(model.current()).toEqual(inheritedSelection)
-    expect(h.ctx.sessionProjections.snapshot(child).values.modelSelection).toEqual({ lastUsed: INITIAL, next: inheritedSelection })
+    expect(h.ctx.sessionProjections.getProjections(child).values.modelSelection).toEqual({ lastUsed: INITIAL, next: inheritedSelection })
 
     const ownSelection = { provider: 'child', model: 'selected' }
     model.select(ownSelection)
     child.append('request/header', { header: { config: { provider: 'child', model: 'earlier' } }, reason: 'initial' })
     expect(model.current()).toEqual(ownSelection)
-    expect(h.ctx.sessionProjections.snapshot(child).values.modelSelection).toEqual({
+    expect(h.ctx.sessionProjections.getProjections(child).values.modelSelection).toEqual({
       lastUsed: { provider: 'child', model: 'earlier' }, next: ownSelection,
     })
   })

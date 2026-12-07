@@ -356,8 +356,8 @@ describe('Agent Teams projection events', () => {
     const checkpoint = { agentTeam: { ver: 7, seq: SessionSeq(1), val: {
       id: TEAM, inheritedEventCount: 0, enabled: true, nextTaskNumber: 2, tasks: [historicalTask],
     } } }
-    expect(ctx.sessionProjections.restoreFloor(checkpoint)).toBe(1)
-    const cached = ctx.sessionProjections.viewCheckpoint(checkpoint)
+    // The row sits at the end of the historical prefix: its state is viewed as stored.
+    const cached = restoreCheckpoint(ctx, checkpoint, restoreLog(records.slice(0, 2))).snapshot.values
     expect(cached.agentTeam).toMatchObject({ tasks: [{ ownerId: CHILD }] })
     expect(cached.agentTeam?.tasks[0]).not.toHaveProperty('ownerName')
     // The version-7 row resumes the fold: only the named task suffix applies.
@@ -369,7 +369,6 @@ describe('Agent Teams projection events', () => {
     const invalid = { agentTeam: { ...checkpoint.agentTeam, val: {
       ...checkpoint.agentTeam.val, tasks: [task({ ownerName: 'reviewer' })],
     } } }
-    expect(ctx.sessionProjections.viewCheckpoint(invalid)).not.toHaveProperty('agentTeam')
     // A rejected row is discarded: the key refolds from init over the whole log, matching the full replay.
     expect(restoreCheckpoint(ctx, invalid, restoreLog(records))).toEqual(full)
   })
@@ -516,7 +515,7 @@ describe('Agent Teams projection events', () => {
       })
       const lead = await createLiveSession(ctx, { id: ROOT })
       const other = await createLiveSession(ctx, { id: brandString<SessionId>('other-root') })
-      expect(ctx.sessionProjections.snapshot(lead).values['agentTeam']).toEqual({
+      expect(ctx.sessionProjections.getProjections(lead).values['agentTeam']).toEqual({
         enabled: false,
         tasks: [],
       })
@@ -539,7 +538,7 @@ describe('Agent Teams projection events', () => {
         session: other.id,
         value: { tasks: [{ id: 'task-1' }] },
       })
-      expect(ctx.sessionProjections.snapshot(lead).values['agentTeam']).toMatchObject({
+      expect(ctx.sessionProjections.getProjections(lead).values['agentTeam']).toMatchObject({
         tasks: [{ id: 'task-1' }],
       })
     })

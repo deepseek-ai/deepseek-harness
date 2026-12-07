@@ -22,7 +22,8 @@ import { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import type { SessionHeader } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
@@ -106,15 +107,19 @@ async function storageHarness(root: string) {
   return ctx
 }
 
-async function harness(root: string) {
+async function harness(root: string): Promise<Context> {
   const ctx = await storageHarness(root)
   await ctx.plugin(SessionStore)
-  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.sessionProjections.register(titleUnit)
   await ctx.plugin(SessionProjectionCache, { writeEveryEvents: 100, writeIntervalMs: 60_000 })
-  return { ctx, cache: ctx.sessionProjectionCache }
+  return ctx
 }
+
+/** The zero-I/O listing read: the stored rows the cache accepts for `header`, decoded and viewed. */
+const cachedSnapshot = (ctx: Context, header: SessionHeader, keys?: readonly 'title'[], options?: { acceptLowerFormatVersion?: boolean }) =>
+  ctx.sessionProjections.getProjectionsFromCache(header, keys, options)
 
 /** Lay one per-record fixture document into a fresh backend root. */
 async function placeDoc(root: string, id: string, name: string): Promise<FixtureDoc> {
@@ -205,15 +210,15 @@ describe('archived version recovery', () => {
     expect(archive.unit.version).toBe(3) // the fixture IS the old format
     const [sid, record] = Object.entries(archive.tables.sessions)[0]!
 
-    const { ctx, cache } = await harness(root)
-    expect(cache.cachedSnapshot(
+    const ctx = await harness(root)
+    expect(cachedSnapshot(ctx,
       headerFor(brandString<SessionId>(sid), record.identity),
       ['title'],
     )).toBeUndefined()
-    expect(cache.cachedSnapshot(
+    expect(cachedSnapshot(ctx,
       headerFor(brandString<SessionId>(sid), record.identity),
       ['title'],
-      { checkSchemaVersion: false },
+      { acceptLowerFormatVersion: true },
     )).toEqual({
       asOfSeq: record.rows.title?.seq,
       values: { title: record.rows.title?.val },
@@ -240,15 +245,15 @@ describe('archived version recovery', () => {
       const doc = await placeDoc(root, id, fixture)
       expect(doc.version).toBe(storedVersion)
 
-      const { ctx, cache } = await harness(root)
-      expect(cache.cachedSnapshot(
+      const ctx = await harness(root)
+      expect(cachedSnapshot(ctx,
         headerFor(id, doc.record.identity),
         ['title'],
       )).toBeUndefined()
-      expect(cache.cachedSnapshot(
+      expect(cachedSnapshot(ctx,
         headerFor(id, doc.record.identity),
         ['title'],
-        { checkSchemaVersion: false },
+        { acceptLowerFormatVersion: true },
       )).toEqual({
         asOfSeq: doc.record.rows.title?.seq,
         values: { title: doc.record.rows.title?.val },
@@ -259,7 +264,7 @@ describe('archived version recovery', () => {
     })
   }
 
-  it('serves an explicitly older format title but never a current or newer one with checkSchemaVersion false', async () => {
+  it('serves a lower or current format title but never a higher one with acceptLowerFormatVersion', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-projcache-fx-'))
     const sessionsDir = join(root, projectionCacheDomainSpec.name, 'sessions')
     await mkdir(sessionsDir, { recursive: true })
@@ -283,7 +288,7 @@ describe('archived version recovery', () => {
     await write('newer', SESSION_FORMAT_VERSION + 1)
     await write('stale-title', SESSION_FORMAT_VERSION - 1, 2)
 
-    const { cache } = await harness(root)
+    const ctx = await harness(root)
     const listed = (id: string): SessionHeader => ({
       version: SESSION_FORMAT_VERSION,
       id: brandString<SessionId>(id),
@@ -291,16 +296,20 @@ describe('archived version recovery', () => {
       cwd: '/work',
       isSeeded: false,
     })
-    const predecessorTitle = (id: string) => cache.cachedSnapshot(listed(id), ['title'], { checkSchemaVersion: false })
-    expect(predecessorTitle('older')).toEqual({
+    const lowerOrCurrentTitle = (id: string) => cachedSnapshot(ctx, listed(id), ['title'], { acceptLowerFormatVersion: true })
+    expect(lowerOrCurrentTitle('older')).toEqual({
       asOfSeq: 2,
       values: { title: 'older title' },
       meta: { title: { seq: 2, stateVersion: 1, registered: true, error: false } },
     })
-    expect(predecessorTitle('current')).toBeUndefined()
-    expect(predecessorTitle('newer')).toBeUndefined()
-    expect(predecessorTitle('stale-title')).toBeUndefined()
-    expect(predecessorTitle('missing')).toBeUndefined()
+    expect(lowerOrCurrentTitle('current')).toEqual({
+      asOfSeq: 2,
+      values: { title: 'current title' },
+      meta: { title: { seq: 2, stateVersion: 1, registered: true, error: false } },
+    })
+    expect(lowerOrCurrentTitle('newer')).toBeUndefined()
+    expect(lowerOrCurrentTitle('stale-title')).toBeUndefined()
+    expect(lowerOrCurrentTitle('missing')).toBeUndefined()
   })
 
   it('refuses a lineage-less archive for a seeded caller (lifecycle mismatch, cold rebuild)', async () => {
@@ -308,10 +317,10 @@ describe('archived version recovery', () => {
     const id = brandString<SessionId>('fixture-seeded')
     const doc = await placeDoc(root, id, 'v5-lineageless-doc.json')
 
-    const { cache } = await harness(root)
+    const ctx = await harness(root)
     const seeded = { ...headerFor(id, doc.record.identity), isSeeded: true }
-    expect(cache.cachedSnapshot(seeded, ['title'])).toBeUndefined()
-    expect(cache.cachedSnapshot(seeded, ['title'], { checkSchemaVersion: false })).toBeUndefined()
+    expect(cachedSnapshot(ctx, seeded, ['title'])).toBeUndefined()
+    expect(cachedSnapshot(ctx, seeded, ['title'], { acceptLowerFormatVersion: true })).toBeUndefined()
   })
 
   it('backs up and skips a record that fails schema validation instead of failing the boot', async () => {
@@ -332,7 +341,7 @@ describe('archived version recovery', () => {
     await ctx.plugin({ name: storageJsonName, inject: storageJsonInject, apply: storageJsonApply, Config: storageJsonConfig }, { root })
     await ctx.plugin({ name: storageDomainName, inject: storageDomainInject, apply: storageDomainApply, Config: storageDomainConfig }, { backend: 'json' })
     await ctx.plugin(SessionStore)
-    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.sessionProjections.register(titleUnit)
     const error = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
@@ -353,10 +362,9 @@ describe('archived version recovery', () => {
 
     // The broken record reads as absent; its predecessor-stamped neighbor
     // remains available for a safe current rewrite.
-    const cache = ctx.sessionProjectionCache
-    expect(cache.cachedSnapshot(headerFor(brandString<SessionId>('broken'), { createdAt: 0 })))
+    expect(cachedSnapshot(ctx, headerFor(brandString<SessionId>('broken'), { createdAt: 0 })))
       .toBeUndefined()
-    expect(cache.cachedSnapshot(
+    expect(cachedSnapshot(ctx,
       headerFor(brandString<SessionId>('survivor'), good.record.identity),
       ['title'],
     )).toBeUndefined()

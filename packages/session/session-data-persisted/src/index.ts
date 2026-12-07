@@ -1,7 +1,14 @@
 /**
  * Persisted SessionData service (`ctx.sessionData`): Session events stay in
  * memory and are stored through the session persistence backend resolved in
- * the service's domain at each call.
+ * the service's domain at each call. Persisted states are read back from the
+ * projection cache resolved the same way: a read open seeds the data's state
+ * cells from the rows the cache accepts for it, folding each seeded key to the
+ * log end to validate its row (a row its key cannot fold through the log is
+ * dropped, and that key folds from `init` on its first read like a key without
+ * a row); nothing folds otherwise and the open never throws for a row.
+ * `getStatesFromCache` decodes the rows the cache accepts for a header without
+ * opening the log.
  * @module @deepseek-ai/dsh-session-data-persisted
  */
 
@@ -11,13 +18,20 @@ import type { CheckSessionLogResult, SessionHeader, SessionId } from '@deepseek-
 import { appendInheritedSeedMarker, SESSION_DATA_CORRUPT, SessionDataService } from '@deepseek-ai/dsh-session-data'
 import type {
   ReadonlySessionData, SessionData, SessionDataCreateOptions, SessionDataReadOptions, SessionDataWriteOptions,
+  SessionStateKeySelection, SessionStateSnapshot,
 } from '@deepseek-ai/dsh-session-data'
 import { SessionPersistenceNotFoundError } from '@deepseek-ai/dsh-session-persistence'
 import type { SessionAccess, SessionHandle, SessionHandleReadResult } from '@deepseek-ai/dsh-session-persistence'
+import type { CachedSnapshotOptions } from '@deepseek-ai/dsh-session-projection-cache'
 import { validateSessionLog } from '@deepseek-ai/dsh-session-store'
 import { ReadonlyPersistedSessionData, PersistedSessionData } from './data.ts'
 
-/** {@link SessionDataService} whose data stores events through `ctx.sessionPersistence` when it is mounted. */
+/**
+ * {@link SessionDataService} whose data stores events through
+ * `ctx.sessionPersistence` when it is mounted, and whose persisted states are
+ * read from `ctx.sessionProjectionCache` when it is mounted; neither service is
+ * a declared injection.
+ */
 export class PersistedSessionDataService extends SessionDataService {
   protected override async createData(
     header: SessionHeader,
@@ -103,7 +117,28 @@ export class PersistedSessionDataService extends SessionDataService {
     } catch (error: unknown) {
       throw new HarnessError(error instanceof Error ? error.message : 'unknown error', SESSION_DATA_CORRUPT, { cause: error })
     }
-    return new ReadonlyPersistedSessionData(log, this, { persistedEventCount: SessionLogOffset(stored.length) })
+    const data = new ReadonlyPersistedSessionData(log, this, { persistedEventCount: SessionLogOffset(stored.length) })
+    // Seed the cells from the cache rows that match this data, validating each row through the log;
+    // every key folds on its first read.
+    this.states.restoreFromCheckpoint(data, this.ctx.get('sessionProjectionCache')?.checkpointRowsFor(data) ?? {})
+    return data
+  }
+
+  /**
+   * Decode the stored rows `ctx.sessionProjectionCache` accepts for `header`;
+   * runs no transition and opens no log. The record must belong to the
+   * header's lifecycle at the header's Session format version, or at a lower
+   * one with `acceptLowerFormatVersion: true`. The State Map serves each selected row whose
+   * key is live at the row's `stateVersion` and whose state passes the
+   * `stateSchema`; `asOfSeq` is the lowest served row's seq.
+   */
+  override getStatesFromCache(
+    header: SessionHeader,
+    keys?: SessionStateKeySelection,
+    options?: CachedSnapshotOptions,
+  ): SessionStateSnapshot | undefined {
+    const rows = this.ctx.get('sessionProjectionCache')?.checkpointRowsForHeader(header, options)
+    return rows === undefined ? undefined : this.states.decodeCheckpoint(rows, keys)
   }
 }
 

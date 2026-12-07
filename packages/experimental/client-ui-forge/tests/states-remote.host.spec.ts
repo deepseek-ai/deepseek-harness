@@ -1,10 +1,10 @@
-/** `forgePanel.changeRequestStates` over the Host's Session list, projection cache, and storage. */
+/** `forgePanel.changeRequestStates` over the Host's Session list, the projection's cached read, and storage. */
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import type { SessionHeader } from '@deepseek-ai/dsh-session'
+import { SessionSeq, type SessionHeader } from '@deepseek-ai/dsh-session'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
@@ -52,19 +52,18 @@ async function composed(options: {
   provide(b.ctx, 'sessionQuery', { listSessions: async () => [{ header: b.session.header }, { header: cold }, { header: unseen }] })
   // The zero-I/O read of a Session that is not loaded: only the cold Session has stored bindings.
   if (options.cache !== false) {
-    provide(b.ctx, 'sessionProjectionCache', {
-      cachedSnapshot: (header: SessionHeader) => header.id === cold.id
-        ? {
-          asOfSeq: 3,
-          values: {
-            forgeChangeRequests: [
-              { url: pullUrl(8), origin: 'tracked', dismissed: false },
-              { url: pullUrl(10), origin: 'tracked', dismissed: true },
-            ],
-          },
-        }
-        : undefined,
-    })
+    vi.spyOn(b.ctx.sessionProjections, 'getProjectionsFromCache').mockImplementation(header => header.id === cold.id
+      ? {
+        asOfSeq: SessionSeq(3),
+        values: {
+          forgeChangeRequests: [
+            { url: pullUrl(8), origin: 'tracked', dismissed: false },
+            { url: pullUrl(10), origin: 'tracked', dismissed: true },
+          ],
+        },
+        meta: {},
+      }
+      : undefined)
   }
   provide(b.ctx, 'storageDomain', options.storage ?? { open: async () => ({ table: () => table, close: async () => {} }) })
   if (options.remoteAccess !== undefined) {
@@ -164,7 +163,7 @@ describe('forgePanel.changeRequestStates', () => {
     expect([...states.keys()]).toEqual([pullUrl(8)])
   })
 
-  it('treats the bindings of Sessions that are not loaded as unknown without the projection cache', async () => {
+  it('treats the bindings of Sessions that are not loaded as unknown without stored bindings', async () => {
     const { b, records } = await composed({ cache: false })
     records.set(storedKey(pullUrl(8)), state(8))
     b.ctx.forgeSession.track(b.session, pullUrl(7))

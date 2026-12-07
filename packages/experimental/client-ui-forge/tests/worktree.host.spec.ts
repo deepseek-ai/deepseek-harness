@@ -313,7 +313,7 @@ describe('creating a requested worktree', () => {
     expect(opened.records).toEqual([{ action: 'request', from: null }])
     expect(opened.created).toEqual([{ path, branch, baseCommit: head, repositoryRoot: repo }])
     expect(opened.ctx.workingDirectory.get(opened.session)).toBe(path)
-    expect(opened.ctx.sessionProjections.snapshot(opened.session, ['forgeWorktree']).values).toEqual({ forgeWorktree: created })
+    expect(opened.ctx.sessionProjections.getProjections(opened.session, ['forgeWorktree']).values).toEqual({ forgeWorktree: created })
     expect(await git(path, 'symbolic-ref', '--short', 'HEAD')).toBe(branch)
     expect(await git(path, 'rev-parse', 'HEAD')).toBe(head)
     expect(opened.agent.inbox.nextStep).toEqual([notice(path)])

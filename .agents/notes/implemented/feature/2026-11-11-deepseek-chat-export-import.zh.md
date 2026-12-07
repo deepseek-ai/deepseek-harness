@@ -78,7 +78,7 @@ interface Config {
 
 应答为 `application/x-ndjson`，带 `cache-control: no-store, no-transform`：先是进度行 `{ type: 'progress', done, total }`，然后恰好一行 `{ type: 'outcome', outcome }`，其中 `outcome` 为 `{ ok: true, value: DeepseekChatImportResult }` 或 `{ ok: false, error: { reason, message } }`。Web server 逐块写出应答体，浏览器在完整的行到达时读取，代理一次性交付整个应答体时同样可用。浏览器校验每一条解码后的行：必须是已知 `type` 的对象，并携带该类型对应的字段，因此 `null`、缺少 `done` 的行，或 `ok` 不是布尔值的 outcome 都会让应答以无效失败，而不是在 `onload`/`onprogress` 回调里抛错。`reason` 取 `too-large | unreadable-archive | missing-manifest | missing-index | unsupported-version | no-conversations | workspace-not-found | busy` 之一。意外失败会记入 Host 日志，并在没有 outcome 行的情况下结束应答体，浏览器将其报告为上传失败。
 
-`attachments` 与 `sessionProjectionCache` 是通过 `ctx.get()` 读取的可选服务：缺少附件服务时图片变成伪造的文件卡片；缺少投影缓存时，冷会话的列表行在会话首次打开前不显示原标题与活动时间。
+`attachments` 是通过 `ctx.get()` 读取的可选服务：缺少它时图片变成伪造的文件卡片。`sessionData` 与 `agents` 是必需的：导入的日志经 `sessionData.create` 存储，并由一个短暂的 Agent 公告，其 `session/created` 让已挂载的投影缓存写出冷会话列表行读取的行（标题、活动时间）。
 
 ### 读取导出产物
 
@@ -174,13 +174,13 @@ Assistant 消息的 `source` 为 `{ kind: 'model', provider: 'deepseek-chat-expo
 
 ### Session 写入
 
-导入不创建 live Agent，直接写持久化层。在扫描之前检测到的失败（压缩包不可读、manifest 缺失、超限或版本不支持、没有可导入的会话、上传超限）不写入任何内容；压缩包结构在扫描中途损坏时，会以 `unreadable-archive` 失败，而在那之前交付的会话已经写入。每个会话在写入前都完成转换，并经 `validateSessionLog` 做种子校验；失败的会话被跳过，不影响其他会话。每个选中的会话在压缩包条目到达时转换并写入；失败后补位的会话则按名读取。对每个会话：
+导入把每个会话经 `sessionData` 服务与一个只公告一次 Session 的短暂 Agent 存储。在扫描之前检测到的失败（压缩包不可读、manifest 缺失、超限或版本不支持、没有可导入的会话、上传超限）不写入任何内容；压缩包结构在扫描中途损坏时，会以 `unreadable-archive` 失败，而在那之前交付的会话已经写入。每个会话在写入前都完成转换，并经 `validateSessionLog` 做种子校验；失败的会话被跳过，不影响其他会话。每个选中的会话在压缩包条目到达时转换并写入；失败后补位的会话则按名读取。对每个会话：
 
 1. 检查目标工作区仍已登记且目录存在；否则以 `workspace-not-found` 停止，之前写入的会话保留。
 2. 用图片扫描已保存的引用转换会话。转换或种子校验后来失败的会话，其图片已经保存，并且没有任何事件引用它们。
 3. `validateSessionLog` 做与 live append 相同的种子校验（JSON 可序列化、seq 连续、surface 转换合法、消息字段合法）；校验既不使用 Session 数据也不构造 Session，成功转换后继续进入持久化创建。
-4. `ctx.sessionPersistence.create(header)` → `handle.append(events)` → `handle.flush()` → `handle.close()`（失败时也关闭）。header 为 `{ version: SESSION_FORMAT_VERSION, id, createdAt, cwd, isSeeded: false }`，`cwd` 是工作区的规范路径。存储的事件不含 `session/end-seed`；首次打开时普通恢复路径追加该标记。
-5. 若投影缓存可用，`coldSnapshot(header, SessionLogOffset(0), events)` 刷新侧栏读取的缓存行（标题、最后提问时间、非空白）。
+4. `ctx.sessionData.create(header, { seed: events })` → `ctx.agents.createFromData(data, { mode: 'create' })` → `handle.dispose()`。header 为 `{ version: SESSION_FORMAT_VERSION, id, createdAt, cwd, isSeeded: false }`，`cwd` 是工作区的规范路径。Agent 工厂存储种子、公告 Session 并关闭数据。
+5. 公告的 `session/created` 是投影缓存的创建写点：缓存已挂载时，侧栏读取的行（标题、最后提问时间、非空白）无需冷折叠即写出。
 6. `workspace.attachSession(id)`。失败时该会话以“stored as Session {id} but not added to the workspace”为原因记入 `skipped`；`SessionPersistence` 不提供删除，所以这个会话留在存储中、不属于该工作区。
 
 转换得到的事件在处理下一个会话前释放；导入在会话之间让出事件循环，并在每一步检查取消。写入后的 Session 与其他冷 Session 一样出现在 `session/list` 中，打开时走普通的恢复路径。导入不新增 Session 事件类型，不改变 `SESSION_FORMAT_VERSION`，也不需要持久化类型确认。

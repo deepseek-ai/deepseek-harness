@@ -1,8 +1,8 @@
 /**
- * The state registry behind `ctx.sessionProjections`: the registration table
- * of state definitions and, per data view, one cell per key holding the state
- * and the seq of the last event folded into it.
- * @module @deepseek-ai/dsh-session-projection/state
+ * The State Map behind `ctx.sessionData`: the registration table of state
+ * definitions and, per data view, one cell per key holding the state and the
+ * seq of the last event folded into it.
+ * @module @deepseek-ai/dsh-session-data/state
  */
 
 import type { Context } from '@deepseek-ai/cordis'
@@ -10,96 +10,30 @@ import type { ZodType } from 'zod'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SessionSeqCursor } from '@deepseek-ai/dsh-session'
-import type { ReadonlySessionData, SessionStateDefinition } from '@deepseek-ai/dsh-session-data'
-
-/**
- * A state definition plus its optional persisted form. A registration that
- * carries `stateVersion` is persisted by the projection cache and restored on
- * open; `stateSchema` validates a stored state before it seeds the fold.
- */
-export interface SessionStateRegistration<K extends string, S> extends SessionStateDefinition<K, S> {
-  /** Non-negative persisted-form version; a registration without it is never persisted. */
-  readonly stateVersion?: number
-  /** Validates a stored state before it seeds the fold; paired with `stateVersion`. */
-  readonly stateSchema?: ZodType<S>
-}
+import type {
+  ReadonlySessionData,
+  SessionStateEntry,
+  SessionStateHandle,
+  SessionStateKeySelection,
+  SessionStateMeta,
+  SessionStateRegistration,
+  SessionStateSnapshot,
+  SessionStoredStateRows,
+} from './data.ts'
 
 /**
  * `HarnessError` code with which `register` refuses to share a key that is
  * live at another `stateVersion`.
  */
-export const SESSION_PROJECTION_STATE_VERSION_CONFLICT = 'SESSION_PROJECTION_STATE_VERSION_CONFLICT'
+export const SESSION_STATE_VERSION_CONFLICT = 'SESSION_STATE_VERSION_CONFLICT'
 
 /**
  * `HarnessError` code of a drive asked to fold across a seq the committed log
  * does not hold; the Session log invariant keeps it from firing.
  */
-export const SESSION_PROJECTION_LOG_GAP = 'SESSION_PROJECTION_LOG_GAP'
+export const SESSION_STATE_LOG_GAP = 'SESSION_STATE_LOG_GAP'
 
-/** Position and registration status of one served state. */
-export interface SessionStateMeta {
-  /** Seq of the last event folded into the state: the log end for a live key, the frozen point of a released one. */
-  readonly seq: SessionSeqCursor
-  /** The registration's `stateVersion`; `undefined` when it carries none. */
-  readonly stateVersion: number | undefined
-  /** Whether a live registration still advances this key; `false` after the final release. */
-  readonly registered: boolean
-  /**
-   * Whether the key's transition threw on the event after {@link seq}. The key then stays at
-   * `seq` for this data: its state is the prefix the transition accepted, and no later event
-   * reaches it. The thrown value is the read's `error`.
-   */
-  readonly error: boolean
-}
-
-/**
- * One served state and its meta. A caller that treats a failed transition as its own
- * failure throws `error` when it is present; one that reads per key consults `meta.error`.
- */
-export interface SessionStateEntry<S> {
-  /** The state as the registry holds it; not frozen, treat it as read-only. */
-  readonly value: S
-  readonly meta: SessionStateMeta
-  /** The value the key's transition threw, present exactly when `meta.error` is `true`. */
-  readonly error?: unknown
-}
-
-/** One read's key selection: an explicit key list or a set, used as given. */
-export type SessionStateKeySelection = readonly string[] | ReadonlySet<string>
-
-/** One consistent read of several states of one data view. */
-export interface SessionStateSnapshot {
-  /** Seq of the last event the live states reflect; -1 for an empty log. */
-  readonly asOfSeq: SessionSeqCursor
-  /** State per served key. */
-  readonly states: Record<string, unknown>
-  /** Meta per served key. */
-  readonly meta: Record<string, SessionStateMeta>
-  /**
-   * The value the first served key with `meta.error` threw, present exactly when a served key
-   * failed; a caller that treats any failed transition as its own failure throws it.
-   */
-  readonly error?: unknown
-}
-
-/** A reader pinned to one generation; it keeps reading that generation after release. */
-export interface SessionStateHandle<S> {
-  /**
-   * Read the current state of this handle's generation, also after release: the
-   * cell advances through the subject's committed events. Do not mutate the value.
-   * @param subject - Session or data whose events are folded.
-   * @returns the state at the subject's log end.
-   */
-  stateOf(subject: Session | ReadonlySessionData): S
-  /**
-   * Create a reader bound to one subject without reading it.
-   * @param subject - Session or data the reader folds.
-   * @returns a synchronous callback with the same state and failures as `stateOf(subject)`.
-   */
-  readerFor(subject: Session | ReadonlySessionData): () => S
-}
-
-/** One key whose transition threw during an advance, reported once by the drive. */
+/** One key whose transition threw during an advance, reported once by the service. */
 export interface SessionStateFailure {
   readonly key: string
   /** Seq of the last event the key accepted; the failing event is the one after it. */
@@ -108,7 +42,7 @@ export interface SessionStateFailure {
 }
 
 /** Type-erased registration the registry drives (the registration contract already proved the typed form). */
-export interface ErasedStateDefinition {
+interface ErasedStateDefinition {
   key: string
   init(header: SessionHeader, inheritedEventCount: SessionLogOffset): unknown
   apply(state: unknown, event: SessionEvent): unknown
@@ -117,7 +51,7 @@ export interface ErasedStateDefinition {
 }
 
 /** Per-session per-key watermark cell. */
-export interface StateCell {
+interface StateCell {
   state: unknown
   /** Seq of the last event `apply` accepted (regardless of change). */
   observedSeq: SessionSeqCursor
@@ -147,6 +81,13 @@ export interface StateEntry {
    * false, while a retained handle read can still advance them.
    */
   refs: number
+}
+
+/** One stored row its key's live generation accepted: the validated state and the row's seq. */
+interface DecodedRow {
+  readonly entry: StateEntry
+  readonly state: unknown
+  readonly seq: SessionSeqCursor
 }
 
 /**
@@ -184,7 +125,7 @@ function metaOf(def: ErasedStateDefinition, cell: StateCell, registered: boolean
 }
 
 /**
- * The registration table and the per-view cells of `ctx.sessionProjections`.
+ * The registration table and the per-view cells of one `sessionData` service.
  * Cells build lazily — a key registered after events flowed, or a session
  * older than the registry, folds `init` over the in-memory log on first
  * touch (event or read). A transition that throws stops its key for that
@@ -197,9 +138,8 @@ function metaOf(def: ErasedStateDefinition, cell: StateCell, registered: boolean
  * the key registers again and the new generation refolds the log; retained
  * handles still fold new events on demand using the original generation.
  */
-export class ProjectionStateRegistry {
-  /** The key table; `hydrate` and the deprecated `cachedSnapshot` of the same package read and seed its cells directly. */
-  readonly entries = new Map<string, StateEntry>()
+export class SessionStateRegistry {
+  private readonly entries = new Map<string, StateEntry>()
 
   /**
    * Retain one registration on `ctx`'s fiber: share the live generation of its
@@ -207,7 +147,7 @@ export class ProjectionStateRegistry {
    * @param ctx - the registrant's context, whose fiber owns the effect.
    * @param registration - key, initial state, transition, and persisted form.
    * @returns the generation retained and the effect disposer releasing it.
-   * @throws `HarnessError` with code {@link SESSION_PROJECTION_STATE_VERSION_CONFLICT}, synchronously, when the key is
+   * @throws `HarnessError` with code {@link SESSION_STATE_VERSION_CONFLICT}, synchronously, when the key is
    *   live at another `stateVersion`.
    */
   retain<K extends string, S>(
@@ -231,8 +171,8 @@ export class ProjectionStateRegistry {
       } else {
         if (existing.def.stateVersion !== erased.stateVersion) {
           throw new HarnessError(
-            `session projection key ${JSON.stringify(key)} is already registered at stateVersion ${String(existing.def.stateVersion)}; refusing to share it with stateVersion ${String(erased.stateVersion)}`,
-            SESSION_PROJECTION_STATE_VERSION_CONFLICT,
+            `session state key ${JSON.stringify(key)} is already registered at stateVersion ${String(existing.def.stateVersion)}; refusing to share it with stateVersion ${String(erased.stateVersion)}`,
+            SESSION_STATE_VERSION_CONFLICT,
           )
         }
         existing.refs += 1
@@ -241,17 +181,21 @@ export class ProjectionStateRegistry {
       return () => {
         entry.refs -= 1
       }
-    }, 'ProjectionStateRegistry.retain()')
+    }, 'sessionData.register()')
     return { entry, dispose }
   }
 
   /**
    * Build the handle of one retained generation.
    * @param entry - the generation the handle reads.
+   * @param dispose - the effect disposer releasing the registration.
    * @returns the handle.
    */
-  handleFor<S>(entry: StateEntry): SessionStateHandle<S> {
+  handleFor<S>(entry: StateEntry, dispose: () => Promise<void>): SessionStateHandle<S> {
     const handle: SessionStateHandle<S> = {
+      async dispose() {
+        await dispose()
+      },
       stateOf: (subject) => {
         const cell = this.cellFor(entry, viewOf(subject))
         if (cell.failure !== undefined) throw cell.failure.error
@@ -348,14 +292,75 @@ export class ProjectionStateRegistry {
   }
 
   /**
-   * Materialize every live generation's cell at the view's current cursor.
-   * @param view - the data view whose cells are built or advanced.
+   * Decode stored rows through the registration table: a row is served when
+   * its key is live, its `ver` equals the generation's `stateVersion`, and its
+   * `val` passes the generation's `stateSchema`; any other row is skipped.
+   * @param rows - stored rows keyed by state key.
+   * @param keys - optional key selection; omitted decodes every row.
+   * @returns the decoded states with `asOfSeq` at the lowest served row, or `undefined` when no row decodes.
    */
-  materializeCells(view: ReadonlySessionData): void {
-    for (const entry of this.entries.values()) {
-      if (entry.refs === 0) continue
-      this.cellFor(entry, view)
+  decodeCheckpoint(rows: SessionStoredStateRows, keys?: SessionStateKeySelection): SessionStateSnapshot | undefined {
+    const states: Record<string, unknown> = {}
+    const meta: Record<string, SessionStateMeta> = {}
+    let asOfSeq: SessionSeqCursor | undefined
+    for (const { entry, state, seq } of this.decodeRows(rows, keys)) {
+      states[entry.def.key] = state
+      meta[entry.def.key] = { seq, stateVersion: entry.def.stateVersion, registered: true, error: false }
+      if (asOfSeq === undefined || seq < asOfSeq) asOfSeq = seq
     }
+    return asOfSeq === undefined ? undefined : { asOfSeq, states, meta }
+  }
+
+  /**
+   * Install the rows {@link decodeCheckpoint} accepts as the starting cells of
+   * `data`, then fold each seeded key to the log end to validate its row. A row
+   * past the log end, or one whose key already has a cell past the row, is
+   * skipped. A row whose key cannot be folded through the log (its transition
+   * throws) is discarded, and the key folds from `init` on its first read like
+   * a key without a row; a key without a row is not folded here. Nothing
+   * throws: a failure met while folding from `init` is reported through that
+   * read's meta. The State Map checks only `stateSchema` and `apply`; a
+   * definition's own view of the state is its own responsibility, and a view
+   * that rejects the restored state fails where it is viewed.
+   * @param data - a Session, writable data, or a view; cells are keyed by the data's view, as every read resolves them.
+   * @param rows - stored rows keyed by state key.
+   */
+  restoreFromCheckpoint(data: Session | ReadonlySessionData, rows: SessionStoredStateRows): void {
+    const view = viewOf(data)
+    const end = cursorBefore(view.seq)
+    for (const { entry, state, seq } of this.decodeRows(rows, undefined)) {
+      if (seq > end) continue
+      const cell = entry.cells.get(view)
+      /* v8 ignore next -- providers restore before any read or event builds a cell for the opened data. */
+      if (cell !== undefined && cell.observedSeq > seq) continue
+      const seededCell: StateCell = { state, observedSeq: seq }
+      entry.cells.set(view, seededCell)
+      this.advanceCell(entry.def, seededCell, view, end)
+      // The stored row does not fold through this log: the key folds from `init` on its first read.
+      if (seededCell.failure !== undefined) entry.cells.delete(view)
+    }
+  }
+
+  /** The selected rows a live generation accepts, in row order; see {@link decodeCheckpoint}. */
+  private decodeRows(rows: SessionStoredStateRows, keys: SessionStateKeySelection | undefined): DecodedRow[] {
+    const selected = selectedKeys(keys)
+    const decoded: DecodedRow[] = []
+    for (const [key, row] of Object.entries(rows)) {
+      if (selected !== undefined && !selected.has(key)) continue
+      const entry = this.entries.get(key)
+      if (entry === undefined || entry.refs === 0) continue
+      const { stateSchema } = entry.def
+      if (stateSchema === undefined || row.ver !== entry.def.stateVersion) continue
+      let state: unknown
+      try {
+        state = stateSchema.parse(row.val)
+      } catch {
+        // A row the generation's schema rejects is unusable; its key folds from `init`.
+        continue
+      }
+      decoded.push({ entry, state, seq: row.seq })
+    }
+    return decoded
   }
 
   /** Read one generation for `view`; see {@link getState}. A released generation is read without advancing. */
@@ -404,15 +409,8 @@ export class ProjectionStateRegistry {
     return cell
   }
 
-  /**
-   * Advance one existing cell through a contiguous Session prefix; a stopped cell stays where it is.
-   * `hydrate` of the same package calls it to let a seeded cell meet the stop its row ends before.
-   * @param def - the generation's definition.
-   * @param cell - the cell folded in place.
-   * @param view - the data view whose events are folded.
-   * @param throughSeq - inclusive seq the cell reaches unless a transition throws first.
-   */
-  advanceCell(
+  /** Advance one existing cell through a contiguous Session prefix; a stopped cell stays where it is. */
+  private advanceCell(
     def: ErasedStateDefinition,
     cell: StateCell,
     view: ReadonlySessionData,
@@ -423,7 +421,7 @@ export class ProjectionStateRegistry {
       const event = view.eventAt(SessionSeq(seq))
       /* v8 ignore next 3 -- throughSeq never exceeds the committed log, whose seqs are contiguous by the Session invariant. */
       if (event === undefined || event.seq !== seq) {
-        throw new HarnessError(`session projection ${JSON.stringify(def.key)} cannot advance across missing seq ${String(seq)}`, SESSION_PROJECTION_LOG_GAP)
+        throw new HarnessError(`session state ${JSON.stringify(def.key)} cannot advance across missing seq ${String(seq)}`, SESSION_STATE_LOG_GAP)
       }
       try {
         cell.state = def.apply(cell.state, event)
