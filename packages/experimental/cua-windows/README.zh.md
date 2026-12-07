@@ -70,16 +70,16 @@ Windows x64 的 Desktop 和 npm 安装包在 `native/bin/win-x64` 下自带 help
 <a id="interaction-rules"></a>
 ## 交互规范
 
-派发前，`findGap` 检查是否存在足够长的输入空隙；仍有近期输入时，按该间隔复查，并在截止时再检查一次。每次尝试都取得桌面队列并验证目标，等待时释放队列。三类策略可以通过 Cordis 独立配置：
+对于启用了输入策略的动作，`findGap` 检查是否存在足够长的输入空隙；仍有近期输入时，按该间隔复查，并在截止时再检查一次。每次尝试都取得桌面队列并验证目标，等待时释放队列。各策略可以通过 Cordis 独立配置：
 
 ```yaml
 inputGap:
-  show:           { quietForMs: 500,  maxWaitMs: 2000, events: keyboard }
+  show: off
   activate:       { quietForMs: 1000, maxWaitMs: 4000, events: keyboard }
   useSystemInput: { quietForMs: 500,  maxWaitMs: 1000, events: all }
 ```
 
-`events` 接受 `keyboard` 或 `all`，两个时间字段都是正整数毫秒。单独覆盖字段时，其他字段保留默认值。Windows 的 `typeText`、`paste` 和 `scroll` 始终发送系统输入，使用 `useSystemInput` 策略。启动应用可能使其置前，因此使用 `activate` 策略。读取、普通后台输入和显式释放不检查空隙。已准入的拖动继续到终点，取消任务仍会释放输入。
+`show: off` 跳过输入采样和输入空隙的截止时间，仍保留正常的桌面串行执行、授权、目标校验和取消。将 `show` 设置为策略对象会启用检查，未指定的字段默认为空闲 500 毫秒、等待 2000 毫秒和 `keyboard` 事件。`events` 接受 `keyboard` 或 `all`，两个时间字段都是正整数毫秒。单独覆盖字段时，其他字段保留默认值。Windows 的 `typeText`、`paste` 和 `scroll` 始终发送系统输入，使用 `useSystemInput` 策略。启动应用可能使其置前，因此使用 `activate` 策略。读取、普通后台输入和显式释放不检查空隙。已准入的拖动继续到终点，取消任务仍会释放输入。
 
 `USER_ACTIVE` 表示最后一次检查仍有近期输入；`DESKTOP_QUEUE_TIMEOUT` 表示截止前未能取得桌面队列；`INPUT_GAP_TIMEOUT` 表示检查发生延迟，无法确认截止时已有空隙。三者均在本次动作的第一个桌面副作用前返回工具错误，依赖该动作的输入必须停止。后续动作重新检查，关闭历史提醒时也一样。
 

@@ -6,7 +6,7 @@ namespace DeepSeek.Cua.Windows;
 
 internal enum InputEvents { All, Keyboard }
 internal sealed record InputGapPolicy(int QuietForMs, int MaxWaitMs, InputEvents Events);
-internal sealed record InputGapConfig(InputGapPolicy Show, InputGapPolicy Activate, InputGapPolicy UseSystemInput)
+internal sealed record InputGapConfig(InputGapPolicy? Show, InputGapPolicy Activate, InputGapPolicy UseSystemInput)
 {
     internal static InputGapConfig Parse(JsonElement value)
     {
@@ -30,7 +30,9 @@ internal sealed record InputGapConfig(InputGapPolicy Show, InputGapPolicy Activa
             });
         }
         Fields(value, "show", "activate", "useSystemInput");
-        return new(Policy("show"), Policy("activate"), Policy("useSystemInput"));
+        var show = value.GetProperty("show");
+        return new(show.ValueKind == JsonValueKind.String && show.GetString() == "off" ? null : Policy("show"),
+            Policy("activate"), Policy("useSystemInput"));
     }
 
     internal InputGapPolicy? For(string method, JsonElement parameters)

@@ -298,10 +298,8 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
 
     await fixture.command('start-keyboard', FixtureState)
     try {
-      for (const method of ['show', 'activate'] as const) {
-        await expect(client.request(method, method === 'show' ? target : { appHandle: app.appHandle }, signal))
-          .rejects.toMatchObject({ code: 'USER_ACTIVE' })
-      }
+      expect(await client.request('show', target, signal)).toMatchObject({ dispatched: true })
+      await expect(client.request('activate', { appHandle: app.appHandle }, signal)).rejects.toMatchObject({ code: 'USER_ACTIVE' })
     } finally { await fixture.command('stop-input', FixtureState) }
     expect(await client.request('show', target, signal)).toMatchObject({ dispatched: true })
   }, 90_000)

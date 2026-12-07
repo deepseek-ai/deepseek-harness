@@ -12,10 +12,13 @@ it('prefixes concise platform guidance before the shared catalog', () => {
 it('resolves independent action policies and explains the configured input scopes', () => {
   const defaults = Config({}).inputGap
   expect(defaults).toEqual({
-    show: { quietForMs: 500, maxWaitMs: 2000, events: 'keyboard' },
+    show: 'off',
     activate: { quietForMs: 1000, maxWaitMs: 4000, events: 'keyboard' },
     useSystemInput: { quietForMs: 500, maxWaitMs: 1000, events: 'all' },
   })
+  expect(Config({ inputGap: { show: 'off' } }).inputGap).toEqual(defaults)
+  expect(windowsGuidance(true, defaults)).toContain('`show()` does not wait for an input gap.')
+  expect(windowsGuidance(true, defaults)).toContain('`activate()` requires 1000 ms without keyboard input and waits up to 4000 ms.')
   const inputGap = Config({ inputGap: { show: { quietForMs: 100, events: 'all' },
     useSystemInput: { maxWaitMs: 2500, events: 'keyboard' } } }).inputGap
   expect(inputGap.show).toEqual({ quietForMs: 100, maxWaitMs: 2000, events: 'all' })
@@ -36,6 +39,8 @@ it.each(['show', 'activate', 'useSystemInput'])('rejects invalid %s quiet interv
     }
   }
   expect(() => Config({ inputGap: { [action]: { events: 'mouse' } } })).toThrow()
+  expect(() => Config({ inputGap: { [action]: 'none' } })).toThrow()
+  if (action !== 'show') expect(() => Config({ inputGap: { [action]: 'off' } })).toThrow()
 })
 
 it('fills the shared input-notes slot with background-input limits', () => {

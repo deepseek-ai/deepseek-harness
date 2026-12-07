@@ -69,6 +69,18 @@ handshakeConfig["recentActivityWindowMs"] = 0;
 Refuses(() => ReadConfig(), "INVALID_CONFIG");
 handshakeConfig["recentActivityWindowMs"] = 60_000;
 var validGap = handshakeConfig["inputGap"]!.DeepClone();
+handshakeConfig["inputGap"]!["show"] = "off";
+Check(ReadConfig().InputGap.Show is null, "Show off disables admission without changing the other policies");
+Check(ReadConfig().InputGap.Activate == new InputGapPolicy(1000, 4000, InputEvents.Keyboard)
+    && ReadConfig().InputGap.UseSystemInput == new InputGapPolicy(500, 1000, InputEvents.All), "Show off preserves foreground and system-input protection");
+foreach (var action in new[] { "show", "activate", "useSystemInput" })
+foreach (var invalid in new[] { "null", "false", "0", "\"none\"", "\"off\"" })
+{
+    if (action == "show" && invalid == "\"off\"") continue;
+    handshakeConfig["inputGap"] = validGap.DeepClone();
+    handshakeConfig["inputGap"]![action] = JsonNode.Parse(invalid);
+    Refuses(() => ReadConfig(), "INVALID_CONFIG");
+}
 foreach (var invalid in new[] { "null", "[]", "{}", "{\"unknown\":{}}" })
 {
     handshakeConfig["inputGap"] = JsonNode.Parse(invalid);

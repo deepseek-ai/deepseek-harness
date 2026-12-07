@@ -46,15 +46,18 @@ ${COMMON_GUIDANCE.replace(/^CuaAppInfo = .*$/m,
  */
 export function windowsGuidance(systemInput: boolean, inputGap: Config['inputGap'] = InputGapConfig({}), activityEnabled = true): string {
   const notes = systemInput ? `${backgroundInputNotes}\n${systemInputNotes}` : backgroundInputNotes
-  function requirement(action: string, gap: Config['inputGap']['show']): string {
+  function requirement(action: string, gap: Config['inputGap']['activate']): string {
     const input = gap.events === 'keyboard' ? 'keyboard' : 'desktop'
     return `- ${action} requires ${gap.quietForMs} ms without ${input} input and waits up to ${gap.maxWaitMs} ms.`
   }
   const waiting = [
     'Before dispatch, Windows checks for a quiet interval. If input is recent, it checks again at the interval shown below and once at the deadline.',
-    '', requirement('`show()`', inputGap.show), requirement('`activate()`', inputGap.activate),
-    requirement('A Windows `typeText()`, `paste()` or `scroll()` call', inputGap.useSystemInput),
+    '',
   ]
+  if (inputGap.show === 'off') waiting.push('- `show()` does not wait for an input gap.')
+  else waiting.push(requirement('`show()`', inputGap.show))
+  waiting.push(requirement('`activate()`', inputGap.activate),
+    requirement('A Windows `typeText()`, `paste()` or `scroll()` call', inputGap.useSystemInput))
   if (systemInput) waiting.push(`${requirement('An action using `useSystemInput: true`', inputGap.useSystemInput)} Explicit releases skip this check.`)
   waiting.push('', 'Application launch uses the activate() policy because Windows may bring the application to the foreground.',
     'USER_ACTIVE means the helper exhausted the wait budget and the action was not dispatched. Continue with background work if possible, or wait for the user before retrying.')

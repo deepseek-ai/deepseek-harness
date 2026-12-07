@@ -70,16 +70,16 @@ These attributes group permissions, not authenticated publishers. An application
 <a id="interaction-rules"></a>
 ## Interaction rules
 
-Before dispatch, `findGap` checks for a quiet interval, repeats at that interval while input remains recent, and checks once at the deadline. Each attempt acquires the desktop queue and validates the target; waiting releases the queue. The three policies are independently configurable through Cordis:
+For actions with an enabled input policy, `findGap` checks for a quiet interval, repeats at that interval while input remains recent, and checks once at the deadline. Each attempt acquires the desktop queue and validates the target; waiting releases the queue. The policies are independently configurable through Cordis:
 
 ```yaml
 inputGap:
-  show:           { quietForMs: 500,  maxWaitMs: 2000, events: keyboard }
+  show: off
   activate:       { quietForMs: 1000, maxWaitMs: 4000, events: keyboard }
   useSystemInput: { quietForMs: 500,  maxWaitMs: 1000, events: all }
 ```
 
-`events` accepts `keyboard` or `all`; both time fields are positive integer milliseconds. A partial override retains the other defaults. `typeText`, `paste` and `scroll` always send system input on Windows and use `useSystemInput`'s policy. Launch uses `activate`'s policy because Windows can foreground the application. Reads, ordinary background input and explicit releases bypass the check. An admitted drag continues to its endpoint; task cancellation still releases its input.
+`show: off` skips input sampling and the input-gap deadline; normal desktop serialization, authorization, target validation and cancellation still apply. A `show` policy object enables the check, with omitted fields defaulting to 500 ms quiet, 2000 ms wait and `keyboard` events. `events` accepts `keyboard` or `all`; both time fields are positive integer milliseconds. A partial override retains the other defaults. `typeText`, `paste` and `scroll` always send system input on Windows and use `useSystemInput`'s policy. Launch uses `activate`'s policy because Windows can foreground the application. Reads, ordinary background input and explicit releases bypass the check. An admitted drag continues to its endpoint; task cancellation still releases its input.
 
 `USER_ACTIVE` means the final check found recent input. `DESKTOP_QUEUE_TIMEOUT` means the request did not acquire the desktop queue by its deadline. `INPUT_GAP_TIMEOUT` means a delayed check could not confirm a gap at the deadline. All three are tool failures before this action's first desktop effect; dependent input must stop. The next action checks again, including when historical notices are off.
 

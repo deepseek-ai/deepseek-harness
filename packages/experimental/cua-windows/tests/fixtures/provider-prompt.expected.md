@@ -76,7 +76,7 @@ click, drag, and pressKey are convenience operations; sendKeyEvent, mouseMove, a
 
 Before dispatch, Windows checks for a quiet interval. If input is recent, it checks again at the interval shown below and once at the deadline.
 
-- `show()` requires 500 ms without keyboard input and waits up to 2000 ms.
+- `show()` does not wait for an input gap.
 - `activate()` requires 1000 ms without keyboard input and waits up to 4000 ms.
 - A Windows `typeText()`, `paste()` or `scroll()` call requires 500 ms without desktop input and waits up to 1000 ms.
 

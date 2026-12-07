@@ -8,8 +8,9 @@ internal static class ActivityChecks
 {
     internal static async Task Run(Action<bool, string> check)
     {
-        var policies = new InputGapConfig(new(500, 2000, InputEvents.Keyboard), new(1000, 4000, InputEvents.Keyboard), new(500, 1000, InputEvents.All));
-        foreach (var (method, policy) in new[] { ("show", policies.Show), ("activate", policies.Activate), ("click", policies.UseSystemInput) })
+        var show = new InputGapPolicy(500, 2000, InputEvents.Keyboard);
+        var policies = new InputGapConfig(show, new(1000, 4000, InputEvents.Keyboard), new(500, 1000, InputEvents.All));
+        foreach (var (method, policy) in new[] { ("show", show), ("activate", policies.Activate), ("click", policies.UseSystemInput) })
         for (var quietAt = 0; quietAt <= 5; quietAt++)
         {
             long now = 0;
@@ -92,6 +93,7 @@ internal static class ActivityChecks
             check(policies.For(method, JsonSerializer.SerializeToElement(new { direction = "down", useSystemInput = true })) == policies.UseSystemInput, "System down requires a gap");
         }
         check(policies.For("click", empty) is null && policies.For("getState", empty) is null, "Background actions and reads do not sample desktop input");
+        check((policies with { Show = null }).For("show", empty) is null, "Disabled show admission uses the background queue route");
         await QueueChecks(check);
         await WindowChecks(check);
     }
@@ -102,6 +104,7 @@ internal static class ActivityChecks
         var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var finish = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var owner = DesktopQueue.Run(slot, () => Environment.TickCount64, null, CancellationToken.None, async () => { entered.SetResult(true); return await finish.Task; });
+        Task<bool>? showing = null;
         try
         {
             await entered.Task;
@@ -111,8 +114,18 @@ internal static class ActivityChecks
             var waiting = DesktopQueue.Run(slot, () => Environment.TickCount64, null, stop.Token, () => Task.FromResult(false));
             stop.Cancel();
             try { await waiting; } catch (OperationCanceledException) { check(true, "Queued cancellation settles before the owner releases"); }
+            var gap = new InputGap(() => throw new Exception("Disabled admission read the clock"),
+                _ => throw new Exception("Disabled admission sampled input"), (_, _) => throw new Exception("Disabled admission backed off"));
+            showing = gap.FindGap("show", null, (deadline, admit) =>
+            {
+                check(deadline is null, "Disabled show admission does not impose a zero-length queue deadline");
+                return DesktopQueue.Run(slot, () => Environment.TickCount64, deadline, CancellationToken.None,
+                    () => { admit(); return Task.FromResult(true); });
+            }, CancellationToken.None);
+            check(!showing.IsCompleted, "Show can wait for an occupied desktop slot without checking input");
         }
-        finally { finish.TrySetResult(true); await owner; }
+        finally { finish.TrySetResult(true); await owner; if (showing is not null) await showing; }
+        check(await showing!, "Show dispatches after the desktop slot is released");
         check(await DesktopQueue.Run(slot, () => Environment.TickCount64, null, CancellationToken.None, () => Task.FromResult(true)), "Expired waiters leave the desktop queue usable");
     }
 
