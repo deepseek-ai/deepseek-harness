@@ -64,7 +64,7 @@ type ListingView =
   | { kind: 'unknown' }
 
 function readListing(header: SessionHeader, keys: readonly ProjectionKey[]): ListingView {
-  const cached = ctx.sessionProjectionCache.cachedSnapshot(header, keys)
+  const cached = ctx.sessionProjections.getProjectionsFromCache(header, keys)
   return cached === undefined ? { kind: 'unknown' } : { kind: 'cached', snapshot: cached }
 }
 // Opening the complete log is a separate operation the caller names, never this fallback.
@@ -74,7 +74,7 @@ function readListing(header: SessionHeader, keys: readonly ProjectionKey[]): Lis
 
 ```ts ignore-check
 function readListing(header: SessionHeader, session: Session): ListingView {
-  const cached = ctx.sessionProjectionCache.cachedSnapshot(header)
+  const cached = ctx.sessionProjections.getProjectionsFromCache(header)
   if (cached !== undefined) return { kind: 'cached', snapshot: cached }
   return coldReadCompleteLog(session)   // every miss pays the full-log read
 }

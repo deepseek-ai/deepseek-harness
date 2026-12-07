@@ -36,7 +36,7 @@ async function setup(start: (request: SubagentStartRequest) => Promise<SubagentR
       ...name === undefined ? {} : { name },
       parent, prompt: [{ type: 'text', text: 'Work independently' }],
     }),
-    records: () => ctx.sessionProjections.snapshot(parent.session, ['subagentCatalog']).values.subagentCatalog,
+    records: () => ctx.sessionProjections.getProjections(parent.session, ['subagentCatalog']).values.subagentCatalog,
   }
 }
 
@@ -114,7 +114,7 @@ describe('external subagent activations', () => {
         })).rejects.toMatchObject({ code: change === 'drain' ? 'DRAINING' : 'UNAUTHORIZED' })
         await drain
         expect(backend.dispose).toHaveBeenCalledTimes(1)
-        expect(fixture.ctx.sessionProjections.snapshot(session, ['subagentCatalog']).values.subagentCatalog).toEqual([])
+        expect(fixture.ctx.sessionProjections.getProjections(session, ['subagentCatalog']).values.subagentCatalog).toEqual([])
         expect(parent.inbox.nextTurn).toEqual([])
       } finally {
         detachReplacement?.()
@@ -354,7 +354,7 @@ it('records external membership at creation without publishing settlement update
   const backend = execution()
   const fixture = await setup(async () => backend.run)
   const snapshots: unknown[] = []
-  fixture.ctx.sessionProjections.snapshot(fixture.parent.session)
+  fixture.ctx.sessionProjections.getProjections(fixture.parent.session)
   const unsubscribe = fixture.ctx.sessionProjections.onChanged((_s, key) => {
     if (key === 'subagentCatalog') snapshots.push(fixture.records())
   })

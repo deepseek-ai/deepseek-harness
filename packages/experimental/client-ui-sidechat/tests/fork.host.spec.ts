@@ -137,7 +137,7 @@ describe('sidechat.fork', () => {
     if (tail === 'open') expect(closer?.type === 'turn/end' && closer.data.reason).toEqual({ kind: 'forked' })
     expect(cleared.get(ctx)).toEqual([sessionId])
     // The source only gains the record that lists its side conversation.
-    await vi.waitFor(() => { expect(ctx.sessionProjections.snapshot(source).values.sideConversations).toEqual([sessionId]) })
+    await vi.waitFor(() => { expect(ctx.sessionProjections.getProjections(source).values.sideConversations).toEqual([sessionId]) })
     expect(source.snapshotEvents().slice(0, inherited.length)).toEqual(inherited)
     expect(source.snapshotEvents().slice(inherited.length).map(event => event.type)).toEqual(['plugin:client-ui-sidechat/forked'])
   })
@@ -330,7 +330,7 @@ describe('sidechat.fork', () => {
     expect(adapter.requests.slice(requestCount)).toHaveLength(1)
     expect(source.inbox.nextTurn).toHaveLength(1)
     // The source lists its side conversation once the record lands, and its queue stays.
-    await vi.waitFor(() => { expect(ctx.sessionProjections.snapshot(source.session).values.sideConversations).toEqual([sessionId]) })
+    await vi.waitFor(() => { expect(ctx.sessionProjections.getProjections(source.session).values.sideConversations).toEqual([sessionId]) })
     expect(source.session.snapshotEvents().slice(0, original.length)).toEqual(original)
     expect(source.session.snapshotEvents().slice(original.length).map(event => event.type)).toEqual(['plugin:client-ui-sidechat/forked'])
   })

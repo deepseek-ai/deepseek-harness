@@ -267,6 +267,9 @@ function authorEvents(
     }
     log.append('turn/end', { turn, reason: { kind: 'completed' } })
   }
+  // The stored body ends with the marker Session construction appends, so a checkpoint folded through
+  // a Session over this body lands at the body's end and a later read open accepts it.
+  log.append('session/end-seed', {})
   return { events: log.events, frameStarts: log.frameStarts }
 }
 

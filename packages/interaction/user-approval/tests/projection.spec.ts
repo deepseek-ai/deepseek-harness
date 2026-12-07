@@ -94,7 +94,7 @@ describe('approval state', () => {
       seq: cut - 1,
       val: { policy: 'never', turnOpen: true },
     })
-    expect(ctx.sessionProjections.snapshot(session).values).not.toHaveProperty('approvalState')
+    expect(ctx.sessionProjections.getProjections(session).values).not.toHaveProperty('approvalState')
 
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })

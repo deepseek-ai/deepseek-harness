@@ -12,7 +12,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import { createToolResultMessage, createUserMessage, type ToolCallId, type ToolSchema, type UserMessage } from '@deepseek-ai/dsh-llm'
 import { type SessionId, SESSION_FORMAT_VERSION, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import { checkpointRowsOf, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createDetachedSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 
@@ -400,13 +400,19 @@ interface LiveAgent extends Agent {
   queuedMessages: UserMessage[]
 }
 
-async function liveAgent(id: string): Promise<LiveAgent> {
+/**
+ * A stub Agent with a real Session. The Session lives on `ctx` when a test reads the Session's
+ * registered state (`checkpointRowsOf`), which the `sessionData` service that created the data serves.
+ */
+async function liveAgent(id: string, ctx?: Context): Promise<LiveAgent> {
   const queuedTurns: UserMessage[] = []
   const queuedMessages: UserMessage[] = []
   const steer = vi.fn<(message: UserMessage) => void>((message) => { queuedMessages.push(message) })
   const inject = vi.fn<(message: UserMessage) => void>()
   return Object.assign(await stubAgent(id), {
-    session: await createUnpublishedSession(await memoryFixtureContext(), { id: brandString<SessionId>(id) }),
+    session: ctx === undefined
+      ? await createUnpublishedSession(await memoryFixtureContext(), { id: brandString<SessionId>(id) })
+      : await createDetachedSession(ctx, { id: brandString<SessionId>(id) }),
     inbox: { nextTurn: queuedTurns, nextStep: queuedMessages },
     steer,
     inject,
@@ -915,7 +921,7 @@ describe('late replies', () => {
   it('leaves a blocking approval ask unanswerable, however that ask settles', async () => {
     const ctx = await timedContext()
     onTestFinished(async () => { await ctx.fiber.dispose() })
-    const agent = await liveAgent('approval-blocking')
+    const agent = await liveAgent('approval-blocking', ctx)
     ctx.agents.enter(agent)
     const answers = [{ id: 'scope', selected: ['Tool only'] }]
     // The plan-review and CUA approvals reach `ctx.userQuestions.ask` with no wait
@@ -955,7 +961,7 @@ describe('late replies', () => {
 
   it('never lists a call the blocking legacy tool made, even one the process never finished', async () => {
     const ctx = await timedContext()
-    const agent = await liveAgent('legacy-interrupted')
+    const agent = await liveAgent('legacy-interrupted', ctx)
     ctx.agents.enter(agent)
     const legacySchema: ToolSchema = { ...timedToolSchema, parameters: { type: 'object', properties: { questions: { type: 'array' } } } }
     askInLog(agent, timedCallId, [legacySchema])
