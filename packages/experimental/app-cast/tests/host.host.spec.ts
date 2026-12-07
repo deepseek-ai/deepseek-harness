@@ -395,6 +395,24 @@ test.each([9000, 11000])('a menu lookup from before turn end cannot renew or reo
   expect(f.starts()).toHaveLength(1)
 })
 
+test('a menu lookup answered after its document was dismissed does not reopen it, and a later access does', async () => {
+  const f = fixture(1), request = Promise.withResolvers<Record<string, unknown>>()
+  await f.next()
+  await f.access('A')()
+  const shown = await f.state('streaming')
+  f.onCommand((cmd) => { if (cmd.windowId === 'menu') request.resolve(cmd); else f.answer(cmd) })
+  const finished = f.access('menu')()
+  const lookup = await request.promise
+  await f.service.dismiss(shown.id, shown.visit)
+  expect(await f.next()).toEqual([])
+  f.send({ id: lookup.id, ok: true, result: { windowId: 'A' } })
+  await finished
+  expect(f.starts()).toHaveLength(1)
+  await f.access('A')()
+  expect((await f.state('streaming')).id).not.toBe(shown.id)
+  expect(f.starts()).toHaveLength(2)
+})
+
 test('a pending lookup for another app with the same window ID retains its own idle deadline', async () => {
   useClock()
   const f = fixture(2), request = Promise.withResolvers<Record<string, unknown>>()

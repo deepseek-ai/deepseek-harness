@@ -34,7 +34,7 @@ interface Viewer {
   readonly sessionId: SessionId
   readonly signal: AbortSignal
   readonly windows: Capture[]
-  /** Lookups in flight and the document IDs already given a turn-end deadline during each lookup. */
+  /** Lookups in flight and the document IDs each must leave alone: given a turn-end deadline or dismissed during the lookup. */
   readonly pending: Map<CuaWindowAccessEvent | Capture, { documents: Set<string>; cancel: AbortController }>
   admission: Promise<void>
   sequence: number
@@ -44,8 +44,9 @@ interface Viewer {
 
 /**
  * Owns native captures and receive channels for the windows that CUA operations access in a viewed Session.
- * A capture ends at dismissal, idle expiry, its Agent's disposal, a revocation of its application saved
- * by this Host, source loss, the end of its viewing connection or the Computer Use preference that stops previews.
+ * A capture ends at dismissal, idle expiry, the deadline that a turn end sets, its Agent's disposal, a revocation of
+ * its application saved by this Host, source loss, the end of its viewing connection or the Computer Use preference
+ * that stops previews.
  * While that preference is set, window accesses start no capture.
  */
 export default class AppCast extends TypertRemoteService {
@@ -77,9 +78,7 @@ export default class AppCast extends TypertRemoteService {
         for (const capture of viewer.windows) {
           if (capture.state.status === 'failed' || capture.idleUntil === 'on-ready') continue
           this.expireAfter(capture, this.config.turnEndTimeoutMs)
-          for (const [access, { documents }] of viewer.pending) {
-            if (access.appId === capture.appId) documents.add(capture.windowId)
-          }
+          this.excludeFromLookups(capture)
         }
       }
     })
@@ -204,6 +203,13 @@ export default class AppCast extends TypertRemoteService {
     this.trackActivity(capture, idleDeadline)
   }
 
+  /** Keep lookups already in flight for the capture's application from revisiting or reopening its document. */
+  private excludeFromLookups(capture: Capture): void {
+    for (const [access, { documents }] of capture.viewer.pending) {
+      if (access.appId === capture.appId) documents.add(capture.windowId)
+    }
+  }
+
   private markVisited(capture: Capture, appName: string): void {
     capture.appName = appName
     const window = capture.state.window && this.named(capture, capture.state.window)
@@ -287,7 +293,8 @@ export default class AppCast extends TypertRemoteService {
     void this.admit(capture.viewer, capture)
   }
 
-  /** Dismiss only the access the viewer saw. A later visit to the same window remains visible.
+  /** Dismiss only the access the viewer saw. An access that begins after the dismissal shows the window again;
+   * a window lookup already in flight does not.
    * @param id Opaque capture identifier delivered to this viewer.
    * @param visit Last displayed visit.
    * @returns Completion after the dismissed stream drains.
@@ -295,7 +302,9 @@ export default class AppCast extends TypertRemoteService {
   @Remote
   async dismiss(id: AppCastId, visit: number): Promise<void> {
     const capture = this.captures.get(id)
-    if (capture && capture.state.visit === visit) await this.close(capture)
+    if (!capture || capture.state.visit !== visit) return
+    this.excludeFromLookups(capture)
+    await this.close(capture)
   }
 
   private retire(capture: Capture): void {
