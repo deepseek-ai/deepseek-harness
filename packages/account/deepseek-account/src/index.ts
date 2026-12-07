@@ -11,7 +11,7 @@ import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { clientIdentityHeaders } from './client-identity.ts'
 import { mergePlatformCookies, platformClientHeaders, platformWireLocale } from './client-metadata.ts'
-import { type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExport, type ChatHistoryExportRequestOutcome, type AccountDetails, type AccountRequestCredential, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
+import { type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountRequestCredential, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { profile, readAccountDetail } from './details.ts'
@@ -337,32 +337,28 @@ export class DeepSeekAccount extends TypertRemoteService {
   }
 
   /**
-   * Ask the server to start a chat-history export for the signed-in account. Host-only: a consumer that imports
-   * the export calls it, then follows the task with {@link getChatHistoryExport}.
-   * @param client - identity of the requesting UI for this call.
-   * @param signal - caller cancellation.
-   * @returns what the server answered, or null if signed out or the grant changed during the request.
+   * Open the chat-history export requests of the account signed in now. Host-only: a consumer that imports the
+   * export requests it, then follows the task. Every request of one access is sent with the grant stored when the
+   * access was opened, so a sequence of requests never continues with another account.
+   * @param client - identity of the requesting UI, sent with each request.
+   * @returns the requests; each answers null once that grant is replaced or removed.
    */
-  requestChatHistoryExport(client: AccountClientMetadata, signal: AbortSignal): Promise<ChatHistoryExportRequestOutcome | null> {
-    return this.chatHistory(client, signal, requestExport)
+  openChatHistoryExport(client: AccountClientMetadata): ChatHistoryExportAccess {
+    const lifetime = this.detailsLifetime
+    const headers = this.detailHeaders(client)
+    return {
+      request: signal => this.chatHistory(lifetime, headers, signal, requestExport),
+      read: signal => this.chatHistory(lifetime, headers, signal, (origin, token, requestSignal, requestHeaders) =>
+        readExport(origin, token, requestSignal, requestHeaders, this.allowLoopbackHttp)),
+    }
   }
 
   /**
-   * Read the signed-in account's latest chat-history export task. Host-only.
-   * @param client - identity of the requesting UI for this call.
-   * @param signal - caller cancellation.
-   * @returns the task, or null if signed out or the grant changed during the request.
+   * Send one chat-history request with the grant of `lifetime`; a rejected grant is removed like any account
+   * request's. A credential change ends `lifetime`, after which no request is sent.
    */
-  getChatHistoryExport(client: AccountClientMetadata, signal: AbortSignal): Promise<ChatHistoryExport | null> {
-    return this.chatHistory(client, signal, (origin, token, requestSignal, headers) =>
-      readExport(origin, token, requestSignal, headers, this.allowLoopbackHttp))
-  }
-
-  /** Send one chat-history request with the current grant; a rejected grant is removed like any account request's. */
-  private async chatHistory<T>(client: AccountClientMetadata, signal: AbortSignal,
+  private async chatHistory<T>(lifetime: AbortController, headers: Record<string, string>, signal: AbortSignal,
     request: (origin: string, token: string, signal: AbortSignal, headers: Record<string, string>) => Promise<T>): Promise<T | null> {
-    const lifetime = this.detailsLifetime
-    const headers = this.detailHeaders(client)
     const stored = await this.readCurrentGrant(lifetime)
     if (stored === null) return null
     try {
