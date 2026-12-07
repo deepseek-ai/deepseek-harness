@@ -3,35 +3,29 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/host/device-info/README.md
 /:
-  en: 1ca575e28fda50f5
-  zh: 3680b615e803ece3
+  en: 0ba9fc0d794d3a7a
+  zh: 45e590bb60bb6e51
 /deepseek-ai-dsh-device-info:
   en: 89041010c19bcd7b
   zh: a4c862e0e86270f1
 /deepseek-ai-dsh-device-info/summary:
-  en: 022d3a51536b910c
-  zh: 64cad4fddbd28916
+  en: 85e814751bc9117f
+  zh: 1184e34255909b62
 /deepseek-ai-dsh-device-info/table-of-contents:
   en: 024f226fc821412f
   zh: b19597fddc37f2d4
 /deepseek-ai-dsh-device-info/best-effort-collection:
-  en: 64718a2230364307
-  zh: bd3ed0520ed3df6f
+  en: 00d97a4949544477
+  zh: f5aed28e2080a9c8
 /deepseek-ai-dsh-device-info/collect-information:
-  en: eca52b60311fc92d
-  zh: 0118d1cccebd7d37
+  en: 7a595109b40c373f
+  zh: 5f4fed8a07ac9083
 /deepseek-ai-dsh-device-info/use-the-plugin:
-  en: 92515e1dad594848
-  zh: e2ca8b74f8136279
+  en: 2b66aa27f8cbc204
+  zh: 23f2b2604581eb1f
 /deepseek-ai-dsh-device-info/interpret-results:
-  en: 80b28903223678a1
-  zh: 67f6f7ddc56b3646
-/deepseek-ai-dsh-device-info/interpret-results/system-results:
-  en: bb64975fe91404c6
-  zh: 32b71d044b7a99ea
-/deepseek-ai-dsh-device-info/interpret-results/browser-results:
-  en: 67b45ef5ccc3019a
-  zh: 4b07258f58472ebc
+  en: 3fd5c29fd4c2f411
+  zh: 98fe71b268631db5
 /deepseek-ai-dsh-device-info/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -48,8 +42,8 @@
   en: dc749081a96e6c89
   zh: 77ab594a2aeb5052
 /deepseek-ai-dsh-device-info/known-limitations-and-deferred-work:
-  en: fe99c023fea4e758
-  zh: 250d07d85364debc
+  en: 14dc820cef2bddc9
+  zh: 88a9d9b506cee28b
 /deepseek-ai-dsh-device-info/known-limitations-and-deferred-work/dev-note:
-  en: cbb18787c77232ed
-  zh: 6c613cadba4155ca
+  en: c1b697ba46abf020
+  zh: 6443dce1d663d700

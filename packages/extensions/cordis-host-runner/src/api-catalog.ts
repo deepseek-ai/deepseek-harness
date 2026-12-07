@@ -1405,20 +1405,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
-    key: 'deviceInfo',
-    summary: 'On-demand collection in the current execution environment, without storage or transmission.',
-    description: 'On-demand collection in the current execution environment, without storage or transmission.',
-    methods: [
-      {
-        signature: 'collect(signal: AbortSignal): Promise<CollectedDeviceInfo>',
-        description: 'Collect a fresh description from the current browser or local operating system.',
-        parameters: [{ name: 'signal', description: 'cancellation of this collection, combined with the plugin lifetime.' }],
-        returns: 'available information and fixed reasons for unavailable fields.',
-        throws: ['when cancelled; source-specific failures otherwise omit dependent fields.'],
-      },
-    ],
-  },
-  {
     key: 'directoryPicker',
     summary: 'Abstract directory-picking service.',
     description: 'Abstract directory-picking service. Subclass, implement `capability()`, and load the subclass as a plugin — it registers as `ctx.directoryPicker` (one implementation per context; loading a second throws, cordis\' standard duplicate-service behavior). The capability object must be stable for the service lifetime: consumers may capture it across calls.',

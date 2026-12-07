@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Geräteinformationen",
-    "description": "Erfasst bei Bedarf Informationen zum Browser und zum lokalen Betriebssystem."
+    "description": "Erfasst bei Bedarf Geräteinformationen des Browsers."
   }
 }

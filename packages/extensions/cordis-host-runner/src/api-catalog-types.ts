@@ -441,22 +441,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type BrandedNumber<B extends string> = number & {\n    readonly [BRAND]: B;\n};',
   },
   {
-    name: 'BrowserBrand',
-    declaration: 'export interface BrowserBrand {\n    readonly brand: string;\n    readonly version: string;\n}',
-  },
-  {
-    name: 'BrowserDeviceInfo',
-    declaration: 'export interface BrowserDeviceInfo {\n    readonly source: \'browser\';\n    readonly platform?: string;\n    readonly browserName?: string;\n    readonly browserVersion?: string;\n    readonly osVersion?: string;\n    readonly formFactor?: BrowserFormFactor;\n    readonly mobile?: boolean;\n    readonly brands?: readonly BrowserBrand[];\n    readonly model?: string;\n    readonly platformVersion?: string;\n    readonly fullVersionList?: readonly BrowserBrand[];\n    readonly evidence: Partial<Record<BrowserInfoField, \'client-hints\' | \'user-agent\' | \'browser-feature\'>>;\n    readonly missing: Partial<Record<BrowserInfoField, DeviceInfoMissingReason>>;\n}',
-  },
-  {
-    name: 'BrowserFormFactor',
-    declaration: 'export type BrowserFormFactor = \'desktop\' | \'mobile\' | \'tablet\' | \'tv\' | \'xr\' | \'automotive\' | \'watch\' | \'eink\';',
-  },
-  {
-    name: 'BrowserInfoField',
-    declaration: 'export type BrowserInfoField = \'platform\' | \'mobile\' | \'brands\' | \'model\' | \'platformVersion\' | \'fullVersionList\' | \'browserName\' | \'browserVersion\' | \'osVersion\' | \'formFactor\';',
-  },
-  {
     name: 'BrowserUseProviderName',
     declaration: 'export type BrowserUseProviderName = Branded<\'BrowserUseProviderName\'>;',
   },
@@ -655,10 +639,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CliRunOptions',
     declaration: 'export interface CliRunOptions {\n    readonly awaitsUser?: boolean;\n    readonly onLine?: (stream: \'stdout\' | \'stderr\', line: string) => void;\n}',
-  },
-  {
-    name: 'CollectedDeviceInfo',
-    declaration: 'export type CollectedDeviceInfo = SystemDeviceInfo | BrowserDeviceInfo;',
   },
   {
     name: 'CollectedOutput',
@@ -1191,10 +1171,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DeveloperMessage',
     declaration: 'export interface DeveloperMessage extends MessageBase {\n    readonly role: \'developer\';\n}',
-  },
-  {
-    name: 'DeviceInfoMissingReason',
-    declaration: 'export type DeviceInfoMissingReason = \'unsupported\' | \'unavailable\' | \'permission-denied\' | \'invalid-value\' | \'query-failed\' | \'timeout\' | \'output-limit\';',
   },
   {
     name: 'DiffCallView',
@@ -5691,14 +5667,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SynthesisUnavailableReason',
     declaration: 'export type SynthesisUnavailableReason = \'sign-in-required\';',
-  },
-  {
-    name: 'SystemDeviceInfo',
-    declaration: 'export interface SystemDeviceInfo {\n    readonly source: \'system\';\n    readonly platform: string;\n    readonly kernelRelease?: string;\n    readonly osVersion?: string;\n    readonly osBuild?: string;\n    readonly architecture?: string;\n    readonly processArchitecture: string;\n    readonly manufacturer?: string;\n    readonly model?: string;\n    readonly modelName?: string;\n    readonly cpuModel?: string;\n    readonly logicalCpuCount?: number;\n    readonly physicalCpuCount?: number;\n    readonly totalMemoryBytes?: number;\n    readonly missing: Partial<Record<SystemInfoField, DeviceInfoMissingReason>>;\n}',
-  },
-  {
-    name: 'SystemInfoField',
-    declaration: 'export type SystemInfoField = \'kernelRelease\' | \'osVersion\' | \'osBuild\' | \'architecture\' | \'manufacturer\' | \'model\' | \'modelName\' | \'cpuModel\' | \'logicalCpuCount\' | \'physicalCpuCount\' | \'totalMemoryBytes\';',
   },
   {
     name: 'SystemMessage',

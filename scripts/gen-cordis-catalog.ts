@@ -65,7 +65,6 @@ export const SERVICE_PAGE: Record<string, string> = {
   productAnalytics: 'product-telemetry.md',
   connection: 'web-server.md',
   remoteConnection: 'web-server.md',
-  deviceInfo: 'device-info.md',
   'connection.authentication': 'web-server.md',
   pluginManager: 'boot.md',
   actionCards: 'boot.md',
@@ -234,6 +233,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   launchEnvironment: 'not a service: launcher-provided root accessor value (LaunchEnvironmentSnapshot | undefined) — packages/util/launch-environment/README.md owns this launcher contract',
   pluginPackages: 'profile-boot-owned package resolver service used by optional consumers — packages/boot/app-boot/README.md owns this internal API',
   fileUpload: 'client-side browser upload service — packages/client/file-upload/README.md owns the API',
+  deviceInfo: 'client-side browser device information collector — packages/host/device-info/README.md owns the API',
   uiRenderer: 'client-side interface-typed browser service — packages/client/ui-renderer/README.md owns the API',
   uiSession: 'client-side Session source adapter — packages/client/ui-session/README.md owns the API',
   uiConversation: 'client-side Conversation registries and assembler — packages/client/ui-conversation/README.md owns the API',
@@ -362,7 +362,6 @@ export const EVENT_WALK_EXEMPTIONS: Record<string, string> = {
  * appear on more than one page.
  */
 export const LINK_MAP: Readonly<Record<string, string>> = {
-  CollectedDeviceInfo: '../../packages/host/device-info/README.md#interpret-results',
   RemoteConnectionStatus: 'web-server.md',
   RemoteLoginId: 'web-server.md',
   RemoteLoginTicket: 'web-server.md',

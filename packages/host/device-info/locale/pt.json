@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Informações do dispositivo",
-    "description": "Coleta informações do navegador e do sistema operacional local sob demanda."
+    "description": "Coleta informações do navegador sob demanda."
   }
 }

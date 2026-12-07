@@ -1,5 +1,5 @@
 /** Small UA fallbacks for explicit browser, operating-system and Android model tokens. */
-import type { BrowserDeviceInfo } from './result-types.ts'
+import type { BrowserDeviceInfo } from './types.ts'
 
 type UserAgentInfo = Pick<BrowserDeviceInfo, 'platform' | 'model' | 'browserName' | 'browserVersion' | 'osVersion' | 'formFactor'>
   & { readonly osBuild?: string }

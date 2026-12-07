@@ -381,7 +381,6 @@
       "@deepseek-ai/dsh-client-connection": ["./packages/client/connection/src"],
       "@deepseek-ai/dsh-client-file-upload": ["./packages/client/file-upload/src"],
       "@deepseek-ai/dsh-device-info/browser": ["./packages/host/device-info/src/browser.ts"],
-      "@deepseek-ai/dsh-device-info/system": ["./packages/host/device-info/src/system.ts"],
       "@deepseek-ai/dsh-device-info/types": ["./packages/host/device-info/src/types.ts"],
       "@deepseek-ai/dsh-device-info/client": ["./packages/host/device-info/src/client/index.ts"],
       "@deepseek-ai/dsh-client-remote-connection": ["./packages/client/remote-connection/src"],

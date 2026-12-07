@@ -9,7 +9,6 @@
     "src/client",
     "src/browser.ts",
     "src/browser-ua.ts",
-    "src/result-types.ts",
     "src/types.ts"
   ],
   "references": [
