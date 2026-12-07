@@ -582,9 +582,9 @@ export class ForgeService extends Service {
   }
 
   /**
-   * Read one list of open change requests that involve the signed-in user.
+   * Read the change requests of one list, in one state, that involve the signed-in user.
    * @param forge - forge family of a registered provider.
-   * @param query - host, list, repository, and limit of the read.
+   * @param query - host, list, state, order, repository, author, and limit of the read.
    * @param signal - cancellation of the read.
    * @returns the list, or why the host did not provide it; `unsupported` when the provider does not offer the host or list.
    * @throws when no provider serves `forge`, or with `signal.reason` when it aborts.

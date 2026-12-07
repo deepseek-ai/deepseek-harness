@@ -14,8 +14,8 @@ import type { ReadonlySessionData, SessionData, SessionDataService, SessionForkO
  * Array-backed Session data holding all array behavior. The `writable` flag
  * alone separates read-only instances (this class) from {@link ArraySessionData}.
  * `flush` and `close` do nothing. The data binds the `sessionData` service it
- * is constructed with, which the creating service resolved before any storage
- * access, for its whole lifetime: a service mounted later never adopts the data.
+ * is constructed with, the service that creates it, for its whole lifetime: a
+ * service mounted later never adopts the data.
  */
 export class ReadonlyArraySessionData implements ReadonlySessionData {
   readonly header: SessionHeader
@@ -32,7 +32,7 @@ export class ReadonlyArraySessionData implements ReadonlySessionData {
 
   /**
    * @param log - log from `checkSessionLog`; the data takes ownership of `log.events`.
-   * @param service - the `sessionData` service the data binds, resolved by the caller before any storage access.
+   * @param service - the `sessionData` service the data binds: the service that creates it.
    */
   constructor(log: CheckSessionLogResult, service: SessionDataService) {
     this.header = log.header

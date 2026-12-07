@@ -206,6 +206,15 @@ describe('read-only Session list tools', () => {
     expect(mounted.open).not.toHaveBeenCalled()
   })
 
+  it('fails the listing with the thrown value of a live title unit stopped by a failed transition', async () => {
+    const live = header('live', 20)
+    const mounted = await mount({ headers: [] })
+    await createLiveSession(mounted.ctx, { id: live.id, meta: { createdAt: live.createdAt } })
+    const failure = new Error('title unit stopped')
+    vi.spyOn(mounted.ctx.sessionProjections, 'snapshot').mockReturnValue({ asOfSeq: -1, values: {}, meta: {}, error: failure })
+    expect((await mounted.call('list_session')).error?.message).toContain('title unit stopped')
+  })
+
   it('uses creation time and null titles when the optional projection cache is not mounted', async () => {
     const mounted = await mount({ headers: [header('cold', 10)], cache: false })
     expect(value(await mounted.call('list_session'))).toEqual([item('cold', 10)])

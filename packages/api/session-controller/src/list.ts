@@ -281,7 +281,10 @@ export class ApiSessionList {
       if (session !== undefined) {
         // The live registry computes the block for this Session: its watermark
         // shares the sequence space of the Session's baselines and frames.
-        return hintsOf('sequenced', this.ctx.sessionProjections.snapshot(session, keys))
+        const snapshot = this.ctx.sessionProjections.snapshot(session, keys)
+        // A unit stopped by a failed transition drops the column as its own fold did.
+        if ('error' in snapshot) throw snapshot.error
+        return hintsOf('sequenced', snapshot)
       }
       // A cold row reads the persisted cache by header alone; the cache serves
       // seeded and unseeded lifecycles alike because a listing never seeds a

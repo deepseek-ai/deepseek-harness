@@ -133,11 +133,11 @@ async function ensureExpanded(page: Page, column: Locator): Promise<void> {
   await column.locator('[data-sidebar-right-open]').waitFor({ timeout: 10_000 })
 }
 
-/** Clear only this fixture's saved layouts before an independent gesture case. */
+/** Clear only this fixture's saved layouts and the frame's saved column widths before an independent gesture case. */
 async function resetSidebar(page: Page): Promise<Locator> {
   await page.evaluate(() => {
     for (const key of Object.keys(localStorage)) {
-      if (key.startsWith('dsh.sidebar-right.v1.')) localStorage.removeItem(key)
+      if (key.startsWith('dsh.sidebar-right.v1.') || key === 'dsh.layout.widths') localStorage.removeItem(key)
     }
   })
   await page.reload({ waitUntil: 'load' })

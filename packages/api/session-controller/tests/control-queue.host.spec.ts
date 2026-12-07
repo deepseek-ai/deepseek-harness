@@ -113,10 +113,15 @@ describe('Session control Inbox projection', () => {
 
     inbox.append('next-turn', pending)
 
+    // The first driven event publishes every client-visible unit once; the inbox entry carries the replacement.
     await expect(iterator.next()).resolves.toMatchObject({
       value: {
         type: 'projection',
-        changes: [{ key: 'inbox', val: { 'next-turn': [{ id: pending.id }], 'next-step': [] } }],
+        seq: 0,
+        changes: [
+          { key: 'modelSelection', val: { lastUsed: null, next: null } },
+          { key: 'inbox', val: { 'next-turn': [{ id: pending.id }], 'next-step': [] } },
+        ],
       },
     })
 

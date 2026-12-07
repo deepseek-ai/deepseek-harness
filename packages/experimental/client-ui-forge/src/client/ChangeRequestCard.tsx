@@ -103,6 +103,7 @@ const FAILURE: Record<ForgeFailure['code'], ForgePanelKey> = {
   'too-large': 'change.failure.unavailable',
   'stale': 'change.failure.unavailable',
   'unsupported': 'change.failure.unavailable',
+  'tool-missing': 'change.failure.unavailable',
   'unavailable': 'change.failure.unavailable',
 }
 

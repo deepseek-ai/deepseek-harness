@@ -281,6 +281,8 @@ export class SessionReferenceResolver extends TypertRemoteService {
       const snapshot = session !== undefined
         ? projections.snapshot(session, LABEL_KEYS)
         : cachedSnapshot?.(item.record.header, LABEL_KEYS)
+      // A stopped label unit fails the listing as its own fold did.
+      if (snapshot !== undefined && 'error' in snapshot) throw snapshot.error
       const label = titleOf(snapshot) ?? item.record.header.id
       const subagent = snapshot?.values.subagent
       return {

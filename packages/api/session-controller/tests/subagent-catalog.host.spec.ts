@@ -220,10 +220,10 @@ describe('SessionController subagent catalog', () => {
     await installSessionReadTestServices(ctx)
     const controller = await createSessionTestController(ctx, defaults)
     const session = await createLiveSession(ctx, { id: PARENT, meta: { cwd: '/workspace' } })
-    const expected = ctx.sessionProjections.snapshot(session)
-    expect(expected.values.subagentCatalog).toBeUndefined()
+    const { asOfSeq, values } = ctx.sessionProjections.snapshot(session)
+    expect(values.subagentCatalog).toBeUndefined()
     await expect(controller.projections({ sessionId: PARENT }, new AbortController().signal))
-      .resolves.toEqual({ kind: 'sequenced', ...expected })
+      .resolves.toEqual({ kind: 'sequenced', asOfSeq, values })
     expect(ctx.agents.get(PARENT)).toBeUndefined()
   })
 

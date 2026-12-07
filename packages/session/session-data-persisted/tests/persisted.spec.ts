@@ -131,13 +131,13 @@ describe('create', () => {
     expect(handle.appended.map(events => events.map(event => event.seq))).toEqual([[0, 1], [2, 3]])
   })
 
-  it('still returns data bound to the service resolved before storage when that service unloads while storage creates the handle', async () => {
+  it('still returns data bound to itself when it unloads while storage creates the handle', async () => {
     const header = buildSessionHeader(id('create-during-unload'))
     const handle = stubHandle(header, () => Promise.reject(new Error('unused')))
     const creating = Promise.withResolvers<typeof handle>()
     const { ctx, data } = await service({ create: () => creating.promise })
     const pending = data.create(header, { seed: turn(0) })
-    // The service was resolved before the write; what storage created is handed to the caller, never left behind.
+    // The refusal precedes the write; what storage created afterwards is handed to the caller, never left behind.
     await ctx.fiber.dispose()
     creating.resolve(handle)
     const created = await pending
@@ -181,14 +181,14 @@ describe('create', () => {
 })
 
 describe('open for writing', () => {
-  it.each(['write', 'read'] as const)('refuses a %s open from a context that resolves no sessionData service before opening a handle', async (mode) => {
+  it.each(['write', 'read'] as const)('refuses a %s open once unloaded, before opening a handle', async (mode) => {
     const open = vi.fn()
     const { ctx, data } = await service({ open })
     await ctx.fiber.dispose()
     const opening = mode === 'write' ? data.open(id('unresolved'), { mode: 'write' }) : data.open(id('unresolved'), { mode: 'read' })
     await expect(opening).rejects.toMatchObject({
       code: SESSION_DATA_SERVICE_UNAVAILABLE,
-      message: 'session "unresolved" data needs a "sessionData" service in its context',
+      message: 'session "unresolved" data needs a live "sessionData" service; this one has unloaded',
     })
     expect(open).not.toHaveBeenCalled()
   })
@@ -501,7 +501,7 @@ describe('with the JSONL backend', () => {
     expect(reopened.persistedEventCount).toBe(2)
   })
 
-  it('forks data of a reloaded service fiber through the service its context resolves now', async () => {
+  it('refuses to fork data of a reloaded service, while the replacement neither adopts the data nor is reached by it', async () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(SessionStore)
@@ -517,22 +517,28 @@ describe('with the JSONL backend', () => {
     // State evaluation belongs to the data: it folds the definition over its own log in memory.
     const countEvents: SessionStateDefinition<'eventCount', number> = { key: 'eventCount', init: () => 0, apply: state => state + 1 }
     expect(created.evaluateState(countEvents)).toBe(2)
-    // The fork enters through the bound service's `create`; the child binds the service the context resolves now.
+    // The fork enters through the bound service's `create`, which has expired with its plugin; the replacement is never asked.
     const firstCreate = vi.spyOn(first, 'create')
-    const child = await created.readonlyView().fork(id('service-reload-child'), { at: SessionSeq(1) })
-    expect(firstCreate).toHaveBeenCalledOnce()
-    expect(child).toBeInstanceOf(PersistedSessionData)
-    expect((await ctx.sessionPersistence.list()).map(entry => entry.header.id).sort()).toEqual(['service-reload', 'service-reload-child'])
-    // The child forks through the reloaded service, which created it.
     const reloadedCreate = vi.spyOn(ctx.sessionData, 'create')
-    const grandchild = await child.fork(id('service-reload-grandchild'), { at: SessionSeq(1) })
+    const persistenceCreate = vi.spyOn(ctx.sessionPersistence, 'create')
+    await expect(created.readonlyView().fork(id('service-reload-child'), { at: SessionSeq(1) })).rejects.toMatchObject({
+      code: SESSION_DATA_SERVICE_UNAVAILABLE,
+      message: 'session "service-reload-child" data needs a live "sessionData" service; this one has unloaded',
+    })
+    expect(firstCreate).toHaveBeenCalledOnce()
+    expect(reloadedCreate).not.toHaveBeenCalled()
+    expect(persistenceCreate).not.toHaveBeenCalled()
+    expect((await ctx.sessionPersistence.list()).map(entry => entry.header.id)).toEqual(['service-reload'])
+    // The replacement opens the stored Session as its own data, which forks through it.
+    const reopened = await ctx.sessionData.open(id('service-reload'), { mode: 'read' })
+    const child = await reopened.fork(id('service-reload-child'), { at: SessionSeq(1) })
     expect(reloadedCreate).toHaveBeenCalledOnce()
-    await grandchild.close()
+    expect(child).toBeInstanceOf(PersistedSessionData)
     await child.close()
     await created.close()
   })
 
-  it('forks data of a service whose fiber restarted in place through the instance the restart constructed', async () => {
+  it('refuses to fork data of a service whose fiber restarted in place', async () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(SessionStore)
@@ -545,17 +551,19 @@ describe('with the JSONL backend', () => {
     await fiber.restart()
     expect(fiber.state).toBe(FiberState.ACTIVE)
     expect(ctx.sessionData).not.toBe(first)
-    const child = await created.fork(id('service-restart-child'), { at: SessionSeq(1) })
-    expect(child).toBeInstanceOf(PersistedSessionData)
-    const restartedCreate = vi.spyOn(ctx.sessionData, 'create')
-    const grandchild = await child.fork(id('service-restart-grandchild'), { at: SessionSeq(1) })
-    expect(restartedCreate).toHaveBeenCalledOnce()
-    await grandchild.close()
-    await child.close()
+    const persistenceCreate = vi.spyOn(ctx.sessionPersistence, 'create')
+    await expect(created.fork(id('service-restart-child'), { at: SessionSeq(1) })).rejects.toMatchObject({ code: SESSION_DATA_SERVICE_UNAVAILABLE })
+    expect(persistenceCreate).not.toHaveBeenCalled()
+    // The restarted instance opens the stored Session as its own data once the expired data released the write handle.
     await created.close()
+    const restarted = await ctx.sessionData.open(id('service-restart'), { mode: 'write' })
+    const child = await restarted.fork(id('service-restart-child'), { at: SessionSeq(1) })
+    expect(child).toBeInstanceOf(PersistedSessionData)
+    await child.close()
+    await restarted.close()
   })
 
-  it('refuses to fork data when no sessionData service resolves, before storage is touched', async () => {
+  it('refuses to fork data of an unloaded service that nothing replaced, before storage is touched', async () => {
     const ctx = new Context()
     contexts.push(ctx)
     await ctx.plugin(SessionStore)
@@ -565,11 +573,11 @@ describe('with the JSONL backend', () => {
     await created.flush()
     await service.dispose()
     expect(ctx.get('sessionData')).toBeUndefined()
-    // The persistence backend is still mounted: without the check the child would be stored before its data failed to construct.
+    // The persistence backend is still mounted: without the check the child would be stored by an expired service.
     const persistenceCreate = vi.spyOn(ctx.sessionPersistence, 'create')
     await expect(created.fork(id('service-gone-child'), { at: SessionSeq(1) })).rejects.toMatchObject({
       code: SESSION_DATA_SERVICE_UNAVAILABLE,
-      message: 'session "service-gone-child" data needs a "sessionData" service in its context',
+      message: 'session "service-gone-child" data needs a live "sessionData" service; this one has unloaded',
     })
     expect(persistenceCreate).not.toHaveBeenCalled()
     expect((await ctx.sessionPersistence.list()).map(entry => entry.header.id)).toEqual(['service-gone'])

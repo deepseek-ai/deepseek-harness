@@ -155,6 +155,8 @@ export class SessionObservationReader {
       let projections: ProjectionSnapshot | undefined
       try {
         projections = projectionMode === 'none' ? undefined : this.preparedProjections(entry)
+        // A unit stopped by a failed transition fails the read as its own fold did.
+        if (projections !== undefined && 'error' in projections) throw projections.error
       } catch (error: unknown) {
         throw new SessionQueryError(
           `failed to project session "${sessionId}": ${errorMessage(error)}`,
@@ -297,6 +299,8 @@ export class SessionObservationReader {
       projections = projectionMode === 'none'
         ? undefined
         : this.ctx.get('sessionProjections')?.snapshot(session)
+      // A unit stopped by a failed transition fails the read as its own fold did.
+      if (projections !== undefined && 'error' in projections) throw projections.error
     } catch (error: unknown) {
       throw new SessionQueryError(
         `failed to project session "${session.id}": ${errorMessage(error)}`,

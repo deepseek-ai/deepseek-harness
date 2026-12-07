@@ -214,7 +214,7 @@ export function registerReviewPage(ctx: Context, deps: ReviewPageDeps): void {
       store: createReviewStore(),
       inject: (): ReviewPageInjected => ({
         hooks: { locale: deps.locale, pluginNavigation },
-        openLists: (repository, signal) => remote.reviewLists(repository, signal),
+        openLists: (query, signal) => remote.reviewLists(query, signal),
         openChangeRequest: (url, signal) => remote.reviewChangeRequest(url, signal),
         subscribeReset,
         refresh: async () => { settled(await remote.reviewRefresh(), 'toast.refreshFailed') },

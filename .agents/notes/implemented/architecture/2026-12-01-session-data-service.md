@@ -36,7 +36,7 @@ A Session's data is a first-class service seam, and the Session Store is its fir
 - `open(id, { mode: 'write' })` takes the write handle first, which excludes a concurrent resume of the same id. It reads the stored log, synthesizes closers for an interrupted final turn with `interruptedTurnClosers`, validates the repaired log, and stores the closers before any Session exists.
 - `open(id, { mode: 'read' })` reads the complete log, releases the handle immediately, closes an interrupted final turn in memory only, validates, and maps a validation failure to `HarnessError` with code `SESSION_DATA_CORRUPT`. It returns a snapshot that records `persistedEventCount`.
 
-`SESSION_DATA_READONLY` is what read-only data rejects `append` with, and `SESSION_DATA_SERVICE_UNAVAILABLE` is what `fork` rejects with when the data cannot reach a `sessionData` service.
+`SESSION_DATA_READONLY` is what read-only data rejects `append` with, and `SESSION_DATA_SERVICE_UNAVAILABLE` is what `create`, `open`, and the `fork` of bound data reject with once the service instance expired with its plugin, and what array data rejects `fork` with.
 
 ### Agent sessions start from data
 

@@ -262,7 +262,9 @@ describe('turn outline projection unit', () => {
     const checkpoint = checkpointRowsOf(ctx, session)
     const row = checkpoint.turnOutline
     expect(row).toBeDefined()
-    expect(() => restoreCheckpoint(ctx, {
+    // A rejected row is discarded: the key refolds from `init` as if the row were absent.
+    const fromInit = restoreCheckpoint(ctx, {}, logOf(session))
+    const rejected = restoreCheckpoint(ctx, {
       ...checkpoint,
       turnOutline: {
         ...row!,
@@ -274,19 +276,19 @@ describe('turn outline projection unit', () => {
           draft: '',
         },
       },
-    }, logOf(session))).toThrow(/strictly increasing/)
-    expect(() => restoreCheckpoint(ctx, {
+    }, logOf(session))
+    expect(rejected.checkpoint.turnOutline).toEqual(fromInit.checkpoint.turnOutline)
+    expect(rejected.snapshot.error).toBeUndefined()
+    const increasing = {
+      turns: [
+        { turn: 1, seq: 1, prompt: 'ok', response: 'done' },
+        { turn: 2, seq: 4, prompt: '', response: '' },
+      ],
+      draft: '',
+    }
+    expect(restoreCheckpoint(ctx, {
       ...checkpoint,
-      turnOutline: {
-        ...row!,
-        val: {
-          turns: [
-            { turn: 1, seq: 1, prompt: 'ok', response: 'done' },
-            { turn: 2, seq: 4, prompt: '', response: '' },
-          ],
-          draft: '',
-        },
-      },
-    }, logOf(session))).not.toThrow()
+      turnOutline: { ...row!, val: increasing },
+    }, logOf(session)).checkpoint.turnOutline?.val).toEqual(increasing)
   })
 })

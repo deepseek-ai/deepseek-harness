@@ -246,6 +246,7 @@ export class GitLabProvider implements ForgeProvider {
     if (read.failure.code === 'unauthenticated') {
       return { state: 'unauthenticated', message: read.failure.message, signIn: { command: `glab auth login --hostname ${host}` } }
     }
+    if (read.failure.code === 'tool-missing') return { state: 'tool-missing', message: read.failure.message, signIn: null }
     return { state: 'unavailable', message: read.failure.message, signIn: null }
   }
 
