@@ -360,16 +360,16 @@ it('keeps a Session that records no preset selectable after its turns, until a t
   // History written without a roster, as an importer stores it.
   agent.session.append('turn/start', { turn: 1 })
   agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-  expect(ctx.sessionProjections.snapshot(agent.session).values.agentPresetSelectable).toBe(true)
+  expect(ctx.sessionProjections.getProjections(agent.session).values.agentPresetSelectable).toBe(true)
 
   expect(await ctx.agentPresets.select(agent, 'minimal')).toBe('minimal')
   expect(await ctx.agentPresets.select(agent, 'standard')).toBe('standard')
   expect(ctx.agentPresets.presetForSession(agent.session)).toBe('standard')
-  expect(ctx.sessionProjections.snapshot(agent.session).values.agentPresetSelectable).toBe(true)
+  expect(ctx.sessionProjections.getProjections(agent.session).values.agentPresetSelectable).toBe(true)
 
   agent.session.append('turn/start', { turn: 2 })
   agent.session.append('turn/end', { turn: 2, reason: { kind: 'completed' } })
-  expect(ctx.sessionProjections.snapshot(agent.session).values.agentPresetSelectable).toBe(false)
+  expect(ctx.sessionProjections.getProjections(agent.session).values.agentPresetSelectable).toBe(false)
   await expect(ctx.agentPresets.select(agent, 'minimal')).rejects.toMatchObject({ code: 'agent-preset/locked' })
   expect(ctx.agentPresets.composedPreset(agent.ctx)).toBe('standard')
 })
@@ -400,7 +400,7 @@ it('records the composed preset before the first turn of a Session that records 
   const recorded = agent.session.snapshotEvents().filter(event => event.type === 'agent-preset/selected' || event.type === 'turn/start')
   expect(recorded.map(event => event.type)).toEqual(['agent-preset/selected', 'turn/start', 'turn/start'])
   expect(recorded[0]).toMatchObject({ data: { agentPreset: 'standard' } })
-  expect(ctx.sessionProjections.snapshot(agent.session).values.agentPresetSelectable).toBe(false)
+  expect(ctx.sessionProjections.getProjections(agent.session).values.agentPresetSelectable).toBe(false)
 })
 
 it('records nothing for an Agent that no preset composes', async () => {
@@ -412,7 +412,7 @@ it('records nothing for an Agent that no preset composes', async () => {
   await agent.whenIdle()
 
   expect(agent.session.snapshotEvents().some(event => event.type === 'agent-preset/selected')).toBe(false)
-  expect(ctx.sessionProjections.snapshot(agent.session).values.agentPresetSelectable).toBe(true)
+  expect(ctx.sessionProjections.getProjections(agent.session).values.agentPresetSelectable).toBe(true)
 })
 
 it('recomposes and logs a repeated selection once the preset definition was replaced', async () => {
