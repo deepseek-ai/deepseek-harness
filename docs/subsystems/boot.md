@@ -159,7 +159,7 @@ Persist complete raw configs and profile rows, and apply them through the normal
  */
 entries(): Entry[]
 
-/** Read inherited and explicit profile values for the active entries.
+/** Read inherited and explicit values of each entry's written layer.
  * @returns Detached layer values alongside their Loader entries. `inserted` marks a row that an `insert` item of
  * the profile patch lists directly; `remove()` accepts only such a row.
  */
