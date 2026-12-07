@@ -222,7 +222,7 @@ export class WsClient extends WsClientBase<QQBot> {
     if (!this.acked) {
       this.bot.ctx.logger.warn('QQ gateway heartbeat was not acknowledged; reconnecting')
       this.stopHeartbeat()
-      socket.close(3000, 'heartbeat not acknowledged')
+      this.forceReconnect(socket, 3000, 'heartbeat not acknowledged')
       return
     }
     this.send(socket, { op: Opcode.HEARTBEAT, d: this.seq ?? null })

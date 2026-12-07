@@ -876,6 +876,8 @@ export interface DocumentPreviewConfig {
   office: Volatile<OfficeLimits>
   /** Browser spreadsheet parser limits. */
   excel: Volatile<ExcelLimits>
+  /** Show code in the read-only CodeMirror editor instead of the default code body; the browser observes changes without reloading. */
+  newFilePreview: Volatile<boolean>
 }
 
 /** Retained PDF limits; pending conversions share cancellation by reader lifetime. */
@@ -1188,7 +1190,7 @@ export interface Config extends CuaConfig {
 ## `@deepseek-ai/dsh-deepseek-account`
 
 - `inject`: `credentials` · `authorization`
-- `source`: [`packages/account/deepseek-account/src/index.ts:39`](../packages/account/deepseek-account/src/index.ts)
+- `source`: [`packages/account/deepseek-account/src/index.ts:42`](../packages/account/deepseek-account/src/index.ts)
 
 ```ts config-catalog
 /** Deployment-specific platform and request deadlines. */
@@ -1197,7 +1199,7 @@ export interface Config {
   platformOrigin?: string
   /** Harness API origin for account notifications. */
   harnessOrigin?: string
-  /** Native desktop identity for Host API and embedded Platform requests; null identifies the client as web. */
+  /** Native desktop identity for account and embedded Platform requests; null identifies the client as web. */
   desktopPlatform?: 'darwin' | 'win32' | null
   /** Optional frontend deployment selector for embedded Usage and Top-up pages. */
   embeddedPageDist?: string
@@ -1673,7 +1675,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-experimental-forge`
 
-- `source`: [`packages/experimental/forge/src/types.ts:952`](../packages/experimental/forge/src/types.ts)
+- `source`: [`packages/experimental/forge/src/types.ts:970`](../packages/experimental/forge/src/types.ts)
 
 ```ts config-catalog
 /** Poll cadence and fetch deadline for watched change requests. */
@@ -6397,6 +6399,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-client-ui-reference` | — | [`packages/client/ui-reference/src/index.ts`](../packages/client/ui-reference/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-renderer` | — | [`packages/client/ui-renderer/src/index.ts`](../packages/client/ui-renderer/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-responsive` | — | [`packages/client/ui-responsive/src/index.ts`](../packages/client/ui-responsive/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-rewind` | `agents` · `sessionQuery` · `agentDefaultModel` · `workspaceRegistry` | [`packages/experimental/client-ui-rewind/src/index.ts`](../packages/experimental/client-ui-rewind/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-schedule` | — | [`packages/client/ui-schedule/src/index.ts`](../packages/client/ui-schedule/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-secret-mask` | — | [`packages/client/ui-secret-mask/src/index.ts`](../packages/client/ui-secret-mask/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-session` | — | [`packages/client/ui-session/src/index.ts`](../packages/client/ui-session/src/index.ts) |

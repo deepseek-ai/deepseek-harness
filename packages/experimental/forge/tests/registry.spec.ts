@@ -213,6 +213,7 @@ describe('forge registry', () => {
     await expect(ctx.forge.updateBranch(ref(3), update, signal)).resolves.toEqual({ code: 'failed', message: 'This provider updates no branches' })
     const auto = { enabled: true as const, method: 'squash' as const, headSha: 'a'.repeat(40) }
     await expect(ctx.forge.setAutoMerge(ref(3), auto, signal)).resolves.toEqual({ code: 'failed', message: 'This provider sets no automatic merge' })
+    await expect(ctx.forge.changeState(ref(3), 'close', signal)).resolves.toEqual({ code: 'failed', message: 'This provider changes no state' })
     // Requests need both halves of the review request capability.
     const requestReviews = vi.fn(async () => undefined)
     Object.assign(provider, { requestReviews })
@@ -224,7 +225,10 @@ describe('forge registry', () => {
     const rerunChecks = vi.fn(async () => undefined)
     const updateBranch = vi.fn(async () => ({ code: 'stale' as const, message: 'moved' }))
     const setAutoMerge = vi.fn(async () => undefined)
-    Object.assign(provider, { reviewerCandidates, rerunChecks, updateBranch, setAutoMerge })
+    const changeState = vi.fn(async () => undefined)
+    Object.assign(provider, { reviewerCandidates, rerunChecks, updateBranch, setAutoMerge, changeState })
+    await expect(ctx.forge.changeState(ref(3), 'reopen', signal)).resolves.toBeUndefined()
+    expect(changeState).toHaveBeenCalledWith(ref(3), 'reopen', expect.any(AbortSignal))
     await expect(ctx.forge.setAutoMerge(ref(3), auto, signal)).resolves.toBeUndefined()
     await expect(ctx.forge.setAutoMerge(ref(3), { enabled: false }, signal)).resolves.toBeUndefined()
     expect(setAutoMerge.mock.calls)

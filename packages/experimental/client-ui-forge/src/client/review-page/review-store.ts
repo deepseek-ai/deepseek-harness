@@ -1,8 +1,8 @@
 /**
  * Choices of the review page that outlive its mount: the change request shown in full, its tab, whether the list column
- * hides, which list sections fold, the states, the order, the author, and the host or repository the lists are narrowed
- * to, the search text, the conversation the page started for each change request, and the changes view's choices for
- * each change request.
+ * hides, whether the status column is folded away, which list sections fold, the states, the order, the author, and
+ * the host or repository the lists are narrowed to, the search text, the conversation the page started for each change
+ * request, and the changes view's choices for each change request.
  */
 
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
@@ -34,6 +34,8 @@ export interface ReviewPageState extends ChangesState {
   tab: ReviewTab
   /** Whether the list column hides. */
   listHidden: boolean
+  /** Whether the reader folded the status column away, where the detail is wide enough to show it beside the summary. */
+  statusHidden: boolean
   /** List sections the reader folded. */
   folded: Partial<Record<ForgeViewerFilter, boolean>>
   /** What the lists are narrowed to: one host, one repository, or null for every repository of every host. */
@@ -87,6 +89,7 @@ const reviewActions = {
     state.unseenQuotes[url] = (state.unseenQuotes[url] ?? 0) + 1
   },
   toggledList: (state: ReviewPageState) => { state.listHidden = !state.listHidden },
+  toggledStatus: (state: ReviewPageState) => { state.statusHidden = !state.statusHidden },
   folded: (state: ReviewPageState, filter: ForgeViewerFilter) => { state.folded[filter] = state.folded[filter] !== true },
   scopedTo: (state: ReviewPageState, scope: ReviewScope | null) => { state.scope = scope },
   /** Show or stop showing the change requests in one state; the last shown state stays shown. */
@@ -123,8 +126,8 @@ const reviewActions = {
 export function createReviewStore(): EngineStoreHandle<ReviewPageState, typeof reviewActions> {
   return defineStore({
     init: (): ReviewPageState => ({
-      selected: null, tab: 'summary', listHidden: false, folded: {}, scope: null, repositories: [], states: ['open'], order: 'updated',
-      author: null, authors: [], query: '', directOnly: false, conversations: {}, view: 'detailed', unseenQuotes: {}, byTab: {},
+      selected: null, tab: 'summary', listHidden: false, statusHidden: false, folded: {}, scope: null, repositories: [], states: ['open'],
+      order: 'updated', author: null, authors: [], query: '', directOnly: false, conversations: {}, view: 'detailed', unseenQuotes: {}, byTab: {},
     }),
     actions: reviewActions,
   })

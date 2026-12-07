@@ -9,7 +9,7 @@ export type AttemptOutcome =
   | { readonly kind: 'revoked' }
   | { readonly kind: 'failed'; readonly code: SpeechFailureCode; readonly diagnostic: string }
 
-/** One request's endpoint, encoded body, and authentication headers. */
+/** One request's endpoint, encoded body, and client identity and authentication headers. */
 export interface AttemptRequest {
   readonly endpoint: string
   readonly body: Uint8Array<ArrayBuffer>
@@ -35,7 +35,7 @@ class ResponseTooLarge extends Error {}
 /**
  * Send one request. The caller's abort propagates; a timeout, a withdrawn credential, and a transport failure become
  * outcomes. HTTP 401 is classified from the status alone, before any body read can fail.
- * @param request - endpoint, encoded body, and authentication headers.
+ * @param request - endpoint, encoded body, and request headers.
  * @param signal - caller cancellation.
  * @param revoked - aborts when the credential's owner withdraws it, as an account sign-out does.
  * @returns the classified outcome.

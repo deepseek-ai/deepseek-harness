@@ -15,6 +15,7 @@ import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { Mock } from 'vitest'
 import { act } from '@testing-library/react'
 import { createElement, useSyncExternalStore } from 'react'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -233,4 +234,19 @@ export function harness(
 /** Native byte result returned by the generated workspace Remote. */
 export function byteResult(data = new Uint8Array([0, 1, 255])): RemoteResult<DocumentFileBytes> {
   return { ok: true, value: { absolutePath: '/host/notes', version: 'v1', offset: 0, eof: true, bytes: data.byteLength, data } }
+}
+
+/**
+ * Settings forms whose Host serves no namespace, so settings-gated contributions stay off.
+ * @returns the `configForms` service value for a plugin under test.
+ */
+export function unservedConfigForms(): never {
+  const loading = createSnapshotStore({ status: 'loading', value: undefined, base: undefined, user: undefined, revision: undefined, writable: false })
+  return {
+    developerTools: { enabled: createSnapshotStore(true) },
+    get: () => ({
+      getSnapshot: () => loading.getSnapshot(), subscribe: (listener: () => void) => loading.subscribe(listener), set: async () => false,
+    }),
+    whileServed: () => () => {},
+  } as never
 }

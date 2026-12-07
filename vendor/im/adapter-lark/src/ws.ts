@@ -324,15 +324,39 @@ export class WsClient extends WsClientBase<LarkBot> {
   protected async accept(socket: WebSocket, signal: AbortSignal) {
     await this.bot.initialize(signal)
     signal.throwIfAborted()
-    let timer: ReturnType<typeof setTimeout>
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let pongTimer: ReturnType<typeof setTimeout> | undefined
+    let acked = true
     const cleanup = () => {
       clearTimeout(timer)
+      clearTimeout(pongTimer)
+      timer = undefined
+      pongTimer = undefined
       this.cache.clear()
       socket.removeEventListener('message', receive)
     }
+    const onPong = (payload?: Uint8Array) => {
+      if (signal.aborted) return
+      acked = true
+      clearTimeout(pongTimer)
+      pongTimer = undefined
+      if (payload && payload.byteLength > 0) {
+        try {
+          const cfg = JSON.parse(Buffer.from(payload).toString('utf8')) as Dict
+          const next = Number(cfg?.PingInterval)
+          if (Number.isFinite(next) && next > 0) this._pingInterval = next * 1000
+        } catch {}
+      }
+    }
     const ping = () => {
       if (signal.aborted) return
+      if (!acked) {
+        this.bot.ctx.logger.warn('Lark heartbeat was not acknowledged; reconnecting')
+        this.forceReconnect(socket, 3000, 'heartbeat not acknowledged')
+        return
+      }
       try {
+        acked = false
         this.send(socket, {
           headers: [{ key: 'type', value: MessageType.ping }],
           service: this._serviceId,
@@ -340,20 +364,27 @@ export class WsClient extends WsClientBase<LarkBot> {
           SeqID: 0,
           LogID: 0,
         })
+        const pongTimeout = Math.min(this._pingInterval, this.bot.config.ws.pongTimeoutMs)
+        clearTimeout(pongTimer)
+        pongTimer = setTimeout(() => {
+          if (signal.aborted || acked) return
+          this.bot.ctx.logger.warn('Lark heartbeat timed out after %dms without pong; reconnecting', pongTimeout)
+          this.forceReconnect(socket, 3000, 'heartbeat timeout')
+        }, pongTimeout)
         timer = setTimeout(ping, this._pingInterval)
       } catch (error) {
         this.bot.ctx.logger.error('Lark heartbeat failed; reconnecting: %s', error)
-        socket.close(3000, 'heartbeat failed')
+        this.forceReconnect(socket, 3000, 'heartbeat failed')
       }
     }
     const receive = ({ data }: WebSocket.MessageEvent) => {
       if (signal.aborted) return
       if (this.pendingEvents >= this.bot.config.ws.maxPendingEvents) {
-        socket.close(3000, 'intake capacity exceeded')
+        this.forceReconnect(socket, 3000, 'intake capacity exceeded')
         return
       }
       this.pendingEvents++
-      this.track(this.receiveFrame(socket, data, signal).catch((error) => {
+      this.track(this.receiveFrame(socket, data, signal, onPong).catch((error) => {
         // No success ACK: the platform may redeliver, and the durable consumer owns deduplication.
         this.bot.ctx.logger.error('Lark event was not acknowledged; inspect intake/storage and retry: %s',
           describeIntakeFailure(error))
@@ -373,16 +404,24 @@ export class WsClient extends WsClientBase<LarkBot> {
    * @param socket - socket the frame arrived on (the acknowledgement goes back through it).
    * @param data - frame body.
    * @param signal - connection signal.
+   * @param onPong - heartbeat acknowledgement callback for this socket.
    */
-  private async receiveFrame(socket: WebSocket, data: unknown, signal: AbortSignal) {
+  private async receiveFrame(
+    socket: WebSocket,
+    data: unknown,
+    signal: AbortSignal,
+    onPong?: (payload?: Uint8Array) => void,
+  ) {
     if (!(data instanceof ArrayBuffer)) throw new Error('Invalid Lark binary frame')
     if (data.byteLength > this.bot.config.ws.maxFrameBytes) throw new Error('Lark frame exceeds byte limit')
     // Protobuf owns wire decoding; the header/payload fields read below are checked individually.
     const frame = this._frame.decode(new Uint8Array(data)) as pb.Message & Frame
     const headers = Object.fromEntries(frame.headers.map(header => [header.key, header.value]))
     if (frame.method !== FrameType.data) {
-      // A gateway ping is answered so the platform keeps this socket; every other control frame is transport noise.
-      if (headers.type === MessageType.ping) {
+      if (headers.type === MessageType.pong) {
+        onPong?.(frame.payload)
+      } else if (headers.type === MessageType.ping) {
+        // A gateway ping is answered so the platform keeps this socket; every other control frame is transport noise.
         this.send(socket, {
           headers: [{ key: 'type', value: MessageType.pong }],
           service: this._serviceId,

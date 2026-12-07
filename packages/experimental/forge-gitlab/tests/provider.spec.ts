@@ -255,6 +255,27 @@ describe('GitLab provider actions', () => {
   })
 
   it.each([
+    ['draft', 'mergeRequestSetDraft', 'draft: true'],
+    ['close', 'mergeRequestUpdate', 'state: CLOSED'],
+    ['reopen', 'mergeRequestUpdate', 'state: OPEN'],
+  ] as const)('makes the change of state %s through the %s mutation', async (change, mutation, input) => {
+    const { subject, calls } = provider(() => json({ data: { [mutation]: { errors: [] } } }))
+    await expect(subject.changeState(merge(6), change, signal)).resolves.toBeUndefined()
+    expect(sent(calls[0])).toEqual({
+      query: `mutation($path: ID!, $iid: String!) { ${mutation}(input: { projectPath: $path, iid: $iid, ${input} }) { errors } }`,
+      variables: { path: 'group/sub/app', iid: '6' },
+    })
+  })
+
+  it('reports a change of state GitLab did not take, and refuses an unserved host', async () => {
+    const refused = json({ data: { mergeRequestUpdate: { errors: ['Cannot close a merged merge request'] } } })
+    await expect(provider(() => refused).subject.changeState(merge(6), 'close', signal))
+      .resolves.toEqual({ code: 'failed', message: 'Cannot close a merged merge request' })
+    await expect(provider(() => json({})).subject.changeState(merge(6, { ...app, host: 'elsewhere.test' }), 'close', signal))
+      .resolves.toMatchObject({ code: 'failed' })
+  })
+
+  it.each([
     [json({ data: { mergeRequestSetDraft: { errors: ['You cannot do that'] } } }), { code: 'failed', message: 'You cannot do that' }],
     [output(JSON.stringify({ errors: [{ message: 'does not exist' }], data: { mergeRequestSetDraft: null } }), 1), { code: 'failed', message: 'does not exist' }],
     [json({ unexpected: true }), { code: 'unknown', message: 'unexpected GitLab response to mergeRequestSetDraft' }],

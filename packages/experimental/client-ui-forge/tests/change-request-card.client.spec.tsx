@@ -340,6 +340,11 @@ describe('expanded ChangeRequestCard', () => {
     expect(rowValue(b.item, en['change.row.checks']).textContent).toBe(en['change.ci.none'])
     expect(within(b.item).getByText(en['change.row.checks']).closest('button')).toBeNull()
     expect(rowValue(b.item, en['change.row.review']).textContent).toBe(en['change.review.none'])
+    // A reviewer who is asked is awaited by name, though the host reports no decision.
+    const asked = { kind: 'user' as const, login: 'mona', avatarUrl: null, requested: true, codeOwner: false, verdict: null, reviewedSha: null }
+    const waiting = card(entry(8, snapshot(8, { reviewers: [asked] })), { expanded: true })
+    expect(rowValue(waiting.item, en['change.row.review']).textContent).toBe('Waiting for mona')
+    waiting.view.unmount()
     // Without reviewers or the right to request reviews, the review row opens nothing.
     expect(within(b.item).getByText(en['change.row.review']).closest('button')).toBeNull()
     expect(rowValue(b.item, en['change.row.merge']).textContent).toBe(en['change.merge.mergeable'])

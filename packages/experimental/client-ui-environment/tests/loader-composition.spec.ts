@@ -137,7 +137,9 @@ describe('Environment bundle', () => {
     // The option reaches the alias through the registry and the SSH provider, which starts the configured ssh.
     const listing = ctx.environmentOption.listDirectories('ssh-dev', '/', AbortSignal.timeout(20_000))
     await expect(listing).rejects.toThrow('/nonexistent/configured-ssh')
-    await expect(listing).rejects.toMatchObject({ code: 'environmentOption/unavailable' })
+    await expect(listing).rejects.toMatchObject({
+      code: 'environmentOption/unavailable', details: { host: 'ssh-dev', reason: 'sshDependencyMissing' },
+    })
 
     const fiber = ctx.loader.resolve(profile).fiber!
     ctx.loader.remove(profile)

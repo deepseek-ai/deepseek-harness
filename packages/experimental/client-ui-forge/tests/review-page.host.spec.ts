@@ -403,6 +403,16 @@ describe('forgePanel review page actions', () => {
     await expect(panel.reviewMarkReady(url, signal)).rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'Not a draft' })
     expect(opened.provider.actions).toEqual(['ready 7', `merge 7 squash ${HEAD}`, `merge 7 rebase ${HEAD}`, 'ready 7'])
 
+    // A change of state reaches the provider as asked, and its refusal comes back with the host's reason.
+    opened.provider.actions.length = 0
+    opened.provider.actionResult = undefined
+    await panel.reviewChangeState(url, 'draft', signal)
+    await panel.reviewChangeState(url, 'close', signal)
+    opened.provider.actionResult = { code: 'failed', message: 'Already closed' }
+    await expect(panel.reviewChangeState(url, 'reopen', signal)).rejects.toMatchObject({ code: 'forgePanel/action-failed', message: 'Already closed' })
+    expect(opened.provider.actions).toEqual(['state 7 draft', 'state 7 close', 'state 7 reopen'])
+    opened.provider.actionResult = undefined
+
     // The automatic merge reaches the provider as asked; one that sets none fails without asking the host.
     const on = { enabled: true as const, method: 'squash' as const, headSha: HEAD }
     await expect(panel.reviewSetAutoMerge(url, on, signal))
@@ -490,6 +500,7 @@ describe('forgePanel review page actions', () => {
       () => panel.reviewViewed(UNSERVED, HEAD, false, signal),
       () => panel.reviewSetViewed(UNSERVED, { path: 'src/a.ts', viewed: true, headSha: HEAD }, signal),
       () => panel.reviewMarkReady(UNSERVED, signal),
+      () => panel.reviewChangeState(UNSERVED, 'close', signal),
       () => panel.reviewMerge(UNSERVED, 'merge', HEAD, signal),
       () => panel.reviewSetAutoMerge(UNSERVED, { enabled: false }, signal),
       () => panel.reviewRerunChecks(UNSERVED, { headSha: HEAD }, signal),
@@ -527,6 +538,7 @@ describe('forgePanel review page actions', () => {
       () => panel.reviewText(url, HEAD, 'src/a.ts', aborted),
       () => panel.reviewViewed(url, HEAD, false, aborted),
       () => panel.reviewMarkReady(url, aborted),
+      () => panel.reviewChangeState(url, 'close', aborted),
       () => panel.reviewSetAutoMerge(url, { enabled: false }, aborted),
       () => panel.reviewStage(opened.session.id, url, aborted),
     ]

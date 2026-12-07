@@ -465,10 +465,12 @@ describe('JsonlSessionPersistence: format helpers', () => {
     ))
     expect(scan.meta).toEqual(full)
     expect(scan.inheritedEventCount).toBe(3)
-    const side: SessionHeader = { ...full, origin: 'side' }
-    expect(scanLog(Buffer.from(
-      `${[toHeaderLine(side, SessionLogOffset(3)), ...events].map(value => JSON.stringify(value)).join('\n')}\n`,
-    )).meta).toEqual(side)
+    for (const origin of ['side', 'rewind'] as const) {
+      const child: SessionHeader = { ...full, origin }
+      expect(scanLog(Buffer.from(
+        `${[toHeaderLine(child, SessionLogOffset(3)), ...events].map(value => JSON.stringify(value)).join('\n')}\n`,
+      )).meta).toEqual(child)
+    }
   })
 
   it.each([

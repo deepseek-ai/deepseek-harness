@@ -3,7 +3,7 @@
 import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
   AutoMergeRequest, BranchUpdateRequest, ChangeRequestActivity, ChangeRequestBrief, ChangeRequestDescription, ChangeRequestKey,
-  ChangeRequestRef, ChangeRequestSnapshot, ForgeActionFailure,
+  ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestStateChange, ForgeActionFailure,
   ForgeCommitList, ForgeFailure, ForgeViewerCapability, ForgeViewerFilter, ForgeViewerList, ForgeViewerQuery,
   ForgeProvider, ForgeReadiness, ForgeRepository, ForgeRerunRequest, ForgeReviewData, ForgeReviewerCandidate, ForgeReviewersRequest,
   ForgeReviewRequest, ForgeReviewResult, ForgeReviewWrite, ForgeReviewWriteResult, ForgeViewedFiles, ForgeViewedRequest, MergeRequest,
@@ -28,6 +28,14 @@ import { readReviewThreads } from './threads.ts'
 import { readDescription } from './description.ts'
 import { readActivity } from './activity.ts'
 import { countViewerLists, readViewerList, VIEWER_FILTERS } from './viewer.ts'
+
+/** The `gh pr` subcommand, with its flag, that makes each change of state. */
+const STATE_COMMAND: Record<ChangeRequestStateChange, readonly string[]> = {
+  ready: ['ready'],
+  draft: ['ready', '--undo'],
+  close: ['close'],
+  reopen: ['reopen'],
+}
 
 const AUTHENTICATION = /gh auth login|authentication|bad credentials|HTTP 401/i
 
@@ -288,10 +296,18 @@ export class GitHubProvider implements ForgeProvider {
    * is already ready stays ready.
    */
   async markReady(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
+    return await this.changeState(ref, 'ready', signal)
+  }
+
+  /**
+   * Change a pull request's state with `gh pr ready`, `gh pr ready --undo`, `gh pr close`, or `gh pr reopen`; closing
+   * keeps the head branch.
+   */
+  async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
     const { host, owner, name } = checkedRepository(ref)
     const failure = this.hostFailure(host)
     if (failure !== undefined) return { code: 'failed', message: failure.message }
-    return await this.act(['pr', 'ready', String(ref.number), '--repo', `${host}/${owner}/${name}`], signal)
+    return await this.act(['pr', ...STATE_COMMAND[change], String(ref.number), '--repo', `${host}/${owner}/${name}`], signal)
   }
 
   /**

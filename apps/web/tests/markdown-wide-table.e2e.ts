@@ -1,23 +1,6 @@
-// Web e2e scenario: markdown tables in the message column, deepsuite-chat
-// parity. Tables under four columns (and long-cell tables) fill the 748px
-// message column and wrap; four-or-more-column tables keep their natural
-// width, scroll horizontally inside their wrapper, and — through the
-// renderer's `md-table-wide` hook plus AssistantMarkdown's container-query
-// breakout — extend right to the transcript's edge instead of clipping at
-// the message column, while the wrapper, its scrollbar, and the table all
-// start at the message column's left edge. When the transcript is narrower
-// than the message column the breakout clamps to neutral and the plain
-// in-column scroll remains.
-//
-// Only a real engine lays out CSS tables and resolves container-query
-// units, so the fill/scroll/breakout relations, the left-edge alignment,
-// arrow-key scrolling, and the zoom/DPR arms are all measured in Chromium
-// across viewport stops. The golden records relations and booleans, never
-// pixels: absolute widths document the platform, not the behavior.
-//
-// Zero model calls: the transcript is a closed turn assembled through the
-// Session API and seeded cold; a stray stream would fail loud with
-// NO_ADAPTER.
+// CSS table sizing and native overflow require a browser. The keyless Session
+// fixture covers fitting, wrapping, and scrolling tables; its golden records
+// relative geometry rather than platform-specific pixel widths.
 import { fileURLToPath } from 'node:url'
 import type { Browser, Page } from 'playwright'
 import { chromium, webkit } from 'playwright'
@@ -54,22 +37,17 @@ const TAIL_MARKER = 'MWT_TABLES_DONE'
  */
 const FILL_MARKER = 'MWT_FILL_C1'
 const WIDE_MARKER = 'MWT_WIDE_C01'
+const WRAP_MARKER = 'MWT_WRAP_C1'
 const LONG_CELL_MARKER = 'MWT_LONGCELL_F1'
 const SHORT_MARKER = 'MWT_SHORT_C1'
 const LISTED_MARKER = 'MWT_LISTED_C1'
-const MARKERS = [FILL_MARKER, WIDE_MARKER, LONG_CELL_MARKER]
+const MARKERS = [FILL_MARKER, WRAP_MARKER, WIDE_MARKER, LONG_CELL_MARKER]
 /** Golden-facing names, in {@link MARKERS} order. */
-const TABLE_NAMES = ['fill', 'wide', 'long-cell']
+const TABLE_NAMES = ['fill', 'wrap-first', 'many-column', 'long-cell']
 
-/**
- * Viewport sweep. The wide stops leave the transcript far wider than the
- * 748px message column, so the breakout relation holds with a fat margin on
- * every platform; the narrow stop drops the transcript below the message
- * column, which must clamp the breakout to neutral. The sidebar is collapsed
- * for the whole sweep (see beforeAll), so the transcript width follows the
- * viewport identically on overlay- and classic-scrollbar platforms.
- */
+/** The sidebar stays collapsed; the narrow stop is below the five-column minimum. */
 const WIDTHS = [1680, 1100, 640]
+const PROSE = 'Markdown tables exercise the wide-table layout rules.'
 
 /** A sentence long enough that three of them cannot sit unwrapped in the 748px column. */
 const SENTENCE = 'This cell carries one full sentence so the unwrapped table is far wider than the message column.'
@@ -83,7 +61,7 @@ function tablesMarkdown(): string {
   const wideRow = (row: number): string[] =>
     Array.from({ length: 12 }, (_, i) => `v${String(row)}${String(i + 1).padStart(2, '0')}`)
   return [
-    'Markdown tables exercise the wide-table layout rules.',
+    PROSE,
     '',
     `| ${SHORT_MARKER} | C2 | C3 | C4 |`,
     '| --- | --- | --- | --- |',
@@ -96,6 +74,12 @@ function tablesMarkdown(): string {
     '| --- | --- | --- |',
     `| Rendering | ${SENTENCE} | ${SENTENCE} |`,
     `| Memory | ${SENTENCE} | ${SENTENCE} |`,
+    '',
+    `| ${WRAP_MARKER} | Rendering | Storage | Result | Follow-up |`,
+    '| --- | --- | --- | --- | --- |',
+    `| Chat | ${SENTENCE} | ${CJK_SENTENCE} | \`${LONG_TOKEN}\` | Reach the last column |`,
+    '',
+    '[Keyboard scroll start](https://example.com/table)',
     '',
     `| ${wideHeader.join(' | ')} |`,
     `|${' --- |'.repeat(12)}`,
@@ -173,42 +157,51 @@ interface TableReading {
   overflow: number
   /** Wrapper content width. */
   clientWidth: number
-  /** Rendered wrapper height; wrapping shows up as growth when the column narrows. */
-  height: number
-  /** Renderer marked the table with the `md-table-wide` breakout hook. */
-  wideHook: boolean
-  /** The wrapper's own left x, where its scrollbar starts. */
+  /** The wrapper's left and right edges, which also bound the scrollbar. */
   wrapperLeft: number
-  /** The table's own left x, for the content-alignment relation. */
+  wrapperRight: number
+  /** The table's edges at its initial scroll position. */
   tableLeft: number
+  tableRight: number
+  /** Visible line fragments of the second body cell's plain text. */
+  textLines: number
 }
 
-/** Read the relations of the tables named by `markers` in one pass. */
-function readTables(page: Page, markers: string[] = MARKERS): Promise<TableReading[]> {
-  return page.evaluate((markers) => {
-    const wrappers = [...document.querySelectorAll<HTMLElement>('[class*="tableScroll"]')]
-    return markers.map((marker) => {
+/** Read prose and table bounds together before scrollbars or layout can change. */
+function readStop(page: Page, width: number, markers: string[] = MARKERS): Promise<TableStop> {
+  return page.getByText(PROSE, { exact: true }).evaluate((prose, { width, markers }) => {
+    const wrappers = [...prose.parentElement!.querySelectorAll<HTMLElement>('[class*="tableScroll"]')]
+    const tables = markers.map((marker) => {
       const wrapper = wrappers.find(candidate => candidate.textContent?.includes(marker) ?? false)
       if (wrapper === undefined) throw new Error(`table wrapper ${marker} not rendered`)
       const table = wrapper.querySelector('table')
       if (table === null) throw new Error(`table ${marker} not rendered`)
+      const { left, right } = wrapper.getBoundingClientRect()
+      const { left: tableLeft, right: tableRight } = table.getBoundingClientRect()
+      const cell = table.querySelector('tbody tr:first-child td:nth-child(2)')!
+      const text = document.createRange()
+      text.selectNodeContents(cell)
       return {
         marker,
         overflow: wrapper.scrollWidth - wrapper.clientWidth,
         clientWidth: wrapper.clientWidth,
-        height: wrapper.getBoundingClientRect().height,
-        wideHook: wrapper.classList.contains('md-table-wide'),
-        wrapperLeft: wrapper.getBoundingClientRect().left,
-        tableLeft: table.getBoundingClientRect().left,
+        wrapperLeft: left,
+        wrapperRight: right,
+        tableLeft,
+        tableRight,
+        textLines: text.getClientRects().length,
       }
     })
-  }, markers)
+    const { left, right } = prose.getBoundingClientRect()
+    return { width, prose: { left, right }, tables }
+  }, { width, markers })
 }
 
-/** A sweep stop: the three tables' readings at one viewport width. */
+/** The prose and table readings at one viewport width. */
 interface TableStop {
   width: number
   tables: TableReading[]
+  prose: { left: number; right: number }
 }
 
 /**
@@ -232,38 +225,25 @@ async function awaitTableLayout(target: Page): Promise<void> {
   }, undefined, { timeout: 10_000 })
 }
 
-/**
- * Render the golden body: relations only. `fills` is the wrap-first claim
- * (the wrapper has no residual horizontal scroll), `scrolls` the many-column
- * fallback, and `breaks out` whether the wide wrapper spans past the message
- * column (compared against the fill table, which by construction is exactly
- * the message column's width).
- * @param stops - the measured stops, in sweep order.
- * @param wrapTighter - per table name, whether the block grew taller at the
- * narrowest stop than at the widest (the proof wrapping engaged).
- * @returns the golden body, without a trailing newline.
- */
-function renderGeometry(stops: TableStop[], wrapTighter: Map<string, boolean>): string {
+/** Subpixel layout and integer scroll dimensions can differ by one CSS pixel. */
+function withinProse(table: TableReading, prose: TableStop['prose']): boolean {
+  return Math.abs(table.wrapperLeft - prose.left) <= 1 && table.wrapperRight <= prose.right + 1
+}
+
+function renderGeometry(stops: TableStop[]): string {
   return [
-    '# Markdown wide-table relations',
+    '# Markdown table layout',
     '',
-    '| viewport | table | fills the column | scrolls | breaks out past the column |',
+    '| viewport | table | inside the prose column | scrolls | second cell wraps |',
     '| --- | --- | --- | --- | --- |',
-    ...stops.flatMap((stop) => {
-      const columnWidth = stop.tables[0]!.clientWidth
-      return stop.tables.map((table, index) =>
-        `| ${String(stop.width)}px | ${TABLE_NAMES[index]} | ${String(table.overflow <= 1)} `
-        + `| ${String(table.overflow > 1)} | ${String(table.clientWidth > columnWidth + 8)} |`,
-      )
-    }),
-    '',
-    'Wrap-first engagement (taller at the narrowest stop than at the widest):',
-    '',
-    ...[...wrapTighter.entries()].map(([name, tighter]) => `- ${name}: ${String(tighter)}`),
+    ...stops.flatMap(({ width, tables, prose }) => tables.map((table, index) =>
+      `| ${String(width)}px | ${TABLE_NAMES[index]} | ${String(withinProse(table, prose))} `
+      + `| ${String(table.overflow > 1)} | ${String(table.textLines > 1)} |`,
+    )),
   ].join('\n')
 }
 
-describe('web e2e: markdown tables fill the column, wide ones break out and scroll', () => {
+describe('web e2e: Markdown tables wrap before scrolling inside the message column', () => {
   let scaffold: WebScaffold
   let browser: Browser
   let page: Page
@@ -285,15 +265,7 @@ describe('web e2e: markdown tables fill the column, wide ones break out and scro
     await sessionRow.waitFor({ timeout: 10_000 })
     await sessionRow.click()
     await page.getByText(TAIL_MARKER, { exact: true }).waitFor({ timeout: 15_000 })
-    // Collapse the sidebar and keep the right column at its rail for the whole
-    // sweep: classic-scrollbar platforms (Linux CI) lose ~15px of layout
-    // width, which shifts how much of a narrow viewport the panes leave the
-    // transcript and lands the narrow stop's readings far from the macOS
-    // ones — and an expanded right column alone pins the transcript to
-    // exactly the message column, which would make every breakout relation
-    // vacuous. With both out of the equation the transcript follows the
-    // viewport identically on every platform, which is what keeps one
-    // committed golden true for all lanes.
+    // Leave enough space beside the reply on desktop to detect a breakout.
     await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
     await awaitTableLayout(page)
   }, 180_000)
@@ -303,17 +275,9 @@ describe('web e2e: markdown tables fill the column, wide ones break out and scro
     await scaffold?.close()
   })
 
-  /**
-   * Resize to a viewport and read the tables once layout settles (the frame
-   * eases its column tracks, so a read straight after a resize can catch a
-   * mid-transition width).
-   * @param width - viewport width to settle at.
-   * @returns the three tables' readings at that width.
-   */
-  const settleAt = async (width: number): Promise<TableReading[]> => {
+  const settleAt = async (width: number): Promise<void> => {
     await page.setViewportSize({ width, height: 900 })
     await awaitTableLayout(page)
-    return readTables(page)
   }
 
   /** Sweep once; every assertion reads the same measurement. */
@@ -321,48 +285,32 @@ describe('web e2e: markdown tables fill the column, wide ones break out and scro
   const sweep = (): Promise<TableStop[]> => {
     swept ??= (async () => {
       const stops: TableStop[] = []
-      for (const width of WIDTHS) stops.push({ width, tables: await settleAt(width) })
+      for (const width of WIDTHS) {
+        await settleAt(width)
+        stops.push(await readStop(page, width))
+      }
       return stops
     })()
     return swept
   }
 
-  it('fills narrow tables, scrolls wide ones, and breaks them out where the transcript is wider', async () => {
+  it('wraps long cells first and scrolls only where the columns no longer fit', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-markdown-wide-table'))
     const stops = await sweep()
-    for (const stop of stops) {
-      const [fill, wide, longCell] = stop.tables
-      const columnWidth = fill!.clientWidth
-      // #520: an ordinary wide table fills the message column and wraps…
-      expect(fill!.overflow, `fill viewport ${String(stop.width)}`).toBeLessThanOrEqual(1)
-      // …a long unbroken token and long CJK prose wrap instead of forcing a scroll…
-      expect(longCell!.overflow, `long-cell viewport ${String(stop.width)}`).toBeLessThanOrEqual(1)
-      // …and a many-column table keeps its natural width behind the scroll fallback.
-      expect(wide!.overflow, `wide viewport ${String(stop.width)}`).toBeGreaterThan(1)
-      // The hook is column-count static, present at every stop.
-      expect(wide!.wideHook).toBe(true)
-      expect(fill!.wideHook).toBe(false)
-      expect(longCell!.wideHook).toBe(false)
-      if (stop.width > 748) {
-        // Breakout: the wide wrapper spans past the message column on the
-        // right only.
-        expect(wide!.clientWidth, `wide breakout at ${String(stop.width)}`).toBeGreaterThan(columnWidth + 8)
-      } else {
-        // Below the message column there is no spare width: the breakout
-        // clamps to neutral and the wrapper stays the column's width.
-        expect(Math.abs(wide!.clientWidth - columnWidth), `neutral at ${String(stop.width)}`).toBeLessThan(1.5)
+    for (const { width, prose, tables } of stops) {
+      const [fill, wrapped, wide, longCell] = tables
+      expect(fill!.overflow, `fill at ${String(width)}px`).toBeLessThanOrEqual(1)
+      expect(longCell!.overflow, `long cell at ${String(width)}px`).toBeLessThanOrEqual(1)
+      expect(wrapped!.textLines, `wraps at ${String(width)}px`).toBeGreaterThan(1)
+      const narrow = width === WIDTHS.at(-1)
+      expect(wrapped!.overflow > 1, `five-column scroll at ${String(width)}px`).toBe(narrow)
+      if (!narrow) expect(Math.abs(wrapped!.tableRight - prose.right)).toBeLessThanOrEqual(1)
+      expect(wide!.overflow, `many-column scroll at ${String(width)}px`).toBeGreaterThan(1)
+      for (const table of tables) {
+        expect(withinProse(table, prose), `${String(width)}px: ${JSON.stringify({ table, prose })}`).toBe(true)
+        expect(Math.abs(table.tableLeft - prose.left), `table start at ${String(width)}px`).toBeLessThanOrEqual(1)
       }
-      // The wrapper, and so its scrollbar, and the unscrolled table start at
-      // the message column's left edge (the fill table's content edge).
-      expect(Math.abs(wide!.wrapperLeft - fill!.tableLeft), `wrapper left at ${String(stop.width)}`).toBeLessThan(1.5)
-      expect(Math.abs(wide!.tableLeft - fill!.tableLeft), `table left at ${String(stop.width)}`).toBeLessThan(1.5)
     }
-    // Wrap-first engaged for real: the filling tables grow taller as the
-    // column narrows (the wide table only scrolls, so it is exempt).
-    const widest = stops[0]!
-    const narrowest = stops[stops.length - 1]!
-    expect(narrowest.tables[0]!.height).toBeGreaterThan(widest.tables[0]!.height)
-    expect(narrowest.tables[2]!.height).toBeGreaterThan(widest.tables[2]!.height)
     expect(tripwire.pageErrors).toEqual([])
   }, 120_000)
 
@@ -370,14 +318,14 @@ describe('web e2e: markdown tables fill the column, wide ones break out and scro
     onTestFailed(() => saveFailureShot(page, 'web-e2e-markdown-wide-table-listed'))
     await sweep()
     await settleAt(1680)
-    const [fill, listed] = await readTables(page, [FILL_MARKER, LISTED_MARKER])
-    const itemLeft = await page.locator('li', { hasText: LISTED_MARKER }).evaluate((item) => {
-      const style = getComputedStyle(item)
-      return item.getBoundingClientRect().left + Number.parseFloat(style.paddingLeft) + Number.parseFloat(style.borderLeftWidth)
+    const { tables: [fill, listed] } = await readStop(page, 1680, [FILL_MARKER, LISTED_MARKER])
+    const item = await page.locator('li', { hasText: LISTED_MARKER }).evaluate((element) => {
+      const { left, right } = element.getBoundingClientRect()
+      return { left, right }
     })
-    expect(listed!.wrapperLeft).toBeGreaterThan(fill!.tableLeft + 8)
-    expect(Math.abs(listed!.wrapperLeft - itemLeft)).toBeLessThan(1.5)
-    expect(Math.abs(listed!.tableLeft - itemLeft)).toBeLessThan(1.5)
+    expect(item.left).toBeGreaterThan(fill!.tableLeft + 8)
+    expect(withinProse(listed!, item)).toBe(true)
+    expect(Math.abs(listed!.tableLeft - item.left)).toBeLessThanOrEqual(1)
     expect(tripwire.pageErrors).toEqual([])
   }, 120_000)
 
@@ -386,9 +334,9 @@ describe('web e2e: markdown tables fill the column, wide ones break out and scro
     await sweep()
     await settleAt(1680)
     const wide = page.locator('[class*="tableScroll"]', { hasText: WIDE_MARKER })
-    // Chromium makes scrollable containers keyboard-focusable by default;
-    // arrow keys then scroll the focused wrapper.
-    await wide.focus()
+    await page.getByRole('link', { name: 'Keyboard scroll start', exact: true }).focus()
+    await page.keyboard.press('Tab')
+    expect(await wide.evaluate(element => element.matches(':focus-visible'))).toBe(true)
     await page.keyboard.press('ArrowRight')
     await page.keyboard.press('ArrowRight')
     await expect.poll(() => wide.evaluate(element => element.scrollLeft), { timeout: 5_000 })
@@ -413,8 +361,10 @@ describe('web e2e: markdown tables fill the column, wide ones break out and scro
     await touchPage.getByRole('treeitem').filter({ hasText: 'Markdown wide tables' }).click()
     await touchPage.getByText(TAIL_MARKER, { exact: true }).waitFor()
     expect(await touchPage.evaluate(() => matchMedia('(hover: hover)').matches)).toBe(false)
-    const wide = touchPage.locator('[class*="tableScroll"]', { hasText: WIDE_MARKER })
+    const wide = touchPage.locator('[class*="tableScroll"]', { hasText: WRAP_MARKER })
     await wide.scrollIntoViewIfNeeded()
+    const { tables, prose } = await readStop(touchPage, 390)
+    expect(withinProse(tables[1]!, prose)).toBe(true)
     expect(await wide.evaluate(element => ({
       overflow: getComputedStyle(element).overflowX,
       overflowing: element.scrollWidth > element.clientWidth,
@@ -431,34 +381,28 @@ describe('web e2e: markdown tables fill the column, wide ones break out and scro
       const last = element.querySelector('thead th:last-child')!
       return last.getBoundingClientRect().right <= element.getBoundingClientRect().right + 1
     })).toBe(true)
+    expect(await touchPage.locator('[data-conversation-scroll]').evaluate(element => element.scrollLeft)).toBe(0)
+    expect(await touchPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     expect(touchConsole.pageErrors).toEqual([])
   })
 
-  it('reveals the wide table scrollbar on hover only', async () => {
+  it('keeps the wide table natively scrollable without changing its height on hover', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-markdown-wide-table-scrollbar'))
     await sweep()
     await settleAt(1680)
     const wide = page.locator('[class*="tableScroll"]', { hasText: WIDE_MARKER })
-    // Chromium never repaints state-conditioned scrollbar STYLES, so the
-    // hover reveal toggles overflow-x itself; the resting padding matches
-    // the bar height so the swap does not move anything below. Both are
-    // ordinary properties whose computed values follow :hover.
-    const overflowState = () => wide.evaluate(element => [
-      getComputedStyle(element).overflowX,
-      getComputedStyle(element).paddingBottom,
-    ].join(' '))
-    // Park the pointer away and drop focus: the keyboard case above leaves
-    // the wrapper focused, and focus-visible also reveals the bar.
+    const geometry = () => wide.evaluate(element => ({
+      height: element.getBoundingClientRect().height,
+      overflow: getComputedStyle(element).overflowX,
+    }))
     await page.mouse.move(4, 4)
     await wide.evaluate((element) => { element.blur() })
-    await expect.poll(overflowState, { timeout: 5_000 }).toBe('hidden 5px')
-    // Resting hidden overflow keeps the scroll position reachable and intact.
-    expect(await wide.evaluate(element => element.scrollLeft)).toBeGreaterThanOrEqual(0)
+    const resting = await geometry()
+    expect(resting.overflow).toBe('auto')
     await wide.hover()
-    await expect.poll(overflowState, { timeout: 5_000 }).toBe('scroll 0px')
-    // Pointer leaves: the bar rests hidden again.
+    expect(await geometry()).toEqual(resting)
     await page.mouse.move(4, 4)
-    await expect.poll(overflowState, { timeout: 5_000 }).toBe('hidden 5px')
+    expect(await geometry()).toEqual(resting)
     expect(tripwire.pageErrors).toEqual([])
   }, 120_000)
 
@@ -469,8 +413,15 @@ describe('web e2e: markdown tables fill the column, wide ones break out and scro
     await short.evaluate((element) => { element.scrollIntoView({ block: 'center', behavior: 'instant' }) })
     await page.mouse.move(4, 4)
     await short.evaluate((element) => { element.blur() })
-    expect(await short.evaluate(element => element.classList.contains('md-table-wide'))).toBe(true)
-    expect(await short.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(1)
+    const fit = await short.evaluate((element) => {
+      const table = element.querySelector('table')!
+      return {
+        spare: element.clientWidth - table.getBoundingClientRect().width,
+        overflow: element.scrollWidth - element.clientWidth,
+      }
+    })
+    expect(fit.spare).toBeGreaterThan(1)
+    expect(fit.overflow).toBeLessThanOrEqual(1)
     const position = () => short.evaluate((element) => {
       const following = element.nextElementSibling
       if (following === null) throw new Error('short table has no following paragraph')
@@ -491,41 +442,39 @@ describe('web e2e: markdown tables fill the column, wide ones break out and scro
     expect(tripwire.pageErrors).toEqual([])
   }, 120_000)
 
-  it('gives the gutter to painted table content, not transparent breakout padding', async () => {
+  it('keeps the width handle usable beside an overflowing table', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-markdown-width-handle-hit'))
     await settleAt(1680)
-    const hitAtHandle = async (marker: string) => {
-      const wrapper = page.locator('[class*="tableScroll"]', { hasText: marker })
-      await wrapper.evaluate((element) => { element.scrollIntoView({ block: 'center', behavior: 'instant' }) })
-      return await page.evaluate((tableMarker) => {
-        const handle = document.querySelector<HTMLElement>('[data-width-handle="right"]')
-        const wrapper = [...document.querySelectorAll<HTMLElement>('[class*="tableScroll"]')]
-          .find(candidate => candidate.textContent?.includes(tableMarker) ?? false)
-        const table = wrapper?.querySelector('table') ?? null
-        if (handle === null || table === null) throw new Error(`missing hit-test geometry for ${tableMarker}`)
-        const handleRect = handle.getBoundingClientRect()
-        const tableRect = table.getBoundingClientRect()
-        const x = handleRect.left + handleRect.width / 2
-        const y = tableRect.top + tableRect.height / 2
-        const hit = document.elementFromPoint(x, y)
-        return {
-          tableCoversHandle: tableRect.left <= x && tableRect.right >= x,
-          hitTable: hit !== null && table.contains(hit),
-          hitHandle: hit !== null && handle.contains(hit),
-        }
-      }, marker)
-    }
-
-    expect(await hitAtHandle(WIDE_MARKER)).toEqual({
-      tableCoversHandle: true,
-      hitTable: true,
-      hitHandle: false,
+    const wide = page.locator('[class*="tableScroll"]', { hasText: WIDE_MARKER })
+    await wide.evaluate((element) => { element.scrollIntoView({ block: 'center', behavior: 'instant' }) })
+    const handle = page.locator('[data-width-handle="right"]')
+    const [handleBox, tableBox] = await Promise.all([handle.boundingBox(), wide.boundingBox()])
+    if (handleBox === null || tableBox === null) throw new Error('Missing width handle or table geometry')
+    const x = handleBox.x + handleBox.width / 2
+    const y = tableBox.y + tableBox.height / 2
+    expect(await handle.evaluate((element, point) => document.elementFromPoint(point.x, point.y) === element, { x, y })).toBe(true)
+    const before = await readStop(page, 1680)
+    // Restore this page's width preference before the later viewport checks.
+    onTestFinished(async () => {
+      await page.evaluate(() => { localStorage.removeItem('dsh.conversation.contentWidth') })
+      await settleAt(1679)
+      await settleAt(1680)
     })
-    expect(await hitAtHandle(SHORT_MARKER)).toEqual({
-      tableCoversHandle: false,
-      hitTable: false,
-      hitHandle: true,
-    })
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x - 130, y)
+    await page.mouse.up()
+    await expect.poll(async () => (await readStop(page, 1680)).tables[1]!.clientWidth)
+      .toBeLessThan(before.tables[1]!.clientWidth - 50)
+    const resized = await readStop(page, 1680)
+    const wrapped = resized.tables[1]!
+    expect(wrapped.clientWidth).toBe(640)
+    expect(withinProse(wrapped, resized.prose)).toBe(true)
+    expect(wrapped.overflow, 'the five columns fit at the minimum dragged width').toBe(0)
+    expect(wrapped.tableRight - wrapped.tableLeft)
+      .toBeLessThan(before.tables[1]!.tableRight - before.tables[1]!.tableLeft - 50)
+    expect(withinProse(resized.tables[2]!, resized.prose)).toBe(true)
+    expect(resized.tables[2]!.overflow).toBeGreaterThan(1)
     expect(tripwire.pageErrors).toEqual([])
   }, 120_000)
 
@@ -536,8 +485,9 @@ describe('web e2e: markdown tables fill the column, wide ones break out and scro
     try {
       await page.evaluate(() => { document.documentElement.style.zoom = '1.25' })
       await expect.poll(async () => {
-        const [fill, wide, longCell] = await readTables(page)
-        return fill!.overflow <= 1 && longCell!.overflow <= 1 && wide!.overflow > 1
+        const { tables, prose } = await readStop(page, 1100)
+        return tables.every(table => withinProse(table, prose))
+          && tables[1]!.textLines > 1 && tables[2]!.overflow > 1
       }, { timeout: 10_000 }).toBe(true)
     } finally {
       await page.evaluate(() => { document.documentElement.style.zoom = '' })
@@ -565,14 +515,9 @@ describe('web e2e: markdown tables fill the column, wide ones break out and scro
       await hidpiPage.getByText(TAIL_MARKER, { exact: true }).waitFor({ timeout: 15_000 })
       await hidpiPage.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
       await awaitTableLayout(hidpiPage)
-      const readings = await readTables(hidpiPage)
+      const readings = await readStop(hidpiPage, 1100)
       const baseline = (await sweep()).find(stop => stop.width === 1100)!
-      const relations = (tables: TableReading[]) => tables.map(table => ({
-        marker: table.marker,
-        fills: table.overflow <= 1,
-        breaksOut: table.clientWidth > tables[0]!.clientWidth + 8,
-      }))
-      expect(relations(readings)).toEqual(relations(baseline.tables))
+      expect(renderGeometry([readings])).toBe(renderGeometry([baseline]))
       expect(hidpiTripwire.pageErrors).toEqual([])
     } finally {
       await hidpiPage.close()
@@ -582,13 +527,7 @@ describe('web e2e: markdown tables fill the column, wide ones break out and scro
   it('matches the committed geometry golden', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-markdown-wide-table-golden'))
     const stops = await sweep()
-    const widest = stops[0]!
-    const narrowest = stops[stops.length - 1]!
-    const wrapTighter = new Map<string, boolean>([
-      ['fill', narrowest.tables[0]!.height > widest.tables[0]!.height],
-      ['long-cell', narrowest.tables[2]!.height > widest.tables[2]!.height],
-    ])
-    await compareOrRefreshGolden(GEOMETRY_EXPECTED, renderGeometry(stops, wrapTighter), MODE)
+    await compareOrRefreshGolden(GEOMETRY_EXPECTED, renderGeometry(stops), MODE)
     expect(tripwire.pageErrors).toEqual([])
   }, 120_000)
 

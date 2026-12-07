@@ -32,6 +32,9 @@ import type { DeepSeekSearchProviderOptions } from '@deepseek-ai/dsh-web-search-
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
+/** Client identity headers an authorization carries under its credential headers. */
+const CLIENT_HEADERS = { 'x-client-platform': 'web' }
+
 const searchProvider = (options: DeepSeekSearchProviderOptions): DeepSeekSearchProvider =>
   new DeepSeekSearchProvider(() => options)
 
@@ -50,7 +53,7 @@ function accountCredential(
     const value = await token(endpoint)
     if (value === undefined || value.length === 0) return undefined
     return {
-      kind: 'account', headers: { 'x-dsh-auth-token': value },
+      kind: 'account', headers: { ...CLIENT_HEADERS, 'x-dsh-auth-token': value },
       ...reject === undefined ? {} : { reject: () => reject(value) },
       ...revoked === undefined ? {} : { revoked },
     }
@@ -338,6 +341,7 @@ describe('DeepSeekSearchProvider account authentication', () => {
     const { url, headers } = first()
     expect(resolveAccountToken).toHaveBeenCalledWith(url)
     expect(headers['x-dsh-auth-token']).toBe('account-token')
+    expect(headers['x-client-platform']).toBe('web')
     expect(headers).not.toHaveProperty('x-api-key')
     expect(headers).not.toHaveProperty('authorization')
   })

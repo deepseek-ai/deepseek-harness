@@ -91,8 +91,10 @@ export interface DeepSeekConnectionOptions {
  * classification bound to that credential.
  */
 export interface DeepSeekRequestAuth {
-  /** Request headers carrying the credential. */
+  /** Request headers ready to send. */
   readonly headers: Readonly<Record<string, string>>
+  /** Headers to use for credential scopes, when {@link headers} includes more than credentials. */
+  readonly credentialHeaders?: Readonly<Record<string, string>> | undefined
   /**
    * Aborts when the owner withdraws the credential while the request may carry it, as an account sign-out does. It
    * ends the request and its file operations as the caller's cancellation does. Absent for credentials that are

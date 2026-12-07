@@ -259,19 +259,20 @@ describe('session.search', () => {
     })
   })
 
-  it('gives no result slot to subagent children or side conversations', async () => {
+  it('gives no result slot to subagent children or side conversations while keeping rewind children', async () => {
     const ctx = await baseContext()
     const hidden = Array.from({ length: 20 }, (_, index) => {
       const item = hit(`child-${index}`, index)
       return { ...item, header: { ...item.header, origin: index % 2 === 0 ? 'side' as const : 'subagent' as const } }
     })
     const ordinary = hit('ordinary', 20)
-    for (const item of [...hidden, ordinary]) {
+    const rewound = { ...hit('rewound', 21), header: { ...hit('rewound', 21).header, origin: 'rewind' as const, parentSession: ordinary.header.id } }
+    for (const item of [...hidden, ordinary, rewound]) {
       await createLiveSession(ctx, { id: item.header.id, meta: item.header })
     }
     const searchSessions = vi.fn()
       .mockResolvedValueOnce({ items: hidden, nextCursor: 'page-2' })
-      .mockResolvedValueOnce({ items: [ordinary] })
+      .mockResolvedValueOnce({ items: [ordinary, rewound] })
     await installSearchQuery(ctx, searchSessions)
     const response = await (await createSessionTestRemote(ctx, defaults)).search(
       request('match'),
@@ -280,7 +281,13 @@ describe('session.search', () => {
 
     expect(response).toEqual({
       ok: true,
-      value: { items: [{ sessionId: 'ordinary', snippet: 'match 20' }], hasMore: false },
+      value: {
+        items: [
+          { sessionId: 'ordinary', snippet: 'match 20' },
+          { sessionId: 'rewound', snippet: 'match 21' },
+        ],
+        hasMore: false,
+      },
     })
   })
 

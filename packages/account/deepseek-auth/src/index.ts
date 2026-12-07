@@ -245,10 +245,8 @@ export class DeepSeekAuth extends Service {
         signal?.throwIfAborted()
         const credential = await ctx.get('deepseekAccount')?.resolveRequestCredential(endpoint)
         if (credential === undefined) return undefined
-        return {
-          kind: 'account', endpoint, headers: credential.headers, revoked: credential.revoked,
-          reject: () => credential.reject(),
-        }
+        const { headers, credentialHeaders, revoked } = credential
+        return { kind: 'account', endpoint, headers, credentialHeaders, revoked, reject: () => credential.reject() }
       },
     }
   }

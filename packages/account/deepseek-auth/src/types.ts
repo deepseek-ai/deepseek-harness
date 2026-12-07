@@ -60,8 +60,10 @@ export interface DeepSeekAuthorization {
   readonly kind: DeepSeekAuthKind
   /** Absolute URL the request is sent to. */
   readonly endpoint: string
-  /** Request headers carrying the credential. */
+  /** Request headers ready to send, including any account client identity. */
   readonly headers: Readonly<Record<string, string>>
+  /** Credential-only headers for cache scopes. When omitted, {@link headers} already contains only credentials. */
+  readonly credentialHeaders?: Readonly<Record<string, string>> | undefined
   /** API key only: the reference the key was read under, for diagnostics that tell the user where to configure it. */
   readonly reference?: CredentialRef
   /**

@@ -68,7 +68,8 @@ describe('GitLab status query', () => {
 describe('GitLab snapshots', () => {
   it('maps an open, mergeable merge request', () => {
     expect(snapshotOf(parts(mergeRequestNode(), { jobs: [job('lint', 'SUCCESS')], closingIssuesTruncated: true }))).toEqual({
-      ref: merge(6), url: `https://${HOST}/group/sub/app/-/merge_requests/6`, title: 'Add it', state: 'open', draft: false, author: 'octo',
+      ref: merge(6), url: `https://${HOST}/group/sub/app/-/merge_requests/6`, title: 'Add it', state: 'open', draft: false, stateChanges: ['draft', 'close'],
+      author: 'octo',
       headBranch: 'feat', headSha: sha('a'), baseBranch: 'main', baseSha: sha('b'), additions: 12, deletions: 3,
       mergeability: 'mergeable', mergeReady: true, mergeMethods: ['merge', 'squash'],
       autoMerge: { enabled: false, method: null, enabledBy: null, canEnable: false, canDisable: false },
@@ -128,6 +129,16 @@ describe('GitLab snapshots', () => {
     [{ divergedFromTargetBranch: false }, []],
   ])('offers a rebase for %j', (overrides, updates) => {
     expect(snapshotOf(parts(mergeRequestNode(overrides)))).toMatchObject({ branchUpdates: updates })
+  })
+
+  it.each([
+    [{ draft: true }, ['ready', 'close']],
+    [{ state: 'closed' }, ['reopen']],
+    [{ state: 'merged' }, []],
+    // One right covers the draft flag, closing, and reopening.
+    [{ userPermissions: { canMerge: true, pushToSourceBranch: true, updateMergeRequest: false } }, []],
+  ])('lists the changes of state for %j', (overrides, changes) => {
+    expect(snapshotOf(parts(mergeRequestNode(overrides)))).toMatchObject({ stateChanges: changes })
   })
 
   const waiting = { detailedMergeStatus: 'CI_STILL_RUNNING', availableAutoMergeStrategies: ['merge_when_checks_pass'] }

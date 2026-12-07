@@ -111,7 +111,7 @@ function sessionDimensionsOf(attributes: Record<string, string | number>): {
     ...typeof seedLength === 'number' ? { seedLength } : {},
     /* v8 ignore next -- the coordinator stamps session.created_at on every ledger record. */
     ...typeof createdAt === 'number' ? { createdAt } : {},
-    ...origin === 'subagent' || origin === 'side' ? { origin } : {},
+    ...origin === 'subagent' || origin === 'side' || origin === 'rewind' ? { origin } : {},
     ...typeof delegationDepth === 'number' ? { delegationDepth } : {},
     ...typeof agentPreset === 'string' ? { agentPreset } : {},
     ...typeof modelName === 'string' ? { modelName } : {},

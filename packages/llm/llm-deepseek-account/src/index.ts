@@ -76,7 +76,7 @@ export function apply(ctx: Context, config: Config): void {
   )
   const catalog = createModelListingCache(ctx, name, PROVIDER, {
     settings: () => settings().catalog,
-    credential: async url => (await requestCredential(settings().protocol.baseURL, url))?.headers,
+    credential: url => requestCredential(settings().protocol.baseURL, url),
   })
   let loggedListing: ModelListing | undefined
   /** Resolve the catalog, reporting each listing's hidden entries and dropped badges once. */

@@ -9,6 +9,8 @@ import {
 const API_BASE = 'https://api.deepseek.test/v1/tools'
 const ACCOUNT_BASE = 'https://account.deepseek.test/v1/tools'
 const KEY_REF = credentialRef('TEST_KEY')
+/** Client identity headers an authorization carries under its credential headers. */
+const CLIENT_HEADERS = { 'x-client-platform': 'web' }
 /** The presence check and the read of one referenced key. */
 interface KeyRead {
   configured: () => Promise<boolean>
@@ -49,7 +51,7 @@ function accountSource(
     const token = await resolveToken(endpoint)
     if (token === undefined || token.length === 0) return undefined
     return {
-      kind: 'account' as const, endpoint, headers: { 'x-dsh-auth-token': token }, reject: () => rejectToken(token),
+      kind: 'account' as const, endpoint, headers: { ...CLIENT_HEADERS, 'x-dsh-auth-token': token }, reject: () => rejectToken(token),
       ...revoked === undefined ? {} : { revoked },
     }
   }
@@ -99,6 +101,7 @@ describe('DeepSeek web credential order', () => {
     expect(resolveToken).toHaveBeenCalledExactlyOnceWith(request?.url)
     expect(resolve).not.toHaveBeenCalled()
     expect(request?.headers['x-dsh-auth-token']).toBe('account-token')
+    expect(request?.headers['x-client-platform']).toBe('web')
     expect(request?.headers).not.toHaveProperty('x-api-key')
     expect(request?.headers).not.toHaveProperty('authorization')
   })

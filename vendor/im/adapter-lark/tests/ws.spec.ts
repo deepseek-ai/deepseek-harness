@@ -257,6 +257,39 @@ describe('Lark gateway handshake', () => {
     })
     await mounted.bot.disconnect()
   })
+
+  it('reconnects when a ping receives no pong, even if the zombie socket never emits close', async () => {
+    const mounted = await mount({ ws: { pongTimeoutMs: 120, retryInterval: 20 } })
+    await vi.waitFor(() => { expect(mounted.bot.adapter).toBeInstanceOf(WsClient) })
+    await vi.waitFor(() => { expect(mounted.sockets.length).toBeGreaterThan(0) })
+    const first = mounted.sockets[0]!
+    await vi.waitFor(() => { expect(Reflect.get(mounted.adapter, 'socket')).toBe(first) })
+    // Simulate undici's WebSocket.close() on a half-open TCP socket: close() sends a Close frame but never fires 'close'.
+    first.close = vi.fn()
+    first.open()
+    await vi.waitFor(() => { expect(first.sent.length).toBeGreaterThanOrEqual(1) })
+    await vi.waitFor(() => {
+      expect(mounted.sockets.length).toBeGreaterThanOrEqual(2)
+    }, { timeout: 1_000 })
+    expect(first.close).toHaveBeenCalledWith(3000, 'heartbeat timeout')
+    const second = mounted.sockets[1]!
+    await vi.waitFor(() => { expect(Reflect.get(mounted.adapter, 'socket')).toBe(second) })
+    second.open()
+    await vi.waitFor(() => { expect(second.sent.length).toBeGreaterThanOrEqual(1) })
+    // A pong keeps the replacement socket open and applies any updated PingInterval.
+    second.receive(encode(mounted, {
+      method: FrameType.control,
+      service: 7,
+      SeqID: 0,
+      LogID: 0,
+      headers: [{ key: 'type', value: MessageType.pong }],
+      payload: new TextEncoder().encode(JSON.stringify({ PingInterval: 95 })),
+    }))
+    await new Promise(resolve => setTimeout(resolve, 180))
+    expect(mounted.sockets).toHaveLength(2)
+    expect(mounted.adapter._pingInterval).toBe(95_000)
+    await mounted.bot.disconnect()
+  })
 })
 
 describe('Lark event acknowledgement', () => {

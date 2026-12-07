@@ -225,7 +225,7 @@ describe('WebWorker preview VFS example', () => {
     }
   })
 
-  it('restores the table sample with wide tables at the column start and inside a list', () => {
+  it('restores the long, list-nested, short, and two-column table samples', () => {
     const { meta, events } = readSession(VFS_EXAMPLE_SESSION_IDS.tables)
     expect(meta).toMatchObject({ id: VFS_EXAMPLE_SESSION_IDS.tables, cwd: '/dsh/workspace', delegationDepth: 0 })
     expect(events.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'completed' } } })
@@ -235,7 +235,7 @@ describe('WebWorker preview VFS example', () => {
     expect(body).toBe(VFS_EXAMPLE_TABLES_BODY)
     const columns = (line: string): number => line.trim().split('|').length - 2
     const separators = body.split('\n').filter(line => /^\s*\| ---/.test(line))
-    expect(separators.map(columns)).toEqual([7, 4, 2])
+    expect(separators.map(columns)).toEqual([5, 4, 4, 2])
     expect(separators[1]?.startsWith('   |')).toBe(true)
   })
 

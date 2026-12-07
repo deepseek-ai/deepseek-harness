@@ -1,18 +1,16 @@
-# Markdown wide-table relations
+# Markdown table layout
 
-| viewport | table | fills the column | scrolls | breaks out past the column |
+| viewport | table | inside the prose column | scrolls | second cell wraps |
 | --- | --- | --- | --- | --- |
-| 1680px | fill | true | false | false |
-| 1680px | wide | false | true | true |
-| 1680px | long-cell | true | false | false |
-| 1100px | fill | true | false | false |
-| 1100px | wide | false | true | true |
-| 1100px | long-cell | true | false | false |
-| 640px | fill | true | false | false |
-| 640px | wide | false | true | false |
-| 640px | long-cell | true | false | false |
-
-Wrap-first engagement (taller at the narrowest stop than at the widest):
-
-- fill: true
-- long-cell: true
+| 1680px | fill | true | false | true |
+| 1680px | wrap-first | true | false | true |
+| 1680px | many-column | true | true | false |
+| 1680px | long-cell | true | false | true |
+| 1100px | fill | true | false | true |
+| 1100px | wrap-first | true | false | true |
+| 1100px | many-column | true | true | false |
+| 1100px | long-cell | true | false | true |
+| 640px | fill | true | false | true |
+| 640px | wrap-first | true | true | true |
+| 640px | many-column | true | true | false |
+| 640px | long-cell | true | false | true |

@@ -231,7 +231,7 @@ export function parseModelListing(body: unknown): ModelListing {
 /**
  * Request and decode one model listing. Redirects fail, so credentials stay on the requested origin.
  * @param url - listing endpoint.
- * @param headers - authentication headers for this endpoint.
+ * @param headers - client identity and authentication headers for this endpoint.
  * @param signal - cancellation and deadline of the whole exchange.
  * @returns the decoded listing.
  * @throws LlmError `TIMEOUT` when a {@link LISTING_TIMEOUT} deadline elapses before a complete body, `ABORTED` for

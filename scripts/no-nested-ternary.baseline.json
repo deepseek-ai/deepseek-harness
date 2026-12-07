@@ -1396,9 +1396,6 @@
   "packages/client/ui-sidebar-documentpreview/tests/renderer-loading.client.spec.tsx": {
     "32d4b2fe5e8bdce3ccbd4b832a291f88ba05c4d11a12742fa64895a7491855de": 1
   },
-  "packages/client/ui-sidebar-documentpreview/tsdown.config.ts": {
-    "5c4283b302c14423b711d0a2aed801f87ee731bce326395af67b6877e82ba6ec": 1
-  },
   "packages/client/ui-sidebar-files/src/client/FileNavigator.tsx": {
     "06619cfb046bc16e9b38241fb08d9023ed638411298cbc32c1d47bc188e895e2": 1,
     "11ed7f2ca8cc82711392727d2e118911d0cb9409a40ecacf9bca27423f5650ee": 1,
