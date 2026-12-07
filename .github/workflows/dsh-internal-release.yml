@@ -19,7 +19,7 @@ jobs:
     outputs:
       build-id: ${{ steps.submit.outputs.build-id }}
     steps:
-      - name: Submit four-platform runtime build
+      - name: Submit five-platform runtime build
         id: submit
         env:
           DSH_PACKAGE_API_TOKEN: ${{ secrets.DSH_PACKAGE_API_TOKEN }}
@@ -50,7 +50,7 @@ jobs:
               etag = response.headers['ETag']
           key = 'internal-release:' + os.environ['GITHUB_REPOSITORY_ID'] + ':' + os.environ['GITHUB_RUN_ID'] + ':' + os.environ['GITHUB_RUN_ATTEMPT']
           body = {'harness_commit': os.environ['HARNESS_COMMIT'],
-                  'platforms': ['linux-x64', 'macos-arm64', 'macos-x64', 'win-x64'],
+                  'platforms': ['linux-x64', 'linux-arm64', 'macos-arm64', 'macos-x64', 'win-x64'],
                   'experimental_plugins': [], 'source_patches': ['internal-wheel-size.patch'],
                   'note': 'GitHub internal release run ' + os.environ['GITHUB_RUN_ID']}
           with request('/v1/builds', body, {'Idempotency-Key': key, 'If-Match': etag}) as response:
@@ -72,8 +72,41 @@ jobs:
     needs: runtime
     uses: ./.github/workflows/cua-helper-package-windows.yml
 
+  wait-arm:
+    needs: runtime
+    # Keep the sole internal Mac available for the ARM input job.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 190
+    steps:
+      - name: Wait for the service-scheduled ARM runtime
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_ID: ${{ needs.runtime.outputs.build-id }}
+        run: |
+          python3 - <<'PY'
+          import json, os, subprocess, time
+          repo = os.environ['GITHUB_REPOSITORY']
+          title = 'Internal Linux ARM runtime · ' + os.environ['BUILD_ID']
+          while True:
+              runs = json.loads(subprocess.check_output([
+                  'gh', 'run', 'list', '--repo', repo, '--workflow', 'dsh-linux-arm-runtime.yml',
+                  '--event', 'workflow_dispatch', '--limit', '100',
+                  '--json', 'databaseId,displayTitle'], encoding='utf-8'))
+              matches = [run for run in runs if run['displayTitle'] == title]
+              if matches:
+                  break
+              print('Waiting for ARM dispatch for build', os.environ['BUILD_ID'], flush=True)
+              time.sleep(20)
+          if len(matches) != 1:
+              raise SystemExit('Multiple ARM runs for this build; inspect before retrying')
+          identity = str(matches[0]['databaseId'])
+          print('ARM runtime:', identity, flush=True)
+          subprocess.run(['gh', 'run', 'watch', identity, '--repo', repo,
+                          '--exit-status', '--interval', '20'], check=True)
+          PY
+
   delivery:
-    needs: [runtime, cua-helper-macos, cua-helper-windows]
+    needs: [runtime, cua-helper-macos, cua-helper-windows, wait-arm]
     runs-on: [self-hosted, macOS, ARM64, dsh-mac-package-trial]
     timeout-minutes: 190
     steps:
