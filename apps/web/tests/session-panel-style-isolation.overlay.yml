@@ -1,5 +1,5 @@
-# Loader overlay for the Session panel indicator scenario: style isolation declared before the Host starts,
-# for the panel and for the two packages that draw on its toggle.
+# Loader overlay for the Session panel toggle scenario: style isolation declared before the Host starts,
+# for the panel and for the two packages that report the running work its toggle shows.
 - id: ui-session-panel
   __unstable_enable_client_isolation: style
 - id: ui-subagent

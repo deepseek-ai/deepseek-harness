@@ -369,3 +369,76 @@ Infrastructure means modules shared by several businesses whose behaviour every 
 ### Enforcement
 
 Review: flag decisions in infrastructure that branch on a business source or name, new dependencies that call a business module or member directly, and control parameters or switches added for a single business. Implementations of registration surfaces and events do not count.
+
+<a id="g7"></a>
+## G.7: Translate external data into domain types at the integration point
+
+### Reason
+
+An external system can change its fields, status values, or defaults without changing what DeepSeek Harness does. Translate these differences where the systems interact so domain code applies the same rules to every source.
+
+### Example, bad
+
+```ts
+export type Server = { url: string; disabled?: 'Y' | 'N' }
+
+export function isEnabled(server: Server): boolean {
+  return server.disabled !== 'Y'
+}
+```
+
+The shared `Server` type exposes the vendor’s flag even to callers that use `isEnabled`.
+
+### Example
+
+```ts
+type VendorServer = { url: string; disabled?: 'Y' | 'N' }
+export type Server = { url: string; enabled: boolean }
+
+export function fromVendor(server: VendorServer): Server {
+  return { url: server.url, enabled: server.disabled !== 'Y' }
+}
+```
+
+The adapter takes a validated vendor value. The importer sees only the domain field `enabled`.
+
+### Note
+
+Convert back to the external format at the same integration point when writing to it. For a single source, a conversion function can be enough; add an interface or registry only when needed. See the [LLM adapter cookbook](../cookbook/adding-an-llm-adapter.md) for a repository example.
+
+### Enforcement
+
+Review: flag domain types that expose source-specific fields, and domain code that interprets source-specific codes or defaults. Passing a source identifier as data, for example for diagnostics, does not violate this rule.
+
+<a id="g8"></a>
+## G.8: Make invalid states unrepresentable
+
+### Reason
+
+When a type admits invalid combinations, every consumer has to know which ones to reject. Encode the invariant in the type so consumers can rely on it.
+
+### Example, bad
+
+```ts
+export type Upload = { phase: 'idle' | 'running'; abort?: AbortController }
+```
+
+An upload can be `running` without an `abort` controller.
+
+### Example
+
+```ts
+export type Upload =
+  | { readonly phase: 'idle' }
+  | { readonly phase: 'running'; readonly abort: AbortController }
+```
+
+The `running` variant requires a controller. A transition replaces the variant instead of changing its tag in place.
+
+### Note
+
+When input needs runtime validation, parse it into a type that expresses the checked constraints, or reject it. For a lifecycle transition, check the current phase unless the input type already guarantees it, then construct a valid next variant. Keep independent facts in separate fields.
+
+### Enforcement
+
+Review: flag types that admit invalid combinations, parsers that return a type too broad to express what they checked, and transitions that accept an invalid source phase.

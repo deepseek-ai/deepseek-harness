@@ -76,6 +76,8 @@ export class HistoryController {
       const live = this.ctx.sessions.get(sessionId)
       if (live !== undefined) {
         const snapshot = this.ctx.sessionProjections.snapshot(live)
+        // A unit stopped by a failed transition fails the read as its own fold did.
+        if ('error' in snapshot) throw snapshot.error
         return { kind: 'sequenced', asOfSeq: snapshot.asOfSeq, values: snapshot.values as SessionProjectionValues }
       } else {
         const stored = await this.ctx.get('sessionPersistence')?.stat(sessionId, { signal })
@@ -106,7 +108,7 @@ export class HistoryController {
    * Subscribe to projection changes without reading a baseline.
    * @param request - Session identity to subscribe without reading a baseline.
    * @param signal - stream cancellation.
-   * @returns readiness followed by one change frame per committed event, listing every key it changed.
+   * @returns readiness followed by one change frame per driven event, listing every key it published.
    */
   async *observeProjections(request: SessionProjectionsRequest, signal: AbortSignal): AsyncIterable<SessionProjectionFrame> {
     using listener = new ProjectionListener(this.ctx, request.sessionId, signal)

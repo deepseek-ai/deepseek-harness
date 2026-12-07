@@ -395,13 +395,27 @@ describe('ReviewPage detail', () => {
 
     fireEvent.click(b.view.getByRole('button', { name: 'Hide list' }))
     expect(b.page().matches(`.${css.pageListHidden}`)).toBe(true)
-    fireEvent.click(b.view.getByRole('button', { name: 'Show list' }))
+    fireEvent.click(b.view.getByRole('button', { name: 'Code review Show list' }))
     expect(b.store.getSnapshot().listHidden).toBe(false)
 
-    fireEvent.click(b.view.getByRole('button', { name: 'Back to list' }))
+    fireEvent.click(b.view.getByRole('button', { name: 'Code review Back to list' }))
     expect(b.store.getSnapshot().selected).toBeNull()
     expect(b.detail().disposed).toHaveBeenCalledOnce()
     expect(b.view.getByText('Select a change request')).toBeTruthy()
+  })
+
+  it('hides the list only beside a shown change request, so the control that shows it is always there', async () => {
+    const b = renderPage()
+    await select(b)
+    fireEvent.click(b.view.getByRole('button', { name: 'Hide list' }))
+    expect(b.page().matches(`.${css.pageListHidden}`)).toBe(true)
+    // Going back leaves no detail, and with it no control that shows the list: the list shows, the choice stays.
+    fireEvent.click(b.view.getByRole('button', { name: 'Code review Back to list' }))
+    expect(b.store.getSnapshot().listHidden).toBe(true)
+    expect(b.page().matches(`.${css.pageListHidden}`)).toBe(false)
+    await select(b)
+    expect(b.page().matches(`.${css.pageListHidden}`)).toBe(true)
+    expect(b.view.getByRole('button', { name: 'Code review Show list' }).getAttribute('aria-pressed')).toBe('false')
   })
 
   it('embeds the changes view of the change request, opened from its card, and keeps its pending comments until it is left', async () => {
@@ -420,7 +434,7 @@ describe('ReviewPage detail', () => {
     fireEvent.click(b.view.getByRole('tab', { name: 'Summary' }))
     expect(pane()).not.toBeNull()
     expect(lifetime?.aborted).toBe(false)
-    fireEvent.click(b.view.getByRole('button', { name: 'Back to list' }))
+    fireEvent.click(b.view.getByRole('button', { name: 'Code review Back to list' }))
     expect(lifetime?.aborted).toBe(true)
   })
 

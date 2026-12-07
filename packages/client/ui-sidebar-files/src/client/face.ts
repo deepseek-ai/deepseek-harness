@@ -19,7 +19,10 @@ import type { PaneId, TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SidebarRightTabDefinition, SidebarRightTabNavigation } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { childPath, locateFile, relativeFileOf, type DirLevel, type FilesSearchResult, type FilesStoreInstance } from './store.ts'
+import { relativeDirectoryUnder, sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
+import {
+  childPath, locateFile, relativeFileOf, type DirLevel, type FilesSearchResult, type FilesStoreInstance,
+} from './store.ts'
 import type { WorkspaceFileWatchFrame } from '@deepseek-ai/dsh-api-workspace-files/types'
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import { DirectoryNode } from './directory-node.ts'
@@ -241,6 +244,15 @@ export interface FilesInjected {
    */
   readonly bodyDrawn: (paneId: PaneId, address: string, body: HTMLElement | null) => void
   /**
+   * Point this pane's tree at a directory: expand it and its ancestors one
+   * listed level at a time, mark its row, and scroll it into view. A page tab
+   * that names a directory calls this when it opens, so a link to a folder
+   * lands on the folder rather than at the workspace root.
+   * @param paneId - the pane being drawn.
+   * @param path - absolute path of the directory, or `undefined` to drop the mark.
+   */
+  readonly reveal: (paneId: PaneId, path: string | undefined) => void
+  /**
    * Register the drawn row of the tab's file, or with `null` as gone; a reveal
    * that completed before the row was drawn scrolls it into view then.
    * @param paneId - the pane being drawn.
@@ -335,10 +347,18 @@ interface PaneRecord {
   searching: AbortController | undefined
   /** The drawn search field. */
   input: HTMLElement | undefined
-  /** The file whose row was revealed last, so a remount does not reveal it again. */
+  /** The row revealed last, so a remount does not reveal it again. */
   revealed: string | undefined
-  /** The file whose row a reveal is walking to. */
+  /** The row a reveal is walking to: a tab's file, or the directory a page named. */
   revealing: string | undefined
+  /** The directory the reveal under way reveals, when it reveals one rather than a file. */
+  revealingDirectory: string | undefined
+  /** The directory revealed last, so a remount of the page that named it does not reveal it again. */
+  revealedDirectory: string | undefined
+  /** The reveal under way is ending a search, whose drawing it replaces before the row shows. */
+  revealReplacesDrawing: boolean
+  /** The directory a page tab asked for and the tab that asked, kept across that tab's drawings. */
+  directoryRequest: { readonly address: string; readonly path: string } | undefined
   /** The drawn tree's scroll container and the address of the tab it is drawn for. */
   drawn: { readonly body: HTMLElement; readonly address: string } | undefined
   /** The drawn row of the tab's file. */
@@ -413,7 +433,9 @@ export function filesFace(
         pane = {
           lifetime: undefined, mounts: 0, tabs: new Set(), holds: 0, root: undefined, scrollTop: 0,
           searchScrollTop: 0, searchQuery: '', following: undefined, searching: undefined, input: undefined,
-          revealed: undefined, revealing: undefined, drawn: undefined, current: undefined, scrollToCurrent: false,
+          revealed: undefined, revealing: undefined, revealingDirectory: undefined, revealedDirectory: undefined,
+          revealReplacesDrawing: false,
+          directoryRequest: undefined, drawn: undefined, current: undefined, scrollToCurrent: false,
           focus: undefined, show: false,
           width: createSnapshotStore<number | undefined>(undefined),
           navigator: undefined, closable: false, unobserve: undefined, toggle: undefined,
@@ -490,7 +512,15 @@ export function filesFace(
       // expands that directory again nor replays when the tree is drawn again.
       if (manual && collapsing && pane.revealing !== undefined) {
         pane.revealed = pane.revealing
+        // The reader ended the walk here: the directory counts as revealed, so
+        // switching back to the page does not open it again.
+        pane.revealedDirectory = pane.revealingDirectory ?? pane.revealedDirectory
         pane.revealing = undefined
+        pane.revealingDirectory = undefined
+        // The walk ends here, so the scroll it still owed does not happen when
+        // the row is drawn after the reader opens the folder again.
+        pane.scrollToCurrent = false
+        pane.revealReplacesDrawing = false
       }
       const next = collapsing ? expanded.filter(value => value !== path) : [...expanded, path]
       root.setExpanded(next)
@@ -588,8 +618,15 @@ export function filesFace(
       const address = pane.revealing
       const tree = store.getSnapshot().byPane[paneId]?.tree
       if (address === undefined || tree === undefined || pane.root === undefined) return
-      const path = relativeFileOf(address, sessionId, tree.root)
-      const location = path === undefined ? undefined : locateFile(tree, path)
+      // A directory walk resolves the path the mark resolves, so both read a
+      // trailing separator, a relative spelling, and containment the same way.
+      const path = pane.revealingDirectory === undefined
+        ? relativeFileOf(address, sessionId, tree.root)
+        : relativeDirectoryUnder(tree.root, pane.revealingDirectory)
+      // Only a directory walk lets its last segment name a directory; a tab's own
+      // file marks the file it shows, exactly as the baseline did.
+      const last = pane.revealingDirectory === undefined ? 'file' : 'any'
+      const location = path === undefined ? undefined : locateFile(tree, path, last)
       const next = location?.ancestors.find(ancestor => !tree.expanded.includes(ancestor.path))
       if (next !== undefined) {
         expand(paneId, next.parent, next.path, tree.expanded, false)
@@ -598,9 +635,41 @@ export function filesFace(
       if (location?.pending === true) return
       pane.revealing = undefined
       pane.revealed = address
+      // Only a directory walk moves the directory record; a tab's own file leaves it as it was.
+      pane.revealedDirectory = pane.revealingDirectory ?? pane.revealedDirectory
+      pane.revealingDirectory = undefined
+      // A drawing this walk replaced shows its own row, once it has registered
+      // that row; the one drawn now goes away with the results it belongs to.
+      const replaced = pane.revealReplacesDrawing
+      pane.revealReplacesDrawing = false
       if (location?.current === undefined) return
-      if (pane.current === undefined) pane.scrollToCurrent = true
-      else pane.current.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      if (pane.current === undefined || replaced) pane.scrollToCurrent = true
+      else {
+        pane.scrollToCurrent = false
+        pane.current.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      }
+    }
+    // A page asked for a directory: walk the tree to it, and let the drawing of
+    // its row scroll it into view rather than whatever row is marked now.
+    const walkToDirectory = (pane: PaneRecord, path: string, replacesDrawing = false): void => {
+      pane.revealing = sessionFileAddress(sessionId, path)
+      pane.revealingDirectory = path
+      pane.revealReplacesDrawing = replacesDrawing
+      pane.scrollToCurrent = true
+    }
+    /** The page's request when a drawing of the tab that made it comes back. */
+    const requestFor = (pane: PaneRecord, address: string): string | undefined => {
+      const request = pane.directoryRequest
+      if (request === undefined || request.address !== address) return undefined
+      return request.path === pane.revealedDirectory ? undefined : request.path
+    }
+    // A walk can finish before the drawing that shows its row exists: ending a
+    // search rebinds the same body in the very commit that draws the tree, so
+    // the scroll it still owes its row must survive the drawing that went.
+    const owesRequestedScroll = (pane: PaneRecord, address: string): boolean => {
+      const request = pane.directoryRequest
+      return pane.scrollToCurrent && request !== undefined
+        && request.address === address && request.path === pane.revealedDirectory
     }
     const reveal = (): void => {
       for (const [paneId, pane] of panes) if (pane.revealing !== undefined) step(paneId, pane)
@@ -615,7 +684,14 @@ export function filesFace(
         actions.start(paneId, root)
         pane.scrollTop = 0
         pane.revealed = undefined
-        pane.revealing = pane.drawn?.address
+        pane.revealedDirectory = undefined
+        // The tab drawing this tree reveals what it asked for: the page's
+        // directory when it named one, otherwise its own file.
+        const requested = pane.drawn === undefined ? undefined : requestFor(pane, pane.drawn.address)
+        if (requested === undefined) {
+          pane.revealing = pane.drawn?.address
+          pane.revealingDirectory = undefined
+        } else walkToDirectory(pane, requested)
       }
       // The node's own lifetime ends with the pane, the last hold, or a later root replacing it.
       const node = new DirectoryNode(root,
@@ -781,6 +857,37 @@ export function filesFace(
         runSearch(paneId, pane, cwd)
       },
       toggleSearch: (paneId, path) => { actions.searchToggled(paneId, path) },
+      reveal(paneId, path) {
+        const pane = panes.get(paneId)
+        if (pane?.lifetime === undefined) return
+        if (path === undefined) {
+          pane.directoryRequest = undefined
+          pane.revealing = undefined
+          pane.revealingDirectory = undefined
+          pane.revealReplacesDrawing = false
+          return
+        }
+        // The request belongs to the drawing tab, so a body that goes and comes
+        // back resumes it, and another tab's drawing does not inherit it. A pane
+        // reaches here only with its navigator drawn, whose body this reads.
+        /* v8 ignore next -- a pane without a drawing has no tree to walk, and `reveal` returns before this. */
+        pane.directoryRequest = { address: pane.drawn?.address ?? '', path }
+        // Like the file a tab shows, a directory is revealed once: a remount of
+        // the page that named it changes neither expansion nor scroll.
+        if (path === pane.revealedDirectory) {
+          pane.revealing = undefined
+          pane.revealingDirectory = undefined
+          return
+        }
+        // A search owns the drawing while its results show, so the folder this
+        // link named would stay behind them: naming one ends it, as clearing the
+        // field does, and the tree it expands is the one the reader then sees.
+        const replacesDrawing = store.getSnapshot().byPane[paneId]?.search !== undefined
+        if (replacesDrawing) actions.queried(paneId, '')
+        endSearch(pane)
+        walkToDirectory(pane, path, replacesDrawing)
+        step(paneId, pane)
+      },
       retrySearch: searchAgain,
       setSearchPreferences: (cwd, patch) => { preferences.update(cwd, patch) },
       searchDrawn(paneId, input) {
@@ -807,7 +914,8 @@ export function filesFace(
           const gone = pane.drawn?.body
           pane.drawn = undefined
           pane.revealing = undefined
-          pane.scrollToCurrent = false
+          pane.revealingDirectory = undefined
+          if (!owesRequestedScroll(pane, address)) pane.scrollToCurrent = false
           drop(paneId)
           if (gone?.contains(gone.ownerDocument.activeElement) !== true) return
           // Only a drawing in the same commit, the next tab's, takes the keyboard over.
@@ -819,8 +927,21 @@ export function filesFace(
         const pane = record(paneId)
         pane.drawn = { body, address }
         body.scrollTop = resultsShown(paneId) ? pane.searchScrollTop : pane.scrollTop
+        // The row this drawing marks can be drawn before this container is
+        // registered, when the body it replaces comes back in one commit; its
+        // scroll has to follow the restored offset, which would undo it here.
+        const marked = pane.current
+        if (pane.scrollToCurrent && marked !== undefined) {
+          pane.scrollToCurrent = false
+          marked.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        }
         if (pane.focus?.target === 'tree') focusTree(pane)
-        pane.revealing = pane.revealed === address ? undefined : address
+        const requested = requestFor(pane, address)
+        if (requested !== undefined) walkToDirectory(pane, requested)
+        else {
+          pane.revealing = pane.revealed === address ? undefined : address
+          pane.revealingDirectory = undefined
+        }
         step(paneId, pane)
       },
       currentDrawn(paneId, row) {
@@ -833,6 +954,9 @@ export function filesFace(
         const pane = record(paneId)
         pane.current = row
         if (!pane.scrollToCurrent) return
+        // A container that is not registered yet comes back in this commit, and
+        // scrolls once it has restored the offset it shows.
+        if (pane.drawn === undefined) return
         pane.scrollToCurrent = false
         row.scrollIntoView({ block: 'nearest', inline: 'nearest' })
       },

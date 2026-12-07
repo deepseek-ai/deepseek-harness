@@ -727,7 +727,9 @@ async function main(): Promise<void> {
   }
 
   const manifest: unknown = JSON.parse(await readFile(join(app.getAppPath(), 'package.json'), 'utf8'))
-  const channelSettings = new DesktopUpdateSettings(app.getPath('userData'))
+  const defaultChannel = typeof manifest === 'object' && manifest !== null
+    && 'dshDesktopUpdateChannel' in manifest && manifest.dshDesktopUpdateChannel === 'develop' ? 'develop' : 'stable'
+  const channelSettings = new DesktopUpdateSettings(app.getPath('userData'), defaultChannel)
   const initialChannel = await channelSettings.load()
   let configVersion: DesktopUpdateConfigVersion = initialChannel.kind === 'ready' ? initialChannel.configVersion : '0'
   channelState = {

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { type SessionId } from '@deepseek-ai/dsh-session'
-import { createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import ApprovalService from '@deepseek-ai/dsh-user-approval'
 import { describe, expect, it, vi } from 'vitest'
@@ -23,8 +23,6 @@ describe.each(['pre-step', 'prepareCall'] as const)('%s context changes', (phase
       await mountAgentLoopTestDependencies(ctx, {
         workingDirectory: true, systemPrompt: { includeRuntimeContext: optional, includeHarnessIdentity: false },
       })
-      const fixtureCtx = ctx.isolate('sessionData')
-      await fixtureCtx.plugin(MemorySessionDataService)
       await ctx.plugin(SandboxPolicy, { mode: 'read-only', workspaceRoot: root })
       await ctx.plugin(ApprovalService, { policy: 'never' })
       const adapter = new MockAdapter([textResponse('first reply'), textResponse('notice received')])
@@ -49,7 +47,7 @@ describe.each(['pre-step', 'prepareCall'] as const)('%s context changes', (phase
         })
       }
       ctx.on('llm/stream', async function* (request, next) {
-        const replay = await createUnpublishedSession(fixtureCtx, {
+        const replay = await createDetachedSession(ctx, {
           id: agent.id, seed: agent.session.snapshotEvents(), header: agent.session.header,
         })
         expect(request.messages).toEqual(replay.deriveMessages())

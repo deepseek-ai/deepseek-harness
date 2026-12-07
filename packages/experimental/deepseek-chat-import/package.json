@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-deepseek-chat-import",
   "description": "Import DeepSeek chat exports as stored Sessions in a chosen Workspace",
-  "version": "0.2.3-alpha.3",
+  "version": "0.2.3-alpha.4",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
@@ -96,11 +96,13 @@
     "@deepseek-ai/dsh-client-ui-workspace": "workspace:*",
     "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
-    "@deepseek-ai/dsh-session-store": "workspace:*",
+    "@deepseek-ai/dsh-session-data": "workspace:*",
+    "@deepseek-ai/dsh-session-data-persisted": "workspace:*",
     "@deepseek-ai/dsh-session-persistence": "workspace:*",
     "@deepseek-ai/dsh-session-persistence-jsonl": "workspace:*",
     "@deepseek-ai/dsh-session-projection": "workspace:*",
     "@deepseek-ai/dsh-session-projection-cache": "workspace:*",
+    "@deepseek-ai/dsh-session-store": "workspace:*",
     "@deepseek-ai/dsh-session-title": "workspace:*",
     "@deepseek-ai/dsh-storage": "workspace:*",
     "@deepseek-ai/dsh-storage-domain": "workspace:*",
@@ -113,8 +115,7 @@
     "@testing-library/react": "^16.3.3",
     "clsx": "^2.0.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "@deepseek-ai/dsh-session-data-persisted": "workspace:*"
+    "react-dom": "^19.3.1"
   },
   "dsh": {
     "bundle": {

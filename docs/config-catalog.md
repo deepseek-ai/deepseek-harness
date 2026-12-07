@@ -1236,8 +1236,8 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-deepseek-chat-import`
 
-- `inject`: `typert` · `connection` · `sessionPersistence` · `workspaceRegistry`
-- `source`: [`packages/experimental/deepseek-chat-import/src/index.ts:36`](../packages/experimental/deepseek-chat-import/src/index.ts)
+- `inject`: `typert` · `connection` · `agents` · `sessionData` · `sessionPersistence` · `workspaceRegistry`
+- `source`: [`packages/experimental/deepseek-chat-import/src/index.ts:37`](../packages/experimental/deepseek-chat-import/src/index.ts)
 
 ```ts config-catalog
 /** Deployment limits of the importer. */
@@ -3404,7 +3404,7 @@ export interface McpManagedServerEntry {
 ## `@deepseek-ai/dsh-message-feedback`
 
 - `inject`: `sessions` · `sessionProjections`
-- `source`: [`packages/feedback/message-feedback/src/index.ts:35`](../packages/feedback/message-feedback/src/index.ts)
+- `source`: [`packages/feedback/message-feedback/src/index.ts:38`](../packages/feedback/message-feedback/src/index.ts)
 
 ```ts config-catalog
 /** Required deployment policy for optional notes. */
@@ -4200,7 +4200,7 @@ export type Recovery = 'replace' | 'report'
 ## `@deepseek-ai/dsh-session-projection-cache`
 
 - `inject`: `storageDomain` · `sessionProjections` · `sessions`
-- `source`: [`packages/session/session-projection-cache/src/index.ts:77`](../packages/session/session-projection-cache/src/index.ts)
+- `source`: [`packages/session/session-projection-cache/src/index.ts:75`](../packages/session/session-projection-cache/src/index.ts)
 
 ```ts config-catalog
 /**

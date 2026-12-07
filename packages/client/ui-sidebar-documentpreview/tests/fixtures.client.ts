@@ -19,6 +19,8 @@ import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-api-remotes/c
 import type { ResourceSnapshot } from '@deepseek-ai/dsh-client-resources/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceFileStat, WorkspaceFileText } from '@deepseek-ai/dsh-api-workspace-files/types'
+import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-store/client'
 import type { TextPreviewProps } from '../src/client/TextPreview.tsx'
 import { textFace } from '../src/client/face.ts'
 import type { TextInjected } from '../src/client/face.ts'
@@ -47,9 +49,11 @@ export function documentSlots(body: BodySlot): TextPreviewProps['renderSlot'] {
 
 export const TAB_ID = 'tab-1' as TabId
 export const SESSION = 's-1' as SessionId
+/** The directory the session works in, as `useSessions` reports it. */
+export const ROOT = '/host/project'
 /** The path relative to the session's workspace root, as the Host receives it. */
 export const PATH = 'work/notes.md'
-export const ABSOLUTE_PATH = '/host/project/work/notes.md'
+export const ABSOLUTE_PATH = `${ROOT}/work/notes.md`
 /** The tab's address: the file under this session's scope. */
 export const ADDRESS = 'dsh-resource://file/session/s-1/work/notes.md'
 /** What the address names, as the face receives it. */
@@ -101,6 +105,14 @@ export interface Harness {
   instance: ReturnType<TextStore['create']>
   /** The face bound to the scripted read. */
   face: TextInjected
+  /** The actions the tab offers, which a spec spies on. */
+  tabActions: {
+    bindCommands: Mock<(...args: never[]) => () => void>
+    openResource: Mock<(...args: never[]) => void>
+    openTab: Mock<(...args: never[]) => void>
+    close: Mock<(...args: never[]) => void>
+    replace: Mock<(...args: never[]) => void>
+  }
   /** The scripted paged read. */
   read: Mock<ReadWorkspaceFilePage>
   /** The complete byte reader. */
@@ -119,15 +131,24 @@ export interface Harness {
   setVersion(version: string | undefined): void
   /** Script the next render's `useResource` as failed with `failure`, or live again with `undefined`. */
   setFailure(failure: RemoteFailure | undefined): void
+  /** Report whether the `files` page type is registered, which the handoff asks before it opens one. */
+  setFileBrowser(registered: boolean): void
+  /** Move the session's directory, which roots the file browser's tree; `undefined` for an unknown one. */
+  setDirectory(directory: string | undefined): void
 }
 
 /**
  * One tab record's harness.
  * @param script - the page each offset resolves to; an unscripted offset fails `not-found`.
  * @param tabId - owning tab record.
+ * @param address - the tab's content address, when a spec needs one other than {@link ADDRESS}.
  * @returns the store, the scripted faces, and a props builder.
  */
-export function harness(script: Record<number, RemoteResult<WorkspaceFileText>> = {}, tabId = TAB_ID): Harness {
+export function harness(
+  script: Record<number, RemoteResult<WorkspaceFileText>> = {},
+  tabId = TAB_ID,
+  address = ADDRESS,
+): Harness {
   const instance = createTextStore().create()
   const pages: Record<number, RemoteResult<WorkspaceFileText>> = { ...script }
   const read = vi.fn<ReadWorkspaceFilePage>((_session, _path, offset) =>
@@ -140,6 +161,18 @@ export function harness(script: Record<number, RemoteResult<WorkspaceFileText>> 
   const controller = new AbortController()
   onTestFinished(() => { controller.abort() })
   const tabActions = { bindCommands: vi.fn(() => vi.fn()), openResource: vi.fn(), openTab: vi.fn(), close: vi.fn(), replace: vi.fn() }
+  const browser = { registered: true, directory: ROOT as string | undefined }
+  /** A session list holding this one session at the scripted directory. */
+  const sessionsAt = (): SessionListState => ({
+    ids: browser.directory === undefined ? [] : [SESSION],
+    byId: browser.directory === undefined
+      ? {}
+      : { [SESSION]: { id: SESSION, displayTitle: 'notes.md', running: false, retainedBy: {}, blank: false, updatedAt: 0, cwd: browser.directory } },
+    phase: 'ready',
+    projectionsBySession: {},
+  })
+  // Annotated as the framework seat: an inferred generic hook would not overlap the props type.
+  const useSessions: SnapshotSelectorHook<SessionListState> = select => select(sessionsAt())
   const definitions = [textBodyDefinition(() => t('viewer.text'))]
   // The document slot renders the plain body; other positions mark their input.
   const renderSlot: TextPreviewProps['renderSlot'] = (key: string, owner: unknown, opts?: { hookContext?: unknown }) =>
@@ -156,8 +189,8 @@ export function harness(script: Record<number, RemoteResult<WorkspaceFileText>> 
       sidebar: { expanded: true, fullscreen: false },
       panel: { id: 'pane-1', isFloating: false },
       tab: {
-        id: tabId, kind: 'text', contentId: ADDRESS, title: 'notes.md', visible: true,
-        navigation: { address: ADDRESS, params: navigation.params, revision: navigation.revision },
+        id: tabId, kind: 'text', contentId: address, title: 'notes.md', visible: true,
+        navigation: { address, params: navigation.params, revision: navigation.revision },
         signal: controller.signal,
         actions: tabActions,
       },
@@ -172,6 +205,8 @@ export function harness(script: Record<number, RemoteResult<WorkspaceFileText>> 
     prepareRenderer: face.prepareRenderer, loadAll: face.loadAll,
     reloadAll: face.reloadAll,
     addResource: face.addResource, setResources: face.setResources,
+    useDirectoryPreviews: (select: (registered: boolean) => unknown) => select(browser.registered),
+    useSessions,
     useDocumentPreviews: () => definitions,
     renderSlot,
     renderFactorySlot: (key: string) => createElement('div', { 'data-navigator-factory': key }),
@@ -180,6 +215,7 @@ export function harness(script: Record<number, RemoteResult<WorkspaceFileText>> 
   return {
     instance,
     face,
+    tabActions,
     read,
     bytes,
     controller,
@@ -189,6 +225,8 @@ export function harness(script: Record<number, RemoteResult<WorkspaceFileText>> 
     script(offset, result) { pages[offset] = result },
     setVersion(version) { current.version = version; refresh() },
     setFailure(failure) { current.failure = failure; refresh() },
+    setFileBrowser(registered) { browser.registered = registered },
+    setDirectory(directory) { browser.directory = directory },
   }
 }
 

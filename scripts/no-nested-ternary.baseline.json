@@ -2,13 +2,8 @@
   ".github/issue-management/policy.test.mjs": {
     "f779ef0ca7d42717705a2c8c77877bea3c4b0664bf6597d2d250b58c0b2d2395": 1
   },
-  ".github/review-ownership/check-approval.mjs": {
-    "050a7343115f2fc761d9dea965a1464258ed3ded5aeb560426f52da68f8d3ca2": 1,
-    "e11c3095581b5515e68283fca9fbfee46b7100787c59ee844011520262d7480a": 1
-  },
   ".github/review-ownership/check-approval.test.mjs": {
-    "2305804952a13cff9d19f106bb5945502fe354f41c090e9167bbbdd8f7767c88": 1,
-    "ab6fd831df5d597e4741452a749f35bd146a8def318b50b6b53a7dd882180a21": 1
+    "2305804952a13cff9d19f106bb5945502fe354f41c090e9167bbbdd8f7767c88": 1
   },
   ".github/review-ownership/publish-approval.mjs": {
     "050a7343115f2fc761d9dea965a1464258ed3ded5aeb560426f52da68f8d3ca2": 1,
@@ -907,7 +902,6 @@
     "7695aa9bf67fe4608740f984467c0889034e6929d207512f75b17ddbc0729520": 1,
     "7728c9f332b822063aa58ce7c936694a057b3f83ace362bcb3370e47609c082e": 1,
     "a2e3aad6b7d25c1187ecd45e3000a29b4ab8152d644896dd150f82dc5a42f66f": 1,
-    "b538b49653309eaf62ee8054581337fcbbb9049c03ce6d82350e5f69d4604c74": 1,
     "c480f5e1c13dd50ab45c75b04644f1deafc2fd5a17ccbbd1669cf02b50c1a757": 1,
     "c8f5ee9f5a24ce426cfd8d1778ced5580e9d599acff2fbde197f8cfb57671c4c": 1,
     "ca7f1912e7840d1de548f3f88e2fe1edb0fef4f87090f6a2fa7733599dcf6415": 1,
@@ -1411,9 +1405,6 @@
     "1503d0ec9db2ea735255ef419938f6ca8bbb138ca46a96112c987463bdf6db38": 1,
     "249d333eeb00db8773e696a53d9e2f4e61ee198299fecae4ebd5f108f7dd1602": 1,
     "5a254f1afb4f24e58edddb205a7e956b24e7e8394cb781f72f74ca7c622b8e91": 1
-  },
-  "packages/client/ui-sidebar-files/src/client/store.ts": {
-    "266388a7b5204a052c4ac2a9d789697339b9035f54413d2badb75c83c6a29a08": 1
   },
   "packages/client/ui-sidebar-right/src/client/service.ts": {
     "721536b59c2e8019b0efb9c51c08ee9d7d3c83f0034a00f82fdbfab71397681a": 1,

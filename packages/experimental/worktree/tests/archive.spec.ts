@@ -4,13 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import {
-  createLiveSession, createUnpublishedSession, MemorySessionDataService, unsupportedInbox, unsupportedModel,
-} from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, prepareStoredSession, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import type { ConfinedArgv, SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
-import { type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import type { Session } from '@deepseek-ai/dsh-session'
@@ -125,28 +123,31 @@ async function settled(f: Fixture, session: Session = f.session): Promise<Worktr
   return scheduled === null ? null : await f.ctx.worktrees.cleanupOf(session.id, scheduled.revision)
 }
 
-async function persisted(f: Fixture, session: Session): Promise<void> {
-  const inherited = session.inheritedEventCount
-  await using writer = await f.ctx.sessionPersistence.create(session.header, inherited === 0 ? {} : { inheritedEventCount: inherited })
-  await writer.append(session.snapshotEvents())
-  await writer.flush()
-  await writer.close()
-}
-
-/** A live Session whose store entry the test detaches itself, leaving only its persisted log. */
+/**
+ * A live Session created on the mounted provider, which stores it as it goes; `detach` flushes the
+ * log (an empty one materializes only then), removes the store entry, and releases the writer,
+ * leaving only the persisted log.
+ */
 async function detachable(
   f: Fixture, id: string, meta: { cwd?: string; isSeeded?: boolean }, fork?: Session,
-): Promise<{ session: Session; detach: () => void }> {
+): Promise<{ session: Session; detach: () => Promise<void> }> {
   const seed = fork?.snapshotEvents()
-  const fixtures = f.ctx.isolate('sessionData')
-  await fixtures.plugin(MemorySessionDataService)
-  const session = await createUnpublishedSession(fixtures, {
-    id: brandString<SessionId>(id), meta,
-    ...seed === undefined ? {} : { seed, inheritedEventCount: SessionLogOffset(seed.length) },
-  })
-  const detach = f.ctx.sessions.enter(session)
+  const data = await f.ctx.sessionData.create(
+    buildSessionHeader(brandString<SessionId>(id), meta),
+    seed === undefined ? {} : { seed, inheritedEventCount: SessionLogOffset(seed.length) },
+  )
+  const session = prepareStoredSession(f.ctx, data, { mode: 'create' })
+  await data.flush()
+  const leave = f.ctx.sessions.enter(session)
   f.ctx.sessions.announce(session)
-  return { session, detach }
+  return {
+    session,
+    detach: async () => {
+      await f.ctx.sessions.flush(session)
+      leave()
+      await data.close()
+    },
+  }
 }
 
 /**
@@ -161,9 +162,8 @@ async function coldCreator(f: Fixture, id: string, options: { mode?: SandboxMode
   const worktree = await f.ctx.worktrees.create(agent, { name: id })
   if (options.mode !== undefined) owner.session.append('sandbox/mode', { mode: options.mode })
   if (options.cache === true) await f.ctx.sessionProjectionCache.write(owner.session)
-  await persisted(f, owner.session)
   await registration()
-  owner.detach()
+  await owner.detach()
   expect(f.ctx.sessions.get(owner.session.id)).toBeUndefined()
   return { session: owner.session, worktree }
 }
@@ -334,8 +334,7 @@ describe('archive-triggered worktree cleanup', () => {
     const owner = await coldCreator(f, 'cold-owner', { cache })
     const bystander = await detachable(f, 'cold-bystander', { cwd: f.root })
     if (cache) await f.ctx.sessionProjectionCache.write(bystander.session)
-    await persisted(f, bystander.session)
-    bystander.detach()
+    await bystander.detach()
     const attached: SessionId[] = []
     f.ctx.on('session/created', (session) => { attached.push(session.id) })
     f.ctx.on('worktree/cleanup', () => { attached.push(...f.ctx.sessions.get(owner.session.id) === undefined ? [] : [owner.session.id]) })
@@ -369,8 +368,7 @@ describe('archive-triggered worktree cleanup', () => {
   it('retains a checkout while a cold fork still carries its creation', async () => {
     const f = await fixture()
     const fork = await detachable(f, 'cold-fork', { cwd: f.root, isSeeded: true }, f.session)
-    await persisted(f, fork.session)
-    fork.detach()
+    await fork.detach()
     await f.ctx.workspaceRegistry.archiveSession(f.session.id)
     expect(await settled(f)).toMatchObject({ status: 'retained' })
     await access(f.worktree.path)
@@ -401,8 +399,7 @@ describe('archive-triggered worktree cleanup', () => {
     expect(f.ctx.workingDirectory.defaultDirectory).toBe(f.worktree.path)
     const nowhere = await detachable(f, 'cold-nowhere', {})
     if (cache) await f.ctx.sessionProjectionCache.write(nowhere.session)
-    await persisted(f, nowhere.session)
-    nowhere.detach()
+    await nowhere.detach()
     await f.ctx.workspaceRegistry.archiveSession(f.session.id)
     expect(await settled(f)).toMatchObject({ status: 'removed' })
   })
@@ -410,8 +407,7 @@ describe('archive-triggered worktree cleanup', () => {
   it('reads a cold Session from its log without the cache', async () => {
     const f = await fixture()
     const borrower = await detachable(f, 'cold-borrower', { cwd: f.worktree.path })
-    await persisted(f, borrower.session)
-    borrower.detach()
+    await borrower.detach()
     expect(f.ctx.sessions.get(borrower.session.id)).toBeUndefined()
     await f.ctx.workspaceRegistry.archiveSession(f.session.id)
     expect(await settled(f)).toMatchObject({ status: 'retained' })
@@ -490,8 +486,7 @@ describe('archive-triggered worktree cleanup', () => {
   it('registers nothing for a cold Session without creations and ignores an unarchive without an attempt', async () => {
     const f = await fixture()
     const cold = await detachable(f, 'cold-empty', { cwd: f.root })
-    await persisted(f, cold.session)
-    cold.detach()
+    await cold.detach()
     await f.ctx.workspaceRegistry.archiveSession(cold.session.id)
     // A cold Session's creations are only known once its log or cache was read, so the placeholder settles to nothing.
     expect(await settled(f, cold.session)).toBeNull()

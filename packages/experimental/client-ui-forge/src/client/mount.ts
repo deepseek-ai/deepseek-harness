@@ -31,7 +31,6 @@ import { ViewedFiles } from './viewed-files.ts'
 import { formatReviewComment, reviewQuoteSummary, type ReviewSelection } from './review.ts'
 import { formatThreadQuote, threadQuoteSummary } from './review-threads.ts'
 import { ActionToast } from './ActionToast.tsx'
-import { AttentionIndicator, type AttentionIndicatorInjected } from './AttentionIndicator.tsx'
 import { CHANGES_ID, CHANGES_KIND, changesAddress, changesDefinition, parseChangesAddress, type ChangesSource } from './changes-address.ts'
 import {
   ChangeRequestsActions, ChangeRequestsSection, type ChangeRequestsActionsInjected, type ChangeRequestsSectionInjected,
@@ -409,9 +408,6 @@ function registerUi(ctx: Context): void {
     hooks: { panel: storesOf(sessionId).panel.hooks.panel },
     reconnect: storesOf(sessionId).panel.reconnect,
   })
-  const attentionFace = (sessionId: SessionId): AttentionIndicatorInjected => ({
-    hooks: { panel: storesOf(sessionId).panel.hooks.panel },
-  })
   const changesFace = (sessionId: SessionId): ChangesTabInjected => {
     const store = storesOf(sessionId)
     return {
@@ -533,14 +529,6 @@ function registerUi(ctx: Context): void {
       name: 'conversation.session.panel.environment.row', id: 'forge.connection', order: 40, locale: NS, inject: connectionFace,
     }, ConnectionRow)
   })
-  ctx.slots.inject('conversation.session.panel.indicator', () => ctx.slots.register({
-    name: 'conversation.session.panel.indicator',
-    id: 'forge.attention',
-    // Paints above running dots: what needs attention outranks what merely runs.
-    order: 100,
-    locale: NS,
-    inject: attentionFace,
-  }, AttentionIndicator))
   ctx.effect(() => ctx.sidebarRightTabs.register(changesDefinition(t)), 'forge-panel: changes tab')
   ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab', key: CHANGES_ID, locale: NS, store: createChangesStore(), inject: changesFace,

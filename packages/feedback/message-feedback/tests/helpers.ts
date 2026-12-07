@@ -13,7 +13,7 @@ import { SessionLogOffset,
   type SessionEvent,
   type SessionHeader,
 } from '@deepseek-ai/dsh-session'
-import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface, SessionHeaderMeta } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionPersistence, {
@@ -91,9 +91,22 @@ export function appendMessageFixture(session: SessionInterface): Omit<MessageFix
   }
 }
 
-/** Publish a fresh live harness Session and append the deterministic transcript to it. */
-export async function liveMessageFixture(harness: TestHarness, rawId: string): Promise<MessageFixture> {
-  const session = await createLiveSession(harness.ctx, { id: brandString<SessionId>(rawId), meta: { cwd: harness.root } })
+/**
+ * Publish a fresh live harness Session and append the deterministic transcript to it.
+ * @param harness - composed harness owning `ctx.sessions`.
+ * @param rawId - identity of the Session to publish.
+ * @param meta - extra header fields, such as a subagent child's origin and parent.
+ * @returns the live Session and the transcript identities appended to it.
+ */
+export async function liveMessageFixture(
+  harness: TestHarness,
+  rawId: string,
+  meta: SessionHeaderMeta = {},
+): Promise<MessageFixture> {
+  const session = await createLiveSession(harness.ctx, {
+    id: brandString<SessionId>(rawId),
+    meta: { cwd: harness.root, ...meta },
+  })
   return { session, ...appendMessageFixture(session) }
 }
 
@@ -245,10 +258,9 @@ class TestPersistence extends SessionPersistence {
 }
 
 /**
- * Stand-in for the `RemoteError` production Typert throws when a lookup
- * rejects. session-controller's `session` lookup reports these stable codes
- * from `resolveAgent`; the Gateway rejects the call with that error before the
- * message-feedback service is invoked, so the service never sees the id.
+ * Stand-in for the `RemoteError` the Session controller reports from
+ * `resolveAgent`. The service rethrows it from its own resolution, so the
+ * caller sees the controller's stable code.
  */
 export class SessionLookupError extends Error {
   /** Structural RemoteError marker read by `remoteErrorOf`. */
@@ -308,18 +320,6 @@ export class TestSessionController {
     this.resumeCalls.push(sessionId)
     return { agent: { session: await createLiveSession(this.ctx, { id: sessionId, seed: stored.events, meta: stored.meta }) } }
   }
-
-  /**
-   * The resolver session-controller configures for Typert's `session` lookup:
-   * it throws what `resolveAgent` reported. Production throws `RemoteError`.
-   * @param sessionId - decoded wire `sessionId` field.
-   * @returns the resolved live Session.
-   */
-  async lookupSession(sessionId: SessionId): Promise<SessionInterface> {
-    const found = await this.resolveAgent(sessionId)
-    if ('error' in found) throw found.error
-    return found.agent.session
-  }
 }
 
 export interface TestHarness {
@@ -327,14 +327,16 @@ export interface TestHarness {
   readonly persistence: TestPersistence
   readonly sessionController: TestSessionController
   readonly root: string
-  /**
-   * Remote-equivalent `messageFeedback.put`: Typert's Gateway resolves the
-   * leading wire `sessionId` lookup through the `session` resolver, then calls
-   * the Host method with the resolved live Session and the JSON request.
-   */
-  remotePut(sessionId: SessionId, request: MessageFeedbackPutRequest): Promise<MessageFeedbackPutResult>
+  /** Remote-equivalent `messageFeedback.put`: the wire request names its Session by id. */
+  remotePut(
+    sessionId: SessionId,
+    request: Omit<MessageFeedbackPutRequest, 'sessionId'>,
+  ): Promise<MessageFeedbackPutResult>
   /** Remote-equivalent `messageFeedback.delete`, resolved as {@link TestHarness.remotePut}. */
-  remoteDelete(sessionId: SessionId, request: MessageFeedbackDeleteRequest): Promise<MessageFeedbackDeleteResult>
+  remoteDelete(
+    sessionId: SessionId,
+    request: Omit<MessageFeedbackDeleteRequest, 'sessionId'>,
+  ): Promise<MessageFeedbackDeleteResult>
   /** Remote-equivalent `messageFeedback.list`, resolved as {@link TestHarness.remotePut}. */
   remoteList(sessionId: SessionId): Promise<MessageFeedbackListResult>
   disposeFeedback(): Promise<void>
@@ -350,7 +352,7 @@ export interface TestHarness {
  */
 export async function setupHarness(
   maxNoteBytes = 64,
-  options: { readonly durabilityListener?: boolean } = {},
+  options: { readonly durabilityListener?: boolean; readonly sessionController?: boolean } = {},
 ): Promise<TestHarness> {
   const root = await mkdtemp(join(tmpdir(), 'dsh-message-feedback-test-'))
   const ctx = new Context()
@@ -361,6 +363,10 @@ export async function setupHarness(
     await ctx.plugin(TestPersistence)
     const persistence = ctx.sessionPersistence as TestPersistence
     const sessionController = new TestSessionController(ctx, persistence)
+    // The service resolves a cold id through this service, exactly as the Web
+    // composition does; `SessionController` owns the resume the stand-in mirrors.
+    // A composition that mounts none is modelled by `sessionController: false`.
+    if (options.sessionController !== false) ctx.provide('sessionController', sessionController as never)
     if (options.durabilityListener !== false) {
       ctx.on('session/flush', async (session) => {
         await persistence.onFlush?.(session)
@@ -374,13 +380,13 @@ export async function setupHarness(
       sessionController,
       root,
       async remotePut(sessionId, request) {
-        return ctx.messageFeedback.put(await sessionController.lookupSession(sessionId), request)
+        return ctx.messageFeedback.put({ sessionId, ...request })
       },
       async remoteDelete(sessionId, request) {
-        return ctx.messageFeedback.delete(await sessionController.lookupSession(sessionId), request)
+        return ctx.messageFeedback.delete({ sessionId, ...request })
       },
       async remoteList(sessionId) {
-        return ctx.messageFeedback.list(await sessionController.lookupSession(sessionId))
+        return ctx.messageFeedback.list({ sessionId })
       },
       disposeFeedback: () => feedbackFiber.dispose(),
       async dispose() {

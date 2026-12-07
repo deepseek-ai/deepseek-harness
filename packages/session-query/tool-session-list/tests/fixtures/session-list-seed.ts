@@ -4,7 +4,7 @@ import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type {} from '@deepseek-ai/dsh-session-title'
 import type {} from '@deepseek-ai/dsh-storage-domain'
 import WorkspaceRegistry, { WorkspaceId, workspaceDomainSpec } from '@deepseek-ai/dsh-workspace'
@@ -24,19 +24,16 @@ export async function apply(ctx: Context): Promise<void> {
   const cwd = process.cwd()
   const emptyPath = join(cwd, '.dsh', 'empty-workspace')
   await mkdir(emptyPath, { recursive: true })
-  // The seed rows are live-only inputs; their Memory data scope writes no session logs beside the recorded scenario.
-  const fixtures = ctx.isolate('sessionData')
-  await fixtures.plugin(MemorySessionDataService)
-  const alpha = await createLiveSession(fixtures, { id: SessionId('list-alpha'), meta: { cwd, createdAt: 1_000 } })
+  const alpha = await createLiveSession(ctx, { id: SessionId('list-alpha'), meta: { cwd, createdAt: 1_000 } })
   alpha.append('session/title', { title: 'Alpha', messageSeqs: [], source: { kind: 'user' } })
-  await createLiveSession(fixtures, { id: SessionId('list-beta'), meta: { cwd, createdAt: 2_000 } })
-  await createLiveSession(fixtures, { id: SessionId('list-archived'), meta: { cwd, createdAt: 3_000 } })
-  await createLiveSession(fixtures, {
+  await createLiveSession(ctx, { id: SessionId('list-beta'), meta: { cwd, createdAt: 2_000 } })
+  await createLiveSession(ctx, { id: SessionId('list-archived'), meta: { cwd, createdAt: 3_000 } })
+  await createLiveSession(ctx, {
     id: SessionId('list-child'),
     meta: { cwd, createdAt: 4_000, parentSession: alpha.id, origin: 'subagent', delegationDepth: 1 },
   })
   // Matching cwd alone does not make this Session a member of the stored Workspace.
-  await createLiveSession(fixtures, { id: SessionId('list-unaffiliated'), meta: { cwd, createdAt: 5_000 } })
+  await createLiveSession(ctx, { id: SessionId('list-unaffiliated'), meta: { cwd, createdAt: 5_000 } })
 
   const workspaceId = WorkspaceId('list-workspace')
   const emptyId = WorkspaceId('list-empty')

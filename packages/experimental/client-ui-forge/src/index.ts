@@ -1872,18 +1872,18 @@ export class ForgePanelController extends TypertRemoteService {
     if (this.states !== undefined) return this.states
     const ctx = this.home
     const query = ctx.get('sessionQuery')
-    const cache = ctx.get('sessionProjectionCache')
     const storage = ctx.get('storageDomain')
     const store = ctx.get('sessions')
-    if (query === undefined || cache === undefined || storage === undefined || store === undefined) {
-      throw new Error('forge-panel: change request states need the sessionQuery, sessionProjectionCache, storageDomain, and sessions services')
+    if (query === undefined || storage === undefined || store === undefined) {
+      throw new Error('forge-panel: change request states need the sessionQuery, storageDomain, and sessions services')
     }
     const visibleUrls = (session: Session): string[] => ctx.forgeSession.changeRequests(session).map(entry => entry.url)
     this.states = new ChangeRequestStates({
       sessions: async signal => (await query.listSessions(signal)).map(({ header }) => {
         const live = store.get(header.id)
         if (live !== undefined) return { id: header.id, urls: visibleUrls(live) }
-        const bindings = cache.cachedSnapshot(header, ['forgeChangeRequests'])?.values.forgeChangeRequests
+        // The zero-I/O read of a Session that is not loaded; without the cache its bindings stay unknown.
+        const bindings = ctx.get('sessionProjectionCache')?.cachedSnapshot(header, ['forgeChangeRequests'])?.values.forgeChangeRequests
         return { id: header.id, urls: bindings?.filter(binding => !binding.dismissed).map(binding => binding.url) }
       }),
       onBindings: listener => ctx.sessionProjections.onChanged((session, key) => {

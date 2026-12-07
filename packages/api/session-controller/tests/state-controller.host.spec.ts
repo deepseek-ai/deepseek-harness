@@ -119,7 +119,7 @@ describe('StateController', () => {
       inheritedEventCount: SessionLogOffset(0),
       events: [],
       cursor: -1,
-      projections: { asOfSeq: -1, values: {} },
+      projections: { asOfSeq: -1, values: {}, meta: {} },
       retain: () => observation,
       [Symbol.dispose]: () => {},
     }

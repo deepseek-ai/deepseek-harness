@@ -496,9 +496,10 @@ export class SessionCommandController {
       agent = found.agent
     }
     if (hasApiSessionSubagentOwner(agent.session)) {
-      const identity = this.ctx.sessionProjections
-        .snapshot(agent.session, ['subagent'])
-        .values.subagent
+      const snapshot = this.ctx.sessionProjections.snapshot(agent.session, ['subagent'])
+      // A stopped subagent unit fails the ownership check as its own fold did.
+      if ('error' in snapshot) throw snapshot.error
+      const identity = snapshot.values.subagent
       if (identity?.mode !== 'continuable'
         || !agent.session.isOwnSeq(identity.seq)) {
         throw apiSessionSubagentOwnershipError(request.sessionId)

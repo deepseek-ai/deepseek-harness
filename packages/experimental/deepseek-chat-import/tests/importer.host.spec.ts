@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { AttachmentId } from '@deepseek-ai/dsh-attachment'
 import type { FileAttachmentRef, ImageAttachmentRef, SaveImageAttachment } from '@deepseek-ai/dsh-attachment'
 import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { importDeepseekChatExport } from '../src/importer.ts'
 import type { DeepseekChatImportDependencies, DeepseekChatImportLimits, DeepseekChatImportWorkspace } from '../src/importer.ts'
 import type { ExportSessionFile } from '../src/format.ts'
@@ -94,30 +96,32 @@ function zip(entries: Entries): Uint8Array {
 interface Stored {
   header: SessionHeader
   events: SessionEvent[]
-  flushed: boolean
-  closed: boolean
+  /** Whether the Agent created on the data was disposed, which releases the data. */
+  disposed: boolean
 }
+
+/** One in-memory `sessionData` provider; each harness creates its own ids on it. */
+const dataCtx = new Context()
+await dataCtx.plugin(MemorySessionDataService)
+afterAll(() => dataCtx.fiber.dispose())
 
 function harness(overrides: Partial<DeepseekChatImportDependencies> = {}) {
   const stored: Stored[] = []
   const attached: string[] = []
-  const snapshots: string[] = []
   const warnings: string[] = []
   const progress: Array<[number, number]> = []
   let next = 0
   const deps: DeepseekChatImportDependencies = {
-    persistence: {
-      create: (header) => {
-        const record: Stored = { header, events: [], flushed: false, closed: false }
+    sessionData: dataCtx.sessionData,
+    // Stands in for the Agent factory: records what it was handed and releases the data on dispose.
+    agents: {
+      createFromData: async (data) => {
+        const record: Stored = { header: data.header, events: [...data.snapshotEvents()], disposed: false }
         stored.push(record)
-        return Promise.resolve({
-          append: (events) => { record.events.push(...events); return Promise.resolve() },
-          flush: () => { record.flushed = true; return Promise.resolve() },
-          close: () => { record.closed = true; return Promise.resolve() },
-        })
+        await data.flush()
+        return { dispose: () => { record.disposed = true; return data.close() } }
       },
     },
-    projectionCache: { coldSnapshot: (header) => { snapshots.push(header.id) } },
     workspaceRegistered: () => true,
     createId: () => `id-${++next}`,
     warn: (message) => { warnings.push(message) },
@@ -135,7 +139,7 @@ function harness(overrides: Partial<DeepseekChatImportDependencies> = {}) {
   ) => importDeepseekChatExport(deps, {
     archive, workspace: target, limits: { ...LIMITS, ...limits }, onProgress: (done, total) => { progress.push([done, total]) },
   }, signal)
-  return { deps, run, workspace, stored, attached, snapshots, warnings, progress }
+  return { deps, run, workspace, stored, attached, warnings, progress }
 }
 
 const titleOf = (record: Stored | undefined): unknown => {
@@ -145,7 +149,7 @@ const titleOf = (record: Stored | undefined): unknown => {
 
 describe('importDeepseekChatExport', () => {
   it('imports the conversations the index selects in update order and reports progress', async () => {
-    const { run, stored, attached, snapshots, warnings, progress } = harness()
+    const { run, stored, attached, warnings, progress } = harness()
     const result = await run(zip(exportEntries([
       chat('oldest', 1_000), chat('newest', 9_000), chat('middle', 5_000), chat('tie-b', 3_000), chat('tie-a', 3_000),
     ])), { maxSessions: 4 })
@@ -160,13 +164,12 @@ describe('importDeepseekChatExport', () => {
     })
     expect(progress).toEqual([[0, 4], [1, 4], [2, 4], [3, 4], [4, 4]])
     expect(attached).toEqual(ids)
-    expect(snapshots).toEqual(ids)
     expect(warnings).toEqual([])
     for (const record of stored) {
       expect(record.header).toEqual({
         version: SESSION_FORMAT_VERSION, id: record.header.id, createdAt: record.events[0]?.time, cwd: WORKSPACE_PATH, isSeeded: false,
       })
-      expect(record).toMatchObject({ flushed: true, closed: true })
+      expect(record.disposed).toBe(true)
       expect(record.events.map(event => event.type)).not.toContain('session/end-seed')
     }
     expect(stored[0]?.header.createdAt).toBe(BASE + 8_990)
@@ -360,21 +363,18 @@ describe('importDeepseekChatExport', () => {
     expect(gone.stored).toEqual([])
   })
 
-  it('continues after a storage failure and closes the handle', async () => {
-    const close = vi.fn(() => Promise.resolve())
+  it('continues after the Agent factory rejects the data', async () => {
     const { run } = harness({
-      persistence: { create: () => Promise.resolve({ append: () => Promise.reject(new Error('append failed')), flush: () => Promise.resolve(), close }) },
+      agents: { createFromData: () => Promise.reject(new Error('flush failed')) },
       warn: () => {},
     })
     const result = await run(zip(exportEntries([chat('only', 1_000)])))
-    expect(result).toMatchObject({ sessionIds: [], skipped: [{ conversationId: 'only', title: 'title only', reason: 'append failed' }] })
-    expect(close).toHaveBeenCalledOnce()
+    expect(result).toMatchObject({ sessionIds: [], skipped: [{ conversationId: 'only', title: 'title only', reason: 'flush failed' }] })
   })
 
-  it('writes without a projection cache and normalizes titles', async () => {
+  it('normalizes titles', async () => {
     const { deps, stored, workspace } = harness()
-    const { projectionCache: _omitted, ...withoutCache } = deps
-    await importDeepseekChatExport(withoutCache, {
+    await importDeepseekChatExport(deps, {
       archive: zip(exportEntries([chat('untitled', 1_000, null), chat('long', 2_000, `Line one\nline two ${'x'.repeat(100)}`)])),
       workspace: workspace(), limits: { ...LIMITS, maxTitleBytes: 20 }, onProgress: () => {},
     }, new AbortController().signal)
@@ -417,7 +417,7 @@ describe('importDeepseekChatExport', () => {
     await expect(run(archive, {}, controller.signal, aborting)).rejects.toThrow('closed')
     expect(stored).toHaveLength(1)
     const restart = new AbortController()
-    const failing = harness({ persistence: { create: () => { restart.abort(new Error('aborted write')); return Promise.reject(new Error('write failed')) } } })
+    const failing = harness({ agents: { createFromData: () => { restart.abort(new Error('aborted write')); return Promise.reject(new Error('write failed')) } } })
     await expect(failing.run(archive, {}, restart.signal)).rejects.toThrow('aborted write')
     expect(failing.attached).toEqual([])
     await expect(run(archive, {}, AbortSignal.abort(new Error('before start')))).rejects.toThrow('before start')
@@ -454,7 +454,7 @@ describe('importDeepseekChatExport', () => {
 
   it('reports a non-Error storage rejection', async () => {
     // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- a non-Error rejection still names its value
-    const { run } = harness({ persistence: { create: () => Promise.reject('quota') }, warn: () => {} })
+    const { run } = harness({ sessionData: { create: () => Promise.reject('quota') }, warn: () => {} })
     const result = await run(zip(exportEntries([chat('only', 1_000)])))
     expect(result.skipped).toEqual([{ conversationId: 'only', title: 'title only', reason: 'quota' }])
   })

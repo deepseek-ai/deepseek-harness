@@ -15,6 +15,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { MessageSource } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import {
+  buildSessionHeader,
   SESSION_FORMAT_VERSION,
   type SessionEvent,
   type SessionId,
@@ -24,12 +25,16 @@ import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import SessionStore, { type Session } from '@deepseek-ai/dsh-session-store'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import type { ProjectionCheckpoint } from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import * as toolGoal from '@deepseek-ai/dsh-tool-goal'
-import { createLiveSession, createUnpublishedSession, MemorySessionDataService, unsupportedModel, createInboxStub } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { goalToolTurnProjectionDefinition } from '@deepseek-ai/dsh-tool-goal/src/projection.ts'
+import {
+  checkpointRowsOf, createLiveSession, createUnpublishedSession, MemorySessionDataService, prepareStoredSession,
+  unsupportedModel, createInboxStub,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { CheckpointRows } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { z } from 'zod'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -148,7 +153,7 @@ async function harness(config: toolGoal.Config = {}) {
 
 /** Whether the goal tools' open-turn projection participates in new Sessions' checkpoints. */
 async function hasTurnProjection(ctx: Context): Promise<boolean> {
-  return 'goalToolTurn' in ctx.sessionProjections.checkpoint(await createUnpublishedSession(ctx, { id: brandString<SessionId>(`probe-${Math.random()}`) }))
+  return 'goalToolTurn' in checkpointRowsOf(ctx, await createUnpublishedSession(ctx, { id: brandString<SessionId>(`probe-${Math.random()}`) }))
 }
 
 /** Whether the goal tools or their policy section are registered. */
@@ -522,7 +527,7 @@ describe('goal tool execution authority', () => {
     closeTurn(root, humanTurn)
     openTurn(root, { kind: 'goal', goalId: created.id, revision: created.revision, round: 1 })
     const cut = SessionLogOffset(root.session.seq)
-    const rows = JSON.parse(JSON.stringify(ctx.sessionProjections.checkpoint(root.session))) as ProjectionCheckpoint
+    const rows = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, root.session))) as CheckpointRows
     root.session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'tool output arrived' }],
       source: { kind: 'test' },
@@ -531,10 +536,20 @@ describe('goal tool execution authority', () => {
     expect(events.map(event => event.seq)).toEqual(Array.from({ length: root.session.seq }, (_, seq) => seq))
 
     const coldId = brandString<SessionId>(`goal-tool-restored-${Math.random()}`)
-    const cold = await createUnpublishedSession(ctx, { id: coldId, seed: events })
+    const provider = ctx.get('sessionData')
+    if (!(provider instanceof MemorySessionDataService)) throw new Error('services() mounts the Memory provider')
+    const apply = vi.spyOn(goalToolTurnProjectionDefinition, 'apply')
+    onTestFinished(() => { apply.mockRestore() })
+    // The stored rows seed the unit cells before the Session exists, as a read open seeds them from the cache.
+    const coldData = provider.replayDecodedLog({
+      header: buildSessionHeader(coldId),
+      events,
+      inheritedEventCount: SessionLogOffset(0),
+      eventState: 'shared-frozen',
+    }, { checkpoint: rows })
+    const cold = prepareStoredSession(ctx, coldData, { mode: 'restore' })
     const reads = [vi.spyOn(cold, 'snapshotEvents'), vi.spyOn(cold, 'ownEvents')]
     const eventAt = vi.spyOn(cold, 'eventAt')
-    ctx.sessionProjections.hydrate(cold, rows, events.slice(cut), cut)
     ctx.sessions.enter(cold)
     ctx.sessions.announce(cold)
     const restored = await stubAgent(coldId, cold, ctx)
@@ -546,6 +561,9 @@ describe('goal tool execution authority', () => {
     expect(complete.additionalContexts).toHaveLength(1)
     for (const read of reads) expect(read).not.toHaveBeenCalled()
     expect(eventAt.mock.calls.every(([seq]) => seq >= events.length)).toBe(true)
+    // The open-turn unit resumed from its row: it folded the suffix after the cut and later records, never the prefix.
+    expect(apply.mock.calls.length).toBeGreaterThan(0)
+    expect(apply.mock.calls.every(([, event]) => event.seq >= cut)).toBe(true)
   })
 
   it('accepts direct human steering in a goal-sourced root turn', async () => {

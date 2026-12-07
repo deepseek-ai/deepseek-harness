@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-11-27-session-island.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-11-27-session-island.md
+/agent-note-session-activities-and-the-session-island:
+  en: ab1ad1dbf1c794f0
+  zh: 22793401e36009e4
+/agent-note-session-activities-and-the-session-island/problem:
+  en: 44f77a99093564b4
+  zh: cee842e48457793d
+/agent-note-session-activities-and-the-session-island/decision:
+  en: e7c88473bf89e17b
+  zh: 8577a9a9ebe08068
+/agent-note-session-activities-and-the-session-island/alternatives-considered:
+  en: b716ad164149f251
+  zh: d980867b4aa9da5f
+/agent-note-session-activities-and-the-session-island/consequences:
+  en: ad0ca2ba8b77043c
+  zh: a530ca02ef8efdd2

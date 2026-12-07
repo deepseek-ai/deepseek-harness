@@ -31,7 +31,7 @@ import type {
   ProjectionCheckpoint,
   ProjectionKeySelection,
   ProjectionSnapshot,
-  SessionProjectionMap,
+  ProjectionStateMeta,
 } from '@deepseek-ai/dsh-session-projection'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { projectionCacheDomainSpec } from './spec.ts'
@@ -55,8 +55,6 @@ type CurrentCheckpointIdentity = CheckpointIdentity & {
   isSeeded: boolean
   inheritedEventCount: SessionLogOffset
 }
-
-const PREDECESSOR_TITLE_KEY = 'title' as Extract<keyof SessionProjectionMap, string>
 
 export { checkpointIdentity, checkpointRecord, checkpointRow, projectionCacheDomainSpec } from './spec.ts'
 export type { CheckpointIdentity, CheckpointRecord } from './spec.ts'
@@ -85,6 +83,21 @@ export const Config: z<Config> = z.object({
   writeEveryEvents: z.natural().min(1).required(),
   writeIntervalMs: z.natural().min(1).required(),
 })
+
+/** Options of {@link SessionProjectionCache.cachedSnapshot}. */
+export interface CachedSnapshotOptions {
+  /**
+   * Whether the stored record's Session format version must equal the header's.
+   * `false` accepts only a record written under an earlier Session format and
+   * rejects one written under the header's format; a caller that wants either
+   * reads with `true` first and falls back to `false`. `false` does not skip the
+   * check: it inverts it, and the caller then names the keys whose meaning it
+   * trusts across the format edge, since an omitted selection serves every
+   * version- and schema-matching row of the record.
+   * @default true
+   */
+  readonly checkSchemaVersion?: boolean
+}
 
 /** Per-session write-behind bookkeeping (live sessions only; dropped at retire). */
 interface DirtyState {
@@ -149,6 +162,15 @@ export class SessionProjectionCache extends Service {
    * `cwd`, `isSeeded`) and not the inherited cut: within one format
    * generation the cut is fixed at fork time, so it distinguishes no
    * lifecycle the other fields do not, and a viewed value never seeds a fold.
+   * With `checkSchemaVersion: false` the record must instead predate the
+   * header's Session format: a cache checkpoint can lag the log but cannot
+   * lead it because writes flush the log first, so a lifecycle-matching
+   * predecessor row is a genuine, possibly stale, fact from this Session, and
+   * the registry still requires the current row version and schema of every
+   * served key. Format normalization can change the meaning of other
+   * predecessor keys, so a caller passes `keys` naming only those whose text is
+   * invariant across the adjacent format edges, such as `title`; omitting
+   * `keys` serves every matching row.
    * The view is as stale as the last durable checkpoint but never wrong and
    * never from an unrelated log. Its `asOfSeq` is the lowest watermark among
    * the served rows: the stored record's own position, which the header
@@ -157,39 +179,23 @@ export class SessionProjectionCache extends Service {
    * connected Session produces supersede it whatever this number says.
    * @param meta - the listed session's header (identity witness; no log read).
    * @param keys - optional projection keys required by the caller's audience.
+   * @param options - whether the record's Session format version must equal the header's.
    * @returns the viewed block, or `undefined` when no usable row exists for
-   *   this lifecycle at the current Session format.
+   *   this lifecycle at the accepted Session formats.
    */
   cachedSnapshot(
     meta: SessionHeader,
     keys?: ProjectionKeySelection,
+    options?: CachedSnapshotOptions,
   ): ProjectionSnapshot | undefined {
     const expected = lifecycleIdentityOf(meta)
     const record = this.requireTable().get(meta.id)
-    if (record === undefined || !currentLifecycleMatches(record.identity, expected)) return undefined
+    if (record === undefined) return undefined
+    const accepted = options?.checkSchemaVersion === false
+      ? predecessorIdentityMatches(record.identity, expected)
+      : currentLifecycleMatches(record.identity, expected)
+    if (!accepted) return undefined
     return this.viewRecord(record, keys)
-  }
-
-  /**
-   * Read only a predecessor checkpoint's title as a zero-I/O listing hint.
-   *
-   * The authoritative Session header supplies the lifecycle identity. A cache
-   * checkpoint can lag that log but cannot lead it because writes flush the
-   * log first, so a matching predecessor title is a genuine (possibly stale)
-   * fact from this Session. The registry still requires the current title
-   * projection's row version and schema. No other predecessor projection is
-   * exposed: format normalization can change their current meaning, and the
-   * {@link cachedSnapshot} / hydration paths continue to reject them.
-   * @param meta - authoritative listed Session header.
-   * @returns a title-only block at the stored title row's watermark, or
-   *   `undefined` when the record is current, newer, unrelated, missing, or
-   *   incompatible with the title unit.
-   */
-  cachedPredecessorTitle(meta: SessionHeader): ProjectionSnapshot | undefined {
-    const expected = lifecycleIdentityOf(meta)
-    const record = this.requireTable().get(meta.id)
-    if (record === undefined || !predecessorIdentityMatches(record.identity, expected)) return undefined
-    return this.viewRecord(record, [PREDECESSOR_TITLE_KEY])
   }
 
   /**
@@ -197,29 +203,36 @@ export class SessionProjectionCache extends Service {
    * watermark: the seq every served value has folded through at least. The
    * number is the record's own; whether a consumer may compare it with a
    * live Session's seqs is decided by the face that serves the block, not
-   * here.
+   * here. Each served row's `meta` carries the row's own seq and version
+   * with `error: false`: a row holds no stop, so a unit whose transition
+   * threw is served as the accepted prefix its row stores. A reader that
+   * needs the stop signal uses a face that folds the log.
    */
   private viewRecord(
     record: CheckpointRecord,
     keys?: ProjectionKeySelection,
   ): ProjectionSnapshot | undefined {
     const values = this.ctx.sessionProjections.viewCheckpoint(record.rows, keys)
+    const meta: Record<string, ProjectionStateMeta> = {}
     let asOfSeq: ProjectionSnapshot['asOfSeq'] | undefined
     for (const [key, row] of Object.entries(record.rows)) {
       if (!Object.hasOwn(values, key)) continue
+      meta[key] = { seq: row.seq, stateVersion: row.ver, registered: true, error: false }
       if (asOfSeq === undefined || row.seq < asOfSeq) asOfSeq = row.seq
     }
-    return asOfSeq === undefined ? undefined : { asOfSeq, values }
+    return asOfSeq === undefined ? undefined : { asOfSeq, values, meta }
   }
 
   /**
    * Hydrate projection cells for an already-prepared Session or opened session
    * data without another persistence read. The cache seeds matching rows; the supplied exact log
-   * advances every unit to the observation cut. No checkpoint is written
-   * because the logical observation may contain recovery events not yet durable.
+   * advances every unit to the observation cut. A row the registry cannot
+   * decode or fold through the log only sends its own key back to `init`; the
+   * other rows still seed. No checkpoint is written because the logical
+   * observation may contain recovery events not yet durable.
    * @param session - exact unpublished Session or read-only session data retained by the observation.
    * @param events - exact logical event prefix represented by the observation.
-   * @returns all projection values at the event cut.
+   * @returns all projection values at the event cut, with `meta`/`error` as the registry's `hydrate` reports them.
    */
   hydratePrepared(
     session: Session | ReadonlySessionData,
@@ -229,21 +242,7 @@ export class SessionProjectionCache extends Service {
       session.header.id,
       identityOf(session.header, session.inheritedEventCount),
     )
-    if (record === undefined) {
-      return this.ctx.sessionProjections.hydrate(session, {}, events, SessionLogOffset(0))
-    }
-    try {
-      return this.ctx.sessionProjections.hydrate(
-        session,
-        record.rows,
-        events,
-        SessionLogOffset(0),
-      )
-    } catch {
-      // Cached rows are disposable derived data. Retry from the exact log so a
-      // stale schema cannot make a valid Session unreadable.
-      return this.ctx.sessionProjections.hydrate(session, {}, events, SessionLogOffset(0))
-    }
+    return this.ctx.sessionProjections.hydrate(session, record?.rows ?? {}, events, SessionLogOffset(0))
   }
 
   /**

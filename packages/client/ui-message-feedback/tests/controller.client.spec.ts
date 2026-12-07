@@ -63,7 +63,7 @@ describe('MessageFeedbackController', () => {
     const view = controller.getSnapshot()
     expect(view.status).toBe('ready')
     expect(view.items.get(MSG)).toEqual(seeded)
-    expect(mock.remote.messageFeedback.list).toHaveBeenCalledExactlyOnceWith(SESSION)
+    expect(mock.remote.messageFeedback.list).toHaveBeenCalledExactlyOnceWith({ sessionId: SESSION })
   })
 
   it('collapses concurrent loads onto one in-flight read', async () => {
@@ -77,8 +77,8 @@ describe('MessageFeedbackController', () => {
   it('sends ifVersion null for a first rating and the observed version afterwards', async () => {
     const first = item({ version: version('v1') })
     const second = item({ version: version('v2'), rating: 'negative' })
-    mock.remote.messageFeedback.put.mockImplementation((sessionId, request) => {
-      expect(sessionId).toBe(SESSION)
+    mock.remote.messageFeedback.put.mockImplementation((request) => {
+      expect(request.sessionId).toBe(SESSION)
       return Promise.resolve(ok({ ok: true, value: request.rating === 'positive' ? first : second }))
     })
     const controller = new MessageFeedbackController(sessionScope(), mock.remote.messageFeedback, SESSION)
@@ -86,7 +86,7 @@ describe('MessageFeedbackController', () => {
     expect(await controller.rate(MSG, 'positive')).toEqual({ ok: true })
     expect(await controller.rate(MSG, 'negative')).toEqual({ ok: true })
 
-    const puts = mock.remote.messageFeedback.put.mock.calls.map(([, request]) => request)
+    const puts = mock.remote.messageFeedback.put.mock.calls.map(([request]) => request)
     expect(puts[0]).toMatchObject({ messageId: MSG, rating: 'positive', ifVersion: null })
     expect(puts[1]).toMatchObject({ messageId: MSG, rating: 'negative', ifVersion: version('v1') })
     expect(controller.getSnapshot().items.get(MSG)).toEqual(second)
@@ -98,7 +98,7 @@ describe('MessageFeedbackController', () => {
     await controller.rate(MSG, 'negative', { text: 'helpful', category: 'task-result' })
     await controller.rate(OTHER, 'negative')
 
-    const puts = mock.remote.messageFeedback.put.mock.calls.map(([, request]) => request)
+    const puts = mock.remote.messageFeedback.put.mock.calls.map(([request]) => request)
     expect(puts[0]).toMatchObject({ note: 'helpful', category: 'task-result' })
     expect(puts[1]).not.toHaveProperty('note')
     expect(puts[1]).not.toHaveProperty('category')
@@ -114,8 +114,8 @@ describe('MessageFeedbackController', () => {
     expect(await controller.retract(MSG, 'positive')).toEqual({ ok: true })
 
     expect(mock.remote.messageFeedback.put).not.toHaveBeenCalled()
-    expect(mock.remote.messageFeedback.delete).toHaveBeenCalledExactlyOnceWith(SESSION, {
-      messageId: MSG, ifVersion: version('v1'),
+    expect(mock.remote.messageFeedback.delete).toHaveBeenCalledExactlyOnceWith({
+      sessionId: SESSION, messageId: MSG, ifVersion: version('v1'),
     })
   })
 
@@ -176,8 +176,8 @@ describe('MessageFeedbackController', () => {
 
     expect(await controller.retract(MSG, 'positive')).toEqual({ ok: true })
 
-    expect(mock.remote.messageFeedback.delete).toHaveBeenCalledExactlyOnceWith(SESSION, {
-      messageId: MSG, ifVersion: version('v7'),
+    expect(mock.remote.messageFeedback.delete).toHaveBeenCalledExactlyOnceWith({
+      sessionId: SESSION, messageId: MSG, ifVersion: version('v7'),
     })
     expect(controller.getSnapshot().items.has(MSG)).toBe(false)
   })
@@ -201,7 +201,7 @@ describe('MessageFeedbackController', () => {
     await Promise.all([controller.rate(MSG, 'positive'), controller.rate(MSG, 'negative')])
 
     expect(overlapped).toBe(false)
-    const puts = mock.remote.messageFeedback.put.mock.calls.map(([, request]) => request)
+    const puts = mock.remote.messageFeedback.put.mock.calls.map(([request]) => request)
     expect(puts[0]?.ifVersion).toBeNull()
     expect(puts[1]?.ifVersion).toBe(version('v1'))
   })
@@ -534,7 +534,7 @@ describe('MessageFeedbackController', () => {
     gate.resolve(undefined)
     expect(await opening).toEqual({ ok: true })
     expect(sources).toEqual(['retain', 'open'])
-    expect(mock.remote.messageFeedback.list).toHaveBeenCalledExactlyOnceWith(SESSION)
+    expect(mock.remote.messageFeedback.list).toHaveBeenCalledExactlyOnceWith({ sessionId: SESSION })
   })
 
   it('renders a non-Error rejection as its string form', async () => {

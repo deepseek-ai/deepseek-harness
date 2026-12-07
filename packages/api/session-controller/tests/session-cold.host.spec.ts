@@ -18,7 +18,7 @@ import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { createUserMessage, type MessageId } from '@deepseek-ai/dsh-llm'
 import { snapshotSubagentDescriptor } from '@deepseek-ai/dsh-subagent'
 import {
-  createInboxStub, createLiveSession, MemorySessionDataService, mountAgentLoopTestDependencies, mountAgentLoopTestHarness,
+  createInboxStub, createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness,
 } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent, Inbox } from '@deepseek-ai/dsh-agent'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
@@ -31,16 +31,21 @@ import {
 } from '@deepseek-ai/dsh-session-persistence'
 import {
   createSessionTestRemote,
+  mountTestPersistence,
+  storeSession,
   testSessionPersistence,
 } from './test-remote.ts'
 
 const sid = (id: string): SessionId => id as SessionId
 
-/** Publish a live Session through this test's own in-memory data scope; the read-only persistence doubles below write nothing. */
-async function liveInMemory(ctx: Context, options: { id: SessionId; meta: Partial<SessionHeader> }): Promise<Session> {
-  const fixtures = ctx.isolate('sessionData')
-  await fixtures.plugin(MemorySessionDataService)
-  return createLiveSession(fixtures, options)
+/**
+ * An Agent a mocked resume publishes over a Session that subagent routing owns, under the identity
+ * of a stored ordinary log: the race the controller re-checks after the resume settles.
+ */
+function subagentOwnedAgent(ctx: Context, meta: SessionHeader, parentSession: SessionId): Agent {
+  const header: SessionHeader = { ...meta, parentSession, origin: 'subagent' }
+  const session = { id: meta.id, header } as Partial<Session> as Session
+  return { id: meta.id, session, status: 'idle', ctx } as Agent
 }
 
 function request<P>(payload: P): P {
@@ -156,10 +161,11 @@ describe('sessions.list cold merge', () => {
       inspect,
     })
     ctx.provide('sessionProjectionCache', {
-      cachedSnapshot: () => undefined,
-      cachedPredecessorTitle: (meta: SessionHeader) => meta.id === sid('legacy-title')
-        ? { asOfSeq: 2, values: { title: 'Cached predecessor title' } }
-        : undefined,
+      // The current-format read misses; only the predecessor read (`checkSchemaVersion: false`, title only) serves.
+      cachedSnapshot: (meta: SessionHeader, keys: readonly string[] | undefined, options?: { checkSchemaVersion?: boolean }) =>
+        options?.checkSchemaVersion === false && meta.id === sid('legacy-title') && keys?.length === 1 && keys[0] === 'title'
+          ? { asOfSeq: 2, values: { title: 'Cached predecessor title' } }
+          : undefined,
     } as never)
     const remote = await createSessionTestRemote(ctx, {
       defaultModelSelection: () => ({ provider: 'p', model: 'm' }),
@@ -221,7 +227,6 @@ describe('sessions.list cold merge', () => {
         }
         return undefined
       },
-      cachedPredecessorTitle: () => undefined,
     } as never)
     const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
 
@@ -475,17 +480,14 @@ describe('Remote Agent and Session lookup policy', () => {
     await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
+    await mountTestPersistence(ctx)
     const coldId = sid('session-remote-cold-child')
-    const coldMeta = header(coldId, 1000, {
+    const coldMeta = await storeSession(ctx, header(coldId, 1000, {
       parentSession: sid('session-parent'),
       origin: 'subagent',
-    })
-    const inspect = vi.fn(() => Promise.resolve({ meta: coldMeta, events: [] as SessionEvent[] }))
-    providePersistence(ctx, {
-      list: () => Promise.resolve([coldMeta]),
-      inspect,
-    })
-    const liveSession = await liveInMemory(ctx, {
+    }))
+    const open = vi.spyOn(ctx.sessionPersistence, 'open')
+    const liveSession = await createLiveSession(ctx, {
       id: sid('session-remote-live-child'),
       meta: { cwd: '/proj', parentSession: sid('session-parent'), origin: 'subagent' },
     })
@@ -507,12 +509,14 @@ describe('Remote Agent and Session lookup policy', () => {
       details: { reason: 'use subagent delivery for this child session' },
     }
 
-    const coldFailure = Promise.resolve(agentLookup.resolve(coldId))
-    const liveFailure = Promise.resolve(sessionLookup.resolve(liveSession.id))
-    await expect(coldFailure).rejects.toMatchObject(ownershipFailure)
-    await expect(liveFailure).rejects.toMatchObject(ownershipFailure)
+    // The live rejection settles while the cold lookup still reads its log, so both are awaited together.
+    await Promise.all([
+      expect(Promise.resolve(agentLookup.resolve(coldId))).rejects.toMatchObject(ownershipFailure),
+      expect(Promise.resolve(sessionLookup.resolve(liveSession.id))).rejects.toMatchObject(ownershipFailure),
+    ])
     expect(resume).not.toHaveBeenCalled()
-    expect(inspect).toHaveBeenCalledOnce()
+    expect(open).toHaveBeenCalledOnce()
+    expect(open).toHaveBeenCalledWith(coldMeta.id, 'read', expect.anything())
   })
 
   it('reapplies the subagent ownership fence after a successful resume publishes the Agent', async () => {
@@ -522,19 +526,11 @@ describe('Remote Agent and Session lookup policy', () => {
     await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
+    await mountTestPersistence(ctx)
     const sessionId = sid('session-remote-resumed-child')
-    const meta = header(sessionId, 1000)
-    providePersistence(ctx, {
-      list: () => Promise.resolve([meta]),
-      inspect: () => Promise.resolve({ meta, events: [] as SessionEvent[] }),
-      locate: () => undefined,
-    })
+    const meta = await storeSession(ctx, header(sessionId, 1000))
     vi.spyOn(ctx.agents, 'resume').mockImplementationOnce(async () => {
-      const session = await liveInMemory(ctx, {
-        id: sessionId,
-        meta: { cwd: '/proj', origin: 'subagent' },
-      })
-      const published = { id: session.id, session, status: 'idle', ctx } as Agent
+      const published = subagentOwnedAgent(ctx, meta, sid('session-parent'))
       await ctx.agents.register(published)
       return { agent: published, dispose: () => Promise.resolve() }
     })
@@ -1056,21 +1052,15 @@ describe('sessions.prompt synchronous rejection', () => {
     await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
+    await mountTestPersistence(ctx)
     const sessionId = sid('race-resume')
-    const meta: SessionHeader = header('race-resume', 1000)
-    providePersistence(ctx, {
-      list: () => Promise.resolve([meta]),
-      inspect: () => Promise.resolve({ meta, events: [] as SessionEvent[] })    })
+    const meta = await storeSession(ctx, header('race-resume', 1000))
     // The raced winner: a live parent-owned subagent publishes the identity
     // while the generic cold resume is in flight, so the resume collides.
-    const parentSession = await liveInMemory(ctx, { id: sid('race-parent'), meta: { cwd: '/proj' } })
+    const parentSession = await createLiveSession(ctx, { id: sid('race-parent'), meta: { cwd: '/proj' } })
     const parent = { id: parentSession.id, session: parentSession, status: 'idle', ctx } as Agent
     await ctx.agents.register(parent)
-    const childSession = await liveInMemory(ctx, {
-      id: sessionId,
-      meta: { cwd: '/proj', parentSession: parent.id, origin: 'subagent' },
-    })
-    const child = { id: sessionId, session: childSession, status: 'idle', ctx } as unknown as Agent
+    const child = subagentOwnedAgent(ctx, meta, parent.id)
     vi.spyOn(ctx.agents, 'resume').mockImplementationOnce(async () => {
       // The parent's `enter()` wins the identity between the pre-resume
       // re-check and publication; the generic resume then collides.
@@ -1087,5 +1077,27 @@ describe('sessions.prompt synchronous rejection', () => {
         details: { reason: 'use subagent delivery for this child session' },
       })
     }
+  })
+
+  it('leaves a child Session the subagent runtime attached before registering its Agent to subagent routing', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(AgentRegistry)
+    await mountTestPersistence(ctx)
+    const sessionId = sid('attached-child')
+    await createLiveSession(ctx, { id: sessionId, meta: { cwd: '/proj', parentSession: sid('race-parent'), origin: 'subagent' } })
+    const resume = vi.spyOn(ctx.agents, 'resume')
+    const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
+
+    const selection = await remote.selectModel(request({ sessionId, provider: 'p', model: 'm' }))
+
+    expect(selection).toMatchObject({
+      ok: false,
+      error: { code: 'session/agent-busy', details: { reason: 'use subagent delivery for this child session' } },
+    })
+    expect(resume).not.toHaveBeenCalled()
+    await ctx.fiber.dispose()
   })
 })

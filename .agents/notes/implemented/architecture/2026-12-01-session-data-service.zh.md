@@ -36,7 +36,7 @@ Status: implemented
 - `open(id, { mode: 'write' })` 先取得写句柄，从而排除对同一 id 的并发恢复。它读取已存日志，用 `interruptedTurnClosers` 为被中断的最后一轮合成 closers，校验修补后的日志，并在任何 Session 存在之前把 closers 写盘。
 - `open(id, { mode: 'read' })` 读取完整日志后立即释放句柄，只在内存里关闭被中断的最后一轮，完成校验，并把校验失败映射为带 `SESSION_DATA_CORRUPT` 错误码的 `HarnessError`。它返回记录 `persistedEventCount` 的快照。
 
-只读数据的 `append` 以 `SESSION_DATA_READONLY` 拒绝；数据无法触达 `sessionData` 服务时，`fork` 以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝。
+只读数据的 `append` 以 `SESSION_DATA_READONLY` 拒绝；服务实例随其插件过期后，`create`、`open` 与绑定数据的 `fork` 以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝，数组数据的 `fork` 也以它拒绝。
 
 ### Agent 会话从数据开始
 

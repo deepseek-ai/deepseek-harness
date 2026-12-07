@@ -71,6 +71,7 @@ test('fetches history with READ_TOKEN and strips credential variables from child
     APPROVAL_TOKEN: 'machine-pat',
     COMMENT_TOKEN: 'comment-token',
     DECISION_TOKEN: 'decision-token',
+    DELEGATION_TOKEN: 'delegation-token',
     LEGACY_WRITE_TOKEN: 'legacy-write-token',
     GITHUB_APP_PRIVATE_KEY: 'generic-private-key',
     DSH_APPROVAL_APP_PRIVATE_KEY: 'approval-app-private-key',
@@ -105,7 +106,7 @@ test('fetches history with READ_TOKEN and strips credential variables from child
 
   for (const call of calls) {
     assert.ok(call.options.env, `${call.file} ${call.args[0]} has no environment`)
-    for (const name of ['READ_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN', 'APPROVAL_TOKEN', 'COMMENT_TOKEN', 'DECISION_TOKEN', 'LEGACY_WRITE_TOKEN', 'GITHUB_APP_PRIVATE_KEY', 'DSH_APPROVAL_APP_PRIVATE_KEY']) {
+    for (const name of ['READ_TOKEN', 'GITHUB_TOKEN', 'GH_TOKEN', 'APPROVAL_TOKEN', 'COMMENT_TOKEN', 'DELEGATION_TOKEN', 'DECISION_TOKEN', 'LEGACY_WRITE_TOKEN', 'GITHUB_APP_PRIVATE_KEY', 'DSH_APPROVAL_APP_PRIVATE_KEY']) {
       assert.equal(call.options.env[name], undefined, `${call.file} ${call.args[0]} inherited ${name}`)
     }
   }
@@ -120,6 +121,7 @@ test('removes every write credential from the process environment', () => {
     APPROVAL_TOKEN: 'machine-pat',
     COMMENT_TOKEN: 'comment-token',
     DECISION_TOKEN: 'decision-token',
+    DELEGATION_TOKEN: 'delegation-token',
     LEGACY_WRITE_TOKEN: 'legacy-write-token',
   }
   purgeWriteCredentials(environment)

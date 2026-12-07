@@ -1,16 +1,18 @@
 /** Recovery facts survive JSON checkpoints while positional prices are rebuilt independently. */
 import { Context } from '@deepseek-ai/cordis'
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import { type Session, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
-import SessionStore from '@deepseek-ai/dsh-session-store'
+import { buildSessionHeader, type Session as SessionInterface, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
-import type { ProjectionCheckpoint } from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { measurementProjectionDefinition } from '../src/measurement-projection.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { MemorySessionDataService, createLiveSession, createUnpublishedSession, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import {
+  MemorySessionDataService, checkpointRowsOf, createLiveSession, createUnpublishedSession, restoreCheckpoint,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { CheckpointRows, DecodedSessionLog } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 async function harness() {
   const ctx = new Context()
@@ -22,7 +24,33 @@ async function harness() {
   return ctx
 }
 
-async function prefix(ctx: Context): Promise<Session> {
+/** The Session's complete log, as a checkpoint replay resumes it. */
+function logOf(session: SessionInterface): DecodedSessionLog {
+  return {
+    header: session.header,
+    events: session.snapshotEvents(),
+    inheritedEventCount: session.inheritedEventCount,
+    eventState: 'shared-frozen',
+  }
+}
+
+/**
+ * Replay `events` as an independent restored Session in `ctx` whose unit cells
+ * resume from `rows`, as a read open seeds them from the projection cache.
+ */
+function restoredSession(ctx: Context, id: SessionId, events: readonly SessionEvent[], rows: CheckpointRows): SessionInterface {
+  const provider = ctx.get('sessionData')
+  if (!(provider instanceof MemorySessionDataService)) throw new Error('harness() mounts the Memory provider')
+  const data = provider.replayDecodedLog({
+    header: buildSessionHeader(id),
+    events,
+    inheritedEventCount: SessionLogOffset(0),
+    eventState: 'shared-frozen',
+  }, { checkpoint: rows })
+  return Session.fromData(data, { mode: 'restore' })
+}
+
+async function prefix(ctx: Context): Promise<SessionInterface> {
   const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('measurement-checkpoint') })
   session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'question' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
   session.append('step/start', { turn: 1, step: 1 })
@@ -30,7 +58,7 @@ async function prefix(ctx: Context): Promise<Session> {
   return session
 }
 
-function answer(session: Session) {
+function answer(session: SessionInterface) {
   session.append('assistant/message', {
     turn: 1, step: 1, stream: [], usage: { inputTokens: 1000, outputTokens: 10 },
     message: createAssistantMessage({ content: [{ type: 'text', text: 'answer' }], source: { provider: 'test', model: 'test' } }),
@@ -43,27 +71,27 @@ describe('measurement recovery facts', () => {
     const ctx = await harness()
     const session = await prefix(ctx)
     ctx.tokenMeter.measure(session)
-    const checkpoint = JSON.parse(JSON.stringify(ctx.sessionProjections.checkpoint(session))) as ProjectionCheckpoint
+    const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, session))) as CheckpointRows
     const cut = session.seq
     answer(session)
     const expected = ctx.tokenMeter.measure(session)
     const events = session.snapshotEvents()
-    const restored = replaySessionFixture(ctx, {
-      id: session.id, events, header: session.header, inheritedEventCount: SessionLogOffset(0), eventState: 'detached',
-    })
     const apply = vi.spyOn(measurementProjectionDefinition, 'apply')
     onTestFinished(() => { apply.mockRestore() })
-    ctx.sessionProjections.hydrate(restored, checkpoint, events.slice(cut), cut)
+    const restored = restoredSession(ctx, session.id, events, checkpoint)
+    // Seeding the cells folds the suffix after the cut to the log end at open; the first read folds only the resume marker.
     expect(apply.mock.calls.map(([, event]) => event.seq)).toEqual(events.slice(cut).map(event => event.seq))
-    apply.mockClear()
     const read = vi.spyOn(restored, 'eventAt')
     onTestFinished(() => { read.mockRestore() })
     expect(ctx.tokenMeter.measure(restored)).toEqual({ ...expected, logRevision: restored.seq })
     expect(read).toHaveBeenCalledWith(0)
-    expect(apply.mock.calls.map(([, event]) => event.type)).toEqual(['session/end-seed'])
+    expect(apply.mock.calls.map(([, event]) => event.seq)).toEqual(restored.snapshotEvents(cut).map(event => event.seq))
+    expect(apply.mock.calls.map(([, event]) => event.type)).toEqual([...events.slice(cut).map(event => event.type), 'session/end-seed'])
     read.mockClear()
+    apply.mockClear()
     expect(ctx.tokenMeter.measure(restored)).toEqual({ ...expected, logRevision: restored.seq })
     expect(read).not.toHaveBeenCalled()
+    expect(apply).not.toHaveBeenCalled()
     expect(ctx.sessionProjections.snapshot(restored).values).not.toHaveProperty('tokenMeasurement')
   })
 
@@ -78,14 +106,11 @@ describe('measurement recovery facts', () => {
     }, { surfaceOp: 'append' })
     expect(changed).toContain('tokenUsage')
     expect(() => ctx.sessionProjections.snapshot(session)).not.toThrow()
-    const checkpoint = ctx.sessionProjections.checkpoint(session)
-    expect(() => ctx.sessionProjections.restore(
-      JSON.parse(JSON.stringify(checkpoint)) as ProjectionCheckpoint, [], session.seq,
-      session.header, session.inheritedEventCount,
-    )).not.toThrow()
+    const checkpoint = checkpointRowsOf(ctx, session)
+    expect(() => restoreCheckpoint(ctx, JSON.parse(JSON.stringify(checkpoint)) as CheckpointRows, logOf(session))).not.toThrow()
     expect(() => ctx.tokenMeter.measure(session)).toThrow('no matching step/start event')
     session.append('step/start', { turn: 2, step: 1 })
-    expect(() => ctx.sessionProjections.checkpoint(session)).not.toThrow()
+    expect(() => checkpointRowsOf(ctx, session)).not.toThrow()
     expect(() => ctx.tokenMeter.measure(session)).toThrow('no matching step/start event')
   })
 
@@ -118,7 +143,7 @@ describe('measurement recovery facts', () => {
     // Durable malformed streams were accepted at this existing append boundary.
     session.append('assistant/message', data as SessionEvent<'assistant/message'>['data'], { surfaceOp: 'append' })
     expect(() => ctx.sessionProjections.snapshot(session)).not.toThrow()
-    expect(() => ctx.sessionProjections.checkpoint(session)).not.toThrow()
+    expect(() => checkpointRowsOf(ctx, session)).not.toThrow()
     expect(() => ctx.tokenMeter.measure(session)).toThrow(Error)
     expect(() => ctx.tokenMeter.measure(session)).toThrow('unreachable variant in assembleAssistantStream')
   })
@@ -143,13 +168,11 @@ describe('measurement recovery facts', () => {
     })
     const expected = ctx.tokenMeter.measure(session)
     const anchored = ctx.tokenMeter.measure(session, anchorHeader)
-    const checkpoint = JSON.parse(JSON.stringify(ctx.sessionProjections.checkpoint(session))) as ProjectionCheckpoint
+    const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, session))) as CheckpointRows
     const events = session.snapshotEvents()
-    const restored = replaySessionFixture(ctx, {
-      id: session.id, events, header: session.header, inheritedEventCount: SessionLogOffset(0), eventState: 'detached',
-    })
     const recovered = await harness()
-    recovered.sessionProjections.hydrate(restored, checkpoint, [], session.seq)
+    // The rows sit at the log end: the recovered meter reads them without folding the log.
+    const restored = restoredSession(recovered, session.id, events, checkpoint)
     expect(recovered.tokenMeter.measure(restored)).toEqual({ ...expected, logRevision: restored.seq })
     expect(recovered.tokenMeter.measure(restored, anchorHeader)).toEqual({ ...anchored, logRevision: restored.seq })
     const read = vi.spyOn(restored, 'eventAt')
@@ -163,11 +186,11 @@ describe('measurement recovery facts', () => {
     const ctx = await harness()
     const session = await prefix(ctx)
     answer(session)
-    const initial = ctx.sessionProjections.checkpoint(session).tokenMeasurement!.val
+    const initial = checkpointRowsOf(ctx, session).tokenMeasurement!.val
     for (let n = 0; n < 300; n++) {
       session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'message'.repeat(n + 1) }], source: { kind: 'user' } }), { surfaceOp: 'append' })
     }
-    const state = ctx.sessionProjections.checkpoint(session).tokenMeasurement!.val
+    const state = checkpointRowsOf(ctx, session).tokenMeasurement!.val
     expect(state).toEqual(initial)
     expect(measurementProjectionDefinition.stateSchema.parse(JSON.parse(JSON.stringify(state)))).toEqual(state)
     expect(JSON.stringify(state).length).toBeLessThan(200)
@@ -209,7 +232,7 @@ describe('measurement recovery facts', () => {
     const session = await prefix(ctx)
     answer(session)
     session.append('request/header', { reason: 'change', header: { config: { provider: 'test', model: 'next' } } })
-    const checkpoint = ctx.sessionProjections.checkpoint(session)
+    const checkpoint = checkpointRowsOf(ctx, session)
     const expected = ctx.tokenMeter.measure(session)
     const state = measurementProjectionDefinition.stateSchema.parse(checkpoint.tokenMeasurement!.val)
     const seq = replacement === 'missing' ? 999
@@ -219,8 +242,11 @@ describe('measurement recovery facts', () => {
       ? { ...state, headerSeq: seq }
       : { ...state, anchor: { ...state.anchor!, headerSeq: seq } }
     const restored = await harness()
-    restored.sessionProjections.hydrate(session, checkpoint, [], session.seq)
-    expect(restored.tokenMeter.measure(session)).toEqual(expected)
-    expect(restored.tokenMeter.measure(session)).toEqual(expected)
+    // The damaged row passes the schema and seeds the recovered Session's cell;
+    // the meter detects the reference mismatch and rebuilds from the log.
+    const cold = restoredSession(restored, session.id, session.snapshotEvents(), checkpoint)
+    expect(checkpointRowsOf(restored, cold).tokenMeasurement?.val).toEqual(checkpoint.tokenMeasurement!.val)
+    expect(restored.tokenMeter.measure(cold)).toEqual({ ...expected, logRevision: cold.seq })
+    expect(restored.tokenMeter.measure(cold)).toEqual({ ...expected, logRevision: cold.seq })
   })
 })

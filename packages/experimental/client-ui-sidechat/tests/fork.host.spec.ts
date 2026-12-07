@@ -8,9 +8,10 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
-import {
-  createLiveSession, MemorySessionDataService, mountAgentLoopTestDependencies, mountAgentLoopTestHarness,
-} from '@deepseek-ai/dsh-agent-loop-testkit'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -18,6 +19,7 @@ import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
@@ -59,18 +61,19 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
   await ctx.plugin(PersistedSessionDataService)
+  // Sources and the fake factory's children are stored through the JSONL backend on a root the context's disposal removes.
+  const root = await mkdtemp(join(tmpdir(), 'dsh-sidechat-fork-'))
+  ctx.effect(() => () => rm(root, { recursive: true, force: true }), 'fork.host.spec composed()')
+  await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
-  // The fake Agent factory publishes its children on this test's non-durable provider; the source store keeps its own.
-  const childData = ctx.isolate('sessionData')
-  await childData.plugin(MemorySessionDataService)
   await new TestSessionQuery(ctx).initialize()
   ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds: [] } as never)
   ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'default-provider', model: 'default-model' }) } as never)
   ctx.provide('sessionController', { resolveAgent: () => Promise.resolve({ error: new Error('not resumable') }) } as never)
   ctx.agents.setFactory({
     createAgent: async (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
-      const session = await createLiveSession(childData, {
+      const session = await createLiveSession(ctx, {
         id: options.sessionId,
         ...options.seed === undefined ? {} : { seed: [...options.seed] },
         ...options.meta === undefined ? {} : { meta: options.meta },
@@ -262,23 +265,11 @@ describe('sidechat.fork', () => {
       },
       { type: 'tool/call', seq: 4, time: 5, data: { turn: 1, step: 1, callId, name: 'read', arguments: '{}' } },
     ] as SessionEvent[]
-    // A read-only persistence double serving the stored log; the cold read appends the open turn's closers in memory.
-    const revision = 'test:cold'
-    const handle = {
-      id: sourceId, header, inheritedEventCount: 0, access: 'read',
-      read: (offset = 0, length?: number) => Promise.resolve({
-        eventState: 'detached', events: structuredClone(stored.slice(offset, length === undefined ? undefined : offset + length)),
-      }),
-      append: () => Promise.reject(new Error('read only')),
-      flush: () => Promise.reject(new Error('read only')),
-      close: () => Promise.resolve(),
-      [Symbol.asyncDispose]: () => Promise.resolve(),
-    }
-    ctx.provide('sessionPersistence', {
-      list: () => Promise.resolve([{ header, revision }]),
-      stat: (id: SessionId) => Promise.resolve(id === sourceId ? { header, revision } : undefined),
-      open: () => Promise.resolve(handle),
-    } as never)
+    // The source is a stored, closed record; the cold read appends the open turn's closers in memory.
+    const writer = await ctx.sessionPersistence.create(header)
+    await writer.append(stored)
+    await writer.flush()
+    await writer.close()
     const create = vi.spyOn(ctx.agents, 'create')
 
     const { sessionId } = await ctx.sidechat.fork({ sessionId: sourceId })

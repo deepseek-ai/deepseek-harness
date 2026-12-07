@@ -49,11 +49,20 @@ import type { ModelsOperations } from './operations.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import type { en } from './locales.ts'
 import { ApiKeyInput } from './ApiKeyInput.tsx'
+import { ModelsGuideLink } from './ModelsGuideLink.tsx'
 import { RetryPolicyEditor, retryPolicyDefaults, retryPolicyFailure } from './RetryPolicyEditor.tsx'
 import styles from './ModelsSection.module.css'
 
 /** Per-adapter-family curated field sets (unknown namespaces get the hint alone). */
 type EditorLayout = 'deepseek' | 'pi-ai' | 'unknown'
+
+/** Why a save stopped. */
+interface SaveFailure {
+  /** Text shown in the card's notes. */
+  message: string
+  /** Whether the settings write refused the profile, which the models guide explains how to correct. */
+  refused?: true
+}
 
 
 
@@ -219,7 +228,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const [listBusy, setListBusy] = useState(false)
   const { onBusyChange, onClose } = props
   useEffect(() => { onBusyChange?.(busy || listBusy) }, [busy, listBusy, onBusyChange])
-  const [failure, setFailure] = useState<string | undefined>(undefined)
+  const [failure, setFailure] = useState<SaveFailure | undefined>(undefined)
   const [customizedOpen, setCustomizedOpen] = useState(false)
   /** Refused saves so far, and whether the last one found the required key missing. */
   const [refused, setRefused] = useState({ attempt: 0, keyMissing: false })
@@ -328,7 +337,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
    * descriptor, so a wholesale replace rebuilt from it could delete fields
    * outside the card. Ops name only the fields this card can see.
    */
-  const applyOnce = async (): Promise<string | undefined> => {
+  const applyOnce = async (): Promise<SaveFailure | undefined> => {
     const ns = namespace.ns
     // Removing a catalog route's conventional reference restores native auth.
     // Other aliases and custom routes keep their named environment fallback.
@@ -347,13 +356,13 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       const failure = validateModels(schema.getPath(next, ['models']))
       /* v8 ignore next 3 -- unreachable from the card: the same failure refuses the save before it reaches this */
       if (failure !== undefined) {
-        return `${t('model')} ${String(failure.index + 1)}: ${t(failure.key)}`
+        return { message: `${t('model')} ${String(failure.index + 1)}: ${t(failure.key)}` }
       }
     }
     /* v8 ignore next -- apply is only reachable from the rendered card, which required a resolved node */
     if (props.credentialOnly !== true && node !== undefined && settingsPath.length === 0) {
       const sectionError = schema.validate(node, next)
-      if (sectionError !== undefined) return sectionError
+      if (sectionError !== undefined) return { message: sectionError }
     }
     const materializesNativeProfile = layout === 'pi-ai'
       && fallback === undefined
@@ -366,20 +375,21 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
         : pathOps(settingsPath, committedOriginal, next)
     if (keyRemoval !== undefined && keyRemoval.removed !== true) {
       const removed = await operations.removeCredential(keyRemoval.ref)
-      if (removed !== undefined) return removed
+      if (removed !== undefined) return { message: removed }
       // A later settings failure cannot restore a secret that was deleted.
       setKeyDraft({ ...keyRemoval, removed: true })
     }
     if (ops.length > 0) {
       const written = await operations.writeSettings(ns, ops, expectedRevision)
-      if (written.kind !== 'written') return written.kind === 'conflict' ? t('conflict') : written.message
+      if (written.kind === 'conflict') return { message: t('conflict') }
+      if (written.kind !== 'written') return { message: written.message, refused: true }
       setCommittedOriginal(schema.getPath(written.view.user, settingsPath))
       setExpectedRevision(written.view.revision)
       setDraft(next)
     }
     if (keyValue.length > 0) {
       const stored = await operations.storeCredential(keyRef, keyValue)
-      if (stored !== undefined) return stored
+      if (stored !== undefined) return { message: stored }
     }
     setKeyDraft('')
     return undefined
@@ -677,7 +687,11 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   }
 
   return (
-    <div ref={card} className={props.credentialOnly === true ? styles['addBlock'] : styles['editor']}>
+    <div
+      ref={card}
+      className={props.credentialOnly === true ? styles['addBlock'] : styles['editor']}
+      data-footer-note={failure !== undefined || undefined}
+    >
       {props.hideTitle === true
         ? null
         : (
@@ -703,7 +717,8 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
         onCancel={onCancel}
         onSubmit={submit}
       >
-        {failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}
+        {failure === undefined ? null : <p className={styles['error']}>{failure.message}</p>}
+        {failure?.refused === true ? <ModelsGuideLink t={t} /> : null}
       </EditorFooter>
     </div>
   )

@@ -215,4 +215,40 @@ describe('HTTP bridge abort', () => {
     expect(headers).toMatchObject({ connection: 'close' })
     expect(destroyed).toEqual([true])
   })
+
+  it('forwards GET and HEAD on a streaming route without attaching a request body', async () => {
+    for (const method of ['GET', 'HEAD', 'get'] as const) {
+      const destroyed: true[] = []
+      const request = Readable.from([]) as IncomingMessage
+      Object.assign(request, {
+        url: '/api/session.export?sessionId=s1',
+        method,
+        headers: {},
+        destroy: () => { destroyed.push(true) },
+      })
+      let status: number | undefined
+      let headers: Record<string, string> | undefined
+      const responseBytes: Uint8Array[] = []
+      const response = Object.assign(new EventEmitter(), {
+        destroyed: false,
+        writableEnded: false,
+        writeHead(code: number, values?: Record<string, string>) { status = code; headers = values; return this },
+        write(chunk: Uint8Array) { responseBytes.push(chunk); return true },
+        end() { this.writableEnded = true; return this },
+      })
+
+      await bridge(request, response, {
+        requestBodyMode: () => 'streaming',
+        fetch: async (input) => {
+          expect(input.method).toBe(method.toUpperCase())
+          expect(input.body).toBeNull()
+          return new Response(method.toUpperCase() === 'HEAD' ? null : 'ok')
+        },
+      }, PEER)
+      expect(status).toBe(200)
+      expect(headers?.connection).toBeUndefined()
+      expect(destroyed).toEqual([])
+      if (method.toUpperCase() === 'GET') expect(Buffer.concat(responseBytes).toString()).toBe('ok')
+    }
+  })
 })

@@ -281,13 +281,18 @@ export class ApiSessionList {
       if (session !== undefined) {
         // The live registry computes the block for this Session: its watermark
         // shares the sequence space of the Session's baselines and frames.
-        return hintsOf('sequenced', this.ctx.sessionProjections.snapshot(session, keys))
+        const snapshot = this.ctx.sessionProjections.snapshot(session, keys)
+        // A unit stopped by a failed transition drops the column as its own fold did.
+        if ('error' in snapshot) throw snapshot.error
+        return hintsOf('sequenced', snapshot)
       }
       // A cold row reads the persisted cache by header alone; the cache serves
       // seeded and unseeded lifecycles alike because a listing never seeds a
-      // fold. The watermark is the stored record's own.
+      // fold. The watermark is the stored record's own. A record written under
+      // an earlier Session format still lends its title.
       const cache = this.ctx.get('sessionProjectionCache')
-      return hintsOf('cached', cache?.cachedSnapshot(header, keys) ?? cache?.cachedPredecessorTitle(header))
+      return hintsOf('cached', cache?.cachedSnapshot(header, keys)
+        ?? cache?.cachedSnapshot(header, ['title'], { checkSchemaVersion: false }))
     } catch (error) {
       this.ctx.logger.warn(
         `api-session.list: projection column for "${header.id}" failed; serving the row without it: ${String(error)}`,
