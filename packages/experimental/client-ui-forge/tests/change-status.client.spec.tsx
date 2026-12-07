@@ -3,7 +3,7 @@
  * The status control of a change request's changes view: its button, the panel it opens with the status blocks, and
  * what closes the panel.
  */
-import { act, cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { ChangeRequestSnapshot } from '@deepseek-ai/dsh-experimental-forge/types'
@@ -33,9 +33,38 @@ function renderControl(value: ChangeRequestSnapshot = snapshot(7)) {
 }
 
 describe('ChangeStatus', () => {
-  it('shows the checks outcome on its button and opens the status blocks, without the changed lines, with the keyboard', () => {
+  it('draws its button as a 16px mark alone, named Status for assistive technology and in a tooltip while the panel is closed', () => {
+    vi.useFakeTimers()
     const c = renderControl(snapshot(7, { checksRollup: 'failure', checks: [check('lint', { state: 'failure' })] }))
-    expect(c.button.querySelector('svg')).not.toBeNull()
+    const glyph = c.button.querySelector('svg')
+    expect([c.button.textContent, c.button.getAttribute('aria-label')]).toEqual(['', 'Status'])
+    expect([glyph?.getAttribute('width'), glyph?.getAttribute('height')]).toEqual(['16', '16'])
+    const tooltip = (): string | null => within(document.body).queryByRole('tooltip')?.textContent ?? null
+    fireEvent.pointerEnter(c.button)
+    act(() => { vi.advanceTimersByTime(499) })
+    expect(tooltip()).toBeNull()
+    act(() => { vi.advanceTimersByTime(1) })
+    expect(tooltip()).toBe('Status')
+    // The open panel carries the name, so the tooltip leaves.
+    fireEvent.click(c.button)
+    expect(tooltip()).toBeNull()
+  })
+
+  it('shows the worst of the merge state, the checks, and the review on its button', () => {
+    const mark = (value: ChangeRequestSnapshot): string | null | undefined => {
+      const outcome = renderControl(value).button.querySelector('[data-forge-check]')?.getAttribute('data-forge-check')
+      cleanup()
+      return outcome
+    }
+    expect(mark(snapshot(7, { checksRollup: 'failure', checks: [check('lint', { state: 'failure' })] }))).toBe('failure')
+    // Passed checks do not hide a conflict or a review that is still awaited.
+    expect(mark(snapshot(7, { checksRollup: 'success', checks: [check('lint')], mergeability: 'conflicting' }))).toBe('failure')
+    expect(mark(snapshot(7, { checksRollup: 'success', checks: [check('lint')], reviewDecision: 'review-required' }))).toBe('pending')
+    expect(mark(snapshot(7, { checksRollup: 'success', checks: [check('lint')], reviewDecision: 'approved' }))).toBe('success')
+  })
+
+  it('opens the status blocks, without the changed lines, with the keyboard', () => {
+    const c = renderControl(snapshot(7, { checksRollup: 'failure', checks: [check('lint', { state: 'failure' })] }))
     expect(c.button.getAttribute('aria-expanded')).toBe('false')
     expect(c.button.hasAttribute('aria-controls')).toBe(false)
     expect(c.panel()).toBeNull()
@@ -53,9 +82,9 @@ describe('ChangeStatus', () => {
     expect(c.panel()).toBeNull()
   })
 
-  it('shows how a finished change request ended, with no mark on its button', () => {
+  it('shows how a finished change request ended, with the neutral mark on its button', () => {
     const c = renderControl(snapshot(7, { state: 'merged', closedAt: '2026-10-09T00:00:00Z' }))
-    expect(c.button.querySelector('svg')).toBeNull()
+    expect(c.button.querySelector('[data-forge-check]')?.getAttribute('data-forge-check')).toBe('neutral')
     fireEvent.click(c.button)
     expect(c.panel()!.querySelector('[data-forge-review-finished]')?.textContent).toContain('Merged into')
   })

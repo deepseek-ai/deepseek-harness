@@ -2,6 +2,7 @@
 
 import type {
   ChangeRequestAutoMerge, ChangeRequestCheck, ChangeRequestIssue, ChangeRequestRef, ChangeRequestReviewer, ChangeRequestSnapshot,
+  ChangeRequestStateChange,
   ChecksRollup, CheckState, ForgeCheckId, ForgeFailure, MergeMethod, ReviewDecision, ReviewVerdict,
 } from '@deepseek-ai/dsh-experimental-forge'
 import { z } from 'zod'
@@ -246,6 +247,7 @@ export function snapshotOf(parts: StatusParts): ChangeRequestSnapshot | ForgeFai
     title: node.title,
     state,
     draft: node.draft,
+    stateChanges: stateChanges(state, node),
     author: node.author?.username ?? null,
     headBranch: node.sourceBranch,
     headSha: node.diffRefs.headSha,
@@ -279,6 +281,19 @@ export function snapshotOf(parts: StatusParts): ChangeRequestSnapshot | ForgeFai
  * The methods a merge may use: the project's fast-forward setting decides between a merge commit and a rebase, and the
  * merge request's squash setting adds or forces squashing, with GitLab's default for the merge request first.
  */
+/**
+ * The changes of state GitLab accepts from the viewer now. The right to update the merge request covers its draft
+ * flag, closing it, and reopening it.
+ */
+function stateChanges(state: ChangeRequestSnapshot['state'], node: MergeRequestNode): ChangeRequestStateChange[] {
+  if (!node.userPermissions.updateMergeRequest) return []
+  switch (state) {
+    case 'open': return [node.draft ? 'ready' : 'draft', 'close']
+    case 'closed': return ['reopen']
+    case 'merged': return []
+  }
+}
+
 function mergeMethods(fastForwardOnly: boolean, node: MergeRequestNode): MergeMethod[] {
   const base: MergeMethod = fastForwardOnly ? 'rebase' : 'merge'
   if (node.squashReadOnly) return [node.squashOnMerge ? 'squash' : base]

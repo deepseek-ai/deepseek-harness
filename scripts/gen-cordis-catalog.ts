@@ -492,6 +492,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ChangeRequestWatchOptions: 'forge.md',
   ChangeRequestRef: 'forge.md',
   ChangeRequestSnapshot: 'forge.md',
+  ChangeRequestStateChange: 'forge.md',
   ChangeRequestUpdate: 'forge.md',
   ForgeRegistrationHandle: 'forge.md',
   ForgeActionFailure: 'forge.md',
