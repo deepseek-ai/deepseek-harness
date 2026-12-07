@@ -6,6 +6,19 @@
   min-height: 0;
 }
 
+.resource {
+  display: flex;
+  flex-direction: column;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: 20px;
+}
+
+.resource .detail {
+  flex: 1 1 auto;
+}
+
 .page {
   display: grid;
   grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
