@@ -66,7 +66,7 @@ test('a visible cast reports its window, redraws during resizing, settles at the
     await until(() => messages.some(message => message.id === 'empty'), 'empty capture area rejected')
     assert.equal(messages.find(message => message.id === 'empty')?.error?.code, 'window-not-found')
     for (const [sourceId, expected] of [[identity.menu, identity.windowId], [identity.nested, identity.windowId],
-      [identity.detached, null], [identity.document, identity.document], [identity.windowId, identity.windowId]]) {
+      [identity.document, identity.document], [identity.windowId, identity.windowId]]) {
       helper.child.stdin.write(JSON.stringify({ op: 'resolveWindow', id: sourceId, windowId: sourceId }) + '\n')
       await until(() => messages.some(message => message.id === sourceId), 'presentation window resolved')
       assert.deepEqual(messages.find(message => message.id === sourceId)?.result, { windowId: expected })

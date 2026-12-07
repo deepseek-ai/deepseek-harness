@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-当前会话的 Agent 使用 CUA 访问窗口时，Desktop 自动在无标题栏浮窗中显示实时预览。每个独立工作窗口各占一个浮窗，可独立拖动、缩放和关闭。菜单和附属面板复用所属文档的预览，即使 CUA 首先访问的是菜单。已识别的弹层如果无法确定所属文档，就不会打开预览。
+当前会话的 Agent 使用 CUA 访问窗口时，Desktop 自动在无标题栏浮窗中显示实时预览。每个独立工作窗口各占一个浮窗，可独立拖动、缩放和关闭。菜单和附属面板复用所属文档的预览，即使 CUA 首先访问的是菜单。在 macOS 上，无法确定所属文档的菜单、表单或浮层不会打开预览。
 
 ## 目录
 
@@ -54,7 +54,7 @@ node packages/experimental/app-cast/native/build.mjs
 <details>
 <summary>实现细节——点击展开</summary>
 
-本插件监听 `cua/window-access`。轮次进行中，应用授权放行对显式窗口的操作后，CUA 发出该事件。该会话的每个观看连接各自启动采集，独立持有生产端连接和接收通道。分配预览和 GPU 通道前，Host 让采集 helper 解析被访问的窗口。Windows 沿同进程内临时窗口的 owner 关系定位文档；macOS 使用辅助功能窗口关系和 Quartz 窗口 ID。这次查找的总时限为 `helperTimeoutMs`，在 macOS 上每条辅助功能消息的时限为 `axTimeoutMs`。消息未得到应答时视为没有取到值，查找继续进行。开始采集时，helper 从操作系统读取窗口所属进程及其启动时间，并把应用名、标题和尺寸返回给 Host。预览使用事件中的应用名，即 CUA 授权决定显示的名称；该名称为空时才使用 helper 读取的名称。窗口关闭或所属进程变化时停止采集。关闭预览、空闲到期、Agent 销毁以及本 Host 保存的撤销也会停止采集。本插件加载期间向 [CUA](../cua/README.zh.md) 的 `cuaPreviewPreference` 声明自己，权限页面因此提供**禁止显示预览浮窗**开关。`ui-cua.blockPreview` 开启期间，Host 不为窗口访问启动采集，并关闭已有的采集。
+本插件监听 `cua/window-access`。轮次进行中，应用授权放行对显式窗口的操作后，CUA 发出该事件。该会话的每个观看连接各自启动采集，独立持有生产端连接和接收通道。分配预览和 GPU 通道前，Host 让采集 helper 解析被访问的窗口。Windows 沿同进程内临时窗口的 owner 关系定位文档；macOS 使用辅助功能窗口关系和 Quartz 窗口 ID。这次查找的总时限为 `helperTimeoutMs`，在 macOS 上每条辅助功能消息的时限为 `axTimeoutMs`。消息未得到应答时视为没有取到值，查找继续进行。开始采集时，helper 从操作系统读取窗口所属进程，并把应用名、标题和尺寸返回给 Host。预览使用事件中的应用名，即 CUA 授权决定显示的名称；该名称为空时才使用 helper 读取的名称。窗口关闭或所属进程变化时停止采集。关闭预览、空闲到期、轮次结束后满 `turnEndTimeoutMs`、Agent 销毁以及本 Host 保存的撤销也会停止采集。本插件加载期间向 [CUA](../cua/README.zh.md) 的 `cuaPreviewPreference` 声明自己，权限页面因此提供**禁止显示预览浮窗**开关。`ui-cua.blockPreview` 开启期间，Host 不为窗口访问启动采集，并关闭已有的采集。
 
 直接访问正在投屏的文档会立即更新其活动状态，即使其他窗口仍在查找。Host 按访问顺序决定淘汰哪个预览。查找超过总时限至多让对应的预览失败。helper 继续服务其他预览，Host 丢弃迟到的应答。helper 退出或错过其他时限，会让它服务的预览全部失败。此后的重试或下一次窗口访问会启动新的 helper。
 

@@ -14,7 +14,7 @@ Status: implemented
 
 CUA 只通告这些操作。轮次进行中，参数同时指定应用句柄和窗口的操作在应用授权放行之后、原生派发之前发出 `cua/window-access`。事件携带会话、窗口标识、应用身份、该授权决定显示的应用名，以及在原生操作结束时 resolve 的 Promise。保存撤销后，CUA 为每个被撤销的应用身份发出一次 `cua/app-revoked`。每个监听器单独调用；监听器失败只记录日志，不影响操作或撤销。CUA 不记录监听器或预览，也不签发任何采集资源。
 
-app-cast 负责预览策略：按应用身份和窗口去重、依据完成 Promise 维护忙碌状态、淘汰和关闭。在文档空闲到期、`agent/disposed`、所采集应用的 `cua/app-revoked`、观看连接结束、用户关闭预览以及源窗口丢失时，它停止对应的采集。它的原生 helper 只接收窗口标识。开始采集时，helper 从操作系统读取窗口所属进程及其启动时间（macOS 通过 ScreenCaptureKit 和 `proc_pidinfo`，Windows 通过 `GetWindowThreadProcessId` 和 `GetProcessTimes`），并把应用名、标题和尺寸返回给 Host。窗口关闭或所属进程变化时停止采集。
+app-cast 负责预览策略：按应用身份和窗口去重、依据完成 Promise 维护忙碌状态、淘汰和关闭。文档的最后一次操作空闲满 `idleTimeoutMs`、轮次结束后满 `turnEndTimeoutMs`、`agent/disposed`、所采集应用的 `cua/app-revoked`、观看连接结束、用户关闭预览以及源窗口丢失时，它停止对应的采集。Computer use 的 `blockPreview` 偏好开启期间，它停止全部采集，也不开始新的采集。它的原生 helper 只接收窗口标识。开始采集时，helper 从操作系统读取窗口所属进程（macOS 通过 ScreenCaptureKit，Windows 通过 `GetWindowThreadProcessId`），并把应用名、标题和尺寸返回给 Host。helper 不记录进程启动时间：窗口关闭或其标识改由其他进程持有时停止采集。
 
 ## 考虑过的替代方案
 
@@ -24,7 +24,7 @@ app-cast 负责预览策略：按应用身份和窗口去重、依据完成 Prom
 
 **监听工具结果。** 读取 `tools/result` 不需要改动 CUA。但工具参数携带的是连接内的应用句柄而不是应用身份，因此无法匹配撤销。结果在操作结束后才到达，预览会晚开，也无法显示忙碌状态。监听器还会依赖面向模型的参数 schema，包括嵌套在程序中的 `cua` 调用。
 
-**在事件中携带进程身份和窗口元数据。** CUA 需要为每次窗口操作读取进程时间、标题和边界，而其中大多数操作没有预览；并且事件可能早于采集开始，helper 在开始采集时仍须重新解析窗口。
+**在事件中携带进程身份和窗口元数据。** CUA 需要为每次窗口操作读取所属进程、标题和边界，而其中大多数操作没有预览；并且事件可能早于采集开始，helper 在开始采集时仍须重新解析窗口。
 
 ## 后果
 

@@ -71,7 +71,7 @@ export class DesktopCapture {
   }
 
   /** Present one window until its capture lifetime ends or the helper reports source loss. The helper resolves the
-   * window's owning process, that process's start time and the display metadata from the operating system.
+   * window's owning process and the display metadata from the operating system.
    * @param id Viewer-owned capture identity.
    * @param windowId Provider-issued window identifier from the CUA access.
    * @param signal Capture lifetime.

@@ -14,7 +14,6 @@
 #include <set>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <thread>
 #include <vector>
 #include <winrt/Windows.Foundation.Collections.h>
@@ -74,20 +73,15 @@ struct Failure : std::runtime_error {
 struct Target {
     HWND hwnd;
     DWORD pid;
-    uint64_t creation;
 
     bool matches() const {
         DWORD owner{};
-        if (!GetWindowThreadProcessId(hwnd, &owner) || owner != pid) return false;
-        winrt::handle process{OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid)};
-        FILETIME start{}, exit{}, kernel{}, user{};
-        if (!process || !GetProcessTimes(process.get(), &start, &exit, &kernel, &user)) return false;
-        return ((uint64_t(start.dwHighDateTime) << 32) | start.dwLowDateTime) == creation;
+        return GetWindowThreadProcessId(hwnd, &owner) && owner == pid;
     }
 };
 
-// Menus can have their own top-level HWND and remain alive while hidden. A captioned
-// window or explicit taskbar window can be an independent workspace even with an owner.
+// Menus and attached panels have their own top-level HWND. A captioned window or explicit taskbar
+// window can be an independent workspace even with an owner.
 static HWND presentationWindow(HWND accessed) {
     DWORD process{};
     if (!GetWindowThreadProcessId(accessed, &process)) return nullptr;
@@ -98,13 +92,8 @@ static HWND presentationWindow(HWND accessed) {
         auto style = GetWindowLongPtrW(window, GWL_STYLE);
         auto extended = GetWindowLongPtrW(window, GWL_EXSTYLE);
         if ((extended & WS_EX_APPWINDOW) || (style & WS_CAPTION) == WS_CAPTION) return window;
-        wchar_t name[256]{};
-        if (!GetClassNameW(window, name, 256)) return nullptr;
-        std::wstring_view type(name);
-        bool menu = type == L"#32768" || type == L"ComboLBox" || type == L"tooltips_class32"
-            || type == L"Microsoft.UI.Content.PopupWindowSiteBridge";
         auto owner = GetWindow(window, GW_OWNER);
-        if (!menu && !(owner && (style & WS_POPUP) && (extended & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)))) return window;
+        if (!(owner && (style & WS_POPUP) && (extended & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)))) return window;
         window = owner;
     }
     return nullptr;
@@ -193,7 +182,7 @@ struct Owner {
     Target target;
     string application;
 };
-// Records the window's owning process instance; Target::matches() later detects closure or a reused handle.
+// Records the process that owns the window; Target::matches() later detects closure or a handle that another process reuses.
 static Owner windowOwner(HWND hwnd) {
     DWORD pid{};
     if (!GetWindowThreadProcessId(hwnd, &pid) || !pid) throw Failure("window-not-found", "The selected window is unavailable.");
@@ -204,10 +193,7 @@ static Owner windowOwner(HWND hwnd) {
         throw Failure("window-not-found", "The selected window is unavailable.");
     }
     winrt::handle process{handle};
-    FILETIME start{}, exit{}, kernel{}, user{};
-    if (!GetProcessTimes(process.get(), &start, &exit, &kernel, &user))
-        throw Failure("native-error", "Could not read the start time of the selected window's process.");
-    return {{hwnd, pid, (uint64_t(start.dwHighDateTime) << 32) | start.dwLowDateTime}, applicationName(process.get())};
+    return {{hwnd, pid}, applicationName(process.get())};
 }
 
 static void control(dsh_frame_forwarding_client* client, Viewport const& viewport, bool applied) {
@@ -421,7 +407,7 @@ int main() {
             if (cast.empty()) throw std::runtime_error("Missing cast identity.");
             if (op == "stop") { jobs.erase(cast); reply(id); continue; }
             if (op != "start") throw std::runtime_error("Unknown helper operation.");
-            Request req{id, cast, field(command, L"tx"), {reinterpret_cast<HWND>(UINT_PTR(decimal(field(command, L"windowId")))), 0, 0},
+            Request req{id, cast, field(command, L"tx"), {reinterpret_cast<HWND>(UINT_PTR(decimal(field(command, L"windowId")))), 0},
                 command.GetNamedNumber(L"frameRate"), uint32_t(integer(command, L"resizeSettleMs", 0, UINT32_MAX)),
                 uint32_t(integer(command, L"connectTimeoutMs", 1, UINT32_MAX))};
             if (req.tx.empty() || !std::isfinite(req.fps) || req.fps <= 0) throw std::runtime_error("Invalid capture configuration.");
