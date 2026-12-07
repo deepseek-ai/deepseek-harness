@@ -1194,16 +1194,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'true once the server accepts the event; false if signed out or credentials changed during the call.',
       },
       {
-        signature: 'requestChatHistoryExport(client: AccountClientMetadata, signal: AbortSignal): Promise<ChatHistoryExportRequestOutcome | null>',
-        description: 'Ask the server to start a chat-history export for the signed-in account. Host-only: a consumer that imports the export calls it, then follows the task with getChatHistoryExport.',
-        parameters: [{ name: 'client', description: 'identity of the requesting UI for this call.' }, { name: 'signal', description: 'caller cancellation.' }],
-        returns: 'what the server answered, or null if signed out or the grant changed during the request.',
-      },
-      {
-        signature: 'getChatHistoryExport(client: AccountClientMetadata, signal: AbortSignal): Promise<ChatHistoryExport | null>',
-        description: 'Read the signed-in account\'s latest chat-history export task. Host-only.',
-        parameters: [{ name: 'client', description: 'identity of the requesting UI for this call.' }, { name: 'signal', description: 'caller cancellation.' }],
-        returns: 'the task, or null if signed out or the grant changed during the request.',
+        signature: 'openChatHistoryExport(client: AccountClientMetadata): ChatHistoryExportAccess',
+        description: 'Open the chat-history export requests of the account signed in now. Host-only: a consumer that imports the export requests it, then follows the task. Every request of one access is sent with the grant stored when the access was opened, so a sequence of requests never continues with another account.',
+        parameters: [{ name: 'client', description: 'identity of the requesting UI, sent with each request.' }],
+        returns: 'the requests; each answers null once that grant is replaced or removed.',
       },
       {
         signature: 'async getDeviceIdentity(): Promise<{ deviceId?: string; userId?: AccountUserId; osVersion: string }>',
@@ -7802,6 +7796,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ChatHistoryExport',
     declaration: 'export type ChatHistoryExport = {\n    readonly status: \'no-chat-user\';\n} | {\n    readonly status: \'none\';\n} | {\n    readonly status: \'expired\';\n} | {\n    readonly status: \'queued\' | \'running\' | \'failed\';\n} | {\n    readonly status: \'finished\';\n    readonly downloadUrl: string;\n    readonly exportedAt: number;\n};',
+  },
+  {
+    name: 'ChatHistoryExportAccess',
+    declaration: 'export interface ChatHistoryExportAccess {\n    request(signal: AbortSignal): Promise<ChatHistoryExportRequestOutcome | null>;\n    read(signal: AbortSignal): Promise<ChatHistoryExport | null>;\n}',
   },
   {
     name: 'ChatHistoryExportRequestOutcome',

@@ -99,7 +99,7 @@ function bench(options: BenchOptions = {}) {
   const importArchive = options.importArchive ?? vi.fn<ImportArchive>()
   const importAccount = options.importAccount ?? vi.fn<ImportAccount>()
   const accountSource = observable<DeepseekChatImportAccountSource>({
-    offered: false, signedIn: false, canSignIn: false, ...options.account,
+    offered: false, signedIn: false, canSignIn: false, revision: 0, ...options.account,
   })
   const loadAccount = vi.fn(options.loadAccount ?? (() => Promise.resolve(ADA)))
   const signIn = vi.fn()
@@ -120,7 +120,7 @@ function bench(options: BenchOptions = {}) {
   return {
     view: rendered, useRemoteAccess, importArchive, importAccount, loadAccount, signIn, readHostLimits,
     setAccount: (next: Partial<DeepseekChatImportAccountSource>) => {
-      act(() => { accountSource.set({ offered: true, signedIn: false, canSignIn: true, ...next }) })
+      act(() => { accountSource.set({ offered: true, signedIn: false, canSignIn: true, revision: 0, ...next }) })
     },
     picker: () => {
       if (picker === undefined) throw new Error('workspace picker not rendered')
@@ -689,6 +689,25 @@ describe('ImportSessionsRow', () => {
       fireEvent.click(tab(dialog, 'From account'))
       expect(dialog.getByText('Grace')).toBeTruthy()
       expect(dialog.getByRole('tabpanel').querySelector('[aria-busy="true"]')).toBeNull()
+      expect(loadAccount).toHaveBeenCalledTimes(2)
+    })
+
+    it('reads the profile again when the account changes without a sign-out, and shows the account stored now', async () => {
+      const loads = [Promise.resolve<DeepseekChatImportAccount | null>(ADA),
+        Promise.resolve<DeepseekChatImportAccount | null>({ name: 'Grace', contact: null, avatarUrl: null })]
+      const { view, loadAccount, setAccount } = bench({ account: SIGNED_IN, loadAccount: () => loads.shift() ?? Promise.resolve(null) })
+      const dialog = await open(view)
+      await act(async () => { await loadAccount.mock.results[0]?.value })
+      expect(dialog.getByText('Ada')).toBeTruthy()
+      // The stored account was replaced while the status stayed signed in: only the revision moves.
+      setAccount({ signedIn: true, revision: 1 })
+      expect(dialog.queryByText('Ada')).toBeNull()
+      expect(dialog.getByRole('tabpanel').querySelector('[aria-busy="true"]')).toBeTruthy()
+      await act(async () => { await loadAccount.mock.results[1]?.value })
+      expect(dialog.getByText('Grace')).toBeTruthy()
+      // A publication with the same revision keeps the profile.
+      setAccount({ signedIn: true, revision: 1 })
+      expect(dialog.getByText('Grace')).toBeTruthy()
       expect(loadAccount).toHaveBeenCalledTimes(2)
     })
 

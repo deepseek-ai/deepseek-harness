@@ -14,12 +14,13 @@ type Scripted<T> = T | null | Error | ((signal: AbortSignal) => Promise<T | null
  * An account service that answers from two scripts, one per operation. Each
  * call takes the next entry; the last entry repeats.
  * @param script - answers to export requests and to task reads.
- * @returns the stand-in and the client identity each call received, in order.
+ * @returns the stand-in, the client identity of the access each call went through, in order, and how many accesses
+ * were opened.
  */
 export function scriptedAccount(script: {
   requests: Array<Scripted<ChatHistoryExportRequestOutcome>>
   tasks?: Array<Scripted<ChatHistoryExport>>
-}): { source: AccountExportSource; calls: Array<['request' | 'task', AccountClientMetadata]> } {
+}): { source: AccountExportSource; calls: Array<['request' | 'task', AccountClientMetadata]>; opened: () => number } {
   const calls: Array<['request' | 'task', AccountClientMetadata]> = []
   const take = async <T>(entries: Array<Scripted<T>>, index: number, signal: AbortSignal): Promise<T | null> => {
     const entry = entries[Math.min(index, entries.length - 1)]
@@ -30,16 +31,23 @@ export function scriptedAccount(script: {
   }
   let requests = 0
   let tasks = 0
+  let opened = 0
   return {
     calls,
+    opened: () => opened,
     source: {
-      requestChatHistoryExport: (client, signal) => {
-        calls.push(['request', client])
-        return take(script.requests, requests++, signal)
-      },
-      getChatHistoryExport: (client, signal) => {
-        calls.push(['task', client])
-        return take(script.tasks ?? [], tasks++, signal)
+      openChatHistoryExport: (client) => {
+        opened += 1
+        return {
+          request: (signal) => {
+            calls.push(['request', client])
+            return take(script.requests, requests++, signal)
+          },
+          read: (signal) => {
+            calls.push(['task', client])
+            return take(script.tasks ?? [], tasks++, signal)
+          },
+        }
       },
     },
   }

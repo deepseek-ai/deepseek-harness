@@ -93,7 +93,7 @@ it.each([
   const f = await fixture()
   await f.signIn()
   f.answers.export = { bizCode }
-  expect(await f.account.requestChatHistoryExport(client, never)).toBe(outcome)
+  expect(await f.account.openChatHistoryExport(client).request(never)).toBe(outcome)
   expect(f.requests).toEqual([{
     method: 'GET', url: '/api/v0/chat_history/export', token: 'test-account-token', platform: 'web', version: '1.2.3', locale: 'en_US',
   }])
@@ -115,7 +115,7 @@ it.each([
   const f = await fixture()
   await f.signIn()
   f.answers.download = answer
-  expect(await f.account.getChatHistoryExport(client, never)).toEqual(expected)
+  expect(await f.account.openChatHistoryExport(client).read(never)).toEqual(expected)
   expect(f.requests).toEqual([{
     method: 'GET', url: '/api/v0/chat_history/download', token: 'test-account-token', platform: 'web', version: '1.2.3', locale: 'en_US',
   }])
@@ -135,7 +135,7 @@ it.each([
   await f.signIn()
   f.answers.download = answer
   const report = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-  await expect(f.account.getChatHistoryExport(client, never)).rejects.toThrow('account: protocol')
+  await expect(f.account.openChatHistoryExport(client).read(never)).rejects.toThrow('account: protocol')
   expect(report).toHaveBeenCalledWith('[deepseek-account] chat-history answer rejected', expect.objectContaining(diagnostic))
   expect(JSON.stringify(report.mock.calls)).not.toContain('files.example.test')
   // A malformed answer is not a rejected credential.
@@ -147,14 +147,14 @@ it('rejects an undocumented business code of the export request', async () => {
   await f.signIn()
   f.answers.export = { bizCode: 7 }
   const report = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-  await expect(f.account.requestChatHistoryExport(client, never)).rejects.toThrow('account: protocol')
+  await expect(f.account.openChatHistoryExport(client).request(never)).rejects.toThrow('account: protocol')
   expect(report).toHaveBeenCalledWith('[deepseek-account] chat-history answer rejected', { stage: 'export', bizCode: 7 })
 })
 
 it('returns null without a request while signed out', async () => {
   const f = await fixture()
-  expect(await f.account.requestChatHistoryExport(client, never)).toBeNull()
-  expect(await f.account.getChatHistoryExport(client, never)).toBeNull()
+  expect(await f.account.openChatHistoryExport(client).request(never)).toBeNull()
+  expect(await f.account.openChatHistoryExport(client).read(never)).toBeNull()
   expect(f.requests).toEqual([])
 })
 
@@ -168,7 +168,7 @@ it.each([
   const expired = vi.fn()
   f.ctx.on('deepseek-account/session-expired', expired)
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
-  expect(await f.account.getChatHistoryExport(client, never)).toBeNull()
+  expect(await f.account.openChatHistoryExport(client).read(never)).toBeNull()
   expect(await f.account.getState()).toMatchObject({ status: 'signed-out' })
   expect(expired).toHaveBeenCalledOnce()
 })
@@ -178,7 +178,7 @@ it('discards a failure that arrives after the credential changed', async () => {
   await f.signIn()
   f.answers.export = { status: 500, before: () => f.signIn('rotated-token') }
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
-  expect(await f.account.requestChatHistoryExport(client, never)).toBeNull()
+  expect(await f.account.openChatHistoryExport(client).request(never)).toBeNull()
   expect(f.requests.map(request => request.token)).toEqual(['test-account-token'])
   expect(await f.ctx.credentials.readRecord(KEY)).toMatchObject({ payload: { token: 'rotated-token' } })
 })
@@ -191,8 +191,36 @@ it('discards an answer that arrives after the credential changed', async () => {
     await f.signIn('rotated-token')
     return Response.json({ code: 0, msg: '', data: { biz_code: 0, biz_msg: '', biz_data: null } })
   })
-  expect(await f.account.requestChatHistoryExport(client, never)).toBeNull()
+  expect(await f.account.openChatHistoryExport(client).request(never)).toBeNull()
   expect(await f.ctx.credentials.readRecord(KEY)).toMatchObject({ payload: { token: 'rotated-token' } })
+})
+
+it('keeps an access on the grant it was opened with: a sign-in that replaces it ends the access without a request', async () => {
+  const f = await fixture()
+  await f.signIn('token-a')
+  f.answers.download = { bizData: { status: 'PENDING', history_download_url: null, exported_at: null, expires_at: null } }
+  const access = f.account.openChatHistoryExport(client)
+  expect(await access.request(never)).toBe('created')
+  expect(await access.read(never)).toEqual({ status: 'running' })
+  // Another account signs in while the consumer waits between two reads; its export is already finished.
+  await f.signIn('token-b')
+  f.answers.download = { bizData: finished('https://files.example.test/other-account.zip?Signature=s') }
+  expect(await access.read(never)).toBeNull()
+  expect(await access.request(never)).toBeNull()
+  expect(f.requests.map(request => request.token)).toEqual(['token-a', 'token-a'])
+  // An access opened afterwards belongs to the account signed in now.
+  expect(await f.account.openChatHistoryExport(client).read(never)).toMatchObject({ status: 'finished' })
+  expect(f.requests.at(-1)?.token).toBe('token-b')
+})
+
+it('ends an access when its sign-in is removed, also after the same token is stored again', async () => {
+  const f = await fixture()
+  await f.signIn()
+  const access = f.account.openChatHistoryExport(client)
+  await f.ctx.credentials.deleteRecord(KEY)
+  await f.signIn()
+  expect(await access.read(never)).toBeNull()
+  expect(f.requests).toEqual([])
 })
 
 it('reports a server failure and keeps the grant', async () => {
@@ -200,7 +228,7 @@ it('reports a server failure and keeps the grant', async () => {
   await f.signIn()
   f.answers.export = { status: 500 }
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
-  await expect(f.account.requestChatHistoryExport(client, never)).rejects.toThrow('account: network')
+  await expect(f.account.openChatHistoryExport(client).request(never)).rejects.toThrow('account: network')
   expect(await f.account.getState()).toMatchObject({ status: 'credential-stored' })
 })
 
@@ -212,7 +240,7 @@ it('ends the request when its caller cancels', async () => {
   const release = Promise.withResolvers<undefined>()
   f.answers.download = { before: async () => { arrived.resolve(undefined); await release.promise } }
   const report = vi.spyOn(console, 'error').mockImplementation(() => undefined)
-  const reading = f.account.getChatHistoryExport(client, caller.signal)
+  const reading = f.account.openChatHistoryExport(client).read(caller.signal)
   await arrived.promise
   caller.abort()
   await expect(reading).rejects.toThrow('account: no-response')
@@ -230,6 +258,6 @@ it('rejects a loopback HTTP link unless loopback HTTP is enabled', async () => {
     code: 0, msg: '', data: { biz_code: 0, biz_msg: '', biz_data: finished('http://127.0.0.1:9/export.zip') },
   }))
   vi.spyOn(console, 'error').mockImplementation(() => undefined)
-  await expect(f.account.getChatHistoryExport(client, never)).rejects.toThrow('account: protocol')
+  await expect(f.account.openChatHistoryExport(client).read(never)).rejects.toThrow('account: protocol')
   expect(request.mock.calls.map(([url]) => url)).toEqual(['https://harness.example.test/api/v0/chat_history/download'])
 })

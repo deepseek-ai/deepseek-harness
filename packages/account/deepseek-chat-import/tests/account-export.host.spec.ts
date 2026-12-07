@@ -57,6 +57,8 @@ describe('downloadAccountExport', () => {
     expect(states).toEqual(['requesting', 'waiting', 'waiting'])
     expect(downloads.at(-1)).toEqual([9, 9])
     expect(account.calls).toEqual([['request', CLIENT], ['task', CLIENT], ['task', CLIENT], ['task', CLIENT]])
+    // One access serves the whole wait, so every request belongs to the account signed in at the start.
+    expect(account.opened()).toBe(1)
     // The link is signed: no account token, client identity, or cookie goes to the file host.
     expect(Object.keys(host.requests[0] ?? {}).filter(name => name.startsWith('x-') || name === 'cookie' || name === 'authorization')).toEqual([])
   })
@@ -74,6 +76,16 @@ describe('downloadAccountExport', () => {
     ['at a task read', { requests: ['created' as const], tasks: [{ status: 'queued' as const }, null] }],
   ])('stops as signed out when the account service has no sign-in %s', async (_name, script) => {
     await expect(run(scriptedAccount(script).source).exported).rejects.toMatchObject({ reason: 'signed-out' })
+  })
+
+  it('ends the wait when the sign-in changes, without reading or downloading the export of the account signed in afterwards', async () => {
+    const host = await serving('zip-bytes')
+    // The access answers null once its sign-in is replaced, although the next account's export is finished.
+    const account = scriptedAccount({ requests: ['created'], tasks: [{ status: 'running' }, null, finishedTask(host.url)] })
+    await expect(run(account.source).exported).rejects.toMatchObject({ reason: 'signed-out' })
+    expect(account.calls.map(([operation]) => operation)).toEqual(['request', 'task', 'task'])
+    expect(account.opened()).toBe(1)
+    expect(host.requests).toEqual([])
   })
 
   it.each([

@@ -32,7 +32,9 @@ function registerUi(ctx: Context): void {
   ctx.effect(() => () => { lifetime.abort() }, 'deepseek-chat-import: account source lifetime')
   // The account import needs the Host's account service, which `limits` reports, and this page's account UI,
   // which supplies the sign-in state and the identity sent with account requests.
-  const accountSource = createSnapshotStore<DeepseekChatImportAccountSource>({ offered: false, signedIn: false, canSignIn: false })
+  const accountSource = createSnapshotStore<DeepseekChatImportAccountSource>({
+    offered: false, signedIn: false, canSignIn: false, revision: 0,
+  })
   let hostHasAccount = false
   // The account UI services and the account Remote namespace are optional: they exist while this Peer may watch the
   // account. Each is read only inside the scope that injects it.
@@ -49,12 +51,14 @@ function registerUi(ctx: Context): void {
       return () => { readProfile = undefined }
     }, 'deepseek-chat-import: account profile reader')
   })
+  let revision = 0
   const publish = (): void => {
     const accountUi = present.accountUi ? ctx.get('accountUi') : undefined
     accountSource.set({
       offered: hostHasAccount && accountUi !== undefined,
       signedIn: accountUi?.getSnapshot().view?.status === 'credential-stored',
       canSignIn: present.accountSignIn,
+      revision,
     })
   }
   for (const service of ['accountUi', 'accountSignIn'] as const) {
@@ -69,7 +73,11 @@ function registerUi(ctx: Context): void {
       }, `deepseek-chat-import: ${service} presence`)
     })
   }
-  ctx.on('account-ui/change', publish)
+  ctx.on('account-ui/change', (_state, reset) => {
+    // A reset can replace the stored account while the status stays signed in, so the dialog reads the profile again.
+    if (reset) revision += 1
+    publish()
+  })
   /** Reduce a Host answer or a transport failure to what the dialog shows. */
   const outcomeOf = (answer: UploadAnswer, transportFailure: 'upload-failed' | 'request-failed'): DeepseekChatImportOutcome => {
     if ('transport' in answer) return { ok: false, reason: transportFailure, message: answer.transport }

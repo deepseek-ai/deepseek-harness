@@ -45,7 +45,7 @@ Host 半包注入 `typert`、`connection`、`agents`、`sessionData`、`sessionP
 
 Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框多出第二个来源“从账号导入”，打开后默认选中它，无论是否已登录账号。两者缺一时，对话框只有上传一种来源。
 
-1. 按上文打开对话框，“从账号导入”已被选中。卡片显示已登录账号的头像、名称和掩码后的联系方式；没有登录时显示“登录”，点击后打开 DeepSeek 登录对话框。
+1. 按上文打开对话框，“从账号导入”已被选中。卡片显示已登录账号的头像、名称和掩码后的联系方式，对话框打开期间保存的账号发生变化时会重新读取；没有登录时显示“登录”，点击后打开 DeepSeek 登录对话框。
 2. 选择工作区，点击“导入”。Host 请求 DeepSeek 导出该账号的会话，等待导出完成，下载导出文件，再按上传压缩包的方式导入。对话框依次显示各阶段：请求导出、等待 DeepSeek、下载百分比，然后是“正在导入 n/K”。
 3. 在 DeepSeek 写导出期间关闭对话框，只停止本 Host 上的等待。再次点击“导入”会接着等待同一次导出，或在它完成后直接下载。
 4. 距上一次导出不久时，DeepSeek 可能拒绝重新导出。这时导入使用上一次的导出，结果中多一行说明该导出的生成时间，之后的新会话不在其中。
@@ -129,7 +129,7 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 
 ### 账号导入
 
-浏览器在用户点击该行的“导入”时调用 `limits()`，拿到应答后才显示对话框；应答的 `account` 字段说明 Host 是否挂载了账号服务，`maxSessions` 字段是对话框提示里写出的上限，渲染通用设置不会向 Host 发请求。浏览器把 `{ workspaceId, client }` 以 JSON 形式 POST 到 `api/deepseek-chat-import/account`，经页面载体或浏览器的 `fetch` 发送；`client` 是界面的身份信息，账号服务把它作为 `x-client-*` 请求头发出。该路由与上传共用同一个导入槽位，每次请求时读取当前挂载的 `deepseekAccount` 服务。`downloadAccountExport()` 先调用 `requestChatHistoryExport()`，再每隔 `exportPollIntervalMs` 读取一次 `getChatHistoryExport()`，直到任务完成，最多等待 `exportWaitTimeoutMs`。失败、不存在或已过期的任务会再请求一次。令牌、Harness API 地址和业务码由账号服务负责，本包只解释结果。完成的任务带有签名链接，Host 不带账号令牌和任何账号请求头去下载，暂存到 `stagingDirectory`，以 `maxUploadBytes` 为上限。应答流依次报告 `export` 行、每 MiB 至多一行的 `download` 行，然后是与上传相同的 `progress` 行和结果行；服务端拒绝重新导出时，结果带有 `reusedExportAt`。
+浏览器在用户点击该行的“导入”时调用 `limits()`，拿到应答后才显示对话框；应答的 `account` 字段说明 Host 是否挂载了账号服务，`maxSessions` 字段是对话框提示里写出的上限，渲染通用设置不会向 Host 发请求。浏览器把 `{ workspaceId, client }` 以 JSON 形式 POST 到 `api/deepseek-chat-import/account`，经页面载体或浏览器的 `fetch` 发送；`client` 是界面的身份信息，账号服务把它作为 `x-client-*` 请求头发出。该路由与上传共用同一个导入槽位，每次请求时读取当前挂载的 `deepseekAccount` 服务。`downloadAccountExport()` 先用 `openChatHistoryExport()` 打开一次该账号的导出请求，调用 `request()`，再每隔 `exportPollIntervalMs` 调用一次 `read()`，直到任务完成，最多等待 `exportWaitTimeoutMs`。这些请求属于导入开始时登录的账号：等待期间该登录被替换或移除时，导入以 `signed-out` 结束，既不读取也不下载另一个账号的导出。失败、不存在或已过期的任务会再请求一次。令牌、Harness API 地址和业务码由账号服务负责，本包只解释结果。完成的任务带有签名链接，Host 不带账号令牌和任何账号请求头去下载，暂存到 `stagingDirectory`，以 `maxUploadBytes` 为上限。应答流依次报告 `export` 行、每 MiB 至多一行的 `download` 行，然后是与上传相同的 `progress` 行和结果行；服务端拒绝重新导出时，结果带有 `reusedExportAt`。
 
 ### 事件映射
 
