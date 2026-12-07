@@ -2,7 +2,7 @@
  * Data management row of General settings that imports DeepSeek chats into a chosen Workspace, from the signed-in
  * DeepSeek account or from an export archive uploaded from the browser.
  */
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type DragEvent } from 'react'
 import clsx from 'clsx'
 import {
   Button, fileSizeText, FileTypeIcon, IconCheckCircleFillRegular, IconChevronDownOutlineRegular, IconFolderCloseRegular,
@@ -70,6 +70,8 @@ export interface DeepseekChatImportInjected {
    * @returns the identity, or null when it cannot be read.
    */
   readonly loadAccount: () => Promise<DeepseekChatImportAccount | null>
+  /** Show a localized import or file-selection failure in the application toast. @param text - failure description. */
+  readonly reportError: (text: string) => void
   /** Open the DeepSeek sign-in dialog. */
   readonly signIn: () => void
   /**
@@ -137,12 +139,6 @@ export function ImportSessionsRow(props: ImportSessionsRowProps) {
   )
 }
 
-/** One failure line; `file` marks a failure of the chosen archive itself. */
-interface DialogFailure {
-  readonly text: string
-  readonly file: boolean
-}
-
 /** Where an import takes its conversations from. */
 type ImportSource = 'account' | 'file'
 
@@ -152,7 +148,7 @@ type ImportOrigin =
   | { readonly source: 'account'; readonly name: string; readonly contact: string | null; readonly avatarUrl: string | null }
 
 type DialogState =
-  | { readonly phase: 'editing'; readonly error: DialogFailure | null }
+  | { readonly phase: 'editing' }
   | { readonly phase: 'running'; readonly origin: ImportOrigin; readonly progress: ImportProgress }
   | {
     readonly phase: 'done'
@@ -160,11 +156,6 @@ type DialogState =
     readonly workspace: string
     readonly reusedExportAt: number | undefined
   }
-
-/** Failure reasons that name a defect of the archive, as opposed to the Workspace, the Host, or the connection. */
-const ARCHIVE_REASONS: ReadonlySet<string> = new Set<DeepseekChatImportFailureReason>([
-  'too-large', 'unreadable-archive', 'missing-manifest', 'missing-index', 'unsupported-version', 'no-conversations',
-])
 
 /** MIME types browsers report for a ZIP archive; some report none, so the name is checked as well. */
 const ZIP_TYPES: ReadonlySet<string> = new Set(['application/zip', 'application/x-zip-compressed'])
@@ -175,7 +166,7 @@ function isZip(file: File): boolean {
 
 function ImportDialog({
   importArchive, importAccount, loadAccount, signIn, formatTime, useAccountSource, renderFactorySlot, useSessions, useWorkspaces,
-  maxSessions, onClose, t,
+  maxSessions, onClose, reportError, t,
 }: ImportSessionsRowProps & { maxSessions: number | null; onClose: () => void }) {
   const account = useAccountSource(state => state)
   const workspaces = useWorkspaces(state => state.items)
@@ -187,7 +178,7 @@ function ImportDialog({
     () => workspaces.find(workspace => currentSessionId !== undefined && workspace.sessionIds.includes(currentSessionId))?.workspaceId,
   )
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [state, setState] = useState<DialogState>({ phase: 'editing', error: null })
+  const [state, setState] = useState<DialogState>({ phase: 'editing' })
   // The account is the shorter way in, so the dialog opens on it whenever it is offered; signed out, that source
   // shows the sign-in.
   const [chosenSource, setChosenSource] = useState<ImportSource>('account')
@@ -228,17 +219,16 @@ function ImportDialog({
   }, [onClose])
   const chooseSource = useCallback((value: ImportSource): void => {
     setChosenSource(value)
-    setState({ phase: 'editing', error: null })
+    setState({ phase: 'editing' })
   }, [])
   const pickFile = useCallback((): void => { fileInput.current?.click() }, [])
-  /** Accept a ZIP archive; any other file clears the selection, since uploading it could only fail. */
+  /** Accept a ZIP archive; a rejected replacement keeps the previously selected archive. */
   const choose = (chosen: File) => {
     if (isZip(chosen)) {
       setFile(chosen)
-      setState({ phase: 'editing', error: null })
+      setState({ phase: 'editing' })
     } else {
-      setFile(null)
-      setState({ phase: 'editing', error: { text: t('error.unreadable-archive'), file: true } })
+      reportError(t('error.unreadable-archive'))
     }
   }
   /**
@@ -253,6 +243,7 @@ function ImportDialog({
   const acceptDrag = (event: DragEvent<HTMLElement>): void => {
     if (!claimFileDrag(event)) return
     event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
     setDragging(true)
   }
   const dropTarget: DropTarget = {
@@ -265,6 +256,7 @@ function ImportDialog({
       setDragging(false)
     },
     onDrop: (event) => {
+      if (!event.dataTransfer.types.includes('Files')) return
       event.preventDefault()
       event.stopPropagation()
       setDragging(false)
@@ -284,18 +276,19 @@ function ImportDialog({
       : importAccount(target.workspaceId, report, controller.signal)
     void importing.then((outcome) => {
       if (controller.signal.aborted) return
-      setState(outcome.ok
-        ? { phase: 'done', result: outcome.result, workspace: titleOf(target), reusedExportAt: outcome.reusedExportAt }
-        : {
-          phase: 'editing',
-          error: { text: failureText(outcome, t), file: origin.source === 'file' && ARCHIVE_REASONS.has(outcome.reason) },
-        })
+      if (outcome.ok) {
+        setState({ phase: 'done', result: outcome.result, workspace: titleOf(target), reusedExportAt: outcome.reusedExportAt })
+      } else {
+        setState({ phase: 'editing' })
+        reportError(failureText(outcome, t))
+      }
     }, (error: unknown) => {
       if (controller.signal.aborted) return
       const message = error instanceof Error ? error.message : String(error)
-      setState({ phase: 'editing', error: { text: t('error.unknown', { message }), file: false } })
+      setState({ phase: 'editing' })
+      reportError(t('error.unknown', { message }))
     })
-  }, [importAccount, importArchive, t, titleOf])
+  }, [importAccount, importArchive, reportError, t, titleOf])
   const accountName = profile?.name ?? t('dialog.accountFallback')
   const accountContact = profile?.contact ?? null
   const accountAvatarUrl = profile?.avatarUrl ?? null
@@ -346,8 +339,7 @@ function ImportDialog({
       </Modal>
     )
   }
-  const { error } = state
-  const dropTitle = t(dragging ? 'dialog.dropActive' : 'dialog.drop')
+  const dropTitle = t('dialog.drop')
   const tabId = (value: ImportSource) => `${ids}-source-${value}`
   const panel = account.offered ? { role: 'tabpanel', id: `${ids}-source`, 'aria-labelledby': tabId(source) } : {}
   return (
@@ -392,23 +384,34 @@ function ImportDialog({
             ? (
               <button
                 type="button"
-                className={clsx(css.source, css.stack, css.drop, dragging && css.dragging, error?.file === true && css.invalid)}
+                className={clsx(css.source, css.stack, css.drop, dragging && css.dragging)}
                 aria-describedby={`${ids}-hint`}
+                data-zip-drop
                 data-modal-autofocus
                 onClick={pickFile}
                 {...dropTarget}
               >
-                <IconUploadOutlineMedium size={16} className={css.stackIcon} />
-                <span className={css.stackTitle}>{dropTitle}</span>
-                <span className={css.stackHint} id={`${ids}-hint`}>{t('dialog.dropHint')}</span>
+                <ZipDropHint title={dropTitle} hint={t('dialog.dropHint')} hintId={`${ids}-hint`} />
               </button>
             )
             : (
-              <ChosenFile file={file} invalid={error?.file === true} dragging={dragging} dropTarget={dropTarget}>
-                <Button className={css.changeFile} variant="ghost" size="sm" onClick={pickFile}>
-                  {t('dialog.changeFile')}
-                </Button>
-              </ChosenFile>
+              <div
+                data-zip-drop
+                className={clsx(css.source, css.stack, css.replaceable, css.selectedFile, dragging && css.dragging)}
+                {...dropTarget}
+              >
+                <div className={clsx(css.fileSelection, dragging && css.concealed)}>
+                  <ChosenFileContent file={file} />
+                  <Button className={css.changeFile} variant="outline" size="sm" onClick={pickFile}>
+                    {t('dialog.changeFile')}
+                  </Button>
+                </div>
+                {dragging && (
+                  <div className={css.replacementHint}>
+                    <ZipDropHint title={dropTitle} hint={t('dialog.dropHint')} />
+                  </div>
+                )}
+              </div>
             ))}
           {source === 'file' && (
             <input
@@ -425,7 +428,6 @@ function ImportDialog({
               }}
             />
           )}
-          {error !== null && <div className={css.error} role="alert">{error.text}</div>}
         </div>
         <div className={css.field}>
           <span className={css.label} id={`${ids}-workspace`}>{t('dialog.workspace')}</span>
@@ -450,7 +452,7 @@ function ImportDialog({
             onPick: (id) => {
               setWorkspaceId(id)
               setPickerOpen(false)
-              setState({ phase: 'editing', error: null })
+              setState({ phase: 'editing' })
             },
             onClose: () => { setPickerOpen(false) },
           })}
@@ -475,22 +477,35 @@ interface DropTarget {
   readonly onDrop: (event: DragEvent<HTMLElement>) => void
 }
 
-/** The chosen archive: type glyph, name, and size, with an optional trailing action. */
-function ChosenFile({ file, invalid = false, dragging = false, dropTarget, children }: {
-  file: File
-  invalid?: boolean
-  dragging?: boolean
-  dropTarget?: DropTarget
-  children?: ReactNode
-}) {
+/** The shared invitation used by empty and replacement ZIP targets. */
+function ZipDropHint({ title, hint, hintId }: { title: string; hint: string; hintId?: string }) {
   return (
-    <div className={clsx(css.source, dragging && css.dragging, invalid && css.invalid)} {...dropTarget}>
+    <>
+      <IconUploadOutlineMedium size={16} className={css.stackIcon} />
+      <span className={css.stackTitle}>{title}</span>
+      <span className={css.stackHint} id={hintId}>{hint}</span>
+    </>
+  )
+}
+
+/** The archive identity shared by editing and import-progress cards. */
+function ChosenFileContent({ file }: { file: File }) {
+  return (
+    <>
       <FileTypeIcon path={file.name} size={28} className={css.fileIcon} />
       <div className={css.fileText}>
         <span className={css.fileName} title={file.name}>{file.name}</span>
         <span className={css.fileSize}>{fileSizeText(file.size)}</span>
       </div>
-      {children}
+    </>
+  )
+}
+
+/** The archive identity retained above import progress. */
+function ChosenFile({ file }: { file: File }) {
+  return (
+    <div className={clsx(css.source, css.stack, css.selectedFile)}>
+      <div className={css.fileSelection}><ChosenFileContent file={file} /></div>
     </div>
   )
 }
