@@ -50,7 +50,7 @@ kind: "package-reference"
 
 ### 选择日期与语言
 
-日期是最新一条进入步骤的用户消息所带 `clientTimeZone` 中的日历日期：Web Host 在那里记录经过校验的浏览器时区。没有该字段的消息使用配置的 `timeZone`；省略时在插件加载时解析一次 Node 进程时区，显式值在加载时校验。语言在插件加载时确定：配置值优先，其次是 Node 进程 locale 的语言子标签，否则为英语。Host 收不到浏览器的界面语言。
+日期是最新一条进入步骤的用户消息所带 `clientTimeZone` 中的日历日期：Web Host 在那里记录经过校验的浏览器时区。没有该字段的消息使用配置的 `timeZone`；省略时在插件加载时解析一次 Node 进程时区，显式值在加载时校验：平台不接受的时区使加载失败，错误是 `code` 为 `LATEST_REMINDER_INVALID_CONFIG` 的 `HarnessError`。语言在插件加载时确定：配置值优先，其次是 Node 进程 locale 的语言子标签，否则为英语。Host 收不到浏览器的界面语言。
 
 -----
 

@@ -50,7 +50,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 
 ### Choosing the date and language
 
-The date is the calendar date in the `clientTimeZone` that the latest entering message from a person carries: the Web Host records the validated browser zone there. A message without one uses the configured `timeZone`; omitting it resolves the Node process zone once at plugin load, and an explicit value is validated at load. The language is fixed at plugin load: the configured value, otherwise the language subtag of the Node process locale, otherwise English. The Host does not receive the interface language of the browser.
+The date is the calendar date in the `clientTimeZone` that the latest entering message from a person carries: the Web Host records the validated browser zone there. A message without one uses the configured `timeZone`; omitting it resolves the Node process zone once at plugin load, and an explicit value is validated at load: a zone the platform does not accept fails the load with a `HarnessError` whose `code` is `LATEST_REMINDER_INVALID_CONFIG`. The language is fixed at plugin load: the configured value, otherwise the language subtag of the Node process locale, otherwise English. The Host does not receive the interface language of the browser.
 
 -----
 
