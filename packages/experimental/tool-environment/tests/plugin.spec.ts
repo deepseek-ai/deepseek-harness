@@ -396,7 +396,16 @@ describe('switch style root', () => {
     expect((await ctx.systemPrompt.assemble()).contexts.find(entry => entry.name === 'tool-environment:current')?.text ?? '').toBe('')
   })
 
-  it('notifies tool changes when environments are registered or removed', async () => {
+  it.each(['switch', 'parameter'] as const)('does not notify tool changes when hosts come and go in the %s style', async (style) => {
+    const ctx = await boot({ style })
+    const notify = vi.fn()
+    ctx.on('tools/change', notify)
+    const dispose = registerInProcessEnvironment(ctx, 'gpu', 'GPU')
+    dispose()
+    expect(notify).not.toHaveBeenCalled()
+  })
+
+  it('notifies tool changes when environments are registered or removed in the prefix style', async () => {
     const ctx = await boot({ style: 'prefix' })
     probe(ctx, 'bound_probe', 'bound')
     let changes = 0

@@ -125,5 +125,5 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
   ctx.tools.setEnvironments(new EnvironmentToolRegistry(style))
   // Environment registrations can change prefix-style entries.
-  ctx.on('environments/change', () => { ctx.emit('tools/change') })
+  if (config.style === 'prefix') ctx.on('environments/change', () => { ctx.emit('tools/change') })
 }
