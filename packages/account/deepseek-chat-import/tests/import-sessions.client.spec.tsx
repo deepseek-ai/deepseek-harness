@@ -8,6 +8,7 @@ import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-worksp
 import type { GlobalStandardProps, PropsRenderFactories } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspacePickerInput } from '@deepseek-ai/dsh-client-ui-workspace/client'
+import { ImportToast, type ImportFailureNotice } from '../src/client/ImportToast.tsx'
 import { ImportSessionsRow } from '../src/client/ImportSessions.tsx'
 import type {
   DeepseekChatImportAccount, DeepseekChatImportAccountSource, DeepseekChatImportOutcome, ImportSessionsRowProps,
@@ -105,11 +106,17 @@ function bench(options: BenchOptions = {}) {
   const readHostLimits = vi.fn(options.readHostLimits ?? (() => Promise.resolve<number | null>(1000)))
   // The common vocabulary supplies the default Workspace's name, as the lookup chain does in the application.
   const t = makeTranslate(en, { 'workspace.defaultName': 'Default workspace' })
+  const failure = observable<ImportFailureNotice | null>(null)
+  let sequence = 0
+  const reportError = (text: string) => { failure.set({ text, sequence: ++sequence }) }
   const props: ImportSessionsRowProps = {
-    ...standard, importArchive, importAccount, loadAccount, signIn, readHostLimits, renderFactorySlot, t,
+    ...standard, importArchive, importAccount, loadAccount, signIn, reportError, readHostLimits, renderFactorySlot, t,
     useAccountSource: accountSource.use, formatTime: time => `time ${time}`,
   }
-  const rendered = render(<ImportSessionsRow {...props} />)
+  const rendered = render(<>
+    <ImportSessionsRow {...props} />
+    <ImportToast {...standard} useImportFailure={failure.use} dismiss={() => { failure.set(null) }} />
+  </>)
   return {
     view: rendered, useRemoteAccess, importArchive, importAccount, loadAccount, signIn, readHostLimits,
     setAccount: (next: Partial<DeepseekChatImportAccountSource>) => {
@@ -303,9 +310,9 @@ describe('ImportSessionsRow', () => {
     const dialog = await open(view)
     choose(view)
     await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
-    expect(dialog.getByRole('alert').textContent).toBe('Import failed: limits unavailable')
+    expect(view.getByRole('alert').textContent).toBe('Import failed: limits unavailable')
     await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
-    expect(dialog.getByRole('alert').textContent).toBe('Import failed: offline')
+    expect(view.getByRole('alert').textContent).toBe('Import failed: offline')
     const pending = Promise.withResolvers<DeepseekChatImportOutcome>()
     importArchive.mockReturnValueOnce(pending.promise)
     fireEvent.click(dialog.getByRole('button', { name: 'Import' }))
@@ -372,19 +379,25 @@ describe('ImportSessionsRow', () => {
     const { view } = bench()
     const dialog = await open(view)
     const zone = dropZone(dialog)
-    const files = (file: File) => ({ dataTransfer: { types: ['Files'], files: [file] } })
+    const files = (file: File) => ({ dataTransfer: { types: ['Files'], files: [file], dropEffect: 'none' } })
     // Dragged text is not a file: the zone stays inert and the browser keeps its default.
     const text = createEvent.dragOver(zone, { dataTransfer: { types: ['text/plain'], files: [] } })
     fireEvent(zone, text)
     expect(text.defaultPrevented).toBe(false)
     expect(dialog.queryByText('Release to choose this file')).toBeNull()
+    const entering = files(archive())
+    const enter = createEvent.dragEnter(zone, entering)
+    fireEvent(zone, enter)
+    expect(enter.defaultPrevented).toBe(true)
+    expect(entering.dataTransfer.dropEffect).toBe('copy')
+    expect(zone.className).toContain('dragging')
     const over = createEvent.dragOver(zone, files(archive()))
     fireEvent(zone, over)
     expect(over.defaultPrevented).toBe(true)
-    expect(dialog.getByText('Release to choose this file')).toBeTruthy()
+    expect(zone.className).toContain('dragging')
     // Crossing onto the zone's own text reports a leave that keeps the mark.
-    dragLeave(zone, dialog.getByText('Release to choose this file'))
-    expect(dialog.getByText('Release to choose this file')).toBeTruthy()
+    dragLeave(zone, dropZone(dialog))
+    expect(zone.className).toContain('dragging')
     dragLeave(zone, document.body)
     expect(dialog.queryByText('Release to choose this file')).toBeNull()
     fireEvent.dragOver(zone, files(archive()))
@@ -392,11 +405,13 @@ describe('ImportSessionsRow', () => {
     expect(dialog.getByText('first.zip')).toBeTruthy()
     expect(dialog.queryByText('Release to choose this file')).toBeNull()
     // A browser that reports no MIME type is recognized by the file name, and the reverse.
-    const card = dialog.getByText('first.zip').closest('div')?.parentElement
+    const card = dialog.getByText('first.zip').closest('[data-zip-drop]')
     if (!(card instanceof HTMLElement)) throw new Error('chosen-file card not rendered')
     // A file dragged over the chosen-file card marks it as the place a drop replaces.
     fireEvent.dragOver(card, files(archive()))
     expect(card.className).toContain('dragging')
+    expect(dialog.getByText('Drop a ZIP file here, or click to choose')).toBeTruthy()
+    expect(dialog.getByText('first.zip').closest('[class*="concealed"]')).toBeTruthy()
     dragLeave(card, document.body)
     expect(card.className).not.toContain('dragging')
     fireEvent.dragOver(card, files(archive()))
@@ -422,11 +437,11 @@ describe('ImportSessionsRow', () => {
       const enter = createEvent.dragEnter(zone, files(archive()))
       fireEvent(zone, enter)
       expect(enter.defaultPrevented).toBe(true)
-      expect(dialog.getByText('Release to choose this file')).toBeTruthy()
+      expect(zone.className).toContain('dragging')
       fireEvent.dragOver(zone, files(archive()))
       dragLeave(zone, document.body)
       fireEvent.drop(zone, files(archive('first.zip')))
-      const card = dialog.getByText('first.zip').closest('div')?.parentElement
+      const card = dialog.getByText('first.zip').closest('[data-zip-drop]')
       if (!(card instanceof HTMLElement)) throw new Error('chosen-file card not rendered')
       fireEvent.dragEnter(card, files(archive()))
       fireEvent.dragOver(card, files(archive()))
@@ -449,15 +464,15 @@ describe('ImportSessionsRow', () => {
     }
   })
 
-  it('rejects a file that is not a ZIP archive without uploading it, and clears the rejection on the next choice', async () => {
+  it('reports a rejected ZIP replacement in a toast and keeps the previous selection', async () => {
     const { view, importArchive } = bench()
     const dialog = await open(view)
     choose(view)
     choose(view, archive('notes.txt', 'text/plain'))
-    expect(dialog.getByRole('alert').textContent).toBe('The file is not a readable ZIP archive.')
+    expect(view.getByRole('alert').textContent).toBe('The file is not a readable ZIP archive.')
     // The rejected file is not kept, so nothing can be submitted.
-    expect(dropZone(dialog).className).toContain('invalid')
-    expect(dialog.getByRole('button', { name: 'Import' })).toHaveProperty('disabled', true)
+    expect(dialog.getByText('deepseek_data-2026-11-11.zip')).toBeTruthy()
+    expect(dialog.getByRole('button', { name: 'Import' })).toHaveProperty('disabled', false)
     expect(importArchive).not.toHaveBeenCalled()
     choose(view)
     expect(dialog.queryByRole('alert')).toBeNull()
@@ -478,15 +493,15 @@ describe('ImportSessionsRow', () => {
     [{ reason: 'staging-failed' }, 'Could not save the export to disk. Check the free disk space and try again.', false],
     [{ reason: 'upload-failed' }, 'Upload failed: gateway closed', false],
     [{ reason: 'unknown' }, 'Import failed: gateway closed', false],
-  ] as const)('explains a %o failure, marks the archive only for its own defects, and clears it on a new choice', async (failure, text, marksArchive) => {
+  ] as const)('reports a %o failure outside the dialog while retaining its file selection', async (failure, text, _marksArchive) => {
     const importArchive = vi.fn(() => Promise.resolve<DeepseekChatImportOutcome>({ ok: false, message: 'gateway closed', ...failure }))
     const { view, picker } = bench({ importArchive })
     const dialog = await open(view)
     const name = choose(view).name
     const card = () => dialog.getByText(name).closest('div')?.parentElement?.className ?? ''
     await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
-    expect(dialog.getByRole('alert').textContent).toBe(text)
-    expect(card().includes('invalid')).toBe(marksArchive)
+    expect(view.getByRole('alert').textContent).toBe(text)
+    expect(card().includes('invalid')).toBe(false)
     expect(dialog.getByRole('button', { name: 'Import' })).toHaveProperty('disabled', false)
     choose(view)
     expect(dialog.queryByRole('alert')).toBeNull()
@@ -703,7 +718,7 @@ describe('ImportSessionsRow', () => {
       const { view } = bench({ account: SIGNED_IN, importAccount })
       const dialog = await open(view)
       await act(async () => { fireEvent.click(dialog.getByRole('button', { name: 'Import' })) })
-      expect(dialog.getByRole('alert').textContent).toBe(text)
+      expect(view.getByRole('alert').textContent).toBe(text)
       expect(dialog.getByRole('tabpanel').innerHTML).not.toContain('invalid')
       expect(dialog.getByRole('button', { name: 'Import' })).toHaveProperty('disabled', false)
       fireEvent.click(tab(dialog, 'Upload ZIP file'))

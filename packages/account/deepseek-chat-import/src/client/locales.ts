@@ -46,7 +46,7 @@ export const zh = {
   'error.missing-manifest': '这不是 DeepSeek 导出数据：缺少 manifest.json。',
   'error.missing-index': '这不是 DeepSeek 导出数据：缺少 chat_session_index.json，或该文件无法读取。',
   'error.unsupported-version': '不支持该导出格式版本。',
-  'error.unreadable-archive': '该文件不是可读取的 ZIP 压缩包。',
+  'error.unreadable-archive': '该文件不是可读取的 ZIP 压缩包',
   'error.no-conversations': '导出数据中没有可导入的会话。',
   'error.too-large': '文件过大：最多 {limit}。',
   'error.workspace-not-found': '所选工作区已不存在，请重新选择。',

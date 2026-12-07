@@ -11,6 +11,7 @@ import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import { RemoteError, type RemoteResult, type TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { DeepseekChatImportInjected } from '../src/client/ImportSessions.tsx'
+import type { ImportToastInjected } from '../src/client/ImportToast.tsx'
 import { inject, mountImport } from '../src/client/mount.ts'
 import type { UploadAnswer } from '../src/client/upload.ts'
 import type { DeepseekChatImportLimits, DeepseekChatImportResult } from '../src/types.ts'
@@ -57,7 +58,10 @@ async function fixture(
   ctx.provide('sessions', { refresh } as never)
   ctx.provide('locale', new LocaleRuntime(ctx))
   await ctx.plugin(SlotRegistry)
-  ctx.slots.register({ name: 'root', children: { 'settings.general.group.data.item': { kind: 'list', scope: 'root' } } } as never, () => null)
+  ctx.slots.register({ name: 'root', children: {
+    'settings.general.group.data.item': { kind: 'list', scope: 'root' },
+    'shell.overlay': { kind: 'list', scope: 'root' },
+  } } as never, () => null)
   return { ctx, unmount, refresh }
 }
 
@@ -92,6 +96,28 @@ it('uploads within the limit, refreshes the Session list, and withdraws both con
   await dispose()
   expect(b.ctx.slots.entries('settings.general.group.data.item')).toEqual([])
   expect(b.unmount).toHaveBeenCalledOnce()
+})
+
+it('owns repeatable failure toasts independently of the dialog and withdraws the overlay on disposal', async () => {
+  const b = await fixture()
+  const dispose = await mountImport(b.ctx, contribution)
+  const entry = b.ctx.slots.entries('shell.overlay')[0]
+  assert(entry !== undefined && typeof entry.inject === 'function')
+  const face = entry.inject()
+  function toastFace(value: Record<string, unknown>): asserts value is Record<string, unknown> & ImportToastInjected {
+    assert(typeof value.dismiss === 'function' && typeof value.hooks === 'object' && value.hooks !== null)
+  }
+  toastFace(face)
+  const toast = face
+  expect(toast.hooks.importFailure.getSnapshot()).toBeNull()
+  injected(b.ctx).reportError('invalid ZIP')
+  expect(toast.hooks.importFailure.getSnapshot()).toEqual({ text: 'invalid ZIP', sequence: 1 })
+  injected(b.ctx).reportError('invalid ZIP')
+  expect(toast.hooks.importFailure.getSnapshot()).toEqual({ text: 'invalid ZIP', sequence: 2 })
+  toast.dismiss()
+  expect(toast.hooks.importFailure.getSnapshot()).toBeNull()
+  await dispose()
+  expect(b.ctx.slots.entries('shell.overlay')).toEqual([])
 })
 
 it('reduces limit, size, transport, and import failures and refreshes the Session list after each', async () => {
