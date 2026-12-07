@@ -23,7 +23,7 @@ export const zh = {
   'dialog.workspace': '导入到',
   'dialog.chooseWorkspace': '选择工作区',
   'dialog.oneTimeNote': '导入是一次性的，之后在 DeepSeek 官网的对话不会自动同步。',
-  'dialog.limitNote': '每次导入最近更新的对话，最多 {count} 个。再次导入可能产生重复的会话。',
+  'dialog.limitNote': '每次最多导入最近更新的 {count} 个对话，再次导入可能重复。',
   'dialog.cancel': '取消',
   'dialog.close': '关闭',
   'dialog.import': '导入',
