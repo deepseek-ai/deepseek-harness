@@ -53,11 +53,12 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   const agent = scaffold.ctx.agents.list()[0]!
   await scaffold.ctx.agentPresets.select(agent, 'ptc')
   scaffold.ctx.approval.setPolicy(agent, 'never')
-  // Application consent remains independent of the session's tool-approval policy.
-  const grant = scaffold.ctx.tools.execute({ agent, signal: new AbortController().signal,
-    calls: [{ type: 'tool-call', id: brandString<ToolCallId>('cua-app-approval'), name: 'run_code',
+  const requestApp = (callId: string) => scaffold.ctx.tools.execute({ agent, signal: new AbortController().signal,
+    calls: [{ type: 'tool-call', id: brandString<ToolCallId>(callId), name: 'run_code',
       arguments: JSON.stringify({ code: 'await tools.cua({ method: "getApp", params: { selector: "Fixture" } })',
         description: 'Request application access' }) }] })
+  // Application consent remains independent of the session's tool-approval policy.
+  let grant = requestApp('cua-app-approval-deny-once')
   const approval = page.locator('[data-approval-key]')
   await Promise.race([approval.waitFor(), grant.then((result) => {
     throw new Error(`Application selection completed before consent: ${JSON.stringify(result)}`)
@@ -65,8 +66,16 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   expect(await approval.getByText('Fixture', { exact: true }).count()).toBe(1)
   expect(await approval.getByRole('textbox').count()).toBe(0)
   expect(await approval.locator('[data-approval-scroll]').evaluate(element => getComputedStyle(element).textAlign)).toBe('left')
-  expect(await approval.getByRole('button', { name: 'Always allow', exact: true })
-    .evaluate(button => getComputedStyle(button.parentElement!).flexWrap)).toBe('wrap')
+  const rememberCheckbox = approval.getByRole('checkbox', { name: "Don't ask again for Fixture", exact: true })
+  const rejectButton = approval.getByRole('button', { name: 'Reject', exact: true })
+  const allowButton = approval.getByRole('button', { name: 'Allow', exact: true })
+  expect(await rememberCheckbox.isChecked()).toBe(false)
+  expect(await allowButton.evaluate(button => getComputedStyle(button.parentElement!).flexWrap)).toBe('wrap')
+  const [rememberBox, rejectBox, allowBox] = await Promise.all([
+    rememberCheckbox.boundingBox(), rejectButton.boundingBox(), allowButton.boundingBox(),
+  ])
+  expect(rememberBox!.x + rememberBox!.width).toBeLessThan(rejectBox!.x)
+  expect(rejectBox!.x + rejectBox!.width).toBeLessThan(allowBox!.x)
   await expect.poll(() => approval.locator('img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1)
   expect(await approval.getByText('/Applications/Fixture.app', { exact: true }).count()).toBe(0)
   await compareOrRefreshGolden(fileURLToPath(new URL('./expected/cua-permissions/application-approval.expected.md', import.meta.url)),
@@ -144,7 +153,31 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   }
   await page.emulateMedia({ colorScheme: null })
   await page.setViewportSize({ width: 1680, height: 1000 })
-  await approval.getByRole('button', { name: 'Always allow', exact: true }).click()
+  // Denying without checking "Don't ask again" denies once only; the next request prompts again.
+  await rejectButton.click()
+  expect((await grant).results).toMatchObject([{ result: { isError: true } }])
+  await approval.waitFor({ state: 'hidden' })
+  expect((await scaffold.ctx.cuaAccess.applications()).blockedApps).toEqual([])
+  // Checking "Don't ask again" and rejecting adds the app to the deny list and denies future requests automatically.
+  grant = requestApp('cua-app-approval-always-deny')
+  await approval.waitFor()
+  await rememberCheckbox.click()
+  expect(await rememberCheckbox.isChecked()).toBe(true)
+  await rejectButton.click()
+  expect((await grant).results).toMatchObject([{ result: { isError: true } }])
+  await approval.waitFor({ state: 'hidden' })
+  const deniedApps = (await scaffold.ctx.cuaAccess.applications()).blockedApps
+  expect(deniedApps).toHaveLength(1)
+  expect((await requestApp('cua-app-approval-auto-denied')).results).toMatchObject([{ result: { isError: true } }])
+  expect(await approval.count()).toBe(0)
+  await scaffold.ctx.cuaAccess.retryApproval(deniedApps[0]!.id)
+  expect((await scaffold.ctx.cuaAccess.applications()).blockedApps).toEqual([])
+  // Checking "Don't ask again" and allowing adds the app to the allow list.
+  grant = requestApp('cua-app-approval-always-allow')
+  await approval.waitFor()
+  expect(await rememberCheckbox.isChecked()).toBe(false)
+  await rememberCheckbox.click()
+  await allowButton.click()
   expect((await grant).results).toMatchObject([{ result: { isError: false } }])
   await approval.waitFor({ state: 'hidden' })
   await page.getByRole('button', { name: 'Plugins', exact: true }).click()
@@ -160,7 +193,7 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   const accessibility = panel.getByRole('group', { name: 'Accessibility', exact: true })
   await accessibility.getByRole('button', { name: 'Request permission', exact: true }).waitFor()
   expect(await panel.getByRole('region', { name: 'System permissions', exact: true }).getByRole('group').count()).toBe(2)
-  expect(await panel.getByRole('region', { name: 'Manage applications computer use can access', exact: true }).count()).toBe(1)
+  expect(await panel.getByRole('region', { name: 'Saved permission decisions', exact: true }).count()).toBe(1)
   await expect.poll(() => panel.locator('li img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1)
   expect(await panel.getByText('/fixture/app', { exact: true }).count()).toBe(0)
   expect(await accessibility.getByText('DSH Computer Use.app', { exact: true }).count()).toBe(1)
@@ -239,11 +272,10 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   await accessibility.getByRole('button', { name: 'Allowed', exact: true }).click()
   expect(await screen.getByRole('button').count()).toBe(1)
   await expect.poll(() => panel.getAttribute('aria-busy')).toBe('false')
-  await panel.getByRole('button', { name: 'Revoke', exact: true }).click()
-  await panel.getByRole('heading', { name: 'Always-allowed applications', exact: true }).waitFor({ state: 'hidden' })
-  await panel.getByRole('heading', { name: 'Applications not allowed', exact: true }).waitFor()
-  await panel.getByRole('button', { name: 'Allow asking again', exact: true }).click()
+  await panel.getByRole('button', { name: 'Ask again', exact: true }).click()
+  await panel.getByRole('heading', { name: 'Always allow', exact: true }).waitFor({ state: 'hidden' })
   await panel.getByText('Fixture', { exact: true }).waitFor({ state: 'hidden' })
+  expect(await panel.getByText('No saved permission decisions.', { exact: true }).count()).toBe(1)
   const saved = await readFile(join(scaffold.harnessHome, 'profiles/scaffold/cordis.patch.yml'), 'utf8')
   expect(saved).not.toContain('allowedApps:')
   const files = await readdir(join(scaffold.workspaceCwd, '.dsh-storages'))
@@ -389,7 +421,7 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'win32')('shows 
   expect(await guidance.textContent()).not.toContain('helperPath')
   const preview = page.locator('[data-detail-document] img')
   await preview.evaluate(async (image) => { await (image as HTMLImageElement).decode() })
-  const firstSetting = panel.getByRole('heading', { name: process.platform === 'win32' ? 'Manage applications computer use can access' : 'System permissions', exact: true })
+  const firstSetting = panel.getByRole('heading', { name: process.platform === 'win32' ? 'Saved permission decisions' : 'System permissions', exact: true })
   const previewBox = await preview.boundingBox(), guidanceBox = await guidance.boundingBox(), settingBox = await firstSetting.boundingBox()
   expect(previewBox!.y + previewBox!.height).toBeLessThanOrEqual(guidanceBox!.y)
   expect(guidanceBox!.y + guidanceBox!.height).toBeLessThanOrEqual(settingBox!.y)

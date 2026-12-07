@@ -20,7 +20,7 @@ const sessionDecision = z.object({
 })
 const application = z.object({
   attributes: ApplicationAttributes.optional(),
-  revoked: z.number().int().nonnegative(), always: identity.optional(),
+  revoked: z.number().int().nonnegative(), always: identity.optional(), alwaysDeny: identity.optional(),
   sessions: z.record(z.string(), sessionDecision),
 })
 const state = z.object({
@@ -28,8 +28,12 @@ const state = z.object({
 }).superRefine((value, context) => {
   for (const [id, app] of Object.entries(value.applications)) {
     if ((app.always !== undefined && app.always.id !== id)
+      || (app.alwaysDeny !== undefined && app.alwaysDeny.id !== id)
       || Object.values(app.sessions).some(session => session.identity.id !== id)) {
       context.addIssue({ code: 'custom', message: 'Application identity does not match its stored key' })
+    }
+    if (app.always !== undefined && app.alwaysDeny !== undefined) {
+      context.addIssue({ code: 'custom', message: 'Application cannot be both always allowed and always denied' })
     }
   }
 })

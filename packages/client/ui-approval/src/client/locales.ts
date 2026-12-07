@@ -8,7 +8,8 @@ export const zh = {
   reject: '拒绝',
   allow: '允许',
   allowOnce: '允许一次',
-  allowAlways: '始终允许',
+  dontAskAgain: '不再询问',
+  dontAskAgainFor: '不再询问 {name}',
 } satisfies Record<string, string>
 
 /** Approval dictionary key union. */
@@ -22,7 +23,8 @@ export const en = {
   reject: 'Reject',
   allow: 'Allow',
   allowOnce: 'Allow once',
-  allowAlways: 'Always allow',
+  dontAskAgain: "Don't ask again",
+  dontAskAgainFor: "Don't ask again for {name}",
 } satisfies Record<ApprovalKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -33,7 +35,8 @@ export const ja = {
   'reject': '拒否',
   'allow': '許可',
   'allowOnce': '1 回だけ許可',
-  'allowAlways': '常に許可',
+  'dontAskAgain': '次回から確認しない',
+  'dontAskAgainFor': '{name} について次回から確認しない',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -44,7 +47,8 @@ export const es = {
   reject: 'Rechazar',
   allow: 'Permitir',
   allowOnce: 'permitir una vez',
-  allowAlways: 'Permitir siempre',
+  dontAskAgain: 'No volver a preguntar',
+  dontAskAgainFor: 'No volver a preguntar para {name}',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -55,7 +59,8 @@ export const fr = {
   reject: 'Rejeter',
   allow: 'Autoriser',
   allowOnce: 'Autoriser une fois',
-  allowAlways: 'Toujours autoriser',
+  dontAskAgain: 'Ne plus demander',
+  dontAskAgainFor: 'Ne plus demander pour {name}',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -66,7 +71,8 @@ export const de = {
   reject: 'Ablehnen',
   allow: 'Erlauben',
   allowOnce: 'Einmal zulassen',
-  allowAlways: 'Immer zulassen',
+  dontAskAgain: 'Nicht mehr fragen',
+  dontAskAgainFor: 'Für {name} nicht mehr fragen',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -77,7 +83,8 @@ export const ru = {
   reject: 'Отклонить',
   allow: 'Разрешить',
   allowOnce: 'Разрешить один раз',
-  allowAlways: 'Всегда разрешать',
+  dontAskAgain: 'Больше не спрашивать',
+  dontAskAgainFor: 'Больше не спрашивать для {name}',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -88,5 +95,6 @@ export const pt = {
   reject: 'Rejeitar',
   allow: 'Permitir',
   allowOnce: 'Permitir uma vez',
-  allowAlways: 'Sempre permitir',
+  dontAskAgain: 'Não perguntar novamente',
+  dontAskAgainFor: 'Não perguntar novamente para {name}',
 } satisfies Record<keyof typeof en, string>

@@ -67,7 +67,7 @@ async function setup(choice = 'Allow for this session', options: {
 }
 
 it('requires another user decision after the permission page permits asking again', async () => {
-  const f = await setup('Deny')
+  const f = await setup('Always deny')
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
   expect((await f.ctx.cuaAccess.applications()).blockedApps).toHaveLength(1)
   await f.ctx.cuaAccess.retryApproval(identity.id)
@@ -89,7 +89,9 @@ it('persists a reusable identity and revokes it before further dispatch', async 
   await f.ctx.cuaAccess.revoke(identity.id)
   expect(f.grants()).toEqual([])
   await expect(f.access.run(f.client, handle, signal, async () => null)).rejects.toThrow('APP_ACCESS_REVOKED')
-  await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
+  await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('NATIVE_CLOSED')
+  await f.access.select(f.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal)
+  expect(f.answer).toHaveBeenCalledTimes(2)
 })
 
 it('joins an in-flight native operation when application access is revoked', async () => {
@@ -263,7 +265,8 @@ it('removes a grant whose save is already pending when another task revokes the 
   expect(client.disposed).toBe(true)
   expect(f.client.disposed).toBe(true)
   const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)
-  await expect(f.access.select(owner.agent, replacement, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
+  await f.access.select(owner.agent, replacement, handle, identity, signal)
+  expect(f.answer).toHaveBeenCalledTimes(3)
 })
 
 it('keeps revoked helper handles invalid after the application is approved again', async () => {
@@ -331,7 +334,7 @@ it('keeps other session grants after revocation while requiring fresh native han
   await f.ctx.cuaAccess.revoke(identity.id)
   await expect(f.access.run(f.client, otherHandle, signal, async () => 'old handle')).rejects.toThrow('NATIVE_CLOSED')
   const state = (await f.ctx.cuaAccess.applications())
-  expect(state.blockedApps.map(app => app.id)).toEqual([identity.id])
+  expect(state.blockedApps).toEqual([])
   const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   await f.access.select(f.agent, replacement, otherHandle, other, signal)
   await expect(f.access.run(replacement, otherHandle, signal, async () => 'new handle')).resolves.toBe('new handle')
@@ -357,7 +360,8 @@ it('offers fixed approval actions with native metadata while keeping icons out o
   const icon = 'data:image/png;base64,aWNvbg=='
   await f.access.select(f.agent, f.client, handle, identity, signal, icon)
   expect(ask.mock.calls[0]?.[0].questions[0]?.intent).toMatchObject({
-    kind: 'approval', approve: 'Allow for this session', reject: 'Deny', always: 'Always allow',
+    kind: 'approval', approve: 'Allow for this session', reject: 'Deny',
+    remember: { approve: 'Always allow', reject: 'Always deny' },
     subject: { name: identity.name, icon },
   })
   expect(f.grants()).toEqual([{ id: identity.id, name: identity.name, executablePath: identity.executablePath }])
@@ -406,7 +410,7 @@ it('loads a saved Shell icon without requiring an executable path', async () => 
 })
 
 it('keeps refused applications visible without an icon target', async () => {
-  const f = await setup('Deny')
+  const f = await setup('Always deny')
   const application = { ...identity, name: 'Windows application', executablePath: 'C:\\App.exe' }
   await expect(f.access.select(f.agent, f.client, handle, application, signal)).rejects.toThrow('APP_ACCESS_DENIED')
   const current = await f.ctx.cuaAccess.applications()
