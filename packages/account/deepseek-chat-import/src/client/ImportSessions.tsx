@@ -44,6 +44,11 @@ export interface DeepseekChatImportAccountSource {
   readonly signedIn: boolean
   /** This page can open the sign-in dialog. */
   readonly canSignIn: boolean
+  /**
+   * Counts the account changes the account UI announced as a reset: credentials, availability, or the connection
+   * lifetime. A new value means another account may be signed in although `signedIn` stayed true.
+   */
+  readonly revision: number
 }
 
 /** The signed-in account as its card names it; either field is null when the Platform profile has none. */
@@ -186,8 +191,10 @@ function ImportDialog({
   const [profile, setProfile] = useState<DeepseekChatImportAccount | null>(null)
   const [profileLoading, setProfileLoading] = useState(false)
   // The profile belongs to the sign-in, not to the shown source: one read per sign-in lasts while the dialog is
-  // open, so returning to the account source shows the card at once instead of loading it again.
+  // open, so returning to the account source shows the card at once instead of loading it again. A new revision is
+  // read as another sign-in: the stored account may have been replaced without this page seeing a sign-out.
   const accountSignedIn = account.offered && account.signedIn
+  const accountRevision = account.revision
   useEffect(() => {
     if (!accountSignedIn) return undefined
     let current = true
@@ -203,7 +210,7 @@ function ImportDialog({
       setProfile(null)
       setProfileLoading(false)
     }
-  }, [accountSignedIn, loadAccount])
+  }, [accountSignedIn, accountRevision, loadAccount])
   const fileInput = useRef<HTMLInputElement>(null)
   const workspaceButton = useRef<HTMLButtonElement>(null)
   const request = useRef<AbortController | null>(null)

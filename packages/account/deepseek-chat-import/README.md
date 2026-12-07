@@ -45,7 +45,7 @@ The Host half injects `typert`, `connection`, `agents`, `sessionData`, `sessionP
 
 The dialog offers a second source, "From account", when the Host mounts the DeepSeek account service and the page has the account UI; the dialog then opens on that source, whether or not an account is signed in. Without either, the dialog has the upload alone.
 
-1. Open the dialog as above; "From account" is selected. The card shows the picture, the name, and the masked contact of the signed-in account; when no account is signed in, it shows "Sign in", which opens the DeepSeek sign-in dialog.
+1. Open the dialog as above; "From account" is selected. The card shows the picture, the name, and the masked contact of the signed-in account, and reads them again when the stored account changes while the dialog is open; when no account is signed in, it shows "Sign in", which opens the DeepSeek sign-in dialog.
 2. Choose the Workspace and click "Import". The Host asks DeepSeek to export the account's chats, waits for the export, downloads it, and imports it as an uploaded archive is imported. The dialog shows each phase: requesting the export, waiting for DeepSeek, the download percentage, then "Importing n/K".
 3. Closing the dialog while DeepSeek writes the export stops only the wait on this Host. Clicking "Import" again follows the same export, or downloads it once it is finished.
 4. DeepSeek may refuse a new export shortly after an earlier one. The import then uses the earlier export, and the summary adds the time that export was written, because later chats are not in it.

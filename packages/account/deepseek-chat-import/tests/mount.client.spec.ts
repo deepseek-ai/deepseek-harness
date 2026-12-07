@@ -181,6 +181,8 @@ function accountUi(ctx: Context, status: 'signed-out' | 'credential-stored' | un
       current = next
       ctx.emit('account-ui/change', { view: undefined, failed: false }, false)
     },
+    /** Announce what the account UI reports when credentials, availability, or the connection lifetime changed. */
+    reset: () => { ctx.emit('account-ui/change', { view: undefined, failed: false }, true) },
   }
 }
 
@@ -191,16 +193,16 @@ const settled = () => new Promise<void>((resolve) => { setTimeout(resolve, 0) })
 it('offers the account import once the Host has the account service and the page has the account UI', async () => {
   const b = await fixture()
   await mountImport(b.ctx, contribution)
-  expect(source(b.ctx)).toEqual({ offered: false, signedIn: false, canSignIn: false })
+  expect(source(b.ctx)).toEqual({ offered: false, signedIn: false, canSignIn: false, revision: 0 })
   // The answer also carries the Host's session limit for the dialog.
   expect(await injected(b.ctx).readHostLimits()).toBe(500)
   // The Host can export, but this page has no account UI to supply the sign-in.
-  expect(source(b.ctx)).toEqual({ offered: false, signedIn: false, canSignIn: false })
+  expect(source(b.ctx)).toEqual({ offered: false, signedIn: false, canSignIn: false, revision: 0 })
   const ui = accountUi(b.ctx, undefined)
   await settled()
-  expect(source(b.ctx)).toEqual({ offered: true, signedIn: false, canSignIn: false })
+  expect(source(b.ctx)).toEqual({ offered: true, signedIn: false, canSignIn: false, revision: 0 })
   ui.change('credential-stored')
-  expect(source(b.ctx)).toEqual({ offered: true, signedIn: true, canSignIn: false })
+  expect(source(b.ctx)).toEqual({ offered: true, signedIn: true, canSignIn: false, revision: 0 })
   const open = vi.fn()
   const withdrawSignIn = b.ctx.provide('accountSignIn', { open })
   await settled()
@@ -217,7 +219,23 @@ it('offers the account import once the Host has the account service and the page
   expect(source(b.ctx).signedIn).toBe(false)
   ui.withdraw()
   await settled()
-  expect(source(b.ctx)).toEqual({ offered: false, signedIn: false, canSignIn: false })
+  expect(source(b.ctx)).toEqual({ offered: false, signedIn: false, canSignIn: false, revision: 0 })
+})
+
+it('counts the resets the account UI announces, and no other account change', async () => {
+  const b = await fixture()
+  await mountImport(b.ctx, contribution)
+  await injected(b.ctx).readHostLimits()
+  const ui = accountUi(b.ctx, 'credential-stored')
+  await settled()
+  expect(source(b.ctx)).toEqual({ offered: true, signedIn: true, canSignIn: false, revision: 0 })
+  // The stored account is replaced: the status stays signed in, and only the revision tells the dialog.
+  ui.reset()
+  expect(source(b.ctx)).toEqual({ offered: true, signedIn: true, canSignIn: false, revision: 1 })
+  ui.change('credential-stored')
+  expect(source(b.ctx).revision).toBe(1)
+  ui.reset()
+  expect(source(b.ctx).revision).toBe(2)
 })
 
 it('does not offer the account import when the Host has no account service or the limits cannot be read', async () => {
@@ -225,7 +243,7 @@ it('does not offer the account import when the Host has no account service or th
   await mountImport(absent.ctx, contribution)
   accountUi(absent.ctx, 'credential-stored')
   await injected(absent.ctx).readHostLimits()
-  expect(source(absent.ctx)).toEqual({ offered: false, signedIn: true, canSignIn: false })
+  expect(source(absent.ctx)).toEqual({ offered: false, signedIn: true, canSignIn: false, revision: 0 })
   const refused = await fixture({ ok: false, error: new RemoteError('deepseekChatImport/owner-only', 'only the owner may import', {}) })
   await mountImport(refused.ctx, contribution)
   accountUi(refused.ctx, 'credential-stored')
