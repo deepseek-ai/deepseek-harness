@@ -110,7 +110,8 @@ describe('experimental Inspector through a real Loader composition', () => {
       expect((await context!.inspector.cordis.getTree()).host?.source.kind).toBe('host')
     })
     const bootstrap = await api.fetch(new Request(`http://localhost${INSPECTOR_BOOTSTRAP_PATH}`), connection.browserPeer)
-    expect(await bootstrap.json()).toHaveProperty('endpoint', expect.stringContaining('/ingest'))
+    const client: unknown = await bootstrap.json()
+    expect(client).toHaveProperty('endpoint', expect.stringContaining('/ingest'))
 
     const origin = context.webServer.getOrigin()
     for (const [requestOrigin, status] of [[origin, 401], ['http://untrusted.invalid', 403]] as const) {
@@ -122,6 +123,32 @@ describe('experimental Inspector through a real Loader composition', () => {
       expect(upgraded.statusCode).toBe(status)
       expect(upgraded.headers['cache-control']).toBe('no-store')
     }
+
+    // A change to volatile fields alone reaches the running plugin: same fiber, same Worker, fetch capture switched on.
+    const running = inspectorEntry!.fiber!
+    const unobserved = globalThis.fetch
+    await inspectorEntry!.update({ config: { port: 0, captureFetch: true, profileStalls: false } })
+    await vi.waitFor(() => { expect(globalThis.fetch).not.toBe(unobserved) })
+    expect(inspectorEntry!.fiber).toBe(running)
+    const unchanged = await api.fetch(new Request(`http://localhost${INSPECTOR_BOOTSTRAP_PATH}`), connection.browserPeer)
+    expect(await unchanged.json()).toEqual(client)
+
+    // A candidate whose heartbeat interval is not smaller than its threshold is rejected where the configuration editor
+    // resolves it before storing, and an update that carries it anyway leaves the running values in place.
+    const live = running.effectiveConfig as Inspector.Config
+    const unordered = { port: 0, captureFetch: true, profileStalls: false, stallThresholdMs: 100, stallHeartbeatIntervalMs: 100 }
+    expect(() => running.resolveConfig(unordered)).toThrow(expect.objectContaining({
+      name: 'InspectorError', code: 'INSPECTOR_INVALID_CONFIG',
+    }) as Error)
+    await inspectorEntry!.update({ config: unordered })
+    expect(inspectorEntry!.fiber).toBe(running)
+    expect([live.stallThresholdMs.get(), live.stallHeartbeatIntervalMs.get()]).toEqual([200, 50])
+    await inspectorEntry!.update({
+      config: { port: 0, captureFetch: false, profileStalls: false, stallThresholdMs: 100, stallHeartbeatIntervalMs: 20 },
+    })
+    await vi.waitFor(() => { expect(globalThis.fetch).toBe(unobserved) })
+    expect(inspectorEntry!.fiber).toBe(running)
+    expect([live.stallThresholdMs.get(), live.stallHeartbeatIntervalMs.get()]).toEqual([100, 20])
 
     await inspectorEntry!.fiber!.dispose()
     expect(context.get('inspector')).toBeUndefined()
