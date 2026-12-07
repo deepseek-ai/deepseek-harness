@@ -341,8 +341,8 @@ it('rebuilds a claimed command chip from the stored draft after reload without s
 it('restores repeated file, folder and Session capsules across edits, Workspace switches and reload without submitting', async () => {
   const { scaffold, page, console, first, firstId, second } = await launchDraftFixture()
   for (const workspace of [first, second]) {
-    await mkdir(join(workspace.defaultEnv.folders[0].path, '目录'))
-    await writeFile(join(workspace.defaultEnv.folders[0].path, FILE_NAME), FILE_BODY)
+    await mkdir(join(workspace.envProfile.resources[0].path, '目录'))
+    await writeFile(join(workspace.envProfile.resources[0].path, FILE_NAME), FILE_BODY)
   }
   await initialize(page, '', second.id)
   await expect.poll(() => second.sessionIds.length, SETTLE).toBe(1)
@@ -571,8 +571,8 @@ it('rematches the current draft after a delayed real skills catalog without repl
 it('carries all reference capsules through the real Workspace picker and leaves the source draft empty', async () => {
   const { scaffold, page, console, first, firstId, second } = await launchDraftFixture()
   for (const workspace of [first, second]) {
-    await mkdir(join(workspace.defaultEnv.folders[0].path, '目录'))
-    await writeFile(join(workspace.defaultEnv.folders[0].path, FILE_NAME), FILE_BODY)
+    await mkdir(join(workspace.envProfile.resources[0].path, '目录'))
+    await writeFile(join(workspace.envProfile.resources[0].path, FILE_NAME), FILE_BODY)
   }
   const draft = structuredDraft(firstId, '切换工作区携带')
   await restoreStoredDrafts(page, [{ sessionId: firstId, draft }])

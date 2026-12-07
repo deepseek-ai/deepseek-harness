@@ -97,7 +97,7 @@ describe('Session creation failures', () => {
     const failed = await baseContext()
     const workspace = {
       id: 'workspace-1' as WorkspaceId,
-      defaultEnv: { folders: [{ path: '/workspace' }] },
+      envProfile: { resources: [{ path: '/workspace' }] },
       attachSession: () => Promise.reject(new Error('read-only workspace')),
     }
     failed.provide('workspaceRegistry', {
@@ -121,7 +121,7 @@ describe('Session creation failures', () => {
     const attachSession = vi.fn<Workspace['attachSession']>(() => Promise.resolve())
     const workspace = {
       id: 'workspace-1' as WorkspaceId,
-      defaultEnv: { folders: [{ path: '/environment/main' }, { path: '/environment/beside' }] },
+      envProfile: { resources: [{ path: '/environment/main' }, { path: '/environment/beside' }] },
       attachSession,
     }
     ctx.provide('workspaceRegistry', { get: () => workspace } as never)

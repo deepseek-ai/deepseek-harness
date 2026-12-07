@@ -11,9 +11,8 @@
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
-import { EnvProfileUnknownError } from './env-profiles.ts'
 import type { StoredWorkspaceRecord, WorkspaceRecord } from './spec.ts'
-import type { EnvProfile, EnvProfileId, Workspace, WorkspaceId } from './types.ts'
+import type { EnvProfile, Workspace, WorkspaceId } from './types.ts'
 
 /** An insertSessionBefore request named a session or anchor not on the account (storage failures stay plain errors). */
 export class WorkspaceMoveInvalidError extends Error {
@@ -76,19 +75,11 @@ export interface WorkspaceEntityHost {
   sessionHeader(id: SessionId): SessionHeader
 
   /**
-   * Read one stored environment.
-   * @param id - Environment id.
-   * @returns the current snapshot, or `undefined` when no record has the id.
+   * Read the environment a workspace owns.
+   * @param id - Workspace id.
+   * @returns the current snapshot, or `undefined` when no environment is stored under the id.
    */
-  envProfile(id: EnvProfileId): EnvProfile | undefined
-
-  /**
-   * Run one write in the registry's operation queue, so its checks and its
-   * write cannot interleave with an environment write.
-   * @param operation - The checks and the write.
-   * @returns the operation's result.
-   */
-  enqueue<T>(operation: () => Promise<T>): Promise<T>
+  envProfile(id: WorkspaceId): EnvProfile | undefined
 }
 
 /**
@@ -113,7 +104,7 @@ export class WorkspaceEntity implements Workspace {
   private record: WorkspaceRecord
 
   /**
-   * @param host - Registry-owned table, header index, environments, and operation queue.
+   * @param host - Registry-owned table, header index, and environments.
    * @param id - The record's stable id.
    * @param record - The validated record snapshot loaded or just written.
    */
@@ -125,16 +116,12 @@ export class WorkspaceEntity implements Workspace {
     this.record = record
   }
 
-  get defaultEnvId(): EnvProfileId {
-    return this.record.defaultEnvId
-  }
-
-  get defaultEnv(): EnvProfile {
-    const profile = this.host.envProfile(this.record.defaultEnvId)
-    /* v8 ignore next 3 -- the registry validates the reference at startup and refuses to delete a named environment. */
+  get envProfile(): EnvProfile {
+    const profile = this.host.envProfile(this.id)
+    /* v8 ignore next 3 -- the registry validates the pair at startup and writes both records of a workspace. */
     if (profile === undefined) {
-      throw /* plain-error: a defect; the registry keeps every named environment stored */ new Error(
-        `workspace '${this.id}' names the missing environment '${this.record.defaultEnvId}'`,
+      throw /* plain-error: a defect; the registry stores an environment for every workspace */ new Error(
+        `workspace '${this.id}' has no environment`,
       )
     }
     return profile
@@ -172,13 +159,6 @@ export class WorkspaceEntity implements Workspace {
 
   async setTitle(title: string): Promise<void> {
     await this.mutate(record => ({ ...record, title }))
-  }
-
-  async setDefaultEnv(envProfileId: EnvProfileId): Promise<void> {
-    await this.host.enqueue(async () => {
-      if (this.host.envProfile(envProfileId) === undefined) throw new EnvProfileUnknownError(envProfileId)
-      await this.mutate(record => record.defaultEnvId === envProfileId ? record : { ...record, defaultEnvId: envProfileId })
-    })
   }
 
   async attachSession(sessionId: SessionId): Promise<void> {

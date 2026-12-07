@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Apply the saved environment a Session follows. A Session's log records, in the `envProfile` of `workspace-root/change`, the environment it follows and the other directories copied from it. This plugin copies the environment's current folders into that record when a turn starts, lets `workspace-write` modify files under the recorded directories that can be used, and lists the same directories in the model context. The `dsh-base` bundle mounts it.
+Apply the saved environment a Session follows. A Session's log records, in the `envProfile` of `workspace-root/change`, the environment it follows and the other directories copied from it. This plugin copies the environment's current directories into that record when a turn starts, lets `workspace-write` modify files under the recorded directories that can be used, and lists the same directories in the model context. The `dsh-base` bundle mounts it.
 
 ## Table of Contents
 
@@ -59,8 +59,8 @@ An Agent that existed before the plugin was mounted is read at its next model re
 
 At the first step of each turn, before the directories are read, the plugin compares the Session's record with the registry:
 
-- A Session that follows an environment takes the environment's folders other than its own main folder, in the environment's order, when that set differs from the recorded one. A new order alone, and a new main folder of the environment, change nothing. A deleted environment leaves the record as it is.
-- A Session whose log names no environment adopts the default environment of the workspace that accounts it, when the Session started in that environment's main folder. A Session that started elsewhere, or that no workspace accounts, follows none.
+- A Session that follows an environment takes the environment's directories other than its own main folder, in the environment's order, when that set differs from the recorded one. A new order alone, and a new main directory of the environment, change nothing. A deleted environment leaves the record as it is.
+- A Session whose log names no environment adopts the environment of the workspace that accounts it, when the Session started in that environment's main directory. A Session that started elsewhere, or that no workspace accounts, follows none.
 
 The copy is one `workspace-root/change` written through `ctx.workingDirectory.setEnvProfile`. A turn that is already running keeps its directories, a Session that receives no further message never changes, and the Session's own main folder and current directory never move.
 
@@ -91,7 +91,7 @@ No runtime invariant companion is published: the sandbox policy owns the grants,
 
 - [Working directory](../working-directory/README.md) — the `envProfile` record, its single writer, and the context sentence.
 - [Sandbox policy](../../sandbox/sandbox-policy/README.md) — registration rules and the model-visible policy text.
-- [Workspace registry](../../workspace/workspace/README.md) — saved environments and default environments.
+- [Workspace registry](../../workspace/workspace/README.md) — workspaces and the environment each owns.
 - [Model decision](../../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.md) — why a Session records its directories and why grants are registered again on every creation.
 
 -----

@@ -1985,22 +1985,12 @@
     },
     {
       "doc": "docs/subsystems/workspace.md",
-      "symbol": "EnvProfileFolder",
+      "symbol": "EnvResource",
       "source": "packages/workspace/workspace/src/types.ts"
     },
     {
       "doc": "docs/subsystems/workspace.md",
       "symbol": "EnvProfile",
-      "source": "packages/workspace/workspace/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/workspace.md",
-      "symbol": "EnvProfileCreateInput",
-      "source": "packages/workspace/workspace/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/workspace.md",
-      "symbol": "EnvProfileChange",
       "source": "packages/workspace/workspace/src/types.ts"
     },
     {

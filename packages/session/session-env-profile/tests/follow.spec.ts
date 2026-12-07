@@ -12,24 +12,21 @@ const WIKI = '/docs/wiki'
 
 function profile(id: string, [main, ...rest]: [string, ...string[]]): EnvProfile {
   return {
-    id: brandString<EnvProfileId>(id), name: id, folders: [{ path: main }, ...rest.map(path => ({ path }))],
+    id: brandString<EnvProfileId>(id), resources: [{ path: main }, ...rest.map(path => ({ path }))],
     createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z',
   }
 }
 
-/** A registry holding the given environments; `owned` maps a Session id to the default environment of its workspace. */
+/** A registry holding the given environments; `owned` maps a Session id to the environment of its workspace. */
 function registry(profiles: readonly EnvProfile[], owned: Readonly<Record<string, EnvProfile>> = {}): EnvProfileSource {
   return {
     envProfiles: {
       get: id => profiles.find(entry => entry.id === id),
-      list: () => [...profiles],
-      create: () => Promise.reject(new Error('the decision writes nothing')),
-      update: () => Promise.reject(new Error('the decision writes nothing')),
-      delete: () => Promise.reject(new Error('the decision writes nothing')),
+      setResources: () => Promise.reject(new Error('the decision writes nothing')),
     },
     resolveBySession: (sessionId) => {
-      const defaultEnv = owned[sessionId]
-      return defaultEnv === undefined ? undefined : { defaultEnv } as Workspace
+      const envProfile = owned[sessionId]
+      return envProfile === undefined ? undefined : { envProfile } as Workspace
     },
   }
 }

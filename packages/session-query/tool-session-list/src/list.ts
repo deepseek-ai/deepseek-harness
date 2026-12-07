@@ -70,7 +70,7 @@ export function listWorkspaces(ctx: Context, input: PageInput, signal: AbortSign
   return ctx.workspaceRegistry.list().slice(offset, offset + limit).map(workspace => ({
     workspace_id: workspace.id,
     title: workspace.title,
-    path: workspace.defaultEnv.folders[0].path,
+    path: workspace.envProfile.resources[0].path,
     created_at: workspace.createdAt,
     updated_at: workspace.updatedAt,
   }))

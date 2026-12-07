@@ -1165,8 +1165,6 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   DomainFacility: 'storage.md',
   Workspace: 'workspace.md',
   EnvProfile: 'workspace.md',
-  EnvProfileChange: 'workspace.md',
-  EnvProfileCreateInput: 'workspace.md',
   EnvProfileId: 'workspace.md',
   EnvProfileStore: 'workspace.md',
   WorkingDirectoryEnvironment: 'working-directory.md',

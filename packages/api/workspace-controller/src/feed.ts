@@ -5,7 +5,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { Deque } from '@deepseek-ai/dsh-deque'
 import type { DomainChanged } from '@deepseek-ai/dsh-storage-domain'
-import type { EnvProfile, Workspace, WorkspaceRecord } from '@deepseek-ai/dsh-workspace'
+import type { EnvProfile, EnvProfileId, Workspace, WorkspaceRecord } from '@deepseek-ai/dsh-workspace'
 import {
   workspaceDomainState,
   workspaceRecord,
@@ -27,7 +27,7 @@ type WorkspaceFeedFrame = Exclude<WorkspaceFollowFrame, { readonly type: 'replac
 export function workspaceView(workspace: Workspace): WorkspaceView {
   return {
     workspaceId: workspace.id,
-    path: workspace.defaultEnv.folders[0].path,
+    path: workspace.envProfile.resources[0].path,
     title: workspace.title,
     sessionIds: [...workspace.sessionIds],
     createdAt: workspace.createdAt,
@@ -35,11 +35,11 @@ export function workspaceView(workspace: Workspace): WorkspaceView {
   }
 }
 
-/** Project a committed record that the registry entity does not hold yet, with its default environment. */
-function changedWorkspaceView(workspaceId: string, record: WorkspaceRecord, defaultEnv: EnvProfile): WorkspaceView {
+/** Project a committed record that the registry entity does not hold yet, with its environment. */
+function changedWorkspaceView(workspaceId: string, record: WorkspaceRecord, envProfile: EnvProfile): WorkspaceView {
   return {
     workspaceId: brandString<WorkspaceId>(workspaceId),
-    path: defaultEnv.folders[0].path,
+    path: envProfile.resources[0].path,
     title: record.title,
     sessionIds: [...record.sessionIds],
     createdAt: record.createdAt,
@@ -130,11 +130,11 @@ export class WorkspaceFeed {
       return
     }
     if (change.table === 'env_profiles') {
-      // A changed environment can move the main folder of every Workspace that starts its Sessions in it.
+      // A changed environment can move the main directory of the Workspace that owns it. The registry stores a
+      // new Workspace's environment before the Workspace itself, and that write finds no listed Workspace.
       if (change.operation !== 'put') return
-      for (const workspace of this.ctx.workspaceRegistry.list()) {
-        if (workspace.defaultEnvId === change.key) this.publish({ type: 'upsert', workspace: workspaceView(workspace) })
-      }
+      const workspace = this.ctx.workspaceRegistry.list().find(candidate => candidate.id === change.key)
+      if (workspace !== undefined) this.publish({ type: 'upsert', workspace: workspaceView(workspace) })
       return
     }
     if (change.table !== 'workspaces') return
@@ -145,13 +145,13 @@ export class WorkspaceFeed {
     }
     if (!this.knownIds.has(change.key)) return
     const record = workspaceRecord.parse(change.value)
-    const defaultEnv = this.ctx.workspaceRegistry.envProfiles.get(record.defaultEnvId)
-    if (defaultEnv === undefined) {
-      throw /* plain-error: a defect; the registry keeps every named environment stored */ new Error(
-        `committed Workspace "${change.key}" names missing environment "${record.defaultEnvId}"`,
+    const envProfile = this.ctx.workspaceRegistry.envProfiles.get(brandString<EnvProfileId>(change.key))
+    if (envProfile === undefined) {
+      throw /* plain-error: a defect; the registry stores an environment for every workspace */ new Error(
+        `committed Workspace "${change.key}" has no environment`,
       )
     }
-    this.publish({ type: 'upsert', workspace: changedWorkspaceView(change.key, record, defaultEnv) })
+    this.publish({ type: 'upsert', workspace: changedWorkspaceView(change.key, record, envProfile) })
   }
 
   private publish(frame: Exclude<WorkspaceFeedFrame, { readonly type: 'baseline' }>): void {

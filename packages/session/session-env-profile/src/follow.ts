@@ -18,14 +18,14 @@ function sameDirectories(left: readonly string[], right: readonly string[]): boo
   return known.size === new Set(right).size && right.every(directory => known.has(directory))
 }
 
-/** The folders of an environment besides a Session's main folder, in the environment's order. */
-function otherFolders(profile: EnvProfile, main: string | undefined): string[] {
-  return profile.folders.map(folder => folder.path).filter(path => path !== main)
+/** The directories of an environment besides a Session's main folder, in the environment's order. */
+function otherDirectories(profile: EnvProfile, main: string | undefined): string[] {
+  return profile.resources.map(resource => resource.path).filter(path => path !== main)
 }
 
 /**
  * Decide the record of a Session that already follows an environment. A deleted environment leaves the
- * record as it is, and so does a folder list that differs from the recorded one in order only.
+ * record as it is, and so does a resource list that differs from the recorded one in order only.
  * @param registry - the saved environments.
  * @param recorded - what the Session's log records.
  * @param main - physical main folder of the Session, or undefined when its header records no directory.
@@ -34,22 +34,22 @@ function otherFolders(profile: EnvProfile, main: string | undefined): string[] {
 function refreshed(registry: EnvProfileSource, recorded: WorkingDirectoryEnvProfile, main: string | undefined): WorkingDirectoryEnvProfile {
   const profile = registry.envProfiles.get(brandString<EnvProfileId>(recorded.id))
   if (profile === undefined) return recorded
-  const additionalRoots = otherFolders(profile, main)
+  const additionalRoots = otherDirectories(profile, main)
   return sameDirectories(recorded.additionalRoots, additionalRoots) ? recorded : { id: recorded.id, additionalRoots }
 }
 
 /**
- * Decide the first record of a Session whose log names no environment: the default environment of the
- * workspace that accounts the Session, when the Session started in that environment's main folder.
+ * Decide the first record of a Session whose log names no environment: the environment of the workspace
+ * that accounts the Session, when the Session started in that environment's main directory.
  * @param registry - the workspaces and saved environments.
  * @param session - the Session.
  * @param main - physical main folder of the Session, or undefined when its header records no directory.
  * @returns the record to write, or undefined when the Session follows no environment.
  */
 function adopted(registry: EnvProfileSource, session: Session, main: string | undefined): WorkingDirectoryEnvProfile | undefined {
-  const profile = registry.resolveBySession(session.id)?.defaultEnv
-  if (profile === undefined || profile.folders[0].path !== main) return undefined
-  return { id: profile.id, additionalRoots: otherFolders(profile, main) }
+  const profile = registry.resolveBySession(session.id)?.envProfile
+  if (profile === undefined || profile.resources[0].path !== main) return undefined
+  return { id: profile.id, additionalRoots: otherDirectories(profile, main) }
 }
 
 /**

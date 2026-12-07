@@ -1389,7 +1389,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
    * in it that their relative paths resolve against. Directory readers ignore it.
    *
    * TODO(environment-to-host-rename): this field names a host, and `id` is a host handle. The one-time
-   * session format migration planned with remote environments renames it to `host`; see the
+   * session format migration planned with resources on other hosts renames it to `host`; see the
    * [Agent Note](../../../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.md).
    */
   environment?: {

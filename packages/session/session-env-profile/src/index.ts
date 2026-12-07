@@ -1,6 +1,6 @@
 /**
  * Applies the saved environment a Session follows. At the start of each turn it copies the environment's
- * current folders into the Session's log through `ctx.workingDirectory.setEnvProfile`, when a workspace
+ * current directories into the Session's log through `ctx.workingDirectory.setEnvProfile`, when a workspace
  * registry is mounted. Before each model request it grants `workspace-write` under the recorded other
  * directories that can be used and lists them in the model context. Grants and listings are never stored;
  * the [README](../README.md) states when each directory is read.
@@ -150,7 +150,7 @@ export function apply(ctx: Context): void {
   }
 
   /**
-   * Copy the folders of the followed environment into the Session's log when they changed; never rejects.
+   * Copy the directories of the followed environment into the Session's log when they changed; never rejects.
    * A Session that follows no environment and belongs to no workspace is left without a filesystem read.
    */
   const follow = async (agent: Agent, signal: AbortSignal): Promise<void> => {

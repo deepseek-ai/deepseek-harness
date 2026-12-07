@@ -235,7 +235,7 @@ describe('WebhookRuntime', () => {
     } as never)
     ctx.provide('workspaceRegistry', {
       create: async () => ({
-        defaultEnv: { folders: [{ path: '/workspace' }] },
+        envProfile: { resources: [{ path: '/workspace' }] },
         attachSession,
         detachSession: async () => {},
       }),

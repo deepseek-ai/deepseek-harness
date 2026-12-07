@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-使用此包可以维护一个有序、持久的项目列表、归在每个项目下的会话，以及项目让会话起始所用的已保存环境。项目指向一个默认环境（一台主机加这台主机上一组有序的文件夹），自己不记目录；无论会话在哪个目录工作，它都留在自己的项目里。宿主可以构建项目侧边栏、在不删除历史的情况下隐藏会话，并在不删除文件夹、文件或会话的情况下移除项目。它自身不增加模型可见内容（可选的[列表工具](../../session-query/tool-session-list/README.zh.md)会向模型提供 Workspace 元数据），但需要会话持久化与存储后端。
+使用此包可以维护一个有序、持久的项目列表、归在每个项目下的会话，以及每个项目让会话起始所用的已保存环境。每个项目拥有一个环境，即本机上一组有序的目录；新会话从第一个目录开始，无论会话在哪个目录工作，它都留在自己的项目里。宿主可以构建项目侧边栏、在不删除历史的情况下隐藏会话，并在不删除文件夹、文件或会话的情况下移除项目。它自身不增加模型可见内容（可选的[列表工具](../../session-query/tool-session-list/README.zh.md)会向模型提供 Workspace 元数据），但需要会话持久化与存储后端。
 
 ## 目录
 
@@ -52,29 +52,29 @@ kind: "package-reference"
 
 ### 创建与排序项目
 
-从任何已存在的绝对目录路径创建项目：`C:\` 等文件系统根目录和普通目录都有效。相对路径、`C:work` 等 Windows 盘符相对路径、不存在的路径和文件都会被拒绝，且不会创建项目。该目录成为项目默认环境的主文件夹：注册表复用最早的、只含该目录这一个文件夹的环境，或者保存一个与项目同名的单文件夹环境。已有项目从该目录开始时，再次创建会原样返回列表顺序中的第一个这样的项目。你可以随时重命名项目，并把它移动到列表中的任意位置：
+从任何已存在的绝对目录路径创建项目：`C:\` 等文件系统根目录和普通目录都有效。相对路径、`C:work` 等 Windows 盘符相对路径、不存在的路径和文件都会被拒绝，且不会创建项目。注册表把项目和它自己的环境一起存储，该目录是这个环境唯一的资源；环境的第一个资源是主目录，项目的新会话从这里开始。该目录已经是某个项目环境的主目录时，再次创建会原样返回列表顺序中的第一个这样的项目。你可以随时重命名项目，并把它移动到列表中的任意位置：
 
 ```text
 // Host consumer code, after the composition above is loaded:
 const project = await ctx.workspaceRegistry.create('/path/to/dir', 'My Project')
 await project.setTitle('Renamed')
 ctx.workspaceRegistry.list() // shows the project, newest first
-project.defaultEnv.folders[0].path // the directory its new sessions start in
+project.envProfile.resources[0].path // the directory its new sessions start in
 ```
 
 ### 已保存环境
 
-`ctx.workspaceRegistry.envProfiles` 读写已保存环境。环境有一个名字和至少一个文件夹；第一个文件夹是主文件夹，使用该环境的新会话从这里开始。文件夹以物理路径（`fs.realpath`）存储，因为沙箱拒绝经由符号链接到达的可写根；文件夹之间可以互相包含。任意多个项目可以指向同一个环境。
+每个项目恰好拥有一个已保存环境，以项目自己的 id 存储：注册表随项目一起创建它，也随项目一起删除它，所以两个项目不会共用一个环境，项目也不能改为指向另一个环境。`project.envProfile` 是它的当前快照；`ctx.workspaceRegistry.envProfiles` 按 id 读取环境，并替换它的资源。环境至少有一个资源。资源是某台主机上的一个目录；资源都在本机，记录里不存主机。第一个资源是主目录，项目的新会话从这里开始。资源以物理路径（`fs.realpath`）存储，因为沙箱拒绝经由符号链接到达的可写根；资源之间可以互相包含。
 
 ```text
-const stack = await ctx.workspaceRegistry.envProfiles.create({ name: 'Shop stack', folders: ['/code/shop-web', '/code/shop-api'] })
-await ctx.workspaceRegistry.envProfiles.update(stack.id, { folders: ['/code/shop-web', '/code/shop-api', '/docs/wiki'] })
-await project.setDefaultEnv(stack.id)
+const { id } = project.envProfile
+await ctx.workspaceRegistry.envProfiles.setResources(id, ['/code/shop-web', '/code/shop-api', '/docs/wiki'])
+project.envProfile.resources[0].path // the main directory; later sessions start here
 ```
 
-`update` 接收完整的新文件夹列表，主文件夹在前。记录里已有的文件夹原样保留，不做文件系统检查，所以仍然列着已删除目录的列表依旧有效；新加入的条目必须是现存目录，同一个目录出现两次会被拒绝。修改环境不写任何会话：跟随它的会话在下一轮开始时通过[会话环境插件](../../session/session-env-profile/README.zh.md)抄入新的文件夹。更换主文件夹或更换项目的默认环境，只影响之后的会话从哪里开始。
+`setResources` 接收完整的新目录列表，路径用完全限定的写法，主目录在前。记录里已有的目录原样保留，不做文件系统检查，所以仍然列着已删除目录的列表依旧有效；新加入的条目必须是现存目录。列表为空、同一个目录出现两次，或者新条目不是现存目录时，以 `EnvProfileResourcesInvalidError` 拒绝；id 没有对应记录时，以 `EnvProfileUnknownError` 拒绝；被拒绝的调用不写入任何内容。替换资源不写任何会话：跟随该环境的会话在下一轮开始时通过[会话环境插件](../../session/session-env-profile/README.zh.md)抄入新的目录。更换主目录只影响之后的会话从哪里开始。
 
-项目仍把某个环境作为默认环境时，`delete` 以 `EnvProfileInUseError` 拒绝并列出这些项目。删除环境不动任何目录和会话：跟随过它的会话保留日志里记录的文件夹。移除项目时，它的默认环境仍然保留。
+移除项目会删除它的环境，不动任何目录和会话：跟随过该环境的会话保留日志里记录的目录，并停止抄入改动。
 
 <a id="first-use-workspace"></a>
 ### 首次使用工作区
@@ -87,7 +87,7 @@ await project.setDefaultEnv(stack.id)
 
 ### 将会话归入项目
 
-会话属于记着它 id 的那个项目：`attachSession` 把它前插到账目里，它就出现在该项目下，新到旧排列。会话的目录不决定任何事，所以目录缺失或者会话在别的文件夹工作时，它仍保留原项目与顺序。一个会话只能属于一个项目：挂接已被另一个项目记账的会话会以 `WorkspaceSessionOwnedError` 被拒绝，不对应任何已存储或实时会话的 id 同样被拒绝。已记账但会话已不存在的 id 不会出现在列表里，并在项目下一次写入时从账目中移除。`resolveBySession(sessionId)` 返回记着某个会话的项目，`resolveByPath(path)` 返回列表顺序中第一个默认环境以该目录为主文件夹的项目。
+会话属于记着它 id 的那个项目：`attachSession` 把它前插到账目里，它就出现在该项目下，新到旧排列。会话的目录不决定任何事，所以目录缺失或者会话在别的目录工作时，它仍保留原项目与顺序。一个会话只能属于一个项目：挂接已被另一个项目记账的会话会以 `WorkspaceSessionOwnedError` 被拒绝，不对应任何已存储或实时会话的 id 同样被拒绝。已记账但会话已不存在的 id 不会出现在列表里，并在项目下一次写入时从账目中移除。`resolveBySession(sessionId)` 返回记着某个会话的项目，`resolveByPath(path)` 返回列表顺序中第一个环境以该目录为主目录的项目。
 
 ### 隐藏、恢复会话与移除项目
 
@@ -107,16 +107,16 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 
 ### 设计理念
 
-- **项目指向环境，从不指向目录。** 项目记录持有 `defaultEnvId`；目录在环境记录里，`fs.realpath` 是每个已存文件夹和每次按路径查找所用的唯一规范。注册表在启动时校验这个引用，并拒绝删除仍被指向的环境，所以 `defaultEnv` 总能解析。
+- **项目拥有一个环境，不记目录。** 项目记录里没有目录，也没有环境引用：`env_profiles` 表以项目自己的 id 存储项目的环境，`fs.realpath` 是每个已存资源和每次按路径查找所用的唯一规范。注册表先存项目的环境、再存项目记录，删除时先删项目记录、再删环境，并在启动时遇到没有环境的项目就报错，所以 `envProfile` 总能解析。
 - **成员资格就是已记录的账目。** `sessionIds` 列出注册表已索引其会话头的记账 id；没有会话头的 id 在读取时过滤，并在下一次变更时剪除。`getSessionHeaders()` 按相同顺序返回 `sessionIds` 的已索引 header，不做持久化 I/O。历史引导按会话头 `cwd` 的物理目录给已存储会话分组，跳过无法解析为目录的 `cwd`。
 - **仅读取头部。** 引导与 attach 只读取 `SessionHeader` 字段；事件正文绝不加载。
-- **两次写入的变更带显式标记。** 创建与删除在记录/顺序对可能分叉之前先持久化 `pendingMutation` 标记，因此启动只补全被中断的操作，未标记的分叉作为损坏明确报错。
-- **串行化写入。** 注册表操作、环境的每次写入和 `setDefaultEnv` 跑在同一条操作链上，所以一次检查和它的写入不会与别的操作交错；其他实体变更通过领域写链上的 `table.update` 执行，写入 `updatedAt`，并在其所在的链位置决定成员资格，包括是否已被另一个项目记账。
+- **多次写入的变更带显式标记。** 创建与删除在环境记录、项目记录与注册表顺序可能分叉之前先持久化 `pendingMutation` 标记，因此启动只处理被标记的那次操作，做法是删除被标记 id 的两条记录；顺序与项目记录之间未标记的不一致作为损坏明确报错。
+- **串行化写入。** 注册表操作和 `envProfiles.setResources` 跑在同一条操作链上，所以一次检查和它的写入不会与别的操作交错；实体变更通过领域写链上的 `table.update` 执行，写入 `updatedAt`，并在其所在的链位置决定成员资格，包括是否已被另一个项目记账。
 
 <a id="api-behavior"></a>
 ### API 行为
 
-该 API 由两个对象负责：`WorkspaceRegistry` 创建、排序与删除项目，管理会话记账，并置顶、取消置顶、归档或恢复会话；`Workspace` 实体暴露显示标题、默认环境与会话投影；`envProfiles` 负责已保存环境。置顶要求会话已知且未归档；归档在同一次持久化写入中清除置顶，恢复会话不会恢复置顶。各方法的精确约定见 [src/index.ts](src/index.ts) 与 [src/entity.ts](src/entity.ts)。
+该 API 由两个对象负责：`WorkspaceRegistry` 创建、排序与删除项目及其环境，管理会话记账，并置顶、取消置顶、归档或恢复会话；`Workspace` 实体暴露显示标题、项目的环境与会话投影；`envProfiles` 读取环境并替换它的资源。置顶要求会话已知且未归档；归档在同一次持久化写入中清除置顶，恢复会话不会恢复置顶。各方法的精确约定见 [src/index.ts](src/index.ts) 与 [src/entity.ts](src/entity.ts)。
 
 归档准入是本包声明并派发的两个宿主事件之上的能力接缝：`workspace/session-activity`（waterfall）向已组合的提供方询问某会话还有什么在跑，`workspace/session-stop`（parallel）请它们停止这些工作。`archiveSession(sessionId)` 只询问一次活动 waterfall，对非空答案以 `WorkspaceActiveSessionError` 拒绝，其 `activity` 按族列出各项——键由各提供方自己合并进本包留空的 `SessionActivityKindMap`；`archiveSession(sessionId, { stopActivity: true })` 跳过活动检查，先写入归档，再派发停止事件，因此持久化的归档集合已经拦住停止所引发的每一次唤醒；提供方抛错只记日志，归档保留。调用在每个提供方的停止请求都已发出后返回，被停止的工作自行收敛。两种询问都在存在性检查之后进行，对已归档 id 从不发生。随附的提供方是 Agent 注册表（运行中的回合）、任务注册表接缝（所属任务）、Subagent runtime（运行中的子孙）与 Schedule 插件（活跃提醒）；没有提供方的组合可自由归档。`archiveAllSessions(workspaceId)` 以一次同时取消置顶的写入归档工作区名下所有未归档会话；它对每个候选询问活动 waterfall，只要有任一活跃就以列出全部活跃会话的 `WorkspaceActiveSessionsError` 拒绝且不写入，从不停止工作，并保留工作区及所有账目位置。
 
@@ -128,22 +128,22 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件入口：`WorkspaceRegistry` 服务、头部索引、版本 2 记录改写、引导、操作串行化 |
 | [`src/entity.ts`](src/entity.ts) | 包私有 `Workspace` 实现及其唯一的 `mutate` 写入路径 |
-| [`src/env-profiles.ts`](src/env-profiles.ts) | `envProfiles` 背后的包私有环境存储及其文件夹校验 |
+| [`src/env-profiles.ts`](src/env-profiles.ts) | `envProfiles` 背后的包私有环境存储及其资源校验 |
 | [`src/spec.ts`](src/spec.ts) | 领域声明：记录 schema、注册表状态、`defineDomain` 规范 |
-| [`src/types.ts`](src/types.ts) | 公开的 `Workspace`、`EnvProfile`、`EnvProfileStore` 接口与 id 品牌 |
+| [`src/types.ts`](src/types.ts) | 公开的 `Workspace`、`EnvProfile`、`EnvResource`、`EnvProfileStore` 接口与 id 品牌 |
 | [`src/paths.ts`](src/paths.ts) | `realpath` 规范 |
 
 ### 持久形态
 
-注册表打开 `workspace` 领域（版本 3，也能打开版本 2 的数据）：一张以 `WorkspaceId` 为键的 `workspaces` 表，记录包含 `title`、`defaultEnvId`、`sessionIds` 和时间戳；一张以 `EnvProfileId` 为键的 `env_profiles` 表，记录包含 `name`、`folders` 和时间戳；加上一个持有 `workspaceIds`（权威显示顺序）、`archivedSessionIds`、`pinnedSessionIds`、可选的首次使用身份 `defaultWorkspaceId` 与可选 `pendingMutation` 标记的全局状态。归档与置顶集合存储会话 id 字符串，默认值为空，不包含逐项对象或时间戳；置顶数组把最近置顶的 id 放在前面。归档在同一次全局状态写入中清除置顶，但不改变 Workspace 成员关系。取消归档不做会话存在性探测，因为从集合中移除 id 不可能引入未知 id，而归档会在加入前校验会话。
+注册表打开 `workspace` 领域（版本 3，也能打开版本 2 的数据）：一张以 `WorkspaceId` 为键的 `workspaces` 表，记录包含 `title`、`sessionIds` 和时间戳；一张以 `EnvProfileId` 为键的 `env_profiles` 表，以工作区的 id 存储每个工作区的环境，记录包含 `resources`（非空的 `{ path }` 列表）和时间戳；加上一个持有 `workspaceIds`（权威显示顺序）、`archivedSessionIds`、`pinnedSessionIds`、可选的首次使用身份 `defaultWorkspaceId` 与可选 `pendingMutation` 标记的全局状态。归档与置顶集合存储会话 id 字符串，默认值为空，不包含逐项对象或时间戳；置顶数组把最近置顶的 id 放在前面。归档在同一次全局状态写入中清除置顶，但不改变 Workspace 成员关系。取消归档不做会话存在性探测，因为从集合中移除 id 不可能引入未知 id，而归档会在加入前校验会话。
 
 ### 生命周期
 
-启动时，注册表打开领域、若存在标记则补全被标记的变更、改写每条版本 2 记录、校验已存状态——默认环境缺失、重复会话记账与顺序漂移都会明确报错——并在尚未初始化时先凭持久化头部引导历史、最后写入已初始化标记，因此被中断的引导可以安全恢复。全新空注册表一旦初始化即成为正式状态，绝不会再次引导。
+启动时，注册表打开领域、若存在标记则补全被标记的变更、改写每条版本 2 记录、校验已存状态——工作区没有环境、重复会话记账与顺序漂移都会明确报错——并在尚未初始化时先凭持久化头部引导历史、最后写入已初始化标记，因此被中断的引导可以安全恢复。全新空注册表一旦初始化即成为正式状态，绝不会再次引导。
 
 ### 失败与恢复
 
-版本 2 的记录（那时工作区拥有一个目录）会变成一个以工作区 id 存储的单文件夹环境，加一条指向它的工作区记录；这两次写入重复执行时内容相同，所以停在两者之间的改写会在下次启动时完成，第一次写入把介质标记为版本 3，更早的版本会拒绝它（[升级指南](../../../docs/upgrade-guide/v0.2.3-alpha.4/workspace-default-environment/guide.zh.md)）。创建项目时先写新环境，再写标记；这次创建之后的写入失败时，环境保留下来，下次为该目录创建项目时复用。创建或删除的第二次写入失败时，缓存与先前顺序会回滚；当操作与回滚都失败时，持久标记仍指明被中断的操作，下一次启动会补全或回滚它。已提交的删除即使标记清理失败仍报告成功，下一次启动会幂等地清除该标记。
+版本 2 的记录（那时工作区拥有一个目录）会变成一个以工作区 id 存储、只有一个资源的环境，加一条不含目录的工作区记录；这两次写入重复执行时内容相同，所以停在两者之间的改写会在下次启动时完成，第一次写入把介质标记为版本 3，更早的版本会拒绝它（[升级指南](../../../docs/upgrade-guide/v0.2.3-alpha.4/workspace-environment/guide.zh.md)）。创建项目时先写待定标记，再依次写环境记录、工作区记录和注册表顺序；某次写入失败时，两条记录和缓存都会回滚。删除时先删工作区记录，再删它的环境；删除工作区记录失败时，缓存与先前顺序会恢复。当操作与回滚都失败时，持久标记仍指明被中断的操作，下一次启动会删除被标记 id 的两条记录。已提交的删除即使环境删除或标记清理失败仍报告成功，下一次启动会删除该环境并幂等地清除标记。历史引导先删除所有没有工作区的环境记录；停在新工作区两次写入之间的引导会留下这样一条记录。
 
 </details>
 
@@ -157,7 +157,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 - [Workspace 子系统](../../../docs/subsystems/workspace.zh.md)——项目及其会话的功能约定，以及 workspace 服务的生成 API。
 - [Workspace 包映射](../README.zh.md)——本组唯一的包及其仓库位置。
 - [领域 KV 存储 Agent Note](../../../.agents/notes/proposed/architecture/2026-07-24-domain-kv-storage-and-workspace.zh.md)——为什么项目记录使用领域数据形式。
-- [会话环境决策](../../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.zh.md)——为什么项目按 id 分组并指向已保存环境。
+- [会话环境决策](../../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.zh.md)——为什么项目按 id 分组并各自拥有一个已保存环境。
 - [Workspace UI 产品流 Agent Note](../../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md)——首次启动如何从会话历史构建项目，以及 GUI 如何排序。
 - [历史删除 Workspace 注册记录决策](../../../.agents/notes/archived/feature/2026-07-27-workspace-registration-deletion.md)——为什么移除项目绝不会删除其文件夹或会话。
 
@@ -188,10 +188,10 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 这些限制说明项目列表何时不合适，或何时需要特别的运维注意。它们是当前包约束，不是任务积压。
 
 - **移除绝不删除数据**——移除项目会保留其文件夹、文件与会话历史；这些会话变成 Ungrouped，而会话删除与文件夹移除是彼此独立且尚未提供的功能。
-- **环境只在本机，没有 Remote API**——环境是一台主机加这台主机上的文件夹，但记录里不存主机，环境都在本机；随产品发布的客户端都不能创建或编辑环境：Web 应用创建的每个项目都有一个单文件夹的默认环境。
+- **环境只在本机，没有 Remote API**——资源是某台主机上的一个目录，但记录里不存主机，资源都在本机；没有 Remote API 可以修改环境的资源，随产品发布的客户端也都不修改它们：Web 应用创建的每个项目都有一个只含一个资源的环境。
 - **在项目之间移动会话是两次写入**——先在一个项目上 `detachSession`，再在另一个项目上 `attachSession`；两者之间失败会让会话变成未分组。
-- **移除的项目留下它的环境**——添加后又移除的项目，其默认环境仍然保留；再次添加同一个目录时会复用它。
-- **不监视文件夹**——注册表从不检查已存的文件夹是否还存在；[会话环境插件](../../session/session-env-profile/README.zh.md)在给会话授权目录时会去掉不存在的文件夹。
+- **一个环境只属于一个项目**——两个项目不能共用一个环境，所以在同一组目录里工作的第二个项目要在自己的环境里再列一遍；移除项目会删除它的环境，资源列表也随之删除。
+- **不监视资源**——注册表从不检查已存的目录是否还存在；[会话环境插件](../../session/session-env-profile/README.zh.md)在给会话授权目录时会去掉不存在的目录。
 - **归档与取消归档执行不同的会话校验**——恢复只是从归档集合中移除 id，因此会话已不存在的条目仍能取消归档，也不会留下未知引用；对未归档 id 执行恢复不写盘即完成，而 `archiveSession` 会拒绝既非实时也未持久化的会话。
 - **活动检查与归档写入不是一个原子步骤**——在提供方作答与持久化写入之间开始的回合会在隐藏状态下运行，`agent/pre-step` 先于该写入的每个模型步连同其工具调用照常执行；API Session Controller 的门禁把写入之后提出的第一步以 `blocked` 收口，因此暴露面以该写入的时延为界，实际上是一个模型步。
 - **重新添加目录从空开始**——移除后再次添加同一目录会创建空会话列表的新项目；旧会话不会自动回来。

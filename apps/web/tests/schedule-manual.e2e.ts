@@ -284,7 +284,7 @@ it('creates from a paused empty state, selects the task, and saves an inline edi
     await expect.poll(() => workspace.textContent()).toContain('默认工作区')
     await page.keyboard.press('Escape')
     // The workspace menu states each directory, so the default workspace names its folder.
-    const defaultPath = scaffold.ctx.workspaceRegistry.list()[0]?.defaultEnv.folders[0].path
+    const defaultPath = scaffold.ctx.workspaceRegistry.list()[0]?.envProfile.resources[0].path
     if (defaultPath === undefined) throw new Error('first use did not register the default workspace')
     await workspace.click()
     await page.getByRole('menuitem').getByTitle(defaultPath, { exact: true }).waitFor()

@@ -52,21 +52,20 @@ function header(id: string, createdAt: number, options: Partial<Pick<SessionHead
   return { id: SessionId(id), version: SESSION_FORMAT_VERSION, createdAt, isSeeded: false, ...options }
 }
 
-/** One stored Workspace with the folders of the environment its record names. */
+/** One stored Workspace with the directories of its environment. */
 interface StoredWorkspace {
   readonly id: string
-  /** Folders of the default environment, the main folder first. */
-  readonly folders: readonly [string, ...string[]]
+  /** Directories of the environment, the main directory first. */
+  readonly directories: readonly [string, ...string[]]
   readonly record: WorkspaceRecord
 }
 
-function workspace(id: string, folders: readonly [string, ...string[]], sessionIds: string[] = [], title = 'Workspace'): StoredWorkspace {
+function workspace(id: string, directories: readonly [string, ...string[]], sessionIds: string[] = [], title = 'Workspace'): StoredWorkspace {
   return {
     id,
-    folders,
+    directories,
     record: {
       title,
-      defaultEnvId: `${id}-env` as EnvProfileId,
       sessionIds: sessionIds.map(SessionId),
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-02T00:00:00.000Z',
@@ -117,10 +116,9 @@ async function mount(options: {
   await ctx.plugin(StorageJson, { root: await directory() })
   await ctx.plugin(StorageDomain, { backend: 'json' })
   const workspaceDomain = await ctx.storageDomain.open(workspaceDomainSpec)
-  for (const { id, folders: [main, ...rest], record } of workspaces) {
-    await workspaceDomain.table('env_profiles').put(record.defaultEnvId, {
-      name: record.title,
-      folders: [{ path: main }, ...rest.map(path => ({ path }))],
+  for (const { id, directories: [main, ...rest], record } of workspaces) {
+    await workspaceDomain.table('env_profiles').put(id as EnvProfileId, {
+      resources: [{ path: main }, ...rest.map(path => ({ path }))],
       createdAt: record.createdAt,
       updatedAt: record.createdAt,
     })
@@ -184,15 +182,15 @@ function prompt(session: Session) {
 }
 
 describe('read-only Session list tools', () => {
-  it('lists empty Workspaces in registry order with the main folder of their environment and applies offset after that order', async () => {
+  it('lists empty Workspaces in registry order with the main directory of their environment and applies offset after that order', async () => {
     const path = await directory()
     const secondPath = join(path, 'second')
     await mkdir(secondPath)
     const first = workspace('z-workspace', [path], [], 'First')
-    // Only the first folder of an environment is reported.
+    // Only the first resource of an environment is reported.
     const second = workspace('a-workspace', [secondPath, path], [], 'Second')
     const mounted = await mount({ workspaces: [first, second] })
-    const rows = [first, second].map(({ id, folders: [main], record }) => ({
+    const rows = [first, second].map(({ id, directories: [main], record }) => ({
       workspace_id: id,
       title: record.title, path: main, created_at: record.createdAt, updated_at: record.updatedAt,
     }))

@@ -65,7 +65,7 @@ function harness(options: HarnessOptions = {}): SessionHarness {
   }
   const workspace = {
     // The registry resolves the requested path to the physical main folder of the default environment.
-    defaultEnv: { folders: [{ path: '/physical/workspace' }, { path: '/physical/beside' }] },
+    envProfile: { resources: [{ path: '/physical/workspace' }, { path: '/physical/beside' }] },
     async attachSession() {
       calls.push('attach')
       if (options.abortAt === 'attach') controller.abort(new Error('abort after attach'))

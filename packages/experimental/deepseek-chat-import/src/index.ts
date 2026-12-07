@@ -55,7 +55,7 @@ function importTarget(workspace: Workspace | undefined): DeepseekChatImportWorks
   if (workspace === undefined) return undefined
   return {
     id: workspace.id,
-    path: workspace.defaultEnv.folders[0].path,
+    path: workspace.envProfile.resources[0].path,
     attachSession: sessionId => workspace.attachSession(sessionId),
   }
 }

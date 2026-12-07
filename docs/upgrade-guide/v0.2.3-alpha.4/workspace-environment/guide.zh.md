@@ -1,0 +1,33 @@
+---
+kind: upgrade-guide
+description: "`workspace` 存储域升到版本 3：工作区不再记一个目录，改为拥有一个列出其目录的环境，因此 `Workspace.path` 和 `Workspace.status()` 被移除，成员归属不再取决于会话的目录，更早的版本会拒绝改写后的文件。"
+---
+
+# 工作区拥有一个环境，不再记目录
+
+[English](guide.md) | 中文
+
+## 变更
+
+`workspace` 存储域（默认 JSON 后端下是 `<DSH_HOME>/storages/workspace.json`）现在是版本 3。工作区记录包含 `title` 和 `sessionIds`；原来的 `path` 移进新增的 `env_profiles` 表，表中存在工作区 id 下的那条记录就是该工作区的环境：一组有序的资源，每个资源是本机上的一个目录，第一个是主目录。注册表第一次启动时，为每条版本 2 记录生成一个只含一个资源的环境，工作区的 id、标题、会话和顺序都不变，并把文件标记为版本 3。更早的版本读到这个文件会以 `version-mismatch` 拒绝，其 Web 应用无法启动工作区注册表。
+
+在 `@deepseek-ai/dsh-workspace` 中，`Workspace.path` 和 `Workspace.status()` 不再存在。`Workspace.envProfile` 是工作区拥有的环境，它的新会话从这里起始；注册表随工作区创建它、随工作区删除它，`ctx.workspaceRegistry.envProfiles.setResources(id, paths)` 替换它的资源。`registry.create(path)` 和 `registry.resolveByPath(path)` 返回注册表顺序中第一个「环境的主目录是该目录」的工作区；多个工作区的主目录可以相同。`attachSession` 不再把会话头的 `cwd` 与目录比对：任何已存在的会话都可以加入，已被另一个工作区记账的会话会以 `WorkspaceSessionOwnedError` 被拒绝。
+
+线上值 `WorkspaceView.path` 和 `list_workspace` 工具的 `path` 名字不变，现在表示工作区环境的主目录。只使用 Web 应用的人看不到变化。读取 `Workspace` 的插件和脚本，以及需要退回更早版本的人会受影响。
+
+## 迁移
+
+1. 如果之后可能退回更早的版本，在第一次启动新版本之前复制 `<DSH_HOME>/storages/workspace.json`（部署把存储域路由到 SQLite 时复制存储数据库）。退回时先停止应用，再恢复这份副本；之后新建的工作区会随之丢失，它们的会话仍然保留。
+2. 把每一处读取 `workspace.path` 的地方改为读取工作区环境的主目录：
+
+   ```ts
+   import type { Workspace } from '@deepseek-ai/dsh-workspace'
+
+   declare const workspace: Workspace
+
+   const directory = workspace.envProfile.resources[0].path
+   ```
+
+3. 把 `workspace.status()` 改为用插件已有的文件系统服务检查这个目录。
+4. 原来靠加入会话来判断「会话是否属于某个目录」的代码，改为自己比较目录；原来依赖「一个目录只有一个工作区」的代码，改读 `registry.resolveByPath(path)`，它返回第一个匹配项。
+5. 用 `pnpm run typecheck` 确认，然后启动一次应用：侧边栏列出的工作区和会话与之前相同，`workspace.json` 里是 `"version": 3`，并且每个工作区在自己的 id 下有一条 `env_profiles` 记录。

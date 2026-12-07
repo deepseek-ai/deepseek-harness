@@ -396,11 +396,12 @@ describe('WorkspaceController follow', () => {
     }))
   })
 
-  it('rejects a committed Workspace record that names a missing environment', async () => {
+  it('rejects a committed Workspace record whose environment is missing', async () => {
     const { ctx, root } = await harness()
     const existing = await ctx.workspaceRegistry.create(stageDir(root, 'existing'))
+    // The registry stores an environment for every Workspace, so the lookup is made to miss.
+    vi.spyOn(ctx.workspaceRegistry.envProfiles, 'get').mockReturnValue(undefined)
 
-    // The registry refuses to store such a record, so the commit is announced directly.
     expect(() => {
       ctx.emit('domain/changed', {
         domain: 'workspace',
@@ -409,29 +410,20 @@ describe('WorkspaceController follow', () => {
         operation: 'put',
         value: {
           title: existing.title,
-          defaultEnvId: 'missing-environment',
           sessionIds: [],
           createdAt: existing.createdAt,
           updatedAt: existing.updatedAt,
         },
       })
     }).toThrow(expect.objectContaining({
-      errors: [expect.objectContaining({
-        message: `committed Workspace "${existing.id}" names missing environment "missing-environment"`,
-      })],
+      errors: [expect.objectContaining({ message: `committed Workspace "${existing.id}" has no environment` })],
     }))
   })
 
-  it('publishes the new main folder for every Workspace that uses a changed environment and nothing for another', async () => {
+  it('publishes the new main directory of the Workspace whose environment changed and nothing for another', async () => {
     const { controller, ctx, root } = await harness()
-    const environments = ctx.workspaceRegistry.envProfiles
-    const shared = await environments.create({ name: 'Shared', folders: [stageDir(root, 'shared')] })
-    const users: WorkspaceId[] = []
-    for (const name of ['first', 'second']) {
-      const workspace = await ctx.workspaceRegistry.create(stageDir(root, name))
-      await workspace.setDefaultEnv(shared.id)
-      users.push(workspace.id)
-    }
+    const firstPath = stageDir(root, 'first')
+    const first = await ctx.workspaceRegistry.create(firstPath)
     const otherPath = stageDir(root, 'other')
     const other = await ctx.workspaceRegistry.create(otherPath)
     const abort = new AbortController()
@@ -439,56 +431,14 @@ describe('WorkspaceController follow', () => {
     await nextFrame(iterator)
 
     const moved = stageDir(root, 'moved')
-    await environments.update(shared.id, { folders: [moved, shared.folders[0].path] })
-    const published = [await nextFrame(iterator), await nextFrame(iterator)]
-    expect(published).toEqual(expect.arrayContaining(users.map(workspaceId => ({
-      type: 'upsert', workspace: expect.objectContaining({ workspaceId, path: moved }),
-    }))))
+    await ctx.workspaceRegistry.envProfiles.setResources(first.envProfile.id, [moved, first.envProfile.resources[0].path])
+    await expect(nextFrame(iterator)).resolves.toMatchObject({
+      type: 'upsert', workspace: { workspaceId: first.id, path: moved },
+    })
     // The next frame is this later change, so the environment change published nothing for the other Workspace.
     await controller.rename({ workspaceId: other.id, title: 'still elsewhere' })
     await expect(nextFrame(iterator)).resolves.toMatchObject({
       type: 'upsert', workspace: { workspaceId: other.id, title: 'still elsewhere', path: otherPath },
-    })
-
-    abort.abort()
-    await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
-  })
-
-  it('publishes the main folder of the environment a Workspace switches to', async () => {
-    const { controller, ctx, root } = await harness()
-    const workspace = await ctx.workspaceRegistry.create(stageDir(root, 'first'))
-    const abort = new AbortController()
-    const iterator = controller.follow(abort.signal)[Symbol.asyncIterator]()
-    await nextFrame(iterator)
-
-    const mainFolder = stageDir(root, 'elsewhere')
-    const elsewhere = await ctx.workspaceRegistry.envProfiles.create({
-      name: 'Elsewhere', folders: [mainFolder, stageDir(root, 'beside')],
-    })
-    await workspace.setDefaultEnv(elsewhere.id)
-    await expect(nextFrame(iterator)).resolves.toMatchObject({
-      type: 'upsert', workspace: { workspaceId: workspace.id, title: 'first', path: mainFolder },
-    })
-
-    abort.abort()
-    await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
-  })
-
-  it('publishes nothing when an environment no Workspace uses is saved, changed, or deleted', async () => {
-    const { controller, ctx, root } = await harness()
-    const environments = ctx.workspaceRegistry.envProfiles
-    const workspace = await ctx.workspaceRegistry.create(stageDir(root, 'first'))
-    const abort = new AbortController()
-    const iterator = controller.follow(abort.signal)[Symbol.asyncIterator]()
-    await nextFrame(iterator)
-
-    const unused = await environments.create({ name: 'Unused', folders: [stageDir(root, 'unused')] })
-    await environments.update(unused.id, { name: 'Still unused' })
-    await expect(environments.delete(unused.id)).resolves.toBe(true)
-    // The stream is ordered, so a first frame from this later change means the environment writes published none.
-    await controller.rename({ workspaceId: workspace.id, title: 'renamed' })
-    await expect(nextFrame(iterator)).resolves.toMatchObject({
-      type: 'upsert', workspace: { workspaceId: workspace.id, title: 'renamed' },
     })
 
     abort.abort()

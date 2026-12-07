@@ -9,8 +9,8 @@
   en: 7a12adba4e7766e3
   zh: f6d5c8374f4512c8
 /deepseek-ai-dsh-workspace/summary:
-  en: 01c3acbc57804545
-  zh: 3bda63e8956d424b
+  en: 62c22587d4829cef
+  zh: 242e28b5a4cdf9bb
 /deepseek-ai-dsh-workspace/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -24,17 +24,17 @@
   en: d59e65e544103193
   zh: 16a73aa62ccc464d
 /deepseek-ai-dsh-workspace/use-this-package/creating-and-ordering-projects:
-  en: baf6ca118a185812
-  zh: e53a3cc0a9e7fa7a
+  en: b0c185a36dd2e11f
+  zh: bc0a6b435930d903
 /deepseek-ai-dsh-workspace/use-this-package/saved-environments:
-  en: 2968594c0e445413
-  zh: ef43921a2a21e4bd
+  en: 1ebff84e5d479f92
+  zh: 1543a5008fb017e6
 /deepseek-ai-dsh-workspace/use-this-package/first-use-workspace:
   en: 217475057b6506ed
   zh: be2312a29499c203
 /deepseek-ai-dsh-workspace/use-this-package/grouping-sessions-under-a-project:
-  en: d43d8a16f0dbc2f7
-  zh: d303117e6ac6817e
+  en: 124e4984ac96b3f5
+  zh: b423d7756f6e2a78
 /deepseek-ai-dsh-workspace/use-this-package/hiding-and-restoring-sessions-and-removing-projects:
   en: 7b298aa5c48501d4
   zh: 8ffeec728c1c13fe
@@ -42,26 +42,26 @@
   en: 447ced401b3b14a8
   zh: 3ce2105605223945
 /deepseek-ai-dsh-workspace/understand-the-implementation/design-philosophy:
-  en: 2e378b8aab7e5c89
-  zh: b264f49258b2f751
+  en: 859d137e185e79a2
+  zh: 2ff07d3152d80f5b
 /deepseek-ai-dsh-workspace/understand-the-implementation/api-behavior:
-  en: 12495dd10cf5be5c
-  zh: 1a2ebcfff5321c81
+  en: 783150b728f67783
+  zh: 6f3aee5f72a09ba1
 /deepseek-ai-dsh-workspace/understand-the-implementation/source-map:
-  en: 499047080dba3052
-  zh: 33f18250a4bd0f63
+  en: 120dcb76d4698ccb
+  zh: dd08b3aa9af62632
 /deepseek-ai-dsh-workspace/understand-the-implementation/durable-shape:
-  en: 06b10547003f4a75
-  zh: 2ce0936ec8a6e83c
+  en: 6f84b6b527699847
+  zh: 78bb620fd204387d
 /deepseek-ai-dsh-workspace/understand-the-implementation/lifecycle:
-  en: 335a220781e7f540
-  zh: e5169a909d4fca52
+  en: 564ce8feb9ac2ce2
+  zh: 7e1845008fedd8d3
 /deepseek-ai-dsh-workspace/understand-the-implementation/failure-and-recovery:
-  en: c89ce3d3443a3823
-  zh: 5f105994f6f7e3db
+  en: 36f1e33b503571e6
+  zh: ee6ec36a86754e08
 /deepseek-ai-dsh-workspace/further-exploration:
-  en: 7b7f2aaa85096a9e
-  zh: ffee084a1adbc8e5
+  en: eceeadcd01da058c
+  zh: 66d7f6e0b5289f48
 /deepseek-ai-dsh-workspace/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -78,8 +78,8 @@
   en: 524afbded27fb06b
   zh: 9dcf8539495e9c68
 /deepseek-ai-dsh-workspace/known-limitations-and-deferred-work:
-  en: db3f9468420dd7c1
-  zh: 086d63860986eb9b
+  en: 9a60ffb742454718
+  zh: 0cbf7c02226f0ea5
 /deepseek-ai-dsh-workspace/known-limitations-and-deferred-work/dev-note:
   en: ac1d08360a93382b
   zh: 6c58749bae9a6e65

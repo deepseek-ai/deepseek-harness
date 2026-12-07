@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-应用 Session 跟随的已保存环境。Session 的日志在 `workspace-root/change` 的 `envProfile` 里记录它跟随的环境，以及从该环境抄来的其余目录。本插件在每轮开始时把环境当前的文件夹抄进这条记录，让 `workspace-write` 可以修改记录中可用目录下的文件，并在模型上下文中列出同样的目录。`dsh-base` bundle 会挂载它。
+应用 Session 跟随的已保存环境。Session 的日志在 `workspace-root/change` 的 `envProfile` 里记录它跟随的环境，以及从该环境抄来的其余目录。本插件在每轮开始时把环境当前的目录抄进这条记录，让 `workspace-write` 可以修改记录中可用目录下的文件，并在模型上下文中列出同样的目录。`dsh-base` bundle 会挂载它。
 
 ## 目录
 
@@ -59,8 +59,8 @@ Session 的日志按环境列出的原样保存其余目录。本插件在注册
 
 每一轮的第一步，在读取目录之前，本插件把 Session 的记录与注册表对比：
 
-- 跟随某个环境的 Session，在该环境除它自己主文件夹以外的文件夹集合与记录不同时，按环境的顺序取用这些文件夹。只是顺序变化，或者环境换了主文件夹，都不产生变化。环境被删除时记录保持原样。
-- 日志里没有记环境的 Session，如果起始目录等于所在工作区默认环境的主文件夹，就采用这个默认环境。起始目录在别处的 Session，或者不属于任何工作区的 Session，不跟随环境。
+- 跟随某个环境的 Session，在该环境除它自己主文件夹以外的目录集合与记录不同时，按环境的顺序取用这些目录。只是顺序变化，或者环境换了主目录，都不产生变化。环境被删除时记录保持原样。
+- 日志里没有记环境的 Session，如果起始目录等于所在工作区环境的主目录，就采用这个环境。起始目录在别处的 Session，或者不属于任何工作区的 Session，不跟随环境。
 
 这次抄写是通过 `ctx.workingDirectory.setEnvProfile` 写的一条 `workspace-root/change`。已经在运行的那一轮保持原有目录，之后不再收到消息的 Session 永远不变，Session 自己的主文件夹和当前目录从不移动。
 
@@ -91,7 +91,7 @@ Session 的日志按环境列出的原样保存其余目录。本插件在注册
 
 - [工作目录](../working-directory/README.zh.md)——`envProfile` 记录、它唯一的写入方，以及上下文里的那一句。
 - [沙箱策略](../../sandbox/sandbox-policy/README.zh.md)——注册规则和模型可见的策略文本。
-- [工作区注册表](../../workspace/workspace/README.zh.md)——已保存环境和默认环境。
+- [工作区注册表](../../workspace/workspace/README.zh.md)——工作区以及每个工作区拥有的环境。
 - [模型决策](../../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.zh.md)——为什么由 Session 记录自己的目录，以及为什么每次创建都重新注册授权。
 
 -----

@@ -38,35 +38,29 @@ export async function apply(ctx: Context): Promise<void> {
 
   const workspaceId = WorkspaceId('list-workspace')
   const emptyId = WorkspaceId('list-empty')
-  const envId = 'list-workspace-env' as EnvProfileId
-  const emptyEnvId = 'list-empty-env' as EnvProfileId
   const domain = await ctx.storageDomain.open(workspaceDomainSpec)
   try {
-    // Each Workspace starts its Sessions in the only folder of its own environment.
+    // Each Workspace starts its Sessions in the only resource of its environment, stored under its own id.
     const environments = domain.table('env_profiles')
-    await environments.put(envId, {
-      name: 'List fixture',
-      folders: [{ path: cwd }],
+    await environments.put('list-workspace' as EnvProfileId, {
+      resources: [{ path: cwd }],
       createdAt: '2000-01-01T00:00:00.000Z',
       updatedAt: '2000-01-01T00:00:00.000Z',
     })
-    await environments.put(emptyEnvId, {
-      name: 'Empty workspace',
-      folders: [{ path: emptyPath }],
+    await environments.put('list-empty' as EnvProfileId, {
+      resources: [{ path: emptyPath }],
       createdAt: '2000-01-03T00:00:00.000Z',
       updatedAt: '2000-01-03T00:00:00.000Z',
     })
     const table = domain.table('workspaces')
     await table.put(workspaceId, {
       title: 'List fixture',
-      defaultEnvId: envId,
       sessionIds: [alpha.id, SessionId('list-beta'), SessionId('list-archived')],
       createdAt: '2000-01-01T00:00:00.000Z',
       updatedAt: '2000-01-02T00:00:00.000Z',
     })
     await table.put(emptyId, {
       title: 'Empty workspace',
-      defaultEnvId: emptyEnvId,
       sessionIds: [],
       createdAt: '2000-01-03T00:00:00.000Z',
       updatedAt: '2000-01-04T00:00:00.000Z',
