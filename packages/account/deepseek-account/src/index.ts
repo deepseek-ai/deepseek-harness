@@ -11,10 +11,11 @@ import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
 import { clientIdentityHeaders } from './client-identity.ts'
 import { mergePlatformCookies, platformClientHeaders, platformWireLocale } from './client-metadata.ts'
-import { type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type AccountDetails, type AccountRequestCredential, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
+import { type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountRequestCredential, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { profile, readAccountDetail } from './details.ts'
+import { readExport, requestExport } from './chat-history.ts'
 import { readNotificationContent, readNotifications, sendNotificationEvent } from './notifications.ts'
 import { revokeAccount, type LogoutRetryPolicy } from './logout.ts'
 import { ACCOUNT_TOKEN_HEADER, AccountUnauthorizedError, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin } from './protocol.ts'
@@ -42,7 +43,7 @@ const device = z.object({ id: z.uuid() })
 export interface Config {
   /** Platform origin serving auth-api and browser pages. */
   platformOrigin?: string
-  /** Harness API origin for account notifications. */
+  /** Harness API origin for account notifications and chat-history export. */
   harnessOrigin?: string
   /** Native desktop identity for account and embedded Platform requests; null identifies the client as web. */
   desktopPlatform?: 'darwin' | 'win32' | null
@@ -113,6 +114,7 @@ export class DeepSeekAccount extends TypertRemoteService {
   private readonly embeddedPageDist: string
   private readonly inferenceOrigin: string
   private readonly rewriteBrowserOrigin: boolean
+  private readonly allowLoopbackHttp: boolean
   private readonly platform: 'darwin' | 'win32' | null
   private readonly requestHeaders: Record<string, string>
   private readonly accountRequestHeaders: Record<string, string>
@@ -143,6 +145,7 @@ export class DeepSeekAccount extends TypertRemoteService {
     this.embeddedPageDist = resolved.embeddedPageDist
     this.origin = platformOrigin(resolved.platformOrigin, resolved.allowLoopbackHttp, 'platformOrigin')
     this.harnessOrigin = platformOrigin(resolved.harnessOrigin, resolved.allowLoopbackHttp, 'harnessOrigin')
+    this.allowLoopbackHttp = resolved.allowLoopbackHttp
     const inference = new URL(resolved.inferenceOrigin)
     if (!['http:', 'https:'].includes(inference.protocol) || inference.username || inference.password
       || inference.pathname !== '/' || inference.search || inference.hash) {
@@ -328,6 +331,45 @@ export class DeepSeekAccount extends TypertRemoteService {
       if (error instanceof AccountUnauthorizedError) {
         await this.expireCredential(stored.token, lifetime)
         return false
+      }
+      throw error
+    }
+  }
+
+  /**
+   * Open the chat-history export requests of the account signed in now. Host-only: a consumer that imports the
+   * export requests it, then follows the task. Every request of one access is sent with the grant stored when the
+   * access was opened, so a sequence of requests never continues with another account.
+   * @param client - identity of the requesting UI, sent with each request.
+   * @returns the requests; each answers null once that grant is replaced or removed.
+   */
+  openChatHistoryExport(client: AccountClientMetadata): ChatHistoryExportAccess {
+    const lifetime = this.detailsLifetime
+    const headers = this.detailHeaders(client)
+    return {
+      request: signal => this.chatHistory(lifetime, headers, signal, requestExport),
+      read: signal => this.chatHistory(lifetime, headers, signal, (origin, token, requestSignal, requestHeaders) =>
+        readExport(origin, token, requestSignal, requestHeaders, this.allowLoopbackHttp)),
+    }
+  }
+
+  /**
+   * Send one chat-history request with the grant of `lifetime`; a rejected grant is removed like any account
+   * request's. A credential change ends `lifetime`, after which no request is sent.
+   */
+  private async chatHistory<T>(lifetime: AbortController, headers: Record<string, string>, signal: AbortSignal,
+    request: (origin: string, token: string, signal: AbortSignal, headers: Record<string, string>) => Promise<T>): Promise<T | null> {
+    const stored = await this.readCurrentGrant(lifetime)
+    if (stored === null) return null
+    try {
+      const value = await request(this.harnessOrigin, stored.token,
+        AbortSignal.any([lifetime.signal, signal, AbortSignal.timeout(this.requestTimeout)]), headers)
+      return this.detailsLifetime === lifetime ? value : null
+    } catch (error) {
+      if (this.detailsLifetime !== lifetime) return null
+      if (error instanceof AccountUnauthorizedError) {
+        await this.expireCredential(stored.token, lifetime)
+        return null
       }
       throw error
     }

@@ -121,6 +121,86 @@ describe('ComposerAttachments', () => {
     expect(view.queryByRole('status')).toBeNull()
   })
 
+  it.each([true, false])('keeps modal file drops local when composer acceptance is %s', (canAcceptDrop) => {
+    const onAddFiles = vi.fn()
+    const onLocalDrop = vi.fn()
+    const view = render(<>
+      <ComposerAttachments {...props({ canAcceptDrop, onAddFiles })} />
+      <div role="dialog" aria-modal="true" onDragOver={(event) => {
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'copy'
+      }} onDrop={(event) => {
+        event.preventDefault()
+        onLocalDrop([...event.dataTransfer.files])
+      }}><div data-testid="local-drop" /></div>
+    </>)
+    const image = attachment('modal').file
+    const dataTransfer = { types: ['Files'], files: [image], items: [], dropEffect: 'none' }
+    const target = view.getByTestId('local-drop')
+    expect(fireEvent.dragEnter(target, { dataTransfer })).toBe(false)
+    expect(view.queryByRole('status')).toBeNull()
+    expect(fireEvent.dragOver(target, { dataTransfer })).toBe(false)
+    expect(dataTransfer.dropEffect).toBe('copy')
+    expect(fireEvent.drop(target, { dataTransfer })).toBe(false)
+    expect(onLocalDrop).toHaveBeenCalledExactlyOnceWith([image])
+    expect(onAddFiles).not.toHaveBeenCalled()
+    expect(view.queryByRole('status')).toBeNull()
+  })
+
+  it.each(['inside', 'outside'])('rejects unclaimed file drags %s an open modal without browser navigation', (location) => {
+    const onAddFiles = vi.fn()
+    const view = render(<>
+      <ComposerAttachments {...props({ onAddFiles })} />
+      <div role="dialog" aria-modal="true" data-testid="modal" />
+    </>)
+    const dataTransfer = { types: ['Files'], files: [attachment('unclaimed').file], items: [], dropEffect: 'copy' }
+    const target = location === 'inside' ? view.getByTestId('modal') : document.body
+    expect(fireEvent.dragEnter(target, { dataTransfer })).toBe(false)
+    expect(fireEvent.dragOver(target, { dataTransfer })).toBe(false)
+    expect(dataTransfer.dropEffect).toBe('none')
+    expect(fireEvent.drop(target, { dataTransfer })).toBe(false)
+    expect(view.queryByRole('status')).toBeNull()
+    expect(onAddFiles).not.toHaveBeenCalled()
+  })
+
+  it.each(['dragenter', 'dragover', 'dragleave', 'drop'])('resets an old file drag on modal %s and resumes after close', (type) => {
+    const onAddFiles = vi.fn()
+    const initial = props({ onAddFiles })
+    const view = render(<><ComposerAttachments {...initial} /></>)
+    const dataTransfer = { types: ['Files'], files: [attachment('resumed').file], items: [], dropEffect: 'copy' }
+    fireEvent.dragEnter(document.body, { dataTransfer })
+    fireEvent.dragEnter(document.body, { dataTransfer })
+    expect(view.getByRole('status')).toBeTruthy()
+    view.rerender(<><ComposerAttachments {...initial} /><div role="dialog" aria-modal="true" /></>)
+    const event = new Event(type, { bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'dataTransfer', { value: dataTransfer })
+    fireEvent(document.body, event)
+    expect(view.queryByRole('status')).toBeNull()
+    expect(onAddFiles).not.toHaveBeenCalled()
+    view.rerender(<><ComposerAttachments {...initial} /></>)
+    fireEvent.dragEnter(document.body, { dataTransfer })
+    expect(view.getByRole('status')).toBeTruthy()
+    fireEvent.dragLeave(document.body, { dataTransfer, clientX: 5, clientY: 5 })
+    expect(view.queryByRole('status')).toBeNull()
+    fireEvent.drop(document.body, { dataTransfer })
+    expect(onAddFiles).toHaveBeenCalledExactlyOnceWith(dataTransfer.files, new Set())
+  })
+
+  it('keeps external drops available beside a nonmodal dialog', () => {
+    const onAddFiles = vi.fn()
+    const view = render(<>
+      <ComposerAttachments {...props({ onAddFiles })} />
+      <div role="dialog" aria-modal="false" />
+    </>)
+    const dataTransfer = { types: ['Files'], files: [attachment('nonmodal').file], items: [], dropEffect: 'none' }
+    fireEvent.dragEnter(document.body, { dataTransfer })
+    expect(view.getByRole('status')).toBeTruthy()
+    fireEvent.dragOver(document.body, { dataTransfer })
+    expect(dataTransfer.dropEffect).toBe('copy')
+    fireEvent.drop(document.body, { dataTransfer })
+    expect(onAddFiles).toHaveBeenCalledExactlyOnceWith(dataTransfer.files, new Set())
+  })
+
   it('reports dropped directories from the entry API beside the dropped files', () => {
     const onAddFiles = vi.fn()
     render(<ComposerAttachments {...props({ onAddFiles })} />)
