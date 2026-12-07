@@ -176,8 +176,9 @@ export function checkEnvironmentFunctions(program: ts.Program, repoRoot: string)
   const checker = program.getTypeChecker()
   const problems: string[] = []
   const checked = new Set<RemoteFunction>()
+  const presentType = (node: ts.Node): ts.Type => checker.getNonNullableType(checker.getTypeAtLocation(node))
   const isRegistryMethod = (node: ts.Node): boolean =>
-    checker.getTypeAtLocation(node).getCallSignatures().some(signature => signature.declaration === define)
+    presentType(node).getCallSignatures().some(signature => signature.declaration === define)
   const isDefineAccess = (node: ts.Node): node is ts.PropertyAccessExpression | ts.ElementAccessExpression => {
     if (ts.isPropertyAccessExpression(node)) return node.name.text === 'define'
     if (!ts.isElementAccessExpression(node)) return false
@@ -189,7 +190,7 @@ export function checkEnvironmentFunctions(program: ts.Program, repoRoot: string)
     const seen = new Set<ts.Expression>()
     for (let receiver = unwrap(node.expression); !seen.has(receiver);) {
       seen.add(receiver)
-      if (checker.getTypeAtLocation(receiver).getProperty('define')?.declarations?.includes(define)) return true
+      if (presentType(receiver).getProperty('define')?.declarations?.includes(define)) return true
       const initializer = constInitializer(sourceSymbol(checker, receiver))
       if (initializer === undefined) return false
       receiver = unwrap(initializer)

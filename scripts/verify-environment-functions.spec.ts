@@ -11,6 +11,7 @@ const worker = 'packages/experimental/environment/src/worker-loop.ts'
 const consumer = 'packages/tools/example/src/index.ts'
 
 function check(body: string, helpers = ''): ReturnType<typeof checkEnvironmentFunctions> {
+  const fixturePath = (file: string): string => file.replaceAll('\\', '/')
   const files = new Map([
     [owner, `export class EnvironmentRegistry { define(fn: unknown, options?: unknown): void {} }
       declare global { interface Context { environments: EnvironmentRegistry } }`],
@@ -20,17 +21,18 @@ function check(body: string, helpers = ''): ReturnType<typeof checkEnvironmentFu
       const registry = new EnvironmentRegistry()
       ${body}`],
     ['helpers.ts', helpers],
-  ].map(([file, text]) => [resolve(root, file ?? ''), text ?? '']))
+  ].map(([file, text]) => [fixturePath(resolve(root, file ?? '')), text ?? '']))
   const options: ts.CompilerOptions = {
     target: ts.ScriptTarget.ES2024, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler,
-    noLib: true, types: [], paths: { registry: [resolve(root, owner)], helpers: [resolve(root, 'helpers.ts')] },
+    noLib: true, strict: true, types: [], paths: { registry: [resolve(root, owner)], helpers: [resolve(root, 'helpers.ts')] },
   }
   const host: ts.CompilerHost = {
     ...ts.createCompilerHost(options),
-    fileExists: file => files.has(file),
-    readFile: file => files.get(file),
+    directoryExists: directory => [...files.keys()].some(file => file.startsWith(`${fixturePath(directory)}/`)),
+    fileExists: file => files.has(fixturePath(file)),
+    readFile: file => files.get(fixturePath(file)),
     getSourceFile: (file, version) => {
-      const text = files.get(file)
+      const text = files.get(fixturePath(file))
       return text === undefined ? undefined : ts.createSourceFile(file, text, version, true)
     },
   }
@@ -100,6 +102,23 @@ describe('verify-environment-functions', () => {
       })
     `, 'export const runnerMethod = "define"')
     expect(result).toEqual({ definitions: 1, problems: [] })
+  })
+
+  it('checks callbacks when the registry or the call is optional', () => {
+    const result = check(`
+      declare const maybeRegistry: EnvironmentRegistry | undefined
+      const host = 'origin'
+      maybeRegistry?.define(() => host)
+      maybeRegistry?.['define']?.(() => host + '!')
+      const facade: { define(fn: () => string): void } | undefined = maybeRegistry
+      facade?.define(() => host)
+    `)
+    expect(result.definitions).toBe(3)
+    expect(result.problems).toEqual([
+      expect.stringContaining("'host' is not in the function or its worker globals"),
+      expect.stringContaining("'host' is not in the function or its worker globals"),
+      expect.stringContaining("'host' is not in the function or its worker globals"),
+    ])
   })
 
   it('follows a constant receiver whose annotation hides the original signature', () => {
