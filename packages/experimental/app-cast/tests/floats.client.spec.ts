@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { AppCastId, AppCastState, AppCastWindow } from '../src/types.ts'
 import { CastFloats } from '../src/client/floats.ts'
-import type { FloatBounds } from '../src/client/float-geometry.ts'
+import { DEFAULT_RATIO, type FloatBounds } from '../src/client/float-geometry.ts'
 
 const wide: FloatBounds = { top: 0, width: 1600, height: 1000 }
 
@@ -14,6 +14,10 @@ function capture(id: string, size?: Pick<AppCastWindow, 'width' | 'height'>): Ap
     id: brandString<AppCastId>(id), visit: 1, active: true, status: size === undefined ? 'starting' : 'streaming',
     ...size && { window: { appName: 'App', title: id, ...size } },
   }
+}
+
+function failed(id: string, size: Pick<AppCastWindow, 'width' | 'height'>): AppCastState {
+  return { ...capture(id, size), status: 'failed', failure: { code: 'capture-failed' } }
 }
 
 function fixture(initial: FloatBounds = wide) {
@@ -90,6 +94,19 @@ describe('late aspect ratio', () => {
     f.floats.sync([capture('a', { width: 1600, height: 1200 })])
     expect(f.rect('a')).toEqual({ x: 10, y: 20, width: 480, height: 360 })
   })
+})
+
+it('shapes a failed panel for its message and buttons instead of the source window ratio', () => {
+  const f = fixture()
+  const flat = { width: 1800, height: 120 }
+  f.floats.sync([capture('a', flat)])
+  expect(f.rect('a')).toEqual({ x: 160, y: 120, width: 360, height: 24 })
+  f.floats.sync([failed('a', flat)])
+  expect(f.panels()[0]).toMatchObject({
+    ratio: DEFAULT_RATIO, rect: { x: 160, y: 120, width: 360, height: 202.5 },
+  })
+  f.floats.sync([capture('a', flat)])
+  expect(f.rect('a')).toEqual({ x: 160, y: 120, width: 360, height: 24 })
 })
 
 describe('records and stacking', () => {

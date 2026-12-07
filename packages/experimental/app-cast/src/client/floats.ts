@@ -10,7 +10,7 @@ export interface CastPanel {
   readonly id: AppCastId
   /** Recorded rectangle; a smaller viewport draws it fitted inside without changing the record. */
   readonly rect: FloatRect
-  /** Width over height the rectangle is shaped for: the source window's, or the default before its size is known. */
+  /** Width over height the rectangle is shaped for: the source window's, or the default while it has no picture to fit. */
   readonly ratio: number
   /** Whether the user moved or resized the panel. An arranged panel keeps its place when its ratio changes. */
   readonly arranged: boolean
@@ -26,8 +26,12 @@ export interface CastFloatsState {
   readonly panels: readonly CastPanel[]
 }
 
-/** The width over height a capture's panel takes: its window's, once the Host reports a nonempty size. */
+/**
+ * The width over height a capture's panel takes: its window's once the Host reports a nonempty size, or the default
+ * before that and while the capture is failed, so the message and buttons fit.
+ */
 function ratioOf(state: AppCastState): number {
+  if (state.status === 'failed') return DEFAULT_RATIO
   const size = state.window
   return size !== undefined && size.width > 0 && size.height > 0 ? size.width / size.height : DEFAULT_RATIO
 }

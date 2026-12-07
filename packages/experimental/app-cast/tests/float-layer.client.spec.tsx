@@ -98,11 +98,12 @@ it('names the close button after the window and closes only that access', () => 
 it('shows a starting capture as loading and a failed capture with its reason and remedies', () => {
   const failed = (title: string, code: AppCastState['failure'] extends infer F | undefined ? F extends { code: infer C } ? C : never : never): AppCastState => ({
     id: brandString<AppCastId>(title), visit: 1, active: false, status: 'failed', failure: { code },
-    window: { appName: 'App', title, width: 900, height: 900 } })
+    window: { appName: 'App', title, width: 1800, height: 120 } })
   const states = [failed('c', 'screen-recording-required'), failed('d', 'capture-unavailable'), failed('e', 'capture-failed')]
   const f = setup([{ id: brandString<AppCastId>('a'), visit: 1, active: true, status: 'starting' }, ...states])
   expect(panel('Application cast').getAttribute('aria-busy')).toBe('true')
   expect(screen.getByRole('button', { name: 'Close Application cast' })).toBeTruthy()
+  for (const title of ['c', 'd', 'e']) expect(placement(panel(`App · ${title}`)).slice(2)).toEqual(['360px', '202.5px'])
   const alert = (title: string) => within(panel(`App · ${title}`)).getByRole('alert')
   expect(alert('c').textContent).toContain('Allow Screen Recording for DSH Computer Use')
   const surface = alert('c').parentElement!

@@ -107,7 +107,7 @@
   cursor: pointer;
 }
 
-/* Clear of the rounded corners, the window name shows while the pointer is over the panel. */
+/* Clear of the rounded corners, the window name shows while the pointer is over the panel or focus is inside it. */
 .caption {
   position: absolute;
   inset-inline: 0;
@@ -183,6 +183,10 @@
 .panel:focus-within .close {
   opacity: 1;
   pointer-events: auto;
+}
+
+.panel:focus-within .caption {
+  opacity: 1;
 }
 
 @media (hover: hover) {

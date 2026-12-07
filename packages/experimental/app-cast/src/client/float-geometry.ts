@@ -1,7 +1,7 @@
 /**
- * Geometry of the application preview panels in viewport CSS pixels: the size a panel takes for its source window's
- * aspect ratio, where a recorded rectangle draws in the current viewport, where a new panel goes, and how pointer
- * travel moves a panel or resizes it from a corner. Pure, so every rule holds without a browser.
+ * Geometry of the application preview panels in viewport CSS pixels: the size a panel takes for its aspect ratio,
+ * where a recorded rectangle draws in the current viewport, where a new panel goes, and how pointer travel moves a
+ * panel or resizes it from a corner. Pure, so every rule holds without a browser.
  */
 
 /** A panel rectangle; `x` and `y` locate its top-left corner. */
@@ -31,7 +31,7 @@ export interface DragFrame {
   readonly kept: FloatRect
 }
 
-/** Width over height of a panel whose source window size is not known yet. */
+/** Width over height of a panel without a picture to fit: before its source window size is known or after capture fails. */
 export const DEFAULT_RATIO = 16 / 9
 
 /** Long edge a new panel takes before the viewport limit applies. */
