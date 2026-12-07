@@ -459,6 +459,12 @@ describe('ImportSessionsRow', () => {
       expect(card.className).not.toContain('dragging')
       fireEvent.dragLeave(card, text)
       expect(seen).toEqual(['dragenter', 'dragover', 'dragleave'])
+      // Dropped text is left to the browser as well: the card keeps its file and the drop reaches the document.
+      const textDrop = createEvent.drop(card, text)
+      fireEvent(card, textDrop)
+      expect(textDrop.defaultPrevented).toBe(false)
+      expect(dialog.getByText('second.zip')).toBeTruthy()
+      expect(seen).toEqual(['dragenter', 'dragover', 'dragleave', 'drop'])
     } finally {
       for (const kind of kinds) document.removeEventListener(kind, record)
     }
