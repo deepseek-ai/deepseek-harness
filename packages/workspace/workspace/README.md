@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to keep an ordered, persistent list of projects, the sessions grouped under each, and the saved environments projects start their sessions in. A project names a default environment, which is a name plus an ordered list of folders, and holds no directory itself; a session stays in its project whatever directory it works in. Hosts can build project sidebars, hide sessions without deleting histories, and remove projects without deleting folders, files, or sessions. It adds no model-visible surface of its own (the optional [listing tools](../../session-query/tool-session-list/README.md) expose Workspace metadata to models), but requires session persistence and storage backends.
+Use this package to keep an ordered, persistent list of projects, the sessions grouped under each, and the saved environments projects start their sessions in. A project names a default environment, which is a host plus ordered folders on it, and holds no directory itself; a session stays in its project whatever directory it works in. Hosts can build project sidebars, hide sessions without deleting histories, and remove projects without deleting folders, files, or sessions. It adds no model-visible surface of its own (the optional [listing tools](../../session-query/tool-session-list/README.md) expose Workspace metadata to models), but requires session persistence and storage backends.
 
 ## Table of Contents
 
@@ -187,7 +187,7 @@ Independent of live requests: the package never touches a request prefix, so it 
 These limits define when the project list is a poor fit or needs special operational care. They are current package constraints, not a task backlog.
 
 - **Removal never deletes data** — removing a project leaves its folder, files, and session histories in place; those sessions become ungrouped, and session deletion or folder removal are separate, absent capabilities.
-- **Environments are local and have no Remote API** — an environment names folders on this machine only, and no shipped client creates or edits one: every project the Web application creates has a single-folder default environment.
+- **Environments are local and have no Remote API** — an environment is a host plus folders on it, but its record stores no host and every environment is on this machine; no shipped client creates or edits one: every project the Web application creates has a single-folder default environment.
 - **Moving a session between projects is two writes** — `detachSession` on one project and `attachSession` on another; a failure between them leaves the session ungrouped.
 - **Removed projects leave their environment** — a project that was added and removed keeps its default environment stored; adding the same directory again reuses it.
 - **Folders are not watched** — the registry never checks whether a stored folder still exists; the [session environment plugin](../../session/session-env-profile/README.md) leaves a missing folder out when it grants a Session its directories.

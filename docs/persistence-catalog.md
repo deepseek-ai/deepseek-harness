@@ -1385,6 +1385,10 @@ Source: [`packages/deliverables/workspace-changes/src/types.ts:106`](../packages
   /**
    * Non-local tool environment that the Agent's following tool calls target, and the absolute directory
    * in it that their relative paths resolve against. Directory readers ignore it.
+   *
+   * TODO(environment-to-host-rename): this field names a host, and `id` is a host handle. The one-time
+   * session format migration planned with remote environments renames it to `host`; see the
+   * [Agent Note](../../../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.md).
    */
   environment?: {
     /** Environment handle. */
@@ -6153,7 +6157,7 @@ Sources: [`packages/plan/plan-mode/src/index.ts:59`](../packages/plan/plan-mode/
 
 SHA-256: `6d3c1dec608011e1f8ebcba2d2b8032256327ab11f1cb81628139a89f831ea4b`
 
-Sources: [`packages/session/working-directory/src/index.ts:91`](../packages/session/working-directory/src/index.ts)
+Sources: [`packages/session/working-directory/src/index.ts:95`](../packages/session/working-directory/src/index.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -6561,7 +6565,7 @@ Sources: [`packages/session/working-directory/src/index.ts:74`](../packages/sess
 
 SHA-256: `f4c87ddbba2ef55c4a7d7beded7c205ab0ee9c346785b4030b795f32bdcd2577`
 
-Sources: [`packages/session/working-directory/src/index.ts:81`](../packages/session/working-directory/src/index.ts)
+Sources: [`packages/session/working-directory/src/index.ts:85`](../packages/session/working-directory/src/index.ts)
 
 | Property | Presence | Type |
 |---|---|---|

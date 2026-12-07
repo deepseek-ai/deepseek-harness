@@ -77,6 +77,10 @@ declare module '@deepseek-ai/dsh-session/types' {
       /**
        * Non-local tool environment that the Agent's following tool calls target, and the absolute directory
        * in it that their relative paths resolve against. Directory readers ignore it.
+       *
+       * TODO(environment-to-host-rename): this field names a host, and `id` is a host handle. The one-time
+       * session format migration planned with remote environments renames it to `host`; see the
+       * [Agent Note](../../../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.md).
        */
       environment?: {
         /** Environment handle. */

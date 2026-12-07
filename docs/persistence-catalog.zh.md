@@ -1387,6 +1387,10 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
   /**
    * Non-local tool environment that the Agent's following tool calls target, and the absolute directory
    * in it that their relative paths resolve against. Directory readers ignore it.
+   *
+   * TODO(environment-to-host-rename): this field names a host, and `id` is a host handle. The one-time
+   * session format migration planned with remote environments renames it to `host`; see the
+   * [Agent Note](../../../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.md).
    */
   environment?: {
     /** Environment handle. */
@@ -6155,7 +6159,7 @@ SHA-256: `20a57544bbf204dacd1ae6beb2ab29444365c3c869f2afdf489dcdcbc3d9c8c5`
 
 SHA-256: `6d3c1dec608011e1f8ebcba2d2b8032256327ab11f1cb81628139a89f831ea4b`
 
-来源：[`packages/session/working-directory/src/index.ts:91`](../packages/session/working-directory/src/index.ts)
+来源：[`packages/session/working-directory/src/index.ts:95`](../packages/session/working-directory/src/index.ts)
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|
@@ -6563,7 +6567,7 @@ SHA-256: `9ec4f6d6676298a6c71c54fdd1034bb976ba37e3dc2cf9c480524af265f4944a`
 
 SHA-256: `f4c87ddbba2ef55c4a7d7beded7c205ab0ee9c346785b4030b795f32bdcd2577`
 
-来源：[`packages/session/working-directory/src/index.ts:81`](../packages/session/working-directory/src/index.ts)
+来源：[`packages/session/working-directory/src/index.ts:85`](../packages/session/working-directory/src/index.ts)
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|

@@ -12,7 +12,7 @@ A workspace was one local directory: it owned the Sessions whose header `cwd` eq
 
 Three records replace the one, each with one owner.
 
-- A **saved environment** (`EnvProfile`, in the `env_profiles` table of the `workspace` storage domain) is a name and an ordered list of folders on this machine; the first is the main folder. Environments are global: any workspace may use one.
+- A **saved environment** (`EnvProfile`, in the `env_profiles` table of the `workspace` storage domain) is one host and an ordered list of folders on it, under a name; the first folder is the main folder. Every environment is on this machine, and the record stores no host. Environments are global: any workspace may use one.
 - A **workspace** is a title, an ordered account of Session ids, and a default environment. It names no directory. A Session belongs to the workspace that accounts its id, so moving a Session between workspaces changes no directory, permission, or log.
 - A **Session** records in its own log which environment it follows and the other directories copied from it, in the optional `envProfile { id, additionalRoots }` of `workspace-root/change`. Its header `cwd` stays the directory it started in.
 
@@ -36,7 +36,7 @@ Saving an environment writes only the environment. At the first step of each tur
 
 **A separate `env-profile/bind` event beside an `additionalRoots` field.** It changes one event schema and adds another type for one fact: the folder list is a copy of one environment, so its id belongs beside it.
 
-**Reuse the existing `environment` field.** Its `id` is a host handle and its presence means a remote host is selected, so a local Session that carried it would be read as remote by releases that have the field. One `environment { profileId?, host?, additionalRoots }` object is the target of a later format migration together with remote environments.
+**Reuse the existing `environment` field.** Its `id` is a host handle and its presence means a remote host is selected, so a local Session that carried it would be read as remote by releases that have the field. One `environment { profileId?, host?, additionalRoots }` object is the target of a later format migration together with remote environments; the host handle that the field holds today becomes that object's `host`.
 
 **Derive a Session's folders from its workspace or from `header.cwd`.** A Session that moved to another workspace, or whose main folder is not the environment's first folder, could not be resolved, and a deleted environment would take the Session's folders with it.
 

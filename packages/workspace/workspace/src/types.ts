@@ -26,8 +26,9 @@ export interface EnvProfileFolder {
 }
 
 /**
- * One saved environment: a name and an ordered list of folders on this
- * machine. Any project may use it as its default environment, and a Session
+ * One saved environment: a host and an ordered list of folders on it, under
+ * a name. Every environment is on this machine, and the record stores no
+ * host. Any project may use it as its default environment, and a Session
  * that follows it copies its folders. The value is an immutable snapshot; the
  * registry's `envProfiles` writes return the next one.
  */

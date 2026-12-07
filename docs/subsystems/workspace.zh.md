@@ -2,7 +2,7 @@
 
 [English](workspace.md) | 中文
 
-工作区（workspace）是一组会话的持久分组：一个稳定 id、一个显示标题、归属于它的会话的有序账本，以及它的新会话起始所用的已保存环境。已保存环境是一个名字加本机上一组有序的文件夹；工作区指向其中一个，自己不记目录。该子系统是单个包（package）（[dsh-workspace](../../packages/workspace/workspace)，`ctx.workspaceRegistry`）——一项宿主侧可选能力，不属于 agent loop（智能体循环）主干，并且自身不增加模型可见内容（没有工具、没有提示词文本、没有会话事件）；可选的[列表工具](../../packages/session-query/tool-session-list)会把 Workspace ID、标题与主文件夹提供给获准使用它们的模型。它通过[存储领域数据形式](storage.zh.md)存储自己的记录，并且只列出确实存在的记账会话，因此 `storageDomain` 与 `sessionPersistence` 是必需的启动依赖：持久化这一依赖不可用时，插件保持 pending，而不是把这种不可用误当作空历史。设计记录：[领域 KV 存储 Agent Note（agent 决策记录）](../../.agents/notes/proposed/architecture/2026-07-24-domain-kv-storage-and-workspace.zh.md)；环境与按 id 归属：[会话环境决策](../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.zh.md)；引导与 GUI 顺序：[Workspace UI 产品流程 Agent Note](../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md)。
+工作区（workspace）是一组会话的持久分组：一个稳定 id、一个显示标题、归属于它的会话的有序账本，以及它的新会话起始所用的已保存环境。已保存环境是一台主机加这台主机上一组有序的文件夹；工作区指向其中一个，自己不记目录。该子系统是单个包（package）（[dsh-workspace](../../packages/workspace/workspace)，`ctx.workspaceRegistry`）——一项宿主侧可选能力，不属于 agent loop（智能体循环）主干，并且自身不增加模型可见内容（没有工具、没有提示词文本、没有会话事件）；可选的[列表工具](../../packages/session-query/tool-session-list)会把 Workspace ID、标题与主文件夹提供给获准使用它们的模型。它通过[存储领域数据形式](storage.zh.md)存储自己的记录，并且只列出确实存在的记账会话，因此 `storageDomain` 与 `sessionPersistence` 是必需的启动依赖：持久化这一依赖不可用时，插件保持 pending，而不是把这种不可用误当作空历史。设计记录：[领域 KV 存储 Agent Note（agent 决策记录）](../../.agents/notes/proposed/architecture/2026-07-24-domain-kv-storage-and-workspace.zh.md)；环境与按 id 归属：[会话环境决策](../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.zh.md)；引导与 GUI 顺序：[Workspace UI 产品流程 Agent Note](../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md)。
 
 源码：[`packages/workspace/workspace/src/types.ts`](../../packages/workspace/workspace/src/types.ts)
 
@@ -20,7 +20,7 @@ type WorkspaceId = Branded<'WorkspaceId'>
 
 ## 已保存环境
 
-已保存环境记录会话在哪里工作：一个名字和一组有序的文件夹，第一个是主文件夹。环境对整个注册表是全局的，跟随某个环境的会话会把它的文件夹抄进自己的日志。
+已保存环境记录会话在哪里工作：一台主机加这台主机上一组有序的文件夹，并有一个名字，第一个文件夹是主文件夹。环境都在本机，记录里不存主机。环境对整个注册表是全局的，跟随某个环境的会话会把它的文件夹抄进自己的日志。
 
 ```ts type-equiv
 /** Identifies one saved environment. A generated uuid; a Session log stores it as a plain string. */
@@ -37,8 +37,9 @@ interface EnvProfileFolder {
 
 ```ts type-equiv
 /**
- * One saved environment: a name and an ordered list of folders on this
- * machine. Any project may use it as its default environment, and a Session
+ * One saved environment: a host and an ordered list of folders on it, under
+ * a name. Every environment is on this machine, and the record stores no
+ * host. Any project may use it as its default environment, and a Session
  * that follows it copies its folders. The value is an immutable snapshot; the
  * registry's `envProfiles` writes return the next one.
  */

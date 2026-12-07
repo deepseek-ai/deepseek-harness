@@ -2,7 +2,7 @@
 
 English | [中文](workspace.zh.md)
 
-A workspace is a persistent group of sessions: a stable id, a display title, the ordered account of sessions that belong to it, and the saved environment its new sessions start in. A saved environment is a name and an ordered list of folders on this machine; a workspace names one and holds no directory of its own. The subsystem is one package ([dsh-workspace](../../packages/workspace/workspace), `ctx.workspaceRegistry`) — an optional host-side capability, not part of the agent-loop spine, and adds no model-visible surface of its own (no tools, no prompt text, no session events); the optional [listing tools](../../packages/session-query/tool-session-list) expose Workspace IDs, titles, and main folders to models that are granted them. It stores its records through the [storage domain form](storage.md) and lists only accounted sessions that exist, so `storageDomain` and `sessionPersistence` are mandatory startup dependencies: an unavailable persistence peer leaves the plugin pending rather than being mistaken for an empty history. Design records: [domain KV storage Agent Note](../../.agents/notes/proposed/architecture/2026-07-24-domain-kv-storage-and-workspace.md); environments and membership by id: [Session environment decision](../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.md); bootstrap and GUI ordering: [Workspace UI product-flow Agent Note](../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md).
+A workspace is a persistent group of sessions: a stable id, a display title, the ordered account of sessions that belong to it, and the saved environment its new sessions start in. A saved environment is a host and an ordered list of folders on it; a workspace names one and holds no directory of its own. The subsystem is one package ([dsh-workspace](../../packages/workspace/workspace), `ctx.workspaceRegistry`) — an optional host-side capability, not part of the agent-loop spine, and adds no model-visible surface of its own (no tools, no prompt text, no session events); the optional [listing tools](../../packages/session-query/tool-session-list) expose Workspace IDs, titles, and main folders to models that are granted them. It stores its records through the [storage domain form](storage.md) and lists only accounted sessions that exist, so `storageDomain` and `sessionPersistence` are mandatory startup dependencies: an unavailable persistence peer leaves the plugin pending rather than being mistaken for an empty history. Design records: [domain KV storage Agent Note](../../.agents/notes/proposed/architecture/2026-07-24-domain-kv-storage-and-workspace.md); environments and membership by id: [Session environment decision](../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.md); bootstrap and GUI ordering: [Workspace UI product-flow Agent Note](../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md).
 
 Source: [`packages/workspace/workspace/src/types.ts`](../../packages/workspace/workspace/src/types.ts)
 
@@ -20,7 +20,7 @@ type WorkspaceId = Branded<'WorkspaceId'>
 
 ## Saved environments
 
-A saved environment is the record of where sessions work: a name and an ordered list of folders, the first being the main folder. Environments are global to the registry, and a session that follows one copies its folders into its own log.
+A saved environment is the record of where sessions work: a host and an ordered list of folders on it, under a name, the first folder being the main folder. Every environment is on this machine, and the record stores no host. Environments are global to the registry, and a session that follows one copies its folders into its own log.
 
 ```ts type-equiv
 /** Identifies one saved environment. A generated uuid; a Session log stores it as a plain string. */
@@ -37,8 +37,9 @@ interface EnvProfileFolder {
 
 ```ts type-equiv
 /**
- * One saved environment: a name and an ordered list of folders on this
- * machine. Any project may use it as its default environment, and a Session
+ * One saved environment: a host and an ordered list of folders on it, under
+ * a name. Every environment is on this machine, and the record stores no
+ * host. Any project may use it as its default environment, and a Session
  * that follows it copies its folders. The value is an immutable snapshot; the
  * registry's `envProfiles` writes return the next one.
  */
