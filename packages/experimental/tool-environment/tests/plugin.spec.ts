@@ -6,14 +6,14 @@
 import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import { createUnpublishedSession, MemorySessionDataService, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import EnvironmentRegistry from '@deepseek-ai/dsh-environment'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
-import { PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
+import { PtcInspectableValue, PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -134,16 +134,43 @@ async function contextText(ctx: Context, owner: Agent): Promise<string> {
   return assembly.contexts.find(entry => entry.name === 'tool-environment:current')?.text ?? ''
 }
 
+describe('list_host', () => {
+  it('reads live host names without opening a connection or changing a remote selection', async () => {
+    const ctx = await boot({ localAlias: 'here' })
+    const owner = await agent(ctx)
+    const open = vi.fn(() => Promise.reject(new Error('host is down')))
+    const remove = ctx.environments.register({ handle: ctx.environments.handle('down'), displayName: 'Offline host' }, { open })
+    owner.session.append('workspace-root/change', { cwd: LOCAL, environment: { id: 'down', cwd: '/' } })
+
+    const listed = await call(ctx, 'list_host', {}, owner)
+    expect(listed.value).toEqual([
+      { host: 'here', displayName: 'Local machine' }, { host: 'build', displayName: 'Build box' }, { host: 'down', displayName: 'Offline host' },
+    ])
+    expect(text(listed)).toBe('Available hosts:\n"here" ("Local machine")\n"build" ("Build box")\n"down" ("Offline host")')
+    expect(open).not.toHaveBeenCalled()
+    expect(selections(owner)).toEqual([{ environment: 'down', cwd: '/' }])
+
+    remove()
+    expect((await call(ctx, 'list_host', {}, owner)).value).toEqual([
+      { host: 'here', displayName: 'Local machine' }, { host: 'build', displayName: 'Build box' },
+    ])
+  })
+})
+
 describe('change_host', () => {
-  it('lists the available hosts in its description', async () => {
+  it('points to list_host and keeps the schema stable as hosts register', async () => {
     const ctx = await boot()
-    expect(ctx.tools.get('change_host')?.presentCall?.({ host: 'build' })).toEqual({ card: 'generic', title: 'Change host to build', kind: 'other', rawInput: { host: 'build' } })
-    expect(ctx.tools.get('change_host')?.description).toBe(
+    const definition = ctx.tools.get('change_host')!
+    expect(definition.presentCall?.({ host: 'build' })).toEqual({ card: 'generic', title: 'Change host to build', kind: 'other', rawInput: { host: 'build' } })
+    const schema = projectToolSchema(definition, true)
+    expect(schema.description).toBe(
       'Select the host that your following tool calls run on; tool names and parameters stay the same. '
       + 'Tools that do not support the selected host fail; select the local host to use them again. '
-      + 'Called from a run_code program, the selection applies from the next run_code call, and the program keeps running on its current host. '
-      + 'Available hosts: "local" (Local machine), "build" (Build box).',
+      + 'Called from a run_code program, the selection applies from the next run_code call, and the program keeps running on its current host.',
     )
+    expect(schema.parameters).toHaveProperty('properties.host.description', 'Host to run the following tool calls on. Use list_host to find host names.')
+    registerInProcessEnvironment(ctx, 'gpu', 'GPU')
+    expect(projectToolSchema(ctx.tools.get('change_host')!, true)).toEqual(schema)
   })
 
   it('selects a host in the daemon directory, then returns to the local host', async () => {
@@ -272,12 +299,13 @@ describe('change_host', () => {
     await expect(resolveDirectory({ base: null, path: 'file.txt/below' }, env)).rejects.toMatchObject({ code: 'ENOTDIR' })
   })
 
-  it('fails change_host loud when an environment has the name of the local host, and leaves that environment out of the schemas', async () => {
+  it('fails change_host when an environment has the name of the local host, and leaves that environment out of list_host', async () => {
     const ctx = await boot()
     const owner = await agent(ctx)
     registerInProcessEnvironment(ctx, 'local')
-    const schema = projectToolSchema(ctx.tools.get('change_host')!, true)
-    expect(schema.description).toMatch(/Available hosts: "local" \(Local machine\), "build" \(Build box\)\.$/)
+    expect((await call(ctx, 'list_host', {}, owner)).value).toEqual([
+      { host: 'local', displayName: 'Local machine' }, { host: 'build', displayName: 'Build box' },
+    ])
     const result = await call(ctx, 'change_host', { host: 'build' }, owner)
     expect(result.isError && result.error.info).toEqual({ name: 'EnvironmentAliasConflictError', code: 'ENVIRONMENT_ALIAS_CONFLICT' })
     expect(text(result)).toContain('environment "local" has the name of the local environment')
@@ -301,6 +329,10 @@ describe('change_host', () => {
     const runtime = ctx.get('ptcRuntime') as FakeRuntime
     runtime.behavior = async (request) => {
       const { functions } = request.bindings[0]!
+      const hosts = await functions.list_host!({})
+      expect(hosts instanceof PtcInspectableValue ? hosts.value : hosts).toEqual([
+        { host: 'local', displayName: 'Local machine' }, { host: 'build', displayName: 'Build box' },
+      ])
       await functions.change_host!({ host: 'build', cwd: join(directory!, 'b') })
       await functions.bound_probe!({})
       return { output: [] }
@@ -309,8 +341,10 @@ describe('change_host', () => {
       calls: [{ type: 'tool-call', id: ToolCallId(`run-${++nextId}`), name: RUN_CODE_NAME, arguments: JSON.stringify({ code: 'program', description: 'run' }) }],
       signal: new AbortController().signal, agent: owner,
     })).results[0]!.result
-    expect((await runCode()).isError).toBe(false)
-    expect((await runCode()).isError).toBe(false)
+    for (let run = 0; run < 2; run++) {
+      const result = await runCode()
+      expect(result.isError, text(result)).toBe(false)
+    }
     expect(bound).toEqual([{ id: 'build', cwd: join(directory!, 'a') }, { id: 'build', cwd: join(directory!, 'b') }])
   })
 
@@ -362,7 +396,16 @@ describe('switch style root', () => {
     expect((await ctx.systemPrompt.assemble()).contexts.find(entry => entry.name === 'tool-environment:current')?.text ?? '').toBe('')
   })
 
-  it('notifies tool changes when environments are registered or removed', async () => {
+  it.each(['switch', 'parameter'] as const)('does not notify tool changes when hosts come and go in the %s style', async (style) => {
+    const ctx = await boot({ style })
+    const notify = vi.fn()
+    ctx.on('tools/change', notify)
+    const dispose = registerInProcessEnvironment(ctx, 'gpu', 'GPU')
+    dispose()
+    expect(notify).not.toHaveBeenCalled()
+  })
+
+  it('notifies tool changes when environments are registered or removed in the prefix style', async () => {
     const ctx = await boot({ style: 'prefix' })
     probe(ctx, 'bound_probe', 'bound')
     let changes = 0
@@ -391,6 +434,7 @@ describe('switch style root', () => {
     await call(ctx, 'change_host', { host: 'build' }, owner)
     await plugin!.dispose()
     expect(ctx.tools.get('change_host')).toBeUndefined()
+    expect(ctx.tools.get('list_host')).toBeUndefined()
     const plain = ctx.tools.get('bound_probe')
     expect(plain?.origin).toBeUndefined()
     expect(plain && 'resolveEnvironment' in plain).toBe(false)
@@ -418,7 +462,9 @@ describe('roots', () => {
     // The PTC root's prompt sections recognize its entry through the origin chain.
     const prompt = await ctx.systemPrompt.assemble({ agent: owner, scope: owner, toolStep: ToolStep.capture(ctx.tools, owner) })
     expect(prompt.sections.find(section => section.name === 'tools:ptc-only')?.text).toContain(RUN_CODE_NAME)
-    expect(prompt.sections.find(section => section.name === 'tools:sdk')?.text).toContain('change_host')
+    const sdk = prompt.sections.find(section => section.name === 'tools:sdk')?.text
+    expect(sdk).toContain('change_host')
+    expect(sdk).toContain('list_host')
   })
 
   it('keeps run_code bound across a reload of the PTC root plugin, and refuses calls while it is unloaded', async () => {
@@ -469,6 +515,7 @@ describe('roots', () => {
     const ctx = await boot({ style: 'parameter', parameter: 'on' })
     const bound = probe(ctx, 'bound_probe', 'bound')
     expect(ctx.tools.get('change_host')).toBeUndefined()
+    expect(ctx.tools.get('list_host')).toBeUndefined()
     expect(ctx.tools.get('bound_probe')?.parameters).toMatchObject({ properties: { on: { type: 'string' } } })
     expect((await call(ctx, 'bound_probe', { on: 'build' })).isError).toBe(false)
     expect(bound).toEqual([{ id: 'build' }])

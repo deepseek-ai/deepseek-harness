@@ -223,7 +223,9 @@ it('imports an uploaded archive through the registered route into a chosen Works
     .toEqual([[sessionId, workspacePath, BASE + 1_999]])
   // The Agent created on the imported data announced the Session, so the cache wrote its rows and the cold list reads the title.
   expect(ctx.sessions.get(sessionId)).toBeUndefined()
-  expect(ctx.sessionProjectionCache.cachedSnapshot(stored[0]!.header, ['title'])?.values).toEqual({ title: 'title new' })
+  const header = stored[0]!.header
+  expect(ctx.sessionProjectionCache.checkpointRowsForHeader(header)).toBeDefined()
+  expect(ctx.sessionProjections.getProjectionsFromCache(header, ['title'])?.values).toEqual({ title: 'title new' })
   const handle = await ctx.sessionPersistence.open(sessionId, 'read')
   try {
     const { events } = await handle.read()

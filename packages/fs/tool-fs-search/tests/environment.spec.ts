@@ -27,6 +27,7 @@ import { executeDefinitionFixture, executeToolFixture } from '@deepseek-ai/dsh-t
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import ToolRuntime, { type ToolEnvironmentId, type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import * as ToolFsSearch from '@deepseek-ai/dsh-tool-fs-search'
 
 const buildHost = brandString<ToolEnvironmentId>('build-host')
@@ -139,6 +140,7 @@ async function setup(
 ): Promise<Context> {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

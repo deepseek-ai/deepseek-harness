@@ -1,13 +1,14 @@
 import { memoryContext } from './context.ts'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import { fixtureRestored, fixtureSession } from './fixtures.ts'
 /** Capability-independent tool history folded from committed headers and developer messages. */
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { createDeveloperMessage, projectToolUpdates } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, ToolHistory, ToolSchema } from '@deepseek-ai/dsh-llm'
 import { type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface, SessionEvent } from '@deepseek-ai/dsh-session'
-import { Session } from '@deepseek-ai/dsh-session-store'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
 import { snapshotToolHistory, toolHistoryStateDefinition, type ToolHistoryState } from '../src/tool-history.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -18,6 +19,13 @@ const fetchV2: ToolSchema = { ...fetch, description: 'Fetch v2' }
 const catalog = [search, fetch, read]
 const config = { provider: 'test', model: 'test' }
 const TURN_START: SessionEvent = { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } }
+
+/** The `toolHistory` state the Store registered on the Session's data. */
+function toolHistoryState(session: SessionInterface): ToolHistoryState {
+  const entry = session.readonlyView().getState(toolHistoryStateDefinition.key)
+  if (entry === undefined) throw new Error('toolHistory state is not registered')
+  return entry.value as ToolHistoryState
+}
 
 async function opened(ctx: Context, tools: ToolSchema[]) {
   const session = (await fixtureSession(ctx, brandString<SessionId>('tool-history')))
@@ -179,17 +187,35 @@ describe('Session.toolHistory', () => {
     expect(session.toolHistory()).toBe(history)
   })
 
+  it('is unavailable once the Store that registered the state has unloaded', async () => {
+    const ctx = new Context()
+    onTestFinished(async () => { await ctx.fiber.dispose() })
+    await ctx.plugin(MemorySessionDataService)
+    const store = await ctx.plugin(SessionStore)
+    const session = (await opened(ctx, [search]))
+    expect(session.toolHistory()).toEqual({ tools: [search], updates: [] })
+    await store.dispose()
+    // A Session already folded keeps serving the released generation's frozen state.
+    expect(session.toolHistory()).toEqual({ tools: [search], updates: [] })
+    // A Session created afterwards has no cell of the released generation: the header reads report
+    // nothing and the history read fails loud.
+    const later = await fixtureSession(ctx, brandString<SessionId>('tool-history-later'))
+    expect(later.requestHeader()).toBeUndefined()
+    expect(later.requestContext()).toBeUndefined()
+    expect(() => later.toolHistory()).toThrow('session "tool-history-later" has no registered "toolHistory" state')
+  })
+
   it('keeps the same snapshot when later events do not touch tool history', async () => {
     const ctx = await memoryContext()
     const session = (await opened(ctx, [search]))
-    const state = session.readonlyView().evaluateState(toolHistoryStateDefinition)
+    const state = toolHistoryState(session)
     const history = session.toolHistory()
     expect(snapshotToolHistory(state)).toBe(history)
     expect(toolHistoryStateDefinition.apply(state, TURN_START)).toBe(state)
     session.append('step/end', { turn: 1, step: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     expect(session.toolHistory()).toBe(history)
-    expect(session.readonlyView().evaluateState(toolHistoryStateDefinition)).toBe(state)
+    expect(toolHistoryState(session)).toBe(state)
   })
 
   it('records an update for every developer message, including ones that add nothing', async () => {
@@ -608,7 +634,7 @@ describe('toolHistoryStateDefinition as plain persisted data', () => {
     const session = (await opened(ctx, [search, fetch]))
     // A fresh object with the same JSON text is the same pooled definition.
     header(session, [{ ...search }, fetch])
-    const state = session.readonlyView().evaluateState(toolHistoryStateDefinition)
+    const state = toolHistoryState(session)
     expect(state.pool).toEqual([search, fetch])
     expect(state.declared['search']).toBe(0)
     expect(state.headers?.tools).toEqual([0, 1])

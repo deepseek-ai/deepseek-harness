@@ -35,6 +35,8 @@
     - switch "Show coding view" [checked]
     - text: Performance & usage Choose how much performance and usage information to show
     - button "Detailed"
+    - text: Enable new file preview
+    - switch "Enable new file preview"
   - region "Interaction and shortcuts":
     - heading "Interaction and shortcuts" [level=3]
     - text: Send behavior while busy What Enter and the Send button do while the agent is running; Cmd/Ctrl+Enter uses the other behavior

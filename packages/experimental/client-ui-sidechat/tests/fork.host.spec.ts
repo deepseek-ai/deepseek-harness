@@ -1,9 +1,10 @@
 /**
  * `sidechat.fork`: a side conversation cuts at its source's latest stored
  * event once a turn has started, a running turn included; the inherited
- * pending input is canceled before the child's setup, a cold read's repairs
- * stay out of the inherited prefix, and a subagent, a side conversation, or a
- * source without a started turn is refused.
+ * pending input is canceled before the child's preset mounts, any inherited
+ * todo list or plan mode is dropped once the preset's projections are mounted,
+ * a cold read's repairs stay out of the inherited prefix, and a subagent, a
+ * side conversation, or a source without a started turn is refused.
  */
 import { Context, Service } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
@@ -15,6 +16,7 @@ import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHa
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
+import PlanModeController, { planProjectionDefinition } from '@deepseek-ai/dsh-plan-mode'
 import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
@@ -22,15 +24,19 @@ import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
+import * as ToolTodo from '@deepseek-ai/dsh-tool-todo'
+import type { TodoItem } from '@deepseek-ai/dsh-tool-todo'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import type { Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import SidechatController from '../src/index.ts'
 
 const sid = (id: string): SessionId => brandString<SessionId>(id)
 const wid = (id: string): WorkspaceId => brandString<WorkspaceId>(id)
 const message = (text: string) => createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })
+/** The standing todo list a source shows at its cut. */
+const PLAN: TodoItem[] = [{ content: 'Ship the fix', status: 'in_progress' }, { content: 'Write the note', status: 'pending' }]
 
 /** Concrete point-read query; the fork never searches. */
 class TestSessionQuery extends SessionQueryEngine {
@@ -100,17 +106,29 @@ async function liveAgent(
   id: string,
   turns: number,
   tail: Tail = 'none',
-  lineage: { parentSession?: SessionId; origin?: 'subagent' | 'side' } = {},
+  lineage: { parentSession?: SessionId; origin?: 'subagent' | 'side'; withPlanAndTodo?: 'active' | 'pending' } = {},
 ): Promise<Session> {
-  const session = await createLiveSession(ctx, { id: sid(id), meta: { cwd: '/proj', ...lineage } })
+  const { withPlanAndTodo, ...meta } = lineage
+  const session = await createLiveSession(ctx, { id: sid(id), meta: { cwd: '/proj', ...meta } })
   for (let turn = 1; turn <= turns; turn++) {
     session.append('turn/start', { turn })
     session.append('user/message', message(`prompt ${String(turn)}`), { surfaceOp: 'append' })
+    if (withPlanAndTodo === 'active') {
+      session.append('todo/write', { todos: [{ content: 'Done step', status: 'completed' }] })
+      session.append('plan/mode', { active: true })
+    } else if (withPlanAndTodo === 'pending') {
+      session.append('todo/write', { todos: PLAN })
+    }
     session.append('turn/end', { turn, reason: { kind: 'completed' } })
   }
   if (tail === 'open') {
     session.append('turn/start', { turn: turns + 1 })
     session.append('user/message', message('open prompt'), { surfaceOp: 'append' })
+    if (withPlanAndTodo === 'pending') {
+      const commandId = brandString<SessionEvent<'command/run'>['data']['commandId']>('cmd-plan')
+      session.append('command/run', { commandId, name: 'plan', args: '', source: { kind: 'user' } })
+      session.append('command/done', { commandId, kind: 'success', text: 'Entering plan mode.' })
+    }
   }
   await ctx.agents.register({ id: session.id, session, status: 'idle', ctx } as Agent)
   return session
@@ -120,24 +138,38 @@ const failure = (promise: Promise<unknown>) => promise.then(() => undefined, (er
 
 describe('sidechat.fork', () => {
   it.each([
-    { turns: 1, tail: 'none', own: ['session/end-seed'] },
-    { turns: 1, tail: 'open', own: ['session/end-seed', 'turn/end'] },
-    { turns: 0, tail: 'open', own: ['session/end-seed', 'turn/end'] },
-  ] as const)('cuts at the last event with $turns completed turn(s) and a $tail tail, as a side child of the source', async ({ turns, tail, own }) => {
+    { turns: 1, tail: 'none', withPlanAndTodo: undefined, own: ['session/end-seed'] },
+    { turns: 1, tail: 'open', withPlanAndTodo: undefined, own: ['session/end-seed', 'turn/end'] },
+    { turns: 0, tail: 'open', withPlanAndTodo: undefined, own: ['session/end-seed', 'turn/end'] },
+    { turns: 1, tail: 'none', withPlanAndTodo: 'active', own: ['session/end-seed', 'todo/write', 'plan/mode'] },
+    { turns: 1, tail: 'open', withPlanAndTodo: 'pending', own: ['session/end-seed', 'turn/end', 'todo/write', 'plan/mode'] },
+  ] as const)('cuts at the last event with $turns completed turn(s), a $tail tail, and $withPlanAndTodo state', async ({ turns, tail, withPlanAndTodo, own: ownTypes }) => {
     const ctx = await composed()
-    const source = await liveAgent(ctx, 'session-latest', turns, tail)
+    if (withPlanAndTodo !== undefined) {
+      ctx.provide('tools', { register: () => () => {} } as never)
+      await ctx.plugin(ToolTodo, { allowParallelInProgress: true })
+      await ctx.sessionProjections.register(planProjectionDefinition)
+    }
+    const source = await liveAgent(ctx, 'session-latest', turns, tail, withPlanAndTodo === undefined ? {} : { withPlanAndTodo })
     const inherited = source.snapshotEvents()
     const { sessionId } = await ctx.sidechat.fork({ sessionId: source.id })
     const child = ctx.sessions.get(sessionId)!
     expect(child.header).toMatchObject({ origin: 'side', parentSession: source.id, isSeeded: true, cwd: '/proj' })
     expect(child.inheritedEventCount).toBe(inherited.length)
     expect(child.snapshotEvents().slice(0, inherited.length)).toEqual(inherited)
-    expect(child.snapshotEvents().slice(inherited.length).map(event => event.type)).toEqual(own)
-    const closer = child.snapshotEvents().at(-1)
+    const own = child.snapshotEvents().slice(inherited.length)
+    expect(own.map(event => event.type)).toEqual(ownTypes)
+    const closer = own.find(event => event.type === 'turn/end')
     if (tail === 'open') expect(closer?.type === 'turn/end' && closer.data.reason).toEqual({ kind: 'forked' })
+    if (withPlanAndTodo !== undefined) {
+      expect(own.slice(-2)).toMatchObject([
+        { type: 'todo/write', data: { todos: [] } },
+        { type: 'plan/mode', data: { active: false } },
+      ])
+    }
     expect(cleared.get(ctx)).toEqual([sessionId])
     // The source only gains the record that lists its side conversation.
-    await vi.waitFor(() => { expect(ctx.sessionProjections.snapshot(source).values.sideConversations).toEqual([sessionId]) })
+    await vi.waitFor(() => { expect(ctx.sessionProjections.getProjections(source).values.sideConversations).toEqual([sessionId]) })
     expect(source.snapshotEvents().slice(0, inherited.length)).toEqual(inherited)
     expect(source.snapshotEvents().slice(inherited.length).map(event => event.type)).toEqual(['plugin:client-ui-sidechat/forked'])
   })
@@ -178,8 +210,11 @@ describe('sidechat.fork', () => {
     expect(ctx.sessions.get(attached[1]!)).toBeDefined()
   })
 
-  it('composes the child from the source\'s Agent preset and cancels the inherited input before mounting it', async () => {
+  it('composes the child from the source\'s Agent preset, cancels inherited input before mounting it, and drops inherited state after mounting', async () => {
     const ctx = await composed()
+    ctx.provide('tools', { register: () => () => {} } as never)
+    await ctx.plugin(ToolTodo, { allowParallelInProgress: true })
+    await ctx.sessionProjections.register(planProjectionDefinition)
     const order: string[] = []
     const presets = {
       resolve: vi.fn((id?: string) => Promise.resolve({ id: id ?? 'default-preset' })),
@@ -187,16 +222,23 @@ describe('sidechat.fork', () => {
     }
     ctx.provide('agentPresets', presets as never)
     await ctx.sessionProjections.register(agentPresetProjectionDefinition)
-    const source = await liveAgent(ctx, 'session-preset', 1)
+    const source = await liveAgent(ctx, 'session-preset', 1, 'none', { withPlanAndTodo: 'active' })
     source.append('agent-preset/selected', { agentPreset: 'reviewer' })
     const create = vi.spyOn(ctx.agents, 'create').mockImplementation(async (options) => {
-      const agent = { inbox: { clear: () => { order.push('clear') } } } as Agent
+      const childSession = await createLiveSession(ctx, { id: options.sessionId, seed: [...options.seed!] })
+      ctx.on('session/event', (session, event) => {
+        if (session === childSession) order.push(`${event.type} ${JSON.stringify(event.data)}`)
+      })
+      const agent = {
+        inbox: { clear: () => { order.push('clear') } },
+        session: childSession,
+      } as Agent
       await options.setup?.(ctx, agent)
       return { agent, dispose: () => Promise.resolve() }
     })
     await ctx.sidechat.fork({ sessionId: source.id })
     expect(create.mock.calls[0]?.[0].meta).toMatchObject({ agentPreset: 'reviewer' })
-    expect(order).toEqual(['clear', 'mount reviewer'])
+    expect(order).toEqual(['clear', 'mount reviewer', 'todo/write {"todos":[]}', 'plan/mode {"active":false}'])
     // An observation without projections resolves the configured default preset.
     const observe = ctx.sessionQuery.observeSession.bind(ctx.sessionQuery)
     vi.spyOn(ctx.sessionQuery, 'observeSession').mockImplementationOnce(async (id) => {
@@ -286,12 +328,15 @@ describe('sidechat.fork', () => {
     expect(child.snapshotEvents().some(event => event.type === 'turn/end' && event.data.reason.kind === 'interrupted')).toBe(false)
   })
 
-  it('cancels the input the child inherits and keeps input injected at creation, through the real agent loop', async () => {
+  it('cancels the inherited input, empties the inherited todo list, leaves the inherited plan mode, and keeps input injected at creation, through the real agent loop', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await mountAgentLoopTestDependencies(ctx)
     const harness = await mountAgentLoopTestHarness(ctx)
-    const adapter = new MockAdapter(Array.from({ length: 2 }, () => textResponse('reply')))
+    await ctx.plugin(ToolTodo, { allowParallelInProgress: true })
+    await ctx.plugin(PlanModeController, { section: 'Plan; do not edit.' })
+    // The source's turn writes its plan through the real tool; the side child's turn answers in text.
+    const adapter = new MockAdapter([toolCallResponse('plan', 'todo_write', { todos: PLAN }), textResponse('reply'), textResponse('reply')])
     ctx.llm.registerAdapter(['mock'], adapter)
     await new TestSessionQuery(ctx).initialize()
     ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
@@ -301,6 +346,10 @@ describe('sidechat.fork', () => {
     const source = await harness.create(sid('source-queued'), { provider: 'mock', model: 'mock' })
     source.followup(message('A'))
     await source.whenIdle()
+    expect(ctx.sessionProjections.snapshot(source.session, ['todos']).values.todos).toEqual(PLAN)
+    // `/plan` between turns commits plan mode at once and queues its user-switch notice for the next step.
+    expect(ctx.planMode.set(source, true)).toBe('committed')
+    expect(source.inbox.nextStep.map(item => item.source.kind)).toEqual(['plan-mode'])
     source.inbox.append('next-turn', message('B'))
     const original = source.session.snapshotEvents()
     // A SessionStart hook injects context for every created Agent, the side child included.
@@ -316,11 +365,19 @@ describe('sidechat.fork', () => {
     expect(child.session.snapshotEvents().slice(0, original.length)).toEqual(original)
     expect(child.session.snapshotEvents().slice(original.length)).toMatchObject([
       { type: 'session/end-seed', data: { inherited: true } },
+      { type: 'agent/inbox/spliced', data: { target: 'next-step', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' } },
       { type: 'agent/inbox/spliced', data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' } },
+      { type: 'todo/write', data: { todos: [] } },
+      { type: 'plan/mode', data: { active: false } },
       { type: 'agent/inbox/spliced', data: { target: 'next-step', start: 0, inserted: [{ source: { kind: 'test' } }] } },
     ])
     expect(child.inbox.nextTurn).toEqual([])
     expect(child.inbox.nextStep.map(item => item.source.kind)).toEqual(['test'])
+    // The side conversation shows no todo list and is out of plan mode while the source keeps both.
+    expect(ctx.sessionProjections.snapshot(child.session, ['todos']).values.todos).toEqual([])
+    expect(ctx.sessionProjections.snapshot(source.session, ['todos']).values.todos).toEqual(PLAN)
+    expect(ctx.sessionProjections.snapshot(child.session, ['plan']).values.plan).toEqual({ active: false, pending: false })
+    expect(ctx.sessionProjections.snapshot(source.session, ['plan']).values.plan).toEqual({ active: true, pending: false })
     const requestCount = adapter.requests.length
     child.followup(message('C'))
     await child.whenIdle()
@@ -328,9 +385,14 @@ describe('sidechat.fork', () => {
       ? item.content.flatMap(part => part.type === 'text' ? [part.text] : []) : [])
     expect(userTexts).toEqual(['A', 'preamble', 'C'])
     expect(adapter.requests.slice(requestCount)).toHaveLength(1)
+    // The child's request tells the model plan mode is inactive, without the user-switch notice the source queued.
+    const systemTexts = adapter.requests.at(-1)?.messages.flatMap(item => item.role === 'system'
+      ? item.content.flatMap(part => part.type === 'text' ? [part.text] : []) : []) ?? []
+    expect(systemTexts.at(-1)).toContain('Plan mode is inactive. The plan-mode instructions no longer apply.')
     expect(source.inbox.nextTurn).toHaveLength(1)
+    expect(source.inbox.nextStep).toHaveLength(1)
     // The source lists its side conversation once the record lands, and its queue stays.
-    await vi.waitFor(() => { expect(ctx.sessionProjections.snapshot(source.session).values.sideConversations).toEqual([sessionId]) })
+    await vi.waitFor(() => { expect(ctx.sessionProjections.getProjections(source.session).values.sideConversations).toEqual([sessionId]) })
     expect(source.session.snapshotEvents().slice(0, original.length)).toEqual(original)
     expect(source.session.snapshotEvents().slice(original.length).map(event => event.type)).toEqual(['plugin:client-ui-sidechat/forked'])
   })

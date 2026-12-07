@@ -8,7 +8,7 @@ import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
   AutoMergeRequest, BranchUpdateMethod, ChangeRequestActivity, ChangeRequestDescription, ChangeRequestKey, ChangeRequestRef,
   ChangeRequestReviewer,
-  ChangeRequestSnapshot, ChangeRequestUpdate, ForgeActionFailure, ForgeCommitList,
+  ChangeRequestSnapshot, ChangeRequestStateChange, ChangeRequestUpdate, ForgeActionFailure, ForgeCommitList,
   ForgeFailure,
   ForgeLineComment, ForgeReadiness, ForgeRerunRequest, ForgeReviewChange, ForgeReviewData, ForgeReviewerCandidate, ForgeReviewRequest,
   ForgeReviewResult, ForgeReviewWrite, ForgeReviewWriteResult, ForgeViewedFiles, ForgeViewedRequest, MergeMethod,
@@ -18,7 +18,6 @@ import type { WorktreeCleanup } from '@deepseek-ai/dsh-experimental-worktree/typ
 import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
-import type {} from '@deepseek-ai/dsh-session-projection-cache'
 import type {} from '@deepseek-ai/dsh-session-query'
 import { deadline, MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -622,6 +621,22 @@ export class ForgePanelController extends TypertRemoteService {
   async reviewMarkReady(url: string, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
     const failure = await this.home.forge.markReady(this.served(url).ref, signal)
+    if (failure !== undefined) throw actionError(failure)
+  }
+
+  /**
+   * Change the state of a change request the review page shows: mark a draft ready, turn it back into a draft, close
+   * it, or reopen it.
+   * @param url - web URL of the change request.
+   * @param change - the change of state.
+   * @param signal - request cancellation.
+   * @throws `forgePanel/unrecognized-url` when no provider serves the URL; `forgePanel/action-failed` or
+   * `forgePanel/action-unknown` with the host's reason.
+   */
+  @Remote
+  async reviewChangeState(url: string, change: ChangeRequestStateChange, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const failure = await this.home.forge.changeState(this.served(url).ref, change, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 
@@ -1883,8 +1898,8 @@ export class ForgePanelController extends TypertRemoteService {
       sessions: async signal => (await query.listSessions(signal)).map(({ header }) => {
         const live = store.get(header.id)
         if (live !== undefined) return { id: header.id, urls: visibleUrls(live) }
-        // The zero-I/O read of a Session that is not loaded; without the cache its bindings stay unknown.
-        const bindings = ctx.get('sessionProjectionCache')?.cachedSnapshot(header, ['forgeChangeRequests'])?.values.forgeChangeRequests
+        // The zero-I/O read of a Session that is not loaded; without a stored state its bindings stay unknown.
+        const bindings = ctx.sessionProjections.getProjectionsFromCache(header, ['forgeChangeRequests'])?.values.forgeChangeRequests
         return { id: header.id, urls: bindings?.filter(binding => !binding.dismissed).map(binding => binding.url) }
       }),
       onBindings: listener => ctx.sessionProjections.onChanged((session, key) => {

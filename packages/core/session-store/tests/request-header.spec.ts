@@ -2,12 +2,13 @@ import { memoryContext } from './context.ts'
 import { fixtureSession } from './fixtures.ts'
 /** Request-header canonicalization and equality, the request-header and request-context state definitions, and their Session reads. */
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { EpochHeader, RequestContext, SessionEvent } from '@deepseek-ai/dsh-session'
 import {
   canonicalHeader, headerEquals, requestContextStateDefinition, requestHeaderStateDefinition,
 } from '../src/request-header.ts'
+import { toolHistoryStateDefinition } from '../src/tool-history.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import type { ToolSchema } from '@deepseek-ai/dsh-llm'
@@ -104,7 +105,7 @@ describe('requestHeaderStateDefinition', () => {
     session.append('request/header', { header: { config: { provider: 'mock', model: 'other' } }, reason: 'change' })
     expect(session.snapshotEvents().reduce<EpochHeader | null>(requestHeaderStateDefinition.apply, requestHeaderStateDefinition.init()))
       .toEqual({ config: { provider: 'mock', model: 'other' } })
-    expect(session.readonlyView().evaluateState(requestHeaderStateDefinition)).toEqual({ config: { provider: 'mock', model: 'other' } })
+    expect(session.readonlyView().getState(requestHeaderStateDefinition.key)?.value).toEqual({ config: { provider: 'mock', model: 'other' } })
   })
 })
 
@@ -252,5 +253,23 @@ describe('Session.requestContext', () => {
     expect(replaced).not.toBe(held)
     expect(Object.isFrozen(replaced)).toBe(true)
     expect(session.requestContext()).toBe(replaced)
+  })
+})
+
+describe('kernel state failures', () => {
+  it('throws the recorded failure from the Session accessors when a kernel transition threw', async () => {
+    const ctx = await memoryContext()
+    const failure = new Error('kernel transition failed')
+    const failing = (event: SessionEvent) => { if (event.type === 'turn/start') throw failure }
+    const header = vi.spyOn(requestHeaderStateDefinition, 'apply').mockImplementation((state, event) => { failing(event); return state })
+    const context = vi.spyOn(requestContextStateDefinition, 'apply').mockImplementation((state, event) => { failing(event); return state })
+    const history = vi.spyOn(toolHistoryStateDefinition, 'apply').mockImplementation((state, event) => { failing(event); return state })
+    onTestFinished(() => { header.mockRestore(); context.mockRestore(); history.mockRestore() })
+    // An unpublished Session: the reads fold lazily and meet the failure themselves.
+    const session = await fixtureSession(ctx, brandString<SessionId>('kernel-failure'))
+    session.append('turn/start', { turn: 1 })
+    expect(() => session.requestHeader()).toThrow(failure)
+    expect(() => session.requestContext()).toThrow(failure)
+    expect(() => session.toolHistory()).toThrow(failure)
   })
 })

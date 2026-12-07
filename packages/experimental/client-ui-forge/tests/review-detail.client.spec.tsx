@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 /**
  * The review page's detail of one change request: its loading and failure states, the header with state, repository,
- * labels, times, and actions, the header's fold, the tabs, and the summary's description read with its signed images
- * renewed.
+ * labels, times, and actions, the header's fold, the conflict notice, the tabs, the status column and its floating
+ * panel, and the summary's description read with its signed images renewed.
  */
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { ChangeRequestActivity, ChangeRequestDescription, ChangeRequestSnapshot } from '@deepseek-ai/dsh-experimental-forge/types'
 import type { RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
@@ -16,12 +16,22 @@ import { en } from '../src/client/locales.ts'
 import { ReviewDetail, type ReviewDetailProps } from '../src/client/review-page/ReviewDetail.tsx'
 import css from '../src/client/review-page/ReviewPage.module.css'
 import type { ForgeReviewChangeRequest } from '../src/types.ts'
-import { snapshot } from './client-fixtures.client.ts'
+import { check, snapshot } from './client-fixtures.client.ts'
+import { stubPanelRoom, type PanelRoom } from './panel-room.client.ts'
 import { description, prUrl, reviewed } from './review-fixtures.client.ts'
+
+/** The tab panel's measured size: wide enough to dock the status column unless a test narrows it. */
+let room: PanelRoom
+
+beforeEach(() => {
+  room = stubPanelRoom()
+})
 
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
 })
 
 const t = makeTranslate(en)
@@ -66,7 +76,8 @@ function renderDetail(overrides: Partial<ReviewDetailProps> = {}) {
   }
   const read = stream(reviewed(7))
   const props: ReviewDetailProps = {
-    url: URL7, read, tab: 'summary', onTab: vi.fn(), onOpenCommit: vi.fn(), listHidden: false, onToggleList: vi.fn(), onBack: vi.fn(), now: NOW, locale: 'en',
+    url: URL7, read, tab: 'summary', onTab: vi.fn(), onOpenCommit: vi.fn(), listHidden: false, onToggleList: vi.fn(), statusHidden: false,
+    onToggleStatus: vi.fn(), onBack: vi.fn(), now: NOW, locale: 'en',
     actions, readDescription: vi.fn(async () => ok(description('Body'))), readActivity: vi.fn(async () => ok(null)),
     addComment: vi.fn(async () => ok(undefined)), onAddHost: undefined,
     renderChanges: vi.fn(() => <p>changes body</p>), renderChat: vi.fn(() => <p>chat body</p>), unseenQuotes: 0, coarsePointer: false, t,
@@ -153,6 +164,19 @@ describe('ReviewDetail before a status', () => {
     const polled = renderDetail({ read: stream({ ...reviewed(7), snapshot: null }) })
     expect(polled.view.getByRole('status').textContent).toBe('Reading the change request')
     expect(polled.view.container.querySelector('[data-forge-review-skeleton="status"]')).not.toBeNull()
+  })
+
+  it('leaves the status column out of the skeleton where the detail is narrow or the reader folded the column away', () => {
+    const parts = (b: ReturnType<typeof renderDetail>): (string | null)[] =>
+      [...b.view.container.querySelectorAll('[data-forge-review-skeleton]')].map(part => part.getAttribute('data-forge-review-skeleton'))
+    const folded = renderDetail({ read: stream(undefined), statusHidden: true })
+    expect(parts(folded)).toEqual(['description', 'activity'])
+    expect(folded.view.container.querySelector(`.${css.summary}`)?.matches(`.${css.summaryDocked}`)).toBe(false)
+    folded.rerender({ read: stream(undefined), statusHidden: false })
+    expect(parts(folded)).toEqual(['description', 'activity', 'status'])
+    expect(folded.view.container.querySelector(`.${css.summary}`)?.matches(`.${css.summaryDocked}`)).toBe(true)
+    room.resize(799)
+    expect(parts(folded)).toEqual(['description', 'activity'])
   })
 
   it('explains a link whose host no code host component serves', () => {
@@ -366,6 +390,297 @@ describe('ReviewDetail header', () => {
     // A merged change request has no merge action.
     b.rerender({ read: stream(changed({ state: 'merged', mergeReady: false })) })
     expect(b.view.queryByRole('button', { name: 'Merge' })).toBeNull()
+  })
+})
+
+describe('ReviewDetail state', () => {
+  const chipOf = (b: ReturnType<typeof renderDetail>): HTMLElement => {
+    const chip = b.view.container.querySelector<HTMLElement>(`.${css.stateChip}`)
+    if (chip === null) throw new Error('no state chip')
+    return chip
+  }
+  /** The rows of the open state menu: each row's text, and whether it carries the check of the chosen state. */
+  const rows = (): (readonly [string | null, boolean])[] =>
+    within(document.body).queryAllByRole('menuitem').map(row => [row.textContent, row.querySelector('svg') !== null] as const)
+  const choose = (name: string): void => { fireEvent.click(within(document.body).getByRole('menuitem', { name })) }
+  /** Render #7 with a snapshot and the action that changes its state. */
+  function stated(overrides: Partial<ChangeRequestSnapshot>, changeState: NonNullable<ChangeRequestActions['changeState']> = vi.fn(async () => {})) {
+    const frame = changed(overrides)
+    const b = renderDetail({ read: stream(frame), actions: { openLink: vi.fn(), copyLink: vi.fn(), retry: vi.fn(), changeState } })
+    return { ...b, frame, changeState, chip: chipOf(b) }
+  }
+
+  it('names where the change request is in its life, whatever holds it up', () => {
+    const named = (overrides: Partial<ChangeRequestSnapshot>): (string | null)[] => {
+      const chip = chipOf(renderDetail({ read: stream(changed(overrides)) }))
+      const facts = [chip.textContent, chip.getAttribute('data-tone'), chip.tagName]
+      cleanup()
+      return facts
+    }
+    // Failed checks and a conflict show on the Status button; the chip stays Open.
+    expect(named({ checksRollup: 'failure', mergeability: 'conflicting' })).toEqual(['Open', 'open', 'SPAN'])
+    expect(named({ draft: true })).toEqual(['Draft', 'draft', 'SPAN'])
+    expect(named({ state: 'merged', draft: true, closedAt: '2026-10-09T00:00:00Z' })).toEqual(['Merged', 'merged', 'SPAN'])
+    expect(named({ state: 'closed', closedAt: '2026-10-09T00:00:00Z' })).toEqual(['Closed', 'closed', 'SPAN'])
+  })
+
+  it('only names the state where no change of state is on offer', () => {
+    // The code host lists changes, and the surface has no action for them.
+    expect(chipOf(renderDetail({ read: stream(changed({ stateChanges: ['draft', 'close'] })) })).tagName).toBe('SPAN')
+    cleanup()
+    // The surface has the action, and the reader has no right to any change.
+    expect(stated({ stateChanges: [] }).chip.tagName).toBe('SPAN')
+    cleanup()
+    expect(stated({}).chip.tagName).toBe('SPAN')
+  })
+
+  it('lists the states a draft can move to and marks it ready at once', async () => {
+    const pending = deferred<undefined>()
+    const b = stated({ draft: true, stateChanges: ['ready', 'close'] }, vi.fn(async () => { await pending.promise }))
+    expect([b.chip.tagName, b.chip.getAttribute('aria-haspopup'), b.chip.getAttribute('aria-expanded')]).toEqual(['BUTTON', 'menu', 'false'])
+    fireEvent.click(b.chip)
+    expect(b.chip.getAttribute('aria-expanded')).toBe('true')
+    expect(rows()).toEqual([['Draft', true], ['Open', false], ['Closed', false]])
+
+    choose('Open')
+    expect(b.changeState).toHaveBeenCalledExactlyOnceWith(b.frame, 'ready')
+    expect(rows()).toEqual([])
+    // One request at a time.
+    expect(b.chip.hasAttribute('disabled')).toBe(true)
+    pending.settle(undefined)
+    await settle()
+    expect(b.chip.hasAttribute('disabled')).toBe(false)
+  })
+
+  it('closes only after a second, confirming row, which another choice or closing the menu takes back', async () => {
+    const b = stated({ stateChanges: ['draft', 'close'] })
+    fireEvent.click(b.chip)
+    expect(rows()).toEqual([['Draft', false], ['Open', true], ['Closed', false]])
+    choose('Closed')
+    expect(b.changeState).not.toHaveBeenCalled()
+    expect(rows()).toEqual([['Draft', false], ['Open', false], ['Closed', true], ['Close #7', false]])
+    // The current state takes the choice back.
+    choose('Open')
+    expect(rows()).toEqual([['Draft', false], ['Open', true], ['Closed', false]])
+    // So does closing the menu, from its button here.
+    choose('Closed')
+    fireEvent.click(b.chip)
+    expect(rows()).toEqual([])
+    fireEvent.click(b.chip)
+    expect(rows()).toEqual([['Draft', false], ['Open', true], ['Closed', false]])
+
+    choose('Closed')
+    choose('Close #7')
+    expect(b.changeState).toHaveBeenCalledExactlyOnceWith(b.frame, 'close')
+    expect(rows()).toEqual([])
+    await settle()
+  })
+
+  it('turns an open change request into a draft, and reopens a closed one', async () => {
+    const open = stated({ stateChanges: ['draft', 'close'] })
+    fireEvent.click(open.chip)
+    choose('Draft')
+    expect(open.changeState).toHaveBeenCalledExactlyOnceWith(open.frame, 'draft')
+    await settle()
+    cleanup()
+
+    const closed = stated({ state: 'closed', closedAt: '2026-10-09T00:00:00Z', stateChanges: ['reopen'] })
+    fireEvent.click(closed.chip)
+    // A closed change request cannot become a draft directly, so the menu leaves that state out.
+    expect(rows()).toEqual([['Open', false], ['Closed', true]])
+    choose('Open')
+    expect(closed.changeState).toHaveBeenCalledExactlyOnceWith(closed.frame, 'reopen')
+    await settle()
+  })
+})
+
+describe('ReviewDetail conflict', () => {
+  it('states a conflict with the base in the status blocks, docked or over the tab, and nowhere in the header', () => {
+    const conflicting = changed({ mergeability: 'conflicting' })
+    const b = renderDetail({ read: stream(conflicting) })
+    const merge = (): Element | null => b.view.container.querySelector('[data-forge-review-merge]')
+    expect(merge()?.textContent).toContain('Conflicts with main')
+    expect(merge()?.closest('aside')).toBe(b.view.getByRole('complementary', { name: 'Status' }))
+    expect(b.view.container.querySelector('header')?.textContent).not.toContain('Conflicts')
+    // On another tab the blocks, the conflict first, open from the Status button.
+    b.rerender({ tab: 'changes', read: stream(conflicting) })
+    expect(merge()).toBeNull()
+    fireEvent.click(b.view.getByRole('button', { name: 'Status' }))
+    expect(b.view.getByRole('group', { name: 'Status' }).firstElementChild).toBe(merge())
+    expect(merge()?.textContent).toContain('Conflicts with main')
+  })
+})
+
+describe('ReviewDetail status', () => {
+  const toggleOf = (b: ReturnType<typeof renderDetail>): HTMLElement => b.view.getByRole('button', { name: 'Status' })
+  const docked = (b: ReturnType<typeof renderDetail>): HTMLElement | null => b.view.queryByRole('complementary', { name: 'Status' })
+  const floating = (b: ReturnType<typeof renderDetail>): HTMLElement | null => b.view.queryByRole('group', { name: 'Status' })
+  const summary = (b: ReturnType<typeof renderDetail>): Element | null => b.view.container.querySelector(`.${css.summary}`)
+
+  it('docks the status beside the summary of a wide detail, where the Status button after the tabs folds it away and shows it again', () => {
+    const failing = changed({ checksRollup: 'failure', checks: [check('lint', { state: 'failure' })] })
+    const b = renderDetail({ read: stream(failing) })
+    const toggle = toggleOf(b)
+    // The button follows the tab list in its row and carries the worst outcome of what the status shows.
+    expect(toggle.previousElementSibling).toBe(b.view.getByRole('tablist'))
+    expect(toggle.querySelector('[data-forge-check]')?.getAttribute('data-forge-check')).toBe('failure')
+    expect([toggle.getAttribute('data-forge-review-status-toggle'), toggle.getAttribute('aria-expanded')]).toEqual(['docked', 'true'])
+    expect(toggle.getAttribute('aria-controls')).toBe(docked(b)?.id)
+    expect(summary(b)?.matches(`.${css.summaryDocked}`)).toBe(true)
+    expect(docked(b)?.closest('[role="tabpanel"]')).not.toBeNull()
+    // The stylesheet bounds the column by the panel's height; the detail writes no size on the panel.
+    expect(b.view.getByRole('tabpanel').getAttribute('style')).toBeNull()
+
+    fireEvent.click(toggle)
+    expect(b.props.onToggleStatus).toHaveBeenCalledOnce()
+    b.rerender({ read: stream(failing), statusHidden: true })
+    expect(docked(b)).toBeNull()
+    expect(summary(b)?.matches(`.${css.summaryDocked}`)).toBe(false)
+    expect([toggle.getAttribute('aria-expanded'), toggle.hasAttribute('aria-controls')]).toEqual(['false', false])
+    // Folded away, the blocks are not drawn anywhere.
+    expect(b.view.container.querySelector('[data-forge-review-checks]')).toBeNull()
+    expect(floating(b)).toBeNull()
+  })
+
+  it('marks the Status button with the worst of the merge state, the checks, and the review, and with a neutral mark once the change request is finished', () => {
+    const passed = { checksRollup: 'success', checks: [check('lint')] } as const
+    const mark = (frame: ForgeReviewChangeRequest): string | null | undefined => {
+      const outcome = toggleOf(renderDetail({ read: stream(frame) })).querySelector('[data-forge-check]')?.getAttribute('data-forge-check')
+      cleanup()
+      return outcome
+    }
+    expect(mark(changed({ ...passed, reviewDecision: 'approved' }))).toBe('success')
+    // Passed checks hide neither a conflict, nor requested changes, nor a review that is still awaited.
+    expect(mark(changed({ ...passed, reviewDecision: 'approved', mergeability: 'conflicting' }))).toBe('failure')
+    expect(mark(changed({ ...passed, reviewDecision: 'changes-requested' }))).toBe('failure')
+    expect(mark(changed({ ...passed, reviewDecision: 'review-required' }))).toBe('pending')
+    expect(mark(changed({ checksRollup: 'pending', checks: [check('lint', { state: 'pending' })], reviewDecision: 'approved' }))).toBe('pending')
+    expect(mark(changed({ ...passed, state: 'merged', closedAt: '2026-10-09T00:00:00Z' }))).toBe('neutral')
+  })
+
+  it('opens the status over the tab of a narrow detail, and closes it on a press elsewhere, on Escape, and from its button', () => {
+    room.resize(799)
+    const b = renderDetail()
+    const toggle = toggleOf(b)
+    expect([toggle.getAttribute('data-forge-review-status-toggle'), toggle.getAttribute('aria-expanded')]).toEqual(['floating', 'false'])
+    expect([docked(b), floating(b)]).toEqual([null, null])
+    expect(summary(b)?.matches(`.${css.summaryDocked}`)).toBe(false)
+
+    // A pointer presses the button before it clicks it.
+    fireEvent.pointerDown(toggle)
+    fireEvent.click(toggle)
+    const panel = floating(b)
+    if (panel === null) throw new Error('no floating status')
+    expect(b.props.onToggleStatus).not.toHaveBeenCalled()
+    expect(panel.closest('[role="tabpanel"]')).toBeNull()
+    expect(panel.parentElement).toBe(b.view.getByRole('tabpanel').parentElement)
+    expect([...panel.children].map(child => Object.keys((child as HTMLElement).dataset)[0])).toEqual([
+      'forgeReviewMerge', 'forgeReviewChecks', 'forgeReviewReviewers', 'forgeReviewChanges',
+    ])
+    expect([toggle.getAttribute('aria-expanded'), toggle.getAttribute('aria-controls')]).toEqual(['true', panel.id])
+    expect(document.activeElement).toBe(panel)
+
+    // A press inside keeps it; the first press elsewhere closes it.
+    fireEvent.pointerDown(panel)
+    expect(floating(b)).not.toBeNull()
+    fireEvent.pointerDown(b.view.getByRole('heading', { level: 1 }))
+    expect(floating(b)).toBeNull()
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+
+    // Escape closes it and hands the keyboard back to the button; Escape in a menu a block opened is that menu's.
+    fireEvent.click(toggle)
+    const menu = document.createElement('div')
+    menu.setAttribute('role', 'menu')
+    floating(b)?.append(menu)
+    fireEvent.keyDown(menu, { key: 'Escape' })
+    expect(floating(b)).not.toBeNull()
+    fireEvent.keyDown(floating(b) ?? document.body, { key: 'Escape' })
+    expect(floating(b)).toBeNull()
+    expect(document.activeElement).toBe(toggle)
+
+    // The button closes what it opened.
+    fireEvent.click(toggle)
+    fireEvent.pointerDown(toggle)
+    fireEvent.click(toggle)
+    expect(floating(b)).toBeNull()
+  })
+
+  it('opens the status over the other tabs of a wide detail, and closes it when the tab changes', () => {
+    const b = renderDetail({ tab: 'changes' })
+    const toggle = toggleOf(b)
+    expect([toggle.getAttribute('data-forge-review-status-toggle'), toggle.getAttribute('aria-expanded')]).toEqual(['floating', 'false'])
+    fireEvent.click(toggle)
+    expect(floating(b)).not.toBeNull()
+    b.rerender({ tab: 'chat' })
+    expect(floating(b)).toBeNull()
+    fireEvent.click(toggle)
+    expect(floating(b)).not.toBeNull()
+    // The summary of a wide detail docks the status, so the panel opened elsewhere does not follow.
+    b.rerender({ tab: 'summary' })
+    expect(floating(b)).toBeNull()
+    expect(docked(b)).not.toBeNull()
+  })
+
+  it('follows the detail as it narrows and widens: the docked column leaves, and a floating panel gives way to it', () => {
+    const b = renderDetail()
+    expect(room.watching()).toBe(1)
+    expect(docked(b)).not.toBeNull()
+    room.resize(799)
+    expect(docked(b)).toBeNull()
+    fireEvent.click(toggleOf(b))
+    expect(floating(b)).not.toBeNull()
+    room.resize(800)
+    expect(floating(b)).toBeNull()
+    expect(docked(b)).not.toBeNull()
+    b.view.unmount()
+    expect(room.watching()).toBe(0)
+  })
+
+  it('hands the focus to the Status button when the status region that holds it leaves the page', () => {
+    // A failed check with a page of its own is a button, which can hold the focus.
+    const failing = stream(changed({ checksRollup: 'failure', checks: [check('lint', { state: 'failure', url: 'https://ci.example.test/1' })] }))
+    const b = renderDetail({ read: failing })
+    const toggle = toggleOf(b)
+    const inside = (region: HTMLElement | null): HTMLElement => {
+      const control = region?.querySelector<HTMLElement>('button, a[href]')
+      if (control === null || control === undefined) throw new Error('no control in the status region')
+      return control
+    }
+    // The detail narrows under the docked column.
+    inside(docked(b)).focus()
+    expect(docked(b)?.contains(document.activeElement)).toBe(true)
+    room.resize(799)
+    expect(docked(b)).toBeNull()
+    expect(document.activeElement).toBe(toggle)
+
+    // The detail widens under the panel over the tab, which took the focus when it opened.
+    fireEvent.click(toggle)
+    expect(document.activeElement).toBe(floating(b))
+    room.resize(800)
+    expect(floating(b)).toBeNull()
+    expect(document.activeElement).toBe(toggle)
+
+    // A row in the column opens another tab.
+    inside(docked(b)).focus()
+    b.rerender({ tab: 'changes', read: failing })
+    expect(docked(b)).toBeNull()
+    expect(document.activeElement).toBe(toggle)
+  })
+
+  it('leaves the focus where it is when a status region leaves the page without it', () => {
+    const b = renderDetail()
+    const tab = b.view.getByRole('tab', { name: 'Summary' })
+    tab.focus()
+    room.resize(799)
+    expect(docked(b)).toBeNull()
+    expect(document.activeElement).toBe(tab)
+    // Closed from its own button, the panel over the tab leaves the focus on that button.
+    const toggle = toggleOf(b)
+    fireEvent.click(toggle)
+    tab.focus()
+    fireEvent.click(toggle)
+    expect(floating(b)).toBeNull()
+    expect(document.activeElement).toBe(tab)
   })
 })
 

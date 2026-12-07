@@ -93,7 +93,7 @@ it('consumes injected context with the empty prompt', async () => {
   expect(JSON.stringify(adapter.requests[1]!.messages)).toContain('approval context')
   expect(adapter.requests[1]!.model).toBe('changed')
   expect(agent.inbox.nextStep).toHaveLength(0)
-  expect(ctx.sessionProjections.snapshot(agent.session).values.conversationContinuation).not.toBeNull()
+  expect(ctx.sessionProjections.getProjections(agent.session).values.conversationContinuation).not.toBeNull()
 })
 
 it('deduplicates empty continuation after claim and before user-message admission', async () => {

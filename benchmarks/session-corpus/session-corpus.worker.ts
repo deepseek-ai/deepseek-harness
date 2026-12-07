@@ -12,7 +12,7 @@ import RemoteAccessService from '@deepseek-ai/dsh-api-remote-access'
 import type SessionController from '@deepseek-ai/dsh-api-session-controller'
 import { currentSessionMessageProjections } from '@deepseek-ai/dsh-session-format-catalog/message-projections'
 import { SessionLogOffset } from '@deepseek-ai/dsh-session'
-import { validateSessionLog } from '@deepseek-ai/dsh-session-store'
+import { Session, validateSessionLog } from '@deepseek-ai/dsh-session-store'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionCache, { checkpointRecord, projectionCacheDomainSpec } from '@deepseek-ai/dsh-session-projection-cache'
@@ -202,13 +202,17 @@ async function prepareAnchors(root: string, anchors: readonly number[]): Promise
       const log = await writer.author(anchor)
       // Replay validation, as in `sessionQuery.readSession`, rejects an invalid authored body before any write.
       validateSessionLog(header, log, SessionLogOffset(0), undefined, currentSessionMessageProjections)
-      // The production cold-read write-back folds each shared body once.
-      host.ctx.sessionProjectionCache.coldSnapshot(header, SessionLogOffset(0), log)
+      // Store each shared body through the fold directory's JSONL provider, then fold it once and write its checkpoint.
+      const data = await host.ctx.sessionData.create(header, { seed: log })
+      await data.flush()
+      const session = Session.fromData(data, { mode: 'restore' })
+      await host.ctx.sessionProjectionCache.write(session)
+      await data.close()
       facts.set(anchor, await writer.saveBody(join(root, 'bodies'), anchor))
     }
-    // Write-backs are fire-and-forget; the cache serves a record only after it is durable.
+    // The cache serves a record only after it is durable.
     const deadline = performance.now() + SEED_DRAIN_TIMEOUT_MS
-    while (anchors.some(anchor => host.ctx.sessionProjectionCache.cachedSnapshot(anchorHeader(anchor)) === undefined)) {
+    while (anchors.some(anchor => host.ctx.sessionProjections.getProjectionsFromCache(anchorHeader(anchor)) === undefined)) {
       if (performance.now() > deadline) throw new Error('projection-cache write-back did not become durable')
       await scheduler.wait(20)
     }

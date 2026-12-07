@@ -1,14 +1,13 @@
 /** Test-only app booting the legacy plugin through a real Cordis Loader file. */
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import { SessionId } from '@deepseek-ai/dsh-session'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type {} from './legacy-plugin.ts'
 
 const configPath = process.argv[2]
 if (configPath === undefined) throw new Error('projection compatibility fixture requires a config path')
 
 const ctx = await boot('projection-compatibility', configPath)
-await ctx.plugin(MemorySessionDataService)
 const warnings: string[] = []
 ctx.logger.exporter({
   levels: { default: 2 },
@@ -22,7 +21,7 @@ try {
   const first = legacy.read(session)
   session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
   const second = legacy.read(session)
-  const values = ctx.sessionProjections.snapshot(session).values
+  const values = ctx.sessionProjections.getProjections(session).values
   await legacy.release()
   await legacy.release()
   const released = legacy.read(session) ?? null

@@ -75,7 +75,7 @@ export class HistoryController {
       signal.throwIfAborted()
       const live = this.ctx.sessions.get(sessionId)
       if (live !== undefined) {
-        const snapshot = this.ctx.sessionProjections.snapshot(live)
+        const snapshot = this.ctx.sessionProjections.getProjections(live)
         // A unit stopped by a failed transition fails the read as its own fold did.
         if ('error' in snapshot) throw snapshot.error
         return { kind: 'sequenced', asOfSeq: snapshot.asOfSeq, values: snapshot.values as SessionProjectionValues }
@@ -83,7 +83,7 @@ export class HistoryController {
         const stored = await this.ctx.get('sessionPersistence')?.stat(sessionId, { signal })
         signal.throwIfAborted()
         if (stored?.formatStatus === 'migration-required') {
-          const cached = this.ctx.get('sessionProjectionCache')?.cachedSnapshot(stored.header)
+          const cached = this.ctx.sessionProjections.getProjectionsFromCache(stored.header)
           return { kind: 'migration-required', values: { ...cached?.values } as SessionProjectionValues }
         }
         return await this.usingObservation({ sessionId: request.sessionId, projection: true }, signal, observation => ({

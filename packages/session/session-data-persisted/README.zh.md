@@ -51,13 +51,13 @@ kind: "package-reference"
 
 `open(id, { mode: 'write' })` 获取后端写句柄，读取完整的已存储日志，并用合成结束事件关闭中断的最后一轮。它在返回前存储这些结束事件，因此返回的数据已与存储一致。数据在 `close()` 前拥有该句柄；`close()` 是幂等的，`flush()` 与 `close()` 按调用顺序运行，因此失败的 flush 不会阻塞之后的 close。读取或修复失败会释放句柄，并以原始错误拒绝。
 
-`open(id, { mode: 'read' })` 读取完整的已存储日志，在返回前释放读句柄，并把中断轮次的结束事件仅保留在内存中；读取方从不写入存储。结果是只读快照（`ReadonlyPersistedSessionData`），其 `persistedEventCount` 只统计已存储事件，其 `append` 以 `SESSION_DATA_READONLY` 拒绝。未通过 Session 校验的已存储日志以 `SESSION_DATA_CORRUPT` 拒绝，并携带校验消息与原因。
+`open(id, { mode: 'read' })` 读取完整的已存储日志，在返回前释放读句柄，并把中断轮次的结束事件仅保留在内存中；读取方从不写入存储。结果是只读快照（`ReadonlyPersistedSessionData`），其 `persistedEventCount` 只统计已存储事件，其 `append` 以 `SESSION_DATA_READONLY` 拒绝。未通过 Session 校验的已存储日志以 `SESSION_DATA_CORRUPT` 拒绝，并携带校验消息与原因。挂载了 `ctx.sessionProjectionCache` 时，读打开会用身份与所打开数据匹配的行（`checkpointRowsFor`）播种该数据的 State Map，并把每个播种的 key 折叠到日志末尾以校验其行；被已注册的 `stateVersion`、`stateSchema` 或转移函数拒绝的行会被丢弃，该 key 在首次读取时从 `init` 折叠。打开绝不因某一行而抛错。`getStatesFromCache(header, keys?, options?)` 解码缓存为某个 header 接受的行（`checkpointRowsForHeader`），不运行转移函数、不打开日志；`options.acceptLowerFormatVersion: true` 也接受更低 Session 格式版本写下的记录，更高的永远不接受。
 
 没有挂载后端或后端报告 Session 不存在时，两种模式都以 `dsh-session-persistence` 的 `SessionPersistenceNotFoundError` 拒绝。后端抛出的错误原样传出。
 
 ### 对 Session 数据执行 fork
 
-创建和打开得到的数据，无论可写还是只读，都在整个生命周期内绑定创建或打开它的那个 `sessionData` 服务实例，之后挂载的服务永远不会接管这份数据。`fork` 经该绑定服务的 `create` 进入，子数据绑定同一个实例。实例随其插件卸载或 restart 而过期：此后 `create` 与 `open` 在触及存储之前就以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝，因此绑定过期实例的数据的 fork 会被拒绝且不写入任何存储，正如该 Session 的持久化已损坏时那样；要再次 fork 旧 Session，通过当前服务重新打开它即可。检查先于存储，因此已写入存储的内容永远不会缺少它的数据。状态读取不是 provider 的职责：对任意 Session 数据调用 `evaluateState(definition)`，都会从定义的 `init` 起步，在该数据自己的日志上折叠，并在之后的读取中只推进新增事件。
+创建和打开得到的数据，无论可写还是只读，都在整个生命周期内绑定创建或打开它的那个 `sessionData` 服务实例，之后挂载的服务永远不会接管这份数据。`fork` 经该绑定服务的 `create` 进入，子数据绑定同一个实例。实例随其插件卸载或 restart 而过期：此后 `create` 与 `open` 在触及存储之前就以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝，因此绑定过期实例的数据的 fork 会被拒绝且不写入任何存储，正如该 Session 的持久化已损坏时那样；要再次 fork 旧 Session，通过当前服务重新打开它即可。检查先于存储，因此已写入存储的内容永远不会缺少它的数据。状态读取经基类服务持有的 State Map：对本服务的任意数据调用 `getState(key)` 读取已注册 key 的 cell，读打开可能已从投影缓存播种了它。
 
 `fork(childId, { at, meta })` 通过绑定的 `sessionData` 服务的 `create` 创建可写的子数据，以本 Session 为父来源，以事件 `[0..at]` 为继承前缀。对只读数据，当 `persistedEventCount` 小于 `at + 1` 时，共享的父前缀止于 `persistedEventCount`，因此内存中的结束事件不会被共享。`at` 不是该数据的事件时，fork 以 `SessionForkError`（错误码 `INVALID_BOUNDARY`）拒绝；绑定的服务已过期时，在触及存储之前以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝。
 

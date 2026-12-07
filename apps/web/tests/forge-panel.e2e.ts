@@ -92,6 +92,16 @@ if (args[0] === 'pr' && args[1] === 'ready' && args[2] === '9') {
   process.stderr.write('Pull request octo/demo#9 is marked as "ready for review"\\n')
   process.exit(0)
 }
+if (args[0] === 'pr' && args[1] === 'ready' && args[2] === '--undo' && args[3] === '9') {
+  state.ready = false
+  save()
+  process.exit(0)
+}
+if (args[0] === 'pr' && (args[1] === 'close' || args[1] === 'reopen') && args[2] === '9') {
+  state.closedAt = args[1] === 'close' ? new Date().toISOString() : null
+  save()
+  process.exit(0)
+}
 if (args[0] === 'api' && args[5] === 'repos/octo/demo/pulls/9/merge') {
   state.mergedAt = new Date().toISOString()
   save()
@@ -304,13 +314,17 @@ if (args[0] === 'api' && args[1] === 'graphql') {
   const requested = (state.requested ?? []).map(login => ({ asCodeOwner: false, requestedReviewer: { __typename: 'User', login, avatarUrl: null } }))
   const requests = overview.reviewRequests ?? none
   const reviewing = { totalCount: requests.totalCount + requested.length, nodes: [...requests.nodes, ...requested] }
+  // Merged wins over closed, as on GitHub, where a merged pull request is never reported as closed.
+  const closed9 = (state.closedAt ?? null) === null ? 'OPEN' : 'CLOSED'
+  const state9 = state.mergedAt === null ? closed9 : 'MERGED'
   const pulls = {
     7: {
       id: 'pull-7', number: 7, url: 'https://github.com/octo/demo/pull/7', title: 'Add the pull request panel', state: 'OPEN', isDraft: false,
+      viewerCanUpdate: false, viewerCanClose: false, viewerCanReopen: false,
       updatedAt: '2026-10-09T00:00:00Z', closedAt: null, author: { login: 'octo' }, headRefName: 'feat', headRefOid: 'a'.repeat(40), baseRefOid: BASE,
       baseRefName: 'main', additions: 128, deletions: 14, mergeable: 'MERGEABLE', mergeStateStatus: 'BLOCKED', reviewDecision: 'REVIEW_REQUIRED',
       reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ isResolved: false }] },
-      commits: { nodes: [{ commit: { statusCheckRollup: { id: 'rollup-7', state: 'FAILURE', contexts: overview.checks ?? {
+      commits: { nodes: [{ commit: { statusCheckRollup: { id: 'rollup-7', state: overview.checksState ?? 'FAILURE', contexts: overview.checks ?? {
         pageInfo: { hasNextPage: true, endCursor: 'checks-100' },
         nodes: Array.from({ length: 100 }, (_, i) => check('lint', 'FAILURE', '2026-10-08T00:00:42Z', i + 1)),
       } } } }] },
@@ -321,10 +335,12 @@ if (args[0] === 'api' && args[1] === 'graphql') {
       reviewRequests: reviewing, latestReviews: overview.latestReviews ?? none, latestOpinionatedReviews: overview.latestOpinionatedReviews ?? none,
       closingIssuesReferences: overview.closingIssues ?? none,
       ...overview.mergeable === undefined ? {} : { mergeable: overview.mergeable },
+      ...overview.reviewDecision === undefined ? {} : { reviewDecision: overview.reviewDecision },
     },
     9: {
-      id: 'pull-9', number: 9, url: 'https://github.com/octo/demo/pull/9', title: 'Add the merge button', state: state.mergedAt === null ? 'OPEN' : 'MERGED',
-      isDraft: !state.ready, updatedAt: '2026-10-09T00:00:00Z', closedAt: state.mergedAt, author: { login: 'octo' },
+      id: 'pull-9', number: 9, url: 'https://github.com/octo/demo/pull/9', title: 'Add the merge button', state: state9,
+      isDraft: !state.ready, updatedAt: '2026-10-09T00:00:00Z', closedAt: state.mergedAt ?? state.closedAt ?? null, author: { login: 'octo' },
+      viewerCanUpdate: true, viewerCanClose: true, viewerCanReopen: true,
       headRefName: 'feat/merge', headRefOid: heads()[9], baseRefName: 'main', baseRefOid: BASE, additions: 30, deletions: 2, mergeable: 'MERGEABLE',
       mergeStateStatus: state.ready ? 'CLEAN' : 'BLOCKED', reviewDecision: 'APPROVED',
       reviewThreads: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: [] },
@@ -956,7 +972,7 @@ it.skipIf(MODE === 'record')('lists merged and closed change requests, orders th
   const filter = list.getByRole('button', { name: '筛选', exact: true })
   await filter.click()
   await page.getByRole('menuitem', { name: '已合并', exact: true }).click()
-  await page.getByRole('menuitem', { name: '已关闭', exact: true }).click()
+  await page.getByRole('menuitem', { name: '关闭', exact: true }).click()
   expect(await filter.getAttribute('aria-expanded')).toBe('true')
   await expect.poll(async () => (await rows()).map(row => row.join(' ')).sort()).toEqual(['#3 merged', '#5 closed', '#61 merged', '#7 open'])
   expect(await requested.getByRole('button', { name: /待我评审/ }).textContent()).toBe('待我评审4')
@@ -1221,8 +1237,11 @@ it.skipIf(MODE === 'record')('folds the detail header of a phone-sized Code revi
   await detail.getByRole('tab', { name: '概要', exact: true }).click()
   await expect.poll(async () => await title.isVisible()).toBe(true)
   const panel = detail.getByRole('tabpanel')
-  await panel.evaluate((element) => { element.scrollTop = 30 })
-  await expect.poll(async () => await panel.evaluate(element => element.scrollTop)).toBe(30)
+  // A shorter window, so the summary of this small pull request overflows its panel and can scroll.
+  await page.setViewportSize({ width: 390, height: 480 })
+  await expect.poll(async () => await panel.evaluate(element => element.scrollHeight - element.clientHeight)).toBeGreaterThan(0)
+  await panel.evaluate((element) => { element.scrollTop = element.scrollHeight })
+  await expect.poll(async () => await panel.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
   await detail.getByRole('tab', { name: /^变更/ }).click()
   await expect.poll(async () => await panel.evaluate(element => element.scrollTop)).toBe(0)
   // Two frames, so the panel's scroll event has been delivered before the fold is read. The title leaves the page
@@ -1237,6 +1256,191 @@ it.skipIf(MODE === 'record')('folds the detail header of a phone-sized Code revi
   await expect.poll(async () => await files.evaluate(list => list.scrollTop)).toBe(0)
   await expect.poll(async () => await title.isVisible()).toBe(true)
   expect(await fold.getAttribute('aria-expanded')).toBe('true')
+  expect(tripwire.pageErrors).toEqual([])
+  expect(tripwire.warnings).toEqual([])
+})
+
+it.skipIf(MODE === 'record')('docks the status beside a wide summary, opens it over a narrow one, marks its button with the worst of merge, checks, and review, and empties the search after a pasted link', async () => {
+  const { scaffold, page, root, tripwire } = await launchPanel('web-e2e-forge-review-status', 'normal', {
+    lists: { 'review-requested': [7], 'authored': [9], 'involved': [7, 9] },
+  })
+  // Pull request 7 passed its checks, conflicts with its base, and waits for one requested reviewer, on whom the code host has no
+  // decision yet.
+  const waiting = {
+    viewerPermission: 'WRITE', checksState: 'SUCCESS', reviewDecision: null,
+    checks: { pageInfo: OVERVIEW.checks.pageInfo, nodes: OVERVIEW.checks.nodes.filter(node => 'conclusion' in node && node.conclusion === 'SUCCESS') },
+    reviewRequests: { totalCount: 1, nodes: [{ asCodeOwner: false, requestedReviewer: { __typename: 'User', login: 'lin-reviewer', avatarUrl: null } }] },
+  }
+  await writeFile(join(root, 'overview.json'), JSON.stringify({ ...waiting, mergeable: 'CONFLICTING' }))
+  // The scaffold expects its recorded model call to be consumed, so the borrowed conversation runs first.
+  const { settled } = await sendPrompt(page, scaffold)
+  await settled
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '代码评审', exact: true }).click()
+  await page.locator(`[data-forge-review-item="${PULL}"]`).first().click()
+  const detail = page.locator(`[data-forge-review-detail="${PULL}"]`)
+  await detail.getByRole('heading', { level: 1, name: 'Add the pull request panel' }).waitFor()
+  const toggle = detail.locator('[data-forge-review-status-toggle]')
+  const column = detail.getByRole('complementary', { name: '状态', exact: true })
+  const floating = detail.getByRole('group', { name: '状态', exact: true })
+  const description = detail.getByRole('region', { name: '描述', exact: true })
+  const rect = async (locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> => {
+    const box = await locator.boundingBox()
+    if (box === null) throw new Error('the element has no box')
+    return box
+  }
+  const mode = async (): Promise<(string | null)[]> =>
+    [await toggle.getAttribute('data-forge-review-status-toggle'), await toggle.getAttribute('aria-expanded')]
+
+  // A wide detail docks the status in a column to the right of the description; the Status button ends the tab row.
+  await column.waitFor()
+  expect(await mode()).toEqual(['docked', 'true'])
+  const docked = { description: await rect(description), column: await rect(column), tabs: await rect(detail.getByRole('tablist')), toggle: await rect(toggle) }
+  expect(docked.column.x).toBeGreaterThanOrEqual(docked.description.x + docked.description.width)
+  expect(Math.abs(docked.toggle.y + docked.toggle.height / 2 - (docked.tabs.y + docked.tabs.height / 2))).toBeLessThanOrEqual(2)
+  expect(docked.toggle.x + docked.toggle.width).toBeGreaterThan(docked.column.x)
+  // The button's mark is the worst of the three blocks: the checks passed, and the conflict, which the column's first block states,
+  // fails it.
+  const mark = async (): Promise<string | null> => await toggle.locator('[data-forge-check]').getAttribute('data-forge-check')
+  expect(await mark()).toBe('failure')
+  expect(await column.locator('> *').first().getAttribute('data-forge-review-merge')).toBe('')
+  expect(await column.locator('[data-forge-review-merge]').innerText()).toContain('与 main 有冲突')
+  expect(await column.locator('[data-forge-review-checks] h3').innerText()).toContain('全部通过')
+  expect(await detail.locator('header').innerText()).not.toContain('冲突')
+  // The reviewers' heading names whom the request waits for.
+  expect(await column.locator('[data-forge-review-reviewers] h3').textContent()).toBe('评审等待 lin-reviewer')
+
+  // A short window bounds the docked column by the tab panel, and the column scrolls its own blocks.
+  await page.setViewportSize({ width: 1440, height: 420 })
+  await expect.poll(async () => await column.evaluate((element) => {
+    const panel = element.closest('[role="tabpanel"]')!.getBoundingClientRect()
+    return [element.getBoundingClientRect().bottom <= panel.bottom, element.scrollHeight > element.clientHeight]
+  })).toEqual([true, true])
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  // Folded from the button, the column leaves its width to the description; the button brings it back.
+  await toggle.click()
+  await column.waitFor({ state: 'detached' })
+  expect(await mode()).toEqual(['docked', 'false'])
+  expect((await rect(description)).width).toBeGreaterThan(docked.description.width + docked.column.width)
+  await toggle.click()
+  await column.waitFor()
+
+  // A detail narrower than the column needs draws no column: the description takes the width and the button opens the status over it.
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await expect.poll(mode).toEqual(['floating', 'false'])
+  expect(await column.count()).toBe(0)
+  const narrow = await rect(description)
+  expect(narrow.width).toBeGreaterThan(500)
+  await toggle.click()
+  await floating.waitFor()
+  expect(await mode()).toEqual(['floating', 'true'])
+  const over = { panel: await rect(floating), detail: await rect(detail), toggle: await rect(toggle) }
+  expect(over.panel.y).toBeGreaterThanOrEqual(over.toggle.y + over.toggle.height)
+  expect(over.panel.x + over.panel.width).toBeLessThanOrEqual(over.detail.x + over.detail.width)
+  expect(over.panel.y + over.panel.height).toBeLessThanOrEqual(over.detail.y + over.detail.height)
+  expect((await rect(description)).width).toBe(narrow.width)
+  expect(await floating.evaluate(panel => panel === document.activeElement)).toBe(true)
+  // Escape closes it with the focus back on its button; so does a press on the page beside it.
+  await page.keyboard.press('Escape')
+  await floating.waitFor({ state: 'detached' })
+  expect(await toggle.evaluate(button => button === document.activeElement)).toBe(true)
+  await toggle.click()
+  await floating.waitFor()
+  await detail.getByRole('heading', { level: 1 }).click()
+  await floating.waitFor({ state: 'detached' })
+
+  // Widening the detail under the open panel docks the column, and the focus the panel held goes to the Status button.
+  await toggle.click()
+  await floating.waitFor()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await column.waitFor()
+  expect(await floating.count()).toBe(0)
+  expect(await toggle.evaluate(button => button === document.activeElement)).toBe(true)
+
+  // Another tab opens the status, the conflict first, from the same button, whatever the width.
+  await detail.getByRole('tab', { name: /^变更/ }).click()
+  await detail.locator('[data-forge-changes="change"]').waitFor()
+  expect(await mode()).toEqual(['floating', 'false'])
+  await toggle.click()
+  await floating.locator('[data-forge-review-checks]').waitFor()
+  expect(await floating.locator('> *').first().innerText()).toContain('与 main 有冲突')
+  await page.keyboard.press('Escape')
+  await floating.waitFor({ state: 'detached' })
+  // Without the conflict, the review that is still awaited keeps the mark from the checks' success.
+  await writeFile(join(root, 'overview.json'), JSON.stringify(waiting))
+  await detail.getByRole('button', { name: '刷新状态', exact: true }).click()
+  await expect.poll(mark).toBe('pending')
+
+  // A pasted link opens its pull request and leaves the search box, so the lists show again.
+  const list = page.locator('[data-forge-review-list]')
+  const search = list.getByRole('textbox')
+  await search.fill(DRAFT)
+  await search.press('Enter')
+  await page.locator(`[data-forge-review-detail="${DRAFT}"]`).getByRole('heading', { level: 1 }).waitFor()
+  expect(await search.inputValue()).toBe('')
+  expect(await list.locator('[data-forge-review-item]').count()).toBeGreaterThan(0)
+  expect(tripwire.pageErrors).toEqual([])
+  expect(tripwire.warnings).toEqual([])
+})
+
+it.skipIf(MODE === 'record')('changes a pull request\'s state from the state chip of the review page: ready, draft again, closed after a confirmation, and reopened', async () => {
+  const { scaffold, page, root, tripwire } = await launchPanel('web-e2e-forge-review-state', 'normal', {
+    lists: { 'review-requested': [7], 'authored': [9], 'involved': [7, 9] },
+  })
+  // The scaffold expects its recorded model call to be consumed, so the borrowed conversation runs first.
+  const { settled } = await sendPrompt(page, scaffold)
+  await settled
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '代码评审', exact: true }).click()
+
+  // Pull request 7 gives the viewer no right to change its state, so its chip only names the state.
+  await page.locator(`[data-forge-review-item="${PULL}"]`).first().click()
+  const plain = page.locator(`[data-forge-review-detail="${PULL}"]`)
+  await plain.getByRole('heading', { level: 1, name: 'Add the pull request panel' }).waitFor()
+  expect(await plain.locator('[data-forge-review-state]').count()).toBe(0)
+  expect(await plain.locator('header').getByText('开放', { exact: true }).isVisible()).toBe(true)
+
+  // Pull request 9 is the viewer's to change: a draft at first.
+  await page.locator(`[data-forge-review-item="${DRAFT}"]`).first().click()
+  const detail = page.locator(`[data-forge-review-detail="${DRAFT}"]`)
+  const chip = detail.locator('[data-forge-review-state]')
+  const menu = page.getByRole('menu')
+  const state = async (): Promise<string> => (await chip.innerText()).trim()
+  const choose = async (name: string): Promise<void> => {
+    await chip.click()
+    await menu.getByRole('menuitem', { name, exact: true }).click()
+  }
+  await chip.waitFor()
+  expect(await state()).toBe('草稿')
+  await chip.click()
+  // The chip and the rows of its menu name a state with the same word.
+  expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(['草稿', '开放', '关闭'])
+  await page.keyboard.press('Escape')
+
+  await choose('开放')
+  await expect.poll(state).toBe('开放')
+  await choose('草稿')
+  await expect.poll(state).toBe('草稿')
+  // Closing waits for the confirming row.
+  await choose('关闭')
+  await menu.getByRole('menuitem', { name: '确认关闭 #9', exact: true }).waitFor()
+  expect(await state()).toBe('草稿')
+  await menu.getByRole('menuitem', { name: '确认关闭 #9', exact: true }).click()
+  await expect.poll(state).toBe('关闭')
+  // A closed pull request can only be opened again, and it comes back as the draft it was.
+  await chip.click()
+  expect(await menu.getByRole('menuitem').allInnerTexts()).toEqual(['开放', '关闭'])
+  await menu.getByRole('menuitem', { name: '开放', exact: true }).click()
+  await expect.poll(state).toBe('草稿')
+
+  const calls = (await readFile(join(root, 'calls.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line) as string[])
+  expect(calls.filter(call => call[0] === 'pr' && call[1] !== 'view')).toEqual([
+    ['pr', 'ready', '9', '--repo', 'github.com/octo/demo'],
+    ['pr', 'ready', '--undo', '9', '--repo', 'github.com/octo/demo'],
+    ['pr', 'close', '9', '--repo', 'github.com/octo/demo'],
+    ['pr', 'reopen', '9', '--repo', 'github.com/octo/demo'],
+  ])
   expect(tripwire.pageErrors).toEqual([])
   expect(tripwire.warnings).toEqual([])
 })
@@ -3298,6 +3502,19 @@ it.skipIf(MODE === 'record')('summarizes checks, reviewers, and the merge state 
   const checks = card.locator('[data-forge-checks]')
   await expect.poll(() => checks.textContent(), { timeout: 20_000 }).toBe('检查3 项失败 · 1 项进行中')
   await expect.poll(() => card.locator('[data-forge-threads]').getAttribute('data-forge-threads')).toBe('1')
+
+  // Each row ends its own trailing part at the row's end and gives its value the rest. The rows share no trailing
+  // column, so the checks row, which has no trailing part, shows more of its value than the merge row beside Update branch.
+  const rows = await card.locator('[class*="rowValue"]').evaluateAll(cells => cells.map((cell) => {
+    const trailing = cell.nextElementSibling?.matches('[class*="rowTrailing"]') === true ? cell.nextElementSibling.getBoundingClientRect() : null
+    const edges = trailing === null ? null : [Math.round(trailing.left), Math.round(trailing.right)] as const
+    return { value: cell.getBoundingClientRect().width, start: edges?.[0] ?? null, end: edges?.[1] ?? null }
+  }))
+  const trailing = rows.filter(row => row.end !== null)
+  expect(trailing.length).toBeGreaterThanOrEqual(3)
+  expect(new Set(trailing.map(row => row.end)).size).toBe(1)
+  expect(new Set(trailing.map(row => row.start)).size).toBeGreaterThan(1)
+  expect(rows[0]?.value).toBeGreaterThan(rows[2]?.value ?? Infinity)
 
   // The checks menu lists what needs attention and the rest on request; the external status names no rerun.
   await checks.click()

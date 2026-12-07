@@ -496,16 +496,17 @@ const TOOL_PACKAGES: ToolPackage[] = [
   {
     pkg: '@deepseek-ai/dsh-tool-environment',
     dir: 'tool-environment',
-    source: 'packages/experimental/tool-environment/src/change-host.ts',
-    requires: ['ctx.tools', 'ctx.environments', 'ctx.sessionProjections', 'ctx.systemPrompt', 'ctx.workingDirectory', 'a calling Agent'],
+    source: {
+      change_host: 'packages/experimental/tool-environment/src/change-host.ts',
+      list_host: 'packages/experimental/tool-environment/src/list-host.ts',
+    },
+    requires: ['ctx.tools', 'ctx.environments', 'ctx.sessionProjections', 'ctx.systemPrompt', 'ctx.workingDirectory', 'a calling Agent (change_host)'],
     writes: ['tool/call', 'workspace-root/change', 'tool/result'],
     async mount(ctx) {
-      // Schema harvest never connects to an environment; the plugin's environment registry offers the native root the harvest selects.
       await ctx.plugin(EnvironmentRegistry)
-      // The catalog lists `change_host`, which a deployment must opt into.
       await ctx.plugin(ToolEnvironment, ToolEnvironment.Config({ allowHostSwitch: true }))
     },
-    note: 'Opt-in, and `change_host` exists only with `allowHostSwitch: true`; the catalog sets it. The plugin selects the environment registry of its scope, which offers whichever root the scope selects. The description lists the local host and every registered environment; the catalog has none registered. Without the flag, only a Host plugin selects a host through `ctx.toolEnvironments`. The `parameter` and `prefix` styles register no `change_host` and instead add a host parameter or prefixed copies to the tools that support environments.',
+    note: 'In the switch style, `allowHostSwitch: true` registers `list_host` and `change_host`; the catalog opts in. With the flag off, the switch-style mount registers neither tool, but Host plugins can still select a host through `ctx.toolEnvironments`. The `parameter` and `prefix` styles register neither tool and add a host parameter or prefixed copies to the tools that support environments.',
   },
   {
     pkg: '@deepseek-ai/dsh-tool-terminal',

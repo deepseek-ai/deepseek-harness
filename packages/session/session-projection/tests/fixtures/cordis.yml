@@ -1,3 +1,4 @@
 - name: '@deepseek-ai/dsh-session-store'
+- name: '@deepseek-ai/dsh-session-data-persisted'
 - name: '@deepseek-ai/dsh-session-projection'
 - name: './legacy-plugin.ts'
