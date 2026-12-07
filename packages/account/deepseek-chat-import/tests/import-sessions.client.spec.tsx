@@ -149,9 +149,8 @@ function dragLeave(target: HTMLElement, to: Element) {
 
 /** The note shown before an import starts. */
 const ONE_TIME_NOTE = 'The import runs once. Later chats on the DeepSeek website are not synced automatically.'
-/** The note's second line: a repeated import duplicates the first. */
-const LIMIT_NOTE = 'Each import takes the most recently updated conversations, up to a limit of 1000.'
-const REPEAT_NOTE = 'Importing again creates duplicate sessions.'
+/** The note's second line: the import limit and the duplicate-import warning share it. */
+const LIMIT_NOTE = 'Each import takes the most recently updated conversations, up to a limit of 1000. Importing again can create duplicate sessions.'
 
 /** The level of one result line, read from its class. */
 function summaryLevel(line: Element): 'result' | 'failed' | 'note' {
@@ -181,7 +180,7 @@ describe('ImportSessionsRow', () => {
   it('shows the title, the description, and the action that opens the dialog', async () => {
     const { view, readHostLimits } = bench()
     expect(view.getByText('Import DeepSeek chats')).toBeTruthy()
-    expect(view.getByText('Import your chats from your DeepSeek account or from a ZIP export of the DeepSeek website, and continue them in DSH.')).toBeTruthy()
+    expect(view.getByText('Import your chats from your DeepSeek account or from a ZIP export of the DeepSeek website, and continue them in DeepSeek Harness.')).toBeTruthy()
     expect(view.queryByRole('dialog')).toBeNull()
     // Rendering the row sends the Host nothing; opening the import asks once.
     expect(readHostLimits).not.toHaveBeenCalled()
@@ -194,8 +193,8 @@ describe('ImportSessionsRow', () => {
     // The note leads with the exclamation glyph.
     const noteLines = dialog.getByText(ONE_TIME_NOTE).parentElement
     expect(noteLines?.previousElementSibling?.getAttribute('data-icon')).toBe('dsw-icon-warning-outline-regular')
-    // The two sentences are separate lines of one note.
-    expect([...noteLines?.children ?? []].map(line => line.textContent)).toEqual([ONE_TIME_NOTE, LIMIT_NOTE, REPEAT_NOTE])
+    // The one-time note and the limit sentence are the note's two lines.
+    expect([...noteLines?.children ?? []].map(line => line.textContent)).toEqual([ONE_TIME_NOTE, LIMIT_NOTE])
   })
 
   it('opens the dialog once the Host has said whether it imports from the account', async () => {
@@ -208,14 +207,14 @@ describe('ImportSessionsRow', () => {
     // The sources are settled when the dialog appears: it opens on the account, and names the Host's session limit.
     const dialog = within(view.getByRole('dialog', { name: 'Import DeepSeek chats' }))
     expect(dialog.getByRole('tab', { name: 'From account' }).getAttribute('aria-selected')).toBe('true')
-    expect(dialog.getByText('Each import takes the most recently updated conversations, up to a limit of 25.')).toBeTruthy()
+    expect(dialog.getByText('Each import takes the most recently updated conversations, up to a limit of 25. Importing again can create duplicate sessions.')).toBeTruthy()
   })
 
   it('leaves the session limit out of the notes when the Host could not be asked', async () => {
     const { view } = bench({ readHostLimits: () => Promise.resolve(null) })
     const dialog = await open(view)
     const noteLines = dialog.getByText(ONE_TIME_NOTE).parentElement
-    expect([...noteLines?.children ?? []].map(line => line.textContent)).toEqual([ONE_TIME_NOTE, REPEAT_NOTE])
+    expect([...noteLines?.children ?? []].map(line => line.textContent)).toEqual([ONE_TIME_NOTE])
   })
 
   it('uploads the chosen file into the chosen workspace and summarizes the result', async () => {
@@ -244,7 +243,6 @@ describe('ImportSessionsRow', () => {
     expect(importArchive).toHaveBeenCalledWith(file, W2, expect.any(Function), expect.any(AbortSignal))
     // A running import shows the archive and its progress; the only action left cancels it.
     expect(dialog.queryByText(ONE_TIME_NOTE)).toBeNull()
-    expect(dialog.queryByText(REPEAT_NOTE)).toBeNull()
     expect(dialog.queryByRole('button', { name: 'Import' })).toBeNull()
     expect(dialog.queryByRole('button', { name: 'Change' })).toBeNull()
     expect(dialog.getByText('deepseek_data-2026-11-11.zip')).toBeTruthy()
@@ -271,7 +269,6 @@ describe('ImportSessionsRow', () => {
     await act(async () => { pending.resolve({ ok: true, result: RESULT }) })
     expect(dialog.queryByRole('progressbar')).toBeNull()
     expect(dialog.queryByText(ONE_TIME_NOTE)).toBeNull()
-    expect(dialog.queryByText(REPEAT_NOTE)).toBeNull()
     // The result line, then the conversations that failed, then the note on the limit.
     expect(summaryLines(dialog)).toEqual([
       ['Imported 2 sessions into project-two.', 'result'],
@@ -502,13 +499,14 @@ describe('ImportSessionsRow', () => {
       expect(dialog.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(tab(dialog, 'From account').id)
       // The archive input belongs to the upload source only.
       expect(dialog.queryByLabelText('Export file')).toBeNull()
-      // Until the profile arrives the card names the account generically.
-      expect(dialog.getByText('DeepSeek account')).toBeTruthy()
+      // Until the profile arrives the card shows skeleton lines instead of a placeholder name.
+      expect(dialog.queryByText('DeepSeek account')).toBeNull()
+      expect(dialog.getByRole('tabpanel').querySelector('[aria-busy="true"]')).toBeTruthy()
       await act(async () => { profile.resolve(ADA) })
       expect(dialog.getByText('Ada')).toBeTruthy()
       expect(dialog.getByText('138****0000')).toBeTruthy()
       expect(dialog.getByText(ONE_TIME_NOTE)).toBeTruthy()
-      expect(dialog.getByText(REPEAT_NOTE)).toBeTruthy()
+      expect(dialog.getByText(LIMIT_NOTE)).toBeTruthy()
       fireEvent.click(dialog.getByRole('button', { name: 'Import' }))
       expect(importAccount).toHaveBeenCalledWith(W1, expect.any(Function), expect.any(AbortSignal))
       // A running account import keeps the account card above its progress.
@@ -598,8 +596,10 @@ describe('ImportSessionsRow', () => {
       const { view } = bench({ account: SIGNED_IN, loadAccount: () => loading.promise })
       const dialog = await open(view)
       const portrait = (name = 'Ada') => dialog.getByText(name).parentElement?.firstElementChild
-      // Before the profile arrives the card has no picture to show.
-      expect(portrait('DeepSeek account')?.querySelector('svg')).toBeTruthy()
+      // Before the profile arrives the card shows a bare portrait circle and skeleton lines.
+      const loadingCard = dialog.getByRole('tabpanel').querySelector('[aria-busy="true"]')
+      expect(loadingCard?.querySelector('svg')).toBeNull()
+      expect(loadingCard?.querySelectorAll('[aria-hidden="true"]').length).toBe(3)
       await act(async () => { loading.resolve({ ...ADA, avatarUrl: 'https://cdn.example.invalid/ada.png' }) })
       const picture = portrait()?.querySelector('img')
       expect([picture?.getAttribute('src'), picture?.getAttribute('alt'), picture?.getAttribute('referrerpolicy')])
