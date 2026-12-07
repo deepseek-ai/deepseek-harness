@@ -3,6 +3,7 @@
 import type {
   InspectorClientBootstrap,
   InspectorHostControl,
+  InspectorStallConfig,
   InspectorWorkerConfig,
   InspectorWorkerControl,
 } from './messages/control.ts'
@@ -18,7 +19,7 @@ export function parseInspectorWorkerConfig(value: unknown): InspectorWorkerConfi
   const record = exactObject(value, [
     'host', 'startPort', 'targetId', 'clientToken', 'clientOrigins', 'maxSourceFrameBytes',
     'maxSourceRecordsPerFrame', 'maxRetainedRequests', 'maxJournalBytes', 'clientRuntimeTimeoutMs', 'maxCordisNodes',
-    'maxDisconnectedCordisTrees', 'maxClientSourceBytes',
+    'maxDisconnectedCordisTrees', 'maxClientSourceBytes', 'stall',
   ], 'Worker config')
   if (record.host !== '127.0.0.1') throw new Error('inspector protocol: Worker host must be 127.0.0.1')
   if (typeof record.targetId !== 'string' || record.targetId.length === 0) {
@@ -46,7 +47,28 @@ export function parseInspectorWorkerConfig(value: unknown): InspectorWorkerConfi
     maxClientSourceBytes: natural(record.maxClientSourceBytes, 'maxClientSourceBytes'),
     maxCordisNodes: natural(record.maxCordisNodes, 'maxCordisNodes'),
     maxDisconnectedCordisTrees: natural(record.maxDisconnectedCordisTrees, 'maxDisconnectedCordisTrees', true),
+    stall: record.stall === null ? null : parseStallConfig(record.stall),
   }
+}
+
+function parseStallConfig(value: unknown): InspectorStallConfig {
+  const record = exactObject(value, [
+    'thresholdMs', 'heartbeatIntervalMs', 'samplingIntervalUs', 'windowMs', 'maxCaptureMs', 'maxProfiles',
+  ], 'Worker stall config')
+  const config: InspectorStallConfig = {
+    thresholdMs: natural(record.thresholdMs, 'stall.thresholdMs'),
+    heartbeatIntervalMs: natural(record.heartbeatIntervalMs, 'stall.heartbeatIntervalMs'),
+    samplingIntervalUs: natural(record.samplingIntervalUs, 'stall.samplingIntervalUs'),
+    windowMs: natural(record.windowMs, 'stall.windowMs'),
+    maxCaptureMs: natural(record.maxCaptureMs, 'stall.maxCaptureMs'),
+    maxProfiles: natural(record.maxProfiles, 'stall.maxProfiles'),
+  }
+  if (config.heartbeatIntervalMs >= config.thresholdMs) {
+    throw /* plain-error: The Host validates this limit before it starts the Worker. */ new Error(
+      'inspector protocol: Worker stall.heartbeatIntervalMs must be smaller than stall.thresholdMs',
+    )
+  }
+  return config
 }
 
 /**

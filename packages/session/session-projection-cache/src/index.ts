@@ -61,7 +61,7 @@ type CurrentCheckpointIdentity = CheckpointIdentity & {
  */
 export type CheckpointRows = SessionStoredStateRows
 
-export { checkpointIdentity, checkpointRecord, checkpointRow, projectionCacheDomainSpec } from './spec.ts'
+export { checkpointIdentity, checkpointRecord, projectionCacheDomainSpec } from './spec.ts'
 export type { CheckpointIdentity, CheckpointRecord } from './spec.ts'
 
 declare module '@deepseek-ai/cordis' {

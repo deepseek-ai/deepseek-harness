@@ -1772,13 +1772,15 @@ export interface Config {
 ## `@deepseek-ai/dsh-experimental-inspector`
 
 - `inject`: `webServer` · `connection`
-- `source`: [`packages/experimental/inspector/src/index.ts:66`](../packages/experimental/inspector/src/index.ts)
+- `source`: [`packages/experimental/inspector/src/index.ts:71`](../packages/experimental/inspector/src/index.ts)
 
 ```ts config-catalog
 /** Host plugin configuration. Fetch capture is enabled by default. */
 export interface Config extends Omit<InspectorOptions, 'clientOrigins'> {
   /** Browser origins allowed to open the Client ingest WebSocket. */
   clientOrigins?: string[]
+  /** Whether to register the `inspector-trace` skill, which adds one entry to every Agent's skill catalog. */
+  traceSkill?: boolean
 }
 
 /** User-facing Host options; every memory and lifecycle bound is configurable. */
@@ -1831,6 +1833,20 @@ export interface InspectorOptions {
   readonly maxCordisNodes?: number
   /** Disconnected Cordis snapshots retained after their live realm closes. */
   readonly maxDisconnectedCordisTrees?: number
+  /** Whether to keep a rolling CPU profile of the Host main thread and retain the profile covering each stall. */
+  readonly profileStalls?: boolean
+  /** Host main-thread heartbeat gap, in milliseconds, that counts as a stall. */
+  readonly stallThresholdMs?: number
+  /** Host heartbeat and Worker polling interval in milliseconds; smaller than `stallThresholdMs`. */
+  readonly stallHeartbeatIntervalMs?: number
+  /** V8 sampling interval, in microseconds, of the stall profile. */
+  readonly stallSamplingIntervalUs?: number
+  /** Stall-free profile length, in milliseconds, after which the profile is discarded and restarted. */
+  readonly stallWindowMs?: number
+  /** Stall length, in milliseconds, at which the profile is captured while the stall continues. */
+  readonly stallMaxCaptureMs?: number
+  /** Captured stall profiles retained for DevTools connections. */
+  readonly maxStallProfiles?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-experimental-inspector -->
@@ -5447,7 +5463,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-tool-environment`
 
 - `inject`: `tools` · `environments` · `sessionProjections` · `systemPrompt` · `workingDirectory`
-- `source`: [`packages/experimental/tool-environment/src/index.ts:41`](../packages/experimental/tool-environment/src/index.ts)
+- `source`: [`packages/experimental/tool-environment/src/index.ts:42`](../packages/experimental/tool-environment/src/index.ts)
 
 ```ts config-catalog
 /** Environment style, host names, and whether the model may switch hosts. */
@@ -5465,8 +5481,8 @@ export interface Config {
   /** Name the model uses for the local environment. */
   localAlias: string
   /**
-   * Whether the switch style offers `change_host` to the model. False by default: the model then runs every call on
-   * the locally selected host, and only a Host plugin selects another one through `ctx.toolEnvironments`.
+   * Whether the switch style offers `list_host` and `change_host` and shows the selected host in the model's runtime context.
+   * False by default; a Host plugin can still select the host through `ctx.toolEnvironments`.
    */
   allowHostSwitch: boolean
 }

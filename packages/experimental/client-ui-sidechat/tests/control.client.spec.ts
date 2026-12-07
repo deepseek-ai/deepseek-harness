@@ -1,12 +1,14 @@
-/** `/side` forks through the `sidechat` Remote, numbers the child's title, opens it beside the on-screen Session, and reports once. */
+/** `/side` forks through `sidechat`, numbers the child's title, opens it beside the active Session, and runs row actions. */
 import { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import * as primitives from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { SidechatControl } from '../src/client/control.ts'
 import { sidechatAddress } from '../src/client/resource.ts'
+import type { SidechatMenuTarget } from '../src/client/section.tsx'
 
 const SOURCE = 'session-source' as SessionId
 const MAIN = 'session-main' as SessionId
@@ -17,33 +19,42 @@ const SECOND = 'session-second' as SessionId
 function ok<Value>(value: Value): RemoteResult<Value> { return { ok: true, value } }
 function failed<Value>(error: RemoteFailure): RemoteResult<Value> { return { ok: false, error } }
 
+function makeArchiveError(code: 'workspace/session-active' | 'workspace/not-found', details: Record<string, unknown>): Error {
+  const err = new Error(`archive failed: ${code}`)
+  err.name = 'WorkspaceArchiveError'
+  return Object.assign(err, { rpcError: new RemoteError(code, 'refused', details as never) })
+}
+
 function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side', title?: string, listsChild = true) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const opened: { main: SessionId; address: string }[] = []
   const fork = vi.fn((_request: { sessionId: SessionId }) => Promise.resolve(ok({ sessionId: CHILD })))
   const rename = vi.fn((_request: { sessionId: SessionId; title: string }) => Promise.resolve(ok({ title: 'renamed', seq: 1 })))
+  const archiveSession = vi.fn((_sessionId: SessionId, _options?: { readonly stopActivity?: boolean }) => Promise.resolve())
+  const unarchiveSession = vi.fn((_sessionId: SessionId) => Promise.resolve())
   ctx.provide('remote', { sidechat: { fork }, session: { rename } })
-  const rows = {
+  const rows: Record<string, { id: SessionId; origin?: string; title?: string; displayTitle?: string }> = {
     [SOURCE]: { id: SOURCE, ...(origin === undefined ? {} : { origin }), ...(title === undefined ? {} : { title }) },
     [MAIN]: { id: MAIN, title: 'Release checklist (1)' },
     [TAKEN]: { id: TAKEN, title: '计划（4）' },
   }
   // The Host's announcement of a child, listed without a title yet, arrives before or after the fork response.
-  const withChild = { ids: [SOURCE, MAIN, TAKEN, CHILD], byId: { ...rows, [CHILD]: { id: CHILD } } }
+  const withChild = { ids: [SOURCE, MAIN, TAKEN, CHILD], byId: { ...rows, [CHILD]: { id: CHILD, displayTitle: 'Listed child' } } }
   const list = createSnapshotStore(listsChild ? withChild : { ids: [SOURCE, MAIN, TAKEN], byId: rows })
   const announce = (id: SessionId = CHILD): void => {
     const current = list.getSnapshot()
     list.set({ ids: [...current.ids, id], byId: { ...current.byId, [id]: { id } } })
   }
   ctx.provide('sessions', { list })
+  ctx.provide('uiWorkspace', { archiveSession, unarchiveSession })
   ctx.provide('sidebarRight', {
     mounted: createSnapshotStore<SessionId | undefined>(mounted ?? undefined),
     openResourceIn: (main: SessionId, address: string) => { opened.push({ main, address }) },
   })
   const error = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-  return { control: new SidechatControl(ctx), fork, rename, announce, opened, error, warn }
+  return { control: new SidechatControl(ctx), fork, rename, archiveSession, unarchiveSession, announce, opened, error, warn }
 }
 
 describe('SidechatControl.fork', () => {
@@ -197,5 +208,117 @@ describe('SidechatControl.fork', () => {
       await Promise.resolve()
       expect(opened).toEqual([])
     }
+  })
+})
+
+describe('SidechatControl row actions', () => {
+  const target: SidechatMenuTarget = { sessionId: CHILD, title: 'Draft', displayTitle: 'Captured title' }
+
+  it('tracks rename requests and submits or rejects through session.rename', async () => {
+    const h = harness()
+    h.control.requestRename(target)
+    expect(h.control.renameTarget.getSnapshot()).toEqual({ sessionId: CHILD, title: 'Draft' })
+    await h.control.rename(CHILD, 'Updated')
+    expect(h.rename).toHaveBeenCalledExactlyOnceWith({ sessionId: CHILD, title: 'Updated' })
+    const failure = new RemoteError('session/title-invalid', 'Title rejected', { sessionId: CHILD })
+    h.rename.mockResolvedValueOnce(failed(failure))
+    await expect(h.control.rename(CHILD, 'Bad')).rejects.toBe(failure)
+    h.control.closeRename()
+    expect(h.control.renameTarget.getSnapshot()).toBeNull()
+  })
+
+  it('copies the Session ID and publishes success or failure unless disposed', async () => {
+    const clip = vi.spyOn(primitives, 'writeClipboard')
+    onTestFinished(() => { clip.mockRestore() })
+    const h = harness()
+    clip.mockResolvedValueOnce(true)
+    await h.control.copySessionId(CHILD)
+    expect(h.control.notice.getSnapshot()).toEqual({ serial: 1, key: 'sessionIdCopied', tone: 'success' })
+    clip.mockResolvedValueOnce(false)
+    await h.control.copySessionId(CHILD)
+    expect(h.control.notice.getSnapshot()).toEqual({ serial: 2, key: 'sessionIdCopyFailed' })
+    h.control.dismiss()
+    clip.mockImplementationOnce(() => { h.control.dispose(); return Promise.resolve(true) })
+    await h.control.copySessionId(CHILD)
+    expect(h.control.notice.getSnapshot()).toBeNull()
+  })
+
+  it('archives an idle side conversation with an Undo notice, raises confirmation on active work, and reports other failures', async () => {
+    const h = harness()
+    h.control.archive(target)
+    await vi.waitFor(() => {
+      expect(h.control.notice.getSnapshot()).toEqual({
+        serial: 1, key: 'archived', tone: 'success', holdMs: 6000, undoSessionId: CHILD,
+      })
+    })
+    expect(h.archiveSession).toHaveBeenCalledExactlyOnceWith(CHILD)
+
+    // Active work on a listed child uses the current Session list displayTitle; an unlisted child falls back to the captured title.
+    const activity = [{ kind: 'turn' as never }]
+    h.archiveSession.mockRejectedValueOnce(makeArchiveError('workspace/session-active', { sessionId: CHILD, activity }))
+    h.control.archive(target)
+    await vi.waitFor(() => {
+      expect(h.control.archiveConfirm.getSnapshot()).toEqual({ sessionId: CHILD, displayTitle: 'Listed child', activity })
+    })
+    h.control.closeArchiveConfirm()
+    expect(h.control.archiveConfirm.getSnapshot()).toBeNull()
+
+    const unlisted = harness(MAIN, undefined, undefined, false)
+    unlisted.archiveSession.mockRejectedValueOnce(makeArchiveError('workspace/session-active', { sessionId: CHILD, activity }))
+    unlisted.control.archive(target)
+    await vi.waitFor(() => {
+      expect(unlisted.control.archiveConfirm.getSnapshot()).toEqual({ sessionId: CHILD, displayTitle: 'Captured title', activity })
+    })
+
+    // Non-active WorkspaceArchiveError, generic Error, and non-Error rejections log and publish `archiveFailed`.
+    for (const reason of [makeArchiveError('workspace/not-found', {}), new Error('offline'), 'offline']) {
+      h.archiveSession.mockRejectedValueOnce(reason)
+      h.control.archive(target)
+      await vi.waitFor(() => { expect(h.control.notice.getSnapshot()?.key).toBe('archiveFailed') })
+      h.control.dismiss()
+    }
+    expect(h.error).toHaveBeenCalledTimes(3)
+  })
+
+  it('stops and archives on confirmation, restores on Undo, and drops late outcomes after disposal', async () => {
+    const h = harness()
+    await h.control.stopAndArchive(CHILD)
+    expect(h.archiveSession).toHaveBeenCalledWith(CHILD, { stopActivity: true })
+    expect(h.control.notice.getSnapshot()).toEqual({
+      serial: 1, key: 'stoppedAndArchived', tone: 'success', holdMs: 6000, undoSessionId: CHILD,
+    })
+
+    h.control.undoArchive(CHILD)
+    expect(h.unarchiveSession).toHaveBeenCalledExactlyOnceWith(CHILD)
+    h.unarchiveSession.mockRejectedValueOnce(new Error('gone'))
+    h.control.undoArchive(CHILD)
+    await vi.waitFor(() => { expect(h.control.notice.getSnapshot()?.key).toBe('unarchiveFailed') })
+    expect(h.error).toHaveBeenCalledWith('Side conversation unarchive failed', expect.any(Error))
+
+    // Disposal clears open dialogs and suppresses late archive, stopAndArchive, and undoArchive completions.
+    const late = harness()
+    late.control.requestRename(target)
+    late.archiveSession.mockImplementationOnce(() => { late.control.dispose(); return Promise.resolve() })
+    late.control.archive(target)
+    expect(late.control.renameTarget.getSnapshot()).toBeNull()
+    await Promise.resolve()
+    expect(late.control.notice.getSnapshot()).toBeNull()
+
+    const lateFail = harness()
+    lateFail.archiveSession.mockImplementationOnce(() => { lateFail.control.dispose(); return Promise.reject(new Error('late')) })
+    lateFail.control.archive(target)
+    await Promise.resolve()
+    expect(lateFail.control.notice.getSnapshot()).toBeNull()
+
+    const lateStop = harness()
+    lateStop.archiveSession.mockImplementationOnce(() => { lateStop.control.dispose(); return Promise.resolve() })
+    await lateStop.control.stopAndArchive(CHILD)
+    expect(lateStop.control.notice.getSnapshot()).toBeNull()
+
+    const lateUndo = harness()
+    lateUndo.unarchiveSession.mockImplementationOnce(() => { lateUndo.control.dispose(); return Promise.reject(new Error('late')) })
+    lateUndo.control.undoArchive(CHILD)
+    await Promise.resolve()
+    expect(lateUndo.control.notice.getSnapshot()).toBeNull()
   })
 })
