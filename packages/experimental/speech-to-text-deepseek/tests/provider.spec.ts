@@ -19,7 +19,9 @@ function account(signedIn: boolean) {
   const service = {
     resolveRequestCredential: async (url: string) => {
       if (!current) return undefined
-      return { headers: { 'x-dsh-auth-token': 'account-token' }, revoked: revoked.signal,
+      const credentialHeaders = { 'x-dsh-auth-token': 'account-token' }
+      return { headers: { ...credentialHeaders, 'x-client-platform': 'web', 'x-client-version': '1.2.3' },
+        credentialHeaders, revoked: revoked.signal,
         reject: async () => { rejected.push(url); current = false } }
     },
   }
@@ -83,7 +85,9 @@ it('sends the WAV to /v1/tools/asr with the account sign-in first and reports th
   expect(await dictate(recording)).toMatchObject({ text: '你好', audioSeconds: 2 })
   const [sent] = requests
   expect(sent!.path).toBe('/v1/tools/asr')
-  expect(sent!.headers['x-dsh-auth-token']).toBe('account-token')
+  expect(sent!.headers).toMatchObject({
+    'x-dsh-auth-token': 'account-token', 'x-client-platform': 'web', 'x-client-version': '1.2.3',
+  })
   expect(sent!.headers.authorization).toBeUndefined()
   expect([sent!.filename, sent!.fileType]).toEqual(['recording.wav', 'audio/wav'])
   expect(sent!.file).toEqual(recording)
@@ -96,6 +100,8 @@ it('falls back to the API key without a signed-in account', async () => {
   expect(await dictate(wave(3200))).toMatchObject({ text: 'key', audioSeconds: 0.1 })
   expect(requests[0]!.headers.authorization).toBe('Bearer sk-key')
   expect(requests[0]!.headers['x-dsh-auth-token']).toBeUndefined()
+  expect(requests[0]!.headers).not.toHaveProperty('x-client-platform')
+  expect(requests[0]!.headers).not.toHaveProperty('x-client-version')
 })
 
 it('waits for a credential without contacting the service and follows credential and account-service changes', async () => {

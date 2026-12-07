@@ -269,29 +269,32 @@ describe('createReviewStore', () => {
     const store = createReviewStore().create()
     const { actions } = store
     expect(store.getSnapshot()).toEqual({
-      selected: null, tab: 'summary', listHidden: false, folded: {}, scope: null, repositories: [], states: ['open'], order: 'updated',
-      author: null, authors: [], query: '', directOnly: false, conversations: {}, view: 'detailed', unseenQuotes: {}, byTab: {},
+      selected: null, tab: 'summary', listHidden: false, statusHidden: false, folded: {}, scope: null, repositories: [], states: ['open'],
+      order: 'updated', author: null, authors: [], query: '', directOnly: false, conversations: {}, view: 'detailed', unseenQuotes: {}, byTab: {},
     })
     actions.tabbed('chat')
     actions.select('https://github.com/octo/demo/pull/7')
     expect(store.getSnapshot()).toMatchObject({ selected: 'https://github.com/octo/demo/pull/7', tab: 'summary' })
     actions.tabbed('changes')
     actions.toggledList()
+    actions.toggledStatus()
     actions.folded('authored')
     actions.scopedTo({ host: 'github.com', owner: 'octo', name: 'demo' })
     actions.searched('parser')
     actions.toggledDirect()
     expect(store.getSnapshot()).toMatchObject({
-      tab: 'changes', listHidden: true, folded: { authored: true }, scope: { host: 'github.com', owner: 'octo', name: 'demo' }, query: 'parser',
-      directOnly: true,
+      tab: 'changes', listHidden: true, statusHidden: true, folded: { authored: true }, scope: { host: 'github.com', owner: 'octo', name: 'demo' },
+      query: 'parser', directOnly: true,
     })
     actions.folded('authored')
     actions.toggledList()
+    actions.toggledStatus()
     actions.toggledDirect()
     actions.scopedTo({ host: 'gitlab.example' })
     expect(store.getSnapshot().scope).toEqual({ host: 'gitlab.example' })
     actions.scopedTo(null)
-    expect(store.getSnapshot()).toMatchObject({ listHidden: false, folded: { authored: false }, scope: null, directOnly: false })
+    expect(store.getSnapshot())
+      .toMatchObject({ listHidden: false, statusHidden: false, folded: { authored: false }, scope: null, directOnly: false })
 
     const first = brandString<SessionId>('s1')
     const second = brandString<SessionId>('s2')

@@ -267,6 +267,17 @@ describe('listDirectories', () => {
     await expect(remote.listDirectories('build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toThrow('the connection closed')
   })
 
+  it('recognizes a setup failure behind a plain error from the provider', async () => {
+    const cause = new HarnessError('Node executable was not found', 'ENVIRONMENT_SSH_NODE_NOT_FOUND')
+    const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure: new Error('connection failed', { cause }) })
+    const remote = await boot({ toolEnvironments: service })
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/unavailable',
+      message: 'connection failed',
+      details: { host: 'build', reason: 'nodeNotFound' },
+    })
+  })
+
   it('reports a failure that is not a harness error as unavailable', async () => {
     const remote = await boot({
       environments: {

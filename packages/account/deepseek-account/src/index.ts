@@ -1,6 +1,7 @@
 /** DeepSeek account service; browser approval never bypasses local cancellation. */
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
+import { createRequire } from 'node:module'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { arch, platform, release } from 'node:os'
 import { promises as streamPromises } from 'node:stream'
@@ -8,6 +9,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
+import { clientIdentityHeaders } from './client-identity.ts'
 import { mergePlatformCookies, platformClientHeaders, platformWireLocale } from './client-metadata.ts'
 import { type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExport, type ChatHistoryExportRequestOutcome, type AccountDetails, type AccountRequestCredential, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
@@ -31,6 +33,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 
+const { version: HARNESS_VERSION } = createRequire(import.meta.url)('../package.json') as { version: string }
 const KEY = credentialKey('deepseek-account-platform', 'default')
 const DEVICE = credentialKey('deepseek-account-platform', 'device')
 const grant = z.object({ version: z.literal(1), token: z.string().min(1), issuer: z.url() })
@@ -42,7 +45,7 @@ export interface Config {
   platformOrigin?: string
   /** Harness API origin for account notifications and chat-history export. */
   harnessOrigin?: string
-  /** Native desktop identity for Host API and embedded Platform requests; null identifies the client as web. */
+  /** Native desktop identity for account and embedded Platform requests; null identifies the client as web. */
   desktopPlatform?: 'darwin' | 'win32' | null
   /** Optional frontend deployment selector for embedded Usage and Top-up pages. */
   embeddedPageDist?: string
@@ -150,7 +153,8 @@ export class DeepSeekAccount extends TypertRemoteService {
     }
     this.inferenceOrigin = inference.origin
     this.rewriteBrowserOrigin = resolved.rewriteBrowserOrigin
-    this.platform = resolved.desktopPlatform
+    // Schemastery leaves the field absent when its null default is omitted.
+    this.platform = resolved.desktopPlatform ?? null
     this.requestHeaders = platformHeaders(resolved.requestHeaders)
     const accountHeaders = platformHeaders(resolved.accountRequestHeaders)
     this.accountRequestHeaders = { ...this.requestHeaders, ...accountHeaders }
@@ -532,8 +536,10 @@ export class DeepSeekAccount extends TypertRemoteService {
     // The destination answers after a reload may have replaced this instance, so the rejection runs on the account
     // service mounted at that time; without one, the grant stays for the next mounted service to reject.
     const { ctx } = this
+    const credentialHeaders = { [ACCOUNT_TOKEN_HEADER]: token }
     return {
-      headers: { [ACCOUNT_TOKEN_HEADER]: token },
+      headers: { ...clientIdentityHeaders(this.platform, HARNESS_VERSION), ...credentialHeaders },
+      credentialHeaders,
       revoked,
       reject: async () => {
         try { await ctx.get('deepseekAccount')?.rejectToken(token) }

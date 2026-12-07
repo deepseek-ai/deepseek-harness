@@ -116,8 +116,10 @@ declare module '@deepseek-ai/cordis' {
  * carries it. Host-only: it holds the token and never crosses the Remote.
  */
 export interface AccountRequestCredential {
-  /** Request headers carrying the account token. */
+  /** Request headers ready to send, including the account token and any client identity. */
   readonly headers: Readonly<Record<string, string>>
+  /** Credential-only headers for cache scopes. When omitted, {@link headers} already contains only credentials. */
+  readonly credentialHeaders?: Readonly<Record<string, string>> | undefined
   /**
    * Remove the stored token after the destination rejected it, unless a newer
    * sign-in replaced it. The removal runs on the account service mounted when
