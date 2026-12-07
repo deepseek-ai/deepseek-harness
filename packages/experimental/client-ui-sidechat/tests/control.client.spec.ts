@@ -327,12 +327,29 @@ describe('SidechatControl row actions', () => {
       serial: 1, key: 'stoppedAndArchived', tone: 'success', holdMs: 6000, undoSessionId: CHILD, reopenIn: [MAIN],
     })
 
-    // A tab opened or restored for an already-archived side conversation closes immediately as well.
+    // A tab opened or restored for an already-archived child closes on a microtask, never inside `openTabs` publish.
+    let insidePublish = true
+    const closedSynchronously: boolean[] = []
+    const unsubscribeProbe = h.openTabs.subscribe(() => {
+      if (insidePublish && h.closedTabs.length > 1) closedSynchronously.push(true)
+    })
     h.openTabs.set([{ sessionId: SOURCE, tabId: 'tab-restored', kind: 'sidechat', contentId: sidechatAddress(CHILD) }])
+    // Coalesce a second notification in the same synchronous turn before the microtask flushes.
+    h.workspaceList.set({ archivedSessionIds: [CHILD] })
+    insidePublish = false
+    unsubscribeProbe()
+    expect(closedSynchronously).toEqual([])
+    expect(h.closedTabs).toEqual([{ sessionId: MAIN, tabId: 'tab-running' }])
+    await Promise.resolve()
     expect(h.closedTabs).toEqual([
       { sessionId: MAIN, tabId: 'tab-running' },
       { sessionId: SOURCE, tabId: 'tab-restored' },
     ])
+
+    // `closeArchivedTab` closes adopted tabs for an archived child when active and ignores calls after disposal.
+    h.openTabs.set([{ sessionId: MAIN, tabId: 'tab-adopted', kind: 'sidechat', contentId: sidechatAddress(CHILD) }])
+    h.control.closeArchivedTab(CHILD)
+    expect(h.closedTabs.at(-1)).toEqual({ sessionId: MAIN, tabId: 'tab-adopted' })
 
     h.workspaceList.set({ archivedSessionIds: [] })
     h.control.undoArchive(CHILD, [MAIN])
@@ -345,6 +362,26 @@ describe('SidechatControl row actions', () => {
     h.control.undoArchive(CHILD)
     await vi.waitFor(() => { expect(h.control.notice.getSnapshot()?.key).toBe('unarchiveFailed') })
     expect(h.error).toHaveBeenCalledWith('Side conversation unarchive failed', expect.any(Error))
+
+    // Unsubscribing or disposing before a queued microtask runs cancels the pending close pass.
+    const unsubscribedBeforeFlush = harness()
+    unsubscribedBeforeFlush.workspaceList.set({ archivedSessionIds: [CHILD] })
+    unsubscribedBeforeFlush.openTabs.set([{ sessionId: MAIN, tabId: 'tab-skip', kind: 'sidechat', contentId: sidechatAddress(CHILD) }])
+    const stopEarly = unsubscribedBeforeFlush.control.watchArchivedTabs()
+    stopEarly()
+    await Promise.resolve()
+    expect(unsubscribedBeforeFlush.closedTabs).toEqual([])
+
+    const disposedBeforeFlush = harness()
+    const stopDisposed = disposedBeforeFlush.control.watchArchivedTabs()
+    onTestFinished(() => { stopDisposed() })
+    await Promise.resolve()
+    disposedBeforeFlush.openTabs.set([{ sessionId: MAIN, tabId: 'tab-disposed', kind: 'sidechat', contentId: sidechatAddress(CHILD) }])
+    disposedBeforeFlush.workspaceList.set({ archivedSessionIds: [CHILD] })
+    disposedBeforeFlush.control.dispose()
+    disposedBeforeFlush.control.closeArchivedTab(CHILD)
+    await Promise.resolve()
+    expect(disposedBeforeFlush.closedTabs).toEqual([])
 
     // Disposal clears open dialogs and suppresses late archive, stopAndArchive, and undoArchive completions.
     const late = harness()

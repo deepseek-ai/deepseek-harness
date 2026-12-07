@@ -162,23 +162,45 @@ export class SidechatControl {
   }
 
   /**
+   * Close open Sidebar tabs for an archived side conversation while the control remains active.
+   * @param sessionId - archived side conversation whose tabs should close.
+   */
+  closeArchivedTab(sessionId: SessionId): void {
+    if (this.closed) return
+    this.closeOpenTabs(sessionId)
+  }
+
+  /**
    * Close open Sidebar tabs whose side conversation is in `workspaces.list`'s archive set, whether archived in this
-   * window, in another window, or before reload.
+   * window, in another window, or before reload. Closing is deferred to a microtask so an outer Sidebar layout commit
+   * finishes reconciling its occurrences before `closeIn` re-enters it.
    * @returns the subscription disposer.
    */
   watchArchivedTabs(): () => void {
-    const sync = (): void => {
+    let scheduled = false
+    let active = true
+    const flush = (): void => {
+      scheduled = false
+      if (!active || this.closed) return
       const archived = new Set(this.ctx.workspaces.list.getSnapshot().archivedSessionIds)
       if (archived.size === 0) return
+      const targets = new Set<SessionId>()
       for (const entry of this.ctx.sidebarRight.openTabs.getSnapshot()) {
         const childId = parseSidechatAddress(entry.contentId)
-        if (childId !== undefined && archived.has(childId)) this.closeOpenTabs(childId)
+        if (childId !== undefined && archived.has(childId)) targets.add(childId)
       }
+      for (const childId of targets) this.closeOpenTabs(childId)
     }
-    sync()
-    const offWorkspaces = this.ctx.workspaces.list.subscribe(sync)
-    const offOpenTabs = this.ctx.sidebarRight.openTabs.subscribe(sync)
+    const schedule = (): void => {
+      if (scheduled) return
+      scheduled = true
+      queueMicrotask(flush)
+    }
+    schedule()
+    const offWorkspaces = this.ctx.workspaces.list.subscribe(schedule)
+    const offOpenTabs = this.ctx.sidebarRight.openTabs.subscribe(schedule)
     return () => {
+      active = false
       offOpenTabs()
       offWorkspaces()
     }

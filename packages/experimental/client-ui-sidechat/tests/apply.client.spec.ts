@@ -173,9 +173,18 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   overlay.undoArchive('child' as SessionId)
   expect(unarchiveSession).toHaveBeenCalledExactlyOnceWith('child')
 
-  // Archiving in `workspaces.list` closes open sidechat tabs automatically while leaving other tabs alone.
+  // Archiving in `workspaces.list` closes open sidechat tabs on a microtask while leaving other tabs alone,
+  // and pinning an already-archived tab skips retention and closes it too.
+  closeIn.mockClear()
   workspaceList.set({ archivedSessionIds: ['listed' as SessionId, 'child' as SessionId] })
-  expect(closeIn).toHaveBeenCalledWith('main', 'tab-child')
+  expect(closeIn).not.toHaveBeenCalled()
+  await Promise.resolve()
+  expect(closeIn).toHaveBeenCalledExactlyOnceWith('main', 'tab-child')
+  closeIn.mockClear()
+  const archivedStream = provider!.open(sidechatAddress('child' as SessionId), { signal })[Symbol.asyncIterator]()
+  expect((await archivedStream.next()).done).toBe(true)
+  await Promise.resolve()
+  expect(closeIn).toHaveBeenCalledExactlyOnceWith('main', 'tab-child')
   expect(await menus.get('sidechat.archive')!.resolve(target, signal)).toEqual([])
   workspaceList.set({ archivedSessionIds: [] })
   allowed.set(false)
@@ -201,6 +210,10 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   expect(release).toHaveBeenCalledOnce()
 
   await fiber.dispose()
+  closeIn.mockClear()
+  workspaceList.set({ archivedSessionIds: ['child' as SessionId] })
+  await Promise.resolve()
+  expect(closeIn).not.toHaveBeenCalled()
   expect(records.size).toBe(0)
   expect(menus.size).toBe(0)
   expect(unregisterTabs).toHaveBeenCalledOnce()

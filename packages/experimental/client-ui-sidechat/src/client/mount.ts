@@ -72,7 +72,10 @@ function registerUi(ctx: Context): void {
     }),
   }, SidechatToast)), 'sidechat: notices and dialogs')
   registerSidechatMenu(ctx, control, t)
-  ctx.effect(() => ctx.resources.register(sidechatResourceProvider(ctx.sessions, ctx.uiConversation)), 'sidechat: child resources')
+  ctx.effect(() => ctx.resources.register(sidechatResourceProvider(ctx.sessions, ctx.uiConversation, {
+    isArchived: childId => ctx.workspaces.list.getSnapshot().archivedSessionIds.includes(childId),
+    onArchived: (childId) => { control.closeArchivedTab(childId) },
+  })), 'sidechat: child resources')
   ctx.effect(() => ctx.sidebarRightTabs.register({
     id, kind: 'sidechat',
     patterns: [`${SIDECHAT_ADDRESS}**`],
