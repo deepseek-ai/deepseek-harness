@@ -1113,13 +1113,15 @@ export interface Config {
 ## `@deepseek-ai/dsh-cua`
 
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/experimental/cua/src/index.ts:536`](../packages/experimental/cua/src/index.ts)
+- `source`: [`packages/experimental/cua/src/index.ts:546`](../packages/experimental/cua/src/index.ts)
 
 ```ts config-catalog
 /** Settings owned by the ui-cua profile entry. */
 export interface Config {
   /** Hide and reject explicit requests for the system mouse or keyboard. */
   blockSystemInput: Volatile<boolean>
+  /** Stop the window previews that other plugins display for CUA operations. */
+  blockPreview: Volatile<boolean>
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-cua -->

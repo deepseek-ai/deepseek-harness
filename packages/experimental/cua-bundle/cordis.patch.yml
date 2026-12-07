@@ -19,4 +19,4 @@
       name: '@deepseek-ai/dsh-frame-forwarding'
     - id: app-cast
       name: '@deepseek-ai/dsh-app-cast'
-      disabled: true
+      inject: [cuaPreviewPreference]

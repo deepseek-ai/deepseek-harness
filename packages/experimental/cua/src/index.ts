@@ -527,6 +527,16 @@ declare module '@deepseek-ai/cordis' {
       entry: Context['fiber']['entry']
       onChange: (listener: () => void) => () => void
     }
+    /** ui-cua preference that stops window previews, and the plugins that display them. */
+    cuaPreviewPreference: {
+      blocked: Volatile<boolean>
+      /** Observe a change of the preference. Returns the disposer removing the listener. */
+      onChange: (listener: () => void) => () => void
+      /** Declare a loaded plugin that displays previews. Returns the disposer withdrawing the declaration. */
+      register: () => () => void
+      /** Whether a loaded plugin displays previews. */
+      available: () => boolean
+    }
     /** Companion launch of the loaded platform provider; absent where its helper holds no grant worth sharing. */
     cuaCompanionLauncher: CuaCompanionLauncher
   }
@@ -536,18 +546,36 @@ declare module '@deepseek-ai/cordis' {
 export interface Config {
   /** Hide and reject explicit requests for the system mouse or keyboard. */
   blockSystemInput: Volatile<boolean>
+  /** Stop the window previews that other plugins display for CUA operations. */
+  blockPreview: Volatile<boolean>
 }
-/** Expose the switch through the standard profile configuration form. */
-export const Config = Schema.object({ blockSystemInput: Schema.boolean().default(true).volatile() })
+/** Expose the switches through the standard profile configuration form. */
+export const Config = Schema.object({
+  blockSystemInput: Schema.boolean().default(true).volatile(),
+  blockPreview: Schema.boolean().default(false).volatile(),
+})
 
 /**
- * Reload dependent native tool registrations when the form changes the input policy.
+ * Publish the profile's preferences: the input policy reloads dependent native tool registrations when the form
+ * changes it, and the preview preference reaches the plugins that display previews.
  * @param ctx The ui-cua entry context.
  * @param config Validated profile settings.
  */
 export function apply(ctx: Context, config: Config): void {
+  // One preference's consumers do not reload for a change of the other.
+  const onChange = (field: keyof Config) => (listener: () => void): () => void =>
+    ctx.on('loader/volatile-update', (paths) => { if (paths.some(path => path[0] === field)) listener() })
   ctx.provide('cuaInputPreference', {
-    blocked: config.blockSystemInput, entry: ctx.fiber.entry,
-    onChange: listener => ctx.on('loader/volatile-update', listener),
+    blocked: config.blockSystemInput, entry: ctx.fiber.entry, onChange: onChange('blockSystemInput'),
+  })
+  const previews = new Set<symbol>()
+  ctx.provide('cuaPreviewPreference', {
+    blocked: config.blockPreview, onChange: onChange('blockPreview'),
+    register: () => {
+      const preview = Symbol('cua-preview')
+      previews.add(preview)
+      return () => { previews.delete(preview) }
+    },
+    available: () => previews.size > 0,
   })
 }

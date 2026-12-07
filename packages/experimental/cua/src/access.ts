@@ -78,6 +78,12 @@ export class CuaAccess extends TypertRemoteService {
     await editor.edit(entry, current => ({ ...current, blockSystemInput: blocked }))
   }
 
+  /** Read whether a loaded plugin displays window previews.
+   * @returns False hides the preference.
+   */
+  @Remote
+  previewAvailable(): boolean { return this.ctx.get('cuaPreviewPreference')?.available() ?? false }
+
   /** Read PTC execution state separately from native permission checks.
    * @returns Whether the shared runtime retains memory and has an editable profile entry.
    */

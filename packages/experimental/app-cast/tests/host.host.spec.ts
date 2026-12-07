@@ -116,6 +116,19 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
       companion(socket)
     } })
   }
+  /** Provide the Computer Use preview preference; the handle changes it, withdraws it and counts what the plugin holds. */
+  function preference(blocked = false) {
+    const listeners = new Set<() => void>()
+    let registrations = 0
+    const withdraw = ctx.provide('cuaPreviewPreference', {
+      blocked: { get: () => blocked },
+      onChange: (listener) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+      register: () => { registrations++; return () => { registrations-- } },
+      available: () => registrations > 0,
+    })
+    return { withdraw, registrations: () => registrations, listeners: () => listeners.size,
+      set(next: boolean) { blocked = next; for (const listener of listeners) listener() } }
+  }
   let channel = 0
   const frames = {
     capabilities: vi.fn(async () => ({ supported: true })),
@@ -163,7 +176,7 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
     }
   }
   return { ctx, service, frames, events, commands, spawned, specs, timeline, exits, warn, access, next, until, state, send, answer,
-    launcher, launches, holds, waitForExit,
+    launcher, launches, holds, waitForExit, preference,
     starts: () => commands.filter(command => command.op === 'start'),
     stops: () => commands.filter(command => command.op === 'stop'),
     sessionEvent: (type: SessionEvent['type'], id = session) => { ctx.emit('session/event', { id } as Session, { type } as SessionEvent) },
@@ -944,6 +957,44 @@ test('disposing the plugin ends live captures and the viewer stream, and later a
   expect(await f.events.next()).toEqual({ done: true, value: undefined })
   f.access('43')
   expect(f.starts()).toHaveLength(1)
+})
+
+test('the Computer Use preference closes live previews and starts none until it clears', async () => {
+  const f = fixture(), preview = f.preference()
+  await vi.waitFor(() => { expect(preview.registrations()).toBe(1) })
+  await f.next()
+  await f.access('A')()
+  const shown = await f.state('streaming')
+  preview.set(true)
+  expect(await f.until(states => states.length === 0)).toEqual([])
+  await vi.waitFor(() => { expect(f.stops()).toEqual([expect.objectContaining({ cast: shown.id })]) })
+  await f.access('A')()
+  await f.access('B')()
+  expect(f.starts()).toHaveLength(1)
+  preview.set(false)
+  await f.access('B')()
+  expect((await f.state('streaming')).window?.title).toBe('Window B')
+  expect(f.starts().map(command => command.windowId)).toEqual(['A', 'B'])
+})
+
+test('a preference set at load starts no preview, and withdrawing the preference service allows previews again', async () => {
+  const f = fixture(), preview = f.preference(true)
+  await f.next()
+  await f.access('A')()
+  expect(f.starts()).toEqual([])
+  preview.withdraw()
+  await vi.waitFor(() => { expect(preview.registrations()).toBe(0) })
+  expect(preview.listeners()).toBe(0)
+  await f.access('A')()
+  await f.state('streaming')
+  expect(f.starts()).toHaveLength(1)
+})
+
+test('disposing the plugin withdraws its preview declaration and its preference listener', async () => {
+  const f = fixture(), preview = f.preference()
+  await vi.waitFor(() => { expect([preview.registrations(), preview.listeners()]).toEqual([1, 1]) })
+  await f.ctx.fiber.dispose()
+  expect([preview.registrations(), preview.listeners()]).toEqual([0, 0])
 })
 
 test('the Loader composition rejects unsupported display before starting a helper', async () => {

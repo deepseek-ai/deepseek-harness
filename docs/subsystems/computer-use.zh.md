@@ -95,6 +95,11 @@ Browser controls for provider-owned native permission and application decisions.
  */
 @Remote async setSystemInputBlocked(blocked: boolean): Promise<void>
 
+/** Read whether a loaded plugin displays window previews.
+ * @returns False hides the preference.
+ */
+@Remote previewAvailable(): boolean
+
 /** Read PTC execution state separately from native permission checks.
  * @returns Whether the shared runtime retains memory and has an editable profile entry.
  */

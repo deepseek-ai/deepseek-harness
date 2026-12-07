@@ -45,7 +45,8 @@ interface Viewer {
 /**
  * Owns native captures and receive channels for the windows that CUA operations access in a viewed Session.
  * A capture ends at dismissal, idle expiry, its Agent's disposal, a revocation of its application saved
- * by this Host, source loss or the end of its viewing connection.
+ * by this Host, source loss, the end of its viewing connection or the Computer Use preference that stops previews.
+ * While that preference is set, window accesses start no capture.
  */
 export default class AppCast extends TypertRemoteService {
   static inject = ['subprocess']
@@ -55,6 +56,8 @@ export default class AppCast extends TypertRemoteService {
   private readonly viewers = new Set<Viewer>()
   private readonly lifetime = new AbortController()
   private readonly output: DesktopCapture
+  /** The Computer Use preference stops previews; false while no preference is provided. */
+  private blocked = false
 
   /** @param ctx Plugin scope owning every capture. @param config Capture resource limits. */
   constructor(ctx: Context, readonly config: Config) {
@@ -63,6 +66,7 @@ export default class AppCast extends TypertRemoteService {
     this.output = new DesktopCapture(ctx, config)
     // oxlint-disable-next-line typescript/no-misused-promises -- CUA observes asynchronous listener failures without delaying input.
     ctx.on('cua/window-access', async (event) => {
+      if (this.blocked) return
       await Promise.all([...this.viewers].filter(viewer => viewer.sessionId === event.sessionId && !viewer.signal.aborted)
         .map(viewer => this.admit(viewer, event)))
     })
@@ -81,6 +85,17 @@ export default class AppCast extends TypertRemoteService {
     })
     ctx.on('agent/disposed', ({ agent }) => { this.retireWhere(id => id === agent.id) })
     ctx.on('cua/app-revoked', ({ appId }) => { this.retireWhere((_id, app) => app === appId) })
+    ctx.inject(['cuaPreviewPreference'], (scope) => {
+      const preference = scope.cuaPreviewPreference
+      const follow = (): void => {
+        this.blocked = preference.blocked.get()
+        if (this.blocked) this.retireWhere(() => true)
+      }
+      scope.effect(() => preference.register())
+      scope.effect(() => preference.onChange(follow))
+      scope.effect(() => () => { this.blocked = false })
+      follow()
+    })
     ctx.effect(() => async () => {
       this.lifetime.abort()
       for (const viewer of this.viewers) viewer.wake?.()
