@@ -5416,7 +5416,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-tool-environment`
 
 - `inject`: `tools` · `environments` · `sessionProjections` · `systemPrompt` · `workingDirectory`
-- `source`: [`packages/experimental/tool-environment/src/index.ts:41`](../packages/experimental/tool-environment/src/index.ts)
+- `source`: [`packages/experimental/tool-environment/src/index.ts:42`](../packages/experimental/tool-environment/src/index.ts)
 
 ```ts config-catalog
 /** Environment style, host names, and whether the model may switch hosts. */
@@ -5434,8 +5434,8 @@ export interface Config {
   /** Name the model uses for the local environment. */
   localAlias: string
   /**
-   * Whether the switch style offers `change_host` to the model. False by default: the model then runs every call on
-   * the locally selected host, and only a Host plugin selects another one through `ctx.toolEnvironments`.
+   * Whether the switch style offers `list_host` and `change_host` to the model. False by default: the model then
+   * runs every call on the locally selected host, and only a Host plugin selects another one through `ctx.toolEnvironments`.
    */
   allowHostSwitch: boolean
 }
