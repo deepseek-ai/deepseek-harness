@@ -120,6 +120,7 @@
     "verify-repository-references": "tsx scripts/verify-repository-references.ts",
     "verify-concrete-terms": "tsx scripts/verify-concrete-terms.ts",
     "verify-no-unknown-casts": "tsx scripts/verify-no-unknown-casts.ts",
+    "verify-no-new-deprecated-api-uses": "node --max-old-space-size=8192 scripts/verify-no-new-deprecated-api-uses.ts",
     "verify-no-nested-ternary": "tsx scripts/verify-no-nested-ternary.ts",
     "verify-empty-catch": "tsx scripts/verify-empty-catch.ts",
     "verify-typed-errors": "tsx scripts/verify-typed-errors.ts",

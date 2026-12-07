@@ -64,6 +64,7 @@ export class ReadonlyPersistedSessionData extends ReadonlyArraySessionData {
     const handle = this.handle
     if (handle === undefined) return Promise.resolve()
     return this.serial(async () => {
+      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
       const suffix = this.snapshotEvents(SessionLogOffset(this.storedCount))
       if (suffix.length > 0) await handle.append(suffix)
       this.storedCount += suffix.length

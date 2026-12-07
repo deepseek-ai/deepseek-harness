@@ -261,6 +261,7 @@ export class Session implements SessionInterface {
   ) {
     this.data = data
     this.surfaceManager = new SurfaceManager(this.log, SessionLogOffset(0), projections)
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     replaySurfaceEvents(data.snapshotEvents(), this.log, this.surfaceManager)
     this.firstLiveSeq = SessionLogOffset(this.log.length)
     this.header = data.header
@@ -288,6 +289,7 @@ export class Session implements SessionInterface {
    * @returns the accepted event, or undefined when the log does not contain it.
    */
   eventAt(seq: SessionSeq): SessionEvent | undefined {
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     return this.data.eventAt(seq)
   }
 
@@ -305,6 +307,7 @@ export class Session implements SessionInterface {
     fromSeq: SessionLogOffset = SessionLogOffset(0),
     toSeqExclusive: SessionLogOffset = this.seq,
   ): readonly SessionEvent[] {
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     return this.data.snapshotEvents(fromSeq, toSeqExclusive)
   }
 
