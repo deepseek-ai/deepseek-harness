@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-device-info",
   "description": "On-demand device information from browser APIs and the local operating system",
-  "version": "0.2.3-alpha.3",
+  "version": "0.2.3-alpha.4",
   "publishConfig": {
     "access": "public"
   },
