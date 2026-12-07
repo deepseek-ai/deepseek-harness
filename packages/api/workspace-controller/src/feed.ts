@@ -5,7 +5,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { Deque } from '@deepseek-ai/dsh-deque'
 import type { DomainChanged } from '@deepseek-ai/dsh-storage-domain'
-import type { EnvProfile, EnvProfileId, Workspace, WorkspaceRecord } from '@deepseek-ai/dsh-workspace'
+import type { EnvProfile, EnvProfileStore, Workspace, WorkspaceRecord } from '@deepseek-ai/dsh-workspace'
 import {
   workspaceDomainState,
   workspaceRecord,
@@ -22,12 +22,13 @@ type WorkspaceFeedFrame = Exclude<WorkspaceFollowFrame, { readonly type: 'replac
 /**
  * Project one authoritative Workspace entity into its Remote value.
  * @param workspace - authoritative registry entity.
+ * @param envProfiles - the registry's environments, which hold the Workspace's main directory.
  * @returns detached Workspace projection for Remote consumers.
  */
-export function workspaceView(workspace: Workspace): WorkspaceView {
+export function workspaceView(workspace: Workspace, envProfiles: EnvProfileStore): WorkspaceView {
   return {
     workspaceId: workspace.id,
-    path: workspace.envProfile.resources[0].path,
+    path: envProfiles.require(workspace.defaultEnvId).resources[0].path,
     title: workspace.title,
     sessionIds: [...workspace.sessionIds],
     createdAt: workspace.createdAt,
@@ -35,11 +36,11 @@ export function workspaceView(workspace: Workspace): WorkspaceView {
   }
 }
 
-/** Project a committed record that the registry entity does not hold yet, with its environment. */
-function changedWorkspaceView(workspaceId: string, record: WorkspaceRecord, envProfile: EnvProfile): WorkspaceView {
+/** Project a committed record that the registry entity does not hold yet, with its default environment. */
+function changedWorkspaceView(workspaceId: string, record: WorkspaceRecord, defaultEnv: EnvProfile): WorkspaceView {
   return {
     workspaceId: brandString<WorkspaceId>(workspaceId),
-    path: envProfile.resources[0].path,
+    path: defaultEnv.resources[0].path,
     title: record.title,
     sessionIds: [...record.sessionIds],
     createdAt: record.createdAt,
@@ -74,8 +75,9 @@ export class WorkspaceFeed {
    * @returns all active Workspaces plus archived and pinned Session identities.
    */
   baseline(): WorkspaceBaseline {
+    const { envProfiles } = this.ctx.workspaceRegistry
     return {
-      items: this.ctx.workspaceRegistry.list().map(workspaceView),
+      items: this.ctx.workspaceRegistry.list().map(workspace => workspaceView(workspace, envProfiles)),
       archivedSessionIds: [...this.ctx.workspaceRegistry.archivedSessionIds],
       pinnedSessionIds: [...this.ctx.workspaceRegistry.pinnedSessionIds],
     }
@@ -113,7 +115,7 @@ export class WorkspaceFeed {
           throw new Error(`committed Workspace registry references missing Workspace "${id}"`)
         }
         this.knownIds.add(id)
-        this.publish({ type: 'upsert', workspace: workspaceView(workspace) })
+        this.publish({ type: 'upsert', workspace: workspaceView(workspace, this.ctx.workspaceRegistry.envProfiles) })
       }
       this.order = nextOrder
       if (orderChanged) this.publish({ type: 'order', workspaceIds: [...state.workspaceIds] })
@@ -130,11 +132,13 @@ export class WorkspaceFeed {
       return
     }
     if (change.table === 'env_profiles') {
-      // A changed environment can move the main directory of the Workspace that owns it. The registry stores a
+      // A changed environment can move the main directory of the Workspace that names it. The registry stores a
       // new Workspace's environment before the Workspace itself, and that write finds no listed Workspace.
       if (change.operation !== 'put') return
-      const workspace = this.ctx.workspaceRegistry.list().find(candidate => candidate.id === change.key)
-      if (workspace !== undefined) this.publish({ type: 'upsert', workspace: workspaceView(workspace) })
+      const { envProfiles } = this.ctx.workspaceRegistry
+      for (const workspace of this.ctx.workspaceRegistry.list()) {
+        if (workspace.defaultEnvId === change.key) this.publish({ type: 'upsert', workspace: workspaceView(workspace, envProfiles) })
+      }
       return
     }
     if (change.table !== 'workspaces') return
@@ -145,13 +149,13 @@ export class WorkspaceFeed {
     }
     if (!this.knownIds.has(change.key)) return
     const record = workspaceRecord.parse(change.value)
-    const envProfile = this.ctx.workspaceRegistry.envProfiles.get(brandString<EnvProfileId>(change.key))
-    if (envProfile === undefined) {
-      throw /* plain-error: a defect; the registry stores an environment for every workspace */ new Error(
-        `committed Workspace "${change.key}" has no environment`,
+    const defaultEnv = this.ctx.workspaceRegistry.envProfiles.get(record.defaultEnvId)
+    if (defaultEnv === undefined) {
+      throw /* plain-error: a defect; the registry keeps every named environment stored */ new Error(
+        `committed Workspace "${change.key}" names missing environment "${record.defaultEnvId}"`,
       )
     }
-    this.publish({ type: 'upsert', workspace: changedWorkspaceView(change.key, record, envProfile) })
+    this.publish({ type: 'upsert', workspace: changedWorkspaceView(change.key, record, defaultEnv) })
   }
 
   private publish(frame: Exclude<WorkspaceFeedFrame, { readonly type: 'baseline' }>): void {

@@ -6237,18 +6237,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'workspaceRegistry',
     summary: 'Durable workspace registry.',
-    description: 'Durable workspace registry. Startup waits for `sessionPersistence`, gives every version 2 record its environment, indexes the stored Session headers, and completes the one-time history bootstrap before the service becomes active. The persistence dependency is mandatory so an unavailable peer can never be mistaken for an empty history and commit the initialized marker.',
+    description: 'Durable workspace registry. Startup waits for `sessionPersistence`, gives every version 2 record a default environment, indexes the stored Session headers, and completes the one-time history bootstrap before the service becomes active. The persistence dependency is mandatory so an unavailable peer can never be mistaken for an empty history and commit the initialized marker.',
     methods: [
       {
         signature: 'async create(path: string, title?: string): Promise<Workspace>',
-        description: 'Create a workspace for an existing directory, or return the first one in registry order whose environment has that directory as its main directory. The fully qualified path is canonicalized through `fs.realpath`; a relative, nonexistent, or non-directory path rejects. A returned existing workspace keeps its title. A new workspace gets an environment of its own whose only resource is the directory, and is prepended to the durable registry order.',
+        description: 'Create a workspace for an existing directory, or return the first one in registry order whose default environment has that directory as its main directory. The fully qualified path is canonicalized through `fs.realpath`; a relative, nonexistent, or non-directory path rejects. A returned existing workspace keeps its title. A new workspace gets a new environment of its own whose only resource is the directory, and is prepended to the durable registry order.',
         parameters: [{ name: 'path', description: 'Existing directory new Sessions start in, in a fully qualified path spelling.' }, { name: 'title', description: 'Display title used only when a new record is created.' }],
         returns: 'the existing or newly durable workspace.',
       },
       {
         signature: 'initializeDefault(resolveDirectory: () => Promise<string>): Promise<Workspace | undefined>',
         description: 'Initialize the default Workspace only while both the registry and Session history are empty. Repeated requests reuse its durable identity; deleting that registration permanently disables automatic creation.',
-        parameters: [{ name: 'resolveDirectory', description: 'resolve the absolute directory; called only for eligible creation, inside the registry mutation queue. Missing directories are created recursively before registration, and the initial title is the requested directory\'s own final segment — not the canonical one, so a symlink at that path does not retitle the Workspace after its target. The directory becomes the only resource of the Workspace\'s environment. After resolution, caller cancellation does not roll back creation or registration.' }],
+        parameters: [{ name: 'resolveDirectory', description: 'resolve the absolute directory; called only for eligible creation, inside the registry mutation queue. Missing directories are created recursively before registration, and the initial title is the requested directory\'s own final segment — not the canonical one, so a symlink at that path does not retitle the Workspace after its target. The directory becomes the only resource of the Workspace\'s default environment. After resolution, caller cancellation does not roll back creation or registration.' }],
         returns: 'the initialized Workspace, or undefined when automatic creation is ineligible.',
       },
       {
@@ -6309,7 +6309,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'async resolveByPath(path: string): Promise<Workspace | undefined>',
         description: 'Find the workspace new Sessions in a directory belong to, without creating or mutating anything. A missing path rejects during `realpath`.',
         parameters: [{ name: 'path', description: 'Existing directory path in a fully qualified spelling.' }],
-        returns: 'the first workspace in registry order whose environment has the canonical path as its main directory, or `undefined` when none has.',
+        returns: 'the first workspace in registry order whose default environment has the canonical path as its main directory, or `undefined` when none has.',
       },
       {
         signature: 'resolveBySession(sessionId: SessionId): Workspace | undefined',
@@ -8661,16 +8661,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type EnvironmentValue = undefined | null | boolean | number | bigint | string | object;',
   },
   {
-    name: 'EnvProfile',
-    declaration: 'export interface EnvProfile {\n    readonly id: EnvProfileId;\n    readonly resources: readonly [\n        EnvResource,\n        ...EnvResource[]\n    ];\n    readonly createdAt: string;\n    readonly updatedAt: string;\n}',
-  },
-  {
     name: 'EnvProfileId',
     declaration: 'export type EnvProfileId = Branded<\'EnvProfileId\'>;',
-  },
-  {
-    name: 'EnvResource',
-    declaration: 'export interface EnvResource {\n    readonly path: string;\n}',
   },
   {
     name: 'EpochHeader',
@@ -13730,7 +13722,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'Workspace',
-    declaration: 'export interface Workspace {\n    readonly id: WorkspaceId;\n    readonly envProfile: EnvProfile;\n    readonly title: string;\n    readonly createdAt: string;\n    readonly updatedAt: string;\n    readonly sessionIds: readonly SessionId[];\n    getSessionHeaders(): readonly SessionHeader[];\n    setTitle(title: string): Promise<void>;\n    attachSession(sessionId: SessionId): Promise<void>;\n    insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    detachSession(sessionId: SessionId): Promise<void>;\n}',
+    declaration: 'export interface Workspace {\n    readonly id: WorkspaceId;\n    readonly defaultEnvId: EnvProfileId;\n    readonly title: string;\n    readonly createdAt: string;\n    readonly updatedAt: string;\n    readonly sessionIds: readonly SessionId[];\n    getSessionHeaders(): readonly SessionHeader[];\n    setTitle(title: string): Promise<void>;\n    attachSession(sessionId: SessionId): Promise<void>;\n    insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    detachSession(sessionId: SessionId): Promise<void>;\n}',
   },
   {
     name: 'WorkspaceArchiveAllSessionsRequest',

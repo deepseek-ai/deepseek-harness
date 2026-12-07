@@ -16,10 +16,7 @@ import type { TypertResource } from '@deepseek-ai/dsh-typert-protocol'
  */
 export type WorkspaceId = Branded<'WorkspaceId'>
 
-/**
- * Identifies one environment. It has the same characters as the id of the
- * workspace that owns the environment; a Session log stores it as a plain string.
- */
+/** Identifies one environment. A generated uuid; a Session log stores it as a plain string. */
 export type EnvProfileId = Branded<'EnvProfileId'>
 
 /**
@@ -32,13 +29,14 @@ export interface EnvResource {
 }
 
 /**
- * The environment of one workspace: an ordered list of resources. Exactly
- * one workspace owns it; the registry creates it with the workspace and
- * deletes it with the workspace. A Session that follows it copies its
- * directories. The value is an immutable snapshot; a write returns the next one.
+ * One environment: an ordered list of resources. Exactly one workspace
+ * names it as its default environment; the registry creates it with that
+ * workspace and deletes it with that workspace. A Session that follows it
+ * copies its directories. The value is an immutable snapshot; a write
+ * returns the next one.
  */
 export interface EnvProfile {
-  /** Stable record id. */
+  /** Stable record id (generated uuid). */
   readonly id: EnvProfileId
 
   /**
@@ -67,6 +65,14 @@ export interface EnvProfileStore {
    * @returns the current snapshot, or `undefined` when no record has the id.
    */
   get(id: EnvProfileId): EnvProfile | undefined
+
+  /**
+   * Read an environment that must exist, such as the default environment of a workspace.
+   * @param id - Environment id.
+   * @returns the current snapshot.
+   * @throws `EnvProfileUnknownError` when no record has the id.
+   */
+  require(id: EnvProfileId): EnvProfile
 
   /**
    * Replace the resource list of an environment. The write changes no
@@ -132,7 +138,7 @@ export interface SessionActivity {
 
 /**
  * One workspace: a stable id, a display title, an ordered account of
- * Sessions, and the environment new Sessions of the group start in. The
+ * Sessions, and the default environment new Sessions of the group start in. The
  * record names no directory: a Session belongs to the workspace that accounts
  * its id, whatever directory it works in. Consumers only see this interface;
  * the implementation stays private.
@@ -142,10 +148,12 @@ export interface Workspace {
   readonly id: WorkspaceId
 
   /**
-   * Current snapshot of the environment this workspace owns. Its first
-   * resource is the directory a new Session of this workspace starts in.
+   * Identity of the default environment: the one this workspace owns and its
+   * new Sessions follow. It always names a stored environment, which
+   * `envProfiles.require` reads; the first resource of that environment is
+   * the directory a new Session of this workspace starts in.
    */
-  readonly envProfile: EnvProfile
+  readonly defaultEnvId: EnvProfileId
 
   /**
    * Display title. Defaults to the final path segment of the directory the workspace was created for, or a

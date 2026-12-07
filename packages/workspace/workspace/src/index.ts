@@ -239,7 +239,7 @@ const compareHeaders = (left: SessionHeader, right: SessionHeader): number =>
 
 /**
  * Durable workspace registry. Startup waits for `sessionPersistence`, gives
- * every version 2 record its environment, indexes the stored Session
+ * every version 2 record a default environment, indexes the stored Session
  * headers, and completes the one-time history bootstrap before the service
  * becomes active. The persistence dependency is mandatory so an unavailable
  * peer can never be mistaken for an empty history and commit the initialized
@@ -279,7 +279,6 @@ export class WorkspaceRegistry extends Service {
       }
       return header
     },
-    envProfile: id => this.environments.get(brandString<EnvProfileId>(id)),
   }
 
   /**
@@ -302,6 +301,7 @@ export class WorkspaceRegistry extends Service {
 
     await this.recoverPendingMutation()
     await this.rewriteDirectoryRecords()
+    await this.removeUnownedEnvironments()
     this.validateStoredState(this.state)
     if (!this.state.initialized) {
       const headers = await this.listStoredHeaders()
@@ -318,10 +318,10 @@ export class WorkspaceRegistry extends Service {
   }
 
   /**
-   * The environments. Each workspace owns exactly one, stored under the
-   * workspace's id: the registry creates it with the workspace and deletes
-   * it with the workspace, so this store only reads one and replaces its
-   * resources.
+   * The environments. Each workspace names exactly one as its default
+   * environment and no two workspaces name the same one: the registry
+   * creates an environment with its workspace and deletes it with its
+   * workspace, so this store only reads one and replaces its resources.
    * @returns the environment store of this registry.
    */
   get envProfiles(): EnvProfileStore {
@@ -330,10 +330,10 @@ export class WorkspaceRegistry extends Service {
 
   /**
    * Create a workspace for an existing directory, or return the first one in
-   * registry order whose environment has that directory as its main
+   * registry order whose default environment has that directory as its main
    * directory. The fully qualified path is canonicalized through
    * `fs.realpath`; a relative, nonexistent, or non-directory path rejects. A
-   * returned existing workspace keeps its title. A new workspace gets an
+   * returned existing workspace keeps its title. A new workspace gets a new
    * environment of its own whose only resource is the directory, and is
    * prepended to the durable registry order.
    * @param path - Existing directory new Sessions start in, in a fully qualified path spelling.
@@ -362,7 +362,7 @@ export class WorkspaceRegistry extends Service {
    * are created recursively before registration, and the initial title is the
    * requested directory's own final segment — not the canonical one, so a
    * symlink at that path does not retitle the Workspace after its target. The
-   * directory becomes the only resource of the Workspace's environment.
+   * directory becomes the only resource of the Workspace's default environment.
    * After resolution, caller cancellation does not roll back creation or registration.
    * @returns the initialized Workspace, or undefined when automatic creation is ineligible.
    */
@@ -660,8 +660,8 @@ export class WorkspaceRegistry extends Service {
    * Find the workspace new Sessions in a directory belong to, without creating
    * or mutating anything. A missing path rejects during `realpath`.
    * @param path - Existing directory path in a fully qualified spelling.
-   * @returns the first workspace in registry order whose environment has the canonical path as its main
-   *   directory, or `undefined` when none has.
+   * @returns the first workspace in registry order whose default environment has the canonical path as its
+   *   main directory, or `undefined` when none has.
    */
   async resolveByPath(path: string): Promise<Workspace | undefined> {
     return this.startingIn(await realpathNormalize(path))
@@ -679,11 +679,11 @@ export class WorkspaceRegistry extends Service {
     return undefined
   }
 
-  /** The first workspace in registry order whose environment has `canonical` as its main directory. */
+  /** The first workspace in registry order whose default environment has `canonical` as its main directory. */
   private startingIn(canonical: string): WorkspaceEntity | undefined {
     for (const id of this.requireState().workspaceIds) {
       const entity = this.entities.get(id)
-      if (entity !== undefined && mainDirectory(entity.envProfile) === canonical) return entity
+      if (entity !== undefined && mainDirectory(this.environments.require(entity.defaultEnvId)) === canonical) return entity
     }
     return undefined
   }
@@ -696,10 +696,11 @@ export class WorkspaceRegistry extends Service {
     const envTable = this.requireEnvTable()
     const state = this.requireState()
     const id = brandString<WorkspaceId>(randomUUID())
-    const envId = brandString<EnvProfileId>(id)
+    const envId = brandString<EnvProfileId>(randomUUID())
     const now = new Date().toISOString()
     const record: WorkspaceRecord = {
       title: title ?? defaultWorkspaceTitle(canonical),
+      defaultEnvId: envId,
       sessionIds: [],
       createdAt: now,
       updatedAt: now,
@@ -800,12 +801,12 @@ export class WorkspaceRegistry extends Service {
       throw error
     }
     try {
-      await this.requireEnvTable().delete(brandString<EnvProfileId>(id))
+      await this.requireEnvTable().delete(entity.defaultEnvId)
       await this.setState(nextState)
     } catch (error) {
       // The deletion committed at the table write and was already published
-      // to Host streams. Keep the durable marker for startup recovery, which
-      // also removes the environment, rather than reporting failure after the
+      // to Host streams. Keep the durable marker for recovery, which also
+      // removes the environment, rather than reporting failure after the
       // requested state became true.
       this.ctx.logger.warn(
         `workspace '${id}' was deleted but its environment or pending marker could not be cleared: ${String(error)}`,
@@ -830,28 +831,51 @@ export class WorkspaceRegistry extends Service {
       )
     }
     await this.requireTable().delete(pending.workspaceId)
-    await this.requireEnvTable().delete(brandString<EnvProfileId>(pending.workspaceId))
+    await this.removeUnownedEnvironments()
     await this.setState({ ...state, pendingMutation: undefined })
   }
 
   /**
-   * Give every version 2 record its environment: one resource with the
-   * record's directory, stored under the workspace's own id, then the record
-   * without its directory. Both writes of one record carry the same values
-   * when they repeat, so an interrupted rewrite finishes at the next start.
+   * Delete every environment that no workspace record names. Only a write
+   * sequence that stopped halfway leaves one: a creation, a deletion, the
+   * version 2 rewrite, or the history bootstrap. No operation of this
+   * registry stores an environment without a workspace, so nothing but
+   * Session logs can still refer to such a record, and those keep their
+   * directories.
+   */
+  private async removeUnownedEnvironments(): Promise<void> {
+    const owned = new Set<EnvProfileId>()
+    for (const [, record] of this.requireTable().entries()) {
+      if (!('path' in record)) owned.add(record.defaultEnvId)
+    }
+    const envTable = this.requireEnvTable()
+    for (const envId of [...envTable.keys()]) {
+      if (!owned.has(envId)) await envTable.delete(envId)
+    }
+  }
+
+  /**
+   * Give every version 2 record a default environment: a new environment
+   * whose only resource is the record's directory, then the record with
+   * that environment's id in place of its directory. A rewrite that stopped
+   * between the two writes repeats both at the next start, and
+   * {@link removeUnownedEnvironments} deletes the environment the first
+   * attempt stored.
    */
   private async rewriteDirectoryRecords(): Promise<void> {
     const table = this.requireTable()
     const envTable = this.requireEnvTable()
     for (const [id, record] of table.entries()) {
       if (!('path' in record)) continue
-      await envTable.put(brandString<EnvProfileId>(id), {
+      const defaultEnvId = brandString<EnvProfileId>(randomUUID())
+      await envTable.put(defaultEnvId, {
         resources: [{ path: record.path }],
         createdAt: record.createdAt,
         updatedAt: record.createdAt,
       })
       await table.put(id, {
         title: record.title,
+        defaultEnvId,
         sessionIds: record.sessionIds,
         createdAt: record.createdAt,
         updatedAt: record.updatedAt,
@@ -902,19 +926,13 @@ export class WorkspaceRegistry extends Service {
     }).sort((left, right) =>
       right.newestAt - left.newestAt || left.path.localeCompare(right.path))
 
-    // A bootstrap that stopped between the two writes of a new workspace left an environment without one.
-    const envTable = this.requireEnvTable()
-    for (const envId of [...envTable.keys()]) {
-      if (table.get(brandString<WorkspaceId>(envId)) === undefined) await envTable.delete(envId)
-    }
-
     // The directory a workspace starts its Sessions in; the first record of a directory keeps it.
     const pathOf = new Map<WorkspaceId, string>()
     const byPath = new Map<string, WorkspaceId>()
     const accounted = new Map<SessionId, WorkspaceId>()
     for (const [id, stored] of table.entries()) {
       const record = currentWorkspaceRecord(id, stored)
-      const path = mainDirectory(this.requireEnvironment(id))
+      const path = mainDirectory(this.requireDefaultEnv(id, record))
       pathOf.set(id, path)
       if (!byPath.has(path)) byPath.set(path, id)
       for (const sessionId of record.sessionIds) accounted.set(sessionId, id)
@@ -929,13 +947,15 @@ export class WorkspaceRegistry extends Service {
         if (sessionIds.length === 0) continue
         id = brandString<WorkspaceId>(randomUUID())
         const createdAt = new Date(group.newestAt).toISOString()
+        const defaultEnvId = brandString<EnvProfileId>(randomUUID())
         const record: WorkspaceRecord = {
           title: defaultWorkspaceTitle(group.path),
+          defaultEnvId,
           sessionIds,
           createdAt,
           updatedAt: createdAt,
         }
-        await envTable.put(brandString<EnvProfileId>(id), {
+        await this.requireEnvTable().put(defaultEnvId, {
           resources: [{ path: group.path }],
           createdAt,
           updatedAt: createdAt,
@@ -1014,9 +1034,18 @@ export class WorkspaceRegistry extends Service {
     }
 
     const accounted = new Map<SessionId, WorkspaceId>()
+    const owners = new Map<EnvProfileId, WorkspaceId>()
     for (const [id, stored] of table.entries()) {
       const record = currentWorkspaceRecord(id, stored)
-      this.requireEnvironment(id)
+      this.requireDefaultEnv(id, record)
+      const owner = owners.get(record.defaultEnvId)
+      if (owner !== undefined) {
+        throw /* plain-error: stored state that contradicts itself, reported like the other consistency failures here */ new Error(
+          `workspace domain is inconsistent: environment '${record.defaultEnvId}' is named `
+          + `by both workspace '${owner}' and workspace '${id}'`,
+        )
+      }
+      owners.set(record.defaultEnvId, id)
       for (const sessionId of record.sessionIds) {
         const holder = accounted.get(sessionId)
         if (holder !== undefined) {
@@ -1030,12 +1059,12 @@ export class WorkspaceRegistry extends Service {
     }
   }
 
-  /** The stored environment of a workspace; a workspace without one is an inconsistent domain. */
-  private requireEnvironment(id: WorkspaceId): EnvProfile {
-    const profile = this.environments.get(brandString<EnvProfileId>(id))
+  /** The stored default environment of a record; a record that names a missing one is an inconsistent domain. */
+  private requireDefaultEnv(id: WorkspaceId, record: WorkspaceRecord): EnvProfile {
+    const profile = this.environments.get(record.defaultEnvId)
     if (profile === undefined) {
       throw /* plain-error: stored state that contradicts itself, reported like the other consistency failures here */ new Error(
-        `workspace domain is inconsistent: workspace '${id}' has no environment`,
+        `workspace domain is inconsistent: workspace '${id}' names the missing environment '${record.defaultEnvId}'`,
       )
     }
     return profile

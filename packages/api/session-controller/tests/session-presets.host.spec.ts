@@ -117,12 +117,13 @@ async function harness(options: HarnessOptions = {}) {
   for (const record of options.stored?.values() ?? []) await storeSession(ctx, record.header, record.events)
   const { members, archived } = options.workspace ?? { members: [], archived: [] }
   const workspace = {
-    id: WORKSPACE, envProfile: { resources: [{ path: cwd }] }, sessionIds: members, attachSession: () => Promise.resolve(),
+    id: WORKSPACE, defaultEnvId: 'environment-1', sessionIds: members, attachSession: () => Promise.resolve(),
   }
   ctx.provide('workspaceRegistry', {
     get: (id: WorkspaceId) => id === WORKSPACE ? workspace : undefined,
     list: () => [workspace],
     archivedSessionIds: archived,
+    envProfiles: { require: () => ({ resources: [{ path: cwd }] }) },
   } as never)
 
   /** Enter the Session for setup, then announce creation as the Agent factory does; disposal releases its data. */

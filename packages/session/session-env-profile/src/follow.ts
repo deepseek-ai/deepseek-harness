@@ -39,16 +39,18 @@ function refreshed(registry: EnvProfileSource, recorded: WorkingDirectoryEnvProf
 }
 
 /**
- * Decide the first record of a Session whose log names no environment: the environment of the workspace
- * that accounts the Session, when the Session started in that environment's main directory.
+ * Decide the first record of a Session whose log names no environment: the default environment of the
+ * workspace that accounts the Session, when the Session started in that environment's main directory.
  * @param registry - the workspaces and saved environments.
  * @param session - the Session.
  * @param main - physical main folder of the Session, or undefined when its header records no directory.
  * @returns the record to write, or undefined when the Session follows no environment.
  */
 function adopted(registry: EnvProfileSource, session: Session, main: string | undefined): WorkingDirectoryEnvProfile | undefined {
-  const profile = registry.resolveBySession(session.id)?.envProfile
-  if (profile === undefined || profile.resources[0].path !== main) return undefined
+  const workspace = registry.resolveBySession(session.id)
+  if (workspace === undefined) return undefined
+  const profile = registry.envProfiles.require(workspace.defaultEnvId)
+  if (profile.resources[0].path !== main) return undefined
   return { id: profile.id, additionalRoots: otherDirectories(profile, main) }
 }
 

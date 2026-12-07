@@ -14,15 +14,18 @@ import type { EnvProfileId, WorkspaceId } from './types.ts'
 /** Workspace id schema at the durable boundary; branding has no runtime representation. */
 const workspaceId = z.string().transform(value => value as WorkspaceId)
 
+/** Environment id schema at the durable boundary; branding has no runtime representation. */
+const envProfileId = z.string().transform(value => value as EnvProfileId)
+
 const sessionId = z.string().transform(value => brandString<SessionId>(value))
 
 /** Stored form of one resource of an environment. */
 const envResource = z.object({ path: z.string() })
 
 /**
- * Stored form of one environment, under the id of the workspace that owns
- * it. `resources` holds at least one physical absolute directory and its
- * first entry is the main directory; timestamps are ISO-8601 strings.
+ * Stored form of one environment. `resources` holds at least one physical
+ * absolute directory and its first entry is the main directory; timestamps
+ * are ISO-8601 strings.
  */
 export const envProfileRecord = z.object({
   resources: z.tuple([envResource], envResource),
@@ -34,13 +37,14 @@ export const envProfileRecord = z.object({
 export type EnvProfileRecord = z.infer<typeof envProfileRecord>
 
 /**
- * Stored form of one workspace record. The record names no directory: the
- * `env_profiles` table holds the workspace's environment under the same id.
- * `sessionIds` is the ordered ownership account (array order is display
- * order); timestamps are ISO-8601 strings.
+ * Stored form of one workspace record. `defaultEnvId` names the record of
+ * the `env_profiles` table that this workspace owns; `sessionIds` is the
+ * ordered ownership account (array order is display order); timestamps are
+ * ISO-8601 strings.
  */
 export const workspaceRecord = z.object({
   title: z.string(),
+  defaultEnvId: envProfileId,
   sessionIds: z.array(sessionId),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -68,11 +72,10 @@ export type DirectoryWorkspaceRecord = z.infer<typeof directoryWorkspaceRecord>
 /**
  * What the `workspaces` table can hold on the medium: a current record, or a
  * version 2 record until the registry's startup rewrite replaces it. The
- * version 2 form is tried first, because the current form would also accept
- * a version 2 record and drop its `path`; a current record fails the
- * version 2 form for want of `path`.
+ * current form is tried first, and a version 2 record fails it for want of
+ * `defaultEnvId`.
  */
-const storedWorkspaceRecord = z.union([directoryWorkspaceRecord, workspaceRecord])
+const storedWorkspaceRecord = z.union([workspaceRecord, directoryWorkspaceRecord])
 
 /** One record as the `workspaces` table stores it, inferred from the stored union. */
 export type StoredWorkspaceRecord = z.infer<typeof storedWorkspaceRecord>
@@ -115,7 +118,7 @@ export type WorkspaceDomainState = z.infer<typeof workspaceDomainState>
 /**
  * The workspace domain spec: the `workspaces` table keyed by
  * {@link WorkspaceId}, the `env_profiles` table keyed by {@link EnvProfileId},
- * and the bootstrap/order singleton. Version 3 gives a workspace an
+ * and the bootstrap/order singleton. Version 3 gives a workspace a default
  * environment in place of its directory; a version 2 unit opens too, and the
  * registry rewrites its records before it serves any. The registry opens this
  * through `ctx.storage.domain`; the spec object is the single source of the

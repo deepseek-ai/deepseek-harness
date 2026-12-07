@@ -13,14 +13,14 @@ A workspace was one local directory: it owned the Sessions whose header `cwd` eq
 Three records replace the one, each with one owner.
 
 - A **saved environment** (`EnvProfile`, in the `env_profiles` table of the `workspace` storage domain) is an ordered list of resources. A resource is a directory on a host; every resource is on this machine, and the record stores no host. The first resource is the main directory.
-- A **workspace** is a title, an ordered account of Session ids, and one environment of its own. It names no directory. A Session belongs to the workspace that accounts its id, so the account compares no directory and changes no permission or log.
+- A **workspace** is a title, an ordered account of Session ids, and a default environment that it owns and names by `defaultEnvId`. It names no directory. A Session belongs to the workspace that accounts its id, so the account compares no directory and changes no permission or log.
 - A **Session** records in its own log which environment it follows and the other directories copied from it, in the optional `envProfile { id, additionalRoots }` of `workspace-root/change`. Its header `cwd` stays the directory it started in.
 
 ### A workspace owns one environment
 
-A Session does not choose an environment: it follows the environment of the workspace it is created in. The registry stores a workspace's environment under the workspace's own id, creates it with the workspace, and deletes it with the workspace, so two workspaces cannot share one and a workspace cannot be pointed at another. The environment is still a record of its own, and the Session's log names it by id, not the workspace: membership stays a grouping, and letting environments be shared or chosen later changes the registry, not the Session logs.
+A Session does not choose an environment: it follows the default environment of the workspace it is created in. The environment has an id of its own, and the workspace record names it by `defaultEnvId`. The registry creates the environment with the workspace, deletes it with the workspace, and exposes no operation that shares an environment, points a workspace at another one, or creates or deletes one on its own, so every workspace owns exactly one. The Session's log names the environment by id, not the workspace: membership stays a grouping, and a workspace with several environments, an environment that workspaces share, or a Session that chooses its environment later changes the registry, not the Session logs.
 
-`@deepseek-ai/dsh-workspace` owns both tables behind one operation queue and writes the two records of a workspace under one recoverable marker, so every workspace has a stored environment. Its only environment write replaces the resource list. Domain version 3 opens version 2 data and rewrites each record at startup into a workspace plus an environment with one resource.
+`@deepseek-ai/dsh-workspace` owns both tables behind one operation queue and writes the two records of a workspace under one recoverable marker, so every workspace names a stored environment; startup deletes an environment that no workspace names and refuses a state in which two workspaces name the same one. Its only environment write replaces the resource list. Domain version 3 opens version 2 data and rewrites each record at startup into a workspace plus a new environment with one resource.
 
 ### The Session log states facts; grants are registered each time
 
@@ -32,13 +32,15 @@ Before registering, the plugin leaves out a directory that does not exist under 
 
 ### Environments reach Sessions at turn start
 
-Replacing an environment's resources writes only the environment. At the first step of each turn the plugin compares the Session's record with the registry and writes one event when the set of other directories differs. A Session whose log names no environment adopts the environment of its workspace when it started in that environment's main directory; this is how Sessions created before the model, and Sessions created by path through the SDK, schedules, or webhooks, come to follow one. A child Agent copies its parent's record at creation.
+Replacing an environment's resources writes only the environment. At the first step of each turn the plugin compares the Session's record with the registry and writes one event when the set of other directories differs. A Session whose log names no environment adopts the default environment of its workspace when it started in that environment's main directory; this is how Sessions created before the model, and Sessions created by path through the SDK, schedules, or webhooks, come to follow one. A child Agent copies its parent's record at creation.
 
 ## Alternatives considered
 
 **Global environments that a Session chooses.** Environments that any workspace may use, and that a Session picks at creation, put a second choice on every creation screen and need an editor of their own. A workspace that owns its environment needs one editor, the workspace's. The price is that a second workspace cannot reuse a combination of directories.
 
 **Resources on the workspace record.** The Session's log would then name a workspace, and accounting the Session in another workspace would change what it may write. Sharing an environment between workspaces later would need a new record and a change of every log.
+
+**Store the environment under the workspace's id.** One-to-one ownership would then hold without a reference, but a workspace with several environments, or an environment that workspaces share, would need the reference added and every stored record rewritten. The explicit `defaultEnvId` keeps both open; the registry's operations keep today's rule.
 
 **A separate `env-profile/bind` event beside an `additionalRoots` field.** It changes one event schema and adds another type for one fact: the directory list is a copy of one environment, so its id belongs beside it.
 
@@ -56,7 +58,7 @@ Replacing an environment's resources writes only the environment. At the first s
 
 ## Consequences
 
-Several workspaces may start in one directory, so `resolveByPath` returns the first in registry order, and the registry resolves no Session directory at startup after the one-time history bootstrap. Every Session that started in the main directory of its workspace's environment gains one `workspace-root/change` at its next turn, even when that environment has one resource; listeners that react to every such event, the retained PTC runtime and the change-request panel, run once more.
+Several workspaces may start in one directory, so `resolveByPath` returns the first in registry order, and the registry resolves no Session directory at startup after the one-time history bootstrap. Every Session that started in the main directory of its workspace's default environment gains one `workspace-root/change` at its next turn, even when that environment has one resource; listeners that react to every such event, the retained PTC runtime and the change-request panel, run once more.
 
 Adding a resource to an environment widens the write scope of every Session that follows it, whatever workspace accounts it. Deleting a workspace deletes its environment: a Session that followed it keeps the directories its log records and copies no further change. A recorded directory that contains the main folder keeps the main checkout writable from a worktree Session. Other directories are shared checkouts: worktrees isolate only the main folder's repository.
 

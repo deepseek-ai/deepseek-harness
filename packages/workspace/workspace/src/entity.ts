@@ -12,7 +12,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
 import type { StoredWorkspaceRecord, WorkspaceRecord } from './spec.ts'
-import type { EnvProfile, Workspace, WorkspaceId } from './types.ts'
+import type { EnvProfileId, Workspace, WorkspaceId } from './types.ts'
 
 /** An insertSessionBefore request named a session or anchor not on the account (storage failures stay plain errors). */
 export class WorkspaceMoveInvalidError extends Error {
@@ -73,13 +73,6 @@ export interface WorkspaceEntityHost {
    * @returns the immutable indexed header.
    */
   sessionHeader(id: SessionId): SessionHeader
-
-  /**
-   * Read the environment a workspace owns.
-   * @param id - Workspace id.
-   * @returns the current snapshot, or `undefined` when no environment is stored under the id.
-   */
-  envProfile(id: WorkspaceId): EnvProfile | undefined
 }
 
 /**
@@ -104,7 +97,7 @@ export class WorkspaceEntity implements Workspace {
   private record: WorkspaceRecord
 
   /**
-   * @param host - Registry-owned table, header index, and environments.
+   * @param host - Registry-owned table and header index.
    * @param id - The record's stable id.
    * @param record - The validated record snapshot loaded or just written.
    */
@@ -116,15 +109,8 @@ export class WorkspaceEntity implements Workspace {
     this.record = record
   }
 
-  get envProfile(): EnvProfile {
-    const profile = this.host.envProfile(this.id)
-    /* v8 ignore next 3 -- the registry validates the pair at startup and writes both records of a workspace. */
-    if (profile === undefined) {
-      throw /* plain-error: a defect; the registry stores an environment for every workspace */ new Error(
-        `workspace '${this.id}' has no environment`,
-      )
-    }
-    return profile
+  get defaultEnvId(): EnvProfileId {
+    return this.record.defaultEnvId
   }
 
   get title(): string {

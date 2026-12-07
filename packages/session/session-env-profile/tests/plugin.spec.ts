@@ -301,7 +301,7 @@ describe('the lifetime of the registrations', () => {
     const { agent } = await announced(ctx, web, 'cancelled-turn')
     const workspace = await ctx.workspaceRegistry.create(web)
     await workspace.attachSession(agent.session.id)
-    await ctx.workspaceRegistry.envProfiles.setResources(workspace.envProfile.id, [web, api])
+    await ctx.workspaceRegistry.envProfiles.setResources(workspace.defaultEnvId, [web, api])
     const controller = new AbortController()
     controller.abort(new Error('turn cancelled'))
     await proposeStep(ctx, agent, 1, controller.signal)
@@ -367,18 +367,18 @@ describe('following a saved environment at the start of a turn', () => {
     return fixture
   }
 
-  it('records the environment of the workspace for a Session that started in its main directory, once', async () => {
+  it('records the default environment of the workspace for a Session that started in its main directory, once', async () => {
     const { ctx, web, api } = await followed()
     const { agent } = await announced(ctx, web, 'adopting')
     const workspace = await ctx.workspaceRegistry.create(web)
     await workspace.attachSession(agent.session.id)
-    await ctx.workspaceRegistry.envProfiles.setResources(workspace.envProfile.id, [web, api])
+    await ctx.workspaceRegistry.envProfiles.setResources(workspace.defaultEnvId, [web, api])
 
     // Only the first step of a turn copies the environment.
     await proposeStep(ctx, agent, 2)
     expect(changesOf(agent)).toEqual([])
     await proposeStep(ctx, agent, 1)
-    expect(changesOf(agent)).toEqual([{ cwd: web, envProfile: { id: workspace.envProfile.id, additionalRoots: [api] } }])
+    expect(changesOf(agent)).toEqual([{ cwd: web, envProfile: { id: workspace.defaultEnvId, additionalRoots: [api] } }])
     // The same step already grants and lists what it recorded.
     expect(extraRoots(ctx, agent)).toEqual([api])
     expect(await otherDirectories(ctx, agent)).toBe(JSON.stringify([api]))
@@ -392,7 +392,7 @@ describe('following a saved environment at the start of a turn', () => {
     const workspace = await ctx.workspaceRegistry.create(web)
     await workspace.attachSession(agent.session.id)
     await proposeStep(ctx, agent, 1)
-    expect(changesOf(agent)).toEqual([{ cwd: web, envProfile: { id: workspace.envProfile.id, additionalRoots: [] } }])
+    expect(changesOf(agent)).toEqual([{ cwd: web, envProfile: { id: workspace.defaultEnvId, additionalRoots: [] } }])
     expect(extraRoots(ctx, agent)).toBeUndefined()
   })
 
@@ -412,8 +412,8 @@ describe('following a saved environment at the start of a turn', () => {
 
   it('copies a resource change of the environment at the next turn, although no workspace accounts the Session', async () => {
     const { ctx, web, api, wiki } = await followed()
-    const stack = (await ctx.workspaceRegistry.create(web)).envProfile
-    await ctx.workspaceRegistry.envProfiles.setResources(stack.id, [web, api, wiki])
+    const { defaultEnvId } = await ctx.workspaceRegistry.create(web)
+    const stack = await ctx.workspaceRegistry.envProfiles.setResources(defaultEnvId, [web, api, wiki])
     const { agent } = await announced(ctx, web, 'syncing', [api, wiki])
     ctx.workingDirectory.setEnvProfile(agent.session, { id: stack.id, additionalRoots: [api, wiki] })
     const recorded = changesOf(agent).length
@@ -436,7 +436,7 @@ describe('following a saved environment at the start of a turn', () => {
   it('keeps the recorded directories after the workspace and its environment were deleted', async () => {
     const { ctx, web, api } = await followed()
     const workspace = await ctx.workspaceRegistry.create(web)
-    const stack = await ctx.workspaceRegistry.envProfiles.setResources(workspace.envProfile.id, [web, api])
+    const stack = await ctx.workspaceRegistry.envProfiles.setResources(workspace.defaultEnvId, [web, api])
     const { agent } = await announced(ctx, web, 'orphaned')
     ctx.workingDirectory.setEnvProfile(agent.session, { id: stack.id, additionalRoots: [api] })
     await ctx.workspaceRegistry.delete(workspace.id)
@@ -458,7 +458,7 @@ describe('following a saved environment at the start of a turn', () => {
   it('starts the turn with the recorded directories when the new record cannot be written', async () => {
     const { ctx, web, api, wiki } = await followed()
     const workspace = await ctx.workspaceRegistry.create(web)
-    const stack = await ctx.workspaceRegistry.envProfiles.setResources(workspace.envProfile.id, [web, api])
+    const stack = await ctx.workspaceRegistry.envProfiles.setResources(workspace.defaultEnvId, [web, api])
     const { agent } = await announced(ctx, web, 'unwritable')
     ctx.workingDirectory.setEnvProfile(agent.session, { id: stack.id, additionalRoots: [api] })
     await ctx.workspaceRegistry.envProfiles.setResources(stack.id, [web, wiki])

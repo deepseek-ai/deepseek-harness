@@ -15,7 +15,7 @@ import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-session-data'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-workspace'
-import type { Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { EnvProfileStore, Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { importDeepseekChatExport } from './importer.ts'
 import type { DeepseekChatImportWorkspace } from './importer.ts'
 import { UPLOAD_PATH } from './protocol.ts'
@@ -48,14 +48,15 @@ export interface Config {
 
 /**
  * Describe a registry Workspace as the importer reads it.
+ * @param envProfiles - the registry's environments.
  * @param workspace - the registered Workspace, or undefined for an unknown id.
- * @returns the id, the main folder of the default environment, and the attach operation; undefined for an unknown id.
+ * @returns the id, the main directory of the default environment, and the attach operation; undefined for an unknown id.
  */
-function importTarget(workspace: Workspace | undefined): DeepseekChatImportWorkspace | undefined {
+function importTarget(envProfiles: EnvProfileStore, workspace: Workspace | undefined): DeepseekChatImportWorkspace | undefined {
   if (workspace === undefined) return undefined
   return {
     id: workspace.id,
-    path: workspace.envProfile.resources[0].path,
+    path: envProfiles.require(workspace.defaultEnvId).resources[0].path,
     attachSession: sessionId => workspace.attachSession(sessionId),
   }
 }
@@ -90,7 +91,7 @@ export default class DeepseekChatImportService extends TypertRemoteService {
       maxUploadBytes: config.maxUploadBytes,
       claim: () => this.claim(),
       // The registry lookup validates the wire id; an unknown id answers undefined.
-      workspace: id => importTarget(ctx.workspaceRegistry.get(id as WorkspaceId)),
+      workspace: id => importTarget(ctx.workspaceRegistry.envProfiles, ctx.workspaceRegistry.get(id as WorkspaceId)),
       import: (archive, workspace, onProgress, signal) => importDeepseekChatExport({
         sessionData: ctx.sessionData,
         agents: ctx.agents,

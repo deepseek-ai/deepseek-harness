@@ -52,10 +52,10 @@ function header(id: string, createdAt: number, options: Partial<Pick<SessionHead
   return { id: SessionId(id), version: SESSION_FORMAT_VERSION, createdAt, isSeeded: false, ...options }
 }
 
-/** One stored Workspace with the directories of its environment. */
+/** One stored Workspace with the directories of the environment its record names. */
 interface StoredWorkspace {
   readonly id: string
-  /** Directories of the environment, the main directory first. */
+  /** Directories of the default environment, the main directory first. */
   readonly directories: readonly [string, ...string[]]
   readonly record: WorkspaceRecord
 }
@@ -66,6 +66,7 @@ function workspace(id: string, directories: readonly [string, ...string[]], sess
     directories,
     record: {
       title,
+      defaultEnvId: `${id}-env` as EnvProfileId,
       sessionIds: sessionIds.map(SessionId),
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-02T00:00:00.000Z',
@@ -117,7 +118,7 @@ async function mount(options: {
   await ctx.plugin(StorageDomain, { backend: 'json' })
   const workspaceDomain = await ctx.storageDomain.open(workspaceDomainSpec)
   for (const { id, directories: [main, ...rest], record } of workspaces) {
-    await workspaceDomain.table('env_profiles').put(id as EnvProfileId, {
+    await workspaceDomain.table('env_profiles').put(record.defaultEnvId, {
       resources: [{ path: main }, ...rest.map(path => ({ path }))],
       createdAt: record.createdAt,
       updatedAt: record.createdAt,

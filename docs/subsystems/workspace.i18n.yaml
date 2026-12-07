@@ -3,20 +3,20 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/workspace.md
 /workspaces:
-  en: 8ced1c3a10deb93c
-  zh: bf5ae8eaf78941fe
+  en: e145a7cc21835902
+  zh: c06d8726e8b076ea
 /workspaces/identity:
   en: b9833f72683a833e
   zh: 645cef2b5072e61b
 /workspaces/saved-environments:
-  en: 2f3fcf7ffe7cd380
-  zh: 711ad215a790475a
+  en: 246b8aa3ca00067b
+  zh: 083bd076ce36d14c
 /workspaces/the-workspace-entity:
-  en: 180fcc3dde723583
-  zh: b56842d3b2b04858
+  en: 8e5c7032b81a6b53
+  zh: edf22368caa65ac8
 /workspaces/the-registry-ctx-workspaceregistry:
-  en: 336ae60ca619e9b0
-  zh: 16480edb55a19765
+  en: f96ad86d2016ab12
+  zh: 31a3f4c379600bea
 /workspaces/default-workspace-initialization:
   en: c4307480e504ba81
   zh: dc8a98e1b447b900

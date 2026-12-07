@@ -396,12 +396,11 @@ describe('WorkspaceController follow', () => {
     }))
   })
 
-  it('rejects a committed Workspace record whose environment is missing', async () => {
+  it('rejects a committed Workspace record that names a missing environment', async () => {
     const { ctx, root } = await harness()
     const existing = await ctx.workspaceRegistry.create(stageDir(root, 'existing'))
-    // The registry stores an environment for every Workspace, so the lookup is made to miss.
-    vi.spyOn(ctx.workspaceRegistry.envProfiles, 'get').mockReturnValue(undefined)
 
+    // The registry refuses to store such a record, so the commit is announced directly.
     expect(() => {
       ctx.emit('domain/changed', {
         domain: 'workspace',
@@ -410,13 +409,16 @@ describe('WorkspaceController follow', () => {
         operation: 'put',
         value: {
           title: existing.title,
+          defaultEnvId: 'missing-environment',
           sessionIds: [],
           createdAt: existing.createdAt,
           updatedAt: existing.updatedAt,
         },
       })
     }).toThrow(expect.objectContaining({
-      errors: [expect.objectContaining({ message: `committed Workspace "${existing.id}" has no environment` })],
+      errors: [expect.objectContaining({
+        message: `committed Workspace "${existing.id}" names missing environment "missing-environment"`,
+      })],
     }))
   })
 
@@ -431,7 +433,7 @@ describe('WorkspaceController follow', () => {
     await nextFrame(iterator)
 
     const moved = stageDir(root, 'moved')
-    await ctx.workspaceRegistry.envProfiles.setResources(first.envProfile.id, [moved, first.envProfile.resources[0].path])
+    await ctx.workspaceRegistry.envProfiles.setResources(first.defaultEnvId, [moved, firstPath])
     await expect(nextFrame(iterator)).resolves.toMatchObject({
       type: 'upsert', workspace: { workspaceId: first.id, path: moved },
     })

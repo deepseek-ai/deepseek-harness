@@ -58,7 +58,7 @@ describe('the saved environment a Session follows', () => {
     expect(f.ctx.workingDirectory.get(session)).toBe(f.root)
     expect(f.changes()).toEqual([{ cwd: f.root, envProfile: SHOP }])
     // The record is a fact about the Session; it is no client view and lists nothing by itself.
-    expect(f.ctx.sessionProjections.snapshot(session).values).not.toHaveProperty('envProfile')
+    expect(f.ctx.sessionProjections.getProjections(session).values).not.toHaveProperty('envProfile')
     expect(await f.context()).toBe(`Current working directory: ${JSON.stringify(f.root)}.`)
   })
 

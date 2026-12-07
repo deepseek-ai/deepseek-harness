@@ -17,16 +17,20 @@ function profile(id: string, [main, ...rest]: [string, ...string[]]): EnvProfile
   }
 }
 
-/** A registry holding the given environments; `owned` maps a Session id to the environment of its workspace. */
+/** A registry holding the given environments; `owned` maps a Session id to the default environment of its workspace. */
 function registry(profiles: readonly EnvProfile[], owned: Readonly<Record<string, EnvProfile>> = {}): EnvProfileSource {
+  // A real registry stores the default environment of every workspace.
+  const stored = [...profiles, ...Object.values(owned)]
+  const get = (id: EnvProfileId): EnvProfile | undefined => stored.find(entry => entry.id === id)
   return {
     envProfiles: {
-      get: id => profiles.find(entry => entry.id === id),
+      get,
+      require: id => get(id) as EnvProfile,
       setResources: () => Promise.reject(new Error('the decision writes nothing')),
     },
     resolveBySession: (sessionId) => {
-      const envProfile = owned[sessionId]
-      return envProfile === undefined ? undefined : { envProfile } as Workspace
+      const defaultEnv = owned[sessionId]
+      return defaultEnv === undefined ? undefined : { defaultEnvId: defaultEnv.id } as Workspace
     },
   }
 }

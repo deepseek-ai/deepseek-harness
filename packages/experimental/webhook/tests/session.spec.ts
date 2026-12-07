@@ -64,8 +64,7 @@ function harness(options: HarnessOptions = {}): SessionHarness {
     },
   }
   const workspace = {
-    // The registry resolves the requested path to the physical main folder of the default environment.
-    envProfile: { resources: [{ path: '/physical/workspace' }, { path: '/physical/beside' }] },
+    defaultEnvId: 'environment-1',
     async attachSession() {
       calls.push('attach')
       if (options.abortAt === 'attach') controller.abort(new Error('abort after attach'))
@@ -116,6 +115,8 @@ function harness(options: HarnessOptions = {}): SessionHarness {
       },
     },
     workspaceRegistry: {
+      // The registry resolves the requested path to the physical main directory of the default environment.
+      envProfiles: { require: () => ({ resources: [{ path: '/physical/workspace' }, { path: '/physical/beside' }] }) },
       async create(path: string) {
         calls.push(`workspace:${path}`)
         if (options.failAt === 'workspace') throw new Error('workspace failed')

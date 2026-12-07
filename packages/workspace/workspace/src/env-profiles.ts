@@ -12,7 +12,7 @@ import { realpathNormalize } from './paths.ts'
 import type { EnvProfileRecord } from './spec.ts'
 import type { EnvProfile, EnvProfileId, EnvProfileStore } from './types.ts'
 
-/** An environment write named an id the registry holds no record for. Code `ENV_PROFILE_UNKNOWN`. */
+/** An environment read or write named an id the registry holds no record for. Code `ENV_PROFILE_UNKNOWN`. */
 export class EnvProfileUnknownError extends HarnessError {
   /**
    * @param envProfileId - The unknown environment id.
@@ -64,7 +64,7 @@ export function envProfileOf(id: EnvProfileId, record: EnvProfileRecord): EnvPro
 }
 
 /**
- * Read the main directory of an environment: where a new Session of its workspace starts.
+ * Read the main directory of an environment: where a new Session of the workspace that owns it starts.
  * @param profile - The environment.
  * @returns the physical absolute path of its first resource.
  */
@@ -120,6 +120,12 @@ export class EnvProfiles implements EnvProfileStore {
   get(id: EnvProfileId): EnvProfile | undefined {
     const record = this.host.table().get(id)
     return record === undefined ? undefined : envProfileOf(id, record)
+  }
+
+  require(id: EnvProfileId): EnvProfile {
+    const profile = this.get(id)
+    if (profile === undefined) throw new EnvProfileUnknownError(id)
+    return profile
   }
 
   setResources(id: EnvProfileId, paths: readonly string[]): Promise<EnvProfile> {

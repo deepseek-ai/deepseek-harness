@@ -235,10 +235,11 @@ describe('WebhookRuntime', () => {
     } as never)
     ctx.provide('workspaceRegistry', {
       create: async () => ({
-        envProfile: { resources: [{ path: '/workspace' }] },
+        defaultEnvId: 'environment-1',
         attachSession,
         detachSession: async () => {},
       }),
+      envProfiles: { require: () => ({ resources: [{ path: '/workspace' }] }) },
     } as never)
     ctx.provide('sessionTitle', { rename: () => ({}) } as never)
     ctx.provide('agents', {
