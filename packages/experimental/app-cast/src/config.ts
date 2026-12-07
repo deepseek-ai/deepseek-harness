@@ -1,6 +1,7 @@
 /** Validated application capture resource limits. */
 import Schema from '@deepseek-ai/schemastery'
-import { DEFAULT_RECONNECT_DELAY_MS, type AppCastClientConfig } from './types.ts'
+import { DEFAULT_RECONNECT_DELAY_MS } from './defaults.ts'
+import type { AppCastClientConfig } from './types.ts'
 
 /** Deployment-specific capture limits, independent of model screenshot dimensions. */
 export interface Config extends AppCastClientConfig {

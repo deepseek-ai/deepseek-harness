@@ -4,9 +4,6 @@ import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { FrameRxId } from '@deepseek-ai/dsh-frame-forwarding/types'
 import type {} from '@deepseek-ai/dsh-typert-protocol'
 
-/** Default wait between attempts to subscribe to preview events, in milliseconds. */
-export const DEFAULT_RECONNECT_DELAY_MS = 1000
-
 /** Subscription timing published to the Desktop client. */
 export interface AppCastClientConfig {
   /** Delay before reopening an interrupted preview subscription. */

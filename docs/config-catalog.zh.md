@@ -432,7 +432,7 @@ export interface SearchLimits {
 
 - `inject`: `subprocess`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/experimental/app-cast/src/config.ts:6`](../packages/experimental/app-cast/src/config.ts)
+- `source`: [`packages/experimental/app-cast/src/config.ts:7`](../packages/experimental/app-cast/src/config.ts)
 
 ```ts config-catalog
 /** Deployment-specific capture limits, independent of model screenshot dimensions. */

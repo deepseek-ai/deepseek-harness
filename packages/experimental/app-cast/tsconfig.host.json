@@ -8,6 +8,7 @@
   "include": [
     "src/index.ts",
     "src/config.ts",
+    "src/defaults.ts",
     "src/types.ts",
     "src/host"
   ],
