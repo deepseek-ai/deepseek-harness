@@ -131,7 +131,7 @@ interface Booted {
  * one installed skill; each checkout holds a root `AGENTS.md`, the identically named project skill, and its own
  * resource file.
  */
-async function boot(): Promise<Booted> {
+async function boot(allowHostSwitch = false): Promise<Booted> {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-tool-environment-checkout-')))
   const home = join(root, 'home')
   const local = join(root, 'local')
@@ -180,7 +180,8 @@ async function boot(): Promise<Booted> {
     '- name: cordis:environment',
     '- name: cordis:environment-local', '  config:', `    ${JSON.stringify({ handle: 'build', displayName: 'Build box', cwd: remote, daemon })}`,
     '- name: cordis:tool-registry-native',
-    '- name: cordis:tool-environment', '  config:', '    allowHostSwitch: true',
+    '- name: cordis:tool-environment',
+    ...(allowHostSwitch ? ['  config:', '    allowHostSwitch: true'] : []),
     '- name: cordis:agent-instructions', '  config:', '    maxBytes: 65536',
     '- name: cordis:skill',
     '- name: cordis:skill-filesystem', '  config:', `    ${JSON.stringify({ dshHome: home, agentsHome: join(home, '.agents'), watch: false })}`,
@@ -230,8 +231,28 @@ function contextText(request: GenerateOptions, kind: string): string {
 }
 
 describe('checkout instructions and skills through real Loader composition', () => {
-  it('follows change_host for project instructions and skills, and returns to this machine with change_host local', async () => {
+  it.each(['local', 'remote'])('omits host context for the %s checkout when change_host is disabled', async (checkout) => {
     const { ctx, adapter, local, remote } = await boot()
+    const agent = await createAgent(ctx, local)
+    const label = checkout === 'remote' ? 'Remote' : 'Local'
+    if (checkout === 'remote') await ctx.toolEnvironments.set(agent.session, { host: 'build', cwd: remote })
+    adapter.plan(toolCall('read-checkout', 'read', { file_path: 'AGENTS.md' }), textResponse('Read the checkout.'))
+
+    await turn(ctx, agent, 'Read the checkout instructions.')
+    expect(adapter.requests).toHaveLength(2)
+    const [first, afterRead] = adapter.requests
+    const names = first!.tools?.map(tool => tool.name)
+    expect(names).toContain('read')
+    expect(names).not.toContain('change_host')
+    expect(contextText(first!, 'agent-instructions')).toContain(`${label} checkout instructions.`)
+    const readResult = afterRead!.messages.find(message => message.role === 'tool')
+    const readText = readResult?.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
+    expect(readText).toContain(`${label} checkout instructions.`)
+    for (const request of adapter.requests) expect(messageText(request)).not.toContain('Tool calls run on')
+  })
+
+  it('follows change_host for project instructions and skills, and returns to this machine with change_host local', async () => {
+    const { ctx, adapter, local, remote } = await boot(true)
     adapter.plan(
       toolCall('switch-remote', 'change_host', { host: 'build' }),
       textResponse('Switched to the build host.'),
@@ -248,6 +269,8 @@ describe('checkout instructions and skills through real Loader composition', () 
 
     await turn(ctx, agent, 'Work in this checkout.')
     const [first, switched] = adapter.requests
+    expect(messageText(first!)).toContain('Tool calls run on the local machine, host "local".')
+    expect(messageText(switched!)).toContain(`Tool calls run on host "build" (Build box) in directory ${JSON.stringify(remote)}`)
     expect(contextText(first!, 'agent-instructions')).toContain('Local checkout instructions.')
     expect(contextText(first!, 'agent-instructions')).toContain('User-global instructions from the DSH host.')
     expect(contextText(first!, 'skill-catalog')).toContain('- `shared-skill`: Local project skill')

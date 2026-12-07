@@ -72,10 +72,10 @@ export const Config: z<Partial<Config>, Config> = z.object({
 const CONTEXT_ORDER_OFFSET = 1
 
 /**
- * Select the environment registry of the mounting scope, with the selection projection and, in the switch style,
- * `change_host` and its prompt context.
+ * Select the environment registry of the mounting scope, with the selection projection. In the switch style,
+ * `allowHostSwitch` enables both `change_host` and the selected-host prompt context.
  * @param ctx - context owning the root selection, registrations, and their lifetime.
- * @param config - style and host names.
+ * @param config - style, host names, and whether the model can switch hosts.
  * @returns once the environment registry is selected.
  * @throws ToolCompositionError when the style cannot offer the selected root's entries.
  */
@@ -95,7 +95,8 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       // The model switches hosts only when configured; a Host plugin records a selection through the service.
       const resolve = ctx.environments.define(resolveDirectory, { result: directorySchema })
       new ToolEnvironmentService(ctx, ctx.environments, aliases, selection, ctx.workingDirectory, resolve)
-      if (config.allowHostSwitch) ctx.tools.register(changeHostTool(ctx.environments, aliases, selection, ctx.workingDirectory))
+      if (!config.allowHostSwitch) break
+      ctx.tools.register(changeHostTool(ctx.environments, aliases, selection, ctx.workingDirectory))
       ctx.systemPrompt.context({
         name: 'tool-environment:current',
         order: ctx.systemPrompt.getContextOrder('WORKING_DIRECTORY') + CONTEXT_ORDER_OFFSET,

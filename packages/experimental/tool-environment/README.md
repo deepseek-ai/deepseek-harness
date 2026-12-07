@@ -120,7 +120,7 @@ Registering or removing a host does not change the tool schemas. `list_host` add
 
 #### What the model sees
 
-In the switch style, the runtime context directly after the working directory always names the current host, whichever way the selection was recorded. While the local host is selected, it states that host, so a selection that ended, such as through a local directory move, is visible. The text never tells the model to call `change_host`, which it may not have.
+In the switch style with `allowHostSwitch` enabled, the runtime context directly after the working directory names the selected host. It names the local host too, so the model can see when a remote selection ends, such as after a local directory move. With `allowHostSwitch` disabled, this entry is absent even if a Host plugin selects a remote host. The separate working-directory entry still shows the Session's local directory.
 
 ##### Verbatim text while the local host is selected
 

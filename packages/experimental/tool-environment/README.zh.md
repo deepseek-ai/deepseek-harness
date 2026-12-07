@@ -120,7 +120,7 @@ Select the host that your following tool calls run on; tool names and parameters
 
 #### 模型可见内容
 
-在 switch 风格下，紧跟工作目录之后的运行时上下文始终给出当前主机，无论选择由哪条路径记录。选中本地主机时也会说明，因此已结束的选择（例如本地目录移动）对模型可见。该文本从不要求模型调用 `change_host`，因为它可能没有该工具。
+在启用 `allowHostSwitch` 的 switch 风格下，紧跟工作目录之后的运行时上下文会给出所选主机。选中本地主机时也会说明，因此模型能看到远程选择何时结束，例如在本地工作目录变更后。关闭 `allowHostSwitch` 时，即使 Host 插件选中了远程主机，也不提供该条目。单独的工作目录条目仍显示 Session 的本地目录。
 
 ##### 选中本地主机时的原文
 
