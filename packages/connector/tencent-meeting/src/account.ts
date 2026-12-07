@@ -32,7 +32,7 @@ function readStatus(stdout: string): TencentMeetingAccountState | undefined {
  * @param control - phase changes, link offers, command runs, and account updates for this operation.
  * @param signal - aborts on cancellation and when the plugin unloads.
  * @returns after the operation finishes.
- * @throws when a command fails, prints an unknown status, or leaves no sign-in after a sign-in.
+ * @throws when a command fails, prints an unknown status, or leaves no verified sign-in after a sign-in.
  */
 export async function perform(kind: TencentMeetingOperationKind, control: Control, signal: AbortSignal): Promise<void> {
   switch (kind) {
@@ -58,7 +58,7 @@ async function signIn(control: Control, signal: AbortSignal): Promise<void> {
   })
   if (login.exitCode !== 0) throw new Error(`tencent-meeting: auth login exited with ${String(login.exitCode)}`)
   control.stage('checking')
-  if ((await check(control, signal)).state !== 'connected') throw new Error('tencent-meeting: auth login left no sign-in')
+  if ((await check(control, signal)).state !== 'connected') throw new Error('tencent-meeting: auth login left no verified sign-in')
 }
 
 /** Clear the default sign-in, which also signs out the user's own terminal, then check again. */
