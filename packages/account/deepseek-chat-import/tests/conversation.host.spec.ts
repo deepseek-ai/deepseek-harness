@@ -115,6 +115,8 @@ describe('selectBranch', () => {
 
   it('rejects trees it cannot linearize', () => {
     expect(() => selectBranch(conversation([]))).toThrow(new ExportConversationError('conversation has no messages'))
+    expect(() => selectBranch(conversation([])))
+      .toThrow(expect.objectContaining({ name: 'ExportConversationError', code: 'CHAT_IMPORT_INVALID_CONVERSATION' }))
     expect(() => selectBranch(conversation([message(1, null, 'USER', []), message(1, null, 'USER', [])])))
       .toThrow('duplicate message id 1')
     expect(() => selectBranch({ ...conversation([message(2, 7, 'USER', [])]), current_message_id: 2 }))

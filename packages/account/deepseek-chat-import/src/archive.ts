@@ -6,6 +6,7 @@
  * archive is never held in memory.
  */
 
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import { fromFdPromise } from 'yauzl'
 import type { Entry, ZipFile } from 'yauzl'
 import type { DeepseekChatImportFailureReason } from './types.ts'
@@ -45,9 +46,12 @@ export interface ExportStreamHandler {
   reject(entry: ExportEntryInfo, error: ExportEntryError): void
 }
 
-/** The upload cannot be imported as a whole; `reason` selects the user-facing explanation. */
-export class ExportSourceError extends Error {
-  override readonly name = 'ExportSourceError'
+/**
+ * The upload cannot be imported as a whole. `code` is always `CHAT_IMPORT_FAILED`; `reason` is the category the import
+ * routes send to the browser, which selects the user-facing explanation.
+ */
+export class ExportSourceError extends HarnessError {
+  override readonly code: 'CHAT_IMPORT_FAILED'
 
   /**
    * @param reason - failure category shown to the user.
@@ -55,13 +59,21 @@ export class ExportSourceError extends Error {
    * @param options - underlying cause.
    */
   constructor(readonly reason: DeepseekChatImportFailureReason, message: string, options?: ErrorOptions) {
-    super(message, options)
+    super(message, 'CHAT_IMPORT_FAILED', options)
+    this.name = 'ExportSourceError'
+    this.code = 'CHAT_IMPORT_FAILED'
   }
 }
 
-/** One entry cannot be read: it exceeds the per-entry byte limit, or its data is damaged. */
-export class ExportEntryError extends Error {
-  override readonly name = 'ExportEntryError'
+/** Why one entry cannot be read: it declares more than the per-entry byte limit, or its data is damaged. */
+export type ExportEntryErrorCode = 'CHAT_IMPORT_ENTRY_TOO_LARGE' | 'CHAT_IMPORT_ENTRY_CORRUPT'
+
+/**
+ * One entry cannot be read. The import skips the conversation or image of a corrupt entry, and rejects the export
+ * when a too-large or corrupt entry is its manifest or index.
+ */
+export class ExportEntryError extends HarnessError {
+  override readonly code: ExportEntryErrorCode
 
   /**
    * @param message - English diagnostic naming the entry.
@@ -69,7 +81,10 @@ export class ExportEntryError extends Error {
    * @param options - underlying cause.
    */
   constructor(message: string, readonly oversized: boolean, options?: ErrorOptions) {
-    super(message, options)
+    const code = oversized ? 'CHAT_IMPORT_ENTRY_TOO_LARGE' : 'CHAT_IMPORT_ENTRY_CORRUPT'
+    super(message, code, options)
+    this.name = 'ExportEntryError'
+    this.code = code
   }
 }
 

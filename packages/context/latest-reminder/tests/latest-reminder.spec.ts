@@ -168,8 +168,12 @@ describe('latest-reminder', () => {
     onTestFinished(async () => { await ctx.fiber.dispose() })
     await mountAgentLoopTestDependencies(ctx)
 
-    await expect(Promise.resolve(ctx.plugin(latestReminder, { timeZone: 'Mars/Olympus' })))
-      .rejects.toThrow('latest-reminder: invalid IANA timeZone "Mars/Olympus"')
+    await expect(Promise.resolve(ctx.plugin(latestReminder, { timeZone: 'Mars/Olympus' }))).rejects.toMatchObject({
+      name: 'HarnessError',
+      code: 'LATEST_REMINDER_INVALID_CONFIG',
+      message: 'latest-reminder: invalid IANA timeZone "Mars/Olympus"',
+      cause: expect.any(RangeError) as RangeError,
+    })
     await expect(Promise.resolve(ctx.plugin(latestReminder, { language: 'ko' as never }))).rejects.toThrow()
   })
 

@@ -16,7 +16,7 @@ import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionData } from '@deepseek-ai/dsh-session-data'
 import { validateSessionLog } from '@deepseek-ai/dsh-session-store'
-import { convertConversation, selectBranch } from './conversation.ts'
+import { convertConversation, ExportConversationError, selectBranch } from './conversation.ts'
 import type { ConvertConversationOptions, ConvertedConversation } from './conversation.ts'
 import {
   exportManifest, exportSessionFile, exportSessionIndex, parseKnownFragment, SUPPORTED_EXPORT_FORMAT_VERSION,
@@ -489,13 +489,15 @@ function conversationEntry(id: string): string {
  * Decompress and validate one conversation file's bytes.
  * @param data - complete uncompressed entry bytes.
  * @returns the validated conversation.
- * @throws {Error} naming the JSON or schema defect.
+ * @throws {ExportConversationError} naming the JSON or schema defect.
  */
 function parseConversation(data: Uint8Array): ExportSessionFile {
   const json = parseJson(data)
-  if (json === undefined) throw new Error('invalid conversation file: not valid JSON')
+  if (json === undefined) throw new ExportConversationError('invalid conversation file: not valid JSON')
   const parsed = exportSessionFile.safeParse(json)
-  if (!parsed.success) throw new Error(`invalid conversation file: ${parsed.error.issues.map(issue => issue.message).join('; ')}`)
+  if (!parsed.success) {
+    throw new ExportConversationError(`invalid conversation file: ${parsed.error.issues.map(issue => issue.message).join('; ')}`)
+  }
   return parsed.data
 }
 
@@ -557,7 +559,8 @@ async function attachSession(workspace: DeepseekChatImportWorkspace, id: Session
     await workspace.attachSession(id)
   } catch (error) {
     // SessionPersistence offers no removal, so the stored Session stays outside the Workspace.
-    throw new Error(`stored as Session ${id} but not added to the workspace: ${errorText(error)}`, { cause: error })
+    throw new ExportConversationError(
+      `stored as Session ${id} but not added to the workspace: ${errorText(error)}`, 'CHAT_IMPORT_ATTACH_FAILED', { cause: error })
   }
 }
 

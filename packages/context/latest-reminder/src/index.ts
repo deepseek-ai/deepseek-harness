@@ -9,7 +9,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { PreStepDecision } from '@deepseek-ai/dsh-agent'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed, UserMessage } from '@deepseek-ai/dsh-llm'
 import { REMINDER_LANGUAGES, reminderLanguage, renderReminder } from './reminder.ts'
 import type { ReminderLanguage } from './reminder.ts'
@@ -67,7 +67,7 @@ function reminderMessage(text: string): UserMessage {
  * reminder behind them; tool-result steps and steps without such a message receive none.
  * @param ctx - plugin context; the listener is disposed with it.
  * @param config - reminder language and fallback zone.
- * @throws when the configured zone is not an IANA zone the platform accepts.
+ * @throws a `HarnessError` with code `LATEST_REMINDER_INVALID_CONFIG` when the configured zone is not an IANA zone the platform accepts.
  */
 export function apply(ctx: Context, config: Config): void {
   const host = new Intl.DateTimeFormat().resolvedOptions()
@@ -76,7 +76,11 @@ export function apply(ctx: Context, config: Config): void {
   try {
     renderReminder(0, fallbackTimeZone, language)
   } catch (error: unknown) {
-    throw new Error(`latest-reminder: invalid IANA timeZone ${JSON.stringify(fallbackTimeZone)}`, { cause: error })
+    throw new HarnessError(
+      `latest-reminder: invalid IANA timeZone ${JSON.stringify(fallbackTimeZone)}`,
+      'LATEST_REMINDER_INVALID_CONFIG',
+      { cause: error },
+    )
   }
 
   ctx.on('agent/pre-step', async ({ signal }, next): Promise<PreStepDecision> => {

@@ -32,6 +32,7 @@
     { "path": "../../session/session-projection-cache" },
     { "path": "../../session/session-title" },
     { "path": "../../typert/protocol" },
+    { "path": "../../util/error" },
     { "path": "../../util/values" },
     { "path": "../../web/tool-web" },
     { "path": "../../web/web" },
