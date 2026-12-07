@@ -6,27 +6,19 @@
  */
 
 import { setTimeout as delay } from 'node:timers/promises'
-import type { AccountClientMetadata, ChatHistoryExport, ChatHistoryExportRequestOutcome } from '@deepseek-ai/dsh-deepseek-account/types'
+import type { AccountClientMetadata, ChatHistoryExport, ChatHistoryExportAccess } from '@deepseek-ai/dsh-deepseek-account/types'
 import { ExportSourceError } from './archive.ts'
 import { stageBody } from './staged-archive.ts'
 import type { StagedArchive } from './staged-archive.ts'
 
-/** The account-service operations an account import calls; the `deepseekAccount` service satisfies it. */
+/** The account-service operation an account import calls; the `deepseekAccount` service satisfies it. */
 export interface AccountExportSource {
   /**
-   * Ask the server to start an export.
-   * @param client - identity of the requesting UI.
-   * @param signal - cancellation of the import.
-   * @returns what the server answered, or null without a sign-in.
+   * Open the export requests of the account signed in at the call.
+   * @param client - identity of the requesting UI, sent with each request.
+   * @returns the requests; each answers null without a sign-in, and once that sign-in is replaced or removed.
    */
-  requestChatHistoryExport(client: AccountClientMetadata, signal: AbortSignal): Promise<ChatHistoryExportRequestOutcome | null>
-  /**
-   * Read the latest export task.
-   * @param client - identity of the requesting UI.
-   * @param signal - cancellation of the import.
-   * @returns the task, or null without a sign-in.
-   */
-  getChatHistoryExport(client: AccountClientMetadata, signal: AbortSignal): Promise<ChatHistoryExport | null>
+  openChatHistoryExport(client: AccountClientMetadata): ChatHistoryExportAccess
 }
 
 /** One account export to obtain. */
@@ -74,8 +66,10 @@ function next(task: Exclude<ChatHistoryExport, { status: 'finished' }>): 'wait' 
  * Obtain the signed-in account's chat-history export. Each call first asks
  * the server for a new export; a server that refuses because it has a recent
  * one answers with that one, which is downloaded instead. A failed export is
- * requested once more.
- * @param account - account-service operations.
+ * requested once more. Every request belongs to the account signed in when
+ * the call started: a sign-in that replaces or removes it ends the wait as
+ * `signed-out`, so the export of another account is never downloaded.
+ * @param account - account service.
  * @param request - limits and progress callbacks.
  * @param signal - cancels the wait and the download; the server-side export continues.
  * @returns the staged ZIP file and when the server finished the export.
@@ -93,16 +87,17 @@ export async function downloadAccountExport(
       signal.throwIfAborted()
       throw new ExportSourceError('account-request-failed', 'a request to the DeepSeek account API failed', { cause: error })
     }
-    if (answer === null) throw new ExportSourceError('signed-out', 'no DeepSeek account is signed in')
+    if (answer === null) throw new ExportSourceError('signed-out', 'no DeepSeek account is signed in, or the sign-in changed during the import')
     return answer
   }
   const deadline = performance.now() + request.waitTimeoutMs
+  const access = account.openChatHistoryExport(request.client)
   request.onState('requesting')
-  let requested = await ask(() => account.requestChatHistoryExport(request.client, signal))
+  let requested = await ask(() => access.request(signal))
   let requestedAgain = false
   for (;;) {
     if (requested === 'no-chat-user') throw new ExportSourceError('no-chat-account', 'the account has no DeepSeek chat history')
-    const task = await ask(() => account.getChatHistoryExport(request.client, signal))
+    const task = await ask(() => access.read(signal))
     if (task.status === 'finished') {
       return { archive: await download(task.downloadUrl, request, signal), exportedAt: task.exportedAt, reused: requested === 'exists' }
     }
@@ -111,7 +106,7 @@ export async function downloadAccountExport(
     if (step === 'request-again') {
       if (requestedAgain) throw new ExportSourceError('export-failed', `the server did not write the export: its task is ${task.status}`)
       requestedAgain = true
-      requested = await ask(() => account.requestChatHistoryExport(request.client, signal))
+      requested = await ask(() => access.request(signal))
       continue
     }
     request.onState('waiting')

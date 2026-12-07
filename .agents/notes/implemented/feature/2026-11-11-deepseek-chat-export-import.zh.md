@@ -89,7 +89,7 @@ interface Config {
 
 `POST /api/deepseek-chat-import/account` 接收 JSON 形式的 `{ workspaceId, client }`，应答与上传相同的 NDJSON 流，前面多出 `{ type: 'export', state }` 和 `{ type: 'download', received, total }` 行。它与上传路由共用导入槽位。Host 每次导入都请求一次新的导出，由服务端决定：服务端因为已有不久前的导出而拒绝时，以那一次导出作答，结果随之带有 `reusedExportAt`，对话框据此说明这次导入反映的是哪个时刻。Host 不保存导出状态，因此关闭对话框即结束等待，下一次导入重新询问。
 
-这两个请求放在 `dsh-deepseek-account` 中，是仅供 Host 使用的方法 `requestChatHistoryExport()` 和 `getChatHistoryExport()`，写法与已经使用 `harnessOrigin` 的通知请求相同。账号服务因此保管 token、发送客户端身份请求头、删除被拒绝的授权，本包只拿到解释后的结果。代价是导出的路径、业务码和任务状态成为账号包的知识。备选做法是本包经 `ctx.deepseekAuth` 自己请求 Harness API；它需要账号服务对 `harnessOrigin` 放出 token，而现在只对 `inferenceOrigin` 放出，留到以后重构账号请求时再做。
+这两个请求放在 `dsh-deepseek-account` 中，由仅供 Host 使用的方法 `openChatHistoryExport()` 提供，写法与已经使用 `harnessOrigin` 的通知请求相同。该方法返回的两个请求绑定调用时保存的授权，因此等待服务端的导入不会中途换到期间登录的另一个账号。账号服务因此保管 token、发送客户端身份请求头、删除被拒绝的授权，本包只拿到解释后的结果。代价是导出的路径、业务码和任务状态成为账号包的知识。备选做法是本包经 `ctx.deepseekAuth` 自己请求 Harness API；它需要账号服务对 `harnessOrigin` 放出 token，而现在只对 `inferenceOrigin` 放出，留到以后重构账号请求时再做。
 
 浏览器读取 `limits().account` 得知 Host 是否有账号服务，并读取账号设置插件的可选服务 `accountUi`、`accountSignIn` 和 `remote.account`，分别取得登录状态、登录操作和账号卡片上的名称与头像。Host 服务或账号界面不存在时，对话框只保留上传一种来源。浏览器在用户点击该行的“导入”时调用 `limits()`，拿到应答后才显示对话框，因此对话框出现时来源已经确定，渲染通用设置不会向 Host 发请求。同一个应答带有 `maxSessions`，对话框在提示里写出它；问不到 Host 时，提示里不出现上限。
 

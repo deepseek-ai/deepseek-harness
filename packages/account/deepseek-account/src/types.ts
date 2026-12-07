@@ -163,6 +163,25 @@ export type ChatHistoryExport =
     readonly exportedAt: number
   }
 
+/**
+ * Chat-history export requests of one sign-in. Host-only. Both requests use the grant stored when the access was
+ * opened and answer null once that grant is replaced or removed, without sending a request.
+ */
+export interface ChatHistoryExportAccess {
+  /**
+   * Ask the server to start a chat-history export.
+   * @param signal - caller cancellation.
+   * @returns what the server answered, or null if signed out or the grant changed.
+   */
+  request(signal: AbortSignal): Promise<ChatHistoryExportRequestOutcome | null>
+  /**
+   * Read the account's latest chat-history export task.
+   * @param signal - caller cancellation.
+   * @returns the task, or null if signed out or the grant changed.
+   */
+  read(signal: AbortSignal): Promise<ChatHistoryExport | null>
+}
+
 /** Host-only credentials for an embedded Platform document; never expose through account RPC. */
 export interface PlatformSession {
   readonly origin: string
