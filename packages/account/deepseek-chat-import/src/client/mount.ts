@@ -10,6 +10,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings-account/client'
 import type {} from '@deepseek-ai/dsh-deepseek-chat-import/remote'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { ImportSessionsRow } from './ImportSessions.tsx'
+import { ImportToast, type ImportFailureNotice, type ImportToastInjected } from './ImportToast.tsx'
 import type {
   DeepseekChatImportAccount, DeepseekChatImportAccountSource, DeepseekChatImportInjected, DeepseekChatImportOutcome,
 } from './ImportSessions.tsx'
@@ -84,8 +85,15 @@ function registerUi(ctx: Context): void {
    */
   const refreshSessions = (): Promise<void> =>
     ctx.sessions.refresh().catch((error: unknown) => { ctx.logger.warn('deepseek-chat-import: session list refresh failed', error) })
+  const failures = createSnapshotStore<ImportFailureNotice | null>(null)
+  let sequence = 0
+  const toast: ImportToastInjected = { hooks: { importFailure: failures }, dismiss: () => { failures.set(null) } }
+  ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+    name: 'shell.overlay', id: 'deepseek-chat-import.failure', inject: () => toast,
+  }, ImportToast))
   const injected: DeepseekChatImportInjected = {
     hooks: { accountSource },
+    reportError: (text) => { failures.set({ text, sequence: ++sequence }) },
     readHostLimits: async () => {
       try {
         const limits = await ctx.remote.deepseekChatImport.limits(lifetime.signal)
