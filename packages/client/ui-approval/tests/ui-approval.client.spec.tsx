@@ -339,8 +339,8 @@ function panelProps(
     reject: 'Reject',
     allow: 'Allow',
     allowOnce: 'Allow once',
-    dontAskAgain: "Don't ask again",
-    dontAskAgainFor: "Don't ask again for {name}",
+    rememberChoice: 'Remember my choice',
+    rememberChoiceForApp: 'Remember my choice for this app',
   }
   return {
     matched: pending,
@@ -536,17 +536,17 @@ it.each(['allow', 'reject', 'rememberAllow', 'rememberReject', 'keyboard', 'keyb
       subject: { name: 'Calculator', ...choice === 'keyboard' ? {} : { icon: 'data:image/png;base64,aWNvbg==' } },
       canAnswer: () => true, onAllow, onReject, remember: { onAllow: onAlwaysAllow, onReject: onAlwaysReject },
       renderSlot: vi.fn(() => null),
-      t: (key: string, params?: Record<string, string>) => ({
+      t: (key: string) => ({
         reject: 'Reject', allow: 'Allow',
-        dontAskAgain: "Don't ask again",
-        dontAskAgainFor: `Don't ask again for ${params?.name ?? ''}`,
+        rememberChoice: 'Remember my choice',
+        rememberChoiceForApp: 'Remember my choice for this app',
       })[key] ?? key, useDocumentPortal: () => Portal,
     } as FactoryComponentPropsOf<'conversation.approval.card'>} />)
     expect(screen.getByText('Calculator')).toBeTruthy()
     if (choice === 'keyboard') expect(document.querySelector('img')).toBeNull()
     else expect(document.querySelector('img')?.getAttribute('src')).toBe('data:image/png;base64,aWNvbg==')
     expect(screen.queryByRole('textbox')).toBeNull()
-    const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: "Don't ask again for Calculator" })
+    const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Remember my choice for this app' })
     expect(checkbox.checked).toBe(false)
     if (choice === 'rememberAllow' || choice === 'rememberReject' || choice === 'keyboardRememberAllow' || choice === 'keyboardRememberReject') {
       fireEvent.click(checkbox)
@@ -579,15 +579,15 @@ it('uses generic remember copy without a subject and resets the checkbox on a ne
     canAnswer: () => true, onAllow: vi.fn(async () => {}), onReject: vi.fn(async () => {}),
     remember: { onAllow: vi.fn(async () => {}), onReject: vi.fn(async () => {}) },
     renderSlot: vi.fn(() => null),
-    t: (key: string) => ({ reject: 'Reject', allow: 'Allow', dontAskAgain: "Don't ask again" })[key] ?? key,
+    t: (key: string) => ({ reject: 'Reject', allow: 'Allow', rememberChoice: 'Remember my choice' })[key] ?? key,
     useDocumentPortal: () => Portal,
   } as FactoryComponentPropsOf<'conversation.approval.card'>
   const view = render(<ApprovalCard {...props} />)
-  const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: "Don't ask again" })
+  const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: 'Remember my choice' })
   fireEvent.click(checkbox)
   expect(checkbox.checked).toBe(true)
   view.rerender(<ApprovalCard {...props} requestKey="second-request" />)
-  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: "Don't ask again" }).checked).toBe(false)
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Remember my choice' }).checked).toBe(false)
 })
 
 it('opens and dismisses risk details without answering the approval', () => {

@@ -78,8 +78,9 @@ it('learns permission attributes across observations without requiring a common 
   expect((await f.access.status()).allowedApps).toHaveLength(1)
   expect(f.grants()[0]).not.toHaveProperty('attributes')
   await f.access.revoke(launcher.id)
-  await expect(f.access.run(f.client, handle, signal, async () => 'read')).rejects.toThrow('APP_ACCESS_REVOKED')
-  await expect(f.access.run(client, 'later' as CuaAppHandle, signal, async () => 'read')).rejects.toThrow('APP_ACCESS_REVOKED')
+  expect((await f.access.status()).allowedApps).toEqual([])
+  await expect(f.access.run(f.client, handle, signal, async () => 'read')).resolves.toBe('read')
+  await expect(f.access.run(client, 'later' as CuaAppHandle, signal, async () => 'read')).resolves.toBe('read')
   const fresh = await f.ctx.agents.create({ sessionId: brandString<SessionId>('attribute-after-revoke') })
   await f.access.select(fresh.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, later, signal)
   expect(f.answer).toHaveBeenCalledTimes(2)
@@ -108,7 +109,7 @@ it('does not equate equal values from different attributes or match display name
   expect(ApplicationAuthorizationResult.safeParse({ ...identity, attributes: { 'cua.id': ['b'.repeat(64)] } }).success).toBe(false)
 })
 
-it('revokes all existing grants connected by a later observation', async () => {
+it('clears all saved grants connected by a later observation without interrupting active sessions', async () => {
   const f = await setup('Always allow')
   const first = alias('a', { 'windows.aumid': ['A'] })
   const second = alias('b', { 'windows.executablePath': ['B'] })
@@ -120,28 +121,30 @@ it('revokes all existing grants connected by a later observation', async () => {
   expect((await f.access.status()).allowedApps).toHaveLength(1)
   await f.access.revoke(second.id)
   expect((await f.access.status()).allowedApps).toEqual([])
-  await expect(f.access.run(f.client, handle, signal, async () => 'read')).rejects.toThrow('APP_ACCESS_REVOKED')
-  await expect(f.access.run(f.client, 'second' as CuaAppHandle, signal, async () => 'read')).rejects.toThrow('APP_ACCESS_REVOKED')
+  await expect(f.access.run(f.client, handle, signal, async () => 'read')).resolves.toBe('read')
+  await expect(f.access.run(f.client, 'second' as CuaAppHandle, signal, async () => 'read')).resolves.toBe('read')
+  const fresh = await f.ctx.agents.create({ sessionId: brandString<SessionId>('attribute-after-clear') })
+  await f.access.select(fresh.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, first, signal)
+  expect(f.answer).toHaveBeenCalledTimes(3)
 })
 
-it('revokes a record connected after revocation computed its group', async () => {
+it('clears a connected record added before revoke runs its store transaction', async () => {
   const f = await setup('Always allow')
   const first = alias('a', { 'windows.aumid': ['A'] })
   const second = alias('b', { 'windows.executablePath': ['B'] })
   await f.access.select(f.agent, f.client, handle, first, signal)
   await f.access.select(f.agent, f.client, 'second' as CuaAppHandle, second, signal)
-  const withApplication = f.store.withApplication.bind(f.store)
-  vi.spyOn(f.store, 'withApplication').mockImplementationOnce(async (id, lockSignal, operation) => {
-    await f.store.withState(lockSignal, async (transaction) => {
-      const app = transaction.state.applications[second.id]!
-      await transaction.save({ ...transaction.state, applications: { ...transaction.state.applications,
-        [second.id]: { ...app, attributes: { ...app.attributes, 'windows.aumid': ['A'] } } } })
-    })
-    return withApplication(id, lockSignal, operation)
+  await f.store.withState(signal, async (transaction) => {
+    const app = transaction.state.applications[second.id]!
+    await transaction.save({ ...transaction.state, applications: { ...transaction.state.applications,
+      [second.id]: { ...app, attributes: { ...app.attributes, 'windows.aumid': ['A'] } } } })
   })
   await f.access.revoke(first.id)
   expect((await f.access.status()).allowedApps).toEqual([])
-  await expect(f.access.run(f.client, 'second' as CuaAppHandle, signal, async () => 'read')).rejects.toThrow('APP_ACCESS_REVOKED')
+  await expect(f.access.run(f.client, 'second' as CuaAppHandle, signal, async () => 'read')).resolves.toBe('read')
+  const fresh = await f.ctx.agents.create({ sessionId: brandString<SessionId>('connected-after-clear') })
+  await f.access.select(fresh.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, second, signal)
+  expect(f.answer).toHaveBeenCalledTimes(3)
 })
 
 it('rejects reselecting a retained handle after its record is revoked', async () => {
@@ -174,7 +177,7 @@ it('refuses raw handle dispatch until getApp obtains consent', async () => {
   expect(dispatch).not.toHaveBeenCalled()
 })
 
-it('reuses saved application consent across versions and copies and revokes every handle', async () => {
+it('reuses saved application consent across versions and copies and keeps active sessions running after revoke', async () => {
   const f = await setup('Always allow')
   const first = { ...identity, iconPath: 'C:\\versions\\one\\App.exe' }
   await f.access.select(f.agent, f.client, handle, first, signal)
@@ -189,8 +192,11 @@ it('reuses saved application consent across versions and copies and revokes ever
   await expect(f.access.run(client, nextHandle, signal, async () => 'second')).resolves.toBe('second')
   await f.access.revoke(identity.id)
   expect(f.grants()).toEqual([])
-  await expect(f.access.run(f.client, handle, signal, async () => 'first')).rejects.toThrow('APP_ACCESS_REVOKED')
-  await expect(f.access.run(client, nextHandle, signal, async () => 'second')).rejects.toThrow('APP_ACCESS_REVOKED')
+  await expect(f.access.run(f.client, handle, signal, async () => 'first')).resolves.toBe('first')
+  await expect(f.access.run(client, nextHandle, signal, async () => 'second')).resolves.toBe('second')
+  const third = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-third-version') })
+  await f.access.select(third.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), nextHandle, updated, signal)
+  expect(f.answer).toHaveBeenCalledTimes(2)
 })
 
 it('reads cached activity outside the desktop lock and discards it if another writer revokes consent', async () => {
@@ -209,7 +215,7 @@ it('reads cached activity outside the desktop lock and discards it if another wr
   expect(lease).not.toHaveBeenCalled()
 })
 
-it('saves, reuses, and revokes a native identity without executable path metadata', async () => {
+it('saves, reuses, and clears a native identity without executable path metadata', async () => {
   const f = await setup('Always allow')
   const withoutPath = ApplicationAuthorizationResult.parse({ id: identity.id, name: identity.name })
   await f.access.select(f.agent, f.client, handle, withoutPath, signal)
@@ -220,7 +226,11 @@ it('saves, reuses, and revokes a native identity without executable path metadat
   expect(f.answer).toHaveBeenCalledOnce()
   await expect(f.access.run(f.client, second, signal, async () => 'observed')).resolves.toBe('observed')
   await f.access.revoke(identity.id)
-  await expect(f.access.run(f.client, second, signal, async () => 'unexpected')).rejects.toThrow()
+  expect(f.grants()).toEqual([])
+  await expect(f.access.run(f.client, second, signal, async () => 'observed')).resolves.toBe('observed')
+  const fresh = await f.ctx.agents.create({ sessionId: brandString<SessionId>('pathless-after-clear') })
+  await f.access.select(fresh.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), second, withoutPath, signal)
+  expect(f.answer).toHaveBeenCalledTimes(2)
 })
 
 it.each([
@@ -288,7 +298,7 @@ it('reuses session consent across application handles and connections without gr
   await expect(f.access.run(replacement, 'restarted-app' as CuaAppHandle, signal, async () => 'read')).resolves.toBe('read')
 })
 
-it.each(['Allow for this session', 'Always allow'])('shares %s across installation paths and revokes both handles', async (choice) => {
+it.each(['Allow for this session', 'Always allow'])('shares %s across installation paths and keeps handles active across revoke until Always deny', async (choice) => {
   const f = await setup(choice)
   const copy = { ...identity, name: 'Second version', executablePath: '/Applications/Fixture Beta.app/Contents/MacOS/Fixture',
     iconPath: '/Applications/Fixture Beta.app' }
@@ -302,6 +312,14 @@ it.each(['Allow for this session', 'Always allow'])('shares %s across installati
     await expect(f.access.run(f.client, selected, signal, async () => 'read')).resolves.toBe('read')
   }
   await f.access.revoke(identity.id)
+  expect(f.grants()).toEqual([])
+  for (const selected of [handle, secondHandle]) {
+    await expect(f.access.run(f.client, selected, signal, async () => 'read')).resolves.toBe('read')
+  }
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>(`deny-${choice}`) })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
+  await expect(f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
+    .rejects.toThrow('APP_ACCESS_DENIED')
   const dispatch = vi.fn(async () => 'must not run')
   for (const selected of [handle, secondHandle]) {
     await expect(f.access.run(f.client, selected, signal, dispatch)).rejects.toThrow('APP_ACCESS_REVOKED')
@@ -513,22 +531,30 @@ it('enforces a removed saved grant from fresh storage before dispatch', async ()
   expect(f.client.disposed).toBe(true)
 })
 
-it('cancels native work when saved consent is revoked', async () => {
+it('keeps in-flight native work running on revoke and cancels it when another session chooses Always deny', async () => {
   const f = await setup('Always allow')
   await f.access.select(f.agent, f.client, handle, identity, signal)
-  const entered = Promise.withResolvers<undefined>()
+  const entered = Promise.withResolvers<AbortSignal>()
   const pending = f.access.run(f.client, handle, signal, async (operationSignal) => {
     const done = Promise.withResolvers<null>()
     operationSignal.addEventListener('abort', () => { done.reject(new Error('native cancelled')) }, { once: true })
-    entered.resolve(undefined)
+    entered.resolve(operationSignal)
     return done.promise
   })
   const rejected = expect(pending).rejects.toThrow('APP_ACCESS_DENIED')
-  await entered.promise
+  const operationSignal = await entered.promise
   await f.access.revoke(identity.id)
+  expect(f.grants()).toEqual([])
+  expect(operationSignal.aborted).toBe(false)
+  expect(f.client.disposed).toBe(false)
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cancel-via-always-deny') })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
+  await expect(f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
+    .rejects.toThrow('APP_ACCESS_DENIED')
   await rejected
   expect(f.client.disposed).toBe(true)
   await expect(f.access.run(f.client, handle, signal, async () => null)).rejects.toThrow('APP_ACCESS_REVOKED')
+  await f.access.retryApproval(identity.id)
   await f.save([{ id: identity.id, name: identity.name, executablePath: identity.executablePath }])
   const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   await f.access.select(f.agent, replacement, handle, identity, signal)
@@ -625,7 +651,7 @@ it('asks separately for another session and a changed application identity', asy
   expect(f.answer).toHaveBeenCalledTimes(3)
 })
 
-it('revokes session consent even after its agent and connection are released and asks again', async () => {
+it('retains existing session consent after revoke while prompting new sessions', async () => {
   const f = await setup()
   await f.access.select(f.agent, f.client, handle, identity, signal)
   f.access.forget(f.agent)
@@ -633,6 +659,9 @@ it('revokes session consent even after its agent and connection are released and
   expect((await f.access.status()).blockedApps).toEqual([])
   const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   await f.access.select(f.agent, replacement, handle, identity, signal)
+  expect(f.answer).toHaveBeenCalledOnce()
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('after-revoke-new-session') })
+  await f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal)
   expect(f.answer).toHaveBeenCalledTimes(2)
 })
 

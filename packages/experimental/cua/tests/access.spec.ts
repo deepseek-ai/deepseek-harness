@@ -82,36 +82,41 @@ it('requires another user decision after the permission page permits asking agai
   await expect(f.access.run(f.client, handle, signal, async () => null)).rejects.toThrow('APP_ACCESS_REQUIRED')
 })
 
-it('persists a reusable identity and revokes it before further dispatch', async () => {
+it('persists a reusable identity and clears it for new sessions without interrupting active ones', async () => {
   const f = await setup('Always allow')
   await f.access.select(f.agent, f.client, handle, identity, signal)
   expect(f.grants()).toEqual([{ id: identity.id, name: identity.name, executablePath: identity.executablePath }])
   await f.ctx.cuaAccess.revoke(identity.id)
   expect(f.grants()).toEqual([])
-  await expect(f.access.run(f.client, handle, signal, async () => null)).rejects.toThrow('APP_ACCESS_REVOKED')
-  await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('NATIVE_CLOSED')
-  await f.access.select(f.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal)
+  expect(f.client.disposed).toBe(false)
+  await expect(f.access.run(f.client, handle, signal, async () => 'active')).resolves.toBe('active')
+  await f.access.select(f.agent, f.client, handle, identity, signal)
+  expect(f.answer).toHaveBeenCalledOnce()
+  const fresh = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-after-ask-again') })
+  await f.access.select(fresh.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal)
   expect(f.answer).toHaveBeenCalledTimes(2)
 })
 
-it('joins an in-flight native operation when application access is revoked', async () => {
-  const f = await setup()
+it('completes revoke without cancelling or waiting for in-flight native operations', async () => {
+  const f = await setup('Always allow')
   await f.access.select(f.agent, f.client, handle, identity, signal)
-  const entered = Promise.withResolvers<undefined>()
+  const entered = Promise.withResolvers<AbortSignal>()
+  const release = Promise.withResolvers<string>()
+  onTestFinished(() => { release.resolve('done') })
   const pending = f.access.run(f.client, handle, signal, async (operationSignal) => {
-    const done = Promise.withResolvers<null>()
-    operationSignal.addEventListener('abort', () => { done.reject(new Error('native cancelled')) }, { once: true })
-    entered.resolve(undefined)
-    return done.promise
+    entered.resolve(operationSignal)
+    return release.promise
   })
-  const rejected = expect(pending).rejects.toThrow('APP_ACCESS_DENIED')
-  await entered.promise
+  const operationSignal = await entered.promise
   await f.ctx.cuaAccess.revoke(identity.id)
-  await rejected
-  await expect(f.access.run(f.client, handle, signal, async () => null)).rejects.toThrow('APP_ACCESS_REVOKED')
+  expect(f.grants()).toEqual([])
+  expect(operationSignal.aborted).toBe(false)
+  expect(f.client.disposed).toBe(false)
+  release.resolve('done')
+  await expect(pending).resolves.toBe('done')
 })
 
-it.each(['revoke', 'dispose'] as const)('waits for native cancellation to finish during %s', async (action) => {
+it('waits for native cancellation to finish during dispose', async () => {
   const f = await setup()
   await f.access.select(f.agent, f.client, handle, identity, signal)
   const entered = Promise.withResolvers<AbortSignal>(), cancelled = Promise.withResolvers<undefined>()
@@ -125,8 +130,7 @@ it.each(['revoke', 'dispose'] as const)('waits for native cancellation to finish
   const rejected = expect(pending).rejects.toThrow()
   const operationSignal = await entered.promise
   let finished = false
-  const closing = (action === 'revoke' ? f.ctx.cuaAccess.revoke(identity.id) : f.access.dispose())
-    .then(() => { finished = true })
+  const closing = f.access.dispose().then(() => { finished = true })
   try {
     await cancelled.promise
     await setImmediate()
@@ -242,7 +246,7 @@ it('isolates other tasks and applications while revoking and forgetting one deci
   await owner.dispose()
 })
 
-it('removes a grant whose save is already pending when another task revokes the application', async () => {
+it('removes a grant whose save is already pending when another task clears it without interrupting active sessions', async () => {
   const f = await setup()
   await f.access.select(f.agent, f.client, handle, identity, signal)
   const owner = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-concurrent-save') })
@@ -256,23 +260,27 @@ it('removes a grant whose save is already pending when another task revokes the 
   const selection = f.access.select(owner.agent, client, handle, identity, signal)
   const settledSelection = Promise.allSettled([selection])
   await entered.promise
-  const revoked = f.ctx.cuaAccess.revoke(identity.id)
+  const cleared = f.ctx.cuaAccess.revoke(identity.id)
   release.resolve()
-  await revoked
+  await cleared
   await settledSelection
   expect(f.grants()).toEqual([])
   expect(f.save).toHaveBeenCalledTimes(2)
-  expect(client.disposed).toBe(true)
-  expect(f.client.disposed).toBe(true)
-  const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)
-  await f.access.select(owner.agent, replacement, handle, identity, signal)
+  expect(client.disposed).toBe(false)
+  expect(f.client.disposed).toBe(false)
+  await expect(f.access.run(client, handle, signal, async () => 'active')).resolves.toBe('active')
+  const fresh = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-concurrent-save-fresh') })
+  await f.access.select(fresh.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal)
   expect(f.answer).toHaveBeenCalledTimes(3)
 })
 
-it('keeps revoked helper handles invalid after the application is approved again', async () => {
+it('keeps revoked helper handles invalid after Always deny and retryApproval', async () => {
   const f = await setup()
   await f.access.select(f.agent, f.client, handle, identity, signal)
-  await f.ctx.cuaAccess.revoke(identity.id)
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-deny-then-retry') })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
+  await expect(f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
+    .rejects.toThrow('APP_ACCESS_DENIED')
   expect(f.client.disposed).toBe(true)
   await f.ctx.cuaAccess.retryApproval(identity.id)
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('NATIVE_CLOSED')
@@ -296,16 +304,15 @@ it('projects restored persistent grants without showing the same application as 
   expect(f.answer).toHaveBeenCalledOnce()
 })
 
-it('keeps access revoked when stopping the helper reports a cleanup failure', async () => {
+it('clears a saved grant without stopping active helpers', async () => {
   const f = await setup('Always allow')
+  const dispose = vi.spyOn(f.client, 'dispose')
   await f.access.select(f.agent, f.client, handle, identity, signal)
-  vi.spyOn(f.client, 'dispose').mockRejectedValueOnce(new Error('process range did not exit'))
-  await expect(f.ctx.cuaAccess.revoke(identity.id)).rejects.toThrow('helper cleanup failed')
+  await f.ctx.cuaAccess.revoke(identity.id)
   expect(f.grants()).toEqual([])
-  expect(f.client.disposed).toBe(true)
-  const dispatch = vi.fn(async () => 'unexpected input')
-  await expect(f.access.run(f.client, handle, signal, dispatch)).rejects.toThrow('APP_ACCESS_REVOKED')
-  expect(dispatch).not.toHaveBeenCalled()
+  expect(dispose).not.toHaveBeenCalled()
+  expect(f.client.disposed).toBe(false)
+  await expect(f.access.run(f.client, handle, signal, async () => 'still active')).resolves.toBe('still active')
 })
 
 it('rejects an answer for a helper that exits while the human question is pending', async () => {
@@ -325,26 +332,29 @@ it('rejects an answer for a helper that exits while the human question is pendin
   expect(f.answer).toHaveBeenCalledTimes(2)
 })
 
-it('keeps other session grants after revocation while requiring fresh native handles', async () => {
+it('keeps other session grants after Always deny while requiring fresh native handles', async () => {
   const f = await setup()
   const other = { ...identity, id: 'b'.repeat(64) as typeof identity.id }
   const otherHandle = 'other-application' as CuaAppHandle
   await f.access.select(f.agent, f.client, handle, identity, signal)
   await f.access.select(f.agent, f.client, otherHandle, other, signal)
-  await f.ctx.cuaAccess.revoke(identity.id)
+  const denier = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-other-grant-denier') })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
+  await expect(f.access.select(denier.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
+    .rejects.toThrow('APP_ACCESS_DENIED')
   await expect(f.access.run(f.client, otherHandle, signal, async () => 'old handle')).rejects.toThrow('NATIVE_CLOSED')
   const state = (await f.ctx.cuaAccess.applications())
-  expect(state.blockedApps).toEqual([])
+  expect(state.blockedApps).toHaveLength(1)
   const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   await f.access.select(f.agent, replacement, otherHandle, other, signal)
   await expect(f.access.run(replacement, otherHandle, signal, async () => 'new handle')).resolves.toBe('new handle')
-  expect(f.answer).toHaveBeenCalledTimes(2)
+  expect(f.answer).toHaveBeenCalledTimes(3)
 })
 
 it('does not let a stale revoked task invalidate another task after a saved grant is restored', async () => {
-  const f = await setup()
+  const f = await setup('Always allow')
   await f.access.select(f.agent, f.client, handle, identity, signal)
-  await f.ctx.cuaAccess.revoke(identity.id)
+  await f.save([])
   await f.save([identity])
   const owner = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-restored-grant') })
   const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)

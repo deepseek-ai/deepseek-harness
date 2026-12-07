@@ -145,9 +145,9 @@ Browser controls for provider-owned native permission and application decisions.
 @Remote async openSettings(permission: CuaSystemPermission, locale: string): Promise<void>
 
 /**
- * Remove saved and session access and join affected operations.
+ * Remove saved always-allow consent so future sessions ask again without interrupting active sessions.
  * @param id Application identity displayed on the permission page.
- * @returns Completion after persistence and cancellation; dispatched input cannot be undone.
+ * @returns Completion after the saved decision is removed.
  */
 @Remote revoke(id: CuaApplicationId): Promise<void>
 

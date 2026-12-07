@@ -66,7 +66,7 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   expect(await approval.getByText('Fixture', { exact: true }).count()).toBe(1)
   expect(await approval.getByRole('textbox').count()).toBe(0)
   expect(await approval.locator('[data-approval-scroll]').evaluate(element => getComputedStyle(element).textAlign)).toBe('left')
-  const rememberCheckbox = approval.getByRole('checkbox', { name: "Don't ask again for Fixture", exact: true })
+  const rememberCheckbox = approval.getByRole('checkbox', { name: 'Remember my choice for this app', exact: true })
   const rejectButton = approval.getByRole('button', { name: 'Reject', exact: true })
   const allowButton = approval.getByRole('button', { name: 'Allow', exact: true })
   expect(await rememberCheckbox.isChecked()).toBe(false)
@@ -153,12 +153,12 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   }
   await page.emulateMedia({ colorScheme: null })
   await page.setViewportSize({ width: 1680, height: 1000 })
-  // Denying without checking "Don't ask again" denies once only; the next request prompts again.
+  // Denying without checking "Remember my choice for this app" denies once only; the next request prompts again.
   await rejectButton.click()
   expect((await grant).results).toMatchObject([{ result: { isError: true } }])
   await approval.waitFor({ state: 'hidden' })
   expect((await scaffold.ctx.cuaAccess.applications()).blockedApps).toEqual([])
-  // Checking "Don't ask again" and rejecting adds the app to the deny list and denies future requests automatically.
+  // Checking "Remember my choice for this app" and rejecting adds the app to the deny list and denies future requests automatically.
   grant = requestApp('cua-app-approval-always-deny')
   await approval.waitFor()
   await rememberCheckbox.click()
@@ -172,7 +172,7 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   expect(await approval.count()).toBe(0)
   await scaffold.ctx.cuaAccess.retryApproval(deniedApps[0]!.id)
   expect((await scaffold.ctx.cuaAccess.applications()).blockedApps).toEqual([])
-  // Checking "Don't ask again" and allowing adds the app to the allow list.
+  // Checking "Remember my choice for this app" and allowing adds the app to the allow list.
   grant = requestApp('cua-app-approval-always-allow')
   await approval.waitFor()
   expect(await rememberCheckbox.isChecked()).toBe(false)
@@ -193,7 +193,7 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   const accessibility = panel.getByRole('group', { name: 'Accessibility', exact: true })
   await accessibility.getByRole('button', { name: 'Request permission', exact: true }).waitFor()
   expect(await panel.getByRole('region', { name: 'System permissions', exact: true }).getByRole('group').count()).toBe(2)
-  expect(await panel.getByRole('region', { name: 'Saved permission decisions', exact: true }).count()).toBe(1)
+  expect(await panel.getByRole('region', { name: 'Saved application permissions', exact: true }).count()).toBe(1)
   await expect.poll(() => panel.locator('li img').evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1)
   expect(await panel.getByText('/fixture/app', { exact: true }).count()).toBe(0)
   expect(await accessibility.getByText('DSH Computer Use.app', { exact: true }).count()).toBe(1)
@@ -275,12 +275,14 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
   await panel.getByRole('button', { name: 'Ask again', exact: true }).click()
   await panel.getByRole('heading', { name: 'Always allow', exact: true }).waitFor({ state: 'hidden' })
   await panel.getByText('Fixture', { exact: true }).waitFor({ state: 'hidden' })
-  expect(await panel.getByText('No saved permission decisions.', { exact: true }).count()).toBe(1)
+  expect(await panel.getByText('No saved application permissions.', { exact: true }).count()).toBe(1)
   const saved = await readFile(join(scaffold.harnessHome, 'profiles/scaffold/cordis.patch.yml'), 'utf8')
   expect(saved).not.toContain('allowedApps:')
   const files = await readdir(join(scaffold.workspaceCwd, '.dsh-storages'))
   expect(files.some(file => file.startsWith('cua_permissions_') && file.endsWith('.json'))).toBe(true)
   expect((await scaffold.ctx.cuaAccess.applications()).allowedApps).toEqual([])
+  // Clicking "Ask again" on Always allow does not interrupt the running session that already has access.
+  expect((await requestApp('cua-app-after-ask-again-same-session')).results).toMatchObject([{ result: { isError: false } }])
   const events = (await readFile(audit, 'utf8')).trim().split('\n').map(line => JSON.parse(line) as { event: string; method: string; params: object })
     .filter(record => record.event === 'call').map(({ method, params }) => ({ method, params }))
   expect(events).toContainEqual({ method: 'requestPermission', params: { permission: 'accessibility',
@@ -421,7 +423,7 @@ it.skipIf(process.platform !== 'darwin' && process.platform !== 'win32')('shows 
   expect(await guidance.textContent()).not.toContain('helperPath')
   const preview = page.locator('[data-detail-document] img')
   await preview.evaluate(async (image) => { await (image as HTMLImageElement).decode() })
-  const firstSetting = panel.getByRole('heading', { name: process.platform === 'win32' ? 'Saved permission decisions' : 'System permissions', exact: true })
+  const firstSetting = panel.getByRole('heading', { name: process.platform === 'win32' ? 'Saved application permissions' : 'System permissions', exact: true })
   const previewBox = await preview.boundingBox(), guidanceBox = await guidance.boundingBox(), settingBox = await firstSetting.boundingBox()
   expect(previewBox!.y + previewBox!.height).toBeLessThanOrEqual(guidanceBox!.y)
   expect(guidanceBox!.y + guidanceBox!.height).toBeLessThanOrEqual(settingBox!.y)

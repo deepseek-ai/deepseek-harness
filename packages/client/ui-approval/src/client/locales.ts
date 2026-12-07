@@ -8,8 +8,8 @@ export const zh = {
   reject: '拒绝',
   allow: '允许',
   allowOnce: '允许一次',
-  dontAskAgain: '不再询问',
-  dontAskAgainFor: '不再询问 {name}',
+  rememberChoice: '记住我的选择',
+  rememberChoiceForApp: '记住对此应用的选择',
 } satisfies Record<string, string>
 
 /** Approval dictionary key union. */
@@ -23,8 +23,8 @@ export const en = {
   reject: 'Reject',
   allow: 'Allow',
   allowOnce: 'Allow once',
-  dontAskAgain: "Don't ask again",
-  dontAskAgainFor: "Don't ask again for {name}",
+  rememberChoice: 'Remember my choice',
+  rememberChoiceForApp: 'Remember my choice for this app',
 } satisfies Record<ApprovalKey, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -35,8 +35,8 @@ export const ja = {
   'reject': '拒否',
   'allow': '許可',
   'allowOnce': '1 回だけ許可',
-  'dontAskAgain': '次回から確認しない',
-  'dontAskAgainFor': '{name} について次回から確認しない',
+  'rememberChoice': '選択を記憶する',
+  'rememberChoiceForApp': 'このアプリの選択を記憶する',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -47,8 +47,8 @@ export const es = {
   reject: 'Rechazar',
   allow: 'Permitir',
   allowOnce: 'permitir una vez',
-  dontAskAgain: 'No volver a preguntar',
-  dontAskAgainFor: 'No volver a preguntar para {name}',
+  rememberChoice: 'Recordar mi elección',
+  rememberChoiceForApp: 'Recordar mi elección para esta aplicación',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -59,8 +59,8 @@ export const fr = {
   reject: 'Rejeter',
   allow: 'Autoriser',
   allowOnce: 'Autoriser une fois',
-  dontAskAgain: 'Ne plus demander',
-  dontAskAgainFor: 'Ne plus demander pour {name}',
+  rememberChoice: 'Mémoriser mon choix',
+  rememberChoiceForApp: 'Mémoriser mon choix pour cette application',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -71,8 +71,8 @@ export const de = {
   reject: 'Ablehnen',
   allow: 'Erlauben',
   allowOnce: 'Einmal zulassen',
-  dontAskAgain: 'Nicht mehr fragen',
-  dontAskAgainFor: 'Für {name} nicht mehr fragen',
+  rememberChoice: 'Meine Auswahl merken',
+  rememberChoiceForApp: 'Meine Auswahl für diese App merken',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -83,8 +83,8 @@ export const ru = {
   reject: 'Отклонить',
   allow: 'Разрешить',
   allowOnce: 'Разрешить один раз',
-  dontAskAgain: 'Больше не спрашивать',
-  dontAskAgainFor: 'Больше не спрашивать для {name}',
+  rememberChoice: 'Запомнить мой выбор',
+  rememberChoiceForApp: 'Запомнить мой выбор для этого приложения',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -95,6 +95,6 @@ export const pt = {
   reject: 'Rejeitar',
   allow: 'Permitir',
   allowOnce: 'Permitir uma vez',
-  dontAskAgain: 'Não perguntar novamente',
-  dontAskAgainFor: 'Não perguntar novamente para {name}',
+  rememberChoice: 'Lembrar minha escolha',
+  rememberChoiceForApp: 'Lembrar minha escolha para este aplicativo',
 } satisfies Record<keyof typeof en, string>

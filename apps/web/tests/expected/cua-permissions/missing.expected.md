@@ -19,8 +19,8 @@
   - strong: Block preview windows
   - paragraph: When on, no live preview window appears while the agent operates an application window.
   - switch "Block preview windows"
-- region "Saved permission decisions":
-  - heading "Saved permission decisions" [level=3]
+- region "Saved application permissions":
+  - heading "Saved application permissions" [level=3]
   - heading "Always allow" [level=4]
   - list:
     - listitem:

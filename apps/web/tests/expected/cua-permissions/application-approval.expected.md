@@ -4,7 +4,7 @@
   - text: Allow agent to control this application via computer use?
   - button "Risks"
   - paragraph: Once allowed, the agent can view and operate this app. You can manage app permissions anytime in plugin settings.
-- checkbox "Don't ask again for Fixture"
-- text: Don't ask again for Fixture
+- checkbox "Remember my choice for this app"
+- text: Remember my choice for this app
 - button "Reject"
 - button "Allow"
