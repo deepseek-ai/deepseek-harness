@@ -87,7 +87,7 @@ kind: "package-reference"
 }
 ```
 
-`per-record` 表文档位于 `<root>/<unit>/<table>/<key>.json`，形式为 `{ "version": 1, "record": <value> }`；可选的全局值使用 `<root>/<unit>/global.json`。格式版本来自领域规范。
+`per-record` 表文档位于 `<root>/<unit>/<table>/<key>.json`，形式为 `{ "version": 1, "record": <value> }`；可选的全局值使用 `<root>/<unit>/global.json`。格式版本来自领域规范。写入产生单行紧凑 JSON，因此含数千条记录的单元打开时无需读取和解析缩进；读取也接受早期版本写入的缩进文档。
 
 ### 源码地图
 

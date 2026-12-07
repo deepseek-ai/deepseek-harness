@@ -7,7 +7,6 @@ import { sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle, SessionProjectionMap } from '@deepseek-ai/dsh-session-projection'
-import type {} from '@deepseek-ai/dsh-session-projection-cache'
 import type {} from '@deepseek-ai/dsh-session-query'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-workspace'
@@ -70,10 +69,10 @@ export class WorktreeReclamation {
   private revision = 0
 
   /**
-   * @param ctx - scope injecting the Workspace registry, Session query, store, and working-directory
-   *   providers; the projection cache is read when mounted.
+   * @param ctx - scope injecting the Workspace registry, Session query, store, projections, and
+   *   working-directory providers.
    * @param host - the service operations the module runs through.
-   * @param projection - the `worktree` unit, read live and through the persisted cache.
+   * @param projection - the `worktree` unit, read live and from the cache through `sessionProjections`.
    */
   constructor(
     private readonly ctx: Context,
@@ -222,7 +221,7 @@ export class WorktreeReclamation {
    * persisted cache when it holds both, else one observation of its log.
    */
   private async usageOf(header: SessionHeader): Promise<Observed> {
-    const cached = this.ctx.get('sessionProjectionCache')?.cachedSnapshot(header, ['workingDirectory', 'worktree'])?.values
+    const cached = this.ctx.sessionProjections.getProjectionsFromCache(header, ['workingDirectory', 'worktree'])?.values
     if (cached?.workingDirectory !== undefined && cached.worktree !== undefined) {
       return { workingDirectory: cached.workingDirectory, worktree: cached.worktree }
     }

@@ -2655,6 +2655,7 @@ it('reports profile read, lock, and disposal failures with error codes', async (
   const unreadable = Promise.resolve().then(() => manager.listBundles())
   await expect(unreadable).rejects.toMatchObject({ name: 'PluginManagerError', code: 'PLUGIN_MANAGER_PROFILE_READ_FAILED' })
   await expect(unreadable).rejects.toHaveProperty('cause', expect.any(SyntaxError))
+  await expect(manager.listBundles({ names: ['extra'] })).rejects.toMatchObject({ name: 'PluginManagerError', code: 'PLUGIN_MANAGER_PROFILE_READ_FAILED' })
   writeFileSync(manifest, saved)
 
   writeFileSync(`${manifest}.lock`, `${process.pid}\n`)
@@ -2669,6 +2670,34 @@ it('reports profile read, lock, and disposal failures with error codes', async (
     name: 'PluginManagerError', code: 'PLUGIN_MANAGER_UNAVAILABLE',
   })
   expect(readFileSync(manifest, 'utf8')).toBe(saved)
+})
+
+it('lists only the named bundles without reading other bundles', async () => {
+  const { manager } = await fixture('startup')
+  const all = await manager.listBundles()
+  const manifests = vi.spyOn(operations, 'bundleManifest')
+  onTestFinished(() => { manifests.mockRestore() })
+  expect(await manager.listBundles({ names: ['extra', 'not-listed'] })).toEqual(all.filter(bundle => bundle.name === 'extra'))
+  expect(new Set(manifests.mock.calls.map(([name]) => name))).toEqual(new Set(['extra']))
+  expect(await manager.listBundles({ names: [] })).toEqual([])
+})
+
+it('lists each named bundle exactly as the full listing records it', async () => {
+  const { manager, dir } = await fixture()
+  installedFromGit(dir)
+  // A selected dependency without a bundle patch is listed as a not-bundle problem.
+  mkdirSync(join(dir, 'node_modules', 'plain'), { recursive: true })
+  writeFileSync(join(dir, 'node_modules', 'plain', 'package.json'), JSON.stringify({ name: 'plain', version: '1.0.0' }))
+  const manifest = readProfileManifest('test', dir)
+  manifest.dependencies = { ...manifest.dependencies, plain: '1.0.0' }
+  manifest.dsh = { ...manifest.dsh, profile: { ...manifest.dsh?.profile, bundles: [...manifest.dsh?.profile?.bundles ?? [], 'plain'] } }
+  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
+  const all = await manager.listBundles()
+  expect(all.find(bundle => bundle.name === 'core')).toMatchObject({ readOnlyReason: 'management-required' })
+  expect(all.find(bundle => bundle.name === 'extra')).toMatchObject({ source: GIT_A, update: 'git' })
+  expect(all.find(bundle => bundle.name === 'plain')).toMatchObject({ enabled: true, error: { code: 'not-bundle' } })
+  expect(all.find(bundle => bundle.availability === 'missing' && bundle.installTarget !== undefined)).toBeDefined()
+  for (const bundle of all) expect(await manager.listBundles({ names: [bundle.name] })).toEqual([bundle])
 })
 
 it('describes each cited bundle from its full-listing record', async () => {

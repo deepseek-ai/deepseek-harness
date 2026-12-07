@@ -59,6 +59,9 @@ export interface EnvironmentState {
 export type EnvironmentUnavailableReason = 'unreachable' | 'nodeNotFound' | 'nodeUnsupported' | 'sshDependencyMissing'
   | 'sshHostKeyUntrusted' | 'daemonIncompatible' | 'bootstrapFailed'
 
+/** Reasons the tool-environment service refuses a selection, each with its own recovery instructions. */
+export type EnvironmentRefusedReason = 'sessionLocked' | 'invalidSelection' | 'aliasConflict'
+
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** The handle names no execution environment the Host has registered. */
@@ -74,9 +77,9 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
      */
     'environmentOption/unavailable': { readonly host: string | null; readonly reason?: EnvironmentUnavailableReason }
     /**
-     * The Host refused the selection; the message names the refusal, such as a Session that has used the worktree
-     * plugin, or a directory the environment reports as missing between the menu and the selection.
+     * The Host refused the selection. `host` is null for a return to the local machine. `reason` identifies the refusal
+     * so the Client can localize its recovery instructions.
      */
-    'environmentOption/refused': { readonly host: string | null }
+    'environmentOption/refused': { readonly host: string | null; readonly reason: EnvironmentRefusedReason }
   }
 }

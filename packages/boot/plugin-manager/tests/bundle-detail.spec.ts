@@ -116,6 +116,16 @@ it('serves images beside a bundle document without caching and refuses other pat
   expect([...connection.routes.keys()]).toEqual(['/api/plugin-manager/detail-file'])
 })
 
+it('reads only the named bundle manifest for its detail and images', async () => {
+  const { manager, image } = await fixture()
+  const manifests = vi.spyOn(operations, 'bundleManifest')
+  onTestFinished(() => { manifests.mockRestore() })
+  expect(await manager.readBundleDetail('documented', 'en')).toMatchObject({ status: 'found', path: 'guide/DETAIL.md' })
+  expect((await image('bundle=documented&document=guide%2FDETAIL.md&path=img%2Fshot.svg')).status).toBe(200)
+  expect(new Set(manifests.mock.calls.map(([name]) => name))).toEqual(new Set(['documented']))
+  expect(manifests.mock.calls.length).toBeLessThanOrEqual(4)
+})
+
 it('reads an offered official bundle from the npm CDNs at its offered version, npmmirror first when asked', async () => {
   const name = OFFICIAL_ON_DEMAND_CATALOG[0]!.packageName
   const version = getDshRuntimeVersion()
@@ -148,7 +158,7 @@ it('shows no document for an offered bundle without a published version', async 
   const name = OFFICIAL_ON_DEMAND_CATALOG[0]!.packageName
   const { manager } = await fixture()
   const list = manager.listBundles.bind(manager)
-  vi.spyOn(manager, 'listBundles').mockImplementation(async () => (await list()).map(bundle => bundle.name === name
+  vi.spyOn(manager, 'listBundles').mockImplementation(async options => (await list(options)).map(bundle => bundle.name === name
     ? { ...bundle, installTarget: { spec: 'link:../x', version: 'link:../x' } }
     : bundle))
   expect(await manager.readBundleDetail(name, 'en')).toEqual({ status: 'none' })
@@ -157,8 +167,7 @@ it('shows no document for an offered bundle without a published version', async 
 
 it('reports a listed bundle whose directory is gone, and keeps failures other than detail failures', async () => {
   const { manager, image } = await fixture()
-  const list = manager.listBundles.bind(manager)
-  const listing = vi.spyOn(manager, 'listBundles').mockImplementation(async () => [...await list(), {
+  const listing = vi.spyOn(manager, 'listBundles').mockResolvedValueOnce([{
     name: 'vanished', official: false, availability: 'profile', enabled: false, installed: true, optional: false, removable: true, rows: [], overrides: [],
   }])
   expect(await failureOf(manager.readBundleDetail('vanished', 'en'))).toMatchObject({ code: 'plugin-manager/unknown-bundle', details: { name: 'vanished' } })

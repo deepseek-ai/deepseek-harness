@@ -595,7 +595,7 @@ describe('forgeSession command rules', () => {
     await registering(ctx, TEA_COMMANDS)
     await settled()
 
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('re-registering the forgeChangeRequests projection with new command rules failed, so it keeps the earlier rules: session projection key'))
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('re-registering the forgeChangeRequests projection with new command rules failed, so it keeps the earlier rules: session state key'))
     expect(error).not.toHaveBeenCalled()
     expect(ctx.forgeSession.changeRequests(session)).toMatchObject([{ url: pullUrl(1) }])
     // The restored registration, not the foreign one, keeps the clients' view.

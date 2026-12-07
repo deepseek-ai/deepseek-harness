@@ -795,7 +795,7 @@ describe('Session history and Web follow', () => {
     const ordinary = await setup()
     const session = await createLiveSession(ordinary.ctx, { id: brandString<SessionId>('projected'), meta: { cwd: '/workspace' } })
     session.append('turn/start', { turn: 1 })
-    const ordinarySnapshot = vi.spyOn(ordinary.ctx.sessionProjections, 'snapshot')
+    const ordinarySnapshot = vi.spyOn(ordinary.ctx.sessionProjections, 'getProjections')
     const ordinaryPage = await ordinary.history.events({
       address: { kind: 'session', sessionId: session.id },
       throughSeq: 0,
@@ -813,7 +813,7 @@ describe('Session history and Web follow', () => {
     childSession.append('subagent/descriptor', snapshotSubagentDescriptor({
       mode: 'continuable', provider: 'test', label: 'child',
     }))
-    const childSnapshot = vi.spyOn(child.ctx.sessionProjections, 'snapshot')
+    const childSnapshot = vi.spyOn(child.ctx.sessionProjections, 'getProjections')
     const page = await child.history.events({
       address: {
         kind: 'subagent',

@@ -92,13 +92,17 @@ const selections = (owner: Agent) => owner.session.snapshotEvents().flatMap((eve
 })
 
 describe('allowHostSwitch', () => {
-  it('offers no change_host by default, and one when configured', async () => {
+  it('offers neither model tool by default while keeping Host selection available', async () => {
     const ctx = await boot()
     expect(ctx.tools.get('change_host')).toBeUndefined()
+    expect(ctx.tools.get('list_host')).toBeUndefined()
     expect(ctx.get('toolEnvironments')).toBeDefined()
-    await context!.fiber.dispose()
-    const enabled = await boot({ allowHostSwitch: true })
-    expect(enabled.tools.get('change_host')).toBeDefined()
+  })
+
+  it('offers both model tools when enabled', async () => {
+    const ctx = await boot({ allowHostSwitch: true })
+    expect(ctx.tools.get('change_host')).toBeDefined()
+    expect(ctx.tools.get('list_host')).toBeDefined()
   })
 })
 

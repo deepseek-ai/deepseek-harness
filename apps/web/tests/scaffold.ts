@@ -79,6 +79,9 @@ import {
   type SessionHeader,
 } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+import type {} from '@deepseek-ai/dsh-session-data'
+import type {} from '@deepseek-ai/dsh-session-projection-cache'
+import { Session as StoreSession } from '@deepseek-ai/dsh-session-store'
 import type { WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 // Empty type imports carry the webApp/agents Context merges.
 import type {} from '@deepseek-ai/dsh-web-app'
@@ -1474,6 +1477,26 @@ function seedStreamEnd(
     end = end === undefined ? recordEnd : Math.max(end, recordEnd)
   }
   return end
+}
+
+/**
+ * Fold a Session stored under the scaffold's persistence root over its whole
+ * log and write its projection checkpoint, as the host does for a Session it
+ * ran; the cache row lands durably before this resolves and the write handle
+ * is released again.
+ * @param scaffold - the target scaffold.
+ * @param id - the stored session id.
+ */
+export async function foldStoredSession(scaffold: WebScaffold, id: SessionId): Promise<void> {
+  const data = await scaffold.ctx.sessionData.open(id, { mode: 'write' })
+  try {
+    const session = StoreSession.fromData(data, { mode: 'restore' })
+    // Construction appended the resume marker in memory; store it so the checkpoint rows end with the stored log.
+    await data.flush()
+    await scaffold.ctx.sessionProjectionCache.write(session)
+  } finally {
+    await data.close()
+  }
 }
 
 /**

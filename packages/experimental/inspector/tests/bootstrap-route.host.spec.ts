@@ -72,7 +72,8 @@ describe('experimental Inspector Host bootstrap route', () => {
     const api = connection.createSharedFetchHandler('/api')
     const messages: Message[] = []
     context.logger.exporter({ levels: { default: 3 }, export: (message) => { messages.push(message) } })
-    const fiber = context.plugin({ name, inject: [...inject], Config, apply }, { port: 0, captureFetch: false })
+    // Stall profiling stays off: a running V8 CPU profiler discards the coverage counts of code compiled before it started.
+    const fiber = context.plugin({ name, inject: [...inject], Config, apply }, { port: 0, captureFetch: false, profileStalls: false })
     const bootstrap = (signal?: AbortSignal) => api.fetch(
       new Request(`http://localhost${INSPECTOR_BOOTSTRAP_PATH}`, signal === undefined ? {} : { signal }),
       connection.browserPeer,

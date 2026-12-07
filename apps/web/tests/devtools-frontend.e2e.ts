@@ -37,9 +37,10 @@ it('serves the built DevTools frontend under its own path without rebuilding Dev
   const markup = await html.text()
   expect(markup).not.toContain('type="importmap"')
   expect(markup).not.toMatch(/script-src[^;]*'unsafe-inline'/u)
-  expect(markup.indexOf('src="./connect.js"')).toBeLessThan(markup.indexOf('src="./entrypoints/devtools_app/devtools_app.js"'))
+  expect(markup.indexOf('src="./connect.js"')).toBeLessThan(markup.indexOf('src="./timeline.js"'))
+  expect(markup.indexOf('src="./timeline.js"')).toBeLessThan(markup.indexOf('src="./entrypoints/devtools_app/devtools_app.js"'))
   const assets = [...markup.matchAll(/(?:src|href)="\.\/([^"\s]+\.(?:js|css))"/gu)].map(match => match[1]!)
-  expect(assets.map(path => path.slice(path.lastIndexOf('.'))).sort()).toEqual(['.css', '.css', '.js', '.js'])
+  expect(assets.map(path => path.slice(path.lastIndexOf('.'))).sort()).toEqual(['.css', '.css', '.js', '.js', '.js'])
   for (const asset of assets) {
     const response = await page.request.get(new URL(asset, root).href)
     expect(response.status()).toBe(200)
@@ -96,6 +97,25 @@ it('serves the built DevTools frontend under its own path without rebuilding Dev
     expect(imageRequests.length).toBeGreaterThan(0)
     expect(imageRequests.filter(url => !url.startsWith(root))).toEqual([])
     expect(failedImages).toEqual([])
+
+    // A capture link opens Performance without the live connection and probes the capture before loading it.
+    const captureRequests: string[] = []
+    const sockets: string[] = []
+    page.on('request', (request) => {
+      const url = new URL(request.url())
+      if (url.pathname.includes('/inspector/stall-profiles/')) captureRequests.push(`${request.method()} ${url.pathname}${url.search}`)
+    })
+    page.on('websocket', (socket) => { sockets.push(socket.url()) })
+    const missing = new URL('../stall-profiles/1.cpuprofile?at=1', root)
+    await page.goto(`${root}devtools_app.html?panel=timeline&dshProfile=${encodeURIComponent(missing.href)}`, { waitUntil: 'load' })
+    await page.getByRole('alert').filter({ hasText: '这个卡顿采样已不可用' }).waitFor({ state: 'visible' })
+    expect(new URL(page.url()).searchParams.has('ws')).toBe(false)
+    expect(sockets.filter(url => url.includes('/inspector/devtools/cdp'))).toEqual([])
+    expect(captureRequests).toEqual([`HEAD ${missing.pathname}${missing.search}`])
+    const foreign = 'http://elsewhere.invalid/inspector/stall-profiles/1.cpuprofile'
+    await page.goto(`${root}devtools_app.html?panel=timeline&dshProfile=${encodeURIComponent(foreign)}`, { waitUntil: 'load' })
+    await page.getByRole('tab', { name: 'Performance', exact: true }).waitFor({ state: 'visible' })
+    expect(captureRequests).toHaveLength(1)
   } catch (error) {
     const shots = new URL('../../../.artifacts/screenshots/devtools-frontend/', import.meta.url)
     await mkdir(shots, { recursive: true })

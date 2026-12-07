@@ -102,12 +102,10 @@ async function harness(rows: readonly Row[], summaryMs = 8, workSliceMs = 8) {
   const listSessions = vi.fn(async (_signal?: AbortSignal) => records)
   const getListMetadata = () => ({ blank: true, lastPromptAt: null })
   ctx.provide('sessionQuery', { listSessions, getListMetadata } as never)
-  ctx.provide('sessionProjectionCache', {
-    cachedSnapshot: (header: SessionRecord['header']) => {
-      recordSummary('cold', header.id)
-      return { asOfSeq: -1, values: { sessionListMetadata: { blank: false, lastPromptAt: null } } }
-    },
-  } as never)
+  vi.spyOn(ctx.sessionProjections, 'getProjectionsFromCache').mockImplementation((header) => {
+    recordSummary('cold', header.id)
+    return { asOfSeq: -1 as const, values: { sessionListMetadata: { blank: false, lastPromptAt: null } }, meta: {} }
+  })
   const summaryFor = list.summaryFor.bind(list)
   vi.spyOn(list, 'summaryFor').mockImplementation((session) => {
     const summary = summaryFor(session)

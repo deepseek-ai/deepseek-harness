@@ -15,7 +15,8 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import type { ToolEnvironmentService } from '@deepseek-ai/dsh-tool-environment'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {
-  EnvironmentDirectory, EnvironmentHost, EnvironmentListing, EnvironmentSelection, EnvironmentState, EnvironmentUnavailableReason,
+  EnvironmentDirectory, EnvironmentHost, EnvironmentListing, EnvironmentRefusedReason, EnvironmentSelection, EnvironmentState,
+  EnvironmentUnavailableReason,
 } from './types.ts'
 
 export type * from './types.ts'
@@ -27,9 +28,10 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-/** Codes the tool-environment service raises for a selection it refuses, which this Remote passes on unchanged. */
-const SELECTION_REFUSALS: ReadonlySet<string> = new Set([
-  'TOOL_ENVIRONMENT_SELECTION_INVALID', 'HOST_SWITCH_AFTER_WORKTREE', 'ENVIRONMENT_ALIAS_CONFLICT',
+const SELECTION_REFUSALS: ReadonlyMap<string, EnvironmentRefusedReason> = new Map([
+  ['HOST_SWITCH_AFTER_WORKTREE', 'sessionLocked'],
+  ['TOOL_ENVIRONMENT_SELECTION_INVALID', 'invalidSelection'],
+  ['ENVIRONMENT_ALIAS_CONFLICT', 'aliasConflict'],
 ])
 
 function messageOf(error: unknown): string {
@@ -121,9 +123,9 @@ function readFailure(host: string, path: string, error: unknown): RemoteError {
  * @returns the coded failure to report.
  */
 function selectionFailure(host: string | null, error: unknown): RemoteError {
-  const refusal = error instanceof HarnessError && SELECTION_REFUSALS.has(error.code)
-  return refusal
-    ? new RemoteError('environmentOption/refused', messageOf(error), { host }, { cause: error })
+  const reason = error instanceof HarnessError ? SELECTION_REFUSALS.get(error.code) : undefined
+  return reason !== undefined
+    ? new RemoteError('environmentOption/refused', messageOf(error), { host, reason }, { cause: error })
     : unavailableFailure(host, error)
 }
 

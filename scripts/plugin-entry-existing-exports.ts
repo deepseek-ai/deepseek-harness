@@ -139,7 +139,7 @@ export const EXISTING_PLUGIN_ENTRY_EXPORTS = {
   ],
   '@deepseek-ai/dsh-session-persistence-jsonl': ['JsonlCompressionSchema'],
   '@deepseek-ai/dsh-session-projection-cache': [
-    'Config', 'checkpointIdentity', 'checkpointRecord', 'checkpointRow', 'projectionCacheDomainSpec',
+    'Config', 'checkpointIdentity', 'checkpointRecord', 'projectionCacheDomainSpec',
   ],
   '@deepseek-ai/dsh-session-query-sqlite': [
     'SESSION_QUERY_SQLITE_APPLICATION_ID', 'SESSION_QUERY_SQLITE_DEFAULT_LIMIT', 'SESSION_QUERY_SQLITE_MAX_LIMIT',

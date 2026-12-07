@@ -261,7 +261,7 @@ describe('listDirectories', () => {
     })
     await expect(remote.listDirectories('build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'environmentOption/unavailable',
-      details: { host: 'build' },
+      details: { host: 'build', reason: 'unreachable' },
     })
     // The failure keeps the transport's own diagnostic rather than a fixed sentence.
     await expect(remote.listDirectories('build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toThrow('the connection closed')
@@ -332,24 +332,60 @@ describe('setSelection', () => {
     expect(targets).toEqual([])
   })
 
-  it('reports a selection the Host service refuses with its reason', async () => {
-    const failure = new HarnessError('This Session has used the worktree plugin', 'HOST_SWITCH_AFTER_WORKTREE')
+  it.each([
+    ['HOST_SWITCH_AFTER_WORKTREE', 'sessionLocked'],
+    ['TOOL_ENVIRONMENT_SELECTION_INVALID', 'invalidSelection'],
+    ['ENVIRONMENT_ALIAS_CONFLICT', 'aliasConflict'],
+  ] as const)('reports a %s refusal as %s', async (code, reason) => {
+    const failure = new HarnessError('the Host refused the selection', code)
     const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure })
     const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
     await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'environmentOption/refused',
-      message: 'This Session has used the worktree plugin',
+      message: 'the Host refused the selection',
+      details: { host: 'build', reason },
+    })
+  })
+
+  it.each([
+    ['ENVIRONMENT_UNREACHABLE', 'unreachable'],
+    ['ENVIRONMENT_SSH_NODE_NOT_FOUND', 'nodeNotFound'],
+    ['ENVIRONMENT_SSH_NODE_UNSUPPORTED', 'nodeUnsupported'],
+    ['ENVIRONMENT_SSH_DEPENDENCY_MISSING', 'sshDependencyMissing'],
+    ['ENVIRONMENT_SSH_HOST_KEY_UNTRUSTED', 'sshHostKeyUntrusted'],
+    ['ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE', 'daemonIncompatible'],
+    ['ENVIRONMENT_DAEMON_UPGRADE_REQUIRED', 'daemonIncompatible'],
+    ['ENVIRONMENT_PROTOCOL_UNSUPPORTED', 'daemonIncompatible'],
+    ['ENVIRONMENT_SSH_BOOTSTRAP_FAILED', 'bootstrapFailed'],
+  ] as const)('reports %s as unavailable for %s', async (code, reason) => {
+    const failure = new HarnessError('the environment is unavailable', code)
+    const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure })
+    const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/unavailable',
+      details: { host: 'build', reason },
+    })
+  })
+
+  it('reports an unavailable failure whose cause cycle names no known reason', async () => {
+    const failure = new HarnessError('cyclic failure', 'UNKNOWN_FAILURE')
+    failure.cause = failure
+    const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure })
+    const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
+    await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'environmentOption/unavailable',
       details: { host: 'build' },
     })
   })
 
-  it('reports another failure of the Host service as unavailable', async () => {
-    const failure = new HarnessError('the host cannot check the directory', 'ENVIRONMENT_UNREACHABLE')
+  it('reports an unrecognized Host failure as unavailable without a reason', async () => {
+    const failure = new HarnessError('the host cannot check the directory', 'ENVIRONMENT_RUN_FAILED')
     const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure })
     const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
     await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'environmentOption/unavailable',
       message: 'the host cannot check the directory',
+      details: { host: 'build' },
     })
   })
 
@@ -412,7 +448,7 @@ describe('clearSelection', () => {
     const remote = await boot({ workingDirectory: workingDirectory(), toolEnvironments: service })
     await expect(remote.clearSelection(await newSession(), AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'environmentOption/refused',
-      details: { host: null },
+      details: { host: null, reason: 'sessionLocked' },
     })
   })
 

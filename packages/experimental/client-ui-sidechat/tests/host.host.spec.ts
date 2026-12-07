@@ -56,7 +56,7 @@ async function harness(): Promise<Harness> {
   return { ctx, resumable, resolved, warnings }
 }
 
-const sides = (ctx: Context, session: Session): unknown => ctx.sessionProjections.snapshot(session).values.sideConversations
+const sides = (ctx: Context, session: Session): unknown => ctx.sessionProjections.getProjections(session).values.sideConversations
 
 /** Create a Session and announce its Agent the way the loop does for a fresh creation or a resume. */
 async function started(ctx: Context, id: string, meta: { origin?: 'side' | 'subagent'; parentSession?: SessionId }, source: SessionStartSource = 'startup'): Promise<Session> {

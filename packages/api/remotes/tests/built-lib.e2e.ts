@@ -75,8 +75,7 @@ describe.skipIf(!requiredArtifacts)('Goal Remote built LIB chain', () => {
       const routes = []
       const credentialRecords = new Map()
       const host = new Context()
-      const fixtures = new Context()
-      await fixtures.plugin(MemorySessionDataService)
+      await host.plugin(MemorySessionDataService)
       host.provide('webServer', {
         register(route) {
           routes.push(route)
@@ -104,7 +103,7 @@ describe.skipIf(!requiredArtifacts)('Goal Remote built LIB chain', () => {
       host.typert.register(TYPERT)
 
       const makeAgent = async rawId => {
-        const session = await createUnpublishedSession(fixtures, { id: brandString(rawId) })
+        const session = await createUnpublishedSession(host, { id: brandString(rawId) })
         return {
           id: session.id,
           options: {},
@@ -237,7 +236,6 @@ describe.skipIf(!requiredArtifacts)('Goal Remote built LIB chain', () => {
           else rejectClose(error)
         }))
         await host.fiber.dispose()
-        await fixtures.fiber.dispose()
         console.log(JSON.stringify(result))
       } finally {
         if (previousDocument === undefined) delete globalThis.document

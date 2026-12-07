@@ -223,6 +223,15 @@ export interface InstallBundleOptions {
   expected?: { readonly name: string; readonly version: string }
 }
 
+/** What one bundle listing covers. */
+export interface ListBundlesOptions {
+  /**
+   * Package names to list; absent, every bundle. Each listed record equals its record in the full listing, other
+   * bundles' files are not read, and a name the full listing does not list is omitted.
+   */
+  readonly names?: readonly string[]
+}
+
 /** Where an inspection asks. */
 export interface InspectOptions {
   /** The registry asked first; absent, the configured one. */

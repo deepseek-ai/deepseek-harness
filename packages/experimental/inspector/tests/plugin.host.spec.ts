@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage } from 'node:http'
 import { PassThrough } from 'node:stream'
 import type { AddressInfo } from 'node:net'
 import { Context } from '@deepseek-ai/cordis'
+import SkillRegistry from '@deepseek-ai/dsh-skill'
 import type { IndexInjection, WebServer, WebUpgradeRoute } from '@deepseek-ai/dsh-host-webserver'
 import { ConnectionAuthentication, HostConnectionService } from '@deepseek-ai/dsh-client-connection'
 import * as Connection from '@deepseek-ai/dsh-client-connection'
@@ -30,6 +31,8 @@ describe('experimental Inspector Host plugin', () => {
     vi.clearAllMocks()
   })
 
+  // Stall profiling stays off: a running V8 CPU profiler discards the coverage counts of code compiled before it
+  // started, including this plugin entry's module statements.
   it('starts the Worker, provides ctx.inspector, injects Client bootstrap, and disposes', async () => {
     context = new Context()
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
@@ -46,7 +49,7 @@ describe('experimental Inspector Host plugin', () => {
     context.connection.authentication.register({ authenticate: () => authenticated ? connection.browserPeer : undefined })
     const fiber = context.plugin(
       { name, inject: [...inject], Config, apply },
-      { port: 0, captureFetch: false },
+      { port: 0, captureFetch: false, profileStalls: false },
     )
     await fiber.await()
 
@@ -112,13 +115,31 @@ describe('experimental Inspector Host plugin', () => {
     await new Promise<void>((resolve) => { socket.once('close', () => { resolve() }) })
 
     await fiber.dispose()
-    expect(releaseRoute).toHaveBeenCalledOnce()
+    expect(releaseRoute).toHaveBeenCalledTimes(registerRoute.mock.calls.length)
+    expect(registerRoute.mock.calls.length).toBeGreaterThan(1)
     expect(releaseUpgrade).toHaveBeenCalledOnce()
     expect(rows.filter(row => row.kind === 'global' && row.name === '__DSH_INSPECTOR__')).toHaveLength(1)
     const afterDispose: IndexInjection[] = []
     context.emit('webserver/index-inject', afterDispose, connection.browserPeer)
     expect(afterDispose.some(row => row.kind === 'global' && row.name === '__DSH_INSPECTOR__')).toBe(false)
     expect((await api.fetch(new Request(`http://localhost${INSPECTOR_BOOTSTRAP_PATH}`), connection.browserPeer)).status).toBe(404)
+  })
+
+  it('leaves the skill catalog unchanged when traceSkill is off', async () => {
+    context = new Context()
+    const routes: Pick<WebServer, 'register' | 'registerUpgrade'> = { register: () => () => {}, registerUpgrade: () => () => {} }
+    context.provide('webServer', routes as WebServer)
+    new ConnectionAuthentication(context)
+    new HostConnectionService(context, [])
+    await context.plugin(SkillRegistry).await()
+    const fiber = context.plugin(
+      { name, inject: [...inject], Config, apply },
+      { port: 0, captureFetch: false, profileStalls: false, traceSkill: false },
+    )
+    await fiber.await()
+    expect(context.get('inspector')).toBeDefined()
+    expect(await context.skills.get('inspector-trace')).toBeUndefined()
+    await fiber.dispose()
   })
 
   it('closes the started Worker when a later plugin registration fails', async () => {
@@ -135,11 +156,11 @@ describe('experimental Inspector Host plugin', () => {
 
     const fiber = context.plugin(
       { name, inject: [...inject], Config, apply },
-      { port, captureFetch: false },
+      { port, captureFetch: false, profileStalls: false },
     )
     await expect(fiber.await()).rejects.toThrow('service "inspector" has been registered')
 
-    const replacement = await startInspector({ port, captureFetch: false })
+    const replacement = await startInspector({ port, captureFetch: false, profileStalls: false })
     expect(new URL(replacement.endpoint.httpUrl).port).toBe(String(port))
     await replacement.close()
   })
@@ -152,7 +173,7 @@ describe('experimental Inspector Host plugin', () => {
     new ConnectionAuthentication(context)
     const connection = new HostConnectionService(context, [])
     vi.mocked(open).mockRejectedValueOnce(new Error('Chrome unavailable'))
-    const fiber = context.plugin({ name, inject: [...inject], Config, apply }, { port: 0, captureFetch: false })
+    const fiber = context.plugin({ name, inject: [...inject], Config, apply }, { port: 0, captureFetch: false, profileStalls: false })
     await fiber.await()
     expect(context.get('inspector')).toBeDefined()
     expect(open).toHaveBeenCalledOnce()
@@ -174,13 +195,13 @@ describe('experimental Inspector Host plugin', () => {
       get: () => nativeFetch,
     })
     try {
-      await expect(startInspector({ port })).rejects.toThrow('globalThis.fetch is an accessor')
+      await expect(startInspector({ port, profileStalls: false })).rejects.toThrow('globalThis.fetch is an accessor')
     } finally {
       if (descriptor === undefined) Reflect.deleteProperty(globalThis, 'fetch')
       else Object.defineProperty(globalThis, 'fetch', descriptor)
     }
 
-    const replacement = await startInspector({ port, captureFetch: false })
+    const replacement = await startInspector({ port, captureFetch: false, profileStalls: false })
     expect(new URL(replacement.endpoint.httpUrl).port).toBe(String(port))
     await replacement.close()
   })

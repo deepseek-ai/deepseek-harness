@@ -230,7 +230,6 @@ describe('inbox settlement replay', () => {
       },
     }
 
-    expect(ctx.sessionProjections.restoreFloor(oldRows)).toBe(0)
     // An older row version is unusable, so the key refolds from init over the whole log.
     const restored = restoreCheckpoint(ctx, oldRows, {
       header: session.header, events, inheritedEventCount: SessionLogOffset(0), eventState: 'shared-frozen',

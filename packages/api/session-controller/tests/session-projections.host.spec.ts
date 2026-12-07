@@ -214,7 +214,7 @@ describe('session.history projections block', () => {
       header: { config: { provider: 'p', model: 'used' } }, reason: 'initial',
     })
 
-    expect(ctx.sessionProjections.snapshot(session).values.modelSelection).toEqual({
+    expect(ctx.sessionProjections.getProjections(session).values.modelSelection).toEqual({
       lastUsed: { provider: 'p', model: 'used' },
       next: selected,
     })
@@ -222,7 +222,7 @@ describe('session.history projections block', () => {
     session.append('request/header', {
       header: { config: selected }, reason: 'initial',
     })
-    expect(ctx.sessionProjections.snapshot(session).values.modelSelection).toEqual({
+    expect(ctx.sessionProjections.getProjections(session).values.modelSelection).toEqual({
       lastUsed: selected,
       next: selected,
     })
@@ -468,17 +468,17 @@ describe('session.history projections block', () => {
 
   it('removes the gateway-owned Session-list unit when the gateway fiber unloads', async () => {
     const { ctx, session } = await harness(true)
-    expect('sessionListMetadata' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+    expect('sessionListMetadata' in ctx.sessionProjections.getProjections(session).values).toBe(false)
     const fiber = ctx.plugin(Object.assign(async (gatewayCtx: Context) => {
       await createSessionTestRemote(gatewayCtx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
     }, { inject: ['sessions', 'agents', 'sessionProjections'] }))
     await fiber.await()
     await vi.waitFor(() => {
-      expect(ctx.sessionProjections.snapshot(session).values.sessionListMetadata)
+      expect(ctx.sessionProjections.getProjections(session).values.sessionListMetadata)
         .toEqual({ blank: true, lastPromptAt: null })
     })
     await fiber.dispose()
-    expect('sessionListMetadata' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+    expect('sessionListMetadata' in ctx.sessionProjections.getProjections(session).values).toBe(false)
   })
 })
 
@@ -563,22 +563,21 @@ describe('session.list projections column', () => {
       open: load,
     }) as never)
     let seenKeys: unknown
-    ctx.provide('sessionProjectionCache', {
-      // The carrier hands the listed header through as the identity witness.
-      cachedSnapshot: (meta: { id: unknown; createdAt: number }, keys: unknown) => {
-        seenKeys = keys
-        return meta.id === coldId && meta.createdAt === 5
-          ? {
-            asOfSeq: SessionSeq(7),
-            values: {
-              'test/last-user': { text: 'cached' },
-              sessionListMetadata: { blank: false, lastPromptAt: 6 },
-              title: 'Cached title',
-            },
-          }
-          : undefined
-      },
-    } as never)
+    // The carrier hands the listed header through as the identity witness.
+    vi.spyOn(ctx.sessionProjections, 'getProjectionsFromCache').mockImplementation((meta, keys) => {
+      seenKeys = keys
+      return meta.id === coldId && meta.createdAt === 5
+        ? {
+          asOfSeq: SessionSeq(7),
+          values: {
+            'test/last-user': { text: 'cached' },
+            sessionListMetadata: { blank: false, lastPromptAt: 6 },
+            title: 'Cached title',
+          },
+          meta: {},
+        }
+        : undefined
+    })
     const response = await (await remote(ctx)).list(request({}))
     if (!response.ok) throw new Error('unreachable')
     const row = response.value.items.find(item => item.sessionId === coldId)

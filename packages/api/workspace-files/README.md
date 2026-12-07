@@ -63,7 +63,7 @@ Every path-taking operation first uses `lstat` to reject a missing path or the w
 
 `respectGitignore` uses native ripgrep ignore rules, including its repository detection, nested and parent `.gitignore`, `.git/info/exclude`, global Git excludes and `.ignore`. Disabling it passes `--no-ignore`. The service does not parse Git configuration or apply `core.ignorecase` to ignore matching. `maxFileBytes` does not bound ignore files; read failures follow rg exit semantics.
 
-Each call obtains `subprocess` on demand and runs packaged `rg --files --sort=path`. It considers at most `search.maxEntries` listed files, sorts matches from that bounded set by depth then path, and keeps `search.maxResults`; extra matches set `truncated`. An additional file record detects overflow without contributing matches. Exceeding the file cap terminates rg and sets `incomplete`; rg exit 2 also returns partial results, while exit 1 means no results. File and directory links are neither returned nor followed. Cancellation reaches the subprocess and rejects with the signal reason after cleanup. Missing subprocess, launch/execution failure and timeout all fail with `workspace-file/search-failed`, with the cause explained in the message; no JS traversal fallback exists, and other file operations remain available.
+Each call obtains `subprocess` on demand and runs packaged `rg --files` without sorting, so rg traverses directories in parallel. When that listing exceeds `search.maxEntries` files, the call discards it and lists again with `--sort=path`, so the bounded set is the first `search.maxEntries` paths in path order rather than an arbitrary traversal prefix. The call sorts matches from that bounded set by depth then path and keeps `search.maxResults`; extra matches set `truncated`. An additional file record detects overflow without contributing matches. Exceeding the file cap in the path-sorted listing terminates rg and sets `incomplete`; rg exit 2 also returns partial results, while exit 1 means no results. File and directory links are neither returned nor followed. Cancellation reaches the subprocess and rejects with the signal reason after cleanup. Missing subprocess, launch/execution failure and timeout all fail with `workspace-file/search-failed`, with the cause explained in the message; no JS traversal fallback exists, and other file operations remain available.
 
 ### The change feed
 
@@ -79,7 +79,7 @@ Each call obtains `subprocess` on demand and runs packaged `rg --files --sort=pa
 | `maxLines` | `5000` | Default and largest page size in lines; a larger `limit` is refused |
 | `maxEntries` | `2000` | Cap on returned directory entries; the rest is dropped and reported cut |
 | `search.maxResults` | `512` | Returned match cap; additional matches set `truncated` |
-| `search.maxEntries` | `100000` | Cap on files considered from rg output; an extra file terminates the process and sets `incomplete` |
+| `search.maxEntries` | `100000` | Cap on files considered from rg output; an extra file starts a path-sorted listing, and an extra file there terminates the process and sets `incomplete` |
 | `search.graceMs` | `3000` | Process termination grace in milliseconds |
 | `search.timeoutMs` | `30000` | Search deadline in milliseconds; expiry rejects |
 | `search.stderrMaxBytes` | `65536` | Retained process stderr diagnostic byte cap |

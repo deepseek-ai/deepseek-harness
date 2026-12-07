@@ -70,11 +70,14 @@ function skillDescription(bundles: readonly BundleInfo[]): string {
   return `${DESCRIPTION_OPENING}${needs}${DESCRIPTION_CLOSING}`
 }
 
+/** The official connectors' package names: the only records {@link skillDescription} reads from a listing. */
+const CONNECTOR_NAMES = OFFICIAL_CONNECTOR_CATALOG.map(({ packageName }) => packageName)
+
 /**
  * Register the official-plugins skill behind the card switch, without adding a model tool or a system-prompt section.
- * The first catalog lookup composes the skill's entry from the plugin manager's listing, and every later lookup, from
- * any working directory or scope, reuses it until a Plugin Manager change; a listing that fails leaves the skill out of
- * that lookup's catalog, and the next lookup reads it again.
+ * The first catalog lookup composes the skill's entry from the plugin manager's listing of the connectors, and every
+ * later lookup, from any working directory or scope, reuses it until a Plugin Manager change; a listing that fails
+ * leaves the skill out of that lookup's catalog, and the next lookup reads it again.
  * @param ctx - Owning plugin context with skill, plugin and card registries.
  */
 export function registerOfficialPluginsSkill(ctx: Context): void {
@@ -106,7 +109,7 @@ export function registerOfficialPluginsSkill(ctx: Context): void {
     // One composed entry serves every lookup until a Plugin Manager change, since it does not depend on the cwd or scope.
     let composed: Promise<string> | undefined
     const compose = (): Promise<string> => {
-      const read = ctx.pluginManager.listBundles().then(skillDescription)
+      const read = ctx.pluginManager.listBundles({ names: CONNECTOR_NAMES }).then(skillDescription)
       // A rejected listing is not kept, so the next lookup reads again; a newer entry a change started stays.
       void read.catch(() => { if (composed === read) composed = undefined })
       return read

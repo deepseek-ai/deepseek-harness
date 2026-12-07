@@ -29,7 +29,8 @@ describe('official plugin recommendation in a conversation', () => {
     // Keep the real inventory read so accidental enablement still changes the observed selection.
     const listBundles = scaffold.ctx.pluginManager.listBundles.bind(scaffold.ctx.pluginManager)
     const catalog = vi.spyOn(scaffold.ctx.pluginManager, 'listBundles')
-      .mockImplementation(async () => (await listBundles()).filter(bundle => bundle.name === voiceBundle))
+      .mockImplementation(async (options?: Parameters<typeof listBundles>[0]) =>
+        (await listBundles(options)).filter(bundle => bundle.name === voiceBundle))
     restoreCatalog = () => { catalog.mockRestore() }
     browser = await chromium.launch()
     page = await newEnglishPage(browser)

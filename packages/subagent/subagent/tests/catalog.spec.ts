@@ -95,10 +95,10 @@ describe('subagent catalog projection', () => {
       const parent = await createLiveSession(ctx, { id: header.id })
       const changes = vi.fn()
       ctx.sessionProjections.onChanged(changes)
-      expect(ctx.sessionProjections.snapshot(parent).values.subagentCatalog).toEqual([])
+      expect(ctx.sessionProjections.getProjections(parent).values.subagentCatalog).toEqual([])
 
       parent.append('subagent/catalog', fact(0, 'first', 1, { mode: 'one-shot' }).data)
-      const first = ctx.sessionProjections.snapshot(parent)
+      const first = ctx.sessionProjections.getProjections(parent)
       expect(first.values.subagentCatalog).toEqual([
         { id: brandString<SessionId>('first'), createdAt: 1, mode: 'one-shot' },
       ])
@@ -108,10 +108,10 @@ describe('subagent catalog projection', () => {
       parent.append('subagent/catalog', fact(2, 'second', 2, { mode: 'continuable', label: 'Next' }).data)
       expect(changes).toHaveBeenCalledOnce()
       expect(first.values.subagentCatalog).toHaveLength(1)
-      const second = ctx.sessionProjections.snapshot(parent)
+      const second = ctx.sessionProjections.getProjections(parent)
       expect(second.values.subagentCatalog).toHaveLength(2)
       second.values.subagentCatalog?.pop()
-      expect(ctx.sessionProjections.snapshot(parent).values.subagentCatalog).toHaveLength(2)
+      expect(ctx.sessionProjections.getProjections(parent).values.subagentCatalog).toHaveLength(2)
     } finally {
       await ctx.fiber.dispose()
     }
@@ -283,8 +283,8 @@ describe('named catalog membership', () => {
       const checkpoint = { subagentCatalog: { ver: 6, seq: SessionSeq(2), val: {
         inheritedEventCount: 0, head: { values: historical.map(event => event.data) },
       } } }
-      expect(ctx.sessionProjections.restoreFloor(checkpoint)).toBe(2)
-      expect(ctx.sessionProjections.viewCheckpoint(checkpoint).subagentCatalog).toEqual([
+      // The row sits at the end of the historical log: its state is viewed as stored, nothing folds.
+      expect(restoreCheckpoint(ctx, checkpoint, restoreLog(historical)).snapshot.values.subagentCatalog).toEqual([
         { id: 'legacy-local', createdAt: 1, mode: 'continuable', label: 'Legacy' },
         { id: 'legacy-unknown', createdAt: 2, mode: 'unknown' },
         { id: 'legacy-external', createdAt: 3, mode: 'external' },

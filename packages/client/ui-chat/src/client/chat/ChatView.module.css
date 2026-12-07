@@ -45,6 +45,11 @@
   overscroll-behavior-y: none;
 }
 
+/* The transcript receives focus when the turn rail hides, but is not a control. */
+.scroll:focus {
+  outline: none;
+}
+
 .root[data-chat-following-tail] .scroll {
   overflow-anchor: none;
 }

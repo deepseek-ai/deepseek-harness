@@ -42,7 +42,7 @@ it('builds from fixed installed sources with network APIs blocked and includes M
   for (const guard of guards) expect(guard).not.toHaveBeenCalled()
   expect(await sourceHash(source)).toBe(before)
   for (const path of [
-    'devtools_app.html', 'connect.js', 'entrypoints/devtools_app/devtools_app.js',
+    'devtools_app.html', 'connect.js', 'timeline.js', 'entrypoints/devtools_app/devtools_app.js',
     'entrypoints/heap_snapshot_worker/heap_snapshot_worker-entrypoint.js',
     'entrypoints/formatter_worker/formatter_worker-entrypoint.js',
     'entrypoints/wasmparser_worker/wasmparser_worker-entrypoint.js',
@@ -55,6 +55,7 @@ it('builds from fixed installed sources with network APIs blocked and includes M
   const html = await readFile(join(root, 'devtools_app.html'), 'utf8')
   expect(html).not.toContain('chrome-devtools-frontend.appspot.com')
   expect(html).not.toContain('importmap')
-  expect(html.indexOf('./connect.js')).toBeLessThan(html.indexOf('./entrypoints/devtools_app/devtools_app.js'))
+  expect(html.indexOf('./connect.js')).toBeLessThan(html.indexOf('./timeline.js'))
+  expect(html.indexOf('./timeline.js')).toBeLessThan(html.indexOf('./entrypoints/devtools_app/devtools_app.js'))
   await expect(readdir(join(root, 'core/i18n/locales'))).rejects.toMatchObject({ code: 'ENOENT' })
 })

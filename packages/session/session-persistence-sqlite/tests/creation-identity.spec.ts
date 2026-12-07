@@ -131,7 +131,8 @@ it.each(['provider', 'root', 'consumer-first'] as const)('preserves the final ev
   // Immediate inspection after a microtask only checks the known consumer barrier.
   await Promise.resolve(undefined)
   expect(finished).toBe(false)
-  expect(ctx.events.dispatch('emit', ['session/event'])).toHaveLength(1)
+  // The SQLite writer's listener and the consumer's Memory provider's State Map drive are both still subscribed.
+  expect(ctx.events.dispatch('emit', ['session/event'])).toHaveLength(2)
   release.resolve(undefined)
   await stop
   await consumerStop

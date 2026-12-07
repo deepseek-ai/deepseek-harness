@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for 2026-12-01-projection-cache-startup-gate.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/testing/2026-12-01-projection-cache-startup-gate.md
+/agent-note-projection-cache-startup-gate:
+  en: d8e44caf5bc06fed
+  zh: 6a1b8d5cb715f620
+/agent-note-projection-cache-startup-gate/problem:
+  en: 78cac84a451d581d
+  zh: 0fbf2cb1f634d508
+/agent-note-projection-cache-startup-gate/decision:
+  en: a15c7c13f167e5ac
+  zh: ff261e3705c47ff0
+/agent-note-projection-cache-startup-gate/decision/read-validation-and-document-format:
+  en: d1aa04682f477dc7
+  zh: 3ff530260b36f507
+/agent-note-projection-cache-startup-gate/decision/workload:
+  en: f75718506ad80e43
+  zh: 309c1149d2064908
+/agent-note-projection-cache-startup-gate/decision/measured-endpoint:
+  en: 029862d22a91326e
+  zh: 3a50cf4c948cb3a7
+/agent-note-projection-cache-startup-gate/calibration-evidence:
+  en: e7cb78c5431dfe22
+  zh: 7814e9f1b59ec43d
+/agent-note-projection-cache-startup-gate/alternatives-considered:
+  en: fd96618562bfcbab
+  zh: ad9589633afa3701
+/agent-note-projection-cache-startup-gate/consequences:
+  en: b42137f6d2a5d787
+  zh: 409029010b096e79

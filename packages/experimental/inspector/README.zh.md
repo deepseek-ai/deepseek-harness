@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在 Chrome DevTools 中检查一个运行中的 dsh Host 及其浏览器 Client：Host 与 Client Console context、Host Sources 与调试、Host fetch 采集和共享 Cordis 树，全部 CDP 状态都在 Worker 中。
+在 Chrome DevTools 中检查一个运行中的 dsh Host 及其浏览器 Client：Host 与 Client Console context、Host Sources 与调试、Host fetch 采集和共享 Cordis 树，全部 CDP 状态都在 Worker 中。它还把 Host 主线程卡顿记录为 CPU profile，可在 DevTools Performance 面板中打开。
 
 可选的[开发者工具组合包](../inspector-profile/README.zh.md) 同时启用 NodeJS 诊断和会话数据诊断，并开启 Host fetch 采集。Web startup 不需要也不接受 `--inspect`。
 
@@ -21,6 +21,7 @@ kind: "package-reference"
 - [观测 API](#observation-api)
 - [Cordis 树检查](#cordis-tree-inspection)
 - [Host fetch 采集](#host-fetch-capture)
+- [Host 卡顿采样](#host-stall-capture)
 - [安全](#security)
 - [模型体验](#model-experience)
 - [已知限制与延期工作](#known-limitations-and-deferred-work)
@@ -43,7 +44,7 @@ Host 在相对于应用根目录的 `inspector/devtools/devtools_app.html` 路�
 
 [分发构建](scripts/build-devtools.ts)将 ESM 入口、共享 chunk、显式 Worker、注入脚本与运行时资源输出到 `lib/devtools`，保留原始模块相对资源 URL，包括部署子路径。CSS 文本模块、图片变量和最小英文 locale 常量替代 GN 生成输入，不修改 npm 源码。前端直接使用上游模块内的英文 UIStrings，不包含翻译文件或词条生成器，其他语言偏好回退英文。所有上游面板均保留，包括 Lighthouse。Memory 带有解析 Worker，Performance 记录 Host CPU。发布包包含构建资源、完整性清单和 Chromium license，不包含构建用 npm 源码或 Vite 依赖。
 
-前端在构建时选择浏览器运行时适配器、排除 Node 专用传输，不使用 import map。同源连接 bootstrap 先于应用入口执行。底部面板添加 `disableLocaleInfoBar=true`，bootstrap 设置 DevTools 自己的 `disable-locale-info-bar` 偏好，不改变语言。升级前端时，需要一起调整 npm 版本和源码配置，然后重跑面板和 Worker 检查；不兼容的源码变动会使构建失败。
+前端在构建时选择浏览器运行时适配器、排除 Node 专用传输，不使用 import map。同源连接 bootstrap 和采样加载器先于应用入口执行；带 `dshProfile` 打开的页面不建立实时连接。底部面板添加 `disableLocaleInfoBar=true`，bootstrap 设置 DevTools 自己的 `disable-locale-info-bar` 偏好，不改变语言。升级前端时，需要一起调整 npm 版本和源码配置，然后重跑面板和 Worker 检查；不兼容的源码变动会使构建失败。
 
 <a id="runtime-layout"></a>
 ## 运行时布局
@@ -93,6 +94,14 @@ Host 插件注入 `webServer` 和 `connection`，接受以下字段：
 | `maxClientSourceBytes` | 8 MiB | 单个 Client script 或 source map 允许读取的最大编码字节数 |
 | `maxCordisNodes` | `2048` | 一个 realm 快照截断前允许的 Context 与 Fiber 节点数 |
 | `maxDisconnectedCordisTrees` | `8` | 作为非实时快照保留的最近断联 realm 树数量 |
+| `profileStalls` | `true` | 持续滚动采集 Host 主线程 CPU profile，并保留覆盖每次卡顿的 profile |
+| `stallThresholdMs` | 200 ms | 计为卡顿的 Host 心跳间隔 |
+| `stallHeartbeatIntervalMs` | 50 ms | Host 心跳与 Worker 轮询间隔；须小于 `stallThresholdMs`。时长短于 `stallThresholdMs` 与该间隔之和的卡顿可能不被采样，报告的持续时长最多可比卡顿时长多出两个间隔 |
+| `stallSamplingIntervalUs` | 5000 µs | 卡顿 profile 的 V8 采样间隔 |
+| `stallWindowMs` | 10 秒 | 无卡顿时 profile 重启前的时长 |
+| `stallMaxCaptureMs` | 10 秒 | 持续中的卡顿被采样时的卡顿时长 |
+| `maxStallProfiles` | `20` | Worker 保留的采样数量，最多 20 |
+| `traceSkill` | `true` | 存在 skill 注册表时注册 `inspector-trace` skill |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-experimental-inspector)是全部已接受字段及其声明的详尽来源。
 
@@ -139,6 +148,19 @@ fetch 采集默认开启，记录完整 URL、全部请求与响应 headers、�
 
 response headers 到达后，调用方 abort 可能会终止 observer clone；已采集的字节仍可通过 `Network.getResponseBody` 读取，采集 metadata 记录错误与截断，并且 CDP 因 fetch 已返回 Response 而发送 `Network.loadingFinished`。response headers 到达前发生的 fetch rejection 会发送 `Network.loadingFailed`，其中 abort 对应 `canceled: true`。
 
+<a id="host-stall-capture"></a>
+## Host 卡顿采样
+
+开启 `profileStalls` 时，Host 主线程每隔 `stallHeartbeatIntervalMs` 向共享内存写入一次 `process.hrtime.bigint()` 心跳。Worker 以 `stallSamplingIntervalUs` 采样间隔持续运行主线程的 V8 console profile，并每隔 `stallWindowMs` 重启一次。心跳间隔超过 `stallThresholdMs` 时，Worker 在心跳恢复时结束当前 profile，或在间隔达到 `stallMaxCaptureMs` 时结束一次，并将其保留为一条采样。Host 调试器暂停期间的间隔、Worker 自身也未运行的间隔（如系统睡眠）以及重启 profile 所用的时间都不产生采样；在调试器暂停之外，重启时等待主线程超过 `stallThresholdMs` 的情况本身会保留为该次卡顿的采样。调试器暂停期间以及长卡顿已采样之后，profile 仍每隔 `stallWindowMs` 重启一次，正在运行的 profile 因此保持有界。Worker 保留最近 `maxStallProfiles` 条采样；重启 Inspector 会清空这些采样，采样 id 从 1 重新开始。
+
+每条采样会在所有启用了 `Log` domain 的 DevTools Console 中公告，包括该 Console 连接前已保留的采样。公告链接指向 Host 的 `inspector/devtools/devtools_app.html?panel=timeline&dshProfile=<url>` 入口，该入口会把采样载入 Performance 面板，且不连接实时调试目标；在任何浏览器 Client 连接之前，链接指向 Worker 源上的原始 profile。Host 在 `inspector/stall-profiles/<id>.cpuprofile` 提供每条采样，要求 WebServer 准入及 owner Peer，并从 Worker 流式转发，不经过 fetch 采集。所有生成的链接都带 `?at=<capturedAt>`，因此 Inspector 重启前发出的链接返回 404，而不是同 id 的另一条采样。未知 id 返回 404，GET 和 HEAD 以外的方法返回 405，Worker 不可达时返回 502。`dshProfile` 加载器只接受同源的采样 URL；已不再保留的 id 会显示提示，而不是空白时间线。
+
+Web Client 在窗口右下角添加一个悬浮按钮。其角标统计本标签页尚未列出过的已保留采样；已查看集合在同一标签页刷新后保留，id 被复用但采样时间不同的采样视为新采样。菜单按从新到旧列出采样的本地时间和持续时长，较早日期的采样会在时间前显示日期。选择其中一条会打开底部 NodeJS 诊断面板，并把该采样载入其 Performance 面板；菜单中的 **打开 NodeJS 诊断** 一行只打开面板，不载入采样。
+
+`ctx.inspector.stalls.list()` 按从旧到新返回已保留采样的元数据，`ctx.inspector.stalls.subscribe(listener)` 传递缓存列表及之后的每次变化；两者都不携带 CPU 采样数据。
+
+开启 `traceSkill` 且 profile 提供 skill 注册表时，Host 插件在其生命周期内注册内置的 [`inspector-trace` skill](skills/inspector-trace/SKILL.md)。其辅助脚本 `scripts/captures.mjs` 从 Worker 的 DevTools `Log` 回放中列出已保留采样，并从 Worker 源把单个 profile 保存为新的本地文件。
+
 <a id="security"></a>
 ## 安全
 
@@ -149,11 +171,11 @@ CDP target 通过 `Runtime.evaluate` 提供 Host 和已连接 Client realm 中�
 <a id="model-experience"></a>
 ## 模型体验
 
-无：这个仅供开发者使用的 Inspector 只观察运行时活动，不改变模型请求。
+通过 `dsh-tool-skill` 间接呈现，由其渲染 `inspector-trace` 目录项与指令正文；Inspector 本身不增加面向模型的输入。
 
 #### KV Cache 影响
 
-无：本包既不组装也不发送提供方请求。
+开启 `traceSkill` 且有 skill 注册表时，加载本插件会增加一个目录项；加载该 skill 时，其正文进入既有 skill 工具的插入位置。本插件不另增提示词分区。
 
 ## 已知限制与延期工作
 
@@ -167,7 +189,12 @@ CDP target 通过 `Runtime.evaluate` 提供 Host 和已连接 Client realm 中�
 - **Client 身份仲裁依赖 Web Locks**——缺少该 API 的浏览器仍会通过 `sessionStorage` 保持重连与刷新身份，但无法区分从同一存储状态复制出的两个同时存活 tab。
 - **fetch 拦截范围是 `globalThis.fetch`**——直接调用 Undici API，以及激活前保存的 fetch 引用不会被观察。
 - **body clone 有运行成本**——完整采集会 tee 请求与响应流，直至达到配置上限，可能增加内存与 I/O 压力。保留 body 的上限不包含流 tee 内部的缓冲，包括来源提供的超大 chunk，或为读取较慢的应用分支排队的数据。
+- **重启后的 Worker 需要重新连接**——Host 插件重新加载后，每个打开的页面会在下一次传输关闭时重新读取 bootstrap 并连接到新 Worker。切换到新 Worker 会关闭已打开的底部面板，下次打开时加载新的前端。
 - **不自动重启 Worker**——Worker 意外退出会使当前 Inspector 实例失败；生命周期恢复留待后续改动。
+- **卡顿采样有持续开销**——主线程以 `stallSamplingIntervalUs` 持续采样，并每隔 `stallWindowMs` 序列化一次 profile。V8 还会在每个已启用 Profiler 的 DevTools 会话中执行每次轮换的 `console.profile` 和 `console.profileEnd`；每个会话都会序列化并丢弃该 profile。
+- **一次采样错误会在 Worker 生命周期内停止卡顿采样**——Worker 记录一次错误，采样列表在 Inspector 重启前保持为空；profiling 无法启动时，Inspector 的其余功能照常运行。其他会话提前结束轮换 profile（如无标题的 `console.profileEnd()`）时，Worker 在下一次观测时重启它，并且不为重启前已开始的卡顿记录采样；主线程应答后 10 秒内仍未结束的 profile 会丢弃该次采样。
+- **Console 链接假定应用挂载在根路径**——DevTools Console 中的采样链接使用最近连接的浏览器 Client 的源，不含其 base path。底部面板加载相对文档的前端，由它相对自身解析采样。
+- **Performance 忙碌时可能忽略采样请求**——Performance 面板在录制或加载其他 trace 时会忽略新的加载，且不显示提示。
 
 <a id="dev-note"></a>
 ### 开发备注

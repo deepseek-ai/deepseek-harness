@@ -95,7 +95,10 @@ it('waits for injected consumer teardown, persists its final event, and releases
     expect(before).toContain('turn/start')
     expect(before).not.toContain('turn/end')
     const routedEvents = ['session/event', 'session/flush', 'session/disposed'] as const
-    for (const event of routedEvents) expect(ctx.events.dispatch('emit', [event])).toHaveLength(1)
+    // The persistence provider owns one listener per routed event; `session/event` also carries the
+    // Memory provider's State Map drive, which outlives the persistence provider.
+    const listeners = (event: typeof routedEvents[number], provider: 0 | 1) => (event === 'session/event' ? 1 : 0) + provider
+    for (const event of routedEvents) expect(ctx.events.dispatch('emit', [event])).toHaveLength(listeners(event, 1))
 
     unload = provider.fiber!.dispose().then(() => { unloadFinished = true })
     await Promise.race([
@@ -104,13 +107,13 @@ it('waits for injected consumer teardown, persists its final event, and releases
     ])
     await scheduler.yield()
     expect(unloadFinished).toBe(false)
-    for (const event of routedEvents) expect(ctx.events.dispatch('emit', [event])).toHaveLength(1)
+    for (const event of routedEvents) expect(ctx.events.dispatch('emit', [event])).toHaveLength(listeners(event, 1))
     release.resolve(undefined)
     await consumerFinished.promise
     await unload
 
     expect(ctx.get('sessionPersistence')).toBeUndefined()
-    for (const event of routedEvents) expect(ctx.events.dispatch('emit', [event])).toHaveLength(0)
+    for (const event of routedEvents) expect(ctx.events.dispatch('emit', [event])).toHaveLength(listeners(event, 0))
     await expect(oldReader.read()).rejects.toBeInstanceOf(SessionHandleClosedError)
     const persisted = (await readFile(path, 'utf8')).trimEnd().split('\n').map((line): unknown => JSON.parse(line))
     expect(persisted.slice(1)).toEqual(live.snapshotEvents())
@@ -129,7 +132,7 @@ it('waits for injected consumer teardown, persists its final event, and releases
     } finally {
       await reopened.close()
     }
-    for (const event of routedEvents) expect(ctx.events.dispatch('emit', [event])).toHaveLength(1)
+    for (const event of routedEvents) expect(ctx.events.dispatch('emit', [event])).toHaveLength(listeners(event, 1))
   } finally {
     release.resolve(undefined)
     try {

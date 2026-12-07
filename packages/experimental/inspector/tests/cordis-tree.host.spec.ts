@@ -86,9 +86,12 @@ class CdpClient {
   }
 }
 
-/** Own pending startup through cancellation; tree assertions do not measure Worker cold-start latency. */
+/**
+ * Own pending startup through cancellation; tree assertions do not measure Worker cold-start latency. Stall profiling
+ * stays off because a running V8 CPU profiler discards the coverage counts of code compiled before it started.
+ */
 async function startTestInspector(options: InspectorOptions, test: TestContext): Promise<InspectorHandle> {
-  const pending = inspectorBridge.startInspector({ ...options, startupTimeoutMs: test.task.timeout })
+  const pending = inspectorBridge.startInspector({ profileStalls: false, ...options, startupTimeoutMs: test.task.timeout })
   test.onTestFinished(async () => {
     // Failed starts terminate their Worker before rejecting.
     const [started] = await Promise.allSettled([pending])

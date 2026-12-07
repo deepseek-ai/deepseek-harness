@@ -49,12 +49,13 @@ it('reads each connector as missing, installed, or on, once, and only after the 
   expect(face.hooks.connectors.getSnapshot().status).toBe('loading')
   face.ensure()
   await vi.waitFor(() => { expect(face.hooks.connectors.getSnapshot().status).toBe('ready') })
-  expect(listBundles).toHaveBeenCalledOnce()
-  expect(face.hooks.connectors.getSnapshot().connectors).toEqual({
+  const expected = {
     '@deepseek-ai/dsh-feishu': 'missing', '@deepseek-ai/dsh-wecom': 'missing', '@deepseek-ai/dsh-dingtalk': 'missing',
     '@deepseek-ai/dsh-tencent-meeting': 'missing', [NOTION]: 'enabled', [TENCENT_DOCS]: 'installed',
     '@deepseek-ai/dsh-linear': 'missing',
-  })
+  }
+  expect(listBundles).toHaveBeenCalledExactlyOnceWith({ names: Object.keys(expected) })
+  expect(face.hooks.connectors.getSnapshot().connectors).toEqual(expected)
   face.ensure()
   expect(listBundles).toHaveBeenCalledOnce()
 })

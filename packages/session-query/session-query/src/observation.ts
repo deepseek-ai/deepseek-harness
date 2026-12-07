@@ -11,7 +11,6 @@ import type {
   SessionPersistenceSnapshot,
 } from '@deepseek-ai/dsh-session-persistence'
 import type { ProjectionSnapshot } from '@deepseek-ai/dsh-session-projection'
-import type {} from '@deepseek-ai/dsh-session-projection-cache'
 import { SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_SIZE, SessionQueryError } from './config.ts'
 
 /** One exact immutable Session cut retained for the caller's read lifetime. */
@@ -298,7 +297,7 @@ export class SessionObservationReader {
     try {
       projections = projectionMode === 'none'
         ? undefined
-        : this.ctx.get('sessionProjections')?.snapshot(session)
+        : this.ctx.get('sessionProjections')?.getProjections(session)
       // A unit stopped by a failed transition fails the read as its own fold did.
       if (projections !== undefined && 'error' in projections) throw projections.error
     } catch (error: unknown) {
@@ -333,12 +332,7 @@ export class SessionObservationReader {
   }
 
   private preparedProjections(entry: PreparedEntry): ProjectionSnapshot | undefined {
-    const registry = this.ctx.get('sessionProjections')
-    if (registry === undefined) return undefined
-    const cache = this.ctx.get('sessionProjectionCache')
-    return cache === undefined
-      ? registry.hydrate(entry.data, {}, entry.events, SessionLogOffset(0))
-      : cache.hydratePrepared(entry.data, entry.events)
+    return this.ctx.get('sessionProjections')?.getProjections(entry.data)
   }
 }
 

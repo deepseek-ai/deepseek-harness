@@ -1,5 +1,5 @@
 ---
-description: "面向包作者的会话数据层：单个 Session 的头部、继承切点与事件日志的只读视图和可写视图，在该日志上的增量状态求值，在包含端点的事件处 fork，以及创建、打开这些数据的抽象 ctx.sessionData 服务。"
+description: "面向包作者的会话数据层：单个 Session 的头部、继承切点与事件日志的只读视图和可写视图，在该日志上增量折叠的已注册状态 State Map，在包含端点的事件处 fork，以及创建、打开这些数据的抽象 ctx.sessionData 服务。"
 kind: "package-library"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-`dsh-session-data` 定义构建一个 Session 所需的材料：`ReadonlySessionData` 与 `SessionData` 承载单个 Session 的头部、继承切点与事件日志，以及存储已追加事件的写句柄。任何数据都能在自己的日志上增量求值一个状态定义，并在包含端点的事件处 fork 子数据。`SessionDataService` 是抽象的 `ctx.sessionData` 服务，由 provider 创建和打开数据。本包是库，没有插件行；它还通过模块增强为 `Session` 与 `SessionStore` 接口贡献 `readonlyView`、`prepare` 与 `create`。
+`dsh-session-data` 定义构建一个 Session 所需的材料：`ReadonlySessionData` 与 `SessionData` 承载单个 Session 的头部、继承切点与事件日志，以及存储已追加事件的写句柄。任何数据都能读取注册在其服务上、在自己的日志上增量折叠的状态，并在包含端点的事件处 fork 子数据。`SessionDataService` 是抽象的 `ctx.sessionData` 服务，由 provider 创建和打开数据。本包是库，没有插件行；它还通过模块增强为 `Session` 接口贡献 `readonlyView`、为 `SessionStore` 接口贡献 `prepare`。
 
 ## 目录
 
@@ -39,18 +39,21 @@ import type { ReadonlySessionData, SessionData, SessionStateDefinition } from '@
 
 ### 只读数据与可写数据
 
-`ReadonlySessionData` 暴露 `header`、`inheritedEventCount`、`seq`、`isEmpty`、可选的 `persistedEventCount`、`readEvents(from?, to?)`、`eventAt(seq)`、`snapshotEvents(from?, to?)`、`evaluateState(definition)` 与 `fork(childId, options)`。`eventAt` 与 `snapshotEvents` 是同步过渡读法，新代码使用 `readEvents`。`SessionData` 增加 `append(events)`、`flush()`、`close()` 与 `readonlyView()`，并持有写句柄直到 `close()`；只读实例以 `HarnessError` 错误码 `SESSION_DATA_READONLY` 拒绝 `append`。可写实例从 `readonlyView()` 返回一个缓存的转发只读视图，只读实例返回自身，数据关闭后视图仍可读取；经模块增强的 `Session.readonlyView()` 返回同一个视图。
+`ReadonlySessionData` 暴露 `header`、`inheritedEventCount`、`seq`、`isEmpty`、可选的 `persistedEventCount`、`readEvents(from?, to?)`、`eventAt(seq)`、`snapshotEvents(from?, to?)`、`getState(key)`、`getStates(keys?)` 与 `fork(childId, options)`。`eventAt` 与 `snapshotEvents` 是同步过渡读法，新代码使用 `readEvents`。`SessionData` 增加 `append(events)`、`flush()`、`close()` 与 `readonlyView()`，并持有写句柄直到 `close()`；只读实例以 `HarnessError` 错误码 `SESSION_DATA_READONLY` 拒绝 `append`。可写实例从 `readonlyView()` 返回一个缓存的转发只读视图，只读实例返回自身，数据关闭后视图仍可读取；经模块增强的 `Session.readonlyView()` 返回同一个视图。
 
-<a id="evaluate-state-by-definition"></a>
+<a id="register-and-read-state"></a>
 
-### 按定义求值状态
+### 注册并读取状态
 
-`SessionStateDefinition` 由一个 key、空日志的状态与一个纯转移函数组成。`evaluateState(definition)` 返回当前日志末尾的状态：首次对某个定义对象调用时从 `definition.init(header, inheritedEventCount)` 起步并按顺序应用每个已提交事件；之后用同一对象调用时只应用新追加的事件。每个数据对象按定义对象各保存自己的折叠结果，视图共享其来源数据的折叠结果。
+`SessionStateDefinition` 由一个 key、空日志的状态与一个纯转移函数组成。`ctx.sessionData.register(registration)` 把它安装到调用方上下文的 fiber 上，返回该注册的 effect disposer，它同时可 await 得到 `SessionStateHandle`（`stateOf(subject)`、`readerFor(subject)`、`dispose()`）；`SessionStateRegistration` 可以附带 `stateVersion` 与 `stateSchema`，即投影缓存存储、读打开时恢复的持久形态；两者必须同时给出，且 `stateVersion` 须为非负整数，否则 `register` 同步抛错。服务持有 State Map：每个已注册 key 在每个数据视图上一个 cell，由前置的 `session/event` 监听与读取推进。`data.getState(key)` 返回日志末尾处的 `{ value, meta, error? }`；`getStates(keys?)` 把多个 key 作为一份带 `asOfSeq` 的 `SessionStateSnapshot` 读出。`meta` 携带 `seq`、`stateVersion`、`registered` 与 `error`：转移函数抛错时，该 key 在这份数据上停在已接受的前缀，把抛出的值报告为 `error`，不再折叠，其它 key 照常推进。共享同一 key 的注册方共享第一个定义；最后一次释放后，该代的 cell 仍以 `registered: false` 可读，直到该 key 再次从 `init` 注册。
 
 ```ts
-import type { ReadonlySessionData, SessionStateDefinition } from '@deepseek-ai/dsh-session-data'
+import type { Context } from '@deepseek-ai/cordis'
+import type { Session } from '@deepseek-ai/dsh-session'
+import type { SessionStateDefinition } from '@deepseek-ai/dsh-session-data'
 
-declare const session: { readonlyView(): ReadonlySessionData }
+declare const ctx: Context
+declare const session: Session
 
 const countTurns: SessionStateDefinition<'turnCount', number> = {
   key: 'turnCount',
@@ -58,10 +61,12 @@ const countTurns: SessionStateDefinition<'turnCount', number> = {
   apply: (count, event) => event.type === 'turn/start' ? count + 1 : count,
 }
 
-const turns: number = session.readonlyView().evaluateState(countTurns)
+const handle = await ctx.sessionData.register(countTurns)
+const turns: number = handle.stateOf(session.readonlyView())
+const entry = session.readonlyView().getState('turnCount')
 ```
 
-定义归定义者所有，每次读取都传入同一个对象。对不改变状态的事件，`apply` 应返回 `state` 本身。返回的状态按引用共享，且未被冻结；不要修改它。此过程不涉及登记：Session Store 拥有最初的两个定义 `requestHeaderStateDefinition` 与 `requestContextStateDefinition`，它的 `Session.requestHeader()` 与 `Session.requestContext()` 在 Session 的数据上对它们求值。
+对不改变状态的事件，`apply` 应返回 `state` 本身。返回的状态按引用共享，且未被冻结；不要修改它。Session Store 把内核定义（`requestHeaderStateDefinition`、`requestContextStateDefinition`、`toolHistoryStateDefinition`）注册到 `sessionData` 上，它的 `Session.requestHeader()`、`Session.requestContext()` 与 `Session.toolHistory()` 按 key 读取它们。provider 的 `getStatesFromCache(header, keys?, options?)` 为某个 header 解码存储行，不运行转移函数、不打开日志（`options.acceptLowerFormatVersion: true` 也接受更低 Session 格式版本写下的记录）；基类服务不提供任何值。
 
 ### fork 子数据
 
@@ -89,11 +94,13 @@ const turns: number = session.readonlyView().evaluateState(countTurns)
 
 | 文件 | 职责 |
 |---|---|
-| [`src/data.ts`](src/data.ts) | 数据接口、`SessionStateDefinition`、`SessionDataService`、`Context.sessionData`、错误码，以及 `buildForkCreation` |
-| [`src/data-array.ts`](src/data-array.ts) | `ReadonlyArraySessionData`、`ArraySessionData`、转发的只读视图、增量状态求值，以及 `appendInheritedSeedMarker` |
-| [`src/augment.ts`](src/augment.ts) | 对 `Session` 与 `SessionStore` 的模块增强 |
+| [`src/data.ts`](src/data.ts) | 数据接口、State Map 类型、带 `register`/`getState`/`getStates` 的 `SessionDataService`、`Context.sessionData`、错误码，以及 `buildForkCreation` |
+| [`src/state.ts`](src/state.ts) | `SessionStateRegistry`：注册表、按视图划分的 cell、事件推进、按 key 读取，以及检查点行的解码与恢复 |
+| [`src/data-array.ts`](src/data-array.ts) | `ReadonlyArraySessionData`、`ArraySessionData`、转发的只读视图，以及 `appendInheritedSeedMarker` |
+| [`src/augment.ts`](src/augment.ts) | 为 `SessionStore` 增加 `prepare` 的模块增强 |
+| [`src/augment-session.ts`](src/augment-session.ts) | 为 `Session` 增加 `readonlyView` 的模块增强 |
 
-`ReadonlyArraySessionData` 承载全部数组行为；仅凭 `writable` 标志就把它与 `SessionData` 的数组实现 `ArraySessionData` 区分开。其构造函数接收数据在整个生命周期内绑定的 `sessionData` 服务，即创建它的那个服务；扩展该类的 provider 通过受保护的 `service` getter 取得它，之后挂载的服务永远不会接管这份数据。`SessionDataService` 实例随其插件卸载或 restart 而过期：`SessionDataService.create` 与 provider 的 `open` 先调用受保护的 `assertLive(id)`，实例过期后它在触及存储之前就以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝，因此过期实例不会写入任何存储，写入存储之后也不再有可能失败的步骤。服务支撑的数据的 `fork` 经绑定服务的 `create` 进入，因此子数据绑定同一个服务；服务过期后则被拒绝。`evaluateState` 从一个以定义对象为键的 `WeakMap` 读取上一次的状态及其已反映的事件数，再按顺序对该定义应用之后的每个事件。`Session` 的数据在类本身已持有的 surface 日志之外保留自己的事件数组；每次追加同时提交到两者。`buildForkCreation` 计算带种子的子会话头部、`buildForkSeed` 日志与父来源边界，provider 的 `fork` 把它们交给 `create`。
+`ReadonlyArraySessionData` 承载全部数组行为；仅凭 `writable` 标志就把它与 `SessionData` 的数组实现 `ArraySessionData` 区分开。其构造函数接收数据在整个生命周期内绑定的 `sessionData` 服务，即创建它的那个服务；扩展该类的 provider 通过受保护的 `service` getter 取得它，之后挂载的服务永远不会接管这份数据。`SessionDataService` 实例随其插件卸载或 restart 而过期：`SessionDataService.create` 与 provider 的 `open` 先调用受保护的 `assertLive(id)`，实例过期后它在触及存储之前就以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝，因此过期实例不会写入任何存储，写入存储之后也不再有可能失败的步骤。服务支撑的数据的 `fork` 经绑定服务的 `create` 进入，因此子数据绑定同一个服务；服务过期后则被拒绝。`getState` 与 `getStates` 转发给绑定的服务，其 `SessionStateRegistry` 以数据的只读视图为键保存每个 cell，并在读取时把它推进到日志末尾。`Session` 的数据在类本身已持有的 surface 日志之外保留自己的事件数组；每次追加同时提交到两者。`buildForkCreation` 计算带种子的子会话头部、`buildForkSeed` 日志与父来源边界，provider 的 `fork` 把它们交给 `create`。
 
 </details>
 
@@ -103,7 +110,7 @@ const turns: number = session.readonlyView().evaluateState(countTurns)
 ## 进一步探索
 
 - [`dsh-session`](../session/README.zh.md) — 数据所承载的事件、头部与接口定义。
-- [`dsh-session-store`](../session-store/README.zh.md) — 构建在这些数据之上的 `Session` 与 `ctx.sessions`，以及两个内核状态定义。
+- [`dsh-session-store`](../session-store/README.zh.md) — 构建在这些数据之上的 `Session` 与 `ctx.sessions`，以及它注册的三个内核状态定义。
 - [`dsh-session-data-persisted`](../../session/session-data-persisted/README.zh.md) — 通过已挂载的持久化后端存储事件的 provider。
 - [Sessions 子系统](../../../docs/subsystems/session.zh.md#session-data) — Session 参考页中的数据一节。
 
@@ -112,9 +119,8 @@ const turns: number = session.readonlyView().evaluateState(countTurns)
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知限制与延期工作
 
-- **求值是当前的主读法。** 定义由持有数据的数据对象求值；没有登记，没有按 key 读取，也没有多状态快照。按 key 读取已登记定义将随投影注册表接入提供。
-- **一份折叠属于一个数据对象。** 基于同一日志的新数据对象会从 `init` 重新开始；只有同一数据的只读视图共享其折叠结果。
-- **返回的状态未冻结。** `evaluateState` 按引用返回状态，冻结留给将状态暴露出去的读取方；`Session.requestHeader()` 与 `Session.requestContext()` 会深度冻结每个新状态。深度冻结每个中间状态的开销超过大多数定义所需。
+- **一个 cell 属于一个数据视图。** 基于同一日志的新数据对象会从 `init` 重新开始；Session、其数据与数据的只读视图对每个 key 共享同一个 cell。
+- **返回的状态未冻结。** `getState` 与 handle 读取按引用返回状态，冻结留给将状态暴露出去的读取方；`Session.requestHeader()` 与 `Session.requestContext()` 会深度冻结每个新状态。深度冻结每个中间状态的开销超过大多数定义所需。
 - **数组数据不能 fork，也不能打开存储。** 对数组数据调用 `fork` 以 `SESSION_DATA_SERVICE_UNAVAILABLE` 拒绝，因为该类不经服务创建子数据；打开已存储数据是 provider 的职责。
 
 <a id="dev-note"></a>

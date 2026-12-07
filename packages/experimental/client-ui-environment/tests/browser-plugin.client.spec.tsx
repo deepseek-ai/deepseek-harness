@@ -123,7 +123,7 @@ it('contributes the option, reads each Session\'s state once, and withdraws the 
   expect(face.state).toHaveBeenCalledTimes(2)
 
   expect(remote.mounted).toHaveBeenCalledWith(contribution)
-  expect(locale.bind('environment')('localFailed', { message: 'x' })).toBe('Couldn’t return to the local machine. x')
+  expect(locale.bind('environment')('localFailed')).toBe('Couldn’t return to the local machine. Try again.')
   await fiber.dispose()
   expect(slots.entries('conversation.hero.options')).toEqual([])
   expect(slots.entries('conversation.session.panel.environment.row')).toEqual([])
@@ -146,7 +146,9 @@ it('reports that the Host cannot describe the Session', async () => {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   new TestRemote(ctx, {
-    environmentOption: { state: async () => ({ ok: false, error: { code: 'environmentOption/unavailable', message: 'no' } }) },
+    environmentOption: {
+      state: async () => ({ ok: false, error: { code: 'environmentOption/unavailable', message: 'no', details: { host: null } } }),
+    },
   })
   const face = new EnvironmentController(ctx, SESSION).face()
   face.ensure()
@@ -180,9 +182,15 @@ it('publishes nothing a refused selection, a refused return, or a disposed contr
   new TestRemote(ctx, {
     environmentOption: {
       state: async (): Promise<{ ok: true; value: EnvironmentState }> => ({ ok: true, value: STATE }),
-      setSelection: async () => ({ ok: false, error: { code: 'environmentOption/refused', message: 'no' } }),
-      clearSelection: async () => ({ ok: false, error: { code: 'environmentOption/refused', message: 'no' } }),
-      listDirectories: async () => ({ ok: false, error: { code: 'environmentOption/unavailable', message: 'no' } }),
+      setSelection: async () => ({
+        ok: false, error: { code: 'environmentOption/refused', message: 'no', details: { host: 'build', reason: 'sessionLocked' } },
+      }),
+      clearSelection: async () => ({
+        ok: false, error: { code: 'environmentOption/refused', message: 'no', details: { host: null, reason: 'sessionLocked' } },
+      }),
+      listDirectories: async () => ({
+        ok: false, error: { code: 'environmentOption/unavailable', message: 'no', details: { host: 'build' } },
+      }),
     },
   })
   const controller = new EnvironmentController(ctx, SESSION)
@@ -233,7 +241,9 @@ it('publishes a committed selection only beside a ready read', async () => {
       state: async () => await new Promise<{ ok: true; value: EnvironmentState }>((resolve) => { release = resolve }),
       setSelection: async (_sessionId: SessionId, handle: string, cwd: string) => ({ ok: true, value: { host: handle, cwd } }),
       clearSelection: async () => ({ ok: true, value: undefined }),
-      listDirectories: async () => ({ ok: false, error: { code: 'environmentOption/unavailable', message: 'no' } }),
+      listDirectories: async () => ({
+        ok: false, error: { code: 'environmentOption/unavailable', message: 'no', details: { host: 'build' } },
+      }),
     },
   })
   const controller = new EnvironmentController(ctx, SESSION)

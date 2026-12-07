@@ -537,7 +537,7 @@ describe('archive-triggered worktree cleanup', () => {
     expect(state).toMatchObject({ created: [], entered: [{ path: f.worktree.path, repositoryRoot: f.root }] })
     appendPluginRecord(visitor, ENTERED_RECORD, { path: '', repositoryRoot: f.root })
     expect(handle.stateOf(visitor)).toBe(state)
-    expect(f.ctx.sessionProjections.snapshot(visitor).values.worktree).toEqual([])
+    expect(f.ctx.sessionProjections.getProjections(visitor).values.worktree).toEqual([])
 
     await f.ctx.workspaceRegistry.archiveSession(visitor.id)
     expect(await f.ctx.worktrees.cleanupOf(visitor.id, null)).toBeNull()

@@ -1,6 +1,8 @@
 /** Worker-side admission, execution, and bounded settlement of non-CDP queries. */
 
 import type { CordisRuntimeTreeReader } from '../../shared/cordis/reader.ts'
+import { isStallProfilesWatchEnvelope, parseStallProfilesWatchFrame, isStallProfilesAckEnvelope, parseStallProfilesAckFrame, stallFrameByteLength, type StallProfilesSnapshotFrame } from '../../shared/bridge/messages/query/stalls.ts'
+import type { StallProfileSummary } from '../../shared/stalls.ts'
 import type { InspectorSourceGeneration, InspectorSourceId } from '../../shared/bridge/ids.ts'
 import { jsonByteLength, type InspectorJsonValue } from '../../shared/json.ts'
 import type { InspectorSourceDescriptor } from '../../shared/bridge/messages/observation.ts'
@@ -21,7 +23,7 @@ import { executeInspectorQuery } from './cordis-query.ts'
 /** Carrier operations owned by one Worker query peer. */
 export interface InspectorQueryPeerTransport {
   /** Send one bounded Worker response. */
-  send(frame: InspectorQueryResponseFrame): void
+  send(frame: InspectorQueryResponseFrame | StallProfilesSnapshotFrame): void
   /** Reject a malformed peer whose request cannot be correlated safely. */
   close(code: number, reason: string): void
 }
@@ -42,6 +44,7 @@ export class InspectorQueryRouter {
   constructor(
     private readonly reader: CordisRuntimeTreeReader,
     private readonly maxFrameBytes: number,
+    private readonly readStalls: () => readonly StallProfileSummary[],
   ) {}
 
   /**
@@ -68,6 +71,7 @@ export class InspectorQueryRouter {
           if (active.peer === peer) this.activeBySource.delete(sourceId)
         }
       },
+      this.readStalls,
     )
     this.peers.add(peer)
     return peer
@@ -84,6 +88,11 @@ export class InspectorQueryRouter {
     active.peer.revoke(source.sourceId, source.generation)
   }
 
+  /** Publish retained metadata after a capture, eviction, or profiler shutdown. */
+  publishStalls(): void {
+    for (const peer of this.peers) peer.publishStalls()
+  }
+
   /** Revoke every peer during Worker shutdown. */
   close(): void {
     for (const peer of [...this.peers]) peer.close()
@@ -96,6 +105,10 @@ export class InspectorQueryPeer {
   private accepted: AcceptedGeneration | undefined
   private readonly inFlight = new Map<InspectorQueryRequestId, AcceptedGeneration>()
   private closed = false
+  private watchingStalls = false
+  private stallSequence = 0
+  private outstandingStallSequence: number | undefined
+  private stallsDirty = false
 
   constructor(
     private readonly reader: CordisRuntimeTreeReader,
@@ -104,6 +117,7 @@ export class InspectorQueryPeer {
     private readonly register: (accepted: AcceptedGeneration) => void,
     private readonly isRegistered: (accepted: AcceptedGeneration) => boolean,
     private readonly unregister: () => void,
+    private readonly readStalls: () => readonly StallProfileSummary[],
   ) {}
 
   /**
@@ -113,6 +127,10 @@ export class InspectorQueryPeer {
    */
   accept(sourceId: InspectorSourceId, generation: InspectorSourceGeneration): void {
     if (this.closed) return
+    this.watchingStalls = false
+    this.outstandingStallSequence = undefined
+    this.stallsDirty = false
+    this.stallSequence = 0
     this.accepted = { sourceId, generation }
     this.inFlight.clear()
     this.register(this.accepted)
@@ -125,6 +143,9 @@ export class InspectorQueryPeer {
    */
   revoke(sourceId: InspectorSourceId, generation: InspectorSourceGeneration): void {
     if (this.accepted?.sourceId !== sourceId || this.accepted.generation !== generation) return
+    this.watchingStalls = false
+    this.outstandingStallSequence = undefined
+    this.stallsDirty = false
     this.accepted = undefined
     this.inFlight.clear()
   }
@@ -135,6 +156,32 @@ export class InspectorQueryPeer {
    * @returns Whether this peer owned the value.
    */
   receive(value: unknown): boolean {
+    if (isStallProfilesWatchEnvelope(value) || isStallProfilesAckEnvelope(value)) {
+      try {
+        const frame = isStallProfilesWatchEnvelope(value) ? parseStallProfilesWatchFrame(value) : parseStallProfilesAckFrame(value)
+        if (stallFrameByteLength(frame) > this.maxFrameBytes) {
+          this.rejectTransport(1009, 'Inspector stall control exceeds the frame limit')
+          return true
+        }
+        const accepted = this.accepted
+        if (this.closed || accepted === undefined || !this.isRegistered(accepted)
+          || accepted.sourceId !== frame.sourceId || accepted.generation !== frame.generation) {
+          this.rejectTransport(1008, 'Inspector stall control does not belong to the accepted source generation')
+          return true
+        }
+        if (frame.t === 'stall-profiles/watch') {
+          this.watchingStalls = frame.enabled
+          this.stallsDirty = frame.enabled
+          if (frame.enabled) this.publishStalls()
+        } else if (frame.sequence === this.outstandingStallSequence) {
+          this.outstandingStallSequence = undefined
+          if (this.stallsDirty) this.publishStalls()
+        }
+      } catch (error) {
+        this.rejectTransport(1008, renderError(error).message)
+      }
+      return true
+    }
     if (!isInspectorQueryRequestEnvelope(value)) return false
     let frame: InspectorQueryRequestFrame
     try {
@@ -162,10 +209,39 @@ export class InspectorQueryPeer {
     return true
   }
 
+  /** Keep at most one bounded snapshot in flight; coalesce changes until its matching receipt arrives. */
+  publishStalls(): void {
+    const accepted = this.accepted
+    if (this.closed || !this.watchingStalls || accepted === undefined || !this.isRegistered(accepted)) return
+    this.stallsDirty = true
+    if (this.outstandingStallSequence !== undefined) return
+    if (this.stallSequence === Number.MAX_SAFE_INTEGER) {
+      this.rejectTransport(1008, 'Inspector stall snapshot sequence exhausted')
+      return
+    }
+    const frame: StallProfilesSnapshotFrame = {
+      v: INSPECTOR_PROTOCOL_VERSION,
+      t: 'stall-profiles/snapshot',
+      ...accepted,
+      sequence: ++this.stallSequence,
+      profiles: this.readStalls().map(({ id, capturedAt, durationMs }) => ({ id, capturedAt, durationMs })),
+    }
+    if (stallFrameByteLength(frame) > this.maxFrameBytes) {
+      this.rejectTransport(1009, 'Inspector stall snapshot exceeds the frame limit')
+      return
+    }
+    this.stallsDirty = false
+    this.outstandingStallSequence = frame.sequence
+    this.deliver(frame)
+  }
+
   /** Stop this peer and suppress completion from in-flight readers. */
   close(): void {
     if (this.closed) return
     this.closed = true
+    this.watchingStalls = false
+    this.outstandingStallSequence = undefined
+    this.stallsDirty = false
     this.accepted = undefined
     this.inFlight.clear()
     this.unregister()
@@ -173,7 +249,7 @@ export class InspectorQueryPeer {
 
   private async execute(frame: InspectorQueryRequestFrame, accepted: AcceptedGeneration): Promise<void> {
     try {
-      const result = await executeInspectorQuery(this.reader, frame.query)
+      const result = await executeInspectorQuery(this.reader, frame.query, this.readStalls)
       if (!this.canReply(frame, accepted)) return
       const response: InspectorQueryResponseFrame = {
         v: INSPECTOR_PROTOCOL_VERSION,
@@ -232,7 +308,7 @@ export class InspectorQueryPeer {
       && this.inFlight.get(frame.requestId) === accepted
   }
 
-  private deliver(frame: InspectorQueryResponseFrame): void {
+  private deliver(frame: InspectorQueryResponseFrame | StallProfilesSnapshotFrame): void {
     try {
       this.transport.send(frame)
     } catch (error) {

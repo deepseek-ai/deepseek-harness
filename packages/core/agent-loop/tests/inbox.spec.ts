@@ -111,7 +111,7 @@ describe('ReactLoopInbox', () => {
 
     expect(first.nextTurn).toEqual([pending])
     expect(second.nextTurn).toEqual([pending])
-    expect(ctx.sessionProjections.snapshot(session).values.inbox).toEqual({
+    expect(ctx.sessionProjections.getProjections(session).values.inbox).toEqual({
       'next-turn': [pending],
       'next-step': [],
     })
@@ -123,7 +123,7 @@ describe('ReactLoopInbox', () => {
     expect(first.nextTurn).toEqual([pending])
     first.clear()
     expect(second.nextTurn).toEqual([])
-    expect(ctx.sessionProjections.snapshot(session).values.inbox).toBeUndefined()
+    expect(ctx.sessionProjections.getProjections(session).values.inbox).toBeUndefined()
   })
 
   it('rejects invalid durable coordinates and duplicate identities during reconstruction', async () => {
@@ -205,7 +205,7 @@ describe('ReactLoopInbox', () => {
     inbox.append('next-turn', pending)
 
     expect(observed).toEqual([pending])
-    expect(ctx.sessionProjections.snapshot(session).values.inbox).toEqual({
+    expect(ctx.sessionProjections.getProjections(session).values.inbox).toEqual({
       'next-turn': [pending], 'next-step': [],
     })
   })

@@ -489,6 +489,77 @@ describe('experimental Inspector Client plugin', () => {
     } finally { await ctx.fiber.dispose() }
   })
 
+  it('rereads the bootstrap after a transport close and moves to a restarted Worker', async () => {
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    let current = bootstrap
+    const fetch = vi.fn(async () => Response.json(current))
+    vi.stubGlobal('fetch', fetch)
+    const ctx = new Context()
+    try {
+      await ctx.plugin({ apply }).await()
+      const first = FakeWebSocket.sockets[0]!
+      // The Worker restarted with the same address; the old token is rejected on every reconnect.
+      first.close()
+      await vi.waitFor(() => { expect(fetch).toHaveBeenCalledTimes(2) })
+      current = { ...bootstrap, protocol: 'dsh-inspector-v0-restarted-worker' }
+      await vi.waitFor(() => { expect(FakeWebSocket.sockets.length).toBeGreaterThan(1) })
+      FakeWebSocket.sockets.at(-1)!.close()
+      await vi.waitFor(() => {
+        expect(FakeWebSocket.sockets.at(-1)!.protocol).toBe('dsh-inspector-v0-restarted-worker')
+      })
+      expect(FakeWebSocket.sockets.filter(socket => socket.protocol === bootstrap.protocol)
+        .every(socket => socket.readyState === FakeWebSocket.CLOSED)).toBe(true)
+      expect(ctx.get('inspector')).toBeDefined()
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it('shares one bootstrap read among closes during a slow read and keeps an unchanged source', async () => {
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    const reads: Array<() => void> = []
+    const fetch = vi.fn(async () => {
+      if (fetch.mock.calls.length > 1) await new Promise<void>((resolve) => { reads.push(resolve) })
+      return Response.json(bootstrap)
+    })
+    vi.stubGlobal('fetch', fetch)
+    const ctx = new Context()
+    try {
+      await ctx.plugin({ apply }).await()
+      FakeWebSocket.sockets[0]!.close()
+      await vi.waitFor(() => { expect(fetch).toHaveBeenCalledTimes(2) })
+      await vi.waitFor(() => { expect(FakeWebSocket.sockets).toHaveLength(2) })
+      FakeWebSocket.sockets[1]!.close()
+      reads.splice(0).forEach((resolve) => { resolve() })
+      await vi.waitFor(() => { expect(FakeWebSocket.sockets).toHaveLength(3) })
+      expect(fetch).toHaveBeenCalledTimes(2)
+      // A close after the shared read settled reads the bootstrap again.
+      FakeWebSocket.sockets[2]!.close()
+      await vi.waitFor(() => { expect(fetch).toHaveBeenCalledTimes(3) })
+      reads.splice(0).forEach((resolve) => { resolve() })
+      expect(FakeWebSocket.sockets.every(socket => socket.protocol === bootstrap.protocol)).toBe(true)
+      expect(ctx.get('inspector')).toBeDefined()
+    } finally { await ctx.fiber.dispose() }
+  })
+
+  it('rereads the bootstrap silently while the Host is unreachable', async () => {
+    vi.stubGlobal('WebSocket', FakeWebSocket)
+    let reachable = true
+    const fetch = vi.fn(async () => {
+      if (!reachable) throw new TypeError('network unavailable')
+      return Response.json(bootstrap)
+    })
+    vi.stubGlobal('fetch', fetch)
+    const ctx = new Context()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    try {
+      await ctx.plugin({ apply }).await()
+      reachable = false
+      FakeWebSocket.sockets[0]!.close()
+      await vi.waitFor(() => { expect(fetch).toHaveBeenCalledTimes(2) })
+      await vi.waitFor(() => { expect(FakeWebSocket.sockets.length).toBeGreaterThan(1) })
+      expect(warn).not.toHaveBeenCalled()
+    } finally { await ctx.fiber.dispose() }
+  })
+
   it('retries a missing bootstrap and replaces a source after the Host generation changes', async () => {
     vi.stubGlobal('WebSocket', FakeWebSocket)
     let response = new Response(null, { status: 503 })

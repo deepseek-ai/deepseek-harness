@@ -11,13 +11,14 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Include, { parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
-import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import EnvironmentRegistry from '@deepseek-ai/dsh-environment'
 import * as SshConfigEnvironment from '@deepseek-ai/dsh-environment-ssh-config'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
@@ -68,6 +69,7 @@ async function boot(): Promise<{ ctx: Context; profile: string; local: string }>
   await writeFile(sshConfig, 'Host dev\n  HostName dev.example\nHost *.wild\n  User nobody\n')
   const file = join(directory, 'cordis.yml')
   await writeFile(file, [
+    '- name: cordis:session-data',
     '- name: cordis:session-projection',
     '- name: cordis:system-prompt', '  config:', "    personaPrefix: ''",
     '- name: cordis:tools',
@@ -91,7 +93,7 @@ async function boot(): Promise<{ ctx: Context; profile: string; local: string }>
   await ctx.plugin(Loader)
   ctx.loader.builtins.include = Include
   Object.assign(ctx.loader.builtins, {
-    'session-projection': SessionProjectionRegistry, 'system-prompt': SystemPrompt, tools: ToolRuntime,
+    'session-data': PersistedSessionDataService, 'session-projection': SessionProjectionRegistry, 'system-prompt': SystemPrompt, tools: ToolRuntime,
     'tool-registry-native': NativeRoot, 'fs-local': LocalFileSystem, 'working-directory': WorkingDirectory,
     subprocess: LocalSubprocess, sandbox: LocalSandbox, 'sandbox-policy': SandboxPolicy,
   })
@@ -101,7 +103,6 @@ async function boot(): Promise<{ ctx: Context; profile: string; local: string }>
   })
   await ctx.loader.await()
   for (const entry of ctx.loader.entries()) await entry.fiber?.await()
-  await ctx.plugin(MemorySessionDataService)
   return { ctx, profile, local }
 }
 
@@ -130,7 +131,7 @@ describe('Environment bundle', () => {
     expect(ctx.toolEnvironments.hosts().map(host => [host.handle, host.local])).toEqual([['local', true], ['ssh-dev', false]])
     expect(ctx.tools.getAll().map(tool => tool.name)).not.toContain('change_host')
 
-    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('environment-bundle') })
+    const session = await createDetachedSession(ctx, { id: brandString<SessionId>('environment-bundle') })
     await expect(ctx.environmentOption.state(session, AbortSignal.timeout(5_000))).resolves.toEqual({
       hosts: [{ handle: 'ssh-dev', displayName: 'dev' }], selection: null, startDirectory: local,
     })

@@ -41,7 +41,8 @@ describe('official connector recommendation for a task that needs the app', () =
     // Keep the real inventory read so the profile changes the card makes appear in what it lists.
     const listBundles = scaffold.ctx.pluginManager.listBundles.bind(scaffold.ctx.pluginManager)
     const catalog = vi.spyOn(scaffold.ctx.pluginManager, 'listBundles')
-      .mockImplementation(async () => (await listBundles()).filter(bundle => bundle.name === CONNECTORS_TAB || bundle.name === FEISHU))
+      .mockImplementation(async (options?: Parameters<typeof listBundles>[0]) =>
+        (await listBundles(options)).filter(bundle => bundle.name === CONNECTORS_TAB || bundle.name === FEISHU))
     restoreCatalog = () => { catalog.mockRestore() }
     version = (JSON.parse(await readFile(new URL('../../../package.json', import.meta.url), 'utf8')) as { version: string }).version
     // Node stands in for pnpm and runs the profile directory's file named after the subcommand: `config` names the

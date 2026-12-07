@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Inspect one running dsh Host and its browser Clients in Chrome DevTools: Host and Client Console contexts, Host Sources and debugging, captured Host fetches, and a shared Cordis tree, with all CDP state in a Worker.
+Inspect one running dsh Host and its browser Clients in Chrome DevTools: Host and Client Console contexts, Host Sources and debugging, captured Host fetches, and a shared Cordis tree, with all CDP state in a Worker. It also records Host main-thread stalls as CPU profiles that open in the DevTools Performance panel.
 
 The optional [Developer tools bundle](../inspector-profile/README.md) enables both NodeJS inspector and Session log, including Host fetch capture. Web startup does not require or accept `--inspect`.
 
@@ -21,6 +21,7 @@ The optional [Developer tools bundle](../inspector-profile/README.md) enables bo
 - [Observation API](#observation-api)
 - [Cordis tree inspection](#cordis-tree-inspection)
 - [Host fetch capture](#host-fetch-capture)
+- [Host stall capture](#host-stall-capture)
 - [Security](#security)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
@@ -43,7 +44,7 @@ The build compiles the official `chrome-devtools-frontend@1.0.1638082` TypeScrip
 
 The [distribution build](scripts/build-devtools.ts) emits ESM entries, shared chunks, explicit Workers, injected scripts, and runtime assets into `lib/devtools`. It preserves original module-relative resource URLs, including deployment prefixes. CSS text modules, image variables, and minimal English locale constants replace GN-generated inputs without modifying npm sources. The frontend uses English UIStrings directly from upstream modules, with no translation files or dictionary generator. Other language preferences resolve to English. All upstream panels, including Lighthouse, remain included. Memory retains its parser Worker; Performance records Host CPU. Published packages contain the built assets, integrity manifest, and Chromium license, not the build-time npm source or Vite dependencies.
 
-The frontend uses browser runtime adapters and excludes Node-only transports at build time, without an import map. Its same-origin connection bootstrap precedes the application entry. The bottom panel adds `disableLocaleInfoBar=true`; the bootstrap sets DevTools' own `disable-locale-info-bar` preference without changing its language. Updating the frontend requires changing the npm pin and source configuration together, then rerunning the panel and Worker checks; incompatible source edits fail the build.
+The frontend uses browser runtime adapters and excludes Node-only transports at build time, without an import map. Its same-origin connection bootstrap and capture loader precede the application entry; a page opened with `dshProfile` skips the live connection. The bottom panel adds `disableLocaleInfoBar=true`; the bootstrap sets DevTools' own `disable-locale-info-bar` preference without changing its language. Updating the frontend requires changing the npm pin and source configuration together, then rerunning the panel and Worker checks; incompatible source edits fail the build.
 
 <a id="runtime-layout"></a>
 ## Runtime layout
@@ -93,6 +94,14 @@ The Host plugin injects `webServer` and `connection` and accepts these fields:
 | `maxClientSourceBytes` | 8 MiB | Maximum encoded bytes read from one Client script or source map |
 | `maxCordisNodes` | `2048` | Context and Fiber nodes admitted from one realm snapshot before truncation |
 | `maxDisconnectedCordisTrees` | `8` | Last disconnected realm trees retained as non-live snapshots |
+| `profileStalls` | `true` | Keep a rolling Host main-thread CPU profile and retain the profile covering each stall |
+| `stallThresholdMs` | 200 ms | Host heartbeat gap that counts as a stall |
+| `stallHeartbeatIntervalMs` | 50 ms | Host heartbeat and Worker polling interval; smaller than `stallThresholdMs`. A stall shorter than `stallThresholdMs` plus this interval can go uncaptured, and a reported duration can exceed the stall by up to two intervals |
+| `stallSamplingIntervalUs` | 5000 µs | V8 sampling interval of the stall profile |
+| `stallWindowMs` | 10 seconds | Stall-free profile length after which the profile restarts |
+| `stallMaxCaptureMs` | 10 seconds | Stall length at which an ongoing stall is captured |
+| `maxStallProfiles` | `20` | Captures retained by the Worker, at most 20 |
+| `traceSkill` | `true` | Register the `inspector-trace` skill while a skill registry exists |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-experimental-inspector) is the exhaustive source for accepted fields and their declarations.
 
@@ -139,6 +148,19 @@ The configured body limits bound retention rather than select fields: capture ke
 
 After response headers arrive, a caller-side abort can stop the observer's clone; captured bytes remain available through `Network.getResponseBody`, capture metadata records the error and truncation, and CDP emits `Network.loadingFinished` because fetch returned a Response. A fetch rejection before response headers emits `Network.loadingFailed`, with `canceled: true` for an abort.
 
+<a id="host-stall-capture"></a>
+## Host stall capture
+
+With `profileStalls` on, the Host main thread writes a `process.hrtime.bigint()` heartbeat into shared memory every `stallHeartbeatIntervalMs`. The Worker keeps a V8 console profile of the main thread running at `stallSamplingIntervalUs` and restarts it every `stallWindowMs`. A heartbeat gap longer than `stallThresholdMs` ends the current profile when the heartbeat resumes, or once when the gap reaches `stallMaxCaptureMs`, and retains it as one capture. Gaps during a Host debugger pause, gaps in which the Worker itself did not run, such as system sleep, and the time spent restarting the profile produce no capture; a restart that waits longer than `stallThresholdMs` for the main thread outside a debugger pause is itself retained as the capture of that stall. The profile keeps restarting every `stallWindowMs` during a debugger pause and after a long stall's capture, so a running profile stays bounded. The Worker keeps the latest `maxStallProfiles` captures; restarting the Inspector clears them and restarts capture ids at 1.
+
+Each capture is announced in every DevTools Console that enabled the `Log` domain, including captures retained before it connected. The announcement links to the Host's `inspector/devtools/devtools_app.html?panel=timeline&dshProfile=<url>` entry, which loads the capture into the Performance panel without connecting to the live target; before any browser Client has connected, it links to the raw profile on the Worker origin. The Host serves each capture at `inspector/stall-profiles/<id>.cpuprofile`, requiring WebServer admission and an owner Peer, and streams it from the Worker without passing through fetch capture. Every generated link adds `?at=<capturedAt>`, so a link issued before an Inspector restart returns 404 instead of another capture with the same id. Unknown ids return 404, methods other than GET and HEAD return 405, and an unreachable Worker returns 502. The `dshProfile` loader accepts only same-origin capture URLs; an id that is no longer retained shows a notice instead of an empty timeline.
+
+The Web Client adds a floating button at the window's lower right. Its badge counts retained captures this tab has not listed; the viewed set survives reloads of the same tab and treats a reused id with a new capture time as new. The menu lists captures newest first with their local time, preceded by the date for earlier days, and duration. Selecting one opens the bottom NodeJS inspector panel and loads the capture into its Performance panel; the menu's **Open NodeJS inspector** row opens the panel without a capture.
+
+`ctx.inspector.stalls.list()` returns the retained capture metadata, oldest first, and `ctx.inspector.stalls.subscribe(listener)` delivers the cached list and every later change; neither carries CPU samples.
+
+When `traceSkill` is on and the profile provides a skill registry, the Host plugin registers the bundled [`inspector-trace` skill](skills/inspector-trace/SKILL.md) for its lifetime. Its helper `scripts/captures.mjs` lists retained captures from the Worker's DevTools `Log` replay and saves one profile from the Worker origin to a new local file.
+
 <a id="security"></a>
 ## Security
 
@@ -149,11 +171,11 @@ The CDP target grants arbitrary code execution in both Host and connected Client
 <a id="model-experience"></a>
 ## Model Experience
 
-None, as this developer-only inspector observes runtime activity without changing model requests.
+Indirectly, through `dsh-tool-skill`, which renders the `inspector-trace` catalog entry and its instruction body; the Inspector itself adds no model-facing input.
 
 #### KV Cache effect
 
-None; this package neither assembles nor sends a provider request.
+Loading the plugin with `traceSkill` on and a skill registry adds one catalog entry; loading the skill adds its body at the existing skill-tool insertion point. The plugin adds no separate prompt section.
 
 ## Known Limitations and Deferred Work
 
@@ -167,7 +189,12 @@ None; this package neither assembles nor sends a provider request.
 - **Client identity arbitration requires Web Locks** — browsers without that API retain reconnect and refresh identity through `sessionStorage`, but cannot distinguish two simultaneously live tabs copied from the same storage state.
 - **Fetch interception covers `globalThis.fetch`** — direct Undici APIs and fetch references retained before activation are not observed.
 - **Body cloning has cost** — full capture tees request and response streams up to the configured limits and can increase memory and I/O pressure. The retained-body limit does not include buffering inside the stream tee, including an oversized source chunk or data queued for a slower application reader.
+- **A restarted Worker needs a reconnect** — after the Host plugin reloads, each open page rereads its bootstrap on the next transport close and moves to the new Worker. Moving to the new Worker closes an open bottom panel, and its next opening loads a fresh frontend.
 - **No automatic Worker restart** — an unexpected Worker exit fails the current Inspector instance; lifecycle recovery belongs to a later change.
+- **Stall profiling has a constant cost** — the main thread samples continuously at `stallSamplingIntervalUs` and serializes one profile every `stallWindowMs`. V8 also runs each rotation's `console.profile` and `console.profileEnd` in every connected DevTools session with Profiler enabled; each session serializes and discards that profile.
+- **A profiling error stops stall capture for the Worker's lifetime** — the Worker logs the error once and the capture list stays empty until the Inspector restarts; when profiling cannot start, the rest of the Inspector still runs. When another session ends the rotation profile early, such as with an untitled `console.profileEnd()`, the Worker restarts it at its next observation and records no capture for a stall that began before the restart; a profile that does not finish within 10 seconds after the main thread answers drops that one capture.
+- **Console links assume a root mount** — capture links in the DevTools Console use the latest connected browser Client's origin without its base path. The bottom panel loads a document-relative frontend, which resolves captures relative to itself.
+- **A capture request can be ignored while Performance is busy** — the Performance panel ignores a load while it records or loads another trace, and no notice is shown.
 
 <a id="dev-note"></a>
 ### Dev Note

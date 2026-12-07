@@ -15,6 +15,7 @@ const directory = fileURLToPath(new URL('../../../snapshots/web/session-inspecto
 const fixture = fileURLToPath(new URL('../../../snapshots/web/fresh-round-trip/session.v4.jsonl', import.meta.url))
 const bundle = fileURLToPath(new URL('../../../packages/experimental/inspector-profile', import.meta.url))
 const picker = fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url))
+const withoutTraceSkill = fileURLToPath(new URL('./inspector-without-trace-skill.overlay.yml', import.meta.url))
 
 it.skipIf(webSnapshotMode() === 'record').each([
   { name: 'Chromium', engine: chromium }, { name: 'WebKit', engine: webkit },
@@ -28,7 +29,7 @@ it.skipIf(webSnapshotMode() === 'record').each([
   expect(prompts).toHaveLength(1)
   const scaffold = await launchWebScaffold({
     profile: { packages: [{ dir: bundle, enabled: true }], hmr: false },
-    extraOverlayPath: picker, replayFixture, compareReplaySession: 'read-only', paceMs: 5,
+    extraOverlayPath: [picker, withoutTraceSkill], replayFixture, compareReplaySession: 'read-only', paceMs: 5,
   })
   resources.scaffold = scaffold
   const browser = await engine.launch()

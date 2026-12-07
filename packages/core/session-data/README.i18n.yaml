@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/core/session-data/README.md
 /:
-  en: f39f447d6683d739
-  zh: 7f6ae03d5d86eccb
+  en: e47adf0ff0af322f
+  zh: 24cc5d77ea06a6c2
 /deepseek-ai-dsh-session-data:
   en: 3344ef712511fd48
   zh: 3abfdcb6b3823edc
 /deepseek-ai-dsh-session-data/summary:
-  en: 4d2037ae23aebf2e
-  zh: da08aa25af96708f
+  en: 40089a135c3a60b6
+  zh: 72c2836d347939f6
 /deepseek-ai-dsh-session-data/table-of-contents:
   en: 80b31a934611cb4a
   zh: 05f3f7f9cb2fd881
@@ -24,11 +24,11 @@
   en: 53990f62bc1b94c5
   zh: c936e127b4bea4d4
 /deepseek-ai-dsh-session-data/use-this-package/read-only-and-writable-data:
-  en: fb62b8553daa8ce6
-  zh: 929c500bfdf78107
-/deepseek-ai-dsh-session-data/use-this-package/evaluate-state-by-definition:
-  en: 515c4e7d443b2780
-  zh: f1f2f020613df8e1
+  en: acbaae57412773c6
+  zh: 258a58b4c3af49cc
+/deepseek-ai-dsh-session-data/use-this-package/register-and-read-state:
+  en: ab5315fc6e62d580
+  zh: 0e2b72813e0b0513
 /deepseek-ai-dsh-session-data/use-this-package/fork-child-data:
   en: c1d56b09fcbab41c
   zh: d9a7ecc283565979
@@ -39,14 +39,14 @@
   en: 8b2f51c0ea9ccad3
   zh: cc20f2982c0114a9
 /deepseek-ai-dsh-session-data/understand-the-implementation:
-  en: ca5b089016b0eaca
-  zh: 0aa5d24dde95d997
+  en: 9dda3eac41343e8b
+  zh: 6ed193828ff88a43
 /deepseek-ai-dsh-session-data/further-exploration:
-  en: b7a017f607da99f5
-  zh: 4122202138816372
+  en: cb37ec6f8aa4989b
+  zh: afd0c0bae8c86529
 /deepseek-ai-dsh-session-data/known-limitations-and-deferred-work:
-  en: 28f4da6e42dabbf8
-  zh: ab4dd5092b78a884
+  en: 4bf8bd0a890982e9
+  zh: 8f37d1fda199cad7
 /deepseek-ai-dsh-session-data/dev-note:
   en: 5de1d6304e00c58f
   zh: 3fee785f424f1018

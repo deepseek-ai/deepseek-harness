@@ -56,17 +56,17 @@ describe('web e2e: side conversations in the Session panel', () => {
     await input.waitFor()
     await showSessionPanel(page)
     expect(await section.count()).toBe(0)
-    await input.fill('/side')
+    await input.fill('/side ')
     await input.press('Enter')
     await sideTab.waitFor()
-    await input.fill('/side')
+    await input.fill('/side ')
     await input.press('Enter')
     const sideTabs = page.getByRole('tab', { name: `${TITLE} (` })
     await expect.poll(() => sideTabs.count()).toBe(2)
     // The expanded right sidebar leaves the docked panel no room; collapsing it docks the panel again.
     await page.getByRole('button', { name: 'Collapse right sidebar', exact: true }).click()
     await showSessionPanel(page)
-    await expect.poll(() => section.getByRole('button').count()).toBe(2)
+    await expect.poll(() => section.locator('[data-session-panel-row]').count()).toBe(2)
     await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'panel.expected.md'),
       await captureStableAria(page, '[data-sidechat-section]', scaffold.workspaceCwd), MODE)
     // Side conversations stay out of the left sidebar.

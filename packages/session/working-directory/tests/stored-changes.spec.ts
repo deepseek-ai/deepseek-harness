@@ -36,7 +36,7 @@ async function fixture() {
           id: brandString<SessionId>(`replayed-${sessions++}`),
           ...session.header.cwd === undefined ? {} : { meta: { cwd: session.header.cwd } }, seed: session.snapshotEvents(),
         })
-        const observed = ctx.sessionProjections.snapshot(session).values.workingDirectory
+        const observed = ctx.sessionProjections.getProjections(session).values.workingDirectory
         return [ctx.workingDirectory.get(session), ctx.workingDirectory.get(replayed), observed]
       },
       async [Symbol.asyncDispose]() {
@@ -82,7 +82,7 @@ describe('stored working-directory/change events', () => {
     await using f = await fixture()
     const stored = await f.stored({})
     stored.append('working-directory/change', { cwd: f.inside })
-    expect(f.ctx.sessionProjections.snapshot(stored).values.workingDirectory).toBeNull()
+    expect(f.ctx.sessionProjections.getProjections(stored).values.workingDirectory).toBeNull()
     expect(f.ctx.workingDirectory.get(stored)).toBe(f.ctx.workingDirectory.defaultDirectory)
 
     const agent = await f.harness.create(brandString<SessionId>('without-origin'))

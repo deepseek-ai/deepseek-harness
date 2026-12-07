@@ -155,7 +155,9 @@ describe('SSH daemon bootstrap', () => {
       await fs.rm(config.daemonPath, { force: true })
       const source = await publish(value)
       calls = []
-      await expect(bootstrapDaemon(run, config, bundle, release, active())).resolves.toMatchObject({ daemonPath: config.daemonPath })
+      await expect(bootstrapDaemon(run, config, bundle, release, active())).resolves.toMatchObject({
+        daemonPath: config.daemonPath, digest: digestOf(source),
+      })
       expect(calls.map(call => call.input)).toEqual([undefined])
       expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(source)
     }
@@ -163,12 +165,16 @@ describe('SSH daemon bootstrap', () => {
 
   it('re-bootstraps a daemon that predates a required capability and then reuses it', async () => {
     await publish({ version: '1.0.0', protocol: { major: 1, minor: 0 }, capabilities: [] })
-    await expect(bootstrapDaemon(run, config, laterBundle, release, active())).resolves.toMatchObject({ daemonPath: config.daemonPath })
+    await expect(bootstrapDaemon(run, config, laterBundle, release, active())).resolves.toMatchObject({
+      daemonPath: config.daemonPath, digest: laterBundle.digest,
+    })
     expect(calls.map(call => call.input)).toEqual([undefined, laterBundle.source])
     expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(laterBundle.source)
     expect(await fs.readdir(join(root, "daemon folder's path"))).toEqual(['daemon.js'])
     const uploads = calls.length
-    await bootstrapDaemon(run, config, laterBundle, release, active())
+    await expect(bootstrapDaemon(run, config, laterBundle, release, active())).resolves.toMatchObject({
+      daemonPath: config.daemonPath, digest: laterBundle.digest,
+    })
     expect(calls.slice(uploads).map(call => call.input)).toEqual([undefined])
   })
 
@@ -176,7 +182,9 @@ describe('SSH daemon bootstrap', () => {
     const existing = await publish({})
     await fs.writeFile(config.daemonPath, `${existing}// a local build difference\n`)
     const other = await fs.readFile(config.daemonPath, 'utf8')
-    await expect(bootstrapDaemon(run, config, bundle, release, active())).resolves.toMatchObject({ daemonPath: config.daemonPath })
+    await expect(bootstrapDaemon(run, config, bundle, release, active())).resolves.toMatchObject({
+      daemonPath: config.daemonPath, digest: bundle.digest,
+    })
     expect(calls.map(call => call.input)).toEqual([undefined, bundle.source])
     expect(await fs.readFile(config.daemonPath, 'utf8')).toBe(bundle.source)
     expect(other).not.toBe(bundle.source)
@@ -518,14 +526,14 @@ fs.openSync = function(file, ...args) {
     // A trailing slash on the registry URL is not doubled.
     const settings = { ...config, npmRegistry: `${url}/` }
     await expect(bootstrapDaemon(run, settings, bundle, ripgrepRelease, active())).resolves
-      .toEqual({ daemonPath: config.daemonPath, ripgrep: { path: ripgrepPath() } })
+      .toEqual({ daemonPath: config.daemonPath, digest: bundle.digest, ripgrep: { path: ripgrepPath() } })
     expect(await fs.readFile(ripgrepPath())).toEqual(executable)
     expect((await fs.stat(ripgrepPath())).mode & 0o777).toBe(0o755)
     expect(requested).toEqual([tarballPath])
     expect(calls.map(call => call.input)).toEqual([undefined, bundle.source, undefined])
     expect((await execute(`${shellQuote(ripgrepPath())} --version`)).stdout).toBe('installed rg --version\n')
     await expect(bootstrapDaemon(run, settings, bundle, ripgrepRelease, active())).resolves
-      .toEqual({ daemonPath: config.daemonPath, ripgrep: { path: ripgrepPath() } })
+      .toEqual({ daemonPath: config.daemonPath, digest: bundle.digest, ripgrep: { path: ripgrepPath() } })
     expect(calls).toHaveLength(4)
     expect(requested).toHaveLength(1)
   })
@@ -533,7 +541,7 @@ fs.openSync = function(file, ...args) {
   it('downloads on this host and uploads ripgrep over standard input when the destination cannot download it', async () => {
     const { url, requested } = await registry({ status: 503, body: Buffer.from('unavailable') }, served)
     await expect(bootstrapDaemon(run, { ...config, npmRegistry: url }, bundle, ripgrepRelease, active())).resolves
-      .toEqual({ daemonPath: config.daemonPath, ripgrep: { path: ripgrepPath() } })
+      .toEqual({ daemonPath: config.daemonPath, digest: bundle.digest, ripgrep: { path: ripgrepPath() } })
     expect(requested).toEqual([tarballPath, tarballPath])
     expect(calls.map(call => call.input)).toEqual([undefined, bundle.source, undefined, executable])
     expect(await fs.readFile(ripgrepPath())).toEqual(executable)
@@ -566,7 +574,8 @@ fs.openSync = function(file, ...args) {
     const { url, requested } = await registry(served)
     const elsewhere: RipgrepRelease = { version: '9.9.9-test', builds: { 'aix-ppc64': build } }
     await expect(bootstrapDaemon(run, { ...config, npmRegistry: url }, bundle, elsewhere, active())).resolves.toEqual({
-      daemonPath: config.daemonPath, ripgrep: { failure: `test-box runs ${target}, for which @vscode/ripgrep 9.9.9-test has no build` },
+      daemonPath: config.daemonPath, digest: bundle.digest,
+      ripgrep: { failure: `test-box runs ${target}, for which @vscode/ripgrep 9.9.9-test has no build` },
     })
     expect(requested).toEqual([])
     expect(calls).toHaveLength(2)
@@ -589,7 +598,7 @@ fs.openSync = function(file, ...args) {
     await fs.mkdir(join(root, "daemon folder's path"))
     await fs.writeFile(ripgrepPath(), 'a different executable', { mode: 0o755 })
     await expect(bootstrapDaemon(run, { ...config, npmRegistry: url }, bundle, ripgrepRelease, active())).resolves
-      .toEqual({ daemonPath: config.daemonPath, ripgrep: { path: ripgrepPath() } })
+      .toEqual({ daemonPath: config.daemonPath, digest: bundle.digest, ripgrep: { path: ripgrepPath() } })
     expect(requested).toEqual([tarballPath])
     expect(await fs.readFile(ripgrepPath())).toEqual(executable)
   })
@@ -612,7 +621,8 @@ fs.openSync = function(file, ...args) {
     await fs.chmod(directory, 0o555)
     try {
       await expect(bootstrapDaemon(run, { ...config, npmRegistry: url }, bundle, ripgrepRelease, active())).resolves.toEqual({
-        daemonPath: config.daemonPath, ripgrep: { failure: `ripgrep cannot be installed on test-box, because ${directory} admits no new file` },
+        daemonPath: config.daemonPath, digest: bundle.digest,
+        ripgrep: { failure: `ripgrep cannot be installed on test-box, because ${directory} admits no new file` },
       })
       expect(requested).toEqual([])
     } finally {

@@ -1,0 +1,9 @@
+version: 1
+scenario: list-host
+profile: headless
+composition: default
+recording: authored
+header:
+  class: list-host
+  pin: true
+  systemPromptSource: text-turn

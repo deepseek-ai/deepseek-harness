@@ -92,7 +92,7 @@ describe('measurement recovery facts', () => {
     expect(ctx.tokenMeter.measure(restored)).toEqual({ ...expected, logRevision: restored.seq })
     expect(read).not.toHaveBeenCalled()
     expect(apply).not.toHaveBeenCalled()
-    expect(ctx.sessionProjections.snapshot(restored).values).not.toHaveProperty('tokenMeasurement')
+    expect(ctx.sessionProjections.getProjections(restored).values).not.toHaveProperty('tokenMeasurement')
   })
 
   it('keeps unrelated projections and checkpoints available for invalid measurement history', async () => {
@@ -105,7 +105,7 @@ describe('measurement recovery facts', () => {
       message: createAssistantMessage({ content: [{ type: 'text', text: 'answer' }], source: { provider: 'test', model: 'test' } }),
     }, { surfaceOp: 'append' })
     expect(changed).toContain('tokenUsage')
-    expect(() => ctx.sessionProjections.snapshot(session)).not.toThrow()
+    expect(() => ctx.sessionProjections.getProjections(session)).not.toThrow()
     const checkpoint = checkpointRowsOf(ctx, session)
     expect(() => restoreCheckpoint(ctx, JSON.parse(JSON.stringify(checkpoint)) as CheckpointRows, logOf(session))).not.toThrow()
     expect(() => ctx.tokenMeter.measure(session)).toThrow('no matching step/start event')
@@ -142,7 +142,7 @@ describe('measurement recovery facts', () => {
     }
     // Durable malformed streams were accepted at this existing append boundary.
     session.append('assistant/message', data as SessionEvent<'assistant/message'>['data'], { surfaceOp: 'append' })
-    expect(() => ctx.sessionProjections.snapshot(session)).not.toThrow()
+    expect(() => ctx.sessionProjections.getProjections(session)).not.toThrow()
     expect(() => checkpointRowsOf(ctx, session)).not.toThrow()
     expect(() => ctx.tokenMeter.measure(session)).toThrow(Error)
     expect(() => ctx.tokenMeter.measure(session)).toThrow('unreachable variant in assembleAssistantStream')

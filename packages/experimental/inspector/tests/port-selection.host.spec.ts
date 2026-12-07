@@ -65,7 +65,7 @@ describe('Inspector endpoint port selection', () => {
       throw new Error('test server did not bind a TCP port')
     }
 
-    inspector = await startInspector({ port: occupiedAddress.port, captureFetch: false })
+    inspector = await startInspector({ port: occupiedAddress.port, captureFetch: false, profileStalls: false })
     const selectedPort = Number(new URL(inspector.endpoint.httpUrl).port)
 
     expect(selectedPort).toBeGreaterThan(occupiedAddress.port)

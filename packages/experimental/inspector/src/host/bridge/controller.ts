@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { MessageChannel, Worker, type MessagePort, type WorkerOptions } from 'node:worker_threads'
 import type { InspectorClientBootstrap, InspectorWorkerBoot, InspectorWorkerConfig } from '../../shared/bridge/messages/control.ts'
+import { InspectorError } from '../../shared/error.ts'
 import { maxStatePayloadBytes } from '../../shared/bridge/buffer.ts'
 import { INSPECTOR_PROTOCOL_VERSION } from '../../shared/bridge/version.ts'
 import type { InspectorConnection } from '../../shared/bridge/publisher.ts'
@@ -31,6 +32,14 @@ const DEFAULT_MAX_CLIENT_RUNTIME_PROPERTIES = 2_000
 const DEFAULT_MAX_CLIENT_SOURCE_BYTES = 8 * 1024 * 1024
 const DEFAULT_MAX_CORDIS_NODES = 2_048
 const DEFAULT_MAX_DISCONNECTED_CORDIS_TREES = 8
+const DEFAULT_STALL_THRESHOLD_MS = 200
+const DEFAULT_STALL_HEARTBEAT_INTERVAL_MS = 50
+const DEFAULT_STALL_SAMPLING_INTERVAL_US = 5_000
+const DEFAULT_STALL_WINDOW_MS = 10_000
+const DEFAULT_STALL_MAX_CAPTURE_MS = 10_000
+/** Upper bound and default of retained stall captures. */
+export const MAX_STALL_PROFILES = 20
+const DEFAULT_MAX_STALL_PROFILES = MAX_STALL_PROFILES
 
 /** User-facing Host options; every memory and lifecycle bound is configurable. */
 export interface InspectorOptions {
@@ -82,6 +91,20 @@ export interface InspectorOptions {
   readonly maxCordisNodes?: number
   /** Disconnected Cordis snapshots retained after their live realm closes. */
   readonly maxDisconnectedCordisTrees?: number
+  /** Whether to keep a rolling CPU profile of the Host main thread and retain the profile covering each stall. */
+  readonly profileStalls?: boolean
+  /** Host main-thread heartbeat gap, in milliseconds, that counts as a stall. */
+  readonly stallThresholdMs?: number
+  /** Host heartbeat and Worker polling interval in milliseconds; smaller than `stallThresholdMs`. */
+  readonly stallHeartbeatIntervalMs?: number
+  /** V8 sampling interval, in microseconds, of the stall profile. */
+  readonly stallSamplingIntervalUs?: number
+  /** Stall-free profile length, in milliseconds, after which the profile is discarded and restarted. */
+  readonly stallWindowMs?: number
+  /** Stall length, in milliseconds, at which the profile is captured while the stall continues. */
+  readonly stallMaxCaptureMs?: number
+  /** Captured stall profiles retained for DevTools connections. */
+  readonly maxStallProfiles?: number
 }
 
 /** Fully resolved options used by one running Inspector. */
@@ -110,6 +133,13 @@ export interface InspectorSpec {
   readonly maxClientSourceBytes: number
   readonly maxCordisNodes: number
   readonly maxDisconnectedCordisTrees: number
+  readonly profileStalls: boolean
+  readonly stallThresholdMs: number
+  readonly stallHeartbeatIntervalMs: number
+  readonly stallSamplingIntervalUs: number
+  readonly stallWindowMs: number
+  readonly stallMaxCaptureMs: number
+  readonly maxStallProfiles: number
 }
 
 /** Addresses and browser bootstrap of one bound Worker. */
@@ -163,6 +193,16 @@ export function resolveInspectorOptions(options: InspectorOptions = {}): Inspect
       'maxDisconnectedCordisTrees',
       true,
     ),
+    profileStalls: options.profileStalls ?? true,
+    stallThresholdMs: natural(options.stallThresholdMs ?? DEFAULT_STALL_THRESHOLD_MS, 'stallThresholdMs'),
+    stallHeartbeatIntervalMs: natural(
+      options.stallHeartbeatIntervalMs ?? DEFAULT_STALL_HEARTBEAT_INTERVAL_MS,
+      'stallHeartbeatIntervalMs',
+    ),
+    stallSamplingIntervalUs: natural(options.stallSamplingIntervalUs ?? DEFAULT_STALL_SAMPLING_INTERVAL_US, 'stallSamplingIntervalUs'),
+    stallWindowMs: natural(options.stallWindowMs ?? DEFAULT_STALL_WINDOW_MS, 'stallWindowMs'),
+    stallMaxCaptureMs: natural(options.stallMaxCaptureMs ?? DEFAULT_STALL_MAX_CAPTURE_MS, 'stallMaxCaptureMs'),
+    maxStallProfiles: natural(options.maxStallProfiles ?? DEFAULT_MAX_STALL_PROFILES, 'maxStallProfiles'),
   }
   if (spec.port > 65_535) throw new Error('inspector: port must not exceed 65535')
   const largestEncodedChunk = Math.ceil(spec.maxBodyChunkBytes / 3) * 4 + 4_096
@@ -171,6 +211,13 @@ export function resolveInspectorOptions(options: InspectorOptions = {}): Inspect
   }
   if (maxStatePayloadBytes(spec.maxSourceFrameBytes) <= 0) {
     throw new Error('inspector: maxSourceFrameBytes cannot carry a Cordis tree snapshot')
+  }
+  // Twenty metadata entries fit the smallest source frame, which carries a base64 body chunk.
+  if (spec.maxStallProfiles > MAX_STALL_PROFILES) {
+    throw new InspectorError(`inspector: maxStallProfiles must not exceed ${String(MAX_STALL_PROFILES)}`, 'INSPECTOR_INVALID_CONFIG')
+  }
+  if (spec.stallHeartbeatIntervalMs >= spec.stallThresholdMs) {
+    throw new InspectorError('inspector: stallHeartbeatIntervalMs must be smaller than stallThresholdMs', 'INSPECTOR_INVALID_CONFIG')
   }
   if (spec.clientReconnectMaxMs < spec.clientReconnectBaseMs) {
     throw new Error('inspector: clientReconnectMaxMs must be at least clientReconnectBaseMs')
@@ -204,10 +251,34 @@ export async function startInspector(options: InspectorOptions = {}): Promise<In
     maxClientSourceBytes: spec.maxClientSourceBytes,
     maxCordisNodes: spec.maxCordisNodes,
     maxDisconnectedCordisTrees: spec.maxDisconnectedCordisTrees,
+    stall: spec.profileStalls
+      ? {
+        thresholdMs: spec.stallThresholdMs,
+        heartbeatIntervalMs: spec.stallHeartbeatIntervalMs,
+        samplingIntervalUs: spec.stallSamplingIntervalUs,
+        windowMs: spec.stallWindowMs,
+        maxCaptureMs: spec.stallMaxCaptureMs,
+        maxProfiles: spec.maxStallProfiles,
+      }
+      : null,
   }
-  const boot: InspectorWorkerBoot<MessagePort> = { config, hostSourcePort: channel.port2 }
-  const worker = spawnWorker(boot)
-  const lifecycle = new InspectorWorkerLifecycle(worker)
+  const heartbeat = spec.profileStalls ? startHeartbeat(spec.stallHeartbeatIntervalMs) : undefined
+  const boot: InspectorWorkerBoot<MessagePort> = {
+    config,
+    hostSourcePort: channel.port2,
+    ...(heartbeat === undefined ? {} : { stallHeartbeat: heartbeat.buffer }),
+  }
+  let worker: ReturnType<typeof spawnWorker>
+  let lifecycle: InspectorWorkerLifecycle
+  try {
+    worker = spawnWorker(boot)
+    lifecycle = new InspectorWorkerLifecycle(worker)
+  } catch (error) {
+    heartbeat?.stop()
+    channel.port1.close()
+    channel.port2.close()
+    throw error
+  }
   let source: HostInspectorSource
   try {
     source = new HostInspectorSource(channel.port1, {
@@ -220,12 +291,14 @@ export async function startInspector(options: InspectorOptions = {}): Promise<In
       queryTimeoutMs: spec.queryTimeoutMs,
     })
   } catch (error) {
+    heartbeat?.stop()
     channel.port1.close()
     await lifecycle.terminate()
     throw error
   }
 
   const ready = await lifecycle.waitForReady(spec.startupTimeoutMs).catch(async (error: unknown) => {
+    heartbeat?.stop()
     source.close()
     await lifecycle.terminate()
     throw error
@@ -261,12 +334,14 @@ export async function startInspector(options: InspectorOptions = {}): Promise<In
       })
       : undefined
   } catch (error) {
+    heartbeat?.stop()
     source.close()
     await lifecycle.terminate()
     throw error
   }
 
   lifecycle.markRunning((error) => {
+    heartbeat?.stop()
     try {
       source.close()
     } catch (closeError) {
@@ -283,7 +358,7 @@ export async function startInspector(options: InspectorOptions = {}): Promise<In
     endpoint,
     source,
     close(): Promise<void> {
-      closing ??= closeInspector(lifecycle, source, fetchObserver, spec.stopTimeoutMs)
+      closing ??= closeInspector(lifecycle, source, fetchObserver, spec.stopTimeoutMs).finally(() => { heartbeat?.stop() })
       return closing
     },
   }
@@ -351,4 +426,19 @@ function natural(value: number, name: string, zero = false): number {
     throw new Error(`inspector: ${name} must be ${zero ? 'a non-negative' : 'a positive'} safe integer`)
   }
   return value
+}
+
+interface Heartbeat {
+  readonly buffer: SharedArrayBuffer
+  stop(): void
+}
+
+// The Worker reads this slot to detect main-thread stalls; an unref'd timer never keeps the Host alive.
+function startHeartbeat(intervalMs: number): Heartbeat {
+  const slot = new BigInt64Array(new SharedArrayBuffer(8))
+  const beat = (): void => { Atomics.store(slot, 0, process.hrtime.bigint()) }
+  beat()
+  const timer = setInterval(beat, intervalMs)
+  timer.unref()
+  return { buffer: slot.buffer, stop: () => { clearInterval(timer) } }
 }

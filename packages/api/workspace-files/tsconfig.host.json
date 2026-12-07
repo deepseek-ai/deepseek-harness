@@ -43,7 +43,7 @@
       "path": "../../util/deque"
     },
     {
-      "path": "../../session/session-projection-cache"
+      "path": "../../session/session-projection"
     },
     {
       "path": "../../session/working-directory"

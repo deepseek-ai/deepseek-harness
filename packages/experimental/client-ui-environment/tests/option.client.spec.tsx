@@ -12,7 +12,7 @@ import { en as browserEn } from '@deepseek-ai/dsh-client-ui-directory-picker-bro
 import type { EnvironmentFace, EnvironmentSnapshot } from '../src/client/controller.ts'
 import { en, zh, type EnvironmentLocaleKey } from '../src/client/locales.ts'
 import { EnvironmentOption, type EnvironmentOptionProps } from '../src/client/EnvironmentOption.tsx'
-import type { EnvironmentListing, EnvironmentState } from '../src/types.ts'
+import type { EnvironmentListing, EnvironmentState, EnvironmentUnavailableReason } from '../src/types.ts'
 
 afterEach(cleanup)
 
@@ -66,8 +66,8 @@ const missing = (path: string, parent: string | null): RemoteFailure =>
   new RemoteError('environmentOption/not-a-directory', `cannot list "${path}": not found`, { path, parent })
 const unreachable = (host: string): RemoteFailure =>
   new RemoteError('environmentOption/unavailable', 'the connection closed', { host, reason: 'unreachable' })
-const refused = (host: string | null): RemoteFailure =>
-  new RemoteError('environmentOption/refused', 'This Session has used the worktree plugin', { host })
+const refused = (host: string | null, reason: 'sessionLocked' | 'invalidSelection' | 'aliasConflict'): RemoteFailure =>
+  new RemoteError('environmentOption/refused', 'the Host refused the selection', { host, reason })
 const unclassified = (): RemoteFailure =>
   new RemoteError('environmentOption/unknown-host', 'unknown host "build"', { handle: 'build' })
 
@@ -193,19 +193,24 @@ it('keeps the previous selection when the browser is cancelled', async () => {
   expect(trigger().textContent).toContain('/srv/app')
 })
 
-it('pins the reason a refused selection stays where it was', async () => {
-  const { select } = renderOption(undefined, { select: async () => ({ ok: false, error: refused('build') }) })
+it.each([
+  ['sessionLocked', en.refusedUse],
+  ['invalidSelection', en.invalidSelection],
+  ['aliasConflict', en.aliasConflict],
+] as const)('pins the reason a %s refusal stays where it was', async (reason, message) => {
+  const { select } = renderOption(undefined, { select: async () => ({ ok: false, error: refused('build', reason) }) })
   await browse('Build host')
   fireEvent.click(dialogButton(copy('browser.open')))
   expect(await screen.findByRole('status')).toBeTruthy()
-  expect(screen.getByRole('status').textContent).toBe(fill(en.refusedUse, { host: 'Build host' }))
+  expect(screen.getByRole('status').textContent).toBe(fill(message, { host: 'Build host' }))
   expect(select).toHaveBeenCalledOnce()
 })
 
 it.each([
   [unreachable('build'), en.unreachable],
   [new RemoteError('environmentOption/unavailable', 'the directory check failed', { host: 'build' }), en.switchFailed],
-  [unclassified(), en.switchFailed],
+  [unclassified(), en.invalidSelection],
+  [new RemoteError('gateway/internal', 'internal transport diagnostic', {}), en.switchFailed],
 ])('pins the localized notice for a failed remote selection (%s)', async (failure, message) => {
   renderOption(undefined, { select: async () => ({ ok: false, error: failure }) })
   await browse('Build host')
@@ -225,18 +230,27 @@ it('returns the Session\'s tool calls to the local machine', async () => {
 })
 
 it('pins each reason a return to the local machine did not happen', async () => {
-  for (const [failure, key] of [[refused(null), en.refusedLocal], [unreachable('build'), en.localUnavailable]] as const) {
+  for (const [failure, key] of [[refused(null, 'sessionLocked'), en.refusedLocal], [unreachable('build'), en.localUnavailable]] as const) {
     const { clear } = renderOption(undefined, { clear: async () => ({ ok: false, error: failure }) })
     fireEvent.click(trigger())
     fireEvent.click(item('Local machine'))
     await waitFor(() => { expect(clear).toHaveBeenCalledOnce() })
-    await waitFor(() => { expect(screen.getByRole('status').textContent).toBe(fill(key, { message: failure.message })) })
+    await waitFor(() => { expect(screen.getByRole('status').textContent).toBe(fill(key)) })
     cleanup()
   }
   renderOption(undefined, { clear: async () => ({ ok: false, error: new RemoteError('environmentOption/unknown-host', 'boom', { handle: 'build' }) }) })
   fireEvent.click(trigger())
   fireEvent.click(item('Local machine'))
-  await waitFor(() => { expect(screen.getByRole('status').textContent).toBe(fill(en.localFailed, { message: 'boom' })) })
+  await waitFor(() => { expect(screen.getByRole('status').textContent).toBe(fill(en.localFailed)) })
+})
+
+it.each([
+  'unreachable', 'nodeNotFound', 'nodeUnsupported', 'sshDependencyMissing', 'sshHostKeyUntrusted', 'daemonIncompatible', 'bootstrapFailed',
+] as const satisfies readonly EnvironmentUnavailableReason[])('shows the %s recovery notice', async (reason) => {
+  const failure = new RemoteError('environmentOption/unavailable', 'Host diagnostic', { host: 'build', reason })
+  renderOption(undefined, { listDirectories: async () => ({ ok: false, error: failure }) })
+  await browse('Build host')
+  expect((await screen.findByRole('alert')).textContent).toBe(fill(en[reason], { host: 'Build host' }))
 })
 
 it('shows a selection whose host is gone, and can still return to the local machine', () => {
@@ -269,6 +283,13 @@ it('shows a localized fallback when the directory failure has no known cause', a
   renderOption(undefined, { listDirectories: async () => ({ ok: false, error: failure }) })
   await browse('Build host')
   expect((await screen.findByRole('alert')).textContent).toBe(fill(en.directoryReadFailed, { path: '/srv/app', host: 'Build host' }))
+})
+
+it('reports a host that is no longer listed as an invalid selection', async () => {
+  const failure = new RemoteError('environmentOption/unknown-host', 'unknown host "build"', { handle: 'build' })
+  renderOption(undefined, { listDirectories: async () => ({ ok: false, error: failure }) })
+  await browse('Build host')
+  expect((await screen.findByRole('alert')).textContent).toBe(fill(en.invalidSelection, { host: 'Build host' }))
 })
 
 it('disables the rows while the Host records a selection', async () => {

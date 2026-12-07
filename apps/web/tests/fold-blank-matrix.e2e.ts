@@ -18,13 +18,13 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ReplayEntry } from '@deepseek-ai/dsh-llm-replay'
 import {
-  SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq, type SessionEvent, type SessionHeader,
+  SESSION_FORMAT_VERSION, type SessionId, SessionSeq, type SessionEvent, type SessionHeader,
 } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import { sessionFixtureName } from '@deepseek-ai/dsh-session-snapshot'
 import { snapshotSubagentDescriptor } from '@deepseek-ai/dsh-subagent'
 import { createChatScrollFixture, type ChatScrollFixture } from './chat-scroll-fixture.ts'
-import { launchWebScaffold, parseSeedFixture, seedSession, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
+import { foldStoredSession, launchWebScaffold, parseSeedFixture, seedSession, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
 import { newEnglishPage, openSettings, showSessionPanel } from './support.ts'
 
 declare global {
@@ -575,9 +575,9 @@ async function createChild(scaffold: WebScaffold, parentId: SessionId, scenario:
   const handle = await scaffold.ctx.sessionPersistence.create(header)
   await handle.append(events)
   await handle.close()
-  scaffold.ctx.sessionProjectionCache.coldSnapshot(header, SessionLogOffset(0), events)
+  await foldStoredSession(scaffold, childId)
   const deadline = Date.now() + 10_000
-  while (scaffold.ctx.sessionProjectionCache.cachedSnapshot(header) === undefined) {
+  while (scaffold.ctx.sessionProjections.getProjectionsFromCache(header) === undefined) {
     if (Date.now() >= deadline) throw new Error('child projection cache row did not land')
     await new Promise<void>(resolve => setTimeout(resolve, 10))
   }

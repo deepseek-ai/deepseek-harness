@@ -16,6 +16,7 @@ import type { SessionHandle, SessionHandleReadResult } from '@deepseek-ai/dsh-se
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { Mock } from 'vitest'
+import { z } from 'zod'
 import { PersistedSessionData, ReadonlyPersistedSessionData } from '@deepseek-ai/dsh-session-data-persisted/src/data.ts'
 import PersistedSessionDataService from '../src/index.ts'
 
@@ -284,6 +285,135 @@ describe('open for reading', () => {
     expect(handle.close).toHaveBeenCalledOnce()
   })
 
+  it('seeds the opened data from the rows the projection cache accepts for it, and only on a read open', async () => {
+    const header = buildSessionHeader(id('cold-seeded'))
+    const events = [...turn(0), ...turn(2)]
+    const handle = stubHandle(header, () => Promise.resolve({ eventState: 'detached', events }))
+    const { ctx, data } = await service({ open: () => Promise.resolve(handle) })
+    const apply = vi.fn((state: number, _event: SessionEvent) => state + 1)
+    await data.register({ key: 'eventCount', init: () => 0, apply, stateVersion: 1, stateSchema: z.number() })
+    const checkpointRowsFor = vi.fn(() => ({ eventCount: { ver: 1, seq: SessionSeq(1), val: 50 } }))
+    ctx.provide('sessionProjectionCache', { checkpointRowsFor } as never)
+    const opened = await data.open(id('cold-seeded'), { mode: 'read' })
+    expect(checkpointRowsFor).toHaveBeenCalledExactlyOnceWith(opened)
+    // Seeded at seq 1 and folded to the log end during the open: only the two later events fold on top of the row.
+    expect(apply.mock.calls.map(([, event]) => event.seq)).toEqual([2, 3])
+    expect(opened.getState('eventCount')).toEqual({ value: 52, meta: { seq: 3, stateVersion: 1, registered: true, error: false } })
+    expect(apply).toHaveBeenCalledTimes(2)
+    // A write open never seeds: it folds from init, on the first read.
+    const writable = await data.open(id('cold-seeded'), { mode: 'write' })
+    expect(checkpointRowsFor).toHaveBeenCalledOnce()
+    expect(apply).toHaveBeenCalledTimes(2)
+    expect(writable.getState('eventCount')?.value).toBe(4)
+    await writable.close()
+  })
+
+  it('leaves keys without a row to fold on their first read, also without a cache record', async () => {
+    const header = buildSessionHeader(id('cold-settled'))
+    const handle = stubHandle(header, () => Promise.resolve({ eventState: 'detached', events: [...turn(0), ...turn(2)] }))
+    const { ctx, data } = await service({ open: () => Promise.resolve(handle) })
+    const countApply = vi.fn((state: number, _event: SessionEvent) => state + 1)
+    await data.register({ key: 'eventCount', init: () => 0, apply: countApply })
+    await data.register({ key: 'turnCount', init: () => 0, apply: (state: number, event) => event.type === 'turn/start' ? state + 1 : state })
+    ctx.provide('sessionProjectionCache', { checkpointRowsFor: () => undefined } as never)
+    const opened = await data.open(id('cold-settled'), { mode: 'read' })
+    expect(countApply).not.toHaveBeenCalled()
+    const snapshot = opened.getStates(['eventCount', 'turnCount'])
+    expect(snapshot).toEqual({
+      asOfSeq: 3,
+      states: { eventCount: 4, turnCount: 2 },
+      meta: {
+        eventCount: { seq: 3, stateVersion: undefined, registered: true, error: false },
+        turnCount: { seq: 3, stateVersion: undefined, registered: true, error: false },
+      },
+    })
+    expect(countApply).toHaveBeenCalledTimes(4)
+  })
+
+  it('drops a cache row its key cannot fold through the log and refolds that key from init', async () => {
+    const header = buildSessionHeader(id('cold-bad-row'))
+    const events = [...turn(0), ...turn(2)]
+    const handle = stubHandle(header, () => Promise.resolve({ eventState: 'detached', events }))
+    const { ctx, data } = await service({ open: () => Promise.resolve(handle) })
+    // A claim-style state: the row claims turn 7, which the log's next turn/start (turn 1) contradicts.
+    const claimApply = vi.fn((state: { turn: number | null }, event: SessionEvent) => {
+      if (event.type !== 'turn/start') return state
+      if (state.turn !== null && event.data.turn < state.turn) throw new Error(`turn ${String(event.data.turn)} precedes claimed turn ${String(state.turn)}`)
+      return { turn: event.data.turn }
+    })
+    const claimSchema = z.object({ turn: z.number().nullable() })
+    await data.register({ key: 'claim', init: () => ({ turn: null }), apply: claimApply, stateVersion: 1, stateSchema: claimSchema })
+    const countApply = vi.fn((state: number, _event: SessionEvent) => state + 1)
+    await data.register({ key: 'eventCount', init: () => 0, apply: countApply, stateVersion: 1, stateSchema: z.number() })
+    ctx.provide('sessionProjectionCache', { checkpointRowsFor: () => ({
+      claim: { ver: 1, seq: SessionSeq(1), val: { turn: 7 } },
+      eventCount: { ver: 1, seq: SessionSeq(1), val: 50 },
+    }) } as never)
+    const opened = await data.open(id('cold-bad-row'), { mode: 'read' })
+    // The open validated both rows: the claim row failed at seq 2 and was dropped; the count row folded to the end.
+    expect(claimApply.mock.calls.map(([, event]) => event.seq)).toEqual([2])
+    expect(countApply.mock.calls.map(([, event]) => event.seq)).toEqual([2, 3])
+    // The claim key folds from init on its first read; the count key serves its validated cell.
+    expect(opened.getState('claim')).toEqual({ value: { turn: 1 }, meta: { seq: 3, stateVersion: 1, registered: true, error: false } })
+    expect(opened.getState('eventCount')).toEqual({ value: 52, meta: { seq: 3, stateVersion: 1, registered: true, error: false } })
+    expect(claimApply.mock.calls.map(([, event]) => event.seq)).toEqual([2, 0, 1, 2, 3])
+  })
+
+  it('opens a log a registered key cannot fold even from init, and reports the failure on that key\'s read', async () => {
+    const header = buildSessionHeader(id('cold-bad-log'))
+    const handle = stubHandle(header, () => Promise.resolve({ eventState: 'detached', events: turn(0) }))
+    const { ctx, data } = await service({ open: () => Promise.resolve(handle) })
+    const failure = new Error('cannot fold')
+    await data.register({ key: 'broken', init: () => 0, apply: () => { throw failure }, stateVersion: 1, stateSchema: z.number() })
+    await data.register({ key: 'eventCount', init: () => 0, apply: state => state + 1 })
+    const checkpointRowsFor = vi.fn(() => ({ broken: { ver: 1, seq: SessionSeq(0), val: 9 } }))
+    ctx.provide('sessionProjectionCache', { checkpointRowsFor } as never)
+    // The row does not fold through the log, so it is dropped; the key folds from init on its read,
+    // fails at the first event, and serves its init state beside the failure. Other keys read normally.
+    const opened = await data.open(id('cold-bad-log'), { mode: 'read' })
+    expect(opened.getState('broken')).toEqual({
+      value: 0, meta: { seq: -1, stateVersion: 1, registered: true, error: true }, error: failure,
+    })
+    const snapshot = opened.getStates(['broken', 'eventCount'])
+    expect(snapshot.states).toEqual({ broken: 0, eventCount: 2 })
+    expect(snapshot.error).toBe(failure)
+    // Without a row the open is the same: nothing folds until a read.
+    checkpointRowsFor.mockReturnValue(undefined as never)
+    const again = await data.open(id('cold-bad-log'), { mode: 'read' })
+    expect(again.getState('broken')?.meta).toEqual({ seq: -1, stateVersion: 1, registered: true, error: true })
+  })
+
+  it('decodes a header\'s stored rows without opening the log, forwarding the key selection and format option', async () => {
+    const { ctx, data } = await service()
+    await data.register({ key: 'eventCount', init: () => 0, apply: state => state + 1, stateVersion: 1, stateSchema: z.number() })
+    await data.register({ key: 'title', init: () => null, apply: state => state, stateVersion: 1, stateSchema: z.string().nullable() })
+    const header = buildSessionHeader(id('cached-rows'))
+    // Without a cache the provider serves nothing.
+    expect(data.getStatesFromCache(header)).toBeUndefined()
+    const rows = {
+      eventCount: { ver: 1, seq: SessionSeq(4), val: 5 },
+      title: { ver: 1, seq: SessionSeq(2), val: 'stored' },
+      stale: { ver: 1, seq: SessionSeq(4), val: 'unregistered' },
+    }
+    const checkpointRowsForHeader = vi.fn((meta: SessionHeader, options?: { acceptLowerFormatVersion?: boolean }) =>
+      meta.id === header.id && options?.acceptLowerFormatVersion !== true ? rows : undefined)
+    ctx.provide('sessionProjectionCache', { checkpointRowsForHeader } as never)
+    expect(data.getStatesFromCache(header)).toEqual({
+      asOfSeq: 2,
+      states: { eventCount: 5, title: 'stored' },
+      meta: {
+        eventCount: { seq: 4, stateVersion: 1, registered: true, error: false },
+        title: { seq: 2, stateVersion: 1, registered: true, error: false },
+      },
+    })
+    expect(data.getStatesFromCache(header, ['eventCount'])).toEqual({
+      asOfSeq: 4, states: { eventCount: 5 }, meta: { eventCount: { seq: 4, stateVersion: 1, registered: true, error: false } },
+    })
+    expect(data.getStatesFromCache(header, ['title'], { acceptLowerFormatVersion: true })).toBeUndefined()
+    expect(checkpointRowsForHeader).toHaveBeenLastCalledWith(header, { acceptLowerFormatVersion: true })
+    expect(data.getStatesFromCache(buildSessionHeader(id('other')))).toBeUndefined()
+  })
+
   it('reports the read failure when reading and releasing both fail', async () => {
     const header = buildSessionHeader(id('cold-unreadable'))
     const failure = new Error('read failed')
@@ -514,9 +644,14 @@ describe('with the JSONL backend', () => {
     const reloaded = await ctx.plugin(PersistedSessionDataService)
     expect(reloaded.state).toBe(FiberState.ACTIVE)
     expect(ctx.sessionData).not.toBe(first)
-    // State evaluation belongs to the data: it folds the definition over its own log in memory.
+    // The data keeps the State Map of the service that created it: a key registered on the
+    // replacement never reaches it, while data the replacement creates serves that key.
     const countEvents: SessionStateDefinition<'eventCount', number> = { key: 'eventCount', init: () => 0, apply: state => state + 1 }
-    expect(created.evaluateState(countEvents)).toBe(2)
+    await ctx.sessionData.register(countEvents)
+    expect(created.getState('eventCount')).toBeUndefined()
+    const fresh = await ctx.sessionData.create(buildSessionHeader(id('service-reload-fresh')), { seed: turn(0) })
+    expect(fresh.getState('eventCount')).toEqual({ value: 2, meta: { seq: 1, stateVersion: undefined, registered: true, error: false } })
+    await fresh.close()
     // The fork enters through the bound service's `create`, which has expired with its plugin; the replacement is never asked.
     const firstCreate = vi.spyOn(first, 'create')
     const reloadedCreate = vi.spyOn(ctx.sessionData, 'create')

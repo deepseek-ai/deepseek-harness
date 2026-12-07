@@ -17,8 +17,9 @@ import { join, sep } from 'node:path'
 import type { Browser, Locator, Page } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed, onTestFinished } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
-import type { SessionId } from '@deepseek-ai/dsh-session'
+import { checkSessionLog, type SessionId } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import { logPath } from '../../../packages/session/session-persistence-jsonl/src/format.ts'
 import {
   acknowledgeReloadConnectionLoss, assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
@@ -26,7 +27,6 @@ import {
 } from './scaffold.ts'
 import { newEnglishPage, saveFailureShot } from './support.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/workspace-management', import.meta.url))
 // The seed is another scenario's committed fixture, reused read-only: this
@@ -1054,12 +1054,13 @@ describe('web e2e: New Session after an outdated blank cache', () => {
       const stored = await scaffold.ctx.sessionPersistence.stat(id)
       if (stored === undefined) throw new Error('seeded Session is missing')
       // A durable log may advance after its last blank projection checkpoint,
-      // which then records the cut before the first turn. An unregistered
-      // Session writes only the checkpoint, leaving the persisted log intact.
-      const fixtureCtx = new Context()
-      onTestFinished(() => fixtureCtx.fiber.dispose())
-      await fixtureCtx.plugin(MemorySessionDataService)
-      const blank = await createUnpublishedSession(fixtureCtx, { id, header: stored.header })
+      // which then records the cut before the first turn. An unpublished
+      // Session over empty in-memory data bound to the scaffold's `sessionData`
+      // service writes only the checkpoint, leaving the persisted log intact.
+      const blank = Session.fromData(
+        new ArraySessionData(checkSessionLog(id, stored.header, undefined, undefined, 'snapshot'), scaffold.ctx.sessionData),
+        { mode: 'create' },
+      )
       await scaffold.ctx.sessionProjectionCache.write(blank)
       const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd, 'New session regression')
       await workspace.attachSession(id)

@@ -55,6 +55,8 @@ describe('experimental Inspector through a real Loader composition', () => {
       new URL('../../inspector-profile/cordis.patch.yml', import.meta.url),
     ))])
     const inspector = entries.find(entry => entry.id === 'experimental-inspector')!
+    // Stall profiling stays off: a running V8 CPU profiler discards the coverage counts of code compiled before it
+    // started, including the plugin entry's module statements.
     await writeFile(configPath, JSON.stringify([
       { name: '@deepseek-ai/dsh-host-webserver', config: { host: '127.0.0.1', port: 0 } },
       { name: 'fixture:connection' },
@@ -89,7 +91,7 @@ describe('experimental Inspector through a real Loader composition', () => {
       name: 'cordis:include',
       config: {
         path: pathToFileURL(configPath).href,
-        patches: [{ insert: [inspector] }, { id: 'experimental-inspector', config: { port: 0, captureFetch: false } }],
+        patches: [{ insert: [inspector] }, { id: 'experimental-inspector', config: { port: 0, captureFetch: false, profileStalls: false } }],
       },
     })
     await context.loader.await()

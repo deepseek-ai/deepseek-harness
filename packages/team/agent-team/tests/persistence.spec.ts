@@ -130,7 +130,7 @@ for (const backend of backends) {
       const second = await stack(backend, storageRoot, [])
       const resumed = await second.ctx.agents.resume({ resumeSessionId: id, agentOptions: { provider: 'mock', model: 'mock' } })
       expect(second.ctx.agentTeams.isEnabled(resumed.agent)).toBe(false)
-      expect(second.ctx.sessionProjections.snapshot(resumed.agent.session).values.agentTeam)
+      expect(second.ctx.sessionProjections.getProjections(resumed.agent.session).values.agentTeam)
         .toMatchObject({ enabled: false, tasks: [claimed] })
       await second.ctx.agentTeams.setEnabled(resumed.agent, true)
       expect(second.ctx.agentTeams.listTasks(resumed.agent)).toEqual([claimed])
@@ -163,7 +163,7 @@ for (const backend of backends) {
         resumeSessionId: rootId,
         agentOptions: { provider: 'mock', model: 'mock' },
       })
-      const projections = second.ctx.sessionProjections.snapshot(rootHandle.agent.session).values
+      const projections = second.ctx.sessionProjections.getProjections(rootHandle.agent.session).values
       expect(projections.agentTeam).toMatchObject({
         tasks: [{ id: created.id, subject: 'carry over' }],
       })
@@ -223,7 +223,7 @@ for (const backend of backends) {
       await expect(second.ctx.agentTeams.updateTask(rootHandle.agent, {
         taskId: task.id, expectedRevision: 1, action: 'claim',
       })).resolves.toMatchObject({ revision: 2, status: 'in_progress' })
-      const projections = second.ctx.sessionProjections.snapshot(rootHandle.agent.session).values
+      const projections = second.ctx.sessionProjections.getProjections(rootHandle.agent.session).values
       expect(projections.agentTeam).toMatchObject({ enabled: true, tasks: [{ id: task.id, revision: 2 }] })
       expect(second.ctx.agents.get(childId)).toBeUndefined()
       expect(second.adapter.requests).toEqual([])

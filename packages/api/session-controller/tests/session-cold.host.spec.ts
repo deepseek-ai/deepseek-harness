@@ -160,17 +160,15 @@ describe('sessions.list cold merge', () => {
       stat,
       inspect,
     })
-    ctx.provide('sessionProjectionCache', {
-      // The current-format read misses; only the predecessor read (`checkSchemaVersion: false`, title only) serves.
-      cachedSnapshot: (meta: SessionHeader, keys: readonly string[] | undefined, options?: { checkSchemaVersion?: boolean }) =>
-        options?.checkSchemaVersion === false && meta.id === sid('legacy-title') && keys?.length === 1 && keys[0] === 'title'
-          ? { asOfSeq: 2, values: { title: 'Cached predecessor title' } }
-          : undefined,
-    } as never)
     const remote = await createSessionTestRemote(ctx, {
       defaultModelSelection: () => ({ provider: 'p', model: 'm' }),
       cwd: '/tmp',
     })
+    // The current-format read misses; only the lower-format read (`acceptLowerFormatVersion: true`, title only) serves.
+    vi.spyOn(ctx.sessionProjections, 'getProjectionsFromCache').mockImplementation((meta, keys, options) =>
+      options?.acceptLowerFormatVersion === true && meta.id === sid('legacy-title') && Array.isArray(keys) && keys.length === 1 && keys[0] === 'title'
+        ? { asOfSeq: SessionSeq(2), values: { title: 'Cached predecessor title' }, meta: {} }
+        : undefined)
     const observe = vi.spyOn(ctx.sessionQuery, 'observeSession')
 
     const response = await remote.list(request({}))
@@ -209,26 +207,27 @@ describe('sessions.list cold merge', () => {
       list: () => Promise.resolve(metas),
       inspect,
     })
-    const cacheCalls: string[] = []
-    ctx.provide('sessionProjectionCache', {
-      cachedSnapshot: (meta: SessionHeader) => {
-        cacheCalls.push(String(meta.id))
-        if (meta.id === sid('cached-blank')) {
-          return { asOfSeq: 0, values: { sessionListMetadata: { blank: true, lastPromptAt: null } } }
-        }
-        if (meta.id === sid('cached-conversation')) {
-          return { asOfSeq: 1, values: { sessionListMetadata: { blank: false, lastPromptAt: 1000 } } }
-        }
-        if (meta.id === sid('seeded-cold')) {
-          return {
-            asOfSeq: 5,
-            values: { title: 'Forked title', sessionListMetadata: { blank: false, lastPromptAt: 1200 } },
-          }
-        }
-        return undefined
-      },
-    } as never)
     const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
+    const cacheCalls: string[] = []
+    vi.spyOn(ctx.sessionProjections, 'getProjectionsFromCache').mockImplementation((meta, _keys, options) => {
+      // The predecessor read serves nothing here; only the current-format read is counted.
+      if (options?.acceptLowerFormatVersion === true) return undefined
+      cacheCalls.push(String(meta.id))
+      if (meta.id === sid('cached-blank')) {
+        return { asOfSeq: SessionSeq(0), values: { sessionListMetadata: { blank: true, lastPromptAt: null } }, meta: {} }
+      }
+      if (meta.id === sid('cached-conversation')) {
+        return { asOfSeq: SessionSeq(1), values: { sessionListMetadata: { blank: false, lastPromptAt: 1000 } }, meta: {} }
+      }
+      if (meta.id === sid('seeded-cold')) {
+        return {
+          asOfSeq: SessionSeq(5),
+          values: { title: 'Forked title', sessionListMetadata: { blank: false, lastPromptAt: 1200 } },
+          meta: {},
+        }
+      }
+      return undefined
+    })
 
     const response = await remote.list(request({}))
     expect(response.ok).toBe(true)

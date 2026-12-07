@@ -1,6 +1,7 @@
 /** Cordis service API shared by the Host and Client plugin faces. */
 
 import type { CordisRuntimeTreeReader } from './cordis/reader.ts'
+import type { StallProfileReader } from './stalls.ts'
 import { createQueryCordisRuntimeTreeReader } from './bridge/query-reader.ts'
 import type { InspectorJsonValue } from './json.ts'
 import type { InspectorConnection } from './bridge/publisher.ts'
@@ -17,6 +18,9 @@ export interface InspectorService {
 
   /** Read-only Cordis topology queries independent of CDP sessions. */
   readonly cordis: CordisRuntimeTreeReader
+
+  /** Read and observe retained Host stall metadata through the authenticated source transport. */
+  readonly stalls: StallProfileReader
 }
 
 /**
@@ -28,5 +32,11 @@ export function createInspectorService(connection: InspectorConnection): Inspect
   return {
     publish: (topic, payload, monotonicMs) => { connection.publish(topic, payload, monotonicMs) },
     cordis: createQueryCordisRuntimeTreeReader(connection),
+    stalls: {
+      subscribe: listener => connection.subscribeStalls(listener),
+      async list() {
+        return (await connection.request({ op: 'stall-profiles/list' })).profiles
+      },
+    },
   }
 }

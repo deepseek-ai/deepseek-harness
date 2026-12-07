@@ -1,9 +1,9 @@
 /**
  * Capability-independent tool history for request projection: the tool
  * declarations in force for a Session and the developer-message updates that
- * record historical additions. `Session.toolHistory()` evaluates
- * {@link toolHistoryStateDefinition} over the Session's data and asks
- * {@link snapshotToolHistory} for the snapshot.
+ * record historical additions. `Session.toolHistory()` reads the `toolHistory`
+ * state the Store registers on `sessionData` ({@link toolHistoryStateDefinition})
+ * and asks {@link snapshotToolHistory} for the snapshot.
  *
  * States are plain data that survives `JSON.stringify` and `JSON.parse`
  * unchanged. Each distinct tool definition is kept once in `pool`; every other

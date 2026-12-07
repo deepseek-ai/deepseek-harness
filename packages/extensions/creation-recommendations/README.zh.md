@@ -63,7 +63,7 @@ Web 和桌面端组合（[`dsh-web-app`](../../bundle/web-app/README.zh.md)）�
 
 Host 入口是注入 `actionCards` 的普通函数插件；它不提供自己的 service 或 Remote，也不向 `dsh-base` 增加任何内容。关闭功能插件时移除它的 Skill 和卡片种类，并清理其负责的 Creator 任务。
 
-插件向共享的[操作卡片服务](../../interaction/action-cards/README.zh.md)注册 `create_personalized_page` 种类：含 `slot` 和可选 `initialContent` 的 `details`，以及创建、撤销、取消和恢复四个操作；它的 `personalized-pages` Skill 让模型以 `action-card` 代码块提供卡片。该服务负责卡片投影、“暂不需要”、Remote 操作和状态通知。本插件处理其余操作，记录的决定数据包含位置、手写位置、预留包名和最近一次安装结果；状态通知报告其中除包名以外的字段。每次操作之前，插件的 `reconcile` 会对照已安装的配置档案检查中断或结果不明的创建；之后，尚未开始的卡片，以及已取消、失败、中断或结果不明的创建，都可以记录“暂不需要”。
+插件向共享的[操作卡片服务](../../interaction/action-cards/README.zh.md)注册 `create_personalized_page` 种类：含 `slot` 和可选 `initialContent` 的 `details`，以及创建、撤销、取消和恢复四个操作；它的 `personalized-pages` Skill 让模型以 `action-card` 代码块提供卡片。该服务负责卡片投影、“暂不需要”、Remote 操作和状态通知。本插件处理其余操作，记录的决定数据包含位置、手写位置、预留包名和最近一次安装结果；状态通知报告其中除包名以外的字段。每次操作之前，插件的 `reconcile` 会对照已安装的配置档案检查中断或结果不明的创建；之后，尚未开始的卡片，以及已取消、失败、中断或结果不明的创建，都可以记录“暂不需要”。核对中断或结果不明的创建任务时，以及执行创建、撤销或恢复操作时，本插件只按包名向插件管理器查询相关的 bundle 记录。
 
 卡片代码块承载提案，卡片定义点击后执行的语义；各种类提供自己的字段和 Skill 入口。`personalized-pages` 负责适用条件、查重、最小范围、选位和内容准备。它允许补齐实现已确认行为所需的细节，例如输入校验和空状态；新增独立操作、数据源、自动任务或访问范围，需要用户请求或已确认上下文的依据。
 

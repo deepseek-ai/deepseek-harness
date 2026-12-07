@@ -28,6 +28,7 @@ const root = await mkdtemp(join(tmpdir(), 'present-built-'))
 const ctx = new Context()
 ctx.provide('workingDirectory', { ensure: () => Promise.resolve(root) })
 try {
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -35,7 +36,6 @@ try {
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(LocalFileSystem, { cwd: root })
   await ctx.plugin(Present, { maxFiles: 2 })
-  await ctx.plugin(MemorySessionDataService)
   const scope = ctx.plugin(() => {})
   const session = await createUnpublishedSession(ctx, {
     id: 'built-present', seed: [], header: { version: SESSION_FORMAT_VERSION, id: 'built-present', createdAt: 0, cwd: root, isSeeded: false },

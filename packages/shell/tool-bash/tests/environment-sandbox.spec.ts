@@ -28,6 +28,7 @@ import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellProcess } fr
 import { escalationHintMarker, type SandboxExecutionPolicy, type SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as BashEnvPlugin from '@deepseek-ai/dsh-shell-env'
@@ -244,6 +245,7 @@ async function setup(options: {
 } = {}): Promise<void> {
   const context = new Context()
   provideWorkingDirectoryFixture(context)
+  await context.plugin(PersistedSessionDataService)
   await context.plugin(SessionProjectionRegistry)
   await context.plugin(SystemPrompt)
   await context.plugin(ToolRuntime)

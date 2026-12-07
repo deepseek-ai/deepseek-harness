@@ -35,6 +35,7 @@ import { executeDefinitionFixture, executeToolFixture } from '@deepseek-ai/dsh-t
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as ToolJobs from '@deepseek-ai/dsh-tool-jobs'
 import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import * as ToolBash from '@deepseek-ai/dsh-tool-bash'
 
 /** The facts a daemon gives a run's code when no runner confines it. */
@@ -157,6 +158,7 @@ type Registry = 'in process' | 'through a daemon' | 'none'
 async function setup(registry: Registry, options: { maxOutputBytes?: number; sandbox?: boolean; jobs?: boolean } = {}): Promise<Context> {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

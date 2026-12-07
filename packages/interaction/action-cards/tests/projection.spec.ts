@@ -94,7 +94,6 @@ it('admits only the first valid block across the answers of a turn, named by its
 it('replays v3 replacements from the log and restores a current checkpoint with its suffix', async () => {
   const f = await fixture()
   const { session } = f.agent
-  const registry = f.ctx.sessionProjections
   const open = f.offer()
   const started = f.offer(proposal, f.agent, 2)
   const creating = { cardId: started, action: ACTION, phase: 'creating' }
@@ -117,7 +116,6 @@ it('replays v3 replacements from the log and restores a current checkpoint with 
     header: session.header, events, inheritedEventCount: session.inheritedEventCount, eventState: 'shared-frozen',
   })
   const full = restore({})
-  expect(registry.restoreFloor(stale)).toBe(0)
   // The v3 row is discarded, so the key refolds from init; the current row folds only its suffix.
   expect(restore(stale)).toEqual(full)
   expect(restore(prefix)).toEqual(full)

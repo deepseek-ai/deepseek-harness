@@ -101,7 +101,7 @@ describe('session.list summary payload', () => {
     const { id } = await seedSession(ctx)
     const session = ctx.sessions.get(id)
     if (session === undefined) throw new Error('session was not created')
-    const everyWireKey = Object.keys(ctx.sessionProjections.snapshot(session).values)
+    const everyWireKey = Object.keys(ctx.sessionProjections.getProjections(session).values)
     // The fixture must actually exercise the excluded units.
     for (const key of SUMMARY_EXCLUDED_KEYS) expect(everyWireKey).toContain(key)
 
@@ -124,7 +124,7 @@ describe('session.list summary payload', () => {
     const { id } = await seedSession(ctx)
     const session = ctx.sessions.get(id)
     if (session === undefined) throw new Error('session was not created')
-    const everyValue = ctx.sessionProjections.snapshot(session).values
+    const everyValue = ctx.sessionProjections.getProjections(session).values
 
     const snapshot = await opening(ctx, id)
     for (const key of SUMMARY_EXCLUDED_KEYS) {

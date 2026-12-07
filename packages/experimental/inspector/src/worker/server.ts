@@ -14,6 +14,7 @@ import { InspectorEndpoint, type InspectorEndpointInfo } from './bridge/endpoint
 import { InspectorQueryRouter } from './inspection/query-router.ts'
 import { InspectorRealmRegistry } from './inspection/realm-store.ts'
 import { HostInspectorRealm } from './realms/host/index.ts'
+import { StallProfiler } from './inspection/stall-profiler.ts'
 import { InspectorSourceRegistry, type SourceConnection } from './bridge/hub.ts'
 
 /** Live Worker runtime. */
@@ -49,10 +50,13 @@ export async function startInspectorWorker(boot: InspectorWorkerBoot<MessagePort
     boot.config.maxClientSourceBytes,
     boot.config.maxSourceFrameBytes,
   )
-  const realms = new InspectorRealmRegistry(new HostInspectorRealm('Host'), clientRuntime, clientSources)
+  const hostRealm = new HostInspectorRealm('Host')
+  const realms = new InspectorRealmRegistry(hostRealm, clientRuntime, clientSources)
   const cordisDom = new CordisDomBackend(cordisTrees)
   const cordisReader = createCordisRuntimeTreeReader(() => cordisTrees.readTree())
-  const queries = new InspectorQueryRouter(cordisReader, boot.config.maxSourceFrameBytes)
+  // The query router answers with the retained captures of the profiler that is started below it.
+  const stallFeed: { profiler: StallProfiler | undefined } = { profiler: undefined }
+  const queries = new InspectorQueryRouter(cordisReader, boot.config.maxSourceFrameBytes, () => stallFeed.profiler?.retained() ?? [])
   const unsubscribeQueries = sources.subscribeEvents((event) => {
     if (event.type === 'closed') queries.disconnect(event.source)
   })
@@ -77,6 +81,15 @@ export async function startInspectorWorker(boot: InspectorWorkerBoot<MessagePort
   })
   boot.hostSourcePort.start()
 
+  if (boot.config.stall !== null && boot.stallHeartbeat !== undefined) {
+    // Stall capture is ancillary to inspection: a profiler that cannot start leaves the rest of the Inspector running.
+    stallFeed.profiler = await StallProfiler.start(
+      boot.config.stall, boot.stallHeartbeat, () => hostRealm.paused(), () => { queries.publishStalls() },
+    ).catch((error: unknown) => {
+      console.error('dsh inspector: stall profiling could not start', error)
+      return undefined
+    })
+  }
   const endpointOwner = new InspectorEndpoint(
     boot.config,
     sources,
@@ -85,14 +98,19 @@ export async function startInspectorWorker(boot: InspectorWorkerBoot<MessagePort
     cordisDom,
     cordisReader,
     queries,
+    stallFeed.profiler,
   )
-  const endpoint = await endpointOwner.start()
+  const endpoint = await endpointOwner.start().catch((error: unknown) => {
+    stallFeed.profiler?.close()
+    throw error
+  })
   let closed: Promise<void> | undefined
   return {
     endpoint,
     close(): Promise<void> {
       closed ??= (async () => {
         await endpointOwner.close()
+        stallFeed.profiler?.close()
         network.close()
         networkStore.dispose()
         cordisDom.close()

@@ -269,12 +269,22 @@ describe('per-record layout', () => {
     await unit.putRecord('t', 'k2', { v: 2 })
     await unit.setGlobal('G')
     expect(await readFile(recordPath(root, 'k1'), 'utf8'))
-      .toBe(`${JSON.stringify({ version: 2, record: { v: 1 } }, null, 2)}\n`)
+      .toBe(`${JSON.stringify({ version: 2, record: { v: 1 } })}\n`)
     expect((await readdir(join(root, 'recs', 't'))).sort()).toEqual(['k1.json', 'k2.json'])
     expect(JSON.parse(await readFile(join(root, 'recs', 'global.json'), 'utf8')))
       .toEqual({ version: 2, record: 'G' })
     expect(await unit.loadAll()).toEqual({ tables: { t: { k1: { v: 1 }, k2: { v: 2 } } }, global: 'G' })
     await backend.close()
+  })
+
+  it('reads indented documents written by earlier releases', async () => {
+    const root = await freshRoot()
+    const backend = new JsonStorageBackend(root)
+    onTestFinished(() => backend.close())
+    await mkdir(join(root, 'recs', 't'), { recursive: true })
+    await writeFile(recordPath(root, 'indented'), `${JSON.stringify({ version: 2, record: { nested: { v: [1, 2] } } }, null, 2)}\n`, 'utf8')
+    const unit = await backend.kv.open(descriptor)
+    expect(await unit.loadAll()).toEqual({ tables: { t: { indented: { nested: { v: [1, 2] } } } }, global: null })
   })
 
   it('overwrites and deletes one document at a time and persists across reopen', async () => {

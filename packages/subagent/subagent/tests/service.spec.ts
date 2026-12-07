@@ -197,11 +197,11 @@ describe('SubagentRuntime', () => {
       childCreatedAt: 1,
       mode: 'one-shot',
     })
-    expect(ctx.sessionProjections.snapshot(parent).values.subagentCatalog).toHaveLength(1)
+    expect(ctx.sessionProjections.getProjections(parent).values.subagentCatalog).toHaveLength(1)
 
     await fiber.dispose()
 
-    expect(ctx.sessionProjections.snapshot(parent).values.subagentCatalog).toBeUndefined()
+    expect(ctx.sessionProjections.getProjections(parent).values.subagentCatalog).toBeUndefined()
   })
 
   it('registers, looks up, starts, and removes providers', async () => {

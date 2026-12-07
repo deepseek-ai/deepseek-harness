@@ -67,7 +67,7 @@ function logOf(session: Session): DecodedSessionLog {
 }
 
 const projected = (ctx: Context, session: Session): ContextBreakdownProjection => {
-  const value = ctx.sessionProjections.snapshot(session).values.contextBreakdown
+  const value = ctx.sessionProjections.getProjections(session).values.contextBreakdown
   if (value === undefined) throw new Error('contextBreakdown projection is not registered')
   return value
 }
@@ -451,7 +451,8 @@ describe('contextBreakdown session projection', () => {
     const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, session))) as CheckpointRows
     const row = checkpoint['contextBreakdown']!
     expect(row.ver).toBe(7)
-    expect(ctx.sessionProjections.viewCheckpoint(checkpoint).contextBreakdown).toEqual(projected(ctx, session))
+    // Rows at the log end are viewed as they are: nothing folds past them.
+    expect(restoreCheckpoint(ctx, checkpoint, logOf(session)).snapshot.values.contextBreakdown).toEqual(projected(ctx, session))
     appendSummaryMeter(ctx, session, first, last)
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'summary' }], source: { kind: 'user' },
@@ -461,8 +462,6 @@ describe('contextBreakdown session projection', () => {
     expect(restored.snapshot.values.contextBreakdown).toEqual({ systemTokens: 5, toolsTokens: 0, messageTokens: 10 })
     // A scalar version-2 row is unusable: the key refolds from init over the whole log.
     const stale = { ...checkpoint, contextBreakdown: { ...row, ver: 2, val: { systemTokens: 1004, toolsTokens: 0, messageTokens: -989 } } }
-    expect(ctx.sessionProjections.viewCheckpoint(stale).contextBreakdown).toBeUndefined()
-    expect(ctx.sessionProjections.restoreFloor(stale)).toBe(0)
     const replayed = restoreCheckpoint(ctx, stale, logOf(session))
     expect(replayed.snapshot.values.contextBreakdown).toEqual(projected(ctx, session))
     expect(replayed.checkpoint['contextBreakdown']?.ver).toBe(7)
@@ -491,8 +490,6 @@ describe('contextBreakdown session projection', () => {
         ...current,
         contextBreakdown: { ver: 3, seq: SessionSeq(session.seq - 1), val: staleValue },
       }
-      expect.soft(ctx.sessionProjections.viewCheckpoint(checkpoint)).not.toHaveProperty('contextBreakdown')
-      expect.soft(ctx.sessionProjections.restoreFloor(checkpoint)).toBe(0)
       // The version-3 row is discarded: the key refolds from init over the whole log.
       const restored = restoreCheckpoint(ctx, checkpoint, logOf(session))
       expect(restored.snapshot.values.contextBreakdown).toEqual({
@@ -518,10 +515,18 @@ describe('contextBreakdown session projection', () => {
     const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, session))) as CheckpointRows
 
     await meterFiber.dispose()
-    expect(ctx.sessionProjections.snapshot(session).values).not.toHaveProperty('contextBreakdown')
+    expect(ctx.sessionProjections.getProjections(session).values).not.toHaveProperty('contextBreakdown')
 
     await ctx.plugin(TokenMeter)
-    expect(ctx.sessionProjections.viewCheckpoint(checkpoint).contextBreakdown).toEqual({
+    expect(ctx.sessionProjections.getProjections(session).values).toHaveProperty('contextBreakdown')
+    // A checkpoint replay runs through a Memory provider owned by this test, with the token meter registered alone.
+    const replayCtx = new Context()
+    contexts.push(replayCtx)
+    await replayCtx.plugin(MemorySessionDataService)
+    await replayCtx.plugin(SessionProjectionRegistry)
+    await replayCtx.plugin(TokenMeter)
+    // The rows sit at the log end, so the replay views them without folding.
+    expect(restoreCheckpoint(replayCtx, checkpoint, logOf(session)).snapshot.values.contextBreakdown).toEqual({
       systemTokens: 8,
       toolsTokens: 0,
       messageTokens: 9,

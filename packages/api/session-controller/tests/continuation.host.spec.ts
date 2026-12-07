@@ -92,7 +92,7 @@ it('publishes a complete-log result independently of the visible page and releas
   await ctx.plugin(SessionProjectionRegistry)
   const fiber = await ctx.sessionProjections.register(definition)
   const session = await createLiveSession(ctx, { id: brandString<SessionId>('continued') })
-  expect(ctx.sessionProjections.snapshot(session).values.conversationContinuation).toBeNull()
+  expect(ctx.sessionProjections.getProjections(session).values.conversationContinuation).toBeNull()
   const history: SessionEvent[] = []
   ctx.on('session/event', (_session, event) => { history.push(event) })
   const changed = vi.fn<Parameters<typeof ctx.sessionProjections.onChanged>[0]>()
@@ -114,15 +114,15 @@ it('publishes a complete-log result independently of the visible page and releas
   const page = paginate(history, undefined, 500, ending, { minMessages: 50, minTurns: 2 })
   expect(page.hasMore).toBe(true)
   expect(page.events.some(event => event.type === 'turn/start')).toBe(false)
-  expect(ctx.sessionProjections.snapshot(session).values.conversationContinuation).toBe(ending)
+  expect(ctx.sessionProjections.getProjections(session).values.conversationContinuation).toBe(ending)
   expect(changed.mock.calls.map(([, key, value]) => [key, value])).toEqual([['conversationContinuation', null], ['conversationContinuation', ending]])
   expect(checkpointRowsOf(ctx, session).conversationContinuation)
     .toEqual({ ver: 4, seq: ending, val: { admitted: false, failedAttempt: false, ending } })
   session.append('turn/start', { turn: 2 })
-  expect(ctx.sessionProjections.snapshot(session).values.conversationContinuation).toBeNull()
+  expect(ctx.sessionProjections.getProjections(session).values.conversationContinuation).toBeNull()
   expect(changed).toHaveBeenCalledTimes(3)
   await fiber.dispose()
-  expect(ctx.sessionProjections.snapshot(session).values).not.toHaveProperty('conversationContinuation')
+  expect(ctx.sessionProjections.getProjections(session).values).not.toHaveProperty('conversationContinuation')
 })
 
 it('restores valid, absent and outdated checkpoints through the registry', async () => {

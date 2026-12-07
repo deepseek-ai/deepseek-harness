@@ -75,7 +75,7 @@ function endTurn(session: Session, turn: number): SessionSeq {
 }
 
 function outlineOf(ctx: Context, session: Session): readonly TurnOutlineEntry[] {
-  return ctx.sessionProjections.snapshot(session).values.turnOutline as readonly TurnOutlineEntry[]
+  return ctx.sessionProjections.getProjections(session).values.turnOutline as readonly TurnOutlineEntry[]
 }
 
 describe('turn outline projection unit', () => {
@@ -249,12 +249,12 @@ describe('turn outline projection unit', () => {
 
   it('has no key without the plugin and drops it when the plugin unloads (HMR safety)', async () => {
     const { ctx, session } = await harness(false)
-    expect('turnOutline' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+    expect('turnOutline' in ctx.sessionProjections.getProjections(session).values).toBe(false)
     const fiber = await ctx.plugin(SessionTurnOutlinePlugin)
     session.append('turn/start', { turn: 1 })
-    expect('turnOutline' in ctx.sessionProjections.snapshot(session).values).toBe(true)
+    expect('turnOutline' in ctx.sessionProjections.getProjections(session).values).toBe(true)
     await fiber.dispose()
-    expect('turnOutline' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+    expect('turnOutline' in ctx.sessionProjections.getProjections(session).values).toBe(false)
   })
 
   it('rejects a persisted checkpoint whose turns are not strictly increasing', async () => {

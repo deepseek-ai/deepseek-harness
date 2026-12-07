@@ -48,7 +48,7 @@ function appendTitle(session: Session, title: string): SessionSeqType {
 describe('title projection unit', () => {
   it('serves null before the first title event', async () => {
     const { ctx, session } = await harness(true)
-    const snapshot = ctx.sessionProjections.snapshot(session)
+    const snapshot = ctx.sessionProjections.getProjections(session)
     expect(snapshot.values.title).toBeNull()
     expect(checkpointRowsOf(ctx, session).title).toEqual({ ver: 1, seq: -1, val: null })
   })
@@ -68,34 +68,37 @@ describe('title projection unit', () => {
       { key: 'title', value: 'First title', seq: firstSeq },
       { key: 'title', value: 'Second title', seq: secondSeq },
     ])
-    const snapshot = ctx.sessionProjections.snapshot(session)
+    const snapshot = ctx.sessionProjections.getProjections(session)
     expect(snapshot.values.title).toBe('Second title')
     expect(snapshot.asOfSeq).toBe(session.seq - 1)
   })
 
   it('reads the version-1 string checkpoint format used by existing title caches', async () => {
-    const { ctx } = await harness(true)
+    const { ctx, session } = await harness(true)
+    const logged = appendTitle(session, 'Logged title')
 
-    expect(ctx.sessionProjections.viewCheckpoint({
-      title: { ver: 1, seq: SessionSeq(8), val: 'Cached title' },
-    })).toEqual({ title: 'Cached title' })
+    // A row at the log end is served as stored: the logged title stays unseen.
+    const { snapshot } = restoreCheckpoint(ctx, {
+      title: { ver: 1, seq: logged, val: 'Cached title' },
+    }, logOf(session))
+    expect(snapshot.values.title).toBe('Cached title')
   })
 
   it('folds titles already in the log when the service mounts late (lazy cell build)', async () => {
     const { ctx, session } = await harness(false)
     appendTitle(session, 'Pre-mount title')
     await ctx.plugin(SessionTitleService, CONFIG)
-    expect(ctx.sessionProjections.snapshot(session).values.title).toBe('Pre-mount title')
+    expect(ctx.sessionProjections.getProjections(session).values.title).toBe('Pre-mount title')
   })
 
   it('has no title key without the title service, and drops it when the service unloads (HMR safety)', async () => {
     const { ctx, session } = await harness(false)
-    expect('title' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+    expect('title' in ctx.sessionProjections.getProjections(session).values).toBe(false)
     const fiber = await ctx.plugin(SessionTitleService, CONFIG)
     appendTitle(session, 'Ephemeral')
-    expect(ctx.sessionProjections.snapshot(session).values.title).toBe('Ephemeral')
+    expect(ctx.sessionProjections.getProjections(session).values.title).toBe('Ephemeral')
     await fiber.dispose()
-    expect('title' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+    expect('title' in ctx.sessionProjections.getProjections(session).values).toBe(false)
   })
 
   it('keeps thousands of title inputs as a bounded aggregate and checkpoints it', async () => {
