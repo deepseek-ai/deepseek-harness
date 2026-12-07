@@ -87,7 +87,7 @@ A `single` document carries the unit identity, global singleton, and all tables:
 }
 ```
 
-A `per-record` table document at `<root>/<unit>/<table>/<key>.json` has the form `{ "version": 1, "record": <value> }`; the optional global value uses `<root>/<unit>/global.json`. The format version comes from the domain specification.
+A `per-record` table document at `<root>/<unit>/<table>/<key>.json` has the form `{ "version": 1, "record": <value> }`; the optional global value uses `<root>/<unit>/global.json`. The format version comes from the domain specification. Writes produce compact JSON on one line, so a unit with thousands of records opens without reading and parsing indentation; reads also accept indented documents from earlier releases.
 
 ### Source map
 

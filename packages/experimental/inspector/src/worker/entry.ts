@@ -14,9 +14,17 @@ if (!isPlainObject(bootData)
   || !(bootData.hostSourcePort instanceof MessagePort)) {
   throw new Error('experimental inspector: invalid Worker boot data')
 }
+const config = parseInspectorWorkerConfig(bootData.config)
+const stallHeartbeat = bootData.stallHeartbeat
+if (config.stall !== null && !(stallHeartbeat instanceof SharedArrayBuffer && stallHeartbeat.byteLength >= 8)) {
+  throw /* plain-error: The Host sends the heartbeat buffer whenever stall profiling is on. */ new Error(
+    'experimental inspector: stall profiling requires a heartbeat buffer',
+  )
+}
 const boot: InspectorWorkerBoot<MessagePort> = {
   hostSourcePort: bootData.hostSourcePort,
-  config: parseInspectorWorkerConfig(bootData.config),
+  config,
+  ...(stallHeartbeat instanceof SharedArrayBuffer ? { stallHeartbeat } : {}),
 }
 
 let runtime: Awaited<ReturnType<typeof startInspectorWorker>> | undefined

@@ -87,11 +87,11 @@ Host 侧注册一个名为 `environmentOption` 的 Typert Remote 服务，共四
 <a id="model-experience"></a>
 ## 模型体验
 
-间接通过本 bundle 挂载的 [`tool-environment` 插件](../tool-environment/README.zh.md#model-experience)影响模型：它在每个请求的运行时上下文中加入一行，写出选中的主机，选中本机时也会加入，并让支持执行环境的工具调用在该主机上运行。
+间接通过 [`tool-environment` 插件](../tool-environment/README.zh.md#model-experience)影响模型：插件在所选环境中运行支持执行环境的工具调用，且按本 bundle 的默认设置，不在模型的运行时上下文中说明所选主机。
 
 #### KV Cache 影响
 
-这个选项每记录一次选择，无论是执行环境、目录还是本机，都会替换运行时上下文中的这一行；这一行位于已缓存的 system prompt 之后，因此缓存复用到此为止。选项本身不发送任何模型请求。
+此选项自身不发起模型请求。
 
 ## 已知限制与后续工作
 

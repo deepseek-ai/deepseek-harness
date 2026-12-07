@@ -27,6 +27,8 @@ export const SERIAL_BENCH_FILES = [
   // Budgets the first conversation's latency over later ones in one process; a
   // sibling's CPU load lands on single conversations and moves that difference.
   'benchmarks/first-request/first-request.bench.ts',
+  // Built-CLI launch case: it budgets the startup difference between two homes.
+  'benchmarks/web-startup/web-startup.bench.ts',
 ] as const
 
 const CONFIG = ['--config', 'vitest.bench.config.ts'] as const
