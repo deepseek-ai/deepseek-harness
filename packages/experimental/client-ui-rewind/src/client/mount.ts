@@ -96,11 +96,11 @@ class Retraction {
   private async run(sessionId: SessionId, messageId: MessageId): Promise<boolean> {
     const { ctx } = this
     const title = ctx.sessions.list.getSnapshot().byId[sessionId]?.title
-    const result = await ctx.remote.rewind.rewind({ sessionId, messageId })
+    const result = await ctx.remote.rewind.rewind({ sessionId, retractedUserMessageId: messageId })
     if (this.released()) return false
     let childId: SessionId
     if (result.ok) {
-      childId = result.value.sessionId
+      childId = result.value.newSessionId
     } else if (result.error.code === 'session/workspace-attach-failed') {
       childId = result.error.details.sessionId
       ctx.logger.error(`rewind: session "${sessionId}" was rewound into an unattached child`, result.error)

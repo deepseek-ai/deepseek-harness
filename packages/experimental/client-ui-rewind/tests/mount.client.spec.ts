@@ -38,9 +38,9 @@ async function fixture(options: { title?: string; failSlot?: boolean } = {}) {
     }
   }
   new Remote()
-  type RewindOutcome = RemoteOutcome<{ sessionId: SessionId; sourceArchived: boolean }>
-  const rewind = vi.fn(async (_request: { sessionId: SessionId; messageId: MessageId }): Promise<RewindOutcome> =>
-    ({ ok: true, value: { sessionId: childId, sourceArchived: true } }))
+  type RewindOutcome = RemoteOutcome<{ newSessionId: SessionId; sourceArchived: boolean }>
+  const rewind = vi.fn(async (_request: { sessionId: SessionId; retractedUserMessageId: MessageId }): Promise<RewindOutcome> =>
+    ({ ok: true, value: { newSessionId: childId, sourceArchived: true } }))
   const rename = vi.fn(async (_request: { sessionId: SessionId; title: string }): Promise<RemoteOutcome<{ title: string; seq: number }>> =>
     ({ ok: true, value: { title: 'Release checklist', seq: 9 } }))
   ctx.provide('remote.rewind', { rewind })
@@ -64,7 +64,7 @@ async function fixture(options: { title?: string; failSlot?: boolean } = {}) {
   let announced = true
   rewind.mockImplementation(async (request) => {
     if (announced) announce(childOf(request.sessionId))
-    return { ok: true, value: { sessionId: childOf(request.sessionId), sourceArchived: true } }
+    return { ok: true, value: { newSessionId: childOf(request.sessionId), sourceArchived: true } }
   })
   const openSession = vi.fn((_id: SessionId) => {})
   const archiveSession = vi.fn(async (_id: SessionId, _opts?: { stopActivity?: boolean }) => {})
@@ -127,7 +127,7 @@ it('registers the action and overlay; retracting rewinds, titles the child, and 
   expect(b.ctx.locale.bind('rewind')('action')).toBe('Retract and redo from here')
 
   await expect(b.action().retract(messageId)).resolves.toBe(true)
-  expect(b.rewind).toHaveBeenCalledExactlyOnceWith({ sessionId, messageId })
+  expect(b.rewind).toHaveBeenCalledExactlyOnceWith({ sessionId, retractedUserMessageId: messageId })
   expect(b.rename).toHaveBeenCalledExactlyOnceWith({ sessionId: childId, title: 'Release checklist' })
   expect(b.openSession).toHaveBeenCalledExactlyOnceWith(childId)
   expect(b.archiveSession).not.toHaveBeenCalled()
@@ -136,7 +136,7 @@ it('registers the action and overlay; retracting rewinds, titles the child, and 
   // An announcement that lands after the response holds the open, and the Session's controls, until it arrives;
   // another Session's announcement in between releases nothing.
   const second = brandString<SessionId>('child-2')
-  b.rewind.mockResolvedValueOnce({ ok: true, value: { sessionId: second, sourceArchived: true } })
+  b.rewind.mockResolvedValueOnce({ ok: true, value: { newSessionId: second, sourceArchived: true } })
   const later = b.action().retract(messageId)
   await settled()
   expect(b.rename).toHaveBeenCalledTimes(2)
@@ -167,8 +167,8 @@ it('retracts one message per Session at a time: a second click joins the retract
   // Another Session retracts on its own.
   await expect(b.action(other).retract(messageId)).resolves.toBe(true)
   expect(b.rewind).toHaveBeenCalledTimes(2)
-  expect(b.rewind).toHaveBeenLastCalledWith({ sessionId: other, messageId })
-  first.resolve({ ok: true, value: { sessionId: childId, sourceArchived: true } })
+  expect(b.rewind).toHaveBeenLastCalledWith({ sessionId: other, retractedUserMessageId: messageId })
+  first.resolve({ ok: true, value: { newSessionId: childId, sourceArchived: true } })
   b.announce()
   await expect(retraction).resolves.toBe(true)
   await expect(joined).resolves.toBe(true)
@@ -187,14 +187,14 @@ it('opens an untitled source\'s child without renaming it, retries a failed Host
   expect(b.rename).not.toHaveBeenCalled()
   b.rewind.mockImplementationOnce(async () => {
     b.announce()
-    return { ok: true, value: { sessionId: childId, sourceArchived: false } }
+    return { ok: true, value: { newSessionId: childId, sourceArchived: false } }
   })
   await expect(b.action().retract(messageId)).resolves.toBe(true)
   expect(b.archiveSession).toHaveBeenCalledExactlyOnceWith(sessionId, { stopActivity: true })
   expect(b.errors).toEqual([])
   b.rewind.mockImplementationOnce(async () => {
     b.announce()
-    return { ok: true, value: { sessionId: childId, sourceArchived: false } }
+    return { ok: true, value: { newSessionId: childId, sourceArchived: false } }
   })
   b.archiveSession.mockRejectedValueOnce(new Error('archive offline'))
   await expect(b.action().retract(messageId)).resolves.toBe(true)
@@ -238,7 +238,11 @@ it('publishes noTurn Toast without logging an error for fork-unavailable, failed
 })
 
 it.each([
-  { name: 'the rewind', title: undefined, settle: (b: Awaited<ReturnType<typeof fixture>>) => b.rewind, value: { ok: true, value: { sessionId: childId, sourceArchived: true } } },
+  {
+    name: 'the rewind', title: undefined,
+    settle: (b: Awaited<ReturnType<typeof fixture>>) => b.rewind,
+    value: { ok: true, value: { newSessionId: childId, sourceArchived: true } },
+  },
   { name: 'the archive retry', title: undefined, settle: (b: Awaited<ReturnType<typeof fixture>>) => b.archiveSession, value: undefined, unarchived: true },
   { name: 'the title', title: 'Release checklist', settle: (b: Awaited<ReturnType<typeof fixture>>) => b.rename, value: { ok: true, value: { title: 'Release checklist', seq: 9 } } },
 ] as const)('lets a response to $name that lands after disposal touch nothing', async (entry) => {
@@ -249,7 +253,7 @@ it.each([
   if ('unarchived' in entry) {
     b.rewind.mockImplementationOnce(async () => {
       b.announce()
-      return { ok: true, value: { sessionId: childId, sourceArchived: false } }
+      return { ok: true, value: { newSessionId: childId, sourceArchived: false } }
     })
   }
   const pending = Promise.withResolvers<never>()
