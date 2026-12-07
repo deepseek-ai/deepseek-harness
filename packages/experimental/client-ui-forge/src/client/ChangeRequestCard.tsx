@@ -208,18 +208,14 @@ function ChecksMark({ snapshot }: { readonly snapshot: ChangeRequestSnapshot | n
 }
 
 /**
- * Render the outcome of everything a change request's status shows as one glyph, for the button that opens that
- * status: the worst of the merge state, the checks, and the review of an open change request, and nothing for a
- * finished one, whose own glyph already says how it ended.
+ * Render the outcome of everything a change request's status shows as one 16px glyph, which is all that the button
+ * that opens that status draws: the worst of the merge state, the checks, and the review of an open change request,
+ * and the neutral dash for a finished one, whose state glyph already says how it ended.
  * @param props.snapshot - the latest snapshot.
- * @param props.size - width and height in pixels, 12 by default.
- * @returns the glyph, or null.
+ * @returns the glyph.
  */
-export function StatusMark({ snapshot, size = 12 }: {
-  readonly snapshot: ChangeRequestSnapshot
-  readonly size?: number | undefined
-}): ReactNode {
-  return snapshot.state === 'open' ? <CheckGlyph state={overallStatus(snapshot)} size={size} /> : null
+export function StatusMark({ snapshot }: { readonly snapshot: ChangeRequestSnapshot }): ReactNode {
+  return <CheckGlyph state={snapshot.state === 'open' ? overallStatus(snapshot) : 'neutral'} size={16} />
 }
 
 /**

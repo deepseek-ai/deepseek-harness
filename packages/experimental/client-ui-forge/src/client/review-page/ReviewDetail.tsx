@@ -24,7 +24,7 @@ import loading from '../ChangesLoading.module.css'
 import { ChangeRequestPrimary, StatusMark, type ChangeRequestActions } from '../ChangeRequestCard.tsx'
 import { openOnLabel } from '../forge-copy.ts'
 import { formatAgo } from '../format.ts'
-import { ChangeRequestGlyph, CheckGlyph, ForgeGlyph } from '../glyphs.tsx'
+import { ChangeRequestGlyph, ForgeGlyph } from '../glyphs.tsx'
 import { RefreshGlyph } from '../RefreshGlyph.tsx'
 import type { StreamRead } from './host-stream.ts'
 import type { ForgePanelKey, NS } from '../locales.ts'
@@ -646,7 +646,7 @@ export function ReviewDetail({
             <button ref={statusToggle} type="button" className={css.statusToggle} aria-label={statusLabel} aria-expanded={statusShown}
               aria-controls={statusShown ? statusId : undefined} data-forge-review-status-toggle={docks ? 'docked' : 'floating'}
               onClick={toggleStatus} onPointerDownCapture={dismiss.onPointerDownCapture} onKeyDown={dismiss.onKeyDown}>
-              {snapshot.state === 'open' ? <StatusMark snapshot={snapshot} size={16} /> : <CheckGlyph state="neutral" size={16} />}
+              <StatusMark snapshot={snapshot} />
             </button>
           </Tooltip>
         </div>

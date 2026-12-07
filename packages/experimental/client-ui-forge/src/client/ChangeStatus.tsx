@@ -1,7 +1,7 @@
 /**
- * The status control in the header of a change request's changes view: a button with the worst outcome of the merge
- * state, the checks, and the review, which opens the change request's status blocks in a panel over the view, where
- * the Session panel's card is out of sight.
+ * The status control in the header of a change request's changes view: a button that draws the worst outcome of the
+ * merge state, the checks, and the review, as the review page's Status button does, and opens the change request's
+ * status blocks in a panel over the view, where the Session panel's card is out of sight.
  */
 
 import { useCallback, useId, useRef, useState, type ReactNode } from 'react'
@@ -50,9 +50,9 @@ function StatusBlocks({ entry, snapshot, locale, coarsePointer, actions, t }: Ch
 /**
  * Render the button and, while open, the panel. A press outside the panel, or Escape, closes it; a press or a key in
  * a menu that a block opens belongs to that menu. Opening hands the keyboard to the panel, and Escape hands it back to
- * the button. A folded header draws a button that has an outcome mark as the mark alone. The owner renders the control
- * only while it has the change request's entry, which a hidden tab does not, so the panel and the menus of its blocks
- * leave with a tab that hides.
+ * the button. The button is its mark alone, so its tooltip and its accessible name say what it opens. The owner
+ * renders the control only while it has the change request's entry, which a hidden tab does not, so the panel and the
+ * menus of its blocks leave with a tab that hides.
  * @param props - the change request, its snapshot, the number locale, the pointer, the actions, and copy.
  * @returns the button with its panel.
  */
@@ -66,12 +66,10 @@ export function ChangeStatus({ entry, snapshot, locale, coarsePointer, actions, 
   const label = t('change.status')
   return (
     <span className={css.control} onPointerDownCapture={dismiss.onPointerDownCapture} onKeyDown={dismiss.onKeyDown}>
-      {/* The tooltip names the button only where the header folded it to its mark. */}
-      <Tooltip label={label} side="bottom" portal delayMs={500} disabled={open} onlyWhenClipped>
-        <button ref={button} type="button" className={css.toggle} aria-expanded={open} aria-controls={open ? id : undefined}
-          data-forge-change-status="" onClick={() => { setOpen(!open) }}>
+      <Tooltip label={label} side="bottom" portal delayMs={500} disabled={open}>
+        <button ref={button} type="button" className={css.toggle} aria-label={label} aria-expanded={open}
+          aria-controls={open ? id : undefined} data-forge-change-status="" onClick={() => { setOpen(!open) }}>
           <StatusMark snapshot={snapshot} />
-          <span className={css.label}>{label}</span>
         </button>
       </Tooltip>
       {open && (
