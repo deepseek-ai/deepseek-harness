@@ -734,6 +734,16 @@ describe('session reference discovery and preparation', () => {
     readTitles.mockRestore()
   })
 
+  it('fails candidate listing with the thrown value of a live label unit stopped by a failed transition', async () => {
+    const ctx = await harness()
+    const target = await createLiveSession(ctx, { id: brandString<SessionId>('target'), meta: { cwd: '/same' } })
+    await createLiveSession(ctx, { id: brandString<SessionId>('live'), meta: { cwd: '/same' } })
+    const failure = new Error('label unit stopped')
+    vi.spyOn(ctx.sessionProjections, 'snapshot').mockReturnValue({ asOfSeq: -1, values: {}, meta: {}, error: failure })
+    await expect(ctx.sessionReferenceResolver.listCandidates(fakeAgent(target))).rejects.toBe(failure)
+    vi.restoreAllMocks()
+  })
+
   it('labels a cold session from its checkpoint and reads no log', async () => {
     const ctx = await harness()
     const target = await createLiveSession(ctx, { id: brandString<SessionId>('target'), meta: { cwd: '/same' } })

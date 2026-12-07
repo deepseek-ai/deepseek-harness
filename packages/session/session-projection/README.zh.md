@@ -55,7 +55,7 @@ const definition = {
 
 ### 注册与读取
 
-`await register(definition)` 从 `stateSchema` 推导宿主状态类型，安装单元，并返回提供同步 `stateOf(session)` 读取和 `dispose(): Promise<void>` 的 handle。等待 `dispose()` 完成即可释放注册；重复调用是安全的。具有相同 key 和 `stateVersion` 的注册方共享 cell；版本不兼容或非法时注册会拒绝。注册归调用方 fiber 所有。最后一个注册方注销后，单元退出全局事件驱动、快照、恢复读取和变更通知；`checkpoint(session)` 仍保留每个 Session 中该单元的最后一个 cell，直到同一 key 再次注册、由新单元重新折叠日志。注册表不再推进这个 cell，但已保留的 handle 读取时仍会把它向前推进，检查点输出推进后的 cell。已有 handle 仍可读取：它保留原有单元，按需折叠新增的 Session 事件，即使同一 key 后来注册了其他版本也不受影响。读取 handle 不会初始化无关单元，也不会重新注册。载体用 `snapshot(session)` 读取一致的客户端视图切面，用 `onChanged(listener)` 按每个变化的单元接收一次调用，用 `onEventChanged(listener)` 按每个已提交事件接收一次调用，列出该事件改变了视图的全部客户端可见单元。
+`await register(definition)` 从 `stateSchema` 推导宿主状态类型，安装单元，并返回提供同步 `stateOf(session)` 读取和 `dispose(): Promise<void>` 的 handle。等待 `dispose()` 完成即可释放注册；重复调用是安全的。具有相同 key 和 `stateVersion` 的注册方共享 cell；版本不兼容或非法时注册会拒绝。注册归调用方 fiber 所有。最后一个注册方注销后，单元退出全局事件驱动、快照、恢复读取和变更通知；`checkpoint(session)` 仍保留每个 Session 中该单元的最后一个 cell，直到同一 key 再次注册、由新单元重新折叠日志。注册表不再推进这个 cell，但已保留的 handle 读取时仍会把它向前推进，检查点输出推进后的 cell。已有 handle 仍可读取：它保留原有单元，按需折叠新增的 Session 事件，即使同一 key 后来注册了其他版本也不受影响。读取 handle 不会初始化无关单元，也不会重新注册。载体用 `snapshot(session)` 读取一致的客户端视图切面，用 `onChanged(listener)` 按每个变化的单元接收一次调用，用 `onEventChanged(listener)` 按每个被驱动事件接收一次调用，列出该事件改变了视图或该遍首次比较的全部客户端可见单元；`seq` 是值反映到的日志 watermark（批量追加只发布日志末尾事件的那一帧，其值为整批的最终值）。
 
 ```text
 const todoProjectionHandle = await ctx.sessionProjections.register(definition)
@@ -101,7 +101,7 @@ const todo = projections.todo()
 
 ### 持久检查点
 
-系统通过 `checkpoint(session)` 为每个单元的状态创建检查点，client-visible 与 host-only 一视同仁；同级包 [session-projection-cache](../session-projection-cache/README.zh.md) 持久化这些检查点，使冷折叠跳过已有检查点的前缀。检查点水位使用 `SessionSeqCursor`（空日志为 `-1`），回放起点使用 `SessionLogOffset`；`restoreFloor` 与 `restore` 实现读取流程，且不会混淆已有事件与日志间隙。`restore` 只折叠在线单元，因此它刷新后的行不含已释放单元，用这些行回写会丢弃这些单元已存储的行。`hydrate(sessionOrView, rows, events, baseSeq)` 同步恢复所有在线单元在给定事件截面处的状态，将 cell 安装到预备 `Session` 或 `ReadonlySessionData` 上。它使用可用的检查点行或各单元的 `init`；折叠失败时，在安装新 cell 前抛错。后续读取会继续推进构造阶段追加的后缀。
+系统通过 `checkpoint(session)` 为每个单元的状态创建检查点，client-visible 与 host-only 一视同仁；同级包 [session-projection-cache](../session-projection-cache/README.zh.md) 持久化这些检查点，使冷折叠跳过已有检查点的前缀。检查点水位使用 `SessionSeqCursor`（空日志为 `-1`），回放起点使用 `SessionLogOffset`；`restoreFloor` 与 `restore` 实现读取流程，且不会混淆已有事件与日志间隙。`restore` 只折叠在线单元，因此它刷新后的行不含已释放单元，用这些行回写会丢弃这些单元已存储的行。`hydrate(sessionOrView, rows, events, baseSeq)` 同步恢复所有在线单元在给定事件截面处的状态，将 cell 安装到预备 `Session` 或 `ReadonlySessionData` 上。它逐 key 使用可用的检查点行或各单元的 `init`：在完整日志上，被单元 `stateSchema` 拒绝或其转移函数折不过去的行只让该 key 回到 `init`；从 `init` 折叠时转移函数抛错的 key 会以停在已接受前缀处的状态安装，并通过 snapshot 的 `meta`/`error` 报告（`restore` 刷新后它的行停在那个 seq）。后续读取会继续推进构造阶段追加的后缀。
 
 ### Session 摘要
 
@@ -109,7 +109,7 @@ Session 摘要包含每个已注册客户端视图，但排除 `SessionProjectio
 
 标记决定客户端视图类型，`wire.summary` 决定运行时键集合，省略即 `true`。map 条目带标记的 key 应声明 `wire.summary: false` 以保持一致；该字段就是普通布尔值，而不是类型层的互锁。可空条目把 `null` 放在包装之外（`SessionProjectionSummaryExcluded<TodoItem[]> | null`），以便首次写入前的值仍可表达。当前被标记的 key 是 `turnOutline`、`sessionStats`、`todos`、`imageLimits`、`contextPressure` 和 `contextBreakdown`：outline 随整份日志增长，列表行不渲染统计、todo 清单或上下文用量，而图片上限是每个 Session 共享的同一个宿主级启动常量。
 
-摘要服务于 Session 列表行，列表无需打开 Session。`@` 引用同样以列表方式枚举 Session，但只通过带 key 的 `snapshot(session, keys)` 与 `cachedSnapshot(header, keys)` 读取其 `title` 和 `subagent` 标签 key。`snapshot(session, keys)` 只计算它返回的单元；不传 key 子集时计算每个客户端可见单元、不计算 Host 专用单元，因此打开的 Session 仍会收到全部投影值，`viewCheckpoint` 不传 key 子集时同样返回每个 wire key。
+摘要服务于 Session 列表行，列表无需打开 Session。`@` 引用同样以列表方式枚举 Session，但只通过带 key 的 `snapshot(session, keys)` 与 `cachedSnapshot(header, keys)` 读取其 `title` 和 `subagent` 标签 key。`snapshot(session, keys)` 只计算选中的单元；不传 key 子集时折叠每个已注册单元，返回每个客户端可见值，Host 专用单元只出现在 `meta` 里，因此打开的 Session 仍会收到全部投影值，`viewCheckpoint` 不传 key 子集时同样返回每个 wire key。
 
 -----
 
@@ -123,7 +123,7 @@ Session 摘要包含每个已注册客户端视图，但排除 `SessionProjectio
 
 ### 设计理念
 
-本包是能力 seam 的 Service Definition 与驱动角色：框架负责驱动，领域负责计算。注册表只订阅一次 `session/event`；每个已提交事件都会主动经过每个已注册单元的 `apply`（cell 在首次触达时惰性构建）。第一层 `Object.is` 闸门在 state 引用不变时跳过 view 工作；live drive 的双槽缓存复用前一个原始 view，第二层 `Object.is` 闸门在原始 view 引用不变时抑制发布。载体在切出页面切片的同一 tick 内读取 `snapshot()`，`asOfSeq` 之所以是一个一致切面正系于此；误写成异步的 view 会返回 Promise，并被 `wire.viewSchema.parse` 拒绝。
+本包是能力 seam 的 Service Definition 与驱动角色：框架负责驱动，领域负责计算。注册表只订阅一次 `session/event`，每个事件跑两遍：`deriveState` 把每个已注册单元主动折叠到该事件（cell 在首次触达时惰性构建；读路径共享同一折叠且只推进 state）；`publishView` 把每个客户端可见单元的 state 与该遍自己上次比较过的引用比较——该引用存在 cell 上、读路径从不设置，因此单元第一次被驱动时发布一次当前视图——并拥有 views 缓存：双槽复用前一个原始 view，第二层 `Object.is` 闸门在原始 view 引用不变时抑制发布。载体在切出页面切片的同一 tick 内读取 `snapshot()`，`asOfSeq` 之所以是一个一致切面正系于此；误写成异步的 view 会返回 Promise，并被 `wire.viewSchema.parse` 拒绝。
 
 ### 源码地图
 
@@ -134,7 +134,7 @@ Session 摘要包含每个已注册客户端视图，但排除 `SessionProjectio
 
 ### 驱动与检查点流程
 
-一个已提交事件按注册顺序驱动每个已注册单元；原始 view 通过 `Object.is` 判定为变化的客户端可见单元会以经 schema 校验的视图与致因 seq 通知每个 `onChanged` 监听器。所有单元驱动完成后，每个 `onEventChanged` 监听器收到一次调用，携带按注册顺序排列、每个变化的客户端可见单元一项的 `{ key, val }`（`val` 为经 schema 校验的视图），以及致因 seq；未改变任何客户端可见视图的事件不产生事件级调用。驱动中某个单元或 `onChanged` 监听器抛错时，事件级监听器仍会收到抛错前已产生的变化，随后错误继续抛给 Session 的监听器兜底处理。live drive 保留前后两个原始 view；snapshot 与冷读仍是彼此独立的完整读取。`checkpoint(session)` 为持久缓存返回每个单元一份独立的 `(key → {ver, seq, val})` 行；`restoreFloor` 把尾部读取锚定在最低可用水位之前一个事件处，使缩短的日志可被检出；`restore` 把持久行在存储后缀上重新折叠，丢弃任何 `ver` 不匹配或声称越过存储末尾的行。
+一个已提交事件分两遍驱动每个已注册单元：`deriveState` 按注册顺序折叠每个单元的 state，随后 `publishView` 只在 seq 等于日志末尾的事件上运行（批量追加只在最后一个成员发布，携带整批最终值），把每个客户端可见单元的 state 与它上次比较过的引用比较（首次见到的单元会发布），原始 view 通过 `Object.is` 判定为变化的单元会以经 schema 校验的视图与被驱动事件的 seq 通知每个 `onChanged` 监听器，该 seq 是值反映到的 watermark。所有单元发布完成后，每个 `onEventChanged` 监听器收到一次调用，携带按注册顺序排列、每个变化的客户端可见单元一项的 `{ key, val }`（`val` 为经 schema 校验的视图）以及被驱动事件的 seq；未改变任何客户端可见视图的事件不产生事件级调用。某个单元的 `apply` 抛错时，该单元在这个 Session 上停在抛错前的那个事件：cell 保留已接受的前缀，后续事件不再到达它，其它单元照常驱动；state 遍遇到的停止只警告一次。`snapshot` 通过 `meta[key].error` 报告停止的单元，并把第一个停止的客户端可见单元抛出的值放在 `error` 里返回而不是抛出（host-only 单元的停止只出现在 `meta`），把任一失败单元视为自身失败的消费方自行抛出该值；`handle.stateOf(session)` 与已废弃的按 key 读取会抛出它；`checkpoint(session)` 把该单元的行保留在它停住的 seq。驱动中 `onChanged` 监听器抛错时，事件级监听器仍会收到抛错前已产生的变化，随后错误继续抛给 Session 的监听器兜底处理。live drive 保留前后两个原始 view；snapshot 与冷读仍是彼此独立的完整读取。`checkpoint(session)` 为持久缓存返回每个单元一份独立的 `(key → {ver, seq, val})` 行；`restoreFloor` 把尾部读取锚定在最低可用水位之前一个事件处，使缩短的日志可被检出；`restore` 把持久行在存储后缀上重新折叠，丢弃任何 `ver` 不匹配或声称越过存储末尾的行。
 
 </details>
 

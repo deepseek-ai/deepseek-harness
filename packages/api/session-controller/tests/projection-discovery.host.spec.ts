@@ -272,7 +272,7 @@ describe('Session projection discovery', () => {
     const fixture = await harness()
     const parent = await stored(fixture, brandString<SessionId>('published-cold'), {}, 3)
     using observation = await fixture.ctx.sessionQuery.observeSession(parent.header.id)
-    const expected = observation.projections
+    const expected = { asOfSeq: observation.projections?.asOfSeq, values: observation.projections?.values }
     const signal = new AbortController().signal
     await expect(fixture.controller.projections({ sessionId: parent.header.id }, signal))
       .resolves.toEqual({ kind: 'migration-required', values: {} })
@@ -335,12 +335,12 @@ describe('Session projection discovery', () => {
     const fixture = await harness()
     const live = await createLiveSession(fixture.ctx, { id: brandString<SessionId>('live'), meta: { cwd: fixture.root } })
     live.append('turn/start', { turn: 1 })
-    const expected = fixture.ctx.sessionProjections.snapshot(live)
+    const { asOfSeq, values } = fixture.ctx.sessionProjections.snapshot(live)
     await seedCache(fixture, live.header, 'child')
     const cached = vi.spyOn(fixture.ctx.sessionProjectionCache, 'cachedSnapshot')
     const stat = vi.spyOn(fixture.ctx.sessionPersistence, 'stat').mockRejectedValue(new Error('metadata unavailable'))
     await expect(fixture.controller.projections({ sessionId: live.id }, new AbortController().signal)).resolves.toEqual({
-      kind: 'sequenced', ...expected,
+      kind: 'sequenced', asOfSeq, values,
     })
     expect(stat).not.toHaveBeenCalled()
     expect(cached).not.toHaveBeenCalled()
@@ -364,7 +364,7 @@ describe('Session projection discovery', () => {
       finish.resolve(present ? snapshot : undefined)
       await expect(operation).resolves.toEqual(present
         ? { kind: 'migration-required', values: {} }
-        : { kind: 'sequenced', ...fixture.ctx.sessionProjections.snapshot(live) })
+        : { kind: 'sequenced', asOfSeq: fixture.ctx.sessionProjections.snapshot(live).asOfSeq, values: fixture.ctx.sessionProjections.snapshot(live).values })
     } finally {
       finish.resolve(undefined)
       await Promise.allSettled([operation])

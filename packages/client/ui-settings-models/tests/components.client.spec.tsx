@@ -783,6 +783,7 @@ describe('ModelsSection', () => {
     ]))
     await mountFace(scripted)
     expect(screen.getByRole('alert').textContent).toBe(failure)
+    expect(screen.getByRole('link', { name: en.modelsGuide }).getAttribute('href')).toBe(en.modelsGuideUrl)
     fireEvent.click(screen.getByRole('button', { name: openaiCopy(en.editProvider) }))
     expect(await screen.findByRole('button', { name: en.keyReplace })).toBeTruthy()
     expect(screen.getByRole('button', { name: en.add })).toBeTruthy()
@@ -1904,6 +1905,8 @@ describe('ModelsSection', () => {
     fireEvent.change(screen.getByLabelText<HTMLInputElement>(en.baseUrl), { target: { value: 'https://mine' } })
     fireEvent.click(screen.getByText(en.apply))
     await screen.findByText(en.conflict)
+    // The guide explains a refused profile, not a concurrent edit.
+    expect(screen.queryByRole('link', { name: en.modelsGuide })).toBeNull()
     expect(set).not.toHaveBeenCalled()
   })
 
@@ -1913,8 +1916,15 @@ describe('ModelsSection', () => {
     })
     fireEvent.click(screen.getByText(en.customized))
     fireEvent.change(screen.getByLabelText<HTMLInputElement>(en.baseUrl), { target: { value: 'https://next' } })
+    expect(document.querySelector('[data-footer-note]')).toBeNull()
     fireEvent.click(screen.getByText(en.apply))
     await screen.findByText('the host refused')
+    const guide = screen.getByRole('link', { name: en.modelsGuide })
+    expect(guide.getAttribute('href')).toBe(en.modelsGuideUrl)
+    expect(guide.getAttribute('target')).toBe('_blank')
+    // The card names the state its stylesheet reads to keep a focused field
+    // clear of the taller footer.
+    expect(guide.closest('[data-footer-note]')).not.toBeNull()
     // Not stuck in `applying…`: the finally cleared busy, so Apply is live again.
     expect(screen.getByText(en.apply)).toBeTruthy()
   })

@@ -1,18 +1,21 @@
-/** Profile-owned configuration edits, serialized with Loader hot reload. */
+/** Profile and home patch configuration edits, serialized with Loader hot reload. */
+import { readFileSync, realpathSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { Context, FiberState, Service } from '@deepseek-ai/cordis'
-import { parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
+import { applyEntryPatches, parseEntryYaml, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import type { Entry, EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-hmr'
-import { composeEntries, loadProfileDirectory, readProfilePatches, reconcileProfilePatches } from '@deepseek-ai/dsh-app-boot'
+import {
+  composeEntries, loadOptionalPatches, loadProfileDirectory, PROFILE_PATCH_FILENAME, readProfilePatches, reconcileProfilePatches,
+} from '@deepseek-ai/dsh-app-boot'
 import { withFileLock, writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { isMap, isNode, isSeq, parseDocument, Scalar, visit, type Document, type YAMLSeq } from 'yaml'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
-    /** Persistent edits to the active profile's plugin configuration. */
+    /** Persistent edits to the active profile's plugin configuration, stored in its profile or home patch. */
     configEditor: ConfigEditor
   }
 }
@@ -33,6 +36,20 @@ function deleteItem(document: Document, items: YAMLSeq, index: number): void {
   else document.comment = document.comment ? `${comment}\n${document.comment}` : comment
 }
 
+/** The patch file that receives an entry's config edits. */
+interface Target {
+  /** The parsed contents of the patch to edit. */
+  layer: PatchOptions[]
+  /** Patch layers applied before `layer`. */
+  below: PatchOptions[][]
+}
+
+/** The home patch and the bundle and profile patches preceding it. */
+interface HomeLayer {
+  prefix: PatchOptions[]
+  patches: PatchOptions[]
+}
+
 /** Persist complete raw configs and profile rows, and apply them through the normal Loader path. */
 export class ConfigEditor extends Service {
   static inject = ['loader', 'profileContext']
@@ -41,7 +58,7 @@ export class ConfigEditor extends Service {
     super(ownerContext, 'configEditor')
   }
 
-  /** The profile patch edited by this service. */
+  /** The active profile's patch file. */
   get documentPath(): string { return this.ownerContext.profileContext.patchPath }
 
   /** Addressable profile rows; nested Includes have independent configuration ownership.
@@ -54,43 +71,61 @@ export class ConfigEditor extends Service {
     return candidates.filter(entry => counts.get(entry.options.id) === 1)
   }
 
-  /** Read inherited and explicit profile values for the active entries.
+  /** The home patch shared by all profiles. */
+  private get homePatchPath(): string { return join(this.ownerContext.profileContext.home, PROFILE_PATCH_FILENAME) }
+
+  /** Read inherited and explicit values of each entry's written layer.
    * @returns Detached layer values alongside their Loader entries. `inserted` marks a row that an `insert` item of
    * the profile patch lists directly; `remove()` accepts only such a row.
    */
   configuration(): Array<{ entry: Entry; inherited: Record<string, unknown>; override: Record<string, unknown>; inserted: boolean }> {
-    const profile = this.ownerContext.profileContext
-    const loaded = loadProfileDirectory('dsh', profile.dir, profile.installAnchor)
+    const loaded = this.load()
     const entries = this.entries()
-    // An own config key can replace inherited config even when its value is undefined.
-    const overridden = new Set(loaded.patches.filter(patch => patch.insert === undefined && Object.hasOwn(patch, 'config')).map(patch => patch.id))
-    const inserted = new Set(loaded.patches.flatMap(patch => patch.insert ?? []).map(row => row.id))
+    const inserted = new Set(loaded.profile.patches.flatMap(patch => patch.insert ?? []).map(row => row.id))
+    const targets = entries.map((entry) => {
+      const target = this.target(entry, loaded)
+      const override = target.layer.findLast(row => overridesConfig(row, entry))
+      return { entry, target, override }
+    })
     const composed = new Map<string, EntryOptions>()
-    if (entries.some(entry => !overridden.has(entry.options.id))) {
-      for (const row of flatten(composeEntries([...loaded.layers.map(layer => layer.patches), loaded.patches]))) {
+    if (targets.some(row => row.override === undefined)) {
+      for (const row of flatten(composeEntries([...loaded.profile.layers.map(layer => layer.patches), loaded.profile.patches]))) {
         if (!composed.has(row.id)) composed.set(row.id, row)
       }
     }
-    return entries.map(entry => ({
-      entry,
-      inherited: overridden.has(entry.options.id)
-        ? this.inherited(entry, loaded)
-        : structuredClone((composed.get(entry.options.id)?.config ?? {}) as Record<string, unknown>),
-      override: structuredClone((loaded.patches.findLast(
-        row => row.id === entry.options.id && row.config !== undefined,
-      )?.config ?? {}) as Record<string, unknown>),
-      inserted: inserted.has(entry.options.id),
-    }))
+    return targets.map(({ entry, target, override }) => {
+      return {
+        entry,
+        inherited: override !== undefined
+          ? inherited(entry, target)
+          : structuredClone((composed.get(entry.options.id)?.config ?? {}) as Record<string, unknown>),
+        override: structuredClone((override?.config ?? {}) as Record<string, unknown>),
+        inserted: inserted.has(entry.options.id),
+      }
+    })
   }
 
-  private inherited(entry: Entry, loaded: ReturnType<typeof loadProfileDirectory>): Record<string, unknown> {
-    const patches = loaded.patches.map((patch) => {
-      if (patch.id !== entry.options.id || patch.insert !== undefined) return patch
-      const rest = { ...patch }; Reflect.deleteProperty(rest, 'config')
-      return rest
-    })
-    const row = flatten(composeEntries([...loaded.layers.map(layer => layer.patches), patches])).find(row => row.id === entry.options.id)
-    return structuredClone((row?.config ?? {}) as Record<string, unknown>)
+  private load() {
+    const context = this.ownerContext.profileContext
+    const profile = loadProfileDirectory('dsh', context.dir, context.installAnchor)
+    const home = loadOptionalPatches('dsh', this.homePatchPath) ?? []
+    const prefix = [...profile.layers.flatMap(layer => layer.patches), ...profile.patches]
+    const { index } = applyEntryPatches([], structuredClone([...prefix, ...home]))
+    return { profile, home, index, prefix }
+  }
+
+  /** Select the home patch only when Loader records that it overrides an entry declared below it. */
+  private target(entry: Entry, loaded: ReturnType<ConfigEditor['load']>): Target {
+    const bundles = loaded.profile.layers.map(layer => layer.patches)
+    const declaration = loaded.index.entry(entry.options.id)
+    const config = loaded.index.key(entry.options.id, 'config')
+    const homeStart = loaded.prefix.length
+    const declaredBelowHome = declaration.type === 'embedded' && declaration.index < homeStart
+    const overriddenByHome = config.type === 'patch' && config.index >= homeStart
+    if (declaredBelowHome && overriddenByHome) {
+      return { layer: loaded.home, below: [...bundles, loaded.profile.patches] }
+    }
+    return { layer: loaded.profile.patches, below: bundles }
   }
 
   /** Validate, persist, and reconcile a plugin's next config; ordinary fields keep normal lifecycle rules.
@@ -183,33 +218,46 @@ export class ConfigEditor extends Service {
       const beforePatches = await this.synchronize(entry)
       const id = entry.options.id
       const current = structuredClone((entry.options.config ?? {}) as Record<string, unknown>)
-      const profile = this.ownerContext.profileContext
-      const inherited = this.inherited(entry, loadProfileDirectory('dsh', profile.dir, profile.installAnchor))
-      const next = change(current, inherited)
+      const loaded = this.load()
+      const { index } = applyEntryPatches([], structuredClone(beforePatches))
+      const declaration = index.entry(id)
+      const config = index.key(id, 'config')
+      if (declaration.type !== 'embedded' || declaration.index >= loaded.prefix.length) throw overridden(id)
+      const target = this.target(entry, loaded)
+      if (target.layer === loaded.home && config.type === 'patch' && config.index >= loaded.prefix.length + loaded.home.length) {
+        throw overridden(id)
+      }
+      const base = inherited(entry, target)
+      const next = change(current, base)
       const fiber = entry.fiber
       if (fiber?.state === FiberState.ACTIVE) fiber.resolveConfig(next)
       else if (requireActive) throw new Error('Configuration plugin is no longer active')
+      const home = target.layer === loaded.home ? { prefix: loaded.prefix, patches: loaded.home } : undefined
       await this.commit(beforePatches, new Map([[id, next]]), (document, items) => {
-        const index = items.items.findLastIndex((item, index) => isMap(item)
-          && document.getIn([index, 'id']) === id && !item.has('insert')
-          && (!item.has('name') || document.getIn([index, 'name']) === entry.options.name))
-        if (isDeepStrictEqual(next, inherited)) {
+        const rows = parseEntryYaml(String(document)) as PatchOptions[]
+        const matches = (item: unknown, index: number): boolean => {
+          const patch = rows[index]
+          return isMap(item) && matchesOverride(patch, entry)
+        }
+        const index = items.items.findLastIndex(matches)
+        if (isDeepStrictEqual(next, base)) {
           for (let index = items.items.length - 1; index >= 0; index--) {
             const row = items.items[index]
-            if (!isMap(row) || document.getIn([index, 'id']) !== id || row.has('insert')) continue
+            if (!isMap(row) || !row.has('config') || !matches(row, index)) continue
             row.delete('config')
             if (row.items.length === Number(row.has('id')) + Number(row.has('name'))) deleteItem(document, items, index)
           }
         } else if (index < 0) document.add(document.createNode({ id, name: entry.options.name, config: next }))
         else document.setIn([index, 'config'], document.createNode(next))
-      })
+      }, home)
     })
   }
 
-  /** Run one profile write under the profile lock, alone with respect to hot reloads. */
+  /** Run one profile write under the profile lock and the lock of the home patch, which every profile shares, alone
+   * with respect to hot reloads. */
   private async exclusive(run: () => Promise<void>): Promise<void> {
     const locked = async (): Promise<void> => {
-      await withFileLock(join(this.ownerContext.profileContext.dir, 'package.json'), run)
+      await withFileLock(join(this.ownerContext.profileContext.dir, 'package.json'), () => withFileLock(this.homePatchPath, run))
     }
     const hmr = this.ownerContext.get('hmr')
     await (hmr === undefined ? locked() : hmr.runExclusive(locked))
@@ -231,33 +279,39 @@ export class ConfigEditor extends Service {
     await reconcileProfilePatches(this.ownerContext[Context.root], patches, 'dsh', requiredIds)
   }
 
-  /** Rewrite the profile patch, refuse a config that a higher layer overrides, and reconcile the Loader. After a
-   * rejected reconciliation the file has its prior content, the Loader is reconciled with the prior patches, and the
-   * caller receives the rejection of its own write. When the prior patches do not reconcile either, that second
-   * rejection is logged as a warning and the rows it names stay inactive. When the prior content cannot be written
-   * back, the caller receives that failure and the file keeps the rejected content.
+  /** Validate and write a patch, then reconcile the Loader. A rejected reconciliation restores the file and reloads
+   * the prior patches. If that reload fails, the caller still receives the original rejection and the reload failure
+   * is logged. If the file cannot be restored, the caller receives the restore failure instead.
    * @param beforePatches Composed patches to restore after a rejected reconciliation.
    * @param expected Config each written row must have in the composed profile; these rows are required to start.
-   * @param rewrite Edit the parsed profile patch in place.
+   * @param rewrite Edit the parsed patch in place.
+   * @param home Home layer and its offset in `beforePatches` for a home edit. Otherwise writes the profile patch.
    */
   private async commit(
     beforePatches: PatchOptions[],
     expected: ReadonlyMap<string, Record<string, unknown>>,
     rewrite: (document: Document, items: YAMLSeq) => void,
+    home?: HomeLayer,
   ): Promise<void> {
-    const path = this.documentPath
-    let before: string
-    try { before = await readFile(path, 'utf8') }
+    const target = home === undefined ? this.documentPath : this.homePatchPath
+    let existing: string | undefined
+    try { existing = await readFile(target, 'utf8') }
     catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-      before = '[]\n'
     }
+    // Preserve a home patch symlink managed outside DSH.
+    const path = home === undefined ? target : realpathSync(target)
+    const before = existing ?? '[]\n'
     const document = parseDocument(before, {
       customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => value }],
     })
     if (document.errors[0] !== undefined) throw document.errors[0]
-    if (!isSeq(document.contents)) throw new Error('Profile patch must be a YAML sequence')
+    if (!isSeq(document.contents)) throw new Error(`Patch ${target} must be a YAML sequence`)
     document.contents.flow = false
+    const anchoredInserts = new Map<unknown, EntryOptions[]>()
+    for (const [index, patch] of home?.patches.entries() ?? []) {
+      if (patch.insert !== undefined) anchoredInserts.set(document.contents.items[index], patch.insert)
+    }
     rewrite(document, document.contents)
     visit(document, { Map(_key, node) {
       if (node.items.length !== 1 || typeof node.get('__jsExpr') !== 'string') return
@@ -265,19 +319,37 @@ export class ConfigEditor extends Service {
       expression.tag = 'tag:yaml.org,2002:js'
       return expression
     } })
+    const text = String(document)
+    const edited = parseEntryYaml(text) as PatchOptions[]
     const profile = this.ownerContext.profileContext
-    const loaded = loadProfileDirectory('dsh', profile.dir, profile.installAnchor)
-    const patches = readProfilePatches('dsh', profile, { ...loaded, patches: parseEntryYaml(String(document)) as PatchOptions[] })
+    let patches: PatchOptions[]
+    if (home === undefined) {
+      const loaded = loadProfileDirectory('dsh', profile.dir, profile.installAnchor)
+      patches = readProfilePatches('dsh', profile, { ...loaded, patches: edited })
+    } else {
+      // Home config edits leave insert nodes intact. Reuse their anchored names from the Loader's parsed layer.
+      const prefix = [...home.prefix, ...home.patches]
+      const current = [readProfilePatches('dsh', profile), readFileSync(target, 'utf8'), beforePatches.slice(0, prefix.length)]
+      if (!isDeepStrictEqual(current, [beforePatches, before, prefix])) {
+        throw new Error('Configuration changed during the edit; reload and try again')
+      }
+      for (const [index, patch] of edited.entries()) {
+        const insert = anchoredInserts.get(document.contents.items[index])
+        if (insert !== undefined) patch.insert = insert
+      }
+      patches = [...home.prefix, ...edited, ...beforePatches.slice(prefix.length)]
+    }
     const effective = flatten(composeEntries([patches]))
     for (const [id, config] of expected) {
-      if (!isDeepStrictEqual(effective.find(row => row.id === id)?.config ?? {}, config)) {
-        throw new Error(`Configuration for "${id}" is overridden by a home patch or command-line overlay`)
-      }
+      if (!isDeepStrictEqual(effective.find(row => row.id === id)?.config ?? {}, config)) throw overridden(id)
     }
-    await writeFileAtomic(path, String(document), { mode: 0o600 })
+    await writeFileAtomic(path, text, { mode: 0o600 })
     try {
       await this.reconcile(patches, [...expected.keys()])
     } catch (error) {
+      if (home !== undefined && readFileSync(path, 'utf8') !== text) {
+        throw new Error('The home patch changed after the write was rejected; reload to apply the current file', { cause: error })
+      }
       await writeFileAtomic(path, before, { mode: 0o600 })
       // A row that already failed before the write fails again under the prior patches; the caller needs the rejection of its own write.
       await this.reconcile(beforePatches).catch((restoreError: unknown) => {
@@ -286,6 +358,31 @@ export class ConfigEditor extends Service {
       throw error
     }
   }
+}
+
+/** Match overrides the Loader applies to this entry, excluding rows for another plugin. */
+function matchesOverride(patch: PatchOptions | undefined, entry: Entry): patch is PatchOptions {
+  return patch?.id === entry.options.id && patch.insert === undefined && (!patch.name || patch.name === entry.options.name)
+}
+
+/** An own config key replaces inherited config even when its value is undefined. */
+function overridesConfig(patch: PatchOptions, entry: Entry): boolean {
+  return Object.hasOwn(patch, 'config') && matchesOverride(patch, entry)
+}
+
+/** Compose the write target with the entry's config overrides removed from its layer. */
+function inherited(entry: Entry, target: Target): Record<string, unknown> {
+  const layer = target.layer.map((patch) => {
+    if (!overridesConfig(patch, entry)) return patch
+    const rest = { ...patch }; Reflect.deleteProperty(rest, 'config')
+    return rest
+  })
+  const row = flatten(composeEntries([...target.below, layer])).find(row => row.id === entry.options.id)
+  return structuredClone((row?.config ?? {}) as Record<string, unknown>)
+}
+
+function overridden(id: string): Error {
+  return new Error(`Configuration for "${id}" is overridden by a home patch or command-line overlay`)
 }
 
 export default ConfigEditor

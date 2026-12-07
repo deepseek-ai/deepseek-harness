@@ -63,15 +63,17 @@ function RecheckButton({ url, openLink, t }: {
  * Render a saved comment at its line: its lines and state, the menu of its less frequent actions, its text, and Add to
  * input. A reference or a publication receipt can be removed from the view, which leaves the main input and the code
  * host as they are. A comment draft kept in the browser can be edited, deleted after a confirmation, or moved into the
- * pending review on the code host.
- * @param props - record, edit availability, source actions, and localized copy.
+ * pending review on the code host. The card names the lines the comment was written on, or the lines they are now
+ * when `line` gives the current number of the last one; Add to input always quotes the comment as it was written.
+ * @param props - record, edit availability, source actions, the current last line of moved lines, and localized copy.
  * @returns one compact inline comment card.
  */
-export function ReviewThread({ thread, actions, locked, outdated, t }: PropsLocale<typeof NS> & {
+export function ReviewThread({ thread, actions, locked, outdated, line, t }: PropsLocale<typeof NS> & {
   readonly thread: Thread
   readonly actions: ReviewActions
   readonly locked: boolean
   readonly outdated: boolean
+  readonly line?: number | undefined
 }): ReactNode {
   const [mode, setMode] = useState<'view' | 'edit' | 'delete'>('view')
   const [body, setBody] = useState(thread.selection.comment.body)
@@ -85,7 +87,8 @@ export function ReviewThread({ thread, actions, locked, outdated, t }: PropsLoca
     () => editing ? { ...thread.selection, comment: { ...comment, body } } : thread.selection,
     [body, comment, editing, thread.selection],
   )
-  const range = reviewRange(comment)
+  let range = reviewRange(comment)
+  if (line !== undefined) range = reviewRange({ ...comment, startLine: line - (comment.endLine - comment.startLine), endLine: line })
   const copy = actions.quoteCopy ?? INPUT_QUOTE_COPY
   const status = thread.kind === 'pending' ? 'review.browserDraft' : thread.kind === 'published' ? 'review.published' : copy.added
   const save = useCallback((): boolean => actions.records?.editThread(thread.key, body) === true, [actions, body, thread.key])

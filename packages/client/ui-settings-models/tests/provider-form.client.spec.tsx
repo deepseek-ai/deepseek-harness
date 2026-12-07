@@ -1985,9 +1985,11 @@ describe('hand-declared providers', () => {
     fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://acme.test/v1' } })
     fireEvent.click(screen.getByRole('button', { name: en.addModel }))
     fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'm' } })
+    expect(document.querySelector('[data-footer-note]')).toBeNull()
     fireEvent.click(screen.getByText(en.create))
 
-    await screen.findByText('read-only settings')
+    const note = await screen.findByText('read-only settings')
+    expect(note.closest('[data-footer-note]')).not.toBeNull()
     expect(onClose).not.toHaveBeenCalled()
   })
 

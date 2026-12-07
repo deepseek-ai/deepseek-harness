@@ -2,7 +2,7 @@
 
 import type { ForgeActionFailure, ForgeFailure } from '@deepseek-ai/dsh-experimental-forge'
 import { z } from 'zod'
-import { GlabOutputLimitError, GlabTimeoutError, GlabUnavailableError } from './glab.ts'
+import { GlabMissingError, GlabOutputLimitError, GlabTimeoutError, GlabUnavailableError } from './glab.ts'
 import type { GlabOutput, GlabRunner } from './glab.ts'
 
 /** A parsed JSON answer, or why GitLab did not give one. */
@@ -183,6 +183,7 @@ export class GitLabApi {
     } catch (error) {
       if (signal.aborted) throw signal.reason
       if (error instanceof GlabOutputLimitError) return { code: 'too-large', message: error.message }
+      if (error instanceof GlabMissingError) return { code: 'tool-missing', message: error.message }
       if (error instanceof GlabUnavailableError || error instanceof GlabTimeoutError) return { code: 'unavailable', message: error.message }
       throw error
     }

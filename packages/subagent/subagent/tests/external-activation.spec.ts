@@ -355,7 +355,9 @@ it('records external membership at creation without publishing settlement update
   const fixture = await setup(async () => backend.run)
   const snapshots: unknown[] = []
   fixture.ctx.sessionProjections.snapshot(fixture.parent.session)
-  const unsubscribe = fixture.ctx.sessionProjections.onChanged(() => { snapshots.push(fixture.records()) })
+  const unsubscribe = fixture.ctx.sessionProjections.onChanged((_s, key) => {
+    if (key === 'subagentCatalog') snapshots.push(fixture.records())
+  })
   try {
     const activation = await fixture.start('parent')
     const expected = { id: activation.childId, mode: 'external', label: 'External work' }
