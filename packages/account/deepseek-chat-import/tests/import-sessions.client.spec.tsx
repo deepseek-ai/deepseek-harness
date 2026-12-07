@@ -140,9 +140,9 @@ function choose(view: ReturnType<typeof render>, file = archive()) {
   return file
 }
 
-/** Leave `target` for `to`; jsdom has no DragEvent, so the related target is defined on the generic event. */
+/** Leave `target` for `to` with a dragged file; jsdom has no DragEvent, so the related target is defined on the generic event. */
 function dragLeave(target: HTMLElement, to: Element) {
-  const event = createEvent.dragLeave(target)
+  const event = createEvent.dragLeave(target, { dataTransfer: { types: ['Files'], files: [] } })
   Object.defineProperty(event, 'relatedTarget', { value: to })
   fireEvent(target, event)
 }
@@ -407,6 +407,46 @@ describe('ImportSessionsRow', () => {
     // A drop without a file changes nothing.
     fireEvent.drop(card, { dataTransfer: { types: ['Files'], files: [] } })
     expect(dialog.getByText('export')).toBeTruthy()
+  })
+
+  it('keeps a file drag over the zone or the chosen file from document listeners, and lets other drags reach them', async () => {
+    const { view } = bench()
+    const dialog = await open(view)
+    const seen: string[] = []
+    const record = (event: Event) => { seen.push(event.type) }
+    const kinds = ['dragenter', 'dragover', 'dragleave', 'drop']
+    for (const kind of kinds) document.addEventListener(kind, record)
+    try {
+      const files = (file: File) => ({ dataTransfer: { types: ['Files'], files: [file] } })
+      const zone = dropZone(dialog)
+      const enter = createEvent.dragEnter(zone, files(archive()))
+      fireEvent(zone, enter)
+      expect(enter.defaultPrevented).toBe(true)
+      expect(dialog.getByText('Release to choose this file')).toBeTruthy()
+      fireEvent.dragOver(zone, files(archive()))
+      dragLeave(zone, document.body)
+      fireEvent.drop(zone, files(archive('first.zip')))
+      const card = dialog.getByText('first.zip').closest('div')?.parentElement
+      if (!(card instanceof HTMLElement)) throw new Error('chosen-file card not rendered')
+      fireEvent.dragEnter(card, files(archive()))
+      fireEvent.dragOver(card, files(archive()))
+      dragLeave(card, document.body)
+      fireEvent.drop(card, files(archive('second.zip')))
+      expect(dialog.getByText('second.zip')).toBeTruthy()
+      // A page listener for dropped files, such as the composer's, receives none of these events.
+      expect(seen).toEqual([])
+      // Dragged text is not taken: the events continue to the document and the card is not marked.
+      const text = { dataTransfer: { types: ['text/plain'], files: [] } }
+      const textEnter = createEvent.dragEnter(card, text)
+      fireEvent(card, textEnter)
+      expect(textEnter.defaultPrevented).toBe(false)
+      fireEvent.dragOver(card, text)
+      expect(card.className).not.toContain('dragging')
+      fireEvent.dragLeave(card, text)
+      expect(seen).toEqual(['dragenter', 'dragover', 'dragleave'])
+    } finally {
+      for (const kind of kinds) document.removeEventListener(kind, record)
+    }
   })
 
   it('rejects a file that is not a ZIP archive without uploading it, and clears the rejection on the next choice', async () => {
