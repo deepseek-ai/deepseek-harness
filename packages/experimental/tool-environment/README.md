@@ -49,7 +49,7 @@ Over a PTC root, the plugin offers `run_code` on the selected host, and the call
 | `parameter` | `host` | Parameter name of the `parameter` style |
 | `separator` | `_` | Separator between host and tool name in the `prefix` style |
 | `localAlias` | `local` | Host name of the machine dsh runs on |
-| `allowHostSwitch` | `false` | Let the model discover and switch hosts in the `switch` style |
+| `allowHostSwitch` | `false` | In the `switch` style, offer `list_host` and `change_host` and show the selected host to the model |
 
 If you restrict which tools the model can call, include `list_host` so it can discover host names before it switches.
 
@@ -120,7 +120,7 @@ Registering or removing a host does not change the tool schemas. `list_host` add
 
 #### What the model sees
 
-In the switch style with `allowHostSwitch` enabled, the runtime context directly after the working directory names the selected host. It names the local host too, so the model can see when a remote selection ends, such as after a local directory move. With `allowHostSwitch` disabled, this entry is absent even if a Host plugin selects a remote host. The separate working-directory entry still shows the Session's local directory.
+In the switch style with `allowHostSwitch` enabled, the runtime context directly after the working directory names the selected host. It names the local host when selected, so the model can see when execution returns to it, such as after a change to the local working directory. With `allowHostSwitch` disabled, this entry is absent even if a Host plugin selects a remote host. The separate working-directory entry still shows the Session's local directory.
 
 ##### Verbatim text while the local host is selected
 

@@ -49,7 +49,7 @@ kind: "package-reference"
 | `parameter` | `host` | `parameter` 风格的参数名 |
 | `separator` | `_` | `prefix` 风格中主机与工具名之间的分隔符 |
 | `localAlias` | `local` | dsh 所在机器的主机名 |
-| `allowHostSwitch` | `false` | 让模型在 `switch` 风格下查看并切换主机 |
+| `allowHostSwitch` | `false` | 在 `switch` 风格下向模型提供 `list_host` 和 `change_host`，并说明所选主机 |
 
 如果你限制模型可以调用的工具，请包含 `list_host`，以便模型在切换前查找主机名。
 
@@ -120,7 +120,7 @@ Select the host that your following tool calls run on; tool names and parameters
 
 #### 模型可见内容
 
-在启用 `allowHostSwitch` 的 switch 风格下，紧跟工作目录之后的运行时上下文会给出所选主机。选中本地主机时也会说明，因此模型能看到远程选择何时结束，例如在本地工作目录变更后。关闭 `allowHostSwitch` 时，即使 Host 插件选中了远程主机，也不提供该条目。单独的工作目录条目仍显示 Session 的本地目录。
+在启用 `allowHostSwitch` 的 switch 风格下，紧跟工作目录之后的运行时上下文会给出所选主机。选中本地主机时，上下文也会给出该主机名，因此模型能看到何时回到本地执行，例如变更本地工作目录后。关闭 `allowHostSwitch` 时，即使 Host 插件选中了远程主机，也不提供该条目。单独的工作目录条目仍显示 Session 的本地目录。
 
 ##### 选中本地主机时的原文
 

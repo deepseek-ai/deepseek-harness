@@ -87,7 +87,7 @@ Host 侧注册一个名为 `environmentOption` 的 Typert Remote 服务，共四
 <a id="model-experience"></a>
 ## 模型体验
 
-间接通过 [`tool-environment` 插件](../tool-environment/README.zh.md#model-experience)影响模型：插件在所选环境中运行支持执行环境的工具调用，且按本 bundle 的默认设置不添加主机路由提示。
+间接通过 [`tool-environment` 插件](../tool-environment/README.zh.md#model-experience)影响模型：插件在所选环境中运行支持执行环境的工具调用，且按本 bundle 的默认设置，不在模型的运行时上下文中说明所选主机。
 
 #### KV Cache 影响
 
