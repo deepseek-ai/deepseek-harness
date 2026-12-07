@@ -9,8 +9,8 @@
   en: 1a7249ff8baaca9e
   zh: 9b158c2c1e723ec3
 /agent-note-first-conversation-latency-gate/decision:
-  en: d07f3b7ba812888e
-  zh: 3846a89f0871a849
+  en: 09c9e1cdbd39c479
+  zh: 3d56faeca7199b08
 /agent-note-first-conversation-latency-gate/calibration-evidence:
   en: a061e71e89209dba
   zh: 938acba585b1c9ea
@@ -18,5 +18,5 @@
   en: d4a13b9deaa757e5
   zh: a8e2c0f0b7cf9ad2
 /agent-note-first-conversation-latency-gate/consequences:
-  en: d9d66c87580d5684
-  zh: bb0ccded2c1948c3
+  en: 68bcf2c942fe8797
+  zh: 5e4185c632b64433

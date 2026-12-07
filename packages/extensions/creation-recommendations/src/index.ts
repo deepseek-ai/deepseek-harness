@@ -48,6 +48,8 @@ interface PageCard extends PageData {
   readonly phase: string
 }
 
+type NamedPageCard = PageCard & { readonly bundleName: string }
+
 type PageProposal = ActionCardProposalOf<PageDetails>
 
 interface CreationJob {
@@ -157,7 +159,10 @@ class PersonalizedPages {
   private async recover(agent: Agent): Promise<void> {
     for (const card of this.cardsOf(agent)) {
       if (!['creating', 'installing', 'interrupted', 'cancelled', 'failed', 'unconfirmed'].includes(card.phase) || this.jobs.has(JSON.stringify([agent.id, card.cardId]))) continue
-      const installed = (await this.ctx.pluginManager.listBundles()).find(bundle => bundle.name === card.bundleName && bundle.installed)
+      // A receipt without a name still requires a readable profile before it can be reconciled.
+      const names: string[] = []
+      if (card.bundleName !== undefined) names.push(card.bundleName)
+      const installed = (await this.ctx.pluginManager.listBundles({ names })).find(bundle => bundle.installed)
       if (installed !== undefined) this.record(agent, {
         cardId: card.cardId, slot: card.slot, phase: 'installed', bundleName: installed.name,
         ...(card.customLocation === undefined ? {} : { customLocation: card.customLocation }),
@@ -226,9 +231,9 @@ class PersonalizedPages {
     if (previous?.phase === 'installed' || previous?.phase === 'kept') {
       if (verb !== 'undo') return settled(previous)
       if (previous.bundleName === undefined) return refused('unavailable')
-      const bundle = (await this.ctx.pluginManager.listBundles()).find(item => item.name === previous.bundleName && item.installed)
+      const [bundle] = await this.ctx.pluginManager.listBundles({ names: [previous.bundleName] })
       if (this.isStopping()) return refused('closing')
-      const result = bundle === undefined ? undefined : await Promise.race([
+      const result = bundle?.installed !== true ? undefined : await Promise.race([
         this.ctx.pluginManager.removeBundle(previous.bundleName), this.stopped.promise,
       ])
       if (this.isStopping()) return { status: 'unconfirmed', reason: 'closing' }
@@ -245,20 +250,21 @@ class PersonalizedPages {
     // The child's start directory is its workspace, so its workspace-write boundary is this source directory.
     const sourceDirectory = join(agent.session.header.cwd ?? this.ctx.profileContext.cwd, '.dsh-created-plugins', id)
     const bundleName = RESERVED_PREFIX + id
-    const card: PageCard = { cardId: proposal.cardId, phase: 'creating', bundleName, ...location.data }
+    const card: NamedPageCard = { cardId: proposal.cardId, phase: 'creating', bundleName, ...location.data }
     this.record(agent, card)
     const abort = new AbortController()
     const childId = brandString<SessionId>(randomUUID())
-    const done = this.generate(agent, childId, proposal, card, sourceDirectory, directory, bundleName, abort.signal)
+    const done = this.generate(agent, childId, proposal, card, sourceDirectory, directory, abort.signal)
       .finally(() => { this.jobs.delete(key) })
     this.jobs.set(key, { parent: agent, childId, card, abort, done })
     return { status: 'accepted' }
   }
 
   private async generate(
-    agent: Agent, childId: SessionId, proposal: PageProposal, card: PageCard,
-    sourceDirectory: string, directory: string, bundleName: string, signal: AbortSignal,
+    agent: Agent, childId: SessionId, proposal: PageProposal, card: NamedPageCard,
+    sourceDirectory: string, directory: string, signal: AbortSignal,
   ): Promise<void> {
+    const { bundleName } = card
     try {
       signal.throwIfAborted()
       await mkdir(sourceDirectory, { recursive: true, mode: 0o700 })
@@ -308,7 +314,8 @@ class PersonalizedPages {
         await (disposing ?? activation.dispose())
       }
       await validateGeneratedBundle(sourceDirectory, bundleName)
-      if ((await this.ctx.pluginManager.listBundles()).some(bundle => bundle.name === bundleName)) {
+      const conflicts = await this.ctx.pluginManager.listBundles({ names: [bundleName] })
+      if (conflicts.length > 0) {
         throw new CreationRecommendationError('The reserved package name is already in use.', 'CREATION_EXISTS')
       }
       signal.throwIfAborted()
@@ -326,18 +333,19 @@ class PersonalizedPages {
 
   /** Reinstall the retained profile copy of a removed page without running the Creator. */
   private async restore(agent: Agent, previous: PageCard): Promise<ActionCardResult> {
-    if (previous.bundleName === undefined) return refused('unavailable')
-    const directory = join(this.ctx.profileContext.dir, 'created-plugins', previous.bundleName.slice(RESERVED_PREFIX.length))
-    try { await validateGeneratedBundle(directory, previous.bundleName) }
+    const { bundleName, application: _application, ...data } = previous
+    if (bundleName === undefined) return refused('unavailable')
+    const directory = join(this.ctx.profileContext.dir, 'created-plugins', bundleName.slice(RESERVED_PREFIX.length))
+    try { await validateGeneratedBundle(directory, bundleName) }
     catch (error) {
-      this.ctx.logger.warn('Cannot restore %s from its profile copy: %s', previous.bundleName, String(error))
+      this.ctx.logger.warn('Cannot restore %s from its profile copy: %s', bundleName, String(error))
       return refused('source-missing')
     }
-    const installed = (await this.ctx.pluginManager.listBundles()).some(bundle => bundle.name === previous.bundleName && bundle.installed)
+    const [bundle] = await this.ctx.pluginManager.listBundles({ names: [bundleName] })
     if (this.isStopping()) return refused('closing')
     // The removal outcome does not describe the reinstallation.
-    const { application: _application, ...receipt } = previous
-    if (installed) {
+    const receipt = { ...data, bundleName }
+    if (bundle?.installed === true) {
       const card: PageCard = { ...receipt, phase: 'installed' }
       this.record(agent, card)
       return settled(card)
@@ -358,16 +366,16 @@ class PersonalizedPages {
   /** Install a validated profile copy, then record the outcome on the Session's current root.
    * @returns the recorded outcome; undefined when unloading released the follow-up or the root closed, which reopening reconciles.
    */
-  private async installProfileCopy(agent: Agent, card: PageCard, directory: string): Promise<PageCard | undefined> {
+  private async installProfileCopy(agent: Agent, card: NamedPageCard, directory: string): Promise<PageCard | undefined> {
     this.record(agent, { ...card, phase: 'installing' })
     // PluginManager owns the accepted installation, which can itself reload us.
     // Stop local follow-up on unload and reconcile its outcome when reopened.
     const result = await Promise.race([this.ctx.pluginManager.installBundle(directory), this.stopped.promise])
     if (result === undefined || this.isStopping()) return undefined
-    const installed = (await this.ctx.pluginManager.listBundles()).some(bundle => bundle.name === card.bundleName && bundle.installed)
+    const [bundle] = await this.ctx.pluginManager.listBundles({ names: [card.bundleName] })
     const current = this.currentRoot(agent.id)
     if (current === undefined) return undefined
-    const outcome: PageCard = { ...card, phase: installed ? 'installed' : 'failed', application: result.application }
+    const outcome: PageCard = { ...card, phase: bundle?.installed === true ? 'installed' : 'failed', application: result.application }
     this.record(current, outcome)
     return outcome
   }
