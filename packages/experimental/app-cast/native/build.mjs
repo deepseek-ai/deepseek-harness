@@ -40,7 +40,8 @@ function record(output) {
   copyFileSync(resolve(sdkRoot, 'LICENSE'), resolve(bin, 'dsh-app-cast-helper.LICENSE'))
   writeFileSync(resolve(bin, 'dsh-app-cast-helper.json'), JSON.stringify({ platform: target, sha256 }) + '\n')
 }
-if (process.platform === 'win32') {
+/** Compile the Windows helper with MSVC and return its path. */
+function buildWindows() {
   if (process.env.VSCMD_ARG_TGT_ARCH !== arch) throw new Error('app-cast: run in the MSVC developer environment for ' + arch)
   // The object file stays out of the output directory, which packaging copies whole.
   const scratch = mkdtempSync(resolve(tmpdir(), 'dsh-app-cast-'))
@@ -52,20 +53,25 @@ if (process.platform === 'win32') {
     '/link', 'windowsapp.lib', 'd3d11.lib', 'd3dcompiler.lib', 'dxgi.lib', 'user32.lib', 'advapi32.lib', 'bcrypt.lib', 'version.lib',
   ])
   rmSync(scratch, { recursive: true, force: true })
-  record(output)
-  console.log('app-cast: built ' + output)
-  process.exit(0)
+  return output
 }
-const output = resolve(bin, 'dsh-app-cast-helper')
-const sources = readdirSync(resolve(root, 'Sources')).filter(name => name.endsWith('.swift')).sort()
-const frameworks = ['ScreenCaptureKit', 'Metal', 'IOSurface', 'CoreFoundation', 'CoreMedia', 'CoreVideo', 'AppKit', 'CoreGraphics', 'ApplicationServices']
-run('xcrun', [
-  'swiftc', '-swift-version', '5', '-O', '-target', (arch === 'x64' ? 'x86_64' : 'arm64') + '-apple-macosx14.0',
-  '-I', dirname(resolve(sdkRoot, sdk.header)), '-import-objc-header', resolve(root, 'Sources/Bridge.h'),
-  ...sources.map(name => resolve(root, 'Sources', name)), library, '-lc++', '-lbsm',
-  ...frameworks.flatMap(name => ['-framework', name]), '-o', output,
-])
-// Ad-hoc signing lets a source build run; Desktop packaging re-signs the helper with the application's identity.
-run('codesign', ['-s', '-', '-f', output])
+
+/** Compile the macOS helper with swiftc, sign it ad hoc and return its path. */
+function buildMacOS() {
+  const output = resolve(bin, 'dsh-app-cast-helper')
+  const sources = readdirSync(resolve(root, 'macos')).filter(name => name.endsWith('.swift')).sort()
+  const frameworks = ['ScreenCaptureKit', 'Metal', 'IOSurface', 'CoreFoundation', 'CoreMedia', 'CoreVideo', 'AppKit', 'CoreGraphics', 'ApplicationServices']
+  run('xcrun', [
+    'swiftc', '-swift-version', '5', '-O', '-target', (arch === 'x64' ? 'x86_64' : 'arm64') + '-apple-macosx14.0',
+    '-I', dirname(resolve(sdkRoot, sdk.header)), '-import-objc-header', resolve(root, 'macos/Bridge.h'),
+    ...sources.map(name => resolve(root, 'macos', name)), library, '-lc++', '-lbsm',
+    ...frameworks.flatMap(name => ['-framework', name]), '-o', output,
+  ])
+  // Ad-hoc signing lets a source build run; Desktop packaging re-signs the helper with the application's identity.
+  run('codesign', ['-s', '-', '-f', output])
+  return output
+}
+
+const output = process.platform === 'win32' ? buildWindows() : buildMacOS()
 record(output)
 console.log('app-cast: built ' + output)

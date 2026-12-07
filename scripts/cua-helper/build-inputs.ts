@@ -9,7 +9,7 @@ import { readDesktopPackageSettings } from '../../apps/desktop/scripts/desktop-f
 import { resolveMacOSSigningEnvironment } from '../../apps/desktop/scripts/desktop-release-environment.mjs'
 
 const sourceDirectories = [
-  'packages/experimental/app-cast/native/Sources', 'packages/experimental/cua-macos/native', 'scripts/cua-helper', 'apps/desktop/scripts', 'patches',
+  'packages/experimental/app-cast/native/macos', 'packages/experimental/cua-macos/native', 'scripts/cua-helper', 'apps/desktop/scripts', 'patches',
 ]
 const sourceFiles = new Set([
   '.github/workflows/cua-helper-package-macos.yml', '.github/workflows/release-publish.yml',

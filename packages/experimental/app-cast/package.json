@@ -42,7 +42,7 @@
     "locale/*.json",
     "lib/index.js",
     "lib/client.js",
-    "native/Sources",
+    "native/macos",
     "native/windows",
     "native/build.mjs",
     "native/bin/*/dsh-app-cast-helper*",
