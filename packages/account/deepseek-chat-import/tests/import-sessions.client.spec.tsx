@@ -623,11 +623,28 @@ describe('ImportSessionsRow', () => {
       await act(async () => { await loadAccount.mock.results[1]?.value })
       expect(dialog.queryByText('Ada')).toBeNull()
       expect(dialog.getByText('Grace')).toBeTruthy()
-      // Leaving the account tab and returning reads the profile once more; the card starts generic again.
+      // Leaving the account tab and returning keeps this sign-in's profile; nothing is read again.
       fireEvent.click(tab(dialog, 'Upload ZIP file'))
       fireEvent.click(tab(dialog, 'From account'))
-      expect(dialog.queryByText('Grace')).toBeNull()
-      expect(loadAccount).toHaveBeenCalledTimes(3)
+      expect(dialog.getByText('Grace')).toBeTruthy()
+      expect(dialog.getByRole('tabpanel').querySelector('[aria-busy="true"]')).toBeNull()
+      expect(loadAccount).toHaveBeenCalledTimes(2)
+    })
+
+    it('keeps reading the profile while the upload source is shown, and shows it on return without loading again', async () => {
+      const loading = Promise.withResolvers<DeepseekChatImportAccount | null>()
+      const { view, loadAccount } = bench({ account: SIGNED_IN, loadAccount: () => loading.promise })
+      const dialog = await open(view)
+      // The read started with the dialog; switching the source neither restarts nor drops it.
+      fireEvent.click(tab(dialog, 'Upload ZIP file'))
+      fireEvent.click(tab(dialog, 'From account'))
+      expect(dialog.getByRole('tabpanel').querySelector('[aria-busy="true"]')).toBeTruthy()
+      fireEvent.click(tab(dialog, 'Upload ZIP file'))
+      await act(async () => { loading.resolve(ADA) })
+      fireEvent.click(tab(dialog, 'From account'))
+      expect(dialog.getByText('Ada')).toBeTruthy()
+      expect(dialog.getByRole('tabpanel').querySelector('[aria-busy="true"]')).toBeNull()
+      expect(loadAccount).toHaveBeenCalledOnce()
     })
 
     it.each([
