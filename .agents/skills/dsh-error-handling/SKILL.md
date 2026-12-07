@@ -15,6 +15,12 @@ An error class that carries a machine code extends `HarnessError` from `dsh-erro
 
 Convert foreign failures where the dependency is owned. Node errno, SDK, protocol, native, worker, and cross-realm errors become the owning package's error with the original as `cause`; a foreign numeric or vendor code belongs in the message, not in `code`. Preserve structure across layers: never re-wrap a `HarnessError` in a plain `Error`, store only its message for a later rethrow, or drop its `name` and `code` while redacting text. A process or worker boundary transports `name` and `code` and reconstructs the error.
 
+### Enforcement
+
+[`verify-typed-errors`](../../../scripts/verify-typed-errors.ts) rejects new direct calls to, constructions with, and subclasses of built-in `Error` constructors in package and app `src/` JavaScript and TypeScript, excluding test-support packages. Existing uses are recorded by file and syntax; run `pnpm run verify-typed-errors --prune` after removing one. Do not add baseline entries.
+
+For an intentional built-in error, put `/* plain-error: <specific reason> */` on the same line, immediately before the call, `new` expression, or `extends` base. State the invariant, cancellation protocol, or external error contract that justifies it. For example: `throw /* plain-error: The validated switch is exhaustive. */ new Error('Unexpected action')`. Review the reason and check indirect failures separately: the script matches direct constructor names, not aliases, and cannot tell whether a failure is expected. The tool and error-code rules still apply to exceptions.
+
 ## Tool failures
 
 The tool registry keeps `error.name` and `error.code` on `tool/result` when the producer supplies them: a `HarnessError` thrown by the tool body, a pre-execute `deny`, guard denial, or post-execute block with `info` (including the registry's approval denials, `ApprovalError` with `APPROVAL_REJECTED`, `APPROVAL_CANCELLED`, or `APPROVAL_UNAVAILABLE`), the registry's own cancellation result (`AbortError` with `ABORTED` or `ABORTED_BEFORE_DISPATCH`, also applied to a signal reason or an `Error` named `AbortError` that the body or a `tools/execute` wrapper throws after cancellation), or a `tools/execute` wrapper result such as the timeout policy's `TOOL_TIMEOUT`. Any other thrown value, and a guard denial or block without `info`, persist only text that retry policy, UI, and analytics cannot route on. Every expected failure reachable from a tool body therefore throws a `HarnessError`, normally the owning domain's subclass:
