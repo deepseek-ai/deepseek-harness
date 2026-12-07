@@ -21,12 +21,13 @@ import {
   type SessionId,
   SessionLogOffset,
   SessionSeq,
+  type SessionSeqCursor,
 } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import SessionStore, { type Session } from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
+import type { ProjectionDefinition, ProjectionStateMeta } from '@deepseek-ai/dsh-session-projection'
 import type { SessionProjectionSummaryExcluded } from '@deepseek-ai/dsh-session-projection/types'
 import Storage from '@deepseek-ai/dsh-storage'
 import {
@@ -133,6 +134,10 @@ const recordPath = (root: string, id: Session['id']): string =>
 /** Header shape for cachedSnapshot calls. */
 const headerOf = (id: SessionId, createdAt = 0, cwd?: string): SessionHeader =>
   ({ version: SESSION_FORMAT_VERSION, id, createdAt, isSeeded: false, ...cwd === undefined ? {} : { cwd } })
+
+/** The meta a cached block reports for one served row: the row's own seq and version, never failed. */
+const rowMeta = (seq: number, stateVersion = 1): ProjectionStateMeta =>
+  ({ seq: seq as SessionSeqCursor, stateVersion, registered: true, error: false })
 
 interface HarnessOptions {
   root?: string
@@ -513,6 +518,10 @@ describe('SessionProjectionCache listing read', () => {
           'cache-test/marks': { marks: ['primary'] },
           'cache-test/secondary-marks': { marks: ['secondary'] },
         },
+        meta: {
+          'cache-test/marks': rowMeta(4),
+          'cache-test/secondary-marks': rowMeta(id === 'watermark-lower' ? 2 : 6),
+        },
       })
     }
   })
@@ -542,7 +551,7 @@ describe('SessionProjectionCache listing read', () => {
     // The listing knows only the header: the record's lifecycle matches, so
     // its rows are viewed without any cut.
     expect(cache.cachedSnapshot(seededHeader))
-      .toEqual({ asOfSeq: 1, values: { 'cache-test/marks': { marks: ['seed'] } } })
+      .toEqual({ asOfSeq: 1, values: { 'cache-test/marks': { marks: ['seed'] } }, meta: { 'cache-test/marks': rowMeta(1) } })
     // An unseeded header names another lifecycle even though the id matches.
     expect(cache.cachedSnapshot(headerOf(id))).toBeUndefined()
     // The fold face holds the exact cut: the matching cut seeds from the row,
@@ -553,7 +562,7 @@ describe('SessionProjectionCache listing read', () => {
       .toEqual({ marks: ['logged'] })
   })
 
-  it('serves a seeded lifecycle\'s predecessor title by header alone', async () => {
+  it('serves a seeded lifecycle\'s predecessor rows by header alone with checkSchemaVersion false', async () => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-projcache-'))
     roots.push(root)
     const id = brandString<SessionId>('seeded-predecessor')
@@ -575,13 +584,14 @@ describe('SessionProjectionCache listing read', () => {
     await ctx.sessionProjections.register(titleUnit)
     const seededHeader = { ...headerOf(id), isSeeded: true }
 
-    // An older format generation never serves the full block, but its title
-    // survives the format edge, for a seeded lifecycle as for an unseeded one.
+    // An older format generation never serves the current-format block; the
+    // keys the caller selects survive the format edge, for a seeded lifecycle
+    // as for an unseeded one.
     expect(cache.cachedSnapshot(seededHeader)).toBeUndefined()
-    expect(cache.cachedPredecessorTitle(seededHeader))
-      .toEqual({ asOfSeq: 3, values: { title: 'forked title' } })
-    // An unseeded header names another lifecycle: no title either.
-    expect(cache.cachedPredecessorTitle(headerOf(id))).toBeUndefined()
+    expect(cache.cachedSnapshot(seededHeader, ['title'], { checkSchemaVersion: false }))
+      .toEqual({ asOfSeq: 3, values: { title: 'forked title' }, meta: { title: rowMeta(3) } })
+    // An unseeded header names another lifecycle: no rows either.
+    expect(cache.cachedSnapshot(headerOf(id), ['title'], { checkSchemaVersion: false })).toBeUndefined()
   })
 
   it('serves a creation-time checkpoint at the before-first-event cursor', async () => {
@@ -593,27 +603,39 @@ describe('SessionProjectionCache listing read', () => {
     const { cache } = await harness({ root })
 
     expect(cache.cachedSnapshot(headerOf(brandString<SessionId>('before-first-event'))))
-      .toEqual({ asOfSeq: -1, values: { 'cache-test/marks': { marks: [] } } })
+      .toEqual({ asOfSeq: -1, values: { 'cache-test/marks': { marks: [] } }, meta: { 'cache-test/marks': rowMeta(-1) } })
   })
 
-  it('refuses a checkpoint folded from another Session format generation', async () => {
+  it.each([
+    ['an earlier', SESSION_FORMAT_VERSION - 1, true],
+    ['the current', SESSION_FORMAT_VERSION, false],
+    ['a later', SESSION_FORMAT_VERSION + 1, false],
+  ])('serves a record written under %s Session format only through the matching checkSchemaVersion', async (_name, formatVersion, predecessor) => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-projcache-'))
     roots.push(root)
     const id = brandString<SessionId>('format-identity')
     await seedRecord(
       root,
       id,
-      { 'cache-test/marks': { ver: 1, seq: SessionSeq(0), val: { marks: ['stale'] } } },
+      { 'cache-test/marks': { ver: 1, seq: SessionSeq(0), val: { marks: ['stored'] } } },
       {
-        formatVersion: SESSION_FORMAT_VERSION + 1,
+        formatVersion,
         createdAt: 0,
         isSeeded: false,
         inheritedEventCount: SessionLogOffset(0),
       },
     )
     const { cache } = await harness({ root })
+    const block = { asOfSeq: 0, values: { 'cache-test/marks': { marks: ['stored'] } }, meta: { 'cache-test/marks': rowMeta(0) } }
+    const current = formatVersion === SESSION_FORMAT_VERSION ? block : undefined
 
-    expect(cache.cachedSnapshot(headerOf(id))).toBeUndefined()
+    // `true`, the default, accepts only the header's format; `false` accepts only an earlier one.
+    expect(cache.cachedSnapshot(headerOf(id))).toEqual(current)
+    expect(cache.cachedSnapshot(headerOf(id), undefined, { checkSchemaVersion: true })).toEqual(current)
+    expect(cache.cachedSnapshot(headerOf(id), undefined, { checkSchemaVersion: false })).toEqual(predecessor ? block : undefined)
+    // A lifecycle mismatch refuses the record under either setting.
+    expect(cache.cachedSnapshot(headerOf(id, 777), undefined, { checkSchemaVersion: true })).toBeUndefined()
+    expect(cache.cachedSnapshot(headerOf(id, 777), undefined, { checkSchemaVersion: false })).toBeUndefined()
   })
 
   it('keeps host-only checkpoint state out of cached wire snapshots', async () => {
@@ -630,6 +652,7 @@ describe('SessionProjectionCache listing read', () => {
     expect(cache.cachedSnapshot(header)).toEqual({
       asOfSeq: 4,
       values: { 'cache-test/marks': { marks: ['wire'] } },
+      meta: { 'cache-test/marks': rowMeta(4) },
     })
     expect(JSON.stringify(cache.cachedSnapshot(header)))
       .not.toContain('private prompt text')
@@ -645,7 +668,7 @@ describe('SessionProjectionCache listing read', () => {
     const id = brandString<SessionId>('listed')
     // Matching header: the values at the stored row's own watermark.
     expect(cache.cachedSnapshot(headerOf(id)))
-      .toEqual({ asOfSeq: 4, values: { 'cache-test/marks': { marks: ['t'] } } })
+      .toEqual({ asOfSeq: 4, values: { 'cache-test/marks': { marks: ['t'] } }, meta: { 'cache-test/marks': rowMeta(4) } })
     // A recreated id (different createdAt): the record is unrelated — no block.
     expect(cache.cachedSnapshot(headerOf(id, 777))).toBeUndefined()
     // Unknown id: no block.
@@ -712,7 +735,7 @@ describe('SessionProjectionCache listing read', () => {
     const id = brandString<SessionId>('pre-lineage')
     // Unseeded caller: the absent lineage is exactly its identity — served.
     expect(cache.cachedSnapshot(headerOf(id)))
-      .toEqual({ asOfSeq: 4, values: { 'cache-test/marks': { marks: ['kept'] } } })
+      .toEqual({ asOfSeq: 4, values: { 'cache-test/marks': { marks: ['kept'] } }, meta: { 'cache-test/marks': rowMeta(4) } })
     // Seeded caller: the lineage-less record cannot vouch for a seeded lifecycle — refused.
     expect(cache.cachedSnapshot({ ...headerOf(id), isSeeded: true }))
       .toBeUndefined()
@@ -813,7 +836,7 @@ describe('SessionProjectionCache cold-read seeding', () => {
     return events
   }
 
-  it.each(['session', 'view'] as const)('hydratePrepared seeds a %s from matching rows and retries the exact log on malformed rows', async (source) => {
+  it.each(['session', 'view'] as const)('hydratePrepared seeds a %s from matching rows and refolds a malformed row from the exact log', async (source) => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-projcache-'))
     roots.push(root)
     // Records land on disk before the domain opens, so the in-memory table
@@ -823,8 +846,10 @@ describe('SessionProjectionCache cold-read seeding', () => {
     })
     await seedRecord(root, 'prepared-fallback', {
       'cache-test/marks': { ver: 1, seq: SessionSeq(1), val: { marks: 'malformed' } },
+      'cache-test/secondary-marks': { ver: 1, seq: SessionSeq(1), val: { marks: ['cached secondary'] } },
     })
     const { cache, ctx } = await harness({ root })
+    await ctx.sessionProjections.register(secondaryMarksUnit)
     const hydrate = vi.spyOn(ctx.sessionProjections, 'hydrate')
     const events = storedLog([['fresh']])
     const prepared = (session: Session) => source === 'session' ? session : session.readonlyView()
@@ -834,29 +859,32 @@ describe('SessionProjectionCache cold-read seeding', () => {
     const seededSession = await createUnpublishedSession(ctx, { id: seeded.id, seed: events, header: seeded })
     expect(cache.hydratePrepared(prepared(seededSession), events)).toEqual({
       asOfSeq: 2,
-      values: { 'cache-test/marks': { marks: ['cached'] } },
+      values: { 'cache-test/marks': { marks: ['cached'] }, 'cache-test/secondary-marks': { marks: ['fresh'] } },
+      meta: { 'cache-test/marks': rowMeta(2), 'cache-test/secondary-marks': rowMeta(2) },
     })
 
-    // A malformed row cannot seed the fold; hydration falls back to the
-    // exact log so a valid Session stays readable.
+    // A malformed row cannot seed its key, which refolds from the exact log in
+    // the same hydration; the other key still seeds from its row.
     const fallback = headerOf(brandString<SessionId>('prepared-fallback'))
     const fallbackSession = await createUnpublishedSession(ctx, { id: fallback.id, seed: events, header: fallback })
     hydrate.mockClear()
     expect(cache.hydratePrepared(prepared(fallbackSession), events)).toEqual({
       asOfSeq: 2,
-      values: { 'cache-test/marks': { marks: ['fresh'] } },
+      values: { 'cache-test/marks': { marks: ['fresh'] }, 'cache-test/secondary-marks': { marks: ['cached secondary'] } },
+      meta: { 'cache-test/marks': rowMeta(2), 'cache-test/secondary-marks': rowMeta(2) },
     })
-    expect(hydrate.mock.calls.map(call => call[1])).toEqual([
-      { 'cache-test/marks': { ver: 1, seq: 1, val: { marks: 'malformed' } } },
-      {},
-    ])
+    expect(hydrate.mock.calls.map(call => call[1])).toEqual([{
+      'cache-test/marks': { ver: 1, seq: 1, val: { marks: 'malformed' } },
+      'cache-test/secondary-marks': { ver: 1, seq: 1, val: { marks: ['cached secondary'] } },
+    }])
 
     // No row at all: hydrate from init over the exact log.
     const bare = headerOf(brandString<SessionId>('prepared-bare'))
     const bareSession = await createUnpublishedSession(ctx, { id: bare.id, seed: events, header: bare })
     expect(cache.hydratePrepared(prepared(bareSession), events)).toEqual({
       asOfSeq: 2,
-      values: { 'cache-test/marks': { marks: ['fresh'] } },
+      values: { 'cache-test/marks': { marks: ['fresh'] }, 'cache-test/secondary-marks': { marks: ['fresh'] } },
+      meta: { 'cache-test/marks': rowMeta(2), 'cache-test/secondary-marks': rowMeta(2) },
     })
   })
 
@@ -949,12 +977,17 @@ describe('SessionProjectionCache summary reads', () => {
     expect(cache.cachedSnapshot(headerOf(brandString<SessionId>('summary-watermark')), summaryKeys)).toEqual({
       asOfSeq: 5,
       values: { 'cache-test/marks': { marks: ['primary'] } },
+      meta: { 'cache-test/marks': rowMeta(5) },
     })
     expect(cache.cachedSnapshot(headerOf(brandString<SessionId>('summary-watermark')))).toEqual({
       asOfSeq: 1,
       values: {
         'cache-test/marks': { marks: ['primary'] },
         'cache-test/summary-excluded': { n: 3 },
+      },
+      meta: {
+        'cache-test/marks': rowMeta(5),
+        'cache-test/summary-excluded': rowMeta(1),
       },
     })
     // No record for this id: a key-subset read reports absence like the complete face.

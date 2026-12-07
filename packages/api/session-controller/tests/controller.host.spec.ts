@@ -3,20 +3,18 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import {
-  createLiveSession, MemorySessionDataService, mountAgentLoopTestDependencies, mountAgentLoopTestHarness,
-} from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type LlmAttemptId, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type TypertGatewayService from '@deepseek-ai/dsh-api-gateway'
 import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
+import type { SessionHeader } from '@deepseek-ai/dsh-session'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import SessionController from '../src/index.ts'
 import type { ApiSessionAgentController } from '../src/agent.ts'
-import { createSessionTestController, testSessionPersistence } from './test-remote.ts'
+import { createSessionTestController, mountTestPersistence, testSessionPersistence } from './test-remote.ts'
 
 const defaults = {
   defaultModelSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),
@@ -110,16 +108,7 @@ describe('SessionController facade', () => {
       cwd: '/workspace',
       isSeeded: false,
     }
-    const events: SessionEvent[] = []
-    const inspect = vi.fn(() => Promise.resolve({
-      meta: header,
-      inheritedEventCount: SessionLogOffset(0),
-      events,
-    }))
-    ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
-      list: () => Promise.resolve([header]),
-      inspect,
-    }) as never)
+    await mountTestPersistence(ctx)
     let uploadResolver: ((sessionId: SessionId) => Promise<Agent>) | undefined
     ctx.provide('fileUploads', {
       registerAgentResolver: (resolve: (sessionId: SessionId) => Promise<Agent>) => {
@@ -138,10 +127,7 @@ describe('SessionController facade', () => {
     ctx.on('api-session/error', failure)
     ctx.on('api-session/activity', activity)
 
-    // The read-only persistence double supplies no write handle; these live observations use this test's in-memory data scope.
-    const fixtures = ctx.isolate('sessionData')
-    await fixtures.plugin(MemorySessionDataService)
-    const session = await createLiveSession(fixtures, { id: sessionId, meta: header })
+    const session = await createLiveSession(ctx, { id: sessionId, meta: header })
     const agent = {
       id: sessionId,
       session,
@@ -182,7 +168,7 @@ describe('SessionController facade', () => {
     expect(ctx.sessionProjections.snapshot(session).values.modelSelection).toEqual({
       lastUsed: { provider: 'fixture', model: 'fixture-model' }, next: { provider: 'fixture', model: 'fixture-model' },
     })
-    const unowned = await createLiveSession(fixtures, {
+    const unowned = await createLiveSession(ctx, {
       id: brandString<SessionId>('controller-unowned'),
       meta: { cwd: '/workspace' },
     })

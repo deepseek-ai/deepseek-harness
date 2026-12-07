@@ -2,12 +2,14 @@
  * Layout plugin, browser half: one register() call contributes AppFrame into
  * the runtime's built-in 'root' slot and, in the same breath, declares the
  * child slots (declaration = exclusive render authority), seats the
- * layout store (panel geometry), and wires the panel-action service face.
+ * layout store (panel geometry, whose widths persist in localStorage), and
+ * wires the panel-action service face.
  * ctx.layout selects the main panel and controls column geometry; Session
  * selection belongs to the Session Controller. A second effect seats the theme
  * presenter, which projects ctx.theme snapshots onto document.body.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
+import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
@@ -16,7 +18,7 @@ import type { HostObservable, SnapshotSelectorHook } from '@deepseek-ai/dsh-clie
 import type { PanelInfo } from './service.ts'
 import { AppFrame } from './AppFrame.tsx'
 import type { AppFrameInjected } from './AppFrame.tsx'
-import { createLayoutStore } from './stores.ts'
+import { createLayoutStore, LAYOUT_WIDTHS_STORAGE_KEY, saveLayoutWidths } from './stores.ts'
 import { LayoutController } from './service.ts'
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { en, ja, es, fr, de, ru, pt, zh } from './shortcut-locales.ts'
@@ -179,9 +181,11 @@ export function apply(ctx: ClientContext): void {
         return () => { query?.removeEventListener('change', listener) }
       },
     }
-    const handle = createLayoutStore()
+    const savedWidths = createSnapshotStore<unknown>(null, { persist: { name: LAYOUT_WIDTHS_STORAGE_KEY } })
+    const handle = createLayoutStore(savedWidths.getSnapshot())
     const instance = handle.create()
     const store: typeof handle = { ...handle, create: () => instance }
+    const disposeWidths = saveLayoutWidths(instance, savedWidths)
     const retainMainPanels = (): void => {
       instance.actions.retainMainPanels(ctx.slots.entries('main').flatMap(entry =>
         entry.options.key === undefined ? [] : [entry.options.key]))
@@ -234,6 +238,7 @@ export function apply(ctx: ClientContext): void {
       disposePanels()
       disposeRegistration()
       disposePanelInfo()
+      disposeWidths()
       // provide()'s disposer settles asynchronously; teardown is synchronous fire-and-forget.
       void disposeService()
     }

@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/forge-tool-missing-failure/guide.md
+/:
+  en: 134c6145db151cca
+  zh: 8edf05fcf05f846a
+/forgefailure-code-and-forgereadiness-state-gain-tool-missing:
+  en: 19794725316a9bcf
+  zh: cb3ab60b743eaddb
+/forgefailure-code-and-forgereadiness-state-gain-tool-missing/change:
+  en: 18fa43ca35134f6f
+  zh: c96524ca35c29093
+/forgefailure-code-and-forgereadiness-state-gain-tool-missing/migration:
+  en: 63c2ba5f0b782a19
+  zh: d8661f6534300feb

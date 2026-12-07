@@ -1,7 +1,7 @@
 /** Lists and counts of the signed-in user's open merge requests through GraphQL. */
 
 import type {
-  ChangeRequestSummary, ForgeFailure, ForgeViewerFilter, ForgeViewerList, ForgeViewerQuery,
+  ChangeRequestState, ChangeRequestSummary, ForgeFailure, ForgeViewerFilter, ForgeViewerList, ForgeViewerOrder, ForgeViewerQuery,
 } from '@deepseek-ai/dsh-experimental-forge'
 import { z } from 'zod'
 import type { GitLabApi } from './api.ts'
@@ -37,8 +37,20 @@ const GIVEN = `[${[...GIVEN_REVIEW_STATES].join(', ')}]`
 /** Arguments that select the open merge requests of a connection. */
 const OPEN = 'state: opened'
 
-/** Arguments of one list page: most recently updated first, `$first` merge requests, in `$project` or in every project. */
-const PAGE = `${OPEN}, sort: UPDATED_DESC, first: $first, projectPath: $project`
+/** GitLab's name of each state; its `closed` already leaves out the merged merge requests. */
+const STATES: Readonly<Record<ChangeRequestState, string>> = { open: 'opened', merged: 'merged', closed: 'closed' }
+
+/** GitLab's name of each list order. */
+const SORTS: Readonly<Record<ForgeViewerOrder, string>> = { updated: 'UPDATED_DESC', newest: 'CREATED_DESC', oldest: 'CREATED_ASC' }
+
+/** Arguments of one list page: `$first` merge requests in `$state`, in `$sort` order, in `$project` or in every project. */
+const PAGE = 'state: $state, sort: $sort, first: $first, projectPath: $project'
+
+/** The page arguments of a connection that can also be narrowed to the merge requests `$author` wrote, or to every author for null. */
+const AUTHOR_PAGE = `${PAGE}, authorUsername: $author`
+
+/** The variables of {@link PAGE}. */
+const PAGE_VARIABLES = '$first: Int!, $project: String, $state: MergeRequestState!, $sort: MergeRequestSort!'
 
 /**
  * The four connections of `currentUser` that the lists are read from, each built from the arguments that select its
@@ -58,7 +70,7 @@ const CONNECTIONS = {
 
 /** Merge request fields one list row takes; the reviewers decide the review outcome and name the signed-in user's own review state. */
 const ROW_FRAGMENT = `fragment ViewerRow on MergeRequest {
-  iid title webUrl draft updatedAt diffHeadSha approved
+  iid title webUrl draft updatedAt createdAt diffHeadSha approved
   author { username avatarUrl bot }
   project { fullPath }
   headPipeline { status }
@@ -67,24 +79,31 @@ const ROW_FRAGMENT = `fragment ViewerRow on MergeRequest {
 
 const ROWS = '{ count nodes { ...ViewerRow } }'
 
-/** One page of a list read from one connection; variables: the integer `first` and the nullable string `project`. */
+/**
+ * One page of a list read from one connection; variables: the integer `first`, the nullable string `project`, the
+ * `state`, and the `sort`. `review-requested` also takes the nullable string `author`; the connection of `authored`
+ * has no author to narrow to.
+ */
 export const VIEWER_LIST_QUERIES: Readonly<Record<SingleListFilter, string>> = {
-  'review-requested': `query($first: Int!, $project: String) {
-  currentUser { username list: ${CONNECTIONS.awaited(PAGE)} ${ROWS} }
+  'review-requested': `query(${PAGE_VARIABLES}, $author: String) {
+  currentUser { username list: ${CONNECTIONS.awaited(AUTHOR_PAGE)} ${ROWS} }
 }
 ${ROW_FRAGMENT}`,
-  'authored': `query($first: Int!, $project: String) {
+  'authored': `query(${PAGE_VARIABLES}) {
   currentUser { username list: ${CONNECTIONS.authored(PAGE)} ${ROWS} }
 }
 ${ROW_FRAGMENT}`,
 }
 
-/** One page of each connection of the `involved` list; variables: `first`, `project`, and `me`, the signed-in user's username. */
-export const VIEWER_INVOLVED_QUERY = `query($first: Int!, $project: String, $me: String!) {
+/**
+ * One page of each connection of the `involved` list; variables: those of a list page, the nullable string `author`,
+ * and `me`, the signed-in user's username.
+ */
+export const VIEWER_INVOLVED_QUERY = `query(${PAGE_VARIABLES}, $author: String, $me: String!) {
   currentUser {
     username
-    reviewed: ${CONNECTIONS.reviewed(PAGE)} ${ROWS}
-    assigned: ${CONNECTIONS.assigned(PAGE)} ${ROWS}
+    reviewed: ${CONNECTIONS.reviewed(AUTHOR_PAGE)} ${ROWS}
+    assigned: ${CONNECTIONS.assigned(AUTHOR_PAGE)} ${ROWS}
   }
 }
 ${ROW_FRAGMENT}`
@@ -109,6 +128,7 @@ const rowSchema = z.object({
   webUrl: z.string(),
   draft: z.boolean(),
   updatedAt: z.string(),
+  createdAt: z.string(),
   diffHeadSha: z.string().nullable(),
   approved: z.boolean(),
   author: z.object({ username: z.string(), avatarUrl: z.string().nullable(), bot: z.boolean() }).nullable(),
@@ -137,12 +157,13 @@ const countSchema = z.object({
 const IID = /^[1-9]\d{0,14}$/
 
 /**
- * Read the `review-requested` or the `authored` list through one request: the open merge requests on which the user's
- * review state is unreviewed or started, or the ones the user wrote, most recently updated first. Merge requests this
- * provider cannot address and ones without a head commit are left out of `items` and still counted in `total`.
+ * Read the `review-requested` or the `authored` list through one request: the merge requests in the scope's state on
+ * which the user's review state is unreviewed or started, or the ones the user wrote, in the scope's order. Merge
+ * requests this provider cannot address and ones without a head commit are left out of `items` and still counted in
+ * `total`. The `authored` list of another author than the user is empty.
  * @param api - GitLab reads.
  * @param filter - the list.
- * @param scope - host, project, and a limit the caller already bounded by {@link VIEWER_PAGE}.
+ * @param scope - host, project, state, order, author, and a limit the caller already bounded by {@link VIEWER_PAGE}.
  * @param signal - cancellation of the read.
  * @returns the list, or why GitLab did not provide it; `not-found`, without a request, for a project path GitLab cannot hold.
  */
@@ -151,23 +172,34 @@ export async function readViewerList(
 ): Promise<ForgeViewerList | ForgeFailure> {
   const project = projectPathOf(scope.repository)
   if (project === undefined) return UNSEARCHABLE
-  const variables = { first: scope.limit, project }
+  const awaited = filter === 'review-requested'
+  const page = { first: scope.limit, project, state: STATES[scope.state], sort: SORTS[scope.order] }
+  const variables = awaited ? { ...page, author: scope.author } : page
   const user = await readAsUser(api, scope.host, VIEWER_LIST_QUERIES[filter], variables, listSchema, 'merge request list', signal)
   if ('code' in user) return user
-  const awaited = filter === 'review-requested'
+  if (!awaited && scope.author !== null && scope.author.toLowerCase() !== user.username.toLowerCase()) {
+    return { viewer: user.username, items: [], total: 0 }
+  }
   return {
     viewer: user.username,
-    items: user.list.nodes.flatMap(row => summaryOf(scope.host, row, user.username, awaited) ?? []),
+    items: user.list.nodes.flatMap(row => summaryOf(scope, row, user.username, awaited) ?? []),
     total: user.list.count,
   }
 }
 
+/** Compare two list rows in a list order. */
+const BY_ORDER: Readonly<Record<ForgeViewerOrder, (left: ChangeRequestSummary, right: ChangeRequestSummary) => number>> = {
+  updated: (left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt),
+  newest: (left, right) => Date.parse(right.createdAt) - Date.parse(left.createdAt),
+  oldest: (left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt),
+}
+
 /**
- * Read the `involved` list through one request of two connections, since GitLab has no single one for it: the open merge
- * requests the user reviewed and did not write, and the ones assigned to the user who neither wrote nor reviews them.
- * Both are merged most recently updated first and cut to the limit; `total` is the sum of their sizes.
+ * Read the `involved` list through one request of two connections, since GitLab has no single one for it: the merge
+ * requests in the scope's state that the user reviewed and did not write, and the ones assigned to the user who neither
+ * wrote nor reviews them. Both are merged in the scope's order and cut to the limit; `total` is the sum of their sizes.
  * @param api - GitLab reads.
- * @param scope - host, project, and a limit the caller already bounded by {@link VIEWER_PAGE}.
+ * @param scope - host, project, state, order, author, and a limit the caller already bounded by {@link VIEWER_PAGE}.
  * @param me - username of the signed-in user, which the connections exclude as author and as reviewer. A list whose
  * `viewer` is another username was selected for the wrong user and must be read again with that username.
  * @param signal - cancellation of the read.
@@ -178,11 +210,11 @@ export async function readInvolvedList(
 ): Promise<ForgeViewerList | ForgeFailure> {
   const project = projectPathOf(scope.repository)
   if (project === undefined) return UNSEARCHABLE
-  const variables = { first: scope.limit, project, me }
+  const variables = { first: scope.limit, project, state: STATES[scope.state], sort: SORTS[scope.order], author: scope.author, me }
   const user = await readAsUser(api, scope.host, VIEWER_INVOLVED_QUERY, variables, involvedSchema, 'merge request list', signal)
   if ('code' in user) return user
-  const items = [...user.reviewed.nodes, ...user.assigned.nodes].flatMap(row => summaryOf(scope.host, row, user.username, false) ?? [])
-  items.sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
+  const items = [...user.reviewed.nodes, ...user.assigned.nodes].flatMap(row => summaryOf(scope, row, user.username, false) ?? [])
+  items.sort(BY_ORDER[scope.order])
   return { viewer: user.username, items: items.slice(0, scope.limit), total: user.reviewed.count + user.assigned.count }
 }
 
@@ -260,7 +292,7 @@ async function readAsUser<User>(
  * Map one merge request of a list. GitLab has no team review requests and records no commit with a review, so a request
  * never names a team and a review never names a commit; the row reads no merge status, so an approval GitLab demands
  * reads as no review decision.
- * @param host - host the list was read on.
+ * @param scope - the read the list was read for, which names the host and the state every row is in.
  * @param row - the merge request fields.
  * @param viewer - username of the signed-in user.
  * @param awaited - whether the list holds only merge requests that await the user's review, which then all name a
@@ -268,7 +300,9 @@ async function readAsUser<User>(
  * @returns the summary, or undefined for a project path or number this provider cannot address and for a merge request
  * without commits, which has no head.
  */
-function summaryOf(host: string, row: z.infer<typeof rowSchema>, viewer: string, awaited: boolean): ChangeRequestSummary | undefined {
+function summaryOf(
+  { host, state }: Pick<ViewerScope, 'host' | 'state'>, row: z.infer<typeof rowSchema>, viewer: string, awaited: boolean,
+): ChangeRequestSummary | undefined {
   const place = location(host, row.project.fullPath.split('/'))
   if (place === undefined || !IID.test(row.iid) || row.diffHeadSha === null) return undefined
   const { author } = row
@@ -276,6 +310,7 @@ function summaryOf(host: string, row: z.infer<typeof rowSchema>, viewer: string,
   const review = reviewer === undefined ? undefined : reviewOf(reviewer)
   return {
     ref: { repository: repositoryOf(place), number: Number(row.iid) },
+    state,
     url: row.webUrl,
     title: row.title,
     draft: row.draft,
@@ -286,5 +321,6 @@ function summaryOf(host: string, row: z.infer<typeof rowSchema>, viewer: string,
     viewerReview: review?.verdict == null ? null : { verdict: review.verdict, reviewedSha: null },
     viewerRequest: awaited || review?.requested === true ? { team: null } : null,
     updatedAt: row.updatedAt,
+    createdAt: row.createdAt,
   }
 }

@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionHeader } from '@deepseek-ai/dsh-session'
@@ -25,21 +25,12 @@ import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
 import * as StorageJson from '@deepseek-ai/dsh-storage-json'
 import { subagentCatalogProjectionDefinition } from '@deepseek-ai/dsh-subagent/src/catalog.ts'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
-import { createSessionTestController } from './test-remote.ts'
+import { attachStoredSession, createSessionTestController } from './test-remote.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const contexts: Context[] = []
 const roots: string[] = []
 const readAudits: Array<() => void> = []
-
-/** Attach a live Session to the fixture's Store without writing over the cold record in its real JSONL backend. */
-async function attachLiveSession(
-  ctx: Context, id: SessionId, meta: SessionHeader,
-): Promise<Awaited<ReturnType<typeof createLiveSession>>> {
-  const fixtures = ctx.isolate('sessionData')
-  await fixtures.plugin(MemorySessionDataService)
-  return createLiveSession(fixtures, { id, meta })
-}
 
 afterEach(async () => {
   try {
@@ -281,7 +272,7 @@ describe('Session projection discovery', () => {
     const fixture = await harness()
     const parent = await stored(fixture, brandString<SessionId>('published-cold'), {}, 3)
     using observation = await fixture.ctx.sessionQuery.observeSession(parent.header.id)
-    const expected = observation.projections
+    const expected = { asOfSeq: observation.projections?.asOfSeq, values: observation.projections?.values }
     const signal = new AbortController().signal
     await expect(fixture.controller.projections({ sessionId: parent.header.id }, signal))
       .resolves.toEqual({ kind: 'migration-required', values: {} })
@@ -331,7 +322,7 @@ describe('Session projection discovery', () => {
     vi.spyOn(fixture.ctx.sessionPersistence, 'stat')
       .mockResolvedValueOnce(snapshot)
       .mockImplementationOnce(async () => {
-        if (attached) await attachLiveSession(fixture.ctx, parent.header.id, parent.header)
+        if (attached) await attachStoredSession(fixture.ctx, parent.header.id)
         return undefined
       })
 
@@ -344,12 +335,12 @@ describe('Session projection discovery', () => {
     const fixture = await harness()
     const live = await createLiveSession(fixture.ctx, { id: brandString<SessionId>('live'), meta: { cwd: fixture.root } })
     live.append('turn/start', { turn: 1 })
-    const expected = fixture.ctx.sessionProjections.snapshot(live)
+    const { asOfSeq, values } = fixture.ctx.sessionProjections.snapshot(live)
     await seedCache(fixture, live.header, 'child')
     const cached = vi.spyOn(fixture.ctx.sessionProjectionCache, 'cachedSnapshot')
     const stat = vi.spyOn(fixture.ctx.sessionPersistence, 'stat').mockRejectedValue(new Error('metadata unavailable'))
     await expect(fixture.controller.projections({ sessionId: live.id }, new AbortController().signal)).resolves.toEqual({
-      kind: 'sequenced', ...expected,
+      kind: 'sequenced', asOfSeq, values,
     })
     expect(stat).not.toHaveBeenCalled()
     expect(cached).not.toHaveBeenCalled()
@@ -368,12 +359,12 @@ describe('Session projection discovery', () => {
     const operation = fixture.controller.projections({ sessionId: parent.header.id }, new AbortController().signal)
     try {
       await entered.promise
-      const live = await attachLiveSession(fixture.ctx, parent.header.id, parent.header)
+      const live = await attachStoredSession(fixture.ctx, parent.header.id)
       live.append('turn/start', { turn: 1 })
       finish.resolve(present ? snapshot : undefined)
       await expect(operation).resolves.toEqual(present
         ? { kind: 'migration-required', values: {} }
-        : { kind: 'sequenced', ...fixture.ctx.sessionProjections.snapshot(live) })
+        : { kind: 'sequenced', asOfSeq: fixture.ctx.sessionProjections.snapshot(live).asOfSeq, values: fixture.ctx.sessionProjections.snapshot(live).values })
     } finally {
       finish.resolve(undefined)
       await Promise.allSettled([operation])

@@ -11,7 +11,7 @@ import type {
 import { listCommits } from './commits.ts'
 import type { GraphqlReader } from './commits.ts'
 import { REFUSED, sendMutation, type GraphqlWriter } from './mutation.ts'
-import { GhOutputLimitError, GhTimeoutError, GhUnavailableError } from './gh.ts'
+import { GhMissingError, GhOutputLimitError, GhTimeoutError, GhUnavailableError } from './gh.ts'
 import type { GhOutput, GhRunner } from './gh.ts'
 import { readComparison } from './compare.ts'
 import {
@@ -524,6 +524,7 @@ export class GitHubProvider implements ForgeProvider {
         signIn: { command: `gh auth login --hostname ${host}` },
       }
     } catch (error) {
+      if (error instanceof GhMissingError) return { state: 'tool-missing', message: error.message, signIn: null }
       if (error instanceof GhUnavailableError) return { state: 'unavailable', message: error.message, signIn: null }
       throw error
     }
@@ -542,7 +543,7 @@ export class GitHubProvider implements ForgeProvider {
       if (error instanceof GhTimeoutError) return { code: 'unavailable', message: error.message }
       throw error
     }
-    if (output instanceof GhUnavailableError) return { code: 'unavailable', message: output.message }
+    if (output instanceof GhUnavailableError) return startFailure(output)
     if (output.exitCode === 0) return output.stdout
     const { message, status } = refusal(output)
     if (AUTHENTICATION.test(output.stderr)) return { code: 'unauthenticated', message }
@@ -710,8 +711,18 @@ function failAll(query: StatusQuery, failure: ForgeFailure): Map<ChangeRequestKe
  */
 function processFailure(error: unknown): ForgeFailure {
   if (error instanceof GhOutputLimitError) return { code: 'too-large', message: error.message }
-  if (error instanceof GhUnavailableError || error instanceof GhTimeoutError) return { code: 'unavailable', message: error.message }
+  if (error instanceof GhUnavailableError) return startFailure(error)
+  if (error instanceof GhTimeoutError) return { code: 'unavailable', message: error.message }
   throw error
+}
+
+/**
+ * Report a `gh` that did not start.
+ * @param error - what the runner threw.
+ * @returns `tool-missing` when no executable was found, else `unavailable`.
+ */
+function startFailure(error: GhUnavailableError): ForgeFailure {
+  return { code: error instanceof GhMissingError ? 'tool-missing' : 'unavailable', message: error.message }
 }
 
 /** Why `gh` refused: GitHub's message, else its first diagnostic line, with the HTTP status it names. */

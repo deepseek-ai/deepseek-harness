@@ -1009,8 +1009,16 @@ export function resolveRouteModels(
     const base = defaults.get(entry.id)
     const api = request.api ?? base?.api ?? routeApi
     if (api === undefined) {
-      invalid(provider, `model "${entry.id}" needs an api; the installed catalog does not describe it, so set the`
-        + ' route\'s api to the wire protocol its endpoint speaks')
+      // A route the catalog does not ship names its own protocol. A catalog
+      // route reaches here only when its shipped models disagree on one, and a
+      // route-level api there would override every model the route serves.
+      if (defaults.size === 0) {
+        invalid(provider, `model "${entry.id}" needs an api; the installed catalog does not describe it, so set the`
+          + ' route\'s api to the wire protocol its endpoint speaks')
+      }
+      invalid(provider, `cannot serve model "${entry.id}"; the installed catalog does not list it, and this provider's`
+        + ' models use more than one API protocol, so its protocol cannot be inferred; add the model through a custom'
+        + ' model API instead')
     }
     const baseUrl = request.baseURL ?? base?.baseUrl ?? providerBaseUrl
     if (baseUrl === undefined) {

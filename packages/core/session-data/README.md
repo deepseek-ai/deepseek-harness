@@ -73,7 +73,7 @@ The definer owns the definition and passes the same object on every read. `apply
 |---|---|
 | `SESSION_DATA_CORRUPT` | A read open finds a stored log that fails Session validation; `cause` carries the validation error |
 | `SESSION_DATA_READONLY` | `append` is called on read-only data |
-| `SESSION_DATA_SERVICE_UNAVAILABLE` | Array data rejects `fork`, or provider data cannot reach a `sessionData` service in its context |
+| `SESSION_DATA_SERVICE_UNAVAILABLE` | `create` or `open` is called on a `sessionData` service instance that has expired with its plugin, or the core array data rejects `fork`, which it does not implement |
 
 A stored Session that is absent, or a missing persistence backend, surfaces `SessionPersistenceNotFoundError` from `dsh-session-persistence` through the provider. Forking at an event the data does not contain raises `SessionForkError` with code `INVALID_BOUNDARY` from `dsh-session`.
 
@@ -93,7 +93,7 @@ Loading the package root augments the definitions that `dsh-session` declares: `
 | [`src/data-array.ts`](src/data-array.ts) | `ReadonlyArraySessionData`, `ArraySessionData`, the forwarding read-only view, incremental state evaluation, and `appendInheritedSeedMarker` |
 | [`src/augment.ts`](src/augment.ts) | The module augmentation of `Session` and `SessionStore` |
 
-`ReadonlyArraySessionData` holds all array behavior; the `writable` flag alone separates it from `SessionData`'s array implementation `ArraySessionData`. `evaluateState` reads a `WeakMap` from definition object to the last state and the number of events it reflects, then applies the definition to each later event in order. The data of a `Session` keeps its own event array beside the surface log the class already holds; every append commits to both. `buildForkCreation` computes the seeded child header, `buildForkSeed` log, and parent source bounds that a provider's `fork` passes to `create`.
+`ReadonlyArraySessionData` holds all array behavior; the `writable` flag alone separates it from `SessionData`'s array implementation `ArraySessionData`. Its constructor takes the `sessionData` service the data binds for its lifetime, the service that creates it; providers extending the class reach it through the protected `service` getter, and a service mounted later never adopts the data. A `SessionDataService` instance expires when its plugin unloads or restarts: `create` and a provider's `open` first call the protected `assertLive(id)`, which rejects with `SESSION_DATA_SERVICE_UNAVAILABLE` once the instance expired, before any storage access, so an expired instance stores nothing and construction has no fallible step after storage was written. `fork` on service-backed data enters through the bound service's `create` and therefore binds the child to that same service, or is refused once the service expired. `evaluateState` reads a `WeakMap` from definition object to the last state and the number of events it reflects, then applies the definition to each later event in order. The data of a `Session` keeps its own event array beside the surface log the class already holds; every append commits to both. `buildForkCreation` computes the seeded child header, `buildForkSeed` log, and parent source bounds that a provider's `fork` passes to `create`.
 
 </details>
 
@@ -115,7 +115,7 @@ Loading the package root augments the definitions that `dsh-session` declares: `
 - **Evaluation is the interim main read.** Definitions are evaluated by the data that holds them; there is no registration, no read by key, and no snapshot of several states. Registered definitions read by key arrive with the projection-registry integration.
 - **A fold belongs to one data object.** New data over the same log starts from `init` again; only the read-only view of the same data shares its folds.
 - **Returned states are not frozen.** `evaluateState` returns the state by reference, and freezing is left to the reader that exposes it; `Session.requestHeader()` and `Session.requestContext()` deep-freeze each new state. Deep-freezing every intermediate state would cost more than most definitions need.
-- **Array data cannot fork or open.** `fork` on array data rejects with `SESSION_DATA_SERVICE_UNAVAILABLE`; opening stored data is the provider's job.
+- **Array data cannot fork or open.** `fork` on array data rejects with `SESSION_DATA_SERVICE_UNAVAILABLE` because the class does not create children through its service; opening stored data is the provider's job.
 
 <a id="dev-note"></a>
 ## Dev Note

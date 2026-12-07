@@ -7,7 +7,10 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import {
+  checkpointRowsOf, createUnpublishedSession, MemorySessionDataService, restoreCheckpoint,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { CheckpointRows, DecodedSessionLog } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { GoalId } from '@deepseek-ai/dsh-goal/types'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -21,7 +24,7 @@ import {
 } from '@deepseek-ai/dsh-session'
 import SessionStore, { type Session } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import type { ProjectionCheckpoint, ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
+import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { goalToolTurnProjectionDefinition } from '@deepseek-ai/dsh-tool-goal/src/projection.ts'
 import type { GoalToolTurnState } from '@deepseek-ai/dsh-tool-goal/src/projection.ts'
 
@@ -175,8 +178,18 @@ function appendRandom(log: RecordedLog, next: (bound: number) => number): void {
 }
 
 /** JSON round trip, as the persisted projection cache stores rows. */
-function persisted(rows: ProjectionCheckpoint): ProjectionCheckpoint {
-  return JSON.parse(JSON.stringify(rows)) as ProjectionCheckpoint
+function persisted(rows: CheckpointRows): CheckpointRows {
+  return JSON.parse(JSON.stringify(rows)) as CheckpointRows
+}
+
+/** The complete decoded log of a recorded Session, as a checkpoint replay resumes it. */
+function logOf(log: RecordedLog): DecodedSessionLog {
+  return {
+    header: log.session.header,
+    events: log.events,
+    inheritedEventCount: log.session.inheritedEventCount,
+    eventState: 'shared-frozen',
+  }
 }
 
 /**
@@ -215,17 +228,16 @@ describe('goal-tool open-turn projection', () => {
       const log = recordedLog(await createUnpublishedSession(ctx, { id: brandString<SessionId>(`goal-turn-${trial}`) }))
       const length = next(24)
       const cut = next(length + 1)
-      let rows: ProjectionCheckpoint = persisted(ctx.sessionProjections.checkpoint(log.session))
+      let rows: CheckpointRows = persisted(checkpointRowsOf(ctx, log.session))
       for (let step = 0; step < length; step += 1) {
-        if (step === cut) rows = persisted(ctx.sessionProjections.checkpoint(log.session))
+        if (step === cut) rows = persisted(checkpointRowsOf(ctx, log.session))
         appendRandom(log, next)
         expectScanEquivalent(fixture, log)
       }
-      if (cut === length) rows = persisted(ctx.sessionProjections.checkpoint(log.session))
-      const restored = ctx.sessionProjections.restore(
-        rows, log.events.slice(cut), SessionLogOffset(cut), log.session.header, log.session.inheritedEventCount,
-      )
-      expect(restored.checkpoint['goalToolTurn']).toEqual(ctx.sessionProjections.checkpoint(log.session)['goalToolTurn'])
+      if (cut === length) rows = persisted(checkpointRowsOf(ctx, log.session))
+      // The rows taken at `cut` seed the replay; only the events after them fold.
+      const restored = restoreCheckpoint(ctx, rows, logOf(log))
+      expect(restored.checkpoint['goalToolTurn']).toEqual(checkpointRowsOf(ctx, log.session)['goalToolTurn'])
 
       const fork = await forkOf(ctx, log.session, log.events.slice(0, cut), `goal-turn-fork-${trial}`)
       expectScanEquivalent(fixture, fork)
@@ -267,13 +279,11 @@ describe('goal-tool open-turn projection', () => {
     const log = recordedLog(await createUnpublishedSession(ctx, { id: brandString<SessionId>('goal-turn-rows') }))
     startTurn(log, 1)
     appendMessage(log, { kind: 'goal', goalId: GOAL_IDS[1]!, revision: 2, round: 1 })
-    const rows = persisted(ctx.sessionProjections.checkpoint(log.session))
+    const rows = persisted(checkpointRowsOf(ctx, log.session))
     appendMessage(log, { kind: 'user' })
-    const full = ctx.sessionProjections.checkpoint(log.session)['goalToolTurn']
+    const full = checkpointRowsOf(ctx, log.session)['goalToolTurn']
     expect(full?.val).toEqual({ directHuman: true, goalRounds: [{ goalId: GOAL_IDS[1], revision: 2, round: 1 }] })
-    const restore = (checkpoint: ProjectionCheckpoint) => ctx.sessionProjections.restore(
-      checkpoint, log.events, SessionLogOffset(0), log.session.header, log.session.inheritedEventCount,
-    ).checkpoint['goalToolTurn']
+    const restore = (checkpoint: CheckpointRows) => restoreCheckpoint(ctx, checkpoint, logOf(log)).checkpoint['goalToolTurn']
 
     const { goalToolTurn: row, ...missing } = rows
     expect(restore(missing)).toEqual(full)
@@ -304,9 +314,9 @@ describe('goal-tool open-turn projection', () => {
     expect(fixture.handle.stateOf(loaded.session)).toEqual({ directHuman: false, goalRounds: [] })
     expectScanEquivalent(fixture, loaded)
 
-    const rows = persisted(ctx.sessionProjections.checkpoint(loaded.session))
-    const end = SessionLogOffset(loaded.session.seq)
-    const restored = ctx.sessionProjections.restore(rows, [], end, loaded.session.header, loaded.session.inheritedEventCount)
+    // Rows taken at the log end: the replay folds nothing past them.
+    const rows = persisted(checkpointRowsOf(ctx, loaded.session))
+    const restored = restoreCheckpoint(ctx, rows, logOf(loaded))
     expect(restored.checkpoint['goalToolTurn']?.val).toEqual({ directHuman: false, goalRounds: [] })
   })
 })

@@ -28,28 +28,24 @@
   --dsh-assistant-block-gap: 4px;
 }
 
-/* Wide markdown tables (the renderer's ≥4-column md-table-wide hook) start
-   at their normal x and extend right to the transcript's edge instead of
-   clipping at the 748px message column, so the table, its scrollbar and
-   its scrolled content all start at the message column's left edge. 100cqw
-   (the ChatView scroll container) gives the transcript width.
-   `--dsh-table-spare` clamps to zero when the transcript is narrower than
-   the message column, so narrow viewports keep the plain in-column scroll.
-   A table indented inside a list keeps its indentation. */
-.body :global(.md-table-wide) {
-  --dsh-table-spare: max(0px, calc((100cqw - var(--dsh-chat-content-width)) / 2));
-  width: calc(100% + var(--dsh-table-spare));
-  /* The base .tableScroll caps at the column (max-width: 100%); the breakout
-     is exactly the case that must exceed it. */
+/* Replies override MarkdownText's hover reveal and its resting padding so
+   native scrolling stays available without changing table height on hover. */
+.body > :where(:not(.reasoning)) :global(.md-table-wide) {
+  overflow-x: auto;
+  padding-bottom: 0;
+}
+
+/* Auto sizing preserves the natural width of short tables and wraps long
+   cells before their minimum widths require horizontal scrolling. */
+.body > :where(:not(.reasoning)) :global(.md-table-wide) > table {
+  width: auto;
   max-width: none;
 }
 
-/* Only the painted table outranks Conversation's z-index 0 width handle. The
-   scroll wrapper's transparent area right of a fitting table stays below,
-   so a fitting four-column table does not disable the surrounding gutter. */
-.body :global(.md-table-wide) > table {
-  position: relative;
-  z-index: 1;
+/* Match the last body cell's right inset so header padding alone cannot
+   make an otherwise fitting table scroll. */
+.body > :where(:not(.reasoning)) :global(.md-table-wide) > table th:last-child {
+  padding-right: 0;
 }
 
 /* hidden="until-found" keeps a zero-height reasoning box in flex layout, and

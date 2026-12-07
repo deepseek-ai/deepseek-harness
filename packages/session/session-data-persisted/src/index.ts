@@ -19,7 +19,10 @@ import { ReadonlyPersistedSessionData, PersistedSessionData } from './data.ts'
 
 /** {@link SessionDataService} whose data stores events through `ctx.sessionPersistence` when it is mounted. */
 export class PersistedSessionDataService extends SessionDataService {
-  protected override async createData(header: SessionHeader, options: SessionDataCreateOptions): Promise<SessionData> {
+  protected override async createData(
+    header: SessionHeader,
+    options: SessionDataCreateOptions,
+  ): Promise<SessionData> {
     const { seed, inheritedEventCount, parentSource, signal } = options
     const log = checkSessionLog(header.id, header, seed, inheritedEventCount, 'snapshot')
     if (parentSource !== undefined) {
@@ -29,19 +32,21 @@ export class PersistedSessionDataService extends SessionDataService {
       validateSessionLog(log.header, log.events, log.inheritedEventCount, 'shared-frozen', this.ctx.get('sessions')?.messageProjections)
     }
     const persistence = this.ctx.get('sessionPersistence')
-    if (persistence === undefined) return new PersistedSessionData(log, this.ctx)
+    if (persistence === undefined) return new PersistedSessionData(log, this)
     const handle = await persistence.create(log.header, {
       inheritedEventCount: log.inheritedEventCount,
       ...parentSource === undefined ? {} : { parentSource: { ...parentSource, events: log.events } },
       ...signal === undefined ? {} : { signal },
     })
-    return new PersistedSessionData(log, this.ctx, { handle, storedCount: parentSource === undefined ? 0 : log.events.length })
+    return new PersistedSessionData(log, this, { handle, storedCount: parentSource === undefined ? 0 : log.events.length })
   }
 
   open(id: SessionId, options: SessionDataWriteOptions): Promise<SessionData>
   open(id: SessionId, options: SessionDataReadOptions): Promise<ReadonlySessionData>
-  open(id: SessionId, options: SessionDataWriteOptions | SessionDataReadOptions): Promise<ReadonlySessionData> {
-    return options.mode === 'write' ? this.openWrite(id, options.signal) : this.openRead(id, options.signal)
+  async open(id: SessionId, options: SessionDataWriteOptions | SessionDataReadOptions): Promise<ReadonlySessionData> {
+    // Checked before the handle opens so that an expired service touches no storage.
+    this.assertLive(id)
+    return options.mode === 'write' ? await this.openWrite(id, options.signal) : await this.openRead(id, options.signal)
   }
 
   /** Open a stored Session through the persistence backend mounted in this service's domain; the caller owns the handle. */
@@ -65,7 +70,7 @@ export class PersistedSessionDataService extends SessionDataService {
         id, structuredClone(handle.header), [...read.events, ...closers], handle.inheritedEventCount, read.eventState,
       )
       if (closers.length > 0) await handle.append(closers)
-      return new PersistedSessionData(log, this.ctx, { handle, storedCount: log.events.length })
+      return new PersistedSessionData(log, this, { handle, storedCount: log.events.length })
     } catch (error: unknown) {
       await handle.close().catch((_closeError: unknown) => {
         // The open failure remains primary when releasing the write handle fails.
@@ -98,7 +103,7 @@ export class PersistedSessionDataService extends SessionDataService {
     } catch (error: unknown) {
       throw new HarnessError(error instanceof Error ? error.message : 'unknown error', SESSION_DATA_CORRUPT, { cause: error })
     }
-    return new ReadonlyPersistedSessionData(log, this.ctx, { persistedEventCount: SessionLogOffset(stored.length) })
+    return new ReadonlyPersistedSessionData(log, this, { persistedEventCount: SessionLogOffset(stored.length) })
   }
 }
 

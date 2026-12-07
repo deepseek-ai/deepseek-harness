@@ -68,11 +68,13 @@ interface MessageFeedbackListValue {
 
 ```ts type-equiv
 /**
- * Create or replace feedback for one assistant message. Typert resolves the
- * target from the call's `sessionId` wire argument into a live Session before
- * this request reaches the service, so it carries no Session identity.
+ * Create or replace feedback for one assistant message. The service resolves
+ * the owning Session from `sessionId` itself, so a subagent child whose Agent
+ * is live stays ratable.
  */
 interface MessageFeedbackPutRequest {
+  /** Session that owns the target assistant message. */
+  readonly sessionId: SessionId
   /** Target assistant-message identity. */
   readonly messageId: MessageId
   /** Desired overall judgment. */
@@ -89,9 +91,11 @@ interface MessageFeedbackPutRequest {
 ```ts type-equiv
 /**
  * Delete feedback for one message after observing its current version. The
- * Session arrives resolved, as for {@link MessageFeedbackPutRequest}.
+ * Session is resolved from `sessionId`, as for {@link MessageFeedbackPutRequest}.
  */
 interface MessageFeedbackDeleteRequest {
+  /** Session that owns the target message. */
+  readonly sessionId: SessionId
   /** Message whose feedback should be absent after this operation. */
   readonly messageId: MessageId
   /** Observed item version; ignored when the item is already absent. */
@@ -263,7 +267,7 @@ type SessionFeedbackRecordResult =
 
 ## 目标与生命周期权威
 
-`put`、`delete` 与 `list` 各自接收为该次调用解析出的活跃 Session。Typert 通过配置的 Session 查找映射 wire 上的 `sessionId`；Web 组合在服务运行前恢复普通已存储 Session。无法打开的 Session 会让调用以 Session 控制器的错误码 reject，而不是返回消息反馈业务结果。同一投影还记录每条被接受的、非空的 append-origin `assistant/message`；`put` 只接受具有指定 `MessageId` 的此类消息，replacement-origin、仅承载 usage 的空记录和非 assistant 记录都不是反馈目标。
+`put`、`delete` 与 `list` 各自携带 wire 上的 `sessionId` 并自行解析为活跃 Session：已挂载的 Session 直接返回，因此运行中或挂起但可续接的子会话既可读也可评分；其余 id 交给可选的 `sessionController` 服务，由它恢复普通的已存储 Session。无法解析的 Session 会让调用以 Session 控制器的错误码 reject，而不是返回消息反馈业务结果。同一投影还记录每条被接受的、非空的 append-origin `assistant/message`；`put` 只接受具有指定 `MessageId` 的此类消息，replacement-origin、仅承载 usage 的空记录和非 assistant 记录都不是反馈目标。
 
 fork 种子可以包含父 Session 的反馈事件，但 payload 保留父级 `sessionId`，因此不会成为子 Session 的当前反馈。删除条目会追加删除标记；早先的评分与备注仍保留在日志中。
 
@@ -277,11 +281,11 @@ fork 种子可以包含父 Session 的反馈事件，但 payload 保留父级 `s
 
 ## Web 界面
 
-[`@deepseek-ai/dsh-client-ui-message-feedback`](../../packages/client/ui-message-feedback) 是浏览器侧消费方。`@deepseek-ai/dsh-api-remotes` 挂载生成的 `messageFeedback` 与 `sessionFeedback` 贡献，因此该插件调用 `ctx.remote.messageFeedback` 与 `ctx.remote.sessionFeedback`，不接触传输层。调用在已保留的 Client 引用下执行并等待共享打开过程；列出或评分已存储 Session 时，由配置的 Session 查找在 Host 上恢复它。
+[`@deepseek-ai/dsh-client-ui-message-feedback`](../../packages/client/ui-message-feedback) 是浏览器侧消费方。`@deepseek-ai/dsh-api-remotes` 挂载生成的 `messageFeedback` 与 `sessionFeedback` 贡献，因此该插件调用 `ctx.remote.messageFeedback` 与 `ctx.remote.sessionFeedback`，不接触传输层。调用在已保留的 Client 引用下执行并等待共享打开过程；Remote 自行解析 wire 上的 id，因此普通已存储 Session 由 Session 控制器恢复，而不是由 Typert 查找恢复。
 
 控件是 `conversation.chat.assistant-actions` list slot 的 `feedback` 条目（order 10），该 slot 由 `ui-conversation` 声明，并渲染在已定稿助手消息的 IconActions 行内。`AssistantMessageNode` 携带来自 `assistant/message` 事件的可选 `messageId`。被中断冻结的部分输出没有该字段，渲染点在字段缺失时跳过该 slot。该操作栏每个 Turn 渲染一次，位于收尾的助手消息上：Host 接受每条 append-origin 步骤消息作为目标，但多步骤 Turn 中较早的步骤渲染的是工具行而非可评分正文，因此 UI 暴露的范围比 Host 约定允许的更窄。
 
-每个 Session 一个 `MessageFeedbackController`，支撑该 Session 内所有消息的控件：一次 `list` 读取即填充整段对话，且延迟到首次 hover 或 focus 才发起，而非挂载时触发。每次变更把该 controller 最后观察到的版本作为 `ifVersion` 发送；`version-conflict` 响应携带权威条目，controller 据此对账而不重新拉取。变更按 Session 串行，排队操作与已提交版本比较。注入的 `retract` 操作会在该队列内重新检查已提交评分，并在并发变更后变为无操作，因此陈旧 UI 无法绕过弹窗记录裸评分。`connection/reset` 只刷新已读取过的 Session。
+每个 Session 一个 `MessageFeedbackController`，支撑该 Session 内所有消息的控件：一次 `list` 读取即填充整段对话，且延迟到首次 hover 或 focus 才发起，而非挂载时触发。每次变更把该 controller 最后观察到的版本作为 `ifVersion` 发送；`version-conflict` 响应携带权威条目，controller 据此对账而不重新拉取。变更按 Session 串行，排队操作与已提交版本比较。注入的 `retract` 操作会在该队列内重新检查已提交评分，并在并发变更后变为无操作，因此陈旧 UI 无法绕过弹窗记录裸评分。`connection/reset` 只刷新已读取过的 Session。列表读取失败时，控件旁不渲染任何内容。
 
 任一未记录的评分都会打开该 Session 的反馈弹窗，即 `conversation.input.overlay` 的 `feedback-dialog` 条目：共用的 Modal 卡片，里面是七个分类标签和一个详情框。提交会 put 所选评分，带上所选分类与去除首尾空白的描述，两者也可都不带；成功会关闭弹窗并显示确认 toast，失败则保留弹窗与草稿并显示警告 toast。不带文本的 `/feedback`（`ui-commands` 以 `action` 路由的一个装饰）为 Session 打开同一个弹窗，随后通过 `sessionFeedback.record` 记录；`/feedback <text>` 仍走宿主命令路径。再次点击已记录的评分会直接撤回，不打开弹窗。
 
@@ -289,7 +293,7 @@ fork 种子可以包含父 Session 的反馈事件，但 payload 保留父级 `s
 
 - 操作队列仅在进程内生效；跨进程并发写入的排除由 Session 所有权负责。
 - 删除只移除当前条目，不会抹除 append-only 日志或已投递后缀中的早先备注。
-- 无法解析或恢复目标 Session 的查找会在服务之外 reject `list`、`put` 与 `delete`；`list` 没有消息反馈业务失败码。
+- 服务无法解析的 Session id 会让 `list`、`put` 与 `delete` reject，而不是返回业务结果；`list` 没有消息反馈业务失败码。
 - 投影保留每个可评分 assistant 消息 id 与每个当前条目；没有条目数或聚合字节上限。`maxNoteBytes` 只限制每条备注。
 - Host 约定不记录已认证的 actor 或审计身份，因此假设调用方边界可信。
 - Web 控件只出现在对话视图。trajectory 与 waterfall 视图不渲染反馈条目，尽管它们的助手节点携带相同的 `messageId`。
@@ -327,38 +331,31 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.messageFeedback` — `MessageFeedbackService`
 
-Canonical message-feedback service. Every operation receives a live Session resolved for the call: Typert maps the wire `sessionId` through the configured Session lookup, which resumes a stored Session before the call arrives. Mutations append to the live log; `list` reads the final state of the Session's feedback projection.
+Canonical message-feedback service. Every operation resolves the wire `sessionId` to a live Session before touching the log. It does so itself rather than through Typert's `session` lookup, because that lookup is Agent-bound and refuses a subagent child by design, while feedback needs only the Session behind the id: a live child's log is readable and ratable like any other. Mutations append to the live log; `list` reads the final state of the Session's feedback projection.
 
 ```ts cordis-catalog
 /**
  * Read current feedback from the resolved live Session's projection state.
- * Typert resolves the wire session id through the configured `session`
- * lookup, so a stored Session is resumed before this method runs and a
- * Session that cannot be resolved rejects outside the service.
- * @param session - live Session resolved by Typert from the wire session id.
+ * @param request - Session to read, by wire id.
  * @returns immutable current items in log order.
  */
-@Remote('list') list(session: Session): Promise<MessageFeedbackListResult>
+@Remote('list') list(request: MessageFeedbackListRequest): Promise<MessageFeedbackListResult>
 
 /**
  * Create or replace feedback after checking its current version.
  * Matching no-ops retain the version and append no event.
- * @param session - live Session resolved by Typert from the wire session id.
- * @param request - desired value and observed item version.
+ * @param request - Session, desired value, and observed item version.
  * @returns the durable item or an explicit business failure.
  */
-@Remote('put') put(session: Session, request: MessageFeedbackPutRequest): Promise<MessageFeedbackPutResult>
+@Remote('put') put(request: MessageFeedbackPutRequest): Promise<MessageFeedbackPutResult>
 
 /**
  * Delete one item after checking its version; absence succeeds without an event.
- * @param session - live Session resolved by Typert from the wire session id.
- * @param request - message and observed item version.
+ * @param request - Session, message, and observed item version.
  * @returns the stable absent postcondition or an explicit failure.
  */
-@Remote('delete') delete(session: Session, request: MessageFeedbackDeleteRequest): Promise<MessageFeedbackDeleteResult>
+@Remote('delete') delete(request: MessageFeedbackDeleteRequest): Promise<MessageFeedbackDeleteResult>
 ```
-
-Types: [Session](session.zh.md)
 
 Source: [`packages/feedback/message-feedback/src/index.ts`](../../packages/feedback/message-feedback/src/index.ts)
 

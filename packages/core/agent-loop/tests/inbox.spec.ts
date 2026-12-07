@@ -1,4 +1,4 @@
-import { createLiveSession, createUnpublishedSession, MemorySessionDataService, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createLiveSession, createUnpublishedSession, MemorySessionDataService, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage, freezeMessage } from '@deepseek-ai/dsh-llm'
@@ -115,11 +115,11 @@ describe('ReactLoopInbox', () => {
       'next-turn': [pending],
       'next-step': [],
     })
-    const row = ctx.sessionProjections.checkpoint(session).inbox
+    const row = checkpointRowsOf(ctx, session).inbox
 
     await projection.dispose()
-    expect(ctx.sessionProjections.checkpoint(session)).toHaveProperty('inbox', row)
-    expect(ctx.sessionProjections.checkpoint(await createLiveSession(ctx, { id: brandString<SessionId>('inbox-after-registration-release') }))).not.toHaveProperty('inbox')
+    expect(checkpointRowsOf(ctx, session)).toHaveProperty('inbox', row)
+    expect(checkpointRowsOf(ctx, await createLiveSession(ctx, { id: brandString<SessionId>('inbox-after-registration-release') }))).not.toHaveProperty('inbox')
     expect(first.nextTurn).toEqual([pending])
     first.clear()
     expect(second.nextTurn).toEqual([])

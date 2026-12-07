@@ -1,6 +1,6 @@
 - banner:
   - navigation "Session hierarchy": Delegate a background job.
-  - 'button "Session panel Subagents running: 1 Background jobs running: 1"'
+  - button "Session panel Subagents 1, Background jobs 1"
   - button "More actions"
   - button "Open right sidebar"
   - tablist:

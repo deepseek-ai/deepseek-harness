@@ -43,6 +43,7 @@ The component keeps only data and classes: it no longer measures, holds no size 
 
 - Size, position and visibility: clamp(), container query units with container-type, keyed :has() on the styled element itself, sticky and scroll-snap instead of JS computation; selector scope follows the [keyed selector rules](../defensive-patterns/client-components.md#keyed-selectors), and variables stay declared nearby.
 - Animation: for animation that reads or writes layout frame by frame, or writes styles frame by frame to express what CSS animation, a scroll timeline or a view timeline can express, use transition, @keyframes and scroll or view timelines instead of rAF; animate only transform and opacity so it can be composited.
+- Visual timing: use CSS animation settings and compositable keyframes for delays, phase alignment, loops, and breathing effects. Do not use the Web Animations API to control this timing. For example, reading animation state with `getAnimations()` before setting `startTime` can force synchronous style recalculation. If compositor-driven CSS cannot meet the target, simplify or omit the effect only if the UI permits it. Otherwise, report the limitation and leave the change unimplemented.
 - When measurement is unavoidable: concentrate it in an injected measurement hook, read once and commit in the same frame; use ResizeObserver or MutationObserver only for external change sources and explain why CSS cannot do it.
 
 ### Exception
@@ -59,3 +60,5 @@ Real-time JS calibration means reading layout results or writing styles frame by
 ### Enforcement
 
 Review: flag real-time calibration in new changes: reading layout properties in useLayoutEffect and calling setState or writing styles from the result; frequent or unnecessary reads of getBoundingClientRect, offsetHeight or scrollHeight; ResizeObserver or MutationObserver for size or visibility; requestAnimationFrame reading or writing layout frame by frame, or writing styles frame by frame to express animation that CSS animation, a scroll timeline or a view timeline can express, except when CSS has no corresponding mechanism; selectors or CSS variables with too large a reach. Ask the author what must be exact, what can be relaxed, and why a browser mechanism cannot do it.
+
+Reject proposals to control visual timing through the Web Animations API, even if it is the only implementation that meets the requested timing. For CSS effects covered by this rule, verify timing in the target browser and use a performance trace to confirm that the compositor advances the animation without per-frame main-thread work. When instances must stay in phase, measure the phase difference after staggered starts and restarts under load, and check it against the tolerance.

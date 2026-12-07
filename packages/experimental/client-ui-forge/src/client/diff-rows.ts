@@ -62,8 +62,12 @@ export type DiffSegment =
 
 const NO_FOLDS: ReadonlySet<number> = new Set()
 
-/** A line as drawn: without the carriage return of a CRLF line ending. */
-function drawn(text: string): string {
+/**
+ * A line as drawn: without the carriage return of a CRLF line ending.
+ * @param text - one line of a patch or of a file.
+ * @returns the line without a trailing carriage return.
+ */
+export function drawn(text: string): string {
   return text.endsWith('\r') ? text.slice(0, -1) : text
 }
 

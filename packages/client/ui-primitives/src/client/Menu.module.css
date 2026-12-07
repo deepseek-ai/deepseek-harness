@@ -43,6 +43,7 @@
 /* Every candidate reserves layout-window margins while browser zoom moves the page. */
 .portal {
   --dsh-menu-window-top: max(12px, var(--dsh-frame-overlay-top, 12px));
+  --dsh-menu-above-inset: max(12px, calc(anchor(top) + 4px));
   position: fixed;
   position-area: none;
   top: max(var(--dsh-menu-window-top), calc(anchor(bottom) + 4px));
@@ -57,9 +58,12 @@
   height: fit-content;
   z-index: 1100;
 }
+/* Menus that prefer above can have sticky triggers. A linear inset lets
+   Chromium keep tracking them as the scroll container grows. */
 .portal[data-anchor-side='top'] {
+  --dsh-menu-above-inset: calc(anchor(top) + 4px);
   top: var(--dsh-menu-window-top);
-  bottom: max(12px, calc(anchor(top) + 4px));
+  bottom: var(--dsh-menu-above-inset);
   align-self: end;
   position-try-fallbacks: --dsh-menu-wide-above, --dsh-menu-below, --dsh-menu-wide-below, --dsh-menu-window, --dsh-menu-wide-window;
 }
@@ -86,7 +90,7 @@
 }
 @position-try --dsh-menu-above {
   top: var(--dsh-menu-window-top);
-  bottom: max(12px, calc(anchor(top) + 4px));
+  bottom: var(--dsh-menu-above-inset);
   align-self: end;
 }
 @position-try --dsh-menu-wide-below {
@@ -99,7 +103,7 @@
 }
 @position-try --dsh-menu-wide-above {
   top: var(--dsh-menu-window-top);
-  bottom: max(12px, calc(anchor(top) + 4px));
+  bottom: var(--dsh-menu-above-inset);
   left: 12px;
   right: 12px;
   align-self: end;

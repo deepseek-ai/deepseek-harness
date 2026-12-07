@@ -24,7 +24,6 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult, type TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ActionToast } from '../src/client/ActionToast.tsx'
-import { AttentionIndicator, type AttentionIndicatorInjected } from '../src/client/AttentionIndicator.tsx'
 import { CHANGES_ID, CHANGES_KIND, changesAddress } from '../src/client/changes-address.ts'
 import {
   ChangeRequestsActions, ChangeRequestsSection, type ChangeRequestsActionsInjected, type ChangeRequestsSectionInjected,
@@ -139,10 +138,6 @@ function isLocalFace(value: Record<string, unknown>): value is Record<string, un
 
 function isConnectionFace(value: Record<string, unknown>): value is Record<string, unknown> & ConnectionRowInjected {
   return Object.keys(value).length === 2 && typeof value.reconnect === 'function' && typeof value.hooks === 'object'
-}
-
-function isAttentionFace(value: Record<string, unknown>): value is Record<string, unknown> & AttentionIndicatorInjected {
-  return typeof value.hooks === 'object' && value.hooks !== null && 'panel' in value.hooks
 }
 
 function isWorktreeFace(value: Record<string, unknown>): value is Record<string, unknown> & WorktreeToggleInjected {
@@ -378,7 +373,6 @@ async function base() {
       'conversation.session.panel.section': { kind: 'list', scope: 'session' },
       'conversation.session.panel.section.actions': { kind: 'keyed', scope: 'session' },
       'conversation.session.panel.environment.row': { kind: 'list', scope: 'session' },
-      'conversation.session.panel.indicator': { kind: 'list', scope: 'session', inline: true },
       'conversation.hero.options': { kind: 'list', scope: 'session' },
       'conversation.input.dock': { kind: 'list', scope: 'session' },
       'conversation.input.left': { kind: 'list', scope: 'session' },
@@ -409,7 +403,6 @@ async function fixture() {
   const checkoutInject = entry('conversation.session.panel.environment.row', CheckoutRow)?.inject
   const localInject = entry('conversation.session.panel.environment.row', LocalChangesRow)?.inject
   const connectionInject = entry('conversation.session.panel.environment.row', ConnectionRow)?.inject
-  const attentionInject = entry('conversation.session.panel.indicator', AttentionIndicator)?.inject
   const changesInject = entry('sidebar.right.pane.tab', ChangesTab)?.inject
   const worktreeInject = entry('conversation.hero.options', WorktreeToggle)?.inject
   const progressInject = entry('conversation.input.dock', WorktreeProgress)?.inject
@@ -418,7 +411,6 @@ async function fixture() {
   const hoverInject = entry('sidebar.session.row.hover', SessionHoverForge)?.inject
   assert(sectionInject !== undefined && actionsInject !== undefined && checkoutInject !== undefined && localInject !== undefined)
   assert(connectionInject !== undefined)
-  assert(attentionInject !== undefined)
   assert(worktreeInject !== undefined && toastInject !== undefined)
   assert(progressInject !== undefined && changesInject !== undefined && rowInject !== undefined && hoverInject !== undefined)
   const section = (sessionId: SessionId): ChangeRequestsSectionInjected => {
@@ -444,11 +436,6 @@ async function fixture() {
   const local = (sessionId: SessionId): LocalChangesRowInjected => {
     const value = localInject(sessionId as never)
     assert(isLocalFace(value))
-    return value
-  }
-  const attention = (sessionId: SessionId): AttentionIndicatorInjected => {
-    const value = attentionInject(sessionId as never)
-    assert(isAttentionFace(value))
     return value
   }
   const changes = (sessionId: SessionId): ChangesTabInjected => {
@@ -478,7 +465,7 @@ async function fixture() {
     return value
   }
   return {
-    ...b, dispose, entry, section, actions, checkout, local, connection, attention, changes, worktree, progress,
+    ...b, dispose, entry, section, actions, checkout, local, connection, changes, worktree, progress,
     toast, notice, list,
   }
 }
@@ -516,7 +503,6 @@ describe('mountForgePanel registration', () => {
     expect(f.entry('conversation.session.panel.environment.row', LocalChangesRow)).toMatchObject({ options: { id: 'forge.local', order: 30 }, locale: NS })
     expect(f.entry('conversation.session.panel.environment.row', ConnectionRow))
       .toMatchObject({ options: { id: 'forge.connection', order: 40 }, locale: NS })
-    expect(f.entry('conversation.session.panel.indicator', AttentionIndicator)).toMatchObject({ options: { id: 'forge.attention' }, locale: NS })
     expect(f.entry('sidebar.right.pane.tab', ChangesTab)).toMatchObject({ options: { key: CHANGES_ID }, locale: NS })
     expect(f.entry('sidebar.right.pane.tab', ChangesTab)?.store).toBeDefined()
     expect(f.entry('sidebar.right.pane.tab.title', ChangesTabTitle)).toMatchObject({ options: { key: CHANGES_ID }, locale: NS })
@@ -536,7 +522,7 @@ describe('mountForgePanel registration', () => {
   it('withdraws every entry, closes the streams, and unmounts the Remote on unload', async () => {
     const f = await fixture()
     f.section(S1).hooks.panel.subscribe(() => {})
-    f.attention(S2)
+    f.connection(S2)
     f.list('row').hooks.states.subscribe(() => {})
     await settle()
     expect(f.streams).toHaveLength(1)
@@ -556,7 +542,6 @@ describe('mountForgePanel registration', () => {
       ['conversation.session.panel.environment.row', CheckoutRow],
       ['conversation.session.panel.environment.row', LocalChangesRow],
       ['conversation.session.panel.environment.row', ConnectionRow],
-      ['conversation.session.panel.indicator', AttentionIndicator],
       ['sidebar.right.pane.tab', ChangesTab],
       ['sidebar.right.pane.tab.title', ChangesTabTitle],
       ['conversation.hero.options', WorktreeToggle],
@@ -664,7 +649,7 @@ describe('mountForgePanel Session stores', () => {
   it('shares one panel stream per Session between the Session panel entries, the worktree option, and the worktree card', async () => {
     const f = await fixture()
     const tab = f.section(S1)
-    const faces = [f.actions(S1), f.checkout(S1), f.local(S1), f.connection(S1), f.attention(S1), f.worktree(S1), f.progress(S1)]
+    const faces = [f.actions(S1), f.checkout(S1), f.local(S1), f.connection(S1), f.worktree(S1), f.progress(S1)]
     for (const face of faces) {
       expect(face.hooks.panel).toBe(tab.hooks.panel)
     }
@@ -767,7 +752,7 @@ describe('mountForgePanel Session stores', () => {
     const first = f.section(S1)
     first.hooks.panel.subscribe(() => {})
     await settle()
-    expect(f.attention(S1).hooks.panel).toBe(first.hooks.panel)
+    expect(f.connection(S1).hooks.panel).toBe(first.hooks.panel)
     f.streams[0]!.push(ready({ changeRequests: [entry(1, snapshot(1))] }))
     await settle()
     await f.scopes.get(S1)!.dispose()
@@ -776,7 +761,7 @@ describe('mountForgePanel Session stores', () => {
     const next = f.section(S1)
     expect(next.hooks.panel).not.toBe(first.hooks.panel)
     expect(next.hooks.panel.getSnapshot().state).toBeNull()
-    expect(f.attention(S1).hooks.panel).toBe(next.hooks.panel)
+    expect(f.connection(S1).hooks.panel).toBe(next.hooks.panel)
     next.hooks.panel.subscribe(() => {})
     await vi.waitFor(() => { expect(f.streams).toHaveLength(2) })
     await f.dispose()
@@ -1737,10 +1722,12 @@ describe('mountForgePanel review page', () => {
     const f = await fixture()
     const page = reviewPage(f)
     const signal = new AbortController().signal
-    page.openLists(null, signal)
-    expect(f.forgePanel.reviewLists).toHaveBeenLastCalledWith(null, signal)
-    page.openLists({ host: 'gitlab.example', owner: 'group/sub', name: 'app' }, signal)
-    expect(f.forgePanel.reviewLists).toHaveBeenLastCalledWith({ host: 'gitlab.example', owner: 'group/sub', name: 'app' }, signal)
+    const every = { repository: null, states: ['open' as const], order: 'updated' as const, author: null }
+    page.openLists(every, signal)
+    expect(f.forgePanel.reviewLists).toHaveBeenLastCalledWith(every, signal)
+    const scoped = { ...every, repository: { host: 'gitlab.example', owner: 'group/sub', name: 'app' }, states: ['merged' as const], author: 'lin' }
+    page.openLists(scoped, signal)
+    expect(f.forgePanel.reviewLists).toHaveBeenLastCalledWith(scoped, signal)
     page.openChangeRequest(url, signal)
     expect(f.forgePanel.reviewChangeRequest).toHaveBeenCalledWith(url, signal)
     expect(await page.readDescription(url, signal)).toEqual({ ok: true, value: description('Body') })

@@ -46,7 +46,7 @@ class InMemoryChildSessionData extends PersistedSessionDataService {
   protected override async createData(header: SessionHeader, options: SessionDataCreateOptions): Promise<SessionData> {
     const log = checkSessionLog(header.id, header, options.seed, options.inheritedEventCount, 'snapshot')
     if (options.parentSource !== undefined) appendInheritedSeedMarker(log)
-    return new PersistedSessionData(log, this.ctx)
+    return new PersistedSessionData(log, this)
   }
 }
 

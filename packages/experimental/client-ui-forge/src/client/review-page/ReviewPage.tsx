@@ -13,7 +13,7 @@ import type {
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-store'
 import type { ForgeReviewThread } from '@deepseek-ai/dsh-experimental-forge/types'
-import type { ForgeReviewChangeRequest, ForgeReviewFrame } from '../../types.ts'
+import type { ForgeReviewChangeRequest, ForgeReviewFrame, ForgeReviewQuery } from '../../types.ts'
 import type { ChangeRequestActions } from '../ChangeRequestCard.tsx'
 import type { ForgeLensDescription } from '../changes-service.ts'
 import { ChangesView, type ChangesTabInjected, type ChangesViewTab } from '../ChangesTab.tsx'
@@ -24,14 +24,12 @@ import { ReviewChat, useReviewConversation, type ReviewChatFace } from './Review
 import { ReviewDetail, type ReviewSummaryFace } from './ReviewDetail.tsx'
 import { ReviewList } from './ReviewList.tsx'
 import type { QuoteCopy, ReviewSelection } from '../review.ts'
-import {
-  reviewListsComplete, reviewRepositories, scopeRepository, type ReviewRepository, type ReviewScope,
-} from './review-lists.ts'
+import { reviewAuthors, reviewListsComplete, reviewRepositories, scopeRepository, type ReviewScope } from './review-lists.ts'
 import { changesTabOf, type createReviewStore, type ReviewTab, type ReviewView } from './review-store.ts'
 import type { HostStream, StreamSnapshot } from '../source.ts'
 import type { ChangesPanelState } from '../status.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { ForgeViewerFilter } from '@deepseek-ai/dsh-experimental-forge/types'
+import type { ChangeRequestState, ForgeViewerFilter, ForgeViewerOrder } from '@deepseek-ai/dsh-experimental-forge/types'
 import type { ForgeExtensionState } from '../../types.ts'
 import css from './ReviewPage.module.css'
 
@@ -55,7 +53,7 @@ export interface ReviewPageInjected extends ReviewSummaryFace {
     readonly pluginNavigation: HostObservable<boolean>
   }
   /** Open the list stream of one repository on its host, or of every repository of every host for null. */
-  readonly openLists: (repository: ReviewRepository | null, signal: AbortSignal) => HostStream<ForgeReviewFrame>
+  readonly openLists: (query: ForgeReviewQuery, signal: AbortSignal) => HostStream<ForgeReviewFrame>
   /** Open the stream of one change request by URL. */
   readonly openChangeRequest: (url: string, signal: AbortSignal) => HostStream<ForgeReviewChangeRequest>
   /** Subscribe to transport resets, after which open streams no longer deliver. */
@@ -233,6 +231,10 @@ export function ReviewPage(props: ReviewPageProps): ReactNode {
   const repositories = useStore(state => state.repositories)
   const query = useStore(state => state.query)
   const directOnly = useStore(state => state.directOnly)
+  const states = useStore(state => state.states)
+  const order = useStore(state => state.order)
+  const author = useStore(state => state.author)
+  const authors = useStore(state => state.authors)
   const view = useStore(state => state.view)
   const unseenQuotes = useStore(state => selected === null ? 0 : state.unseenQuotes[selected] ?? 0)
   const conversation = useStore(state => selected === null ? undefined : state.conversations[selected])
@@ -240,15 +242,20 @@ export function ReviewPage(props: ReviewPageProps): ReactNode {
     actions.conversed(selected, sessionId)
   }, [actions, selected])
   // A scope that names a host only narrows the lists of every repository on the page; one repository is read on its host.
-  const listsKey = repository === null ? '' : JSON.stringify([repository.host, repository.owner, repository.name])
-  const openScoped = useCallback((_key: string, signal: AbortSignal) => openLists(repository, signal), [openLists, repository])
+  // The states, the order, and the author are read by the hosts, so each choice of them is its own stream.
+  const place = repository === null ? null : [repository.host, repository.owner, repository.name]
+  const listsKey = JSON.stringify([place, states, order, author])
+  const openScoped = useCallback((_key: string, signal: AbortSignal) => openLists({ repository, states, order, author }, signal),
+    [openLists, repository, states, order, author])
   const lists = useHostStream(openScoped, listsKey, subscribeReset)
   const hostSettings = props.usePluginNavigation(value => value)
-  // Lists read in one repository name only that one, so the repository menu's offer is recorded while they are read in all.
+  // Lists read in one repository or for one author name only that one, so what the repository and author menus offer is
+  // recorded while the lists are read in every repository and for every author.
   const listsFrame = lists.frame
   useEffect(() => {
-    if (repository === null && listsFrame !== undefined) actions.listed(reviewRepositories(listsFrame), reviewListsComplete(listsFrame))
-  }, [repository, listsFrame, actions])
+    if (repository !== null || author !== null || listsFrame === undefined) return
+    actions.listed(reviewRepositories(listsFrame), reviewAuthors(listsFrame), reviewListsComplete(listsFrame))
+  }, [repository, author, listsFrame, actions])
   const detail = useHostStream(openChangeRequest, selected, subscribeReset)
   const [refreshing, setRefreshing] = useState(false)
   const startRefresh = useCallback((): void => {
@@ -260,13 +267,17 @@ export function ReviewPage(props: ReviewPageProps): ReactNode {
   const search = useCallback((value: string): void => { actions.searched(value) }, [actions])
   const scopedTo = useCallback((value: ReviewScope | null): void => { actions.scopedTo(value) }, [actions])
   const toggledDirect = useCallback((): void => { actions.toggledDirect() }, [actions])
+  const toggledState = useCallback((value: ChangeRequestState): void => { actions.toggledState(value) }, [actions])
+  const ordered = useCallback((value: ForgeViewerOrder): void => { actions.ordered(value) }, [actions])
+  const authoredBy = useCallback((value: string | null): void => { actions.authoredBy(value) }, [actions])
   const viewed = useCallback((value: ReviewView): void => { actions.viewed(value) }, [actions])
   const foldedIn = useCallback((filter: ForgeViewerFilter): void => { actions.folded(filter) }, [actions])
   const showChanges = useCallback(() => { actions.tabbed('changes') }, [actions])
   const cardActions = useMemo(() => selected === null ? null : actionsFor(selected, showChanges), [actionsFor, selected, showChanges])
   return (
     <div className={css.root} data-forge-review-page="">
-      <div className={clsx(css.page, listHidden && css.pageListHidden, selected !== null && css.pageDetail)}>
+      {/* The control that shows the list again is in the detail, so the list hides only while a change request shows. */}
+      <div className={clsx(css.page, listHidden && selected !== null && css.pageListHidden, selected !== null && css.pageDetail)}>
         <ReviewList
           frame={lists.frame}
           stopped={lists.stopped}
@@ -275,6 +286,13 @@ export function ReviewPage(props: ReviewPageProps): ReactNode {
           scope={scope}
           repositories={repositories}
           directOnly={directOnly}
+          states={states}
+          order={order}
+          author={author}
+          authors={authors}
+          onToggleState={toggledState}
+          onOrder={ordered}
+          onAuthor={authoredBy}
           folded={folded}
           refreshing={refreshing}
           now={now}

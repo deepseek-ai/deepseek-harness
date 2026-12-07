@@ -7,7 +7,7 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { TestSessionQueryEngine } from './test-service.ts'
 
@@ -53,7 +53,7 @@ describe('Session-list metadata', () => {
     const latest = prompt(session)
     expect(read(session)).toEqual({ blank: false, lastPromptAt: latest.time })
     expect(ctx.sessionProjections.snapshot(session).values.sessionListMetadata).toEqual(read(session))
-    expect(ctx.sessionProjections.checkpoint(session).sessionListMetadata?.ver).toBe(1)
+    expect(checkpointRowsOf(ctx, session).sessionListMetadata?.ver).toBe(1)
   })
 
   it('releases the projection registration when the query service is disposed', async () => {

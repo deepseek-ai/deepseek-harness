@@ -2,7 +2,7 @@ import { chmod, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { GlabOutputLimitError, GlabTimeoutError, GlabUnavailableError, glabRunner } from '../src/glab.ts'
+import { GlabMissingError, GlabOutputLimitError, GlabTimeoutError, GlabUnavailableError, glabRunner } from '../src/glab.ts'
 
 let root = ''
 
@@ -93,11 +93,18 @@ describe.skipIf(process.platform === 'win32')('glab runner', () => {
     await expect(result).rejects.toThrow('glab big output exceeds maxOutputBytes')
   })
 
-  it('reports an executable that cannot start', async () => {
-    const run = glabRunner({ glabCommand: join(root, 'missing-glab'), timeoutMs: 5_000, maxOutputBytes: 1_000 })
-    const result = run([], new AbortController().signal)
+  it('reports a missing executable apart from one that is found and cannot start', async () => {
+    const missing = join(root, 'missing-glab')
+    const absent = glabRunner({ glabCommand: missing, timeoutMs: 5_000, maxOutputBytes: 1_000 })(['api', 'user'], new AbortController().signal)
+    await expect(absent).rejects.toBeInstanceOf(GlabMissingError)
+    await expect(absent).rejects.toThrow(`glab was not found: ${missing}`)
 
-    await expect(result).rejects.toBeInstanceOf(GlabUnavailableError)
-    await expect(result).rejects.toThrow(/^glab could not start: /)
+    // A file without the execute permission is found; the message names the cause and leaves out the arguments.
+    const plain = join(root, 'plain-glab')
+    await writeFile(plain, '')
+    const refused = glabRunner({ glabCommand: plain, timeoutMs: 5_000, maxOutputBytes: 1_000 })(['api', 'user'], new AbortController().signal)
+    await expect(refused).rejects.toBeInstanceOf(GlabUnavailableError)
+    await expect(refused).rejects.not.toBeInstanceOf(GlabMissingError)
+    await expect(refused).rejects.toThrow(/^glab could not start: spawn \S+plain-glab EACCES$/)
   })
 })

@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/cordis",
   "description": "Meta-Framework for Modern JavaScript Applications",
-  "version": "4.2.0-alpha.2",
+  "version": "4.2.0-alpha.3",
   "publishConfig": {
     "access": "public"
   },

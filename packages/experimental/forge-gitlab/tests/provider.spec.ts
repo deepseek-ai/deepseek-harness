@@ -1,6 +1,7 @@
 import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type { ChangeRequestSnapshot, ForgeFailure, ForgeReviewData } from '@deepseek-ai/dsh-experimental-forge'
 import { describe, expect, it } from 'vitest'
+import { GlabMissingError } from '../src/glab.ts'
 import type { GlabOutput } from '../src/glab.ts'
 import { GitLabProvider } from '../src/provider.ts'
 import type { GitLabLimits } from '../src/provider.ts'
@@ -240,6 +241,8 @@ describe('GitLab provider lookups and readiness', () => {
     await expect(provider(() => output('', 1, 'glab: dial tcp: lookup failed')).subject.readiness(HOST, signal))
       .resolves.toEqual({ state: 'unavailable', message: 'dial tcp: lookup failed', signIn: null })
     await expect(provider(() => json({})).subject.readiness('elsewhere.test', signal)).resolves.toMatchObject({ state: 'unavailable', signIn: null })
+    await expect(provider(() => { throw new GlabMissingError('glab was not found: glab') }).subject.readiness(HOST, signal))
+      .resolves.toEqual({ state: 'tool-missing', message: 'glab was not found: glab', signIn: null })
   })
 })
 
@@ -617,8 +620,10 @@ function counted(call: GlabCall): Record<string, unknown> {
 }
 
 describe('GitLab provider viewer lists, descriptions, and activity', () => {
-  const involved = { host: HOST, filter: 'involved', repository: null, limit: 20 } as const
+  const involved = { host: HOST, filter: 'involved', repository: null, limit: 20, state: 'open', order: 'updated', author: null } as const
   const counts = (reviewed: number) => new Map([['review-requested', 2], ['authored', 2], ['involved', reviewed + 4]])
+  /** The page variables of {@link involved}: the open merge requests, most recently updated first. */
+  const opened = { state: 'opened', sort: 'UPDATED_DESC' }
 
   it('offers the three lists on every host it serves, up to GitLab\'s page of 100', () => {
     expect(provider(() => json({})).subject.viewer).toEqual({
@@ -647,7 +652,7 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, 'lin'))
     const authored = { ...involved, filter: 'authored', repository: { owner: 'group/sub', name: 'app' }, limit: 100 } as const
     await expect(subject.listForViewer(authored, signal)).resolves.toEqual({ viewer: 'lin', items: [], total: 0 })
-    expect(viewerRequests(calls)).toEqual([['authored', { first: 100, project: 'group/sub/app' }]])
+    expect(viewerRequests(calls)).toEqual([['authored', { first: 100, project: 'group/sub/app', ...opened }]])
   })
 
   it('reads the username once for the reads that name the user, and keeps it for later ones', async () => {
@@ -656,7 +661,7 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
     await expect(subject.listForViewer(involved, signal)).resolves.toEqual({ viewer: 'lin', items: [], total: 0 })
     await expect(subject.countForViewer(HOST, signal)).resolves.toEqual(counts(1))
     expect(viewerRequests(calls)).toEqual([
-      ['name', {}], ['count', { me: 'lin' }], ['involved', { first: 20, project: null, me: 'lin' }], ['count', { me: 'lin' }],
+      ['name', {}], ['count', { me: 'lin' }], ['involved', { first: 20, project: null, ...opened, author: null, me: 'lin' }], ['count', { me: 'lin' }],
     ])
   })
 
@@ -666,7 +671,7 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
     await expect(subject.countForViewer(HOST, signal)).resolves.toEqual(counts(1))
     await expect(subject.countForViewer('gitlab.com', signal)).resolves.toEqual(counts(10))
     expect(viewerRequests(calls)).toEqual([
-      ['review-requested', { first: 20, project: null }], ['count', { me: 'lin' }], ['name', {}], ['count', { me: 'zhou' }],
+      ['review-requested', { first: 20, project: null, ...opened, author: null }], ['count', { me: 'lin' }], ['name', {}], ['count', { me: 'zhou' }],
     ])
     expect(calls.map(call => call.args[3])).toEqual([HOST, HOST, 'gitlab.com', 'gitlab.com'])
   })
@@ -679,7 +684,7 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
     await expect(subject.countForViewer(HOST, signal)).resolves.toEqual(counts(10))
     await expect(subject.listForViewer(involved, signal)).resolves.toMatchObject({ viewer: 'zhou' })
     expect(viewerRequests(calls).slice(2)).toEqual([
-      ['count', { me: 'lin' }], ['count', { me: 'zhou' }], ['involved', { first: 20, project: null, me: 'zhou' }],
+      ['count', { me: 'lin' }], ['count', { me: 'zhou' }], ['involved', { first: 20, project: null, ...opened, author: null, me: 'zhou' }],
     ])
   })
 
@@ -688,7 +693,7 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
     const { subject, calls } = provider((_path, call) => viewerAnswer(call, users.shift() ?? 'chen'))
     await expect(subject.listForViewer(involved, signal)).resolves.toMatchObject({ viewer: 'wang' })
     expect(viewerRequests(calls)).toEqual([
-      ['name', {}], ['involved', { first: 20, project: null, me: 'lin' }], ['involved', { first: 20, project: null, me: 'zhou' }],
+      ['name', {}], ['involved', { first: 20, project: null, ...opened, author: null, me: 'lin' }], ['involved', { first: 20, project: null, ...opened, author: null, me: 'zhou' }],
     ])
   })
 
@@ -703,8 +708,8 @@ describe('GitLab provider viewer lists, descriptions, and activity', () => {
     user = null
     await expect(subject.listForViewer(involved, signal)).resolves.toEqual(signedOut)
     expect(viewerRequests(calls)).toEqual([
-      ['authored', { first: 20, project: null }], ['name', {}], ['name', {}], ['count', { me: 'lin' }],
-      ['involved', { first: 20, project: null, me: 'lin' }],
+      ['authored', { first: 20, project: null, ...opened }], ['name', {}], ['name', {}], ['count', { me: 'lin' }],
+      ['involved', { first: 20, project: null, ...opened, author: null, me: 'lin' }],
     ])
   })
 

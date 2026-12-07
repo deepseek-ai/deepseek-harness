@@ -15,6 +15,8 @@ Rules for writing DeepSeek Harness code, in the style of the [C++ Core Guideline
   - [G.4: Store only state, and compute derived values with a function or method](general.md#g4)
   - [G.5: Never nest a conditional expression, and keep its operands literal-level](general.md#g5)
   - [G.6: Do not implement a specific business need inside infrastructure](general.md#g6)
+  - [G.7: Translate external data into domain types at the integration point](general.md#g7)
+  - [G.8: Make invalid states unrepresentable](general.md#g8)
 - [F: Frontend](frontend.md)
   - [F.1: Use CSS and browser mechanisms for layout and animation instead of real-time JS calibration](frontend.md#f1)
 - [B: Backend](backend.md)

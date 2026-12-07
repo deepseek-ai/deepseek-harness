@@ -5,14 +5,16 @@
  * worst outcome of the merge state, the checks, and the review. The summary shows the description and the activity,
  * beside the status column where the detail is wide enough and the reader has not folded the column away; elsewhere
  * the Status button opens the status blocks in a panel over the tab. While the change request is read, a skeleton of
- * the same layout stands in for it.
+ * the same layout stands in for it. The header starts with the control that hides or shows the list column, or goes
+ * back to it where the page shows one column; that control names the page while the list column, whose heading names
+ * it, does not show, and its accessible name then starts with that name.
  */
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular, IconCopyOutlineRegular,
-  IconEllipsisOutlineRegular, IconPanelLeftOutlineRegular, MarkdownText, Menu, MenuItemButton, Tooltip, type MenuEntry,
+  IconEllipsisOutlineRegular, MarkdownText, Menu, MenuItemButton, Tooltip, type MenuEntry,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
@@ -24,7 +26,7 @@ import loading from '../ChangesLoading.module.css'
 import { ChangeRequestPrimary, StatusMark, type ChangeRequestActions } from '../ChangeRequestCard.tsx'
 import { openOnLabel } from '../forge-copy.ts'
 import { formatAgo } from '../format.ts'
-import { ChangeRequestGlyph, ForgeGlyph } from '../glyphs.tsx'
+import { ChangeRequestGlyph, ForgeGlyph, ListPanelGlyph } from '../glyphs.tsx'
 import { RefreshGlyph } from '../RefreshGlyph.tsx'
 import type { StreamRead } from './host-stream.ts'
 import type { ForgePanelKey, NS } from '../locales.ts'
@@ -53,6 +55,7 @@ const FAILURE: Record<ForgeFailure['code'], ForgePanelKey> = {
   'too-large': 'change.failure.unavailable',
   'stale': 'change.failure.unavailable',
   'unsupported': 'change.failure.unavailable',
+  'tool-missing': 'change.failure.unavailable',
   'unavailable': 'change.failure.unavailable',
 }
 
@@ -487,15 +490,26 @@ export function ReviewDetail({
   const dismiss = useOverlayDismiss(!docks && floating, closeFloating, statusFloat, statusToggle)
   // The floating panel belongs to the tab and the width it opened at.
   useEffect(() => { setFloating(false) }, [tab, docks])
+  // The list column's heading names the page. While that column does not show, the control that brings it back does.
+  const pageName = <span className={css.pageName}>{t('reviewPage.title')}</span>
+  // A control's accessible name is its content: the page name where it is drawn, then the action, which is never
+  // drawn. The space between them is a text node of the control itself, because a name computed from content drops
+  // the white space at the edges of each child and joins inline children without any.
+  const action = (text: string): ReactNode => <>{' '}<span className={css.visuallyHidden}>{text}</span></>
+  const toggleLabel = t(listHidden ? 'reviewPage.showList' : 'reviewPage.hideList')
   const listToggle = (
     <>
-      <button type="button" className={clsx(css.iconButton, css.backButton)} aria-label={t('reviewPage.back')} onClick={onBack}>
+      <button type="button" className={clsx(css.iconButton, css.backButton, css.namedButton)} onClick={onBack}>
         <IconChevronLeftOutlineRegular size={16} />
+        {pageName}
+        {action(t('reviewPage.back'))}
       </button>
-      <Tooltip label={t(listHidden ? 'reviewPage.showList' : 'reviewPage.hideList')} side="bottom">
-        <button type="button" className={clsx(css.iconButton, css.listToggle)} aria-pressed={!listHidden}
-          aria-label={t(listHidden ? 'reviewPage.showList' : 'reviewPage.hideList')} onClick={onToggleList}>
-          <IconPanelLeftOutlineRegular size={16} />
+      <Tooltip label={toggleLabel} side="bottom">
+        <button type="button" className={clsx(css.iconButton, css.listToggle, listHidden && css.namedButton)} aria-pressed={!listHidden}
+          onClick={onToggleList}>
+          <ListPanelGlyph />
+          {listHidden && pageName}
+          {action(toggleLabel)}
         </button>
       </Tooltip>
     </>

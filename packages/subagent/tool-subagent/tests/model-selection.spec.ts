@@ -17,7 +17,7 @@ import SubagentRuntime, { resolveChildAgentOptions } from '@deepseek-ai/dsh-suba
 import type { SubagentStartRequest } from '@deepseek-ai/dsh-subagent'
 import { type SessionId } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
-import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { MockAdapter } from '../../../core/agent-loop/tests/mock-adapter.ts'
@@ -46,10 +46,8 @@ async function parentWithRoute(
   options: Agent['options'] = PARENT_MODEL,
 ): Promise<Agent> {
   const id = brandString<SessionId>('parent-with-route')
-  const fixtureCtx = ctx.isolate('sessionData')
-  await fixtureCtx.plugin(MemorySessionDataService)
   return {
-    id, options, session: await createUnpublishedSession(fixtureCtx, { id }) as SessionInterface,
+    id, options, session: await createDetachedSession(ctx, { id }) as SessionInterface,
     model: {
       current: () => options.provider === undefined || options.model === undefined
         ? undefined

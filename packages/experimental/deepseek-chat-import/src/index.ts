@@ -9,10 +9,11 @@ import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
 import { principalOf, Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
+import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-client-connection'
+import type {} from '@deepseek-ai/dsh-session-data'
 import type {} from '@deepseek-ai/dsh-session-persistence'
-import type {} from '@deepseek-ai/dsh-session-projection-cache'
 import type {} from '@deepseek-ai/dsh-workspace'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { importDeepseekChatExport } from './importer.ts'
@@ -53,7 +54,7 @@ declare module '@deepseek-ai/cordis' {
 
 /** Serves the owner-only export upload route and the limits the browser checks first. */
 export default class DeepseekChatImportService extends TypertRemoteService {
-  static inject = ['typert', 'connection', 'sessionPersistence', 'workspaceRegistry']
+  static inject = ['typert', 'connection', 'agents', 'sessionData', 'sessionPersistence', 'workspaceRegistry']
   static Config: Schema<Config> = Schema.object({
     maxSessions: Schema.natural().min(1).default(1000)
       .description('Most Sessions one import writes, choosing the conversations the export index lists as most recently updated.'),
@@ -76,8 +77,8 @@ export default class DeepseekChatImportService extends TypertRemoteService {
       // The registry lookup validates the wire id; an unknown id answers undefined.
       workspace: id => ctx.workspaceRegistry.get(id as WorkspaceId),
       import: (archive, workspace, onProgress, signal) => importDeepseekChatExport({
-        persistence: ctx.sessionPersistence,
-        projectionCache: ctx.get('sessionProjectionCache'),
+        sessionData: ctx.sessionData,
+        agents: ctx.agents,
         attachments: ctx.get('attachments'),
         workspaceRegistered: id => ctx.workspaceRegistry.get(id as WorkspaceId) !== undefined,
         createId: () => randomUUID(),

@@ -179,15 +179,19 @@ describe('a providers dict in the profile patch beside provider rows in the home
     expect(fibers().map((fiber, index) => fiber === running[index])).toEqual([true, true])
   })
 
-  it('lets a home patch that overrides the adapter row replace the stored dict, and refuses a write to that row', async () => {
-    const { ctx } = await boot({
+  it('saves an edit to the adapter dictionary in the overriding home patch', async () => {
+    const { ctx, patchPath, homePatch, reload } = await boot({
       profile: [stored({ mine: gateway('https://mine.test/v1', 'Mine', 'MINE_KEY') })],
       deployment: [{ id: NS, config: { providers: { hub: gateway('https://hub.test/v1', 'Hub', 'HUB_KEY') } } }],
     })
     expect(routes(ctx)).toEqual(['hub=Hub'])
     expect(addresses(ctx)).toEqual({ hub: 'llm-pi-ai @ providers.hub' })
-    await expect(ctx.settings.mutate(NS, [{ op: 'set', path: ['providers', 'other'], value: gateway('https://other.test/v1', 'Other', 'K') }]))
-      .rejects.toThrow('Configuration for "llm-pi-ai" is overridden by a home patch or command-line overlay')
+    const profileBefore = await readFile(patchPath, 'utf8')
+    await ctx.settings.mutate(NS, [{ op: 'set', path: ['providers', 'other'], value: gateway('https://other.test/v1', 'Other', 'K') }])
+    expect(await readFile(patchPath, 'utf8')).toBe(profileBefore)
+    expect(await storedProviders(homePatch)).toMatchObject([{ id: NS, providers: ['hub', 'other'] }])
+    await reload()
+    expect(routes(ctx)).toEqual(['hub=Hub', 'other=Other'])
   })
 
   it('serves no route while the stored dict cannot start: the adapter row fails and the deployment rows wait for it', async () => {

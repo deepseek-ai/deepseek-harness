@@ -25,6 +25,7 @@ import {
 import { codeSideAt, readCodeSelection } from './code-selection.ts'
 import { reviewMatches, selectReviewLines, type ReviewSelection } from './review.ts'
 import { ReviewThread, useFileReview } from './ReviewThread.tsx'
+import { placeReviews, type PlacedReview } from './review-place.ts'
 import { OutdatedThreads, ThreadCard, type FileThreads, type LineThread, type ThreadActions } from './ReviewThreads.tsx'
 import type { FileReviewState } from './review-queue.ts'
 import { ReviewComposer, type ReviewActions } from './ReviewComposer.tsx'
@@ -324,6 +325,48 @@ function RangeEditor({ item, actions, visible, setEditors, t }: {
   return <ReviewComposer selection={item} visible={visible} actions={actions} close={close} t={t} />
 }
 
+/** Whether a line of one side falls between the first line of the first of some hunks and the last line of the last. */
+function inSpan(file: ForgeDiffFile, hunks: readonly number[], side: 'L' | 'R', line: number): boolean {
+  const first = file.hunks[Number(hunks[0])]
+  const last = file.hunks[Number(hunks.at(-1))]
+  /* v8 ignore next -- a folded row names at least one hunk of the file */
+  if (first === undefined || last === undefined) return false
+  if (side === 'L') return line >= first.oldStart && line < last.oldStart + last.oldLines
+  return line >= first.newStart && line < last.newStart + last.newLines
+}
+
+/**
+ * Whether a saved comment carries the Code updated tag: a draft once its hunk or the head changed, since it can then no
+ * longer move into the pending review, and any other comment once one of its lines no longer reads as written.
+ */
+function tagged(item: PlacedReview, actions: ReviewActions, file: ForgeDiffFile): boolean {
+  if (item.thread.kind === 'pending') return !reviewMatches(item.thread.selection, actions.source, file)
+  return item.place.outdated
+}
+
+/** One saved comment as its card, which names the lines the comment follows now unless they changed. */
+function SavedComment({ item, file, actions, locked, t }: {
+  readonly item: PlacedReview
+  readonly file: ForgeDiffFile
+  readonly actions: ReviewActions
+  readonly locked: boolean
+  readonly t: Translate
+}): ReactNode {
+  const line = item.place.outdated ? undefined : item.place.line
+  return <ReviewThread thread={item.thread} actions={actions} locked={locked} outdated={tagged(item, actions, file)} line={line} t={t} />
+}
+
+/** The saved comments of a file whose lines do not draw, in the order of their places. */
+function SavedComments({ file, comments, actions, t }: {
+  readonly file: ForgeDiffFile
+  readonly comments: FileReviewState
+  readonly actions: ReviewActions
+  readonly t: Translate
+}): ReactNode {
+  const placed = useMemo(() => placeReviews(comments.threads, file, undefined), [comments.threads, file])
+  return placed.map(item => <SavedComment key={item.thread.key} item={item} file={file} actions={actions} locked={comments.locked} t={t} />)
+}
+
 /** The hunks of one file with their collapsed and expanded unchanged lines. */
 function Lines({ file, text, open, handlers, split, wrap, review, visible, comments, threads, folded, annotations, t }: Pick<DiffFileProps,
   'file' | 'text' | 'open' | 'handlers' | 'split' | 'wrap' | 'review' | 'visible' | 'threads' | 'folded' | 't'> & LinesNotes): ReactNode {
@@ -412,15 +455,18 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
       window.removeEventListener('pointercancel', finish)
     }
   }, [selecting, nativeSelection])
-  // A hunk that holds an open comment form or a comment saved in this browser stays drawn: folding it would move the form,
-  // which loses its text, and show the saved comment as written on lines the diff no longer has.
+  const sides = useMemo((): FileSides | undefined => lines === undefined ? undefined
+    : { new: lines, old: oldSideLines(lines, file.hunks) }, [lines, file.hunks])
+  // The saved comments with the line each one follows now, in the order of those lines.
+  const placed = useMemo(() => placeReviews(comments.threads, file, sides), [comments.threads, file, sides])
+  // A hunk that holds an open comment form or the place of a comment saved in this browser stays drawn: folding it would
+  // move the form, which loses its text, and take the saved comment away from its line.
   const foldHunks = useMemo(() => {
     if (folded === undefined) return undefined
     const holds = (index: number): boolean => editors.some(item => inHunks(file, [index], item.comment.side, item.comment.endLine))
-      || (review !== undefined && comments.threads.some(thread => reviewMatches(thread.selection, review.source, file)
-        && inHunks(file, [index], thread.selection.comment.side, thread.selection.comment.endLine)))
+      || placed.some(item => inHunks(file, [index], item.thread.selection.comment.side, item.place.line))
     return new Set([...folded.hunks].filter(index => !holds(index)))
-  }, [folded, editors, review, comments.threads, file])
+  }, [folded, editors, placed, file])
   // Runs whose lines stay the same keep their tokens when the file's text arrives or another gap expands.
   const kept = useMemo(() => new Map<string, SideSpans>(), [file, highlighter])
   const prepared = useMemo(() => segmentsOf(file, lines, open, foldHunks).map((segment): Prepared => {
@@ -435,8 +481,6 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
   // Rows drawn after collapsed lines take the colors of the lines before them once the whole file is known, after they draw.
   const runs = useMemo(() => prepared.flatMap(segment => segment.kind !== 'rows' ? []
     : [segment.oldRun, segment.newRun].filter((run): run is SideRun => run !== undefined)), [prepared])
-  const sides = useMemo((): FileSides | undefined => lines === undefined ? undefined
-    : { new: lines, old: oldSideLines(lines, file.hunks) }, [lines, file.hunks])
   const corrected = useContextHighlight(runs, sides, file.digest, highlighter, root, selecting)
   const spansOf = (spans: SideSpans, run: SideRun | undefined): SideSpans => run === undefined ? spans
     : corrected.get(runKey(file.digest, run)) ?? spans
@@ -532,7 +576,18 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
     && (selection.comment.side === 'L' ? old : next) === selection.comment.endLine
   const rows: ReactNode[] = []
   const unplacedEditors = new Set(editors)
-  const remaining = new Set(comments.threads)
+  const remaining = new Set(placed)
+  const savedOf = (item: PlacedReview, actions: ReviewActions): ReactNode =>
+    <SavedComment key={`record-${item.thread.key}`} item={item} file={file} actions={actions} locked={comments.locked} t={t} />
+  // The saved comments whose place is among lines a row stands for, after that row.
+  const savedIn = (holds: (side: 'L' | 'R', line: number) => boolean): void => {
+    if (review === undefined) return
+    for (const item of remaining) {
+      if (!holds(item.thread.selection.comment.side, item.place.line)) continue
+      rows.push(savedOf(item, review))
+      remaining.delete(item)
+    }
+  }
   // A host thread follows the row of its last line, or the collapsed unchanged lines that hold it.
   const unplaced = new Set(threads === undefined ? [] : threads.lines.map(item => ({ ...item, actions: threads.actions })))
   const threadCard = (item: LineThread & { readonly actions: ThreadActions }): ReactNode =>
@@ -557,11 +612,10 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
         nodes.push(editorOf(item, review))
         unplacedEditors.delete(item)
       }
-      for (const thread of remaining) {
-        const comment = thread.selection.comment
-        if (comment.side !== side || comment.endLine !== line || !reviewMatches(thread.selection, review.source, file)) continue
-        nodes.push(<ReviewThread key={`record-${thread.key}`} thread={thread} actions={review} locked={comments.locked} outdated={false} t={t} />)
-        remaining.delete(thread)
+      for (const item of remaining) {
+        if (item.thread.selection.comment.side !== side || item.place.line !== line) continue
+        nodes.push(savedOf(item, review))
+        remaining.delete(item)
       }
     }
     for (const item of unplaced) {
@@ -624,6 +678,7 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
     const newSpans = segment.kind === 'rows' ? spansOf(segment.new, segment.newRun) : undefined
     if (segment.kind === 'gap') {
       rows.push(gapRow(segment))
+      savedIn((side, line) => hidesLine(segment, side, line))
       for (const item of unplaced) {
         if (!hidesLine(segment, item.place.side, item.place.endLine)) continue
         rows.push(threadCard(item))
@@ -642,6 +697,8 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
         <span className={css.lensFoldText}>{t('filterLens.folded', { count: String(segment.hunks.length), lens: foldLens })}</span>
         <span className={css.lensFoldAction}>{t('filterLens.unfold')}</span>
       </button>)
+      // A folded hunk holds no saved comment, so only the unchanged lines between folded hunks can.
+      savedIn((side, line) => inSpan(file, segment.hunks, side, line))
       for (const item of unplaced) {
         if (!inHunks(file, segment.hunks, item.place.side, item.place.endLine)) continue
         rows.push(threadCard(item))
@@ -677,9 +734,8 @@ function Lines({ file, text, open, handlers, split, wrap, review, visible, comme
   if (review !== undefined) {
     // An editor whose last line no longer draws, after a refresh or a narrower choice of commits, follows the lines.
     for (const item of unplacedEditors) rows.push(editorOf(item, review))
-    for (const thread of remaining) {
-      rows.push(<ReviewThread key={`record-${thread.key}`} thread={thread} actions={review} locked={comments.locked} outdated t={t} />)
-    }
+    // A saved comment whose place no row and no collapsed lines hold, such as a line past the end of the file.
+    for (const item of remaining) rows.push(savedOf(item, review))
   }
   for (const item of unplaced) rows.push(threadCard(item))
   for (const item of unplacedNotes) rows.push(annotationOf(item))
@@ -710,8 +766,7 @@ function drawsLines(file: ForgeDiffFile, large: boolean, revealed: boolean): boo
 function Content(props: DiffFileProps & { readonly notes: FileAnnotations }): ReactNode {
   const { file, large, revealed, handlers, review, threads, notes, t } = props
   const comments = useFileReview(review, file.path)
-  const records = review === undefined ? null : comments.threads.map(thread => <ReviewThread key={thread.key} thread={thread}
-    actions={review} locked={comments.locked} outdated={!reviewMatches(thread.selection, review.source, file)} t={t} />)
+  const records = review === undefined ? null : <SavedComments file={file} comments={comments} actions={review} t={t} />
   const lineThreads = <>
     {threads?.lines.map(item =>
       <ThreadCard key={item.thread.id} thread={item.thread} place={item.place} actions={threads.actions} t={t} />)}

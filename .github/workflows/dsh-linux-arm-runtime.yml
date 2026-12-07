@@ -1,0 +1,69 @@
+name: Internal Linux ARM runtime
+run-name: Internal Linux ARM runtime · ${{ inputs.build-id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      build-id:
+        type: string
+        required: true
+      api-url:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+  DSH_INTERNAL_API_URL: ${{ inputs.api-url }}
+  BUILD_ID: ${{ inputs.build-id }}
+
+jobs:
+  input:
+    runs-on: [self-hosted, macOS, ARM64, dsh-mac-package-trial]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Receive the service's fixed source and build stages
+        env:
+          DSH_PACKAGE_API_TOKEN: ${{ secrets.DSH_PACKAGE_API_TOKEN }}
+        run: python3 scripts/internal-linux-arm-runtime.py
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: dsh-runtime-input-${{ inputs.build-id }}
+          path: ${{ runner.temp }}/dsh-native-${{ inputs.build-id }}/input.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Remove the local input copy
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/dsh-native-$BUILD_ID"
+
+  build:
+    name: linux-arm64-runtime
+    needs: input
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - uses: actions/download-artifact@v8.0.1
+        with:
+          name: dsh-runtime-input-${{ inputs.build-id }}
+          path: input
+      - uses: actions/setup-python@v6.3.0
+        with:
+          python-version: '3.12'
+      - name: Build and smoke with the same toolkit stages as Linux x64
+        run: |
+          tar -xzf input/input.tar.gz -C input run.py
+          python3 input/run.py input/input.tar.gz output/runtime-linux-arm64.tar.gz
+      - uses: actions/upload-artifact@v7.0.1
+        with:
+          name: dsh-runtime-linux-arm64-${{ inputs.build-id }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: output/runtime-linux-arm64.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

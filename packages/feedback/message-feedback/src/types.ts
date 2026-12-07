@@ -65,12 +65,20 @@ export interface MessageFeedbackListValue {
   readonly items: readonly MessageFeedbackItem[]
 }
 
+/** Read every current feedback value of one Session. */
+export interface MessageFeedbackListRequest {
+  /** Session whose feedback to read. */
+  readonly sessionId: SessionId
+}
+
 /**
- * Create or replace feedback for one assistant message. Typert resolves the
- * target from the call's `sessionId` wire argument into a live Session before
- * this request reaches the service, so it carries no Session identity.
+ * Create or replace feedback for one assistant message. The service resolves
+ * the owning Session from `sessionId` itself, so a subagent child whose Agent
+ * is live stays ratable.
  */
 export interface MessageFeedbackPutRequest {
+  /** Session that owns the target assistant message. */
+  readonly sessionId: SessionId
   /** Target assistant-message identity. */
   readonly messageId: MessageId
   /** Desired overall judgment. */
@@ -85,9 +93,11 @@ export interface MessageFeedbackPutRequest {
 
 /**
  * Delete feedback for one message after observing its current version. The
- * Session arrives resolved, as for {@link MessageFeedbackPutRequest}.
+ * Session is resolved from `sessionId`, as for {@link MessageFeedbackPutRequest}.
  */
 export interface MessageFeedbackDeleteRequest {
+  /** Session that owns the target message. */
+  readonly sessionId: SessionId
   /** Message whose feedback should be absent after this operation. */
   readonly messageId: MessageId
   /** Observed item version; ignored when the item is already absent. */

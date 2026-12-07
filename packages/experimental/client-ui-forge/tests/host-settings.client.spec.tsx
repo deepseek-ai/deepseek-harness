@@ -77,23 +77,31 @@ describe('HostSettings', () => {
 
   it('lists each saved host with its sign-in state, the command to copy, or why it could not be checked', () => {
     const m = mount({
-      hosts: ['gitlab.com', 'gitlab.example.com', 'quiet.example.com', 'down.example.com', 'silent.example.com', 'new.example.com'],
+      hosts: ['gitlab.com', 'gitlab.example.com', 'quiet.example.com', 'down.example.com', 'silent.example.com', 'bare.example.com',
+        'terse.example.com', 'new.example.com'],
       signIn: [
         ['gitlab.com', { state: 'ready', message: null, signIn: null }],
         ['gitlab.example.com', { state: 'unauthenticated', message: 'not signed in', signIn: { command: COMMAND } }],
         ['quiet.example.com', { state: 'unauthenticated', message: 'the token expired', signIn: null }],
         ['down.example.com', { state: 'unavailable', message: 'glab: connection timed out', signIn: null }],
         ['silent.example.com', { state: 'unavailable', message: '', signIn: null }],
+        ['bare.example.com', { state: 'tool-missing', message: 'glab was not found: glab', signIn: null }],
+        ['terse.example.com', { state: 'tool-missing', message: null, signIn: null }],
       ],
     })
     try {
-      expect(within(m.view.getByRole('list', { name: 'Hosts' })).getAllByRole('listitem')).toHaveLength(6)
+      expect(within(m.view.getByRole('list', { name: 'Hosts' })).getAllByRole('listitem')).toHaveLength(8)
       expect(m.row('gitlab.com').textContent).toBe('gitlab.comSigned in')
       expect(m.row('gitlab.com').querySelector('[data-state="ready"] [data-state="done"]')).not.toBeNull()
       expect(m.row('gitlab.example.com').textContent).toBe(`gitlab.example.comNot signed in${COMMAND}Copy`)
       expect(m.row('quiet.example.com').textContent).toBe('quiet.example.comNot signed inthe token expired')
       expect(m.row('down.example.com').textContent).toBe('down.example.comCan\'t checkglab: connection timed out')
       expect(m.row('silent.example.com').textContent).toBe('silent.example.comCan\'t check')
+      // A provider that did not find its command-line tool names the tool to install instead of the start failure.
+      const install = 'The glab command was not found. Install GitLab CLI and sign in first.'
+      expect(m.row('bare.example.com').textContent).toBe(`bare.example.comCan't check${install}`)
+      expect(m.row('terse.example.com').textContent).toBe(`terse.example.comCan't check${install}`)
+      expect(m.row('bare.example.com').querySelector('[data-state="tool-missing"] [data-state="error"]')).not.toBeNull()
       expect(m.row('new.example.com').textContent).toBe('new.example.comChecking…')
 
       fireEvent.click(within(m.row('gitlab.example.com')).getByRole('button', { name: 'Copy sign-in command' }))

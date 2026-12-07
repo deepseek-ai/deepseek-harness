@@ -1,6 +1,6 @@
 import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import { describe, expect, it, vi } from 'vitest'
-import { GhOutputLimitError, GhTimeoutError, GhUnavailableError } from '../src/gh.ts'
+import { GhMissingError, GhOutputLimitError, GhTimeoutError, GhUnavailableError } from '../src/gh.ts'
 import type { GhOutput, GhRunner } from '../src/gh.ts'
 import { PULL_REQUEST_COMMITS_QUERY, THREADS_QUERY } from '../src/graphql.ts'
 import { CANDIDATES_QUERY, DISABLE_AUTO_MERGE_MUTATION, ENABLE_AUTO_MERGE_MUTATION } from '../src/overview.ts'
@@ -129,7 +129,8 @@ describe('GitHub provider fetch', () => {
   it.each([
     [new GhTimeoutError('timed out'), 'unavailable'],
     [new GhOutputLimitError('too much output'), 'too-large'],
-    [new GhUnavailableError('gh missing'), 'unavailable'],
+    [new GhUnavailableError('gh could not start: spawn gh EACCES'), 'unavailable'],
+    [new GhMissingError('gh was not found: gh'), 'tool-missing'],
   ] as const)('reports an initial check-detail process failure', async (error, code) => {
     await expect(provider(fakeGh(() => { throw error }).run).fetchChecks(pull(1), signal))
       .resolves.toEqual({ code, message: error.message })
@@ -392,8 +393,9 @@ describe('GitHub provider snapshot queries', () => {
     ['times out', () => { throw new GhTimeoutError('gh api timed out after 30000ms') }, 'unavailable', 'gh api timed out after 30000ms'],
     ['prints over its limit', () => { throw new GhOutputLimitError('gh api output exceeds maxOutputBytes') }, 'too-large',
       'gh api output exceeds maxOutputBytes'],
-    ['cannot start', () => { throw new GhUnavailableError('gh could not start: spawn gh ENOENT') }, 'unavailable',
-      'gh could not start: spawn gh ENOENT'],
+    ['cannot start', () => { throw new GhUnavailableError('gh could not start: spawn gh EACCES') }, 'unavailable',
+      'gh could not start: spawn gh EACCES'],
+    ['is not installed', () => { throw new GhMissingError('gh was not found: gh') }, 'tool-missing', 'gh was not found: gh'],
     ['is refused', () => output('', 1, 'HTTP 502: Bad Gateway (https://api.github.com/graphql)'), 'unavailable',
       'HTTP 502: Bad Gateway (https://api.github.com/graphql)'],
     ['meets a GraphQL timeout', () => output({ data: null, errors: [{ message: 'Something went wrong while executing your query.' }] }),
@@ -472,9 +474,11 @@ describe('GitHub provider readiness', () => {
       .resolves.toEqual({ state: 'unauthenticated', message: 'gh is not signed in to github.com', signIn: { command: 'gh auth login --hostname github.com' } })
   })
 
-  it('is unavailable when gh cannot start and rethrows other failures', async () => {
-    await expect(provider(() => Promise.reject(new GhUnavailableError('gh could not start: spawn gh ENOENT')))
-      .readiness('github.com', signal)).resolves.toEqual({ state: 'unavailable', message: 'gh could not start: spawn gh ENOENT', signIn: null })
+  it('names a gh that is not installed apart from one that cannot start, and rethrows other failures', async () => {
+    await expect(provider(() => Promise.reject(new GhMissingError('gh was not found: gh')))
+      .readiness('github.com', signal)).resolves.toEqual({ state: 'tool-missing', message: 'gh was not found: gh', signIn: null })
+    await expect(provider(() => Promise.reject(new GhUnavailableError('gh could not start: spawn gh EACCES')))
+      .readiness('github.com', signal)).resolves.toEqual({ state: 'unavailable', message: 'gh could not start: spawn gh EACCES', signIn: null })
     await expect(provider(() => Promise.reject(new Error('timed out'))).readiness('github.com', signal)).rejects.toThrow('timed out')
   })
 })

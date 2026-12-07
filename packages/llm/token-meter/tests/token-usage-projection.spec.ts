@@ -12,7 +12,8 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { RetryId } from '@deepseek-ai/dsh-llm-retry/types'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { CheckpointRows } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -140,7 +141,11 @@ describe('tokenUsage session projection', () => {
       cacheReadTokens: 7,
       cacheWriteTokens: 2,
     })
-    expect(changes).toHaveLength(1)
+    // The first driven event publishes the unit's initial view once; the chunk/final pair counts once.
+    expect(changes).toEqual([
+      { uncachedInputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      { uncachedInputTokens: 10, outputTokens: 4, cacheReadTokens: 7, cacheWriteTokens: 2 },
+    ])
   })
 
   it('replaces an earlier same-step chunk sample with the final usage', async () => {
@@ -302,9 +307,7 @@ describe('tokenUsage session projection', () => {
     const { ctx, session, meterFiber } = await harness()
     startStep(session, 1, 1)
     usageChunk(session, { inputTokens: 8, outputTokens: 2, cacheReadTokens: 5 }, 1, 1)
-    const checkpoint = JSON.parse(JSON.stringify(
-      ctx.sessionProjections.checkpoint(session),
-    )) as ReturnType<typeof ctx.sessionProjections.checkpoint>
+    const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, session))) as CheckpointRows
 
     await meterFiber.dispose()
     expect(ctx.sessionProjections.snapshot(session).values).not.toHaveProperty('tokenUsage')
@@ -320,7 +323,10 @@ describe('tokenUsage session projection', () => {
 })
 
 const pressure = (ctx: Context, session: Session): ContextPressureProjection => {
-  const value = ctx.sessionProjections.snapshot(session).values.contextPressure
+  const snapshot = ctx.sessionProjections.snapshot(session)
+  // A unit stopped by a failed transition fails this read as its own fold did.
+  if ('error' in snapshot) throw snapshot.error
+  const value = snapshot.values.contextPressure
   if (value === undefined) throw new Error('contextPressure projection is not registered')
   return value
 }
@@ -448,9 +454,7 @@ describe('contextPressure session projection', () => {
     startStep(session, 1, 1)
     recordContext(session, 'small', 64_000)
     usageChunk(session, { inputTokens: 42, outputTokens: 2 }, 1, 1)
-    const checkpoint = JSON.parse(JSON.stringify(
-      ctx.sessionProjections.checkpoint(session),
-    )) as ReturnType<typeof ctx.sessionProjections.checkpoint>
+    const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, session))) as CheckpointRows
     expect(checkpoint.contextPressure?.ver).toBe(6)
 
     await meterFiber.dispose()

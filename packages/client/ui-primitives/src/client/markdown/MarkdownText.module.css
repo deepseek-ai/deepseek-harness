@@ -209,7 +209,8 @@
   overscroll-behavior-x: contain;
 }
 
-/* Hover-capable inputs reveal a wide table's bar on hover or keyboard focus.
+/* Hosts can override these defaults without matching the hover or focus selectors.
+   Hover-capable inputs reveal a wide table's bar on hover or keyboard focus.
    Other inputs keep native horizontal scrolling. Chromium never repaints state-conditioned
    scrollbar STYLES (neither hover-conditioned `::-webkit-scrollbar*` rules
    nor a :hover `scrollbar-color` change reaches the painted bar), so the
@@ -219,20 +220,18 @@
    Other engines and overlay scrollbars may reserve a different height.
    Wheel and trackpad scrolling need the pointer over the table, which is
    already the hover that re-enables scrolling. */
-.tableScroll:global(.md-table-wide):focus-visible {
+.tableScroll:where(:global(.md-table-wide):focus-visible) {
   overflow-x: scroll;
-  padding-bottom: 0;
 }
 
 @media (hover: hover) {
-  .tableScroll:global(.md-table-wide) {
+  .tableScroll:where(:global(.md-table-wide):not(:hover, :focus-visible)) {
     overflow-x: hidden;
     padding-bottom: var(--dsh-scrollbar-width, 5px);
   }
 
-  .tableScroll:global(.md-table-wide):hover {
+  .tableScroll:where(:global(.md-table-wide):hover) {
     overflow-x: scroll;
-    padding-bottom: 0;
   }
 }
 
@@ -243,9 +242,8 @@
   box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
 }
 
-/* Many-column tables (the renderer's `md-table-wide` hook) keep their
-   natural width and scroll inside the wrapper; a hosting layout may widen
-   the wrapper through the hook (deepsuite chat TableWrapper parity). */
+/* Many-column tables keep their natural width by default. A host can use the
+   renderer's `md-table-wide` hook to set its own width and scroll behavior. */
 .tableScroll table {
   border-collapse: collapse;
   width: max-content;
@@ -446,10 +444,6 @@
   max-width: 100%;
   margin: 4px 0;
   padding-left: 0;
-}
-
-.markdown.compact .tableScroll > table {
-  z-index: auto;
 }
 
 .compact :is(th, td) {
