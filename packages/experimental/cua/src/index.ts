@@ -19,7 +19,7 @@ import { withHeldInputGuidance, withSystemInputGuidance } from './guidance.ts'
 import { CuaPermissionStore } from './permission-store.ts'
 import { ApplicationAuthorizationResult, installCuaAccess } from './access.ts'
 import type { CuaApplicationGrant, CuaApplicationId, CuaSystemPermission } from './access-types.ts'
-import type { CuaAppHandle, CuaCompanionLauncher, CuaOperation, CuaStartupCapabilities, CuaWindowAccessEvent } from './types.ts'
+import type { CuaAppHandle, CuaCompanionLauncher, CuaOperation, CuaOperationDispatchedEvent, CuaStartupCapabilities } from './types.ts'
 import { ApplicationIcon, AppResult, NativeScreenshotResult, Request, SystemInputRequest, ScreenshotResult } from './protocol.ts'
 import { CuaConfigFields, type CuaScreenshotTargetConfig, type CuaStandaloneRunCodeConfig } from './config.ts'
 import { fixedScreenshotTarget, installCuaTools } from './tool-registration.ts'
@@ -33,7 +33,7 @@ import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 export { CuaAccess } from './access.ts'
-export type { CuaCompanionLauncher, CuaStartupCapabilities, CuaWindowAccessEvent } from './types.ts'
+export type { CuaCompanionLauncher, CuaOperationDispatchedEvent, CuaStartupCapabilities } from './types.ts'
 export type { CuaPrograms } from './tool-registration.ts'
 
 /** Native executable and per-operation resource bounds. */
@@ -142,6 +142,8 @@ interface CuaExecution extends ToolExecution {
 }
 
 const nativeDiscoveryRows = z.array(z.record(z.string(), z.json()))
+/** Operations that accept the system-input option and so report an input route. */
+const routedInputMethods: ReadonlySet<string> = new Set(['mouseMove', 'toggleMouse', 'click', 'drag', 'pressKey', 'sendKeyEvent'])
 
 type ScreenshotValue = z.infer<typeof ScreenshotResult> & { attachment: { [K in keyof ImageAttachmentRef]: ImageAttachmentRef[K] } }
 
@@ -322,24 +324,28 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
       for (const result of [...results, ...releases]) if (result.status === 'rejected') errors.push(result.reason)
       if (errors.length > 0) ctx.logger.error(new AggregateError(errors, 'dsh-cua helper cleanup failed'))
     }
-    /** Announce an admitted operation on an explicit window during an open turn; listener failures are only logged. */
-    const announceWindowAccess = (agent: Agent, client: NativeClient, params: CuaOperation['params'], signal: AbortSignal) => {
+    /** Announce one operation and submit it to the native client; listener failures are only logged. */
+    const submit = async (execution: Readonly<CuaExecution>, method: CuaOperation['method'], params: CuaOperation['params'],
+      nativeParams: Record<string, JsonValue>, signal: AbortSignal, useSystemInput?: boolean): Promise<JsonValue> => {
+      signal.throwIfAborted()
+      const client = execution.nativeClient
       const application = 'appHandle' in params ? access.selectedApplication(client, params.appHandle as CuaAppHandle) : undefined
-      if (application === undefined || signal.aborted || !('windowId' in params) || !params.windowId
-        || ctx.agents.turnBoundaryOf(agent.session).openTurnStartSeq === null) return undefined
+      const windowId = 'windowId' in params ? params.windowId : undefined
       const finished = Promise.withResolvers<void>()
-      const event: CuaWindowAccessEvent = { sessionId: agent.id, windowId: params.windowId, appId: application.id,
-        appName: application.name, finished: finished.promise }
-      const failed = (error: unknown): void => { ctx.logger.warn('cua/window-access listener failed: %s', error) }
-      for (const listener of ctx.events.dispatch('emit', ['cua/window-access', event])) {
+      const event: CuaOperationDispatchedEvent = { sessionId: execution.agent.id, method, finished: finished.promise,
+        ...application && { target: { appName: application.name, ...windowId !== undefined && { windowId } } },
+        ...useSystemInput !== undefined && { useSystemInput } }
+      const failed = (error: unknown): void => { ctx.logger.warn('cua/operation-dispatched listener failed: %s', error) }
+      for (const listener of ctx.events.dispatch('emit', ['cua/operation-dispatched', event])) {
         try {
           const returned: unknown = listener(event)
           void Promise.resolve(returned).catch(failed)
         } catch (error) { failed(error) }
       }
-      return finished
+      try { return await client.request(method, nativeParams, signal, execution.callId) } finally { finished.resolve() }
     }
-    const callNative = async (request: CuaOperation, execution: Readonly<CuaExecution>, useSystemInput?: boolean) => {
+    const callNative = async (request: CuaOperation, execution: Readonly<CuaExecution>, useSystemInput?: boolean,
+      followsPress = false) => {
       const { method, params: parsedParams } = request
       const params = execution.coordinates.parameters(request)
       const agent = execution.agent
@@ -362,11 +368,9 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
             ? { maxElements: config.maxElements, maxDepth: config.maxDepth, ...params }
             : method === 'drag' ? { ...params, durationMs: config.dragDurationMs, steps: config.dragSteps }
               : params
-      const requestNative = async () => {
-        const finished = announceWindowAccess(agent, client, parsedParams, signal)
-        try { return await client.request(method, nativeParams, signal, execution.callId) }
-        finally { finished?.resolve() }
-      }
+      // Only the provider knows the route of a held mouse button's press, which its release follows.
+      const inputRoute = routedInputMethods.has(method) && !followsPress ? useSystemInput === true : undefined
+      const requestNative = () => submit(execution, method, parsedParams, nativeParams, signal, inputRoute)
       const confirmRead = (request.method === 'getState' || request.method === 'screenshot') && request.params.windowId
         ? backend.windowRead?.({ agent, client, access, appHandle: request.params.appHandle as CuaAppHandle,
           windowId: request.params.windowId })
@@ -421,7 +425,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
         const selected = prepared.running
           ? prepared
           : AppResult.parse(await access.run(client, prepared.appHandle, signal,
-            signal => client.request('launchApp', { appHandle: prepared.appHandle }, signal, execution.callId)))
+            signal => submit(execution, 'launchApp', { appHandle: prepared.appHandle }, { appHandle: prepared.appHandle }, signal)))
         if (selected.appHandle !== prepared.appHandle) throw new NativeError('NATIVE_PROTOCOL', 'Launched application has another handle')
         return selected
       }
@@ -491,12 +495,13 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
             owner.coordinates = new CuaCoordinates()
           }
           const nativeClient = client
-          const route = heldInputs && request.method === 'toggleMouse' && request.params.direction === 'up'
+          const followsPress = !!heldInputs && request.method === 'toggleMouse' && request.params.direction === 'up'
+          const route = followsPress
             ? undefined : systemInputControl?.resolve(agent, 'useSystemInput' in request.params && request.params.useSystemInput === true)
           if (route?.prepare) owner.coordinates.parameters(request)
           const dispatch = async (signal: AbortSignal) => {
             const scoped = { ...execution, agent, signal, nativeClient, coordinates: owner.coordinates }
-            const result = await callNative(request, scoped, route?.useSystemInput)
+            const result = await callNative(request, scoped, route?.useSystemInput, followsPress)
             signal.throwIfAborted()
             return result
           }

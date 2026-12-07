@@ -10,7 +10,7 @@ Both native providers use the [shared CUA library](../../packages/experimental/c
 
 The CUA provider owns `ctx.cuaAccess` for system-permission status, explicit system requests, and application revocation. Its [permission page](../../packages/experimental/cua/README.md) projects these controls; app/window operations enforce the provider's consent policy before dispatch.
 
-Host plugins observe CUA window use through the [`cua/*` events](#cua-events). `cua/window-access` carries a `CuaWindowAccessEvent` whose `sessionId`, `windowId`, and `appId` name the Session, the provider-issued window, and the application whose consent admitted the operation; `appName` is the application name that consent decision showed; its `finished` Promise resolves when the native operation ends, whether it succeeded or failed.
+Host plugins observe CUA operations through the [`cua/*` events](#cua-events). `cua/operation-dispatched` carries a `CuaOperationDispatchedEvent` for each native request of an operation: `sessionId` and `method` name the Session and the operation; `target` names the application that consent admitted and, when the arguments name one, the provider-issued window; `useSystemInput` reports the input route of the operations that accept it; its `finished` Promise resolves when the native request settles, whether it succeeded, failed or was cancelled.
 
 | Permission type | Meaning |
 |---|---|
@@ -226,20 +226,20 @@ Source: [`packages/experimental/cua/src/tool-registration.ts`](../../packages/ex
 
 ### `cua/*` events
 
-<a id="cuawindow-access--emit"></a>
+<a id="cuaoperation-dispatched--emit"></a>
 
-#### `cua/window-access` — emit
+#### `cua/operation-dispatched` — emit
 
-An Agent's CUA operation addressed an explicit window during an open turn of its Session. Emitted after application consent admits the operation and before native dispatch.
+An Agent's CUA operation is submitted to the native client, inside or outside a turn. Emitted once for each native request, after application consent admits an operation that names an application handle.
 
 ```ts cordis-catalog
 /**
- * An Agent's CUA operation addressed an explicit window during an open turn of its Session. Emitted after
- * application consent admits the operation and before native dispatch.
- * @param event - Session, window, application and operation completion.
+ * An Agent's CUA operation is submitted to the native client, inside or outside a turn. Emitted once for each
+ * native request, after application consent admits an operation that names an application handle.
+ * @param event - Session, operation, target, input route and request completion.
  * @mode emit
  */
-'cua/window-access'(event: CuaWindowAccessEvent): void
+'cua/operation-dispatched'(event: CuaOperationDispatchedEvent): void
 ```
 
 Source: [`packages/experimental/cua/src/types.ts`](../../packages/experimental/cua/src/types.ts)

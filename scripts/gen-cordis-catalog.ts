@@ -421,7 +421,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   CuaApplicationState: 'computer-use.md',
   CuaSystemPermission: 'computer-use.md',
   CuaSystemPermissionState: 'computer-use.md',
-  CuaWindowAccessEvent: 'computer-use.md',
+  CuaOperationDispatchedEvent: 'computer-use.md',
   RenderedDocumentBytes: 'office-kit.md',
   OfficeKitRequest: 'office-kit.md',
   OfficeKitResult: 'office-kit.md',

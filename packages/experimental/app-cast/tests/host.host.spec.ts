@@ -9,7 +9,7 @@ import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import type { CuaWindowAccessEvent } from '@deepseek-ai/dsh-cua'
+import type {} from '@deepseek-ai/dsh-cua'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FrameChannel, FrameRxId, FrameTx, FrameForwardingService } from '@deepseek-ai/dsh-frame-forwarding'
@@ -28,7 +28,6 @@ afterEach(async () => {
 })
 const session = brandString<SessionId>('cast-test-session')
 const otherSession = brandString<SessionId>('other-session')
-const application = (name = 'app') => brandString<CuaWindowAccessEvent['appId']>(name)
 /** Display metadata that the mocked helper reports for a started window. */
 const metadata = (windowId: unknown) => ({ appName: 'Fixture', title: `Window ${String(windowId)}`, width: 800, height: 600 })
 
@@ -135,6 +134,13 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
     channel: vi.fn(async (): Promise<FrameChannel> => ({ tx: brandString<FrameTx>(`private-${++channel}`), rx: brandString<FrameRxId>(`rx-${channel}`) })),
     close: vi.fn(async () => {}), isOpen: () => true,
   } satisfies FrameForwardingService
+  /** Sessions with a live Agent, and whether their turn is open. */
+  const live = new Set([session, otherSession])
+  let turnOpen = true
+  ctx.provide('agents', {
+    get: (id: SessionId) => live.has(id) ? { id, session: { id } } as Agent : undefined,
+    turnBoundaryOf: (_session: Session) => ({ openTurnStartSeq: turnOpen ? 0 : null }) as ReturnType<Context['agents']['turnBoundaryOf']>,
+  } as Context['agents'])
   ctx.provide('subprocess', subprocess)
   ctx.provide('frameForwarding', frames)
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
@@ -148,11 +154,12 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
     for (const exit of exits) exit()
     for (const stdout of processes) stdout.destroy()
   })
-  /** Emit one CUA window access; the returned function ends its native operation. */
-  type AccessOptions = { app?: string; appName?: string; sessionId?: SessionId }
-  function access(windowId: string, { app = 'app', appName = 'Consented App', sessionId = session }: AccessOptions = {}) {
+  /** Emit one CUA operation on a window; the returned function ends its native request. */
+  type AccessOptions = { appName?: string; sessionId?: SessionId }
+  function access(windowId: string, { appName = 'Consented App', sessionId = session }: AccessOptions = {}) {
     const operation = Promise.withResolvers<undefined>()
-    const admission = ctx.parallel('cua/window-access', { sessionId, windowId, appId: application(app), appName, finished: operation.promise })
+    const admission = ctx.parallel('cua/operation-dispatched', { sessionId, method: 'click', target: { appName, windowId },
+      finished: operation.promise })
     return async (): Promise<void> => {
       operation.resolve(undefined)
       await admission
@@ -176,7 +183,8 @@ function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconne
     }
   }
   return { ctx, service, frames, events, commands, spawned, specs, timeline, exits, warn, access, next, until, state, send, answer,
-    launcher, launches, holds, waitForExit, preference,
+    launcher, launches, holds, waitForExit, preference, live,
+    turn: (open: boolean) => { turnOpen = open },
     starts: () => commands.filter(command => command.op === 'start'),
     stops: () => commands.filter(command => command.op === 'stop'),
     sessionEvent: (type: SessionEvent['type'], id = session) => { ctx.emit('session/event', { id } as Session, { type } as SessionEvent) },
@@ -413,27 +421,6 @@ test('a menu lookup answered after its document was dismissed does not reopen it
   expect(f.starts()).toHaveLength(2)
 })
 
-test('a pending lookup for another app with the same window ID retains its own idle deadline', async () => {
-  useClock()
-  const f = fixture(2), request = Promise.withResolvers<Record<string, unknown>>()
-  await f.next()
-  await f.access('A')()
-  const first = await f.state('streaming')
-  f.onCommand((cmd) => { if (cmd.op === 'resolveWindow') request.resolve(cmd); else f.answer(cmd) })
-  const finished = f.access('A', { app: 'other' })()
-  const lookup = await request.promise
-  f.sessionEvent('turn/end')
-  f.answer(lookup)
-  await finished
-  await f.until(states => states.length === 2 && states.every(state => state.status === 'streaming'))
-  await vi.advanceTimersByTimeAsync(10000)
-  const remaining = await f.next()
-  expect(remaining).toHaveLength(1)
-  expect(remaining[0]?.id).not.toBe(first.id)
-  await vi.advanceTimersByTimeAsync(50000)
-  expect(await f.next()).toEqual([])
-})
-
 test('closing a document and reopening it gives the new preview its own idle deadline', async () => {
   useClock()
   const f = fixture(1, { idleTimeoutMs: 100 })
@@ -596,6 +583,23 @@ test('disposing the Session’s Agent removes a capture while its native start i
   f.answer(request)
   await vi.waitFor(() => { expect(f.stops()).toEqual([expect.objectContaining({ cast: request.cast })]) })
   expect(f.frames.close).toHaveBeenCalledOnce()
+})
+
+test('only an operation on a window, in an open turn of a live Agent, opens a preview', async () => {
+  const f = fixture()
+  await f.next()
+  const finished = Promise.resolve()
+  await f.ctx.parallel('cua/operation-dispatched', { sessionId: session, method: 'listApps', finished })
+  await f.ctx.parallel('cua/operation-dispatched', { sessionId: session, method: 'listWindows', target: { appName: 'App' }, finished })
+  f.turn(false)
+  await f.access('41')()
+  f.turn(true)
+  f.live.delete(session)
+  await f.access('42')()
+  f.live.add(session)
+  await f.access('43')()
+  expect((await f.state('streaming')).window?.title).toBe('Window 43')
+  expect(f.commands.filter(command => command.op === 'resolveWindow').map(command => command.windowId)).toEqual(['43'])
 })
 
 test('disposing the Session’s Agent ends its captures', async () => {
@@ -1013,6 +1017,7 @@ test('the Loader composition rejects unsupported display before starting a helpe
   Object.assign(ctx.loader.builtins, { include: Include, 'app-cast': AppCast })
   const spawn = vi.fn<SubprocessRuntime['spawn']>()
   ctx.provide('subprocess', { spawn } as Pick<SubprocessRuntime, 'spawn'> as SubprocessRuntime)
+  ctx.provide('agents', {} as Context['agents'])
   await ctx.loader.create({ name: 'cordis:include', config: { path: new URL('./fixtures/cordis.yml', import.meta.url).href } })
   await ctx.loader.await()
   const service = Reflect.get(ctx, 'appCast') as AppCast

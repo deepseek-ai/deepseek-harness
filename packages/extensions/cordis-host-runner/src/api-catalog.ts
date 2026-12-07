@@ -6637,12 +6637,12 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'ref', description: 'the reference whose stored value changed.' }],
   },
   {
-    name: 'cua/window-access',
+    name: 'cua/operation-dispatched',
     mode: 'emit',
-    signature: '\'cua/window-access\'(event: CuaWindowAccessEvent): void',
-    summary: 'An Agent\'s CUA operation addressed an explicit window during an open turn of its Session.',
-    description: 'An Agent\'s CUA operation addressed an explicit window during an open turn of its Session. Emitted after application consent admits the operation and before native dispatch.',
-    parameters: [{ name: 'event', description: 'Session, window, application and operation completion.' }],
+    signature: '\'cua/operation-dispatched\'(event: CuaOperationDispatchedEvent): void',
+    summary: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn.',
+    description: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn. Emitted once for each native request, after application consent admits an operation that names an application handle.',
+    parameters: [{ name: 'event', description: 'Session, operation, target, input route and request completion.' }],
   },
   {
     name: 'deepseek-account/model-sign-in-required',
@@ -8333,6 +8333,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CuaApplicationState {\n    allowedApps: readonly CuaApplicationGrant[];\n    blockedApps: readonly CuaApplicationGrant[];\n    persistentAvailable: boolean;\n}',
   },
   {
+    name: 'CuaOperation',
+    declaration: 'export type CuaOperation = z.output<typeof SystemInputRequest>;',
+  },
+  {
+    name: 'CuaOperationDispatchedEvent',
+    declaration: 'export interface CuaOperationDispatchedEvent {\n    readonly sessionId: Agent[\'id\'];\n    readonly method: CuaOperation[\'method\'];\n    readonly target?: {\n        readonly appName: string;\n        readonly windowId?: string;\n    };\n    readonly useSystemInput?: boolean;\n    readonly finished: Promise<void>;\n}',
+  },
+  {
     name: 'CuaPermissionProcess',
     declaration: 'export interface CuaPermissionProcess {\n    pid: number;\n    path?: string | undefined;\n    name?: string | undefined;\n}',
   },
@@ -8343,10 +8351,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'CuaSystemPermissionState',
     declaration: 'export type CuaSystemPermissionState = {\n    platform: \'darwin\';\n    accessibility: boolean;\n    screenRecording: boolean;\n    helper: CuaPermissionProcess;\n    parent: CuaPermissionProcess;\n    launchApplication?: {\n        name: string;\n        path: string;\n        icon?: string | undefined;\n    } | undefined;\n} | {\n    platform: \'windows\';\n    sessionLocked: boolean | null;\n    captureAvailable: boolean;\n    elevated: boolean;\n    helper: Omit<CuaPermissionProcess, \'pid\'>;\n};',
-  },
-  {
-    name: 'CuaWindowAccessEvent',
-    declaration: 'export interface CuaWindowAccessEvent {\n    readonly sessionId: Agent[\'id\'];\n    readonly windowId: string;\n    readonly appId: CuaApplicationId;\n    readonly appName: string;\n    readonly finished: Promise<void>;\n}',
   },
   {
     name: 'CustomServersList',

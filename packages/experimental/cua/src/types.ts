@@ -5,7 +5,6 @@ import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { z } from 'zod'
-import type { CuaApplicationId } from './application-types.ts'
 import type { ActionResult, AppsResult, CapabilitiesResult, HoverResult, SystemInputRequest, ShowResult, WindowsResult } from './protocol.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -15,29 +14,38 @@ declare module '@deepseek-ai/dsh-llm' {
   }
 }
 
-/** One consented CUA operation addressed to an explicit window. */
-export interface CuaWindowAccessEvent {
+/** One CUA operation submitted to the native client. */
+export interface CuaOperationDispatchedEvent {
   /** Session whose Agent dispatched the operation. */
   readonly sessionId: Agent['id']
-  /** Provider-issued window identifier from the operation's arguments. */
-  readonly windowId: string
-  /** Application whose consent admitted the operation. */
-  readonly appId: CuaApplicationId
-  /** Application name from the authorization that admitted the operation; the name its consent decision shows. */
-  readonly appName: string
-  /** Resolves when the native operation ends, whether it succeeded or failed. */
+  /** Operation named by the native request. */
+  readonly method: CuaOperation['method']
+  /** Application selected by the operation's application handle; omitted when the arguments carry no handle. */
+  readonly target?: {
+    /** Application name from the authorization that admitted the operation; the name its consent decision shows. */
+    readonly appName: string
+    /** Provider-issued window identifier from the operation's arguments; omitted when they name no window. */
+    readonly windowId?: string
+  }
+  /**
+   * Input route sent with `mouseMove`, `toggleMouse`, `click`, `drag`, `pressKey` and `sendKeyEvent`: true for system
+   * keyboard or mouse input, false for the provider default. Omitted for every other method, and for a mouse-button
+   * release, which follows the route of its press.
+   */
+  readonly useSystemInput?: boolean
+  /** Resolves when this native request settles, whether it succeeded, failed or was cancelled; never rejects. */
   readonly finished: Promise<void>
 }
 
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
-     * An Agent's CUA operation addressed an explicit window during an open turn of its Session. Emitted after
-     * application consent admits the operation and before native dispatch.
-     * @param event - Session, window, application and operation completion.
+     * An Agent's CUA operation is submitted to the native client, inside or outside a turn. Emitted once for each
+     * native request, after application consent admits an operation that names an application handle.
+     * @param event - Session, operation, target, input route and request completion.
      * @mode emit
      */
-    'cua/window-access'(event: CuaWindowAccessEvent): void
+    'cua/operation-dispatched'(event: CuaOperationDispatchedEvent): void
   }
 }
 

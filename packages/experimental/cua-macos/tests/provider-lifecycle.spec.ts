@@ -22,7 +22,7 @@ import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deep
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '@deepseek-ai/dsh-cua/guidance'
 import * as Cua from '@deepseek-ai/dsh-cua'
-import { CuaConfig, installCua, type CuaWindowAccessEvent } from '@deepseek-ai/dsh-cua'
+import { CuaConfig, installCua, type CuaOperationDispatchedEvent } from '@deepseek-ai/dsh-cua'
 import { createConfigProjector } from '@deepseek-ai/dsh-app-boot/src/config-schema/projector.ts'
 import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
@@ -498,6 +498,8 @@ it.each(['Allow for this session', 'Deny'])('obtains %s before a stopped applica
   const answer = Promise.withResolvers<{ answers: Array<{ id: string; selected: string[] }> }>()
   onTestFinished(() => { answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Deny'] }] }) })
   f.ctx.on('user-questions/request', async () => { asked.resolve(); return answer.promise })
+  const dispatched: CuaOperationDispatchedEvent[] = []
+  f.ctx.on('cua/operation-dispatched', (event) => { dispatched.push(event) })
   native.request.mockImplementation(async (method: string) => method === 'getApp'
     ? { appHandle: 'pending-app', name: 'Fixture', running: false, authorization: {
       id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app',
@@ -511,6 +513,8 @@ it.each(['Allow for this session', 'Deny'])('obtains %s before a stopped applica
   expect(result.isError).toBe(choice === 'Deny')
   if (choice === 'Deny') expect(result.error?.info).toEqual({ name: 'NativeError', code: 'APP_ACCESS_DENIED' })
   expect(native.request.mock.calls.map(call => call[0])).toEqual(choice === 'Deny' ? ['getApp'] : ['getApp', 'launchApp'])
+  expect(dispatched.map(({ method, target }) => ({ method, target }))).toEqual([{ method: 'getApp', target: undefined },
+    ...choice === 'Deny' ? [] : [{ method: 'launchApp', target: { appName: 'Fixture' } }]])
   if (choice !== 'Deny') expect(result.value).toMatchObject({ appHandle: 'pending-app', running: true })
 })
 
@@ -1518,10 +1522,13 @@ it('requires an explicit system-pointer request on every move and asks only once
 it.each([true, false])('shares the system input decision for a system button with pointer movement (allow=%s)', async (allow) => {
   const f = await hoverFixture()
   const target = { appHandle: 'app-one', windowId: '7', mouseButton: 'left', direction: 'down' }
+  const routes: Array<[string, boolean | undefined]> = []
+  f.ctx.on('cua/operation-dispatched', ({ method, useSystemInput }) => { routes.push([method, useSystemInput]) })
   for (const params of [target, { ...target, useSystemInput: false }]) {
     expect((await f.execute('toggleMouse', params)).isError).toBe(false)
     expect(native.request.mock.lastCall?.[1]).toEqual(target)
   }
+  expect(routes.splice(0)).toEqual([['toggleMouse', false], ['toggleMouse', false]])
   expect(f.ask).not.toHaveBeenCalled()
   const answer = Promise.withResolvers<typeof f.approved>()
   f.ask.mockImplementationOnce(() => answer.promise)
@@ -1539,6 +1546,7 @@ it.each([true, false])('shares the system input decision for a system button wit
     expect(results.every(result => !result.isError)).toBe(true)
     expect(native.request.mock.calls.map(([method, params]) => [method, params.useSystemInput]))
       .toEqual([['toggleMouse', true], ['mouseMove', true], ['toggleMouse', undefined]])
+    expect(routes).toEqual([['toggleMouse', true], ['mouseMove', true], ['toggleMouse', undefined]])
     f.handle.agent.cancel({ kind: 'user' })
     await f.handle.agent.whenIdle()
     expect(native.cleanup).toHaveBeenCalledWith('releaseHeldInputs', {})
@@ -1546,6 +1554,7 @@ it.each([true, false])('shares the system input decision for a system button wit
     for (const result of results.slice(0, 2)) expect(JSON.stringify(result.content)).toContain('SYSTEM_INPUT_DENIED')
     expect(results[2]?.isError).toBe(false)
     expect(native.request.mock.calls.map(([method]) => method)).toEqual(['toggleMouse'])
+    expect(routes).toEqual([['toggleMouse', undefined]])
   }
   expect(f.ask).toHaveBeenCalledOnce()
 })
@@ -1738,62 +1747,55 @@ it.each([true, false])('shares approval between system clicks and keyboard chord
   if (!allow) expect(native.request).not.toHaveBeenCalled()
 })
 
-it('announces consented explicit-window operations in an open turn and settles each announcement with its request', async () => {
+it('announces every submitted operation with its target and settles each announcement with its request', async () => {
   const f = await setup()
+  const dispatched: CuaOperationDispatchedEvent[] = []
+  f.ctx.on('cua/operation-dispatched', (event) => { dispatched.push(event) })
   await selectApplication(f)
-  const accesses: CuaWindowAccessEvent[] = []
-  f.ctx.on('cua/window-access', (event) => { accesses.push(event) })
-  const show = () => f.execute('show', { appHandle: 'app-one', windowId: '7' })
-  native.request.mockResolvedValueOnce({ dispatched: true, windowId: '7', foregroundChanged: false })
-  expect((await show()).isError).toBe(false)
-  expect(accesses).toEqual([])
-  f.handle.agent.session.append('turn/start', { turn: 1 })
   native.request.mockResolvedValueOnce([])
   expect((await f.execute('listWindows', { appHandle: 'app-one' })).isError).toBe(false)
-  expect(accesses).toEqual([])
+  const show = () => f.execute('show', { appHandle: 'app-one', windowId: '7' })
   const reply = Promise.withResolvers<{ dispatched: boolean; windowId: string; foregroundChanged: boolean }>()
-  const dispatched = Promise.withResolvers<number>()
-  native.request.mockImplementationOnce(() => { dispatched.resolve(accesses.length); return reply.promise })
+  const submitted = Promise.withResolvers<number>()
+  native.request.mockImplementationOnce(() => { submitted.resolve(dispatched.length); return reply.promise })
   const shown = show()
-  expect(await dispatched.promise).toBe(1)
-  expect(accesses).toHaveLength(1)
-  expect(accesses[0]).toMatchObject({ sessionId: f.handle.agent.id, windowId: '7', appId: 'a'.repeat(64), appName: 'Fixture' })
-  expect(accesses[0]!.finished).toBeInstanceOf(Promise)
+  expect(await submitted.promise).toBe(3)
+  expect(dispatched.map(({ finished: _finished, ...event }) => event)).toStrictEqual([
+    { sessionId: f.handle.agent.id, method: 'getApp' },
+    { sessionId: f.handle.agent.id, method: 'listWindows', target: { appName: 'Fixture' } },
+    { sessionId: f.handle.agent.id, method: 'show', target: { appName: 'Fixture', windowId: '7' } },
+  ])
   let settled = false
-  void accesses[0]!.finished.then(() => { settled = true })
+  void dispatched[2]!.finished.then(() => { settled = true })
   await setImmediate()
   expect(settled).toBe(false)
   reply.resolve({ dispatched: true, windowId: '7', foregroundChanged: false })
   expect((await shown).isError).toBe(false)
-  await expect(accesses[0]!.finished).resolves.toBeUndefined()
+  await expect(dispatched[2]!.finished).resolves.toBeUndefined()
   native.request.mockRejectedValueOnce(new NativeError('WINDOW_CHANGED', 'The window closed'))
   expect((await show()).isError).toBe(true)
-  expect(accesses).toHaveLength(2)
-  await expect(accesses[1]!.finished).resolves.toBeUndefined()
-  f.handle.agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-  native.request.mockResolvedValueOnce({ dispatched: true, windowId: '7', foregroundChanged: false })
-  expect((await show()).isError).toBe(false)
-  expect(accesses).toHaveLength(2)
+  expect(dispatched).toHaveLength(4)
+  await expect(dispatched[3]!.finished).resolves.toBeUndefined()
 })
 
-it('dispatches an explicit-window operation when window access listeners fail', async () => {
+it('submits an operation when its listeners fail', async () => {
   const f = await setup()
   await selectApplication(f)
   f.handle.agent.session.append('turn/start', { turn: 1 })
   const warnings: unknown[][] = []
   f.ctx.logger.exporter({ export: (message) => { if (message.type === 'warn') warnings.push(message.args) } })
-  f.ctx.on('cua/window-access', () => { throw new Error('listener threw') })
+  f.ctx.on('cua/operation-dispatched', () => { throw new Error('listener threw') })
   // oxlint-disable-next-line typescript/no-misused-promises -- exercises rejected-listener containment
-  f.ctx.on('cua/window-access', () => Promise.reject(new Error('listener rejected')))
-  const delivered = vi.fn<(event: CuaWindowAccessEvent) => void>()
-  f.ctx.on('cua/window-access', delivered)
+  f.ctx.on('cua/operation-dispatched', () => Promise.reject(new Error('listener rejected')))
+  const delivered = vi.fn<(event: CuaOperationDispatchedEvent) => void>()
+  f.ctx.on('cua/operation-dispatched', delivered)
   native.request.mockResolvedValueOnce({ dispatched: true, windowId: '7', foregroundChanged: false })
   expect((await f.execute('show', { appHandle: 'app-one', windowId: '7' })).isError).toBe(false)
   expect(native.request).toHaveBeenLastCalledWith('show', { appHandle: 'app-one', windowId: '7' }, expect.any(AbortSignal), expect.any(String))
   expect(delivered).toHaveBeenCalledOnce()
   await vi.waitFor(() => { expect(warnings).toHaveLength(2) })
   expect(warnings).toEqual(expect.arrayContaining([
-    ['cua/window-access listener failed: %s', expect.objectContaining({ message: 'listener threw' })],
-    ['cua/window-access listener failed: %s', expect.objectContaining({ message: 'listener rejected' })],
+    ['cua/operation-dispatched listener failed: %s', expect.objectContaining({ message: 'listener threw' })],
+    ['cua/operation-dispatched listener failed: %s', expect.objectContaining({ message: 'listener rejected' })],
   ]))
 })

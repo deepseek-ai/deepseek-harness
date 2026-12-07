@@ -54,7 +54,7 @@ node packages/experimental/app-cast/native/build.mjs
 <details>
 <summary>实现细节——点击展开</summary>
 
-本插件监听 `cua/window-access`。轮次进行中，应用授权放行对显式窗口的操作后，CUA 发出该事件。该会话的每个观看连接各自启动采集，独立持有生产端连接和接收通道。分配预览和 GPU 通道前，Host 让采集 helper 解析被访问的窗口。Windows 沿同进程内临时窗口的 owner 关系定位文档；macOS 使用辅助功能窗口关系和 Quartz 窗口 ID。这次查找的总时限为 `helperTimeoutMs`，在 macOS 上每条辅助功能消息的时限为 `axTimeoutMs`。消息未得到应答时视为没有取到值，查找继续进行。开始采集时，helper 从操作系统读取窗口所属进程，并把应用名、标题和尺寸返回给 Host。预览使用事件中的应用名，即 CUA 授权决定显示的名称；该名称为空时才使用 helper 读取的名称。窗口关闭或所属进程变化时停止采集。关闭预览、空闲到期、轮次结束后满 `turnEndTimeoutMs` 以及 Agent 销毁也会停止采集。撤销应用的 CUA 授权只阻止模型的后续操作，预览仍按这些规则结束。本插件加载期间向 [CUA](../cua/README.zh.md) 的 `cuaPreviewPreference` 声明自己，权限页面因此提供**禁止显示预览浮窗**开关。`ui-cua.blockPreview` 开启期间，Host 不为窗口访问启动采集，并关闭已有的采集。
+本插件监听 `cua/operation-dispatched`。CUA 每向原生客户端提交一次操作就发出该事件；本插件只跟随其中指定了窗口、且所属会话轮次进行中的操作。该会话的每个观看连接各自启动采集，独立持有生产端连接和接收通道。分配预览和 GPU 通道前，Host 让采集 helper 解析被访问的窗口。Windows 沿同进程内临时窗口的 owner 关系定位文档；macOS 使用辅助功能窗口关系和 Quartz 窗口 ID。这次查找的总时限为 `helperTimeoutMs`，在 macOS 上每条辅助功能消息的时限为 `axTimeoutMs`。消息未得到应答时视为没有取到值，查找继续进行。开始采集时，helper 从操作系统读取窗口所属进程，并把应用名、标题和尺寸返回给 Host。预览使用事件中的应用名，即 CUA 授权决定显示的名称；该名称为空时才使用 helper 读取的名称。窗口关闭或所属进程变化时停止采集。关闭预览、空闲到期、轮次结束后满 `turnEndTimeoutMs` 以及 Agent 销毁也会停止采集。撤销应用的 CUA 授权只阻止模型的后续操作，预览仍按这些规则结束。本插件加载期间向 [CUA](../cua/README.zh.md) 的 `cuaPreviewPreference` 声明自己，权限页面因此提供**禁止显示预览浮窗**开关。`ui-cua.blockPreview` 开启期间，Host 不为窗口访问启动采集，并关闭已有的采集。
 
 直接访问正在投屏的文档会立即更新其活动状态，即使其他窗口仍在查找。Host 按访问顺序决定淘汰哪个预览。查找超过总时限至多让对应的预览失败。helper 继续服务其他预览，Host 丢弃迟到的应答。helper 退出或错过其他时限，会让它服务的预览全部失败。此后的重试或下一次窗口访问会启动新的 helper。
 
