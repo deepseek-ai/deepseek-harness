@@ -123,7 +123,7 @@ async function observeRewindSource(ctx: Context, sessionId: SessionId): Promise<
  * message outside a Turn or without a preceding completed Turn, `session/workspace-attach-failed` after
  * publication, or `gateway/internal`.
  */
-export async function forkBeforeMessage(ctx: Context, request: RewindRequest): Promise<{ sessionId: SessionId }> {
+export async function forkBeforeMessage(ctx: Context, request: RewindRequest): Promise<{ newSessionId: SessionId }> {
   const { sessionId } = request
   using source = await observeRewindSource(ctx, sessionId)
   if (source.header.origin === 'subagent') {
@@ -132,11 +132,11 @@ export async function forkBeforeMessage(ctx: Context, request: RewindRequest): P
   if (source.header.origin === 'side') {
     throw new RemoteError('gateway/bad-request', 'a side conversation cannot be rewound', {})
   }
-  const boundary = boundaryBeforeTurn(source.events, request.messageId)
+  const boundary = boundaryBeforeTurn(source.events, request.retractedUserMessageId)
   if (boundary === undefined) {
     throw new RemoteError(
       'session/fork-unavailable',
-      `session "${sessionId}" has no completed prefix before message "${request.messageId}"`,
+      `session "${sessionId}" has no completed prefix before message "${request.retractedUserMessageId}"`,
       { sessionId },
     )
   }
@@ -167,5 +167,5 @@ export async function forkBeforeMessage(ctx: Context, request: RewindRequest): P
     throw new RemoteError('gateway/internal', `failed to fork session "${sessionId}": ${String(error)}`, {})
   }
   await attachRewindWorkspace(workspace, childId)
-  return { sessionId: childId }
+  return { newSessionId: childId }
 }

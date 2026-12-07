@@ -3894,7 +3894,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'A rewind is one Remote call: the plugin forks the source at the completed prefix before the retracted message\'s Turn, then archives the source with its running work stopped. The child is a seeded Session in the source\'s Workspace with `origin: \'rewind\'` and the source as `parentSession`, which names the lineage a reader follows back through archived sources, and the Chat draws no inherited-history divider in the child, as the inherited history is the conversation\'s own; the caller titles the child and opens it. The archived source keeps the retracted message and everything after it. An archive that fails is logged and reported through `sourceArchived: false`, leaving the source listed; the child is returned either way. A request for a source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once.',
     methods: [
       {
-        signature: '@Remote(\'rewind\') async rewind(request: RewindRequest): Promise<RewindValue>',
+        signature: '@Remote(\'rewind\') async rewind(request: RewindRequest): Promise<RewindResponse>',
         description: 'Continue the conversation from before one sent message in a new Session that takes this one\'s place. The child inherits the completed prefix before the message\'s Turn and cancels the pending input it inherits, so the retracted message runs in neither Session again; once the child is published, the source is archived with its running work stopped, and an archive failure is logged and reported through `sourceArchived: false`. A source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once; a settled rewind leaves the source open to another.',
         parameters: [{ name: 'request', description: 'source Session and the message to retract.' }],
         returns: 'the child identity and whether the source archive committed.',
@@ -11191,11 +11191,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'RewindRequest',
-    declaration: 'export interface RewindRequest {\n    readonly sessionId: SessionId;\n    readonly messageId: MessageId;\n}',
+    declaration: 'export interface RewindRequest {\n    readonly sessionId: SessionId;\n    readonly retractedUserMessageId: MessageId;\n}',
   },
   {
-    name: 'RewindValue',
-    declaration: 'export interface RewindValue {\n    readonly sessionId: SessionId;\n    readonly sourceArchived: boolean;\n}',
+    name: 'RewindResponse',
+    declaration: 'export interface RewindResponse {\n    readonly newSessionId: SessionId;\n    readonly sourceArchived: boolean;\n}',
   },
   {
     name: 'RpcId',

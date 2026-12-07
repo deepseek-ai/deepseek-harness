@@ -1159,7 +1159,7 @@ A rewind is one Remote call: the plugin forks the source at the completed prefix
  * outside a Turn or has no preceding completed Turn, `session/workspace-attach-failed` after publication, or
  * `gateway/internal`.
  */
-@Remote('rewind') async rewind(request: RewindRequest): Promise<RewindValue>
+@Remote('rewind') async rewind(request: RewindRequest): Promise<RewindResponse>
 ```
 
 Source: [`packages/experimental/client-ui-rewind/src/index.ts`](../../packages/experimental/client-ui-rewind/src/index.ts)

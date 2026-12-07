@@ -1273,7 +1273,7 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   SessionAutoResumeDecision: 'recovery card decisions are owned by packages/experimental/session-auto-resume/src/types.ts',
   SidechatForkValue: 'side conversation fork value is owned by packages/experimental/client-ui-sidechat/README.md and src/types.ts',
   RewindRequest: 'rewind request is owned by packages/experimental/client-ui-rewind/README.md and src/types.ts',
-  RewindValue: 'rewind value is owned by packages/experimental/client-ui-rewind/README.md and src/types.ts',
+  RewindResponse: 'rewind response is owned by packages/experimental/client-ui-rewind/README.md and src/types.ts',
   ProductEvent: 'Desktop event fields are owned by packages/client/product-analytics/README.md and src/events.ts',
   ConnectionFetchHandler: 'shared Fetch dispatch is owned by packages/client/connection/src/rpc.ts',
   ConnectionTrustRequest: 'transport authentication input is owned by packages/client/connection/src/rpc.ts',

@@ -138,10 +138,10 @@ describe('rewind.rewind', () => {
     const { session: source, prompts } = await liveAgent(b.ctx, 'session-main', 2)
     const log = source.snapshotEvents()
 
-    const { sessionId, sourceArchived } = await b.ctx.rewind.rewind({ sessionId: source.id, messageId: prompts[1]!.id })
+    const { newSessionId, sourceArchived } = await b.ctx.rewind.rewind({ sessionId: source.id, retractedUserMessageId: prompts[1]!.id })
 
     expect(sourceArchived).toBe(true)
-    const child = b.ctx.sessions.get(sessionId)!
+    const child = b.ctx.sessions.get(newSessionId)!
     expect(child.header).toMatchObject({ isSeeded: true, cwd: '/proj', origin: 'rewind', parentSession: source.id })
     const inherited = 5
     expect(child.inheritedEventCount).toBe(inherited)
@@ -150,8 +150,8 @@ describe('rewind.rewind', () => {
     expect(child.snapshotEvents()[inherited]?.data).toEqual({ inherited: true })
     // The cut stops before the retracted prompt was queued, so no inherited event carries it.
     expect(JSON.stringify(child.snapshotEvents())).not.toContain('prompt 2')
-    expect(b.cleared).toEqual([sessionId])
-    expect(b.archives).toEqual([{ sessionId: source.id, stopActivity: true, listed: [source.id, sessionId] }])
+    expect(b.cleared).toEqual([newSessionId])
+    expect(b.archives).toEqual([{ sessionId: source.id, stopActivity: true, listed: [source.id, newSessionId] }])
     expect(source.snapshotEvents()).toEqual(log)
     expect(b.warnings).toEqual([])
   })
@@ -160,7 +160,7 @@ describe('rewind.rewind', () => {
     const b = await composed()
     const { session: source, prompts } = await liveAgent(b.ctx, 'session-named', 2)
 
-    expect(await failure(b.ctx.rewind.rewind({ sessionId: source.id, messageId: prompts[0]!.id }))).toMatchObject({
+    expect(await failure(b.ctx.rewind.rewind({ sessionId: source.id, retractedUserMessageId: prompts[0]!.id }))).toMatchObject({
       code: 'session/fork-unavailable', details: { sessionId: source.id },
     })
     expect(b.ctx.sessions.list().map(session => session.id)).toEqual([source.id])
@@ -170,7 +170,7 @@ describe('rewind.rewind', () => {
   it('rewinds a rewound child again, naming it as the parent, whether the cut keeps the earlier marker or not', async () => {
     const b = await composed()
     const { session: first, prompts } = await liveAgent(b.ctx, 'session-first', 3, { cwd: undefined })
-    const { sessionId: secondId } = await b.ctx.rewind.rewind({ sessionId: first.id, messageId: prompts[2]!.id })
+    const { newSessionId: secondId } = await b.ctx.rewind.rewind({ sessionId: first.id, retractedUserMessageId: prompts[2]!.id })
     const second = b.ctx.sessions.get(secondId)!
     expect(second.header.cwd).toBeUndefined()
     const again = message('prompt again')
@@ -179,12 +179,12 @@ describe('rewind.rewind', () => {
     second.append('user/message', again, { surfaceOp: 'append' })
     second.append('turn/end', { turn: 3, reason: { kind: 'completed' } })
     // Retracting the message the second child sent itself keeps its marker in the third child's prefix.
-    const { sessionId: thirdId } = await b.ctx.rewind.rewind({ sessionId: secondId, messageId: again.id })
+    const { newSessionId: thirdId } = await b.ctx.rewind.rewind({ sessionId: secondId, retractedUserMessageId: again.id })
     const third = b.ctx.sessions.get(thirdId)!
     expect(third.header).toMatchObject({ origin: 'rewind', parentSession: secondId })
     expect(third.snapshotEvents().filter(event => event.type === 'session/end-seed')).toHaveLength(2)
     // Rewound again, retracting a message the second child inherited: the cut lies before the second child's marker.
-    const { sessionId: earlierId } = await b.ctx.rewind.rewind({ sessionId: secondId, messageId: prompts[1]!.id })
+    const { newSessionId: earlierId } = await b.ctx.rewind.rewind({ sessionId: secondId, retractedUserMessageId: prompts[1]!.id })
     const earlier = b.ctx.sessions.get(earlierId)!
     expect(earlier.inheritedEventCount).toBe(5)
     expect(earlier.header).toMatchObject({ origin: 'rewind', parentSession: secondId })
@@ -212,14 +212,14 @@ describe('rewind.rewind', () => {
     source.append('user/message', message('prompt 3'), { surfaceOp: 'append' })
     source.append('user/message', steering, { surfaceOp: 'append' })
 
-    const { sessionId } = await b.ctx.rewind.rewind({ sessionId: source.id, messageId: queued.id })
-    const child = b.ctx.sessions.get(sessionId)!
+    const { newSessionId } = await b.ctx.rewind.rewind({ sessionId: source.id, retractedUserMessageId: queued.id })
+    const child = b.ctx.sessions.get(newSessionId)!
     // Through turn 1, the rename, and the compaction after it; the queue splice begins turn 2.
     expect(child.inheritedEventCount).toBe(7)
     expect(child.snapshotEvents().slice(5, 7).map(event => event.type)).toEqual(['session/title', 'user/message'])
     expect(child.snapshotEvents().slice(7).map(event => event.type)).toEqual(['session/end-seed'])
     // A message inside a Turn retracts the whole Turn that carries it.
-    const { sessionId: beforeThird } = await b.ctx.rewind.rewind({ sessionId: source.id, messageId: steering.id })
+    const { newSessionId: beforeThird } = await b.ctx.rewind.rewind({ sessionId: source.id, retractedUserMessageId: steering.id })
     expect(b.ctx.sessions.get(beforeThird)!.inheritedEventCount).toBe(11)
   })
 
@@ -231,18 +231,20 @@ describe('rewind.rewind', () => {
     bare.append('user/message', opening, { surfaceOp: 'append' })
     bare.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     await b.ctx.agents.register({ id: bare.id, session: bare, status: 'idle', ctx: b.ctx } as Agent)
-    const first = await failure(b.ctx.rewind.rewind({ sessionId: bare.id, messageId: opening.id }))
+    const first = await failure(b.ctx.rewind.rewind({ sessionId: bare.id, retractedUserMessageId: opening.id }))
     expect(first).toMatchObject({ code: 'session/fork-unavailable', details: { sessionId: bare.id } })
     expect(first?.message).toContain('no completed prefix')
     // A compaction summary after the last Turn ended is outside every Turn, although a Turn precedes it.
     const { session: compacted, prompts: compactedPrompts } = await liveAgent(b.ctx, 'session-compacted', 2)
     const summary = message('summary of both turns')
     compacted.append('user/message', summary, { surfaceOp: { op: 'replace', startSeq: SessionSeq(3), endSeq: SessionSeq(7) }, sourceEventSeqs: [SessionSeq(3), SessionSeq(7)] })
-    expect(await failure(b.ctx.rewind.rewind({ sessionId: compacted.id, messageId: summary.id }))).toMatchObject({
+    expect(await failure(b.ctx.rewind.rewind({ sessionId: compacted.id, retractedUserMessageId: summary.id }))).toMatchObject({
       code: 'session/fork-unavailable', details: { sessionId: compacted.id },
     })
     // The prompt of the compacted second Turn can still be retracted.
-    const { sessionId: afterCompaction } = await b.ctx.rewind.rewind({ sessionId: compacted.id, messageId: compactedPrompts[1]!.id })
+    const { newSessionId: afterCompaction } = await b.ctx.rewind.rewind({
+      sessionId: compacted.id, retractedUserMessageId: compactedPrompts[1]!.id,
+    })
     expect(b.ctx.sessions.get(afterCompaction)?.inheritedEventCount).toBe(5)
     const injected = message('injected before any turn')
     const loose = await createLiveSession(b.ctx, { id: sid('session-loose'), meta: { cwd: '/proj' } })
@@ -250,21 +252,21 @@ describe('rewind.rewind', () => {
     loose.append('turn/start', { turn: 1 })
     loose.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     await b.ctx.agents.register({ id: loose.id, session: loose, status: 'idle', ctx: b.ctx } as Agent)
-    expect(await failure(b.ctx.rewind.rewind({ sessionId: loose.id, messageId: injected.id }))).toMatchObject({
+    expect(await failure(b.ctx.rewind.rewind({ sessionId: loose.id, retractedUserMessageId: injected.id }))).toMatchObject({
       code: 'session/fork-unavailable', details: { sessionId: loose.id },
     })
-    expect(await failure(b.ctx.rewind.rewind({ sessionId: bare.id, messageId: message('never sent').id }))).toMatchObject({
+    expect(await failure(b.ctx.rewind.rewind({ sessionId: bare.id, retractedUserMessageId: message('never sent').id }))).toMatchObject({
       code: 'session/fork-unavailable', details: { sessionId: bare.id },
     })
     const { session: subagent, prompts: subagentPrompts } = await liveAgent(b.ctx, 'session-subagent', 1, { origin: 'subagent', parentSession: bare.id })
-    const fromSubagent = await failure(b.ctx.rewind.rewind({ sessionId: subagent.id, messageId: subagentPrompts[0]!.id }))
+    const fromSubagent = await failure(b.ctx.rewind.rewind({ sessionId: subagent.id, retractedUserMessageId: subagentPrompts[0]!.id }))
     expect(fromSubagent?.code).toBe('gateway/bad-request')
     expect(fromSubagent?.message).toContain('subagent')
     const { session: side, prompts: sidePrompts } = await liveAgent(b.ctx, 'session-side', 1, { origin: 'side', parentSession: bare.id })
-    const fromSide = await failure(b.ctx.rewind.rewind({ sessionId: side.id, messageId: sidePrompts[0]!.id }))
+    const fromSide = await failure(b.ctx.rewind.rewind({ sessionId: side.id, retractedUserMessageId: sidePrompts[0]!.id }))
     expect(fromSide?.code).toBe('gateway/bad-request')
     expect(fromSide?.message).toContain('side conversation')
-    expect(await failure(b.ctx.rewind.rewind({ sessionId: sid('missing'), messageId: opening.id }))).toMatchObject({
+    expect(await failure(b.ctx.rewind.rewind({ sessionId: sid('missing'), retractedUserMessageId: opening.id }))).toMatchObject({
       code: 'session/not-found', details: { sessionId: sid('missing') },
     })
     // No refusal created a child: the only other Session is the compacted source's child.
@@ -281,30 +283,34 @@ describe('rewind.rewind', () => {
     } satisfies ForkWorkspace
     const b = await composed([workspace])
     const { session: source, prompts } = await liveAgent(b.ctx, 'session-in-workspace', 2)
-    const { sessionId } = await b.ctx.rewind.rewind({ sessionId: source.id, messageId: prompts[1]!.id })
-    expect(attached).toEqual([sessionId])
+    const { newSessionId } = await b.ctx.rewind.rewind({ sessionId: source.id, retractedUserMessageId: prompts[1]!.id })
+    expect(attached).toEqual([newSessionId])
     // An unattached rewind child still resolves its ancestor's Workspace through traceSession.
     const { session: unattached, prompts: unattachedPrompts } = await liveAgent(b.ctx, 'session-unattached-child', 2, {
       origin: 'rewind',
       parentSession: source.id,
     })
-    const { sessionId: fromAncestor } = await b.ctx.rewind.rewind({ sessionId: unattached.id, messageId: unattachedPrompts[1]!.id })
-    expect(attached).toEqual([sessionId, fromAncestor])
+    const { newSessionId: fromAncestor } = await b.ctx.rewind.rewind({
+      sessionId: unattached.id, retractedUserMessageId: unattachedPrompts[1]!.id,
+    })
+    expect(attached).toEqual([newSessionId, fromAncestor])
     // An unattached child whose lineage has no Workspace still succeeds without attaching.
     const { session: orphanRoot } = await liveAgent(b.ctx, 'session-orphan-root', 1)
     const { session: orphanChild, prompts: orphanPrompts } = await liveAgent(b.ctx, 'session-orphan-child', 2, {
       origin: 'rewind',
       parentSession: orphanRoot.id,
     })
-    const { sessionId: fromOrphan } = await b.ctx.rewind.rewind({ sessionId: orphanChild.id, messageId: orphanPrompts[1]!.id })
+    const { newSessionId: fromOrphan } = await b.ctx.rewind.rewind({
+      sessionId: orphanChild.id, retractedUserMessageId: orphanPrompts[1]!.id,
+    })
     expect(b.ctx.sessions.get(fromOrphan)).toBeDefined()
     // A lineage lookup error surfaces as gateway/internal before creating a child.
     vi.spyOn(b.ctx.sessionQuery, 'traceSession').mockRejectedValueOnce(new Error('lineage unavailable'))
-    const lineageFailed = await failure(b.ctx.rewind.rewind({ sessionId: orphanChild.id, messageId: orphanPrompts[1]!.id }))
+    const lineageFailed = await failure(b.ctx.rewind.rewind({ sessionId: orphanChild.id, retractedUserMessageId: orphanPrompts[1]!.id }))
     expect(lineageFailed).toMatchObject({ code: 'gateway/internal' })
     expect(lineageFailed?.message).toContain('lineage unavailable')
     // Workspace attachment failure after publication reports workspace-attach-failed without archiving.
-    const refused = await failure(b.ctx.rewind.rewind({ sessionId: source.id, messageId: prompts[1]!.id }))
+    const refused = await failure(b.ctx.rewind.rewind({ sessionId: source.id, retractedUserMessageId: prompts[1]!.id }))
     expect(refused).toMatchObject({ code: 'session/workspace-attach-failed', details: { sessionId: attached[2], workspaceId: 'ws-1' } })
     expect(b.ctx.sessions.get(attached[2]!)).toBeDefined()
     expect(b.archives.map(archive => archive.sessionId)).toEqual([source.id, unattached.id, orphanChild.id])
@@ -315,23 +321,23 @@ describe('rewind.rewind', () => {
     const { session: source, prompts } = await liveAgent(b.ctx, 'session-contended', 3)
     const archiving = Promise.withResolvers<undefined>()
     b.onArchive.mockImplementationOnce(() => archiving.promise)
-    const first = b.ctx.rewind.rewind({ sessionId: source.id, messageId: prompts[2]!.id })
+    const first = b.ctx.rewind.rewind({ sessionId: source.id, retractedUserMessageId: prompts[2]!.id })
     // The second control, or a second page, asks for another message while the first rewind still runs.
-    const second = await failure(b.ctx.rewind.rewind({ sessionId: source.id, messageId: prompts[1]!.id }))
+    const second = await failure(b.ctx.rewind.rewind({ sessionId: source.id, retractedUserMessageId: prompts[1]!.id }))
     expect(second).toMatchObject({ code: 'rewind/in-flight', details: { sessionId: source.id } })
     expect(second?.message).toContain('already being rewound')
     archiving.resolve(undefined)
-    const { sessionId: childId } = await first
+    const { newSessionId: childId } = await first
     expect(b.ctx.sessions.list().filter(session => session.header.isSeeded).map(session => session.id)).toEqual([childId])
     // Settled, the source may be rewound again: a second child names it as well.
-    const { sessionId: laterId } = await b.ctx.rewind.rewind({ sessionId: source.id, messageId: prompts[1]!.id })
+    const { newSessionId: laterId } = await b.ctx.rewind.rewind({ sessionId: source.id, retractedUserMessageId: prompts[1]!.id })
     expect(laterId).not.toBe(childId)
     expect(b.ctx.sessions.get(laterId)?.header).toMatchObject({ origin: 'rewind', parentSession: source.id })
     expect(b.archives.map(archive => archive.sessionId)).toEqual([source.id, source.id])
     // A refused rewind releases its source: the next request for it is admitted.
-    const unknown = await failure(b.ctx.rewind.rewind({ sessionId: source.id, messageId: message('never sent').id }))
+    const unknown = await failure(b.ctx.rewind.rewind({ sessionId: source.id, retractedUserMessageId: message('never sent').id }))
     expect(unknown?.code).toBe('session/fork-unavailable')
-    const { sessionId: thirdId } = await b.ctx.rewind.rewind({ sessionId: source.id, messageId: prompts[1]!.id })
+    const { newSessionId: thirdId } = await b.ctx.rewind.rewind({ sessionId: source.id, retractedUserMessageId: prompts[1]!.id })
     expect(thirdId).not.toBe(laterId)
   })
 
@@ -339,9 +345,9 @@ describe('rewind.rewind', () => {
     const b = await composed()
     b.onArchive.mockRejectedValueOnce(new Error('registry offline'))
     const { session: source, prompts } = await liveAgent(b.ctx, 'session-unarchivable', 2)
-    const { sessionId, sourceArchived } = await b.ctx.rewind.rewind({ sessionId: source.id, messageId: prompts[1]!.id })
+    const { newSessionId, sourceArchived } = await b.ctx.rewind.rewind({ sessionId: source.id, retractedUserMessageId: prompts[1]!.id })
     expect(sourceArchived).toBe(false)
-    expect(b.ctx.sessions.get(sessionId)).toBeDefined()
+    expect(b.ctx.sessions.get(newSessionId)).toBeDefined()
     expect(b.warnings).toEqual([expect.stringContaining(`archiving session "${source.id}" after its rewind failed: Error: registry offline`)])
   })
 
@@ -362,12 +368,12 @@ describe('rewind.rewind', () => {
       await data.close()
       return { agent, dispose: () => Promise.resolve() }
     })
-    await b.ctx.rewind.rewind({ sessionId: source.id, messageId: prompts[1]!.id })
+    await b.ctx.rewind.rewind({ sessionId: source.id, retractedUserMessageId: prompts[1]!.id })
     expect(createFromData.mock.calls[0]?.[0].header).toMatchObject({ agentPreset: 'reviewer' })
     expect(order).toEqual(['clear', 'mount reviewer'])
     // A source that selected no preset resolves the configured default preset.
     const { session: unselected, prompts: unselectedPrompts } = await liveAgent(b.ctx, 'session-default-preset', 2)
-    await b.ctx.rewind.rewind({ sessionId: unselected.id, messageId: unselectedPrompts[1]!.id })
+    await b.ctx.rewind.rewind({ sessionId: unselected.id, retractedUserMessageId: unselectedPrompts[1]!.id })
     expect(presets.resolve).toHaveBeenLastCalledWith(undefined)
     expect(createFromData.mock.calls[1]?.[0].header).toMatchObject({ agentPreset: 'default-preset' })
   })
@@ -375,12 +381,12 @@ describe('rewind.rewind', () => {
   it('reports a source the query cannot read and a creation the Agent factory refused, stopping neither', async () => {
     const b = await composed()
     vi.spyOn(b.ctx.sessionQuery, 'observeSession').mockRejectedValueOnce(new Error('storage offline'))
-    const offline = await failure(b.ctx.rewind.rewind({ sessionId: sid('unreadable'), messageId: message('x').id }))
+    const offline = await failure(b.ctx.rewind.rewind({ sessionId: sid('unreadable'), retractedUserMessageId: message('x').id }))
     expect(offline?.code).toBe('gateway/internal')
     expect(offline?.message).toContain('storage offline')
     const { session: source, prompts } = await liveAgent(b.ctx, 'session-refused', 2)
     vi.spyOn(b.ctx.agents, 'createFromData').mockRejectedValueOnce(new Error('factory closed'))
-    const refused = await failure(b.ctx.rewind.rewind({ sessionId: source.id, messageId: prompts[1]!.id }))
+    const refused = await failure(b.ctx.rewind.rewind({ sessionId: source.id, retractedUserMessageId: prompts[1]!.id }))
     expect(refused?.code).toBe('gateway/internal')
     expect(refused?.message).toContain('factory closed')
     expect(b.archives).toEqual([])
@@ -413,10 +419,10 @@ describe('rewind.rewind', () => {
     const turnEnds = original.filter(event => event.type === 'turn/end')
     expect(turnEnds).toHaveLength(2)
 
-    const { sessionId, sourceArchived } = await ctx.rewind.rewind({ sessionId: source.id, messageId: retracted.id })
+    const { newSessionId, sourceArchived } = await ctx.rewind.rewind({ sessionId: source.id, retractedUserMessageId: retracted.id })
 
     expect(sourceArchived).toBe(true)
-    const child = ctx.agents.get(sessionId)!
+    const child = ctx.agents.get(newSessionId)!
     const inherited = turnEnds[0]!.seq + 1
     expect(child.session.inheritedEventCount).toBe(inherited)
     expect(child.session.snapshotEvents().slice(0, inherited)).toEqual(original.slice(0, inherited))
@@ -442,7 +448,7 @@ describe('rewind.rewind', () => {
     source.followup(running)
     await vi.waitFor(() => { expect(adapter.requests).toHaveLength(requestCount + 2) })
     expect(source.status).toBe('running')
-    const { sessionId: secondChild } = await ctx.rewind.rewind({ sessionId: source.id, messageId: running.id })
+    const { newSessionId: secondChild } = await ctx.rewind.rewind({ sessionId: source.id, retractedUserMessageId: running.id })
     await source.whenIdle()
     expect(source.session.snapshotEvents().filter(event => event.type === 'turn/end').at(-1)?.data.reason)
       .toEqual({ kind: 'aborted', reason: { kind: 'user' } })

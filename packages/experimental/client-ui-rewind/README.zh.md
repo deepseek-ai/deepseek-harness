@@ -33,7 +33,7 @@ dsh plugin --profile web add @deepseek-ai/dsh-client-ui-rewind
 
 [补丁](cordis.patch.yml)在已发布的 Web 各层之后加入 `rewind` 行；没有配置项。用 `dsh plugin --profile web remove @deepseek-ai/dsh-client-ui-rewind` 移除；回退过和已归档的 Session 仍可通过普通历史和归档列表访问。
 
-`rewind.rewind({ sessionId, messageId })` 指定对话和要撤回的 `user/message`，返回 `{ sessionId, sourceArchived }`：子对话标识与来源归档是否生效。子对话继承该消息所在回合之前的已完成前缀：到该回合之前最后一个 `turn/end` 为止的日志，加上其后的独立事件，与普通 fork 选取最新已完成前缀的规则相同，因此继承前缀不会以承载被撤回消息的排队插入开头。回合内发送的消息（例如 steering 消息）会撤回承载它的整个回合；不在任何回合里的消息（例如最后一个回合结束后的压缩摘要）不能撤回。来源在更早的回合运行期间排队的消息仍留在继承的队列里，子对话在 setup 之前把它取消，所以被撤回的消息不会再次运行。子对话加入来源的 Workspace，沿用其工作目录和 Agent preset，Chat 不在其中画继承历史分隔线：继承的历史就是这段对话自己的。由调用方为它设置标题并打开，与分支操作为其子对话设置标题的方式相同。子对话发布之后，来源被归档并停止运行中的工作，从而离开侧边栏进入归档列表，可从那里恢复。归档失败记入日志并通过 `sourceArchived: false` 返回，来源仍在列表里、可能还在运行；子对话照常返回。子对话的 `origin: 'rewind'` 和 `parentSession` 指明来源，读者沿它穿过已归档的来源追溯谱系。回退结束后来源可以再次回退。
+`rewind.rewind({ sessionId, retractedUserMessageId })` 指定对话和要撤回的 `user/message`，返回 `{ newSessionId, sourceArchived }`：子对话标识与来源归档是否生效。子对话继承该消息所在回合之前的已完成前缀：到该回合之前最后一个 `turn/end` 为止的日志，加上其后的独立事件，与普通 fork 选取最新已完成前缀的规则相同，因此继承前缀不会以承载被撤回消息的排队插入开头。回合内发送的消息（例如 steering 消息）会撤回承载它的整个回合；不在任何回合里的消息（例如最后一个回合结束后的压缩摘要）不能撤回。来源在更早的回合运行期间排队的消息仍留在继承的队列里，子对话在 setup 之前把它取消，所以被撤回的消息不会再次运行。子对话加入来源的 Workspace，沿用其工作目录和 Agent preset，Chat 不在其中画继承历史分隔线：继承的历史就是这段对话自己的。由调用方为它设置标题并打开，与分支操作为其子对话设置标题的方式相同。子对话发布之后，来源被归档并停止运行中的工作，从而离开侧边栏进入归档列表，可从那里恢复。归档失败记入日志并通过 `sourceArchived: false` 返回，来源仍在列表里、可能还在运行；子对话照常返回。子对话的 `origin: 'rewind'` 和 `parentSession` 指明来源，读者沿它穿过已归档的来源追溯谱系。回退结束后来源可以再次回退。
 
 Host 以 `rewind/in-flight` 拒绝正在回退中的来源，因此两个按钮或两个页面不会同时回退同一来源；以 `session/fork-unavailable` 拒绝不在任何回合中或所在回合之前没有已结束回合的消息；以 `gateway/bad-request` 拒绝子智能体会话或侧栏对话，因为子对话无法接替它们；以 `session/not-found` 拒绝未知的 Session。Workspace 挂接失败的子对话已经发布，以 `session/workspace-attach-failed` 报告，来源不归档。任何拒绝都不会创建子对话。
 
@@ -45,7 +45,7 @@ Host 以 `rewind/in-flight` 拒绝正在回退中的来源，因此两个按钮�
 <details>
 <summary>实现内部细节 — 点击展开</summary>
 
-[`src/index.ts`](src/index.ts) 是 Host 一半，即 `rewind` Remote 服务；其 `rewind` 通过 [`src/fork.ts`](src/fork.ts) 分支，再通过 Workspace registry 以 `stopActivity` 归档来源，并返回 `{ sessionId, sourceArchived }`。该 fork 通过 `sessionQuery` 观察来源，拒绝子智能体或侧栏对话作为来源，定位被撤回的 `user/message` 及其之前的 `turn/start`，要求其前存在已结束的 `turn/end` 并把切点延伸到其后的独立事件、在第一条排队输入处停下，沿父谱系解析来源所属的 Workspace，组合 Agent preset，在切点处以 `origin: 'rewind'` 和以来源为 `parentSession` 调用 `SessionData.fork` 分支，再通过 `agents.createFromData` 发布子对话；子对话的 setup 在挂载 preset 之前清空自己的 inbox，因此之后的 `agent/created` 注入得以保留，清空失败则整个创建回滚。生成的 [`/remote`](package.json) 入口携带 Client 插件要挂载的 Remote 定义。
+[`src/index.ts`](src/index.ts) 是 Host 一半，即 `rewind` Remote 服务；其 `rewind` 通过 [`src/fork.ts`](src/fork.ts) 分支，再通过 Workspace registry 以 `stopActivity` 归档来源，并返回 `{ newSessionId, sourceArchived }`。该 fork 通过 `sessionQuery` 观察来源，拒绝子智能体或侧栏对话作为来源，定位被撤回的 `user/message` 及其之前的 `turn/start`，要求其前存在已结束的 `turn/end` 并把切点延伸到其后的独立事件、在第一条排队输入处停下，沿父谱系解析来源所属的 Workspace，组合 Agent preset，在切点处以 `origin: 'rewind'` 和以来源为 `parentSession` 调用 `SessionData.fork` 分支，再通过 `agents.createFromData` 发布子对话；子对话的 setup 在挂载 preset 之前清空自己的 inbox，因此之后的 `agent/created` 注入得以保留，清空失败则整个创建回滚。生成的 [`/remote`](package.json) 入口携带 Client 插件要挂载的 Remote 定义。
 
 </details>
 

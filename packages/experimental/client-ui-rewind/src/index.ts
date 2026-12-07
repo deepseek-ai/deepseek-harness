@@ -9,7 +9,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { forkBeforeMessage } from './fork.ts'
-import type { RewindRequest, RewindValue } from './types.ts'
+import type { RewindRequest, RewindResponse } from './types.ts'
 
 export type {} from './types.ts'
 
@@ -60,7 +60,7 @@ export default class RewindController extends TypertRemoteService {
    * `gateway/internal`.
    */
   @Remote('rewind')
-  async rewind(request: RewindRequest): Promise<RewindValue> {
+  async rewind(request: RewindRequest): Promise<RewindResponse> {
     const { sessionId } = request
     if (this.rewinding.has(sessionId)) {
       throw new RemoteError('rewind/in-flight', `session "${sessionId}" is already being rewound`, { sessionId })
