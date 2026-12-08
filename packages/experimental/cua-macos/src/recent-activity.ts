@@ -21,6 +21,7 @@ const Rows = z.array(z.object({
   windowId: z.string().regex(/^[1-9][0-9]{0,9}$/),
   source: z.enum(['agent', 'external-input']),
 }).strict())
+const noop = () => {}
 const AppOperation = z.object({ params: z.object({ appHandle: z.string() }) })
 type Agent = CuaWindowRead['agent']
 type Verify = (handle: CuaWindowRead['appHandle'], signal: AbortSignal) => Promise<void>
@@ -54,7 +55,7 @@ export function watchWindowActivity(ctx: Context, config: Config): Pick<CuaBacke
       // Before the first window read, the ordinary application query revalidates this handle's original grant.
       const args = { method: 'listWindows', params: { appHandle } }
       await definition.execute(args, {
-        arguments: args, agent, name, callId, rootCallId, token, signal, deferContext() {}, concludeTurn() {},
+        arguments: args, agent, name, callId, rootCallId, token, signal, deferContext: noop, concludeTurn: noop,
       })
     }
     return calls.run({ agent, verify }, next)
@@ -108,7 +109,7 @@ export function watchWindowActivity(ctx: Context, config: Config): Pick<CuaBacke
         else await owner.verify(handle, active)
         allowed.add(handle)
       } catch (error) {
-        if (active.aborted) return decision
+        if (active.aborted) break
         ctx.logger.warn('Could not verify window activity: %s', error)
       }
     }
@@ -127,6 +128,6 @@ export function watchWindowActivity(ctx: Context, config: Config): Pick<CuaBacke
   return { createChannel, windowRead(read) {
     const owner = owners.get(read.agent)
     if (owner) { owner.read = read; owner.used = true }
-    return () => {}
+    return noop
   } }
 }

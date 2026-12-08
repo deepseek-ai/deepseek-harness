@@ -272,21 +272,23 @@ async function selectApplication(f: Awaited<ReturnType<typeof setup>>) {
   expect(selected.isError).toBe(false)
 }
 
+function activityStep(f: Awaited<ReturnType<typeof setup>>, signal = new AbortController().signal) {
+  return f.ctx.waterfall('agent/pre-step', {
+    agent: f.handle.agent, messages: [], turn: 1, step: 2, modelSelection: { provider: 'test', model: 'test' }, signal,
+  }, async () => ({ kind: 'enter' as const, messages: [] }))
+}
+
 it.each([['agent', 'Another agent'], ['external-input', 'A user or an automated program']] as const)(
   'collects a stored %s notice before the next request', async (source, actor) => {
     const f = await setup()
     await selectApplication(f)
-    const agent = f.handle.agent
-    const step = (signal = new AbortController().signal) => f.ctx.waterfall('agent/pre-step', {
-      agent, messages: [], turn: 1, step: 2, modelSelection: { provider: 'test', model: 'test' }, signal,
-    }, async () => ({ kind: 'enter' as const, messages: [] }))
     native.request.mockResolvedValueOnce({ appHandle: 'app-one', windowId: '7', snapshotId: 's', tree: '', windows: [], truncated: false })
     await f.execute('getState', { appHandle: 'app-one', windowId: '7' })
     native.request.mockResolvedValueOnce([{ appHandle: 'app-one', windowId: '7', source }])
-    expect(await step()).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{ type: 'text',
+    expect(await activityStep(f)).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{ type: 'text',
       text: `<system-reminder>\n${actor} interacted with window 7. Check its current state before acting on an earlier observation.\n</system-reminder>`,
     }] }] })
-    expect(await step()).toMatchObject({ messages: [] })
+    expect(await activityStep(f)).toMatchObject({ messages: [] })
   },
 )
 
@@ -295,19 +297,41 @@ it('collects a keyboard-only watch once after a cancelled step and checks the li
   await selectApplication(f)
   native.request.mockResolvedValueOnce({ dispatched: true })
   await f.execute('typeText', { appHandle: 'app-one', text: 'a' })
-  const step = (signal = new AbortController().signal) => f.ctx.waterfall('agent/pre-step', {
-    agent: f.handle.agent, messages: [], turn: 1, step: 2, modelSelection: { provider: 'test', model: 'test' }, signal,
-  }, async () => ({ kind: 'enter' as const, messages: [] }))
   const controller = new AbortController()
   native.request.mockImplementationOnce(async () => {
     controller.abort()
     return [{ appHandle: 'app-one', windowId: '8', source: 'agent' }]
   })
-  expect(await step(controller.signal)).toMatchObject({ messages: [] })
-  const next = await step()
+  expect(await activityStep(f, controller.signal)).toMatchObject({ messages: [] })
+  const next = await activityStep(f)
   expect(JSON.stringify(next)).toContain('Another agent interacted with window 8.')
   expect(native.request).toHaveBeenCalledWith('takeWindowActivity', { readKey: expect.any(String) }, expect.any(AbortSignal))
-  expect(await step()).toMatchObject({ messages: [] })
+  expect(await activityStep(f)).toMatchObject({ messages: [] })
+})
+
+it('withholds denied windows and preserves a batch across interrupted authorization', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  native.request.mockResolvedValueOnce({ dispatched: true })
+  await f.execute('typeText', { appHandle: 'app-one', text: 'a' })
+  const rows = ['unselected', 'app-one'].map((appHandle, i) => ({ appHandle, windowId: String(i + 1), source: 'agent' }))
+  const stop = new AbortController()
+  native.request.mockResolvedValueOnce(rows).mockImplementationOnce(async () => { stop.abort(); return [] })
+  expect(await activityStep(f, stop.signal)).toMatchObject({ messages: [] })
+  const delivered = JSON.stringify(await activityStep(f))
+  expect(delivered).toContain('interacted with window 2.')
+  expect(delivered).not.toContain('interacted with window 1.')
+  native.request.mockRejectedValueOnce(new NativeError('NATIVE_BUSY', 'fixture busy'))
+  expect(await activityStep(f)).toMatchObject({ messages: [] })
+  const started: PromiseWithResolvers<void> = Promise.withResolvers()
+  native.request.mockImplementationOnce((_method, _params, signal) => new Promise((_resolve, reject) => {
+    started.resolve()
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+  }))
+  const checking = activityStep(f)
+  await started.promise
+  await f.provider.dispose()
+  expect(await checking).toMatchObject({ messages: [] })
 })
 
 it.each([

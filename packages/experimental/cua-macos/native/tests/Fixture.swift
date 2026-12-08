@@ -87,7 +87,10 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         let editMenu = NSMenu(title: "Edit")
         editMenu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
         if CommandLine.arguments.last == "--keyboard-watches" {
-            editMenu.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+            editMenu.autoenablesItems = false
+            let paste = NSMenuItem(title: "Paste", action: #selector(pasteIntoEditor(_:)), keyEquivalent: "v")
+            paste.target = self
+            editMenu.addItem(paste)
         }
         editItem.submenu = editMenu
         menu.addItem(editItem)
@@ -184,6 +187,9 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         persist()
         print("READY")
         fflush(stdout)
+    }
+    @objc func pasteIntoEditor(_ sender: Any?) {
+        (NSApp.keyWindow?.firstResponder as? NSTextView)?.paste(sender)
     }
     @objc func increment() { count += 1; countLabel.stringValue = "Count: \(count)"; persist() }
     @objc func cycleOverlay() {
