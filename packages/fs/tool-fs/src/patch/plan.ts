@@ -7,14 +7,14 @@ import { parsePatch } from '@deepseek-ai/dsh-fs-patch'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { remediateFsError } from '../error.ts'
-import type { CallFiles } from '../environment.ts'
+import type { CallFiles } from '../exec-host.ts'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { FsSandboxController } from '../sandbox.ts'
 import type { PatchExecutionRequest, PatchFailure, PatchOperationRecord, PatchPlan, PlannedOperation } from './types.ts'
 
 /**
  * Resolve every operation without dropping repeated aliases or splitting moves.
- * @param files - the files of the call's environment, with its working directory and signal.
+ * @param files - the files of the call's execution host, with its working directory and signal.
  * @param sandbox - filesystem diagnostic mapper.
  * @param request - raw patch and resolved per-call policy.
  * @returns resolved operations sharing one target per canonical key, plus resolution refusals.

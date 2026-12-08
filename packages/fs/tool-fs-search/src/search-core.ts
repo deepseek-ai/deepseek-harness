@@ -3,7 +3,7 @@
  * package-owned `SEARCH_*` error vocabulary, one spawn helper that runs the
  * PACKAGED ripgrep binary (`@vscode/ripgrep`) with a plain argv vector and
  * returns complete raw stdout, the interpretation of a finished `rg` process
- * that local and execution-environment searches share, the best-effort
+ * that local and execution-host searches share, the best-effort
  * formatted-result spill handoff, and workdir-relative path display.
  *
  * Both tools execute as ordinary foreground spawns through `ctx.subprocess` —
@@ -131,7 +131,7 @@ function classifyRunFailure(toolName: string, exitCode: number, stderrText: stri
   return new SearchError(`${toolName} search failed (exit ${exitCode})${stderr.length > 0 ? `: ${stderr}` : ''}`, 'SEARCH_FAILED')
 }
 
-/** Exit facts and retained output of one finished `rg` process, run locally or in an execution environment. */
+/** Exit facts and retained output of one finished `rg` process, run locally or on an execution host. */
 export interface RipgrepOutcome {
   /** Exit code; null when a signal ended the process. */
   readonly exitCode: number | null

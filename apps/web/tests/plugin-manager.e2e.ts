@@ -1064,16 +1064,16 @@ describe('web e2e: plugin manager', () => {
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
 
-  it('lists no card for the environment option, disabled or enabled', async () => {
-    onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-environment-hidden'))
-    const name = '@deepseek-ai/dsh-client-ui-environment'
+  it('lists no card for the exec-host option, disabled or enabled', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-plugin-manager-exec-host-hidden'))
+    const name = '@deepseek-ai/dsh-client-ui-exec-host'
     const enabled = async (): Promise<boolean | undefined> =>
       (await scaffold.ctx.pluginManager.listBundles()).find(bundle => bundle.name === name)?.enabled
     expect(await enabled()).toBe(false)
     let panel = await openPluginsPanel()
     await panel.locator('[data-plugin-group="extensions"] [data-plugin-package]').first().waitFor()
     expect(await panel.locator(`[data-plugin-package="${name}"]`).count()).toBe(0)
-    expect(await panel.getByText('环境', { exact: true }).count()).toBe(0)
+    expect(await panel.getByText('主机', { exact: true }).count()).toBe(0)
     try {
       // A deployment enables it in its configuration; the Plugins list still shows no card for it.
       await scaffold.ctx.pluginManager.setBundleEnabled(name, true)

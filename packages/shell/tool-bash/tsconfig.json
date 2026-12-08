@@ -54,7 +54,7 @@
       "path": "../../subprocess/subprocess"
     },
     {
-      "path": "../../experimental/environment"
+      "path": "../../experimental/exec-host"
     }
   ]
 }

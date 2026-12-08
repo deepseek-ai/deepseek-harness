@@ -213,7 +213,7 @@ describe('PR reference lookup', () => {
       const nested = (n: number, command: string, cwd = process.cwd()): [ToolExecution, ToolExecutionResult] => [{
         ...f.exec,
         callId: brandString<ToolCallId>(`program:ptc:${n}`), rootCallId: root.callId, token: Symbol(`nested ${n}`) as ToolExecutionToken,
-        parent: { token: root.token, environment: undefined }, arguments: { command, description: 'View it' }, signal: run.signal,
+        parent: { token: root.token, host: undefined }, arguments: { command, description: 'View it' }, signal: run.signal,
       }, { ...f.result, value: { kind: 'foreground', cwd, exitCode: 0, signal: null, timedOut: false, aborted: false } }]
       const settle = (outcome: ToolExecutionResult = { isError: false, value: null, content: [{ type: 'text', text: 'done' }] }) => {
         run.abort(new Error('run_code settled'))
@@ -247,8 +247,8 @@ describe('PR reference lookup', () => {
       const f = await fixture()
       const p = program(f)
       const [inner, innerResult] = p.nested(1, 'gh pr view 9 -R octo/demo')
-      const middle: ToolExecution = { ...p.root, name: 'cua_run_code', callId: brandString<ToolCallId>('program:ptc:2'), token: Symbol('middle') as ToolExecutionToken, parent: { token: p.root.token, environment: undefined } }
-      f.emit({ ...inner, parent: { token: middle.token, environment: undefined } }, innerResult)
+      const middle: ToolExecution = { ...p.root, name: 'cua_run_code', callId: brandString<ToolCallId>('program:ptc:2'), token: Symbol('middle') as ToolExecutionToken, parent: { token: p.root.token, host: undefined } }
+      f.emit({ ...inner, parent: { token: middle.token, host: undefined } }, innerResult)
       f.emit(middle, { isError: false, value: null, content: [] })
       expect(f.execute).not.toHaveBeenCalled()
 

@@ -4,7 +4,7 @@ import { FsError } from '@deepseek-ai/dsh-fs'
 import type { FsInfo, FsTarget } from '@deepseek-ai/dsh-fs'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import type { FileOperations } from '../environment.ts'
+import type { FileOperations } from '../exec-host.ts'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { FsSandboxController } from '../sandbox.ts'
 import { destinationIntent, mutationTargets, patchFailure, sourceIntent } from './plan.ts'
@@ -32,7 +32,7 @@ async function unchanged(fs: FileOperations, before: readonly BeforeTarget[]): P
 /**
  * Commit a fully admitted plan; the first failure stops later operations without rollback.
  * @param ctx - observation dispatcher.
- * @param fs - the files of the call's environment.
+ * @param fs - the files of the call's execution host.
  * @param sandbox - existing model-facing denial mapper.
  * @param exec - session actor and cancellation signal.
  * @param policy - request's resolved confinement policy.
@@ -108,7 +108,7 @@ export async function commitPatch(
     } catch (error) {
       if (!(error instanceof FsError)) throw error
       const failure = patchFailure(sandbox, policy, error, failurePath)
-      // A cancelled environment request rejects while the provider may still be writing, so no
+      // A cancelled exec-host request rejects while the provider may still be writing, so no
       // stat can settle an aborted mutation; an I/O failure is settled by unchanged versions.
       const uncertain = started && (error.code === 'FS_ABORTED' || (error.code === 'FS_IO_ERROR' && !await unchanged(fs, before)))
       outcome = uncertain

@@ -64,8 +64,8 @@ import * as ToolFsSearch from '@deepseek-ai/dsh-tool-fs-search'
 import * as ToolStrReplaceEditor from '@deepseek-ai/dsh-tool-str-replace-editor'
 import TerminalSessionService from '@deepseek-ai/dsh-terminal'
 import * as ToolPty from '@deepseek-ai/dsh-tool-terminal'
-import * as ToolEnvironment from '@deepseek-ai/dsh-tool-environment'
-import EnvironmentRegistry from '@deepseek-ai/dsh-environment'
+import * as ToolExecHost from '@deepseek-ai/dsh-tool-exec-host'
+import ExecHostRegistry from '@deepseek-ai/dsh-exec-host'
 import * as TerminalPanel from '@deepseek-ai/dsh-terminal-panel'
 import * as ToolGoal from '@deepseek-ai/dsh-tool-goal'
 import { Config as ImConfig } from '@deepseek-ai/dsh-im/src/config.ts'
@@ -494,19 +494,19 @@ const TOOL_PACKAGES: ToolPackage[] = [
       'glob and grep are unconditional discovery tools that spawn the packaged ripgrep binary (`@vscode/ripgrep`) through ctx.subprocess as ordinary foreground calls (never background jobs) — no host `rg` install and no shell layer. The catalog uses `sampleOverCapGlobResults: true`; deployments must choose that behavior explicitly. Capped results save the complete formatted list through the optional ctx.spillStore backend; returned locators are follow-up-readable/searchable when the backend exposes local paths in co-located deployments.',
   },
   {
-    pkg: '@deepseek-ai/dsh-tool-environment',
-    dir: 'tool-environment',
+    pkg: '@deepseek-ai/dsh-tool-exec-host',
+    dir: 'tool-exec-host',
     source: {
-      change_host: 'packages/experimental/tool-environment/src/change-host.ts',
-      list_host: 'packages/experimental/tool-environment/src/list-host.ts',
+      change_host: 'packages/experimental/tool-exec-host/src/change-host.ts',
+      list_host: 'packages/experimental/tool-exec-host/src/list-host.ts',
     },
-    requires: ['ctx.tools', 'ctx.environments', 'ctx.sessionProjections', 'ctx.systemPrompt', 'ctx.workingDirectory', 'a calling Agent (change_host)'],
+    requires: ['ctx.tools', 'ctx.execHosts', 'ctx.sessionProjections', 'ctx.systemPrompt', 'ctx.workingDirectory', 'a calling Agent (change_host)'],
     writes: ['tool/call', 'workspace-root/change', 'tool/result'],
     async mount(ctx) {
-      await ctx.plugin(EnvironmentRegistry)
-      await ctx.plugin(ToolEnvironment, ToolEnvironment.Config({ allowHostSwitch: true }))
+      await ctx.plugin(ExecHostRegistry)
+      await ctx.plugin(ToolExecHost, ToolExecHost.Config({ allowHostSwitch: true }))
     },
-    note: 'In the switch style, `allowHostSwitch: true` registers `list_host` and `change_host`; the catalog opts in. With the flag off, the switch-style mount registers neither tool, but Host plugins can still select a host through `ctx.toolEnvironments`. The `parameter` and `prefix` styles register neither tool and add a host parameter or prefixed copies to the tools that support environments.',
+    note: 'In the switch style, `allowHostSwitch: true` registers `list_host` and `change_host`; the catalog opts in. With the flag off, the switch-style mount registers neither tool, but Host plugins can still select a host through `ctx.toolExecHosts`. The `parameter` and `prefix` styles register neither tool and add a host parameter or prefixed copies to the tools that support execution hosts.',
   },
   {
     pkg: '@deepseek-ai/dsh-tool-terminal',

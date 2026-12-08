@@ -116,13 +116,15 @@ private func wrappedAXError(_ code: AXError) throws -> AXValue {
 
 @Test func nodeRoleAndMetadataUseTheSameBatchWithoutFallbackReads() throws {
     let access = AXAccess(timeout: 1, cancellation: CancellationLatch())
-    let observation = try access.nodeObservation(attributes: ["AXRole": "AXWindow" as CFString, "AXTitle": "Window" as CFString]) { name in
+    let attributes: [String: CFTypeRef] = ["AXRole": "AXWindow" as CFString, "AXTitle": "Window" as CFString, "AXEnabled": kCFBooleanTrue]
+    let observation = try access.nodeObservation(attributes: attributes) { name in
         Issue.record("Unexpected fallback read: \(name)")
         return nil
     }
     let (role, attribute) = (observation.role, observation.attribute)
     #expect(role == "AXWindow")
     #expect(CFEqual(try #require(try attribute("AXTitle")), "Window" as CFString))
+    #expect(try observation.boolean("AXEnabled") == true)
 }
 
 @Test(arguments: ["AXGroup", "AXScrollArea"])
@@ -154,6 +156,26 @@ func consumedContainerMetadataPreservesStaleAndCommunicationErrors(role: String)
     #expect(reads == ["AXRole"])
     #expect(CFEqual(try #require(try attribute("AXTitle")), "Title" as CFString))
     #expect(reads == ["AXRole", "AXTitle"])
+}
+
+@Test(arguments: ["AXEnabled", "AXSelected", "AXFocused", "AXExpanded"])
+func numericBatchFlagsUseTheIndividualBoolean(_ name: String) throws {
+    let access = AXAccess(timeout: 1, cancellation: CancellationLatch())
+    let attributes: [String: CFTypeRef] = ["AXRole": "AXGroup" as CFString, name: NSNumber(value: 1)]
+    let observation = try access.nodeObservation(attributes: attributes) { requested in
+        #expect(requested == name)
+        return kCFBooleanFalse
+    }
+    #expect(try observation.boolean(name) == false)
+}
+
+@Test func individualReadOfNumericBatchFlagPreservesAbsenceAndInvalidTypes() throws {
+    let access = AXAccess(timeout: 1, cancellation: CancellationLatch())
+    let attributes: [String: CFTypeRef] = ["AXRole": "AXGroup" as CFString, "AXEnabled": NSNumber(value: 1)]
+    let missing = try access.nodeObservation(attributes: attributes) { _ in nil }
+    #expect(try missing.boolean("AXEnabled") == nil)
+    let invalid = try access.nodeObservation(attributes: attributes) { _ in NSNumber(value: 1) }
+    #expect(throws: NativeFailure.self) { try invalid.boolean("AXEnabled") }
 }
 
 @Test func nodeRoleAbsenceAndTypeErrorsRetainTheirMeaning() throws {

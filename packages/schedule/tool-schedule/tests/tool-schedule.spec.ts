@@ -133,7 +133,7 @@ describe('Schedule model tools', () => {
     expect(test.ctx.tools.getAll(test.agent).map(schema => schema.name).sort()).toEqual(TOOL_NAMES)
     const parallel = (name: string, args: Record<string, unknown>) => test.ctx.tools.get(name, test.agent)?.isConcurrencySafe?.(args)
     expect(parallel('schedule_list', {})).toBe(true)
-    expect(TOOL_NAMES.map(name => test.ctx.tools.get(name, test.agent)?.environment)).toEqual(TOOL_NAMES.map(() => 'independent'))
+    expect(TOOL_NAMES.map(name => test.ctx.tools.get(name, test.agent)?.host)).toEqual(TOOL_NAMES.map(() => 'independent'))
     expect(parallel('schedule_view', { id: 'task' })).toBe(true)
     for (const name of ['schedule_create', 'schedule_edit']) {
       expect(test.ctx.tools.get(name, test.agent)).toBeDefined()

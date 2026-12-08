@@ -64,21 +64,21 @@ declare module '@deepseek-ai/dsh-session/types' {
       cwd: string
     }
     /**
-     * Host move of the Session's directory, or a selection of the tool environment its Agent's following
+     * Host move of the Session's directory, or a selection of the execution host its Agent's following
      * calls target; the immutable Session header retains the original project. An event without
-     * `environment` selects the local environment, so a Host move returns tool calls to it.
+     * `host` selects the local host, so a Host move returns tool calls to it.
      */
     'workspace-root/change': {
       /** Absolute local directory the Session works in from this event on. */
       cwd: string
       /**
-       * Non-local tool environment that the Agent's following tool calls target, and the absolute directory
-       * in it that their relative paths resolve against. Directory readers ignore it.
+       * Non-local execution host that the Agent's following tool calls target, and the absolute directory
+       * on it that their relative paths resolve against. Directory readers ignore it.
        */
-      environment?: {
-        /** Environment handle. */
+      host?: {
+        /** Execution host handle. */
         id: string
-        /** Absolute directory in the environment. */
+        /** Absolute directory on the host. */
         cwd: string
       }
     }
@@ -113,7 +113,7 @@ export class WorkingDirectoryService extends Service {
   private readonly lifecycle = new AbortController()
 
   private workingDirectoryProjectionHandle!: ProjectionHandle<string | null>
-  private environmentProjectionHandle!: ProjectionHandle<{ readonly id: string; readonly cwd: string } | null>
+  private hostProjectionHandle!: ProjectionHandle<{ readonly id: string; readonly cwd: string } | null>
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'workingDirectory')
@@ -133,20 +133,20 @@ export class WorkingDirectoryService extends Service {
       apply: (state, event) => event.type === 'workspace-root/change' ? event.data.cwd : state,
       wire: { viewSchema: directorySchema, view: state => state },
     })
-    const environmentSchema = zod.object({ id: zod.string().min(1), cwd: zod.string() }).nullable()
-    this.environmentProjectionHandle = await ctx.sessionProjections.register({
-      key: 'workingDirectoryEnvironment',
+    const hostSchema = zod.object({ id: zod.string().min(1), cwd: zod.string() }).nullable()
+    this.hostProjectionHandle = await ctx.sessionProjections.register({
+      key: 'workingDirectoryHost',
       stateVersion: 1,
-      stateSchema: environmentSchema,
+      stateSchema: hostSchema,
       init: () => null,
       apply: (state, event) => {
         if (event.type !== 'workspace-root/change') return state
-        const { environment } = event.data
-        if (environment === undefined) return null
-        return state?.id === environment.id && state.cwd === environment.cwd ? state : { id: environment.id, cwd: environment.cwd }
+        const { host } = event.data
+        if (host === undefined) return null
+        return state?.id === host.id && state.cwd === host.cwd ? state : { id: host.id, cwd: host.cwd }
       },
       // `apply` keeps the state's reference while the selection is unchanged, so the view publishes only real changes.
-      wire: { viewSchema: environmentSchema, view: state => state, summary: false },
+      wire: { viewSchema: hostSchema, view: state => state, summary: false },
     })
     ctx.systemPrompt.context({
       name: 'working-directory:current',
@@ -187,14 +187,14 @@ export class WorkingDirectoryService extends Service {
   }
 
   /**
-   * Read the tool environment the Session's last `workspace-root/change` selected, without I/O. Project
+   * Read the execution host the Session's last `workspace-root/change` selected, without I/O. Project
    * discovery that follows the Agent's tool calls reads its files there instead of in {@link get}.
    * @param session - Session whose selection is requested.
-   * @returns the environment handle and its absolute directory, or undefined while the local environment is
+   * @returns the execution host handle and its absolute directory, or undefined while the local host is
    *   selected.
    */
-  environment(session: Session): { readonly id: string; readonly cwd: string } | undefined {
-    return this.environmentProjectionHandle.stateOf(session) ?? undefined
+  host(session: Session): { readonly id: string; readonly cwd: string } | undefined {
+    return this.hostProjectionHandle.stateOf(session) ?? undefined
   }
 
   /**

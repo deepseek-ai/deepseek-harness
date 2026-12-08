@@ -1,5 +1,5 @@
 /**
- * `ctx.environments.define()` sends only `fileOperation.toString()`, so the function must run with no module scope:
+ * `ctx.execHosts.define()` sends only `fileOperation.toString()`, so the function must run with no module scope:
  * these evaluate its source in a fresh `node:vm` context holding only the globals a daemon supplies, and run hook-free
  * requests through it.
  */

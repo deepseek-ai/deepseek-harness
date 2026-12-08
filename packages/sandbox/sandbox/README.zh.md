@@ -105,11 +105,11 @@ kind: "package-reference"
 
 ### 可从单个拷贝文件加载
 
-执行环境的守护进程是拷贝到另一台机器上的单个 JavaScript 文件。它为 `writableRoots` 与运行器失败诊断打包本包的入口，而它构建 bwrap argv 所用的 [`dsh-util-bwrap`](../../util/bwrap/README.zh.md) 也从同一入口导入 `workspaceWritableRoots`。因此该入口所到达的模块从无依赖的 `@deepseek-ai/dsh-error` 抛出 `HarnessError`，而不是从 `@deepseek-ai/dsh-llm`——后者的入口在导入时会读取自己的 `package.json`。
+执行主机的守护进程是拷贝到另一台机器上的单个 JavaScript 文件。它为 `writableRoots` 与运行器失败诊断打包本包的入口，而它构建 bwrap argv 所用的 [`dsh-util-bwrap`](../../util/bwrap/README.zh.md) 也从同一入口导入 `workspaceWritableRoots`。因此该入口所到达的模块从无依赖的 `@deepseek-ai/dsh-error` 抛出 `HarnessError`，而不是从 `@deepseek-ai/dsh-llm`——后者的入口在导入时会读取自己的 `package.json`。
 
 ### 另一台机器的运行策略
 
-`remoteSandboxPolicy(policy, directory, defaultDirectory)` 推导执行环境某次运行所携带的策略。模式原样传递，因为目标机器必须执行同样的文件效果，或拒绝它无法约束的命令。工作区根目录变成本次调用在该机器上的目录；调用未指名目录且模式受限时，则变成该机器的默认目录。`additionalWritableRoots` 和 `sessionId` 留在本机：目标机器没有对应的目录或会话状态，在那里授权其中任何一项都会把该次运行扩大到调用方从未指名的路径。未挂载策略的组合，以及在未指名目录的 `danger-full-access` 调用，完全不发送策略。
+`remoteSandboxPolicy(policy, directory, defaultDirectory)` 推导执行主机某次运行所携带的策略。模式原样传递，因为目标机器必须执行同样的文件效果，或拒绝它无法约束的命令。工作区根目录变成本次调用在该机器上的目录；调用未指名目录且模式受限时，则变成该机器的默认目录。`additionalWritableRoots` 和 `sessionId` 留在本机：目标机器没有对应的目录或会话状态，在那里授权其中任何一项都会把该次运行扩大到调用方从未指名的路径。未挂载策略的组合，以及在未指名目录的 `danger-full-access` 调用，完全不发送策略。
 
 </details>
 

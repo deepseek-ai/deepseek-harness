@@ -1,1 +1,0 @@
-- alert: 在 SSH build machine 上未找到 Node.js。请安装受支持的 Node.js 版本，或将环境的 node 选项指向可执行文件

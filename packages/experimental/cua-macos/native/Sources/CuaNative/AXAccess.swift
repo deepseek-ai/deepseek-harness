@@ -22,6 +22,7 @@ struct AXProjection {
 struct AXNodeObservation {
     let role: String
     let attribute: (String) throws -> CFTypeRef?
+    let boolean: (String) throws -> Bool?
 }
 
 /// Attribute-setting action names are exactly `Role.Attribute.Set`; every other name is a native action.
@@ -684,8 +685,15 @@ final class AXAccess {
             guard let value = attributes[name] else { throw NativeFailure(code: "NATIVE_ERROR", message: "Missing requested observation attribute") }
             return try Self.batchAttribute(value, name: name)
         }
+        func boolean(_ name: String) throws -> Bool? {
+            // Maps can return a CFNumber in a batch where an individual read supplies the CFBoolean.
+            if let value = attributes?[name], CFGetTypeID(value) == CFNumberGetTypeID() {
+                return try self.booleanValue(fallback(name), attribute: name)
+            }
+            return try self.booleanValue(observed(name), attribute: name)
+        }
         let role = try stringValue(observed("AXRole"), attribute: "AXRole") ?? "AXUnknown"
-        return AXNodeObservation(role: role, attribute: observed)
+        return AXNodeObservation(role: role, attribute: observed, boolean: boolean)
     }
 
     private func enableAX(_ app: AXUIElement, identity: ProcessIdentity) throws {
@@ -801,8 +809,8 @@ final class AXAccess {
         let actionNames = try self.actions(element)
         let writability = try Self.observationWritability(role: role) { try writable(element, $0, forDiscovery: $1) }
         let valueWritable = writability.value
-        let enabled = try booleanValue(observed("AXEnabled"), attribute: "AXEnabled")
-        let selected = try booleanValue(observed("AXSelected"), attribute: "AXSelected")
+        let enabled = try observation.boolean("AXEnabled")
+        let selected = try observation.boolean("AXSelected")
         let selectionWritable = writability.selection
         let selectedRange = AXTextNode.textRoles.contains(role) ? try textRange(observed("AXSelectedTextRange")) : nil
         let selectedText = AXTextNode.textRoles.contains(role) ? try stringValue(observed("AXSelectedText"), attribute: "AXSelectedText") : nil
@@ -813,8 +821,8 @@ final class AXAccess {
         let url: String?
         if let rawURL, CFGetTypeID(rawURL) == CFURLGetTypeID() { url = (rawURL as? URL)?.absoluteString }
         else { url = try stringValue(rawURL, attribute: "AXURL") }
-        let focused = try booleanValue(observed("AXFocused"), attribute: "AXFocused")
-        let expanded = try booleanValue(observed("AXExpanded"), attribute: "AXExpanded")
+        let focused = try observation.boolean("AXFocused")
+        let expanded = try observation.boolean("AXExpanded")
         var node = AXTextNode(index: nil, role: role, title: title, value: value, description: description,
                               actions: actionNames, enabled: enabled, valueWritable: valueWritable,
                               selectionWritable: selectionWritable, selected: selected, selectedRange: selectedRange,

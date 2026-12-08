@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/util/bwrap/README.md
 /:
-  en: 8be59d61f458f86d
-  zh: e277ee43d570553a
+  en: 43955a4c1c40554e
+  zh: dc1557527007750f
 /deepseek-ai-dsh-util-bwrap:
   en: be905acecfdb5a12
   zh: 95a700feba6c1cfc
 /deepseek-ai-dsh-util-bwrap/summary:
-  en: b01c4eb615ad1b79
-  zh: 7b9d6f5680edc626
+  en: 97e5547b01f32f05
+  zh: 8c91c719798245e6
 /deepseek-ai-dsh-util-bwrap/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,8 +18,8 @@
   en: 808c3fc5c8c544bf
   zh: 815c1e2a139bb45b
 /deepseek-ai-dsh-util-bwrap/use-this-package/when-to-use-it:
-  en: 2bd5cd7616a07dc2
-  zh: d7a816bc1aff3f0a
+  en: fed43f69d0cdaa81
+  zh: ab4390f3d622f414
 /deepseek-ai-dsh-util-bwrap/use-this-package/entry-point:
   en: fa1a11036528c5d8
   zh: d560944127bba6bd
@@ -39,8 +39,8 @@
   en: fd174d7e3289cced
   zh: 3a0d7e47ee61e25a
 /deepseek-ai-dsh-util-bwrap/further-exploration:
-  en: 9ba5c63c8ba97e40
-  zh: 0e74df79751754bd
+  en: f9dc36d9d3c93dde
+  zh: 783c93c0f637569b
 /deepseek-ai-dsh-util-bwrap/model-experience:
   en: 0142a78ebbd22ab9
   zh: a4bbd7317d175785

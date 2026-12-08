@@ -5,7 +5,7 @@ import type { FsInfo, FsTarget, FsTargetKey } from '@deepseek-ai/dsh-fs'
 import { applyHunks } from '@deepseek-ai/dsh-fs-patch'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import type { CallFiles } from '../environment.ts'
+import type { CallFiles } from '../exec-host.ts'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { FsSandboxController } from '../sandbox.ts'
 import { destinationIntent, patchFailure, sourceIntent } from './plan.ts'
@@ -138,7 +138,7 @@ class Preflight {
  * Collect every independent preflight refusal while simulating only admitted operations.
  * Sandbox containment is the provider's decision at commit, as for write and edit.
  * @param ctx - intent dispatcher; reads never emit observations.
- * @param files - the files of the call's environment.
+ * @param files - the files of the call's execution host.
  * @param sandbox - model-facing denial mapper.
  * @param exec - observation actor and cancellation signal.
  * @param policy - resolved confinement policy used to label refusals.

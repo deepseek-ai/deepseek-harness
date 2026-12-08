@@ -314,7 +314,7 @@
     "tests/tencent-docs-oauth-fixture.ts",
     "tests/feishu-connection.e2e.ts",
     "tests/client-isolation.e2e.ts",
-    "tests/environment-directory-browser.e2e.ts"
+    "tests/exec-host-directory-browser.e2e.ts"
   ],
   "references": [
     { "path": "../../packages/experimental/auto-review" },

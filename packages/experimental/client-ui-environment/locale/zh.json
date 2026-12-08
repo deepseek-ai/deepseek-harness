@@ -1,7 +1,0 @@
-{
-  "meta": {
-    "title": "环境",
-    "description": "新增一个新建会话选项，让会话的工具调用在选定目录里、一台已注册的执行环境上运行。",
-    "detail": "docs/DETAIL.zh.md"
-  }
-}

@@ -60,18 +60,18 @@ importers:
       '@deepseek-ai/dsh-dingtalk':
         specifier: workspace:*
         version: link:packages/connector/dingtalk
-      '@deepseek-ai/dsh-environment':
+      '@deepseek-ai/dsh-exec-host':
         specifier: workspace:*
-        version: link:packages/experimental/environment
-      '@deepseek-ai/dsh-environment-local':
+        version: link:packages/experimental/exec-host
+      '@deepseek-ai/dsh-exec-host-local':
         specifier: workspace:*
-        version: link:packages/experimental/environment-local
-      '@deepseek-ai/dsh-environment-ssh':
+        version: link:packages/experimental/exec-host-local
+      '@deepseek-ai/dsh-exec-host-ssh':
         specifier: workspace:*
-        version: link:packages/experimental/environment-ssh
-      '@deepseek-ai/dsh-environment-ssh-config':
+        version: link:packages/experimental/exec-host-ssh
+      '@deepseek-ai/dsh-exec-host-ssh-config':
         specifier: workspace:*
-        version: link:packages/experimental/environment-ssh-config
+        version: link:packages/experimental/exec-host-ssh-config
       '@deepseek-ai/dsh-experimental-browser-use-chrome-devtools-mcp':
         specifier: workspace:*
         version: link:packages/experimental/browser-use-chrome-devtools-mcp
@@ -171,9 +171,9 @@ importers:
       '@deepseek-ai/dsh-timeline':
         specifier: workspace:*
         version: link:packages/experimental/timeline
-      '@deepseek-ai/dsh-tool-environment':
+      '@deepseek-ai/dsh-tool-exec-host':
         specifier: workspace:*
-        version: link:packages/experimental/tool-environment
+        version: link:packages/experimental/tool-exec-host
       '@deepseek-ai/dsh-tool-ralph':
         specifier: workspace:*
         version: link:packages/experimental/tool-ralph
@@ -408,9 +408,9 @@ importers:
       '@deepseek-ai/dsh-client-ui-cordis':
         specifier: workspace:*
         version: link:../../packages/extensions/ui-cordis
-      '@deepseek-ai/dsh-client-ui-environment':
+      '@deepseek-ai/dsh-client-ui-exec-host':
         specifier: workspace:*
-        version: link:../../packages/experimental/client-ui-environment
+        version: link:../../packages/experimental/client-ui-exec-host
       '@deepseek-ai/dsh-cmdline':
         specifier: workspace:*
         version: link:../../packages/boot/cmdline
@@ -9302,9 +9302,9 @@ importers:
 
   packages/context/agent-instructions:
     dependencies:
-      '@deepseek-ai/dsh-fs-env':
+      '@deepseek-ai/dsh-fs-exec-host':
         specifier: workspace:*
-        version: link:../../fs/fs-env
+        version: link:../../fs/fs-exec-host
       '@deepseek-ai/dsh-util-values':
         specifier: workspace:*
         version: link:../../util/values
@@ -9333,9 +9333,9 @@ importers:
       '@deepseek-ai/dsh-deepseek-auth':
         specifier: workspace:*
         version: link:../../account/deepseek-auth
-      '@deepseek-ai/dsh-environment':
+      '@deepseek-ai/dsh-exec-host':
         specifier: workspace:*
-        version: link:../../experimental/environment
+        version: link:../../experimental/exec-host
       '@deepseek-ai/dsh-fs':
         specifier: workspace:*
         version: link:../../fs/fs
@@ -11286,23 +11286,23 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
 
-  packages/experimental/client-ui-environment:
+  packages/experimental/client-ui-exec-host:
     dependencies:
-      '@deepseek-ai/dsh-environment':
+      '@deepseek-ai/dsh-exec-host':
         specifier: workspace:*
-        version: link:../environment
-      '@deepseek-ai/dsh-environment-ssh':
+        version: link:../exec-host
+      '@deepseek-ai/dsh-exec-host-ssh':
         specifier: workspace:*
-        version: link:../environment-ssh
-      '@deepseek-ai/dsh-environment-ssh-config':
+        version: link:../exec-host-ssh
+      '@deepseek-ai/dsh-exec-host-ssh-config':
         specifier: workspace:*
-        version: link:../environment-ssh-config
-      '@deepseek-ai/dsh-fs-env':
+        version: link:../exec-host-ssh-config
+      '@deepseek-ai/dsh-fs-exec-host':
         specifier: workspace:*
-        version: link:../../fs/fs-env
-      '@deepseek-ai/dsh-tool-environment':
+        version: link:../../fs/fs-exec-host
+      '@deepseek-ai/dsh-tool-exec-host':
         specifier: workspace:*
-        version: link:../tool-environment
+        version: link:../tool-exec-host
       '@deepseek-ai/dsh-typert-protocol':
         specifier: workspace:*
         version: link:../../typert/protocol
@@ -12895,7 +12895,7 @@ importers:
         specifier: ^0.35.3
         version: 0.35.5(@types/node@22.20.1)
 
-  packages/experimental/environment:
+  packages/experimental/exec-host:
     dependencies:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
@@ -12922,9 +12922,9 @@ importers:
       '@deepseek-ai/cordis-plugin-loader':
         specifier: workspace:~
         version: link:../../../vendor/loader
-      '@deepseek-ai/dsh-environment-local':
+      '@deepseek-ai/dsh-exec-host-local':
         specifier: workspace:*
-        version: link:../environment-local
+        version: link:../exec-host-local
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
@@ -12959,7 +12959,7 @@ importers:
         specifier: workspace:*
         version: link:../../core/tools
 
-  packages/experimental/environment-local:
+  packages/experimental/exec-host-local:
     dependencies:
       '@deepseek-ai/dsh-util-ripgrep':
         specifier: workspace:*
@@ -12980,9 +12980,9 @@ importers:
       '@deepseek-ai/cordis-plugin-loader':
         specifier: workspace:~
         version: link:../../../vendor/loader
-      '@deepseek-ai/dsh-environment':
+      '@deepseek-ai/dsh-exec-host':
         specifier: workspace:*
-        version: link:../environment
+        version: link:../exec-host
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
@@ -13002,7 +13002,7 @@ importers:
         specifier: workspace:*
         version: link:../../subprocess/subprocess-local
 
-  packages/experimental/environment-ssh:
+  packages/experimental/exec-host-ssh:
     dependencies:
       '@deepseek-ai/dsh-home-paths':
         specifier: workspace:*
@@ -13026,12 +13026,12 @@ importers:
       '@deepseek-ai/cordis-plugin-loader':
         specifier: workspace:~
         version: link:../../../vendor/loader
-      '@deepseek-ai/dsh-environment':
+      '@deepseek-ai/dsh-exec-host':
         specifier: workspace:*
-        version: link:../environment
-      '@deepseek-ai/dsh-environment-local':
+        version: link:../exec-host
+      '@deepseek-ai/dsh-exec-host-local':
         specifier: workspace:*
-        version: link:../environment-local
+        version: link:../exec-host-local
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
@@ -13054,7 +13054,7 @@ importers:
         specifier: ^7.8.0
         version: 7.8.0
 
-  packages/experimental/environment-ssh-config:
+  packages/experimental/exec-host-ssh-config:
     dependencies:
       '@deepseek-ai/dsh-home-paths':
         specifier: workspace:*
@@ -13078,15 +13078,15 @@ importers:
       '@deepseek-ai/cordis-plugin-loader':
         specifier: workspace:~
         version: link:../../../vendor/loader
-      '@deepseek-ai/dsh-environment':
+      '@deepseek-ai/dsh-exec-host':
         specifier: workspace:*
-        version: link:../environment
-      '@deepseek-ai/dsh-environment-local':
+        version: link:../exec-host
+      '@deepseek-ai/dsh-exec-host-local':
         specifier: workspace:*
-        version: link:../environment-local
-      '@deepseek-ai/dsh-environment-ssh':
+        version: link:../exec-host-local
+      '@deepseek-ai/dsh-exec-host-ssh':
         specifier: workspace:*
-        version: link:../environment-ssh
+        version: link:../exec-host-ssh
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
@@ -15205,7 +15205,7 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
 
-  packages/experimental/tool-environment:
+  packages/experimental/tool-exec-host:
     dependencies:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
@@ -15241,12 +15241,12 @@ importers:
       '@deepseek-ai/dsh-bash-local':
         specifier: workspace:*
         version: link:../../shell/bash-local
-      '@deepseek-ai/dsh-environment':
+      '@deepseek-ai/dsh-exec-host':
         specifier: workspace:*
-        version: link:../environment
-      '@deepseek-ai/dsh-environment-local':
+        version: link:../exec-host
+      '@deepseek-ai/dsh-exec-host-local':
         specifier: workspace:*
-        version: link:../environment-local
+        version: link:../exec-host-local
       '@deepseek-ai/dsh-experimental-worktree':
         specifier: workspace:*
         version: link:../worktree
@@ -16511,7 +16511,7 @@ importers:
         specifier: workspace:*
         version: link:../../sandbox/sandbox
 
-  packages/fs/fs-env:
+  packages/fs/fs-exec-host:
     dependencies:
       '@deepseek-ai/dsh-util-file-operations':
         specifier: workspace:*
@@ -16523,9 +16523,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
-      '@deepseek-ai/dsh-environment':
+      '@deepseek-ai/dsh-exec-host':
         specifier: workspace:*
-        version: link:../../experimental/environment
+        version: link:../../experimental/exec-host
       '@deepseek-ai/dsh-fs':
         specifier: workspace:*
         version: link:../fs
@@ -16632,9 +16632,9 @@ importers:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
-      '@deepseek-ai/dsh-fs-env':
+      '@deepseek-ai/dsh-fs-exec-host':
         specifier: workspace:*
-        version: link:../fs-env
+        version: link:../fs-exec-host
       '@deepseek-ai/dsh-fs-patch':
         specifier: workspace:*
         version: link:../fs-patch
@@ -16669,12 +16669,12 @@ importers:
       '@deepseek-ai/dsh-deepseek-auth':
         specifier: workspace:*
         version: link:../../account/deepseek-auth
-      '@deepseek-ai/dsh-environment':
-        specifier: workspace:*
-        version: link:../../experimental/environment
       '@deepseek-ai/dsh-error':
         specifier: workspace:*
         version: link:../../util/error
+      '@deepseek-ai/dsh-exec-host':
+        specifier: workspace:*
+        version: link:../../experimental/exec-host
       '@deepseek-ai/dsh-fs':
         specifier: workspace:*
         version: link:../fs
@@ -16766,9 +16766,9 @@ importers:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
-      '@deepseek-ai/dsh-environment':
+      '@deepseek-ai/dsh-exec-host':
         specifier: workspace:*
-        version: link:../../experimental/environment
+        version: link:../../experimental/exec-host
       '@deepseek-ai/dsh-llm':
         specifier: workspace:*
         version: link:../../llm/llm
@@ -20946,9 +20946,9 @@ importers:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
-      '@deepseek-ai/dsh-environment':
+      '@deepseek-ai/dsh-exec-host':
         specifier: workspace:*
-        version: link:../../experimental/environment
+        version: link:../../experimental/exec-host
       '@deepseek-ai/dsh-jobs':
         specifier: workspace:*
         version: link:../../jobs/jobs
@@ -21289,9 +21289,9 @@ importers:
 
   packages/skill/skill-filesystem:
     dependencies:
-      '@deepseek-ai/dsh-fs-env':
+      '@deepseek-ai/dsh-fs-exec-host':
         specifier: workspace:*
-        version: link:../../fs/fs-env
+        version: link:../../fs/fs-exec-host
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -21308,12 +21308,12 @@ importers:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
-      '@deepseek-ai/dsh-environment':
-        specifier: workspace:*
-        version: link:../../experimental/environment
       '@deepseek-ai/dsh-error':
         specifier: workspace:*
         version: link:../../util/error
+      '@deepseek-ai/dsh-exec-host':
+        specifier: workspace:*
+        version: link:../../experimental/exec-host
       '@deepseek-ai/dsh-fs':
         specifier: workspace:*
         version: link:../../fs/fs

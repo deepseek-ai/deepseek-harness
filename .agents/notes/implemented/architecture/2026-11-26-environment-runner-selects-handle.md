@@ -10,7 +10,7 @@ The [original environment note](2026-11-04-environment.md) bound one environment
 
 ## Decision
 
-`ctx.environments.define(fn, { result, handlers })` fixes the function source, its result validation, its origin handlers and their names. The returned `EnvironmentRunner` takes the environment handle as its first parameter, followed by the arguments and `{ signal, confirm? }`. Each run resolves the registration that holds that handle when the run starts, so one definition made when a plugin loads serves every environment.
+`ctx.execHosts.define(fn, { result, handlers })` fixes the function source, its result validation, its origin handlers and their names. The returned `ExecHostRunner` takes the execution-host handle as its first parameter, followed by the arguments and `{ signal, confirm? }`. Each run resolves the registration that holds that handle when the run starts, so one definition made when a plugin loads serves every execution host.
 
 Handlers stay part of the definition. A caller whose handlers need host objects of one call still defines per call. This note partially supersedes the original note's decision that a definition binds its handle; the rest of that note remains active and cross-linked.
 

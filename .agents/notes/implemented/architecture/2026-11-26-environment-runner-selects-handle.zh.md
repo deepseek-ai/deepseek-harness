@@ -10,7 +10,7 @@ Status: implemented
 
 ## 决策
 
-`ctx.environments.define(fn, { result, handlers })` 固定函数源码、其结果校验、发起端处理函数及其名称。返回的 `EnvironmentRunner` 以环境句柄作为第一个参数，其后是参数和 `{ signal, confirm? }`。每次运行在开始时解析持有该句柄的注册项，因此插件加载时创建的一个定义可服务所有环境。
+`ctx.execHosts.define(fn, { result, handlers })` 固定函数源码、其结果校验、发起端处理函数及其名称。返回的 `ExecHostRunner` 以执行主机句柄作为第一个参数，其后是参数和 `{ signal, confirm? }`。每次运行在开始时解析持有该句柄的注册项，因此插件加载时创建的一个定义可服务所有执行主机。
 
 处理函数仍属于定义。如果调用方的处理函数需要某次调用的 host 对象，该调用方仍为每次调用分别定义。本记录部分取代原记录中定义绑定其句柄的决策；原记录的其余部分仍然有效，并与本记录互相链接。
 

@@ -272,8 +272,8 @@ describe('registration', () => {
 
   it('declares glob and grep bound to the machine their call runs on', async () => {
     const { ctx } = await setup()
-    expect(ctx.tools.get('glob')?.environment).toBe('bound')
-    expect(ctx.tools.get('grep')?.environment).toBe('bound')
+    expect(ctx.tools.get('glob')?.host).toBe('bound')
+    expect(ctx.tools.get('grep')?.host).toBe('bound')
   })
 
   it('stays pending until ctx.subprocess exists (inject)', async () => {
@@ -935,7 +935,7 @@ describe('glob results', () => {
     subprocess.handler = () => runResult('a.ts\nb.ts\nc.ts\nd.ts\n')
     const result = await call(ctx, 'glob', { pattern: '*.ts' }, {
       agent: agent('/w'),
-      parent: { token: Symbol('run_code') as ToolExecutionToken, environment: undefined },
+      parent: { token: Symbol('run_code') as ToolExecutionToken, host: undefined },
     })
     if (result.isError) throw new Error('expected glob success')
     expect(result.value).toEqual({ root: '.', paths: ['a.ts', 'b.ts', 'c.ts', 'd.ts'] })
@@ -1082,7 +1082,7 @@ describe('grep results', () => {
     subprocess.handler = () => runResult(`${matchLine('a.ts', 1, 'one')}\n${matchLine('b.ts', 2, 'two')}\n`)
     const result = await call(ctx, 'grep', { pattern: 'o' }, {
       agent: agent('/w'),
-      parent: { token: Symbol('run_code') as ToolExecutionToken, environment: undefined },
+      parent: { token: Symbol('run_code') as ToolExecutionToken, host: undefined },
     })
     if (result.isError) throw new Error('expected grep success')
     expect(result.value).toEqual({
@@ -1248,7 +1248,7 @@ describe('presentation', () => {
     subprocess.handler = () => runResult(`${matchLine('a.ts', 1, 'one')}\n`)
     const result = await call(ctx, 'grep', { pattern: 'o' }, {
       agent: agent('/w'),
-      parent: { token: Symbol('run_code') as ToolExecutionToken, environment: undefined },
+      parent: { token: Symbol('run_code') as ToolExecutionToken, host: undefined },
     })
     if (result.isError) throw new Error('expected grep success')
     expect(result.meta).toEqual({
