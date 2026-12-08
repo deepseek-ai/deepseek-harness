@@ -6,19 +6,60 @@ import type { ChatNode } from '../contract/chat-nodes.ts'
 import { isRunningTool } from '../contract/chat-nodes.ts'
 import type { ToolCallBlock } from '../contract/snapshot.ts'
 
+function categorized(kind: RunningProcessActivity, names: readonly string[]): [string, RunningProcessActivity][] {
+  return names.map(name => [name, kind])
+}
+
+/**
+ * Category of each fixed tool name DSH registers or recorded Sessions contain, including names that keep the
+ * generic `tools` category. A listed tool never shows its wire name as live detail. A spec requires every tool in
+ * `docs/tool-catalog.md` to appear here; deployment-named tools, such as MCP tools, stay unlisted.
+ */
+export const KNOWN_TOOL_ACTIVITIES: ReadonlyMap<string, RunningProcessActivity> = new Map([
+  ...categorized('read', ['read']),
+  ...categorized('readImage', ['read_image']),
+  ...categorized('search', ['grep', 'glob', 'cordis_inspect', 'cordis_package_inspect', 'cordis_runtime_inspect']),
+  ...categorized('write', ['write']),
+  ...categorized('edit', ['edit', 'apply_patch', 'str_replace_editor']),
+  ...categorized('commands', [
+    'bash', 'pwsh', 'exec_command', 'write_stdin', 'job_kill', 'job_list', 'job_output',
+    'terminal_close', 'terminal_list', 'terminal_open', 'terminal_read', 'terminal_send', 'terminal_signal',
+    'user_terminal_list', 'user_terminal_read',
+  ]),
+  ...categorized('code', ['run_code', 'cua_run_code']),
+  ...categorized('webSearch', ['web_search']),
+  ...categorized('webFetch', ['web_fetch']),
+  ...categorized('subagents', [
+    'subagent', 'subagent_fork', 'subagent_oar', 'list_subagent_models', 'list_agents', 'send_message',
+    'session_send_message', 'interrupt_agent', 'wait_agent', 'spawn_teammate',
+    'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update',
+  ]),
+  ...categorized('plan', [
+    'todo_write', 'create_goal', 'update_goal', 'get_goal', 'exit_plan_mode',
+    'timeline_pull', 'timeline_read', 'timeline_reply', 'timeline_tasks', 'timeline_tree',
+  ]),
+  ...categorized('questions', ['ask_user_question', 'request_user_input']),
+  ...categorized('tools', [
+    'change_host', 'cordis_define', 'cordis_inspect_list', 'cordis_inspect_query', 'cordis_inspect_self', 'cordis_run', 'cordis_stop',
+    'cordis_undefine', 'document_convert', 'document_recalculate', 'document_render', 'enter_worktree', 'exit_worktree',
+    'im_history', 'im_members', 'im_read', 'im_read_file', 'im_read_image', 'im_reply', 'im_send', 'im_send_file',
+    'list_mcp_resource_templates', 'list_mcp_resources', 'read_mcp_resource', 'list_session', 'list_workspace',
+    'load_workspace_dependencies', 'lsp', 'plugin_manager', 'plugin_market', 'present', 'ralph', 'skill', 'workflow',
+    'schedule_create', 'schedule_delete', 'schedule_edit', 'schedule_list', 'schedule_update', 'schedule_view',
+    'session_event_read', 'session_event_search', 'session_event_trace', 'session_search', 'session_trace',
+    'stagehand_act', 'stagehand_extract', 'stagehand_navigate', 'stagehand_observe', 'stagehand_screenshot', 'stagehand_tabs',
+    // Registered only in structured subagent scopes, so the catalog spec cannot list it.
+    'structured_output',
+  ]),
+])
+
 function activity(name: string): RunningProcessActivity {
-  if (name === 'read') return 'read'
-  if (name === 'read_image') return 'readImage'
-  if (name === 'grep' || name === 'glob' || name.endsWith('_inspect')) return 'search'
-  if (name === 'write') return 'write'
-  if (name === 'edit' || name === 'apply_patch') return 'edit'
-  if (['bash', 'pwsh', 'exec_command', 'write_stdin'].includes(name) || name.startsWith('terminal_')) return 'commands'
-  if (name === 'run_code' || name === 'cua_run_code') return 'code'
-  if (name === 'web_search') return 'webSearch'
-  if (name === 'web_fetch') return 'webFetch'
-  if (name === 'subagent' || name.startsWith('subagent_')) return 'subagents'
-  if (['todo_write', 'create_goal', 'update_goal', 'get_goal'].includes(name)) return 'plan'
-  if (name === 'ask_user_question' || name === 'request_user_input') return 'questions'
+  const known = KNOWN_TOOL_ACTIVITIES.get(name)
+  if (known !== undefined) return known
+  if (name.endsWith('_inspect')) return 'search'
+  if (name.startsWith('terminal_')) return 'commands'
+  // Deployments name further delegation tools through `tool-subagent` config.
+  if (name.startsWith('subagent_')) return 'subagents'
   return 'tools'
 }
 
@@ -113,8 +154,9 @@ function liveReasoningDetail(nodes: readonly ChatNode[]): string {
 /**
  * One-line task detail from the argument view, read the same way while the
  * arguments stream and after dispatch: the first detail key present with text
- * so far or a closed value. Without one, the tool name stands in once no further
- * field can arrive; a field still to come is not named early.
+ * so far or a closed value. Without one, an unknown tool's name stands in once no
+ * further field can arrive; a field still to come is not named early. A known tool
+ * shows only its localized category, never its wire name.
  */
 function liveToolDetail(name: string, args: ToolArgs): string {
   for (const key of LIVE_TOOL_DETAIL_KEYS) {
@@ -124,7 +166,7 @@ function liveToolDetail(name: string, args: ToolArgs): string {
       : argumentTextDetail(args, key) ?? normalizeLiveToolDetail(args.value(key))
     if (detail !== '') return detail
   }
-  return args.closed() ? normalizeLiveToolDetail(name) : ''
+  return args.closed() && !KNOWN_TOOL_ACTIVITIES.has(name) ? normalizeLiveToolDetail(name) : ''
 }
 
 /**

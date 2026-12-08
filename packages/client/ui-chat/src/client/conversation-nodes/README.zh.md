@@ -260,23 +260,23 @@ description: "Chat 过程分组与活动摘要的明细业务规则。"
 
 ### 工具名分类
 
-分类只使用记录的工具名：不转换大小写、不剥离命名空间、不查 provider，也不根据参数推断。名称按下表从上到下首次命中的规则分类，摘要保留全部非零类别。
+分类只使用记录的工具名：不转换大小写、不剥离命名空间、不查 provider，也不根据参数推断。DSH 注册或已记录 Session 中出现的固定工具名，使用 [process-activity.ts](process-activity.ts) 中已知工具表的精确名称行；其他名称（例如 MCP 工具）按下表从上到下首次命中的模式分类。摘要保留全部非零类别。若生成的[工具目录](../../../../../../docs/tool-catalog.zh.md)中有工具不在已知工具表里，spec 会失败，因此每个新增的目录工具都要选定类别。
 
-| 类别 | 工具名匹配 |
-|---|---|
-| `read` | `read` |
-| `readImage` | `read_image` |
-| `search` | `grep`、`glob`，或以 `_inspect` 结尾 |
-| `write` | `write` |
-| `edit` | `edit`、`apply_patch` |
-| `commands` | `bash`、`pwsh`、`exec_command`、`write_stdin`，或以 `terminal_` 开头 |
-| `code` | `run_code`、`cua_run_code` |
-| `webSearch` | `web_search` |
-| `webFetch` | `web_fetch` |
-| `subagents` | `subagent`，或以 `subagent_` 开头 |
-| `plan` | `todo_write`、`create_goal`、`update_goal`、`get_goal` |
-| `questions` | `ask_user_question`、`request_user_input` |
-| `tools` | 其他所有名称，包括 `list_mcp_resources`、`list_mcp_resource_templates`、`read_mcp_resource` |
+| 类别 | 已知工具（精确名称） | 其他名称 |
+|---|---|---|
+| `read` | `read` | - |
+| `readImage` | `read_image` | - |
+| `search` | `grep`、`glob`、`cordis_inspect`、`cordis_package_inspect`、`cordis_runtime_inspect` | 以 `_inspect` 结尾 |
+| `write` | `write` | - |
+| `edit` | `edit`、`apply_patch`、`str_replace_editor` | - |
+| `commands` | `bash`、`pwsh`、`exec_command`、`write_stdin`、`job_kill`、`job_list`、`job_output`、`terminal_close`、`terminal_list`、`terminal_open`、`terminal_read`、`terminal_send`、`terminal_signal`、`user_terminal_list`、`user_terminal_read` | 以 `terminal_` 开头 |
+| `code` | `run_code`、`cua_run_code` | - |
+| `webSearch` | `web_search` | - |
+| `webFetch` | `web_fetch` | - |
+| `subagents` | `subagent`、`subagent_fork`、`subagent_oar`、`list_subagent_models`、`list_agents`、`send_message`、`session_send_message`、`interrupt_agent`、`wait_agent`、`spawn_teammate`、`team_task_create`、`team_task_get`、`team_task_list`、`team_task_update` | 以 `subagent_` 开头 |
+| `plan` | `todo_write`、`create_goal`、`update_goal`、`get_goal`、`exit_plan_mode`、`timeline_pull`、`timeline_read`、`timeline_reply`、`timeline_tasks`、`timeline_tree` | - |
+| `questions` | `ask_user_question`、`request_user_input` | - |
+| `tools` | 其他所有自带工具，例如 `skill`、`present`、`workflow` 和 MCP 资源工具 | 其余所有名称 |
 
 ### Subagent、后台任务与嵌套调用
 
@@ -285,8 +285,7 @@ Subagent 工具遵循普通分组边界，不会仅因委派任务就单独成�
 | 情况 | 类别与活动规则 |
 |---|---|
 | `subagent`、`subagent_codex`、`subagent_claude_code` 或其他 `subagent_*` 名称 | 每个不同 `callId` 计一次 `subagents`，但先命中更靠前的名称规则时除外；provider 和 model 选择不改变类别。 |
-| 配置为 `subagent_inspect` 这样的名称 | 归 `search`：`_inspect` 后缀先于 `subagent_` 前缀匹配；同理，`terminal_inspect` 归 `search` 而不是 `commands`。 |
-| 子代理控制工具 `send_message`、`list_agents`、`list_subagent_models`，以及任务控制工具 `job_output`、`job_kill` | 归 `tools`，不归 `subagents`；业务用途不覆盖名称表。 |
+| 配置为 `subagent_inspect` 这样且 DSH 未自带的名称 | 归 `search`：`_inspect` 后缀先于 `subagent_` 前缀匹配；同理，`terminal_inspect` 归 `search` 而不是 `commands`。 |
 | 委派工具被改为表外名称，例如 `research_agent` | 即使调用相同的 subagent provider，也归 `tools`。 |
 | 后台 subagent 的启动调用已返回工具结果，但子代理仍在运行 | 保留类别次数，但该调用不再参与运行中活动选择；子代理的执行不会维持父组的 subagent 活动状态。 |
 | 工具调用只记录在子 Session 中 | 不纳入父组计数或实时详情；只有实际附在本组成员 `subCalls` 中的调用才递归参与。 |
@@ -316,24 +315,26 @@ TurnProcess 和 TurnTail 保留工具参数 Match，作为 Turn 起始事件在�
 | 没有运行工具或可用的运行中推理，组尚未结束 | 实时工具类别为空、详情为空，即使类别次数非零。 |
 | 工具尚无结果，但回复或其他分组边界已结束该组 | 发布的实时类别与详情清空；组结束优先于调用未完成。 |
 
-工具详情按以下优先级取第一个非空且受支持的参数字段：`title`、`description`、`objective`、`task`、`task_name`、`name`、`question`、`questions`、`prompt`、`message`、`command`、`cmd`、`queries`、`query`、`pattern`、`url`、`uri`、`file_path`、`path`、`target`、`action`、`status`。字符串可仍在流入；数组完整后才可用，且必须全部为字符串，使用 `, ` 连接。`questions` 字段则取对象数组中首个非空的 `question`。没有可用详情时，所有类别在字段仍可能到达期间留空，只有视图已闭合、非法或随派发封存后才回退工具名。
+工具详情按以下优先级取第一个非空且受支持的参数字段：`title`、`description`、`objective`、`task`、`task_name`、`name`、`question`、`questions`、`prompt`、`message`、`command`、`cmd`、`queries`、`query`、`pattern`、`url`、`uri`、`file_path`、`path`、`target`、`action`、`status`。字符串可仍在流入；数组完整后才可用，且必须全部为字符串，使用 `, ` 连接。`questions` 字段则取对象数组中首个非空的 `question`。没有可用详情时，所有类别在字段仍可能到达期间留空。视图已闭合、非法或随派发封存后，已知工具表以外的工具回退为工具名；已知工具保持详情为空，因为其本地化类别已说明当前活动，而线上工具名不是产品文案。
 
 这份优先级对所有工具相同，不按类别定制。例如 shell 调用的 `description` 可以覆盖 `command`，`title` 可以覆盖文件路径。按顺序选择受支持且合并空白后仍非空的首个字段，不支持的值会跳过。
 
 | 工具与参数示例 | 最终详情 |
 |---|---|
 | `subagent`，`{"description":"Review parser","prompt":"Long instructions"}` | `Review parser`，不追加 prompt。 |
-| `send_message`，`{"subagent_id":"child-1","message":"Check tests"}` | `Check tests`，类别仍是 `tools`。 |
+| `send_message`，`{"subagent_id":"child-1","message":"Check tests"}` | `Check tests`，类别为 `subagents`。 |
 | `exec_command`，`{"cmd":"pnpm test","description":"Run focused tests"}` | `Run focused tests`；没有可用 description 时才是 `pnpm test`。 |
 | `read`，`{"file_path":"src/app.ts","path":"fallback.ts"}` | `src/app.ts`，`file_path` 先于 `path`。 |
 | `grep`，`{"pattern":"TODO","path":"src"}` | `TODO`，不追加搜索路径。 |
 | `web_search`，`{"queries":["React hooks","external store"]}` | `React hooks, external store`。 |
-| `web_search`，仅有 `{"queries":[{"query":"React hooks"}]}` | `web_search`，不递归提取对象数组中的查询。 |
+| `web_search`，仅有 `{"queries":[{"query":"React hooks"}]}` | 空，不递归提取对象数组中的查询。 |
 | `web_fetch` 的 `{"url":"https://example.com"}`；`read_mcp_resource` 的 `{"uri":"resource://guide"}` | 直接使用 URL 或 URI。 |
 | `request_user_input`，`{"questions":[{"header":"Scope","question":"Which package?"},{"question":"Which mode?"}]}` | `Which package?`；找到首个非空问题后，不取 header 或后续问题。 |
-| `run_code`，仅有 `{"code":"print(1)"}` | `run_code`，`code` 不在详情字段列表中。 |
-| `apply_patch`，参数为原始补丁文本而非 JSON 对象 | `apply_patch`，不从补丁中提取路径。 |
+| `run_code`，仅有 `{"code":"print(1)"}` | 空，`code` 不在详情字段列表中。 |
+| `apply_patch`，参数为原始补丁文本而非 JSON 对象 | 空，不从补丁中提取路径。 |
+| `wait_agent`，`{"timeout_ms":30000}` | 空，标题显示为“正在协调子代理”。 |
+| MCP 工具 `mcp__linear__search`，`{"limit":5}` | `mcp__linear__search`。 |
 | 任意工具，`{"description":" ","command":42,"path":"src/app.ts"}` | `src/app.ts`，跳过纯空白字符串和数值。 |
-| 暂无可用字段 | 参数仍可增长时留空，否则使用工具名。 |
+| 暂无可用字段 | 参数仍可增长时留空，否则使用已知工具表以外工具的名称。 |
 
 所有实时详情都合并空白、去除首尾空白，并限制为 160 个字素簇；截断时末尾的 `…` 计入上限。字符串参数起初最多提供 512 个已解码 UTF-16 单元；只有空白或包含多个单元的字素簇使文本不足以判定截断时，规范化才扩大该前缀。每次截断遍历最多读取 161 个字素簇。已结束组发布的摘要清空实时类别和详情，保留类别次数。
