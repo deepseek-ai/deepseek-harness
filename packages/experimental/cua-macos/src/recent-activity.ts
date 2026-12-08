@@ -117,10 +117,11 @@ export function watchWindowActivity(ctx: Context, config: Config): Pick<CuaBacke
     const messages = [...decision.messages]
     for (const { appHandle, source, windowId } of owner.staged.splice(0)) {
       if (!allowed.has(appHandle)) continue
-      const actor = source === 'agent' ? 'Another agent' : 'A user or an automated program'
+      const actor = source === 'agent' ? 'another agent' : 'a user or an automated program'
+      const notice = `Activity from ${actor} was detected on window ${windowId} after your last interaction with it.`
       messages.push(createUserMessage({
         source: { kind: 'cua-activity', form: 'notice', summary: 'Computer use activity update' },
-        content: [{ type: 'text', text: `<system-reminder>\n${actor} interacted with window ${windowId}. Check its current state before acting on an earlier observation.\n</system-reminder>` }],
+        content: [{ type: 'text', text: `<system-reminder>\n${notice} Check its current state before acting on an earlier observation.\n</system-reminder>` }],
       }))
     }
     return { ...decision, messages }
