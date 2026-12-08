@@ -115,7 +115,10 @@
 - button "Completed in {{duration}}" [expanded]
 - button "Analysis completed" [expanded]
 - button "Think Settled reasoning source"
-- paragraph: Quote fixture ready.
+- paragraph:
+  - text: Use
+  - code: demo_option
+  - text: to keep the original sample settings.
 - button "Copy"
 - button "Good response"
 - button "Bad response"
