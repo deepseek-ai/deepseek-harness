@@ -102,7 +102,7 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   seatHint: '选择新任务使用的 Agent 预设',
   composerSeatHint: '选择继续本任务使用的 Agent 预设',
   composerSeatLabel: 'Agent 预设：{name}',
-  composerNoticeTitle: '通过导入的对话，开始对话前可以切换聊天模式',
+  composerNoticeTitle: '通过导入的会话，开始对话前可以切换模式',
   composerNoticeBody: '会话模式会影响工具调用、工作方式等，执行任务可选用「标准模式」，聊天和日常搜索可用「聊天模式」。',
   headerHint: '本任务的 Agent 预设，在任务开始时确定',
   nav: 'Agent 预设',
