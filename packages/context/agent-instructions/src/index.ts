@@ -23,7 +23,7 @@ import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session, UserMessage } from '@deepseek-ai/dsh-session'
 import type { ToolHostTarget, ToolExecution, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import { Config, resolveConfig, workspaceBaselineIdentity, type ResolvedConfig } from './config.ts'
-import { loadBaselineInstructionSet } from './files.ts'
+import { loadBaselineInstructionSet, type InstructionFileSystem } from './files.ts'
 import { trimmedInstructionDigest } from './digest.ts'
 import {
   applyInstructionVersionUpdates,
@@ -272,10 +272,10 @@ export function apply(ctx: Context, config: Config): void {
     }
     const projectRoot = snapshot.projectRoot
     const projectFileSystem = snapshotFileSystem(snapshot)
+    let userGlobalFileSystem: InstructionFileSystem = fileSystem
+    if (host === undefined) userGlobalFileSystem = snapshotFileSystem(snapshot, fileSystem)
     // A selected execution host that is the agent's only machine holds no user-global file.
-    const userGlobalFileSystem = host === undefined
-      ? snapshotFileSystem(snapshot, fileSystem)
-      : view?.kind === 'single' ? NO_USER_GLOBAL_FILES : fileSystem
+    else if (view?.kind === 'single') userGlobalFileSystem = NO_USER_GLOBAL_FILES
     const identity = workspaceBaselineIdentity(resolved, cwd, projectRoot, host?.id, hosts?.userGlobal)
     if (touchedPaths.length === 0 && pending.length > 0
       && baselinePreparations.get(agent.session)?.identity === identity) return pending[0]

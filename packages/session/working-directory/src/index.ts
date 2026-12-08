@@ -225,7 +225,9 @@ export class WorkingDirectoryService extends Service {
    * @throws Error while another declaration is in effect.
    */
   describeHosts(view: HostView): () => void {
-    if (this.view !== undefined) throw new Error('working-directory: execution hosts are already described')
+    if (this.view !== undefined) {
+      throw /* plain-error: composition misconfiguration at plugin load, like a duplicate service. */ new Error('working-directory: execution hosts are already described')
+    }
     // oxlint-disable-next-line typescript/no-misused-promises -- synchronous cleanup; preserve the Cordis disposer identity
     return this.ctx.effect(() => {
       this.view = view

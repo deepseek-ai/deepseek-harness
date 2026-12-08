@@ -227,9 +227,11 @@ export class FileSystemSkillProvider implements SkillProvider {
   async list(options: SkillLookupOptions): Promise<SkillCandidate[] | SkillProviderObservation> {
     const host = options.host
     const execHostProject = host !== undefined && this.includeDefaultRoots && options.cwd !== undefined
-    const hostRoots = host !== undefined && options.hostOnly === true
-      ? []
-      : await this.roots(execHostProject ? undefined : options.cwd, options.signal)
+    // The local roots hold nothing for a lookup whose execution host is its only machine.
+    let hostRoots: SkillRoot[] = []
+    if (host === undefined || options.hostOnly !== true) {
+      hostRoots = await this.roots(execHostProject ? undefined : options.cwd, options.signal)
+    }
     let complete = true
     try {
       await this.watchManager.observeRoots(hostRoots)
