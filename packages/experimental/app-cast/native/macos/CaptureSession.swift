@@ -45,6 +45,9 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     private var pendingViewport: ViewportMessage?
     private var applied: ViewportMessage?
     private var latest: CMSampleBuffer?
+    /// The newest complete frame, held until the next frame tick.
+    private var due: CMSampleBuffer?
+    private var tick: DispatchSourceTimer?
     private var writing = false
     /// The stream's configured output size: the preview's pixel size bounded by the window's native size.
     private var captureWidth = 0
@@ -293,7 +296,10 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         if acknowledge { acknowledgeViewport(message) }
         writing = pendingViewport == nil && message.viewport.visible
         // A static window may not produce a new sample after a preview-only resize.
-        if writing, let sample = lastComplete { publish(sample) }
+        if writing, let sample = lastComplete {
+            due = nil
+            publish(sample)
+        }
         applyNextViewport()
     }
 
@@ -321,7 +327,27 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
               status == SCFrameStatus.complete.rawValue else { return }
         updateWindowSize(info)
         lastComplete = sampleBuffer
-        publish(sampleBuffer)
+        latest = nil
+        due = sampleBuffer
+        scheduleTick()
+    }
+
+    /// Frame ticks fall on multiples of the frame interval on the system-wide uptime clock, so every capture of one
+    /// rate submits at the same instants and the receiver composites their frames together.
+    private func scheduleTick() {
+        guard tick == nil else { return }
+        let interval = UInt64(1_000_000_000 / frameRate)
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: worker)
+        tick = timer
+        timer.schedule(deadline: DispatchTime(uptimeNanoseconds: (DispatchTime.now().uptimeNanoseconds / interval + 1) * interval),
+                       leeway: .nanoseconds(0))
+        timer.setEventHandler {
+            self.tick = nil
+            guard let sample = self.due else { return }
+            self.due = nil
+            self.publish(sample)
+        }
+        timer.resume()
     }
 
     private func publish(_ sampleBuffer: CMSampleBuffer) {
@@ -435,6 +461,9 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         writing = false
         settleTimer?.cancel()
         settleTimer = nil
+        tick?.cancel()
+        tick = nil
+        due = nil
         guard !updating, !stopping else { return }
         stopping = true
         if let stream {

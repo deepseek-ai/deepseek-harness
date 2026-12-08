@@ -128,7 +128,9 @@ static void captureLoop(Request const& req, Job& job, bool& started) {
             dirty = true;
         }
         if (!current || !current->visible || now < nextFrame) continue;
-        nextFrame = now + interval;
+        // Frame ticks fall on multiples of the interval on the system-wide steady clock, so every capture of one rate
+        // submits at the same instants and the receiver composites their frames together.
+        nextFrame = Clock::time_point(interval * (now.time_since_epoch() / interval + 1));
         if (now >= resizeDeadline && (outputWidth != current->width || outputHeight != current->height)) {
             outputWidth = current->width;
             outputHeight = current->height;
