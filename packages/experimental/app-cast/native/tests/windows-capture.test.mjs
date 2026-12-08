@@ -74,9 +74,8 @@ test('a visible cast reports its window, redraws during resizing, settles at the
     helper.child.stdin.write(JSON.stringify({ op: 'start', id: 'start', cast: 'test', tx: receiver.tx, windowId: identity.windowId,
       frameRate: 30, resizeSettleMs: 500, connectTimeoutMs: 3000 }) + '\n')
     await until(() => messages.some(message => message.id === 'start'), 'capture start answered')
-    // The fixture executable has no version resource, so its file name names the application.
     assert.deepEqual(messages.find(message => message.id === 'start'),
-      { id: 'start', ok: true, result: { appName: 'source', title: 'DSH capture test', width: 320, height: 240 } })
+      { id: 'start', ok: true, result: { title: 'DSH capture test', width: 320, height: 240 } })
     await until(() => frames.some(frame => frame.version === 1), 'first source frame arrived')
     source.child.stdin.write('h')
     await until(() => hidden, 'nested menus hidden while the document remains open')
