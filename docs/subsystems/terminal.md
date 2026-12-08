@@ -43,6 +43,8 @@ interface TerminalBackendSession {
   readonly motd: string
   /** Top-level process id when one exists. */
   readonly pid?: number
+  /** Who can write to the session now, for a backend whose sessions the user can take over; read at each snapshot. */
+  readonly control?: TerminalSessionControl
   /** Start one exclusive send operation. */
   startSend(request: TerminalSendRequest): TerminalSendOperation
   /** Read one bounded page from retained scrollback. */
