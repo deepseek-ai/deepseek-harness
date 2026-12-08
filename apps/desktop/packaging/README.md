@@ -32,7 +32,7 @@ Build Desktop installers locally or through Windows or macOS Actions, choose dep
 
 Run local commands from the repository root after installing locked dependencies. Use platform-specific commands for a local build, or platform Actions for the registered self-hosted runner. Choose test or production deployment independently from signed or unsigned mode. Read [Windows signing and runner operations](../windows-signing/README.md#trust-and-isolation) before any Windows signed build or shared-runner use. Installation is separate from packaging; [publication](../publishing/README.md) is a further explicit operation.
 
-On Ubuntu x64, run `pnpm run package:desktop:linux:x64` for a local AppImage or append `--dir` for the unpacked application. Both use `apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/`. Launch the AppImage as a regular desktop user. The Linux Host and installed CLI load the physical `resources/dsh` tree using `resources/runtime/primary-runtime/dependencies/node/bin/node`. Electron runs the desktop shell.
+On Ubuntu x64, copy the [Linux preset examples](../config/linux-packaging/) to an absolute configuration directory as `presets/test.env` or `presets/production.env` and fill in the deployment settings. Run `DSH_PACKAGING_CONFIG_DIR="$HOME/.config/dsh-packaging" DSH_PACKAGING_PRESET=test DSH_DESKTOP_UPDATE_CHANNEL=develop pnpm run package:desktop:linux:x64` to build an official AppImage. Without a preset, configure `apps/desktop/.env.linux` from the same example. The x64 feed filename is `<channel>-linux.yml`. Select `develop`, `nightly` or `stable` (default). The build requires no signing or notarization and writes `linux-x64-release.json` beside the AppImage in the target’s `artifacts/` directory after the runtime smoke check. Use `--dir` for an unpacked application or `package:desktop:linux:x64:local` (equivalent to `--unsigned`) for local experiments in `unsigned-artifacts/`. Launch the AppImage as a regular desktop user. The Linux Host and installed CLI load the physical `resources/dsh` tree using `resources/runtime/primary-runtime/dependencies/node/bin/node`. Electron runs the desktop shell.
 
 Set `DSH_DESKTOP_PACKAGE_CACHE_DIR` to an absolute build-cache directory for reuse across checkouts; see [cache configuration and lifecycle](#desktop-runtime-preparation).
 
@@ -99,7 +99,7 @@ pnpm run package:desktop:mac:x64
 pnpm run package:desktop:win:x64
 ```
 
-The macOS arm64 command requires Apple Silicon. The macOS x64 command runs on Intel macOS or Apple Silicon with Rosetta. The Windows x64 command requires Windows x64. Linux is not a supported Desktop release target.
+The macOS arm64 command requires Apple Silicon. The macOS x64 command runs on Intel macOS or Apple Silicon with Rosetta. The Windows x64 command requires Windows x64. COS publishing supports the macOS and Windows targets.
 
 Both release and local unsigned macOS DMGs use LZMA compression (`dmg.format: 'ULMO'`) in [the electron-builder configuration](../scripts/electron-builder-config.mjs). A [build-time patch](../../../patches/app-builder-lib@26.17.0.patch) adds this format to the pinned builder's validation and TypeScript declarations.
 

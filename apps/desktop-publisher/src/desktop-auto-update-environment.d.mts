@@ -25,7 +25,7 @@ export function desktopWebsiteInstallerUrl(target: DesktopAutoUpdateTarget): str
 export interface DesktopAutoUpdateConfig {
   readonly environment: DesktopAutoUpdateEnvironment
   readonly channel: 'nightly' | 'stable' | 'develop'
-  readonly target: DesktopAutoUpdateTarget
+  readonly target: DesktopAutoUpdateTarget | 'linux-x64'
   readonly origin: string
   readonly publicUrl: string
   readonly keyPrefix: string
@@ -34,6 +34,7 @@ export interface DesktopAutoUpdateConfig {
 
 /** Public updater URL and private COS destination for one upload target. */
 export interface DesktopUploadConfig extends DesktopAutoUpdateConfig {
+  readonly target: DesktopAutoUpdateTarget
   readonly bucket: string
   readonly secretIdEnvName: string
   readonly secretKeyEnvName: string
@@ -57,14 +58,14 @@ export function resolveDesktopAutoUpdateEnvironment(
 export function resolveDesktopAutoUpdateTarget(
   platform: NodeJS.Platform,
   arch: string,
-): DesktopAutoUpdateTarget
+): DesktopAutoUpdateTarget | 'linux-x64'
 
 /**
  * Return the local completion record filename for one packaged target.
  * @param target - Supported release target.
  * @returns Filename stored beside electron-builder artifacts.
  */
-export function desktopBuildRecordFilename(target: DesktopAutoUpdateTarget): string
+export function desktopBuildRecordFilename(target: DesktopAutoUpdateTarget | 'linux-x64'): string
 
 /**
  * Return the electron-builder channel metadata filename for an application version.

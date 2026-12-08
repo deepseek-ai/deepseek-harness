@@ -21,9 +21,9 @@ describe('desktop package target', () => {
     })
   })
 
-  it('builds Ubuntu AppImages locally by default', () => {
+  it('builds official Ubuntu AppImages by default', () => {
     const invocation = parseDesktopPackageInvocation([], 'linux', 'x64')
-    expect(invocation.unsigned).toBe(true)
+    expect(invocation.unsigned).toBe(false)
     expect(desktopElectronBuilderArguments(invocation.target, false)).toContain('--linux')
     expect(desktopElectronBuilderArguments(invocation.target, true)).toContain('--dir')
   })
