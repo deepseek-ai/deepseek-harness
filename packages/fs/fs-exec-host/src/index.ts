@@ -11,7 +11,7 @@
 
 import type { ExecHostHandle, ExecHostRegistry, ExecHostRemoteFailure, ExecHostRunner } from '@deepseek-ai/dsh-exec-host'
 import { FS_ERROR_CODES, FsError, type FileSystem, type FsTarget } from '@deepseek-ai/dsh-fs'
-import { fileOperation, fileOperations, type FileOperationRequest, type FileOperationResults } from '@deepseek-ai/dsh-util-file-operations'
+import { fileOperation, fileOperations, type FileOperationRequest, type FileOperationResults, type SharedFileOperations } from '@deepseek-ai/dsh-util-file-operations'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import { z } from 'zod'
 
@@ -22,6 +22,7 @@ import { z } from 'zod'
 export type ExecHostFileOperations = Pick<FileSystem,
   | 'resolve' | 'processPath' | 'stat' | 'lstat' | 'readText' | 'streamText' | 'readBytes' | 'listDir'
   | 'writeText' | 'writeBytes' | 'editText' | 'patchText' | 'deleteFile' | 'moveFile'>
+  & Pick<SharedFileOperations, 'readRegular'>
 
 const info = z.object({ version: z.string(), type: z.enum(['file', 'directory', 'symlink', 'other']), size: z.number(), mode: z.number() })
 const operation = z.enum(['create', 'update'])
@@ -31,6 +32,12 @@ const results: { readonly [K in keyof FileOperationResults]: z.ZodType<FileOpera
   list: z.array(z.object({ name: z.string(), display: z.string(), real: z.string(), info: info.nullable() })),
   lstat: info.nullable(),
   read: z.string(),
+  readRegular: z.discriminatedUnion('status', [
+    z.object({ status: z.literal('absent'), display: z.string(), real: z.string() }),
+    z.object({ status: z.literal('not-file'), display: z.string(), real: z.string(), info }),
+    z.object({ status: z.literal('stream'), display: z.string(), real: z.string(), info }),
+    z.object({ status: z.literal('file'), display: z.string(), real: z.string(), info, content: z.string() }),
+  ]),
   text: z.object({ text: z.string(), tail: z.instanceof(Uint8Array) }),
   bytes: z.instanceof(Uint8Array),
   write: z.object({ operation, version: z.string(), before: z.string().nullable() }),
@@ -64,6 +71,7 @@ function subject(request: FileOperationRequest): { verb: string; display: string
     case 'stat': return { verb: 'stat', display: request.path }
     case 'lstat': return { verb: 'lstat', display: request.path }
     case 'list': return { verb: 'list', display: request.display }
+    case 'readRegular': return { verb: 'read', display: request.path }
     case 'read':
     case 'text':
     case 'bytes': return { verb: 'read', display: request.display }
@@ -118,8 +126,8 @@ export class ExecHostFiles {
       execHosts.define<FileOperationRequest, FileOperationResults[K]>(fileOperation, { result: results[op] })
     this.runners = {
       resolve: define('resolve'), stat: define('stat'), list: define('list'), lstat: define('lstat'), read: define('read'),
-      text: define('text'), bytes: define('bytes'), write: define('write'), edit: define('edit'), load: define('load'), store: define('store'),
-      delete: define('delete'), move: define('move'),
+      readRegular: define('readRegular'), text: define('text'), bytes: define('bytes'), write: define('write'), edit: define('edit'),
+      load: define('load'), store: define('store'), delete: define('delete'), move: define('move'),
     }
     this.maxMessageBytes = execHosts.limits.maxMessageBytes
   }

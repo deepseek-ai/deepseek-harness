@@ -55,6 +55,7 @@ async function setup(options: {
   confining?: boolean
   mode?: SandboxMode
   approval?: boolean
+  readStreamMinSize?: number
 } = {}): Promise<Context> {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx, '/local/project')
@@ -67,7 +68,7 @@ async function setup(options: {
   await ctx.plugin(options.confining === true ? ConfiningRefusingFs : RefusingFs)
   await ctx.plugin(FsPolicy)
   if (options.approval === true) await ctx.plugin(ApprovalService)
-  await ctx.plugin(ToolFs)
+  await ctx.plugin(ToolFs, options.readStreamMinSize === undefined ? {} : { readStreamMinSize: options.readStreamMinSize })
   if (options.execHosts !== false) await mountExecHost(ctx)
   return ctx
 }
@@ -200,5 +201,65 @@ describe('file tools on a non-local exec host', () => {
     const orphan = await callIn(ctx, 'write', { file_path: 'd.txt', content: 'x', justification: 'needs access' }, target, agent)
     expect(orphan.error).toMatchObject({ info: { code: 'SANDBOX_ESCALATION_INVALID_ARGUMENT' } })
     expect((await readdir(dir)).sort()).toEqual(['a.txt', 'b.txt'])
+  })
+
+  it('reads an exec-host file in one RPC, emits observations, and falls back to streaming at streamMinSize', async (context) => {
+    const ops: string[] = []
+    let restore: (() => void) | undefined
+    const wrapDefine = (): void => {
+      const spy = vi.spyOn(ExecHostRegistry.prototype, 'define').mockImplementation(function (this: ExecHostRegistry, fn, opts) {
+        spy.mockRestore()
+        const runner = this.define(fn, opts)
+        wrapDefine()
+        return (handle, args, call) => {
+          ops.push((args as { op: string }).op)
+          return runner(handle, args, call)
+        }
+      })
+      restore = () => { spy.mockRestore() }
+    }
+    wrapDefine()
+    context.onTestFinished(() => { restore?.() })
+
+    const ctx = await setup({ readStreamMinSize: 8 })
+    const observed: Array<{ displayPath: string; kind: string; version?: string }> = []
+    ctx.on('fs/observed', (target, observation) => {
+      observed.push({
+        displayPath: target.displayPath,
+        kind: observation.kind,
+        ...observation.kind === 'present' ? { version: observation.version } : {},
+      })
+    })
+
+    const target = { id: buildHost, cwd: dir }
+    await writeFile(path.join(dir, 'small.txt'), 'hi\n')
+    await writeFile(path.join(dir, 'large.txt'), '0123456789\n')
+    await mkdir(path.join(dir, 'sub'))
+
+    const small = await callIn(ctx, 'read', { file_path: 'small.txt' }, target, agent)
+    expect(small).toMatchObject({ isError: false, value: { path: path.join(dir, 'small.txt'), lines: [{ number: 1, text: 'hi' }] } })
+    expect(ops).toEqual(['readRegular'])
+    expect(observed).toEqual([{ displayPath: path.join(dir, 'small.txt'), kind: 'present', version: expect.any(String) as string }])
+
+    ops.length = 0
+    observed.length = 0
+    const missing = await callIn(ctx, 'read', { file_path: 'missing.txt' }, target, agent)
+    expect(missing.error).toMatchObject({ info: { code: 'FS_NOT_FOUND' } })
+    expect(ops).toEqual(['readRegular'])
+    expect(observed).toEqual([{ displayPath: path.join(dir, 'missing.txt'), kind: 'absent' }])
+
+    ops.length = 0
+    observed.length = 0
+    const notFile = await callIn(ctx, 'read', { file_path: 'sub' }, target, agent)
+    expect(notFile.error).toMatchObject({ info: { code: 'FS_NOT_REGULAR_FILE' } })
+    expect(ops).toEqual(['readRegular'])
+    expect(observed).toEqual([])
+
+    ops.length = 0
+    observed.length = 0
+    const large = await callIn(ctx, 'read', { file_path: 'large.txt' }, target, agent)
+    expect(large).toMatchObject({ isError: false, value: { path: path.join(dir, 'large.txt'), lines: [{ number: 1, text: '0123456789' }] } })
+    expect(ops).toEqual(['readRegular', 'read'])
+    expect(observed).toEqual([{ displayPath: path.join(dir, 'large.txt'), kind: 'present', version: expect.any(String) as string }])
   })
 })
