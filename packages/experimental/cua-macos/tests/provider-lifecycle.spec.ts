@@ -280,7 +280,7 @@ function activityStep(f: Awaited<ReturnType<typeof setup>>, signal = new AbortCo
   }, async () => ({ kind: 'enter' as const, messages: [] }))
 }
 
-it.each([['agent', 'another agent'], ['external-input', 'a user or an automated program']] as const)(
+it.each([['agent', 'Another agent'], ['external-input', 'A user or an automated program']] as const)(
   'collects a stored %s notice before the next request', async (source, actor) => {
     const f = await setup()
     await selectApplication(f)
@@ -288,7 +288,7 @@ it.each([['agent', 'another agent'], ['external-input', 'a user or an automated 
     await f.execute('getState', { appHandle: 'app-one', windowId: '7' })
     native.request.mockResolvedValueOnce([{ appHandle: 'app-one', windowId: '7', source }])
     expect(await activityStep(f)).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{ type: 'text',
-      text: `<system-reminder>\nActivity from ${actor} was detected on window 7 after your last interaction with it. Check its current state before acting on an earlier observation.\n</system-reminder>`,
+      text: `<system-reminder>\n${actor} interacted with window 7. Check its current state before acting on an earlier observation.\n</system-reminder>`,
     }] }] })
     expect(await activityStep(f)).toMatchObject({ messages: [] })
   },
@@ -322,7 +322,7 @@ it('collects a keyboard-only watch once after a cancelled step and checks the li
   })
   expect(await activityStep(f, controller.signal)).toMatchObject({ messages: [] })
   const next = await activityStep(f)
-  expect(JSON.stringify(next)).toContain('Activity from another agent was detected on window 8 after your last interaction with it.')
+  expect(JSON.stringify(next)).toContain('Another agent interacted with window 8.')
   expect(native.request).toHaveBeenCalledWith('takeWindowActivity', { readKey: expect.any(String) }, expect.any(AbortSignal))
   expect(await activityStep(f)).toMatchObject({ messages: [] })
 })
@@ -337,8 +337,8 @@ it('withholds denied windows and preserves a batch across interrupted authorizat
   native.request.mockResolvedValueOnce(rows).mockImplementationOnce(async () => { stop.abort(); return [] })
   expect(await activityStep(f, stop.signal)).toMatchObject({ messages: [] })
   const delivered = JSON.stringify(await activityStep(f))
-  expect(delivered).toContain('was detected on window 2 after your last interaction with it.')
-  expect(delivered).not.toContain('was detected on window 1 after your last interaction with it.')
+  expect(delivered).toContain('interacted with window 2.')
+  expect(delivered).not.toContain('interacted with window 1.')
   native.request.mockRejectedValueOnce(new NativeError('NATIVE_BUSY', 'fixture busy'))
   expect(await activityStep(f)).toMatchObject({ messages: [] })
   const started: PromiseWithResolvers<void> = Promise.withResolvers()
