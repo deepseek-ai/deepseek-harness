@@ -57,9 +57,9 @@ const FADE_FALLBACK_EXTRA_MS = 50
 /** CSS class names applied to mounted solid head and gradient tail bead spans. */
 export interface GlowBeadClasses {
   /** Class for the solid leading head bead. */
-  readonly head?: string | undefined
+  readonly head: string | undefined
   /** Class for each radial-gradient tail bead that fades to transparent. */
-  readonly tail?: string | undefined
+  readonly tail: string | undefined
 }
 
 /** Layout specification for one compositor-animated bead along the border track. */
@@ -294,8 +294,8 @@ function readTransitionDurationMs(element: HTMLElement): number {
   return match[2] === 'ms' ? value : value * 1000
 }
 
-function applyBeadSpec(element: HTMLSpanElement, spec: GlowBeadSpec, classes?: GlowBeadClasses): void {
-  const className = spec.kind === 'head' ? classes?.head : classes?.tail
+function applyBeadSpec(element: HTMLSpanElement, spec: GlowBeadSpec, classes: GlowBeadClasses): void {
+  const className = spec.kind === 'head' ? classes.head : classes.tail
   element.className = className ?? ''
   const radius = spec.diameter / 2
   element.style.width = `${spec.diameter.toFixed(2)}px`
@@ -317,7 +317,7 @@ function applyBeadSpec(element: HTMLSpanElement, spec: GlowBeadSpec, classes?: G
 export function createBorderGlowController(
   glow: HTMLElement,
   track: HTMLElement,
-  beadClasses?: GlowBeadClasses,
+  beadClasses: GlowBeadClasses,
 ): BorderGlowController {
   let entries: { readonly element: HTMLSpanElement; readonly animation: Animation }[] = []
   let currentTrack: GlowTrack | null = null

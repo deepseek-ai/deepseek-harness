@@ -240,8 +240,8 @@ describe('createBorderGlowController', () => {
       }
     })
 
-    const beadClasses = style?.beadClasses === null
-      ? undefined
+    const beadClasses: GlowBeadClasses = style?.beadClasses === null
+      ? { head: undefined, tail: undefined }
       : (style?.beadClasses ?? { head: 'bead-head', tail: 'bead-tail' })
     const controller = createBorderGlowController(glow, track, beadClasses)
     return {

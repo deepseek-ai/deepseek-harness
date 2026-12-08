@@ -2,9 +2,9 @@
 import { useMemo } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
 import {
-  IconAgentsOutlineRegular, IconBranchOutlineRegular, IconChecklistOutlineRegular, IconClockOutlineRegular,
-  IconCodeOutlineRegular, IconCordisPluginOutlineRegular, IconGoalOutlineRegular, IconSearchOutlineRegular,
-  IconTerminalOutlineRegular,
+  IconAgentPresetOutlineRegular, IconAgentsOutlineRegular, IconBranchOutlineRegular, IconChecklistOutlineRegular,
+  IconClockOutlineRegular, IconCodeOutlineRegular, IconCordisPluginOutlineRegular, IconGoalOutlineRegular,
+  IconSearchOutlineRegular, IconTerminalOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ToolCallViewProps } from '../../contract/slots.ts'
@@ -36,7 +36,7 @@ function detailIcon(toolName: string) {
   if (toolName.startsWith('job_')) return <IconTerminalOutlineRegular size={14} />
   if (toolName.startsWith('team_task_')) return <IconChecklistOutlineRegular />
   if (toolName === 'workflow' || toolName === 'ralph') return <IconBranchOutlineRegular size={14} />
-  return <IconAgentsOutlineRegular size={14} />
+  return <IconAgentPresetOutlineRegular size={14} />
 }
 
 /** Read the streamed description directly; old complete calls may use their prompt instead. */
