@@ -14,6 +14,7 @@ import {
 } from '@deepseek-ai/dsh-session-snapshot'
 import type {} from '@deepseek-ai/dsh-api-session-controller'
 import type {} from '@deepseek-ai/dsh-client-ui-sidechat'
+import type {} from '@deepseek-ai/dsh-goal'
 import {
   launchWebScaffold, normalizeWebSessionVolatiles, rawSessionLog, readPersistedEvents,
   recordedSessionFixturePath, selectedSessionFixture, webSnapshotMode,
@@ -48,6 +49,8 @@ it.skipIf(MODE === 'record')('admits the read-only sidechat:policy prompt sectio
     if (main === undefined) throw new Error('created main Session has no Agent')
     main.followup(createUserMessage({ content: [{ type: 'text', text: 'Reply MAIN_READY.' }], source: { kind: 'user' } }))
     await main.whenIdle()
+    const mainGoal = scaffold.ctx.goals.create(main, { objective: 'Keep the main conversation on track' })
+    scaffold.ctx.goals.disarm(main)
 
     const sidechatMessagesOf = (session: Session) => session.snapshotEvents().flatMap(event =>
       event.type === 'system/message'
@@ -62,6 +65,14 @@ it.skipIf(MODE === 'record')('admits the read-only sidechat:policy prompt sectio
     if (side === undefined) throw new Error('created side Session has no Agent')
     await expect.poll(() => scaffold.ctx.sessionProjections.getProjections(main.session).values.sideConversations).toEqual([side.id])
     expect(side.session.header).toMatchObject({ origin: 'side', parentSession: main.id, isSeeded: true })
+    expect(side.session.snapshotEvents().slice(side.session.inheritedEventCount)).toMatchObject([
+      { type: 'session/end-seed', data: { inherited: true } },
+      { type: 'goal/change', data: { operation: 'clear', cleared: { id: mainGoal.id, revision: 2 } } },
+    ])
+    expect(scaffold.ctx.sessionProjections.getProjections(side.session, ['goal']).values.goal).toBeNull()
+    expect(scaffold.ctx.sessionProjections.getProjections(main.session, ['goal']).values.goal).toMatchObject({
+      goal: { id: mainGoal.id, revision: 1, objective: 'Keep the main conversation on track', phase: 'active' },
+    })
     side.followup(createUserMessage({ content: [{ type: 'text', text: 'Reply SIDE_READY.' }], source: { kind: 'user' } }))
     await side.whenIdle()
 

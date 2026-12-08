@@ -2,9 +2,9 @@
  * `sidechat.fork`: a side conversation cuts at its source's latest stored
  * event once a turn has started, a running turn included; the inherited
  * pending input is canceled before the child's preset mounts, any inherited
- * todo list or plan mode is dropped once the preset's projections are mounted,
- * a cold read's repairs stay out of the inherited prefix, and a subagent, a
- * side conversation, or a source without a started turn is refused.
+ * todo list, goal, or plan mode is dropped once the preset's projections are
+ * mounted, a cold read's repairs stay out of the inherited prefix, and a
+ * subagent, a side conversation, or a source without a started turn is refused.
  */
 import { Context, Service } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
@@ -15,6 +15,7 @@ import { join } from 'node:path'
 import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { GoalId, goalProjectionDefinition } from '@deepseek-ai/dsh-goal'
 import { type ToolCallId, createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import PlanModeController, { planProjectionDefinition } from '@deepseek-ai/dsh-plan-mode'
 import { buildForkSeed, SESSION_FORMAT_VERSION, SessionLogOffset } from '@deepseek-ai/dsh-session'
@@ -450,5 +451,50 @@ describe('sidechat.fork', () => {
     const branchedSystemTexts = adapter.requests.at(-1)?.messages.flatMap(item => item.role === 'system'
       ? item.content.flatMap(part => part.type === 'text' ? [part.text] : []) : []) ?? []
     expect(branchedSystemTexts).toContain(`The earlier instructions from ${SIDECHAT_SECTION_NAME} no longer apply.`)
+  })
+
+  it('clears an inherited goal and leaves a pending /plan selection without touching the source', async () => {
+    const ctx = await composed()
+    await ctx.sessionProjections.register(planProjectionDefinition)
+    await ctx.sessionProjections.register(goalProjectionDefinition)
+    const source = await liveAgent(ctx, 'session-goal-pending-plan', 1, 'open')
+    const goalId = GoalId('goal-main-1')
+    source.append('goal/change', {
+      kind: 'goal/change',
+      version: 1,
+      operation: 'create',
+      goal: { id: goalId, revision: 1, objective: 'Finish the main task', phase: 'active', maxGoalRounds: 5 },
+      roundsStarted: 0,
+      createdAt: 100,
+      updatedAt: 100,
+    })
+    const planCommandId = brandString<SessionEvent<'command/run'>['data']['commandId']>('cmd-pending-plan')
+    source.append('command/run', { commandId: planCommandId, name: 'plan', args: '', source: { kind: 'user' } })
+    source.append('command/done', { commandId: planCommandId, kind: 'success', text: 'Plan mode will start on the next step.' })
+    expect(ctx.sessionProjections.getProjections(source, ['plan', 'goal']).values).toMatchObject({
+      plan: { active: false, pending: true },
+      goal: { goal: { id: goalId, revision: 1, phase: 'active' } },
+    })
+
+    const { sessionId } = await ctx.sidechat.fork({ sessionId: source.id })
+    const child = ctx.sessions.get(sessionId)!
+    const own = child.snapshotEvents().slice(child.inheritedEventCount)
+    expect(own.map(event => event.type)).toEqual(['session/end-seed', 'turn/end', 'plan/mode', 'goal/change'])
+    expect(own[2]).toMatchObject({
+      type: 'plan/mode',
+      data: { active: false },
+    })
+    expect(own[3]).toMatchObject({
+      type: 'goal/change',
+      data: { operation: 'clear', cleared: { id: goalId, revision: 2 } },
+    })
+    expect(ctx.sessionProjections.getProjections(child, ['plan', 'goal']).values).toEqual({
+      plan: { active: false, pending: false },
+      goal: null,
+    })
+    expect(ctx.sessionProjections.getProjections(source, ['plan', 'goal']).values).toMatchObject({
+      plan: { active: false, pending: true },
+      goal: { goal: { id: goalId, revision: 1, phase: 'active' } },
+    })
   })
 })

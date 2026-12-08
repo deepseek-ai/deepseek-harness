@@ -35,6 +35,9 @@
       "path": "../../core/system-prompt"
     },
     {
+      "path": "../../goal/goal"
+    },
+    {
       "path": "../../llm/llm"
     },
     {
