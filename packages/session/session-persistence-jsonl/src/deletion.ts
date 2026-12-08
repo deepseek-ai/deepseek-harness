@@ -75,7 +75,11 @@ export class JsonlSessionDeletionReservation implements SessionDeletionReservati
    * @returns `deleted` after the rename, `absent` when no directory existed.
    */
   async delete(): Promise<SessionDeletionOutcome> {
-    if (this.state !== 'held') throw new Error(`session "${this.id}": the deletion reservation is already ${this.state}`)
+    if (this.state !== 'held') {
+      throw /* plain-error: Reusing an ended reservation is a caller defect. */ new Error(
+        `session "${this.id}": the deletion reservation is already ${this.state}`,
+      )
+    }
     const dir = this.dir
     if (dir === undefined) {
       this.state = 'deleted'

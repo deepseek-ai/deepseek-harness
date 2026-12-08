@@ -612,7 +612,9 @@ export class JsonlSessionPersistence extends SessionPersistence {
     }
     this.tracker.releaseClaim(id)
     if (releaseFailure !== undefined) {
-      return new AggregateError([failure, releaseFailure], `session "${id}": ${operation} failed and its lock release failed`)
+      return /* plain-error: Groups the operation failure with its lock release failure. */ new AggregateError(
+        [failure, releaseFailure], `session "${id}": ${operation} failed and its lock release failed`,
+      )
     }
     return failure
   }
