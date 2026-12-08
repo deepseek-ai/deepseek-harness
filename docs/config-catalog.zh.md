@@ -425,6 +425,44 @@ export interface SearchLimits {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-api-workspace-files -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-app-cast -->
+<a id="deepseek-aidsh-app-cast"></a>
+
+## `@deepseek-ai/dsh-app-cast`
+
+- `inject`: `subprocess` · `agents`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/experimental/app-cast/src/config.ts:7`](../packages/experimental/app-cast/src/config.ts)
+
+```ts config-catalog
+/** Deployment-specific capture limits, independent of model screenshot dimensions. */
+export interface Config extends AppCastClientConfig {
+  /** Maximum captured frames per second while visible. */
+  frameRate: number
+  /** Delay before applying changed capture dimensions; visibility changes apply immediately. */
+  resizeSettleMs: number
+  /** Maximum recent windows displayed in a Session. */
+  maxWindowsPerSession: number
+  /** Time a preview remains visible after its last operation finishes, in milliseconds. */
+  idleTimeoutMs: number
+  /** Time visible previews remain open after their Session's turn ends, in milliseconds. */
+  turnEndTimeoutMs: number
+  /** Deadline for helper readiness, commands and graceful shutdown. */
+  helperTimeoutMs: number
+  /** Maximum duration of one macOS accessibility message during document lookup. */
+  axTimeoutMs: number
+  /** Deadline for connecting a producer to its frame-forwarding receiver. */
+  connectTimeoutMs: number
+}
+
+/** Subscription timing published to the Desktop client. */
+export interface AppCastClientConfig {
+  /** Delay before reopening an interrupted preview subscription. */
+  reconnectDelayMs: Volatile<number>
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-app-cast -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-attachment-local -->
 <a id="deepseek-aidsh-attachment-local"></a>
 
@@ -1075,13 +1113,15 @@ export interface Config {
 ## `@deepseek-ai/dsh-cua`
 
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/experimental/cua/src/index.ts:511`](../packages/experimental/cua/src/index.ts)
+- `source`: [`packages/experimental/cua/src/index.ts:551`](../packages/experimental/cua/src/index.ts)
 
 ```ts config-catalog
 /** Settings owned by the ui-cua profile entry. */
 export interface Config {
   /** Hide and reject explicit requests for the system mouse or keyboard. */
   blockSystemInput: Volatile<boolean>
+  /** Stop the window previews that other plugins display for CUA operations. */
+  blockPreview: Volatile<boolean>
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-cua -->
@@ -1093,7 +1133,7 @@ export interface Config {
 
 - `inject`: `computerUse` · `tools` · `systemPrompt` · `subprocess` · `agents`
 - `refs`: [`CuaConfig`](../packages/experimental/cua/src/index.ts)
-- `source`: [`packages/experimental/cua-macos/src/index.ts:45`](../packages/experimental/cua-macos/src/index.ts)
+- `source`: [`packages/experimental/cua-macos/src/index.ts:46`](../packages/experimental/cua-macos/src/index.ts)
 
 ```ts config-catalog
 /** Native preparation, source-build signing, operation bounds, and profile-local application grants. */

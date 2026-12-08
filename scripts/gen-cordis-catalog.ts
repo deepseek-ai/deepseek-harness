@@ -95,6 +95,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   computerUse: 'computer-use.md',
   cuaAccess: 'computer-use.md',
   cuaPrograms: 'computer-use.md',
+  cuaCompanionLauncher: 'computer-use.md',
   commands: 'commands.md',
   compaction: 'compaction.md',
   cordisInspect: 'extensions.md',
@@ -213,6 +214,7 @@ export const SERVICE_PAGE: Record<string, string> = {
  */
 export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   cuaInputPreference: 'profile setting internal to the native Computer Use bundle — packages/experimental/cua/README.md owns its storage and precedence',
+  cuaPreviewPreference: 'profile setting internal to the native Computer Use bundle — packages/experimental/cua/README.md owns its storage and the plugins it stops',
   desktopFrameReceiver: 'internal Desktop receiver for the experimental frame-forwarding plugin — packages/experimental/frame-forwarding/README.md owns its availability and lifecycle',
   timeline: 'experimental session data service internal to the bundle — packages/experimental/timeline/README.md owns its behavior',
   contextMenus: 'client-side interface-typed menu registry — packages/client/ui-context-menu/README.md owns the API',
@@ -290,6 +292,7 @@ export const EVENT_SCOPE_PAGE: Record<string, string> = {
   'cordis': 'extensions.md',
   'authorization': 'credentials.md',
   'credentials': 'credentials.md',
+  'cua': 'computer-use.md',
   'deepseek-account': 'account.md',
   'domain': 'storage.md',
   'exec-hosts': 'exec-host.md',
@@ -418,6 +421,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   CuaApplicationState: 'computer-use.md',
   CuaSystemPermission: 'computer-use.md',
   CuaSystemPermissionState: 'computer-use.md',
+  CuaOperationDispatchedEvent: 'computer-use.md',
   RenderedDocumentBytes: 'office-kit.md',
   OfficeKitRequest: 'office-kit.md',
   OfficeKitResult: 'office-kit.md',

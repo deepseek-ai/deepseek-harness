@@ -368,6 +368,7 @@
     { "path": "./vendor/element" },
     { "path": "./vendor/http" },
     { "path": "./vendor/fetch-file" },
+    { "path": "./packages/experimental/app-cast/tsconfig.host.json" },
     { "path": "./packages/interaction/action-cards" },
     { "path": "./packages/extensions/creation-recommendations" },
     { "path": "./packages/extensions/plugin-recommendations" },

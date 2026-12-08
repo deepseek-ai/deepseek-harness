@@ -324,6 +324,17 @@ export class ApplicationAccess {
     })
   }
 
+  /**
+   * Read the consented application behind a selected handle without checking saved access.
+   * @param client Helper that issued the handle.
+   * @param handle Selected application.
+   * @returns Identity and name from the authorization that admitted the selection, or undefined when this
+   * connection holds no selection for the handle.
+   */
+  selectedApplication(client: NativeClient, handle: CuaAppHandle): CuaApplicationGrant | undefined {
+    return this.clients.get(client)?.handles.get(handle)?.identity
+  }
+
   private authorizedHandle(client: NativeClient, handle: CuaAppHandle, signal: AbortSignal) {
     const state = this.clients.get(client)
     const selected = state?.handles.get(handle)

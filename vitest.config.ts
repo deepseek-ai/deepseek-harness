@@ -444,6 +444,8 @@ export default defineConfig({
         'packages/experimental/client-ui-office-frame-forwarding/src/client/index.ts',
         // The frame-forwarding entry imports its generated Remote contribution the same way; source tests cover mountFrameForwarding.
         'packages/experimental/frame-forwarding/src/client/index.ts',
+        // The application casting entry imports its generated Remote contribution the same way; source tests cover mountAppCast.
+        'packages/experimental/app-cast/src/client/index.ts',
         // Slash/command/input round: per-file gaps deferred with the same
         // client-lane debt. TODO(gui): cover and remove with the lane above.
         'packages/client/ui-commands/src/index.ts',

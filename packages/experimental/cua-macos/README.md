@@ -175,6 +175,8 @@ Element clicks use opaque element IDs from the current snapshot. Left clicks sup
 
 The shared helper's `HeldInputs` records connection, process generation, application/window and actual input route before dispatch. One lock orders posts, state queries and releases. Program middleware queries native state after successful execution and defers a logged reminder to the outer tool result. Failure and cancellation close input admission and await `releaseHeldInputs` using an independent bounded request. Native connection shutdown cancels and joins in-flight work before fallback release. A killed host relies on that disconnect path; host callbacks cannot be guaranteed.
 
+Through `cuaCompanionLauncher`, the Host requests `startCompanion` with kind `app-cast` and a listening Unix socket. The helper application verifies and starts its signed `Contents/Helpers/dsh-app-cast-helper` child with the socket as standard input and output, and replies with `{ ready: true }` after the child writes its capture protocol handshake to that socket. macOS attributes screen capture to the helper application, so previews use its Screen Recording grant. Closing the control connection stops the child. When the provider begins unloading it rejects new companion starts and waits for existing control connections to close.
+
 <details>
 <summary>Dispatch and resource ownership</summary>
 

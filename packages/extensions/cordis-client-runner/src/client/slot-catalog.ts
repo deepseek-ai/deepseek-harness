@@ -5862,6 +5862,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
       'client-ui-workspace SessionRenameDialog id \'workspace.session-rename\'',
       'client-ui-workspace SessionArchiveConfirmDialog id \'workspace.session-archive\'',
       'client-ui-workspace RowActionToast id \'workspace.row-toast\'',
+      'app-cast FloatLayer id \'app-cast\'',
       'experimental-client-ui-forge ActionToast id \'forge-panel.toast\'',
       'client-ui-im-connector BotsToast id \'im-connector.toast\'',
       'client-ui-office-frame-forwarding RetainedViews id \'office.retained-views\'',

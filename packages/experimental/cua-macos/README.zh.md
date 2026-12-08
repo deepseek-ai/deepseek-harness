@@ -175,6 +175,8 @@ AppKit 的 sheet 可以出现在文档窗口的树里，并有独立的窗口 ID
 
 共享 helper 的 `HeldInputs` 在派发前记录连接、进程代次、应用或窗口和实际输入方式。同一把锁维护派发、状态查询和释放。程序中间件在成功执行后查询原生状态，并把已记录的提醒附加到外层工具结果。失败和取消会关闭输入准入，通过独立且有超时限制的请求等待 `releaseHeldInputs`。原生连接关闭会先取消并等待在途操作，再做兜底释放。宿主被强杀时依赖断连清理，无法保证宿主回调执行。
 
+宿主通过 `cuaCompanionLauncher` 发送 `startCompanion` 请求，指定种类 `app-cast` 和已监听的 Unix socket。helper 应用校验已签名的内置程序 `Contents/Helpers/dsh-app-cast-helper`，以该 socket 为标准输入输出启动子进程，等子进程向该 socket 写入采集协议的握手消息后，返回 `{ ready: true }`。macOS 把采集归属于 helper 应用，因此预览沿用该应用的屏幕录制授权。关闭控制连接会停止子进程。provider 开始卸载时会拒绝新的伴随进程启动请求，并等待已有的控制连接关闭。
+
 <details>
 <summary>操作分派与资源归属</summary>
 
