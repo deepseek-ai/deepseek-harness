@@ -1,5 +1,6 @@
 // The capture worker serializes all calls on the producer device's immediate context.
 #pragma once
+#include <chrono>
 #include <cstring>
 #include <d3d11_4.h>
 #include <d3dcompiler.h>
@@ -9,6 +10,7 @@
 #include <winrt/Windows.Graphics.Capture.h>
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 #include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Metadata.h>
 #include "dsh_frame_forwarding.h"
 
 namespace capture = winrt::Windows::Graphics::Capture;
@@ -31,6 +33,7 @@ class Graphics {
     com_ptr<ID3D11VertexShader> vertex;
     com_ptr<ID3D11PixelShader> pixel;
     com_ptr<ID3D11SamplerState> sampler;
+    // Fallback for a WGC texture that cannot be sampled directly: a copy of the window at its size.
     com_ptr<ID3D11Texture2D> source;
     com_ptr<ID3D11ShaderResourceView> sourceView;
     SizeInt32 sourceSize{};
@@ -108,20 +111,26 @@ public:
         source = nullptr;
     }
 
-    void start(capture::GraphicsCaptureItem const& item, SizeInt32 size) {
+    // The caller keeps the newest frame checked out until the next one arrives, so the pool holds three buffers and WGC
+    // always has two to write. Windows 11 24H2 lets the session itself deliver at most one frame per `interval`;
+    // earlier systems deliver at the compositor's rate and the caller's loop drops the extra frames.
+    void start(capture::GraphicsCaptureItem const& item, SizeInt32 size, std::chrono::nanoseconds interval) {
         stop();
         pool = capture::Direct3D11CaptureFramePool::CreateFreeThreaded(captureDevice,
-            dx::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size);
+            dx::DirectXPixelFormat::B8G8R8A8UIntNormalized, 3, size);
         session = pool.CreateCaptureSession(item);
         if (auto cursor = session.try_as<capture::IGraphicsCaptureSession2>())
             cursor.IsCursorCaptureEnabled(false);
         if (auto secondary = session.try_as<capture::IGraphicsCaptureSession6>())
             secondary.IncludeSecondaryWindows(true);
+        if (winrt::Windows::Foundation::Metadata::ApiInformation::IsPropertyPresent(
+                L"Windows.Graphics.Capture.GraphicsCaptureSession", L"MinUpdateInterval"))
+            session.MinUpdateInterval(std::chrono::duration_cast<winrt::Windows::Foundation::TimeSpan>(interval));
         session.StartCapture();
     }
 
     void resizePool(SizeInt32 size) {
-        pool.Recreate(captureDevice, dx::DirectXPixelFormat::B8G8R8A8UIntNormalized, 2, size);
+        pool.Recreate(captureDevice, dx::DirectXPixelFormat::B8G8R8A8UIntNormalized, 3, size);
         sourceView = nullptr;
         source = nullptr;
     }
@@ -130,17 +139,21 @@ public:
         return pool ? pool.TryGetNextFrame() : nullptr;
     }
 
-    bool hasFrame() const { return bool(sourceView); }
-
-    // A null frame redraws the cached image. A new WGC frame stays checked out of its frame pool through the GPU draw.
-    // A failed mutex operation leaves ownership uncertain. The caller closes the producer.
+    // Scale a checked-out WGC frame into the SDK surface, sampling the frame's texture directly when Direct3D allows a
+    // shader resource view on it and through a copy of the window otherwise. A failed mutex operation leaves ownership
+    // uncertain. The caller closes the producer.
     void render(capture::Direct3D11CaptureFrame const& frame, SizeInt32 size, SizeInt32 out,
                 dsh_frame_forwarding_surface* surface, UINT timeout) {
-        if (frame) {
-            auto access = frame.Surface().as<Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
-            com_ptr<ID3D11Texture2D> input;
-            check_hresult(access->GetInterface(IID_PPV_ARGS(input.put())));
+        auto access = frame.Surface().as<Windows::Graphics::DirectX::Direct3D11::IDirect3DDxgiInterfaceAccess>();
+        com_ptr<ID3D11Texture2D> input;
+        check_hresult(access->GetInterface(IID_PPV_ARGS(input.put())));
+        com_ptr<ID3D11ShaderResourceView> frameView;
+        ID3D11ShaderResourceView* resource = nullptr;
+        if (SUCCEEDED(device->CreateShaderResourceView(input.get(), nullptr, frameView.put()))) {
+            resource = frameView.get();
+        } else {
             sampleSource(input.get(), size);
+            resource = sourceView.get();
         }
         auto texture = static_cast<ID3D11Texture2D*>(dsh_frame_forwarding_surface_native(surface));
         auto mutex = static_cast<IDXGIKeyedMutex*>(dsh_frame_forwarding_surface_keyed_mutex(surface));
@@ -155,7 +168,6 @@ public:
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context->VSSetShader(vertex.get(), nullptr, 0);
         context->PSSetShader(pixel.get(), nullptr, 0);
-        auto resource = sourceView.get();
         auto sample = sampler.get();
         context->PSSetShaderResources(0, 1, &resource);
         context->PSSetSamplers(0, 1, &sample);

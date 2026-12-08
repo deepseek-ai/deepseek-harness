@@ -511,7 +511,7 @@ test('opens automatically with helper metadata, reuses window streams and evicts
   expect(first.window).toEqual({ ...metadata('42'), appName: 'Consented App' })
   expect(JSON.stringify(first)).not.toContain('private-')
   expect(f.starts()[0]).toEqual({ op: 'start', id: expect.any(String) as string, cast: first.id, tx: 'private-1', windowId: '42',
-    frameRate: 30, resizeSettleMs: 120, connectTimeoutMs: 10000 })
+    frameRate: 15, resizeSettleMs: 120, connectTimeoutMs: 10000 })
   await f.access('43')()
   await vi.waitFor(() => { expect(f.starts()).toHaveLength(2) })
   await f.access('42')()

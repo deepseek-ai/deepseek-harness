@@ -45,9 +45,13 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
     private var pendingViewport: ViewportMessage?
     private var applied: ViewportMessage?
     private var latest: CMSampleBuffer?
+    /// The newest complete frame, held until the next frame tick.
+    private var due: CMSampleBuffer?
+    private var tick: DispatchSourceTimer?
     private var writing = false
-    private var sourceWidth = 0
-    private var sourceHeight = 0
+    /// The stream's configured output size: the preview's pixel size bounded by the window's native size.
+    private var captureWidth = 0
+    private var captureHeight = 0
     private var lastComplete: CMSampleBuffer?
     private var expectedWidth = 0
     private var expectedHeight = 0
@@ -121,12 +125,15 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         }
     }
 
+    /// WindowServer scales the window into frames of exactly this size. Flooring leaves the width and height each up
+    /// to a pixel off the window's aspect ratio; stretching into the requested size instead of preserving the ratio
+    /// keeps WindowServer from letterboxing a dark edge into the frame. The D3D11 path on Windows stretches the same way.
     private func configuration(width: Int, height: Int) -> SCStreamConfiguration {
         let configuration = SCStreamConfiguration()
         configuration.width = width
         configuration.height = height
         configuration.scalesToFit = true
-        configuration.preservesAspectRatio = true
+        configuration.preservesAspectRatio = false
         configuration.ignoreShadowsSingleWindow = true
         if #available(macOS 14.2, *) { configuration.includeChildWindows = true }
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
@@ -246,16 +253,15 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         let height = max(1, Int(floor(nativeHeight * scale)))
         expectedWidth = width
         expectedHeight = height
-        let sourceWidth = max(1, Int(nativeWidth.rounded()))
-        let sourceHeight = max(1, Int(nativeHeight.rounded()))
-        if stream != nil, self.sourceWidth == sourceWidth, self.sourceHeight == sourceHeight {
+        if stream != nil, captureWidth == width, captureHeight == height {
             didConfigure(message, acknowledge: acknowledge)
             return
         }
-        lastComplete = nil
-        self.sourceWidth = sourceWidth
-        self.sourceHeight = sourceHeight
-        let config = configuration(width: sourceWidth, height: sourceHeight)
+        // The last complete frame keeps its size; Metal scales it when a static window sends no frame at the new size.
+        captureWidth = width
+        captureHeight = height
+        diagnostic("capture \(width)x\(height)")
+        let config = configuration(width: width, height: height)
         let configured: @Sendable (Error?) -> Void = { error in
             self.worker.async {
                 if let error {
@@ -290,7 +296,10 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         if acknowledge { acknowledgeViewport(message) }
         writing = pendingViewport == nil && message.viewport.visible
         // A static window may not produce a new sample after a preview-only resize.
-        if writing, let sample = lastComplete { publish(sample) }
+        if writing, let sample = lastComplete {
+            due = nil
+            publish(sample)
+        }
         applyNextViewport()
     }
 
@@ -318,7 +327,27 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
               status == SCFrameStatus.complete.rawValue else { return }
         updateWindowSize(info)
         lastComplete = sampleBuffer
-        publish(sampleBuffer)
+        latest = nil
+        due = sampleBuffer
+        scheduleTick()
+    }
+
+    /// Frame ticks fall on multiples of the frame interval on the system-wide uptime clock, so every capture of one
+    /// rate submits at the same instants and the receiver composites their frames together.
+    private func scheduleTick() {
+        guard tick == nil else { return }
+        let interval = UInt64(1_000_000_000 / frameRate)
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: worker)
+        tick = timer
+        timer.schedule(deadline: DispatchTime(uptimeNanoseconds: (DispatchTime.now().uptimeNanoseconds / interval + 1) * interval),
+                       leeway: .nanoseconds(0))
+        timer.setEventHandler {
+            self.tick = nil
+            guard let sample = self.due else { return }
+            self.due = nil
+            self.publish(sample)
+        }
+        timer.resume()
     }
 
     private func publish(_ sampleBuffer: CMSampleBuffer) {
@@ -328,9 +357,11 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
               CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_32BGRA else { return }
         let width = expectedWidth
         let height = expectedHeight
-        // SCK can deliver old-sized frames after updateConfiguration completes.
-        guard CVPixelBufferGetWidth(buffer) == sourceWidth, CVPixelBufferGetHeight(buffer) == sourceHeight,
-              let source = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else { return }
+        // A frame of another size is one SCK delivered before an updateConfiguration completed, or the last complete
+        // frame of an earlier configuration.
+        let sourceWidth = CVPixelBufferGetWidth(buffer)
+        let sourceHeight = CVPixelBufferGetHeight(buffer)
+        guard sourceWidth > 0, sourceHeight > 0, let source = CVPixelBufferGetIOSurface(buffer)?.takeUnretainedValue() else { return }
         guard let surface = dsh_frame_forwarding_acquire(client, UInt32(width), UInt32(height)) else {
             latest = sampleBuffer
             return
@@ -342,7 +373,8 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         }
         let copied: Bool = autoreleasepool {
             let destination = Unmanaged<IOSurfaceRef>.fromOpaque(native).takeUnretainedValue()
-            return copyFrame(source: source, destination: destination, width: width, height: height)
+            return copyFrame(source: source, sourceWidth: sourceWidth, sourceHeight: sourceHeight,
+                             destination: destination, width: width, height: height)
         }
         guard copied else {
             // The GPU command has settled before the surface can return to the pool.
@@ -375,8 +407,10 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         scheduleResize()
     }
 
+    /// Copy a frame into the SDK surface: a blit at the capture size, a bilinear scale for a frame of another size.
     /// Imported textures and the command buffer die inside this call, before submit/discard.
-    private func copyFrame(source: IOSurfaceRef, destination: IOSurfaceRef, width: Int, height: Int) -> Bool {
+    private func copyFrame(source: IOSurfaceRef, sourceWidth: Int, sourceHeight: Int, destination: IOSurfaceRef,
+                           width: Int, height: Int) -> Bool {
         let target = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .bgra8Unorm, width: width, height: height, mipmapped: false)
         target.storageMode = device.supportsFamily(.apple1) ? .shared : .managed
         target.usage = [.shaderRead, .shaderWrite]
@@ -427,6 +461,9 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         writing = false
         settleTimer?.cancel()
         settleTimer = nil
+        tick?.cancel()
+        tick = nil
+        due = nil
         guard !updating, !stopping else { return }
         stopping = true
         if let stream {
