@@ -193,14 +193,18 @@ it('reuses saved application consent across versions and copies and revokes ever
   await expect(f.access.run(client, nextHandle, signal, async () => 'second')).rejects.toThrow('APP_ACCESS_REVOKED')
 })
 
-it('checks window notices against the current grant outside the desktop lock', async () => {
+it('reads cached activity outside the desktop lock and discards it if another writer revokes consent', async () => {
   const f = await setup('Always allow')
-  await expect(f.access.checkWindowAccess(f.client, handle, signal)).rejects.toThrow('APP_ACCESS_REQUIRED')
+  const query = vi.fn(async () => 'window activity')
+  await expect(f.access.readCached(f.client, handle, signal, query)).rejects.toThrow('APP_ACCESS_REQUIRED')
+  expect(query).not.toHaveBeenCalled()
   await f.access.select(f.agent, f.client, handle, identity, signal)
   const lease = vi.spyOn(f.store, 'withApplication').mockImplementation(() => { throw new Error('Desktop operation holds the lock') })
-  await expect(f.access.checkWindowAccess(f.client, handle, signal)).resolves.toBeUndefined()
-  await f.save([])
-  await expect(f.access.checkWindowAccess(f.client, handle, signal)).rejects.toThrow('APP_ACCESS_REVOKED')
+  await expect(f.access.readCached(f.client, handle, signal, query)).resolves.toBe('window activity')
+  await expect(f.access.readCached(f.client, handle, signal, async () => {
+    await f.save([])
+    return 'withheld'
+  })).rejects.toThrow('APP_ACCESS_DENIED')
   expect(f.client.disposed).toBe(true)
   expect(lease).not.toHaveBeenCalled()
 })

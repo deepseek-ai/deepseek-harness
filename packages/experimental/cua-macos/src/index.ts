@@ -9,7 +9,7 @@ import { createPermissionParameters } from './permission-guide.ts'
 import { nativeHostArchitecture, prepareNativeExecutable, type SourceSigning } from './native-build.ts'
 import { createSharedNativeChannel } from './shared-native.ts'
 import type { NativeChannelFactory } from '@deepseek-ai/dsh-cua/native-client'
-import { reportWindowActivity } from './recent-activity.ts'
+import { watchWindowActivity } from './recent-activity.ts'
 import { AX_TRAVERSAL_MAX } from './ax-limits.ts'
 import { InputGapConfig } from './input-gap.ts'
 import { macosGuidance } from './guidance.ts'
@@ -89,7 +89,7 @@ export const Config = Schema.object({
  */
 export async function apply(ctx: Context, config: Config): Promise<void> {
   const createChannel: NativeChannelFactory = (owner, native) => createSharedNativeChannel(owner, native, config)
-  const backend = { createChannel, ...config.recentActivityWindowMs === 'off' ? {} : { windowActivity: reportWindowActivity },
+  const backend = { ...config.recentActivityWindowMs === 'off' ? { createChannel } : watchWindowActivity(ctx, config),
     heldInputState: true,
     getGuidance: (kind: 'raw' | 'standalone', systemInput: boolean) => macosGuidance(kind, config.recentActivityWindowMs !== 'off', systemInput, config.inputGap), capabilities: CAPABILITIES,
     acceptsPidSelector: true, permissionParameters: createPermissionParameters(config.permissionPollIntervalMs) }

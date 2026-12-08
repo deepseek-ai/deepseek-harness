@@ -86,6 +86,9 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         let editItem = NSMenuItem()
         let editMenu = NSMenu(title: "Edit")
         editMenu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        if CommandLine.arguments.last == "--keyboard-watches" {
+            editMenu.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        }
         editItem.submenu = editMenu
         menu.addItem(editItem)
         NSApplication.shared.mainMenu = menu

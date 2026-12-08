@@ -13,29 +13,26 @@ private let second: UInt64 = 1_000_000_000
     var time = second
     let history = RecentActivity(now: { time }, uptime: { time }, monitoring: { _ in })
     let a = UUID(), b = UUID()
-    var notices: [String] = []
-    for (owner, name) in [(a, "A"), (b, "B")] {
-        history.connect(owner, durationMs: 30_000) { handle, window, source in
-            notices.append("\(name):\(handle):\(window):\(source)")
-        }
-    }
+    history.connect(a, durationMs: 30_000)
+    history.connect(b, durationMs: 30_000)
     history.dispatched(target, handle: "a", owner: a)
     history.arm(otherWindow, handle: "a", owner: a)
     time += 29 * second
     history.dispatched(target, handle: "a", owner: a)
     time += 2 * second
     history.arm(target, handle: "b", owner: b)
-    #expect(notices.isEmpty)
+    #expect(history.take(owner: a).isEmpty && history.take(owner: b).isEmpty)
     history.dispatched(target, handle: "b", owner: b)
     history.recordExternal(target, eventUptime: time)
     history.recordExternal(target, eventUptime: time)
     history.recordExternal(otherWindow, eventUptime: time)
-    #expect(notices == ["A:a:10:agent", "B:b:10:external-input"])
+    #expect(history.take(owner: a).map { $0["source"] } == [.string("agent")])
+    #expect(history.take(owner: b).map { $0["source"] } == [.string("external-input")])
     history.arm(target, handle: "a", owner: a)
     history.arm(otherWindow, handle: "a", owner: a)
     history.dispatched(otherWindow, handle: "unwatched", owner: UUID())
     history.recordExternal(target, eventUptime: time)
-    #expect(notices.suffix(2) == ["A:a:11:agent", "A:a:10:external-input"])
+    #expect(history.take(owner: a).map { $0["windowId"] } == [.string("11"), .string("10")])
     #expect(!history.hasInterests)
 }
 
@@ -43,9 +40,8 @@ private let second: UInt64 = 1_000_000_000
     var current = second, awake = second
     let history = RecentActivity(now: { current }, uptime: { awake }, monitoring: { _ in })
     let owner = UUID()
-    var sources: [String] = []
     #expect(try HelperConfiguration(arguments: []).recentActivityWindowMs == 30_000)
-    history.connect(owner, durationMs: 1001) { _, _, source in sources.append(source) }
+    history.connect(owner, durationMs: 1001)
     history.arm(target, handle: "app", owner: owner)
     history.recordExternal(target, eventUptime: awake - 1)
     history.recordExternal(target, eventUptime: awake + 1)
@@ -53,24 +49,24 @@ private let second: UInt64 = 1_000_000_000
     history.dispatched(reused, handle: "new", owner: UUID())
     current += 1_001_000_000
     history.recordExternal(target, eventUptime: awake)
-    #expect(sources.isEmpty)
+    #expect(history.take(owner: owner).isEmpty)
     history.arm(target, handle: "app", owner: owner)
     current += 1_001_000_000
     awake += 1_001_000_000
     history.recordExternal(target, eventUptime: awake - 1)
-    #expect(sources == ["external-input"])
+    #expect(history.take(owner: owner).map { $0["source"] } == [.string("external-input")])
     history.arm(target, handle: "app", owner: owner)
     history.disconnect(owner)
     history.dispatched(target, handle: "off", owner: UUID())
     #expect(!history.hasInterests)
-    #expect(sources.count == 1)
+    #expect(history.take(owner: owner).isEmpty)
 }
 
 @Test(.timeLimit(.minutes(1))) @MainActor func idleWatchReleasesTheMonitorAtExpiry() async throws {
     let ended = AsyncStream<Void>.makeStream()
     let history = RecentActivity { if !$0 { ended.continuation.finish() } }
     let owner = UUID()
-    history.connect(owner, durationMs: 1) { _, _, _ in Issue.record("Expiry emitted a notice") }
+    history.connect(owner, durationMs: 1)
     history.arm(target, handle: "app", owner: owner)
     #expect(history.hasInterests)
     for await _ in ended.stream {}
@@ -82,8 +78,7 @@ private let second: UInt64 = 1_000_000_000
     let history = RecentActivity(now: { time }, uptime: { time }, monitoring: { _ in })
     let owner = UUID()
     let target = ActivityTarget(process: try NativePlatform.identity(getpid()), windowID: 10)
-    var sources: [String] = []
-    history.connect(owner, durationMs: 30_000) { _, _, source in sources.append(source) }
+    history.connect(owner, durationMs: 30_000)
     history.arm(target, handle: "app", owner: owner)
     let monitor = ExternalInputMonitor(activity: history, ownerOfWindow: { $0 == 10 ? getpid() : nil })
     let event = try #require(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: .zero, mouseButton: .left))
@@ -96,11 +91,11 @@ private let second: UInt64 = 1_000_000_000
     event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
     event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: 0)
     monitor.receive(.scrollWheel, event: event)
-    #expect(sources.isEmpty)
+    #expect(history.take(owner: owner).isEmpty)
     event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: 10)
     monitor.receive(.leftMouseDown, event: event)
     monitor.receive(.scrollWheel, event: event)
-    #expect(sources == ["external-input"])
+    #expect(history.take(owner: owner).map { $0["source"] } == [.string("external-input")])
 }
 
 @Test @MainActor func externalTypingUsesTheKeyWindowOfTheReceivingProcess() throws {
@@ -108,8 +103,7 @@ private let second: UInt64 = 1_000_000_000
     let history = RecentActivity(now: { time }, uptime: { time }, monitoring: { _ in })
     let owner = UUID(), pid = getpid()
     let process = try NativePlatform.identity(pid)
-    var notices: [UInt32] = []
-    history.connect(owner, durationMs: 30_000) { _, window, _ in notices.append(window) }
+    history.connect(owner, durationMs: 30_000)
     for id: UInt32 in [10, 11] { history.arm(ActivityTarget(process: process, windowID: id), handle: "app", owner: owner) }
     var focused: UInt32? = nil
     let monitor = ExternalInputMonitor(activity: history, ownerOfWindow: { id in [10, 11].contains(id) ? pid : nil },
@@ -125,12 +119,56 @@ private let second: UInt64 = 1_000_000_000
     focused = 11
     key.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(pid))
     monitor.receive(.keyDown, event: key)
-    #expect(notices.isEmpty)
+    #expect(history.take(owner: owner).isEmpty)
     key.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
     monitor.receive(.keyDown, event: key)
     monitor.receive(.keyUp, event: key)
-    #expect(notices == [11])
+    #expect(history.take(owner: owner).map { $0["windowId"] } == [.string("11")])
     focused = 10
     monitor.receive(.flagsChanged, event: key)
-    #expect(notices == [11, 10])
+    #expect(history.take(owner: owner).map { $0["windowId"] } == [.string("10")])
+}
+
+@Test @MainActor func lateActionCompletionMatchesTheWatchAtDispatch() {
+    var time = second
+    let history = RecentActivity(now: { time }, monitoring: { _ in })
+    let a = UUID(), b = UUID(), reader = UUID(), key = UUID()
+    history.connect(a, durationMs: 30_000, readKey: key)
+    history.arm(target, handle: "a", owner: a)
+    time += 29 * second
+    let pressed = history.beginAction(target, owner: b)
+    time += 5 * second
+    pressed()
+    pressed()
+    #expect(history.take(owner: reader, readKey: UUID()).isEmpty)
+    #expect(history.take(owner: reader, readKey: key).count == 1)
+    #expect(history.take(owner: a).isEmpty)
+}
+
+@Test @MainActor func readsCaptureInterveningInputAndRestoreThePreviousWatchOnFailure() async throws {
+    var time = second
+    let history = RecentActivity(now: { time }, uptime: { time }, monitoring: { _ in })
+    let owner = UUID()
+    history.connect(owner, durationMs: 1000)
+    func read(fail: Bool, input: Bool) async throws {
+        _ = try await history.withObservation(target, handle: "app", owner: owner) {
+            time += 1
+            if input { history.recordExternal(target, eventUptime: time) }
+            if fail { throw CancellationError() }
+            return .null
+        }
+    }
+    await #expect(throws: CancellationError.self) { try await read(fail: true, input: true) }
+    #expect(history.take(owner: owner).isEmpty && !history.hasInterests)
+    try await read(fail: false, input: true)
+    #expect(history.take(owner: owner).count == 1 && !history.hasInterests)
+    history.arm(target, handle: "app", owner: owner)
+    await #expect(throws: CancellationError.self) { try await read(fail: true, input: false) }
+    #expect(history.hasInterests)
+    try await read(fail: false, input: true)
+    #expect(history.take(owner: owner).count == 1 && !history.hasInterests)
+    history.arm(target, handle: "app", owner: owner)
+    time += second
+    await #expect(throws: CancellationError.self) { try await read(fail: true, input: true) }
+    #expect(history.take(owner: owner).isEmpty)
 }

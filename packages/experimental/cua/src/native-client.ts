@@ -6,7 +6,6 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
-import type { CuaAppHandle } from './types.ts'
 import type { Readable, Writable } from 'node:stream'
 
 const Reply = z.union([
@@ -18,11 +17,7 @@ const screenshotPrefix = '[cua-screenshot] '
 const ScreenshotDiagnostic = z.object({
   requestId: z.string(), stage: z.string(), elapsedMs: z.number().nonnegative(), errorCode: z.string().optional(),
 })
-const WindowActivity = z.object({
-  type: z.literal('windowActivity'), appHandle: z.string().min(1).transform(handle => handle as CuaAppHandle),
-  windowId: z.string().regex(/^[1-9][0-9]{0,9}$/), source: z.enum(['agent', 'external-input']),
-}).strict()
-const WireReply = z.union([Reply, WindowActivity, ScreenshotDiagnostic.extend({ type: z.literal('diagnostic') })])
+const WireReply = z.union([Reply, ScreenshotDiagnostic.extend({ type: z.literal('diagnostic') })])
 
 /**
  * Native refusal, transport failure, or host-side CUA refusal with a stable machine-readable code.
@@ -98,7 +93,6 @@ export class NativeClient {
   private failure: NativeError | undefined
   private disposal: Promise<void> | undefined
   private transportClosed: Promise<void> | undefined
-  private windowActivityDelivery: Promise<void> = Promise.resolve()
   private readonly cleanups = new Set<(canRequest: boolean) => Promise<void>>()
   private diagnostics: string[] = []
   private diagnosticBytes = 0
@@ -117,11 +111,9 @@ export class NativeClient {
    * @param config - Executable, transport bounds and deadlines.
    * @param createChannel - Platform-owned connection and process lifecycle.
    * @param reportDiagnostic - Optional Host diagnostic sink; never receives captured content.
-   * @param onWindowActivity - Receives a consumed window watch independently of request replies.
    */
   constructor(owner: { subprocess: Pick<SubprocessRuntime, 'spawn'> }, config: NativeClientConfig, createChannel: NativeChannelFactory,
-    private readonly reportDiagnostic?: (message: string) => void,
-    private readonly onWindowActivity?: (event: z.output<typeof WindowActivity>) => Promise<void> | void) {
+    private readonly reportDiagnostic?: (message: string) => void) {
     this.config = config
     this.handle = createChannel(owner, config)
     this.handle.stdout.on('data', (chunk: Buffer) => { this.receive(chunk) })
@@ -213,8 +205,6 @@ export class NativeClient {
           this.fail(connectionFailure('NATIVE_IO', 'Writing a helper request failed', error))
         }
         const result = await outcome.promise
-        // A notice received before this reply must reach the inbox before the tool can advance the model.
-        await this.windowActivityDelivery
         this.throwIfFailed()
         if (interruption) throw interruption
         if (capture) this.diagnostic(screenshotPrefix + JSON.stringify({
@@ -384,14 +374,7 @@ export class NativeClient {
       this.chunks.length = 0
       this.bufferedBytes = 0
       if ('type' in reply) {
-        if (reply.type === 'diagnostic') this.retainDiagnostic(reply)
-        else {
-          this.windowActivityDelivery = this.windowActivityDelivery.then(() => {
-            if (!this.disposed) return this.onWindowActivity?.(reply)
-          }).catch((cause: unknown) => {
-            this.fail(new NativeError('NATIVE_ACTIVITY_DELIVERY', 'Could not deliver native window activity', { cause }))
-          })
-        }
+        this.retainDiagnostic(reply)
         return
       }
       const active = this.active

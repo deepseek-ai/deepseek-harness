@@ -28,7 +28,6 @@ function fixture(options: {
   graceMs?: number
   writeError?: Error
   cancelWriteError?: Error
-  onWindowActivity?: NonNullable<ConstructorParameters<typeof NativeClient>[4]>
   reportDiagnostic?: (message: string) => void
 } = {}) {
   const requests: z.infer<typeof Request>[] = []
@@ -56,7 +55,7 @@ function fixture(options: {
     maxRequestBytes: options.maxRequestBytes ?? 1024,
     maxResponseBytes: options.maxResponseBytes ?? 1024, graceMs: options.graceMs ?? 10, textEventIntervalMs: 0.5, maxClickHoldMs: 5000,
   }
-  const client = new NativeClient(owner, config, shared.create, options.reportDiagnostic, options.onWindowActivity)
+  const client = new NativeClient(owner, config, shared.create, options.reportDiagnostic)
   function finish() { done.resolve(); gone.resolve() }
   function reply(value: unknown) { stdout.write(Buffer.from(JSON.stringify(value) + '\n')) }
   function id(index = requests.length - 1) {
@@ -75,45 +74,6 @@ function fixture(options: {
 }
 
 describe('native helper transport', () => {
-  it('delivers a window notice while idle or during a request without settling that request', async () => {
-    const notified: PromiseWithResolvers<void> = Promise.withResolvers()
-    const admission: PromiseWithResolvers<void> = Promise.withResolvers()
-    const onWindowActivity = vi.fn(async () => { notified.resolve(); await admission.promise })
-    const f = fixture({ onWindowActivity })
-    const event = { type: 'windowActivity', appHandle: 'app', windowId: '12', source: 'agent' }
-    f.reply(event)
-    const pending = f.client.request('getState', {}, new AbortController().signal)
-    f.reply(event)
-    f.reply({ id: f.id(), result: 'state' })
-    await notified.promise
-    expect(onWindowActivity).toHaveBeenCalledOnce()
-    admission.resolve()
-    await expect(pending).resolves.toBe('state')
-    expect(onWindowActivity).toHaveBeenCalledTimes(2)
-    expect(onWindowActivity).toHaveBeenCalledWith(event)
-  })
-
-  it('discards a queued notice when the connection closes before delivery', async () => {
-    const onWindowActivity = vi.fn()
-    const f = fixture({ onWindowActivity })
-    f.reply({ type: 'windowActivity', appHandle: 'app', windowId: '12', source: 'agent' })
-    f.client.invalidate()
-    f.finish()
-    await f.client.dispose()
-    expect(onWindowActivity).not.toHaveBeenCalled()
-  })
-
-  it('reports a failed window notice handler to the active request', async () => {
-    const f = fixture({ onWindowActivity: async () => { throw new Error('inbox unavailable') } })
-    const result = f.client.request('getState', {}, new AbortController().signal)
-    f.reply({ type: 'windowActivity', appHandle: 'app', windowId: '12', source: 'agent' })
-    f.reply({ id: f.id(), result: 'state' })
-    const rejected = expect(result).rejects.toMatchObject({ code: 'NATIVE_ACTIVITY_DELIVERY' })
-    await f.waiting
-    f.finish()
-    await rejected
-  })
-
   it('waits for turn-end mouse release before sending the next request', async () => {
     const f = fixture()
     const cleanup = f.client.requestCleanup('releaseSystemButton', {})

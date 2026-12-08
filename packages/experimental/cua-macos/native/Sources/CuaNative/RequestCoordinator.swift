@@ -62,9 +62,7 @@ struct AXReadDelivery {
         self.desktopInput = DesktopInputActivity(configuration: configuration, sample: systemEvents.idleTime)
         self.activity = activity
         if let duration = configuration.recentActivityWindowMs {
-            activity.connect(connectionID, durationMs: duration) { handle, window, source in
-                writer.windowActivity(handle: handle, window: window, source: source)
-            }
+            activity.connect(connectionID, durationMs: duration, readKey: configuration.activityReadKey)
         }
         self.cancellation = cancellation
         self.channel = channel
@@ -139,12 +137,19 @@ struct AXReadDelivery {
                 requestID = .string(request.id)
                 let params = try RequestParameters(request)
                 if request.method == "screenshot" { try self.capture.requireAvailable() }
-                let protection = DesktopInputActivity.protection(request.method, params: params)
-                let result = try await desktopInput.perform(request.method, protection: protection) { deadline, check in
-                    try await self.scheduler.perform(cancellation: self.cancellation, queueDeadline: deadline) {
-                        try check()
-                        control.startOperation()
-                        return try await self.execute(request, params: params, deadline: requestDeadline, trace: trace)
+                let result: JSONValue
+                if request.method == "takeWindowActivity" {
+                    let key = try params.optionalString("readKey")
+                    if let key, UUID(uuidString: key) == nil { throw RequestParameters.invalid("Invalid window activity read key") }
+                    result = .array(activity.take(owner: connectionID, readKey: key.flatMap(UUID.init(uuidString:))))
+                } else {
+                    let protection = DesktopInputActivity.protection(request.method, params: params)
+                    result = try await desktopInput.perform(request.method, protection: protection) { deadline, check in
+                        try await self.scheduler.perform(cancellation: self.cancellation, queueDeadline: deadline) {
+                            try check()
+                            control.startOperation()
+                            return try await self.execute(request, params: params, deadline: requestDeadline, trace: trace)
+                        }
                     }
                 }
                 if let failure = control.failure { throw failure }
@@ -223,17 +228,21 @@ struct AXReadDelivery {
                 DispatchQueue.main.async { activity.dispatched(target, handle: handle, owner: connectionID) }
             }
         } else { keyboardActivity = nil }
-        let result = try await dispatch(request, params: params, deadline: deadline, trace: trace, keyboardActivity: keyboardActivity)
-        if let target, let handle = params.values["appHandle"]?.string {
-            if result["dispatched"] == .bool(true) {
-                activity.dispatched(target, handle: handle, owner: connectionID)
-            } else if request.method == "getState" || request.method == "screenshot" {
-                activity.arm(target, handle: handle, owner: connectionID)
+        if let target, request.method == "getState" || request.method == "screenshot" {
+            return try await activity.withObservation(target, handle: params.string("appHandle"), owner: connectionID) {
+                try await self.dispatch(request, params: params, deadline: deadline, trace: trace, keyboardActivity: nil)
             }
+        }
+        let didDispatch = target.map { activity.beginAction($0, owner: connectionID) }
+        let result = try await dispatch(request, params: params, deadline: deadline, trace: trace, keyboardActivity: keyboardActivity,
+                                        pointerDown: didDispatch)
+        if let target, result["dispatched"] == .bool(true) {
+            didDispatch?()
+            activity.arm(target, handle: try params.string("appHandle"), owner: connectionID)
         }
         return result
     }
-    private func dispatch(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?, keyboardActivity: KeyboardActivity?) async throws -> JSONValue {
+    private func dispatch(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?, keyboardActivity: KeyboardActivity?, pointerDown: (@MainActor @Sendable () -> Void)? = nil) async throws -> JSONValue {
         let requiresCatalog = ["getApp", "launchApp", "listApps", "findApps", "typeText", "pressKey", "sendKeyEvent", "click"].contains(request.method)
         let catalog = requiresCatalog ? ApplicationCatalog.snapshot() : ApplicationCatalogSnapshot(applications: [], frontPID: nil)
         let result: JSONValue
@@ -273,7 +282,7 @@ struct AXReadDelivery {
                 }
             }
             trace?.mark("worker.begin")
-            let outcome = try await worker.execute(request.method, deadline: deadline, params: params, catalog: catalog, installed: installed, trace: trace, keyboardActivity: keyboardActivity)
+            let outcome = try await worker.execute(request.method, deadline: deadline, params: params, catalog: catalog, installed: installed, trace: trace, keyboardActivity: keyboardActivity, pointerDown: pointerDown)
             trace?.mark("worker.end")
             switch outcome {
             case .result(let value):

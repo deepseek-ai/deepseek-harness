@@ -232,7 +232,8 @@ actor AXWorker {
     }
 
     func execute(_ method: String, deadline: ContinuousClock.Instant, params: RequestParameters, catalog: ApplicationCatalogSnapshot, installed: InstalledApplication? = nil,
-                 trace: ScreenshotTrace? = nil, keyboardActivity: KeyboardActivity? = nil) async throws -> DriverOutcome {
+                 trace: ScreenshotTrace? = nil, keyboardActivity: KeyboardActivity? = nil,
+                 pointerDown: (@MainActor @Sendable () -> Void)? = nil) async throws -> DriverOutcome {
         try cancellation.check()
         guard !closed else { throw NativeFailure(code: "NATIVE_CLOSED", message: "Helper is closing") }
         if method == "getActionSchema" {
@@ -503,7 +504,7 @@ actor AXWorker {
                 try NativePlatform.verify(panel.process)
                 clickRoute = WindowRoute(owner: panel.process, windowID: panel.windowID, bounds: serviceWindow.bounds)
             }
-            try await inputs().1.click(in: clickRoute, at: point, button: button, count: count, modifiers: modifiers, holdMs: holdMs, useSystemInput: useSystemInput)
+            try await inputs().1.click(in: clickRoute, at: point, button: button, count: count, modifiers: modifiers, holdMs: holdMs, useSystemInput: useSystemInput, pointerDown: pointerDown)
         case "scroll", "drag":
             let id = try params.windowID()
             try coordinateSnapshot(handle, params, id)
@@ -517,7 +518,7 @@ actor AXWorker {
                 try await inputs().1.drag(in: route, from: params.point("fromX", "fromY"), to: params.point("toX", "toY"),
                     durationMs: params.integer("durationMs", in: 1...5000), steps: params.integer("steps", in: 1...240),
                     button: params.optionalString("mouseButton") ?? "left", modifiers: params.modifiers(),
-                    useSystemInput: params.optionalBoolean("useSystemInput") ?? false)
+                    useSystemInput: params.optionalBoolean("useSystemInput") ?? false, pointerDown: pointerDown)
             }
         default: throw NativeFailure(code: "UNSUPPORTED", message: method)
         }

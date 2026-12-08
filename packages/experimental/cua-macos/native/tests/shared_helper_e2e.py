@@ -35,7 +35,6 @@ class Connection:
         self.reader = self.socket.makefile("rb")
         self.sequence = 0
         self.diagnostics = []
-        self.activity = []
         self.cleanup_timeout = overrides.get("graceMs", CONFIG["graceMs"]) / 1000
         self.send({"type": "hello", "protocol": 1, "runtimeKey": key, "config": {**CONFIG, **overrides}})
         self.ready = self.read()
@@ -44,7 +43,7 @@ class Connection:
     def send(self, value):
         self.socket.sendall(json.dumps(value, separators=(",", ":")).encode() + b"\n")
 
-    def read(self, *, activity=False):
+    def read(self):
         while True:
             data = self.reader.readline()
             if not data:
@@ -52,14 +51,19 @@ class Connection:
             value = json.loads(data)
             if value.get("type") == "diagnostic":
                 self.diagnostics.append(value)
-            elif value.get("type") == "windowActivity" and not activity:
-                self.activity.append(value)
             else:
                 return value
 
     def expect_activity(self, handle, window, source):
-        event = self.activity.pop(0) if self.activity else self.read(activity=True)
-        assert event == {"type": "windowActivity", "appHandle": handle, "windowId": window, "source": source}, event
+        expected = [{"appHandle": handle, "windowId": window, "source": source}]
+        deadline = time.monotonic() + 5
+        while True:
+            rows = self.call("takeWindowActivity", {})
+            if rows:
+                assert rows == expected, rows
+                return
+            assert time.monotonic() < deadline, ("Missing window activity", expected)
+            time.sleep(0.02)
 
     def call(self, method, params, error=None):
         self.sequence += 1
@@ -151,13 +155,16 @@ def check_window_typing(helper, root, key, socket_path, fixture, state):
         focus("primary", primary)
         b.call("pressKey", {"appHandle": app_b, "key": "b"})
         received("text", "b")
+        a.call("listWindows", {"appHandle": app_a})
+        assert not a.call("takeWindowActivity", {}), "Input in the primary window consumed the secondary window watch"
         focus("secondary", second)
         b.call("sendKeyEvent", {"appHandle": app_b, "key": "c", "direction": "down"})
         b.call("sendKeyEvent", {"appHandle": app_b, "key": "c", "direction": "up"})
         received("secondaryText", "c")
         a.expect_activity(app_a, second, "agent")
         focus("primary", primary)
-        a.call("typeText", {"appHandle": app_a, "text": "d"})
+        a.call("paste", {"appHandle": app_a, "text": "d", "maxClipboardBytes": 33554432, "pasteReadTimeoutMs": 1000,
+                         "maxElements": 5000, "maxDepth": 50})
         received("text", "d")
         b.expect_activity(app_b, primary, "agent")
 
@@ -174,7 +181,7 @@ def check_window_typing(helper, root, key, socket_path, fixture, state):
         external.call("pressKey", {"appHandle": app_external, "key": "e", "useSystemInput": True})
         received("text", "e")
         a.expect_activity(app_a, primary, "external-input")
-        assert not a.activity and not b.activity
+        assert not a.call("takeWindowActivity", {}) and not b.call("takeWindowActivity", {})
         print("PASS: keyboard watches follow the receiving editor across two windows and an external keyboard source")
 
 def main():
@@ -385,7 +392,7 @@ def main():
             clients.remove(b)
             if not args.without_desktop:
                 off.call("getState", off_read)
-                assert not off.activity
+                assert not off.call("takeWindowActivity", {})
                 assert not has_listener(), "Off-only helper retained the external input listener"
                 off.close()
                 clients.remove(off)

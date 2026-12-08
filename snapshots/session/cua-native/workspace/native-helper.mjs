@@ -314,15 +314,13 @@ function createApplicationState(socket, record, application, captureBroker, conn
     return { dispatched: true }
   }
   return (requestId, method, params) => {
-    const result = call(requestId, method, params)
-    if (params.windowId && (method === 'getState' || method === 'screenshot')) {
-      for (const event of pendingActivity) {
-        if (event.windowId !== params.windowId) continue
-        pendingActivity.delete(event)
-        socket.write(JSON.stringify({ type: 'windowActivity', appHandle: params.appHandle, ...event }) + '\n')
-        break
-      }
+    if (method === 'takeWindowActivity') {
+      const rows = [...pendingActivity].filter(row => observedWindows.has(row.windowId))
+      for (const row of rows) pendingActivity.delete(row)
+      return rows.map(row => ({ appHandle: 'fixture-app', ...row }))
     }
-    return result
+    const result = call(requestId, method, params)
+    return result && params.windowId && (method === 'getState' || method === 'screenshot')
+      ? { ...result, activityObservedAt: '1' } : result
   }
 }

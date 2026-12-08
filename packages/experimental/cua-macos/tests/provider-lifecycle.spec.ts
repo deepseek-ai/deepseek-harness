@@ -1,5 +1,6 @@
 /** Native helper replacement is synchronized with Agent and provider disposal. */
 import { randomUUID } from 'node:crypto'
+import { PassThrough } from 'node:stream'
 import { executeModelToolFixture, executeDefinitionFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
@@ -31,7 +32,6 @@ import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import { LlmAdapter, LlmError, type ToolCallId, type LlmResolvedModelInfo, type StreamChunk, createUserMessage } from '@deepseek-ai/dsh-llm'
-import { StateResult } from '@deepseek-ai/dsh-cua/protocol'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import Subprocess from '@deepseek-ai/dsh-subprocess'
 import SubprocessLocal from '@deepseek-ai/dsh-subprocess-local'
@@ -49,7 +49,6 @@ const native = vi.hoisted(() => ({
   architecture: vi.fn(() => 'arm64' as const),
   cleanup: vi.fn<NativeClient['requestCleanup']>(),
   request: vi.fn<NativeClient['request']>(), dispose: vi.fn(), instances: [] as Array<{ disposed: boolean }>,
-  activity: undefined as ConstructorParameters<typeof NativeClient>[4],
   reportDiagnostic: undefined as ((message: string) => void) | undefined,
 }))
 vi.mock('../src/shared-native.ts', () => ({ createSharedNativeChannel: native.connect }))
@@ -65,7 +64,6 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
     constructor(...args: ConstructorParameters<typeof NativeClient>) {
       args[2](args[0], args[1])
       native.reportDiagnostic = args[3]
-      native.activity = args[4]
       native.instances.push(this)
     }
     private readonly cleanups = new Set<Parameters<NativeClient['registerCleanup']>[0]>()
@@ -191,7 +189,13 @@ type PtcMode = typeof PTC_MODES[number]
 async function setup(
   model?: { provider: string; model: string }, ptc?: PtcMode, overrides: Parameters<typeof NativeProvider.Config>[0] = {},
 ) {
-  native.connect.mockClear()
+  native.connect.mockReset().mockImplementation(() => {
+    const done: PromiseWithResolvers<void> = Promise.withResolvers()
+    const stdin = new PassThrough(), stdout = new PassThrough()
+    const close = () => { stdin.destroy(); stdout.destroy(); done.resolve() }
+    onTestFinished(close)
+    return { stdin, stdout, done: done.promise, close, waitForClose: () => done.promise }
+  })
   native.cleanup.mockReset().mockResolvedValue([])
   native.request.mockReset().mockResolvedValue([])
   native.dispose.mockReset()
@@ -268,35 +272,23 @@ async function selectApplication(f: Awaited<ReturnType<typeof setup>>) {
   expect(selected.isError).toBe(false)
 }
 
-it.each([
-  ['agent', 'Another agent'],
-  ['external-input', 'A user or an automated program'],
-] as const)('queues an authorized %s window notice without another helper request', async (source, actor) => {
-  const f = await setup()
-  await selectApplication(f)
-  const inject = vi.spyOn(f.handle.agent, 'inject')
-  const calls = native.request.mock.calls.length
-  const appHandle = StateResult.shape.appHandle.parse('app-one')
-  await native.activity!({ type: 'windowActivity', appHandle, windowId: '7', source })
-  expect(inject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-    source: { kind: 'cua-activity', form: 'notice', summary: 'Computer use activity update' },
-    content: [{ type: 'text', text: `<system-reminder>\n${actor} interacted with window 7. Check its current state before acting on an earlier observation.\n</system-reminder>` }],
-  }))
-  expect(native.request.mock.calls).toHaveLength(calls)
-})
-
-it('discards a notice without consent or during provider disposal', async () => {
-  const f = await setup()
-  await selectApplication(f)
-  const inject = vi.spyOn(f.handle.agent, 'inject')
-  const event = { type: 'windowActivity', appHandle: StateResult.shape.appHandle.parse('app-one'), windowId: '7', source: 'agent' } as const
-  const activity = native.activity!
-  await activity({ ...event, appHandle: StateResult.shape.appHandle.parse('unselected') })
-  const delivery = activity(event)
-  await Promise.all([f.provider.dispose(), delivery])
-  await activity(event)
-  expect(inject).not.toHaveBeenCalled()
-})
+it.each([['agent', 'Another agent'], ['external-input', 'A user or an automated program']] as const)(
+  'collects a stored %s notice before the next request', async (source, actor) => {
+    const f = await setup()
+    await selectApplication(f)
+    const agent = f.handle.agent
+    const step = (signal = new AbortController().signal) => f.ctx.waterfall('agent/pre-step', {
+      agent, messages: [], turn: 1, step: 2, modelSelection: { provider: 'test', model: 'test' }, signal,
+    }, async () => ({ kind: 'enter' as const, messages: [] }))
+    native.request.mockResolvedValueOnce({ appHandle: 'app-one', windowId: '7', snapshotId: 's', tree: '', windows: [], truncated: false })
+    await f.execute('getState', { appHandle: 'app-one', windowId: '7' })
+    native.request.mockResolvedValueOnce([{ appHandle: 'app-one', windowId: '7', source }])
+    expect(await step()).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{ type: 'text',
+      text: `<system-reminder>\n${actor} interacted with window 7. Check its current state before acting on an earlier observation.\n</system-reminder>`,
+    }] }] })
+    expect(await step()).toMatchObject({ messages: [] })
+  },
+)
 
 it.each([
   { method: 'activate', caught: false }, { method: 'activate', caught: true }, { method: 'pressKey', caught: false },
