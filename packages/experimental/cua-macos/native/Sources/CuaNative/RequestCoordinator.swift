@@ -214,8 +214,15 @@ struct AXReadDelivery {
         if request.method == "screenshot" { try capture.requireAvailable() }
         // A dispatched action can invalidate the snapshot that identifies its window.
         let track = configuration.recentActivityWindowMs != nil || activity.hasInterests
-        let target = track && params.contains("appHandle") ? await worker.activityTarget(params) : nil
-        let result = try await dispatch(request, params: params, deadline: deadline, trace: trace)
+        let keyboard = ["typeText", "pressKey", "sendKeyEvent", "paste"].contains(request.method)
+        let target = track && !keyboard && params.contains("appHandle") ? await worker.activityTarget(params) : nil
+        let keyboardActivity: KeyboardActivitySink?
+        if track && keyboard {
+            keyboardActivity = { [activity, connectionID] target, handle in
+                DispatchQueue.main.async { activity.dispatched(target, handle: handle, owner: connectionID) }
+            }
+        } else { keyboardActivity = nil }
+        let result = try await dispatch(request, params: params, deadline: deadline, trace: trace, keyboardActivity: keyboardActivity)
         if let target, let handle = params.values["appHandle"]?.string {
             if result["dispatched"] == .bool(true) {
                 activity.dispatched(target, handle: handle, owner: connectionID)
@@ -225,7 +232,7 @@ struct AXReadDelivery {
         }
         return result
     }
-    private func dispatch(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?) async throws -> JSONValue {
+    private func dispatch(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?, keyboardActivity: KeyboardActivitySink?) async throws -> JSONValue {
         let requiresCatalog = ["getApp", "launchApp", "listApps", "findApps", "typeText", "pressKey", "sendKeyEvent", "click"].contains(request.method)
         let catalog = requiresCatalog ? ApplicationCatalog.snapshot() : ApplicationCatalogSnapshot(applications: [], frontPID: nil)
         let result: JSONValue
@@ -265,7 +272,7 @@ struct AXReadDelivery {
                 }
             }
             trace?.mark("worker.begin")
-            let outcome = try await worker.execute(request.method, deadline: deadline, params: params, catalog: catalog, installed: installed, trace: trace)
+            let outcome = try await worker.execute(request.method, deadline: deadline, params: params, catalog: catalog, installed: installed, trace: trace, keyboardActivity: keyboardActivity)
             trace?.mark("worker.end")
             switch outcome {
             case .result(let value):
@@ -293,7 +300,7 @@ struct AXReadDelivery {
             case .paste(let plan):
                 try await clipboard.perform(text: plan.text, format: plan.format, maxBytes: plan.maxBytes, readTimeout: plan.readTimeout,
                     checkCancellation: { try cancellation.check() }) { requireClipboard in
-                    try await worker.performPaste(plan, beforeDispatch: requireClipboard)
+                    try await worker.performPaste(plan, keyboardActivity: keyboardActivity, beforeDispatch: requireClipboard)
                 }
                 result = AXWorker.actionResult
             case .launch(let plan):

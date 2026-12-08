@@ -77,7 +77,7 @@ private let second: UInt64 = 1_000_000_000
     #expect(!history.hasInterests)
 }
 
-@Test @MainActor func onlyAttributedExternalClicksAndScrollingConsumeAWatch() throws {
+@Test @MainActor func attributedExternalClicksAndScrollingConsumeAWatch() throws {
     var time = second
     let history = RecentActivity(now: { time }, uptime: { time }, monitoring: { _ in })
     let owner = UUID()
@@ -94,7 +94,6 @@ private let second: UInt64 = 1_000_000_000
     event.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(getpid()))
     monitor.receive(.leftMouseDown, event: event)
     event.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
-    monitor.receive(.keyDown, event: event)
     event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: 0)
     monitor.receive(.scrollWheel, event: event)
     #expect(sources.isEmpty)
@@ -102,4 +101,36 @@ private let second: UInt64 = 1_000_000_000
     monitor.receive(.leftMouseDown, event: event)
     monitor.receive(.scrollWheel, event: event)
     #expect(sources == ["external-input"])
+}
+
+@Test @MainActor func externalTypingUsesTheKeyWindowOfTheReceivingProcess() throws {
+    let time = second
+    let history = RecentActivity(now: { time }, uptime: { time }, monitoring: { _ in })
+    let owner = UUID(), pid = getpid()
+    let process = try NativePlatform.identity(pid)
+    var notices: [UInt32] = []
+    history.connect(owner, durationMs: 30_000) { _, window, _ in notices.append(window) }
+    for id: UInt32 in [10, 11] { history.arm(ActivityTarget(process: process, windowID: id), handle: "app", owner: owner) }
+    var focused: UInt32? = nil
+    let monitor = ExternalInputMonitor(activity: history, ownerOfWindow: { id in [10, 11].contains(id) ? pid : nil },
+                                       keyWindow: { $0 == pid ? focused : nil })
+    let key = try #require(CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: true))
+    key.timestamp = time
+    key.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+    key.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(pid))
+    key.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: 10)
+    monitor.receive(.keyDown, event: key)
+    focused = 12
+    monitor.receive(.keyDown, event: key)
+    focused = 11
+    key.setIntegerValueField(.eventSourceUnixProcessID, value: Int64(pid))
+    monitor.receive(.keyDown, event: key)
+    #expect(notices.isEmpty)
+    key.setIntegerValueField(.eventSourceUnixProcessID, value: 0)
+    monitor.receive(.keyDown, event: key)
+    monitor.receive(.keyUp, event: key)
+    #expect(notices == [11])
+    focused = 10
+    monitor.receive(.flagsChanged, event: key)
+    #expect(notices == [11, 10])
 }

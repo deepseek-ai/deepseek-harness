@@ -86,9 +86,9 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 | `dragDurationMs` / `dragSteps` | `400` / `20` | Duration and movement segments for a drag. |
 | `textEventIntervalMs` | `0.25` | Delay after each Unicode down/up event, from 0 to 999 ms. Keystroke timing is independent. |
 
-Reading a window accessibility tree, taking its screenshot or dispatching an action to an identified window starts a watch for that Session. Using the same window again renews the watch. The first external click, scroll or action dispatched by another Agent on that window consumes the watch and queues one notice for the owning Agent’s next model request. A running program continues.
+Reading a window accessibility tree, taking its screenshot or dispatching an action to an identified window starts a watch for that Session. Using the same window again renews the watch. The first external mouse button press, scroll, keyboard input or action dispatched by another Agent on that window consumes the watch and queues one notice for the owning Agent’s next model request. A running program continues.
 
-Each Session watches its windows independently. Watches expire or end on disconnect. The external input listener subscribes only to mouse button presses and scrolling and stops when the last watch ends. Notices contain only the window ID and input source.
+Each Session watches its windows independently. Watches expire or end on disconnect. Keyboard input uses the receiving process’s focused window at dispatch. For external key events, the listener uses the event’s window number when available and otherwise checks the target process’s focused window. It skips input it cannot attribute to a window. The last watch ending stops the listener. Notices contain only the window ID and input source.
 
 Each `inputGap` action accepts independent overrides. Set `events` to `keyboard` for key presses, releases and modifier changes, or `all` for any desktop input, including pointer movement and scrolling. The helper checks immediately, every `quietForMs` while busy, and at `maxWaitMs`. It dispatches on the first quiet check, including after approval. For example, to allow more time for the pointer to settle after approval, set only the following field in the plugin’s `config`.
 

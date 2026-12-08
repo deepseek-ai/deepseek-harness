@@ -47,7 +47,7 @@ final class HeldInputs: @unchecked Sendable {
     }
 
     /// Repeats retain the original recipient and do not change the cleanup order.
-    func repeatIfHeld(owner: Owner, name: String, code: CGKeyCode, down: CGEvent, system: Bool = false) throws -> Bool {
+    func repeatIfHeld(owner: Owner, name: String, code: CGKeyCode, down: CGEvent, system: Bool = false, willPost: (Int32) -> Void = { _ in }) throws -> Bool {
         try lock.withLock {
             guard let key = pressed.first(where: { $0.owner == owner && $0.mode.keyCode == code }) else { return false }
             guard key.mode.isSystem == system else { throw RequestParameters.invalid("Match useSystemInput to the held key") }
@@ -57,13 +57,14 @@ final class HeldInputs: @unchecked Sendable {
             try NativePlatform.verify(key.recipient)
             down.flags = flags(for: key.recipient, system: system)
             down.setIntegerValueField(.keyboardEventAutorepeat, value: 1)
+            willPost(key.recipient.pid)
             key.post(down)
             return true
         }
     }
 
     func keyDown(owner: Owner, recipient: ProcessIdentity, name: String, code: CGKeyCode, flag: CGEventFlags,
-                 down: CGEvent, up: CGEvent, system: Bool = false, post: @escaping (CGEvent) -> Void) throws {
+                 down: CGEvent, up: CGEvent, system: Bool = false, willPost: (Int32) -> Void = { _ in }, post: @escaping (CGEvent) -> Void) throws {
         try lock.withLock {
             if let key = pressed.first(where: { $0.mode.keyCode == code && (($0.mode.isSystem && system) || $0.recipient.pid == recipient.pid) }) {
                 throw conflict(name, holder: key.owner, caller: owner)
@@ -71,6 +72,7 @@ final class HeldInputs: @unchecked Sendable {
             pressed.append(Press(owner: owner, recipient: recipient, mode: .keyboard(code, flag, name, system: system), up: up,
                                  post: post, prepareRelease: nil))
             down.flags = flags(for: recipient, system: system)
+            willPost(recipient.pid)
             post(down)
         }
     }
@@ -83,7 +85,7 @@ final class HeldInputs: @unchecked Sendable {
     }
 
     /// System releases must reach the desktop even after the original process or window disappears.
-    private func release(at index: Int) throws -> Bool {
+    private func release(at index: Int, willPost: (Int32) -> Void = { _ in }) throws -> Bool {
         let press = pressed[index]
         if case .systemPointer = press.mode {
             if let point = CGEvent(source: nil)?.location { press.up.location = point }
@@ -99,15 +101,16 @@ final class HeldInputs: @unchecked Sendable {
         if case .keyboard(_, let flag, _, let system) = press.mode {
             press.up.flags = flags(for: press.recipient, system: system, releasing: flag)
         }
+        willPost(press.recipient.pid)
         press.post(press.up)
         return true
     }
 
-    func keyUp(owner: Owner, name: String, code: CGKeyCode, system: Bool = false, recipientIfUnheld: () throws -> ProcessIdentity) throws -> Bool {
+    func keyUp(owner: Owner, name: String, code: CGKeyCode, system: Bool = false, willPost: (Int32) -> Void = { _ in }, recipientIfUnheld: () throws -> ProcessIdentity) throws -> Bool {
         let dispatched = try lock.withLock { () throws -> Bool? in
             guard let index = pressed.firstIndex(where: { $0.owner == owner && $0.mode.keyCode == code }) else { return nil }
             guard pressed[index].mode.isSystem == system else { throw RequestParameters.invalid("Match useSystemInput to the held key") }
-            return try release(at: index)
+            return try release(at: index, willPost: willPost)
         }
         if let dispatched { return dispatched }
         let recipient = try recipientIfUnheld()

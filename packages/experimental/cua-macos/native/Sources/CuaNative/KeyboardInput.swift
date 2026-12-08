@@ -30,32 +30,32 @@ final class KeyboardInput {
         else { postProcess(event, pid) }
     }
 
-    func keyDown(_ name: String, app: String, useSystemInput: Bool = false, recipient: () throws -> ProcessIdentity) throws {
+    func keyDown(_ name: String, app: String, useSystemInput: Bool = false, willPost: (Int32) -> Void = { _ in }, recipient: () throws -> ProcessIdentity) throws {
         let owner = HeldInputs.Owner(connection: connection, app: app)
         let code = try Self.keyCode(name)
         let source = try CGEventSource.agentInput()
         let down = try Self.keyEvent(source: source, code: code, down: true, flags: [])
         try checkCancellation()
         if useSystemInput { try system.validateTarget(recipient().pid) }
-        if try held.repeatIfHeld(owner: owner, name: name, code: code, down: down, system: useSystemInput) { return }
+        if try held.repeatIfHeld(owner: owner, name: name, code: code, down: down, system: useSystemInput, willPost: willPost) { return }
         if useSystemInput { try system.requireReleased([code]) }
         let target = try recipient()
         let up = try Self.keyEvent(source: source, code: code, down: false, flags: [])
         try checkCancellation()
         try NativePlatform.verify(target)
         try held.keyDown(owner: owner, recipient: target, name: name, code: code, flag: Self.namedModifier(name)?.flag ?? [],
-                      down: down, up: up, system: useSystemInput, post: { [postProcess, system] event in
+                      down: down, up: up, system: useSystemInput, willPost: willPost, post: { [postProcess, system] event in
                           if useSystemInput { system.post(event) } else { postProcess(event, target.pid) }
                       })
     }
 
-    func keyUp(_ name: String, app: String, useSystemInput: Bool = false, recipientIfUnheld: () throws -> ProcessIdentity) throws -> Bool {
+    func keyUp(_ name: String, app: String, useSystemInput: Bool = false, willPost: (Int32) -> Void = { _ in }, recipientIfUnheld: () throws -> ProcessIdentity) throws -> Bool {
         try held.keyUp(owner: .init(connection: connection, app: app), name: name, code: Self.keyCode(name), system: useSystemInput,
-                    recipientIfUnheld: recipientIfUnheld)
+                    willPost: willPost, recipientIfUnheld: recipientIfUnheld)
     }
 
     /// Prepare every event before dispatch. On cancellation, release only the keys this call pressed.
-    func pressKey(_ name: String, modifiers: [String], to pid: Int32, useSystemInput: Bool = false) throws {
+    func pressKey(_ name: String, modifiers: [String], to pid: Int32, useSystemInput: Bool = false, willPost: (Int32) -> Void = { _ in }) throws {
         try checkCancellation()
         var chord = try modifiers.map(Self.modifier)
         let isPlus = name == "+" || name.lowercased() == "plus"
@@ -94,6 +94,7 @@ final class KeyboardInput {
             for event in events {
                 try checkCancellation()
                 if useSystemInput { try system.validateTarget(pid) }
+                willPost(pid)
                 post(event.down, pid, useSystemInput)
                 pressed += 1
                 Thread.sleep(forTimeInterval: 0.008)
@@ -103,7 +104,7 @@ final class KeyboardInput {
     }
 
     /// Send Unicode scalars as down/up pairs; line breaks and tabs use their physical keys.
-    func typeText(_ text: String, to pid: Int32) throws {
+    func typeText(_ text: String, to pid: Int32, willPost: (Int32) -> Void = { _ in }) throws {
         try checkCancellation()
         let source = try CGEventSource.agentInput()
         let alreadyHeld = held.snapshot(pid: pid)
@@ -138,6 +139,7 @@ final class KeyboardInput {
                     }
                 }
                 try checkCancellation()
+                willPost(pid)
                 post(down, pid)
                 keyHeld = true
                 Thread.sleep(forTimeInterval: textEventInterval)

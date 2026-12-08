@@ -118,6 +118,64 @@ def external_input(sender, pid, *target):
         process.stdout.close()
 
 
+
+def check_window_typing(helper, root, key, socket_path, fixture, state):
+    def received(field, text):
+        deadline = time.monotonic() + 5
+        while not json.loads(state.read_text())[field].endswith(text):
+            assert time.monotonic() < deadline, f"Fixture {field} did not receive {text!r}"
+            time.sleep(0.02)
+
+    def focus(name, window):
+        fixture.stdin.write(name + "\n")
+        fixture.stdin.flush()
+        assert line(fixture).strip() == f"KEY {window}"
+
+    with ExitStack() as cleanup:
+        def connect(path, **options):
+            client = Connection(path, key, **options)
+            cleanup.callback(client.close)
+            app = client.call("getApp", {"selector": str(fixture.pid)})["appHandle"]
+            return client, app
+
+        a, app_a = connect(socket_path)
+        b, app_b = connect(socket_path)
+        windows = a.call("listWindows", {"appHandle": app_a})
+        primary = next(row["windowId"] for row in windows if row["title"] == "DSH CUA primary fixture")
+        second = next(row["windowId"] for row in windows if row["title"] == "DSH CUA secondary fixture")
+
+        focus("secondary", second)
+        a.call("typeText", {"appHandle": app_a, "windowId": primary, "text": "a"})
+        received("secondaryText", "a")
+        focus("primary", primary)
+        b.call("pressKey", {"appHandle": app_b, "key": "b"})
+        received("text", "b")
+        focus("secondary", second)
+        b.call("sendKeyEvent", {"appHandle": app_b, "key": "c", "direction": "down"})
+        b.call("sendKeyEvent", {"appHandle": app_b, "key": "c", "direction": "up"})
+        received("secondaryText", "c")
+        a.expect_activity(app_a, second, "agent")
+        focus("primary", primary)
+        a.call("typeText", {"appHandle": app_a, "text": "d"})
+        received("text", "d")
+        b.expect_activity(app_b, primary, "agent")
+
+        # A separate helper process posts system input from outside the observer's daemon.
+        directory = root / "sender"
+        directory.mkdir()
+        external_helper = copy_helper(helper, directory)
+        cleanup.callback(unregister_helper, external_helper)
+        runtime = root / "s"
+        subprocess.run([str(external_helper), "--ensure-shared", "--runtime-key", key, "--runtime-directory", str(runtime),
+                        "--startup-timeout-ms", "10000"], check=True, capture_output=True, timeout=15)
+        external, app_external = connect(runtime / (key + ".sock"), recentActivityWindowMs="off")
+        assert external.ready["pid"] != a.ready["pid"]
+        external.call("pressKey", {"appHandle": app_external, "key": "e", "useSystemInput": True})
+        received("text", "e")
+        a.expect_activity(app_a, primary, "external-input")
+        assert not a.activity and not b.activity
+        print("PASS: keyboard watches follow the receiving editor across two windows and an external keyboard source")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--helper", type=Path, default=None)
@@ -190,10 +248,11 @@ def main():
                 executable = root / "fixture"
                 state = root / "state.json"
                 subprocess.run(["xcrun", "swiftc", str(ROOT / "tests/Fixture.swift"), "-o", str(executable)], check=True)
-                fixture = subprocess.Popen([str(executable), str(state)], stdout=subprocess.PIPE, text=True)
+                fixture = subprocess.Popen([str(executable), str(state), "35", "--keyboard-watches"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
                 assert line(fixture).strip() == "READY"
                 capabilities = a.call("getCapabilities", {})
                 assert capabilities["permissions"] == {"accessibility": True, "screenRecording": True}, capabilities
+                check_window_typing(helper, root, key, socket_path, fixture, state)
                 sender = root / "activity-input"
                 subprocess.run(["xcrun", "swiftc", str(ROOT / "tests/ActivityInput.swift"), "-o", str(sender)], check=True)
 
@@ -376,6 +435,7 @@ def main():
             if fixture is not None:
                 stop(fixture)
                 fixture.stdout.close()
+                fixture.stdin.close()
             if owner_pid is not None:
                 try:
                     wait_released(lock_path, owner_pid)

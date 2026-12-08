@@ -65,10 +65,10 @@ struct ActivityTarget: Hashable, Sendable {
         consume(target, except: nil, at: current - (awake - eventUptime))
         updateMonitor()
     }
-    func dispatched(_ target: ActivityTarget, handle: String, owner: UUID) {
+    func dispatched(_ target: ActivityTarget, handle: String?, owner: UUID) {
         consume(target, except: owner, at: now())
-        arm(target, handle: handle, owner: owner)
-        if clients[owner] == nil { updateMonitor() }
+        if let handle, clients[owner] != nil { arm(target, handle: handle, owner: owner) }
+        else { updateMonitor() }
     }
     private func consume(_ target: ActivityTarget, except owner: UUID?, at time: UInt64) {
         for id in clients.keys where id != owner {

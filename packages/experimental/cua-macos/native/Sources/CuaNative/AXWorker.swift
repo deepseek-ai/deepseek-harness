@@ -67,6 +67,9 @@ private enum ApplicationTarget {
     case running(ProcessIdentity, JSONValue)
     case pending(InstalledApplication, JSONValue)
 }
+/// A system key release can reach a different app. Only the authorized recipient gets a new watch.
+typealias KeyboardActivitySink = @Sendable (ActivityTarget, String?) -> Void
+
 enum DriverOutcome: Sendable { case result(JSONValue), capture(CaptureTarget), foreground(ForegroundPlan), launch(ApplicationLaunch), paste(PastePlan), mouseMove(WindowRoute, WindowPoint), systemButtonDown(WindowRoute, CGMouseButton) }
 
 actor AXWorker {
@@ -83,6 +86,7 @@ actor AXWorker {
     private let maxClickHoldMs: Int
     private let sessionState: @Sendable () -> Bool?
     private var access: AXAccess?
+    private lazy var keyFocus = AXAccess.forInputObservation(cancellation: cancellation)
     private let connectionID: UUID
     private let heldInputs: HeldInputs
     private var keyboard: KeyboardInput?
@@ -225,16 +229,22 @@ actor AXWorker {
     }
 
     func execute(_ method: String, deadline: ContinuousClock.Instant, params: RequestParameters, catalog: ApplicationCatalogSnapshot, installed: InstalledApplication? = nil,
-                 trace: ScreenshotTrace? = nil) async throws -> DriverOutcome {
+                 trace: ScreenshotTrace? = nil, keyboardActivity: KeyboardActivitySink? = nil) async throws -> DriverOutcome {
         try cancellation.check()
         guard !closed else { throw NativeFailure(code: "NATIVE_CLOSED", message: "Helper is closing") }
         if method == "getActionSchema" {
             return .result(try ActionSchema.parameter(action: params.string("action")))
         }
         var recovery = AXChildRecoveryBudget(maxElements: NativeProtocol.elementRange.upperBound, timeout: axTimeout)
+        func observeKey(_ recipient: Int32) {
+            guard let keyboardActivity, let handle = params.values["appHandle"]?.string else { return }
+            let pid = params.values["useSystemInput"] == .bool(true) ? NativePlatform.frontPID() : recipient
+            guard let pid, let target = keyboardTarget(pid) else { return }
+            keyboardActivity(target, pid == recipient ? handle : nil)
+        }
         if method == "sendKeyEvent", try params.string("direction") == "up" {
             let handle = try params.string("appHandle")
-            let dispatched = try inputs().0.keyUp(params.string("key"), app: handle, useSystemInput: params.optionalBoolean("useSystemInput") ?? false) {
+            let dispatched = try inputs().0.keyUp(params.string("key"), app: handle, useSystemInput: params.optionalBoolean("useSystemInput") ?? false, willPost: observeKey) {
                 try NativePlatform.requireUnlocked(observeSession())
                 try NativePlatform.requireAccessibility()
                 return try ax().keyboardRecipient(validateIdentity(handle), catalog: catalog, budget: &recovery)
@@ -394,7 +404,7 @@ actor AXWorker {
                                    maxElements: try params.integer("maxElements", in: NativeProtocol.elementRange), maxDepth: try params.integer("maxDepth", in: NativeProtocol.depthRange)))
         case "sendKeyEvent":
             let system = try params.optionalBoolean("useSystemInput") ?? false
-            try inputs().0.keyDown(params.string("key"), app: handle, useSystemInput: system) {
+            try inputs().0.keyDown(params.string("key"), app: handle, useSystemInput: system, willPost: observeKey) {
                 if system { return identity }
                 return try ax().keyboardRecipient(identity, catalog: catalog, budget: &recovery)
             }
@@ -402,8 +412,8 @@ actor AXWorker {
             let system = try method == "pressKey" && (params.optionalBoolean("useSystemInput") ?? false)
             let recipient = system ? identity : try ax().keyboardRecipient(identity, catalog: catalog, budget: &recovery)
             try NativePlatform.verify(recipient)
-            if method == "typeText" { try inputs().0.typeText(params.string("text"), to: recipient.pid) }
-            else { try inputs().0.pressKey(params.string("key"), modifiers: params.modifiers(), to: recipient.pid, useSystemInput: system) }
+            if method == "typeText" { try inputs().0.typeText(params.string("text"), to: recipient.pid, willPost: observeKey) }
+            else { try inputs().0.pressKey(params.string("key"), modifiers: params.modifiers(), to: recipient.pid, useSystemInput: system, willPost: observeKey) }
         case "setValue": try ax().setAttribute(element(handle, params), "AXValue", params.values["value"])
         case "performAction":
             try ax().performAction(element(handle, params), action: params.string("action"), argument: params.values["argument"])
@@ -509,14 +519,22 @@ actor AXWorker {
         return .result(Self.actionResult)
     }
 
-    func performPaste(_ plan: PastePlan, beforeDispatch: @MainActor @Sendable () throws -> Void) async throws {
+    private func keyboardTarget(_ pid: Int32) -> ActivityTarget? {
+        guard let process = try? NativePlatform.identity(pid), let id = try? keyFocus.focusedWindowID(pid),
+              ExternalInputMonitor.windowOwner(id) == pid else { return nil }
+        return ActivityTarget(process: process, windowID: id)
+    }
+
+    func performPaste(_ plan: PastePlan, keyboardActivity: KeyboardActivitySink?, beforeDispatch: @MainActor @Sendable () throws -> Void) async throws {
         let identity = try validateIdentity(plan.handle)
         let command = try ax().pasteCommand(identity.pid, maxElements: plan.maxElements, maxDepth: plan.maxDepth)
         try await beforeDispatch()
         try cancellation.check()
         _ = try validateIdentity(plan.handle)
         try NativePlatform.requireUnlocked(observeSession())
+        let target = keyboardActivity == nil ? nil : keyboardTarget(identity.pid)
         try ax().perform(command, "AXPress")
+        if let target { keyboardActivity?(target, plan.handle) }
     }
 
     private static let ambiguousApplication = NativeFailure(code: "AMBIGUOUS_APP", message: "Select an exact PID from listApps")
