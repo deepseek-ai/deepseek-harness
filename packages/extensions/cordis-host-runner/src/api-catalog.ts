@@ -4385,6 +4385,25 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'options', description: 'optional cancellation.' }],
         returns: 'one snapshot per stored session.',
       },
+      {
+        signature: 'abstract capabilities(): SessionPersistenceCapabilities',
+        description: 'Report the optional operations this backend supports.',
+        parameters: [],
+        returns: 'the backend\'s fixed capability set.',
+      },
+      {
+        signature: 'abstract isWriteHeldElsewhere(id: SessionId, options?: SessionPersistenceWriteHeldOptions): Promise<boolean>',
+        description: 'Check, without keeping any lock, whether another process holds the session\'s write lock at this moment. The answer reflects only the moment of the call. Write ownership held by this process, and a session that does not exist, both answer `false`. A backend may briefly take the lock to answer, so a concurrent write open in another process can be refused once, exactly as when two writers race.',
+        parameters: [{ name: 'id', description: 'the session to check.' }, { name: 'options', description: 'optional cancellation.' }],
+        returns: 'whether another process holds the write lock.',
+      },
+      {
+        signature: 'abstract reserveDeletion( id: SessionId, options?: SessionPersistenceReserveDeletionOptions, ): Promise<SessionDeletionReservation>',
+        description: 'Take and keep the session\'s cross-process write lock for deletion, without waiting. A session that does not exist still yields a reservation whose `delete()` answers `absent`.',
+        parameters: [{ name: 'id', description: 'the session to reserve.' }, { name: 'options', description: 'optional cancellation.' }],
+        returns: 'the held reservation; the caller must delete or release it.',
+        throws: ['{SessionAlreadyOwnedError} when this process has an active writer for the session or another process holds its write lock.', '{HarnessError} with `SESSION_DELETE_UNSUPPORTED` when {@link capabilities} reports `delete: false`.'],
+      },
     ],
   },
   {
@@ -11637,6 +11656,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionDataWriteOptions {\n    readonly mode: \'write\';\n    readonly signal?: AbortSignal;\n}',
   },
   {
+    name: 'SessionDeletionOutcome',
+    declaration: 'export type SessionDeletionOutcome = \'deleted\' | \'absent\';',
+  },
+  {
+    name: 'SessionDeletionReservation',
+    declaration: 'export interface SessionDeletionReservation extends AsyncDisposable {\n    delete(): Promise<SessionDeletionOutcome>;\n    release(): Promise<void>;\n}',
+  },
+  {
     name: 'SessionEndInput',
     declaration: 'export interface SessionEndInput {\n    reason: \'clear\' | \'logout\' | \'prompt_input_exit\' | \'resume\' | \'other\';\n    sessionId: string;\n}',
   },
@@ -11909,6 +11936,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SessionPendingInput = \'approval\' | \'question\' | \'other\';',
   },
   {
+    name: 'SessionPersistenceCapabilities',
+    declaration: 'export interface SessionPersistenceCapabilities {\n    readonly delete: boolean;\n}',
+  },
+  {
     name: 'SessionPersistenceCreateOptions',
     declaration: 'export interface SessionPersistenceCreateOptions {\n    readonly signal?: AbortSignal;\n    readonly inheritedEventCount?: SessionLogOffset;\n    readonly parentSource?: {\n        readonly sessionId: SessionId;\n        readonly endSeq: SessionLogOffset;\n        readonly events: readonly SessionEvent[];\n    };\n}',
   },
@@ -11921,6 +11952,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionPersistenceOpenOptions {\n    readonly signal?: AbortSignal;\n}',
   },
   {
+    name: 'SessionPersistenceReserveDeletionOptions',
+    declaration: 'export interface SessionPersistenceReserveDeletionOptions {\n    readonly signal?: AbortSignal;\n}',
+  },
+  {
     name: 'SessionPersistenceRevision',
     declaration: 'export type SessionPersistenceRevision = Branded<\'SessionPersistenceRevision\'>;',
   },
@@ -11931,6 +11966,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionPersistenceStatOptions',
     declaration: 'export interface SessionPersistenceStatOptions {\n    readonly signal?: AbortSignal;\n}',
+  },
+  {
+    name: 'SessionPersistenceWriteHeldOptions',
+    declaration: 'export interface SessionPersistenceWriteHeldOptions {\n    readonly signal?: AbortSignal;\n}',
   },
   {
     name: 'SessionProjectionBaseline',

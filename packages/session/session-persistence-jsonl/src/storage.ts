@@ -436,7 +436,16 @@ export class JsonlBackendTracker {
   }
 
   /**
-   * Roll a failed write open back.
+   * Whether this process holds a write claim or write handle for the session.
+   * @param id - the session to test.
+   * @returns true while a claim or write handle exists.
+   */
+  isWriting(id: SessionId): boolean {
+    return this.writers.has(id)
+  }
+
+  /**
+   * Drop a write claim: roll a failed write open back, or end a deletion reservation.
    * @param id - the session whose claim is dropped.
    */
   releaseClaim(id: SessionId): void {

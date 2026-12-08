@@ -131,6 +131,60 @@ export interface SessionPersistenceListOptions {
   readonly signal?: AbortSignal
 }
 
+/** Optional operations a backend supports, reported by {@link SessionPersistence.capabilities}. */
+export interface SessionPersistenceCapabilities {
+  /** Whether {@link SessionPersistence.reserveDeletion} can reserve and delete a stored session. */
+  readonly delete: boolean
+}
+
+/** Options for {@link SessionPersistence.isWriteHeldElsewhere}. */
+export interface SessionPersistenceWriteHeldOptions {
+  /** Optional cancellation observed before backend work starts. */
+  readonly signal?: AbortSignal
+}
+
+/** Options for {@link SessionPersistence.reserveDeletion}. */
+export interface SessionPersistenceReserveDeletionOptions {
+  /** Optional cancellation observed before the write lock is taken. */
+  readonly signal?: AbortSignal
+}
+
+/**
+ * Result of {@link SessionDeletionReservation.delete}: `deleted` when stored
+ * history was removed, `absent` when no stored history existed at the
+ * reservation.
+ */
+export type SessionDeletionOutcome = 'deleted' | 'absent'
+
+/**
+ * Write ownership of one session held for deletion, returned by
+ * {@link SessionPersistence.reserveDeletion}.
+ *
+ * While the reservation is held, every write open and every `create` of the
+ * same id is refused in every process; `open(id, 'read')`, `stat`, and `list`
+ * keep working. The reservation lasts only while the holding process lives.
+ * Disposal releases it like {@link release}; disposing after {@link delete}
+ * does nothing.
+ */
+export interface SessionDeletionReservation extends AsyncDisposable {
+  /**
+   * Delete the session's stored history while holding its write lock, then
+   * release the reservation. Afterwards `stat` returns `undefined`, `list`
+   * omits the session, and `open` throws {@link SessionPersistenceNotFoundError}.
+   * Sessions created from it with a copied `parentSource` prefix stay intact.
+   * @returns `deleted` when stored history was removed, `absent` when none existed.
+   * @throws {Error} when called after {@link release} or a previous `delete`.
+   */
+  delete(): Promise<SessionDeletionOutcome>
+  /**
+   * Release the reservation without deleting anything; the session stays
+   * intact and can be opened for write again. Idempotent; does nothing after
+   * {@link delete}.
+   * @returns resolution once the write lock is released.
+   */
+  release(): Promise<void>
+}
+
 declare module '@deepseek-ai/cordis' {
   interface Context {
     sessionPersistence: SessionPersistence
@@ -231,6 +285,42 @@ export abstract class SessionPersistence extends Service {
    * @returns one snapshot per stored session.
    */
   abstract list(options?: SessionPersistenceListOptions): Promise<readonly SessionPersistenceSnapshot[]>
+
+  /**
+   * Report the optional operations this backend supports.
+   * @returns the backend's fixed capability set.
+   */
+  abstract capabilities(): SessionPersistenceCapabilities
+
+  /**
+   * Check, without keeping any lock, whether another process holds the
+   * session's write lock at this moment. The answer reflects only the moment
+   * of the call. Write ownership held by this process, and a session that
+   * does not exist, both answer `false`. A backend may briefly take the lock
+   * to answer, so a concurrent write open in another process can be refused
+   * once, exactly as when two writers race.
+   * @param id - the session to check.
+   * @param options - optional cancellation.
+   * @returns whether another process holds the write lock.
+   */
+  abstract isWriteHeldElsewhere(id: SessionId, options?: SessionPersistenceWriteHeldOptions): Promise<boolean>
+
+  /**
+   * Take and keep the session's cross-process write lock for deletion,
+   * without waiting. A session that does not exist still yields a
+   * reservation whose `delete()` answers `absent`.
+   * @param id - the session to reserve.
+   * @param options - optional cancellation.
+   * @returns the held reservation; the caller must delete or release it.
+   * @throws {SessionAlreadyOwnedError} when this process has an active writer
+   *   for the session or another process holds its write lock.
+   * @throws {HarnessError} with `SESSION_DELETE_UNSUPPORTED` when
+   *   {@link capabilities} reports `delete: false`.
+   */
+  abstract reserveDeletion(
+    id: SessionId,
+    options?: SessionPersistenceReserveDeletionOptions,
+  ): Promise<SessionDeletionReservation>
 }
 
 export default SessionPersistence

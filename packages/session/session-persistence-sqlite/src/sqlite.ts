@@ -997,6 +997,27 @@ export class SqliteStore {
   }
 
   /**
+   * Check whether another process holds a stored Session's write ownership by
+   * taking it without waiting and releasing it at once. Ownership held by this
+   * store answers `false`.
+   * @param header - stored metadata identifying the artifact lock.
+   * @returns whether another process holds the ownership.
+   */
+  async isWriteHeldElsewhere(header: SessionHeader): Promise<boolean> {
+    this.check()
+    if (this.writers.has(header.id) || this.creating.has(header.id) || this.pendingCreates.has(header.id)) return false
+    let lease: { release(): Promise<void> }
+    try {
+      lease = await this.acquireWriteLease(header, false)
+    } catch (error: unknown) {
+      if (error instanceof SessionAlreadyOwnedError) return true
+      throw error
+    }
+    await lease.release()
+    return false
+  }
+
+  /**
    * Claim existing Session ownership for a legacy import and its subsequent write open.
    * @param header - legacy metadata identifying the artifact lock.
    * @returns database and artifact leases, retained until release or successful write-open transfer.

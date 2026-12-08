@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/session-persistence-deletion-members/guide.md
+/:
+  en: 8f3bdf949ed56272
+  zh: 3886d3ff479340e5
+/persistence-backends-implement-the-session-deletion-members:
+  en: f8e26163a2b0851b
+  zh: 59faf5546343dee2
+/persistence-backends-implement-the-session-deletion-members/change:
+  en: fff231bd76cab1d3
+  zh: 635211fb3fbc819d
+/persistence-backends-implement-the-session-deletion-members/migration:
+  en: 6528d870e89868dd
+  zh: 0b02934ecf34419b
