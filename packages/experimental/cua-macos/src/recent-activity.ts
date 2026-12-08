@@ -34,6 +34,27 @@ interface Owner {
   used: boolean
 }
 
+const windowList = new Intl.ListFormat('en', { type: 'conjunction' })
+
+function activityText(rows: z.output<typeof Rows>): string {
+  const windows = { 'external-input': new Set<string>(), agent: new Set<string>() }
+  for (const { source, windowId } of rows) windows[source].add(windowId)
+
+  const lines: string[] = []
+  for (const source of ['external-input', 'agent'] as const) {
+    const ids = [...windows[source]].sort((a, b) => Number(a) - Number(b))
+    if (!ids.length) continue
+    const actor = source === 'agent' ? 'Another agent' : 'A user or an automated program'
+    const noun = ids.length === 1 ? 'window' : 'windows'
+    lines.push(`${actor} interacted with ${noun} ${windowList.format(ids)}.`)
+  }
+
+  const body = windows['external-input'].size + windows.agent.size === 1
+    ? `${lines[0]} Check its current state before acting on an earlier observation.`
+    : [...lines, 'Recheck any listed window before relying on an earlier observation of it.'].join('\n')
+  return `<system-reminder>\n${body}\n</system-reminder>`
+}
+
 /**
  * Bind private activity queries to the native connection used by each Agent.
  * @param ctx - Provider lifetime and model-step events.
@@ -114,16 +135,13 @@ export function watchWindowActivity(ctx: Context, config: Config): Pick<CuaBacke
       }
     }
     if (active.aborted) return decision
-    const messages = [...decision.messages]
-    for (const { appHandle, source, windowId } of owner.staged.splice(0)) {
-      if (!allowed.has(appHandle)) continue
-      const actor = source === 'agent' ? 'Another agent' : 'A user or an automated program'
-      messages.push(createUserMessage({
-        source: { kind: 'cua-activity', form: 'notice', summary: 'Computer use activity update' },
-        content: [{ type: 'text', text: `<system-reminder>\n${actor} interacted with window ${windowId}. Check its current state before acting on an earlier observation.\n</system-reminder>` }],
-      }))
-    }
-    return { ...decision, messages }
+    const rows = owner.staged.splice(0).filter(row => allowed.has(row.appHandle))
+    if (!rows.length) return decision
+    const notice = createUserMessage({
+      source: { kind: 'cua-activity', form: 'notice', summary: 'Computer use activity update' },
+      content: [{ type: 'text', text: activityText(rows) }],
+    })
+    return { ...decision, messages: [...decision.messages, notice] }
   }, { prepend: true })
   return { createChannel, windowRead(read) {
     const owner = owners.get(read.agent)

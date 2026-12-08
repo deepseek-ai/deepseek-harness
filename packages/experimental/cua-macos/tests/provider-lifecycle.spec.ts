@@ -281,18 +281,49 @@ function activityStep(f: Awaited<ReturnType<typeof setup>>, signal = new AbortCo
 }
 
 it.each([['agent', 'Another agent'], ['external-input', 'A user or an automated program']] as const)(
-  'collects a stored %s notice before the next request', async (source, actor) => {
+  'keeps the single-window wording for repeated %s hits', async (source, actor) => {
     const f = await setup()
     await selectApplication(f)
     native.request.mockResolvedValueOnce({ appHandle: 'app-one', windowId: '7', snapshotId: 's', tree: '', windows: [], truncated: false })
     await f.execute('getState', { appHandle: 'app-one', windowId: '7' })
-    native.request.mockResolvedValueOnce([{ appHandle: 'app-one', windowId: '7', source }])
+    const hit = { appHandle: 'app-one', windowId: '7', source }
+    native.request.mockResolvedValueOnce([hit, hit])
     expect(await activityStep(f)).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{ type: 'text',
       text: `<system-reminder>\n${actor} interacted with window 7. Check its current state before acting on an earlier observation.\n</system-reminder>`,
     }] }] })
     expect(await activityStep(f)).toMatchObject({ messages: [] })
   },
 )
+
+it('groups authorized windows once per source in a single model message', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  native.request.mockResolvedValueOnce({ appHandle: 'app-one', windowId: '7', snapshotId: 's', tree: '', windows: [], truncated: false })
+  await f.execute('getState', { appHandle: 'app-one', windowId: '7' })
+  const hit = (source: 'agent' | 'external-input', windowId: string, appHandle = 'app-one') => ({ source, windowId, appHandle })
+  native.request.mockResolvedValueOnce([
+    hit('agent', '9'), hit('external-input', '8'), hit('external-input', '7'), hit('agent', '7'),
+    hit('agent', '9'), hit('external-input', '7'), hit('agent', '8', 'unselected'),
+  ])
+  const messages = (await activityStep(f)).messages
+  expect(messages).toHaveLength(1)
+  expect(messages[0]).toMatchObject({ source: { kind: 'cua-activity' }, content: [{ type: 'text', text: [
+    '<system-reminder>',
+    'A user or an automated program interacted with windows 7 and 8.',
+    'Another agent interacted with windows 7 and 9.',
+    'Recheck any listed window before relying on an earlier observation of it.',
+    '</system-reminder>',
+  ].join('\n') }] })
+  native.request.mockResolvedValueOnce([hit('agent', '10'), hit('agent', '7'), hit('agent', '2')])
+  expect(await activityStep(f)).toMatchObject({ messages: [{ content: [{ text: [
+    '<system-reminder>',
+    'Another agent interacted with windows 2, 7, and 10.',
+    'Recheck any listed window before relying on an earlier observation of it.',
+    '</system-reminder>',
+  ].join('\n') }] }] })
+  native.request.mockResolvedValueOnce([hit('agent', '7', 'unselected')])
+  expect(await activityStep(f)).toMatchObject({ messages: [] })
+})
 
 it('keeps an unrelated authorized read out of another provider’s notice collector', async () => {
   const f = await setup()
@@ -321,8 +352,15 @@ it('collects a keyboard-only watch once after a cancelled step and checks the li
     return [{ appHandle: 'app-one', windowId: '8', source: 'agent' }]
   })
   expect(await activityStep(f, controller.signal)).toMatchObject({ messages: [] })
-  const next = await activityStep(f)
-  expect(JSON.stringify(next)).toContain('Another agent interacted with window 8.')
+  native.request.mockResolvedValueOnce([{ appHandle: 'app-one', windowId: '8', source: 'agent' },
+    { appHandle: 'app-one', windowId: '8', source: 'external-input' }])
+  expect(await activityStep(f)).toMatchObject({ messages: [{ content: [{ text: [
+    '<system-reminder>',
+    'A user or an automated program interacted with window 8.',
+    'Another agent interacted with window 8.',
+    'Recheck any listed window before relying on an earlier observation of it.',
+    '</system-reminder>',
+  ].join('\n') }] }] })
   expect(native.request).toHaveBeenCalledWith('takeWindowActivity', { readKey: expect.any(String) }, expect.any(AbortSignal))
   expect(await activityStep(f)).toMatchObject({ messages: [] })
 })
