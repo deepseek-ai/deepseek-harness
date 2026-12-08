@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use this package to keep an ordered, persistent list of project directories and the sessions run in each directory. Hosts can build project sidebars, hide sessions from grouping without deleting their histories, and remove projects without deleting folders, files, or sessions. Re-adding a removed directory creates a fresh project; an existing project's sessions stay grouped when its directory disappears. Choose it for GUI or host workflows that need durable project grouping; it adds no model-visible surface or prompt or request-context cost of its own (the optional [listing tools](../../session-query/tool-session-list/README.md) expose Workspace metadata to models), but requires session persistence and storage backends.
+Use this package to keep an ordered, persistent list of project directories and the sessions run in each directory. Hosts can build project sidebars, hide sessions without deleting their histories, delete sessions permanently, and remove projects without deleting folders, files, or sessions. Re-adding a removed directory creates a fresh project; an existing project's sessions stay grouped when its directory disappears. Choose it for GUI or host workflows needing durable project grouping; it adds no model-visible surface or prompt or request-context cost of its own (the optional [listing tools](../../session-query/tool-session-list/README.md) expose Workspace metadata to models), but requires session persistence and storage backends.
 
 ## Table of Contents
 
@@ -50,6 +50,8 @@ With these rows mounted, creating a project shows up in the list immediately and
 
 `indexConcurrency` (default `4`) caps the directory lookups (`realpath` and `stat`) in flight while the registry indexes Session headers; each indexing pass resolves every distinct Session directory once.
 
+`deleteReleaseTimeoutMs` (default `10000`) is how long a Session deletion waits for the holders of its live Sessions to release them; a deletion whose release takes longer fails and its Sessions reappear.
+
 ### Creating and ordering projects
 
 Create a project from any fully qualified directory that exists: filesystem roots such as `C:\` and ordinary directories are valid. Relative paths, Windows drive-relative paths such as `C:work`, missing paths, and files are rejected without creating a project; creating a project for a directory that already has one returns the existing project unchanged. Rename a project at any time, and move it to any position in the list:
@@ -77,6 +79,10 @@ A session joins the project of the directory it runs in: create a session in a p
 ### Hiding and restoring sessions, and removing projects
 
 Hide a session from the grouping when it should stop appearing there: it disappears from the visible list, while its session, history, and place in the project stay intact. A session with running work — its own turn, a running subagent, a background job, or an active reminder — is not hidden underneath that work: the registry refuses with the list of what runs, and a caller that asks to stop the work first has it stopped the way the user's own stop actions do, then hidden. Restore a hidden session when it should appear again: it returns to its recorded position under its project, or to the ungrouped sessions when it belongs to none, and continues the conversation from a regularly ended log. Remove a project when it is no longer needed: it leaves the list, and its folder, files, and session histories are never touched — those sessions become ungrouped. Adding the same directory again afterwards starts a fresh project without the old sessions.
+
+### Deleting sessions
+
+Delete a session permanently when its history should be gone: the session, every subagent it created, and every side conversation started from it are removed from session persistence and from the project list together. Ordinary forks of the session keep their own copy of the history and stay. A subagent cannot be deleted on its own, and a session that another process has open, such as a terminal or SDK process, is refused before anything changes. While the deletion runs the sessions are hidden as archived, their live Agents are released, and owners such as schedules remove their own data. When the deletion fails, the sessions that still exist reappear in their previous archive state, without their pins. Deletion needs a session persistence backend that supports it; the SQLite backend does not.
 
 Workspace registration does not establish ownership of its directory. A future destructive filesystem action must be separately named, explicitly confirmed, and enforce ownership and safety checks.
 
@@ -106,6 +112,8 @@ Archive admission is a capability seam over two Host events this package declare
 
 `workspace/session-archived` admits optional follow-up work after the durable archive and stop requests. It dispatches inside the registry's write queue, so a listener registers its work and returns; the work itself, and any unbounded I/O it needs, runs afterwards. Providers own cancellation, failure reporting, and disposal of that work; an admission failure is logged without undoing archival. `workspace/session-unarchiving` lets those providers cancel or settle follow-up work before the archive flag is removed. The registry carries no Git cleanup policy.
 
+`deleteSession(sessionId)` permanently deletes a Session and returns the deleted ids, root first. The deletion set follows `parentSession` from the root only into children whose `origin` is `subagent` or `side` ([src/deletion.ts](src/deletion.ts)). Deletions run one at a time on their own chain; only the marker write and the finalization enter the registry write queue, so other archive and pin calls do not wait for a release. Before writing, the call rejects an unknown root with `WorkspaceUnknownSessionError`, a subagent root with `WorkspaceSessionDeleteOriginError`, a backend whose `capabilities().delete` is false with `WorkspaceSessionDeleteUnsupportedError`, and a set that another process write-holds (`isWriteHeldElsewhere`) with `WorkspaceSessionInUseError`. It then writes `pendingDeletion`, which also archives and unpins the members, and dispatches three Host events: `workspace/session-release` (parallel, awaited up to `deleteReleaseTimeoutMs`) asks the holders of live Agents to release them; `workspace/session-deleting` (parallel, awaited) runs while the registry holds every member's deletion reservation, so owners can still read the logs; `workspace/session-deleted` (parallel, not awaited) announces a set whose members are all gone. Listener failures of the three events are logged and do not fail the deletion. The deletion dispatches neither `workspace/session-stop` nor `workspace/session-archived`, and asks no activity provider. Any failure after the marker write, including a release timeout, ends in finalization and `WorkspaceSessionDeleteFailedError`, whose `remainingSessionIds` lists the members that still exist.
+
 ### Source map
 
 | File | Role |
@@ -115,18 +123,21 @@ Archive admission is a capability seam over two Host events this package declare
 | [`src/spec.ts`](src/spec.ts) | Domain declaration: record schema, registry state, `defineDomain` spec |
 | [`src/types.ts`](src/types.ts) | Public `Workspace` interface and `WorkspaceId` brand |
 | [`src/paths.ts`](src/paths.ts) | The `realpath` uniqueness canon |
+| [`src/deletion.ts`](src/deletion.ts) | Deletion set of a Session deletion |
 
 ### Durable shape
 
-The registry opens the `workspace` domain (version 2): a `workspaces` table keyed by `WorkspaceId` plus one global state holding `workspaceIds` (the authoritative display order), `archivedSessionIds`, `pinnedSessionIds`, the optional `defaultWorkspaceId` first-use identity, and the optional `pendingMutation` marker. Archive and pin sets contain Session id strings, default to empty, and carry no per-entry objects or timestamps; the pin array keeps the most recently pinned id first. Archiving clears the pin in the same global-state write without changing Workspace membership. Unarchive runs no session-existence probe, because dropping an id from the set cannot introduce an unknown one, while archive verifies the session before adding it.
+The registry opens the `workspace` domain (version 3, which also reads version 2 media): a `workspaces` table keyed by `WorkspaceId` plus one global state holding `workspaceIds` (the authoritative display order), `archivedSessionIds`, `pinnedSessionIds`, the optional `defaultWorkspaceId` first-use identity, the optional `pendingMutation` marker, and the optional `pendingDeletion` marker of a Session deletion in progress, which names the deletion set and the members that were unarchived before it. Archive and pin sets contain Session id strings, default to empty, and carry no per-entry objects or timestamps; the pin array keeps the most recently pinned id first. Archiving clears the pin in the same global-state write without changing Workspace membership. Unarchive runs no session-existence probe, because dropping an id from the set cannot introduce an unknown one, while archive verifies the session before adding it.
 
 ### Lifecycle
 
-On start, the registry opens the domain, completes a marked mutation if one is pending, validates stored state — duplicate paths, duplicate session accounts, and order drift all fail loud — and, when not yet initialized, bootstraps history from persisted headers before writing the initialized marker last, so an interrupted bootstrap resumes safely. A fresh empty registry is real once initialized; it never re-bootstraps.
+On start, the registry opens the domain, completes a marked mutation if one is pending, validates stored state — duplicate paths, duplicate session accounts, and order drift all fail loud — and, when not yet initialized, bootstraps history from persisted headers before writing the initialized marker last, so an interrupted bootstrap resumes safely. A fresh empty registry is real once initialized; it never re-bootstraps. A `pendingDeletion` marker left by a crash is then finalized like a failed deletion; the deletion is not replayed.
 
 ### Failure and recovery
 
 A create or delete whose second write fails rolls the cache and the prior order back; when both the operation and its rollback fail, the durable marker still names the interrupted operation and the next startup completes or rolls it back. A committed delete whose marker cleanup fails still reports success, and the next startup clears the marker idempotently.
+
+A Session deletion always finalizes its marker: members that no longer exist leave the header index, their Workspace accounts, and the archive set; members that still exist return to their archive state before the deletion. Workspace records are written before the single global write that clears the marker, so a finalization interrupted by a crash or a failed write repeats to the same result, at the next deletion or the next start.
 
 </details>
 
@@ -141,6 +152,7 @@ Read these pages when this package's view is not enough: the subsystem reference
 - [Workspace package map](../README.md) — the group's single package and its repository position.
 - [domain KV storage Agent Note](../../../.agents/notes/proposed/architecture/2026-07-24-domain-kv-storage-and-workspace.md) — why project records use the domain data form.
 - [Workspace UI product-flow Agent Note](../../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md) — how the first start builds projects from session history and how the GUI orders them.
+- [permanent Session deletion Agent Note](../../../.agents/notes/proposed/feature/2026-12-03-permanent-session-deletion.md) — why deletion runs as marker, release, reservation, owner clean-up, removal, and finalization, and which alternatives were rejected.
 - [historical Workspace registration deletion decision](../../../.agents/notes/archived/feature/2026-07-27-workspace-registration-deletion.md) — why removing a project never deletes its folder or sessions.
 
 -----
@@ -169,7 +181,9 @@ Independent of live requests: the package never touches a request prefix, so it 
 
 These limits define when the project list is a poor fit or needs special operational care. They are current package constraints, not a task backlog.
 
-- **Removal never deletes data** — removing a project leaves its folder, files, and session histories in place; those sessions become ungrouped, and session deletion or folder removal are separate, absent capabilities.
+- **Removal never deletes data** — removing a project leaves its folder, files, and session histories in place; those sessions become ungrouped. Session deletion is the separate `deleteSession` call, and folder removal is absent.
+- **A failed deletion does not undo its effects** — when a deletion fails after its marker write, the surviving Sessions reappear, but their pins are not restored, their released Agents, stopped turns, and cancelled background work stay stopped, and owner clean-up already performed stays. When the release times out, the release keeps running in the background and the Session stays write-held until it ends.
+- **The deletion set is computed once** — a subagent that a running turn creates after the set was computed is not deleted; its log stays in session persistence.
 - **Missing paths retain recorded ownership, not verified symlink history** — a removed symlink and an incorrect but missing absolute cwd cannot be distinguished from existing records; both preserve an already-accounted id. No unaccounted session is assigned by this exception, and an account already removed from storage is not reconstructed.
 - **External changes are seen late** — if another process deletes or damages a directory, the project reflects it only at the next refresh or restart.
 - **Archive and unarchive enforce different session checks** — a restore only drops an id from the archive set, so an entry whose session is gone still unarchives and leaves no unknown referent; a restore of an id that is not archived resolves without writing, while `archiveSession` rejects a session that is neither live nor persisted.

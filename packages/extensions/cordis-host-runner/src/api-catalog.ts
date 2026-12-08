@@ -6347,6 +6347,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'resolution after durability.',
       },
       {
+        signature: 'deleteSession(sessionId: SessionId): Promise<readonly SessionId[]>',
+        description: 'Permanently delete one Session together with its subagent and side-conversation descendants, removing their stored history and every registry reference. Deletions run one at a time, outside the queue of other registry writes.\n\nBefore anything is written the root must exist and must not be a subagent, session persistence must support deletion, and no member may be write-held by another process. The registry then durably archives and unpins every member under a deletion marker, dispatches `workspace/session-release` and waits up to `deleteReleaseTimeoutMs`, takes each member\'s write lock, dispatches `workspace/session-deleting`, and removes the stored history. Finalization always runs afterwards: deleted members leave the header index, their Workspace accounts, and the archive set; surviving members return to their previous archive state. `workspace/session-deleted` is dispatched only when every member is gone. The deletion dispatches neither `workspace/session-stop` nor `workspace/session-archived`, and asks no `workspace/session-activity` provider.',
+        parameters: [{ name: 'sessionId', description: 'The Session to delete.' }],
+        returns: 'the deleted Session ids, root first.',
+        throws: ['{WorkspaceUnknownSessionError} when the root does not exist.', '{WorkspaceSessionDeleteOriginError} when the root is a subagent.', '{WorkspaceSessionDeleteUnsupportedError} when session persistence cannot delete.', '{WorkspaceSessionInUseError} when another process holds a member\'s write lock.', '{WorkspaceSessionDeleteFailedError} when the deletion fails after its marker was written.'],
+      },
+      {
         signature: 'async resolveByPath(path: string): Promise<Workspace | undefined>',
         description: 'Resolve by canonical directory path without creating or mutating a workspace. A missing path rejects during `realpath`; an existing unowned directory returns `undefined`.',
         parameters: [{ name: 'path', description: 'Existing directory path in a fully qualified spelling.' }],
@@ -7278,6 +7285,30 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'Admit optional follow-up work after durable archival and any stop requests.',
     description: 'Admit optional follow-up work after durable archival and any stop requests. Dispatched inside the registry\'s write queue: a listener registers its work and returns, and runs the work and any unbounded I/O afterwards. Listener failures are logged without undoing archival. Listeners own and drain their background work.',
     parameters: [{ name: 'request', description: 'newly archived Session; repeated archive requests do not dispatch.' }],
+  },
+  {
+    name: 'workspace/session-deleted',
+    mode: 'parallel',
+    signature: '\'workspace/session-deleted\'(request: SessionDeletionRequest): Promise<void> | void',
+    summary: 'Announce that every member of a deletion set is gone from session persistence and from the registry.',
+    description: 'Announce that every member of a deletion set is gone from session persistence and from the registry. Not dispatched when any member survives a failed deletion. The registry does not await listeners before resolving the deletion; a rejection is logged.',
+    parameters: [{ name: 'request', description: 'the deleted Sessions.' }],
+  },
+  {
+    name: 'workspace/session-deleting',
+    mode: 'parallel',
+    signature: '\'workspace/session-deleting\'(request: SessionDeletionRequest): Promise<void> | void',
+    summary: 'Remove owner data that refers to the Sessions being deleted, such as scheduled tasks or cached projections.',
+    description: 'Remove owner data that refers to the Sessions being deleted, such as scheduled tasks or cached projections. Dispatched while the registry holds every member\'s write lock and before stored history is removed, so listeners can still read the Session logs. A deletion that fails later may be retried, so listeners must be idempotent. A rejection is logged and does not fail the deletion.',
+    parameters: [{ name: 'request', description: 'the deletion set.' }],
+  },
+  {
+    name: 'workspace/session-release',
+    mode: 'parallel',
+    signature: '\'workspace/session-release\'(request: SessionDeletionRequest): Promise<void> | void',
+    summary: 'Release every live holder of the Sessions being deleted.',
+    description: 'Release every live holder of the Sessions being deleted. Dispatched after the deletion marker is durable, which archives the members, and before their write locks are taken. A listener that holds an Agent for a member drains its subagent descendants and disposes it, which stops the turn, cancels owned background work, and closes the write handle. The registry waits for the listeners up to `deleteReleaseTimeoutMs`; after the timeout the deletion fails and the release continues in the background. A rejection is logged and does not fail the deletion by itself; a holder that is still open makes taking the write lock fail.',
+    parameters: [{ name: 'request', description: 'the deletion set.' }],
   },
   {
     name: 'workspace/session-stop',
@@ -11658,6 +11689,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionDeletionOutcome',
     declaration: 'export type SessionDeletionOutcome = \'deleted\' | \'absent\';',
+  },
+  {
+    name: 'SessionDeletionRequest',
+    declaration: 'export interface SessionDeletionRequest {\n    readonly sessionIds: readonly SessionId[];\n}',
   },
   {
     name: 'SessionDeletionReservation',

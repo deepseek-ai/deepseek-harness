@@ -816,6 +816,11 @@ declare class Session implements SessionInterface {
 
 `SessionHeader.isSeeded` 报告 fork 历史而不暴露位置整数。`Session.inheritedEventCount` 保留校验后的精确切点；`ownEvents()` 返回该切点及之后的事件，`isOwnSeq(seq)` 只接受实际存在的子级位置。
 
+<a id="session-deletion-set"></a>
+## 会话删除集合
+
+永久删除一个会话（[Workspace 子系统](workspace.zh.md#session-deletion)）时，也会删除只作为它的组成部分而存在的会话。删除集合从被请求删除的会话出发，沿 `SessionHeader.parentSession` 从每个成员传递地进入 `origin` 为 `subagent` 或 `side` 的子会话。普通 fork（包括在 `parentSession` 中仍记录来源的历史 fork）和 `rewind` 子会话不是成员：它们是独立的会话，fork 保留自己继承的历史副本。`subagent` 会话不能作为被请求删除的会话；它只随创建它的会话一起删除。
+
 <a id="session-data"></a>
 
 ## Session 数据

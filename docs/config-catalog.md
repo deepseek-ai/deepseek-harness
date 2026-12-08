@@ -6447,7 +6447,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-workspace`
 
 - `inject`: `storageDomain` · `sessionPersistence`
-- `source`: [`packages/workspace/workspace/src/index.ts:198`](../packages/workspace/workspace/src/index.ts)
+- `source`: [`packages/workspace/workspace/src/index.ts:308`](../packages/workspace/workspace/src/index.ts)
 
 ```ts config-catalog
 /** Workspace registry deployment policy. */
@@ -6457,6 +6457,11 @@ export interface Config {
    * registry indexes Session headers. Defaults to 4.
    */
   readonly indexConcurrency?: number
+  /**
+   * Milliseconds a Session deletion waits for the `workspace/session-release`
+   * listeners before it fails. Defaults to 10000.
+   */
+  readonly deleteReleaseTimeoutMs?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-workspace -->

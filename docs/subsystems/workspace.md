@@ -174,6 +174,21 @@ interface SessionActivity {
 
 `archiveAllSessions(workspaceId)` archives every unarchived Session a Workspace accounts in one durable write and drops their pins; the Workspace, its accounting slots, and already archived members stay unchanged, so each Session can be restored individually. It asks the waterfall once per candidate and, when any candidate is active, rejects with `WorkspaceActiveSessionsError` (`workspaceId`, `sessions`, each entry carrying `sessionId` and `activity`) without writing; the controller maps it to `workspace/sessions-active`. It never stops work. It resolves the newly archived ids in Workspace order, an empty list when none remained, or `undefined` for an unknown Workspace, which the controller reports as `workspace/not-found`. Deleting the Workspace afterwards leaves the archive set unchanged, so those Sessions stay hidden from the default list under Ungrouped.
 
+<a id="session-deletion"></a>
+## Session deletion
+
+`deleteSession(sessionId)` permanently deletes a Session together with its subagent and side-conversation descendants and resolves the deleted ids, root first. The [deletion set](session.md#session-deletion-set) is computed once from the stored and live headers. Deletions run one at a time on a chain of their own; only two short steps enter the registry write queue, so archive and pin calls for other Sessions do not wait for a deletion.
+
+1. **Checks, nothing written.** The root must be known (`WorkspaceUnknownSessionError`) and must not be a subagent (`WorkspaceSessionDeleteOriginError`); session persistence must report `capabilities().delete` (`WorkspaceSessionDeleteUnsupportedError`); and no member may be write-held by another process according to [`isWriteHeldElsewhere`](persistence.md#session-deletion) (`WorkspaceSessionInUseError`, whose `sessionIds` names the held members).
+2. **Marker.** Inside the registry queue the root is checked again, and one global write stores `pendingDeletion` (`sessionIds` and the `unarchivedSessionIds` among them), adds every member to `archivedSessionIds`, and drops their pins. From here the existing archive gates apply to the members, and clients that read the archive set hide them.
+3. **Release.** `workspace/session-release` (parallel) asks every holder of a live Agent in the set to release it: drain its subagent descendants and dispose it, which stops the turn, cancels owned background work, and closes the write handle. The registry waits up to `deleteReleaseTimeoutMs` (default 10000); a timeout fails the deletion while the release continues in the background.
+4. **Reservation.** The registry takes a [deletion reservation](persistence.md#session-deletion) for every member and holds it until removal ends; a member that is still write-held fails the deletion.
+5. **Owner clean-up.** `workspace/session-deleting` (parallel) lets owners remove their data about the members while the logs are still readable. Listeners must be idempotent because a failed deletion can be retried.
+6. **Removal.** Each reservation deletes its stored history.
+7. **Finalization.** Inside the registry queue, after success or any failure from step 3 on: members that no longer exist leave the header index, every Workspace account, and the archive set; members that still exist return to their archive state before step 2, without their pins; the marker is cleared in the same global write. When every member is gone, `workspace/session-deleted` (parallel, not awaited) announces the set; otherwise the call rejects with `WorkspaceSessionDeleteFailedError`, whose `remainingSessionIds` lists the surviving members.
+
+Listener failures of the three events are logged and do not fail the deletion; a holder that did not release makes step 4 fail instead. Deletion dispatches neither `workspace/session-stop` nor `workspace/session-archived`, and asks no `workspace/session-activity` provider: disposal stops the work, and the archive gates block new model steps and scheduled deliveries meanwhile. A marker left by a crash, or by a failed finalization write, is finalized at the next start or before the next deletion; the deletion itself is never replayed. Released Agents, cancelled work, and owner clean-up are not undone when a deletion fails. The [permanent Session deletion Agent Note](../../.agents/notes/proposed/feature/2026-12-03-permanent-session-deletion.md) records the rejected alternatives.
+
 ## Consumers
 
 [`dsh-workspace-controller`](../../packages/api/workspace-controller) serves workspace CRUD to GUI clients over `ctx.workspaceRegistry`, and [`dsh-session-controller`](../../packages/api/session-controller) performs the create-session-then-attach flow above. [dsh-agent-instructions](../../packages/context/agent-instructions) is **not** a consumer despite the name: it discovers AGENTS.md-style instruction files under an agent's own cwd and never touches `ctx.workspaceRegistry` — the shared word refers to the user's working directory, not to this registry's entities.
@@ -725,6 +740,35 @@ pinSession(sessionId: SessionId): Promise<void>
 unpinSession(sessionId: SessionId): Promise<void>
 
 /**
+ * Permanently delete one Session together with its subagent and
+ * side-conversation descendants, removing their stored history and every
+ * registry reference. Deletions run one at a time, outside the queue of
+ * other registry writes.
+ *
+ * Before anything is written the root must exist and must not be a
+ * subagent, session persistence must support deletion, and no member may
+ * be write-held by another process. The registry then durably archives and
+ * unpins every member under a deletion marker, dispatches
+ * `workspace/session-release` and waits up to `deleteReleaseTimeoutMs`,
+ * takes each member's write lock, dispatches `workspace/session-deleting`,
+ * and removes the stored history. Finalization always runs afterwards:
+ * deleted members leave the header index, their Workspace accounts, and
+ * the archive set; surviving members return to their previous archive
+ * state. `workspace/session-deleted` is dispatched only when every member
+ * is gone. The deletion dispatches neither `workspace/session-stop` nor
+ * `workspace/session-archived`, and asks no `workspace/session-activity`
+ * provider.
+ * @param sessionId - The Session to delete.
+ * @returns the deleted Session ids, root first.
+ * @throws {WorkspaceUnknownSessionError} when the root does not exist.
+ * @throws {WorkspaceSessionDeleteOriginError} when the root is a subagent.
+ * @throws {WorkspaceSessionDeleteUnsupportedError} when session persistence cannot delete.
+ * @throws {WorkspaceSessionInUseError} when another process holds a member's write lock.
+ * @throws {WorkspaceSessionDeleteFailedError} when the deletion fails after its marker was written.
+ */
+deleteSession(sessionId: SessionId): Promise<readonly SessionId[]>
+
+/**
  * Resolve by canonical directory path without creating or mutating a
  * workspace. A missing path rejects during `realpath`; an existing unowned
  * directory returns `undefined`.
@@ -780,6 +824,73 @@ Admit optional follow-up work after durable archival and any stop requests. Disp
  * @mode parallel
  */
 'workspace/session-archived'(request: SessionActivityRequest): Promise<void> | void
+```
+
+Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
+
+<a id="workspacesession-deleted--parallel"></a>
+
+#### `workspace/session-deleted` — parallel
+
+Announce that every member of a deletion set is gone from session persistence and from the registry. Not dispatched when any member survives a failed deletion. The registry does not await listeners before resolving the deletion; a rejection is logged.
+
+```ts cordis-catalog
+/**
+ * Announce that every member of a deletion set is gone from session
+ * persistence and from the registry. Not dispatched when any member
+ * survives a failed deletion. The registry does not await listeners
+ * before resolving the deletion; a rejection is logged.
+ * @param request - the deleted Sessions.
+ * @mode parallel
+ */
+'workspace/session-deleted'(request: SessionDeletionRequest): Promise<void> | void
+```
+
+Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
+
+<a id="workspacesession-deleting--parallel"></a>
+
+#### `workspace/session-deleting` — parallel
+
+Remove owner data that refers to the Sessions being deleted, such as scheduled tasks or cached projections. Dispatched while the registry holds every member's write lock and before stored history is removed, so listeners can still read the Session logs. A deletion that fails later may be retried, so listeners must be idempotent. A rejection is logged and does not fail the deletion.
+
+```ts cordis-catalog
+/**
+ * Remove owner data that refers to the Sessions being deleted, such as
+ * scheduled tasks or cached projections. Dispatched while the registry
+ * holds every member's write lock and before stored history is removed,
+ * so listeners can still read the Session logs. A deletion that fails
+ * later may be retried, so listeners must be idempotent. A rejection is
+ * logged and does not fail the deletion.
+ * @param request - the deletion set.
+ * @mode parallel
+ */
+'workspace/session-deleting'(request: SessionDeletionRequest): Promise<void> | void
+```
+
+Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
+
+<a id="workspacesession-release--parallel"></a>
+
+#### `workspace/session-release` — parallel
+
+Release every live holder of the Sessions being deleted. Dispatched after the deletion marker is durable, which archives the members, and before their write locks are taken. A listener that holds an Agent for a member drains its subagent descendants and disposes it, which stops the turn, cancels owned background work, and closes the write handle. The registry waits for the listeners up to `deleteReleaseTimeoutMs`; after the timeout the deletion fails and the release continues in the background. A rejection is logged and does not fail the deletion by itself; a holder that is still open makes taking the write lock fail.
+
+```ts cordis-catalog
+/**
+ * Release every live holder of the Sessions being deleted. Dispatched
+ * after the deletion marker is durable, which archives the members, and
+ * before their write locks are taken. A listener that holds an Agent for
+ * a member drains its subagent descendants and disposes it, which stops
+ * the turn, cancels owned background work, and closes the write handle.
+ * The registry waits for the listeners up to `deleteReleaseTimeoutMs`;
+ * after the timeout the deletion fails and the release continues in the
+ * background. A rejection is logged and does not fail the deletion by
+ * itself; a holder that is still open makes taking the write lock fail.
+ * @param request - the deletion set.
+ * @mode parallel
+ */
+'workspace/session-release'(request: SessionDeletionRequest): Promise<void> | void
 ```
 
 Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
