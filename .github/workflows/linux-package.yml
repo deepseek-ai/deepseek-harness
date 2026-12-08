@@ -1,0 +1,103 @@
+name: Package Desktop · Linux x64 · test/nightly
+
+on:
+  workflow_dispatch:
+    inputs:
+      test_release_id:
+        description: '测试 release ID：32 位小写十六进制；连续升级验收请使用相同的专用 ID'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-desktop-test-package
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: [self-hosted, Linux, X64, '${{ vars.DESKTOP_LINUX_PACKAGE_RUNNER_LABEL }}']
+    outputs:
+      directory: ${{ steps.retained.outputs.directory }}
+      runner: ${{ steps.retained.outputs.runner }}
+      runner-name: ${{ steps.retained.outputs.runner-name }}
+      attempt: ${{ steps.retained.outputs.attempt }}
+    timeout-minutes: 180
+    env:
+      DSH_DESKTOP_TARGET_PLATFORM: linux
+      DSH_DESKTOP_TARGET_ARCH: x64
+      DSH_PACKAGING_PRESET: test
+      DSH_DESKTOP_UPDATE_CHANNEL: nightly
+      DSH_TELEMETRY_DISABLED: '1'
+      PACKAGE_VERSION_MODE: build-number
+      PACKAGE_SOURCE_REF: ${{ github.ref_name }}
+      PACKAGE_TEST_RELEASE_ID: ${{ inputs.test_release_id }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          dest: ${{ runner.temp }}/linux-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '^24.22.3'
+      - run: pnpm install --frozen-lockfile
+      - name: Check original machine and resolve test build version
+        env:
+          DESKTOP_PUBLISH_RUNNERS: ${{ vars.DESKTOP_PUBLISH_RUNNERS }}
+        run: |
+          [[ "$PACKAGE_TEST_RELEASE_ID" =~ ^[0-9a-f]{32}$ ]]
+          node --import tsx apps/desktop/scripts/retain-desktop-ci.ts --check-runner
+          node --input-type=module <<'JS'
+          import { appendFileSync, readFileSync } from 'node:fs'
+          import { desktopCiVersion } from './apps/desktop/scripts/desktop-ci-version.mjs'
+          const product = JSON.parse(readFileSync('apps/desktop/package.json', 'utf8'))
+          appendFileSync(process.env.GITHUB_ENV, 'PACKAGE_VERSION=' + desktopCiVersion(process.env, product.version) + '\n')
+          JS
+      - name: Build official AppImage
+        run: pnpm run package:desktop:linux:x64 --build-version "$PACKAGE_VERSION"
+      - name: Verify and retain package on the original runner
+        id: retained
+        env:
+          DESKTOP_PUBLISH_RUNNERS: ${{ vars.DESKTOP_PUBLISH_RUNNERS }}
+          PACKAGE_SOURCE_SHA: ${{ github.sha }}
+        run: node --import tsx apps/desktop/scripts/retain-desktop-ci.ts
+
+  upload-artifact:
+    needs: package
+    runs-on: [self-hosted, '${{ needs.package.outputs.runner }}']
+    timeout-minutes: 30
+    env:
+      DESKTOP_RETAINED_DIRECTORY: ${{ needs.package.outputs.directory }}
+      DESKTOP_PACKAGE_ATTEMPT: ${{ needs.package.outputs.attempt }}
+      DESKTOP_PACKAGE_RUNNER: ${{ needs.package.outputs.runner-name }}
+      DESKTOP_ARCHIVE_NAME: linux-x64-test-nightly-${{ github.run_id }}-${{ needs.package.outputs.attempt }}.zip
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+          path: artifact-archiver
+      - uses: pnpm/action-setup@v5.0.0
+        with:
+          package_json_file: artifact-archiver/package.json
+          dest: ${{ runner.temp }}/archive-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '^24.22.3'
+      - run: pnpm install --frozen-lockfile
+        working-directory: artifact-archiver
+      - name: Verify original inventory
+        id: archive
+        working-directory: artifact-archiver
+        run: node --import tsx apps/desktop/scripts/archive-desktop-ci.ts
+      - name: Archive retained inventory
+        uses: actions/upload-artifact@v7.0.1
+        with:
+          name: ${{ env.DESKTOP_ARCHIVE_NAME }}
+          path: ${{ steps.archive.outputs.path }}
+          overwrite: true
+          archive: false
+          if-no-files-found: error
+          retention-days: 14

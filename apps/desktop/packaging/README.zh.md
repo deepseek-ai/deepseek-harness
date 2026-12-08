@@ -34,6 +34,8 @@ description: "在本地或 Windows／macOS Actions 中生成 Desktop 安装包�
 
 在 Ubuntu x64 上，将 [Linux preset 样例](../config/linux-packaging/) 复制到配置目录的 `presets/test.env` 或 `presets/production.env` 并填写部署参数。运行 `DSH_PACKAGING_CONFIG_DIR="$HOME/.config/dsh-packaging" DSH_PACKAGING_PRESET=test DSH_DESKTOP_UPDATE_CHANNEL=develop pnpm run package:desktop:linux:x64` 构建官方品牌 AppImage。未指定 preset 时，按同一样例配置 `apps/desktop/.env.linux`。x64 feed 文件名为 `<channel>-linux.yml`。可选频道为 `develop`、`nightly` 和 `stable`（默认）。Linux 无需签名或公证，运行时冒烟检查通过后会在目标的 `artifacts/` 目录中将 `linux-x64-release.json` 写在 AppImage 旁。追加 `--dir` 可生成解包应用，使用 `package:desktop:linux:x64:local`（等同于 `--unsigned`）可在 `unsigned-artifacts/` 中构建本地实验包。使用普通桌面用户启动 AppImage。Linux Host 和安装后的 CLI 使用 `resources/runtime/primary-runtime/dependencies/node/bin/node` 加载磁盘上的 `resources/dsh`。桌面外壳由 Electron 运行。
 
+为 Linux x64 Actions 工作流配置仓库变量 `DESKTOP_LINUX_PACKAGE_RUNNER_LABEL`（专用 runner 标签），并在 `DESKTOP_PUBLISH_RUNNERS` 中将 runner 名称映射到该标签和 `linux-x64`。在 runner 上安装 `zip`。手动运行时选择分支，填写专用的 32 位小写十六进制测试 release ID。工作流构建 test/nightly 包并在原机器留存。保留前会核对完成记录中的干净源码提交，以及 `nightly-linux.yml` 指定版本的 AppImage 大小和 SHA-512。
+
 将 `DSH_DESKTOP_PACKAGE_CACHE_DIR` 设为绝对构建缓存目录以跨 checkout 复用；详见[缓存配置与生命周期](#desktop-runtime-preparation)。
 
 <a id="release-versions"></a>

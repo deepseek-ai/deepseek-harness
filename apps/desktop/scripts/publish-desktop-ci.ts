@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { appendFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
+import { desktopPublishTargetSchema, desktopReleaseQualification } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-targets.ts'
 import { z } from 'zod'
 import { readDesktopPublishConfig, readDesktopUploadCredentials, requireDesktopEdgeOneZoneId } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-config.ts'
 import { desktopReleasesRoot } from './retain-desktop-ci.ts'
@@ -20,7 +21,7 @@ import { desktopPublishQualificationError } from '@deepseek-ai/dsh-desktop-publi
 const deploymentEnvironmentSchema = z.enum(['desktop-test', 'desktop-production', 'desktop-production-nightly'])
 const routeSchema = z.object({ runId: z.string(), attempt: z.string(), commit: z.string(), runnerName: z.string(),
   deploymentEnvironment: deploymentEnvironmentSchema.optional(), sourceRef: z.string(), channel: z.enum(['nightly', 'stable', 'develop']),
-  target: z.enum(['mac-arm64', 'mac-x64', 'win-x64']), preset: z.enum(['test', 'production']) })
+  target: desktopPublishTargetSchema, preset: z.enum(['test', 'production']) })
 
 function booleanEnv(env: NodeJS.ProcessEnv, name: string): boolean {
   const value = env[name]
@@ -67,6 +68,10 @@ export async function prepareDesktopPublication(
   const route = routeSchema.parse(JSON.parse(env.DESKTOP_PUBLISH_ROUTE || '{}'))
   if (route.runnerName !== env.RUNNER_NAME) throw new Error('desktop publish: task was dispatched to a different machine')
   const channels = selectedPublishChannels(env, uploadWebsite, options.rollbackChannel)
+  if (route.target === 'linux-x64' && (route.preset !== 'test' || route.channel !== 'nightly' || uploadWebsite
+    || booleanEnv(env, 'DESKTOP_PUBLISH_STABLE') || booleanEnv(env, 'DESKTOP_PUBLISH_DEVELOP') || channels.some(channel => channel !== 'nightly'))) {
+    throw new Error('desktop publish: Linux supports only the test nightly feed')
+  }
   if (channels.length === 0 && uploadWebsite && route.preset !== 'production') {
     throw new Error('desktop publish: website publication requires production')
   }
@@ -82,7 +87,7 @@ export async function prepareDesktopPublication(
   }
   const diagnostic = desktopPublishQualificationError(source.qualification)
   if (diagnostic) throw new Error(diagnostic)
-  if (source.qualification !== (source.target === 'win-x64' ? 'signed' : 'notarized')) throw new Error('desktop publish: package qualification does not match its platform')
+  if (source.qualification !== desktopReleaseQualification(source.target)) throw new Error('desktop publish: package qualification does not match its platform')
   const config = await readDesktopPublishConfig(env.DSH_PACKAGING_CONFIG_DIR!, source.preset)
   const directory = retainedDesktopPath(root, route.runId, route.attempt)
   const environment = source.preset === 'test'

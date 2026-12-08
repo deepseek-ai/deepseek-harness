@@ -5,7 +5,7 @@ export const DESKTOP_AUTO_UPDATE_ENV: 'DSH_DESKTOP_AUTO_UPDATE_ENV'
 export type DesktopAutoUpdateEnvironment = 'test' | 'production'
 
 /** Directory name of one supported Desktop release target. */
-export type DesktopAutoUpdateTarget = 'mac-arm64' | 'mac-x64' | 'win-x64'
+export type DesktopAutoUpdateTarget = 'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-x64'
 
 /**
  * Name the fixed installer object shared by uploading and cache refresh.
@@ -25,7 +25,7 @@ export function desktopWebsiteInstallerUrl(target: DesktopAutoUpdateTarget): str
 export interface DesktopAutoUpdateConfig {
   readonly environment: DesktopAutoUpdateEnvironment
   readonly channel: 'nightly' | 'stable' | 'develop'
-  readonly target: DesktopAutoUpdateTarget | 'linux-x64'
+  readonly target: DesktopAutoUpdateTarget
   readonly origin: string
   readonly publicUrl: string
   readonly keyPrefix: string
@@ -58,14 +58,14 @@ export function resolveDesktopAutoUpdateEnvironment(
 export function resolveDesktopAutoUpdateTarget(
   platform: NodeJS.Platform,
   arch: string,
-): DesktopAutoUpdateTarget | 'linux-x64'
+): DesktopAutoUpdateTarget
 
 /**
  * Return the local completion record filename for one packaged target.
  * @param target - Supported release target.
  * @returns Filename stored beside electron-builder artifacts.
  */
-export function desktopBuildRecordFilename(target: DesktopAutoUpdateTarget | 'linux-x64'): string
+export function desktopBuildRecordFilename(target: DesktopAutoUpdateTarget): string
 
 /**
  * Return the electron-builder channel metadata filename for an application version.
