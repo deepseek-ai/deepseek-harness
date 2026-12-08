@@ -23,7 +23,7 @@ internal static class Accessibility
     ];
 
     internal static object State(AppState app, nint selected, int maximumElements, int maximumDepth,
-        bool includeMenus, bool details, bool showDiff, WindowNotifications? notifications, RequestContext context, string? activityObservedAt)
+        bool includeMenus, bool details, bool showDiff, WindowNotifications? notifications, RequestContext context)
     {
         var all = Windows.Refresh(app, context);
         var target = Windows.Resolve(app, selected, context);
@@ -93,7 +93,7 @@ internal static class Accessibility
         {
             appHandle = app.Handle, windowId = selected.ToString(CultureInfo.InvariantCulture),
             focusedWindowId = Windows.Focused(app, descriptions.Windows)?.Id.ToString(CultureInfo.InvariantCulture),
-            activityObservedAt, snapshotId = snapshot.Id, tree, windows = descriptions.Values, truncated, hasUnreadableElements,
+            snapshotId = snapshot.Id, tree, windows = descriptions.Values, truncated, hasUnreadableElements,
         };
         context.Check();
         app.Snapshots[selected] = snapshot;

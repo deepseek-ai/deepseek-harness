@@ -83,7 +83,7 @@ Before dispatch, Windows checks for a quiet interval. If input is recent, it che
 Application launch uses the activate() policy because Windows may bring the application to the foreground.
 USER_ACTIVE means the helper exhausted the wait budget and the action was not dispatched. Continue with background work if possible, or wait for the user before retrying.
 
-Recent activity notices identify when another agent or external input was last detected on a window you observed. You may continue using the window. Recheck its state if your next action depends on what you saw.
+After you read or act on a window, a notice identifies the first subsequent interaction by another agent or external input during its watch interval. Check the window before using an earlier observation.
 
 Accessibility tree defaults: maxElements=2000, maxDepth=25.
 

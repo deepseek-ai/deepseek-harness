@@ -19,6 +19,24 @@ internal static class WindowInputMonitor
     private const uint RootAncestor = 2;
     [DllImport("user32.dll")] private static extern uint GetMessagePos();
 
+    // A system release follows the current routing even when its original window has lost focus.
+    internal static (nint Window, uint Process) ReleaseTarget(bool keyboard)
+    {
+        var thread = new Win32.GuiThreadInfo { Size = (uint)Marshal.SizeOf<Win32.GuiThreadInfo>() };
+        if (!Win32.GetGUIThreadInfo(0, ref thread)) return default;
+        var target = keyboard ? thread.Focus : thread.Capture;
+        if (!keyboard && target == 0 && Win32.GetCursorPos(out var point)) target = Win32.WindowFromPoint(point);
+        var root = Win32.GetAncestor(target, RootAncestor);
+        return root != 0 && Win32.GetWindowThreadProcessId(root, out var process) != 0 ? (root, process) : default;
+    }
+
+    internal static void Keyboard(WindowActivity activity, long time)
+    {
+        if (!activity.HasInterests) return;
+        var thread = new Win32.GuiThreadInfo { Size = (uint)Marshal.SizeOf<Win32.GuiThreadInfo>() };
+        if (Win32.GetGUIThreadInfo(0, ref thread)) Record(activity, thread.Focus, time);
+    }
+
     internal static void Mouse(WindowActivity activity, RawMouseButtons buttons, long time)
     {
         if ((buttons & (Press | Scroll)) == 0 || !activity.HasInterests) return;
@@ -33,8 +51,13 @@ internal static class WindowInputMonitor
             if (route == RouteFocus) target = thread.Focus;
             else if (route != RoutePointer) return;
         }
+        Record(activity, target, time);
+    }
+
+    private static void Record(WindowActivity activity, nint target, long time)
+    {
         var root = Win32.GetAncestor(target, RootAncestor);
         if (root != 0 && Win32.GetWindowThreadProcessId(root, out var process) != 0)
-            activity.Record(null, root, process, time);
+            activity.External(root, process, time);
     }
 }

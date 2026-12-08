@@ -35,7 +35,7 @@ export const inject = ['computerUse', 'tools', 'systemPrompt', 'subprocess', 'ag
 export interface Config extends CuaConfig {
   /** Per-action quiet interval, wait budget and input events checked before desktop dispatch. */
   inputGap: ReturnType<typeof InputGapConfig>
-  /** Maximum age of a historical activity notice in milliseconds. 'off' retains pre-dispatch input protection. */
+  /** Window watch duration after a successful read or dispatch, in milliseconds. 'off' retains pre-dispatch input protection. */
   recentActivityWindowMs: number | 'off'
   /** Windows PowerShell executable used to query WSL interoperation and the Windows architecture. */
   windowsPowerShellPath: string
@@ -56,7 +56,7 @@ export const Config = Schema.object({
   // Currently unused on Windows: paste does not wait for clipboard consumption.
   pasteReadTimeoutMs: CuaConfigFields.pasteReadTimeoutMs.default(60_000),
   graceMs: CuaConfigFields.graceMs.default(60_000),
-  recentActivityWindowMs: Schema.union([Schema.const('off'), Schema.number().step(1).min(1).max(2 ** 31 - 1)]).default(60_000),
+  recentActivityWindowMs: Schema.union([Schema.const('off'), Schema.number().step(1).min(1).max(2 ** 31 - 1)]).default(30_000),
   windowsPowerShellPath: Schema.string().min(1).default('powershell.exe'),
   pollIntervalMs: Schema.number().step(1).min(1).max(2 ** 31 - 1).default(25),
   maxDiffNotifications: Schema.number().step(1).min(1).max(2 ** 31 - 1),
@@ -99,11 +99,11 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   controller.signal.throwIfAborted()
   const runtime = new WindowsNativeRuntime(ctx, config.pollIntervalMs, config.timeoutMs, host === 'wsl' ? 'stdio' : 'pipe')
   installCua(ctx, config, {
-    ...config.recentActivityWindowMs !== 'off' && { windowRead: watchWindowActivity(ctx) },
-    helperPath, createChannel: (_owner, native) => runtime.connect({
-      ...native, inputGap: config.inputGap, recentActivityWindowMs: config.recentActivityWindowMs,
-      maxDiffNotifications: config.maxDiffNotifications,
-    }),
+    helperPath,
+    ...config.recentActivityWindowMs === 'off'
+      ? { createChannel: (_owner, native) => runtime.connect({ ...native, inputGap: config.inputGap,
+        recentActivityWindowMs: 'off', maxDiffNotifications: config.maxDiffNotifications }) }
+      : watchWindowActivity(ctx, config, runtime),
     getGuidance: (_kind, systemInput) => windowsGuidance(systemInput, config.inputGap, config.recentActivityWindowMs !== 'off'),
     capabilities: CAPABILITIES,
     disposeNative: () => runtime.dispose(), heldInputState: true,

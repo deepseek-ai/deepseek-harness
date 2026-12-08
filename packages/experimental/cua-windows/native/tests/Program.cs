@@ -60,7 +60,7 @@ foreach (var invalid in new[] { "0", "-1", "1.5", "2147483648", "null", "\"2\"" 
 }
 
 handshakeConfig.Remove("maxDiffNotifications");
-Check(ReadConfig().RecentActivityWindowMs == 60_000, "Existing hello frames retain a sixty-second history");
+Check(ReadConfig().RecentActivityWindowMs == 30_000, "Each use starts a thirty-second watch by default");
 handshakeConfig["recentActivityWindowMs"] = "off";
 Check(ReadConfig().RecentActivityWindowMs == 0, "Off suppresses history for this reader");
 handshakeConfig["recentActivityWindowMs"] = 1;
@@ -68,6 +68,15 @@ Check(ReadConfig().RecentActivityWindowMs == 1, "Per-connection history reaches 
 handshakeConfig["recentActivityWindowMs"] = 0;
 Refuses(() => ReadConfig(), "INVALID_CONFIG");
 handshakeConfig["recentActivityWindowMs"] = 60_000;
+var ownerReadKey = Guid.NewGuid();
+handshakeConfig["activityReadKey"] = ownerReadKey.ToString("D");
+Check(ReadConfig().ActivityReadKey == ownerReadKey, "The private read key belongs to the connection handshake");
+foreach (var invalidKey in new[] { "null", "false", "1", "\"bad-key\"" })
+{
+    handshakeConfig["activityReadKey"] = JsonNode.Parse(invalidKey);
+    Refuses(() => ReadConfig(), "INVALID_CONFIG");
+}
+handshakeConfig.Remove("activityReadKey");
 var validGap = handshakeConfig["inputGap"]!.DeepClone();
 handshakeConfig["inputGap"]!["show"] = "off";
 Check(ReadConfig().InputGap.Show is null, "Show off disables admission without changing the other policies");

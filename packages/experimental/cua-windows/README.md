@@ -81,9 +81,9 @@ inputGap:
 
 `show: off` skips input sampling and the input-gap deadline; normal desktop serialization, authorization, target validation and cancellation still apply. A `show` policy object enables the check, with omitted fields defaulting to 500 ms quiet, 2000 ms wait and `keyboard` events. `events` accepts `keyboard` or `all`; both time fields are positive integer milliseconds. A partial override retains the other defaults. `typeText`, `paste` and `scroll` always send system input on Windows and use `useSystemInput`'s policy. Launch uses `activate`'s policy because Windows can foreground the application. Reads, ordinary background input and explicit releases bypass the check. An admitted drag continues to its endpoint; task cancellation still releases its input.
 
-`USER_ACTIVE` means the final check found recent input. `DESKTOP_QUEUE_TIMEOUT` means the request did not acquire the desktop queue by its deadline. `INPUT_GAP_TIMEOUT` means a delayed check could not confirm a gap at the deadline. All three are tool failures before this action's first desktop effect; dependent input must stop. The next action checks again, including when historical notices are off.
+`USER_ACTIVE` means the final check found recent input. `DESKTOP_QUEUE_TIMEOUT` means the request did not acquire the desktop queue by its deadline. `INPUT_GAP_TIMEOUT` means a delayed check could not confirm a gap at the deadline. All three are tool failures before this action's first desktop effect; dependent input must stop. The next action checks again, including when window watches are off.
 
-After an authorized window read, the next scheduled model step can report the window, source and age of another Agent's dispatch or an external click or scroll. This system reminder does not interrupt the current program. Delivery disarms the observation until a new read or the observing Agent's own action rearms it. `recentActivityWindowMs` defaults to 60000 and accepts a positive integer or `"off"`; it controls these notices independently of input protection. The [Windows input decision](../../../.agents/notes/implemented/feature/2026-12-04-windows-cua-window-input-gaps.md) describes attribution and platform limits.
+A window accessibility read or screenshot starts a watch at sampling and confirms it on success. Dispatch to a window also starts or renews its watch, for 30 seconds by default. The first external key event, button press, wheel event or peer Agent dispatch on that window consumes the watch. Before the next model request, the Host verifies grants and combines hits into one reminder, sorting and deduplicating window IDs within each source. Pending hits survive turn boundaries until collected or disconnected. Set `recentActivityWindowMs` to a positive duration in milliseconds or `"off"` to disable watches independently of input admission. The [Windows input decision](../../../.agents/notes/implemented/feature/2026-12-04-windows-cua-window-input-gaps.md) describes attribution limits.
 
 1. Check `cua.getCapabilities()` before choosing an operation. Accessibility and keyboard input are window-scoped on Windows; screenshots and pointer actions also require a Window object.
 2. Read an accessibility tree before using element IDs. Absolute pointer coordinates use pixels in the latest returned screenshot, relative to that window. `relative: true` uses integer thousandths from 0 to 999 after an appropriate AX observation or screenshot. Capture again after a resize.
@@ -110,9 +110,9 @@ The program receives application and window identifiers, observations, and actio
 
 ```markdown
 <system-reminder>
-Activity from another agent was last detected on window 7, 8 seconds ago.
-Activity from a user or an automated program was last detected on window 7, 4 seconds ago.
-Your actions may have been influenced.
+A user or an automated program interacted with windows 7 and 8.
+Another agent interacted with window 7.
+Recheck any listed window before relying on an earlier observation.
 </system-reminder>
 ```
 

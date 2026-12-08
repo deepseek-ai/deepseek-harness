@@ -132,43 +132,59 @@ internal static class ActivityChecks
     private static async Task WindowChecks(Action<bool, string> check)
     {
         long now = 1000;
-        var activity = new WindowActivity(() => now, 1000);
-        var reader = Guid.NewGuid(); var actor = Guid.NewGuid();
-        var current = true;
-        var receipt = await activity.Observe(reader, "editor", 7, 9, () => current, Task.FromResult);
-        WindowActivity.Notice[] Take() => activity.Take(reader, "editor", new Dictionary<string, long> { ["7"] = long.Parse(receipt) }, 60_000);
-        now = 2000;
-        activity.Record(reader, 7, 9); activity.Record(actor, 8, 9); activity.Record(actor, 7, 10);
-        check(Take().Length == 0, "Own actions, another window and another process do not produce a peer notice");
-        activity.Record(actor, 7, 9); activity.Record(null, 7, 9);
-        now = 5000;
-        check(Take().Select(row => (row.Source, row.AgeSeconds)).SequenceEqual(new[] { ("agent", 3L), ("external-input", 3L) }), "A single reminder can contain both sources");
-        activity.Record(actor, 7, 9);
-        check(Take().Length == 0 && !activity.HasInterests, "A delivered notice disarms the old observation");
-        now++;
-        activity.Record(reader, 7, 9);
-        now++;
-        activity.Record(actor, 7, 9);
-        check(Take().Length == 1, "Own activity rearms an observed window without another screenshot");
-        var sampled = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        now++;
-        var reading = activity.Observe(reader, "editor", 7, 9, () => current, async value => { receipt = value; await sampled.Task; return true; });
-        now++;
-        activity.Record(actor, 7, 9);
-        sampled.SetResult(true); await reading;
-        check(Take().Length == 1, "Activity during capture survives the delivered read");
-        now++;
-        receipt = await activity.Observe(reader, "editor", 7, 9, () => current, Task.FromResult);
-        try { await activity.Observe<bool>(reader, "editor", 7, 9, () => current, _ => { now++; activity.Record(actor, 7, 9); throw new IOException("Read failed"); }); }
-        catch (IOException) { check(Take().Length == 1, "A failed refresh preserves the last delivered observation"); }
-        activity.Clear(reader);
-        try { await activity.Observe<bool>(reader, "editor", 7, 9, () => current, _ => throw new IOException("Read failed")); }
-        catch (IOException) { check(!activity.HasInterests, "A failed first read removes its interest"); }
-        now++;
-        receipt = await activity.Observe(reader, "editor", 7, 9, () => current, Task.FromResult);
-        now++; activity.Record(actor, 7, 9); now += 60_001;
-        check(Take().Length == 0, "Expired events are omitted");
-        now++; activity.Record(actor, 7, 9); current = false;
-        check(Take().Length == 0 && !activity.HasInterests, "A replaced native window cannot receive an old reminder");
+        var activity = new WindowActivity(() => now);
+        var reader = Guid.NewGuid(); var actor = Guid.NewGuid(); var key = Guid.NewGuid();
+        activity.Connect(reader, 30_000, key);
+        activity.Connect(actor, 0, null);
+        void Use(string app = "editor") => activity.Dispatch(reader, app, 7, 9);
+        void Click() => activity.External(7, 9, now);
+        WindowActivity.Notice[] Take() => activity.Take(reader);
+        var user = new WindowActivity.Notice("editor", "7", "external-input");
+        var peer = user with { Source = "agent" };
+        Use(); now += 29_000; Use("alias"); now += 29_000;
+        activity.External(7, 10, now); activity.External(8, 9, now);
+        activity.PointerDown(actor, 7, 9); Click();
+        now += 60_000;
+        check(activity.Take(actor).Length == 0 && activity.Take(actor, Guid.NewGuid()).Length == 0, "A different connection cannot drain notices without its read key");
+        check(activity.Take(actor, key).SequenceEqual([peer with { AppHandle = "alias" }]) && !activity.HasInterests, "First peer hit survives expiry, renewing under an alias keeps one physical window watch");
+        Use(); now += 30_000; Click();
+        check(Take().Length == 0, "Input at the watch deadline is too late");
+        Use(); now++;
+        var started = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finish = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reading = activity.Observe(reader, "editor", 7, 9, async () => { started.SetResult(true); return await finish.Task; });
+        await started.Task; Click();
+        check(Take().SequenceEqual([user]), "An existing successful watch remains valid during a refresh");
+        finish.SetResult(true); await reading;
+        check(Take().Length == 0, "The provisional watch cannot duplicate its predecessor's hit");
+        await activity.Observe(reader, "editor", 7, 9, () => { Click(); return Task.FromResult(true); });
+        check(Take().SequenceEqual([user]), "Input during a first read is delivered after success");
+        try { await activity.Observe<bool>(reader, "editor", 7, 9, () => { Click(); throw new IOException(); }); }
+        catch (IOException) { check(Take().Length == 0 && !activity.HasInterests, "Failed first read discards its provisional hit"); }
+        Use(); now += 29_000;
+        try { await activity.Observe<bool>(reader, "alias", 7, 9, () => throw new IOException()); }
+        catch (IOException) { now += 1000; Click(); check(Take().Length == 0, "Failed refresh does not extend the previous deadline"); }
+        var typing = new object();
+        activity.Dispatch(reader, "editor", 7, 9, typing); var beforePost = now++;
+        activity.Dispatch(reader, "editor", 7, 9, typing);
+        activity.External(7, 9, beforePost);
+        check(Take().SequenceEqual([user]), "An event delivered after a later character can claim the earlier watch");
+        activity.Dispatch(actor, "peer", 7, 9);
+        check(Take().SequenceEqual([peer]), "The later character remains watched");
+        Use(); activity.Dispatch(actor, null, 7, 9);
+        check(Take().SequenceEqual([peer]) && !activity.HasInterests, "Release on a different window consumes its peer watch without granting the releasing owner access");
+        Use(); Click(); activity.Disconnect(reader); activity.Disconnect(actor);
+        check(!activity.HasInterests && activity.Take(actor, key).Length == 0, "Disconnect clears watches, pending hits and private read access");
+
+        var expiring = new WindowActivity(() => Environment.TickCount64);
+        expiring.Connect(reader, 5, null);
+        expiring.Dispatch(reader, "app", 7, 9);
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            while (expiring.HasInterests) await Task.Delay(5, deadline.Token);
+            check(expiring.Take(reader).Length == 0, "An idle watch expires without an event or a model request");
+        }
+        finally { expiring.Disconnect(reader); }
     }
 }

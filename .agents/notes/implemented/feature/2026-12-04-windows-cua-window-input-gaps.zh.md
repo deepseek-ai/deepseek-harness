@@ -12,9 +12,9 @@ Status: implemented
 
 Windows 显示窗口时不请求前台激活，因此不要求桌面空闲，输入策略默认为 `off`。它省略输入采样和准入截止时间，保留正常的桌面串行执行；零等待预算则会在队列被占用时直接拒绝。
 
-窗口活动在模型下一次正常调用时形成 system reminder，不打断当前程序。Windows provider 通过已有的 `CuaBackend.windowRead` 回调管理自己的监听器，其共享原生 helper 为已授权的窗口观察记录其他连接的成功派发，以及被动检测到的外部点击、滚轮输入。截图或辅助功能遍历前即开始观察，首次读取失败会撤销观察，刷新失败则保留此前已送达的观察。提醒送达后停用该窗口，直到再次读取或观察方自身的动作重新启用。Host 重新核对缓存授权，历史查询绕过桌面队列。[README](../../../../packages/experimental/cua-windows/README.zh.md#interaction-rules)负责配置和模型可见行为。
+每个原生连接按进程和 HWND 记录独立的窗口监视。一次成功读取或派发可更换句柄并续期同一窗口。首次外部输入会消耗监视，已入队的命中可跨回合保留。采样期间的新监视只在读取成功后提交，失败的刷新保留旧监视的截止时间。Host 在模型请求前检查授权，按来源和窗口合并；取消步骤时暂存已取出的批次，断开连接时释放。[README](../../../../packages/experimental/cua-windows/README.zh.md#interaction-rules) 说明配置和模型可见行为。
 
-Windows 通过已有的 [Raw Input 接收器](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawmouse)识别外部鼠标按下和滚轮事件，只在存在监视窗口时判断归属。它使用[消息坐标](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getmessagepos)、前台线程的鼠标捕获和滚轮路由来确定根 HWND 并匹配所属进程。无法明确归属的滚轮事件被略过。窗口活动和 Raw Input 统一使用 GetTickCount64 毫秒时钟。
+Windows 通过已有的 [Raw Input 接收器](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawmouse)将外部按键归属到焦点所在的根窗口，并识别鼠标按下和滚轮事件，只在存在监视窗口时判断归属。它使用[消息坐标](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getmessagepos)、前台线程的鼠标捕获和滚轮路由来确定根 HWND 并匹配所属进程。无法明确归属的滚轮事件被略过。窗口活动和 Raw Input 统一使用 GetTickCount64 毫秒时钟。
 
 准入使用独立的 Raw Input 接收器，分别保留键盘和全部输入的时间。helper 为 SendInput 和释放事件添加 32 位标记，只有设备句柄为空且标记匹配时才排除，真实设备优先。启动时用一次 `GetLastInputInfo` 初始化两个时钟。由于无法知道这次输入的类型，它会保守地影响两种范围，直到满足所需空闲时长。[Raw Input 注册](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices)、[设备身份](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawinputheader)、[启动时钟](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo)。
 

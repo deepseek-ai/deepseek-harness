@@ -1,4 +1,5 @@
 /** Opt-in real Windows mouse-button toggles through the native helper. */
+import { randomUUID } from 'node:crypto'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { Context } from '@deepseek-ai/cordis'
@@ -224,26 +225,24 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     await ctx.plugin(LocalSubprocessRuntime)
     const runtime = new WindowsNativeRuntime(ctx, 25, 1000, 'pipe')
     onTestFinished(() => runtime.dispose())
-    const connect = (history: number | 'off' = 60_000, inputGap = Config({}).inputGap) => {
+    const connect = (history: number | 'off' = 30_000, inputGap = Config({}).inputGap, activityReadKey?: string) => {
       const client = new NativeClient(ctx, { ...Config({}), helperPath: helperPath!, cwd: process.cwd() },
-        (_owner, config) => runtime.connect({ ...config, inputGap, recentActivityWindowMs: history }))
+        (_owner, config) => runtime.connect({ ...config, inputGap, recentActivityWindowMs: history,
+          ...activityReadKey && { activityReadKey } }))
       onTestFinished(() => client.dispose())
       return client
     }
     const client = connect()
     const app = App.parse(await client.request('getApp', { selector: fixturePath! }, signal))
     const target = { appHandle: app.appHandle, windowId: initial.state.window }
-    const read = async () => z.object({ activityObservedAt: z.string(), windows: z.array(z.object({ windowId: z.string(),
+    const read = async () => z.object({ windows: z.array(z.object({ windowId: z.string(),
       bounds: z.object({ x: z.number(), y: z.number() }) })) }).parse(
       await client.request('getState', { ...target, maxElements: 20, maxDepth: 8 }, signal))
     const state = await read()
-    let receipt = state.activityObservedAt
     const selected = state.windows.find(row => row.windowId === target.windowId)
     if (!selected) throw new Error('The private fixture window disappeared')
     const point = { ...target, x: cursor.x - selected.bounds.x, y: cursor.y - selected.bounds.y, useSystemInput: true }
-    const changes = () => client.request('takeWindowActivity', {
-      appHandle: app.appHandle, observations: { [target.windowId]: receipt },
-    }, signal)
+    const changes = () => client.request('takeWindowActivity', {}, signal)
     const chord = { ...target, key: 'F12', useSystemInput: true }
     await client.request('pressKey', chord, signal)
     await client.request('mouseMove', point, signal)
@@ -257,11 +256,11 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     const peerApp = App.parse(await peer.request('getApp', { selector: fixturePath! }, signal))
     await peer.request('getState', { appHandle: peerApp.appHandle, windowId: target.windowId, maxElements: 20, maxDepth: 8 }, signal)
     await peer.request('click', { ...point, appHandle: peerApp.appHandle, useSystemInput: false }, signal)
-    const peers = z.array(z.object({ windowId: z.string(), ageSeconds: z.number().int().nonnegative(),
+    const peers = z.array(z.object({ windowId: z.string(), appHandle: z.literal(app.appHandle),
       source: z.literal('agent') })).parse(await changes())
     expect(peers).toMatchObject([{ windowId: target.windowId, source: 'agent' }])
     expect(await changes()).toEqual([])
-    receipt = (await read()).activityObservedAt
+    await read()
     await fixture.command('external-click', FixtureState)
     await expect.poll(changes).toMatchObject([{ windowId: target.windowId, source: 'external-input' }])
     expect(await changes()).toEqual([])
@@ -289,17 +288,37 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
       expect(await client.request('pressKey', { ...target, key: 'F12', useSystemInput: false }, signal)).toMatchObject({ dispatched: true })
       const quiet = connect('off')
       const quietApp = App.parse(await quiet.request('getApp', { selector: fixturePath! }, signal))
-      expect(await quiet.request('takeWindowActivity', { appHandle: quietApp.appHandle, observations: { [target.windowId]: receipt } }, signal)).toEqual([])
+      expect(await quiet.request('takeWindowActivity', {}, signal)).toEqual([])
       await expect(quiet.request('pressKey', { ...chord, appHandle: quietApp.appHandle }, signal)).rejects.toMatchObject({ code: 'USER_ACTIVE' })
       const custom = connect(60_000, Config({ inputGap: { show: { quietForMs: 100, maxWaitMs: 200, events: 'all' } } }).inputGap)
       const customApp = App.parse(await custom.request('getApp', { selector: fixturePath! }, signal))
       await expect(custom.request('show', { ...target, appHandle: customApp.appHandle }, signal)).rejects.toMatchObject({ code: 'USER_ACTIVE' })
     } finally { await fixture.command('stop-input', FixtureState) }
 
+    await client.request('show', target, signal)
     await fixture.command('start-keyboard', FixtureState)
     try {
       expect(await client.request('show', target, signal)).toMatchObject({ dispatched: true })
       await expect(client.request('activate', { appHandle: app.appHandle }, signal)).rejects.toMatchObject({ code: 'USER_ACTIVE' })
+      await expect.poll(changes).toMatchObject([{ appHandle: app.appHandle, windowId: target.windowId, source: 'external-input' }])
+      expect(await changes()).toEqual([])
     } finally { await fixture.command('stop-input', FixtureState) }
     expect(await client.request('show', target, signal)).toMatchObject({ dispatched: true })
+
+    const readKey = randomUUID()
+    const actionOnly = connect(30_000, Config({}).inputGap, readKey)
+    const selectAlias = async () => App.parse(await actionOnly.request('getApp', { selector: fixturePath! }, signal)).appHandle
+    const firstHandle = await selectAlias()
+    const alias = await selectAlias()
+    expect(alias).not.toBe(firstHandle)
+    for (const appHandle of [firstHandle, alias]) {
+      await actionOnly.request('show', { appHandle, windowId: target.windowId }, signal)
+    }
+    await fixture.command('external-click', FixtureState)
+    const reader = connect('off')
+    expect(await reader.request('takeWindowActivity', { readKey: randomUUID() }, signal)).toEqual([])
+    await expect.poll(() => reader.request('takeWindowActivity', { readKey }, signal)).toEqual([
+      { appHandle: alias, windowId: target.windowId, source: 'external-input' },
+    ])
+    expect(await actionOnly.request('takeWindowActivity', {}, signal)).toEqual([])
   }, 90_000)

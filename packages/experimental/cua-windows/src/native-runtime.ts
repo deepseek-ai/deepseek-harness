@@ -18,7 +18,7 @@ const Ready = z.object({
 const Started = Ready.extend({ endpoint: z.string().min(1), launcherId: z.string().min(1) })
 // Private transport control frames have fixed encoding; operation replies pass through unchanged.
 const closedFrame = Buffer.from('{"type":"closed"}\n')
-type WindowsClientConfig = NativeClientConfig & { inputGap: Config['inputGap']; recentActivityWindowMs?: number | 'off'; maxDiffNotifications?: number | undefined }
+type WindowsClientConfig = NativeClientConfig & { inputGap: Config['inputGap']; recentActivityWindowMs?: number | 'off'; activityReadKey?: string; maxDiffNotifications?: number | undefined }
 type Owner = { subprocess: Pick<SubprocessRuntime, 'spawn'> }
 
 function failure(error: unknown): Error { return error instanceof Error ? error : new Error(String(error)) }
@@ -284,10 +284,11 @@ class WindowsChannel implements NativeChannel {
         this.startup.signal.throwIfAborted()
         {
           const { maxRequestBytes, maxResponseBytes, axTimeoutMs, textEventIntervalMs,
-            screenshotTimeoutMs, timeoutMs, graceMs, maxClickHoldMs, maxDiffNotifications, recentActivityWindowMs, inputGap } = config
+            screenshotTimeoutMs, timeoutMs, graceMs, maxClickHoldMs, maxDiffNotifications,
+            recentActivityWindowMs, activityReadKey, inputGap } = config
           socket.write(JSON.stringify({ type: 'hello', protocol: 1, runtimeKey: ready.runtimeKey,
             config: { maxRequestBytes, maxResponseBytes, axTimeoutMs, textEventIntervalMs, screenshotTimeoutMs, timeoutMs,
-              graceMs, pollIntervalMs, launchWaitMs, maxClickHoldMs, maxDiffNotifications, recentActivityWindowMs, inputGap } }) + '\n')
+              graceMs, pollIntervalMs, launchWaitMs, maxClickHoldMs, maxDiffNotifications, recentActivityWindowMs, activityReadKey, inputGap } }) + '\n')
         }
         const response = await frame
         const accepted = Ready.parse(response.value)

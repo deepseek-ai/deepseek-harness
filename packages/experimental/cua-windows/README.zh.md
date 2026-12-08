@@ -81,9 +81,9 @@ inputGap:
 
 `show: off` 跳过输入采样和输入空隙的截止时间，仍保留正常的桌面串行执行、授权、目标校验和取消。将 `show` 设置为策略对象会启用检查，未指定的字段默认为空闲 500 毫秒、等待 2000 毫秒和 `keyboard` 事件。`events` 接受 `keyboard` 或 `all`，两个时间字段都是正整数毫秒。单独覆盖字段时，其他字段保留默认值。Windows 的 `typeText`、`paste` 和 `scroll` 始终发送系统输入，使用 `useSystemInput` 策略。启动应用可能使其置前，因此使用 `activate` 策略。读取、普通后台输入和显式释放不检查空隙。已准入的拖动继续到终点，取消任务仍会释放输入。
 
-`USER_ACTIVE` 表示最后一次检查仍有近期输入；`DESKTOP_QUEUE_TIMEOUT` 表示截止前未能取得桌面队列；`INPUT_GAP_TIMEOUT` 表示检查发生延迟，无法确认截止时已有空隙。三者均在本次动作的第一个桌面副作用前返回工具错误，依赖该动作的输入必须停止。后续动作重新检查，关闭历史提醒时也一样。
+`USER_ACTIVE` 表示最后一次检查仍有近期输入；`DESKTOP_QUEUE_TIMEOUT` 表示截止前未能取得桌面队列；`INPUT_GAP_TIMEOUT` 表示检查发生延迟，无法确认截止时已有空隙。三者均在本次动作的第一个桌面副作用前返回工具错误，依赖该动作的输入必须停止。后续动作重新检查，关闭窗口监视时也一样。
 
-读取已授权窗口后，模型在下一次正常调用时可以收到窗口、来源和经过时间，来源包括其他 Agent 的派发或外部点击、滚动。这条 system reminder 不打断当前程序。提醒送达后观察会停用，直到再次读取或观察方自身的动作重新启用。`recentActivityWindowMs` 默认为 60000，接受正整数或 `"off"`；它单独控制提醒，不影响输入保护。[Windows 输入决策](../../../.agents/notes/implemented/feature/2026-12-04-windows-cua-window-input-gaps.zh.md)说明了活动归属和平台限制。
+读取授权窗口的辅助功能树或截图时，监视从采样开始，读取成功后生效。向窗口派发动作也会开启或续期监视，默认 30 秒。第一次命中该窗口的外部按键、鼠标按下、滚轮或其他 Agent 的派发会消耗本次监视。下一次模型请求前，Host 核对授权，把命中按来源合并成一条提醒，每种来源下的窗口按编号排序并去重。已命中的提醒可以跨回合保留到提取，断开连接会清除。`recentActivityWindowMs` 接受正整数毫秒或 `"off"`；关闭监视不影响输入让路。[Windows 输入决策](../../../.agents/notes/implemented/feature/2026-12-04-windows-cua-window-input-gaps.zh.md)说明了窗口归属的限制。
 
 1. 选择操作前先检查 `cua.getCapabilities()`。Windows 的辅助功能和键盘输入仅支持窗口作用域；截图和指针操作也必须使用 Window 对象。
 2. 使用元素 ID 前先读取辅助功能树。绝对指针坐标采用最近一次返回的截图像素，以该窗口为原点。`relative: true` 在相应的 AX 观察或截图之后使用 0 到 999 的整数千分比坐标。窗口尺寸变化后重新截图。
@@ -110,9 +110,9 @@ inputGap:
 
 ```markdown
 <system-reminder>
-Activity from another agent was last detected on window 7, 8 seconds ago.
-Activity from a user or an automated program was last detected on window 7, 4 seconds ago.
-Your actions may have been influenced.
+A user or an automated program interacted with windows 7 and 8.
+Another agent interacted with window 7.
+Recheck any listed window before relying on an earlier observation.
 </system-reminder>
 ```
 

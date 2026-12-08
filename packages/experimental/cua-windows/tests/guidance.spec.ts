@@ -27,9 +27,9 @@ it('resolves independent action policies and explains the configured input scope
   expect(text).toContain('`show()` requires 100 ms without desktop input and waits up to 2000 ms.')
   expect(text).toContain('An action using `useSystemInput: true` requires 500 ms without keyboard input and waits up to 2500 ms.')
   expect(text).toContain('Explicit releases skip this check.')
-  expect(text).not.toContain('Recent activity notices')
+  expect(text).not.toContain('first subsequent interaction')
   expect(windowsGuidance(false, inputGap)).not.toContain('useSystemInput')
-  expect(windowsGuidance(false, inputGap)).toContain('Recent activity notices')
+  expect(windowsGuidance(false, inputGap)).toContain('first subsequent interaction')
 })
 
 it.each(['show', 'activate', 'useSystemInput'])('rejects invalid %s quiet intervals, budgets and event scopes', (action) => {

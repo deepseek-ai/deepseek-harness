@@ -90,7 +90,11 @@ internal sealed class DesktopActivity : Forms.NativeWindow, IDisposable
             {
                 var time = Expand(GetMessageTime());
                 Interlocked.Exchange(ref lastInput, Math.Max(lastInput, time));
-                if (packet.Header.Type == 1) Interlocked.Exchange(ref lastKeyboardInput, Math.Max(lastKeyboardInput, time));
+                if (packet.Header.Type == 1)
+                {
+                    Interlocked.Exchange(ref lastKeyboardInput, Math.Max(lastKeyboardInput, time));
+                    WindowInputMonitor.Keyboard(activity, time);
+                }
                 else WindowInputMonitor.Mouse(activity, packet.Data.Buttons, time);
             }
         }

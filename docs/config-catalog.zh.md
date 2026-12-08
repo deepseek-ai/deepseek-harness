@@ -1181,7 +1181,7 @@ export type ConsentMode = 'allow' | 'elicit'
 export interface Config extends CuaConfig {
   /** Per-action quiet interval, wait budget and input events checked before desktop dispatch. */
   inputGap: ReturnType<typeof InputGapConfig>
-  /** Maximum age of a historical activity notice in milliseconds. 'off' retains pre-dispatch input protection. */
+  /** Window watch duration after a successful read or dispatch, in milliseconds. 'off' retains pre-dispatch input protection. */
   recentActivityWindowMs: number | 'off'
   /** Windows PowerShell executable used to query WSL interoperation and the Windows architecture. */
   windowsPowerShellPath: string

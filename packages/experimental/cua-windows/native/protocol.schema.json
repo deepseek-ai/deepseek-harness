@@ -1581,48 +1581,11 @@
         "params": {
           "type": "object",
           "properties": {
-            "appHandle": {
-              "type": "string"
-            },
-            "observations": {
-              "type": "object",
-              "propertyNames": {
-                "type": "string",
-                "pattern": "^[1-9][0-9]{0,19}$"
-              },
-              "additionalProperties": {
-                "type": "string",
-                "pattern": "^[0-9]{1,20}$"
-              }
+            "readKey": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
             }
           },
-          "required": [
-            "appHandle",
-            "observations"
-          ],
-          "additionalProperties": false
-        }
-      },
-      "required": [
-        "id",
-        "method",
-        "params"
-      ],
-      "additionalProperties": false
-    },
-    {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string"
-        },
-        "method": {
-          "type": "string",
-          "const": "clearWindowActivity"
-        },
-        "params": {
-          "type": "object",
-          "properties": {},
           "additionalProperties": false
         }
       },

@@ -226,7 +226,7 @@ internal static class Input
         });
     }
 
-    internal static async Task Type(AppState app, WindowState window, string text, RequestContext context)
+    internal static async Task Type(AppState app, WindowState window, string text, RequestContext context, Action posted)
     {
         if (text.Contains('\0')) throw new NativeFailure("INVALID_ARGUMENT", "Text input cannot contain NUL");
         for (var index = 0; index < text.Length; index++)
@@ -244,6 +244,7 @@ internal static class Input
                 SendSequence([Keyboard(0, character, 4), Keyboard(0, character, 6)],
                     accepted => { if (accepted == 1) Release(Keyboard(0, character, 6)); });
             }
+            posted();
             if (context.Config.TextEventIntervalMs > 0)
                 await Task.Delay(TimeSpan.FromMilliseconds(context.Config.TextEventIntervalMs * 2), context.Cancellation);
         }
@@ -305,7 +306,7 @@ internal static class Input
     private const int WindowMessageHoldMs = 50;
 
     private static void PostWindowMouse(WindowState window, nint recipient, uint message, uint buttons,
-        Win32.Point screen, int delayMs, RequestContext context)
+        Win32.Point screen, int delayMs, RequestContext context, Action? pressedDown = null)
     {
         context.Check();
         if (!Win32.IsWindow(recipient) || recipient != window.Handle && !Win32.IsChild(window.Handle, recipient))
@@ -340,8 +341,8 @@ internal static class Input
                 Win32.SetKeyboardState(state);
             }
 
-            // Don't check the return value of PostMessage. It's the same in callers view whether PostMessage failed or the target program doesn't process it.
-            Win32.PostMessage(recipient, message, flags, parameter);
+            // Only a posted mouse-down can consume a peer's watch.
+            if (Win32.PostMessage(recipient, message, flags, parameter)) pressedDown?.Invoke();
             var settle = attachedThread != 0 ? Math.Max(delayMs, WindowMessageHoldMs) : delayMs;
 
             // Unlike system generated message or SendInput, application posted message doesn't carry a snapshot of keyboard state.
@@ -472,7 +473,7 @@ internal static class Input
     }
 
     internal static void ClickWindowMouse(AppState app, WindowState window, double x, double y, string button, int count,
-        string[] modifiers, int? holdMs, RequestContext context)
+        string[] modifiers, int? holdMs, RequestContext context, Action pressedDown)
     {
         var hold = holdMs ?? 0;
         if (hold < 0 || hold > context.Config.MaxClickHoldMs)
@@ -491,7 +492,7 @@ internal static class Input
             {
                 context.Check();
                 PostWindowMouse(window, recipient, supportDoubleClick && click % 2 == 1 ? messages.DoubleClick : messages.Down,
-                    messages.Mask, screen, hold, context);
+                    messages.Mask, screen, hold, context, pressedDown);
                 PostWindowMouse(window, recipient, messages.Up, 0, screen, click + 1 < count ? WindowMessageHoldMs : 0, context);
             }
         }
@@ -499,7 +500,7 @@ internal static class Input
     }
 
     internal static void DragWindowMouse(AppState app, WindowState window, double fromX, double fromY, double toX, double toY,
-        string button, string[] modifiers, int durationMs, int steps, RequestContext context)
+        string button, string[] modifiers, int durationMs, int steps, RequestContext context, Action pressedDown)
     {
         var messages = WindowMouseButton(button);
         var geometry = window.RequireObservation(app, context);
@@ -512,7 +513,7 @@ internal static class Input
         {
             PostWindowMouse(window, recipient, Win32.WM_MOUSEMOVE, 0, from, 0, context);
             window.MousePosition = new Win32.Point { X = from.X - geometry.Pixels.Left, Y = from.Y - geometry.Pixels.Top };
-            PostWindowMouse(window, recipient, messages.Down, messages.Mask, from, 0, context);
+            PostWindowMouse(window, recipient, messages.Down, messages.Mask, from, 0, context, pressedDown);
             for (var step = 1; step <= steps; step++)
             {
                 context.Check();
@@ -564,7 +565,7 @@ internal static class Input
         });
     }
 
-    internal static async Task HoldClick(AppState app, WindowState window, double x, double y, string button, int count, string[] modifiers, int holdMs, RequestContext context)
+    internal static async Task HoldClick(AppState app, WindowState window, double x, double y, string button, int count, string[] modifiers, int holdMs, RequestContext context, Action pressedDown)
     {
         if (button != "left" && count != 1) throw new NativeFailure("UNSUPPORTED", "Only left clicks support double-click");
         var point = WindowState.Point(window.RequireObservation(app, context), x, y);
@@ -592,6 +593,7 @@ internal static class Input
                 Hit(app, window, point, context);
                 Send(Mouse(flags.Down));
                 buttonAttempted = true;
+                pressedDown();
                 await Task.Delay(holdMs, context.Cancellation);
                 Windows.RequireForeground(app, window, context);
                 Send(Mouse(flags.Up));
@@ -621,7 +623,7 @@ internal static class Input
     }
 
     internal static async Task Drag(AppState app, WindowState window, double fromX, double fromY, double toX, double toY,
-        string button, string[] modifiers, int durationMs, int steps, RequestContext context)
+        string button, string[] modifiers, int durationMs, int steps, RequestContext context, Action pressedDown)
     {
         var flags = Button(button);
         context.HeldInputs.RequireAvailable(flags.Control);
@@ -647,6 +649,7 @@ internal static class Input
             Hit(app, window, from, context);
             Send(Move(from), Mouse(flags.Down));
             buttonAttempted = true;
+            pressedDown();
             for (var step = 1; step <= steps; step++)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(durationMs / (double)steps), context.Cancellation);
