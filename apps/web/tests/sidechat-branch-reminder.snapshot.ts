@@ -67,6 +67,7 @@ it.skipIf(MODE === 'record')('admits the read-only sidechat:policy prompt sectio
     expect(side.session.header).toMatchObject({ origin: 'side', parentSession: main.id, isSeeded: true })
     expect(side.session.snapshotEvents().slice(side.session.inheritedEventCount)).toMatchObject([
       { type: 'session/end-seed', data: { inherited: true } },
+      { type: 'session/title', data: { title: 'Side conversation', messageSeqs: [], source: { kind: 'user' } } },
       { type: 'goal/change', data: { operation: 'clear', cleared: { id: mainGoal.id, revision: 2 } } },
     ])
     expect(scaffold.ctx.sessionProjections.getProjections(side.session, ['goal']).values.goal).toBeNull()

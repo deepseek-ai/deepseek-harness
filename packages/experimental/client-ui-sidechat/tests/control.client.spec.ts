@@ -1,4 +1,4 @@
-/** `/side` forks through `sidechat`, numbers the child's title, opens it beside the active Session, and runs row actions. */
+/** `/side` forks through `sidechat` with the localized `titlePrefix`, opens the child beside the active Session, and runs row actions. */
 import { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
@@ -26,7 +26,9 @@ function makeArchiveError(code: 'workspace/session-active' | 'workspace/not-foun
   return Object.assign(err, { rpcError: new RemoteError(code, 'refused', details as never) })
 }
 
-function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side', title?: string, listsChild = true) {
+const translate = (key: string, params?: Record<string, unknown>) =>
+  params === undefined ? `msg:${key}` : `msg:${key}:${JSON.stringify(params)}`
+function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side', listsChild = true) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const opened: { main: SessionId; address: string; options?: SidebarRightPlacement & { readonly kind?: string } }[] = []
@@ -37,15 +39,15 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
   let targetCurrent = true
   let sessionTabs: { id: TabId; kind: string }[] = []
   const workspaceList = createSnapshotStore<{ archivedSessionIds: readonly SessionId[] }>({ archivedSessionIds: [] })
-  const fork = vi.fn((_request: { sessionId: SessionId }) => Promise.resolve(ok({ sessionId: CHILD })))
+  const fork = vi.fn((_request: { sessionId: SessionId; titlePrefix?: string }) => Promise.resolve(ok({ sessionId: CHILD })))
   const rename = vi.fn((_request: { sessionId: SessionId; title: string }) => Promise.resolve(ok({ title: 'renamed', seq: 1 })))
   const archiveSession = vi.fn((_sessionId: SessionId, _options?: { readonly stopActivity?: boolean }) => Promise.resolve())
   const unarchiveSession = vi.fn((_sessionId: SessionId) => Promise.resolve())
   ctx.provide('remote', { sidechat: { fork }, session: { rename } })
-  const rows: Record<string, { id: SessionId; origin?: string; title?: string; displayTitle?: string }> = {
-    [SOURCE]: { id: SOURCE, ...(origin === undefined ? {} : { origin }), ...(title === undefined ? {} : { title }) },
-    [MAIN]: { id: MAIN, title: 'Release checklist (1)' },
-    [TAKEN]: { id: TAKEN, title: '计划（4）' },
+  const rows: Record<string, { id: SessionId; origin?: string; displayTitle?: string }> = {
+    [SOURCE]: { id: SOURCE, ...(origin === undefined ? {} : { origin }) },
+    [MAIN]: { id: MAIN },
+    [TAKEN]: { id: TAKEN },
   }
   // The Host's announcement of a child, listed without a title yet, arrives before or after the fork response.
   const withChild = { ids: [SOURCE, MAIN, TAKEN, CHILD], byId: { ...rows, [CHILD]: { id: CHILD, displayTitle: 'Listed child' } } }
@@ -75,7 +77,7 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
   const error = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
   return {
-    control: new SidechatControl(ctx), fork, rename, archiveSession, unarchiveSession,
+    control: new SidechatControl(ctx, translate), fork, rename, archiveSession, unarchiveSession,
     setTargetCurrent: (value: boolean) => { targetCurrent = value },
     setSessionTabs: (tabs: { id: TabId; kind: string }[]) => { sessionTabs = tabs },
     announce, opened, closedTabs, openTabs, workspaceList, unclosableSessions, mountedStore, error, warn,
@@ -83,31 +85,19 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
 }
 
 describe('SidechatControl.fork', () => {
-  it('forks the source through the Remote, numbers the child after the source title, and opens the child in the mounted Session', async () => {
-    const { control, fork, rename, opened } = harness(MAIN, undefined, 'Release checklist')
+  it('forks the source with the localized side title prefix without a separate rename RPC and opens the child in the mounted Session', async () => {
+    const { control, fork, rename, opened } = harness(MAIN)
     control.fork(SOURCE)
     await vi.waitFor(() => { expect(opened).toHaveLength(1) })
-    expect(fork).toHaveBeenCalledExactlyOnceWith({ sessionId: SOURCE })
-    // `(1)` is taken by a listed Session, so the child receives the next number.
-    expect(rename).toHaveBeenCalledExactlyOnceWith({ sessionId: CHILD, title: 'Release checklist (2)' })
+    expect(fork).toHaveBeenCalledExactlyOnceWith({ sessionId: SOURCE, titlePrefix: 'msg:title' })
+    expect(rename).not.toHaveBeenCalled()
     expect(opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD), options: { kind: 'sidechat' } }])
   })
 
-  it.each([
-    ['Plan', 'Plan (1)'],
-    ['Plan (3)', 'Plan (4)'],
-    ['计划（3）', '计划（5）'],
-  ])('numbers the child after the source title %j as %j, skipping taken numbers', async (title, expected) => {
-    const h = harness(MAIN, undefined, title)
-    h.control.fork(SOURCE)
-    await vi.waitFor(() => { expect(h.opened).toHaveLength(1) })
-    expect(h.rename).toHaveBeenCalledExactlyOnceWith({ sessionId: CHILD, title: expected })
-  })
-
   it('opens the child once the Host announces it', async () => {
-    const h = harness(MAIN, undefined, 'Release checklist', false)
+    const h = harness(MAIN, undefined, false)
     h.control.fork(SOURCE)
-    await vi.waitFor(() => { expect(h.rename).toHaveBeenCalledOnce() })
+    await vi.waitFor(() => { expect(h.fork).toHaveBeenCalledOnce() })
     await Promise.resolve()
     expect(h.opened).toEqual([])
     // The announcement lands after the fork response.
@@ -116,7 +106,7 @@ describe('SidechatControl.fork', () => {
   })
 
   it('releases a wait for an announcement at disposal without opening', async () => {
-    const h = harness(MAIN, undefined, undefined, false)
+    const h = harness(MAIN, undefined, false)
     h.control.fork(SOURCE)
     await vi.waitFor(() => { expect(h.fork).toHaveBeenCalledOnce() })
     await Promise.resolve()
@@ -130,7 +120,7 @@ describe('SidechatControl.fork', () => {
     expect(h.opened).toEqual([])
   })
 
-  it('skips the rename for an untitled source, forks on every call, and never without a mounted Session', async () => {
+  it('forks on every call and never without a mounted Session', async () => {
     const h = harness()
     h.control.fork(SOURCE)
     h.control.fork(SOURCE)
@@ -173,15 +163,13 @@ describe('SidechatControl.fork', () => {
     await vi.waitFor(() => { expect(h.control.notice.getSnapshot()).toEqual({ serial: 2, key: 'createFailed' }) })
   })
 
-  it('opens a created child whose Workspace attachment or title rename failed, without a notice', async () => {
-    const h = harness(MAIN, undefined, 'Release checklist')
+  it('opens a created child whose Workspace attachment failed, without a notice', async () => {
+    const h = harness(MAIN)
     h.fork.mockResolvedValueOnce(failed(new RemoteError('session/workspace-attach-failed', 'full', { sessionId: CHILD, workspaceId: 'ws' })))
-    h.rename.mockResolvedValueOnce(failed(new RemoteError('session/title-invalid', 'empty', { sessionId: CHILD })))
     h.control.fork(SOURCE)
     await vi.waitFor(() => { expect(h.opened).toEqual([{ main: MAIN, address: sidechatAddress(CHILD), options: { kind: 'sidechat' } }]) })
     expect(h.control.notice.getSnapshot()).toBeNull()
-    expect(h.error).toHaveBeenCalledTimes(2)
-    expect(h.error).toHaveBeenCalledWith('Side conversation setup failed after creation', expect.any(RemoteError))
+    expect(h.error).toHaveBeenCalledExactlyOnceWith('Side conversation setup failed after creation', expect.any(RemoteError))
   })
 
   it('neither opens nor reports after disposal', async () => {
@@ -203,36 +191,30 @@ describe('SidechatControl.fork', () => {
     expect(failing.error).not.toHaveBeenCalled()
   })
 
-  it.each(['fork', 'rename'] as const)('touches nothing on its released Cordis scope when the %s response lands after release', async (pending) => {
-    {
-      const root = new Context()
-      onTestFinished(() => root.fiber.dispose())
-      const opened: unknown[] = []
-      const forkCall = Promise.withResolvers<RemoteResult<{ sessionId: SessionId }>>()
-      const renameCall = Promise.withResolvers<RemoteResult<{ title: string; seq: number }>>()
-      const fork = vi.fn(() => pending === 'fork' ? forkCall.promise : Promise.resolve(ok({ sessionId: CHILD })))
-      const rename = vi.fn(() => renameCall.promise)
-      root.provide('remote', { sidechat: { fork }, session: { rename } })
-      root.provide('sessions', { list: createSnapshotStore({ ids: [SOURCE], byId: { [SOURCE]: { id: SOURCE, title: 'Plan' } } }) })
-      root.provide('sidebarRight', { mounted: createSnapshotStore<SessionId | undefined>(MAIN), openResourceIn: (...args: unknown[]) => { opened.push(args) } })
-      let control: SidechatControl | undefined
-      const fiber = root.plugin({ inject: ['remote', 'sessions', 'sidebarRight'], apply: (scope: Context) => {
-        control = new SidechatControl(scope)
-        scope.effect(() => () => { control?.dispose() })
-      } })
-      await fiber.await()
-      control!.fork(SOURCE)
-      // The pending call is in flight when the scope is released.
-      await vi.waitFor(() => { expect(pending === 'fork' ? fork : rename).toHaveBeenCalledOnce() })
-      await fiber.dispose()
-      forkCall.resolve(ok({ sessionId: CHILD }))
-      renameCall.resolve(ok({ title: 'Plan (1)', seq: 1 }))
-      await forkCall.promise
-      await renameCall.promise
-      await Promise.resolve()
-      await Promise.resolve()
-      expect(opened).toEqual([])
-    }
+  it('touches nothing on its released Cordis scope when the fork response lands after release', async () => {
+    const root = new Context()
+    onTestFinished(() => root.fiber.dispose())
+    const opened: unknown[] = []
+    const forkCall = Promise.withResolvers<RemoteResult<{ sessionId: SessionId }>>()
+    const fork = vi.fn(() => forkCall.promise)
+    root.provide('remote', { sidechat: { fork }, session: { rename: vi.fn() } })
+    root.provide('sessions', { list: createSnapshotStore({ ids: [SOURCE], byId: { [SOURCE]: { id: SOURCE, title: 'Plan' } } }) })
+    root.provide('sidebarRight', { mounted: createSnapshotStore<SessionId | undefined>(MAIN), openResourceIn: (...args: unknown[]) => { opened.push(args) } })
+    let control: SidechatControl | undefined
+    const fiber = root.plugin({ inject: ['remote', 'sessions', 'sidebarRight'], apply: (scope: Context) => {
+      control = new SidechatControl(scope, translate)
+      scope.effect(() => () => { control?.dispose() })
+    } })
+    await fiber.await()
+    control!.fork(SOURCE)
+    // The pending call is in flight when the scope is released.
+    await vi.waitFor(() => { expect(fork).toHaveBeenCalledOnce() })
+    await fiber.dispose()
+    forkCall.resolve(ok({ sessionId: CHILD }))
+    await forkCall.promise
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(opened).toEqual([])
   })
 
   it('forwards pane and Start-tab replacement from forkFromTarget for current docked and floating targets', async () => {
@@ -393,7 +375,7 @@ describe('SidechatControl row actions', () => {
     h.control.closeArchiveConfirm()
     expect(h.control.archiveConfirm.getSnapshot()).toBeNull()
 
-    const unlisted = harness(MAIN, undefined, undefined, false)
+    const unlisted = harness(MAIN, undefined, false)
     unlisted.archiveSession.mockRejectedValueOnce(makeArchiveError('workspace/session-active', { sessionId: CHILD, activity }))
     unlisted.control.archive(target)
     await vi.waitFor(() => {

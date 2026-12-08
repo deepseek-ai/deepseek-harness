@@ -17,7 +17,7 @@ const SEED = fileURLToPath(new URL('../../../snapshots/web/seeded-history/sessio
 const SIDECHAT = fileURLToPath(new URL('../../../packages/experimental/client-ui-sidechat', import.meta.url))
 const MODE = webSnapshotMode()
 const TITLE = 'Release checklist'
-const SIDE_TITLE = `${TITLE} (1)`
+const SIDE_TITLE = 'Side conversation'
 const HOLD_PROVIDER = 'web-test-hold'
 const HOLD_MODEL = 'hold'
 
@@ -100,7 +100,7 @@ describe('web e2e: side conversations in the Session panel', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-sidechat-session-panel'))
     const section = page.locator('[data-sidechat-section]')
     const row = section.getByRole('button', { name: `${SIDE_TITLE}, not running, open in the right sidebar`, exact: true })
-    const sideTab = page.getByRole('tab', { name: SIDE_TITLE })
+    const sideTab = page.getByRole('tab', { name: new RegExp(`^${SIDE_TITLE}(?! \\()`) })
 
     // The main composer excludes sidebar chats, which have their own composer once a side tab is open.
     const input = page.locator('[data-composer-input]:not([data-sidebar-chat] [data-composer-input])')
@@ -112,7 +112,7 @@ describe('web e2e: side conversations in the Session panel', () => {
     await sideTab.waitFor()
     await input.fill('/side ')
     await input.press('Enter')
-    const sideTabs = page.getByRole('tab', { name: `${TITLE} (` })
+    const sideTabs = page.getByRole('tab', { name: SIDE_TITLE })
     await expect.poll(() => sideTabs.count()).toBe(2)
     // The expanded right sidebar leaves the docked panel no room; collapsing it docks the panel again.
     await page.getByRole('button', { name: 'Collapse right sidebar', exact: true }).click()
@@ -121,7 +121,7 @@ describe('web e2e: side conversations in the Session panel', () => {
     await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'panel.expected.md'),
       await captureStableAria(page, '[data-sidechat-section]', scaffold.workspaceCwd), MODE)
     // Side conversations stay out of the left sidebar.
-    expect(await page.getByRole('treeitem').filter({ hasText: `${TITLE} (` }).count()).toBe(0)
+    expect(await page.getByRole('treeitem').filter({ hasText: SIDE_TITLE }).count()).toBe(0)
 
     // Closing every tab empties the right Sidebar; the panel row still reopens the conversation after reload.
     await page.getByRole('button', { name: 'Open right sidebar', exact: true }).click()

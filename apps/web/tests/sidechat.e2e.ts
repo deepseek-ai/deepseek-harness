@@ -13,7 +13,7 @@ import { newEnglishPage, saveFailureShot } from './support.ts'
 const SEED = fileURLToPath(new URL('../../../snapshots/web/seeded-history/session.v3.jsonl', import.meta.url))
 const SIDECHAT = fileURLToPath(new URL('../../../packages/experimental/client-ui-sidechat', import.meta.url))
 const TITLE = 'Release checklist'
-const SIDE_TITLE = `${TITLE} (1)`
+const SIDE_TITLE = 'Side conversation'
 const BUNDLE = '@deepseek-ai/dsh-client-ui-sidechat'
 const INHERITED_PROMPT = 'Use the read tool twice in one assistant message'
 const SIDE_FLOW = '[data-sidechat] [data-chat-flow]'
@@ -57,7 +57,7 @@ describe('web e2e: side conversations', () => {
     // Until the stored Session is restored, the same surface is the read-only workspace-picker trigger.
     const mainEditable = mainInput.and(page.locator('[contenteditable="true"]'))
     const sideInput = page.locator('[data-sidechat][data-sidebar-chat] [data-composer-input]')
-    const sideTab = page.getByRole('tab', { name: SIDE_TITLE })
+    const sideTab = page.getByRole('tab', { name: new RegExp(`^${SIDE_TITLE}(?! \\()`) })
     const sideHistory = page.locator(SIDE_FLOW)
     const inherited = sideHistory.getByText(INHERITED_PROMPT)
     const loadEarlier = sideHistory.getByRole('button', { name: 'Load earlier', exact: true })
@@ -80,7 +80,7 @@ describe('web e2e: side conversations', () => {
     await sideInput.press('Enter')
     await page.getByText('A side conversation cannot start another side conversation.').waitFor()
     expect(await sideTab.count()).toBe(1)
-    expect(await page.getByRole('tab', { name: `${TITLE} (2)` }).count()).toBe(0)
+    expect(await page.getByRole('tab', { name: `${SIDE_TITLE} (1)` }).count()).toBe(0)
     await expect.poll(() => sideInput.textContent()).toBe('')
 
     const warningStart = tripwire.warnings.length
@@ -91,37 +91,38 @@ describe('web e2e: side conversations', () => {
     await sideHistory.getByRole('separator', { name: 'Inherited history above' }).waitFor()
     expect(await inherited.count()).toBe(0)
 
-    // Later side conversations take the next numbers, across disabling and enabling the plugin.
-    const sideTabs = page.getByRole('tab', { name: new RegExp(`${TITLE} \\(\\d+\\)`) })
+    // Later side conversations take `(1)`, `(2)`, … after the unnumbered first one, across disabling and enabling the plugin.
+    const numberedSideTabs = page.getByRole('tab', { name: new RegExp(`${SIDE_TITLE} \\(\\d+\\)`) })
     const side = async (number: number): Promise<void> => {
       await mainEditable.fill('/side')
       await mainEditable.press('Enter')
-      await page.getByRole('tab', { name: `${TITLE} (${String(number)})` }).waitFor()
+      await page.getByRole('tab', { name: `${SIDE_TITLE} (${String(number)})` }).waitFor()
       await expect.poll(() => mainEditable.textContent()).toBe('')
     }
 
-    // Start page card replaces the Start tab with `(2)`, and the global shortcut forks `(3)`.
+    // Start page card replaces the Start tab with `(1)`, and the global shortcut forks `(2)`.
     const addTab = page.locator('[data-sidebar-right-session]:not([hidden]) [data-dockkit-add-tab]')
     await addTab.click()
     const guideCard = page.locator('[data-sidebar-right-guide-entry="sidechat"]')
     await guideCard.waitFor({ state: 'visible' })
     expect(await guideCard.textContent()).toContain('Side conversation')
     await guideCard.click()
-    await page.getByRole('tab', { name: `${TITLE} (2)` }).waitFor()
+    await page.getByRole('tab', { name: `${SIDE_TITLE} (1)` }).waitFor()
     expect(await page.getByRole('tab', { name: 'Start' }).count()).toBe(0)
 
     await mainEditable.focus()
     await page.keyboard.press('ControlOrMeta+Alt+KeyS')
-    await page.getByRole('tab', { name: `${TITLE} (3)` }).waitFor()
+    await page.getByRole('tab', { name: `${SIDE_TITLE} (2)` }).waitFor()
 
-    for (const next of [4, 5]) {
+    for (const next of [3, 4]) {
       expect(await scaffold.ctx.pluginManager.setBundleEnabled(BUNDLE, false)).toMatchObject({ changed: true, application: 'applied' })
-      // The tab type leaves with the plugin, and so do its tabs.
-      await expect.poll(() => sideTabs.count()).toBe(0)
+      // Disabling the plugin unmounts the side tab body and live numbered title slot.
+      await expect.poll(() => page.locator('[data-sidechat]').count()).toBe(0)
+      await expect.poll(() => numberedSideTabs.count()).toBe(0)
       expect(await scaffold.ctx.pluginManager.setBundleEnabled(BUNDLE, true)).toMatchObject({ changed: true, application: 'applied' })
       await side(next)
     }
-    expect(await sideTabs.count()).toBeGreaterThanOrEqual(2)
+    expect(await numberedSideTabs.count()).toBeGreaterThanOrEqual(2)
 
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])

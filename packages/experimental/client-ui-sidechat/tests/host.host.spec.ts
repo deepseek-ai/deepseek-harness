@@ -10,6 +10,7 @@ import { Context, type Fiber } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, SessionStartSource } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import SessionStore, { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { buildForkSeed, SessionLogOffset, type Session, type SessionId } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
@@ -272,6 +273,104 @@ describe('side conversation Host half', () => {
         kind: 'system-prompt',
         sections: [{ name: SIDECHAT_SECTION_NAME, state: 'retired', noticeIndex: [0] }],
       },
+    })
+  })
+
+  it('rejects new work on unload and keeps projections registered until in-flight forks and cold-source records drain', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(AgentRegistry)
+    await ctx.plugin(SystemPrompt)
+    const resumeGate = Promise.withResolvers<Session>()
+    const resolved: SessionId[] = []
+    ctx.provide('sessionController', {
+      resolveAgent: async (id: SessionId) => {
+        resolved.push(id)
+        return { agent: { session: await resumeGate.promise } }
+      },
+    } as never)
+    const successGate = Promise.withResolvers<unknown>()
+    const forkGate = Promise.withResolvers<never>()
+    let observeCalls = 0
+    ctx.provide('sessionQuery', {
+      observeSession: (id: SessionId) => {
+        observeCalls++
+        return id === sid('drain-success') ? successGate.promise : forkGate.promise
+      },
+    } as never)
+    ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'mock', model: 'mock' }) } as never)
+    ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
+    vi.spyOn(ctx.agents, 'create').mockImplementation(async (options) => {
+      const created = await started(ctx, options.sessionId, {
+        origin: 'side',
+        ...(options.meta?.parentSession === undefined ? {} : { parentSession: options.meta.parentSession }),
+      })
+      return { id: created.id } as never
+    })
+
+    const pluginFiber = ctx.plugin(SidechatController)
+    await pluginFiber.await()
+    const controller = ctx.sidechat
+    const successMain = await createLiveSession(ctx, { id: sid('drain-success'), meta: { cwd: '/proj' } })
+    successMain.append('turn/start', { turn: 1 })
+    successMain.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    const main = await createLiveSession(ctx, { id: sid('drain-main'), meta: { cwd: '/proj' } })
+    const coldSource = sid('drain-cold')
+
+    // Start one succeeding fork, one failing fork with a second fork queued behind it, and one cold agent/created record.
+    const succeedingFork = controller.fork({ sessionId: successMain.id })
+    const firstFork = controller.fork({ sessionId: main.id }).then(() => undefined, (err: unknown) => remoteErrorOf(err))
+    const queuedFork = controller.fork({ sessionId: main.id }).then(() => undefined, (err: unknown) => remoteErrorOf(err))
+    const admittedSide = await started(ctx, 'drain-side-1', { origin: 'side', parentSession: coldSource })
+    await settled()
+    expect(observeCalls).toBe(2)
+    expect(resolved).toEqual([coldSource])
+
+    // Begin unloading: new fork calls and external agent/created events are refused immediately while the projections stay live.
+    let disposed = false
+    const disposing = pluginFiber.dispose().then(() => { disposed = true })
+    const lateFork = await controller.fork({ sessionId: sid('late-source') }).then(() => undefined, (err: unknown) => remoteErrorOf(err))
+    expect(lateFork).toMatchObject({ code: 'gateway/cancelled' })
+    await started(ctx, 'drain-side-late', { origin: 'side', parentSession: sid('late-cold') })
+    await settled()
+    expect(resolved).toEqual([coldSource])
+    expect(disposed).toBe(false)
+    expect(Object.hasOwn(ctx.sessionProjections.getProjections(main).values, 'sideConversations')).toBe(true)
+
+    // Release in-flight forks first so unload enters the `pending` drain while `coldSource` resolves, then release `resumeGate`.
+    const successEvents = successMain.snapshotEvents()
+    successGate.resolve({
+      header: successMain.header,
+      data: { readEvents: async () => successEvents },
+      cursor: successEvents.at(-1)!.seq,
+      persistedEventCount: successEvents.length,
+      projections: ctx.sessionProjections.getProjections(successMain),
+      [Symbol.dispose]: () => {},
+    })
+    forkGate.reject(new Error('source closed'))
+    const { sessionId: createdDuringUnload } = await succeedingFork
+    expect(await firstFork).toMatchObject({ code: 'gateway/internal' })
+    expect(await queuedFork).toMatchObject({ code: 'gateway/cancelled' })
+    expect(observeCalls).toBe(2)
+    await settled()
+    expect(disposed).toBe(false)
+
+    const resumedCold = await createLiveSession(ctx, { id: coldSource, meta: { cwd: '/proj' } })
+    resumeGate.resolve(resumedCold)
+    await disposing
+    expect(disposed).toBe(true)
+    expect(Object.hasOwn(ctx.sessionProjections.getProjections(main).values, 'sideConversations')).toBe(false)
+    expect(successMain.snapshotEvents().map(pluginRecordOf).find(r => r?.type === FORKED_RECORD)?.data).toMatchObject({
+      sourceId: successMain.id,
+      childId: createdDuringUnload,
+    })
+    expect(resumedCold.snapshotEvents().map(pluginRecordOf).find(r => r?.type === FORKED_RECORD)?.data).toEqual({
+      sourceId: coldSource,
+      childId: admittedSide.id,
+      childCreatedAt: admittedSide.header.createdAt,
     })
   })
 })

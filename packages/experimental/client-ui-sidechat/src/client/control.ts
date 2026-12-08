@@ -7,8 +7,10 @@ import type { SidebarRightPlacement, SidebarRightTarget } from '@deepseek-ai/dsh
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-client-ui-sidechat/remote'
+import type { NS } from './locales.ts'
 import { parseSidechatAddress, sidechatAddress } from './resource.ts'
 import type { SidechatMenuTarget } from './section.tsx'
 
@@ -58,32 +60,6 @@ function activeSessionRefusal(reason: unknown): readonly SessionActivity[] | und
   return rpcError.code === 'workspace/session-active' ? rpcError.details.activity : undefined
 }
 
-/* jscpd:ignore-start -- the numbering matches the Session Controller Client's fork, whose helpers are
- * private to it; the side conversation numbers its child like an ordinary fork. */
-/**
- * Increment a trailing fork number while preserving its half-width or
- * full-width parentheses; an unnumbered title starts with ` (1)`.
- */
-function incrementedTitle(title: string): string {
-  const ascii = /^(.*?)\((\d+)\)$/u.exec(title)
-  if (ascii?.[1] !== undefined && ascii[2] !== undefined) {
-    return `${ascii[1]}(${BigInt(ascii[2]) + 1n})`
-  }
-  const fullWidth = /^(.*?)（(\d+)）$/u.exec(title)
-  if (fullWidth?.[1] !== undefined && fullWidth[2] !== undefined) {
-    return `${fullWidth[1]}（${BigInt(fullWidth[2]) + 1n}）`
-  }
-  return `${title} (1)`
-}
-
-/** Increment the fork number until the candidate is not taken, as the ordinary fork numbers its child. */
-function increasedForkTitle(title: string, taken: ReadonlySet<string>): string {
-  let next = incrementedTitle(title)
-  while (taken.has(next)) next = incrementedTitle(next)
-  return next
-}
-/* jscpd:ignore-end */
-
 /** Placement or deferred placement resolver evaluated once the forked child is ready to open. */
 export type SidechatPlacement = SidebarRightPlacement | (() => SidebarRightPlacement)
 
@@ -102,8 +78,14 @@ export class SidechatControl {
   /** Closed tab owners accumulated while a local archive request is in flight, keyed by archived child Session. */
   private readonly pendingArchive = new Map<SessionId, Set<SessionId>>()
 
-  /** @param ctx - Client Remote, Session, Workspace and right-Sidebar services. */
-  constructor(private readonly ctx: Context) {}
+  /**
+   * @param ctx - Client Remote, Session, Workspace and right-Sidebar services.
+   * @param t - localized `sidechat` translator.
+   */
+  constructor(
+    private readonly ctx: Context,
+    private readonly t: PropsLocale<typeof NS>['t'],
+  ) {}
 
   /**
    * Fork through `sidechat.fork`, which cuts at the source's latest event, a running Turn included, and open the
@@ -112,8 +94,8 @@ export class SidechatControl {
    * itself. A side conversation reports the same: side conversations do not nest, so a side conversation's
    * source is the main conversation that lists it. The Host refuses both sources as well. It also refuses a
    * source without a started Turn, which the notice reports as having no started turn. The child records
-   * `origin: 'side'`, which keeps it out of the left Sidebar, and receives a numbered title like an ordinary
-   * fork. Every other call forks.
+   * `origin: 'side'`, which keeps it out of the left Sidebar, and receives a localized initial title from the
+   * Host (`title` for the first side conversation, `title (1)` and up for subsequent ones). Every other call forks.
    * @param sessionId - source conversation.
    * @param placement - optional right-Sidebar pane and tab replacement (or deferred resolver) for Start card and shortcut launches.
    */
@@ -331,18 +313,17 @@ export class SidechatControl {
   }
 
   private async create(sessionId: SessionId, main: SessionId, placement?: SidechatPlacement): Promise<void> {
-    const sourceTitle = this.ctx.sessions.list.getSnapshot().byId[sessionId]?.title
-    const result = await this.ctx.remote.sidechat.fork({ sessionId })
+    const result = await this.ctx.remote.sidechat.fork({ sessionId, titlePrefix: this.t('title') })
     if (this.closed) return
     if (result.ok) {
-      await this.open(result.value.sessionId, main, sourceTitle, placement)
+      await this.open(result.value.sessionId, main, placement)
       return
     }
     const { error } = result
     // A child whose Workspace attachment failed is published, so it still opens.
     if (error.code === 'session/workspace-attach-failed') {
       this.ctx.logger.error('Side conversation setup failed after creation', error)
-      await this.open(error.details.sessionId, main, sourceTitle, placement)
+      await this.open(error.details.sessionId, main, placement)
       return
     }
     const unavailable = error.code === 'session/fork-unavailable'
@@ -350,23 +331,8 @@ export class SidechatControl {
     if (!unavailable) this.ctx.logger.error('Side conversation creation failed', error)
   }
 
-  /**
-   * Number the child's title after the source's, skipping numbers Host-listed titles already use, then open
-   * it once the Client lists it. A refused rename is logged and the child still opens.
-   */
-  private async open(
-    childId: SessionId,
-    main: SessionId,
-    sourceTitle: string | undefined,
-    placement?: SidechatPlacement,
-  ): Promise<void> {
-    if (sourceTitle !== undefined) {
-      const list = this.ctx.sessions.list.getSnapshot()
-      const taken = new Set(list.ids.flatMap(id => list.byId[id]?.title ?? []))
-      const renamed = await this.ctx.remote.session.rename({ sessionId: childId, title: increasedForkTitle(sourceTitle, taken) })
-      if (this.closed) return
-      if (!renamed.ok) this.ctx.logger.error('Side conversation setup failed after creation', renamed.error)
-    }
+  /** Open the forked child once the Client lists it. */
+  private async open(childId: SessionId, main: SessionId, placement?: SidechatPlacement): Promise<void> {
     await this.listed(childId)
     if (this.closed) return
     const resolvedPlacement = typeof placement === 'function' ? placement() : placement

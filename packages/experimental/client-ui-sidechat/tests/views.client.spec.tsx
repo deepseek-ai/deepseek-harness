@@ -263,7 +263,7 @@ it('renders the Start page entry card and blue artwork with or without descripti
   const openFromGuide = vi.fn()
   const shortcutEntry: ShortcutCatalogEntry = {
     id: SIDECHAT_SHORTCUT_ID,
-    label: en['guide.title'],
+    label: en.title,
     aliases: ['side'],
     keys: ['⌥', '⌘', 'S'],
     aria: 'Alt+Meta+S',
@@ -280,7 +280,7 @@ it('renders the Start page entry card and blue artwork with or without descripti
       sessionId: 'main' as SessionId,
       entryId: 'new',
       kind: 'sidechat',
-      title: en['guide.title'],
+      title: en.title,
       ...(options.description === undefined ? {} : { description: options.description }),
       useTabInfo: () => ({ tab: { id: 'tab-guide' } }) as never,
       useShortcuts: select => select(options.shortcuts),
@@ -296,7 +296,7 @@ it('renders the Start page entry card and blue artwork with or without descripti
   const button = view.getByRole('button')
   expect(button.getAttribute('data-sidebar-right-guide-entry')).toBe('sidechat')
   expect(button.getAttribute('aria-keyshortcuts')).toBe('Alt+Meta+S')
-  expect(button.textContent).toContain(en['guide.title'])
+  expect(button.textContent).toContain(en.title)
   expect(button.textContent).toContain(en['guide.description'])
   expect(button.querySelector('svg')!.getAttribute('width')).toBe('26')
   expect(button.querySelectorAll('kbd').length).toBe(3)
@@ -309,7 +309,7 @@ it('renders the Start page entry card and blue artwork with or without descripti
   })} />)
   const compact = view.getByRole('button')
   expect(compact.getAttribute('aria-keyshortcuts')).toBeNull()
-  expect(compact.textContent).toBe(en['guide.title'])
+  expect(compact.textContent).toBe(en.title)
   expect(compact.querySelector('svg')!.getAttribute('width')).toBe('22')
   expect(compact.querySelectorAll('kbd').length).toBe(0)
   fireEvent.click(compact)

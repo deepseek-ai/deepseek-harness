@@ -50,9 +50,9 @@ export async function mountSidechat(ctx: Context, contribution: TypertRemoteCont
 function registerUi(ctx: Context): void {
   const id = '@deepseek-ai/dsh-client-ui-sidechat'
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'sidechat: dictionaries')
-  const control = new SidechatControl(ctx)
-  ctx.effect(() => () => { control.dispose() }, 'sidechat: in-flight operations')
   const t = ctx.locale.bind(NS)
+  const control = new SidechatControl(ctx, t)
+  ctx.effect(() => () => { control.dispose() }, 'sidechat: in-flight operations')
   // Always available: an unavailable command lets a typed `/side` reach the model as a message.
   // The Host refuses a source without a started Turn; the control reports that refusal.
   ctx.effect(() => ctx.commandUi.register({
@@ -84,7 +84,7 @@ function registerUi(ctx: Context): void {
   const defaultShortcut = { code: 'KeyS', modifiers: ['primary', 'alt'] } as const
   ctx.effect(() => ctx.shortcuts.register({
     id: SIDECHAT_SHORTCUT_ID,
-    label: () => t('guide.title'),
+    label: () => t('title'),
     aliases: ['side conversation', 'sidechat', 'side'],
     regions: ['page', 'editable', 'terminal'],
     modals: [],
@@ -111,7 +111,7 @@ function registerUi(ctx: Context): void {
       id: 'new',
       commandId: SIDECHAT_SHORTCUT_ID,
       order: 40,
-      title: () => t('guide.title'),
+      title: () => t('title'),
       description: () => t('guide.description'),
       icon: SidechatGuideArtwork,
     }],
