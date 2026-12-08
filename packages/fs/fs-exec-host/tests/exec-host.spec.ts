@@ -74,7 +74,8 @@ function inProcess(options: {
       const { signal } = call
       options.runs?.push({ op: (args as { op: string }).op, sandbox: call.sandbox })
       const host: ExecHostContext<H> = {
-        fs: fsPromises, path, cwd: process.cwd(), platform: process.platform, signal: options.hostSignal ?? signal,
+        fs: fsPromises, files: undefined as never, path, cwd: process.cwd(), platform: process.platform,
+        signal: options.hostSignal ?? signal,
         limits: options.limits ?? limits, sandbox: unconfinedSandbox,
         exec: () => Promise.reject(new Error('unused')), origin: {} as ExecHostContext<H>['origin'],
       }
@@ -208,6 +209,35 @@ describe.each([
       const chunks: string[] = []
       for await (const chunk of await files.streamText(target)) chunks.push(chunk)
       expect(chunks).toEqual(['héllo\r\n'])
+    })
+
+    it('reads regular files in one compound operation across absent, non-file, stream, and size-limit cases', async () => {
+      await mkdir(file('sub'))
+      await writeFile(file('sub/a.txt'), 'hello')
+      await writeFile(file('big'), 'x'.repeat(maxMessageBytes / 2))
+
+      const regular = await files.readRegular('a.txt', { cwd: file('sub') })
+      expect(regular).toEqual({
+        status: 'file',
+        target: { targetKey: `${handle}\u0000${file('sub/a.txt')}`, displayPath: file('sub/a.txt') },
+        info: { version: expect.any(String) as string, type: 'file', size: 5 },
+        content: 'hello',
+      })
+      expect(await files.readRegular('missing.txt', { cwd: dir })).toEqual({
+        status: 'absent',
+        target: { targetKey: `${handle}\u0000${file('missing.txt')}`, displayPath: file('missing.txt') },
+      })
+      expect(await files.readRegular('sub', { cwd: dir })).toMatchObject({
+        status: 'not-file',
+        target: { targetKey: `${handle}\u0000${file('sub')}`, displayPath: file('sub') },
+        info: { type: 'directory' },
+      })
+      expect(await files.readRegular('sub/a.txt', { cwd: dir, streamMinSize: 5 })).toMatchObject({
+        status: 'stream',
+        target: { targetKey: `${handle}\u0000${file('sub/a.txt')}`, displayPath: file('sub/a.txt') },
+        info: { type: 'file', size: 5 },
+      })
+      await expect(files.readRegular('big', { cwd: dir })).rejects.toEqual(rejectsWith('FS_TOO_LARGE'))
     })
 
     it('rejects missing, non-regular, binary, invalid, oversized and unreadable files', async () => {
@@ -664,6 +694,10 @@ describe('exec-host file operations around concurrent changes and failures', () 
     const target = { targetKey: FsTargetKey(`${handle}\u0000/x`), displayPath: '/x' }
     await expect(failing(new Error('stop')).readText(target, aborted.signal))
       .rejects.toEqual(expect.objectContaining({ code: 'FS_ABORTED', message: 'read aborted' }))
+    await expect(failing(new Error('stop')).readRegular('/x', { signal: aborted.signal }))
+      .rejects.toEqual(expect.objectContaining({ code: 'FS_ABORTED', message: 'read aborted' }))
+    await expect(failing(new ExecHostError('gone', 'EXEC_HOST_UNREACHABLE')).readRegular('/x'))
+      .rejects.toEqual(expect.objectContaining({ code: 'FS_IO_ERROR', message: 'cannot read "/x": gone' }))
     await expect(failing(new ExecHostError('gone', 'EXEC_HOST_UNREACHABLE')).listDir(target))
       .rejects.toEqual(expect.objectContaining({ code: 'FS_IO_ERROR', message: 'cannot list "/x": gone' }))
     await expect(failing(new ExecHostError('gone', 'EXEC_HOST_UNREACHABLE')).resolve('/x'))

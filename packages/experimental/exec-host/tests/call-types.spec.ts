@@ -1,8 +1,10 @@
 import { describe, expectTypeOf, it } from 'vitest'
 import { z } from 'zod'
+import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import { ExecHostHandle } from '../src/handle.ts'
 import type {
-  ExecHostRegistry, ExecHostContext, ExecHostDefineOptions, ExecHostFunction, ExecHostRunner, ExecHostValue,
+  ExecHostRegistry, ExecHostContext, ExecHostContextFiles, ExecHostDefineOptions, ExecHostFunction, ExecHostRunner,
+  ExecHostValue,
 } from '../src/index.ts'
 
 const local = ExecHostHandle('local')
@@ -118,5 +120,7 @@ describe('remote host call types', () => {
     expectTypeOf<ExecHostContext<typeof handlers>['origin']['length']>().toBeFunction()
     expectTypeOf(remote).toBeFunction()
     expectTypeOf<ReturnType<ExecHostContext<{ record: typeof record }>['origin']['record']>>().toEqualTypeOf<Promise<ExecHostValue>>()
+    expectTypeOf<ExecHostContext['files']>().toEqualTypeOf<ExecHostContextFiles>()
+    expectTypeOf<FileSystem>().toExtend<ExecHostContextFiles>()
   })
 })

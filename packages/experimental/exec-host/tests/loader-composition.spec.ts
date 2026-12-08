@@ -1453,6 +1453,34 @@ describe('protocol 1.0 between this host and its daemon', () => {
     await expect(access(outside)).rejects.toThrow('ENOENT')
   })
 
+  it('exposes FileSystem-aligned env.files inside real daemon runs and enforces sandbox writes', async () => {
+    const ctx = await boot(serve)
+    const inside = join(root!, 'env-files.txt')
+    const outside = join('/', `${basename(root!)}-env-files-outside.txt`)
+    const runFiles = ctx.execHosts.define(async (paths: { inside: string; outside: string }, env) => {
+      const target = await env.files.resolve(paths.inside)
+      const created = await env.files.writeText(target, 'line1\nline2\n', { kind: 'createIfAbsent' })
+      const edited = await env.files.editText(target, { oldString: 'line2', newString: 'line2-edited', replaceAll: false }, { version: created.version })
+      const text = await env.files.readText(target)
+      const dir = await env.files.resolve(env.path.dirname(paths.inside))
+      const names = (await env.files.listDir(dir)).map(entry => entry.name)
+      const outsideTarget = await env.files.resolve(paths.outside)
+      const deniedCode = await env.files.writeText(outsideTarget, 'nope')
+        .then(() => null, (error: unknown) => (error as { code?: unknown }).code)
+      return { text, editedAfter: edited.after, hasFile: names.includes('env-files.txt'), deniedCode }
+    }, { result: z.object({ text: z.string(), editedAfter: z.string(), hasFile: z.boolean(), deniedCode: z.string().nullable() }) })
+    await expect(runFiles(target(ctx), { inside, outside }, {
+      signal: new AbortController().signal, sandbox: { mode: 'workspace-write', workspaceRoot: root! },
+    })).resolves.toEqual({
+      text: 'line1\nline2-edited\n',
+      editedAfter: 'line1\nline2-edited\n',
+      hasFile: true,
+      deniedCode: 'FS_SANDBOX_DENIED',
+    })
+    expect(await readFile(inside, 'utf8')).toBe('line1\nline2-edited\n')
+    await expect(access(outside)).rejects.toThrow('ENOENT')
+  })
+
   it.skipIf(!bwrapUsable)('runs a confined command wrapped where the daemon can confine it', async () => {
     const ctx = await boot(serve)
     const signal = new AbortController().signal

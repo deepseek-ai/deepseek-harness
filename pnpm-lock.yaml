@@ -9302,15 +9302,15 @@ importers:
 
   packages/context/agent-instructions:
     dependencies:
-      '@deepseek-ai/dsh-fs-exec-host':
-        specifier: workspace:*
-        version: link:../../fs/fs-exec-host
       '@deepseek-ai/dsh-util-values':
         specifier: workspace:*
         version: link:../../util/values
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~
@@ -13006,12 +13006,18 @@ importers:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@deepseek-ai/dsh-fs':
+        specifier: workspace:*
+        version: link:../../fs/fs
       '@deepseek-ai/dsh-sandbox':
         specifier: workspace:*
         version: link:../../sandbox/sandbox
       '@deepseek-ai/dsh-util-bwrap':
         specifier: workspace:*
         version: link:../../util/bwrap
+      '@deepseek-ai/dsh-util-file-operations':
+        specifier: workspace:*
+        version: link:../../util/file-operations
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -16610,9 +16616,9 @@ importers:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
-      '@deepseek-ai/dsh-llm':
+      '@deepseek-ai/dsh-error':
         specifier: workspace:*
-        version: link:../../llm/llm
+        version: link:../../util/error
       '@deepseek-ai/dsh-sandbox':
         specifier: workspace:*
         version: link:../../sandbox/sandbox
@@ -21398,6 +21404,9 @@ importers:
       '@deepseek-ai/dsh-fs-exec-host':
         specifier: workspace:*
         version: link:../../fs/fs-exec-host
+      '@deepseek-ai/dsh-util-file-operations':
+        specifier: workspace:*
+        version: link:../../util/file-operations
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -21407,6 +21416,9 @@ importers:
       yaml:
         specifier: ^2.4.2
         version: 2.9.0
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~

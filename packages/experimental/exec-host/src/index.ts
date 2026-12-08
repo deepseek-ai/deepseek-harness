@@ -32,7 +32,7 @@ export { EXEC_HOST_DAEMON_UPGRADE_REQUIRED } from './protocol.ts'
 export type { ExecHostHandle } from './handle.ts'
 export type {
   ExecHostAuthMechanism, ExecHostCapabilities, ExecHostChannel, ExecHostChannelSecurity,
-  ExecHostConfirmation, ExecHostContext, ExecHostExecResult, ExecHostExecSandbox, ExecHostFunction,
+  ExecHostConfirmation, ExecHostContext, ExecHostContextFiles, ExecHostExecResult, ExecHostExecSandbox, ExecHostFunction,
   ExecHostHandler, ExecHostHandlers, ExecHostInfo, ExecHostKey, ExecHostLimits, ExecHostOpenContext,
   ExecHostRemoteFailure, ExecHostSandbox, ExecHostSandboxCapability, ExecHostSandboxEnforcement,
   ExecHostSandboxRunner, ExecHostTransport, ExecHostValue,
