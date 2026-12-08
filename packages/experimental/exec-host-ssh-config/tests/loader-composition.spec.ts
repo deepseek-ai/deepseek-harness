@@ -271,8 +271,6 @@ describe('SSH configuration provider through Loader', () => {
     await expect(contribute(ctx, { file, ssh: { ...shared, bootstrap: typo } })).rejects.toThrow('bootstrap.ripgrep.source')
     const malformed = { ripgrep: { sources: ['https://registry.example:not-a-port'] } }
     await expect(contribute(ctx, { file, ssh: { ...shared, bootstrap: malformed } })).rejects.toThrow('Expected a plain HTTP or HTTPS')
-    const nullSources = { ripgrep: { sources: null } }
-    await expect(contribute(ctx, { file, ssh: { ...shared, bootstrap: nullSources } })).rejects.toThrow('bootstrap.ripgrep.sources cannot be null')
     const conflictingNode = { ...shared, node: 'node', bootstrap: { node: { file: process.execPath } } }
     await expect(contribute(ctx, { file, ssh: conflictingNode })).rejects.toThrow('Configure either ssh.node or ssh.bootstrap.node.file')
   })

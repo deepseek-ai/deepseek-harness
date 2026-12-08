@@ -45,8 +45,8 @@ kind: "package-reference"
 | `node` | 未设置 | 指定目标机器上已安装的 Node 可执行文件，不使用受管理的 Node |
 | `bootstrap.node.version` | `24.22.3` | 受管理的 Node 的确切版本，也适用于本地提供的可执行文件 |
 | `bootstrap.node.sources` | `https://nodejs.org/dist`, `https://npmmirror.com/mirrors/node` | HTTPS 分发源的基础 URL；第一个源提供非默认版本的校验值 |
-| `bootstrap.node.file`（旧字段：`nodeRuntimeFile`） | 未设置 | 适用于目标机器的可信、已解包的 Node 可执行文件的本地路径；不要与 `node` 同时配置 |
-| `bootstrap.node.downloadTimeoutMs`（旧字段：`nodeRuntimeDownloadTimeoutMs`） | 12000 | 目标机器与本宿主分别使用此下载时限 |
+| `bootstrap.node.file` | 未设置 | 适用于目标机器的可信、已解包的 Node 可执行文件的本地路径；不要与 `node` 同时配置 |
+| `bootstrap.node.downloadTimeoutMs` | 12000 | 目标机器与本宿主分别使用此下载时限 |
 | `configFile` | OpenSSH 搜索规则 | 通过 `-F` 传给每次 SSH 操作的配置文件 |
 | `hostKeys` | `[]` | 对未知主机接受的已核实 `SHA256:` 指纹 |
 | `knownHostsFile` | `$DSH_HOME/state/exec-host-ssh/known_hosts` | 写入显式信任密钥的文件 |
@@ -74,18 +74,19 @@ kind: "package-reference"
 
 设置了 `scp` 时，如果找不到 `scp` 可执行文件、`ssh` 前缀包含额外参数、直接复制不支持所用的主机或路径语法，或请求的限速低于每秒 128 字节，复制仍通过守护进程进行。`scp` 尝试失败后不会通过守护进程重试。调用方传入 `onProgress` 时，提供方运行 `scp -vvv`，并根据其调试输出统计上传时的 SFTP 写入确认，或下载时已接收的字节范围。这些调试输出的措辞可能因 OpenSSH 版本而异：无法识别的行不产生进度报告，复制继续进行，其结果仅由 `scp` 的退出状态决定。直接复制在调用方请求时使用 SSH 压缩，限速向下取整到每秒 1024 比特的整数倍。提供方准备二进制文件时不使用此复制 API。
 
+<a id="binary-bootstrap"></a>
 ### 二进制文件准备
 
-在 `bootstrap.node` 和 `bootstrap.ripgrep` 下分别配置受管理的 Node 和 ripgrep。嵌套字段逐项覆盖对应的顶层字段，现有配置仍可使用。离线安装时，为要提供的每个可执行文件设置 `file`，使用本地绝对路径或以 `~/` 开头的路径。没有匹配的缓存时，提供方直接上传已提供的文件，不访问下载源。如果既没有匹配的缓存，也未提供文件，提供方先尝试在目标机器上下载。若目标机器下载失败且 SSH 连接仍可用，则改由本宿主下载，再通过 SSH 的标准输入上传。上传无需守护进程或 SFTP。
+在 `bootstrap.node` 和 `bootstrap.ripgrep` 下分别配置受管理的 Node 和 ripgrep。离线安装时，为要提供的每个可执行文件设置 `file`，使用本地绝对路径或以 `~/` 开头的路径。没有匹配的缓存时，提供方直接上传已提供的文件，不访问下载源。如果既没有匹配的缓存，也未提供文件，提供方先尝试在目标机器上下载。若目标机器下载失败且 SSH 连接仍可用，则改由本宿主下载，再通过 SSH 的标准输入上传。上传无需守护进程或 SFTP。
 
 <a id="node-runtime"></a>
 ### Node 运行时
 
 验证 SSH 主机密钥后，提供方检测目标机器的操作系统和架构，并复用 SSH 用户的 `~/.cache/dsh/daemon/node/` 中已校验的可执行文件。如果没有可用的缓存，提供方先在目标机器上探测配置的分发源并下载。若这个过程失败，本宿主会探测分发源并下载同一目标平台的构建，校验其 SHA-256 摘要，再通过 SSH 的标准输入发送文件内容。下载停滞时，只要该阶段还有剩余时间，提供方就会尝试下一个分发源。目标机器通过 curl 的低速检查判断是否停滞，本宿主则根据距上次收到响应体数据的时间判断。持续收到数据的下载可以使用该阶段的全部剩余时间。此过程无需已安装的守护进程或 SFTP。两种方式都在运行前校验下载内容，且只发布完整的可执行文件。
 
-提供方为默认 Node 版本的以下构建固定 SHA-256 校验值：macOS x64 和 ARM64、Windows x64 和 ARM64，以及 Linux x64（glibc 或 musl）、ARM64（glibc）、ppc64le 和 s390x。对于非默认版本，请指定与守护进程兼容的确切版本（`^24.22.3 || >=26.13.1`）。提供方信任配置中第一个 HTTPS 分发源提供的 `SHASUMS256.txt`；其他分发源只提供与校验值相符的文件。如果提供方能识别目标平台，但没有发布兼容的归档，请将 `nodeRuntimeFile` 设为适用于该平台和所选版本的可信、已解包的本地 Node 可执行文件路径。如果无法识别目标平台，但目标机器能运行 POSIX shell 命令或 Windows PowerShell，请用 `node` 指定目标机器上已安装的 Node 可执行文件。不要同时配置 `nodeRuntimeFile` 和 `node`。
+提供方为默认 Node 版本的以下构建固定 SHA-256 校验值：macOS x64 和 ARM64、Windows x64 和 ARM64，以及 Linux x64（glibc 或 musl）、ARM64（glibc）、ppc64le 和 s390x。对于非默认版本，请指定与守护进程兼容的确切版本（`^24.22.3 || >=26.13.1`）。提供方信任配置中第一个 HTTPS 分发源提供的 `SHASUMS256.txt`；其他分发源只提供与校验值相符的文件。如果提供方能识别目标平台，但没有发布兼容的归档，请将 `bootstrap.node.file` 设为适用于该平台和所选版本的可信、已解包的本地 Node 可执行文件路径。如果无法识别目标平台，但目标机器能运行 POSIX shell 命令或 Windows PowerShell，请用 `node` 指定目标机器上已安装的 Node 可执行文件。不要同时配置 `bootstrap.node.file` 和 `node`。
 
-在 macOS 和 Linux 上，远程下载使用 `curl`，安装程序需要 `tar` 解包，并用 `sha256sum` 或 `shasum` 校验。原生 Windows 需要 Windows PowerShell；远程下载还需要 `curl.exe` 8.4 或更高版本，以限制下载大小。注册表的 `connectTimeoutMs` 默认为 60 秒，获取 Node、通过 SSH 上传、安装守护进程以及可选的 ripgrep 安装共用这一时限。网络较慢或调大 `nodeRuntimeDownloadTimeoutMs` 时，请延长这一时限。
+在 macOS 和 Linux 上，远程下载使用 `curl`，安装程序需要 `tar` 解包，并用 `sha256sum` 或 `shasum` 校验。原生 Windows 需要 Windows PowerShell；远程下载还需要 `curl.exe` 8.4 或更高版本，以限制下载大小。注册表的 `connectTimeoutMs` 默认为 60 秒，获取 Node、通过 SSH 上传、安装守护进程以及可选的 ripgrep 安装共用这一时限。网络较慢或调大 `bootstrap.node.downloadTimeoutMs` 时，请延长这一时限。
 
 ### 守护进程准备
 

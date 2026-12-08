@@ -45,8 +45,8 @@ Install `ssh` and `ssh-keygen` locally and mount this provider beside the regist
 | `node` | Omitted | Use this already installed destination executable instead of managed Node |
 | `bootstrap.node.version` | `24.22.3` | Exact version of managed Node, including a local override |
 | `bootstrap.node.sources` | `https://nodejs.org/dist`, `https://npmmirror.com/mirrors/node` | HTTPS distribution bases; the first supplies checksums for non-default releases |
-| `bootstrap.node.file` (legacy: `nodeRuntimeFile`) | Omitted | Local path to a trusted, unpacked Node executable for the destination; do not combine with `node` |
-| `bootstrap.node.downloadTimeoutMs` (legacy: `nodeRuntimeDownloadTimeoutMs`) | 12000 | Separate download budget for the destination and the host |
+| `bootstrap.node.file` | Omitted | Local path to a trusted, unpacked Node executable for the destination; do not combine with `node` |
+| `bootstrap.node.downloadTimeoutMs` | 12000 | Separate download budget for the destination and the host |
 | `configFile` | OpenSSH search | Configuration passed with `-F` to every SSH operation |
 | `hostKeys` | `[]` | Verified `SHA256:` fingerprints accepted for unknown hosts |
 | `knownHostsFile` | `$DSH_HOME/state/exec-host-ssh/known_hosts` | File receiving explicitly trusted keys |
@@ -74,18 +74,19 @@ By default the [host file-copy API](../exec-host/README.md#copy-one-file) copies
 
 With `scp` set, the copy still goes through the daemon when the `scp` executable is missing, `ssh` has extra prefix arguments, the host or path syntax is unsupported by the direct copy, or the requested limit is below 128 bytes per second. A failed `scp` attempt is not retried through the daemon. When the caller passes `onProgress`, the provider runs `scp -vvv` and counts the SFTP write acknowledgements of an upload, or the received byte ranges of a download, from its debug output. That wording can differ between OpenSSH versions: an unrecognized line reports nothing, the copy continues, and its result comes only from the exit status of `scp`. Direct copies use SSH compression when requested and round the limit down to whole kibibits per second. Binary bootstrap does not use this copy API.
 
+<a id="binary-bootstrap"></a>
 ### Binary bootstrap
 
-Configure managed Node and ripgrep under `bootstrap.node` and `bootstrap.ripgrep`. Nested values override the matching flat fields individually; existing configurations still work. For an offline installation, set `file` for each executable you want to supply. Use a local absolute path or a path starting with `~/`. If there is no matching cache entry, a supplied file is uploaded without contacting download sources. On a cache miss without a supplied file, the provider tries downloading on the destination first. If that fails and SSH still works, it downloads on this host and uploads over SSH stdin. No daemon or SFTP is required to upload.
+Configure managed Node and ripgrep under `bootstrap.node` and `bootstrap.ripgrep`. For an offline installation, set `file` for each executable you want to supply. Use a local absolute path or a path starting with `~/`. If there is no matching cache entry, a supplied file is uploaded without contacting download sources. On a cache miss without a supplied file, the provider tries downloading on the destination first. If that fails and SSH still works, it downloads on this host and uploads over SSH stdin. No daemon or SFTP is required to upload.
 
 <a id="node-runtime"></a>
 ### Node runtime
 
 After SSH host verification, the provider detects the destination OS and architecture. It reuses a verified executable in the SSH user's `~/.cache/dsh/daemon/node/`. On a cache miss it probes the configured sources from the destination and downloads there first. If that fails, the host probes and downloads the same target build, checks its SHA-256, and sends the bytes over SSH stdin. A stalled source gives way to the next one while time remains in the phase. The destination uses curl's low-speed check; the host measures time since the last payload bytes. A progressing download can use the remaining phase budget. This works without an installed daemon or SFTP. Both paths verify the payload before running it and publish only a complete executable.
 
-The default release uses pinned Node SHA-256 checksums for macOS x64/ARM64, Windows x64/ARM64, and Linux x64 (glibc or musl), ARM64 (glibc), ppc64le, and s390x. For another release, use an exact version compatible with the daemon (`^24.22.3 || >=26.13.1`). The first configured HTTPS source is trusted to supply its `SHASUMS256.txt`; other sources supply only the matching bytes. If the provider recognizes the target but there is no compatible archive, set `nodeRuntimeFile` to a trusted unpacked Node executable for that target and version. For an unidentified target that can run POSIX shell commands or Windows PowerShell, set `node` to an already installed remote executable. Do not combine `nodeRuntimeFile` with `node`.
+The default release uses pinned Node SHA-256 checksums for macOS x64/ARM64, Windows x64/ARM64, and Linux x64 (glibc or musl), ARM64 (glibc), ppc64le, and s390x. For another release, use an exact version compatible with the daemon (`^24.22.3 || >=26.13.1`). The first configured HTTPS source is trusted to supply its `SHASUMS256.txt`; other sources supply only the matching bytes. If the provider recognizes the target but there is no compatible archive, set `bootstrap.node.file` to a trusted unpacked Node executable for that target and version. For an unidentified target that can run POSIX shell commands or Windows PowerShell, set `node` to an already installed remote executable. Do not combine `bootstrap.node.file` with `node`.
 
-On macOS and Linux, the remote download uses `curl`, and the installer needs `tar` for archives and `sha256sum` or `shasum` for checksums. Native Windows needs Windows PowerShell; remote downloading also needs `curl.exe` 8.4 or newer to enforce the download size limit. The registry's `connectTimeoutMs` defaults to 60 seconds and covers Node acquisition, SSH upload, daemon installation, and optional ripgrep installation together. Increase it for slower links or a larger `nodeRuntimeDownloadTimeoutMs`.
+On macOS and Linux, the remote download uses `curl`, and the installer needs `tar` for archives and `sha256sum` or `shasum` for checksums. Native Windows needs Windows PowerShell; remote downloading also needs `curl.exe` 8.4 or newer to enforce the download size limit. The registry's `connectTimeoutMs` defaults to 60 seconds and covers Node acquisition, SSH upload, daemon installation, and optional ripgrep installation together. Increase it for slower links or a larger `bootstrap.node.downloadTimeoutMs`.
 
 ### Daemon bootstrap
 

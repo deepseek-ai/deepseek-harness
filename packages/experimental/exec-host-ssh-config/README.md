@@ -43,7 +43,7 @@ Mount the registry and discovery provider. The [Execution host bundle](../client
 | `handlePrefix` | `ssh-` | Stable prefix before each selected alias |
 | `hosts` | `[]` | Concrete alias allowlist; empty selects all discovered aliases |
 | `debounceMs` | `100` | Milliseconds without further changes to the watched files and directories before discovery runs again |
-| `ssh` | `{}` | Common single-SSH provider settings, such as `npmRegistry` for the ripgrep download; optional `daemonPath` overrides each remote user's cache path |
+| `ssh` | `{}` | Common single-SSH provider settings, such as `bootstrap.ripgrep.sources` for the ripgrep download; optional `daemonPath` overrides each remote user's cache path |
 
 An alias `build` contributes `{ handle: 'ssh-build', displayName: 'build' }` with the default prefix. Discovery skips handles already registered by any provider. Register explicit SSH execution hosts before loading discovery; later registrations with the same handle still fail. `host`, `handle`, `displayName` and `configFile` inside `ssh` are rejected because discovery owns those values. Other settings use the [single SSH provider](../exec-host-ssh/README.md#use-this-package) defaults and validation. The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-exec-host-ssh-config) owns the exhaustive field reference.
 

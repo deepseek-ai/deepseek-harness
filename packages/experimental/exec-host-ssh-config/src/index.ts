@@ -59,7 +59,6 @@ function assertKnownSshFields(input: Record<string, unknown>, fields: Record<str
     const path = `${prefix}${field}`
     const fieldSchema = fields[field]
     if (fieldSchema === undefined || !Object.hasOwn(fields, field)) throw new schema.ValidationError(`Unknown SSH configuration field: ${path}`, {})
-    if (prefix !== '' && value === null) throw new schema.ValidationError(`SSH configuration field ${path} cannot be null`, {})
     const nested = fieldSchema.dict
     if (nested !== undefined) assertKnownSshFields(objectFields.parse(value), nested, `${path}.`)
   }

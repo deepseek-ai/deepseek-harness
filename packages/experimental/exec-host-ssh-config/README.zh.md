@@ -43,7 +43,7 @@ kind: "package-reference"
 | `handlePrefix` | `ssh-` | 每个选中别名前的稳定前缀 |
 | `hosts` | `[]` | 具体别名的允许列表；空列表选择所有发现的别名 |
 | `debounceMs` | `100` | 被监视的文件和目录连续这么多毫秒没有新的变化后，发现过程再次运行 |
-| `ssh` | `{}` | 单 SSH 提供方的共用设置，例如 ripgrep 下载所用的 `npmRegistry`；可选的 `daemonPath` 覆盖各远程用户的缓存路径 |
+| `ssh` | `{}` | 单 SSH 提供方的共用设置，例如 ripgrep 下载所用的 `bootstrap.ripgrep.sources`；可选的 `daemonPath` 覆盖各远程用户的缓存路径 |
 
 别名 `build` 使用默认前缀时贡献 `{ handle: 'ssh-build', displayName: 'build' }`。发现过程会跳过任何提供方已经注册的 handle。请先注册显式 SSH 执行主机，再加载发现提供方；之后使用相同 handle 的注册仍会失败。`ssh` 内的 `host`、`handle`、`displayName` 和 `configFile` 会被拒绝，因为发现提供方负责确定这些值。其他设置沿用[单 SSH 提供方](../exec-host-ssh/README.zh.md#use-this-package)的默认值和校验规则。完整的字段参考以[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-exec-host-ssh-config)为准。
 

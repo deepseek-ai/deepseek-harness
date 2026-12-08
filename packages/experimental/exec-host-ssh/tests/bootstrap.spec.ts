@@ -706,7 +706,7 @@ fs.openSync = function(file, ...args) {
     const { daemonPath, ripgrep } = await bootstrapDaemon(stalling, budget, bundle, ripgrepRelease, active())
     expect(Date.now() - started).toBeLessThan(10_000)
     expect(daemonPath).toBe(config.daemonPath)
-    const expired = /failed: the ripgrep installation did not finish within ripgrepInstallTimeoutMs \(1000 ms\)$/
+    const expired = /failed: the ripgrep installation did not finish within bootstrap\.ripgrep\.installTimeoutMs \(1000 ms\)$/
     expect(ripgrep).toEqual({ failure: expect.stringMatching(expired) as string })
     expect(calls.at(-1)?.input).toEqual(executable)
   })

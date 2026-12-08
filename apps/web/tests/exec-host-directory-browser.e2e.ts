@@ -59,7 +59,7 @@ async function execHostRows(cwd: string): Promise<PatchOptions[]> {
         ...ssh, displayName: SSH_EXEC_HOST, node: join(cwd, 'missing-node'),
       } },
       { id: 'exec-host-ssh-managed', name: '@deepseek-ai/dsh-exec-host-ssh', config: {
-        ...ssh, handle: 'ssh-managed', displayName: MANAGED_SSH_EXEC_HOST, nodeRuntimeVersion: '1.0.0',
+        ...ssh, handle: 'ssh-managed', displayName: MANAGED_SSH_EXEC_HOST, bootstrap: { node: { version: '1.0.0' } },
       } },
     ],
   })
@@ -195,7 +195,7 @@ describe('web e2e: exec-host option alongside the adaptive directory picker', ()
     await option.click({ timeout: 30_000 })
     await runtimePage.getByRole('menuitem', { name: MANAGED_SSH_EXEC_HOST, exact: true }).click()
     const dialog = runtimePage.getByRole('dialog', { name: 'Select Workspace Directory' })
-    const notice = dialog.getByRole('alert').filter({ hasText: 'nodeRuntimeSources' })
+    const notice = dialog.getByRole('alert').filter({ hasText: 'bootstrap.node.sources' })
     await notice.waitFor({ timeout: 15_000 })
     await compareOrRefreshGolden(RUNTIME_FAILURE_EXPECTED, await notice.ariaSnapshot(), webSnapshotMode())
     expect(await dialog.getByRole('button', { name: 'Open', exact: true }).isDisabled()).toBe(true)

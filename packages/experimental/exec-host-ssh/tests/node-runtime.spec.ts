@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { provisionNode } from '../src/node-runtime.ts'
 import { NODE_RUNTIME_VERSION } from '../src/node-runtime-release.ts'
-import { isRuntimeSource, NODE_RUNTIME_SOURCES } from '../src/node-runtime-sources.ts'
+import { NODE_RUNTIME_SOURCES } from '../src/node-runtime-sources.ts'
 import type { RuntimeCommandRunner } from '../src/runtime-target.ts'
 
 const target = { platform: 'linux', arch: 'x64', distribution: 'linux-x64' } as const
@@ -275,11 +275,4 @@ it('reports a missing local override without attempting the network', async () =
   const run = vi.fn<RuntimeCommandRunner>()
   await expect(provisionNode(run, target, { ...config, file: join(root, 'missing') }, engine, active())).rejects.toMatchObject({ code: 'EXEC_HOST_SSH_NODE_BOOTSTRAP_FAILED', cause: { code: 'ENOENT' } })
   expect(run).not.toHaveBeenCalled()
-})
-
-it('accepts only unadorned HTTPS URLs for a distribution origin', () => {
-  expect(isRuntimeSource('https://trusted.example/path')).toBe(true)
-  for (const url of ['file:///tmp/node', 'http://trusted.example', 'https://user@trusted.example', 'https://trusted.example/?token=secret', 'invalid']) {
-    expect(isRuntimeSource(url)).toBe(false)
-  }
 })

@@ -472,7 +472,7 @@ export async function bootstrapDaemon(
     })
     const budget = new AbortController()
     const timer = setTimeout(() => {
-      budget.abort(new SshExecHostError(failed, `the ripgrep installation did not finish within ripgrepInstallTimeoutMs (${config.ripgrepInstallTimeoutMs} ms)`))
+      budget.abort(new SshExecHostError(failed, `the ripgrep installation did not finish within bootstrap.ripgrep.installTimeoutMs (${config.ripgrepInstallTimeoutMs} ms)`))
     }, config.ripgrepInstallTimeoutMs)
     const stop = AbortSignal.any([signal, budget.signal])
     const upload = (input: Uint8Array) => phase({ mode: 'ripgrep', sha256: build.sha256 }, ['ready'], input, stop)

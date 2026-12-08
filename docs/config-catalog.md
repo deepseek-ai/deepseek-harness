@@ -1418,7 +1418,7 @@ export interface Config {
   daemonPath?: string
   /** Use this destination executable instead of provisioning Node. Omit for managed Node. Incompatible with a local Node file. */
   node?: string
-  /** Managed executable options. Each omitted field uses the corresponding flat setting or its default. */
+  /** Managed executable options. Each omitted field uses its default. */
   bootstrap?: {
     /** Node sources are HTTPS distribution bases. The first supplies checksums for unpinned releases. */
     node?: BinaryBootstrapConfig & {
@@ -1436,14 +1436,6 @@ export interface Config {
     /** Node source and checksum probe budget, and maximum time without data during a ripgrep download, in milliseconds. */
     downloadStallTimeoutMs?: number
   }
-  /** Exact version of managed Node, including when a local executable is supplied. */
-  nodeRuntimeVersion?: string
-  /** HTTPS distribution bases, in checksum authority order. The first provides checksums for unpinned releases. */
-  nodeRuntimeSources?: string[]
-  /** Absolute local path (or `~/` path) to a trusted Node executable built for the destination. Skips downloads. */
-  nodeRuntimeFile?: string
-  /** Download budget in milliseconds, applied separately to the destination and Host. */
-  nodeRuntimeDownloadTimeoutMs?: number
   /** `SHA256:` host-key fingerprints trusted without confirmation when the host is not yet in known_hosts. */
   hostKeys: string[]
   /** Absolute known_hosts file where trusted keys are recorded; read before the user's own files. Omission uses the DSH state directory. */
@@ -1461,25 +1453,11 @@ export interface Config {
   killGraceMs: number
   /** Retained bytes of OpenSSH standard error and helper output. */
   maxOutputBytes: number
-  /**
-   * npm registry base URL from which the destination, and failing that this host, downloads the pinned
-   * `@vscode/ripgrep-<platform>-<arch>` tarball that `glob` and `grep` run on the destination.
-   */
-  npmRegistry: string
-  /** Time one ripgrep tarball download may take, on the destination and then on this host. */
-  downloadTimeoutMs: number
-  /** Time one ripgrep tarball download may go without receiving bytes. */
-  downloadStallTimeoutMs: number
-  /**
-   * Time the whole ripgrep installation may take: both downloads and the upload. It runs while the execution host connects,
-   * so it stays below the registry's `connectTimeoutMs`; when it runs out, the daemon starts without ripgrep.
-   */
-  ripgrepInstallTimeoutMs: number
 }
 
 /** Acquisition options shared by the managed executables. */
 interface BinaryBootstrapConfig {
-  /** At least one source base URL. Replaces the legacy Node source list or ripgrep registry. */
+  /** At least one source base URL, tried in order. */
   sources?: string[]
   /** Absolute local path (or `~/` path) to a destination executable. Supplying a file skips downloads. */
   file?: string

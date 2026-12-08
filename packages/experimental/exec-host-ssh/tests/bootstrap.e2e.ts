@@ -37,7 +37,7 @@ describe.skipIf(process.platform === 'win32' || !existsSync(artifact))('SSH boot
       hostKeys: [fingerprint], knownHostsFile: join(directory, 'known_hosts'),
       ssh: [process.execPath, fake, 'ssh', state], sshKeygen: [process.execPath, fake, 'keygen', state],
       // fetch refuses port 9, so ripgrep installation fails at once and the daemon starts without it.
-      npmRegistry: 'http://127.0.0.1:9',
+      bootstrap: { ripgrep: { sources: ['http://127.0.0.1:9'] } },
     })
     const bundle = await loadDaemon()
     await mkdir(join(directory, "remote destination's"))
