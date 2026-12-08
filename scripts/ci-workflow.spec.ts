@@ -2325,7 +2325,7 @@ describe('Plugin compatibility workflows', () => {
     // The plugin index secrets live in a default-branch-only environment and reach only the internal job's action call.
     const internal = workflowJob(publisher, 'internal')
     expect(internal).toMatchObject({
-      'if': ANALYZED_RUN,
+      'if': `false && ${ANALYZED_RUN}`,
       'environment': 'plugin-compat-internal',
       'permissions': { contents: 'read', actions: 'read' },
       'runs-on': ['self-hosted', 'linux', 'x64', 'vm-backup'],
