@@ -115,10 +115,10 @@ export class AgentPresetSeatController {
     const generation = ++this.loadGeneration
     const roster = await readRoster(this.ctx)
     if (generation !== this.loadGeneration) return
-    // A roster refresh can finish after a selection; leave its announcement for the chip.
-    const error = this.store.getSnapshot().error
     if (!roster.ok) {
-      if (typeof error !== 'object' || error === null) this.set({ error: roster.error })
+      // A roster refresh can finish after a selection; leave its announcement for the chip.
+      const announced = this.store.getSnapshot().error
+      if (typeof announced !== 'object' || announced === null) this.set({ error: roster.error })
       return
     }
     const { presets } = roster.value
@@ -129,6 +129,8 @@ export class AgentPresetSeatController {
       if (generation !== this.loadGeneration) return
       this.composed = preset === undefined ? undefined : { sessionId: session.id, preset }
     }
+    // Read after the waits above: a selection refused during either keeps its announcement for the chip.
+    const error = this.store.getSnapshot().error
     this.set({
       options: presetOptions(presets),
       // Staged pick first, then the composition the current session

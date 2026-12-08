@@ -1752,6 +1752,33 @@ describe('AgentPresetSeatController on a started Session', () => {
 
     expect(controller.store.getSnapshot()).toMatchObject({ current: 'standard', busy: false, error: { preset: { id: 'minimal' } } })
   })
+
+  it('keeps a refusal that arrives while a reload waits for the composed preset', async () => {
+    const reply = Promise.withResolvers<ComposedReply>()
+    let reads = 0
+    const controller = new AgentPresetSeatController({
+      ...developerTools(),
+      remote: { agentPresets: {
+        select: () => Promise.resolve({ ok: false as const, error: new RemoteError('agent-preset/locked', 'This session has already started', {
+          sessionId: imported.id, agentPreset: 'minimal',
+        }) }),
+        composed: () => (reads++ === 0 ? Promise.resolve({ ok: true as const, value: 'standard' }) : reply.promise),
+        list: () => Promise.resolve(ROSTER_MOVED),
+      } },
+    } as never, () => imported)
+    await controller.load()
+    // A settings update or a reconnect reloads every chip; this reload waits for the composed preset.
+    const reload = controller.load()
+    await vi.waitFor(() => { expect(reads).toBe(2) })
+
+    await controller.select('minimal')
+    const refusal = controller.store.getSnapshot().error
+    expect(controller.store.getSnapshot()).toMatchObject({ current: 'standard', error: { preset: { id: 'minimal' } } })
+    reply.resolve({ ok: true, value: 'standard' })
+    await reload
+
+    expect(controller.store.getSnapshot().error).toBe(refusal)
+  })
 })
 
 describe('AgentPresetSeatController apply outcomes', () => {
