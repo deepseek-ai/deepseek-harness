@@ -492,8 +492,6 @@ enum PermissionGuidePlacement {
     required init?(coder: NSCoder) { return nil }
     override var acceptsFirstResponder: Bool { true }
     override var needsPanelToBecomeKey: Bool { true }
-    /// AppKit otherwise spends the first press on the non-key guide making it key, so dragging would need a second press.
-    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseEntered(with event: NSEvent) {
