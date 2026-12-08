@@ -15,7 +15,7 @@ interface Scope {
 /** The table a field holds, empty when the field is absent or null. */
 function tableAt(owner: Table, key: string): Table {
   const value = owner[key] ?? {}
-  if (!isTable(value)) throw new TypeError(`${key} is not an object`)
+  if (!isTable(value)) throw /* plain-error: read() fails as its parser does; the caller reports an unparseable file. */ new TypeError(`${key} is not an object`)
   return value
 }
 
@@ -42,7 +42,7 @@ function server(name: string, entry: unknown, { project, disabled }: Scope): Fou
 
 function read(text: string): FoundServer[] {
   const document: unknown = JSON.parse(text)
-  if (!isTable(document)) throw new TypeError('the document is not an object')
+  if (!isTable(document)) throw /* plain-error: read() fails as its parser does; the caller reports an unparseable file. */ new TypeError('the document is not an object')
   const user = Object.entries(tableAt(document, 'mcpServers')).map(([name, entry]) => server(name, entry, { disabled: false }))
   const projects = tableAt(document, 'projects')
   const local = Object.keys(projects).flatMap((project) => {

@@ -42,7 +42,7 @@ function remoteServer(name: string, fields: Fields, url: string): FoundServer {
 
 function read(text: string): FoundServer[] {
   const servers = parse(text).mcp_servers ?? {}
-  if (!isTable(servers)) throw new TypeError('mcp_servers is not a table')
+  if (!isTable(servers)) throw /* plain-error: read() fails as its parser does; the caller reports an unparseable file. */ new TypeError('mcp_servers is not a table')
   return Object.entries(servers).map(([name, entry]) => {
     if (!isTable(entry)) return blockedServer({ name }, { kind: 'entry', detail: `mcp_servers.${name}` })
     const fields = new Fields(entry)
