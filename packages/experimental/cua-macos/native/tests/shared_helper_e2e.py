@@ -18,6 +18,7 @@ import socket
 import subprocess
 import tempfile
 import time
+import uuid
 
 from native_test_support import copy_helper, default_binary, ROOT, line, stop, unregister_helper
 
@@ -54,11 +55,11 @@ class Connection:
             else:
                 return value
 
-    def expect_activity(self, handle, window, source):
+    def expect_activity(self, handle, window, source, *, read_key=None):
         expected = [{"appHandle": handle, "windowId": window, "source": source}]
         deadline = time.monotonic() + 5
         while True:
-            rows = self.call("takeWindowActivity", {})
+            rows = self.call("takeWindowActivity", {"readKey": read_key} if read_key else {})
             if rows:
                 assert rows == expected, rows
                 return
@@ -130,7 +131,7 @@ def check_window_typing(helper, root, key, socket_path, fixture, state):
             current = json.loads(state.read_text())
             if text in current[field]:
                 return
-            assert time.monotonic() < deadline, (field, text, current["text"], current["secondaryText"], current.get("pasteRecipient"))
+            assert time.monotonic() < deadline, (field, text, current["text"], current["secondaryText"])
             time.sleep(0.02)
 
     def focus(name, window):
@@ -145,7 +146,8 @@ def check_window_typing(helper, root, key, socket_path, fixture, state):
             app = client.call("getApp", {"selector": str(fixture.pid)})["appHandle"]
             return client, app
 
-        a, app_a = connect(socket_path)
+        read_key = str(uuid.uuid4())
+        a, app_a = connect(socket_path, activityReadKey=read_key)
         b, app_b = connect(socket_path)
         windows = a.call("listWindows", {"appHandle": app_a})
         primary = next(row["windowId"] for row in windows if row["title"] == "DSH CUA primary fixture")
@@ -164,10 +166,10 @@ def check_window_typing(helper, root, key, socket_path, fixture, state):
         b.call("sendKeyEvent", {"appHandle": app_b, "key": "c", "direction": "down"})
         b.call("sendKeyEvent", {"appHandle": app_b, "key": "c", "direction": "up"})
         received("secondaryText", "c")
-        a.expect_activity(app_a, second, "agent")
+        b.expect_activity(app_a, second, "agent", read_key=read_key)
+        assert not a.call("takeWindowActivity", {})
         focus("primary", primary)
-        a.call("paste", {"appHandle": app_a, "text": "d", "maxClipboardBytes": 33554432, "pasteReadTimeoutMs": 1000,
-                         "maxElements": 5000, "maxDepth": 50})
+        a.call("typeText", {"appHandle": app_a, "text": "d"})
         received("text", "d")
         b.expect_activity(app_b, primary, "agent")
 

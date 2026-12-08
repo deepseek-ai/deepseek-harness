@@ -71,7 +71,6 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     var second: NSWindow!
     var field: NSTextField!
     var secondaryField: NSTextField?
-    var pasteRecipient = 0
     var countLabel: NSTextField!
     var dragPad: DragPad!
     var scroll: CountingScrollView!
@@ -87,12 +86,6 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         let editItem = NSMenuItem()
         let editMenu = NSMenu(title: "Edit")
         editMenu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
-        if CommandLine.arguments.last == "--keyboard-watches" {
-            editMenu.autoenablesItems = false
-            let paste = NSMenuItem(title: "Paste", action: #selector(pasteIntoEditor(_:)), keyEquivalent: "v")
-            paste.target = self
-            editMenu.addItem(paste)
-        }
         editItem.submenu = editMenu
         menu.addItem(editItem)
         NSApplication.shared.mainMenu = menu
@@ -190,18 +183,6 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         print("READY")
         fflush(stdout)
     }
-    @objc func pasteIntoEditor(_ sender: Any?) {
-        let pasteboard = NSPasteboard.general
-        guard pasteboard.data(forType: .init("org.deepseek-harness.cua.clipboard-owner")) != nil,
-              let text = pasteboard.string(forType: .string), let receiver = NSApp.keyWindow ?? NSApp.mainWindow,
-              receiver === window || receiver === second else { return }
-        let target = receiver === window ? field : secondaryField
-        guard let target else { return }
-        pasteRecipient = receiver.windowNumber
-        target.stringValue += text
-        target.currentEditor()?.string = target.stringValue
-        persist()
-    }
     @objc func increment() { count += 1; countLabel.stringValue = "Count: \(count)"; persist() }
     @objc func cycleOverlay() {
         overlayMode = (overlayMode + 1) % 3
@@ -250,7 +231,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         let overlayRows = overlayID > 0
             ? CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(overlayID)) as? [[String: Any]] : nil
         let overlayOnScreen = overlayRows?.contains { ($0[kCGWindowIsOnscreen as String] as? Bool) == true } ?? false
-        let state: [String: Any] = ["count": count, "secondaryCount": secondaryCount, "text": field.stringValue, "secondaryText": secondaryField?.stringValue ?? "", "pasteRecipient": pasteRecipient, "selectedFile": selectedFile,
+        let state: [String: Any] = ["count": count, "secondaryCount": secondaryCount, "text": field.stringValue, "secondaryText": secondaryField?.stringValue ?? "", "selectedFile": selectedFile,
             "rowCount": rowCount, "primaryWindowId": window.windowNumber > 0 ? String(window.windowNumber) as Any : NSNull(),
             "dragDownCount": dragPad.dragDownCount, "dragCount": dragPad.dragCount, "dragPoint": [dragPad.lastPoint.x, dragPad.lastPoint.y],
             "hoverVisible": !dragPad.hoverButton.isHidden, "hoverClicks": dragPad.hoverClicks,
