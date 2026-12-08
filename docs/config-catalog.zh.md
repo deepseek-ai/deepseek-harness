@@ -1400,7 +1400,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-exec-host-ssh`
 
 - `inject`: `execHosts` · `subprocess`
-- `source`: [`packages/experimental/exec-host-ssh/src/index.ts:35`](../packages/experimental/exec-host-ssh/src/index.ts)
+- `source`: [`packages/experimental/exec-host-ssh/src/index.ts:39`](../packages/experimental/exec-host-ssh/src/index.ts)
 
 ```ts config-catalog
 /** One SSH execution host; no model argument selects these values. */
@@ -1418,8 +1418,16 @@ export interface Config {
    * machine, so releases of different protocol majors share one destination.
    */
   daemonPath?: string
-  /** Node executable on the destination. */
-  node: string
+  /** Use this destination executable instead of provisioning Node. Omission selects the managed runtime. */
+  node?: string
+  /** Exact version of managed Node, including when a local executable is supplied. */
+  nodeRuntimeVersion?: string
+  /** HTTPS distribution bases, in checksum authority order. The first provides checksums for unpinned releases. */
+  nodeRuntimeSources?: string[]
+  /** Absolute local path (or `~/` path) to a trusted Node executable built for the destination. Skips downloads. */
+  nodeRuntimeFile?: string
+  /** Download budget in milliseconds, applied separately to the destination and Host. */
+  nodeRuntimeDownloadTimeoutMs?: number
   /** `SHA256:` host-key fingerprints trusted without confirmation when the host is not yet in known_hosts. */
   hostKeys: string[]
   /** Absolute known_hosts file where trusted keys are recorded; read before the user's own files. Omission uses the DSH state directory. */

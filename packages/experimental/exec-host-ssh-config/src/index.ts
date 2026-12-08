@@ -50,7 +50,7 @@ export const Config: schema<Config> = schema.object({
 const configSchema = z.object({
   file: z.string().min(1), handlePrefix: z.string().min(1).default('ssh-'), hosts: z.array(z.string().min(1)),
   debounceMs: z.number().int().nonnegative().max(2_147_483_647),
-  ssh: z.looseObject({ daemonPath: z.string().startsWith('/', 'daemonPath must be an absolute path on the destination').optional() }).default({}),
+  ssh: z.looseObject({}).default({}),
 }).strict()
 
 /**
@@ -69,8 +69,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     if (!Object.hasOwn(sharedSshFields, field)) throw new Error(`Unknown SSH configuration field: ${field}`)
   }
   // Validate shared settings even when discovery contributes no execution hosts.
-  const { daemonPath, ...settings } = parsed.ssh
-  const common = SshExecHost.Config({ ...settings, ...daemonPath === undefined ? {} : { daemonPath }, host: 'configuration-validation' })
+  const common = SshExecHost.Config({ ...parsed.ssh, host: 'configuration-validation' })
   const file = resolve(expandHomePath(parsed.file))
   // OpenSSH reads no user configuration when ~/.ssh/config is absent; any other configured file must exist.
   const optional = file === join(homedir(), '.ssh', 'config')

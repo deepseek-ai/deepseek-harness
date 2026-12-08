@@ -25,7 +25,7 @@ Run execution-host functions and copy files to or from a machine reachable throu
 <a id="use-this-package"></a>
 ## Use this package
 
-Install `ssh` and `ssh-keygen` locally and mount this provider beside the registry. The destination needs an SSH server. For function execution and daemon-backed copies, it also needs a POSIX shell and Node `^24.22.3 || >=26.13.1`. The provider prepares the daemon as needed. By default, remote Node resolves `os.homedir()` and stores the daemon at `~/.cache/dsh/daemon/daemon-<protocol major>.js` for the SSH user, so releases of different protocol majors share one destination. This release uses `daemon-1.js`. Set `daemonPath` to an absolute remote path to override this location.
+Install `ssh` and `ssh-keygen` locally and mount this provider beside the registry. The destination needs an SSH server, not a preinstalled Node. Linux and macOS use a POSIX shell; native Windows uses Windows PowerShell through OpenSSH. The provider prepares the daemon on first use and defaults to `~/.cache/dsh/daemon/daemon-1.js` in the SSH user's home. Set `daemonPath` to a destination-native absolute path to override it.
 
 ```yaml
 - name: '@deepseek-ai/dsh-exec-host'
@@ -42,7 +42,11 @@ Install `ssh` and `ssh-keygen` locally and mount this provider beside the regist
 | `displayName` | `host` | User-facing label; it may repeat |
 | `host` | required | OpenSSH destination or alias |
 | `daemonPath` | Remote `~/.cache/dsh/daemon/daemon-<protocol major>.js` | Optional absolute destination path; a missing daemon, and one that predates a required capability, is installed automatically |
-| `node` | `node` | Node executable on the destination |
+| `node` | Omitted | Use this already installed destination executable instead of managed Node |
+| `nodeRuntimeVersion` | `24.22.3` | Exact version of the managed Node executable, including a local override |
+| `nodeRuntimeSources` | `https://nodejs.org/dist`, `https://npmmirror.com/mirrors/node` | HTTPS distribution bases; the first supplies checksums for non-default releases |
+| `nodeRuntimeFile` | Omitted | Absolute local path (or `~/` path) to an unpacked executable for the destination; skips both downloads |
+| `nodeRuntimeDownloadTimeoutMs` | 12000 | Separate download budget for the destination and the host |
 | `configFile` | OpenSSH search | Configuration passed with `-F` to every SSH operation |
 | `hostKeys` | `[]` | Verified `SHA256:` fingerprints accepted for unknown hosts |
 | `knownHostsFile` | `$DSH_HOME/state/exec-host-ssh/known_hosts` | File receiving explicitly trusted keys |
@@ -69,9 +73,18 @@ By default the [host file-copy API](../exec-host/README.md#copy-one-file) copies
 
 With `scp` set, the copy still goes through the daemon when the `scp` executable is missing, `ssh` has extra prefix arguments, the host or path syntax is unsupported by the direct copy, or the requested limit is below 128 bytes per second. A failed `scp` attempt is not retried through the daemon. When the caller passes `onProgress`, the provider runs `scp -vvv` and counts the SFTP write acknowledgements of an upload, or the received byte ranges of a download, from its debug output. That wording can differ between OpenSSH versions: an unrecognized line reports nothing, the copy continues, and its result comes only from the exit status of `scp`. Direct copies use SSH compression when requested and round the limit down to whole kibibits per second. Neither daemon nor ripgrep bootstrap uses this copy API.
 
+<a id="node-runtime"></a>
+### Node runtime
+
+After SSH host verification, the provider detects the destination OS and architecture. It reuses a verified executable in the SSH user's `~/.cache/dsh/daemon/node/`. On a cache miss it probes the configured sources from the destination and downloads there first. If that fails, the host probes and downloads the same target build, checks its SHA-256, and sends the bytes over SSH stdin. A stalled source gives way to the next one while time remains in the phase. The destination uses curl's low-speed check; the host measures time since the last payload bytes. A progressing download can use the remaining phase budget. This works without an installed daemon or SFTP. Both paths verify the payload before running it and publish only a complete executable.
+
+The default release uses pinned Node SHA-256 checksums for macOS x64/ARM64, Windows x64/ARM64, and Linux x64 (glibc or musl), ARM64 (glibc), ppc64le, and s390x. For another release, use an exact version compatible with the daemon (`^24.22.3 || >=26.13.1`). The first configured HTTPS source is trusted to supply its `SHASUMS256.txt`; other sources supply only the matching bytes. If the provider recognizes the target but there is no compatible archive, set `nodeRuntimeFile` to a trusted unpacked Node executable for that target and version. For an unidentified target that can run POSIX shell commands or Windows PowerShell, set `node` to an already installed remote executable. Do not combine `nodeRuntimeFile` with `node`.
+
+On macOS and Linux, the remote download uses `curl`, and the installer needs `tar` for archives and `sha256sum` or `shasum` for checksums. Native Windows needs Windows PowerShell; remote downloading also needs `curl.exe` 8.4 or newer to enforce the download size limit. The registry's `connectTimeoutMs` defaults to 60 seconds and covers Node acquisition, SSH upload, daemon installation, and optional ripgrep installation together. Increase it for slower links or a larger `nodeRuntimeDownloadTimeoutMs`.
+
 ### Daemon bootstrap
 
-After host trust is established, the provider checks that the configured `node` executable exists, meets the supported version range and provides the required Node built-in modules. It resolves the standalone bundle through the installed `@deepseek-ai/dsh-exec-host/daemon.js` export. A daemon file's first line carries its package version, protocol `{ major, minor }`, capability names and the Node engine range; the provider validates that line and the complete file's SHA-256 digest without executing anything.
+The provider checks that the selected Node executable meets the daemon's engine range and provides the required built-in modules. It reads the standalone bundle from the installed `@deepseek-ai/dsh-exec-host/daemon.js` export. A daemon file's first line (its banner) states the package version, protocol `{ major, minor }`, capabilities, and Node engine range. The provider reads the banner and checks the file's SHA-256 before reuse without executing the file.
 
 An installed daemon is reused, without rewriting it, when its protocol major equals the bundle's and its capabilities cover every capability the bundle requires, whatever its release. A different patch version, a newer minor and an identical release stay untouched, so one destination serves Harness releases of the same major and a rolled-back Harness keeps working. A same-release file with different bytes is replaced, because the local build differs. A daemon that lacks a required capability is replaced when it comes from an older release.
 
@@ -79,7 +92,7 @@ If the daemon is absent, or an older one must be replaced, the provider sends th
 
 If the remote installer is killed, a private random `<daemonPath>.upload-*` file or `<daemonPath>.install-lock` directory may remain. The installer never publishes a partially written daemon at the final path. Inspect leftovers and remove them manually only when no installer is using them.
 
-The provider never replaces a daemon of another protocol major, nor a newer daemon that lacks a required capability. It reports `EXEC_HOST_DAEMON_UPGRADE_REQUIRED` naming both versions and protocols, the missing capabilities, the absolute daemon path and the side to upgrade, then stops opening connections for that execution host until the provider reloads; later runs fail with the same report instead of repeating the SSH round trips. Neither case downgrades a file, and no connection mixes protocols. A daemon whose banner names a single-integer protocol, such as the protocol 3 daemon that release 0.2.3-alpha.3 installs at `~/.cache/dsh/environment/daemon.js`, is refused the same way, naming its version and protocol; the default path never names such a file, so only a `daemonPath` shared with that release reaches it. A file that is not a regular file, a symlink, an unreadable or unrecognized banner, or a version that cannot be ordered against the bundle fails with `EXEC_HOST_SSH_DAEMON_INCOMPATIBLE` and is left unchanged. `SshExecHostError` also reports `EXEC_HOST_SSH_NODE_NOT_FOUND`, `EXEC_HOST_SSH_NODE_UNSUPPORTED`, `EXEC_HOST_SSH_DEPENDENCY_MISSING` or `EXEC_HOST_SSH_BOOTSTRAP_FAILED`, with the missing prerequisite or corrective action.
+The provider never replaces a daemon of another protocol major, nor a newer daemon that lacks a required capability. It reports `EXEC_HOST_DAEMON_UPGRADE_REQUIRED` naming both versions and protocols, the missing capabilities, the absolute daemon path and the side to upgrade, then stops opening connections for that execution host until the provider reloads; later runs fail with the same report instead of repeating the SSH round trips. Neither case downgrades a file, and no connection mixes protocols. A daemon whose banner names a single-integer protocol, such as the protocol 3 daemon that release 0.2.3-alpha.3 installs at `~/.cache/dsh/environment/daemon.js`, is refused the same way, naming its version and protocol; the default path never names such a file, so only a `daemonPath` shared with that release reaches it. A file that is not a regular file, a symlink, an unreadable or unrecognized banner, or a version that cannot be ordered against the bundle fails with `EXEC_HOST_SSH_DAEMON_INCOMPATIBLE` and is left unchanged. `SshExecHostError` also reports `EXEC_HOST_SSH_NODE_NOT_FOUND`, `EXEC_HOST_SSH_NODE_UNSUPPORTED`, `EXEC_HOST_SSH_NODE_BOOTSTRAP_FAILED`, `EXEC_HOST_SSH_DEPENDENCY_MISSING`, or `EXEC_HOST_SSH_BOOTSTRAP_FAILED`, with the missing prerequisite or corrective action.
 
 ### ripgrep
 
@@ -108,7 +121,8 @@ The provider contributes metadata and a transport; it implements no function-exe
 | [`src/index.ts`](src/index.ts) | Configuration, registry contribution, trust decisions and SSH connection |
 | [`src/bootstrap.ts`](src/bootstrap.ts) | Remote prerequisites, daemon protocol and capability reconciliation, and atomic installation of the daemon and ripgrep |
 | [`src/ripgrep.ts`](src/ripgrep.ts) | Pinned ripgrep release, and the tarball download, verification and extraction the destination and this host share |
-| [`src/openssh.ts`](src/openssh.ts) | Effective settings, key lookup, fingerprints and POSIX command quoting |
+| [`src/openssh.ts`](src/openssh.ts) | Effective settings, host-key verification and command launch |
+| [`src/node-runtime.ts`](src/node-runtime.ts), [`src/runtime-target.ts`](src/runtime-target.ts), [`src/runtime-platform.ts`](src/runtime-platform.ts) | Select releases and sources, bound each mirror attempt, detect the destination, and generate installer commands |
 
 </details>
 
@@ -137,11 +151,12 @@ None; this package neither assembles nor sends model requests.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- The provider does not install remote Node. The SSH user needs permission to create the daemon directory and install or replace its file. A daemon of another protocol major, a newer daemon that lacks a required capability, and an unrecognized file require human review; they are never replaced automatically.
+- The SSH user needs write access to its cache and configured daemon directory. A daemon of another protocol major, a newer daemon that lacks a required capability, and an unrecognized file require human review; they are never replaced automatically.
+- Native Windows supports the daemon with Windows `cmd.exe` or PowerShell as the OpenSSH login shell. This does not add remote Bash, ripgrep, or confined command execution support on Windows.
 - Each open starts an SSH process and a fresh remote daemon. OpenSSH `ControlMaster` settings govern underlying connection sharing. Closing SSH ends remote functions only once the remote daemon observes its closed input; this provider supplies no remote process supervisor.
 - Remote login output on stdout corrupts the protocol channel.
 - Trust records are managed through `knownHostsFile`; there is no dedicated trust-settings page.
-- The destination's download ignores proxy environment variables, because Node's `fetch` reads them only when started with `NODE_USE_ENV_PROXY`; a destination that reaches the registry only through a proxy installs ripgrep through this host's download.
+- The destination's ripgrep download ignores proxy environment variables unless Node starts with `NODE_USE_ENV_PROXY`. A destination that reaches the npm registry only through a proxy can use the host-side ripgrep download.
 
 <a id="dev-note"></a>
 ### Dev Note

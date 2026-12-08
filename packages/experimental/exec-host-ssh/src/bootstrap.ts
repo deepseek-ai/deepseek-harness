@@ -7,7 +7,7 @@ import { EXEC_HOST_DAEMON_UPGRADE_REQUIRED } from '@deepseek-ai/dsh-exec-host'
 import { gt, satisfies, valid } from 'semver'
 import { z } from 'zod'
 import { SshExecHostError } from './errors.ts'
-import { shellQuote, type SshCommandResult } from './openssh.ts'
+import { shellQuote, windowsNodeCommand, type SshCommandResult } from './openssh.ts'
 import { downloadRipgrep, RIPGREP_TARBALL_MAX_BYTES, type RipgrepDownload, type RipgrepRelease } from './ripgrep.ts'
 
 export { SshExecHostError } from './errors.ts'
@@ -97,8 +97,8 @@ const responseSchema = z.discriminatedUnion('status', [
 // This script runs in a separate Node process; the daemon source is only read as bytes. Its one report ends the process,
 // so a download it abandoned cannot keep the process waiting. The no-op `__name` serves esbuild `keepNames` output.
 const remoteScript = String.raw`
+((request, readPayload) => {
 const __name = (target) => target;
-const request = JSON.parse(process.argv[1]);
 let daemonPath = request.daemonPath;
 const report = (value) => process.stdout.write(JSON.stringify({
   ...value, daemonPath, nodeVersion: process.versions.node, platform: process.platform, arch: process.arch,
@@ -202,7 +202,7 @@ const downloadRipgrep = ${downloadRipgrep.toString()};
     report(initial === null ? { status: 'missing', ripgrep } : { status: 'existing', ...initial, ripgrep });
   } else if (request.mode === 'ripgrep') {
     // Both the downloaded and the uploaded executable must have the pinned digest.
-    const executable = request.download === undefined ? fs.readFileSync(0) : await downloadRipgrep(request.download);
+    const executable = request.download === undefined ? readPayload() : await downloadRipgrep(request.download);
     const actual = sha256(executable);
     if (actual !== request.sha256) fail('EXEC_HOST_SSH_BOOTSTRAP_FAILED', 'ripgrep SHA-256 mismatch: expected ' + request.sha256 + ', found ' + actual);
     // The file stays private until it is complete; a rename replaces a symlink at the path rather than following it.
@@ -216,7 +216,7 @@ const downloadRipgrep = ${downloadRipgrep.toString()};
   } else if (matchesBundle(initial)) {
     report({ status: 'ready' });
   } else {
-    const source = fs.readFileSync(0);
+    const source = readPayload();
     const actual = sha256(source);
     if (actual !== request.digest) fail('EXEC_HOST_SSH_BOOTSTRAP_FAILED', 'Upload SHA-256 mismatch: expected ' + request.digest + ', found ' + actual);
     fs.mkdirSync(path.dirname(daemonPath), { recursive: true, mode: 0o700 });
@@ -251,6 +251,18 @@ const downloadRipgrep = ${downloadRipgrep.toString()};
 } catch (error) {
   report({ status: 'error', code: error.bootstrapCode || 'EXEC_HOST_SSH_BOOTSTRAP_FAILED', message: error.message });
 } })();
+})
+`
+
+const posixScript = `${remoteScript}(JSON.parse(process.argv[1]), () => require('node:fs').readFileSync(0));`
+
+// Windows OpenSSH can start commands through cmd.exe, where the full bootstrap script does not fit.
+// Node reads one JSON header followed by the unchanged payload bytes, without a PowerShell text reader.
+const windowsScript = `
+const bytes = require('node:fs').readFileSync(0);
+const end = bytes.indexOf(10);
+const { script, request } = JSON.parse(bytes.subarray(0, end).toString());
+eval(script)(request, () => bytes.subarray(end + 1));
 `
 
 /** Version and protocol of one daemon, as bootstrap messages name them. */
@@ -336,6 +348,8 @@ export interface BootstrapConfig {
   readonly host: string
   /** Node executable on the destination. */
   readonly node: string
+  /** Detected login shell family. */
+  readonly shell: 'posix' | 'windows'
   /** Absolute daemon path; omission uses the protocol major's default path in the remote home directory. */
   readonly daemonPath?: string | undefined
   /** npm registry base URL of the ripgrep tarball. */
@@ -383,15 +397,26 @@ export async function bootstrapDaemon(
     input?: string | Uint8Array, stop = signal,
   ): Promise<Extract<Response, { status: S }>> => {
     stop.throwIfAborted()
-    const request = JSON.stringify({
+    const request = {
       daemonPath, version: bundle.version, protocol: bundle.protocol, capabilities: bundle.capabilities, digest: bundle.digest,
       ripgrep: release?.version, ...fields,
-    })
-    const executable = shellQuote(config.node)
-    const command = `command -v ${executable} >/dev/null 2>&1 || { printf '%s\\n' 'DSH_NODE_NOT_FOUND' >&2; exit 127; }; exec ${executable} -e ${shellQuote(remoteScript)} ${shellQuote(request)}`
+    }
+    let command: string
+    let stdin = input
+    if (config.shell === 'windows') {
+      command = windowsNodeCommand(config.node, 'commonjs', windowsScript)
+      const header = Buffer.from(`${JSON.stringify({ script: remoteScript, request })}\n`)
+      let payload = input
+      if (typeof payload === 'string') payload = Buffer.from(payload)
+      stdin = header
+      if (payload !== undefined) stdin = Buffer.concat([header, payload])
+    } else {
+      const executable = shellQuote(config.node)
+      command = `command -v ${executable} >/dev/null 2>&1 || { printf '%s\\n' 'DSH_NODE_NOT_FOUND' >&2; exit 127; }; exec ${executable} -e ${shellQuote(posixScript)} ${shellQuote(JSON.stringify(request))}`
+    }
     let result: SshCommandResult
     try {
-      result = await run(command, input, stop)
+      result = await run(command, stdin, stop)
     } catch (cause) {
       stop.throwIfAborted()
       throw new SshExecHostError('EXEC_HOST_SSH_BOOTSTRAP_FAILED', `SSH daemon bootstrap on ${config.host} failed. Check the SSH connection and destination permissions.`, { cause })

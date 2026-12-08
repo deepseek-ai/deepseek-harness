@@ -47,7 +47,7 @@ The dependency-free `lib/daemon.js` bundle is exported as `./daemon.js` and requ
 | `maxPending` | 64 | Outstanding runs and outstanding origin calls per connection; a connection's runs occupy at most this many daemon worker threads |
 | `cancelGraceMs` | 10000 | Time to answer a cancelled run before closing its connection; the daemon terminates a cancelled run still running after half of it, and its answer also waits up to `killGraceMs` for the run's `exec` process groups; a value not above `killGraceMs` closes the connection first and reports the run's outcome as unknown |
 | `killGraceMs` | 2000 | Time between SIGTERM and SIGKILL for remaining execution-process groups |
-| `connectTimeoutMs` | 30000 | Connection and handshake deadline, excluding human trust confirmation |
+| `connectTimeoutMs` | 60000 | Connection and handshake deadline, excluding human trust confirmation |
 
 Both byte limits are at least 1024, and `maxFrameBytes` is at most `maxMessageBytes`. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-exec-host) owns the exhaustive field reference.
 

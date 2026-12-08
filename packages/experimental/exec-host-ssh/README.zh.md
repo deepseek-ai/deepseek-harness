@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在本地安装 `ssh` 和 `ssh-keygen`，将本提供方与注册表一起挂载。目标机器需要 SSH 服务端。运行函数或经守护进程复制文件时，还需要 POSIX shell 和 Node `^24.22.3 || >=26.13.1`。提供方按需准备守护进程。默认情况下，远程 Node 通过 `os.homedir()` 确定 SSH 用户的主目录，并将守护进程保存到 `~/.cache/dsh/daemon/daemon-<协议 major>.js`，因此协议 major 不同的发布可以共用一个目标机器。本版本使用 `daemon-1.js`。可将 `daemonPath` 设为远程绝对路径以覆盖此位置。
+在本地安装 `ssh` 和 `ssh-keygen`，将本提供方与注册表一起挂载。目标机器需要 SSH 服务端，无需预装 Node。Linux 和 macOS 使用 POSIX shell；原生 Windows 通过 OpenSSH 使用 Windows PowerShell。提供方在首次使用时准备守护进程，默认路径为 SSH 用户主目录下的 `~/.cache/dsh/daemon/daemon-1.js`。可将 `daemonPath` 设为目标系统原生格式的绝对路径来覆盖默认值。
 
 ```yaml
 - name: '@deepseek-ai/dsh-exec-host'
@@ -42,7 +42,11 @@ kind: "package-reference"
 | `displayName` | `host` | 面向用户的展示名称，允许重复 |
 | `host` | 必填 | OpenSSH 目标或别名 |
 | `daemonPath` | 远程 `~/.cache/dsh/daemon/daemon-<协议 major>.js` | 可选的绝对目标路径；守护进程缺失或早于所需能力时自动安装 |
-| `node` | `node` | 目标机器上的 Node 可执行文件 |
+| `node` | 未设置 | 指定目标机器上已安装的 Node 可执行文件，不使用受管理的 Node |
+| `nodeRuntimeVersion` | `24.22.3` | 受管理的 Node 可执行文件的确切版本，也适用于本地提供的可执行文件 |
+| `nodeRuntimeSources` | `https://nodejs.org/dist`, `https://npmmirror.com/mirrors/node` | HTTPS 分发源的基础 URL；第一个源提供非默认版本的校验值 |
+| `nodeRuntimeFile` | 未设置 | 本地绝对路径或以 `~/` 开头的路径，指向适用于目标机器的已解包可执行文件；本宿主和目标机器都不下载 |
+| `nodeRuntimeDownloadTimeoutMs` | 12000 | 目标机器与本宿主分别使用此下载时限 |
 | `configFile` | OpenSSH 搜索规则 | 通过 `-F` 传给每次 SSH 操作的配置文件 |
 | `hostKeys` | `[]` | 对未知主机接受的已核实 `SHA256:` 指纹 |
 | `knownHostsFile` | `$DSH_HOME/state/exec-host-ssh/known_hosts` | 写入显式信任密钥的文件 |
@@ -69,9 +73,18 @@ kind: "package-reference"
 
 设置了 `scp` 时，如果找不到 `scp` 可执行文件、`ssh` 前缀包含额外参数、直接复制不支持所用的主机或路径语法，或请求的限速低于每秒 128 字节，复制仍通过守护进程进行。`scp` 尝试失败后不会通过守护进程重试。调用方传入 `onProgress` 时，提供方运行 `scp -vvv`，并根据其调试输出统计上传时的 SFTP 写入确认，或下载时已接收的字节范围。这些调试输出的措辞可能因 OpenSSH 版本而异：无法识别的行不产生进度报告，复制继续进行，其结果仅由 `scp` 的退出状态决定。直接复制在调用方请求时使用 SSH 压缩，限速向下取整到每秒 1024 比特的整数倍。守护进程和 ripgrep 的准备过程均不使用此复制 API。
 
+<a id="node-runtime"></a>
+### Node 运行时
+
+验证 SSH 主机密钥后，提供方检测目标机器的操作系统和架构，并复用 SSH 用户的 `~/.cache/dsh/daemon/node/` 中已校验的可执行文件。如果没有可用的缓存，提供方先在目标机器上探测配置的分发源并下载。若这个过程失败，本宿主会探测分发源并下载同一目标平台的构建，校验其 SHA-256 摘要，再通过 SSH 的标准输入发送文件内容。下载停滞时，只要该阶段还有剩余时间，提供方就会尝试下一个分发源。目标机器通过 curl 的低速检查判断是否停滞，本宿主则根据距上次收到响应体数据的时间判断。持续收到数据的下载可以使用该阶段的全部剩余时间。此过程无需已安装的守护进程或 SFTP。两种方式都在运行前校验下载内容，且只发布完整的可执行文件。
+
+提供方为默认 Node 版本的以下构建固定 SHA-256 校验值：macOS x64 和 ARM64、Windows x64 和 ARM64，以及 Linux x64（glibc 或 musl）、ARM64（glibc）、ppc64le 和 s390x。对于非默认版本，请指定与守护进程兼容的确切版本（`^24.22.3 || >=26.13.1`）。提供方信任配置中第一个 HTTPS 分发源提供的 `SHASUMS256.txt`；其他分发源只提供与校验值相符的文件。如果提供方能识别目标平台，但没有发布兼容的归档，请将 `nodeRuntimeFile` 设为适用于该平台和所选版本的可信、已解包的本地 Node 可执行文件路径。如果无法识别目标平台，但目标机器能运行 POSIX shell 命令或 Windows PowerShell，请用 `node` 指定目标机器上已安装的 Node 可执行文件。不要同时配置 `nodeRuntimeFile` 和 `node`。
+
+在 macOS 和 Linux 上，远程下载使用 `curl`，安装程序需要 `tar` 解包，并用 `sha256sum` 或 `shasum` 校验。原生 Windows 需要 Windows PowerShell；远程下载还需要 `curl.exe` 8.4 或更高版本，以限制下载大小。注册表的 `connectTimeoutMs` 默认为 60 秒，获取 Node、通过 SSH 上传、安装守护进程以及可选的 ripgrep 安装共用这一时限。网络较慢或调大 `nodeRuntimeDownloadTimeoutMs` 时，请延长这一时限。
+
 ### 守护进程准备
 
-建立主机信任后，提供方检查配置的 `node` 可执行文件是否存在、是否满足受支持的版本范围，以及是否提供所需的 Node 内置模块。提供方通过已安装的 `@deepseek-ai/dsh-exec-host/daemon.js` 导出解析独立打包文件。守护进程文件的首行包含包版本、协议 `{ major, minor }`、能力名称列表和 Node 引擎范围；提供方在不执行任何内容的前提下校验该行与整个文件的 SHA-256 摘要。
+提供方检查所选的 Node 可执行文件是否符合守护进程要求的 Node 版本范围，以及是否提供所需的内置模块。它从已安装的 `@deepseek-ai/dsh-exec-host/daemon.js` 导出读取独立打包文件。守护进程文件的首行写明包版本、协议 `{ major, minor }`、能力名称和 Node 版本范围。提供方在复用前读取首行并校验文件的 SHA-256 摘要，不执行该文件。
 
 当已有守护进程的协议 major 与打包文件相同，且其能力覆盖打包文件要求的全部能力时，提供方直接复用该文件而不重写，无论它来自哪个发布版本。patch 版本不同、minor 更新以及版本完全相同的文件都保持原样，因此同一目标机器可服务同一 major 的多个 Harness 发布，回退后的 Harness 也能继续工作。版本相同但字节不同的文件会被替换，因为本地构建不同。缺少所需能力的守护进程只有在来自更早的发布版本时才会被替换。
 
@@ -79,7 +92,7 @@ kind: "package-reference"
 
 如果远程安装进程被强制终止，可能遗留私有的随机 `<daemonPath>.upload-*` 文件或 `<daemonPath>.install-lock` 目录。安装进程绝不会在最终路径发布尚未写完的守护进程。检查遗留文件和目录，并且只在没有安装进程使用它们时手动移除。
 
-提供方绝不会替换其他协议 major 的守护进程，也不会替换缺少所需能力的较新守护进程。它会报告 `EXEC_HOST_DAEMON_UPGRADE_REQUIRED`，写明双方的版本与协议、缺失的能力、守护进程的绝对路径以及应升级哪一侧；此后在该提供方重新加载之前，不再为该执行主机打开连接，后续运行直接以同一报告失败，不再重复 SSH 往返。这两种情况都不会降级文件，也不会有连接混用协议。首行写明单一整数协议的守护进程，例如 0.2.3-alpha.3 发布安装在 `~/.cache/dsh/environment/daemon.js` 的协议 3 守护进程，也以同样方式被拒绝，并写明其版本与协议；默认路径从不指向这样的文件，因此只有与该发布共用的 `daemonPath` 才会遇到它。非普通文件、符号链接、无法读取或无法识别的首行，以及无法与打包文件排序的版本，都会触发 `EXEC_HOST_SSH_DAEMON_INCOMPATIBLE`，文件保持不变。`SshExecHostError` 还会报告 `EXEC_HOST_SSH_NODE_NOT_FOUND`、`EXEC_HOST_SSH_NODE_UNSUPPORTED`、`EXEC_HOST_SSH_DEPENDENCY_MISSING` 或 `EXEC_HOST_SSH_BOOTSTRAP_FAILED`，并说明缺少的前置条件或修正方法。
+提供方绝不会替换其他协议 major 的守护进程，也不会替换缺少所需能力的较新守护进程。它会报告 `EXEC_HOST_DAEMON_UPGRADE_REQUIRED`，写明双方的版本与协议、缺失的能力、守护进程的绝对路径以及应升级哪一侧；此后在该提供方重新加载之前，不再为该执行主机打开连接，后续运行直接以同一报告失败，不再重复 SSH 往返。这两种情况都不会降级文件，也不会有连接混用协议。首行写明单一整数协议的守护进程，例如 0.2.3-alpha.3 发布安装在 `~/.cache/dsh/environment/daemon.js` 的协议 3 守护进程，也以同样方式被拒绝，并写明其版本与协议；默认路径从不指向这样的文件，因此只有与该发布共用的 `daemonPath` 才会遇到它。非普通文件、符号链接、无法读取或无法识别的首行，以及无法与打包文件排序的版本，都会触发 `EXEC_HOST_SSH_DAEMON_INCOMPATIBLE`，文件保持不变。`SshExecHostError` 还会报告 `EXEC_HOST_SSH_NODE_NOT_FOUND`、`EXEC_HOST_SSH_NODE_UNSUPPORTED`、`EXEC_HOST_SSH_NODE_BOOTSTRAP_FAILED`、`EXEC_HOST_SSH_DEPENDENCY_MISSING` 或 `EXEC_HOST_SSH_BOOTSTRAP_FAILED`，并说明缺少的前置条件或修正方法。
 
 ### ripgrep
 
@@ -108,7 +121,8 @@ kind: "package-reference"
 | [`src/index.ts`](src/index.ts) | 配置、注册表贡献、信任决策和 SSH 连接 |
 | [`src/bootstrap.ts`](src/bootstrap.ts) | 远程前置条件、守护进程协议与能力比对，以及守护进程与 ripgrep 的原子安装 |
 | [`src/ripgrep.ts`](src/ripgrep.ts) | 固定的 ripgrep 发布版本，以及目标机器与本宿主共用的 tarball 下载、校验与解包 |
-| [`src/openssh.ts`](src/openssh.ts) | 有效设置、密钥查找、指纹和 POSIX 命令引用 |
+| [`src/openssh.ts`](src/openssh.ts) | 有效设置、主机密钥验证与命令启动 |
+| [`src/node-runtime.ts`](src/node-runtime.ts), [`src/runtime-target.ts`](src/runtime-target.ts), [`src/runtime-platform.ts`](src/runtime-platform.ts) | 选择运行时版本和分发源，限制每次镜像下载的时长，检测目标机器并生成安装命令 |
 
 </details>
 
@@ -137,11 +151,12 @@ kind: "package-reference"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- 提供方不安装远程 Node。SSH 用户需要创建守护进程目录以及安装或替换文件的权限。其他协议 major 的守护进程、缺少所需能力的较新守护进程以及无法识别的文件都需要人工检查，绝不会被自动替换。
+- SSH 用户需要对自己的缓存目录和配置的守护进程目录有写权限。其他协议 major 的守护进程、缺少所需能力的较新守护进程以及无法识别的文件都需要人工检查，绝不会被自动替换。
+- 在原生 Windows 上，OpenSSH 登录 shell 为 Windows `cmd.exe` 或 PowerShell 时，可以运行守护进程。这不增加对 Windows 上远程 Bash、ripgrep 或受限命令执行的支持。
 - 每次打开连接都会启动一个 SSH 进程和全新的远程守护进程。底层连接共享由 OpenSSH 的 `ControlMaster` 设置决定。关闭 SSH 后，只有当远程守护进程观察到其输入已关闭时，远程函数才会结束；本提供方不提供远程进程监管器。
 - 远程登录向 stdout 输出内容会破坏协议信道。
 - 信任记录通过 `knownHostsFile` 管理，尚无专用的信任设置页面。
-- 目标机器上的下载忽略代理环境变量，因为 Node 的 `fetch` 只有在以 `NODE_USE_ENV_PROXY` 启动时才读取它们；只能经代理访问注册表的目标机器通过本宿主的下载安装 ripgrep。
+- 除非 Node 以 `NODE_USE_ENV_PROXY` 启动，否则目标机器下载 ripgrep 时会忽略代理环境变量。只能经代理访问 npm 注册表的目标机器可以改用本宿主下载 ripgrep。
 
 <a id="dev-note"></a>
 ### 开发备注

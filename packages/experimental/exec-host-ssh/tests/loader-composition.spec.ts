@@ -113,6 +113,33 @@ const daemonPid = (ctx: Context, confirm?: () => Promise<boolean>) => ctx.execHo
   { result: z.string() },
 )(ctx.execHosts.handle('box'), node, { signal: new AbortController().signal, ...confirm === undefined ? {} : { confirm } })
 
+it('rejects a POSIX daemonPath after detecting a native Windows target', async () => {
+  const { ctx } = await boot({ state: { windows: true }, config: { hostKeys: [fingerprint] } })
+  await expect(daemonPid(ctx)).rejects.toThrow('daemonPath must be an absolute path on box')
+})
+
+it('rejects a Windows daemonPath after detecting a POSIX target', async () => {
+  const { ctx } = await boot({ config: { hostKeys: [fingerprint], daemonPath: 'C:\\dsh\\daemon.js' } })
+  await expect(daemonPid(ctx)).rejects.toThrow('daemonPath must be an absolute path on box')
+})
+
+it.skipIf(process.platform === 'win32')('boots the daemon from a managed runtime copied from a YAML-configured local file', async () => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-rx-ssh-')))
+  root = directory
+  const executable = join(directory, 'offline node')
+  const log = join(directory, 'installed-executable.txt')
+  await writeFile(executable, `#!/bin/sh\nprintf '%s\\n' "$0" >> ${shellQuote(log)}\nexec ${shellQuote(node)} "$@"\n`)
+  const { ctx } = await boot({
+    state: { home: directory },
+    config: { node: undefined, nodeRuntimeFile: executable, nodeRuntimeVersion: process.versions.node, hostKeys: [fingerprint] },
+  })
+  expect(await daemonPid(ctx)).toMatch(/^\d+$/)
+  const paths = (await readFile(log, 'utf8')).trim().split('\n')
+  const installed = paths.at(-1)!
+  expect(installed).toMatch(/\/\.cache\/dsh\/daemon\/node\/[^/]+\/node$/)
+  expect(await readFile(installed)).toEqual(await readFile(executable))
+})
+
 describe.skipIf(process.platform === 'win32')('native SSH file copies through Loader', () => {
   it('uploads and downloads literal paths through the alias and its strict SSH configuration without starting the daemon', async () => {
     const directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-rx-ssh-')))

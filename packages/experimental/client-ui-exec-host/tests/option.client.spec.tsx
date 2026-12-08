@@ -254,7 +254,8 @@ it('pins each reason a return to the local machine did not happen', async () => 
 })
 
 it.each([
-  'unreachable', 'nodeNotFound', 'nodeUnsupported', 'sshDependencyMissing', 'sshHostKeyUntrusted', 'daemonIncompatible', 'bootstrapFailed',
+  'unreachable', 'nodeNotFound', 'nodeUnsupported', 'nodeBootstrapFailed',
+  'sshDependencyMissing', 'sshHostKeyUntrusted', 'daemonIncompatible', 'bootstrapFailed',
 ] as const satisfies readonly ExecHostOptionUnavailableReason[])('shows the %s recovery notice', async (reason) => {
   const failure = new RemoteError('execHostOption/unavailable', 'Host diagnostic', { host: 'build', reason })
   renderOption(undefined, { listDirectories: async () => ({ ok: false, error: failure }) })

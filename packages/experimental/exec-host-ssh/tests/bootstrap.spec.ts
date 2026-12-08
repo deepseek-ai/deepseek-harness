@@ -40,7 +40,10 @@ const active = () => new AbortController().signal
 /** A release with no build for any target, so a test about the daemon downloads nothing. */
 const release: RipgrepRelease = { version: '0.0.0-test', builds: {} }
 /** Download settings of a registry nothing listens on. */
-const settings = { npmRegistry: 'http://127.0.0.1:9', downloadTimeoutMs: 10_000, downloadStallTimeoutMs: 10_000, ripgrepInstallTimeoutMs: 10_000 }
+const settings = {
+  shell: 'posix' as const, npmRegistry: 'http://127.0.0.1:9', downloadTimeoutMs: 10_000,
+  downloadStallTimeoutMs: 10_000, ripgrepInstallTimeoutMs: 10_000,
+}
 
 async function execute(command: string, input?: string | Uint8Array): Promise<SshCommandResult> {
   return await new Promise((resolve, reject) => {
