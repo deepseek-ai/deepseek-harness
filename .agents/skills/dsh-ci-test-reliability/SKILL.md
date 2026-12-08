@@ -87,7 +87,7 @@ A fixed sleep is not evidence that setup completed or cleanup settled.
 A check must pass on every date CI runs it. An expected value that combines a recorded timestamp with the real clock passes only until the calendar moves: relative ages such as "1 month ago", expiry and retention windows, "today" grouping, date-derived names, and year or daylight-saving rollovers all change without any code change.
 
 - When an expected value depends on the current date or time, set the clock that the code under test reads to start at the instant the fixture data assumes, or derive the fixture timestamps from that same clock, and restore it in teardown. Use an injected `now` or fake timers; Web scenarios use the [clock helpers](../../../apps/web/tests/README.md) of their test support.
-- Set the timezone and locale of every date format that the assertion reads through per-context options, such as Playwright `timezoneId` and `locale` or a child process's `TZ`, not by changing the test process.
+- Set the timezone and locale of every date format that the assertion reads. Prefer a per-context option where one exists, such as Playwright `timezoneId` and `locale` or a child process's `TZ`; change the test process value only under the restoration rules in [Contain process-global state](#contain-process-global-state).
 - Do not commit an expected value, whether golden, snapshot, or literal, rendered from the real clock. Recorded inputs may keep real timestamps only when no expectation combines them with the current time.
 - In review, check that no expected value is computed from both a fixture timestamp and a clock the test does not set.
 
