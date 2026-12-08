@@ -5,6 +5,9 @@ on:
 
 permissions: {}
 
+env:
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
 jobs:
   package:
     concurrency:

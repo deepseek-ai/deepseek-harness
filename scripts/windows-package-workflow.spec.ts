@@ -29,6 +29,14 @@ const workflow = yaml.load(readFileSync(resolve(root, '.github/workflows/windows
 }
 const job = workflow.jobs.package!
 
+it('serializes Linux and Windows packaging jobs on the same host', () => {
+  const linux = yaml.load(readFileSync(resolve(root, '.github/workflows/linux-package.yml'), 'utf8')) as typeof workflow
+  expect(linux.jobs.package!.concurrency).toEqual(job.concurrency)
+  expect(linux.jobs.package!['runs-on']).toEqual(['self-hosted', 'Linux', 'X64', 'dsh-linux-package'])
+  expect(Object.keys(linux.on)).toEqual(['workflow_dispatch'])
+  expect(linux.permissions).toEqual({})
+})
+
 it.skipIf(process.platform !== 'win32')('resets only the allocated checkout without following dependency junctions', () => {
   const directory = mkdtempSync(resolve(tmpdir(), 'windows-checkout-'))
   try {
