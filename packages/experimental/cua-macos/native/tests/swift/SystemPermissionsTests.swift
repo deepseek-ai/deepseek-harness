@@ -246,6 +246,12 @@ func unavailablePermissionApplicationsStillOpenSettings(identified: Bool) throws
     #expect(throws: (any Error).self) { try target.validatedURL() }
 }
 
+@MainActor @Test func permissionRowAcceptsTheFirstPressInANonKeyGuide() {
+    let view = PermissionApplicationView(application: PermissionGuideApplication(url: URL(fileURLWithPath: "/generation/Helper.app"),
+        identifier: "test.helper"), finderLabel: copy.finderLabel, dragBegan: {}, dragEnded: { _ in }, reportFailure: {})
+    #expect(view.acceptsFirstMouse(for: nil))
+}
+
 @Test func permissionGuideChoosesTheSettingsMainWindowBehindAuthentication() {
     let main = PermissionGuideWindow(id: 10, frame: CGRect(x: 100, y: 80, width: 800, height: 700))
     let authentication = PermissionGuideWindow(id: 11, frame: CGRect(x: 300, y: 250, width: 260, height: 340))
