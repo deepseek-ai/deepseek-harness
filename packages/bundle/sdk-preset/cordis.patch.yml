@@ -32,6 +32,9 @@
 # these rows register into stay on the Host plane
 # (.agents/notes/implemented/architecture/2026-08-10-host-plane-ownership-after-presets.md).
 
+- id: progress-updates
+  disabled: true
+
 - id: tool-plugin-manager
   disabled: true
 

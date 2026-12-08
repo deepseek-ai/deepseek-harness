@@ -13,6 +13,8 @@
     packages: ['@deepseek-ai/dsh-file-reference']
 
 - insert:
+    - id: progress-updates
+      name: '@deepseek-ai/dsh-progress-updates'
     - id: sdk-app-startup
       name: '@deepseek-ai/dsh-sdk-app'
       config:

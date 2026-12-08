@@ -116,6 +116,9 @@
   name: '@deepseek-ai/dsh-plan-mode'
   disabled: true
 
+- id: progress-updates
+  disabled: true
+
 - id: system-prompt
   name: '@deepseek-ai/dsh-system-prompt'
   config:

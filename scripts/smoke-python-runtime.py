@@ -85,6 +85,7 @@ LEGACY_CUSTOM_DISABLED_ROWS = (
     "command-goal",
     "plan-mode",
     "present",
+    "progress-updates",
     "skill",
     "skill-filesystem",
     "skill-office",
