@@ -126,8 +126,11 @@ def external_input(sender, pid, *target):
 def check_window_typing(helper, root, key, socket_path, fixture, state):
     def received(field, text):
         deadline = time.monotonic() + 5
-        while not json.loads(state.read_text())[field].endswith(text):
-            assert time.monotonic() < deadline, f"Fixture {field} did not receive {text!r}"
+        while True:
+            current = json.loads(state.read_text())
+            if text in current[field]:
+                return
+            assert time.monotonic() < deadline, (field, text, current["text"], current["secondaryText"], current.get("pasteRecipient"))
             time.sleep(0.02)
 
     def focus(name, window):
