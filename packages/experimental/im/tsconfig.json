@@ -66,6 +66,9 @@
       "path": "../../session/working-directory"
     },
     {
+      "path": "../../workspace/workspace"
+    },
+    {
       "path": "../../../vendor/schemastery"
     }
   ]

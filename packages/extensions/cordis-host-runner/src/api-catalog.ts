@@ -4409,7 +4409,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'sessionProjectionCache',
     summary: 'The persisted projection cache service.',
-    description: 'The persisted projection cache service. Opens the `session_projcache` domain at init, checkpoints live sessions on a throttled write-behind (count/interval triggers from Config) plus three mandatory points — session creation, `turn/end`, and session disposal (the live-to-cold moment) — and serves the stored rows of a session id to the `sessionData` provider. Every durable write is fail-soft: failures log a warning and the cache self-heals on the next write.',
+    description: 'The persisted projection cache service. Opens the `session_projcache` domain at init, checkpoints live sessions on a throttled write-behind (count/interval triggers from Config) plus three mandatory points — session creation, `turn/end`, and session disposal (the live-to-cold moment) — and serves the stored rows of a session id to the `sessionData` provider. `workspace/session-deleting` removes the records of permanently deleted Sessions. Every durable write is fail-soft: failures log a warning and the cache self-heals on the next write.',
     methods: [
       {
         signature: 'checkpointRowsFor(data: ReadonlySessionData): CheckpointRows | undefined',
@@ -6538,8 +6538,8 @@ export const EVENT_API: readonly EventApiEntry[] = [
     name: 'api-session/removed',
     mode: 'emit',
     signature: '\'api-session/removed\'(sessionId: SessionId): void',
-    summary: 'A Session left the live Host registry.',
-    description: 'A Session left the live Host registry.',
+    summary: 'A Session left the Session list: its live Agent was released, or the Session was permanently deleted.',
+    description: 'A Session left the Session list: its live Agent was released, or the Session was permanently deleted. Emitted once per release and once per completed deletion, so a released and then deleted Session is removed twice.',
     parameters: [{ name: 'sessionId', description: 'removed Session identity.' }],
   },
   {

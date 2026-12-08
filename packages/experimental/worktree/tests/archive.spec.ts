@@ -576,3 +576,76 @@ describe('archive-triggered worktree cleanup', () => {
     await access(f.worktree.path)
   })
 })
+
+describe('deletion-triggered worktree cleanup', () => {
+  const deleting = (f: Fixture, ...sessions: Session[]) =>
+    f.ctx.parallel('workspace/session-deleting', { sessionIds: sessions.map(session => session.id) })
+
+  it('removes the checkout before the deletion continues and keeps its branch', async () => {
+    const f = await fixture()
+    const statuses: WorktreeCleanup['status'][] = []
+    f.ctx.on('worktree/cleanup', ({ cleanup }) => { statuses.push(cleanup.status) })
+    await deleting(f, f.session)
+    await expect(access(f.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
+    await git(f.root, 'rev-parse', f.worktree.branch)
+    // Deletion reports no archive attempt.
+    expect(statuses).toEqual([])
+    expect(await f.ctx.worktrees.cleanupOf(f.session.id, null)).toBeNull()
+  })
+
+  it('counts every member of the deletion set as leaving and retains a checkout an outside Session uses', async () => {
+    const f = await fixture()
+    const side = await createLiveSession(f.ctx, { id: brandString<SessionId>('side-member'), meta: { cwd: f.worktree.path } })
+    const borrower = await createLiveSession(f.ctx, { id: brandString<SessionId>('outside'), meta: { cwd: f.worktree.path } })
+    await deleting(f, f.session, side)
+    await access(f.worktree.path)
+    await f.ctx.workspaceRegistry.archiveSession(borrower.id)
+    await deleting(f, f.session, side)
+    await expect(access(f.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('waits for an archive attempt of a member and forgets it', async () => {
+    const f = await fixture()
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    removeCheckout.mockImplementationOnce(async () => {
+      entered.resolve(undefined)
+      await release.promise
+      return false
+    })
+    await f.ctx.workspaceRegistry.archiveSession(f.session.id)
+    await entered.promise
+    const deleted = deleting(f, f.session)
+    release.resolve(undefined)
+    await deleted
+    expect(await f.ctx.worktrees.cleanupOf(f.session.id, null)).toBeNull()
+    await expect(access(f.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('skips members without creations and logs a failed removal without rejecting', async () => {
+    const f = await fixture()
+    const warning = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
+    const plain = await createLiveSession(f.ctx, { id: brandString<SessionId>('plain'), meta: { cwd: f.root } })
+    removeCheckout.mockRejectedValueOnce(new Error('checkout removal denied'))
+    await deleting(f, plain, f.session)
+    expect(warning).toHaveBeenCalledOnce()
+    expect(String(warning.mock.calls[0]?.[0])).toContain('is being deleted')
+    expect(warning.mock.calls[0]?.[2]).toBe(f.worktree.path)
+    await access(f.worktree.path)
+  })
+
+  it('logs a member whose log cannot be read and continues with the rest', async () => {
+    const f = await fixture()
+    const warning = vi.spyOn(f.ctx.logger, 'warn').mockImplementation(() => {})
+    await f.ctx.parallel('workspace/session-deleting', { sessionIds: [brandString<SessionId>('missing'), f.session.id] })
+    expect(warning).toHaveBeenCalledOnce()
+    expect(warning.mock.calls[0]?.[2]).toBe('(unread)')
+    await expect(access(f.worktree.path)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('retains every checkout while retainOnArchive is set', async () => {
+    const f = await fixture({ retainOnArchive: true })
+    await deleting(f, f.session)
+    await access(f.worktree.path)
+  })
+})

@@ -1,7 +1,8 @@
 /**
- * Archive-triggered reclamation of checkouts this service created. Installed by
- * the service constructor, as the job and Agent registries install their own
- * archive-admission families, so it holds for every Session the Workspace archives.
+ * Archive- and deletion-triggered reclamation of checkouts this service created.
+ * Installed by the service constructor, as the job and Agent registries install
+ * their own archive-admission families, so it holds for every Session the
+ * Workspace archives or permanently deletes.
  */
 import { sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -98,6 +99,15 @@ export class WorktreeReclamation {
       await attempt.done
       this.attempts.delete(sessionId)
     })
+    ctx.on('workspace/session-deleting', async ({ sessionIds }) => {
+      const task = this.reclaimDeleted(sessionIds)
+      this.pending.add(task)
+      try {
+        await task
+      } finally {
+        this.pending.delete(task)
+      }
+    })
     ctx.effect(() => async () => {
       this.lifetime.abort(new Error('worktree reclamation stopped'))
       for (const attempt of this.attempts.values()) attempt.cancelled = true
@@ -139,6 +149,34 @@ export class WorktreeReclamation {
     attempt.done = task.then(() => { this.pending.delete(task) })
   }
 
+  /**
+   * Reclaim the checkouts of permanently deleted Sessions before their logs are removed, with the archive rules:
+   * nothing under `retainOnArchive`, each member's first own creation, and only a checkout that no Session outside the
+   * deletion set or the archive still uses. A member's earlier archive attempt settles first and is forgotten. A
+   * failure is logged per member and never rejects, so one checkout does not block another member's reclamation.
+   */
+  private async reclaimDeleted(sessionIds: readonly SessionId[]): Promise<void> {
+    if (this.host.retainOnArchive()) return
+    for (const sessionId of sessionIds) {
+      await this.attempts.get(sessionId)?.done
+      this.attempts.delete(sessionId)
+      let worktree: CreatedWorktree | undefined
+      try {
+        worktree = ownedOf((await this.projected(sessionId)).worktree)[0]?.worktree
+        if (worktree === undefined || !await this.unused(worktree, sessionIds)) continue
+        const attempt: Attempt = {
+          worktree, revision: ++this.revision, status: 'scheduled', cancelled: false, done: Promise.resolve(),
+        }
+        await this.remove(worktree, attempt, sessionIds)
+      } catch (error: unknown) {
+        this.ctx.logger.warn(
+          'Session %s is being deleted; cleanup of its worktree %s failed and its branch was retained: %s',
+          sessionId, worktree?.path ?? '(unread)', error,
+        )
+      }
+    }
+  }
+
   private async run(sessionId: SessionId, attempt: Attempt, owned: readonly WorktreeCreation[] | undefined): Promise<void> {
     const ctx = this.ctx
     try {
@@ -152,10 +190,10 @@ export class WorktreeReclamation {
       ctx.emit('worktree/cleanup', {
         sessionId, path: candidate.path, cleanup: { revision: attempt.revision, status: attempt.status },
       })
-      if (attempt.cancelled || !await this.unused(candidate, sessionId)) {
+      if (attempt.cancelled || !await this.unused(candidate, [sessionId])) {
         attempt.status = 'retained'
       } else {
-        attempt.status = await this.remove(candidate, attempt) ? 'removed' : 'retained'
+        attempt.status = await this.remove(candidate, attempt, []) ? 'removed' : 'retained'
       }
     } catch (error: unknown) {
       attempt.status = 'failed'
@@ -173,9 +211,9 @@ export class WorktreeReclamation {
    * competing operations settled. A Session has one attempt and unarchiving
    * awaits it, so removals of one path never overlap.
    */
-  private async remove(worktree: CreatedWorktree, attempt: Attempt): Promise<boolean> {
+  private async remove(worktree: CreatedWorktree, attempt: Attempt, leaving: readonly SessionId[]): Promise<boolean> {
     const operation = this.host.exclusiveCheckout(worktree.path, async () => {
-      if (attempt.cancelled || !await this.unused(worktree, undefined)) return false
+      if (attempt.cancelled || !await this.unused(worktree, leaving)) return false
       return await this.host.removeCheckout(worktree, this.lifetime.signal, () => !attempt.cancelled)
     })
     this.removing.set(worktree.path, operation.then(() => {}, () => {}))
@@ -187,21 +225,20 @@ export class WorktreeReclamation {
   }
 
   /**
-   * Whether no unarchived Session still refers to the checkout: by a recorded
-   * creation, inherited or own, or by a working directory inside it. A Session
-   * beneath an archived subagent ancestor counts as archived, as its own
-   * archive admission does. Processes are not consulted: Git refuses a
+   * Whether no unarchived Session outside `leaving` still refers to the
+   * checkout: by a recorded creation, inherited or own, or by a working
+   * directory inside it. A Session beneath an archived subagent ancestor
+   * counts as archived, as its own archive admission does. Processes are not consulted: Git refuses a
    * removal that would discard changes, and an idle process in a removed
    * directory fails its next command.
    */
-  private async unused(worktree: CreatedWorktree, archivingId: SessionId | undefined): Promise<boolean> {
+  private async unused(worktree: CreatedWorktree, leaving: readonly SessionId[]): Promise<boolean> {
     const ctx = this.ctx
     const signal = this.lifetime.signal
     signal.throwIfAborted()
     const records = await ctx.sessionQuery.listSessions(signal)
     const headers = new Map(records.map(record => [record.header.id, record.header] as const))
-    const archived = new Set(ctx.workspaceRegistry.archivedSessionIds)
-    if (archivingId !== undefined) archived.add(archivingId)
+    const archived = new Set([...ctx.workspaceRegistry.archivedSessionIds, ...leaving])
     for (const record of records) {
       const id = record.header.id
       if (archived.has(id) || ancestorArchived(record.header, headers, archived)) continue

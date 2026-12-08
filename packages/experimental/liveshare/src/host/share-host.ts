@@ -40,6 +40,7 @@ import type { ShareableEndpointOffer, ShareablePluginCatalog } from './viewer-ca
 import { shareViewerOf } from './viewer-principal.ts'
 import { loadOwnerCredential } from './owner-credential-file.ts'
 import { ForkRegistry } from './fork-registry.ts'
+import { forgetDeletedSessions } from './session-deletion.ts'
 import { OwnerAuthorizations } from './owner-authorization.ts'
 import {
   installHostForkEnforcement,
@@ -656,6 +657,10 @@ export async function apply(ctx: Context, config: Config): Promise<() => Promise
     reconcileSourceAccess: (sessionId) => { sourceAccess.reconcileSessionAccess(sessionId) },
   })
   new LiveshareShares(ctx, operations)
+  // Permanent deletion stops or narrows the shares that serve the deleted Sessions and removes their fork records.
+  ctx.on('workspace/session-deleting', async ({ sessionIds }) => {
+    await forgetDeletedSessions({ ownerShares, operations, forks }, sessionIds)
+  })
   registerOwnerHttpRoutes({
     connection,
     relayFetch: relayTransport.fetch,

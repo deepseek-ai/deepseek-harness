@@ -359,7 +359,11 @@ export class ScheduleService extends TypertRemoteService {
       const stop = ctx.on('workspace/session-stop', async ({ sessionId }) => {
         await this.stopSessionTasks(sessionId)
       })
+      const deleting = ctx.on('workspace/session-deleting', async ({ sessionIds }) => {
+        await this.forgetDeletedSessions(sessionIds)
+      })
       return () => {
+        deleting()
         stop()
         activity()
       }
@@ -804,6 +808,33 @@ export class ScheduleService extends TypertRemoteService {
       if (active.length === 0) return
       await this.removeRows(active.map(task => task.record.id), 'schedule stop failed', true)
       for (const task of active) this.queueNotification(task, sessionId, 'deleted')
+    })
+  }
+
+  /**
+   * Forget permanently deleted Sessions inside the queue the tools use, without notifying any Session.
+   *
+   * Every task that delivers to a deleted Session is removed whatever its status, because its target can never
+   * receive a delivery again. A `new` task keeps running and only drops a reserved delivery Session that was deleted,
+   * so its next delivery reserves a fresh one.
+   * @param sessionIds - Sessions being deleted.
+   */
+  private async forgetDeletedSessions(sessionIds: readonly SessionId[]): Promise<void> {
+    const deleted = new Set(sessionIds)
+    await this.serialize(async () => {
+      const tasks = (await this.getDomain()).table('tasks')
+      const removed: ScheduleRecord['id'][] = []
+      const unreserved: ScheduleTask[] = []
+      for (const [, task] of tasks.entries()) {
+        if (task.target.kind !== 'new') {
+          if (deleted.has(task.target.sessionId)) removed.push(task.record.id)
+        } else if (task.pendingDelivery !== undefined && deleted.has(task.pendingDelivery.targetSessionId)) {
+          unreserved.push(task)
+        }
+      }
+      for (const { pendingDelivery: _deleted, ...task } of unreserved) await tasks.put(task.record.id, task)
+      if (unreserved.length > 0) this.emitChanged()
+      await this.removeRows(removed, 'schedule deletion clean-up failed', true)
     })
   }
 

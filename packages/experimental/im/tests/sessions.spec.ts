@@ -7,7 +7,7 @@ import {
 } from '../src/api.ts'
 import { ImError } from '../src/error.ts'
 import { sessionIdOf } from '../src/hosting.ts'
-import { deliveryMessageId } from '../src/sessions.ts'
+import { deliveryMessageId, SESSION_DELETED_RESET_REASON } from '../src/sessions.ts'
 import {
   boot, cleanRoots, COMPOSITION, delivery, insertions, messagesDelivery, recovered, storedDeliveryIds,
   tamperDeliveries, type SessionsHarness,
@@ -346,6 +346,40 @@ describe('stop', () => {
     expect(agent.status).toBe('idle')
     expect(await harness.host.stop(record.key)).toBe(false)
     await expect(harness.host.stop('missing')).rejects.toThrow(/No IM session missing is hosted/)
+  })
+})
+
+describe('Session deletion release', () => {
+  it('resets the key whose current Session is being deleted and leaves other keys alone', async () => {
+    const harness = await booted()
+    const deleted = await harness.host.ensure(spec())
+    const kept = await harness.host.ensure(spec({ key: 'task:kept', owner: 'tasks', bindings: [] }))
+    await harness.host.agent(deleted.sessionId)
+
+    await harness.ctx.parallel('workspace/session-release', { sessionIds: [deleted.sessionId, SessionId('elsewhere')] })
+
+    expect(harness.resets.map(entry => [entry.record.sessionId, entry.reason]))
+      .toEqual([[deleted.sessionId, SESSION_DELETED_RESET_REASON]])
+    expect(harness.ctx.agents.get(deleted.sessionId)).toBeUndefined()
+    expect(harness.host.get(deleted.key)?.generation).toBe(1)
+    expect(harness.host.get(kept.key)).toBe(kept)
+  })
+
+  it('attempts every key and reports the failed resets together', async () => {
+    const harness = await booted()
+    const first = await harness.host.ensure(spec())
+    const second = await harness.host.ensure(spec({ key: 'task:second', owner: 'tasks', bindings: [] }))
+    vi.spyOn(harness.host, 'reset').mockRejectedValueOnce(new Error('reset offline'))
+
+    const failure: unknown = await harness.ctx.parallel('workspace/session-release', {
+      sessionIds: [first.sessionId, second.sessionId],
+    }).catch((error: unknown) => error)
+
+    if (!(failure instanceof AggregateError)) throw new Error('expected the listener failure')
+    const inner: unknown = failure.errors[0]
+    if (!(inner instanceof AggregateError)) throw new Error('expected the IM aggregate failure')
+    expect(inner.errors.map(String)).toEqual(['Error: reset offline'])
+    expect(harness.host.get(second.key)?.generation).toBe(1)
   })
 })
 

@@ -1,6 +1,6 @@
 /** Share-host assembly: configuration guards, catalog titles, agent listeners, and owner state projection. */
 
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -505,6 +505,23 @@ describe('agent pre-step gate', () => {
         }],
       }),
     )).resolves.toEqual({ kind: 'reject' })
+    await mounted.ctx.fiber.dispose()
+  })
+})
+
+describe('Session deletion listener', () => {
+  it('stops the share of a deleted source and removes the deleted child from the fork registry', async () => {
+    const state = stateFile({
+      shares: [stored(), stored({ shareId: 'share-2', sessionId: 'session-2' })],
+      forks: [forkRecord(), forkRecord({ childSessionId: 'child-2', shareId: 'share-2', sourceSessionId: 'session-2' })],
+    })
+    const mounted = await mount({ state })
+    await mounted.ctx.parallel('workspace/session-deleting', { sessionIds: ['session-1', 'child-2'] as never })
+    const owner = JSON.parse(readFileSync(state.file, 'utf8')) as { shares: { shareId: string }[] }
+    expect(owner.shares.map(entry => entry.shareId)).toEqual(['share-2'])
+    const forks = JSON.parse(readFileSync(state.forkFile, 'utf8')) as { forks: { childSessionId: string; revokedAt?: string }[] }
+    expect(forks.forks.map(entry => entry.childSessionId)).toEqual(['child-1'])
+    expect(forks.forks[0]?.revokedAt).toBeDefined()
     await mounted.ctx.fiber.dispose()
   })
 })

@@ -1670,11 +1670,13 @@ Source: [`packages/api/session-controller/src/types.ts`](../../packages/api/sess
 
 #### `api-session/removed` — emit
 
-A Session left the live Host registry.
+A Session left the Session list: its live Agent was released, or the Session was permanently deleted. Emitted once per release and once per completed deletion, so a released and then deleted Session is removed twice.
 
 ```ts cordis-catalog
 /**
- * A Session left the live Host registry.
+ * A Session left the Session list: its live Agent was released, or the
+ * Session was permanently deleted. Emitted once per release and once per
+ * completed deletion, so a released and then deleted Session is removed twice.
  * @mode emit
  * @param sessionId - removed Session identity.
  */

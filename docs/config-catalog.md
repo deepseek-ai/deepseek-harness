@@ -4340,7 +4340,7 @@ export type Recovery = 'replace' | 'report'
 ## `@deepseek-ai/dsh-session-projection-cache`
 
 - `inject`: `storageDomain` · `sessionData` · `sessions`
-- `source`: [`packages/session/session-projection-cache/src/index.ts:80`](../packages/session/session-projection-cache/src/index.ts)
+- `source`: [`packages/session/session-projection-cache/src/index.ts:81`](../packages/session/session-projection-cache/src/index.ts)
 
 ```ts config-catalog
 /**

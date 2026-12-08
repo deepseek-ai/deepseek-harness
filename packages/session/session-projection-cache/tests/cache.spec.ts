@@ -1004,3 +1004,25 @@ describe('SessionProjectionCache summary reads', () => {
     expect(cachedSnapshot(ctx, headerOf(brandString<SessionId>('summary-absent')), summaryKeys)).toBeUndefined()
   })
 })
+
+describe('SessionProjectionCache permanent deletion', () => {
+  it('removes the records of deleted Sessions after the detach write their release queued', async () => {
+    const { ctx, root, cache } = await harness()
+    const deleted = brandString<SessionId>('deleted')
+    const kept = brandString<SessionId>('kept')
+    const createdDeleted = whenWritten(ctx, deleted)
+    const createdKept = whenWritten(ctx, kept)
+    const { session, owner } = await ownedSession(ctx, deleted)
+    const other = await createLiveSession(ctx, { id: kept })
+    await createdDeleted
+    await createdKept
+    mark(session, ['gone'])
+    // Releasing the live Session queues its detach write; the deletion lands after it.
+    await owner.dispose()
+    await ctx.parallel('workspace/session-deleting', { sessionIds: [deleted, brandString<SessionId>('never-cached')] })
+    expect(await storedRecord(root, deleted)).toBeUndefined()
+    expect(cache.checkpointRowsForHeader(session.header)).toBeUndefined()
+    expect(await storedRecord(root, kept)).toBeDefined()
+    expect(cache.checkpointRowsForHeader(other.header)).toBeDefined()
+  })
+})

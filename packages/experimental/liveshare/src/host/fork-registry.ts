@@ -94,6 +94,8 @@ interface ForkRegistryDelta {
   readonly operations: ReadonlyMap<string, ForkOperation>
   /** Withdrawals applied to every entry the file holds for that share, whoever recorded it. */
   readonly revocations: ReadonlyMap<string, string>
+  /** Deleted children whose fork entries and served operations leave the file, whoever recorded them. */
+  readonly forgotten: ReadonlySet<string>
 }
 
 /**
@@ -122,6 +124,8 @@ export class ForkRegistry {
   private readonly withdrawnShares = new Map<string, string>()
   /** Withdrawals this process still has to commit, keyed by share; cleared once a batch carries them. */
   private readonly pendingRevocations = new Map<string, string>()
+  /** Deleted children this process still has to remove from the file. */
+  private readonly pendingForgotten = new Set<string>()
   /** Runs this process's batches one at a time, in the order the changes were made. */
   private chain: Promise<unknown> = Promise.resolve()
   /**
@@ -282,6 +286,28 @@ export class ForkRegistry {
   }
 
   /**
+   * Remove the entries of permanently deleted child Sessions: their fork records, their served operations, and
+   * their installed limits. A Session that is no fork child leaves the registry unchanged in memory, but the
+   * batch still removes any entry another process recorded for it.
+   * @param childSessionIds - Deleted Sessions.
+   * @returns A promise that rejects when the removal could not be written; the next change retries it.
+   */
+  async forget(childSessionIds: readonly string[]): Promise<void> {
+    for (const childSessionId of childSessionIds) {
+      this.records.delete(childSessionId)
+      this.pendingForks.delete(childSessionId)
+      this.enforced.delete(childSessionId)
+      this.pendingForgotten.add(childSessionId)
+    }
+    for (const [key, operation] of this.operations) {
+      if (!childSessionIds.includes(operation.childSessionId)) continue
+      this.operations.delete(key)
+      this.pendingOperations.delete(key)
+    }
+    await this.persist()
+  }
+
+  /**
    * Decide whether one child session may run a prompt.
    * @param childSessionId Child session the prompt targets.
    * @param viewer Trusted viewer identity the Relay asserted.
@@ -348,10 +374,12 @@ export class ForkRegistry {
       forks: new Map(this.pendingForks),
       operations: new Map(this.pendingOperations),
       revocations: new Map(this.pendingRevocations),
+      forgotten: new Set(this.pendingForgotten),
     }
     this.pendingForks.clear()
     this.pendingOperations.clear()
     this.pendingRevocations.clear()
+    this.pendingForgotten.clear()
     const attempt = this.chain.then(() => this.commit(delta))
     // A failed batch must not stop the ones after it; retain() puts its changes back in the pending maps.
     this.chain = attempt.then(() => undefined, () => undefined)
@@ -387,8 +415,12 @@ export class ForkRegistry {
           const revokedAt = forks.get(childSessionId)?.revokedAt ?? entry.revokedAt
           forks.set(childSessionId, revokedAt === undefined ? entry : { ...entry, revokedAt })
         }
+        for (const childSessionId of delta.forgotten) forks.delete(childSessionId)
         const operations = new Map(base.operations.map(entry => [entry.key, entry]))
         for (const [key, entry] of delta.operations) operations.set(key, entry)
+        for (const [key, entry] of operations) {
+          if (delta.forgotten.has(entry.childSessionId)) operations.delete(key)
+        }
         const document: ForkRegistryFile = {
           version: 1,
           forks: [...forks.values()],
@@ -422,6 +454,8 @@ export class ForkRegistry {
       // it never named.
       if (this.withdrawnShares.get(shareId) === revokedAt) this.pendingRevocations.set(shareId, revokedAt)
     }
+    // A deletion is final, so a removal that failed to commit is always owed again.
+    for (const childSessionId of delta.forgotten) this.pendingForgotten.add(childSessionId)
   }
 }
 
