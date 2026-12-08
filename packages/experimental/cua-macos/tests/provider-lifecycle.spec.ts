@@ -31,6 +31,7 @@ import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import { LlmAdapter, LlmError, type ToolCallId, type LlmResolvedModelInfo, type StreamChunk, createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { CuaAppHandle } from '@deepseek-ai/dsh-cua/types'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import Subprocess from '@deepseek-ai/dsh-subprocess'
 import SubprocessLocal from '@deepseek-ai/dsh-subprocess-local'
@@ -272,7 +273,7 @@ it('queues an authorized window notice without requesting another helper operati
   await selectApplication(f)
   const inject = vi.spyOn(f.handle.agent, 'inject')
   const calls = native.request.mock.calls.length
-  native.activity!({ type: 'windowActivity', appHandle: brandString('app-one'), windowId: '7', source: 'external-input' })
+  native.activity!({ type: 'windowActivity', appHandle: brandString<CuaAppHandle>('app-one'), windowId: '7', source: 'external-input' })
   await vi.waitFor(() => expect(inject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     source: { kind: 'cua-activity', form: 'notice', summary: 'Computer use activity update' },
     content: [{ type: 'text', text: '<system-reminder>\nA user or an automated program interacted with window 7. Check its current state before acting on an earlier observation.\n</system-reminder>' }],

@@ -98,6 +98,7 @@ export class NativeClient {
   private failure: NativeError | undefined
   private disposal: Promise<void> | undefined
   private transportClosed: Promise<void> | undefined
+  private windowActivityDelivery: Promise<void> = Promise.resolve()
   private readonly cleanups = new Set<(canRequest: boolean) => Promise<void>>()
   private diagnostics: string[] = []
   private diagnosticBytes = 0
@@ -120,7 +121,7 @@ export class NativeClient {
    */
   constructor(owner: { subprocess: Pick<SubprocessRuntime, 'spawn'> }, config: NativeClientConfig, createChannel: NativeChannelFactory,
     private readonly reportDiagnostic?: (message: string) => void,
-    private readonly onWindowActivity?: (event: z.output<typeof WindowActivity>) => void) {
+    private readonly onWindowActivity?: (event: z.output<typeof WindowActivity>) => Promise<void> | void) {
     this.config = config
     this.handle = createChannel(owner, config)
     this.handle.stdout.on('data', (chunk: Buffer) => { this.receive(chunk) })
@@ -212,6 +213,8 @@ export class NativeClient {
           this.fail(connectionFailure('NATIVE_IO', 'Writing a helper request failed', error))
         }
         const result = await outcome.promise
+        // A notice received before this reply must reach the inbox before the tool can advance the model.
+        await this.windowActivityDelivery
         this.throwIfFailed()
         if (interruption) throw interruption
         if (capture) this.diagnostic(screenshotPrefix + JSON.stringify({
@@ -382,7 +385,13 @@ export class NativeClient {
       this.bufferedBytes = 0
       if ('type' in reply) {
         if (reply.type === 'diagnostic') this.retainDiagnostic(reply)
-        else if (!this.disposed) this.onWindowActivity?.(reply)
+        else {
+          this.windowActivityDelivery = this.windowActivityDelivery.then(() => {
+            if (!this.disposed) return this.onWindowActivity?.(reply)
+          }).catch((cause: unknown) => {
+            this.fail(new NativeError('NATIVE_ACTIVITY_DELIVERY', 'Could not deliver native window activity', { cause }))
+          })
+        }
         return
       }
       const active = this.active

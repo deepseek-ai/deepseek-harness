@@ -76,16 +76,21 @@ function fixture(options: {
 
 describe('native helper transport', () => {
   it('delivers a window notice while idle or during a request without settling that request', async () => {
-    const onWindowActivity = vi.fn()
+    const notified: PromiseWithResolvers<void> = Promise.withResolvers()
+    const admission: PromiseWithResolvers<void> = Promise.withResolvers()
+    const onWindowActivity = vi.fn(async () => { notified.resolve(); await admission.promise })
     const f = fixture({ onWindowActivity })
     const event = { type: 'windowActivity', appHandle: 'app', windowId: '12', source: 'agent' }
     f.reply(event)
     const pending = f.client.request('getState', {}, new AbortController().signal)
     f.reply(event)
+    f.reply({ id: f.id(), result: 'state' })
+    await notified.promise
+    expect(onWindowActivity).toHaveBeenCalledOnce()
+    admission.resolve()
+    await expect(pending).resolves.toBe('state')
     expect(onWindowActivity).toHaveBeenCalledTimes(2)
     expect(onWindowActivity).toHaveBeenCalledWith(event)
-    f.reply({ id: f.id(), result: 'state' })
-    await expect(pending).resolves.toBe('state')
   })
 
   it('waits for turn-end mouse release before sending the next request', async () => {

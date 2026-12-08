@@ -9,7 +9,12 @@ declare module '@deepseek-ai/dsh-llm' {
   }
 }
 
-/** Model notice for the first input that consumes a window watch. */
+/**
+ * Queue the first interaction that consumed a window watch.
+ * @param agent - Agent that held the watch.
+ * @param windowId - Window that received input.
+ * @param source - Input attributed by the native helper.
+ */
 export const reportWindowActivity: NonNullable<CuaBackend['windowActivity']> = (agent, windowId, source) => {
   const actor = source === 'agent' ? 'Another agent' : 'A user or an automated program'
   agent.inject(createUserMessage({

@@ -458,7 +458,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
                   }
                 }).catch((error: unknown) => { ctx.logger.warn('Could not deliver window activity: %s', error) })
                 pending.set(delivery, agent)
-                void delivery.finally(() => pending.delete(delivery))
+                return delivery.finally(() => pending.delete(delivery))
               })
             client = connection
             clients.set(agent, client)
