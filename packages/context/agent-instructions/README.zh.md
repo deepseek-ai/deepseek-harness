@@ -132,7 +132,7 @@ export interface Config {
 
 #### 模型看到的内容
 
-第一次请求的派生历史中包含一条持久 user 角色消息，其中按从宽泛到具体的顺序包含有界用户全局指令与项目指令链。可见基线兼容时，恢复会复用该消息。在 `named` 宿主视图下，`Instructions from:`、`Additional instructions from:` 和 `Updated instructions from:` 之后的每个路径都以 ` on host "<host>"` 结尾：用户全局文件使用本地宿主的名称，项目文件使用检出目录所在宿主的名称。移除通知不标明宿主。
+第一次请求的派生历史中包含一条持久 user 角色消息，其中按从宽泛到具体的顺序包含有界用户全局指令与项目指令链。可见基线兼容时，恢复会复用该消息。在 `named` 宿主视图下，`Instructions from:`、`Additional instructions from:` 和 `Updated instructions from:` 之后的每个路径都以 ` on host "<host>"` 结尾：用户全局文件使用本地宿主的名称，项目文件使用检出目录所在宿主的名称。移除通知不标明宿主。检出目录所在宿主或宿主视图改变时，替代基线和仍然可见的嵌套指令会按当前的宿主名称重新渲染。
 
 ##### 基线指令模板
 

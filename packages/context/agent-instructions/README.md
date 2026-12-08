@@ -132,7 +132,7 @@ Read these pages when the package-level contract is not enough. They move from t
 
 #### What the model sees
 
-At the first request, derived history contains one durable user-role message with the bounded user-global and project instruction chain in broad-to-specific order. Resume reuses that message when its visible baseline is compatible. Under the `named` host view, each `Instructions from:`, `Additional instructions from:`, and `Updated instructions from:` path ends with ` on host "<host>"`: the local host's name for user-global files and the name of the checkout's host for project files. Removal notices name no host.
+At the first request, derived history contains one durable user-role message with the bounded user-global and project instruction chain in broad-to-specific order. Resume reuses that message when its visible baseline is compatible. Under the `named` host view, each `Instructions from:`, `Additional instructions from:`, and `Updated instructions from:` path ends with ` on host "<host>"`: the local host's name for user-global files and the name of the checkout's host for project files. Removal notices name no host. When the checkout's host or the host view changes, the replacement baseline and the nested instructions that stay visible render again under the current host names.
 
 ##### Baseline instruction template
 

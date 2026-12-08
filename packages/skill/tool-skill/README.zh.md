@@ -25,7 +25,7 @@ agent 可以在会话期间发现并加载 skill。对于注册了 `skill` 工�
 <a id="use-this-package"></a>
 ## 使用本包
 
-skill 发现、目录更新与显式 skill 调用均使用 Session 的当前工作目录，或其调用所针对的执行宿主中的检出目录（例如用 `change_host` 切换后）：查找会带上该执行宿主，使提供方在该处读取项目 skill。在工作目录服务声明的 `named` 宿主视图下，已安装的 skill 仍留在本地宿主，已加载 skill 的基础目录会给出其所在宿主。在 `single` 视图下，选中的执行宿主就是 agent 唯一的机器，因此查找会设置 `hostOnly`，skill 目录只保留资源位于该宿主上或不需要任何机器的 skill。
+skill 发现、目录更新与显式 skill 调用均使用 Session 的当前工作目录，或其调用所针对的执行宿主中的检出目录（例如用 `change_host` 切换后）：查找会带上该执行宿主，使提供方在该处读取项目 skill。在工作目录服务声明的 `named` 宿主视图下，已安装的 skill 仍留在本地宿主，已加载 skill 的基础目录会给出其所在宿主。在 `single` 视图下，选中的执行宿主就是 agent 唯一的机器，因此查找会设置 `hostOnly`，skill 目录只保留资源位于该宿主上的目录中、位于 URL，或没有资源基底的 skill。
 
 与 skill 注册表一起挂载该插件，即可让 agent 拥有会话 skill 目录和 `skill` 加载工具。它需要 `ctx.agents`、`ctx.tools` 与 `ctx.skills`。
 

@@ -90,7 +90,10 @@ export class SessionSkillCatalog extends TypertRemoteService {
       return {
         skills: skills.map(skill => ({
           name: skill.name,
-          ...skill.path === undefined ? {} : { path: skill.path },
+          // The preview reads this machine's files, which do not hold a skill on an execution host.
+          ...skill.path === undefined || skill.resourceBase?.kind === 'directory' && skill.resourceBase.host !== undefined
+            ? {}
+            : { path: skill.path },
           description: skill.description,
           ...skill.whenToUse === undefined ? {} : { whenToUse: skill.whenToUse },
           modelInvocable: skill.invocation.modelInvocable,

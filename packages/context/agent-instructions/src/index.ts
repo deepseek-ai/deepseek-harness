@@ -89,6 +89,13 @@ function visibleBaselineSource(
   return undefined
 }
 
+const IDENTITY_PREFIX = '{"projectRoot":'
+
+/** The part of a baseline identity after its project root: configuration, host, and the local host's name. */
+function identitySuffix(resolved: ResolvedConfig, hostId: string | undefined, hosts: InstructionHosts | undefined): string {
+  return workspaceBaselineIdentity(resolved, '', '', hostId, hosts?.userGlobal).slice(IDENTITY_PREFIX.length + 2)
+}
+
 function expectedRelativeRoot(
   identity: string | undefined,
   preparedIdentity: string | undefined,
@@ -98,10 +105,9 @@ function expectedRelativeRoot(
 ): string | undefined {
   if (preparedIdentity === undefined) return undefined
   if (identity !== undefined && identity !== preparedIdentity) return undefined
-  const prefix = '{"projectRoot":'
-  const suffix = workspaceBaselineIdentity(resolved, '', '', hostId, hosts?.userGlobal).slice(prefix.length + 2)
+  const suffix = identitySuffix(resolved, hostId, hosts)
   if (!preparedIdentity.endsWith(suffix)) return undefined
-  return preparedIdentity.slice(prefix.length, -suffix.length)
+  return preparedIdentity.slice(IDENTITY_PREFIX.length, -suffix.length)
 }
 
 function buildSnapshotRequest(
@@ -282,6 +288,11 @@ export function apply(ctx: Context, config: Config): void {
     const visibleBaseline = visibleBaselineSource(agent, authorityMessages)
     const baselinePresent = visibleBaseline !== undefined
     const keepVisibleBaseline = visibleBaseline?.baselineIdentity === identity
+    // Headings of nested project instructions name the host of an earlier checkout or view, so they render again; a
+    // differing identity suffix also keeps the snapshot from omitting their unchanged content.
+    const visibleIdentity = visibleBaseline?.baselineIdentity
+    const relabel = hosts !== undefined && visibleIdentity !== undefined
+      && !visibleIdentity.endsWith(identitySuffix(resolved, host?.id, hosts))
     const prepared = baselinePreparations.get(agent.session)
     let excludedBaselineScopes = keepVisibleBaseline && prepared?.identity === identity
       ? prepared.excludedScopes
@@ -371,6 +382,7 @@ export function apply(ctx: Context, config: Config): void {
         touchedPaths,
         projectRoot,
         hosts,
+        relabel,
         signal,
       },
     )

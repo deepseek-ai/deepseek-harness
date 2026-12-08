@@ -149,9 +149,25 @@ describe('SessionSkillCatalog', () => {
         })),
       } as never)
       vi.spyOn(ctx.workingDirectory, 'hostView').mockReturnValue(view)
-      const list = vi.fn(() => Promise.resolve([]))
+      const invocation = { modelInvocable: true, userInvocable: true }
+      const list = vi.fn(() => Promise.resolve([
+        {
+          name: 'remote', description: 'On the build host', invocation, path: '/srv/app/.agents/skills/remote/SKILL.md',
+          resourceBase: { kind: 'directory', path: '/srv/app/.agents/skills/remote', host: 'build' },
+        },
+        {
+          name: 'local', description: 'On this machine', invocation, path: '/home/user/.agents/skills/local/SKILL.md',
+          resourceBase: { kind: 'directory', path: '/home/user/.agents/skills/local' },
+        },
+      ]))
       ctx.provide('skills', { list } as never)
-      await new SessionSkillCatalog(ctx).list({ sessionId }, new AbortController().signal)
+      // The preview reads this machine's files, so only the local skill carries a path.
+      await expect(new SessionSkillCatalog(ctx).list({ sessionId }, new AbortController().signal)).resolves.toEqual({
+        skills: [
+          { name: 'remote', description: 'On the build host', modelInvocable: true },
+          { name: 'local', description: 'On this machine', path: '/home/user/.agents/skills/local/SKILL.md', modelInvocable: true },
+        ],
+      })
       expect(list).toHaveBeenCalledWith({ cwd: '/srv/app', host: 'build', ...hostOnly, scope: undefined })
     } finally {
       await ctx.fiber.dispose()

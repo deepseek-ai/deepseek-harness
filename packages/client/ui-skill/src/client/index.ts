@@ -18,7 +18,10 @@
  * directory): the per-keystroke candidates re-poll filters a settled
  * snapshot locally, so one session costs one RPC. The scope-birth warm hook
  * prewarms the session's key; a preset switch drops that one key (the
- * catalog is the preset's, and a blank session may switch after the warm);
+ * catalog is the preset's, and a blank session may switch after the warm),
+ * and so does a later read that finds the Session's checkout moved: the
+ * Host lists the skills of the Session's directory, or of the execution host
+ * its tool calls target;
  * plugin-manager/changed clears everything — a manager operation may add or
  * remove providers any session's catalog reads; connection/reset clears
  * everything — the host catalog may differ across generations. A shared
@@ -72,6 +75,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 interface CatalogFetch {
   readonly promise: Promise<readonly SkillEntry[]>
   readonly abort: AbortController
+  /** The Session's checkout the Host listed, recorded once the Session is open (unset before). */
+  readonly basis: { checkout?: string }
   /** Settled catalog for synchronous lexicon reads (unset while in flight or on failure). */
   settled?: readonly SkillEntry[]
 }
@@ -112,10 +117,20 @@ export function apply(ctx: ClientContext): void {
     }
   }
 
+  // The checkout the Host lists skills for: the Session's directory and the execution host its tool calls target.
+  const checkoutOf = (sessionId: SessionId): string => {
+    const projections = sessions.binding(sessionId)?.session.projections
+    return JSON.stringify([projections?.faceOf('workingDirectory').getSnapshot(), projections?.faceOf('workingDirectoryHost').getSnapshot()])
+  }
+
   const fetchCatalog = (sessionId: SessionId): CatalogFetch => {
     const existing = fetches.get(sessionId)
-    if (existing !== undefined) return existing
+    if (existing !== undefined) {
+      if (existing.basis.checkout === undefined || existing.basis.checkout === checkoutOf(sessionId)) return existing
+      invalidate(sessionId)
+    }
     const abort = new AbortController()
+    const basis: CatalogFetch['basis'] = {}
     const promise = (async () => {
       if (sessions.binding(sessionId) === undefined) {
         throw new Error(`skill catalog requires a retained session "${sessionId}"`)
@@ -126,13 +141,14 @@ export function apply(ctx: ClientContext): void {
         if (state.openState !== 'open') {
           throw state.openError ?? new Error(`session "${sessionId}" is not open`)
         }
+        basis.checkout = checkoutOf(sessionId)
         const result = await skills.list({ sessionId }, abort.signal)
         abort.signal.throwIfAborted()
         if (!result.ok) throw new Error(`skills/list failed: ${result.error.code}: ${result.error.message}`)
         return result.value.skills
       })
     })()
-    const entry: CatalogFetch = { promise, abort }
+    const entry: CatalogFetch = { promise, abort, basis }
     fetches.set(sessionId, entry)
     promise.then(
       // Settled snapshot backs the synchronous lexicon reads.

@@ -55,7 +55,7 @@ kind: "package-reference"
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-exec-host)是完整的字段参考。`list_host` 列出本地主机别名和已注册的主机名，不连接或切换主机。仅在启用 `allowHostSwitch` 时提供的 `change_host` 接受已注册的执行主机标识或 `localAlias`。可选的 `cwd` 选择该主机上解析相对路径的目录；相对的 `cwd` 基于该主机上次的目录解析。省略 `cwd` 时，重新选择本 Session 在该主机上次使用的目录，否则使用守护进程的工作目录。每次调用都针对一台主机和一个目录：`switch` 风格下是所选的主机和目录；`parameter` 和 `prefix` 风格下是指定的主机及其上次选中的目录，否则是该主机的默认目录。本地主机始终使用 Session 的工作目录。执行主机标识与 `localAlias` 相同时，每次 `change_host` 调用都以 `EXEC_HOST_ALIAS_CONFLICT` 失败；`list_host` 和 `prefix` 风格都不包含该主机。一旦 Session 的日志记录了 worktree 插件创建或进入 checkout，每次 `change_host` 调用都会在联系任何主机或更改选择之前以 `HOST_SWITCH_AFTER_WORKTREE` 失败，Session 离开该 checkout 或恢复之后、以及从 `run_code` 程序中调用时同样如此；仅安装 worktree 插件不会阻止切换。
 
-switch 风格通过 `ctx.workingDirectory.describeHosts()` 声明模型上下文如何向其作用域中的 Agent 描述所选主机。未启用 `allowHostSwitch` 时，Host 插件选中的主机就是模型唯一的机器：模型上下文中的工作目录和 `workspace-write` 根目录都是该主机上的目录，工作区指令来自该主机上的 checkout，不包含本机的用户全局指令，skill 目录（包括 Web UI 的 skill 菜单）只包含资源位于该主机上或不需要任何机器的 skill，连接器插件也不会给出其 CLI 在本机上的路径。启用 `allowHostSwitch` 时，选中其他主机期间，本机的用户全局指令和 skill 仍然可用，指令标题和 skill 基础目录会标明其路径所在的主机。
+switch 风格通过 `ctx.workingDirectory.describeHosts()` 声明模型上下文如何向其作用域中的 Agent 描述所选主机。未启用 `allowHostSwitch` 时，Host 插件选中的主机就是模型唯一的机器：模型上下文中的工作目录和 `workspace-write` 根目录都是该主机上的目录，工作区指令来自该主机上的 checkout，不包含本机的用户全局指令，skill 目录（包括 Web UI 的 skill 菜单）只包含资源位于该主机上的目录中、位于 URL，或没有资源基底的 skill，连接器插件也不会给出其 CLI 在本机上的路径。启用 `allowHostSwitch` 时，选中其他主机期间，本机的用户全局指令和 skill 仍然可用，指令标题和 skill 基础目录会标明其路径所在的主机。
 
 -----
 

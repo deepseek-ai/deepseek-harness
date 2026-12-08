@@ -181,6 +181,38 @@ describe('workspace instructions of the selected checkout', () => {
     }
   }, 30_000)
 
+  it('renders visible nested instructions again under the host of the new checkout', async () => {
+    const { local, remote } = await checkouts()
+    await write(join(local, 'sub/AGENTS.md'), 'remote sub rule')
+    const { ctx, agent } = await setup(local, inProcess, { hostView: { kind: 'named', local: 'local' } })
+    try {
+      await step(ctx, agent)
+      const execution: ToolExecution = {
+        token: Symbol('local-sub-read') as ToolExecutionToken,
+        callId: brandString<ToolCallId>('local-sub-read'),
+        rootCallId: brandString<ToolCallId>('local-sub-read'),
+        name: 'read',
+        arguments: { file_path: join('sub', 'file.txt') },
+        agent,
+        signal: new AbortController().signal,
+      }
+      ctx.emit('tools/result', execution, { content: [{ type: 'text', text: 'ok' }], isError: false, value: null })
+      await vi.waitFor(() => {
+        expect(agent.inbox.nextStep.some(message => message.source.kind === 'agent-instructions')).toBe(true)
+      }, { timeout: 10_000 })
+      expect(text(await step(ctx, agent))).toContain(`Additional instructions from: ${join('sub', 'AGENTS.md')} on host "local"`)
+
+      // The remote checkout holds the same nested file, which the next request names on the build host.
+      agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: remote } })
+      const switched = text(await step(ctx, agent))
+      expect(switched).toContain('Instructions from: AGENTS.md on host "build"\n\nremote checkout rule')
+      expect(switched).toContain(`Additional instructions from: ${join('sub', 'AGENTS.md')} on host "build"`)
+      expect(await step(ctx, agent)).toEqual([])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }, 30_000)
+
   it('rebuilds the baseline when the host view changes in a Session', async () => {
     const { local, remote } = await checkouts()
     const { ctx, agent, disposeView } = await setup(local, inProcess, { hostView: { kind: 'named', local: 'local' } })
