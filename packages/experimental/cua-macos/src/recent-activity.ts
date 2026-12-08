@@ -21,6 +21,7 @@ const Rows = z.array(z.object({
   windowId: z.string().regex(/^[1-9][0-9]{0,9}$/),
   source: z.enum(['agent', 'external-input']),
 }).strict())
+const AppOperation = z.object({ params: z.object({ appHandle: z.string() }) })
 type Agent = CuaWindowRead['agent']
 type Verify = (handle: CuaWindowRead['appHandle'], signal: AbortSignal) => Promise<void>
 interface Owner {
@@ -47,12 +48,14 @@ export function watchWindowActivity(ctx: Context, config: Config): Pick<CuaBacke
     const { agent, definition } = exec
     if (exec.name !== 'cua' || !agent || !definition) return next()
     const existing = owners.get(agent)
-    if (existing) existing.used = true
-    const { callId, token, name } = exec
+    if (existing && !existing.used && AppOperation.safeParse(exec.arguments).success) existing.used = true
+    const { callId, rootCallId, token, name } = exec
     const verify: Verify = async (appHandle, signal) => {
       // Before the first window read, the ordinary application query revalidates this handle's original grant.
       const args = { method: 'listWindows', params: { appHandle } }
-      await definition.execute(args, { arguments: args, agent, name, callId, token, signal, deferContext() {}, concludeTurn() {} })
+      await definition.execute(args, {
+        arguments: args, agent, name, callId, rootCallId, token, signal, deferContext() {}, concludeTurn() {},
+      })
     }
     return calls.run({ agent, verify }, next)
   })
@@ -123,7 +126,7 @@ export function watchWindowActivity(ctx: Context, config: Config): Pick<CuaBacke
   }, { prepend: true })
   return { createChannel, windowRead(read) {
     const owner = owners.get(read.agent)
-    if (owner) owner.read = read
+    if (owner) { owner.read = read; owner.used = true }
     return () => {}
   } }
 }

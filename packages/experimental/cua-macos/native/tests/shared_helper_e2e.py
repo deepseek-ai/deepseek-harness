@@ -168,6 +168,23 @@ def check_window_typing(helper, root, key, socket_path, fixture, state):
         received("text", "d")
         b.expect_activity(app_b, primary, "agent")
 
+        # The receiver's watch expires before the held click returns.
+        watcher, watched_app = connect(socket_path, recentActivityWindowMs=1500)
+        tree = b.call("getState", {"appHandle": app_b, "windowId": primary, "maxDepth": 20, "maxElements": 300})
+        field = next(item for item in tree["elements"] if item["role"] == "AXTextField")
+        watcher.call("getState", {"appHandle": watched_app, "windowId": primary, "maxDepth": 20, "maxElements": 300})
+        b.send({"id": "held-click", "method": "click", "params": {"appHandle": app_b, "snapshotId": tree["snapshotId"],
+                                                                   "elementId": field["elementId"], "holdMs": 2200}})
+        watcher.expect_activity(watched_app, primary, "agent")
+        held = b.read()
+        assert held.get("id") == "held-click" and held["result"]["dispatched"], held
+        assert not watcher.call("takeWindowActivity", {})
+        # This click also consumed A's primary watch. Renew it for the independent input source.
+        a.expect_activity(app_a, primary, "agent")
+        a.call("typeText", {"appHandle": app_a, "text": "f"})
+        received("text", "f")
+        b.expect_activity(app_b, primary, "agent")
+
         # A separate helper process posts system input from outside the observer's daemon.
         directory = root / "sender"
         directory.mkdir()
