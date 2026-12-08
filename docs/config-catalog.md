@@ -5091,7 +5091,8 @@ export interface Config {
 ## `@deepseek-ai/dsh-system-prompt`
 
 - `inject`: `sessionProjections`
-- `source`: [`packages/core/system-prompt/src/index.ts:316`](../packages/core/system-prompt/src/index.ts)
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/core/system-prompt/src/index.ts:317`](../packages/core/system-prompt/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: the deployment-authored fragment of the system prompt (see {@link Config.personaPrefix} for its contract). */
@@ -5103,13 +5104,16 @@ export interface Config {
   /**
    * Deployment-wide persona prefix template before first-party guidance. A section
    * named {@link PERSONA_PREFIX_SECTION} can override it; `{{variable}}` references are strict.
+   * Each assembly reads the current value: a configuration update keeps the plugin mounted and
+   * reaches a Session as an ordinary section update. Defaults to empty.
    */
-  personaPrefix?: string
+  personaPrefix: Volatile<string>
   /**
    * Persona suffix template after first-party guidance. A section named
-   * {@link PERSONA_SUFFIX_SECTION} can override it; `{{variable}}` references are strict. Defaults to empty.
+   * {@link PERSONA_SUFFIX_SECTION} can override it; `{{variable}}` references are strict.
+   * Each assembly reads the current value, as for {@link Config.personaPrefix}. Defaults to empty.
    */
-  personaSuffix?: string
+  personaSuffix: Volatile<string>
   /**
    * Model-facing tool names in order, with {@link TOOL_ORDER_REST} exactly once.
    * Invalid fields fail at load. At assembly each listed name must be offered

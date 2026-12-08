@@ -1,4 +1,4 @@
-/** Optional bundles through the shipped Web Loader, live package manager, and real Agent loop. */
+/** Optional bundles and live profile edits through the shipped Web Loader, live package manager, and real Agent loop. */
 import { executeToolFixture, stepToolNames } from '@deepseek-ai/dsh-tool-testkit'
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -172,6 +172,41 @@ describe.skipIf(!existsSync(join(root, 'apps/cli/lib/bin.js')))('Official option
   const toolResult = (owner: Agent, callId: string) => owner.session.deriveMessages()
     .flatMap(message => message.role === 'tool' && message.toolCallId === callId ? message.content : [])
     .flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
+
+  it('applies a persona edit of the profile while running Agents stay mounted', async () => {
+    const patchPath = join(temporary, 'home', 'profiles', 'web', 'cordis.patch.yml')
+    const original = await readFile(patchPath, 'utf8')
+    const persona = async () => (await ctx.systemPrompt.assemble()).sections
+      .find(section => section.name === 'deployment:persona-prefix')?.text
+    /** Write the profile patch and wait for the live reload that applies it. */
+    const reload = async (content: string): Promise<void> => {
+      const applied = new Promise<void>((resolve) => {
+        const stop = ctx.on('app-boot/config-reload', () => {
+          stop()
+          resolve()
+        })
+      })
+      await writeFile(patchPath, content)
+      await applied
+    }
+    const live = await agent()
+    await turn(live.agent, 'First turn.', [textResponse('PERSONA_FIRST_DONE')])
+    try {
+      const rows = JSON.parse(original) as unknown[]
+      await reload(JSON.stringify([...rows, { id: 'system-prompt', config: { personaPrefix: 'You are a changed agent.' } }]))
+      expect(await persona()).toBe('You are a changed agent.')
+      // Identity only: printing an Agent walks Context proxies.
+      expect(Object.is(ctx.agents.get(live.agent.id), live.agent)).toBe(true)
+      await turn(live.agent, 'Second turn.', [textResponse('PERSONA_SECOND_DONE')])
+      // The standard preset's own persona row overrides the profile persona, so this Session's instructions do not change.
+      const systems = model.requests.filter(request => request.sessionId === live.agent.session.id && request.purpose !== 'session-title')
+        .map(request => JSON.stringify(request.messages.filter(message => message.role === 'system')))
+      expect(systems).toHaveLength(2)
+      expect(systems[1]).toBe(systems[0])
+    } finally {
+      await reload(original)
+    }
+  })
 
   it('keeps the default host and minimal tool catalogs while every optional bundle is off', async () => {
     const minimal = await agent('minimal')
