@@ -103,6 +103,7 @@ The provider is built on two separations. First, catalog versus body: discovery 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry, provider, root resolution, frontmatter parsing, watch manager |
+| [`src/discover.ts`](src/discover.ts) | Self-contained skill root discovery function and result schema shared by the local host and `ctx.execHosts.define()` |
 
 ### Discovery flow
 
@@ -150,7 +151,7 @@ These limits define when the provider is a poor fit or needs special operational
 - **I/O failures omit the whole root** — one unreadable skill also hides its readable siblings for that observation. Other roots remain available, so a lower-priority same-name skill can supply the description and loaded body. Discovery retries on each lookup and restores normal priority when the root recovers.
 - **Missing-root observation polls one path segment** — roots absent at startup use `fs.watchFile` at `watchPollIntervalMs` until Chokidar can attach, trading bounded detection latency for reliable creation detection across IDE, Git, and shell workflows.
 - **No body revision protocol** — a loaded body is ordinary retained tool history; later file edits affect later calls but neither rewrite old results nor announce that the body changed.
-- **A non-local execution host is read on every lookup** — the registry caches no catalog for an execution host, so each lookup of a selected `change_host` host costs its own round trips (`resolve`, `stat`, `listDir`, and one `readText` per skill); an execution host whose files are slow to reach slows every model step that reads skills.
+- **A non-local execution host is read on every lookup** — the registry caches no catalog for an execution host, so each lookup of a selected `change_host` host runs one batched discovery RPC to locate the project root and read both project skill roots; an execution host whose files are slow to reach still adds one round trip per model step that reads skills.
 
 <a id="dev-note"></a>
 ### Dev Note

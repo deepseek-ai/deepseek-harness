@@ -21298,6 +21298,9 @@ importers:
       '@deepseek-ai/dsh-fs-exec-host':
         specifier: workspace:*
         version: link:../../fs/fs-exec-host
+      '@deepseek-ai/dsh-util-file-operations':
+        specifier: workspace:*
+        version: link:../../util/file-operations
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -21307,6 +21310,9 @@ importers:
       yaml:
         specifier: ^2.4.2
         version: 2.9.0
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~
