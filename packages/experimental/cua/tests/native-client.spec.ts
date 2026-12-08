@@ -108,8 +108,10 @@ describe('native helper transport', () => {
     const result = f.client.request('getState', {}, new AbortController().signal)
     f.reply({ type: 'windowActivity', appHandle: 'app', windowId: '12', source: 'agent' })
     f.reply({ id: f.id(), result: 'state' })
+    const rejected = expect(result).rejects.toMatchObject({ code: 'NATIVE_ACTIVITY_DELIVERY' })
+    await f.waiting
     f.finish()
-    await expect(result).rejects.toMatchObject({ code: 'NATIVE_ACTIVITY_DELIVERY' })
+    await rejected
   })
 
   it('waits for turn-end mouse release before sending the next request', async () => {
