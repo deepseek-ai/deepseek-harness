@@ -65,7 +65,7 @@ export function watchWindowActivity(ctx: Context, config: Config): Pick<CuaBacke
   const calls = new AsyncLocalStorage<{ agent: Agent; verify: Verify }>()
   const owners = new WeakMap<Agent, Owner>()
   const lifetime = new AbortController()
-  ctx.effect(() => () => lifetime.abort())
+  ctx.effect(() => () => { lifetime.abort() })
   ctx.on('tools/execute', (exec, next) => {
     const { agent, definition } = exec
     if (exec.name !== 'cua' || !agent || !definition) return next()
@@ -86,13 +86,14 @@ export function watchWindowActivity(ctx: Context, config: Config): Pick<CuaBacke
     if (!call) return createSharedNativeChannel(owner, native, config)
     const readKey = randomUUID()
     const closed = new AbortController()
-    const channel = createSharedNativeChannel(owner, native, { ...config, activityReadKey: readKey })
+    const { recentActivityWindowMs, inputGap } = config
+    const channel = createSharedNativeChannel(owner, native, { recentActivityWindowMs, inputGap, activityReadKey: readKey })
     let reader: NativeClient | undefined
     const entry: Owner = {
       signal: closed.signal, verify: call.verify, staged: [], used: false,
       take: (signal) => {
         reader ??= new NativeClient(owner, native, (host, bounds) => createSharedNativeChannel(host, bounds,
-          { ...config, recentActivityWindowMs: 'off' }))
+          { recentActivityWindowMs: 'off', inputGap }))
         return reader.request('takeWindowActivity', { readKey }, signal)
       },
     }
@@ -101,7 +102,9 @@ export function watchWindowActivity(ctx: Context, config: Config): Pick<CuaBacke
       closed.abort()
       if (owners.get(call.agent) === entry) owners.delete(call.agent)
     }
-    const done = channel.done.finally(async () => { close(); await reader?.dispose() })
+    const done = (async () => {
+      try { await channel.done } finally { close(); await reader?.dispose() }
+    })()
     return { stdin: channel.stdin, stdout: channel.stdout, done,
       close() { close(); channel.close() },
       async waitForClose() { try { await channel.waitForClose() } finally { await reader?.dispose() } } }
@@ -113,6 +116,7 @@ export function watchWindowActivity(ctx: Context, config: Config): Pick<CuaBacke
     if (decision.kind === 'reject' || !owner?.used || signal.aborted) return decision
     const connection = AbortSignal.any([owner.signal, lifetime.signal])
     const active = AbortSignal.any([signal, connection])
+    const cancelled = () => active.aborted
     try {
       // A cancelled step may still receive a destructive take's reply. Keep that batch for the next accepted step.
       const result = owner.read
@@ -122,19 +126,19 @@ export function watchWindowActivity(ctx: Context, config: Config): Pick<CuaBacke
     } catch (error) {
       if (!connection.aborted) ctx.logger.warn('Could not collect window activity: %s', error)
     }
-    if (active.aborted || !owner.staged.length) return decision
+    if (cancelled() || !owner.staged.length) return decision
     const allowed = new Set<CuaWindowRead['appHandle']>()
     for (const handle of new Set(owner.staged.map(row => row.appHandle))) {
       try {
-        if (owner.read) await owner.read.access.readCached(owner.read.client, handle, active, async () => undefined)
+        if (owner.read) await owner.read.access.readCached(owner.read.client, handle, active, () => Promise.resolve())
         else await owner.verify(handle, active)
         allowed.add(handle)
       } catch (error) {
-        if (active.aborted) break
+        if (cancelled()) break
         ctx.logger.warn('Could not verify window activity: %s', error)
       }
     }
-    if (active.aborted) return decision
+    if (cancelled()) return decision
     const rows = owner.staged.splice(0).filter(row => allowed.has(row.appHandle))
     if (!rows.length) return decision
     const notice = createUserMessage({

@@ -64,10 +64,11 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
   NativeClient: class {
     disposed = false
     constructor(...args: ConstructorParameters<typeof NativeClient>) {
-      args[2](args[0], args[1])
+      this.channel = args[2](args[0], args[1])
       native.reportDiagnostic = args[3]
       native.instances.push(this)
     }
+    private readonly channel: ReturnType<typeof native.connect>
     private readonly cleanups = new Set<Parameters<NativeClient['registerCleanup']>[0]>()
     private cleaning?: Promise<void>
     requestCleanup = native.cleanup
@@ -82,10 +83,15 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
       const canRequest = !this.disposed
       this.disposed = true
       this.cleaning ??= Promise.resolve().then(async () => {
-        const results = await Promise.allSettled([...this.cleanups].map(cleanup => Promise.resolve().then(() => cleanup(canRequest))))
-        this.cleanups.clear()
-        const failed = results.find(result => result.status === 'rejected')
-        if (failed?.status === 'rejected') throw failed.reason
+        try {
+          const results = await Promise.allSettled([...this.cleanups].map(cleanup => Promise.resolve().then(() => cleanup(canRequest))))
+          this.cleanups.clear()
+          const failed = results.find(result => result.status === 'rejected')
+          if (failed?.status === 'rejected') throw failed.reason
+        } finally {
+          this.channel.close()
+          await this.channel.waitForClose()
+        }
       })
       try { await this.cleaning } finally { await native.dispose() }
     }
@@ -359,8 +365,31 @@ it('collects a keyboard-only watch once after a cancelled step and checks the li
     'Recheck any listed window before relying on an earlier observation of it.',
     '</system-reminder>',
   ].join('\n') }] }] })
-  expect(native.request).toHaveBeenCalledWith('takeWindowActivity', { readKey: expect.any(String) }, expect.any(AbortSignal))
+  const take = native.request.mock.calls.find(([method]) => method === 'takeWindowActivity')
+  expect(take?.[1].readKey).toEqual(expect.any(String))
+  expect(take?.[2]).toBeInstanceOf(AbortSignal)
   expect(await activityStep(f)).toMatchObject({ messages: [] })
+})
+
+it('waits for the activity owner channel to acknowledge closure during Agent disposal', async () => {
+  const f = await setup()
+  await f.execute()
+  const transport = native.connect.mock.results[0]!.value
+  const closing = vi.spyOn(transport, 'close')
+  const waiting: PromiseWithResolvers<void> = Promise.withResolvers()
+  const released: PromiseWithResolvers<void> = Promise.withResolvers()
+  vi.spyOn(transport, 'waitForClose').mockImplementation(() => {
+    waiting.resolve()
+    return released.promise
+  })
+  let disposed = false
+  const disposal = f.handle.dispose().then(() => { disposed = true })
+  try {
+    await waiting.promise
+    expect(closing).toHaveBeenCalledOnce()
+    expect(disposed).toBe(false)
+  } finally { released.resolve(); await disposal }
+  expect(disposed).toBe(true)
 })
 
 it('withholds denied windows and preserves a batch across interrupted authorization', async () => {
@@ -380,7 +409,7 @@ it('withholds denied windows and preserves a batch across interrupted authorizat
   const started: PromiseWithResolvers<void> = Promise.withResolvers()
   native.request.mockImplementationOnce((_method, _params, signal) => new Promise((_resolve, reject) => {
     started.resolve()
-    signal.addEventListener('abort', () => reject(signal.reason), { once: true })
+    signal.addEventListener('abort', () => { reject(new Error('Activity query cancelled')) }, { once: true })
   }))
   const checking = activityStep(f)
   await started.promise
