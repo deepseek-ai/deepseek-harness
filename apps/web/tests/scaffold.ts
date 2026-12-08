@@ -1850,7 +1850,13 @@ export function watchConsole(page: Page): WebConsoleTripwire {
     const text = message.text()
     if (/connection lost|gap repair|discontinuous|web boot: warning/i.test(text)) warnings.push(text)
   })
-  page.on('pageerror', (error) => { pageErrors.push(String(error)) })
+  // WebKit reports a benign layout warning here: an observation callback changed a size and the browser
+  // dropped the follow-up delivery. It describes browser scheduling, not an application fault.
+  page.on('pageerror', (error) => {
+    const text = String(error)
+    if (/ResizeObserver loop/.test(text)) return
+    pageErrors.push(text)
+  })
   return { warnings, pageErrors }
 }
 

@@ -218,6 +218,8 @@ export type ChangesViewProps = Omit<ChangesTabProps, TabOnlyProps> & {
   readonly openFile: ((path: string) => void) | undefined
   /** Copy of the quote actions where they quote somewhere other than the Session's input. */
   readonly quoteCopy?: QuoteCopy | undefined
+  /** Browser queue identity where it differs from the view's state identity, as for a review resource tab. */
+  readonly reviewQueueId?: string | undefined
   /**
    * What the status control of a change request's view needs; undefined where the surroundings show the status, as on
    * the review page, and the view then has no such control.
@@ -718,7 +720,8 @@ export function ChangesTab({
  * @returns the view body.
  */
 export function ChangesView({
-  tab, source, target: viewTarget, snapshot, annotations: viewAnnotations, openFile, quoteCopy, status, useStore, actions, reconnect,
+  tab, source, target: viewTarget, snapshot, annotations: viewAnnotations, openFile, quoteCopy, reviewQueueId, status, useStore,
+  actions, reconnect,
   localDiff,
   localWrite, diffBases, localText,
   localCommits, changeRequestDiff, changeRequestText, changeRequestCommits, changeRequestReview, changeRequestReviewWrite, viewedFiles,
@@ -729,7 +732,7 @@ export function ChangesView({
   const state = snapshot?.state ?? null
   const entry = source.kind === 'change' ? state?.changeRequests.find(item => item.url === source.url) : undefined
   const { t, host: hostCopy } = useForgeCopy(translate, source.kind === 'change' ? source.url : null, entry?.forge ?? null)
-  const queue = reviewQueue(tab)
+  const queue = reviewQueue(reviewQueueId === undefined ? tab : { id: reviewQueueId, signal: tab.signal })
   useSyncExternalStore(queue.subscribe, queue.getStatus)
   const reviewState = queue.getSnapshot()
   const [reviewOpen, setReviewOpen] = useState(false)

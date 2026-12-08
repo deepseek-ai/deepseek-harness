@@ -205,7 +205,7 @@
         "scripts/**/*.spec.{ts,tsx}"
       ],
       "rules": {
-        // Session assertions inspect the log; other deprecated APIs remain errors.
+        // Test files may use these history readers; the deprecated API inventory records production source only, and other deprecated APIs remain errors.
         "typescript/no-deprecated": [
           "error",
           {
@@ -219,6 +219,21 @@
                 "from": "file",
                 "name": ["snapshotEvents", "eventAt", "ownEvents"],
                 "path": "packages/core/session-store/src/index.ts"
+              },
+              {
+                "from": "file",
+                "name": ["snapshotEvents", "eventAt"],
+                "path": "packages/core/session-data/src/data.ts"
+              },
+              {
+                "from": "file",
+                "name": ["snapshotEvents", "eventAt"],
+                "path": "packages/core/session-data/src/data-array.ts"
+              },
+              {
+                "from": "file",
+                "name": ["events"],
+                "path": "packages/session-query/session-query/src/observation.ts"
               }
             ]
           }

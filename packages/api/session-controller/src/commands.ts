@@ -272,12 +272,15 @@ export class SessionCommandController {
     if (request.origin === 'side' && source.header.origin === 'side') {
       throw new RemoteError('gateway/bad-request', 'a side conversation cannot be the source of another side conversation', {})
     }
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     const boundary = atSeq ?? latestCompletedPrefixBoundary(source.events)
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     if (boundary === undefined || source.events[boundary]?.seq !== boundary) {
       throw new RemoteError(
         'session/fork-unavailable',
         request.atSeq === undefined
           ? `session "${request.sessionId}" has no completed turn to fork from`
+          // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
           : `event ${String(request.atSeq)} does not exist in session "${request.sessionId}" (last seq: ${String(source.events.at(-1)?.seq ?? 'none')})`,
         { sessionId: request.sessionId },
       )

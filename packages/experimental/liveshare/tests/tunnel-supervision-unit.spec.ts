@@ -344,6 +344,15 @@ describe('registration payloads', () => {
     expect(h.supervision.shareSpec(spec() as never, undefined)).not.toHaveProperty('platform')
   })
 
+  it('registers the primary source Session first in the stored order', () => {
+    const h = harness()
+    const payload = h.supervision.shareSpec({
+      ...spec({ sessionId: 'session-2' }),
+      sessionIds: ['session-2', 'session-1'],
+    } as never, undefined)
+    expect(payload.sessionId).toBe('session-2')
+  })
+
   it('re-registers only offline shares of the credential relay', () => {
     const h = harness({
       shares: [

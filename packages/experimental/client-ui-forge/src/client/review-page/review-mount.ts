@@ -26,6 +26,9 @@ import { createReviewStore } from './review-store.ts'
 import { ReviewNavCount, ReviewNavIcon, type ReviewNavCountInjected } from './ReviewNav.tsx'
 import { ReviewConversation, type ReviewChatFace } from './ReviewChat.tsx'
 import { ReviewPage, type ReviewChangesFace, type ReviewPageInjected } from './ReviewPage.tsx'
+import { ReviewDetailPane, type ForgeReviewDetailInjected } from './ReviewDetailPane.tsx'
+import { reviewDefinition, REVIEW_ID } from '../review-address.ts'
+import { ReviewTabBody, ReviewTabTitle } from '../ReviewTab.tsx'
 import { createStreamSource, pageVisibility, type NoticeSource } from '../source.ts'
 import type { ChangeRequestEntry } from '../status.ts'
 import { ViewedFiles } from '../viewed-files.ts'
@@ -72,9 +75,9 @@ export interface ReviewPageDeps {
   /** Copy a path and report the outcome. */
   readonly copyPath: (path: string) => void
   /** Quote a comment in a retained Session's draft, numbered after the comments already there. */
-  readonly quoteReview: ReviewPageInjected['quoteReview']
+  readonly quoteReview: ForgeReviewDetailInjected['quoteReview']
   /** Quote a whole thread in a retained Session's draft, numbered after the threads already there. */
-  readonly quoteThread: ReviewPageInjected['quoteThread']
+  readonly quoteThread: ForgeReviewDetailInjected['quoteThread']
   /** The UI language. */
   readonly locale: HostObservable<string>
   /** Package name of the bundle whose page on the Plugins page lists the provider rows with their host lists. */
@@ -212,6 +215,21 @@ export function registerReviewPage(ctx: Context, deps: ReviewPageDeps): void {
       return () => { pluginNavigation.set(false) }
     }, 'forge-panel: plugin navigation presence')
   })
+  const openHostSettings = (): void => { ctx.get('pluginNavigation')?.openBundle(deps.hostSettings) }
+  const detailInjected: ForgeReviewDetailInjected = {
+    hooks: { locale: deps.locale, pluginNavigation },
+    openChangeRequest: (url, signal) => remote.reviewChangeRequest(url, signal),
+    subscribeReset,
+    actionsFor,
+    changes,
+    chat,
+    quoteReview: deps.quoteReview,
+    quoteThread: deps.quoteThread,
+    readDescription: (url, signal) => remote.reviewDescription(url, signal),
+    readActivity: (url, signal) => remote.reviewActivity(url, signal),
+    addComment: (url, body) => remote.reviewComment(url, body),
+    openHostSettings,
+  }
   const count = createStreamSource<ForgeReviewCountFrame, number | null>({
     open: signal => remote.reviewCount(signal),
     subscribeReset,
@@ -219,6 +237,12 @@ export function registerReviewPage(ctx: Context, deps: ReviewPageDeps): void {
   }, null, (_previous, frame) => frame.reviewRequested)
   ctx.effect(() => () => { count.close() }, 'forge-panel: review count')
   ctx.effect(() => ctx.remoteAccess.whenAccess('forgePanel/reviewLists', function* () {
+    yield ctx.slots.registerFactory({
+      name: 'forge.review.detail', scope: 'root', locale: NS, store: createReviewStore,
+      inject: () => detailInjected,
+      children: { 'forge.review.conversation': { kind: 'single', scope: 'session' } },
+    }, ReviewDetailPane)
+    yield ctx.sidebarRightTabs.register(reviewDefinition(t))
     yield ctx.slots.inject('main', () => ctx.slots.register({
       name: 'main',
       key: REVIEW_PANEL,
@@ -227,22 +251,20 @@ export function registerReviewPage(ctx: Context, deps: ReviewPageDeps): void {
       inject: (): ReviewPageInjected => ({
         hooks: { locale: deps.locale, pluginNavigation },
         openLists: (query, signal) => remote.reviewLists(query, signal),
-        openChangeRequest: (url, signal) => remote.reviewChangeRequest(url, signal),
+        openChangeRequest: detailInjected.openChangeRequest,
         subscribeReset,
         refresh: async () => { settled(await remote.reviewRefresh(), 'toast.refreshFailed') },
-        readDescription: (url, signal) => remote.reviewDescription(url, signal),
-        readActivity: (url, signal) => remote.reviewActivity(url, signal),
-        addComment: (url, body) => remote.reviewComment(url, body),
-        openHostSettings: () => { ctx.get('pluginNavigation')?.openBundle(deps.hostSettings) },
+        openHostSettings,
         actionsFor,
-        changes,
         copyText,
-        chat,
-        quoteReview: deps.quoteReview,
-        quoteThread: deps.quoteThread,
       }),
-      children: { 'forge.review.conversation': { kind: 'single', scope: 'session' } },
     }, ReviewPage))
+    yield ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
+      name: 'sidebar.right.pane.tab', key: REVIEW_ID,
+    }, ReviewTabBody))
+    yield ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
+      name: 'sidebar.right.pane.tab.title', key: REVIEW_ID, locale: NS,
+    }, ReviewTabTitle))
     yield ctx.slots.inject('forge.review.conversation', () => ctx.slots.register({
       name: 'forge.review.conversation', locale: NS,
     }, ReviewConversation))
@@ -254,4 +276,5 @@ export function registerReviewPage(ctx: Context, deps: ReviewPageDeps): void {
       inject: (): ReviewNavCountInjected => ({ hooks: { count: count.observable } }),
     }, ReviewNavCount))
   }), 'forge-panel: review page')
+
 }

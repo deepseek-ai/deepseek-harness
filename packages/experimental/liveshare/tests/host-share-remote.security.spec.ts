@@ -116,6 +116,8 @@ describe('liveshare owner share management over Remote', () => {
     const calls: ReadonlyArray<readonly [string, Record<string, unknown>]> = [
       ['list', {}],
       ['create', { request: { sessionId: 'session-1' } }],
+      ['removeSessions', { request: { shareId: 'share-1', sessionIds: ['session-1'] } }],
+      ['setPrimarySession', { request: { shareId: 'share-1', sessionId: 'session-1' } }],
       ['stop', { request: { shareId: 'share-1' } }],
       ['setRelay', { request: { relayUrl: 'https://other-relay.test' } }],
     ]

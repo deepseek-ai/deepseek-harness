@@ -2956,6 +2956,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'The source Sessions the share now serves.',
       },
       {
+        signature: '@Remote(\'removeSessions\') removeSessions(request: RemoveShareSessionsRequest): Promise<ShareSessions>',
+        description: 'Remove source Sessions from one share this host already publishes.',
+        parameters: [{ name: 'request', description: 'Share and the Sessions to remove.' }],
+        returns: 'The source Sessions the share still serves.',
+      },
+      {
+        signature: '@Remote(\'setPrimarySession\') setPrimarySession(request: SetSharePrimarySessionRequest): Promise<ShareSessions>',
+        description: 'Make one existing source Session the share\'s primary Session.',
+        parameters: [{ name: 'request', description: 'Share and the Session to move to the front.' }],
+        returns: 'The source Sessions in their new primary-first order.',
+      },
+      {
         signature: '@Remote(\'list\') list(): Promise<OwnerShareList>',
         description: 'List this host\'s shares, refreshing titles and Liveshare server authority when this host owns the state.',
         parameters: [],
@@ -8235,7 +8247,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CreateShareRequest',
-    declaration: 'export interface CreateShareRequest {\n    readonly sessionId: string;\n    readonly sessionTitle?: string;\n    readonly accessMode?: \'open\' | \'selected\';\n    readonly ttlMinutes?: number;\n    readonly allowedSubjectIds?: readonly string[];\n    readonly allowsFork?: boolean;\n    readonly sessionMode?: \'view\' | \'write\';\n}',
+    declaration: 'export interface CreateShareRequest {\n    readonly sessionId: string;\n    readonly shareIdPrefix?: string;\n    readonly sessionTitle?: string;\n    readonly accessMode?: \'open\' | \'selected\';\n    readonly ttlMinutes?: number;\n    readonly allowedSubjectIds?: readonly string[];\n    readonly allowsFork?: boolean;\n    readonly sessionMode?: \'view\' | \'write\';\n}',
   },
   {
     name: 'CreateTeamTaskRequest',
@@ -11134,6 +11146,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface RemoteUplinkWindow {\n    readonly maxBytes: number;\n    readonly frameOverheadBytes: number;\n}',
   },
   {
+    name: 'RemoveShareSessionsRequest',
+    declaration: 'export interface RemoveShareSessionsRequest {\n    readonly shareId: string;\n    readonly sessionIds: readonly string[];\n}',
+  },
+  {
     name: 'RenderedDocumentBytes',
     declaration: 'export interface RenderedDocumentBytes extends WorkspaceFileBytes {\n    readonly missingFonts: string[];\n    readonly generation: OfficeKitGeneration;\n}',
   },
@@ -12204,6 +12220,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SetShareCapabilitiesRequest',
     declaration: 'export interface SetShareCapabilitiesRequest {\n    readonly shareId: string;\n    readonly viewerPluginAccess?: ViewerPluginAccess;\n    readonly viewerPlugins?: readonly ViewerPluginPolicy[];\n}',
+  },
+  {
+    name: 'SetSharePrimarySessionRequest',
+    declaration: 'export interface SetSharePrimarySessionRequest {\n    readonly shareId: string;\n    readonly sessionId: string;\n}',
   },
   {
     name: 'SettingsDescribeOptions',

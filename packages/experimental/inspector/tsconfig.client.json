@@ -8,6 +8,7 @@
   "files": [
     "src/css-modules.d.ts",
     "src/client/bottom/page.tsx",
+    "src/client/contract.ts",
     "src/client/bottom/resize.tsx",
     "src/client/bottom/locales.ts",
     "src/client/bottom/keyboard.ts",
@@ -35,6 +36,9 @@
     "src/client/inspection/realm.ts",
     "src/client/launcher/launcher.tsx",
     "src/client/launcher/locales.ts",
+    "src/client/settings/form.ts",
+    "src/client/settings/locales.ts",
+    "src/client/settings/settings.tsx",
     "src/client/plugin.ts",
     "src/shared/bridge/buffer.ts",
     "src/shared/bridge/codec.ts",
@@ -104,6 +108,8 @@
     { "path": "../../client/ui-slots" },
     { "path": "../../client/ui-primitives" },
     { "path": "../../client/locale/tsconfig.client.json" },
+    { "path": "../../client/ui-plugin-manager/tsconfig.client.json" },
+    { "path": "../../client/ui-settings/tsconfig.client.json" },
     { "path": "../../client/connection/tsconfig.client.json" },
     {
       "path": "../../util/brand"

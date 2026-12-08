@@ -30,7 +30,7 @@ export interface SidechatNoticeInjected {
     readonly archiveConfirm: ObservableSnapshot<SidechatArchiveConfirm | null>
   }
   readonly dismiss: () => void
-  readonly undoArchive: (sessionId: SessionId) => void
+  readonly undoArchive: (sessionId: SessionId, reopenIn?: readonly SessionId[]) => void
   readonly rename: (sessionId: SessionId, title: string) => Promise<void>
   readonly closeRename: () => void
   readonly stopAndArchive: (sessionId: SessionId) => Promise<void>
@@ -95,9 +95,10 @@ export function SidechatToast({
   const archiveConfirm = useArchiveConfirm(value => value)
   if (notice === null && renameTarget === null && archiveConfirm === null) return null
   const undoId = notice?.undoSessionId
+  const reopenIn = notice?.reopenIn
   const actions = undoId === undefined
     ? undefined
-    : [{ label: t('archive.undo'), onClick: () => { dismiss(); undoArchive(undoId) } }]
+    : [{ label: t('archive.undo'), onClick: () => { dismiss(); undoArchive(undoId, reopenIn) } }]
   return (
     <>
       {notice !== null && (

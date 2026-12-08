@@ -273,7 +273,7 @@ describe('experimental Inspector Host DevTools routes', () => {
     vi.mocked(startInspector).mockImplementationOnce(async (options) => {
       const actual = await vi.importActual<typeof import('../src/host/bridge/controller.ts')>('../src/host/bridge/controller.ts')
       const handle = await actual.startInspector(options)
-      return { endpoint: { ...handle.endpoint, httpUrl: workerOrigin }, source: handle.source, close: () => handle.close() }
+      return { ...handle, endpoint: { ...handle.endpoint, httpUrl: workerOrigin } }
     })
     const { fiber, routes, messages } = await mount()
     await fiber.await()
@@ -375,7 +375,7 @@ describe('experimental Inspector Host DevTools routes', () => {
     vi.mocked(startInspector).mockImplementationOnce(async (options) => {
       const actual = await vi.importActual<typeof import('../src/host/bridge/controller.ts')>('../src/host/bridge/controller.ts')
       const handle = await actual.startInspector(options)
-      return { endpoint: handle.endpoint, source: handle.source, close: async () => { await handle.close(); throw closeFailure } }
+      return { ...handle, close: async () => { await handle.close(); throw closeFailure } }
     })
     const { fiber, messages } = await mount({
       before: (ctx) => {
@@ -464,5 +464,5 @@ async function closedPort(): Promise<number> {
 }
 
 function redirectedHandle(handle: InspectorHandle, webSocketDebuggerUrl: string): InspectorHandle {
-  return { endpoint: { ...handle.endpoint, webSocketDebuggerUrl }, source: handle.source, close: () => handle.close() }
+  return { ...handle, endpoint: { ...handle.endpoint, webSocketDebuggerUrl } }
 }

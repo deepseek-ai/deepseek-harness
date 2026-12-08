@@ -18,7 +18,7 @@ import {
 } from './scaffold.ts'
 import {
   assertWarningDialogLayout, connectFreshWorkspace, connectFreshWorkspaceZh, dismissSessionPanel, foldControlLayout, newEnglishPage,
-  saveFailureShot, sessionPanelToggle, showSessionPanel, writeComposerDraft,
+  saveFailureShot, sessionPanelToggle, showSessionPanel, waitReporting, writeComposerDraft,
 } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('./snapshots/agent-team-panel', import.meta.url))
@@ -598,7 +598,7 @@ describe('web e2e: agent teamwork panel', () => {
       for (const size of [{ width: 760, height: 540 }, { width: 600, height: 420 }, { width: 390, height: 700 }]) {
         await page.setViewportSize(size)
         await showSessionPanel(page)
-        await tasksHeading.waitFor()
+        await waitReporting(tasksHeading, 'visible', panel, 'the panel must list the shared tasks section')
         await expect.poll(() => panel.evaluate((element) => {
           const rect = element.getBoundingClientRect()
           return element.getAttribute('data-session-panel') === 'overlay'

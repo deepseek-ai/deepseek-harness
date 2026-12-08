@@ -64,7 +64,7 @@ function parseStallConfig(value: unknown): InspectorStallConfig {
     maxProfiles: natural(record.maxProfiles, 'stall.maxProfiles'),
   }
   if (config.heartbeatIntervalMs >= config.thresholdMs) {
-    throw /* plain-error: The Host validates this limit before it starts the Worker. */ new Error(
+    throw /* plain-error: The Host validates this limit before it sends the limits to the Worker. */ new Error(
       'inspector protocol: Worker stall.heartbeatIntervalMs must be smaller than stall.thresholdMs',
     )
   }
@@ -72,14 +72,22 @@ function parseStallConfig(value: unknown): InspectorStallConfig {
 }
 
 /**
- * Decode one Host-to-Worker lifecycle command.
+ * Decode one Host-to-Worker control message.
  * @param value - Untrusted control message.
- * @returns The validated Host command.
+ * @returns The validated Host command; stall limits satisfy the same rules as the Worker configuration.
  */
 export function parseInspectorHostControl(value: unknown): InspectorHostControl {
-  const record = exactObject(value, ['type'], 'Host control message')
-  if (record.type !== 'shutdown') throw new Error('inspector protocol: unknown Host control message')
-  return { type: 'shutdown' }
+  const record = exactObjectByType(value, 'Host control message')
+  switch (record.type) {
+    case 'shutdown':
+      exactKeys(record, ['type'], 'Host shutdown message')
+      return { type: 'shutdown' }
+    case 'configure-stalls':
+      exactKeys(record, ['type', 'stall'], 'Host stall configuration message')
+      return { type: 'configure-stalls', stall: record.stall === null ? null : parseStallConfig(record.stall) }
+    default:
+      throw new Error('inspector protocol: unknown Host control message')
+  }
 }
 
 /**

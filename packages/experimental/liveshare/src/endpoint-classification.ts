@@ -262,6 +262,8 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'liveshareShares/capabilities': 'owner-only',
   'liveshareShares/create': 'owner-only',
   'liveshareShares/addSessions': 'owner-only',
+  'liveshareShares/removeSessions': 'owner-only',
+  'liveshareShares/setPrimarySession': 'owner-only',
   'liveshareShares/identity': 'owner-only',
   'liveshareShares/list': 'owner-only',
   'liveshareShares/reconnect': 'owner-only',

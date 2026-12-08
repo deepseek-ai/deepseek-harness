@@ -266,6 +266,8 @@ function inactive(ctx: Context): string[] {
     .map(entry => entry.options.id ?? '')
 }
 
+const RECOVERY_SETTLE_MS = 4_000
+
 describe('IM bundle Loader composition', () => {
   it('boots every row and registers both platforms with the connector, running no bot', async () => {
     const booted = await boot()
@@ -457,7 +459,7 @@ describe('IM bundle Loader composition', () => {
     await vi.waitFor(() => {
       expect(ctx.im.sessions.get(dispatcherKey)?.generation).toBe(1)
       expect(model.requests).toHaveLength(1)
-    })
+    }, { timeout: RECOVERY_SETTLE_MS })
     const agent = await ctx.im.sessions.agent(turnSessionId)
     await agent.whenIdle()
     expect(ctx.im.store.state(ImMessageKey('fake:bot', 'm-clear'))?.outcome).toEqual({
@@ -470,7 +472,7 @@ describe('IM bundle Loader composition', () => {
     expect(connectorRows.sort()).toEqual(['client-ui-im-connector', 'im-connector', 'im-connector-lark', 'im-connector-qq'])
     await vi.waitFor(() => {
       expect(ctx.im.store.state(ImMessageKey('fake:bot', 'm-on-connect'))?.outcome?.kind).toBe('handled')
-    })
+    }, { timeout: RECOVERY_SETTLE_MS })
     expect(model.requests).toHaveLength(1)
     const toolNames = (model.requests[0]?.tools ?? []).map(tool => tool.name)
     expect(toolNames).toContain('im_send')

@@ -133,10 +133,13 @@ export async function forkSideConversation(ctx: Context, sessionId: SessionId): 
   if (source.header.origin === 'side') {
     throw new RemoteError('gateway/bad-request', 'a side conversation cannot be the source of another side conversation', {})
   }
+  // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
   const boundary = latestStartedBoundary(source.events, source.persistedEventCount)
+  // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
   if (boundary === undefined || source.events[boundary]?.seq !== boundary) {
     throw new RemoteError('session/fork-unavailable', `session "${sessionId}" has no started turn to fork from`, { sessionId })
   }
+  // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
   const seed = buildForkSeed(source.events, boundary)
   const endSeq = SessionLogOffset(Math.min(boundary + 1, source.persistedEventCount ?? boundary + 1))
   let workspace: Workspace | undefined
