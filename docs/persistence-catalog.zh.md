@@ -87,7 +87,7 @@
 | `event:user/message` | event | `a0a395e3c04af9f7587cfeb37edfaa8a3ec83fd8d61b16b23adaf066557d9409` | [`{ type: "user/message" }`](#persistence-type-sha256-a0a395e3c04af9f7587cfeb37edfaa8a3ec83fd8d61b16b23adaf066557d9409) |
 | `event:web/deepseek-search-llm-request` | event | `0c556c9b9f2a96238a6b9bbb99e748206cbff2ed6203041c9571f04ae5802f52` | [`{ type: "web/deepseek-search-llm-request" }`](#persistence-type-sha256-0c556c9b9f2a96238a6b9bbb99e748206cbff2ed6203041c9571f04ae5802f52) |
 | `event:working-directory/change` | event | `124aa62078ca3311353b39cc3bf6c75da281338be6bbf672f8b361d828cddca3` | [`{ type: "working-directory/change" }`](#persistence-type-sha256-124aa62078ca3311353b39cc3bf6c75da281338be6bbf672f8b361d828cddca3) |
-| `event:workspace-root/change` | event | `0eaf45700718a7f5e36eca4a48a4921912005b28785bb41e57121bffccfe18b4` | [`{ type: "workspace-root/change" }`](#persistence-type-sha256-0eaf45700718a7f5e36eca4a48a4921912005b28785bb41e57121bffccfe18b4) |
+| `event:workspace-root/change` | event | `69b86a5b3408653d362631ec0e491e4047e8021d15725144721be907e8c320c2` | [`{ type: "workspace-root/change" }`](#persistence-type-sha256-69b86a5b3408653d362631ec0e491e4047e8021d15725144721be907e8c320c2) |
 | `event:workspace/changes` | event | `e308ccf867a5398e316e0af8cb6ce238a8d33a63b9b384c8250a686786285f72` | [`{ type: "workspace/changes" }`](#persistence-type-sha256-e308ccf867a5398e316e0af8cb6ce238a8d33a63b9b384c8250a686786285f72) |
 
 ## 事件信封
@@ -1375,21 +1375,21 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 
 ```ts persistence-catalog
 /**
- * Host move of the Session's directory, or a selection of the tool environment its Agent's following
+ * Host move of the Session's directory, or a selection of the execution host its Agent's following
  * calls target; the immutable Session header retains the original project. An event without
- * `environment` selects the local environment, so a Host move returns tool calls to it.
+ * `host` selects the local host, so a Host move returns tool calls to it.
  */
 'workspace-root/change': {
   /** Absolute local directory the Session works in from this event on. */
   cwd: string
   /**
-   * Non-local tool environment that the Agent's following tool calls target, and the absolute directory
-   * in it that their relative paths resolve against. Directory readers ignore it.
+   * Non-local execution host that the Agent's following tool calls target, and the absolute directory
+   * on it that their relative paths resolve against. Directory readers ignore it.
    */
-  environment?: {
-    /** Environment handle. */
+  host?: {
+    /** Execution host handle. */
     id: string
-    /** Absolute directory in the environment. */
+    /** Absolute directory on the host. */
     cwd: string
   }
 }
@@ -6542,18 +6542,18 @@ SHA-256: `da60ed58a8fa23d7aa4920ab5c1f4e3d28109cb0797ef9e5c8b125721b847582`
 |---|---|---|
 | `cwd` | 必需 | `string` |
 
-<a id="persistence-type-sha256-251715a0e57e695f6ad73c5bdca670f156cfaae530376ad9aee1efbe29fdc270"></a>
+<a id="persistence-type-sha256-8eeae4e4be2f5072a5fab341178334fd8fefe725c32c46416f88b8d00865a382"></a>
 
-### `{ cwd, environment? }`
+### `{ cwd, host? }`
 
-SHA-256: `251715a0e57e695f6ad73c5bdca670f156cfaae530376ad9aee1efbe29fdc270`
+SHA-256: `8eeae4e4be2f5072a5fab341178334fd8fefe725c32c46416f88b8d00865a382`
 
 来源：[`packages/session/working-directory/src/index.ts:71`](../packages/session/working-directory/src/index.ts)
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|
 | `cwd` | 必需 | `string` |
-| `environment` | 可选 | [`{ cwd, id }`](#persistence-type-sha256-f4c87ddbba2ef55c4a7d7beded7c205ab0ee9c346785b4030b795f32bdcd2577) |
+| `host` | 可选 | [`{ cwd, id }`](#persistence-type-sha256-f4c87ddbba2ef55c4a7d7beded7c205ab0ee9c346785b4030b795f32bdcd2577) |
 
 <a id="persistence-type-sha256-f4c87ddbba2ef55c4a7d7beded7c205ab0ee9c346785b4030b795f32bdcd2577"></a>
 
@@ -10072,17 +10072,17 @@ SHA-256: `124aa62078ca3311353b39cc3bf6c75da281338be6bbf672f8b361d828cddca3`
 | `time` | 必需 | `number` |
 | `type` | 必需 | `"working-directory/change"` |
 
-<a id="persistence-type-sha256-0eaf45700718a7f5e36eca4a48a4921912005b28785bb41e57121bffccfe18b4"></a>
+<a id="persistence-type-sha256-69b86a5b3408653d362631ec0e491e4047e8021d15725144721be907e8c320c2"></a>
 
 <a id="persistence-type-eventworkspace-rootchange"></a>
 
 ### `{ type: "workspace-root/change" }`
 
-SHA-256: `0eaf45700718a7f5e36eca4a48a4921912005b28785bb41e57121bffccfe18b4`
+SHA-256: `69b86a5b3408653d362631ec0e491e4047e8021d15725144721be907e8c320c2`
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|
-| `data` | 必需 | [`{ cwd, environment? }`](#persistence-type-sha256-251715a0e57e695f6ad73c5bdca670f156cfaae530376ad9aee1efbe29fdc270) |
+| `data` | 必需 | [`{ cwd, host? }`](#persistence-type-sha256-8eeae4e4be2f5072a5fab341178334fd8fefe725c32c46416f88b8d00865a382) |
 | `ignorable` | 可选 | `true` |
 | `seq` | 必需 | `number` |
 | `time` | 必需 | `number` |

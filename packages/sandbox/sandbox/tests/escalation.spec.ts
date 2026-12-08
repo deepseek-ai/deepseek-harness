@@ -117,17 +117,17 @@ describe('approveEscalation', () => {
     })
   })
 
-  it('names the execution environment and its directory in the audit reason and the prompt', async () => {
+  it('names the execution host and its directory in the audit reason and the prompt', async () => {
     const seen: unknown[] = []
-    const environment = { name: 'Build host', directory: '/srv/build' }
+    const host = { name: 'Build host', directory: '/srv/build' }
     const granted = await approveEscalation(
-      req({ requestedMode: 'danger-full-access', environment }),
+      req({ requestedMode: 'danger-full-access', host }),
       ingredients({ approver: approver('allowed-once', r => seen.push(r)) }),
     )
     expect(granted).toBe('danger-full-access')
     expect(seen).toEqual([expect.objectContaining({
       reason: 'escalate sandbox to danger-full-access on Build host in /srv/build: the user asked to write in the workspace',
-      displayReason: escalationDisplayReason('danger-full-access', 'the user asked to write in the workspace', environment),
+      displayReason: escalationDisplayReason('danger-full-access', 'the user asked to write in the workspace', host),
     })])
     expect(seen[0]).toMatchObject({
       displayReason: {
@@ -213,7 +213,7 @@ describe('approveEscalation', () => {
 describe('escalationDisplayReason', () => {
   // Characters a template or a translation could mangle, which every locale must keep as the model and the provider wrote them.
   const justification = 'rebuild `$TARGET` under ~/.cache — 缓存 & "quotes"'
-  const environment = { name: 'GPU box (eu-1)', directory: '/srv/工作 dir' }
+  const host = { name: 'GPU box (eu-1)', directory: '/srv/工作 dir' }
 
   it('translates the prompt of a call on this host into every locale, keeping the justification verbatim', () => {
     const texts = escalationDisplayReason('workspace-write', justification)
@@ -225,12 +225,12 @@ describe('escalationDisplayReason', () => {
     expect(texts.en).toBe(`Allow this operation with workspace-write permissions: ${justification}`)
   })
 
-  it('names the environment and its directory in every locale, keeping them and the justification verbatim', () => {
-    const texts = escalationDisplayReason('danger-full-access', justification, environment)
+  it('names the execution host and its directory in every locale, keeping them and the justification verbatim', () => {
+    const texts = escalationDisplayReason('danger-full-access', justification, host)
     const local = escalationDisplayReason('danger-full-access', justification)
     expect(Object.keys(texts).sort()).toEqual(LOCALES)
     for (const [locale, text] of Object.entries(texts)) {
-      for (const part of ['danger-full-access', environment.name, environment.directory]) expect(text, locale).toContain(part)
+      for (const part of ['danger-full-access', host.name, host.directory]) expect(text, locale).toContain(part)
       expect(text.endsWith(justification), locale).toBe(true)
       expect(text, locale).not.toBe(local[locale as keyof typeof local])
     }

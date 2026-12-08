@@ -4,7 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { PtcRuntime } from '@deepseek-ai/dsh-ptc-runtime'
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import { RUN_CODE_NAME, projectToolSchema } from '@deepseek-ai/dsh-tools'
-import type { ToolDefinition, ToolEnvironmentMode, ToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools'
+import type { ToolDefinition, ToolHostMode, ToolRegistry, ToolStep } from '@deepseek-ai/dsh-tools'
 import { ToolEntries, ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 import { errorMessage } from '@deepseek-ai/dsh-error'
 import { createRunCodeTransport, requirePtcRuntime, requireRuntimeLanguage } from './ptc.ts'
@@ -28,8 +28,8 @@ export interface PtcToolRegistryOptions {
   readonly description?: string
   /** Fixed TypeScript runtime; omitted reads the context's `ptcRuntime` service for each program. */
   readonly runtime?: PtcRuntime
-  /** The entry's `environment`; omitted declares none, so the entry runs only on this host. */
-  readonly environment?: ToolEnvironmentMode
+  /** The entry's `host`; omitted declares none, so the entry runs only on this host. */
+  readonly host?: ToolHostMode
   /** Program call limits; omitted fields use {@link PtcToolRegistry.Config} defaults. */
   readonly config?: Partial<Config>
 }
@@ -71,7 +71,7 @@ export class PtcToolRegistry implements ToolRegistry {
     this.entry = createRunCodeTransport(ctx, this.pipeline, config, this.calls, {
       name,
       ...options.description === undefined ? {} : { description: options.description },
-      ...options.environment === undefined ? {} : { environment: options.environment },
+      ...options.host === undefined ? {} : { host: options.host },
       runtime: runtime === undefined ? () => requirePtcRuntime(ctx) : () => runtime,
       sandboxMode: () => (runtime ?? ctx.get('ptcRuntime'))?.sandboxMode,
       bindings: exec => this.bindings(exec.agent, exec.toolStep),
@@ -122,7 +122,7 @@ export class PtcToolRegistry implements ToolRegistry {
 
   /**
    * Test whether a model step declares this registry's program entry, or an
-   * entry an environment registry derived from it.
+   * entry an execution host registry derived from it.
    * @param toolStep - assembled step, or undefined outside a model step.
    * @returns whether prompt guidance for this entry applies.
    */
@@ -229,7 +229,7 @@ export const inject = ['tools', 'systemPrompt', 'ptcRuntime']
  */
 export function apply(ctx: Context, config: Config): void {
   // A program acts on the machine its run_code call runs on.
-  new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, config, environment: 'bound' }).mountRoot()
+  new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, config, host: 'bound' }).mountRoot()
 }
 
 /** Whether an entry is `definition` or was derived from it through `origin`. */

@@ -10,7 +10,7 @@ import type { GenericCallView, ReadResultView, ToolResult } from '@deepseek-ai/d
 import type {} from '@deepseek-ai/dsh-fs'
 import { buildWindow, formatReadOutput, langFromPath, readMetaFromMeta } from './read-render.ts'
 import { resolveRegularReadTarget } from './read-target.ts'
-import type { CallFileSelection } from './environment.ts'
+import type { CallFileSelection } from './exec-host.ts'
 
 /** Default and maximum number of lines returned by one `read` call (the `readLimit` config). */
 export const READ_LIMIT = 2000
@@ -63,7 +63,7 @@ export function parseReadArgs(args: { file_path: string; offset?: number; limit?
 
 /**
  * Register the `read` tool and its system-prompt guidance with the same lifetime.
- * @param ctx - the plugin context; registrations are effects scoped to it, and execution uses the files of each call's environment.
+ * @param ctx - the plugin context; registrations are effects scoped to it, and execution uses the files of each call's execution host.
  * @param caps - the deployment's resolved read caps (plugin config after defaulting).
  * @param selection - the plugin's selection of each call's files.
  */
@@ -133,7 +133,7 @@ export function applyReadTool(ctx: Context, caps: ReadToolCaps, selection: CallF
     },
     // Observation races fail closed because guarded mutations re-check the version in-lock.
     isConcurrencySafe: () => true,
-    environment: 'bound',
+    host: 'bound',
     async execute(args, exec) {
       const input = parseReadArgs(args, caps.limit)
       const files = await selection.files(exec)

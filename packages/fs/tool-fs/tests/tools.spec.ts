@@ -193,7 +193,7 @@ describe('registration', () => {
 
   it('declares every file tool bound to the machine its call runs on', async () => {
     const { ctx } = await setup()
-    for (const name of ['read', 'write', 'edit', 'apply_patch']) expect(ctx.tools.get(name)?.environment).toBe('bound')
+    for (const name of ['read', 'write', 'edit', 'apply_patch']) expect(ctx.tools.get(name)?.host).toBe('bound')
   })
 
   it.each([

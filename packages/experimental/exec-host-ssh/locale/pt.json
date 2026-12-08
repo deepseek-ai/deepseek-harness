@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Host de execução via SSH",
+    "description": "Acesse um host de execução por OpenSSH com verificação estrita de chaves de host."
+  }
+}

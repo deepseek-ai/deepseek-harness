@@ -2,7 +2,7 @@
  * The model-facing `read_image` tool commits a PNG/JPEG/WebP/GIF file. A path
  * without a file extension is identified from its file signature, while the
  * attachment service's full decode stays authoritative. The files of the call's
- * environment (`ctx.fs` locally) own path resolution and read access; names only
+ * execution host (`ctx.fs` locally) own path resolution and read access; names only
  * declare media type.
  *
  * The route gate is deliberately stricter than the host upload preflight. An
@@ -23,7 +23,7 @@ import type {} from '@deepseek-ai/dsh-fs'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { ImageInputError } from './image-error.ts'
 import { resolveRegularReadTarget } from './read-target.ts'
-import type { CallFileSelection } from './environment.ts'
+import type { CallFileSelection } from './exec-host.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 /** Extensions `read_image` accepts; magic-byte validation at the attachment service stays authoritative. */
@@ -319,7 +319,7 @@ export function applyReadImageTool(ctx: Context, selection: CallFileSelection): 
     // Content-addressed attachment writes are idempotent, so concurrent reads
     // of the same file cannot conflict.
     isConcurrencySafe: () => true,
-    environment: 'bound',
+    host: 'bound',
     async execute(args, exec) {
       if (args.file_path.trim().length === 0) throw new ToolArgsError(['file_path must be a non-empty string'])
 

@@ -47,7 +47,7 @@ function sandboxNotes(sandbox: ShellSandboxInfo | undefined, escalationModes: re
  * reported, not failed, exactly like the foreground rendering. Sandbox facts
  * join the detail, since a job's terminal reason is the one line every
  * reader — the model's status line, the roster row — shows.
- * @param proc - the settled process facts: a local process handle, or an environment command's exit.
+ * @param proc - the settled process facts: a local process handle, or an exec-host command's exit.
  * @param escalationModes - escalation targets advertised by this composition.
  * @returns the outcome for the `ctx.jobs` registration.
  */

@@ -1,0 +1,16 @@
+{
+  "formatVersion": 2,
+  "roots": [
+    {"key":"event:workspace-root/change","kind":"event","event":"workspace-root/change","surface":false,"digest":"69b86a5b3408653d362631ec0e491e4047e8021d15725144721be907e8c320c2"}
+  ],
+  "types": [],
+  "nodes": {
+    "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
+    "4cd48f3e5108bd6e": {"kind":"primitive","type":"string"},
+    "5f22f22ce033e6ce": {"kind":"literal","value":"workspace-root/change"},
+    "69b86a5b3408653d": {"kind":"object","properties":[{"name":"data","type":"8eeae4e4be2f5072","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"5f22f22ce033e6ce","optional":false}],"indices":[]},
+    "8eeae4e4be2f5072": {"kind":"object","properties":[{"name":"cwd","type":"4cd48f3e5108bd6e","optional":false},{"name":"host","type":"f4c87ddbba2ef55c","optional":true}],"indices":[]},
+    "dacf3d5f3e4ff619": {"kind":"literal","value":true},
+    "f4c87ddbba2ef55c": {"kind":"object","properties":[{"name":"cwd","type":"4cd48f3e5108bd6e","optional":false},{"name":"id","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]}
+  }
+}

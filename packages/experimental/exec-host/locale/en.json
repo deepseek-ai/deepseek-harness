@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Execution host",
+    "description": "Run functions on provider-contributed execution hosts, with typed callbacks to the originating dsh."
+  }
+}

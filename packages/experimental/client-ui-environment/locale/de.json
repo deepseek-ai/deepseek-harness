@@ -1,7 +1,0 @@
-{
-  "meta": {
-    "title": "Umgebung",
-    "description": "Fügt der neuen Sitzung eine Option hinzu, die Werkzeugaufrufe in einer registrierten Ausführungsumgebung in einem gewählten Verzeichnis ausführt.",
-    "detail": "docs/DETAIL.md"
-  }
-}

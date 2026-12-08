@@ -1,6 +1,6 @@
 /** Tool definitions and invocation data shared by tool registries. @module */
 import { HarnessError } from '@deepseek-ai/dsh-llm'
-import { ENVIRONMENT_UNAVAILABLE, ENVIRONMENT_UNSUPPORTED, TOOL_CONTEXT_UNAVAILABLE } from './error-codes.ts'
+import { HOST_UNAVAILABLE, HOST_UNSUPPORTED, TOOL_CONTEXT_UNAVAILABLE } from './error-codes.ts'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId, ContentBlock, ToolSchema } from '@deepseek-ai/dsh-llm'
 import type { PromptSectionOrderName } from '@deepseek-ai/dsh-system-prompt'
@@ -107,37 +107,37 @@ export interface ToolDefinition extends ToolSchema {
   readonly guidance?: ToolGuidance
   /**
    * How `execute` relates to the machine a call runs on. Omitted: the tool
-   * runs only in the local environment, and a call that targets another
-   * environment fails as `ENVIRONMENT_UNSUPPORTED` before policy. `'bound'`:
-   * the tool runs in the environment each call targets and reads it from
-   * `exec.environment`. `'explicit'`: the tool takes environments in its own
+   * runs only on the local host, and a call that targets another
+   * host fails as `HOST_UNSUPPORTED` before policy. `'bound'`:
+   * the tool runs on the host each call targets and reads it from
+   * `exec.host`. `'explicit'`: the tool takes hosts in its own
    * arguments. `'independent'`: a call takes no target machine, because the
    * tool's effect does not depend on one, such as a planning, question or web
    * tool, or because the tool finds the machine it reads on its own. Calls to
-   * `'explicit'` and `'independent'` tools never target an environment, so
-   * they run under any environment selection and their `resolveEnvironment`
+   * `'explicit'` and `'independent'` tools never target a host, so
+   * they run under any host selection and their `resolveHost`
    * is not called. The declaration describes `execute`, so a copy that
    * replaces `execute` declares the mode of its own body.
    */
-  readonly environment?: ToolEnvironmentMode
+  readonly host?: ToolHostMode
   /**
-   * The definition an environment registry derived this entry from, such as
-   * a copy it offers in an execution environment. A consumer that recognizes
+   * The definition a host registry derived this entry from, such as
+   * a copy it offers on an execution host. A consumer that recognizes
    * its own entry, such as a PTC root's prompt sections, follows this chain.
    */
   readonly origin?: ToolDefinition
   /**
-   * Return the execution target of one call: its environment and working
-   * directory there. Set by the environment registry that offers the entry,
+   * Return the execution target of one call: its host and working
+   * directory there. Set by the host registry that offers the entry,
    * not by the tool. Preparation calls it once for a root call, after the
    * arguments are snapshotted, and binds the returned target to the execution
    * before `tools/pre-execute`; a program call inherits its parent's target
    * instead. A throw refuses the call before policy.
    * @param args - snapshotted call arguments.
    * @param exec - the call's identity, Agent, and model step.
-   * @returns the target, or undefined for the local environment.
+   * @returns the target, or undefined for the local host.
    */
-  resolveEnvironment?(args: unknown, exec: Readonly<ToolExecutionInput>): ToolEnvironmentTarget | undefined
+  resolveHost?(args: unknown, exec: Readonly<ToolExecutionInput>): ToolHostTarget | undefined
   /**
    * Pure synchronous classifier for overlap with sibling tool calls. Only
    * `true` opts in; omission, exceptions, non-`true` returns, and invalid
@@ -186,8 +186,8 @@ export class ToolCompositionError extends HarnessError {
   }
 }
 
-/** How a tool relates to the machine a call runs on; see {@link ToolDefinition.environment}. */
-export type ToolEnvironmentMode = 'bound' | 'explicit' | 'independent'
+/** How a tool relates to the machine a call runs on; see {@link ToolDefinition.host}. */
+export type ToolHostMode = 'bound' | 'explicit' | 'independent'
 
 /** The completed outcome handed to {@link ToolDefinition.presentResult}. */
 export interface ToolResult {
@@ -205,36 +205,36 @@ export interface ToolResult {
 }
 
 /**
- * Non-local execution environment of a tool call, as named by the registry
- * that offers tools in it. The local environment has no id.
+ * Non-local execution host of a tool call, as named by the registry
+ * that offers tools on it. The local host has no id.
  */
-export type ToolEnvironmentId = Branded<'ToolEnvironmentId'>
+export type ToolHostId = Branded<'ToolHostId'>
 
-/** Where one tool call runs: a non-local environment and the directory there that relative paths resolve against. */
-export interface ToolEnvironmentTarget {
-  readonly id: ToolEnvironmentId
-  /** Absolute directory in the environment; undefined uses the environment's default directory. */
+/** Where one tool call runs: a non-local host and the directory there that relative paths resolve against. */
+export interface ToolHostTarget {
+  readonly id: ToolHostId
+  /** Absolute directory on the host; undefined uses the host's default directory. */
   readonly cwd?: string
 }
 
-/** A call targets a non-local environment that its tool does not support. */
-export class EnvironmentUnsupportedError extends HarnessError {
+/** A call targets a non-local host that its tool does not support. */
+export class HostUnsupportedError extends HarnessError {
   /**
    * @param toolName - called tool.
-   * @param environment - environment the call targets.
+   * @param host - host the call targets.
    */
-  constructor(readonly toolName: string, readonly environment: ToolEnvironmentId) {
-    super(`tool "${toolName}" runs only in the local environment, but this call targets environment "${environment}"; switch back to the local environment or use a tool that supports environments`, ENVIRONMENT_UNSUPPORTED)
-    this.name = 'EnvironmentUnsupportedError'
+  constructor(readonly toolName: string, readonly host: ToolHostId) {
+    super(`tool "${toolName}" runs only on the local host, but this call targets host "${host}"; switch back to the local host or use a tool that supports execution hosts`, HOST_UNSUPPORTED)
+    this.name = 'HostUnsupportedError'
   }
 }
 
-/** A call targets a non-local environment, but no environment registry is loaded to run it. */
-export class EnvironmentUnavailableError extends HarnessError {
-  /** @param environment - environment the call targets. */
-  constructor(readonly environment: ToolEnvironmentId) {
-    super(`environment "${environment}" is unavailable: no execution environment registry is loaded`, ENVIRONMENT_UNAVAILABLE)
-    this.name = 'EnvironmentUnavailableError'
+/** A call targets a non-local host, but no execution host registry is loaded to run it. */
+export class HostUnavailableError extends HarnessError {
+  /** @param host - host the call targets. */
+  constructor(readonly host: ToolHostId) {
+    super(`host "${host}" is unavailable: no execution host registry is loaded`, HOST_UNAVAILABLE)
+    this.name = 'HostUnavailableError'
   }
 }
 
@@ -283,14 +283,14 @@ export interface ToolExecutionInput {
  * The program execution a nested call runs under, carried by its
  * {@link ToolExecutionInput.parent}: the token that identifies the enclosing
  * execution, and the target that execution was prepared with, which the nested
- * call inherits. Undefined `environment` means the enclosing call runs on this
+ * call inherits. Undefined `host` means the enclosing call runs on this
  * machine, so the nested call stays here.
  */
 export interface ToolCallParent {
   /** Opaque identity of the enclosing execution, for correlation only. */
   readonly token: ToolExecutionToken
-  /** Target the enclosing execution was prepared with; undefined for the local environment. */
-  readonly environment: ToolEnvironmentTarget | undefined
+  /** Target the enclosing execution was prepared with; undefined for the local host. */
+  readonly host: ToolHostTarget | undefined
 }
 
 /**
@@ -322,11 +322,11 @@ export interface ToolExecution extends ToolExecutionInput {
    */
   readonly definition?: ToolDefinition
   /**
-   * Target this call runs in; undefined for the local environment. Fixed
+   * Target this call runs on; undefined for the local host. Fixed
    * before `tools/pre-execute`, so policy, approval, the tool body, and result
    * observers read the same value.
    */
-  readonly environment?: ToolEnvironmentTarget
+  readonly host?: ToolHostTarget
 }
 
 /**

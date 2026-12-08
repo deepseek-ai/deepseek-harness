@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Host",
+    "description": "Fügt der neuen Sitzung eine Option hinzu, die Werkzeugaufrufe auf einem registrierten Ausführungshost in einem gewählten Verzeichnis ausführt.",
+    "detail": "docs/DETAIL.md"
+  }
+}

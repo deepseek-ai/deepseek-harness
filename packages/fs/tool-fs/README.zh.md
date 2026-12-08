@@ -79,9 +79,9 @@ kind: "package-reference"
 
 挂载策略插件后，`write` 与 `edit` 从 `fs/*` 意图槽位取得防护，因此未读目标或陈旧观察会以 `FS_NOT_OBSERVED` 或 `FS_STALE_VERSION` 及恢复指令失败。使用施加沙箱限制的后端（`fs-sandbox`）时，`write`/`edit` 还会公开 `sandbox_permissions` 与 `justification`；被拒绝的变更返回 `[sandbox: file access denied under <mode> mode]` 标记与同轮次升级提示，获批的重试可以在该次调用中加盖严格更宽的模式。省略 `sandbox_permissions` 或重复当前调用的生效模式时，`justification` 可以省略、为空字符串或仅含空白，且不会请求审批。不同模式仍需非空理由，升权还需审批。更弱的模式是空操作：沙箱永远不会收窄一次调用，因此变更无需审批即以生效模式执行。没有模式却提供非空理由会被拒绝。这些例外不会绕过观察检查或文件系统拒绝。理由字段提示模型使用用户当前提问的语言。
 
-### 工具环境
+### 工具执行主机
 
-`read`、`read_image`、`write`、`edit` 与 `apply_patch` 声明 `environment: 'bound'`。环境样式将其中某次调用绑定到非本地环境时，工具通过可选的 `ctx.environments` 服务（`@deepseek-ai/dsh-environment`，本包仅以类型导入的开发依赖，安装本包不会安装它）在该环境中执行每个文件操作，相对路径按调用目标指定的目录解析，未指定时按该环境的默认目录解析；不使用 `ctx.fs` 与 Session 目录。这些操作是 `@deepseek-ai/dsh-fs-env` 中的 [`EnvironmentFiles`](../fs-env/README.zh.md)：每个操作都在文件所在机器上运行 `LocalFileSystem` 在本地运行的同一函数，因此解析、版本令牌、原子发布、字面量编辑、CRLF 保留、二进制与 UTF-8 检查以及 `FsError` 错误码完全相同；`apply_patch` 在本进程中应用 hunk，前后分别是一次加载和一次以加载版本为防护的存储。目标键是环境句柄与远端 realpath 以 NUL 分隔的组合，因此仍在本进程中运行的 `fs/*` 观察与意图事件不会让一个环境中的观察授权另一个环境中的变更；结果报告远端 realpath。约束与本地路径一样随每次变更传递：变更工具把 `ctx.sandboxPolicy` 为该 Session 解析出的策略作为该次变更的 `sandboxPolicy` 传入，映射到那台机器自己的工作区根（调用目标的目录，否则是该环境的默认目录），由环境在发生任何文件效果之前用自己的路径施加。`read` 与 `read_image` 不传递策略，因为没有任何模式限制读取。与本地路径一致：挂载的 `ctx.fs` 不声明约束时不解析任何模式，没有挂载 `sandboxPolicy` 服务时同样不解析。变更工具的升权方式与本地调用相同：`sandbox_permissions` 与 `justification` 在该调用于那边运行之前经本机的 `ctx.approval` 请求审批，审批提示指明环境以及调用运行所在的目录，并且只有该次调用的运行携带获批的模式。环境中的拒绝报告与本地拒绝相同的 `[sandbox: …]` 标记与升级提示。环境本身的失败（不可达、连接断开）为 `FS_IO_ERROR`，取消为 `FS_ABORTED`；没有 `environments` 服务时，非本地调用以 `ENVIRONMENT_UNAVAILABLE` 失败。
+`read`、`read_image`、`write`、`edit` 与 `apply_patch` 声明 `host: 'bound'`。主机样式将其中某次调用绑定到非本地执行主机时，工具通过可选的 `ctx.execHosts` 服务（`@deepseek-ai/dsh-exec-host`，本包仅以类型导入的开发依赖，安装本包不会安装它）在该执行主机上执行每个文件操作，相对路径按调用目标指定的目录解析，未指定时按该执行主机的默认目录解析；不使用 `ctx.fs` 与 Session 目录。这些操作是 `@deepseek-ai/dsh-fs-exec-host` 中的 [`ExecHostFiles`](../fs-exec-host/README.zh.md)：每个操作都在文件所在机器上运行 `LocalFileSystem` 在本地运行的同一函数，因此解析、版本令牌、原子发布、字面量编辑、CRLF 保留、二进制与 UTF-8 检查以及 `FsError` 错误码完全相同；`apply_patch` 在本进程中应用 hunk，前后分别是一次加载和一次以加载版本为防护的存储。目标键是执行主机句柄与远端 realpath 以 NUL 分隔的组合，因此仍在本进程中运行的 `fs/*` 观察与意图事件不会让一个执行主机上的观察授权另一个执行主机上的变更；结果报告远端 realpath。约束与本地路径一样随每次变更传递：变更工具把 `ctx.sandboxPolicy` 为该 Session 解析出的策略作为该次变更的 `sandboxPolicy` 传入，映射到那台机器自己的工作区根（调用目标的目录，否则是该执行主机的默认目录），由执行主机在发生任何文件效果之前用自己的路径施加。`read` 与 `read_image` 不传递策略，因为没有任何模式限制读取。与本地路径一致：挂载的 `ctx.fs` 不声明约束时不解析任何模式，没有挂载 `sandboxPolicy` 服务时同样不解析。变更工具的升权方式与本地调用相同：`sandbox_permissions` 与 `justification` 在该调用于那边运行之前经本机的 `ctx.approval` 请求审批，审批提示指明执行主机以及调用运行所在的目录，并且只有该次调用的运行携带获批的模式。执行主机上的拒绝报告与本地拒绝相同的 `[sandbox: …]` 标记与升级提示。执行主机本身的失败（不可达、连接断开）为 `FS_IO_ERROR`，取消为 `FS_ABORTED`；没有 `execHosts` 服务时，非本地调用以 `HOST_UNAVAILABLE` 失败。
 
 ### 失败与恢复
 
@@ -125,7 +125,7 @@ kind: "package-reference"
 | [`src/sandbox.ts`](src/sandbox.ts) | 各变更工具共享的升权 API：策略解析与拒绝标记映射 |
 | [`src/error.ts`](src/error.ts) | 防护变更失败的稳定模型侧诊断 |
 | [`src/mutation-result.ts`](src/mutation-result.ts) | 成功变更的观察记录与规范化结果路径 |
-| [`src/environment.ts`](src/environment.ts) | 逐调用文件选择：本地使用 `ctx.fs`，否则使用目标环境的文件 |
+| [`src/exec-host.ts`](src/exec-host.ts) | 逐调用文件选择：本地使用 `ctx.fs`，否则使用目标执行主机的文件 |
 
 ### 各工具流程
 
@@ -319,7 +319,7 @@ Patch rejected before any change (1 problems):
 - **对象路径重新走源准入**：对规范化附件对象调用 `read_image` 会把其字节作为新来源重新准入，因此把 `maxImageBytes`/`maxMessageImageBytes` 配置得低于规范化图片字节预算的部署可能拒绝 `ctx.attachments.readImage` 仍可读取的对象路径；默认配置下规范化预算（4 MiB）远低于源上限（50 MiB）。
 - **内嵌图像预览依赖 UI 组合**：工具结果卡片经由浏览器的 `tool.call.images` 槽位渲染图像，由附件呈现插件填充；未组合该插件的 UI 改为显示结果的信封文本。
 - **没有附件区域工具**：agent 在拥有文件系统路径时可以通过其他可用工具裁剪图片；没有路径的粘贴或拖入图片无法按更高分辨率重新读取。
-- **远端操作在多次运行之间不加锁**：版本防护在环境中紧邻发布前检查，但检查与重命名之间该环境中的其他写入方不会被发现；`apply_patch` 的更新或移动在加载与存储之间文件发生变化时会以 `FS_STALE_VERSION` 失败。每个操作至少一次往返，因此一个补丁每个文件需要多次往返。文本或字节超出连接消息上限的文件以 `FS_TOO_LARGE` 失败，且不展开 `~`。
+- **远端操作在多次运行之间不加锁**：版本防护在执行主机上紧邻发布前检查，但检查与重命名之间该执行主机上的其他写入方不会被发现；`apply_patch` 的更新或移动在加载与存储之间文件发生变化时会以 `FS_STALE_VERSION` 失败。每个操作至少一次往返，因此一个补丁每个文件需要多次往返。文本或字节超出连接消息上限的文件以 `FS_TOO_LARGE` 失败，且不展开 `~`。
 - **没有超时接口**：`read`/`write`/`edit` 不接受超时参数，也不声明超时预算；取消只通过 `exec.signal` 传递（见[提供方理由](../README.zh.md)）。
 
 <a id="dev-note"></a>

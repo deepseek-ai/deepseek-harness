@@ -41,13 +41,13 @@ const windowsUnsupportedPackages = process.platform === 'win32'
       'packages/experimental/sandbox-policy-git',
       // OpenSSH multiplexing and Unix-socket helper streams require POSIX endpoints.
       'packages/ssh/*',
-      // Environment fixtures exercise POSIX SSH commands and process-group cleanup.
-      'packages/experimental/environment',
-      'packages/experimental/environment-local',
-      'packages/experimental/environment-ssh-config',
-      'packages/experimental/environment-ssh',
-      // Composition tests start environment daemons through the POSIX-tested environment providers.
-      'packages/experimental/tool-environment',
+      // Execution host fixtures exercise POSIX SSH commands and process-group cleanup.
+      'packages/experimental/exec-host',
+      'packages/experimental/exec-host-local',
+      'packages/experimental/exec-host-ssh-config',
+      'packages/experimental/exec-host-ssh',
+      // Composition tests start execution host daemons through the POSIX-tested execution host providers.
+      'packages/experimental/tool-exec-host',
     ]
   : []
 
@@ -71,10 +71,10 @@ const windowsUnsupportedTests = process.platform === 'win32'
       // so the Linux lanes hold the ladder.
       'packages/experimental/webworker-runtime/tests/node/child-process.spec.ts',
       // Remote file and search functions run with POSIX paths, modes, and permission failures; the remote
-      // environment daemons they target are POSIX-tested, and the Linux and macOS lanes hold these suites.
-      'packages/fs/fs-env/tests/environment.spec.ts',
-      'packages/fs/tool-fs/tests/environment.spec.ts',
-      'packages/fs/tool-fs-search/tests/environment.spec.ts',
+      // execution host daemons they target are POSIX-tested, and the Linux and macOS lanes hold these suites.
+      'packages/fs/fs-exec-host/tests/exec-host.spec.ts',
+      'packages/fs/tool-fs/tests/exec-host.spec.ts',
+      'packages/fs/tool-fs-search/tests/exec-host.spec.ts',
     ]
   : []
 
@@ -93,13 +93,13 @@ const windowsUnsupportedCoveragePackages = process.platform === 'win32'
   ? [...windowsUnsupportedPackages, 'packages/subprocess/*']
   : []
 
-// Sources whose remote-environment branches only the POSIX-only remote suites (see windowsUnsupportedTests)
+// Sources whose remote execution-host branches only the POSIX-only remote suites (see windowsUnsupportedTests)
 // reach; the Linux and macOS coverage lanes keep them at 100%.
 const windowsUnsupportedCoverageFiles = process.platform === 'win32'
   ? [
-      'packages/fs/fs-env/src/index.ts',
-      'packages/fs/tool-fs/src/{environment,sandbox}.ts',
-      'packages/fs/tool-fs-search/src/{glob,grep,environment}.ts',
+      'packages/fs/fs-exec-host/src/index.ts',
+      'packages/fs/tool-fs/src/{exec-host,sandbox}.ts',
+      'packages/fs/tool-fs-search/src/{glob,grep,exec-host}.ts',
     ]
   : []
 
@@ -228,7 +228,7 @@ const autoResumeRemoteBuild = fileURLToPath(new URL('./packages/experimental/ses
 const hmrRemoteBuild = fileURLToPath(new URL('./packages/client/hmr/lib/typert.remote-client.js', import.meta.url))
 const connectorsRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-connectors/lib/typert.remote-client.js', import.meta.url))
 const sidechatRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-sidechat/lib/typert.remote-client.js', import.meta.url))
-const environmentRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-environment/lib/typert.remote-client.js', import.meta.url))
+const execHostRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-exec-host/lib/typert.remote-client.js', import.meta.url))
 const rewindRemoteBuild = fileURLToPath(new URL('./packages/experimental/client-ui-rewind/lib/typert.remote-client.js', import.meta.url))
 const generatedRemoteAliases = {
   ...existsSync(hmrRemoteBuild) ? {} : {
@@ -246,8 +246,8 @@ const generatedRemoteAliases = {
   ...existsSync(sidechatRemoteBuild) ? {} : {
     '@deepseek-ai/dsh-client-ui-sidechat/remote': fileURLToPath(new URL('./packages/experimental/client-ui-sidechat/tests/generated-remote-stub.ts', import.meta.url)),
   },
-  ...existsSync(environmentRemoteBuild) ? {} : {
-    '@deepseek-ai/dsh-client-ui-environment/remote': fileURLToPath(new URL('./packages/experimental/client-ui-environment/tests/generated-remote-stub.ts', import.meta.url)),
+  ...existsSync(execHostRemoteBuild) ? {} : {
+    '@deepseek-ai/dsh-client-ui-exec-host/remote': fileURLToPath(new URL('./packages/experimental/client-ui-exec-host/tests/generated-remote-stub.ts', import.meta.url)),
   },
   ...existsSync(autoResumeRemoteBuild) ? {} : {
     '@deepseek-ai/dsh-session-auto-resume/remote': fileURLToPath(new URL('./packages/experimental/session-auto-resume/tests/generated-remote-stub.ts', import.meta.url)),

@@ -18,9 +18,9 @@
  * `subprocess` — deliberately NOT `fs`, and `ctx.spillStore` is read
  * opportunistically with `ctx.get()` because formatted-result spill is optional.
  *
- * A call that targets a non-local execution environment searches through the
- * optional `ctx.environments` service instead
- * ({@link module:@deepseek-ai/dsh-tool-fs-search/environment}).
+ * A call that targets a non-local execution host searches through the
+ * optional `ctx.execHosts` service instead
+ * ({@link module:@deepseek-ai/dsh-tool-fs-search/exec-host}).
  *
  * Returned paths are displayed relative to the resolved workdir and are
  * follow-up-readable only in co-located deployments where the workdir and the

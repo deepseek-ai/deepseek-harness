@@ -1,5 +1,5 @@
 /**
- * The one derivation of the sandbox policy a run in an execution environment carries, from the policy this host
+ * The one derivation of the sandbox policy a run on an execution host carries, from the policy this host
  * resolved for the same call.
  *
  * @module @deepseek-ai/dsh-sandbox/remote-policy
@@ -8,7 +8,7 @@
 import type { SandboxExecutionPolicy } from './index.ts'
 
 /**
- * The policy to pass as an environment run's `sandbox`, derived from the policy resolved on this host.
+ * The policy to pass as an execution host run's `sandbox`, derived from the policy resolved on this host.
  *
  * The mode is the resolved one unchanged: the target machine enforces the same file effects, fencing a run's own writes
  * and refusing a command it cannot confine instead of running it unconfined. The workspace root becomes the root ON THAT MACHINE —

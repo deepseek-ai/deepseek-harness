@@ -227,7 +227,7 @@ describe('dsh-tool-todo', () => {
   it('presents the call with a stable title and the list as raw input', async () => {
     const ctx = await setup(true)
     const def = ctx.tools.get('todo_write')!
-    expect(def.environment).toBe('independent')
+    expect(def.host).toBe('independent')
     const todos = [{ content: 'a', status: 'pending' }]
     expect(def.presentCall?.({ todos })).toEqual({ card: 'generic', title: 'Update todo list', kind: 'other', rawInput: todos })
   })
