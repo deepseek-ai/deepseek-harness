@@ -442,6 +442,8 @@ export interface Config {
   maxWindowsPerSession: number
   /** Time a preview remains visible after its last operation finishes, in milliseconds. */
   idleTimeoutMs: number
+  /** Time visible previews remain open after their Session's turn ends, in milliseconds. */
+  turnEndTimeoutMs: number
   /** Deadline for helper readiness, commands and graceful shutdown. */
   helperTimeoutMs: number
   /** Deadline for connecting a producer to its frame-forwarding receiver. */

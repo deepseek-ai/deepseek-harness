@@ -11,6 +11,8 @@ export interface Config {
   maxWindowsPerSession: number
   /** Time a preview remains visible after its last operation finishes, in milliseconds. */
   idleTimeoutMs: number
+  /** Time visible previews remain open after their Session's turn ends, in milliseconds. */
+  turnEndTimeoutMs: number
   /** Deadline for helper readiness, commands and graceful shutdown. */
   helperTimeoutMs: number
   /** Deadline for connecting a producer to its frame-forwarding receiver. */
@@ -21,7 +23,8 @@ export const Config = Schema.object({
   frameRate: Schema.natural().min(1).max(120).default(30),
   resizeSettleMs: Schema.natural().max(2000).default(120),
   maxWindowsPerSession: Schema.natural().min(1).default(3),
-  idleTimeoutMs: Schema.natural().min(1).max(2147483647).default(10000),
+  idleTimeoutMs: Schema.natural().min(1).max(2147483647).default(60000),
+  turnEndTimeoutMs: Schema.natural().min(1).max(2147483647).default(10000),
   helperTimeoutMs: Schema.natural().min(1).max(2147483646).default(10000),
   connectTimeoutMs: Schema.natural().min(1).max(2147483646).default(10000),
 })
