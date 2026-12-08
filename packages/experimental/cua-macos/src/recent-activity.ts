@@ -51,7 +51,7 @@ function activityText(rows: z.output<typeof Rows>): string {
 
   const body = windows['external-input'].size + windows.agent.size === 1
     ? `${lines[0]} Check its current state before acting on an earlier observation.`
-    : [...lines, 'Recheck any listed window before relying on an earlier observation of it.'].join('\n')
+    : [...lines, 'Recheck any listed window before relying on an earlier observation.'].join('\n')
   return `<system-reminder>\n${body}\n</system-reminder>`
 }
 

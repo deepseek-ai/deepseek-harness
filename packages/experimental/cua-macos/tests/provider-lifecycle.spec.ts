@@ -194,16 +194,18 @@ const PTC_MODES = [
 ] as const satisfies readonly { mode: string; config: NodeRuntimeConfig; complete: (expression: string) => string }[]
 type PtcMode = typeof PTC_MODES[number]
 
+function fixtureChannel() {
+  const done: PromiseWithResolvers<void> = Promise.withResolvers()
+  const stdin = new PassThrough(), stdout = new PassThrough()
+  const close = () => { stdin.destroy(); stdout.destroy(); done.resolve() }
+  onTestFinished(close)
+  return { stdin, stdout, done: done.promise, close, waitForClose: () => done.promise }
+}
+
 async function setup(
   model?: { provider: string; model: string }, ptc?: PtcMode, overrides: Parameters<typeof NativeProvider.Config>[0] = {},
 ) {
-  native.connect.mockReset().mockImplementation(() => {
-    const done: PromiseWithResolvers<void> = Promise.withResolvers()
-    const stdin = new PassThrough(), stdout = new PassThrough()
-    const close = () => { stdin.destroy(); stdout.destroy(); done.resolve() }
-    onTestFinished(close)
-    return { stdin, stdout, done: done.promise, close, waitForClose: () => done.promise }
-  })
+  native.connect.mockReset().mockImplementation(fixtureChannel)
   native.cleanup.mockReset().mockResolvedValue([])
   native.request.mockReset().mockResolvedValue([])
   native.dispose.mockReset()
@@ -315,14 +317,14 @@ it('groups authorized windows once per source in a single model message', async 
     '<system-reminder>',
     'A user or an automated program interacted with windows 7 and 8.',
     'Another agent interacted with windows 7 and 9.',
-    'Recheck any listed window before relying on an earlier observation of it.',
+    'Recheck any listed window before relying on an earlier observation.',
     '</system-reminder>',
   ].join('\n') }] }] })
   native.request.mockResolvedValueOnce([hit('agent', '10'), hit('agent', '7'), hit('agent', '2')])
   expect(await activityStep(f)).toMatchObject({ messages: [{ content: [{ text: [
     '<system-reminder>',
     'Another agent interacted with windows 2, 7, and 10.',
-    'Recheck any listed window before relying on an earlier observation of it.',
+    'Recheck any listed window before relying on an earlier observation.',
     '</system-reminder>',
   ].join('\n') }] }] })
   native.request.mockResolvedValueOnce([hit('agent', '7', 'unselected')])
@@ -362,7 +364,7 @@ it('collects a keyboard-only watch once after a cancelled step and checks the li
     '<system-reminder>',
     'A user or an automated program interacted with window 8.',
     'Another agent interacted with window 8.',
-    'Recheck any listed window before relying on an earlier observation of it.',
+    'Recheck any listed window before relying on an earlier observation.',
     '</system-reminder>',
   ].join('\n') }] }] })
   const take = native.request.mock.calls.find(([method]) => method === 'takeWindowActivity')
@@ -373,8 +375,9 @@ it('collects a keyboard-only watch once after a cancelled step and checks the li
 
 it('waits for the activity owner channel to acknowledge closure during Agent disposal', async () => {
   const f = await setup()
+  const transport = fixtureChannel()
+  native.connect.mockReturnValueOnce(transport)
   await f.execute()
-  const transport = native.connect.mock.results[0]!.value
   const closing = vi.spyOn(transport, 'close')
   const waiting: PromiseWithResolvers<void> = Promise.withResolvers()
   const released: PromiseWithResolvers<void> = Promise.withResolvers()
