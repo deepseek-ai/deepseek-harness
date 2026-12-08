@@ -47,6 +47,19 @@ function supervisor(failure?: string) {
   return { run, stages }
 }
 
+it.each([false, true])('smokes the local Linux payload after packaging with dir=%s', async (directory) => {
+  const { run, stages } = supervisor()
+  const invocation = parseDesktopPackageInvocation(directory ? ['--dir'] : [], 'linux', 'x64')
+  await packageTarget(invocation, {}, run)
+  expect(stages[0]).toBe('run build --profile local')
+  expect(stages.slice(-5)).toEqual([
+    'run prepare:runtime', 'run prepare:packages', 'run prepare:dsh',
+    `exec electron-builder --config electron-builder.config.mjs --linux --x64 --publish never${directory ? ' --dir' : ''}`,
+    'exec tsx scripts/smoke-packaged-runtime.ts --unsigned',
+  ])
+  expect(writeFileSync).not.toHaveBeenCalled()
+})
+
 it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('builds %s native addons before package and runtime preparation in every signing mode', async (target) => {
   for (const mode of [undefined, '--unsigned', '--prepare-only']) {
     const { run, stages } = supervisor()

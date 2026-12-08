@@ -32,6 +32,8 @@ Build Desktop installers locally or through Windows or macOS Actions, choose dep
 
 Run local commands from the repository root after installing locked dependencies. Use platform-specific commands for a local build, or platform Actions for the registered self-hosted runner. Choose test or production deployment independently from signed or unsigned mode. Read [Windows signing and runner operations](../windows-signing/README.md#trust-and-isolation) before any Windows signed build or shared-runner use. Installation is separate from packaging; [publication](../publishing/README.md) is a further explicit operation.
 
+On Ubuntu x64, run `pnpm run package:desktop:linux:x64` for a local AppImage or append `--dir` for the unpacked application. Both use `apps/desktop/.desktop-build/targets/linux-x64/unsigned-artifacts/`. Launch the AppImage as a regular desktop user. The Linux Host and installed CLI load the physical `resources/dsh` tree using `resources/runtime/primary-runtime/dependencies/node/bin/node`. Electron runs the desktop shell.
+
 Set `DSH_DESKTOP_PACKAGE_CACHE_DIR` to an absolute build-cache directory for reuse across checkouts; see [cache configuration and lifecycle](#desktop-runtime-preparation).
 
 <a id="release-versions"></a>

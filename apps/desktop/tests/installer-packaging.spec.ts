@@ -18,6 +18,20 @@ vi.mock('node:fs/promises', async importOriginal => ({
 }))
 
 describe('installer preparation preserves application dependencies', () => {
+  it('stages a local Linux AppImage with a named executable and no publish provider', async () => {
+    const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
+    const config = createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.deepseek.harness', DSH_DESKTOP_UNSIGNED: '1' }, 'linux', 'x64')
+    expect(config).toMatchObject({ linux: { target: ['AppImage'], executableName: 'deepseek-harness', executableArgs: [] }, publish: null })
+    const { generateAppRunScript } = await import('app-builder-lib/out/targets/appimage/appImageUtil.js')
+    const launcher = generateAppRunScript({ ExecutableName: 'deepseek-harness', DesktopFileName: 'deepseek-harness.desktop', ProductFilename: 'DeepSeek Harness', ProductName: 'DeepSeek Harness', ResourceName: 'deepseek-harness' })
+    expect(launcher).not.toContain('--no-sandbox')
+    expect(config.extraResources).toContainEqual(expect.objectContaining({ to: 'dsh' }))
+    expect(config.extraResources).toContainEqual(expect.objectContaining({ to: 'dsh/node_modules' }))
+    expect(config.files).not.toContainEqual(expect.objectContaining({ to: 'dsh' }))
+    expect(config.directories.output).toContain('linux-x64')
+    expect(config.extraMetadata).not.toHaveProperty('dshMandatoryUpdatePolicy')
+  })
+
   it.each(['win32', 'darwin'] as const)('rejects a missing production policy before signing on %s', async (platform) => {
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
     expect(() => createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.example.installer',
