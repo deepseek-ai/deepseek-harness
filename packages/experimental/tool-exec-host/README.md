@@ -55,7 +55,7 @@ If you restrict which tools the model can call, include `list_host` so it can di
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-tool-exec-host) is the exhaustive field reference. `list_host` lists the local alias and registered host names without connecting to them or switching hosts. `change_host`, offered only with `allowHostSwitch`, accepts a registered execution host handle or `localAlias`. Its optional `cwd` selects the host's directory for relative paths; a relative `cwd` resolves against the host's last directory. Without `cwd`, the host's last directory in this Session is selected again, else the daemon's working directory. Each call targets a host and a directory: in the `switch` style, the selected ones; in the `parameter` and `prefix` styles, the named host and the directory last selected there, else the host's default directory. The local host always uses the Session's working directory. An execution host handle equal to `localAlias` fails every `change_host` call with `EXEC_HOST_ALIAS_CONFLICT`; `list_host` and the `prefix` style leave that host out. Once the Session's log records the worktree plugin creating or entering a checkout, every `change_host` call fails with `HOST_SWITCH_AFTER_WORKTREE` before it contacts a host or changes the selection, also after the Session leaves the checkout or resumes, and from a `run_code` program; installing the worktree plugin alone does not block switching.
 
-The switch style declares through `ctx.workingDirectory.describeHosts()` how the model's context describes the selected host. Without `allowHostSwitch`, a host that a Host plugin selects is the model's only machine: the working directory and the `workspace-write` root in the model's context are that host's directory, workspace instructions come from that host's checkout without the user-global instructions of this machine, and the skill catalog holds only skills whose resources are on that host or need no machine. With `allowHostSwitch`, this machine's user-global instructions and skills stay available while another host is selected, and instruction headings and skill base directories name the host of their path.
+The switch style declares through `ctx.workingDirectory.describeHosts()` how the model's context describes the selected host to the Agents of its scope. Without `allowHostSwitch`, a host that a Host plugin selects is the model's only machine: the working directory and the `workspace-write` root in the model's context are that host's directory, workspace instructions come from that host's checkout without the user-global instructions of this machine, the skill catalog, including the skill menu of the Web UI, holds only skills whose resources are on that host or need no machine, and connector plugins do not name the path of their CLI on this machine. With `allowHostSwitch`, this machine's user-global instructions and skills stay available while another host is selected, and instruction headings and skill base directories name the host of their path.
 
 -----
 
@@ -152,11 +152,11 @@ With `allowHostSwitch`, the paths in workspace instruction headings, such as `In
 
 #### Token effect
 
-About 5 tokens per path with `allowHostSwitch`. Without it, selecting another host removes the user-global instructions and the catalog entries of skills on this machine from the following requests.
+About 5 tokens per path with `allowHostSwitch`. Without it, a host selected before the first request keeps the user-global instructions and the catalog entries of skills on this machine out of every request; a later selection appends a replacement instruction baseline and a replacement skill catalog.
 
 #### KV Cache effect
 
-Instruction and skill messages are appended history, so a host name changes no earlier request prefix; turning `allowHostSwitch` on or off between runs appends a replacement instruction baseline.
+Instruction and skill messages are appended history, so a host name changes no earlier request prefix; turning `allowHostSwitch` on or off between runs appends a replacement instruction baseline and, where the catalog changes, a replacement skill catalog.
 
 ### Host parameter in the `parameter` style
 
@@ -209,8 +209,6 @@ Append-only: results join the transcript like any tool result.
 - **A Session that used the worktree plugin stays on this machine** — checkout records describe local directories, so `change_host` refuses to switch hosts in such a Session; start a new Session to use another host. The `parameter` and `prefix` styles do not check this, since their calls record no selection.
 - **A local directory move returns tool calls to this machine** — the working-directory service records Host moves, such as entering a worktree, as `workspace-root/change` without `host`, which selects the local host; call `change_host` again afterwards.
 - **Unloading the plugin or resuming without it returns tool calls to this machine** — without the plugin, no style binds calls, so they run locally even when the Session's last `workspace-root/change` names another host; an older dsh reads only its `cwd`. The selected-host context and the host view disappear with the plugin, while workspace instructions and project skills still come from the recorded host's checkout.
-- **The host view applies to every Session** — the switch style declares it to the working-directory service, which holds one declaration for the whole process, so a second switch-style mount fails to load and a mount in a preset scope also describes hosts to agents outside it.
-- **The skill menu lists this machine's skills** — the Web UI's `/` menu reads the Session's local directory on this machine, so while another host is selected it can offer a skill that the agent's catalog lacks, and choosing one sends its name as plain text.
 - **Child Agents start on this machine** — subagent and workflow children have Sessions of their own, whose selection starts at the local host.
 - **Selecting a host notifies directory observers** — readers of `workspace-root/change`, such as the change-request panel, receive each selection as an event with an unchanged `cwd` and may re-inspect the local checkout.
 - **Result paths carry no host** — `path` values in results are paths on the selected host, with no marker naming it.

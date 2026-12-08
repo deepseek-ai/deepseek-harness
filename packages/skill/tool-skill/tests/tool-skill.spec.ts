@@ -1098,6 +1098,18 @@ describe('dsh-tool-skill', () => {
     expect(provider.content[0].text).toContain('<skill_resources>\nResources for this skill are managed by provider "runtime".\nLoad referenced resources only as needed.\n</skill_resources>')
   })
 
+  it('names no host for the base directory of a skill loaded without an Agent', async () => {
+    const home = await tempDir('tool-agentless-directory')
+    const ctx = await setup(home, {}, () => ({ id: 'build', cwd: '/srv/app' }), () => ({ kind: 'named', local: 'local' }))
+    ctx.skills.register({
+      name: 'agentless-skill', description: 'Agentless skill', source: 'runtime', provider: 'runtime',
+      resourceBase: { kind: 'directory', path: '/opt/skills/agentless' }, content: 'Agentless instructions.',
+    })
+    const result = await executeToolFixture(ctx, { signal: testToolSignal, callId: brandString<ToolCallId>('c5'), name: 'skill', arguments: { name: 'agentless-skill' } })
+    expect(result.value).toMatchObject({ resourceBase: { kind: 'directory', path: '/opt/skills/agentless' } })
+    expect(JSON.stringify(result.value)).not.toContain('"host"')
+  })
+
   it('rejects an unknown resource-base kind at the canonical output boundary', async () => {
     const home = await tempDir('tool-resource-assert-never')
     const ctx = await setup(home)

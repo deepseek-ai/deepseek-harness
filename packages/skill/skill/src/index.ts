@@ -44,9 +44,9 @@ export function isSkillName(name: string): boolean {
 export type SkillSource = 'project-dsh' | 'project-agents' | 'runtime' | 'user-dsh' | 'user-agents' | 'custom' | 'bundled' | (string & {})
 
 /**
- * Optional provider-specific base used by loaded skill bodies to resolve relative resources. A directory's `host`
- * names the host that holds it: providers give it only for a non-local execution host, as its handle, and a consumer
- * that names every host also gives it for the local host.
+ * Optional provider-specific base used by loaded skill bodies to resolve relative resources. A directory's `host` names
+ * the host that holds it. Providers set it only for a non-local execution host, as its handle, so a provider's directory
+ * without `host` is on the local host.
  */
 export type SkillResourceBase =
   | { readonly kind: 'directory'; readonly path: string; readonly host?: string }
@@ -113,7 +113,8 @@ export interface SkillLookupOptions {
   readonly cwd?: string | undefined
   /**
    * Handle of the non-local execution host whose filesystem holds `cwd`; undefined for the local host's own files.
-   * Providers read workspace-sensitive skills there and keep reading host-installed skills on the local host.
+   * Providers read workspace-sensitive skills there and, unless `hostOnly` is set, keep reading host-installed skills on
+   * the local host.
    */
   readonly host?: string | undefined
   /**

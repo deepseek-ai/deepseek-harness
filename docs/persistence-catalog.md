@@ -1347,7 +1347,7 @@ Source: [`packages/web/web-search-deepseek/src/provider.ts:90`](../packages/web/
 }
 ```
 
-Source: [`packages/session/working-directory/src/index.ts:62`](../packages/session/working-directory/src/index.ts)
+Source: [`packages/session/working-directory/src/index.ts:63`](../packages/session/working-directory/src/index.ts)
 
 ### `workspace/*`
 
@@ -1394,7 +1394,7 @@ Source: [`packages/deliverables/workspace-changes/src/types.ts:106`](../packages
 }
 ```
 
-Source: [`packages/session/working-directory/src/index.ts:71`](../packages/session/working-directory/src/index.ts)
+Source: [`packages/session/working-directory/src/index.ts:72`](../packages/session/working-directory/src/index.ts)
 
 ## Resolved persistence types
 
@@ -5102,7 +5102,7 @@ Sources: [`packages/skill/tool-skill/src/index.ts:38`](../packages/skill/tool-sk
 
 SHA-256: `672c4aa2a9b736e3d6e5da6346d2e2ed5e3573f2d0baafa18e7407c9f3fee3db`
 
-Sources: [`packages/skill/skill/src/index.ts:164`](../packages/skill/skill/src/index.ts)
+Sources: [`packages/skill/skill/src/index.ts:165`](../packages/skill/skill/src/index.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -6535,7 +6535,7 @@ SHA-256: `792eb6cb1f6bed8331e25d90ebd3b84a5c2c3f0f346ac5f64c4fb1d077eb463b`
 
 SHA-256: `da60ed58a8fa23d7aa4920ab5c1f4e3d28109cb0797ef9e5c8b125721b847582`
 
-Sources: [`packages/session/working-directory/src/index.ts:62`](../packages/session/working-directory/src/index.ts)
+Sources: [`packages/session/working-directory/src/index.ts:63`](../packages/session/working-directory/src/index.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -6547,7 +6547,7 @@ Sources: [`packages/session/working-directory/src/index.ts:62`](../packages/sess
 
 SHA-256: `8eeae4e4be2f5072a5fab341178334fd8fefe725c32c46416f88b8d00865a382`
 
-Sources: [`packages/session/working-directory/src/index.ts:71`](../packages/session/working-directory/src/index.ts)
+Sources: [`packages/session/working-directory/src/index.ts:72`](../packages/session/working-directory/src/index.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -6560,7 +6560,7 @@ Sources: [`packages/session/working-directory/src/index.ts:71`](../packages/sess
 
 SHA-256: `f4c87ddbba2ef55c4a7d7beded7c205ab0ee9c346785b4030b795f32bdcd2577`
 
-Sources: [`packages/session/working-directory/src/index.ts:78`](../packages/session/working-directory/src/index.ts)
+Sources: [`packages/session/working-directory/src/index.ts:79`](../packages/session/working-directory/src/index.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -8584,7 +8584,7 @@ Sources: [`packages/experimental/webhook/src/types.ts:75`](../packages/experimen
 
 SHA-256: `2235d957bf4b7c6cf959231d480f0ba1f3a6d72d82981493fb6c7c963021d3d5`
 
-Sources: [`packages/session/working-directory/src/index.ts:49`](../packages/session/working-directory/src/index.ts)
+Sources: [`packages/session/working-directory/src/index.ts:50`](../packages/session/working-directory/src/index.ts)
 
 | Property | Presence | Type |
 |---|---|---|

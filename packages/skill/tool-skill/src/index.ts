@@ -97,14 +97,14 @@ export function apply(ctx: Context, config: Config = {}): void {
   const lookupFor = async (agent: Agent, signal: AbortSignal): Promise<SkillViewOptions> => {
     const host = ctx.workingDirectory.host(agent.session)
     if (host === undefined) return { cwd: await ctx.workingDirectory.ensure(agent, signal), signal, scope: agent }
-    const hostOnly = ctx.workingDirectory.hostView()?.kind === 'single'
+    const hostOnly = ctx.workingDirectory.hostView(agent)?.kind === 'single'
     return { cwd: host.cwd, host: host.id, ...hostOnly ? { hostOnly } : {}, signal, scope: agent }
   }
 
-  // A base directory names its host exactly while the model switches between named hosts.
-  const located = (base: SkillResourceBase | undefined): { resourceBase?: SkillResourceBase } => {
+  // A base directory names its host exactly while the agent switches between named hosts.
+  const located = (agent: Agent | undefined, base: SkillResourceBase | undefined): { resourceBase?: SkillResourceBase } => {
     if (base?.kind !== 'directory') return base === undefined ? {} : { resourceBase: { ...base } }
-    const view = ctx.workingDirectory.hostView()
+    const view = agent === undefined ? undefined : ctx.workingDirectory.hostView(agent)
     const host = view?.kind === 'named' ? base.host ?? view.local : undefined
     return { resourceBase: { kind: 'directory', path: base.path, ...host === undefined ? {} : { host } } }
   }
@@ -179,7 +179,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       return {
         name: skill.name,
         provider: skill.provider,
-        ...located(skill.resourceBase),
+        ...located(exec.agent, skill.resourceBase),
         content: skill.content,
       }
     },
@@ -224,7 +224,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       if (skill === undefined || !isUserInvocable(skill)) continue
       const source: SkillInvocationSource = { kind: 'skill-invocation', name, form: 'instructions' }
       injections.push(createUserMessage({
-        content: [{ type: 'text', text: renderSkillContent({ ...skill, ...located(skill.resourceBase) }) }],
+        content: [{ type: 'text', text: renderSkillContent({ ...skill, ...located(agent, skill.resourceBase) }) }],
         source,
       }))
     }

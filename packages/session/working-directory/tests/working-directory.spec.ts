@@ -5,7 +5,8 @@ import { setImmediate } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
-import WorkingDirectory, { type Config as WorkingDirectoryConfig } from '@deepseek-ai/dsh-working-directory'
+import WorkingDirectory, { type Config as WorkingDirectoryConfig, type HostView } from '@deepseek-ai/dsh-working-directory'
+import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope'
 import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { renderContextSnapshot, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
@@ -106,11 +107,31 @@ describe('Session working directories', () => {
       await routing
       expect(f.ctx.workingDirectory.hostView()).toEqual(view)
       expect(await context()).toContain(view.kind === 'single' ? 'Current working directory: "/srv/app".' : local)
-      expect(() => f.ctx.workingDirectory.describeHosts({ kind: 'single' })).toThrow('working-directory: execution hosts are already described')
+      expect(() => f.ctx.workingDirectory.describeHosts({ kind: 'single' })).toThrow('working-directory: this scope already declares how model context describes execution hosts')
       await routing.dispose()
       expect(f.ctx.workingDirectory.hostView()).toBeUndefined()
     }
     expect(await context()).toContain(local)
+  })
+
+  it('applies a scope\'s host view to the Agents of that scope and of the scopes below it without their own', async () => {
+    await using f = await fixture()
+    const preset = {}
+    const child = {}
+    bindScopeParent(child, preset)
+    // Scope contexts declare no inject, so they read the service with `get`.
+    const declare = (key: object, view: HostView) => createScope(f.ctx, key).ctx.get('workingDirectory')!.describeHosts(view)
+    declare(preset, { kind: 'single' })
+    expect(f.ctx.workingDirectory.hostView()).toBeUndefined()
+    expect(f.ctx.workingDirectory.hostView(preset)).toEqual({ kind: 'single' })
+    expect(f.ctx.workingDirectory.hostView(child)).toEqual({ kind: 'single' })
+    // A declaration of the child scope replaces the inherited one for it alone, and the root declaration is the fallback.
+    declare(child, { kind: 'named', local: 'here' })
+    f.ctx.workingDirectory.describeHosts({ kind: 'named', local: 'root' })
+    expect(f.ctx.workingDirectory.hostView(child)).toEqual({ kind: 'named', local: 'here' })
+    expect(f.ctx.workingDirectory.hostView(preset)).toEqual({ kind: 'single' })
+    expect(f.ctx.workingDirectory.hostView({})).toEqual({ kind: 'named', local: 'root' })
+    expect(() => declare(preset, { kind: 'single' })).toThrow('working-directory: this scope already declares')
   })
 
   it('keeps the local directory of a change that selects an execution host', async () => {

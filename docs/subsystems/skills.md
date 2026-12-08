@@ -158,9 +158,9 @@ interface SkillCandidate extends SkillSummary {
 
 ```ts type-equiv
 /**
- * Optional provider-specific base used by loaded skill bodies to resolve relative resources. A directory's `host`
- * names the host that holds it: providers give it only for a non-local execution host, as its handle, and a consumer
- * that names every host also gives it for the local host.
+ * Optional provider-specific base used by loaded skill bodies to resolve relative resources. A directory's `host` names
+ * the host that holds it. Providers set it only for a non-local execution host, as its handle, so a provider's directory
+ * without `host` is on the local host.
  */
 type SkillResourceBase =
   | { readonly kind: 'directory'; readonly path: string; readonly host?: string }
@@ -203,7 +203,8 @@ interface SkillLookupOptions {
   readonly cwd?: string | undefined
   /**
    * Handle of the non-local execution host whose filesystem holds `cwd`; undefined for the local host's own files.
-   * Providers read workspace-sensitive skills there and keep reading host-installed skills on the local host.
+   * Providers read workspace-sensitive skills there and, unless `hostOnly` is set, keep reading host-installed skills on
+   * the local host.
    */
   readonly host?: string | undefined
   /**
@@ -268,7 +269,7 @@ Host service backing `ctx.remote.skills` without activating a cold Agent.
 ```ts cordis-catalog
 /**
  * List the user-invocable skills visible to one Session composition.
- * @param request - Session identity whose cwd and preset select the catalog view.
+ * @param request - Session identity whose cwd or selected execution host, and preset, select the catalog view.
  * @param signal - caller lifetime carried by the Remote transport; admitted catalog reads retain their existing completion semantics.
  * @returns user-invocable skill metadata without loading skill bodies.
  * @throws RemoteError when the Session cannot be inspected or no registry can serve it.

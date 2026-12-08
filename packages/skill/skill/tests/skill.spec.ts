@@ -1170,6 +1170,25 @@ describe('renderSkillContent', () => {
 })
 
 describe('SkillRegistry scoped layers', () => {
+  it('lets a global skill on the lookup host win over a scoped skill on this machine while that host is the only machine', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SkillRegistry)
+    registerProvider(ctx, new MemoryProvider([{
+      ...memorySkill('shared', 'On the build host', 100), resourceBase: { kind: 'directory', path: '/srv/skills/shared', host: 'build' },
+    }]))
+    const preset = createScope(ctx, { preset: 'local-override' })
+    scopedSkills(preset.ctx).register({
+      name: 'shared', description: 'On this machine', source: 'bundled',
+      resourceBase: { kind: 'directory', path: '/opt/skills/shared' }, content: 'Local body.',
+    })
+    const scope = scopeOf(preset.ctx)
+    expect((await ctx.skills.list({ cwd: '/srv/app', host: 'build', scope })).map(skill => skill.description)).toEqual(['On this machine'])
+    const only = { cwd: '/srv/app', host: 'build', hostOnly: true, scope }
+    expect((await ctx.skills.list(only)).map(skill => skill.description)).toEqual(['On the build host'])
+    expect((await ctx.skills.get('shared', only))?.content).toBe('shared body.')
+    await preset.dispose()
+  })
+
   it('files a scoped provider into its layer and merges it into that scope view only', async () => {
     const ctx = new Context()
     await ctx.plugin(SkillRegistry)

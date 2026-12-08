@@ -10,7 +10,7 @@ A Session's active directory is owned by [`dsh-working-directory`](../../package
 
 `get` is the one read of a Session's directory: relative paths resolve from it, and it is the workspace root for everything that follows the Session's checkout. Every change the service records is a `workspace-root/change`. A log written while the model could move the directory holds `working-directory/change` events, which have no writer now. The service ignores them: such a Session resumes in its original project, or in the directory of its last `workspace-root/change`, and the next request's context reports the directory.
 
-`host(session)` reads the execution host that the last `workspace-root/change` selected, or nothing while calls run on the local host; the record selects a checkout, not a directory. Plugins that must read the same files the Agent's tool calls touch, such as project instruction and skill discovery, take the checkout from it. The plugin that routes tool calls to execution hosts declares a host view with `describeHosts`. Under the `single` view, a selected execution host is the model's only machine, so those plugins leave host-wide files, such as the user-global instruction chain and installed skills, out. Under the `named` view, they keep the host-wide files on the local host and name the host of each instruction and skill path. Without a declaration, they keep the host-wide files and name no host.
+`host(session)` reads the execution host that the last `workspace-root/change` selected, or nothing while calls run on the local host; the record selects a checkout, not a directory. Plugins that must read the same files the Agent's tool calls touch, such as project instruction and skill discovery, take the checkout from it. The plugin that routes tool calls to execution hosts declares a host view with `describeHosts` for the Agents of its scope and of the scopes below it, and consumers read it with `hostView(agent)`. Under the `single` view, a selected execution host is the model's only machine, so those plugins leave host-wide files, such as the user-global instruction chain and installed skills, out. Under the `named` view, they keep the host-wide files on the local host and name the host of each instruction and skill path. Without a declaration, they keep the host-wide files and name no host.
 
 ```ts type-equiv
 /**
@@ -74,19 +74,21 @@ host(session: Session): { readonly id: string; readonly cwd: string } | undefine
 
 /**
  * Declare how model context describes the execution host a Session selects, for the plugin that routes the Session's
- * tool calls there. The declaration applies to every Session. Without one, only project context follows
- * {@link host}, and the rest of model context describes the local host.
+ * tool calls there. The declaration applies to the Agents of the calling scope and of the scopes below it without
+ * their own. Without one, only project context follows {@link host}, and the rest of model context describes the
+ * local host.
  * @param view - whether the selected host is the model's only machine or the model switches between named hosts.
  * @returns the effect disposer that withdraws the declaration.
- * @throws Error while another declaration is in effect.
+ * @throws Error while the calling scope has a declaration in effect.
  */
 describeHosts(view: HostView): () => void
 
 /**
- * Read how model context describes a selected execution host.
- * @returns the view {@link describeHosts} declared, or undefined while no declaration is in effect.
+ * Read how model context describes a selected execution host to the Agents of one scope.
+ * @param scope - an Agent, which is its own scope key, or another scope; omitted reads only the unscoped declaration.
+ * @returns the view the nearest declaring scope declared, or undefined while none of them has a declaration.
  */
-hostView(): HostView | undefined
+hostView(scope?: ScopeKey): HostView | undefined
 
 /**
  * Validate the current directory and restore the original project when it disappeared.
@@ -115,7 +117,7 @@ ensure(agent: Agent, signal?: AbortSignal): Promise<string>
 set(agent: Agent, path: string, signal?: AbortSignal): Promise<string>
 ```
 
-Types: [Agent](core.md) · [Session](session.md)
+Types: [Agent](core.md) · [ScopeKey](scope.md) · [Session](session.md)
 
 Source: [`packages/session/working-directory/src/index.ts`](../../packages/session/working-directory/src/index.ts)
 

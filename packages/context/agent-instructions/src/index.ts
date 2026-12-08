@@ -238,9 +238,9 @@ export function apply(ctx: Context, config: Config): void {
     const changes: AgentInstructionChange[] = []
     let desiredBaseline = false
     const authorityMessages = [...claimed]
-    // The project chain follows the checkout the Session's tool calls target; user-global files stay on ctx.fs.
+    // The project chain follows the checkout the Session's tool calls target; user-global files come from ctx.fs.
     const host = ctx.workingDirectory.host(agent.session)
-    const view = ctx.workingDirectory.hostView()
+    const view = ctx.workingDirectory.hostView(agent)
     const hosts = view?.kind === 'named' ? { userGlobal: view.local, project: host?.id ?? view.local } : undefined
     const touchedPaths = touches.filter(touch => inCheckout(touch, host)).map(touch => touch.path)
     const cwd = host === undefined ? await ctx.workingDirectory.ensure(agent, signal) : host.cwd

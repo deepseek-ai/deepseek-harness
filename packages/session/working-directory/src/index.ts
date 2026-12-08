@@ -10,6 +10,7 @@ import { z as zod } from 'zod'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-fs'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { scopeChainOf, scopeOf, type ScopeKey } from '@deepseek-ai/dsh-scope'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
@@ -131,8 +132,10 @@ export class WorkingDirectoryService extends Service {
 
   private workingDirectoryProjectionHandle!: ProjectionHandle<string | null>
   private hostProjectionHandle!: ProjectionHandle<{ readonly id: string; readonly cwd: string } | null>
-  /** The view {@link describeHosts} declared, while its declaration is in effect. */
-  private view: HostView | undefined
+  /** The views {@link describeHosts} declared, by declaring scope, while their declarations are in effect. */
+  private readonly views = new Map<ScopeKey, HostView>()
+  /** Key of the view declared outside any scope. */
+  private readonly unscoped: ScopeKey = {}
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'workingDirectory')
@@ -172,14 +175,14 @@ export class WorkingDirectoryService extends Service {
       order: ctx.systemPrompt.getContextOrder('WORKING_DIRECTORY'),
       required: true,
       interpolate: false,
-      text: context => context.agent === undefined ? '' : this.contextText(context.agent.session),
+      text: context => context.agent === undefined ? '' : this.contextText(context.agent),
     })
     ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
       if (context.agent === undefined) return next()
       await this.ensure(context.agent, context.signal)
       const assembly = await next()
       this.lifecycle.signal.throwIfAborted()
-      const text = this.contextText(context.agent.session)
+      const text = this.contextText(context.agent)
       const contribution = assembly.contexts.find(entry => entry.name === 'working-directory:current')
       if (contribution === undefined) assembly.contexts.unshift({ name: 'working-directory:current', text, interpolate: false })
       else {
@@ -218,29 +221,36 @@ export class WorkingDirectoryService extends Service {
 
   /**
    * Declare how model context describes the execution host a Session selects, for the plugin that routes the Session's
-   * tool calls there. The declaration applies to every Session. Without one, only project context follows
-   * {@link host}, and the rest of model context describes the local host.
+   * tool calls there. The declaration applies to the Agents of the calling scope and of the scopes below it without
+   * their own. Without one, only project context follows {@link host}, and the rest of model context describes the
+   * local host.
    * @param view - whether the selected host is the model's only machine or the model switches between named hosts.
    * @returns the effect disposer that withdraws the declaration.
-   * @throws Error while another declaration is in effect.
+   * @throws Error while the calling scope has a declaration in effect.
    */
   describeHosts(view: HostView): () => void {
-    if (this.view !== undefined) {
-      throw /* plain-error: composition misconfiguration at plugin load, like a duplicate service. */ new Error('working-directory: execution hosts are already described')
+    const key = scopeOf(this.ctx) ?? this.unscoped
+    if (this.views.has(key)) {
+      throw /* plain-error: composition misconfiguration at plugin load, like a duplicate service. */ new Error('working-directory: this scope already declares how model context describes execution hosts; mount one switch-style tool-exec-host in it')
     }
     // oxlint-disable-next-line typescript/no-misused-promises -- synchronous cleanup; preserve the Cordis disposer identity
     return this.ctx.effect(() => {
-      this.view = view
-      return () => { this.view = undefined }
+      this.views.set(key, view)
+      return () => { this.views.delete(key) }
     }, 'workingDirectory.describeHosts()')
   }
 
   /**
-   * Read how model context describes a selected execution host.
-   * @returns the view {@link describeHosts} declared, or undefined while no declaration is in effect.
+   * Read how model context describes a selected execution host to the Agents of one scope.
+   * @param scope - an Agent, which is its own scope key, or another scope; omitted reads only the unscoped declaration.
+   * @returns the view the nearest declaring scope declared, or undefined while none of them has a declaration.
    */
-  hostView(): HostView | undefined {
-    return this.view
+  hostView(scope?: ScopeKey): HostView | undefined {
+    for (const key of [...scopeChainOf(scope), this.unscoped]) {
+      const view = this.views.get(key)
+      if (view !== undefined) return view
+    }
+    return undefined
   }
 
   /**
@@ -297,9 +307,9 @@ export class WorkingDirectoryService extends Service {
     }))
   }
 
-  private contextText(session: Session): string {
-    const host = this.view?.kind === 'single' ? this.host(session) : undefined
-    return `Current working directory: ${JSON.stringify(host?.cwd ?? this.get(session))}.`
+  private contextText(agent: Agent): string {
+    const host = this.hostView(agent)?.kind === 'single' ? this.host(agent.session) : undefined
+    return `Current working directory: ${JSON.stringify(host?.cwd ?? this.get(agent.session))}.`
   }
 
   private async directory(

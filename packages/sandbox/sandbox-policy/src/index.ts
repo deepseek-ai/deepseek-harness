@@ -26,7 +26,7 @@ import { isAbsolute } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import { z as zod } from 'zod'
 import z from '@deepseek-ai/schemastery'
-import type {} from '@deepseek-ai/dsh-agent'
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import { SandboxInvalidRootError } from '@deepseek-ai/dsh-sandbox'
 import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import type { Session } from '@deepseek-ai/dsh-session'
@@ -186,8 +186,7 @@ export class SandboxPolicyService extends Service {
         name: 'sandbox:policy',
         order: scope.systemPrompt.getContextOrder('SANDBOX_POLICY'),
         text: (context) => {
-          const session = context.agent?.session
-          return session === undefined ? '' : renderPolicyContext(this.contextPolicy(session))
+          return context.agent === undefined ? '' : renderPolicyContext(this.contextPolicy(context.agent))
         },
       })
     })
@@ -222,13 +221,14 @@ export class SandboxPolicyService extends Service {
   }
 
   /**
-   * The policy the model reads: the resolved one, or, while a selected execution host is the model's only machine, the
-   * policy that host's calls carry, rooted at its directory without this host's extra writable directories.
+   * The policy the model reads: the resolved one, or, while a selected execution host is the Agent's only machine, the
+   * policy that host's calls carry as `remoteSandboxPolicy` derives it, rooted at that host's directory without this
+   * host's extra writable directories.
    */
-  private contextPolicy(session: Session): SandboxExecutionPolicy {
-    const policy = this.resolve({ session })
+  private contextPolicy(agent: Agent): SandboxExecutionPolicy {
+    const policy = this.resolve({ session: agent.session })
     const workingDirectory = this.ctx.get('workingDirectory')
-    const host = workingDirectory?.hostView()?.kind === 'single' ? workingDirectory.host(session) : undefined
+    const host = workingDirectory?.hostView(agent)?.kind === 'single' ? workingDirectory.host(agent.session) : undefined
     return host === undefined ? policy : { mode: policy.mode, workspaceRoot: host.cwd }
   }
 

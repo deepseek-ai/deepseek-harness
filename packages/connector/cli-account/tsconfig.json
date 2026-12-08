@@ -31,6 +31,9 @@
     },
     {
       "path": "../../client/ui-connector-account/tsconfig.host.json"
+    },
+    {
+      "path": "../../session/working-directory"
     }
   ]
 }

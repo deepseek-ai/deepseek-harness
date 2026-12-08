@@ -3,7 +3,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry/types'
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
-import { isUserInvocable } from '@deepseek-ai/dsh-skill'
+import { isUserInvocable, type SkillViewOptions } from '@deepseek-ai/dsh-skill'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -27,7 +27,7 @@ export class SessionSkillCatalog extends TypertRemoteService {
 
   /**
    * List the user-invocable skills visible to one Session composition.
-   * @param request - Session identity whose cwd and preset select the catalog view.
+   * @param request - Session identity whose cwd or selected execution host, and preset, select the catalog view.
    * @param signal - caller lifetime carried by the Remote transport; admitted catalog reads retain their existing completion semantics.
    * @returns user-invocable skill metadata without loading skill bodies.
    * @throws RemoteError when the Session cannot be inspected or no registry can serve it.
@@ -36,6 +36,7 @@ export class SessionSkillCatalog extends TypertRemoteService {
   async list(request: SkillListRequest, signal: AbortSignal): Promise<SkillListValue> {
     const { sessionId } = request
     let cwd: string
+    let host: { readonly id: string; readonly cwd: string } | undefined
     let agentPreset: string | undefined
     try {
       using observation = await this.ctx.sessionQuery.observeSession(sessionId)
@@ -45,9 +46,13 @@ export class SessionSkillCatalog extends TypertRemoteService {
       cwd = observation.projections.values.workingDirectory
         ?? observation.header.cwd
         ?? this.ctx.workingDirectory.defaultDirectory
+      host = observation.projections.values.workingDirectoryHost ?? undefined
       agentPreset = observation.projections.values.agentPreset ?? undefined
       const live = this.ctx.agents.get(sessionId)
-      if (live !== undefined) cwd = await this.ctx.workingDirectory.ensure(live, signal)
+      if (live !== undefined) {
+        host = this.ctx.workingDirectory.host(live.session)
+        if (host === undefined) cwd = await this.ctx.workingDirectory.ensure(live, signal)
+      }
     } catch (error: unknown) {
       if (error instanceof SessionQueryError
         && error.code === 'SESSION_QUERY_SESSION_NOT_FOUND') {
@@ -74,8 +79,14 @@ export class SessionSkillCatalog extends TypertRemoteService {
 
     await using lease = live === undefined ? await this.scopeFor(agentPreset) : undefined
     const scope = live ?? lease?.key
+    // Project skills come from the checkout the Session's tool calls target, as in the Agent's own skill catalog.
+    let lookup: SkillViewOptions = { cwd, scope }
+    if (host !== undefined) {
+      lookup = { cwd: host.cwd, host: host.id, scope }
+      if (this.ctx.workingDirectory.hostView(scope)?.kind === 'single') lookup = { ...lookup, hostOnly: true }
+    }
     try {
-      const skills = (await skillRegistry.list({ cwd, scope })).filter(isUserInvocable)
+      const skills = (await skillRegistry.list(lookup)).filter(isUserInvocable)
       return {
         skills: skills.map(skill => ({
           name: skill.name,

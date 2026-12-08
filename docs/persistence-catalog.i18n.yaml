@@ -306,8 +306,8 @@
   en: e8dd0cebbb930eb7
   zh: e8dd0cebbb930eb7
 /session-persistence-event-catalog/events/working-directory/working-directory-change-log-only:
-  en: 361780c2afc0b56f
-  zh: 53c14164db8772bb
+  en: f40008b5731e7c62
+  zh: bf8d20177b157bbe
 /session-persistence-event-catalog/events/workspace:
   en: 63ee1a85e4b59ae3
   zh: 63ee1a85e4b59ae3
@@ -318,8 +318,8 @@
   en: e15e7133290b732a
   zh: e15e7133290b732a
 /session-persistence-event-catalog/events/workspace-root/workspace-root-change-log-only:
-  en: 1e295256103cf5a2
-  zh: ccb2e1898620f364
+  en: c234ba8b0e7c253f
+  zh: e1b9b1443656383e
 /session-persistence-event-catalog/resolved-persistence-types:
   en: 3493ecf0993e5397
   zh: ec95688f593a4ed4
@@ -1305,8 +1305,8 @@
   en: 9af1cad26c937ae0
   zh: d85e9b1e6c9e8b9f
 /session-persistence-event-catalog/resolved-persistence-types/skillinvocationsource:
-  en: bf40bab1beb5e24d
-  zh: 89fd5cfba89c9e48
+  en: 297e7eb47bbda2fb
+  zh: 79aedbbba74c5101
 /session-persistence-event-catalog/resolved-persistence-types/streamchunk:
   en: 747e384b3176e0cb
   zh: defbff408ea7c97c
@@ -1575,14 +1575,14 @@
   en: 9a09c926e253e127
   zh: ae6b5205b716c266
 /session-persistence-event-catalog/resolved-persistence-types/cwd:
-  en: ad6a6365f38093b1
-  zh: eb00f32ffe19c98d
+  en: ad956c6bf44f6480
+  zh: 97dee28994654862
 /session-persistence-event-catalog/resolved-persistence-types/cwd-host:
-  en: ab429caf3807da66
-  zh: 06a32491f48bf5d7
+  en: 74fe40ea33c483c5
+  zh: 3820d2a0b62db035
 /session-persistence-event-catalog/resolved-persistence-types/cwd-id:
-  en: 93f525b4e921fcbb
-  zh: f1e5ac927aaad520
+  en: 966b508ddb256881
+  zh: 98d11e45458955dc
 /session-persistence-event-catalog/resolved-persistence-types/decision-durationms-exitcode-handlerid:
   en: a99ac57bbec0370f
   zh: 9073329e324a66e0
@@ -2091,8 +2091,8 @@
   en: c6e1e91281b3f9c2
   zh: 33225e83b0bd8cff
 /session-persistence-event-catalog/resolved-persistence-types/kind-working-directory:
-  en: 6de873c21b2f7356
-  zh: b9e0c27d6d54b5cb
+  en: 01a24645da83d178
+  zh: 8d816fb734e836db
 /session-persistence-event-catalog/resolved-persistence-types/label-packagename:
   en: f3c7c93f8044eea7
   zh: dc237aa3dbe927eb

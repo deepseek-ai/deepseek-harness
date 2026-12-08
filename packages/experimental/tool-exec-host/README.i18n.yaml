@@ -15,8 +15,8 @@
   en: d152484eb41ac6b4
   zh: 48ba698e3bec8c5a
 /deepseek-ai-dsh-tool-exec-host/use-this-package:
-  en: 75f66d35cb08e613
-  zh: 31125ebce19d8782
+  en: 65b69a394153a799
+  zh: d167485e25be61fb
 /deepseek-ai-dsh-tool-exec-host/understand-the-implementation:
   en: e35dfc93d41f36fd
   zh: 1696f0e0c557c73d
@@ -66,11 +66,11 @@
   en: c9d4558fcdd30fa3
   zh: c48ff2badf462ae3
 /deepseek-ai-dsh-tool-exec-host/model-experience/host-names-in-paths/token-effect:
-  en: bfb87f7de9889067
-  zh: 3553c9914d4a5ba8
+  en: 43a7fc6a451bc427
+  zh: c4775b748055bd15
 /deepseek-ai-dsh-tool-exec-host/model-experience/host-names-in-paths/kv-cache-effect:
-  en: 662459dd8ad3708b
-  zh: 2998f1c694654def
+  en: 874aa86c3dedcfda
+  zh: 24aaa7f575e27f79
 /deepseek-ai-dsh-tool-exec-host/model-experience/host-parameter-in-the-parameter-style:
   en: 14094a8846d5b02b
   zh: 48096e4305c4766d
@@ -108,8 +108,8 @@
   en: 7e9c8aaf0ac258c0
   zh: f8e65dfcd7601b78
 /deepseek-ai-dsh-tool-exec-host/known-limitations-and-deferred-work:
-  en: 4c68ea2abdb928de
-  zh: 3f874058530db0d7
+  en: 3f05b76723b42a4f
+  zh: bd4c95f780e1d297
 /deepseek-ai-dsh-tool-exec-host/known-limitations-and-deferred-work/dev-note:
   en: ce52afea8f37de34
   zh: 0ec357ed087f68e3

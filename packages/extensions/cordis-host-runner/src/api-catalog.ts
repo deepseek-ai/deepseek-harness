@@ -4672,7 +4672,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: '@Remote async list(request: SkillListRequest, signal: AbortSignal): Promise<SkillListValue>',
         description: 'List the user-invocable skills visible to one Session composition.',
-        parameters: [{ name: 'request', description: 'Session identity whose cwd and preset select the catalog view.' }, { name: 'signal', description: 'caller lifetime carried by the Remote transport; admitted catalog reads retain their existing completion semantics.' }],
+        parameters: [{ name: 'request', description: 'Session identity whose cwd or selected execution host, and preset, select the catalog view.' }, { name: 'signal', description: 'caller lifetime carried by the Remote transport; admitted catalog reads retain their existing completion semantics.' }],
         returns: 'user-invocable skill metadata without loading skill bodies.',
         throws: ['RemoteError when the Session cannot be inspected or no registry can serve it.'],
       },
@@ -6112,16 +6112,16 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'describeHosts(view: HostView): () => void',
-        description: 'Declare how model context describes the execution host a Session selects, for the plugin that routes the Session\'s tool calls there. The declaration applies to every Session. Without one, only project context follows host, and the rest of model context describes the local host.',
+        description: 'Declare how model context describes the execution host a Session selects, for the plugin that routes the Session\'s tool calls there. The declaration applies to the Agents of the calling scope and of the scopes below it without their own. Without one, only project context follows host, and the rest of model context describes the local host.',
         parameters: [{ name: 'view', description: 'whether the selected host is the model\'s only machine or the model switches between named hosts.' }],
         returns: 'the effect disposer that withdraws the declaration.',
-        throws: ['Error while another declaration is in effect.'],
+        throws: ['Error while the calling scope has a declaration in effect.'],
       },
       {
-        signature: 'hostView(): HostView | undefined',
-        description: 'Read how model context describes a selected execution host.',
-        parameters: [],
-        returns: 'the view {@link describeHosts} declared, or undefined while no declaration is in effect.',
+        signature: 'hostView(scope?: ScopeKey): HostView | undefined',
+        description: 'Read how model context describes a selected execution host to the Agents of one scope.',
+        parameters: [{ name: 'scope', description: 'an Agent, which is its own scope key, or another scope; omitted reads only the unscoped declaration.' }],
+        returns: 'the view the nearest declaring scope declared, or undefined while none of them has a declaration.',
       },
       {
         signature: 'ensure(agent: Agent, signal?: AbortSignal): Promise<string>',
