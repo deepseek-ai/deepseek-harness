@@ -77,7 +77,8 @@ The rules live in one function so that every provider, wherever the function run
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `fileOperation`, its request, result, and hook types, `fileOperationError`, and `fileOperations` |
+| [`src/operation.ts`](src/operation.ts) | Zero-runtime-dependency `fileOperation` executor and its request, result, env, and hook types (also exported as `./operation`) |
+| [`src/index.ts`](src/index.ts) | Re-exports `./operation`, plus `fileOperationError` and `fileOperations` |
 
 ### One function per machine
 

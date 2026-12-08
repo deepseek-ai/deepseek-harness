@@ -12900,12 +12900,18 @@ importers:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@deepseek-ai/dsh-fs':
+        specifier: workspace:*
+        version: link:../../fs/fs
       '@deepseek-ai/dsh-sandbox':
         specifier: workspace:*
         version: link:../../sandbox/sandbox
       '@deepseek-ai/dsh-util-bwrap':
         specifier: workspace:*
         version: link:../../util/bwrap
+      '@deepseek-ai/dsh-util-file-operations':
+        specifier: workspace:*
+        version: link:../../util/file-operations
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery

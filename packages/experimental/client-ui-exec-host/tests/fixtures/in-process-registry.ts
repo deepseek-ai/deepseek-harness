@@ -63,6 +63,7 @@ function inProcess<
   return async (_handle, args, { signal }) => {
     const env: ExecHostContext<H> = {
       fs: nodeFs,
+      files: undefined as never,
       path: nodePath,
       cwd: process.cwd(),
       platform: process.platform,

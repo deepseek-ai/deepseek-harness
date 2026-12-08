@@ -523,6 +523,7 @@
       "@deepseek-ai/dsh-util-ripgrep": ["./packages/util/ripgrep/src"],
       "@deepseek-ai/dsh-util-bwrap": ["./packages/util/bwrap/src"],
       "@deepseek-ai/dsh-util-file-operations": ["./packages/util/file-operations/src"],
+      "@deepseek-ai/dsh-util-file-operations/operation": ["./packages/util/file-operations/src/operation.ts"],
       // session-log-export lives under session-query/, so the generated aliases map only its
       // bare name; the browser half needs this explicit subpath for source-mode dynamic imports.
       "@deepseek-ai/dsh-session-log-export/client": ["./packages/session-query/session-log-export/src/client"],

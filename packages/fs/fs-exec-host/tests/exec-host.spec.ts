@@ -74,7 +74,8 @@ function inProcess(options: {
       const { signal } = call
       options.runs?.push({ op: (args as { op: string }).op, sandbox: call.sandbox })
       const host: ExecHostContext<H> = {
-        fs: fsPromises, path, cwd: process.cwd(), platform: process.platform, signal: options.hostSignal ?? signal,
+        fs: fsPromises, files: undefined as never, path, cwd: process.cwd(), platform: process.platform,
+        signal: options.hostSignal ?? signal,
         limits: options.limits ?? limits, sandbox: unconfinedSandbox,
         exec: () => Promise.reject(new Error('unused')), origin: {} as ExecHostContext<H>['origin'],
       }

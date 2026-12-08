@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-挂载注册表和发现提供方。[执行主机 bundle](../client-ui-exec-host/README.zh.md) 会挂载这两者，并以默认设置读取 `~/.ssh/config`；profile patch 可在其 `exec-host-ssh-config` 行上修改这些设置。每个选中的目标都需要 SSH 服务端、POSIX shell 和 Node `^24.22.3 || >=26.13.1`。单 SSH 提供方默认在各远程用户的 `~/.cache/dsh/daemon/daemon-<协议 major>.js` 安装缺失或较旧的守护进程，协议 1.0 对应 `daemon-1.js`。可通过 `ssh.daemonPath` 将其覆盖为共用绝对路径；校验和替换规则由单 SSH 提供方负责。
+挂载注册表和发现提供方。[执行主机 bundle](../client-ui-exec-host/README.zh.md) 会挂载这两者，并以默认设置读取 `~/.ssh/config`；profile patch 可在其 `exec-host-ssh-config` 行上修改这些设置。每个选中的目标都需要 SSH 服务端、POSIX shell 和 Node `^24.22.3 || >=26.13.1`。单 SSH 提供方默认在各远程用户的 `~/.cache/dsh/daemon/daemon-<协议 major>.js` 安装缺失或较旧的守护进程，协议 1.1 对应 `daemon-1.js`。可通过 `ssh.daemonPath` 将其覆盖为共用绝对路径；校验和替换规则由单 SSH 提供方负责。
 
 ```yaml
 - name: '@deepseek-ai/dsh-exec-host'

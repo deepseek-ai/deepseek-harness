@@ -77,7 +77,8 @@ await files.writeText(target, 'hello\n', { kind: 'createIfAbsent' })
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | `fileOperation` 及其请求、结果与钩子类型，`fileOperationError` 与 `fileOperations` |
+| [`src/operation.ts`](src/operation.ts) | 零运行时依赖的 `fileOperation` 执行函数及其请求、结果、环境与钩子类型（同时以 `./operation` 导出） |
+| [`src/index.ts`](src/index.ts) | 重新导出 `./operation`，并提供 `fileOperationError` 与 `fileOperations` |
 
 ### 每台机器一个函数
 

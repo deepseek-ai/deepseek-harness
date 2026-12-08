@@ -53,7 +53,7 @@ describe.skipIf(process.platform === 'win32' || !existsSync(artifact))('SSH boot
     expect(await readFile(daemon, 'utf8')).toBe(bundle.source)
     const manifest = z.object({ version: z.string() }).parse(JSON.parse(await readFile(new URL('../../exec-host/package.json', import.meta.url), 'utf8')))
     expect(bundle.version).toBe(manifest.version)
-    expect([bundle.protocol, bundle.capabilities]).toEqual([{ major: 1, minor: 0 }, []])
+    expect([bundle.protocol, bundle.capabilities]).toEqual([{ major: 1, minor: 1 }, ['files']])
     const installed = await stat(daemon)
     await first.dispose()
     await owner.plugin(SshExecHost, config)

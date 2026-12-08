@@ -12,6 +12,7 @@ import path from 'node:path'
 import type { Readable, Writable } from 'node:stream'
 import { Worker } from 'node:worker_threads'
 import { z } from 'zod'
+import { fileOperation } from '@deepseek-ai/dsh-util-file-operations/operation'
 import {
   asError, definitionHash, HANDSHAKE_LIMITS, EXEC_HOST_CAPABILITIES, EXEC_HOST_PROTOCOL_UNSUPPORTED,
   EXEC_HOST_PROTOCOL_VERSION, MIN_LIMIT_BYTES, RpcPeer, missingCapabilities, protocolUnsupportedMessage,
@@ -67,13 +68,13 @@ const runSchema = z.object({
 }).strict()
 
 /**
- * Code of every worker thread. A worker cannot load a second file, so it evaluates the text of `runWorker`; the no-op
- * `__name` serves esbuild `keepNames` output. An exception or rejection that shipped code leaves uncaught goes to the
- * handlers `runWorker` returns instead of ending the worker.
+ * Code of every worker thread. A worker cannot load a second file, so it evaluates the text of `runWorker` and
+ * `fileOperation`; the no-op `__name` serves esbuild `keepNames` output. An exception or rejection that shipped code
+ * leaves uncaught goes to the handlers `runWorker` returns instead of ending the worker.
  */
 const WORKER_CODE = `'use strict';
 const __name = (target) => target;
-const handlers = (${runWorker.toString()})(process.getBuiltinModule('node:worker_threads').parentPort);
+const handlers = (${runWorker.toString()})(process.getBuiltinModule('node:worker_threads').parentPort, (${fileOperation.toString()}));
 process.on('uncaughtException', handlers.uncaughtException);
 process.on('unhandledRejection', handlers.unhandledRejection);
 `

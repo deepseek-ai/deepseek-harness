@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { MessageChannel, type MessagePort } from 'node:worker_threads'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { fileOperation } from '@deepseek-ai/dsh-util-file-operations/operation'
 import type { RunSandbox } from '../src/sandbox.ts'
 import type { ExecHostContext, ExecHostHandler } from '../src/types.ts'
 import { runWorker, type FromWorker, type ToWorker, type WorkerOutcome } from '../src/worker-loop.ts'
@@ -68,11 +69,11 @@ type Shipped = string | ((args: never, env: ExecHostContext<Record<string, ExecH
  */
 function start(
   answer: (request: Request) => WorkerOutcome | undefined = () => ({ value: null }), sandbox: RunSandbox = unconfined(),
-  ripgrep?: string,
+  ripgrep?: string, fileOp: typeof fileOperation = fileOperation, runLimits = limits,
 ) {
   const { port1, port2 } = new MessageChannel()
   ports.push(port1, port2)
-  const handlers = runWorker(port1)
+  const handlers = runWorker(port1, fileOp)
   const requests: Request[] = []
   const outcomes: PromiseWithResolvers<WorkerOutcome>[] = []
   port2.on('message', (message: FromWorker) => {
@@ -88,7 +89,7 @@ function start(
   const run = (fn: Shipped, args: unknown = null, methods: readonly string[] = [], hash = String(fn)): Promise<WorkerOutcome> => {
     const outcome = Promise.withResolvers<WorkerOutcome>()
     outcomes.push(outcome)
-    send({ type: 'run', hash, source: String(fn), args, methods, limits, sandbox, ripgrep })
+    send({ type: 'run', hash, source: String(fn), args, methods, limits: runLimits, sandbox, ripgrep })
     return outcome.promise
   }
   return { run, requests, send, handlers }
@@ -700,6 +701,220 @@ describe('sandbox policy of a run', () => {
         widened: 'TypeError',
         refused: `cannot writeFile "${outsideFile}": file access denied under workspace-write mode; writable roots: ${workspace}`,
       },
+    })
+  })
+})
+
+describe('env.files inside a run', () => {
+  it('supports resolve, processPath, stat, lstat, listDir, readText, streamText, readBytes, writeText, writeBytes, editText, deleteFile, and moveFile', async () => {
+    const dir = await tempDir()
+    const linkPath = join(dir, 'sym.txt')
+    const brokenLink = join(dir, 'broken.txt')
+    await symlink(join(dir, 'missing-target.txt'), brokenLink)
+    const { run } = start(undefined, unconfined(dir), undefined, fileOperation, { maxMessageBytes: 65_536 })
+    const outcome = await run(async (args: { dir: string; linkPath: string }, env) => {
+      const fileTarget = await env.files.resolve('hello.txt', { cwd: args.dir })
+      const absentStat = await env.files.stat(fileTarget)
+      const absentLstat = await env.files.lstat('hello.txt', { cwd: args.dir })
+      const created = await env.files.writeText(fileTarget, 'alpha\r\nbeta\r\n', { kind: 'createIfAbsent' })
+      const statAfterWrite = await env.files.stat(fileTarget)
+      const lstatAfterWrite = await env.files.lstat('hello.txt', { cwd: args.dir })
+      const processPath = env.files.processPath(fileTarget)
+      const text = await env.files.readText(fileTarget)
+      const chunks: string[] = []
+      for await (const chunk of await env.files.streamText(fileTarget)) chunks.push(chunk)
+      const rawBytes = await env.files.readBytes(fileTarget, undefined, 64)
+      const edited = await env.files.editText(
+        fileTarget,
+        { oldString: 'beta', newString: 'gamma', replaceAll: false },
+        { version: created.version },
+      )
+      await env.fs.symlink(processPath, args.linkPath)
+      const symLstat = await env.files.lstat(args.linkPath)
+      const dirTarget = await env.files.resolve(args.dir)
+      const listed = await env.files.listDir(dirTarget)
+
+      const binTarget = await env.files.resolve('data.bin', { cwd: args.dir })
+      const writtenBytes = await env.files.writeBytes(binTarget, new Uint8Array([0, 1, 2, 255]))
+      const readBackBytes = await env.files.readBytes(binTarget, undefined, 16)
+      const notTextCode = await env.files.readText(binTarget).then(() => null, (error: unknown) => (error as { code?: unknown }).code)
+      const tooLargeCode = await env.files.readBytes(binTarget, undefined, 2)
+        .then(() => null, (error: unknown) => (error as { code?: unknown }).code)
+
+      const movedTarget = await env.files.resolve('moved.txt', { cwd: args.dir })
+      const moved = await env.files.moveFile(fileTarget, movedTarget, {
+        expectedSource: { version: edited.version },
+        expectedDestination: { kind: 'createIfAbsent' },
+      })
+      const movedText = await env.files.readText(movedTarget)
+      const deleted = await env.files.deleteFile(movedTarget, { version: moved.destination.version })
+      const deletedStat = await env.files.stat(movedTarget)
+
+      return {
+        absentStat,
+        absentLstat,
+        createdOp: created.operation,
+        createdAfter: created.after,
+        statType: statAfterWrite?.type,
+        statSize: statAfterWrite?.size,
+        lstatType: lstatAfterWrite?.type,
+        processPath,
+        text,
+        streamed: chunks.join(''),
+        rawBytesLen: rawBytes.byteLength,
+        editedBefore: edited.before,
+        editedAfter: edited.after,
+        symLstatType: symLstat?.type,
+        listed: listed.map(entry => ({ name: entry.name, type: entry.type, hasVersion: entry.version !== undefined, size: entry.size })),
+        writtenBytesOp: writtenBytes.operation,
+        readBackBytes: [...readBackBytes],
+        notTextCode,
+        tooLargeCode,
+        movedSourceDeleted: moved.sourceDeleted,
+        movedSourceBefore: moved.sourceBefore,
+        movedDestOp: moved.destination.operation,
+        movedText,
+        deletedBefore: deleted.before,
+        deletedStat,
+      }
+    }, { dir, linkPath })
+    expect(outcome).toEqual({
+      value: {
+        absentStat: undefined,
+        absentLstat: undefined,
+        createdOp: 'create',
+        createdAfter: 'alpha\nbeta\n',
+        statType: 'file',
+        statSize: 13,
+        lstatType: 'file',
+        processPath: join(dir, 'hello.txt'),
+        text: 'alpha\r\nbeta\r\n',
+        streamed: 'alpha\r\nbeta\r\n',
+        rawBytesLen: 13,
+        editedBefore: 'alpha\nbeta\n',
+        editedAfter: 'alpha\ngamma\n',
+        symLstatType: 'symlink',
+        listed: [
+          { name: 'broken.txt', type: 'other', hasVersion: false, size: undefined },
+          { name: 'hello.txt', type: 'file', hasVersion: true, size: 14 },
+          { name: 'sym.txt', type: 'file', hasVersion: true, size: 14 },
+        ],
+        writtenBytesOp: 'create',
+        readBackBytes: [0, 1, 2, 255],
+        notTextCode: 'FS_NOT_TEXT',
+        tooLargeCode: 'FS_TOO_LARGE',
+        movedSourceDeleted: true,
+        movedSourceBefore: 'alpha\ngamma\n',
+        movedDestOp: 'create',
+        movedText: 'alpha\r\ngamma\r\n',
+        deletedBefore: 'alpha\ngamma\n',
+        deletedStat: undefined,
+      },
+    })
+  })
+
+  it('enforces sandbox policy and reports FS_* error codes, moveFile edge cases, and abort checks', async () => {
+    const workspace = await tempDir()
+    const outside = await tempDir()
+    const insideFile = join(workspace, 'inside.txt')
+    const outsideFile = join(outside, 'outside.txt')
+    await writeFile(insideFile, 'inside')
+    await writeFile(outsideFile, 'outside')
+
+    const { run } = start(undefined, workspaceWrite(workspace), undefined, fileOperation, { maxMessageBytes: 65_536 })
+    const sandboxOutcome = await run(async (paths: { inside: string; outside: string; outsideNew: string }, env) => {
+      const catchInfo = (promise: Promise<unknown>): Promise<unknown> =>
+        promise.then(() => null, (error: unknown) => {
+          const err = error as { name?: unknown; code?: unknown }
+          return { name: err.name, code: err.code }
+        })
+      const insideTarget = await env.files.resolve(paths.inside)
+      const outsideTarget = await env.files.resolve(paths.outside)
+      const outsideNewTarget = await env.files.resolve(paths.outsideNew)
+      const aborted = AbortSignal.abort(new Error('stopped'))
+      return {
+        readOutside: await env.files.readText(outsideTarget),
+        writeOutside: await catchInfo(env.files.writeText(outsideNewTarget, 'nope')),
+        deleteOutside: await catchInfo(env.files.deleteFile(outsideTarget)),
+        moveOutsideSource: await catchInfo(env.files.moveFile(outsideTarget, insideTarget, {})),
+        moveSameTarget: await catchInfo(env.files.moveFile(insideTarget, insideTarget, {})),
+        moveWithHunks: await catchInfo(env.files.moveFile(insideTarget, outsideNewTarget, { hunks: [] })),
+        streamMissing: await catchInfo(env.files.streamText(outsideNewTarget)),
+        abortedResolve: await catchInfo(env.files.resolve(paths.inside, { signal: aborted })),
+        abortedRead: await catchInfo(env.files.readText(insideTarget, aborted)),
+      }
+    }, { inside: insideFile, outside: outsideFile, outsideNew: join(outside, 'new.txt') })
+    expect(sandboxOutcome).toEqual({
+      value: {
+        readOutside: 'outside',
+        writeOutside: { name: 'FsError', code: 'FS_SANDBOX_DENIED' },
+        deleteOutside: { name: 'FsError', code: 'FS_SANDBOX_DENIED' },
+        moveOutsideSource: { name: 'FsError', code: 'FS_SANDBOX_DENIED' },
+        moveSameTarget: { name: 'FsError', code: 'FS_SAME_TARGET' },
+        moveWithHunks: { name: 'FsError', code: 'FS_IO_ERROR' },
+        streamMissing: { name: 'FsError', code: 'FS_NOT_FOUND' },
+        abortedResolve: { name: 'FsError', code: 'FS_ABORTED' },
+        abortedRead: { name: 'FsError', code: 'FS_ABORTED' },
+      },
+    })
+
+    // Exercise moveFile sourceFailure retention, basisMaxBytes overflow (sourceBefore = null), and post-call abort in checkedOp.
+    const customFileOp: typeof fileOperation = (async (request, opEnv) => {
+      if (request.op === 'move') {
+        return {
+          operation: 'create',
+          version: 'v-moved',
+          before: null,
+          sourceFailure: { code: 'FS_PERMISSION_DENIED', message: 'cannot delete source' },
+        }
+      }
+      return await fileOperation(request, opEnv)
+    }) as typeof fileOperation
+    // maxMessageBytes = 4108 leaves basisMaxBytes = 6, so 'inside' (6 bytes) passes load fits() yet yields sourceBefore: null.
+    const smallLimits = { maxMessageBytes: 4108 }
+    const custom = start(undefined, unconfined(workspace), undefined, customFileOp, smallLimits)
+    const edgeOutcome = await custom.run(async (paths: { source: string; dest: string }, env) => {
+      const src = await env.files.resolve(paths.source)
+      const dst = await env.files.resolve(paths.dest)
+      const moved = await env.files.moveFile(src, dst, {})
+      return { moved }
+    }, { source: insideFile, dest: join(workspace, 'dest.txt') })
+    expect(edgeOutcome).toEqual({
+      value: {
+        moved: {
+          sourceBefore: null,
+          destination: { operation: 'create', version: 'v-moved', before: null, after: 'inside' },
+          sourceDeleted: false,
+          sourceFailure: { code: 'FS_PERMISSION_DENIED', message: 'cannot delete source' },
+        },
+      },
+    })
+    // Trigger post-op abort via the run's own cancellation signal while checkedOp awaits fileOp.
+    const entered = Promise.withResolvers<undefined>()
+    const midAbort = start(undefined, unconfined(workspace), undefined, async (request, opEnv) => {
+      const res = await fileOperation(request, opEnv)
+      if (request.op === 'stat') {
+        entered.resolve(undefined)
+        await new Promise<undefined>((resolve) => { opEnv.signal?.addEventListener('abort', () => { resolve(undefined) }, { once: true }) })
+      }
+      return res
+    }, { maxMessageBytes: 65_536 })
+    const pending = midAbort.run(async (file: string, env) => {
+      const target = await env.files.resolve(file)
+      return await env.files.stat(target)
+    }, insideFile)
+    await entered.promise
+    midAbort.send({ type: 'cancel', reason: { name: 'AbortError', message: 'cancelled mid-stat' } })
+    await expect(pending).resolves.toEqual({
+      error: { name: 'FsError', message: 'stat aborted', code: 'FS_ABORTED' },
+    })
+
+    // Non-FS_* defects thrown by fileOp propagate unchanged without being relabeled as FsError.
+    const defectWorker = start(undefined, unconfined(workspace), undefined, () => {
+      throw new RangeError('unexpected defect')
+    }, { maxMessageBytes: 65_536 })
+    await expect(defectWorker.run((file: string, env) => env.files.resolve(file), insideFile)).resolves.toEqual({
+      error: { name: 'RangeError', message: 'unexpected defect' },
     })
   })
 })

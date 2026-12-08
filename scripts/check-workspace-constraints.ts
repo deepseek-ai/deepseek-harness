@@ -264,6 +264,8 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@deepseek-ai/dsh-skill-badge': ['assets'],
   '@deepseek-ai/dsh-skill-office': ['assets'],
   '@deepseek-ai/dsh-subprocess': ['lib/control.js'],
+  // Zero-runtime-dependency fileOperation entry bundled into the standalone exec-host daemon.
+  '@deepseek-ai/dsh-util-file-operations': ['lib/operation.js'],
   // The execution host daemon is copied alone to another machine as its own bundle.
   '@deepseek-ai/dsh-exec-host': ['lib/daemon.js'],
   // SSH launches a private helper and shares wire definitions and TLS setup

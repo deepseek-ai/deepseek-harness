@@ -1,14 +1,18 @@
 /**
  * Worker-thread half of daemon runs. The daemon ships as one file and starts every worker from the source text of
- * {@link runWorker}, so that function uses only its port, globals and `process.getBuiltinModule`.
+ * {@link runWorker} and `fileOperation`, so that function uses only its port, `fileOp`, globals and
+ * `process.getBuiltinModule`.
  */
 
 import type { Script } from 'node:vm'
 import type { MessagePort } from 'node:worker_threads'
+import type { FsDirEntry, FsErrorCode, FsInfo, FsTargetKey, FsVersion } from '@deepseek-ai/dsh-fs'
+import type { fileOperation, FileOperationRequest, FileOperationResults } from '@deepseek-ai/dsh-util-file-operations/operation'
 import type { ThrownFields } from './protocol.ts'
 import type { RunSandbox } from './sandbox.ts'
 import type {
-  ExecHostContext, ExecHostExecResult, ExecHostHandler, ExecHostLimits, ExecHostSandbox, ExecHostValue,
+  ExecHostContext, ExecHostContextFiles, ExecHostExecResult, ExecHostHandler, ExecHostLimits,
+  ExecHostSandbox, ExecHostValue,
 } from './types.ts'
 
 /** An error crossing the worker boundary; structured cloning alone drops custom names and `code`. */
@@ -80,9 +84,10 @@ interface Fence {
  * worker compiles the source of each definition hash once. `exec` and origin calls become requests to the main thread;
  * their ids grow across runs, so a reply arriving after its run finished settles only that run's request.
  * @param port - the channel to the daemon's main thread.
+ * @param fileOp - self-contained `@deepseek-ai/dsh-util-file-operations` executor backing `env.files`.
  * @returns the handlers the worker installs for errors that no code caught.
  */
-export function runWorker(port: MessagePort): WorkerErrorHandlers {
+export function runWorker(port: MessagePort, fileOp: typeof fileOperation): WorkerErrorHandlers {
   const vm = process.getBuiltinModule('node:vm')
   const fs = process.getBuiltinModule('node:fs/promises')
   const { constants } = process.getBuiltinModule('node:fs')
@@ -375,8 +380,106 @@ export function runWorker(port: MessagePort): WorkerErrorHandlers {
         atob, btoa, performance,
       }))
       if (typeof fn !== 'function') throw new TypeError('Execution host source must evaluate to a function')
+      const fenced = fencedFs()
+      const basisMaxBytes = Math.max(0, Math.floor((limits.maxMessageBytes - 4096) / 2))
+      const failFs = (code: FsErrorCode, message: string): Error => revive({ name: 'FsError', message, code })
+      const runSignal = (callSignal?: AbortSignal): AbortSignal =>
+        callSignal === undefined ? signal : AbortSignal.any([signal, callSignal])
+      const callOp = async <R extends FileOperationRequest>(req: R, callSignal?: AbortSignal): Promise<FileOperationResults[R['op']]> => {
+        try {
+          return await fileOp(req, {
+            fs: fenced, path, platform: process.platform, cwd: process.cwd(), signal: runSignal(callSignal), limits, sandbox,
+          })
+        } catch (error) {
+          const { message, code } = describe(error)
+          if (code !== undefined && code.startsWith('FS_')) throw failFs(code as FsErrorCode, message)
+          throw error
+        }
+      }
+      const checkedOp = async <R extends FileOperationRequest>(
+        req: R, verb: string, callSignal?: AbortSignal,
+      ): Promise<FileOperationResults[R['op']]> => {
+        const sig = runSignal(callSignal)
+        const checkAborted = (): void => { if (sig.aborted) throw failFs('FS_ABORTED', `${verb} aborted`) }
+        checkAborted()
+        const out = await callOp(req, callSignal)
+        checkAborted()
+        return out
+      }
+      const readText: ExecHostContextFiles['readText'] = (target, callSignal) =>
+        callOp({ op: 'read', path: target.targetKey, display: target.displayPath }, callSignal)
+      const files: ExecHostContextFiles = {
+        async resolve(filePath, opts) {
+          const { display, real } = await checkedOp({ op: 'resolve', path: filePath, cwd: opts?.cwd }, 'resolve', opts?.signal)
+          return { targetKey: real as FsTargetKey, displayPath: display }
+        },
+        processPath: target => target.targetKey,
+        async stat(target, callSignal) {
+          const info = await checkedOp({ op: 'stat', path: target.targetKey }, 'stat', callSignal)
+          return info === null ? undefined : { version: info.version as FsVersion, type: info.type as FsInfo['type'], size: info.size }
+        },
+        async lstat(filePath, opts, callSignal) {
+          const info = await checkedOp({ op: 'lstat', path: filePath, cwd: opts?.cwd }, 'lstat', callSignal)
+          return info === null ? undefined : { version: info.version as FsVersion, type: info.type, size: info.size }
+        },
+        async listDir(target, callSignal): Promise<FsDirEntry[]> {
+          const entries = await callOp({ op: 'list', path: target.targetKey, display: target.displayPath }, callSignal)
+          return entries.map(({ name, display, real, info }) => ({
+            name,
+            type: (info?.type ?? 'other') as FsDirEntry['type'],
+            target: { targetKey: real as FsTargetKey, displayPath: display },
+            ...info === null ? {} : { version: info.version as FsVersion },
+            ...info?.type === 'file' ? { size: info.size } : {},
+          }))
+        },
+        readText,
+        async streamText(target, callSignal) {
+          const text = await readText(target, callSignal)
+          return (async function* () { yield await Promise.resolve(text) })()
+        },
+        readBytes: (target, callSignal, maxBytes) =>
+          callOp({ op: 'bytes', path: target.targetKey, display: target.displayPath, maxBytes }, callSignal),
+        async writeText(target, content, expected, callSignal) {
+          const outcome = await callOp({
+            op: 'write', path: target.targetKey, display: target.displayPath, content, expected, basisMaxBytes,
+          }, callSignal)
+          return { ...outcome, version: outcome.version as FsVersion, after: content.replaceAll('\r\n', '\n') }
+        },
+        async writeBytes(target, data, expected, callSignal) {
+          const outcome = await callOp({
+            op: 'write', path: target.targetKey, display: target.displayPath, content: data, expected, basisMaxBytes: 0,
+          }, callSignal)
+          return { operation: outcome.operation, version: outcome.version as FsVersion }
+        },
+        async editText(target, edit, expected, callSignal) {
+          const outcome = await callOp({
+            op: 'edit', path: target.targetKey, display: target.displayPath, edit, expected: expected?.version,
+          }, callSignal)
+          return { ...outcome, version: outcome.version as FsVersion }
+        },
+        deleteFile: (target, expected, callSignal) =>
+          callOp({ op: 'delete', path: target.targetKey, display: target.displayPath, expected: expected?.version, basisMaxBytes }, callSignal),
+        async moveFile(source, destination, moveOptions, callSignal) {
+          if (source.targetKey === destination.targetKey) throw failFs('FS_SAME_TARGET', `cannot move "${source.displayPath}" to itself`)
+          if (moveOptions.hunks !== undefined) throw failFs('FS_IO_ERROR', `cannot move "${source.displayPath}": patch hunks are not supported in env.files`)
+          const loaded = await callOp({
+            op: 'load', path: source.targetKey, display: source.displayPath, verb: 'move',
+            expected: moveOptions.expectedSource?.version,
+            destination: { path: destination.targetKey, display: destination.displayPath, expected: moveOptions.expectedDestination },
+          }, callSignal)
+          const moved = await callOp({
+            op: 'move', source: source.targetKey, sourceDisplay: source.displayPath, sourceVersion: loaded.version,
+            destination: destination.targetKey, destinationDisplay: destination.displayPath,
+            content: loaded.content, crlf: loaded.crlf, expected: moveOptions.expectedDestination, basisMaxBytes,
+          }, callSignal)
+          const outcome = { operation: moved.operation, version: moved.version as FsVersion, before: moved.before, after: loaded.content }
+          const sourceBefore = Buffer.byteLength(loaded.content, 'utf8') < basisMaxBytes ? loaded.content : null
+          if (moved.sourceFailure === null) return { sourceBefore, destination: outcome, sourceDeleted: true }
+          return { sourceBefore, destination: outcome, sourceDeleted: false, sourceFailure: moved.sourceFailure }
+        },
+      }
       const env: RunContext = {
-        fs: fencedFs(), path, cwd: process.cwd(), platform: process.platform, sandbox, signal, limits,
+        fs: fenced, files, path, cwd: process.cwd(), platform: process.platform, sandbox, signal, limits,
         ...ripgrep === undefined ? {} : { ripgrep },
         exec: (argv, options) => request(id => ({
           type: 'exec', id, argv, options: { cwd: options?.cwd, input: options?.input },

@@ -3,6 +3,7 @@
 import type * as fs from 'node:fs/promises'
 import type * as path from 'node:path'
 import type { Readable, Writable } from 'node:stream'
+import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import type { ExecHostHandle } from './handle.ts'
 
@@ -148,6 +149,32 @@ type OriginParams<P> = unknown extends P ? ExecHostValue : P
 export type ExecHostHandlers = Readonly<Record<string, ExecHostHandler<never>>>
 
 /**
+ * `FileSystem`-aligned file operations exposed as `env.files` inside a run. Backed by
+ * `@deepseek-ai/dsh-util-file-operations` over the run's sandbox-fenced `env.fs`, `env.path`, `env.cwd`, `env.signal`,
+ * `env.limits`, and `env.sandbox`:
+ * - Mutations enforce the run's fixed `env.sandbox` policy and ignore any per-call `sandboxPolicy` argument.
+ * - `streamText` reads and yields the complete text as a single chunk bounded by `limits.maxMessageBytes`.
+ * - `moveFile` does not accept `hunks` (supplying `hunks` rejects with `FS_IO_ERROR`).
+ * - Filesystem failures reject with `name: 'FsError'` and their `FS_*` error code.
+ */
+export type ExecHostContextFiles = Pick<
+  FileSystem,
+  | 'resolve'
+  | 'processPath'
+  | 'stat'
+  | 'lstat'
+  | 'listDir'
+  | 'readText'
+  | 'streamText'
+  | 'readBytes'
+  | 'writeText'
+  | 'writeBytes'
+  | 'editText'
+  | 'deleteFile'
+  | 'moveFile'
+>
+
+/**
  * APIs available to a remote function inside the daemon. The function runs in
  * a fresh `node:vm` context on a daemon worker thread, without `require`, `import`,
  * `process` or host closures; this object is its only access to the daemon machine and the host.
@@ -166,6 +193,13 @@ export interface ExecHostContext<H extends ExecHostHandlers = Record<never, neve
    * that residue needs the mutation itself to use the resolved path.
    */
   readonly fs: typeof fs
+  /**
+   * `FileSystem`-aligned file operations on the daemon machine, sharing the same UTF-8 decoding, binary rejection,
+   * version-guarded atomic publication, and `FS_*` error codes (`name: 'FsError'`) as `ctx.fs`. Writes are fenced by
+   * the run's fixed `env.sandbox`, `streamText` yields one chunk bounded by `limits.maxMessageBytes`, and `moveFile`
+   * does not accept `hunks`.
+   */
+  readonly files: ExecHostContextFiles
   /** The daemon machine's `node:path`. */
   readonly path: typeof path
   /** The daemon process working directory. */

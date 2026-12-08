@@ -128,7 +128,7 @@ class FakeExecHosts extends ExecHostRegistry {
       this.policies.push(sandbox)
       signal.throwIfAborted()
       const host: ExecHostContext<H> = {
-        fs: fsPromises, path, cwd: this.cwd, platform: this.platform, signal, limits: this.limits,
+        fs: fsPromises, files: undefined as never, path, cwd: this.cwd, platform: this.platform, signal, limits: this.limits,
         sandbox: runSandbox(sandbox, this.cwd),
         exec: (argv, execOptions) => this.run(argv, execOptions?.cwd, signal, sandbox),
         origin: {} as ExecHostContext<H>['origin'],

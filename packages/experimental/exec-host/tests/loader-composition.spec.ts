@@ -1332,7 +1332,7 @@ describe('execution host capability negotiation and run policy', () => {
       limits: z.object({ maxMessageBytes: z.number() }),
     }).loose().parse(handshakes[0])
     expect(handshake.protocol).toEqual(EXEC_HOST_PROTOCOL_VERSION)
-    expect(handshake.requires).toEqual([])
+    expect(handshake.requires).toEqual(['files'])
     expect(handshake.mechanisms).toEqual(['transport'])
     expect(handshake.host.version).toMatch(/^\d+\.\d+\.\d+/)
   })
@@ -1397,11 +1397,11 @@ describe('execution host capability negotiation and run policy', () => {
   })
 })
 
-describe('protocol 1.0 between this host and its daemon', () => {
+describe('protocol 1.1 between this host and its daemon', () => {
   /** Whether this machine can run bubblewrap, which decides whether its daemon can confine a command. */
   const bwrapUsable = probeRunner('bwrap')
 
-  it('handshakes with protocol 1.0 and no capability names on either end', async () => {
+  it('handshakes with protocol 1.1 and the files capability on both ends', async () => {
     const ctx = await boot(serve)
     const handle = ExecHostHandle('tapped')
     const fromHostBytes: Buffer[] = []
@@ -1428,12 +1428,12 @@ describe('protocol 1.0 between this host and its daemon', () => {
     })
     await expect(ctx.execHosts.capabilities(handle, { signal: new AbortController().signal })).resolves
       .toMatchObject({ platform: process.platform })
-    expect(EXEC_HOST_PROTOCOL_VERSION).toEqual({ major: 1, minor: 0 })
-    expect([EXEC_HOST_CAPABILITIES, EXEC_HOST_REQUIRED_CAPABILITIES]).toEqual([[], []])
+    expect(EXEC_HOST_PROTOCOL_VERSION).toEqual({ major: 1, minor: 1 })
+    expect([EXEC_HOST_CAPABILITIES, EXEC_HOST_REQUIRED_CAPABILITIES]).toEqual([['files'], ['files']])
     const auth = decodeFrames(Buffer.concat(fromHostBytes)).find(frame => frame.type === 'request' && frame.method === 'auth')
-    expect(auth?.params).toMatchObject({ protocol: { major: 1, minor: 0 }, requires: [] })
+    expect(auth?.params).toMatchObject({ protocol: { major: 1, minor: 1 }, requires: ['files'] })
     const reply = decodeFrames(Buffer.concat(fromDaemonBytes)).find(frame => frame.type === 'result' && frame.id === auth?.id)
-    expect(reply?.value).toMatchObject({ protocol: { major: 1, minor: 0 }, capabilities: [] })
+    expect(reply?.value).toMatchObject({ protocol: { major: 1, minor: 1 }, capabilities: ['files'] })
   })
 
   it('fences the file writes of a confined call on any host', async () => {
@@ -1450,6 +1450,34 @@ describe('protocol 1.0 between this host and its daemon', () => {
       signal: new AbortController().signal, sandbox: { mode: 'workspace-write', workspaceRoot: root! },
     })).resolves.toEqual({ mode: 'workspace-write', fenced: 'SANDBOX_DENIED' })
     expect(await readFile(inside, 'utf8')).toBe('kept')
+    await expect(access(outside)).rejects.toThrow('ENOENT')
+  })
+
+  it('exposes FileSystem-aligned env.files inside real daemon runs and enforces sandbox writes', async () => {
+    const ctx = await boot(serve)
+    const inside = join(root!, 'env-files.txt')
+    const outside = join('/', `${basename(root!)}-env-files-outside.txt`)
+    const runFiles = ctx.execHosts.define(async (paths: { inside: string; outside: string }, env) => {
+      const target = await env.files.resolve(paths.inside)
+      const created = await env.files.writeText(target, 'line1\nline2\n', { kind: 'createIfAbsent' })
+      const edited = await env.files.editText(target, { oldString: 'line2', newString: 'line2-edited', replaceAll: false }, { version: created.version })
+      const text = await env.files.readText(target)
+      const dir = await env.files.resolve(env.path.dirname(paths.inside))
+      const names = (await env.files.listDir(dir)).map(entry => entry.name)
+      const outsideTarget = await env.files.resolve(paths.outside)
+      const deniedCode = await env.files.writeText(outsideTarget, 'nope')
+        .then(() => null, (error: unknown) => (error as { code?: unknown }).code)
+      return { text, editedAfter: edited.after, hasFile: names.includes('env-files.txt'), deniedCode }
+    }, { result: z.object({ text: z.string(), editedAfter: z.string(), hasFile: z.boolean(), deniedCode: z.string().nullable() }) })
+    await expect(runFiles(target(ctx), { inside, outside }, {
+      signal: new AbortController().signal, sandbox: { mode: 'workspace-write', workspaceRoot: root! },
+    })).resolves.toEqual({
+      text: 'line1\nline2-edited\n',
+      editedAfter: 'line1\nline2-edited\n',
+      hasFile: true,
+      deniedCode: 'FS_SANDBOX_DENIED',
+    })
+    expect(await readFile(inside, 'utf8')).toBe('line1\nline2-edited\n')
     await expect(access(outside)).rejects.toThrow('ENOENT')
   })
 
