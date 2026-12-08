@@ -6137,6 +6137,9 @@
   "packages/util/error/src/index.ts": {
     "ce38bb92f12d5415a43fff95a8d3f257167109e5a4b7ac47713d55dd89f6facc": 1
   },
+  "packages/util/file-operations/src/index.ts": {
+    "ab561c28224ff668acbc80df56b1d73ef8c5510e6b813a79d6d884f10b365e49": 1
+  },
   "packages/util/native-command/src/file-applications-linux.ts": {
     "4c7fed33290bbbe5004af6daf4c0cdea63233272a99357b7c8d6a03f37298698": 1
   },

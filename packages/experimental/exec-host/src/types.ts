@@ -154,7 +154,6 @@ export type ExecHostHandlers = Readonly<Record<string, ExecHostHandler<never>>>
  * `env.limits`, and `env.sandbox`:
  * - Mutations enforce the run's fixed `env.sandbox` policy and ignore any per-call `sandboxPolicy` argument.
  * - `streamText` reads and yields the complete text as a single chunk bounded by `limits.maxMessageBytes`.
- * - `moveFile` does not accept `hunks` (supplying `hunks` rejects with `FS_IO_ERROR`).
  * - Filesystem failures reject with `name: 'FsError'` and their `FS_*` error code.
  */
 export type ExecHostContextFiles = Pick<
@@ -170,6 +169,7 @@ export type ExecHostContextFiles = Pick<
   | 'writeText'
   | 'writeBytes'
   | 'editText'
+  | 'patchText'
   | 'deleteFile'
   | 'moveFile'
 >
@@ -196,8 +196,7 @@ export interface ExecHostContext<H extends ExecHostHandlers = Record<never, neve
   /**
    * `FileSystem`-aligned file operations on the daemon machine, sharing the same UTF-8 decoding, binary rejection,
    * version-guarded atomic publication, and `FS_*` error codes (`name: 'FsError'`) as `ctx.fs`. Writes are fenced by
-   * the run's fixed `env.sandbox`, `streamText` yields one chunk bounded by `limits.maxMessageBytes`, and `moveFile`
-   * does not accept `hunks`.
+   * the run's fixed `env.sandbox`, and `streamText` yields one chunk bounded by `limits.maxMessageBytes`.
    */
   readonly files: ExecHostContextFiles
   /** The daemon machine's `node:path`. */
