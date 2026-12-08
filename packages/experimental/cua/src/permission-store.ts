@@ -81,10 +81,10 @@ export class CuaPermissionStore {
     return pending
   }
   /**
-   * Coordinate native dispatch and whole-application revocation without blocking other applications.
+   * Coordinate native dispatch and persistent-denial revocation without blocking other applications.
    * @param id Validated native application identity.
    * @param signal Cancellation while waiting for admission.
-   * @param operation Authorized dispatch or revocation, after checking fresh state separately.
+   * @param operation Authorized dispatch or persistent-denial commit, after checking fresh state separately.
    * @returns Result after releasing the application lease.
    */
   withApplication<T>(id: CuaApplicationId, signal: AbortSignal, operation: () => Promise<T>): Promise<T> {

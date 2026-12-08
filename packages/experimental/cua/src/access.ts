@@ -169,9 +169,9 @@ export class CuaAccess extends TypertRemoteService {
   revoke(id: CuaApplicationId): Promise<void> { return this.policy.revoke(id) }
 
   /**
-   * Clear this application's refusals across sessions so each session may ask for access again.
-   * @param id Refused or revoked application displayed on the permission page.
-   * @returns Completion after clearing refusals; no permission is granted and no action is replayed.
+   * Remove saved always-deny decisions and legacy session refusals so future selections ask again without interrupting active sessions.
+   * @param id Refused application displayed on the permission page.
+   * @returns Completion after clearing saved denials; no permission is granted and no action is replayed.
    */
   @Remote
   async retryApproval(id: CuaApplicationId): Promise<void> { await this.policy.retryApproval(id) }

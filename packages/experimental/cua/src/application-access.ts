@@ -184,22 +184,33 @@ export class ApplicationAccess {
       }
       const observed = await this.options.store.withState(signal, ({ state }) => {
         const matches = matchingApplications(state.applications, observation)
-        const resolved = matches.find(([, app]) => allowSavedGrants && app.alwaysDeny)
+        const resolved = matches.find(([, app]) => app.alwaysDeny)
           ?? matches.find(([, app]) => allowSavedGrants && app.always)
           ?? matches.find(([, app]) => app.sessions[agent.id]?.decision === 'deny')
           ?? matches.find(([, app]) => app.sessions[agent.id]?.decision === 'allow')
           ?? matches[0]
         if (resolved) identity.id = resolved[0]
+        const merged = matches.length > 0
+          ? applicationAttributes(observation, ...matches.map(([id, permission]) => ({ id, attributes: permission.attributes })))
+          : undefined
+        const syncDeny = resolved?.[1].alwaysDeny !== undefined && matches.some(([, permission]) =>
+          !isDeepStrictEqual(permission.attributes, merged)
+          || permission.always !== undefined
+          || Object.values(permission.sessions).some(session => session.decision === 'allow'))
         return {
           app: resolved?.[1] ?? this.empty(),
           revoked: new Map(matches.map(([member, permission]) => [member, permission.revoked])),
+          syncDeny,
         }
       })
-      const savedDenied = allowSavedGrants && observed.app.alwaysDeny !== undefined
+      const savedDenied = observed.app.alwaysDeny !== undefined
       const saved = allowSavedGrants && observed.app.always !== undefined
       const decision = observed.app.sessions[agent.id]
       let scope: 'session' | 'persistent' = saved ? 'persistent' : 'session'
-      if (savedDenied) throw this.deniedAlways(identity)
+      if (savedDenied) {
+        if (observed.syncDeny) await this.denyAlways(identity, observation, signal, op, false)
+        throw this.deniedAlways(identity)
+      }
       if (!saved && decision?.decision === 'deny') throw this.denied(identity)
       if (client.disposed) throw new NativeError('NATIVE_CLOSED', 'Helper is closed; acquire fresh application handles')
       if (!saved && decision?.decision !== 'allow') {
@@ -416,47 +427,61 @@ export class ApplicationAccess {
     observation: ApplicationIdentity,
     signal: AbortSignal,
     currentOperation: ActiveOperation,
+    recordSelf = true,
   ): Promise<void> {
-    const members = new Set<CuaApplicationId>([identity.id])
-    await this.options.store.withState(signal, async (transaction) => {
-      signal.throwIfAborted()
-      if (!this.options.store.persistent) throw this.denied(identity)
-      const { attributes: _attributes, ...grant } = identity
-      const applications = { ...transaction.state.applications }
-      const matches = matchingApplications(applications, { ...observation, id: identity.id })
-      let matchedSelf = false
-      for (const [member, permission] of matches) {
-        members.add(member)
-        if (member === identity.id) matchedSelf = true
-        const { always: _always, ...rest } = permission
-        applications[member] = {
-          ...rest,
-          revoked: permission.revoked + 1,
-          sessions: Object.fromEntries(Object.entries(permission.sessions).map(([sessionId, session]) => [
-            sessionId, session.decision === 'allow' ? { ...session, decision: 'ask' as const, revision: session.revision + 1 } : session,
-          ])),
-        }
-      }
-      const base = applications[identity.id] ?? this.empty()
-      applications[identity.id] = {
-        ...base,
-        revoked: matchedSelf ? base.revoked : base.revoked + 1,
-        alwaysDeny: grant,
-      }
-      const updatedMatches = matchingApplications(applications, { ...observation, id: identity.id })
-      const attributes = applicationAttributes(
-        observation,
-        ...updatedMatches.map(([id, permission]) => ({ id, attributes: permission.attributes })),
-      )
-      for (const [member, permission] of updatedMatches) applications[member] = { ...permission, attributes }
-      await transaction.save({ ...transaction.state, applications })
-    })
     const clients = new Set<NativeClient>()
-    const operations: ActiveOperation[] = []
-    for (const member of members) this.abortMember(member, clients, operations, undefined, currentOperation, true)
+    const operations = new Set<ActiveOperation>()
+    const members = new Set<CuaApplicationId>([identity.id])
+    let complete = false
+    while (!complete) {
+      await this.options.store.withState(signal, ({ state }) => {
+        for (const [member] of matchingApplications(state.applications, { ...observation, id: identity.id })) members.add(member)
+      })
+      for (const member of members) this.abortMember(member, clients, operations, undefined, currentOperation, true)
+      complete = await this.withApplications([...members].sort(), signal, () =>
+        this.options.store.withState(signal, async (transaction) => {
+          signal.throwIfAborted()
+          if (recordSelf && !this.options.store.persistent) throw this.denied(identity)
+          const applications = { ...transaction.state.applications }
+          const matches = matchingApplications(applications, { ...observation, id: identity.id })
+          if (matches.some(([member]) => !members.has(member))) return false
+          let matchedSelf = false
+          for (const [member, permission] of matches) {
+            if (member === identity.id) matchedSelf = true
+            const hasAllow = permission.always !== undefined
+              || Object.values(permission.sessions).some(session => session.decision === 'allow')
+            if (!recordSelf && !hasAllow) continue
+            const { always: _always, ...rest } = permission
+            applications[member] = {
+              ...rest,
+              revoked: permission.revoked + 1,
+              sessions: Object.fromEntries(Object.entries(permission.sessions).map(([sessionId, session]) => [
+                sessionId, session.decision === 'allow' ? { ...session, decision: 'ask' as const, revision: session.revision + 1 } : session,
+              ])),
+            }
+          }
+          if (recordSelf) {
+            const { attributes: _attributes, ...grant } = identity
+            const base = applications[identity.id] ?? this.empty()
+            applications[identity.id] = {
+              ...base,
+              revoked: matchedSelf ? base.revoked : base.revoked + 1,
+              alwaysDeny: grant,
+            }
+          }
+          const updatedMatches = matchingApplications(applications, { ...observation, id: identity.id })
+          const attributes = applicationAttributes(
+            observation,
+            ...updatedMatches.map(([id, permission]) => ({ id, attributes: permission.attributes })),
+          )
+          for (const [member, permission] of updatedMatches) applications[member] = { ...permission, attributes }
+          await transaction.save({ ...transaction.state, applications })
+          return true
+        }))
+    }
     const results = await Promise.allSettled([
       ...[...clients].map(client => client.dispose()),
-      ...operations.map(operation => operation.done.promise),
+      ...[...operations].map(operation => operation.done.promise),
     ])
     for (const result of results) if (result.status === 'rejected') {
       this.ctx.logger.error('dsh-cua helper cleanup failed after persistent denial: %s', result.reason)
@@ -465,7 +490,7 @@ export class ApplicationAccess {
   private abortMember(
     id: CuaApplicationId,
     clients: Set<NativeClient>,
-    operations: ActiveOperation[],
+    operations: Set<ActiveOperation>,
     agent?: Agent,
     exclude?: ActiveOperation,
     permanent = false,
@@ -478,14 +503,19 @@ export class ApplicationAccess {
     for (const operation of this.active) if (operation !== exclude && operation.identity.id === id
       && (agent === undefined || operation.agent.id === agent.id)) {
       operation.controller.abort(permanent ? this.deniedAlways(operation.identity) : this.denied(operation.identity))
-      operations.push(operation)
+      operations.add(operation)
       clients.add(operation.client)
     }
   }
   private invalidate(id: CuaApplicationId, agent: Agent): void {
     const clients = new Set<NativeClient>()
-    this.abortMember(id, clients, [], agent)
+    this.abortMember(id, clients, new Set(), agent)
     for (const client of clients) client.invalidate()
+  }
+  private withApplications<T>(ids: readonly CuaApplicationId[], signal: AbortSignal, operation: () => Promise<T>): Promise<T> {
+    const [id, ...rest] = ids
+    return id === undefined ? operation()
+      : this.options.store.withApplication(id, signal, () => this.withApplications(rest, signal, operation))
   }
   private empty(): ApplicationPermission { return { revoked: 0, sessions: {} } }
   private save(transaction: PermissionTransaction, id: CuaApplicationId, app: ApplicationPermission,
