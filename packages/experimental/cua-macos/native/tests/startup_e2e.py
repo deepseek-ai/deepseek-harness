@@ -124,7 +124,7 @@ def main():
                     os.chmod(socket_path, 0o600)
                     case.callback(socket_path.unlink)
                     stale_ready = runtime / (key + ".ready")
-                    stale_ready.write_text(json.dumps({"type": "ready", "protocol": 2, "runtimeKey": key,
+                    stale_ready.write_text(json.dumps({"type": "ready", "protocol": 1, "runtimeKey": key,
                                                        "pid": os.getpid(), "instanceId": "stale"}))
                     case.callback(stale_ready.unlink)
                 failure, elapsed = launch(binary, runtime, timeout_ms)

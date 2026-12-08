@@ -12,7 +12,7 @@ import Darwin
             "--runtime-directory", "/tmp/dsh-cua-\(getuid())", "--startup-timeout-ms", String(configuration.timeoutSeconds * 1000)])
         let channel = try await connect(options)
         defer { channel.shutdown() }
-        let hello = JSONValue.object(["type": .string("hello"), "protocol": .number(2), "runtimeKey": .string(digest), "config": .object([
+        let hello = JSONValue.object(["type": .string("hello"), "protocol": .number(1), "runtimeKey": .string(digest), "config": .object([
             "maxRequestBytes": .number(Double(configuration.maxRequestBytes)), "maxResponseBytes": .number(Double(configuration.maxResponseBytes)),
             "axTimeoutMs": .number(Double(configuration.axTimeoutSeconds) * 1000), "textEventIntervalMs": .number(configuration.textEventIntervalSeconds * 1000),
             "maxClickHoldMs": .number(Double(configuration.maxClickHoldMs)),

@@ -14,7 +14,7 @@ private func hello(overrides: [String: JSONValue] = [:]) throws -> Data {
     ]
     config.merge(overrides) { _, value in value }
     return try JSONEncoder().encode(JSONValue.object([
-        "type": .string("hello"), "protocol": .number(2), "runtimeKey": .string(runtimeKey), "config": .object(config),
+        "type": .string("hello"), "protocol": .number(1), "runtimeKey": .string(runtimeKey), "config": .object(config),
     ]))
 }
 
@@ -84,7 +84,7 @@ func refusesInvalidSharedConfiguration(_ name: String, _ value: JSONValue) throw
 
 @Test func rejectsSharedHelloFieldsAndProtocolVersions() throws {
     let base = try JSONDecoder().decode(JSONValue.self, from: hello())
-    for (name, value) in [("protocol", JSONValue.number(1)), ("type", .string("request")), ("extra", .null)] {
+    for (name, value) in [("protocol", JSONValue.number(2)), ("type", .string("request")), ("extra", .null)] {
         var fields = try #require(base.object)
         fields[name] = value
         let data = try JSONEncoder().encode(JSONValue.object(fields))

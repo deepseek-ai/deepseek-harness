@@ -1,6 +1,6 @@
 ---
 kind: upgrade-guide
-description: "macOS Computer Use 使用 recentActivityWindowMs 设置一次性窗口监视的时长，共享 helper 协议升级为版本 2。"
+description: "macOS Computer Use 使用 recentActivityWindowMs 设置一次性窗口监视的时长。"
 ---
 
 # macOS Computer Use 窗口监视
@@ -9,7 +9,7 @@ description: "macOS Computer Use 使用 recentActivityWindowMs 设置一次性�
 
 ## 变更
 
-`recentActivityWindowMs` 设置会话使用窗口后的监视时长。原先默认回看最近 60000 毫秒，现在默认从当次操作起监视 30000 毫秒。其他来源的第一次输入会消耗令牌，并向会话发送提醒。自定义 macOS helper 需要使用共享协议版本 2，并主动发送 `windowActivity` 帧。
+`recentActivityWindowMs` 设置会话使用窗口后的监视时长。原先默认回看最近 60000 毫秒，现在默认从当次操作起监视 30000 毫秒。其他来源的第一次输入会消耗令牌，并向会话发送提醒。自定义 macOS helper 主动发送 `windowActivity` 帧。
 
 ## 迁移
 

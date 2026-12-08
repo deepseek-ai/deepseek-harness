@@ -37,7 +37,7 @@ class Connection:
         self.diagnostics = []
         self.activity = []
         self.cleanup_timeout = overrides.get("graceMs", CONFIG["graceMs"]) / 1000
-        self.send({"type": "hello", "protocol": 2, "runtimeKey": key, "config": {**CONFIG, **overrides}})
+        self.send({"type": "hello", "protocol": 1, "runtimeKey": key, "config": {**CONFIG, **overrides}})
         self.ready = self.read()
         assert self.ready["type"] == "ready", self.ready
 

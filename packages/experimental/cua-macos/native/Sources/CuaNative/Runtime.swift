@@ -150,10 +150,10 @@ struct HelperConfiguration: Sendable {
     init(hello: Data, runtimeKey: String) throws {
         let decoded = try JSONDecoder().decode(JSONValue.self, from: hello)
         guard let fields = decoded.object, Set(fields.keys) == ["type", "protocol", "runtimeKey", "config"],
-              fields["type"] == .string("hello"), fields["protocol"] == .number(2),
+              fields["type"] == .string("hello"), fields["protocol"] == .number(1),
               fields["runtimeKey"] == .string(runtimeKey), let config = fields["config"]?.object,
               Set(config.keys).subtracting(["inputGap"]) == ["maxRequestBytes", "maxResponseBytes", "axTimeoutMs", "textEventIntervalMs", "maxClickHoldMs", "screenshotTimeoutMs", "timeoutMs", "graceMs", "recentActivityWindowMs"] else {
-            throw NativeFailure(code: "NATIVE_PROTOCOL", message: "Expected shared helper protocol 2 hello for this runtime")
+            throw NativeFailure(code: "NATIVE_PROTOCOL", message: "Expected shared helper protocol 1 hello for this runtime")
         }
         func number(_ name: String) throws -> String {
             guard let number = config[name]?.number, number.isFinite else { throw RequestParameters.invalid("\(name) must be finite") }

@@ -54,7 +54,7 @@ function serve() {
     input.on('line', line => {
       const request = JSON.parse(line)
       if (!connected) {
-        if (request.type !== 'hello' || request.protocol !== 2 || request.runtimeKey !== runtimeKey) {
+        if (request.type !== 'hello' || request.protocol !== 1 || request.runtimeKey !== runtimeKey) {
           socket.destroy()
           return
         }
@@ -62,7 +62,7 @@ function serve() {
         hadClient = true
         clearTimeout(startupDeadline)
         scopedRecord('connect')
-        socket.write(JSON.stringify({ type: 'ready', protocol: 2, runtimeKey, pid: process.pid, instanceId }) + '\n')
+        socket.write(JSON.stringify({ type: 'ready', protocol: 1, runtimeKey, pid: process.pid, instanceId }) + '\n')
         return
       }
       if (request.type === 'cancel') {

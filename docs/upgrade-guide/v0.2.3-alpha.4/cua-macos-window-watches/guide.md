@@ -1,6 +1,6 @@
 ---
 kind: upgrade-guide
-description: "macOS Computer Use applies recentActivityWindowMs to one-shot window watches and uses version 2 of the shared helper protocol."
+description: "macOS Computer Use applies recentActivityWindowMs to one-shot window watches."
 ---
 
 # macOS Computer Use window watches
@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-`recentActivityWindowMs` sets the lifetime of a watch after a Session uses a window. Its default changes from a 60000 ms lookback to a 30000 ms watch. The first subsequent interaction by another input source consumes the watch and queues a notice. Custom macOS helpers use shared protocol 2 and push `windowActivity` frames.
+`recentActivityWindowMs` sets the lifetime of a watch after a Session uses a window. Its default changes from a 60000 ms lookback to a 30000 ms watch. The first subsequent interaction by another input source consumes the watch and queues a notice. Custom macOS helpers push `windowActivity` frames.
 
 ## Migration
 
