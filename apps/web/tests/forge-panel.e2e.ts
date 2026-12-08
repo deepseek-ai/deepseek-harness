@@ -2137,7 +2137,8 @@ it.skipIf(MODE === 'record')('shows the local changes of the Session by scope an
   await page.setViewportSize({ width: 1280, height: 500 })
   const scrollport = view.locator('[data-forge-changes-scroll]')
   await scrollport.evaluate((element) => { element.scrollTop = 100; element.dispatchEvent(new Event('scroll')) })
-  await panelFile.locator('[data-forge-file-label]').click()
+  // A pointer click auto-scrolls the label into view; dispatch the click so the captured position stays under test.
+  await panelFile.locator('[data-forge-file-label]').dispatchEvent('click')
   const position = await scrollport.evaluate(element => element.scrollTop)
   expect(position).toBeGreaterThan(0)
   const originalFile = await panelFile.elementHandle()

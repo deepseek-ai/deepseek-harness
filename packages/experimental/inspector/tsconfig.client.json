@@ -8,6 +8,7 @@
   "files": [
     "src/css-modules.d.ts",
     "src/client/bottom/page.tsx",
+    "src/client/contract.ts",
     "src/client/bottom/resize.tsx",
     "src/client/bottom/locales.ts",
     "src/client/bottom/keyboard.ts",

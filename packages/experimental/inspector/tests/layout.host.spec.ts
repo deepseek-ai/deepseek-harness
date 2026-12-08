@@ -12,7 +12,7 @@ const testsRoot = fileURLToPath(new URL('./', import.meta.url))
 describe('Inspector execution layout', () => {
   it('keeps Client and Host adapters mirrored apart from Client dictionaries, bottom controls, and the settings form', async () => {
     const clientOnly = [
-      'bridge/locales.ts', 'bottom/locales.ts', 'bottom/keyboard.ts', 'launcher/locales.ts', 'settings/form.ts', 'settings/locales.ts',
+      'bridge/locales.ts', 'bottom/locales.ts', 'bottom/keyboard.ts', 'contract.ts', 'launcher/locales.ts', 'settings/form.ts', 'settings/locales.ts',
     ]
     const client = await sourceFiles('client')
     expect(clientOnly.every(file => client.includes(file))).toBe(true)
