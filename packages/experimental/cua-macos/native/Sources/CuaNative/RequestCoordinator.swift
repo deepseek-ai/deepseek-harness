@@ -214,11 +214,12 @@ struct AXReadDelivery {
         if request.method == "screenshot" { try capture.requireAvailable() }
         // A dispatched action can invalidate the snapshot that identifies its window.
         let track = configuration.recentActivityWindowMs != nil || activity.hasInterests
-        let keyboard = ["typeText", "pressKey", "sendKeyEvent", "paste"].contains(request.method)
-        let target = track && !keyboard && params.contains("appHandle") ? await worker.activityTarget(params) : nil
-        let keyboardActivity: KeyboardActivitySink?
-        if track && keyboard {
-            keyboardActivity = { [activity, connectionID] target, handle in
+        let target = track && !params.usesAppKeyboard && params.contains("appHandle") ? await worker.activityTarget(params) : nil
+        let keyboardActivity: KeyboardActivity?
+        if track && params.usesAppKeyboard {
+            let systemRelease = request.method == "sendKeyEvent" && params.values["direction"] == .string("up")
+                && params.values["useSystemInput"] == .bool(true)
+            keyboardActivity = KeyboardActivity(watchedProcesses: systemRelease ? activity.watchedProcesses : []) { [activity, connectionID] target, handle in
                 DispatchQueue.main.async { activity.dispatched(target, handle: handle, owner: connectionID) }
             }
         } else { keyboardActivity = nil }
@@ -232,7 +233,7 @@ struct AXReadDelivery {
         }
         return result
     }
-    private func dispatch(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?, keyboardActivity: KeyboardActivitySink?) async throws -> JSONValue {
+    private func dispatch(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?, keyboardActivity: KeyboardActivity?) async throws -> JSONValue {
         let requiresCatalog = ["getApp", "launchApp", "listApps", "findApps", "typeText", "pressKey", "sendKeyEvent", "click"].contains(request.method)
         let catalog = requiresCatalog ? ApplicationCatalog.snapshot() : ApplicationCatalogSnapshot(applications: [], frontPID: nil)
         let result: JSONValue
@@ -298,10 +299,12 @@ struct AXReadDelivery {
                                                  checkCancellation: { try cancellation.check() })
                 result = AXWorker.actionResult
             case .paste(let plan):
+                var destination: ActivityTarget?
                 try await clipboard.perform(text: plan.text, format: plan.format, maxBytes: plan.maxBytes, readTimeout: plan.readTimeout,
                     checkCancellation: { try cancellation.check() }) { requireClipboard in
-                    try await worker.performPaste(plan, keyboardActivity: keyboardActivity, beforeDispatch: requireClipboard)
+                    destination = try await worker.performPaste(plan, observeWindow: keyboardActivity != nil, beforeDispatch: requireClipboard)
                 }
+                if let destination { keyboardActivity?.report(destination, plan.handle) }
                 result = AXWorker.actionResult
             case .launch(let plan):
                 if plan.source != nil {

@@ -54,6 +54,9 @@ struct ActivityTarget: Hashable, Sendable {
         monitoring(true)
     }
     private func updateMonitor() { monitoring(hasInterests) }
+    var watchedProcesses: Set<ProcessIdentity> {
+        Set(clients.values.flatMap { $0.windows.keys.map(\.process) })
+    }
     func isTracked(_ process: ProcessIdentity) -> Bool {
         clients.values.contains { $0.windows.keys.contains { $0.process == process } }
     }

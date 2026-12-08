@@ -68,7 +68,10 @@ private enum ApplicationTarget {
     case pending(InstalledApplication, JSONValue)
 }
 /// A system key release can reach a different app. Only the authorized recipient gets a new watch.
-typealias KeyboardActivitySink = @Sendable (ActivityTarget, String?) -> Void
+struct KeyboardActivity: Sendable {
+    let watchedProcesses: Set<ProcessIdentity>
+    let report: @Sendable (ActivityTarget, String?) -> Void
+}
 
 enum DriverOutcome: Sendable { case result(JSONValue), capture(CaptureTarget), foreground(ForegroundPlan), launch(ApplicationLaunch), paste(PastePlan), mouseMove(WindowRoute, WindowPoint), systemButtonDown(WindowRoute, CGMouseButton) }
 
@@ -229,7 +232,7 @@ actor AXWorker {
     }
 
     func execute(_ method: String, deadline: ContinuousClock.Instant, params: RequestParameters, catalog: ApplicationCatalogSnapshot, installed: InstalledApplication? = nil,
-                 trace: ScreenshotTrace? = nil, keyboardActivity: KeyboardActivitySink? = nil) async throws -> DriverOutcome {
+                 trace: ScreenshotTrace? = nil, keyboardActivity: KeyboardActivity? = nil) async throws -> DriverOutcome {
         try cancellation.check()
         guard !closed else { throw NativeFailure(code: "NATIVE_CLOSED", message: "Helper is closing") }
         if method == "getActionSchema" {
@@ -239,8 +242,10 @@ actor AXWorker {
         func observeKey(_ recipient: Int32) {
             guard let keyboardActivity, let handle = params.values["appHandle"]?.string else { return }
             let pid = params.values["useSystemInput"] == .bool(true) ? NativePlatform.frontPID() : recipient
-            guard let pid, let target = keyboardTarget(pid) else { return }
-            keyboardActivity(target, pid == recipient ? handle : nil)
+            guard let pid, let process = try? NativePlatform.identity(pid),
+                  pid == recipient || keyboardActivity.watchedProcesses.contains(process),
+                  let target = keyboardTarget(process) else { return }
+            keyboardActivity.report(target, pid == recipient ? handle : nil)
         }
         if method == "sendKeyEvent", try params.string("direction") == "up" {
             let handle = try params.string("appHandle")
@@ -519,22 +524,22 @@ actor AXWorker {
         return .result(Self.actionResult)
     }
 
-    private func keyboardTarget(_ pid: Int32) -> ActivityTarget? {
-        guard let process = try? NativePlatform.identity(pid), let id = try? keyFocus.focusedWindowID(pid),
-              ExternalInputMonitor.windowOwner(id) == pid else { return nil }
+    private func keyboardTarget(_ process: ProcessIdentity) -> ActivityTarget? {
+        guard let id = try? keyFocus.focusedWindowID(process.pid),
+              ExternalInputMonitor.windowOwner(id) == process.pid else { return nil }
         return ActivityTarget(process: process, windowID: id)
     }
 
-    func performPaste(_ plan: PastePlan, keyboardActivity: KeyboardActivitySink?, beforeDispatch: @MainActor @Sendable () throws -> Void) async throws {
+    func performPaste(_ plan: PastePlan, observeWindow: Bool, beforeDispatch: @MainActor @Sendable () throws -> Void) async throws -> ActivityTarget? {
         let identity = try validateIdentity(plan.handle)
         let command = try ax().pasteCommand(identity.pid, maxElements: plan.maxElements, maxDepth: plan.maxDepth)
         try await beforeDispatch()
         try cancellation.check()
         _ = try validateIdentity(plan.handle)
         try NativePlatform.requireUnlocked(observeSession())
-        let target = keyboardActivity == nil ? nil : keyboardTarget(identity.pid)
+        let target = observeWindow ? keyboardTarget(identity) : nil
         try ax().perform(command, "AXPress")
-        if let target { keyboardActivity?(target, plan.handle) }
+        return target
     }
 
     private static let ambiguousApplication = NativeFailure(code: "AMBIGUOUS_APP", message: "Select an exact PID from listApps")
