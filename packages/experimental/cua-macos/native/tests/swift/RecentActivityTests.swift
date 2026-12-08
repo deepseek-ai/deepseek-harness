@@ -172,3 +172,16 @@ private let second: UInt64 = 1_000_000_000
     await #expect(throws: CancellationError.self) { try await read(fail: true, input: true) }
     #expect(history.take(owner: owner).isEmpty)
 }
+
+@Test(.timeLimit(.minutes(1))) @MainActor func aDispatchedActionSurvivesActualTimerCleanupUntilConfirmed() async {
+    let expired = AsyncStream<Void>.makeStream()
+    let history = RecentActivity { if !$0 { expired.continuation.finish() } }
+    let a = UUID()
+    history.connect(a, durationMs: 1)
+    history.arm(target, handle: "a", owner: a)
+    let dispatched = history.beginAction(target, owner: UUID())
+    for await _ in expired.stream {}
+    #expect(!history.hasInterests)
+    dispatched()
+    #expect(history.take(owner: a).count == 1)
+}

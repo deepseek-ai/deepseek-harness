@@ -28,6 +28,8 @@ interface Owner {
   verify: Verify
   read?: CuaWindowRead
   signal: AbortSignal
+  staged: z.output<typeof Rows>
+  used: boolean
 }
 
 /**
@@ -44,10 +46,13 @@ export function watchWindowActivity(ctx: Context, config: Config): Pick<CuaBacke
   ctx.on('tools/execute', (exec, next) => {
     const { agent, definition } = exec
     if (exec.name !== 'cua' || !agent || !definition) return next()
+    const existing = owners.get(agent)
+    if (existing) existing.used = true
+    const { callId, token, name } = exec
     const verify: Verify = async (appHandle, signal) => {
       // Before the first window read, the ordinary application query revalidates this handle's original grant.
-      await definition.execute({ method: 'listWindows', params: { appHandle } },
-        { ...exec, signal, deferContext() {}, concludeTurn() {} })
+      const args = { method: 'listWindows', params: { appHandle } }
+      await definition.execute(args, { arguments: args, agent, name, callId, token, signal, deferContext() {}, concludeTurn() {} })
     }
     return calls.run({ agent, verify }, next)
   })
@@ -59,7 +64,7 @@ export function watchWindowActivity(ctx: Context, config: Config): Pick<CuaBacke
     const channel = createSharedNativeChannel(owner, native, { ...config, activityReadKey: readKey })
     let reader: NativeClient | undefined
     const entry: Owner = {
-      signal: closed.signal, verify: call.verify,
+      signal: closed.signal, verify: call.verify, staged: [], used: false,
       take: (signal) => {
         reader ??= new NativeClient(owner, native, (host, bounds) => createSharedNativeChannel(host, bounds,
           { ...config, recentActivityWindowMs: 'off' }))
@@ -80,35 +85,41 @@ export function watchWindowActivity(ctx: Context, config: Config): Pick<CuaBacke
   ctx.on('agent/pre-step', async ({ agent, signal }, next) => {
     const decision = await next()
     const owner = owners.get(agent)
-    if (decision.kind === 'reject' || !owner) return decision
-    const active = AbortSignal.any([signal, owner.signal, lifetime.signal])
-    const messages = [...decision.messages]
+    if (decision.kind === 'reject' || !owner?.used || signal.aborted) return decision
+    const connection = AbortSignal.any([owner.signal, lifetime.signal])
+    const active = AbortSignal.any([signal, connection])
     try {
-      const rows = Rows.parse(owner.read
-        ? await owner.read.client.request('takeWindowActivity', {}, active)
-        : await owner.take(active))
-      for (const [handle, group] of Map.groupBy(rows, row => row.appHandle)) {
-        try {
-          if (owner.read) {
-            await owner.read.access.readCached(owner.read.client, handle, active, async () => undefined)
-          } else await owner.verify(handle, active)
-          active.throwIfAborted()
-          for (const row of group) {
-            const actor = row.source === 'agent' ? 'Another agent' : 'A user or an automated program'
-            messages.push(createUserMessage({
-              source: { kind: 'cua-activity', form: 'notice', summary: 'Computer use activity update' },
-              content: [{ type: 'text', text: `<system-reminder>\n${actor} interacted with window ${row.windowId}. Check its current state before acting on an earlier observation.\n</system-reminder>` }],
-            }))
-          }
-        } catch (error) {
-          if (active.aborted) return decision
-          ctx.logger.warn('Could not verify window activity: %s', error)
-        }
-      }
+      // A cancelled step may still receive a destructive take's reply. Keep that batch for the next accepted step.
+      const result = owner.read
+        ? await owner.read.client.request('takeWindowActivity', {}, connection)
+        : await owner.take(connection)
+      owner.staged.push(...Rows.parse(result))
     } catch (error) {
-      if (!active.aborted) ctx.logger.warn('Could not collect window activity: %s', error)
+      if (!connection.aborted) ctx.logger.warn('Could not collect window activity: %s', error)
     }
-    return active.aborted ? decision : { ...decision, messages }
+    if (active.aborted || !owner.staged.length) return decision
+    const allowed = new Set<CuaWindowRead['appHandle']>()
+    for (const handle of new Set(owner.staged.map(row => row.appHandle))) {
+      try {
+        if (owner.read) await owner.read.access.readCached(owner.read.client, handle, active, async () => undefined)
+        else await owner.verify(handle, active)
+        allowed.add(handle)
+      } catch (error) {
+        if (active.aborted) return decision
+        ctx.logger.warn('Could not verify window activity: %s', error)
+      }
+    }
+    if (active.aborted) return decision
+    const messages = [...decision.messages]
+    for (const { appHandle, source, windowId } of owner.staged.splice(0)) {
+      if (!allowed.has(appHandle)) continue
+      const actor = source === 'agent' ? 'Another agent' : 'A user or an automated program'
+      messages.push(createUserMessage({
+        source: { kind: 'cua-activity', form: 'notice', summary: 'Computer use activity update' },
+        content: [{ type: 'text', text: `<system-reminder>\n${actor} interacted with window ${windowId}. Check its current state before acting on an earlier observation.\n</system-reminder>` }],
+      }))
+    }
+    return { ...decision, messages }
   }, { prepend: true })
   return { createChannel, windowRead(read) {
     const owner = owners.get(read.agent)

@@ -290,6 +290,26 @@ it.each([['agent', 'Another agent'], ['external-input', 'A user or an automated 
   },
 )
 
+it('collects a keyboard-only watch once after a cancelled step and checks the live application grant', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  native.request.mockResolvedValueOnce({ dispatched: true })
+  await f.execute('typeText', { appHandle: 'app-one', text: 'a' })
+  const step = (signal = new AbortController().signal) => f.ctx.waterfall('agent/pre-step', {
+    agent: f.handle.agent, messages: [], turn: 1, step: 2, modelSelection: { provider: 'test', model: 'test' }, signal,
+  }, async () => ({ kind: 'enter' as const, messages: [] }))
+  const controller = new AbortController()
+  native.request.mockImplementationOnce(async () => {
+    controller.abort()
+    return [{ appHandle: 'app-one', windowId: '8', source: 'agent' }]
+  })
+  expect(await step(controller.signal)).toMatchObject({ messages: [] })
+  const next = await step()
+  expect(JSON.stringify(next)).toContain('Another agent interacted with window 8.')
+  expect(native.request).toHaveBeenCalledWith('takeWindowActivity', { readKey: expect.any(String) }, expect.any(AbortSignal))
+  expect(await step()).toMatchObject({ messages: [] })
+})
+
 it.each([
   { method: 'activate', caught: false }, { method: 'activate', caught: true }, { method: 'pressKey', caught: false },
 ])('reports a busy input refusal only through PTC ($method, caught: $caught)', async ({ method, caught }) => {
