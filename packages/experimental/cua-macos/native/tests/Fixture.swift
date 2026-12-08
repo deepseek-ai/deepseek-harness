@@ -71,6 +71,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     var second: NSWindow!
     var field: NSTextField!
     var secondaryField: NSTextField?
+    var switchAfter: Int?
     var countLabel: NSTextField!
     var dragPad: DragPad!
     var scroll: CountingScrollView!
@@ -152,8 +153,11 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
             DispatchQueue.global().async {
                 while let target = readLine() {
                     DispatchQueue.main.async {
-                        let window = target == "primary" ? self.window! : self.second!
-                        let field = target == "primary" ? self.field! : editor
+                        let command = "switch-after:"
+                        self.switchAfter = target.hasPrefix(command) ? Int(target.dropFirst(command.count)) : nil
+                        let primary = target == "primary" || self.switchAfter != nil
+                        let window = primary ? self.window! : self.second!
+                        let field = primary ? self.field! : editor
                         NSApp.activate(ignoringOtherApps: true)
                         window.makeKeyAndOrderFront(nil)
                         window.makeFirstResponder(field)
@@ -218,7 +222,15 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     }
     @objc func closeSecondary() { second.close(); second = nil; persist() }
     @objc func scrolled() { if field != nil && dragPad != nil && scroll != nil { persist() } }
-    func controlTextDidChange(_ notification: Notification) { persist() }
+    func controlTextDidChange(_ notification: Notification) {
+        if let switchAfter, let editor = secondaryField, notification.object as? NSTextField === field,
+           field.stringValue.unicodeScalars.count >= switchAfter {
+            self.switchAfter = nil
+            second.makeKeyAndOrderFront(nil)
+            second.makeFirstResponder(editor)
+        }
+        persist()
+    }
     func controlTextDidEndEditing(_ notification: Notification) { persist() }
     func windowPoints(_ view: NSView) -> [CGFloat] {
         let rect = view.convert(view.bounds, to: nil)

@@ -70,7 +70,8 @@ private enum ApplicationTarget {
 /// A system key release can reach a different app. Only the authorized recipient gets a new watch.
 struct KeyboardActivity: Sendable {
     let watchedProcesses: Set<ProcessIdentity>
-    let report: @Sendable (ActivityTarget, String?) -> Void
+    let duration: UInt64
+    let report: @Sendable (ActivityTarget, String?, TextWindowUse?) -> Void
 }
 
 enum DriverOutcome: Sendable { case result(JSONValue), capture(CaptureTarget), foreground(ForegroundPlan), launch(ApplicationLaunch), paste(PastePlan), mouseMove(WindowRoute, WindowPoint), systemButtonDown(WindowRoute, CGMouseButton) }
@@ -240,17 +241,17 @@ actor AXWorker {
             return .result(try ActionSchema.parameter(action: params.string("action")))
         }
         var recovery = AXChildRecoveryBudget(maxElements: NativeProtocol.elementRange.upperBound, timeout: axTimeout)
-        func observeKey(_ recipient: Int32) {
-            guard let keyboardActivity, let handle = params.values["appHandle"]?.string else { return }
+        func prepareKey(_ recipient: Int32) -> (() -> Void)? {
+            guard let keyboardActivity, let handle = params.values["appHandle"]?.string else { return nil }
             let pid = params.values["useSystemInput"] == .bool(true) ? NativePlatform.frontPID() : recipient
             guard let pid, let process = try? NativePlatform.identity(pid),
                   pid == recipient || keyboardActivity.watchedProcesses.contains(process),
-                  let target = keyboardTarget(process) else { return }
-            keyboardActivity.report(target, pid == recipient ? handle : nil)
+                  let target = keyboardTarget(process) else { return nil }
+            return { keyboardActivity.report(target, pid == recipient ? handle : nil, nil) }
         }
         if method == "sendKeyEvent", try params.string("direction") == "up" {
             let handle = try params.string("appHandle")
-            let dispatched = try inputs().0.keyUp(params.string("key"), app: handle, useSystemInput: params.optionalBoolean("useSystemInput") ?? false, willPost: observeKey) {
+            let dispatched = try inputs().0.keyUp(params.string("key"), app: handle, useSystemInput: params.optionalBoolean("useSystemInput") ?? false, preparePost: prepareKey) {
                 try NativePlatform.requireUnlocked(observeSession())
                 try NativePlatform.requireAccessibility()
                 return try ax().keyboardRecipient(validateIdentity(handle), catalog: catalog, budget: &recovery)
@@ -410,7 +411,7 @@ actor AXWorker {
                                    maxElements: try params.integer("maxElements", in: NativeProtocol.elementRange), maxDepth: try params.integer("maxDepth", in: NativeProtocol.depthRange)))
         case "sendKeyEvent":
             let system = try params.optionalBoolean("useSystemInput") ?? false
-            try inputs().0.keyDown(params.string("key"), app: handle, useSystemInput: system, willPost: observeKey) {
+            try inputs().0.keyDown(params.string("key"), app: handle, useSystemInput: system, preparePost: prepareKey) {
                 if system { return identity }
                 return try ax().keyboardRecipient(identity, catalog: catalog, budget: &recovery)
             }
@@ -418,8 +419,20 @@ actor AXWorker {
             let system = try method == "pressKey" && (params.optionalBoolean("useSystemInput") ?? false)
             let recipient = system ? identity : try ax().keyboardRecipient(identity, catalog: catalog, budget: &recovery)
             try NativePlatform.verify(recipient)
-            if method == "typeText" { try inputs().0.typeText(params.string("text"), to: recipient.pid, willPost: observeKey) }
-            else { try inputs().0.pressKey(params.string("key"), modifiers: params.modifiers(), to: recipient.pid, useSystemInput: system, willPost: observeKey) }
+            if method == "typeText" {
+                let text = try params.string("text")
+                let changes = keyboardActivity != nil && !text.isEmpty ? TextFocusChanges(pid: recipient.pid) : nil
+                defer { changes?.close() }
+                var activity = TextWindowActivity()
+                try inputs().0.typeText(text, to: recipient.pid) { last in
+                    guard let keyboardActivity else { return }
+                    activity.post(last: last, duration: keyboardActivity.duration, changed: changes.map { observer in observer.takeChange },
+                                  resolve: { self.keyboardTarget(recipient) }, report: { use in keyboardActivity.report(use.target, handle, use) })
+                }
+            } else {
+                try inputs().0.pressKey(params.string("key"), modifiers: params.modifiers(), to: recipient.pid, useSystemInput: system,
+                                        willPost: { prepareKey($0)?() })
+            }
         case "setValue": try ax().setAttribute(element(handle, params), "AXValue", params.values["value"])
         case "performAction":
             try ax().performAction(element(handle, params), action: params.string("action"), argument: params.values["argument"])

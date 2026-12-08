@@ -11,11 +11,13 @@ struct ActivityTarget: Hashable, Sendable {
     private final class Token {
         let handle: String
         let start: UInt64
+        let typing: TextWindowUse?
         var confirmed: Bool
         var firstInput: (source: String, notified: Bool)?
         var expiry: Task<Void, Never>?
 
-        init(_ handle: String, start: UInt64, confirmed: Bool) {
+        init(_ handle: String, start: UInt64, confirmed: Bool, typing: TextWindowUse?) {
+            self.typing = typing
             self.handle = handle
             self.start = start
             self.confirmed = confirmed
@@ -66,13 +68,18 @@ struct ActivityTarget: Hashable, Sendable {
     }
     private func updateMonitor() { monitoring(hasInterests) }
 
-    private func install(_ target: ActivityTarget, handle: String, owner: UUID, confirmed: Bool) -> Token? {
+    private func install(_ target: ActivityTarget, handle: String, owner: UUID, confirmed: Bool, typing: TextWindowUse? = nil, start: UInt64? = nil) -> Token? {
         guard let duration = clients[owner]?.duration else { return nil }
-        let token = Token(handle, start: now(), confirmed: confirmed)
+        let token = Token(handle, start: start ?? now(), confirmed: confirmed, typing: typing)
         clients[owner]?.windows[target, default: []].append(token)
         token.expiry = Task { [weak self, weak token] in
-            do { try await Task.sleep(nanoseconds: duration) } catch { return }
-            guard !Task.isCancelled, let token else { return }
+            var remaining = duration
+            repeat {
+                do { try await Task.sleep(nanoseconds: remaining) } catch { return }
+                guard !Task.isCancelled else { return }
+                remaining = typing?.remaining(at: self?.now() ?? 0, duration: duration) ?? 0
+            } while remaining > 0
+            guard let token else { return }
             self?.remove(token, from: target, owner: owner)
             self?.updateMonitor()
         }
@@ -84,9 +91,9 @@ struct ActivityTarget: Hashable, Sendable {
         clients[owner]?.windows[target]?.removeAll { $0 === token }
         if clients[owner]?.windows[target]?.isEmpty == true { clients[owner]?.windows.removeValue(forKey: target) }
     }
-    func arm(_ target: ActivityTarget, handle: String, owner: UUID) {
+    func arm(_ target: ActivityTarget, handle: String, owner: UUID, typing: TextWindowUse? = nil) {
         for previous in clients[owner]?.windows[target] ?? [] { remove(previous, from: target, owner: owner) }
-        _ = install(target, handle: handle, owner: owner, confirmed: true)
+        _ = install(target, handle: handle, owner: owner, confirmed: true, typing: typing, start: typing?.start)
     }
 
     /// Input during sampling belongs to the new watch only if the read succeeds. An older watch remains eligible independently.
@@ -121,14 +128,17 @@ struct ActivityTarget: Hashable, Sendable {
         let notify = claim(target, except: owner, at: now())
         return { notify("agent") }
     }
-    func dispatched(_ target: ActivityTarget, handle: String?, owner: UUID) {
-        beginAction(target, owner: owner)()
-        if let handle { arm(target, handle: handle, owner: owner) }
+    func dispatched(_ target: ActivityTarget, handle: String?, owner: UUID, typing: TextWindowUse? = nil) {
+        claim(target, except: owner, at: typing?.start ?? now())("agent")
+        if let handle { arm(target, handle: handle, owner: owner, typing: typing) }
     }
     private func claim(_ target: ActivityTarget, except owner: UUID?, at time: UInt64) -> @MainActor (String) -> Void {
         let recipients = clients.compactMap { id, client -> (UUID, [Token])? in
             guard id != owner, let windows = client.windows[target] else { return nil }
-            let tokens = windows.filter { time >= $0.start && time - $0.start < client.duration }
+            let tokens = windows.filter { token in
+                let last = token.typing?.lastPost ?? token.start
+                return time >= token.start && max(time, last) - last < client.duration
+            }
             return tokens.isEmpty ? nil : (id, tokens)
         }
         return { source in
@@ -139,6 +149,9 @@ struct ActivityTarget: Hashable, Sendable {
                 for token in hits {
                     token.firstInput = (source, confirmed != nil)
                     self.remove(token, from: target, owner: id)
+                    if let typing = token.typing, let later = typing.consume(at: time) {
+                        _ = self.install(target, handle: token.handle, owner: id, confirmed: true, typing: typing, start: later)
+                    }
                 }
                 if let confirmed { self.clients[id]?.pending.append((confirmed.handle, target.windowID, source)) }
             }

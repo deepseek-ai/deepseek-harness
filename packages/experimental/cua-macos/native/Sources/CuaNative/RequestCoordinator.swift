@@ -224,8 +224,10 @@ struct AXReadDelivery {
         if track && params.usesAppKeyboard {
             let systemRelease = request.method == "sendKeyEvent" && params.values["direction"] == .string("up")
                 && params.values["useSystemInput"] == .bool(true)
-            keyboardActivity = KeyboardActivity(watchedProcesses: systemRelease ? activity.watchedProcesses : []) { [activity, connectionID] target, handle in
-                DispatchQueue.main.async { activity.dispatched(target, handle: handle, owner: connectionID) }
+            let duration = configuration.recentActivityWindowMs.map { UInt64($0) * 1_000_000 } ?? UInt64.max
+            keyboardActivity = KeyboardActivity(watchedProcesses: systemRelease ? activity.watchedProcesses : [],
+                                                duration: duration) { [activity, connectionID] target, handle, typing in
+                DispatchQueue.main.async { activity.dispatched(target, handle: handle, owner: connectionID, typing: typing) }
             }
         } else { keyboardActivity = nil }
         if let target, request.method == "getState" || request.method == "screenshot" {
@@ -313,7 +315,7 @@ struct AXReadDelivery {
                     checkCancellation: { try cancellation.check() }) { requireClipboard in
                     destination = try await worker.performPaste(plan, observeWindow: keyboardActivity != nil, beforeDispatch: requireClipboard)
                 }
-                if let destination { keyboardActivity?.report(destination, plan.handle) }
+                if let destination { keyboardActivity?.report(destination, plan.handle, nil) }
                 result = AXWorker.actionResult
             case .launch(let plan):
                 if plan.source != nil {

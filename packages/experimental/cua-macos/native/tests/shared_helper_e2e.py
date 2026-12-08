@@ -153,6 +153,27 @@ def check_window_typing(helper, root, key, socket_path, fixture, state):
         primary = next(row["windowId"] for row in windows if row["title"] == "DSH CUA primary fixture")
         second = next(row["windowId"] for row in windows if row["title"] == "DSH CUA secondary fixture")
 
+        writer, writer_app = connect(socket_path, textEventIntervalMs=4)
+        tester, tester_app = connect(socket_path, recentActivityWindowMs="off")
+        focus("switch-after:100", primary)
+        text = "P" * 100 + "Q" * 100
+        writer.call("typeText", {"appHandle": writer_app, "text": text})
+        deadline = time.monotonic() + 5
+        while True:
+            edited = json.loads(state.read_text())
+            first, rest = edited["text"], edited["secondaryText"]
+            if rest and first + rest == text:
+                break
+            assert time.monotonic() < deadline, ("Focus switch during typeText", len(first), len(rest))
+            time.sleep(0.02)
+        assert first.startswith("P" * 100)
+        for name, window_id in [("primary", primary), ("secondary", second)]:
+            focus(name, window_id)
+            tester.call("pressKey", {"appHandle": tester_app, "key": "Right"})
+            writer.expect_activity(writer_app, window_id, "agent")
+        assert not writer.call("takeWindowActivity", {})
+        print("PASS: one 200-scalar typeText watched both editors that received text")
+
         focus("secondary", second)
         a.call("typeText", {"appHandle": app_a, "windowId": primary, "text": "a"}, error="INVALID_ARGUMENT")
         a.call("typeText", {"appHandle": app_a, "text": "a"})

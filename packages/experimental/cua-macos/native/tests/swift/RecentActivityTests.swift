@@ -185,3 +185,80 @@ private let second: UInt64 = 1_000_000_000
     dispatched()
     #expect(history.take(owner: a).count == 1)
 }
+
+@Test @MainActor func longTextQueriesAndArmsOncePerFocusedWindow() throws {
+    for switchFocus in [false, true] {
+        var queries = 0, reports = 0, downs = 0, time = second
+        var changed = true
+        var focus = target
+        let owner = UUID()
+        let history = RecentActivity(now: { time }, monitoring: { _ in })
+        history.connect(owner, durationMs: 30_000)
+        var tracker = TextWindowActivity()
+        let keys = KeyboardInput(post: { event, _ in
+            if event.type == .keyDown {
+                downs += 1
+                if switchFocus && downs == 100 { focus = otherWindow; changed = true }
+            }
+        }, textEventInterval: 0)
+        try keys.typeText(String(repeating: "a", count: 200), to: process.pid) { last in
+            time += 1
+            tracker.post(last: last, duration: 30 * second, changed: { defer { changed = false }; return changed },
+                         resolve: { queries += 1; return focus }, report: { use in
+                reports += 1
+                history.dispatched(use.target, handle: "app", owner: owner, typing: use)
+            }, now: { time })
+        }
+        #expect(downs == 200)
+        #expect(queries == (switchFocus ? 2 : 1))
+        #expect(reports == queries)
+        history.dispatched(target, handle: nil, owner: UUID())
+        history.dispatched(otherWindow, handle: nil, owner: UUID())
+        #expect(history.take(owner: owner).map { $0["windowId"] } == (switchFocus ? [.string("10"), .string("11")] : [.string("10")]))
+    }
+}
+
+@Test @MainActor func textWatchExpiresFromItsLastPostAndRearmsAfterConsumption() {
+    var time = second
+    let history = RecentActivity(now: { time }, uptime: { time }, monitoring: { _ in })
+    let owner = UUID()
+    history.connect(owner, durationMs: 1000)
+    var tracker = TextWindowActivity()
+    var reports = 0
+    func post() {
+        tracker.post(last: false, duration: second, changed: { reports == 0 }, resolve: { target }, report: { use in
+            reports += 1
+            history.dispatched(target, handle: "app", owner: owner, typing: use)
+        }, now: { time })
+    }
+    post()
+    time += second - 1
+    post()
+    time += 2
+    history.recordExternal(target, eventUptime: time)
+    #expect(reports == 1 && history.take(owner: owner).count == 1)
+    post()
+    #expect(reports == 2)
+    time += second - 1
+    post()
+    // A Quartz event can arrive after a subsequent character has already been posted.
+    history.recordExternal(target, eventUptime: time - 1)
+    history.recordExternal(target, eventUptime: time)
+    #expect(history.take(owner: owner).count == 2)
+    post()
+    time += second
+    history.recordExternal(target, eventUptime: time)
+    #expect(history.take(owner: owner).isEmpty)
+}
+
+@Test func unobservableTextFocusOnlyReportsIndependentlyVerifiedEndpoints() {
+    var tracker = TextWindowActivity(), queries = 0
+    var windows: [UInt32] = []
+    for i in 0..<200 {
+        tracker.post(last: i == 199, duration: second, changed: nil, resolve: {
+            queries += 1
+            return i == 0 ? target : otherWindow
+        }, report: { windows.append($0.target.windowID) })
+    }
+    #expect(queries == 2 && windows == [10, 11])
+}

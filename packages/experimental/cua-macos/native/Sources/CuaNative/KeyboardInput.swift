@@ -30,28 +30,36 @@ final class KeyboardInput {
         else { postProcess(event, pid) }
     }
 
-    func keyDown(_ name: String, app: String, useSystemInput: Bool = false, willPost: (Int32) -> Void = { _ in }, recipient: () throws -> ProcessIdentity) throws {
+    func keyDown(_ name: String, app: String, useSystemInput: Bool = false,
+                 preparePost: (Int32) -> (() -> Void)? = { _ in nil }, recipient: () throws -> ProcessIdentity) throws {
         let owner = HeldInputs.Owner(connection: connection, app: app)
         let code = try Self.keyCode(name)
         let source = try CGEventSource.agentInput()
         let down = try Self.keyEvent(source: source, code: code, down: true, flags: [])
         try checkCancellation()
-        if useSystemInput { try system.validateTarget(recipient().pid) }
-        if try held.repeatIfHeld(owner: owner, name: name, code: code, down: down, system: useSystemInput, willPost: willPost) { return }
-        if useSystemInput { try system.requireReleased([code]) }
+        func prepare(_ pid: Int32) throws -> (() -> Void)? {
+            let report = preparePost(pid)
+            if useSystemInput { try system.validateTarget(pid) }
+            return report
+        }
+        if try held.repeatIfHeld(owner: owner, name: name, code: code, down: down, system: useSystemInput,
+                                 preparePost: prepare, checkCancellation: checkCancellation) { return }
         let target = try recipient()
         let up = try Self.keyEvent(source: source, code: code, down: false, flags: [])
-        try checkCancellation()
         try NativePlatform.verify(target)
+        let report = try prepare(target.pid)
+        if useSystemInput { try system.requireReleased([code]) }
         try held.keyDown(owner: owner, recipient: target, name: name, code: code, flag: Self.namedModifier(name)?.flag ?? [],
-                      down: down, up: up, system: useSystemInput, willPost: willPost, post: { [postProcess, system] event in
-                          if useSystemInput { system.post(event) } else { postProcess(event, target.pid) }
-                      })
+                         down: down, up: up, system: useSystemInput, report: report, checkCancellation: checkCancellation,
+                         post: { [postProcess, system] event in
+                             if useSystemInput { system.post(event) } else { postProcess(event, target.pid) }
+                         })
     }
 
-    func keyUp(_ name: String, app: String, useSystemInput: Bool = false, willPost: (Int32) -> Void = { _ in }, recipientIfUnheld: () throws -> ProcessIdentity) throws -> Bool {
+    func keyUp(_ name: String, app: String, useSystemInput: Bool = false,
+               preparePost: (Int32) -> (() -> Void)? = { _ in nil }, recipientIfUnheld: () throws -> ProcessIdentity) throws -> Bool {
         try held.keyUp(owner: .init(connection: connection, app: app), name: name, code: Self.keyCode(name), system: useSystemInput,
-                    willPost: willPost, recipientIfUnheld: recipientIfUnheld)
+                       preparePost: preparePost, recipientIfUnheld: recipientIfUnheld)
     }
 
     /// Prepare every event before dispatch. On cancellation, release only the keys this call pressed.
@@ -104,12 +112,14 @@ final class KeyboardInput {
     }
 
     /// Send Unicode scalars as down/up pairs; line breaks and tabs use their physical keys.
-    func typeText(_ text: String, to pid: Int32, willPost: (Int32) -> Void = { _ in }) throws {
+    func typeText(_ text: String, to pid: Int32, willPost: (_ last: Bool) -> Void = { _ in }) throws {
         try checkCancellation()
         let source = try CGEventSource.agentInput()
         let alreadyHeld = held.snapshot(pid: pid)
         let flags = alreadyHeld.values.reduce(CGEventFlags()) { $0.union($1) }
-        for scalar in text.replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars {
+        let scalars = text.replacingOccurrences(of: "\r\n", with: "\n").unicodeScalars
+        for index in scalars.indices {
+            let scalar = scalars[index]
             try checkCancellation()
             let code: CGKeyCode
             switch scalar.value {
@@ -139,7 +149,7 @@ final class KeyboardInput {
                     }
                 }
                 try checkCancellation()
-                willPost(pid)
+                willPost(scalars.index(after: index) == scalars.endIndex)
                 post(down, pid)
                 keyHeld = true
                 Thread.sleep(forTimeInterval: textEventInterval)
