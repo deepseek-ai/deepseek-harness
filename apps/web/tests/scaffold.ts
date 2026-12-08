@@ -1683,20 +1683,27 @@ function normalizeAria(snapshot: string, workspaceCwd: string, age: boolean): st
  * @param page - the page under test.
  * @param selector - the region locator selector.
  * @param workspaceCwd - normalization input.
- * @param options - `normalizeAge` collapses relative-time buckets to `{{age}}`
- *   for a region whose rows are dated from live wall-clock state;
+ * @param options - `fixedTime` verifies the browser's fixed epoch milliseconds.
+ *   `normalizeAge` tokenizes compact row ages from live fixtures;
  *   `replacements` tokenizes scenario-owned values before generic normalization.
  * @returns the stable normalized snapshot.
+ * @throws If the browser clock does not match `fixedTime`, or the region contains
+ * a visible Forge review comment and no `fixedTime` was supplied.
  */
 export async function captureStableAria(
   page: Page,
   selector: string,
   workspaceCwd: string,
   options: {
+    fixedTime?: number
     normalizeAge?: boolean
     replacements?: readonly (readonly [value: string, token: string])[]
   } = {},
 ): Promise<string> {
+  if (options.fixedTime !== undefined) {
+    expect(await page.evaluate(() => Date.now()), `${selector}: set page.clock.setFixedTime(fixedTime) before rendering`)
+      .toBe(options.fixedTime)
+  }
   const region = page.locator(selector).first()
   const age = options.normalizeAge === true
   const normalize = (snapshot: string): string => {
@@ -1712,6 +1719,12 @@ export async function captureStableAria(
     previous = current
     return stable
   }, { timeout: 5_000, message: 'aria snapshot did not stabilize' }).toBe(true)
+  if (options.fixedTime === undefined) {
+    const comment = page.locator('[data-forge-thread-comment]:visible')
+    if (await region.and(comment).or(region.locator(comment)).count() > 0) {
+      throw new Error(`${selector}: snapshots of visible Forge review comments require page.clock.setFixedTime(fixedTime) before rendering and { fixedTime } at capture`)
+    }
+  }
   return previous
 }
 
