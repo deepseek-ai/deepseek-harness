@@ -281,9 +281,10 @@ async function crossQuoteGap(page: Page, quote: Locator, text: string, placement
   await page.mouse.move(body.x + 60, body.y + 15, { steps: 5 })
   await page.mouse.up()
   expect(await page.evaluate(() => window.getSelection()?.toString().trim())).not.toBe('')
-  expect(await content.count()).toBe(1)
+  expect(await content.allTextContents()).toEqual([text])
   await page.keyboard.press('Escape')
-  await expect.poll(() => content.count()).toBe(0)
+  // Dismissing this card can expose a neighboring quote under the pointer.
+  await expect.poll(() => content.allTextContents()).not.toContain(text)
 }
 
 describe.skipIf(MODE === 'record')('web e2e: rich-text quotes', () => {
