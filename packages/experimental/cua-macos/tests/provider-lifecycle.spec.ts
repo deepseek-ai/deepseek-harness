@@ -305,15 +305,13 @@ it('groups authorized windows once per source in a single model message', async 
     hit('agent', '9'), hit('external-input', '8'), hit('external-input', '7'), hit('agent', '7'),
     hit('agent', '9'), hit('external-input', '7'), hit('agent', '8', 'unselected'),
   ])
-  const messages = (await activityStep(f)).messages
-  expect(messages).toHaveLength(1)
-  expect(messages[0]).toMatchObject({ source: { kind: 'cua-activity' }, content: [{ type: 'text', text: [
+  expect(await activityStep(f)).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{ type: 'text', text: [
     '<system-reminder>',
     'A user or an automated program interacted with windows 7 and 8.',
     'Another agent interacted with windows 7 and 9.',
     'Recheck any listed window before relying on an earlier observation of it.',
     '</system-reminder>',
-  ].join('\n') }] })
+  ].join('\n') }] }] })
   native.request.mockResolvedValueOnce([hit('agent', '10'), hit('agent', '7'), hit('agent', '2')])
   expect(await activityStep(f)).toMatchObject({ messages: [{ content: [{ text: [
     '<system-reminder>',
