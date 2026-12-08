@@ -66,7 +66,7 @@ Status: implemented
 
 **只把两项值移到运行时上下文，不保留旧段落。** 升级本身会改变 prompt 文本，所有既有 Claude 会话在升级后第一轮改写头节点并报 400。
 
-**为手写 Anthropic 路由开放 `supportsMidConvoSystemMessages`。** 上游实测接受对话中途的 system 消息，但 pi-ai 目录已为具名 Anthropic 路由提供该能力，手写路由按既有约定不开放目录字段；而且 in-history 路由每次值变化仍追加一份完整 prompt。
+**依靠手写 Anthropic 路由声明的 `supportsMidConvoSystemMessages`。** 上游实测接受对话中途的 system 消息，手写路由也[可以声明该能力](../architecture/2026-12-08-anthropic-conversation-updates-on-declared-routes.zh.md)。未声明的路由仍会改写头节点，而且 in-history 路由每次值变化仍追加一份完整 prompt。
 
 **请求上游丢弃不匹配的 thinking 块（`prefix_mismatch_behavior: "drop_block"`）。** 会静默丢失历史推理，且只覆盖一个供应商。
 

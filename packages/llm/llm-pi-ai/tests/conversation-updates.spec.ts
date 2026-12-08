@@ -6,6 +6,7 @@ import LlmRuntime, { createAssistantMessage, createDeveloperMessage, createMessa
 import type { GenerateOptions, ToolSchema, ToolUpdate } from '@deepseek-ai/dsh-llm'
 import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import type { Api, Model } from '@earendil-works/pi-ai'
+import type { PiAiCompatProfile } from '../src/catalog.ts'
 import { resolveProfiles } from '../src/config.ts'
 import { memoryAuth } from './auth-double.ts'
 import { conversationUpdates } from '../src/models.ts'
@@ -53,7 +54,9 @@ describe('conversation capability mapping', () => {
 
 afterEach(closeMockServers)
 
-async function send(provider: string, modelId: string, options: Omit<GenerateOptions, 'provider' | 'model'>, apiKey = 'fixture-key') {
+async function send(
+  provider: string, modelId: string, options: Omit<GenerateOptions, 'provider' | 'model'>, apiKey = 'fixture-key', compat?: PiAiCompatProfile,
+) {
   const server = await mockServer([{ status: 401, body: JSON.stringify({ error: { message: 'fixture rejection' } }) }])
   const ctx = new Context()
   const runtime = ctx.plugin(LlmRuntime)
@@ -61,7 +64,9 @@ async function send(provider: string, modelId: string, options: Omit<GenerateOpt
     await runtime
     // The serializer requires an API key even though the local server does not authenticate.
     const adapter = new LlmPiAi.PiAiAdapter({
-      profiles: () => resolveProfiles({ [provider]: { baseURL: server.url, apiKeyEnv: 'PI_CONVERSATION_TEST_KEY', transport: 'sse' } }),
+      profiles: () => resolveProfiles({ [provider]: {
+        baseURL: server.url, apiKeyEnv: 'PI_CONVERSATION_TEST_KEY', transport: 'sse', ...compat === undefined ? {} : { compat },
+      } }),
       resolveApiKey: () => Promise.resolve(apiKey),
       auth: memoryAuth(),
     })
@@ -313,6 +318,17 @@ describe('historical tool availability on the wire', () => {
       { role: 'system', content: [{ type: 'tool_removal', tool: { type: 'tool_reference', name: 'search' } }] },
       { role: 'system', content: [{ type: 'tool_addition', tool: { type: 'tool_definition', definition: { name: 'search', description: added.description, input_schema: added.parameters } } }] },
     ] })
+  })
+
+  it('sends the current tools through a catalog Anthropic route that turns tool changes off', async () => {
+    const remove = createDeveloperMessage({ source: { kind: 'tool-registry' }, content: [{ type: 'tool-removal', toolName: 'search' }] })
+    const { requests } = await send('anthropic', 'claude-opus-4-8', {
+      messages: [user('first'), remove], tools: [baseline],
+      toolHistory: { tools: [baseline, added], updates: [{ messageId: remove.id, additions: [] }] },
+    }, 'fixture-key', { supportsMidConvoToolChanges: false })
+    expect(requests).toHaveLength(1)
+    expect((requests[0] as { tools: { name: string }[] }).tools.map(tool => tool.name)).toEqual(['read'])
+    expect(JSON.stringify(requests[0])).not.toContain('tool_removal')
   })
 
   it('rebuilds the Responses baseline after its immediate tool is removed', async () => {
