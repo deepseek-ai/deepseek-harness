@@ -447,7 +447,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
             throw new NativeError('APP_ACCESS_REQUIRED', 'Select the application with getApp before reading or controlling it')
           }
           if (!client || (client.disposed && !('appHandle' in request.params))) {
-            const connection = new NativeClient(ctx, native, backend.createChannel,
+            const connection: NativeClient = new NativeClient(ctx, native, backend.createChannel,
               (message) => { ctx.logger.debug(message) },
               (event) => {
                 const notify = backend.windowActivity
