@@ -10,6 +10,12 @@
  * before `onPick`.
  */
 import { syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
+
+import type { WorkspaceNavigationConfig } from '../src/types.ts'
+
+const workspaceConfig = () => syncedConfig<WorkspaceNavigationConfig>({
+  recentViewLimit: 10, searchDebounceMs: 150, searchRetryMs: 2000, searchRetryMaxMs: 30_000, searchPageSize: 20, searchQueryMaxChars: 500,
+})
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import { useRef, useState } from 'react'
@@ -97,7 +103,7 @@ async function bench(): Promise<SlotTestRuntime> {
     }] as never
   })
   await runtime.mount({ inject: [...injectMenus], apply: applyMenus }, syncedConfig({ resolutionTimeoutMs: 1000 }))
-  await runtime.mount({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 }))
+  await runtime.mount({ inject: [...inject], apply }, workspaceConfig())
   await runtime.root.declare({} as never, ImportDialog as never)
   runtime.renderRoot()
   return runtime

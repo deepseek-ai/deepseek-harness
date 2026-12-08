@@ -1,2 +1,3 @@
 - tree "Search results":
   - treeitem "Untitled {{workspace}}"
+- status: "Results: 1"

@@ -117,7 +117,12 @@ export interface SearchResultNode {
   failed: boolean
   /** In the registry-global archive set: shown grayed and not openable. */
   archived: boolean
+  /** Session text the Host content match is in; a `title` match marks the title instead of showing an excerpt. */
+  field?: SessionSearchResultItem['field']
+  /** Host content-search excerpt for this Session. */
   snippet?: string
+  /** Matched UTF-16 `[start, end)` intervals of `snippet`, ascending. */
+  highlights?: SessionSearchResultItem['highlights']
 }
 
 /** Bounded merged search projection plus the refine-query hint bit. */
@@ -550,24 +555,30 @@ function workspaceLabels(workspaces: readonly WorkspaceView[]): (summary: Sessio
   return summary => workspaceBySession.get(summary.id) ?? workspaceLabel(summary.cwd)
 }
 
+interface SidebarIndex {
+  readonly list: SessionListState
+  readonly text: TextSearchIndex<SessionSummary>
+  readonly labelOf: (summary: SessionSummary) => string
+  readonly visible: ReadonlySet<SessionId>
+  readonly archived: ReadonlySet<SessionId>
+}
+
 /**
- * Search index over the Sessions sidebar search can show, newest first: title
- * and Workspace match fuzzily, the Session id as a substring. Blank placeholders
- * are left out because their canonical title displays localized.
- * @param list - session metadata authority.
- * @param workspaces - Workspace membership and display labels.
- * @param archivedSessionIds - registry-global archive set (members match per the archived filter).
- * @param archivedFilter - archived-row visibility choice; search follows it.
- * @param previous - the index of an earlier list; its prepared titles, labels, and ids are reused.
- * @returns the index {@link deriveSearchResults} searches.
+ * Index nonblank visible Sessions, newest first, reusing unchanged text keys.
+ * @param list - current summaries.
+ * @param workspaces - Workspace titles and membership.
+ * @param archivedSessionIds - global archive set.
+ * @param archivedFilter - archive visibility.
+ * @param previous - previous prepared keys for this sidebar.
+ * @returns membership, labels and prepared search data for one list snapshot.
  */
 export function sessionSearchIndex(
   list: SessionListState,
   workspaces: readonly WorkspaceView[],
   archivedSessionIds: readonly SessionId[],
   archivedFilter: ArchivedFilter,
-  previous?: TextSearchIndex<SessionSummary>,
-): TextSearchIndex<SessionSummary> {
+  previous?: SidebarIndex,
+): SidebarIndex {
   const archived = new Set(archivedSessionIds)
   const current = currentRowSessionId(list)
   const labelOf = workspaceLabels(workspaces)
@@ -577,68 +588,76 @@ export function sessionSearchIndex(
   })
   const sessions = orderByRecency(visible, list.byId).map(id => list.byId[id] as SessionSummary)
   const keys = (summary: SessionSummary): SearchKeys => ({ fuzzy: [sessionTitle(summary), labelOf(summary)], substring: [summary.id] })
-  return previous === undefined ? new TextSearchIndex(sessions, keys) : previous.update(sessions, keys)
+  const text = previous === undefined ? new TextSearchIndex(sessions, keys) : previous.text.update(sessions, keys)
+  return { list, text, labelOf, visible: new Set(visible), archived }
+}
+
+interface MetadataMatches {
+  readonly index: SidebarIndex
+  readonly literal: readonly SessionSummary[]
+  readonly fuzzy: readonly SessionSummary[]
 }
 
 /**
- * Merge immediate title/Workspace/Session id fuzzy matches with ranked Host content
- * matches. Local rows lead best match first, newest first among equal matches;
- * content-only rows retain backend order, and duplicate sessions receive the
- * backend snippet in place.
- * @param list - session metadata authority.
- * @param workspaces - Workspace membership and display labels.
- * @param query - caller text; surrounding whitespace is ignored.
- * @param archivedSessionIds - registry-global archive set (members match per the archived filter).
- * @param archivedFilter - archived-row visibility choice; search follows it.
- * @param statuses - unified UI status by Session.
- * @param content - ranked Host content-search page.
- * @param limit - protocol-owned maximum merged row count.
- * @param index - {@link sessionSearchIndex} of the same list, Workspaces, and archive choice.
- * @returns bounded deduplicated flat rows and a refine-query hint bit.
+ * Rank metadata once per query and index, independent of stream frames and status changes.
+ * @param index - current visible Sessions.
+ * @param query - sidebar search text.
+ * @returns local hits in the two tiers surrounding the Host results.
+ */
+export function matchSessionMetadata(index: SidebarIndex, query: string): MetadataMatches | undefined {
+  const literal: SessionSummary[] = []
+  const fuzzy: SessionSummary[] = []
+  const trimmed = query.trim()
+  if (!trimmed) return undefined
+  const terms = trimmed.toLowerCase().split(/\s+/u)
+  for (const summary of index.text.search(trimmed)) {
+    const keys = [sessionTitle(summary), index.labelOf(summary), summary.id].map(key => key.toLowerCase())
+    if (terms.every(term => keys.some(key => key.includes(term)))) literal.push(summary)
+    else fuzzy.push(summary)
+  }
+  return { index, literal, fuzzy }
+}
+
+/**
+ * Merge literal metadata, Host hits and fuzzy-only rows, stopping at the first extra result.
+ * @param local - cached local matches for this query and list snapshot.
+ * @param statuses - current Session status indicators.
+ * @param content - ranked hits delivered so far.
+ * @param limit - number of rows to show.
+ * @returns unique visible rows and whether another page exists.
  */
 export function deriveSearchResults(
-  list: SessionListState,
-  workspaces: readonly WorkspaceView[],
-  query: string,
-  archivedSessionIds: readonly SessionId[],
-  archivedFilter: ArchivedFilter,
+  local: MetadataMatches | undefined,
   statuses: SessionStatuses,
   content: { items: readonly SessionSearchResultItem[]; hasMore: boolean },
   limit: number,
-  index: TextSearchIndex<SessionSummary>,
 ): SearchResultSet {
-  if (query.trim() === '') return { items: [], hasMore: false }
-  const archived = new Set(archivedSessionIds)
-  const current = currentRowSessionId(list)
-  const labelOf = workspaceLabels(workspaces)
+  if (!local) return { items: [], hasMore: false }
+  const { list, labelOf, archived, visible } = local.index
+  const ordered = new Map<SessionId, SessionSummary>()
+  for (const summary of local.literal) {
+    ordered.set(summary.id, summary)
+    if (ordered.size > limit) break
+  }
   const contentBySession = new Map<SessionId, SessionSearchResultItem>()
   for (const item of content.items) {
-    if (!contentBySession.has(item.sessionId)) contentBySession.set(item.sessionId, item)
+    if (!visible.has(item.sessionId) || contentBySession.has(item.sessionId)) continue
+    contentBySession.set(item.sessionId, item)
+    if (ordered.size <= limit) ordered.set(item.sessionId, list.byId[item.sessionId] as SessionSummary)
   }
-
-  const orderedLocal = index.search(query)
-
-  const ordered: SessionSummary[] = []
-  const included = new Set<SessionId>()
-  const include = (summary: SessionSummary): void => {
-    if (included.has(summary.id)) return
-    included.add(summary.id)
-    ordered.push(summary)
+  for (const summary of local.fuzzy) {
+    if (ordered.size > limit) break
+    ordered.set(summary.id, summary)
   }
-  for (const summary of orderedLocal) include(summary)
-  for (const item of content.items) {
-    const summary = list.byId[item.sessionId]
-    if (summary !== undefined && !summary.blank && sessionVisible(summary, current, archived, archivedFilter)) include(summary)
-  }
-
   return {
-    items: ordered.slice(0, limit).map((summary) => {
+    items: [...ordered.values()].slice(0, limit).map((summary) => {
       const match = contentBySession.get(summary.id)
       const status = statuses.get(summary.id)
       const pendingInteraction = visiblePendingKind(status?.pendingInteraction?.kind)
       return {
         id: summary.id,
-        title: sessionTitle(summary),
+        // A Session the list has not read a title for yet shows the title the search index holds.
+        title: sessionTitle(summary) || (match?.title?.trim() ?? ''),
         workspace: labelOf(summary),
         running: status?.running ?? summary.running,
         runningSubagentCount: runningChildCount(list, summary.id, statuses),
@@ -648,10 +667,10 @@ export function deriveSearchResults(
         completed: status?.completionUnread === true,
         failed: status?.completionFailed === true,
         archived: archived.has(summary.id),
-        ...match === undefined ? {} : { snippet: match.snippet },
+        ...match === undefined ? {} : { field: match.field, snippet: match.snippet, highlights: match.highlights },
       }
     }),
-    hasMore: content.hasMore || ordered.length > limit,
+    hasMore: content.hasMore || ordered.size > limit,
   }
 }
 

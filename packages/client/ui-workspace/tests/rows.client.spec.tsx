@@ -297,11 +297,12 @@ describe('workspace browser rows', () => {
       archived: false,
       snippet: 'matching message excerpt',
     }
-    render(<SearchResultItem result={result} currentId={result.id} onOpen={onOpen}
+    render(<SearchResultItem result={result} query="" currentId={result.id} onOpen={onOpen}
       onUnarchive={vi.fn()} useSessionAccess={allowAllAccess.useSessionAccess} t={t} />)
     const row = screen.getByRole('treeitem')
     expect(row.getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByText('Workspace context')).toBeTruthy()
+    // A content match shows its excerpt in place of the Workspace label.
+    expect(screen.queryByText('Workspace context')).toBeNull()
     expect(screen.getByText('matching message excerpt')).toBeTruthy()
     expect(row.querySelector('[data-state="ongoing"]')).toBeTruthy()
     expect(screen.getByText('进行中')).toBeTruthy()
@@ -310,20 +311,86 @@ describe('workspace browser rows', () => {
     expect(onOpen).toHaveBeenCalledWith(result.id)
   })
 
+  it('marks query terms in the title and the Workspace label, and a title match only in the title', () => {
+    const base = { running: false, runningSubagentCount: 0, completed: false, failed: false, archived: false }
+    const marks = () => [...document.querySelectorAll('mark')].map(mark => mark.textContent)
+    // A name match marks every case-insensitive occurrence of each term; overlapping occurrences merge.
+    const named = render(<SearchResultItem query={'"Search" sea aaa'} result={{ ...base, id: sid('named'), title: 'Session SEARCH', workspace: 'research-aaaa' }}
+      currentId={undefined} onOpen={vi.fn()} onUnarchive={vi.fn()} useSessionAccess={allowAllAccess.useSessionAccess} t={t} />)
+    expect(marks()).toEqual(['SEARCH', 'search', 'aaaa'])
+    named.unmount()
+    // A title match shows the Workspace instead of an excerpt that repeats the title.
+    const titled = render(<SearchResultItem query="plan" result={{
+      ...base, id: sid('titled'), title: 'Plan review', workspace: 'Project', field: 'title', snippet: 'Plan review', highlights: [{ start: 0, end: 4 }],
+    }} currentId={undefined} onOpen={vi.fn()} onUnarchive={vi.fn()} useSessionAccess={allowAllAccess.useSessionAccess} t={t} />)
+    expect(marks()).toEqual(['Plan'])
+    expect(screen.getByText('Project')).toBeTruthy()
+    titled.unmount()
+    // Lowercasing that changes the length leaves the text unmarked rather than misplacing ranges.
+    render(<SearchResultItem query="izmir" result={{ ...base, id: sid('dotted'), title: 'İzmir notes', workspace: 'Project' }}
+      currentId={undefined} onOpen={vi.fn()} onUnarchive={vi.fn()} useSessionAccess={allowAllAccess.useSessionAccess} t={t} />)
+    expect(marks()).toEqual([])
+    expect(screen.getByText('İzmir notes')).toBeTruthy()
+  })
+
+  it('starts a shortened excerpt lead on a whole character', () => {
+    // The match sits 40 units after the emoji's second half, so the lead would otherwise start inside the emoji.
+    const snippet = '📄This document explains the settings of needle.'
+    const start = snippet.indexOf('needle')
+    render(<SearchResultItem query="" currentId={undefined} onOpen={vi.fn()} onUnarchive={vi.fn()}
+      useSessionAccess={allowAllAccess.useSessionAccess} t={t} result={{
+        id: sid('emoji'), title: 'Docs', workspace: 'Project', running: false, runningSubagentCount: 0,
+        completed: false, failed: false, archived: false, field: 'response',
+        snippet, highlights: [{ start, end: start + 'needle'.length }],
+      }} />)
+    expect(start - 40).toBe(1)
+    expect(screen.getByText('needle', { selector: 'mark' }).parentElement?.textContent).toBe(snippet)
+  })
+
+  it('decodes a tool-call excerpt as a whole when a match starts inside an escape', () => {
+    // The stored argument escapes each path backslash, and the match begins on the second backslash of an escape.
+    render(<SearchResultItem query="" currentId={undefined} onOpen={vi.fn()} onUnarchive={vi.fn()}
+      useSessionAccess={allowAllAccess.useSessionAccess} t={t} result={{
+        id: sid('path'), title: 'Paths', workspace: 'Project', running: false, runningSubagentCount: 0,
+        completed: false, failed: false, archived: false, field: 'tool-call',
+        snippet: '{"command":"cat C:\\\\new\\\\test.txt  \\n  done"}', highlights: [{ start: 19, end: 23 }],
+      }} />)
+    const mark = screen.getByText('\\new', { selector: 'mark' })
+    expect(mark.parentElement?.textContent).toBe('{"command":"cat C:\\new\\test.txt done"}')
+  })
+
+  it('drops a leading Markdown marker from the title and decodes JSON escapes only in tool-call excerpts', () => {
+    const base = { workspace: 'Project', running: false, runningSubagentCount: 0, completed: false, failed: false, archived: false }
+    const row = (result: SearchResultNode) => render(<SearchResultItem result={result} query="" currentId={undefined} onOpen={vi.fn()}
+      onUnarchive={vi.fn()} useSessionAccess={allowAllAccess.useSessionAccess} t={t} />)
+    // Tool arguments are stored as JSON text, so the excerpt carries its escape sequences.
+    const call = row({
+      ...base, id: sid('call'), title: '## Fix foo__bar `lookup`', field: 'tool-call',
+      snippet: '{"command":"grep \\"Stra\\u00dfe\\"\\n  done\\\\x"}', highlights: [{ start: 19, end: 30 }],
+    })
+    expect(screen.getByText('Fix foo__bar `lookup`')).toBeTruthy()
+    expect(screen.getByText('Straße', { selector: 'mark' }).parentElement?.textContent).toBe('{"command":"grep "Straße" done\\x"}')
+    call.unmount()
+    // Prompts, responses, and thinking store plain text: a backslash is part of what was written.
+    const path = 'C:\\new\\test and \\theta'
+    row({ ...base, id: sid('prompt'), title: 'Paths', field: 'prompt', snippet: path, highlights: [{ start: 3, end: 6 }] })
+    expect(screen.getByText('new', { selector: 'mark' }).parentElement?.textContent).toBe(path)
+  })
+
   it('withholds the search-result restore control while the Session access excludes unarchiving', () => {
     const result: SearchResultNode = {
       id: sid('archived-result'), title: 'Archived', workspace: 'Project',
       running: false, runningSubagentCount: 0, completed: false, failed: false, archived: true,
     }
     const denied = vi.fn(() => false)
-    const view = render(<SearchResultItem result={result} currentId={undefined}
+    const view = render(<SearchResultItem result={result} query="" currentId={undefined}
       onOpen={vi.fn()} onUnarchive={vi.fn()} useSessionAccess={denied} t={t} />)
     expect(denied).toHaveBeenCalledWith(result.id, 'workspace/unarchiveSession')
     expect(view.queryByRole('button', { name: zh['menu.unarchiveSession'] })).toBeNull()
     cleanup()
     // The allowed answer renders the same verb.
     const allowed = vi.fn(() => true)
-    const restored = render(<SearchResultItem result={result} currentId={undefined}
+    const restored = render(<SearchResultItem result={result} query="" currentId={undefined}
       onOpen={vi.fn()} onUnarchive={vi.fn()} useSessionAccess={allowed} t={t} />)
     expect(restored.getByRole('button', { name: zh['menu.unarchiveSession'] })).toBeTruthy()
   })
@@ -337,7 +404,7 @@ describe('workspace browser rows', () => {
       id: sid(pendingInteraction), title: 'Needs input', workspace: 'Project',
       pendingInteraction, running: true, runningSubagentCount: 0, completed: false, failed: false, archived: false,
     }
-    render(<SearchResultItem result={result} currentId={undefined}
+    render(<SearchResultItem result={result} query="" currentId={undefined}
       onOpen={vi.fn()} onUnarchive={vi.fn()} useSessionAccess={allowAllAccess.useSessionAccess} t={t} />)
     const row = screen.getByRole('treeitem')
     expect(row.querySelector('[data-state="warning"]')).toBeTruthy()
@@ -602,6 +669,7 @@ describe('workspace browser rows', () => {
 
   it('shows the green unread dot on an unread search result row', () => {
     render(<SearchResultItem
+      query=""
       result={{
         id: sid('result'), title: 'Done', workspace: 'Workspace', running: false,
         runningSubagentCount: 0, completed: true, failed: false, archived: false,
@@ -1348,7 +1416,7 @@ describe('workspace browser rows', () => {
       id: sid('result'), title: 'Old result', workspace: 'Workspace context',
       running: false, runningSubagentCount: 0, completed: false, failed: false, archived: true,
     }
-    render(<SearchResultItem result={result} currentId={undefined}
+    render(<SearchResultItem result={result} query="" currentId={undefined}
       onOpen={vi.fn()} onUnarchive={vi.fn()} useSessionAccess={allowAllAccess.useSessionAccess} t={t} />)
     const row = screen.getByRole('treeitem')
     expect(row.className).toMatch(/archived/)
@@ -1519,7 +1587,7 @@ it.each([['未命名', t], ['Untitled', tEn]])('labels unnamed search results as
   const result: SearchResultNode = { id: sid('unnamed-search'), title: '', workspace: 'Project',
     running: false, runningSubagentCount: 0, completed: false, failed: false, archived: false }
   const onOpen = vi.fn()
-  render(<SearchResultItem result={result} currentId={undefined} onOpen={onOpen}
+  render(<SearchResultItem result={result} query="" currentId={undefined} onOpen={onOpen}
     onUnarchive={vi.fn()} useSessionAccess={allowAllAccess.useSessionAccess} t={translate} />)
   fireEvent.click(screen.getByText(label))
   expect(onOpen).toHaveBeenCalledWith(result.id)

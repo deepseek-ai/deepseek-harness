@@ -34,6 +34,9 @@ export type {
   SessionProjectionSnapshot,
 } from './sessions/manager.ts'
 export type {} from '@deepseek-ai/dsh-working-directory/types'
+export type {
+  SessionSearchArchived, SessionSearchFrame, SessionSearchStreamRequest,
+} from '../types.ts'
 export type { Session } from './sessions/session.ts'
 export type {
   ProjectionsBaseline,

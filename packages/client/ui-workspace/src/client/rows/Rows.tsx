@@ -3,7 +3,7 @@
  * right-click. Suppress hover cards while the corresponding menu is open.
  * @see [Hover cards](../../../README.md#hover-cards)
  */
-import { useCallback, useEffect, useId, useRef, type MouseEvent } from 'react'
+import { useCallback, useEffect, useId, useRef, type MouseEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots/client'
 import {
@@ -414,11 +414,13 @@ function SessionHoverContent({ node, cwd, now, renderSlot, t }: {
 }
 
 /**
- * One flat search result: title, Workspace context, and optional content
- * excerpt. Search navigation opens the session only; it does not address an
+ * One flat search result: the title plus either a content excerpt with its
+ * matches marked or, for a title, Workspace, or id match, the Workspace label.
+ * Search navigation opens the session only; it does not address an
  * event inside the conversation. Archived rows carry a hover unarchive
  * button, because search is where the filter surfaces them for recovery.
  * @param props.result - merged local/content search row.
+ * @param props.query - current search text; its terms are marked in the title and the Workspace label.
  * @param props.currentId - selected session id.
  * @param props.onOpen - open the selected session.
  * @param props.onUnarchive - unarchive an archived result row.
@@ -428,9 +430,11 @@ function SessionHoverContent({ node, cwd, now, renderSlot, t }: {
  * @returns the result row.
  */
 export function SearchResultItem({
-  result, currentId, onOpen, onUnarchive, useSessionAccess, t,
+  result, query, currentId, onOpen, onUnarchive, useSessionAccess, t,
 }: {
   result: SearchResultNode
+  /** Current search text; its terms are marked in the title and the Workspace label. */
+  query: string
   currentId: string | undefined
   onOpen: (id: SearchResultNode['id']) => void
   onUnarchive: (id: SearchResultNode['id']) => void
@@ -440,6 +444,10 @@ export function SearchResultItem({
   const canUnarchive = useSessionAccess(result.id, 'workspace/unarchiveSession')
   const statuses = sessionStatuses(result, t)
   const primaryStatus = statuses[0]
+  const title = plainTitle(result.title)
+  const workspace = result.workspace || t('group.ungrouped')
+  // A title match is marked in the title, so its excerpt would repeat it.
+  const excerpt = result.field === 'title' ? undefined : result.snippet
   return (
     <div
       className={clsx(css.searchResultRow, selected && css.selected, result.archived && css.archived)}
@@ -457,7 +465,7 @@ export function SearchResultItem({
             <SessionStatusDots statuses={statuses} />
           )}
         </span>
-        <span className={css.searchResultTitle}>{result.title || t('session.untitled')}</span>
+        <span className={css.searchResultTitle}>{title === '' ? t('session.untitled') : markedText(title, queryRanges(title, query))}</span>
         {result.archived && canUnarchive && (
           <span className={css.rowActions}>
             <Tooltip label={t('actions.unarchive')} side="bottom" align="end" delayMs={500} portal>
@@ -473,14 +481,175 @@ export function SearchResultItem({
           </span>
         )}
       </span>
+      {/* A content match shows only its excerpt; a title or Workspace match shows the Workspace it belongs to. */}
       <span className={css.searchResultMeta}>
-        <span className={css.searchResultWorkspace}>{result.workspace || t('group.ungrouped')}</span>
-        {result.snippet !== undefined && (
-          <span className={css.searchResultSnippet}>{result.snippet}</span>
-        )}
+        {excerpt === undefined
+          ? <span className={css.searchResultWorkspace}>{markedText(workspace, queryRanges(workspace, query))}</span>
+          : <span className={css.searchResultSnippet}>{highlightedSnippet(excerpt, result.highlights ?? [], result.field)}</span>}
       </span>
     </div>
   )
+}
+
+/** Characters kept before the first match when a snippet starts earlier, so the match stays inside the three-line excerpt. */
+const SNIPPET_LEAD_CHARS = 40
+
+/**
+ * Title text without a leading Markdown heading, quote, or list marker, which a first-prompt title can start with.
+ * Other characters stay as typed, so a title still shows every word a name match can mark.
+ * @param title - stored Session title.
+ * @returns the title without its leading marker.
+ */
+function plainTitle(title: string): string {
+  return title.replace(/^\s*(?:#{1,6}\s+|>\s*|[-*+]\s+)/u, '').trim()
+}
+
+/**
+ * Ranges of `text` that contain a term of the search text, ignoring case. A term matched only by folding,
+ * such as `strasse` in `Straße`, or only as a fuzzy subsequence, is not marked.
+ * @param text - displayed text.
+ * @param query - search text; quotes are ignored and each whitespace-separated term is marked.
+ * @returns ascending, non-overlapping UTF-16 `[start, end)` ranges.
+ */
+function queryRanges(text: string, query: string): NonNullable<SearchResultNode['highlights']> {
+  const lower = text.toLowerCase()
+  // Lowercasing that changes the length, as for `İ`, would misplace every later range.
+  if (lower.length !== text.length) return []
+  const found: Array<{ start: number; end: number }> = []
+  for (const term of query.replaceAll('"', ' ').toLowerCase().split(/\s+/u)) {
+    if (term === '') continue
+    for (let at = lower.indexOf(term); at !== -1; at = lower.indexOf(term, at + 1)) found.push({ start: at, end: at + term.length })
+  }
+  found.sort((left, right) => left.start - right.start || right.end - left.end)
+  const merged: Array<{ start: number; end: number }> = []
+  for (const range of found) {
+    const last = merged.at(-1)
+    if (last !== undefined && range.start <= last.end) last.end = Math.max(last.end, range.end)
+    else merged.push({ ...range })
+  }
+  return merged
+}
+
+/**
+ * Text with the given ranges in `mark` elements.
+ * @param text - displayed text.
+ * @param ranges - ascending, non-overlapping UTF-16 `[start, end)` ranges of `text`.
+ * @returns text runs with each range in a `mark` element.
+ */
+function markedText(text: string, ranges: NonNullable<SearchResultNode['highlights']>): ReactNode[] {
+  const parts: ReactNode[] = []
+  let cursor = 0
+  for (const { start, end } of ranges) {
+    if (start > cursor) parts.push(text.slice(cursor, start))
+    parts.push(<mark key={start} className={css.searchHighlight}>{text.slice(start, end)}</mark>)
+    cursor = end
+  }
+  if (cursor < text.length) parts.push(text.slice(cursor))
+  return parts
+}
+
+/** Characters that JSON escape sequences in a stored tool argument stand for. */
+const JSON_ESCAPES: Readonly<Record<string, string>> = { '"': '"', '\\': '\\', '/': '/' }
+
+/**
+ * Whether a UTF-16 code unit is the second half of a surrogate pair.
+ * @param unit - code unit.
+ * @returns whether it is a low surrogate.
+ */
+function isLowSurrogate(unit: number): boolean {
+  return unit >= 0xDC00 && unit <= 0xDFFF
+}
+
+/** Displayed text of one escape sequence or whitespace run of a stored excerpt. */
+function displayedUnit(source: string): string {
+  if (source.startsWith('\\u')) return String.fromCharCode(Number.parseInt(source.slice(2), 16))
+  const escaped = source.length === 2 && source.startsWith('\\') ? JSON_ESCAPES[source[1] as string] : undefined
+  return escaped ?? ' '
+}
+
+/** Excerpt text as displayed, with the displayed offsets of every stored offset. */
+interface ReadableText {
+  readonly text: string
+  /** Displayed offset of stored offsets `0..length`; one inside an escape or whitespace run maps to where it starts. */
+  readonly from: readonly number[]
+  /** Like `from`, except that an offset inside an escape or whitespace run maps to where it ends. */
+  readonly to: readonly number[]
+}
+
+/**
+ * Excerpt text as a reader expects it: runs of whitespace become one space, and in tool-call text, which the index
+ * stores as JSON arguments, JSON escape sequences become the characters they stand for. Other fields store plain text,
+ * so a backslash there is shown as written. The whole excerpt is converted at once, so an escape is decoded even
+ * when a matched range starts or ends inside it.
+ * @param text - stored excerpt.
+ * @param field - Session text the excerpt comes from.
+ * @returns the displayed text and the offset map from the stored excerpt to it.
+ */
+function readable(text: string, field: SearchResultNode['field']): ReadableText {
+  const units = field === 'tool-call' ? /(?:\s|\\[nrt])+|\\(?:u[0-9a-fA-F]{4}|["\\/])/gu : /\s+/gu
+  let shown = ''
+  const from: number[] = []
+  const to: number[] = []
+  let cursor = 0
+  const copy = (until: number): void => {
+    for (; cursor < until; cursor += 1) {
+      from.push(shown.length)
+      to.push(shown.length)
+      shown += text[cursor] as string
+    }
+  }
+  for (const unit of text.matchAll(units)) {
+    copy(unit.index)
+    const source = unit[0]
+    const start = shown.length
+    shown += displayedUnit(source)
+    from.push(start)
+    to.push(start)
+    for (let index = 1; index < source.length; index += 1) {
+      from.push(start)
+      to.push(shown.length)
+    }
+    cursor = unit.index + source.length
+  }
+  copy(text.length)
+  from.push(shown.length)
+  to.push(shown.length)
+  return { text: shown, from, to }
+}
+
+/**
+ * Render a content excerpt with its matched ranges marked. Ranges that overlap an earlier one or
+ * fall outside the text are skipped. A long lead before the first match is cut to its last
+ * `SNIPPET_LEAD_CHARS` UTF-16 units, starting on a whole character, after an ellipsis so the three-line
+ * excerpt shows the match. The excerpt is shown through
+ * {@link readable}, and each matched range is moved to the displayed text through its offset map.
+ * @param snippet - plain-text excerpt.
+ * @param highlights - ascending UTF-16 `[start, end)` ranges of `snippet`.
+ * @param field - Session text the excerpt comes from; it decides whether JSON escapes are decoded.
+ * @returns text runs with each match in a `mark` element.
+ */
+function highlightedSnippet(
+  snippet: string,
+  highlights: NonNullable<SearchResultNode['highlights']>,
+  field: SearchResultNode['field'],
+): ReactNode[] {
+  const shown = readable(snippet, field)
+  const ranges = highlights.flatMap(({ start, end }) => end <= start || end > snippet.length
+    ? []
+    : [{ start: shown.from[start] as number, end: shown.to[end] as number }])
+  const first = ranges[0]?.start ?? 0
+  let cursor = first > SNIPPET_LEAD_CHARS ? first - SNIPPET_LEAD_CHARS : 0
+  // The lead starts on a whole code point: a cut between the halves of a surrogate pair moves back one unit.
+  if (cursor > 0 && isLowSurrogate(shown.text.charCodeAt(cursor))) cursor -= 1
+  const parts: ReactNode[] = cursor === 0 ? [] : ['…']
+  for (const { start, end } of ranges) {
+    if (start < cursor || end <= start) continue
+    if (start > cursor) parts.push(shown.text.slice(cursor, start))
+    parts.push(<mark key={start} className={css.searchHighlight}>{shown.text.slice(start, end)}</mark>)
+    cursor = end
+  }
+  if (cursor < shown.text.length) parts.push(shown.text.slice(cursor))
+  return parts
 }
 
 /**

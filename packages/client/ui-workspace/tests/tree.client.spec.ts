@@ -10,7 +10,8 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { SessionProjectionSnapshot } from '@deepseek-ai/dsh-api-session-controller/client'
 import {
   type ArchivedFilter,
-  currentRowSessionId, deriveFlat, deriveGroups, deriveSearchResults, orderByRecency, sessionSearchIndex, owningGroupKey,
+  currentRowSessionId, deriveFlat, deriveGroups, deriveSearchResults, matchSessionMetadata, orderByRecency, owningGroupKey,
+  sessionSearchIndex,
   owningParentFolder, pinCurrentBlank, reconcileManualOrder, sessionMemberIds, visibleSessionIds, workspaceLabel, UNGROUPED_KEY,
 } from '../src/client/tree.ts'
 import { createWorkspaceViewStore } from '../src/client/stores.ts'
@@ -18,11 +19,11 @@ import { createWorkspaceViewStore } from '../src/client/stores.ts'
 type SearchArgs = Parameters<typeof deriveSearchResults>
 /** Sidebar search as the component runs it: build the list's index, then search it. */
 function searchResults(
-  sessions: SearchArgs[0], workspaces: SearchArgs[1], query: string, archivedIds: SearchArgs[3],
-  archivedFilter: SearchArgs[4], statuses: SearchArgs[5], content: SearchArgs[6], limit: number,
+  sessions: SessionListState, workspaces: readonly WorkspaceView[], query: string, archivedIds: readonly SessionId[],
+  archivedFilter: ArchivedFilter, statuses: SearchArgs[1], content: SearchArgs[2], limit: number,
 ): ReturnType<typeof deriveSearchResults> {
   const index = sessionSearchIndex(sessions, workspaces, archivedIds, archivedFilter)
-  return deriveSearchResults(sessions, workspaces, query, archivedIds, archivedFilter, statuses, content, limit, index)
+  return deriveSearchResults(matchSessionMetadata(index, query), statuses, content, limit)
 }
 
 const sid = (id: string) => id as SessionId
@@ -713,7 +714,7 @@ describe('deriveSearchResults archive filtering', () => {
       archived('gone'),
       'default',
       noAttention,
-      { items: [{ sessionId: gone.id, snippet: 'needle body' }], hasMore: false },
+      { items: [{ sessionId: gone.id, field: 'response', snippet: 'needle body', highlights: [] }], hasMore: false },
       10,
     )
     expect(result.items.map(item => item.id)).toEqual([hit.id])
@@ -766,18 +767,43 @@ describe('deriveSearchResults', () => {
     const second = { ...summary('second', 2), title: 'Sync dashboard' }
     const before = list(first, second)
     const previous = sessionSearchIndex(before, [], noArchive, 'default')
-    previous.search('sync')
+    previous.text.search('sync')
     // A republish rebuilds every summary object; one title changes and one Session is new.
     const after = list({ ...first, title: 'Weekly planning' }, { ...second }, { ...summary('third', 3), title: 'Sync retro' })
     const updated = sessionSearchIndex(after, [], noArchive, 'default', previous)
     const fresh = sessionSearchIndex(after, [], noArchive, 'default')
     for (const query of ['sync', 'wkpl', 'retro']) {
-      expect(updated.search(query).map(row => row.id)).toEqual(fresh.search(query).map(row => row.id))
+      expect(updated.text.search(query).map(row => row.id)).toEqual(fresh.text.search(query).map(row => row.id))
     }
-    expect(updated.search('sync').map(row => row.id)).toEqual([sid('third'), sid('second')])
+    expect(updated.text.search('sync').map(row => row.id)).toEqual([sid('third'), sid('second')])
   })
 
-  it('merges local title/Workspace matches before ranked content hits and enriches duplicates', () => {
+  it('reuses local ranks across pages and stops after the first extra fuzzy row', () => {
+    const rows = ['PR #1', 'PR #2', 'PR #3'].map((title, i) => ({ ...summary(`id-${i}`, i), title, displayTitle: title }))
+    const local = matchSessionMetadata(sessionSearchIndex(list(...rows), [], noArchive, 'default'), 'PR#')
+    const content = { items: [], hasMore: false }
+    const first = deriveSearchResults(local, noAttention, content, 1)
+    expect(first.hasMore).toBe(true)
+    expect(first.items.map(item => item.title)).toEqual(['PR #3'])
+    const all = deriveSearchResults(local, noAttention, content, 3)
+    expect(all.hasMore).toBe(false)
+    expect(all.items.map(item => item.title)).toEqual(['PR #3', 'PR #2', 'PR #1'])
+  })
+
+  it('puts literal PR# content ahead of spaced fuzzy titles under the merged limit', () => {
+    const exact = summary('exact', 1)
+    exact.title = exact.displayTitle = 'PR#123'
+    const fuzzy = summary('fuzzy', 2)
+    fuzzy.title = fuzzy.displayTitle = 'PR #234'
+    const body = summary('body', 3)
+    const result = searchResults(list(fuzzy, exact, body), [], 'PR#', noArchive, 'default', noAttention, {
+      items: [{ sessionId: body.id, field: 'prompt', snippet: 'review PR#345', highlights: [] }], hasMore: false,
+    }, 2)
+    expect(result.items.map(item => item.id)).toEqual([exact.id, body.id])
+    expect(result.hasMore).toBe(true)
+  })
+
+  it('keeps the first body excerpt even when local metadata matches', () => {
     const titleHit = summary('title-hit', 30, '/projects/a')
     titleHit.title = titleHit.displayTitle = 'Needle title'
     const workspaceHit = summary('workspace-hit', 20, '/projects/b')
@@ -799,10 +825,11 @@ describe('deriveSearchResults', () => {
       } as SessionPendingInteraction)]]),
       {
         items: [
-          { sessionId: contentHit.id, snippet: 'body needle excerpt' },
-          { sessionId: contentHit.id, snippet: 'ignored duplicate excerpt' },
-          { sessionId: titleHit.id, snippet: 'title session body excerpt' },
-          { sessionId: sid('unknown'), snippet: 'not in session.list' },
+          { sessionId: contentHit.id, field: 'response', snippet: 'body needle excerpt', highlights: [] },
+          { sessionId: contentHit.id, field: 'response', snippet: 'ignored duplicate excerpt', highlights: [] },
+          { sessionId: titleHit.id, field: 'response', snippet: 'title session body excerpt', highlights: [] },
+          { sessionId: workspaceHit.id, field: 'response', snippet: 'Workspace session body excerpt', highlights: [] },
+          { sessionId: sid('unknown'), field: 'response', snippet: 'not in session.list', highlights: [] },
         ],
         hasMore: false,
       },
@@ -815,17 +842,18 @@ describe('deriveSearchResults', () => {
           id: titleHit.id,
           title: 'Needle title',
           workspace: 'Alpha',
+          field: 'response', snippet: 'title session body excerpt', highlights: [],
           running: false,
           runningSubagentCount: 0,
           pendingInteraction: 'plan-review',
           completed: false, failed: false,
           archived: false,
-          snippet: 'title session body excerpt',
         },
         {
           id: workspaceHit.id,
           title: 'Ordinary title',
           workspace: 'Needle Workspace',
+          field: 'response', snippet: 'Workspace session body excerpt', highlights: [],
           running: false,
           runningSubagentCount: 0,
           completed: false, failed: false,
@@ -839,7 +867,9 @@ describe('deriveSearchResults', () => {
           runningSubagentCount: 0,
           completed: false, failed: false,
           archived: false,
+          field: 'response',
           snippet: 'body needle excerpt',
+          highlights: [],
         },
       ],
       hasMore: false,
@@ -857,6 +887,24 @@ describe('deriveSearchResults', () => {
     expect(result.items.map(item => [item.id, item.title])).toEqual([[idHit.id, 'Ordinary title']])
   })
 
+  it('titles a content-only row from its match when the list has not read the Session title', () => {
+    const { title: _title, ...withoutTitle } = summary('cold', 5, '/w')
+    const untitled: SessionSummary = { ...withoutTitle, displayTitle: 'w' }
+    const titled = summary('warm', 4, '/w')
+    const content = {
+      items: [
+        { sessionId: sid('cold'), title: 'Indexed title', field: 'response' as const, snippet: 'needle', highlights: [] },
+        { sessionId: sid('warm'), title: 'Stale index title', field: 'response' as const, snippet: 'needle', highlights: [] },
+      ],
+      hasMore: false,
+    }
+    const result = searchResults(list(untitled, titled), [], 'needle', [], 'default', new Map(), content, 20)
+    expect(result.items.map(item => [item.id, item.title])).toEqual([['cold', 'Indexed title'], ['warm', 'warm']])
+    const noTitle = searchResults(list(untitled), [], 'needle', [], 'default', new Map(),
+      { items: [{ sessionId: sid('cold'), field: 'response' as const, snippet: 'needle', highlights: [] }], hasMore: false }, 20)
+    expect(noTitle.items[0]?.title).toBe('')
+  })
+
   it('excludes blank sessions from search regardless of query or content hits', () => {
     const currentBlank = { ...summary('opaque-current', 5), blank: true }
     const staleBlank = { ...summary('new session stale', 4), blank: true }
@@ -872,8 +920,8 @@ describe('deriveSearchResults', () => {
       noAttention,
       {
         items: [
-          { sessionId: staleBlank.id, snippet: 'stale body' },
-          { sessionId: currentBlank.id, snippet: 'current body' },
+          { sessionId: staleBlank.id, field: 'response', snippet: 'stale body', highlights: [] },
+          { sessionId: currentBlank.id, field: 'response', snippet: 'current body', highlights: [] },
         ],
         hasMore: false,
       },
@@ -908,7 +956,7 @@ describe('deriveSearchResults', () => {
       noArchive,
       'default',
       noAttention,
-      { items: [{ sessionId: sid('body'), snippet: 'needle' }], hasMore: true },
+      { items: [{ sessionId: sid('body'), field: 'response', snippet: 'needle', highlights: [] }], hasMore: true },
       3,
     )
     expect(backendMore.items).toHaveLength(1)

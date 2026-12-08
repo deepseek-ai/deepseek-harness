@@ -426,6 +426,23 @@
   margin-top: 2px;
 }
 
+.searchFooter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 0;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.searchFooter > .sessionOverflowButton {
+  width: auto;
+  padding: 0 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
 .searchStatus {
   padding: 10px 12px;
   font-size: 12px;

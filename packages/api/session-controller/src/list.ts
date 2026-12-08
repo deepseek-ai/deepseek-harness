@@ -13,10 +13,13 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { z } from 'zod'
 import { SESSION_SEARCH_RESULT_LIMIT } from './types.ts'
 import type {
-  SessionListMetadata, SessionProjectionHints, SessionSearchValue, SessionSummary,
+  SessionListMetadata, SessionProjectionHints, SessionSearchItem, SessionSearchFrame,
+  SessionSearchStreamRequest, SessionSearchValue, SessionSummary,
 } from './types.ts'
 
-const SESSION_SEARCH_QUERY_MAX_CHARS = 500
+const DEFAULT_SEARCH_QUERY_MAX_CHARS = 500
+/** Default ceiling for an explicitly expanded sidebar search. */
+const DEFAULT_EXPANDED_SEARCH_LIMIT = 100
 
 const imageLimitsSchema = z.object({
   maxImageBytes: z.number().int().positive(),
@@ -32,8 +35,15 @@ export class ApiSessionList {
   /**
    * @param ctx - Host context carrying Session, query, persistence, and projection services.
    * @param workSliceMs - Resolved positive integral list-work budget in milliseconds.
+   * @param searchQueryMaxChars - Maximum UTF-16 code units accepted in a search query.
+   * @param searchExpandedLimit - Maximum hits requested per expanded continuation window.
    */
-  constructor(private readonly ctx: Context, private readonly workSliceMs: number) {}
+  constructor(
+    private readonly ctx: Context,
+    private readonly workSliceMs: number,
+    private readonly searchQueryMaxChars = DEFAULT_SEARCH_QUERY_MAX_CHARS,
+    private readonly searchExpandedLimit = DEFAULT_EXPANDED_SEARCH_LIMIT,
+  ) {}
 
   /**
    * Acquire projection readers before exposing dependent operations.
@@ -138,36 +148,69 @@ export class ApiSessionList {
 
   /**
    * Search Session titles, user prompts, assistant responses, thinking, and tool calls through `ctx.sessionSearch`
-   * without activating any matching Session. Subagent children, side conversations, and Sessions without a recorded
-   * working directory are not sidebar rows, so the query excludes them before ranking; rewind children remain. The
-   * page holds at most `SESSION_SEARCH_RESULT_LIMIT` hits, fewer when the provider's `maxLimit` is lower.
+   * without activating any matching Session, collecting the complete bounded result.
    * @param query - search text; surrounding whitespace is ignored.
    * @param signal - cancellation for the search.
-   * @returns ranked bounded hits with excerpts and whether they cover every stored Session.
+   * @returns ranked bounded hits with highlighted excerpts and whether they cover every stored Session, or `available: false`
+   *   when no index serves this deployment.
    */
   async search(query: string, signal: AbortSignal): Promise<SessionSearchValue> {
-    const normalizedQuery = normalizeSearchQuery(query)
+    const items: SessionSearchItem[] = []
+    for await (const frame of this.searchStream({ query, archived: 'include' }, signal)) {
+      if (frame.type === 'matches') items.push(...frame.items)
+      else return { items, hasMore: frame.hasMore, available: frame.available, complete: frame.complete }
+    }
+    /* v8 ignore next -- searchStream always ends with a done frame */
+    throw new RemoteError('gateway/internal', 'session search ended without a result', {})
+  }
+
+  /**
+   * Stream ranked search hits in the order the index ranks them, without activating any matching
+   * Session. Subagent children, side conversations, and Sessions without a recorded working directory are not sidebar
+   * rows, so the query excludes them before ranking; rewind children remain. The initial result and
+   * expanded window are both capped by the provider's `maxLimit`.
+   * @param request - search text and archived-Session choice.
+   * @param signal - cancellation for the search; aborting stops reading further batches.
+   * @returns `matches` batches followed by one `done` frame.
+   */
+  async *searchStream(request: SessionSearchStreamRequest, signal: AbortSignal): AsyncIterable<SessionSearchFrame> {
+    const query = normalizeSearchQuery(request.query, this.searchQueryMaxChars)
     signal.throwIfAborted()
     const service = this.ctx.get('sessionSearch')
     if (service === undefined || !service.capabilities().enabled) {
-      throw new RemoteError(
-        'gateway/internal',
-        'session search is unavailable: this deployment has no usable session search index',
-        {},
-      )
+      yield { type: 'done', hasMore: false, available: false, complete: true }
+      return
     }
+    const archived = this.ctx.workspaceRegistry.archivedSessionIds
+    const choice = request.archived ?? 'exclude'
+    const bound = request.expanded === true ? this.searchExpandedLimit : SESSION_SEARCH_RESULT_LIMIT
+    let excluded = choice === 'exclude' ? archived : undefined
+    if (request.seen?.length) excluded = [...(excluded ?? []), ...request.seen]
+    const frames = service.stream({
+      query,
+      origins: [null, 'rewind'],
+      requireCwd: true,
+      limit: Math.min(bound, service.capabilities().maxLimit),
+      ...excluded === undefined ? {} : { excludeSessionIds: excluded },
+      ...choice === 'only' ? { includeSessionIds: archived } : {},
+    }, { signal, preferContentExcerpt: true, continuation: request.continuation === true })
     try {
-      const result = await service.search({
-        query: normalizedQuery,
-        origins: [null, 'rewind'],
-        requireCwd: true,
-        limit: Math.min(SESSION_SEARCH_RESULT_LIMIT, service.capabilities().maxLimit),
-      }, { signal })
-      signal.throwIfAborted()
-      return {
-        items: result.items.map(hit => ({ sessionId: hit.sessionId, snippet: hit.match.snippet })),
-        hasMore: result.hasMore,
-        complete: result.complete,
+      for await (const frame of frames) {
+        signal.throwIfAborted()
+        if (frame.type === 'done') {
+          yield { type: 'done', hasMore: frame.hasMore, available: true, complete: frame.complete, progress: frame.progress }
+          return
+        }
+        yield {
+          type: 'matches',
+          items: frame.items.map(hit => ({
+            sessionId: hit.sessionId,
+            ...hit.title === undefined ? {} : { title: hit.title },
+            field: hit.match.field,
+            snippet: hit.match.snippet,
+            highlights: hit.match.highlights,
+          })),
+        }
       }
     } catch (error: unknown) {
       signal.throwIfAborted()
@@ -176,6 +219,8 @@ export class ApiSessionList {
       }
       throw new RemoteError('gateway/internal', `session search failed: ${String(error)}`, {})
     }
+    /* v8 ignore next -- a provider stream always ends with a done frame */
+    throw new RemoteError('gateway/internal', 'session search ended without a result', {})
   }
   private projectionsFor(
     header: SessionHeader,
@@ -228,15 +273,15 @@ function hintsOf(
   return { kind, asOfSeq: block.asOfSeq, values: block.values }
 }
 
-function normalizeSearchQuery(query: string): string {
+function normalizeSearchQuery(query: string, maxChars: number): string {
   const normalized = query.trim()
   if (normalized.length === 0) {
     throw new RemoteError('gateway/bad-request', 'session search query must not be empty', {})
   }
-  if (normalized.length > SESSION_SEARCH_QUERY_MAX_CHARS) {
+  if (normalized.length > maxChars) {
     throw new RemoteError(
       'gateway/bad-request',
-      `session search query must contain at most ${SESSION_SEARCH_QUERY_MAX_CHARS} UTF-16 code units`,
+      `session search query must contain at most ${maxChars} UTF-16 code units`,
       {},
     )
   }

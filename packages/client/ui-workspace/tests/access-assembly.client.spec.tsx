@@ -8,6 +8,12 @@
  * are the renderer's bindings over one non-owner snapshot.
  */
 import { syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
+
+import type { WorkspaceNavigationConfig } from '../src/types.ts'
+
+const workspaceConfig = () => syncedConfig<WorkspaceNavigationConfig>({
+  recentViewLimit: 10, searchDebounceMs: 150, searchRetryMs: 2000, searchRetryMaxMs: 30_000, searchPageSize: 20, searchQueryMaxChars: 500,
+})
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, screen } from '@testing-library/react'
 import type { AccessEffect, RemoteEndpoint, TypertResourceKind } from '@deepseek-ai/dsh-api-remote-access/client'
@@ -35,7 +41,7 @@ type FrameProps = PropsRenderSlots<'sidebar.workspaces' | 'shell.overlay'>
 function SidebarFrame({ renderSlot }: FrameProps) {
   return (
     <>
-      {renderSlot('sidebar.workspaces', { wide: true, expandSidebar: () => {} }, { hookContext: SECTION_HOOK_CONTEXT })}
+      {renderSlot('sidebar.workspaces', { wide: true, collapsed: false, expandSidebar: () => {} }, { hookContext: SECTION_HOOK_CONTEXT })}
       {renderSlot('shell.overlay', {})}
     </>
   )
@@ -93,7 +99,7 @@ async function bench(access: ClientAccessState, options: { ungroupedSession?: Se
     SidebarFrame as never,
   )
   await runtime.mount({ inject: [...injectMenus], apply: applyMenus }, syncedConfig({ resolutionTimeoutMs: 1000 }))
-  await runtime.mount({ inject: [...inject], apply }, syncedConfig({ recentViewLimit: 10 }))
+  await runtime.mount({ inject: [...inject], apply }, workspaceConfig())
   return runtime
 }
 

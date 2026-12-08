@@ -21,7 +21,9 @@ import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type SessionController from '../src/index.ts'
 import { ApiSessionList } from '../src/list.ts'
-import type { SessionControlFrame, SessionRequestId, SessionSearchValue } from '../src/types.ts'
+import type {
+  SessionControlFrame, SessionRequestId, SessionSearchFrame, SessionSearchValue,
+} from '../src/types.ts'
 import { createSessionTestController } from './test-remote.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -209,17 +211,56 @@ describe('Session Controller access', () => {
     await ctx.plugin(TypertGatewayService)
     guestPolicy(ctx, SEARCH_CALLS, SEARCHES_SHARED)
     const hits: SessionSearchValue = {
-      items: [{ sessionId: PRIVATE, snippet: 'private hit' }, { sessionId: SHARED, snippet: 'shared hit' }],
+      items: [
+        { sessionId: PRIVATE, field: 'response', snippet: 'private hit', highlights: [] },
+        { sessionId: SHARED, field: 'response', snippet: 'shared hit', highlights: [] },
+      ],
       hasMore: true,
+      available: true,
       complete: true,
     }
     vi.spyOn(ApiSessionList.prototype, 'search').mockResolvedValue(hits)
     await expect(guestCall(ctx, 'search', { request: { query: 'hit' } })).resolves.toEqual({
-      items: [{ sessionId: SHARED, snippet: 'shared hit' }],
+      items: [{ sessionId: SHARED, field: 'response', snippet: 'shared hit', highlights: [] }],
       hasMore: true,
+      available: true,
       complete: true,
     })
     await expect(as(OWNER, 'search').sessionController.search({ query: 'hit' }, new AbortController().signal)).resolves.toEqual(hits)
+  })
+
+  it('streams a non-owner only the session/searchStream hits whose Session a Session role admits', async () => {
+    const { ctx, as } = await harness()
+    guestPolicy(ctx, {
+      role: { name: 'test:session-stream-searcher', resource: 'global', actions: ['session/searchStream'] },
+      resource: { kind: 'global' },
+    }, {
+      role: { name: 'test:session-stream-reader', resource: 'session', actions: ['session/searchStream'] },
+      resource: { kind: 'session', id: SHARED },
+    })
+    const frames: SessionSearchFrame[] = [
+      { type: 'matches', items: [{ sessionId: PRIVATE, field: 'title', snippet: 'private hit', highlights: [] }] },
+      {
+        type: 'matches',
+        items: [
+          { sessionId: PRIVATE, field: 'response', snippet: 'private body', highlights: [] },
+          { sessionId: SHARED, field: 'response', snippet: 'shared hit', highlights: [] },
+        ],
+      },
+      { type: 'done', hasMore: true, available: true, complete: false, progress: { state: 'failed', counts: { indexed: 1, total: 2 } } },
+    ]
+    vi.spyOn(ApiSessionList.prototype, 'searchStream').mockImplementation(async function* () { yield* frames })
+    const read = async (principal: Principal): Promise<SessionSearchFrame[]> => {
+      const received: SessionSearchFrame[] = []
+      const stream = as(principal, 'searchStream').sessionController.searchStream({ query: 'hit' }, new AbortController().signal)
+      for await (const frame of stream) received.push(frame)
+      return received
+    }
+    await expect(read(GUEST)).resolves.toEqual([
+      { type: 'matches', items: [{ sessionId: SHARED, field: 'response', snippet: 'shared hit', highlights: [] }] },
+      { type: 'done', hasMore: true, available: true, complete: false, progress: { state: 'failed' } },
+    ])
+    await expect(read(OWNER)).resolves.toEqual(frames)
   })
 
   it('filters session/control baselines and projection frames for a non-owner', async () => {

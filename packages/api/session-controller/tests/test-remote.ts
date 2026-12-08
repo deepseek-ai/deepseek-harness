@@ -64,6 +64,8 @@ import type {
   SessionResumeQueueRequest,
   SessionResumeQueueValue,
   SessionSearchRequest,
+  SessionSearchFrame,
+  SessionSearchStreamRequest,
   SessionSearchValue,
   SessionSelectModelRequest,
   SessionSelectModelValue,
@@ -77,6 +79,7 @@ import type {
 export interface TestSessionRemote {
   list(request: SessionListRequest, signal?: AbortSignal): Promise<RemoteResult<SessionListValue>>
   search(request: SessionSearchRequest, signal?: AbortSignal): Promise<RemoteResult<SessionSearchValue>>
+  searchStream(request: SessionSearchStreamRequest, signal?: AbortSignal): AsyncIterable<SessionSearchFrame>
   create(request: SessionCreateRequest): Promise<RemoteResult<SessionCreateValue>>
   selectModel(request: SessionSelectModelRequest): Promise<RemoteResult<SessionSelectModelValue>>
   rename(request: SessionRenameRequest): Promise<RemoteResult<SessionRenameValue>>
@@ -473,6 +476,7 @@ export async function createSessionTestRemote(
       signal,
     ),
     follow: (request, signal = new AbortController().signal) => direct.follow(request, signal),
+    searchStream: (request, signal = new AbortController().signal) => direct.searchStream(request, signal),
     observeProjections: (request, signal = new AbortController().signal) => direct.observeProjections(request, signal),
     control: (signal = new AbortController().signal) => direct.control(signal),
   }
