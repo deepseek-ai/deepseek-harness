@@ -200,6 +200,8 @@ def check_window_typing(helper, root, key, socket_path, fixture, state):
                         "--startup-timeout-ms", "10000"], check=True, capture_output=True, timeout=15)
         external, app_external = connect(runtime / (key + ".sock"), recentActivityWindowMs="off")
         assert external.ready["pid"] != a.ready["pid"]
+        external.call("activate", {"appHandle": app_external})
+        focus("primary", primary)
         external.call("pressKey", {"appHandle": app_external, "key": "e", "useSystemInput": True})
         received("text", "e")
         a.expect_activity(app_a, primary, "external-input")
