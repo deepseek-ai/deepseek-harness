@@ -1,5 +1,5 @@
 ---
-description: "Persistent Agent terminals shown in the Web sidebar, which the person can watch and take over, plus read-only access to the person's own terminals."
+description: "Persistent Agent terminals shown in the Web sidebar, which the person can watch, take over and hand back, plus read-only access to the person's own terminals."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Show an Agent's persistent terminals in the Web sidebar. The package registers a `ctx.terminals` backend whose sessions are sidebar terminals from the [terminal controller](../../api/terminal-controller/README.md), so the six [`terminal_*` tools](../tool-terminal/README.md) keep their names, parameters and results while each `terminal_open` becomes a tab the person can watch and type into. The person's first keystroke takes the terminal over; afterwards the Agent can only read it. Two read-only tools list and read the terminals the person opened. The [experimental terminal bundle](../terminal-bundle/README.md) mounts it.
+Show an Agent's persistent terminals in the Web sidebar. The package registers a `ctx.terminals` backend whose sessions are sidebar terminals from the [terminal controller](../../api/terminal-controller/README.md), so the six [`terminal_*` tools](../tool-terminal/README.md) keep their names, parameters and results while each `terminal_open` becomes a tab the person can watch and type into. The person's first keystroke takes the terminal over; the Agent can then only read it until the person hands it back. Two read-only tools list and read the terminals the person opened. The [experimental terminal bundle](../terminal-bundle/README.md) mounts it.
 
 ## Table of Contents
 
@@ -44,11 +44,11 @@ Mount the plugin in a group that isolates `terminals`, beside the registry and t
 
 `terminal_send` writes the text and Enter, then returns `stdin_read` once output has been silent for `promptSilenceMs` and the shell, or a program waiting for terminal input, owns the foreground. A quiet command returns `inferred_idle` after `idleSilenceMs`, a busy one `timeout` after `timeoutMs`, and an exited or closed terminal `session_exit`. Cancelling a send interrupts the command its input started. Results render the screen from the line where the send began, joining wrapped rows; `terminal_read` pages the rendered screen including scrollback.
 
-Once the person types or pastes into an Agent terminal, `terminal_send` and `terminal_signal` fail with an explanation, `terminal_read` keeps working, and `terminal_close` only removes the terminal from the Agent's list, leaving its shell and processes running for the person. Before takeover, `terminal_close` ends the shell and removes the tab. Subagents are refused, because their terminals would not appear in the Session the person is viewing.
+Once the person types or pastes into an Agent terminal, `terminal_send` and `terminal_signal` fail with an explanation and `terminal_read` keeps working. When the person hands the terminal back in the sidebar, sends and signals work again; the person's next typed input takes it over once more. `terminal_list` shows who holds each terminal, as `control=agent` or `control=user`. `terminal_close` ends the shell and removes the tab while the Agent controls the terminal. While the person controls it, `terminal_close` only removes the terminal from the Agent's list: its shell and processes keep running for the person, who can then no longer hand it back. Subagents are refused, because their terminals would not appear in the Session the person is viewing.
 
 ### User terminals
 
-`user_terminal_list` lists the terminals the person controls with their start directory and whether a command is running. `user_terminal_read` renders the newest lines of one of them. Neither writes to a terminal. Subagents are refused, because their Sessions hold none of the person's terminals. `readUserTerminals: false` removes both tools.
+`user_terminal_list` lists the terminals the person controls, including Agent terminals the person took over and has not handed back, with their start directory and whether a command is running. `user_terminal_read` renders the newest lines of one of them. Neither writes to a terminal. Subagents are refused, because their Sessions hold none of the person's terminals. `readUserTerminals: false` removes both tools.
 
 ### Configuration
 
@@ -100,7 +100,7 @@ A send drains received output, marks the start of the cursor's logical line and 
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [Terminal controller](../../api/terminal-controller/README.md) — Agent terminal allocation, takeover and screen reads.
+- [Terminal controller](../../api/terminal-controller/README.md) — Agent terminal allocation, takeover, hand-back and screen reads.
 - [Sidebar terminal](../../client/ui-sidebar-terminal/README.md) — how Agent terminals appear and how typed input is recognized.
 - [Terminal tools](../tool-terminal/README.md) — the six tools this backend serves.
 - [Terminal service](../../terminal/terminal/README.md) — the registry contract and ownership rules.
@@ -119,7 +119,7 @@ The plugin contributes this fixed section after the terminal tools' guidance:
 ##### Visible terminal guidance
 
 ```markdown
-Terminals you open with terminal_open appear in the user's side panel. The user can watch them and type into them; once the user types into one, you can only read it, and terminal_close then only removes it from your terminal list while its shell and processes keep running for the user. Use visible terminals for long-running processes the user should see, such as dev servers and watchers; keep using bash for short commands whose output you need now. Commands in these terminals run in the session sandbox and cannot request more access; when one is denied permission, run it with bash instead. Never type passwords or one-time codes; ask the user to enter them in the terminal.
+Terminals you open with terminal_open appear in the user's side panel. The user can watch them and type into them; once the user types into one, you can only read it until the user hands it back; terminal_list shows control=user for such a terminal and control=agent once it is yours again. After a hand-back, read the terminal before you send, because the user may have left a program running or text on the input line. terminal_close on a terminal the user controls only removes it from your terminal list: its shell and processes keep running for the user, and it can no longer be handed back. Use visible terminals for long-running processes the user should see, such as dev servers and watchers; keep using bash for short commands whose output you need now. Commands in these terminals run in the session sandbox and cannot request more access; when one is denied permission, run it with bash instead. Never type passwords or one-time codes; ask the user to enter them in the terminal.
 ```
 
 #### Token effect
@@ -162,7 +162,8 @@ Append-only; new results follow the reusable request prefix.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **No hand-back after takeover** — once the person types into an Agent terminal, the Agent cannot regain input; it opens a new terminal instead.
+- **Hand-back is not announced** — no Session event tells the model that a terminal was handed back. It sees the change the next time it calls `terminal_list`, which then shows `control=agent`, or `user_terminal_list`, which no longer lists the terminal, or when a send succeeds.
+- **Input left at hand-back** — a program the person started and text left on the input line stay in the terminal, so the Agent's next send continues them; the guidance tells the model to read the terminal first.
 - **No escalation inside terminals** — sandboxed commands that need more access must be rerun with bash, which can request approval.
 - **Inferred readiness** — a silent shell builtin, such as `wait`, reads as `stdin_read`; on macOS a program waiting for input returns only after `idleSilenceMs`; a nested shell at its prompt returns `inferred_idle`.
 - **Point-in-time user reads** — `user_terminal_read` returns the current screen and does not wait for new output.
