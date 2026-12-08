@@ -14,7 +14,7 @@ Status: implemented
 
 CUA 只通告自己的操作。CUA 每向原生客户端提交一次操作就发出 `cua/operation-dispatched`，轮次内外都发；参数带应用句柄的操作在应用授权放行之后发出。事件携带会话、操作方法、目标、支持系统输入的操作所用的输入方式，以及在原生请求结束时 resolve 的 Promise。目标包含授权决定显示的应用名，参数指定窗口时还包含窗口标识。每个监听器单独调用；监听器失败只记录日志，不影响操作。CUA 不记录监听器或预览，也不签发任何采集资源。事件描述的是操作而不是预览，因此指针、窗口描边等其他展示插件可以订阅同一个事件，各自筛选。
 
-app-cast 负责预览策略：只跟随指定了窗口、且所属会话轮次进行中的操作，按窗口标识去重，依据完成 Promise 维护忙碌状态，并负责淘汰和关闭。窗口标识在两个平台上都是桌面范围内唯一的（macOS 是 Quartz 窗口 ID，Windows 是 HWND），因此事件不携带应用身份。文档的最后一次操作空闲满 `idleTimeoutMs`、轮次结束后满 `turnEndTimeoutMs`、`agent/disposed`、观看连接结束、用户关闭预览以及源窗口丢失时，它停止对应的采集。撤销应用授权不停止它的采集：撤销收回的是模型的访问，CUA 拒绝后续操作，预览按上述规则结束。Computer use 的 `blockPreview` 偏好开启期间，它停止全部采集，也不开始新的采集。它的原生 helper 只接收窗口标识。开始采集时，helper 从操作系统读取窗口所属进程（macOS 通过 ScreenCaptureKit，Windows 通过 `GetWindowThreadProcessId`），并把应用名、标题和尺寸返回给 Host。helper 不记录进程启动时间：窗口关闭或其标识改由其他进程持有时停止采集。
+app-cast 负责预览策略：只跟随指定了窗口、且所属会话轮次进行中的操作，按窗口标识去重，依据完成 Promise 维护忙碌状态，并负责淘汰和关闭。窗口标识在两个平台上都是桌面范围内唯一的（macOS 是 Quartz 窗口 ID，Windows 是 HWND），因此事件不携带应用身份。文档的最后一次操作空闲满 `idleTimeoutMs`、轮次结束后满 `turnEndTimeoutMs`、`agent/disposed`、观看连接结束、用户关闭预览以及源窗口丢失时，它停止对应的采集。撤销应用授权不停止它的采集：撤销收回的是模型的访问，CUA 拒绝后续操作，预览按上述规则结束。Computer use 的 `blockPreview` 偏好开启期间，它停止全部采集，也不开始新的采集。它的原生 helper 只接收窗口标识。开始采集时，helper 从操作系统读取窗口所属进程（macOS 通过 ScreenCaptureKit，Windows 通过 `GetWindowThreadProcessId`），并把窗口标题和尺寸返回给 Host。helper 不记录进程启动时间：窗口关闭或其标识改由其他进程持有时停止采集。
 
 ## 考虑过的替代方案
 

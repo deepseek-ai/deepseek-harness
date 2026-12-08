@@ -29,7 +29,7 @@ afterEach(async () => {
 const session = brandString<SessionId>('cast-test-session')
 const otherSession = brandString<SessionId>('other-session')
 /** Display metadata that the mocked helper reports for a started window. */
-const metadata = (windowId: unknown) => ({ appName: 'Fixture', title: `Window ${String(windowId)}`, width: 800, height: 600 })
+const metadata = (windowId: unknown) => ({ title: `Window ${String(windowId)}`, width: 800, height: 600 })
 
 function fixture(maxWindowsPerSession = 3, config: Partial<Omit<Config, 'reconnectDelayMs'>> = {}) {
   const ctx = new Context()
@@ -492,11 +492,11 @@ test('a lookup releases its idle helper and reports shutdown failure without blo
   expect((await f.state('streaming')).window?.title).toBe('Window A')
 })
 
-test('names a preview after its CUA authorization and falls back to the helper name', async () => {
+test('names a preview after its CUA authorization', async () => {
   const f = fixture()
   expect(await f.next()).toEqual([])
   await f.access('42', { appName: '' })()
-  expect((await f.state('streaming')).window?.appName).toBe('Fixture')
+  expect((await f.state('streaming')).window?.appName).toBe('')
   await f.access('42', { appName: 'Renamed App' })()
   const [renamed] = await f.until(states => states[0]?.window?.appName === 'Renamed App')
   expect(renamed?.window).toEqual({ ...metadata('42'), appName: 'Renamed App' })

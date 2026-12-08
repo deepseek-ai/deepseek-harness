@@ -13,7 +13,7 @@ import type { Config } from '../config.ts'
 import type { AppCastId, AppCastMedia, AppCastWindow } from '../types.ts'
 
 interface Display {
-  ready(media: AppCastMedia, window: AppCastWindow): void
+  ready(media: AppCastMedia, window: Omit<AppCastWindow, 'appName'>): void
   resize(width: number, height: number): void
   ended(): void
 }

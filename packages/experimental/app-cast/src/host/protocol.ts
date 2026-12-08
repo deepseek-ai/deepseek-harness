@@ -14,7 +14,7 @@ export const messageSchema = z.union([
 ])
 /** Display metadata that the helper reads from the operating system after a capture starts. */
 export const startResultSchema = z.object({
-  appName: z.string(), title: z.string(), width: z.number().positive(), height: z.number().positive(),
+  title: z.string(), width: z.number().positive(), height: z.number().positive(),
 })
 /** Native failure category safe for Remote delivery. */
 export class HelperError extends RemoteError<'appCast/native'> {

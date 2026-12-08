@@ -120,7 +120,7 @@ test('sends commands once ready and settles each one from the reply that carries
   const stopped = expect(stop).rejects.toMatchObject(nativeFailure('Window cast-2 is gone', 'window-not-found'))
   await f.send({ id: stopCommand.id, ok: false, error: { code: 'window-not-found', message: 'Window cast-2 is gone' } })
   await stopped
-  const window = { appName: 'Fixture', title: 'Window', width: 800, height: 600 }
+  const window = { title: 'Window', width: 800, height: 600 }
   await f.send({ id: startCommand.id, ok: true, result: window })
   await expect(start).resolves.toEqual(window)
   expect(vi.getTimerCount()).toBe(0)

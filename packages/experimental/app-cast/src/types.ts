@@ -14,7 +14,9 @@ export interface AppCastClientConfig {
 export type AppCastId = Branded<'AppCastId'>
 /** Display metadata; native handles and producer credentials remain in the Host. */
 export interface AppCastWindow {
+  /** Application name from the CUA authorization that admitted the operation. */
   readonly appName: string
+  /** Window title that the helper reads when capture starts. */
   readonly title: string
   readonly width: number
   readonly height: number

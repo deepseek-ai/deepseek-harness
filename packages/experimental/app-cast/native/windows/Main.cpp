@@ -28,10 +28,10 @@ int main() {
             auto command = JsonObject::Parse(to_hstring(line));
             id = field(command, L"id");
             auto op = field(command, L"op");
-            if (id.empty()) throw std::runtime_error("Missing request identity.");
+            if (id.empty()) throw std::invalid_argument("Missing request identity.");
             if (op == "resolveWindow") {
-                auto accessed = reinterpret_cast<HWND>(UINT_PTR(decimal(field(command, L"windowId"))));
-                if (!IsWindow(accessed)) { reply(id, "window-not-found", "The selected window is unavailable."); continue; }
+                auto accessed = reinterpret_cast<HWND>(UINT_PTR(windowId(field(command, L"windowId"))));
+                if (!IsWindow(accessed)) { reply(id, FailureCode::windowNotFound, "The selected window is unavailable."); continue; }
                 auto window = presentationWindow(accessed);
                 auto result = object();
                 if (window) str(result, L"windowId", std::to_string(reinterpret_cast<uintptr_t>(window)));
@@ -40,19 +40,20 @@ int main() {
                 continue;
             }
             auto cast = field(command, L"cast");
-            if (cast.empty()) throw std::runtime_error("Missing cast identity.");
+            if (cast.empty()) throw std::invalid_argument("Missing cast identity.");
             if (op == "stop") { jobs.erase(cast); reply(id); continue; }
-            if (op != "start") throw std::runtime_error("Unknown helper operation.");
-            Request req{id, cast, field(command, L"tx"), {reinterpret_cast<HWND>(UINT_PTR(decimal(field(command, L"windowId")))), 0},
+            if (op != "start") throw std::invalid_argument("Unknown helper operation.");
+            Request req{id, cast, field(command, L"tx"), {reinterpret_cast<HWND>(UINT_PTR(windowId(field(command, L"windowId")))), 0},
                 command.GetNamedNumber(L"frameRate"), uint32_t(integer(command, L"resizeSettleMs", 0, UINT32_MAX)),
                 uint32_t(integer(command, L"connectTimeoutMs", 1, UINT32_MAX))};
-            if (req.tx.empty() || !std::isfinite(req.fps) || req.fps <= 0) throw std::runtime_error("Invalid capture configuration.");
-            if (jobs.count(cast)) { reply(id, "busy", "This cast is already active."); continue; }
+            if (req.tx.empty() || !std::isfinite(req.fps) || req.fps <= 0) throw std::invalid_argument("Invalid capture configuration.");
+            if (jobs.count(cast)) { reply(id, FailureCode::busy, "This cast is already active."); continue; }
             auto job = std::make_unique<Job>();
             auto* owner = job.get();
             jobs.emplace(cast, std::move(job));
             owner->thread = std::thread(run, std::move(req), std::ref(*owner));
-        } catch (...) { reply(id, "invalid-request", "Expected a valid app cast command."); }
+        } catch (std::exception const& e) { reply(id, FailureCode::invalidRequest, e.what()); }
+        catch (...) { reply(id, FailureCode::invalidRequest, "Expected a valid app cast command."); }
     }
     for (auto& entry : jobs) entry.second->cancel = true;
 }

@@ -101,8 +101,7 @@ private final class HelperController {
                 }
                 job.started = true
                 let size = selected.window.frame.size
-                output.result(request.id, ["appName": bounded(selected.window.owningApplication?.applicationName),
-                                           "title": bounded(selected.window.title), "width": size.width, "height": size.height])
+                output.result(request.id, ["title": bounded(selected.window.title), "width": size.width, "height": size.height])
                 if let (reason, message) = job.pendingEnd { end(cast, job: job, reason: reason, message: message) }
             } catch {
                 if let session = job.session { await session.stop() }

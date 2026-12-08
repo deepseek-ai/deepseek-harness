@@ -11,7 +11,7 @@ import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { Config } from './config.ts'
 import { DesktopCapture } from './host/desktop-capture.ts'
 import { type AppCastError, failureOf } from './host/failure.ts'
-import type { AppCastId, AppCastState, AppCastWindow } from './types.ts'
+import type { AppCastId, AppCastState } from './types.ts'
 
 export type * from './types.ts'
 export type { Config } from './config.ts'
@@ -215,7 +215,7 @@ export default class AppCast extends TypertRemoteService {
 
   private markVisited(capture: Capture, appName: string): void {
     capture.appName = appName
-    const window = capture.state.window && this.named(capture, capture.state.window)
+    const window = capture.state.window && { ...capture.state.window, appName }
     this.changed(capture, { ...capture.state, visit: ++capture.viewer.sequence, ...window && { window } })
   }
 
@@ -255,7 +255,8 @@ export default class AppCast extends TypertRemoteService {
     const signal = capture.lifetime.signal
     return this.output.run(capture.id, capture.windowId, signal, {
       ready: (media, window) => {
-        this.changed(capture, { ...capture.state, status: 'streaming', media, window: this.named(capture, window) })
+        this.changed(capture, { ...capture.state, status: 'streaming', media,
+          window: { ...window, appName: capture.appName } })
         this.scheduleIdle(capture)
       },
       resize: (width, height) => {
@@ -264,11 +265,6 @@ export default class AppCast extends TypertRemoteService {
       },
       ended: () => { this.retire(capture) },
     })
-  }
-
-  /** Prefer the name the CUA consent decision showed, so Session views name the application the same way. */
-  private named(capture: Capture, window: AppCastWindow): AppCastWindow {
-    return capture.appName ? { ...window, appName: capture.appName } : window
   }
 
   private failure(capture: Capture, error: unknown): void {
