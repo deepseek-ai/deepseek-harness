@@ -1096,7 +1096,7 @@ export interface Config {
 ```ts config-catalog
 /** Native preparation, source-build signing, operation bounds, and profile-local application grants. */
 export interface Config extends CuaConfig {
-  /** Activity lookback in milliseconds. The literal "off" disables tracking and notices for this connection. */
+  /** Window watch lifetime in milliseconds after each use. The literal "off" disables watches for this connection. */
   recentActivityWindowMs: number | 'off'
   /** Desktop input checked before dispatching each foreground action. */
   inputGap: {

@@ -69,7 +69,7 @@ pnpm dsh headless --patch packages/experimental/cua-macos/examples/macos.cordis.
 | `sourceSigning` | `ad-hoc` | 源码签名：`ad-hoc` 临时签名，或 `{ identity, keychain }` 指定已有证书及钥匙串路径。安装版和 `helperPath` 忽略此项。 |
 | `buildTimeoutMs` | `300000` | 原生组件准备的最长时间。 |
 | `timeoutMs` | `30000` | 单次操作截止时间，取消后可能已发生部分输入。 |
-| `recentActivityWindowMs` | `60000` | 近期活动的回看时长，单位为毫秒。设置 `recentActivityWindowMs: "off"` 可关闭此连接的活动检测和提醒。 |
+| `recentActivityWindowMs` | `30000` | 每次使用窗口后监视该窗口的时长，单位为毫秒。设为 `"off"` 可关闭当前连接的监视。 |
 | `inputGap.show` | `{ quietForMs: 500, maxWaitMs: 2000, events: keyboard }` | 显示窗口前检查。 |
 | `inputGap.activate` | `{ quietForMs: 1000, maxWaitMs: 4000, events: keyboard }` | 激活应用前检查。 |
 | `inputGap.useSystemInput` | `{ quietForMs: 500, maxWaitMs: 1000, events: all }` | 派发系统键鼠输入前检查。 |
@@ -86,9 +86,9 @@ pnpm dsh headless --patch packages/experimental/cua-macos/examples/macos.cordis.
 | `dragDurationMs` / `dragSteps` | `400` / `20` | 拖动时长和移动分段数。 |
 | `textEventIntervalMs` | `0.25` | 每个 Unicode 按下或抬起事件后的间隔，范围为 0 至 1000 毫秒。击键节奏独立。 |
 
-模型读取窗口辅助功能树或截图后，其他输入可能已改变窗口。插件在下一次模型请求前提醒 Agent。检查范围从最近一次成功读取开始采样时算起，且限于配置的回看时长。每个窗口最多提醒一次，直到 Agent 再次使用该窗口。本轮结束或连接断开时停止关注。
+会话读取窗口辅助功能树或截图时，从采样开始监视。读取成功后保留这枚令牌。刷新失败时，之前的令牌依原到期时间继续生效。向可识别的窗口派发操作也会取得令牌。会话再次使用同一窗口时重新计时。有效期内，外部鼠标按下、滚动、键盘输入或其他 Agent 对该窗口的操作首次发生时，会消耗令牌。每次请求模型前，提供方把通过授权检查的命中合成一条提醒，同一窗口在每种来源下只列一次。只有一个窗口和一种来源时沿用单条提醒的文案。正在执行的程序继续运行。
 
-外部输入监听器只订阅鼠标按下和滚动事件。对于关注的窗口，helper 在内存中分别保留其他 Agent 和外部输入最近一次活动的时间。发给模型并写入 Session 日志的活动提醒只包含窗口 ID、来源和距今时间。监听器不记录按键、输入文本、鼠标坐标或滚动距离。
+各会话分别监视自己的窗口。令牌到期或连接关闭时自动失效。Agent 的键盘输入按派发时接收进程的焦点窗口归属。同一次文本输入期间换窗也会更新归属。应用无法报告焦点变化时，只核对首尾字符的收键窗口。外部键盘输入优先使用事件自带的窗口编号，缺少编号时查询接收进程的焦点窗口。无法确认窗口时跳过该次输入。最后一个令牌失效时停止监听。提醒只包含窗口 ID 和输入来源。
 
 每个 `inputGap` 动作都可以单独覆盖任一字段。`events` 选 `keyboard` 时检查按键按下、松开和修饰键变化，选 `all` 时检查全部桌面输入，包括鼠标移动和滚动。helper 立即检查，遇忙每隔 `quietForMs` 复查，到 `maxWaitMs` 做最后一次检查。首次查到足够长的空闲间隔就派发，审批后的第一次操作也按此处理。例如，要给用户多留一点时间在审批后挪动鼠标，在插件的 `config` 中只需设置下面这一项。
 
@@ -293,7 +293,7 @@ Before dispatch, macOS checks for a quiet interval. If input is recent, it check
 
 USER_ACTIVE means the helper exhausted the wait budget and the action was not dispatched. Continue with background work if possible, or wait for the user before retrying.
 
-Recent activity notices identify when another agent or external input was last detected on a window you observed. You may continue using the window. Recheck its state if your next action depends on what you saw.
+After you read or act on a window, a notice identifies the first subsequent interaction by another agent or external input during its watch interval. Check the window before using an earlier observation.
 ```
 
 #### Token 影响

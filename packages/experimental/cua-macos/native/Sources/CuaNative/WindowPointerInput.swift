@@ -121,7 +121,7 @@ final class WindowPointerInput {
 
     /// Post balanced mouse presses; system input also holds and releases the requested keyboard modifiers.
     func click(in route: WindowRoute, at point: WindowPoint, button: String, count: Int, modifiers: [String] = [],
-               holdMs: Int? = nil, useSystemInput: Bool = false, isolation: isolated (any Actor)? = #isolation) async throws {
+               holdMs: Int? = nil, useSystemInput: Bool = false, pointerDown: (@MainActor @Sendable () -> Void)? = nil, isolation: isolated (any Actor)? = #isolation) async throws {
         try checkCancellation()
         try Self.validate(point, in: route)
         guard (button == "left" && (count == 1 || count == 2)) || (["right", "middle"].contains(button) && count == 1) else {
@@ -167,7 +167,10 @@ final class WindowPointerInput {
                 try Self.requireReleasedButtons()
             }
             try await Self.postPair(downInterval: .milliseconds(holdMs ?? (button == "left" ? 1 : 28)),
-                                    checkCancellation: checkCancellation, down: { post(pair.down) }, up: { post(pair.up) })
+                                    checkCancellation: checkCancellation, down: {
+                                        post(pair.down)
+                                        if index == 0, let pointerDown { DispatchQueue.main.async(execute: pointerDown) }
+                                    }, up: { post(pair.up) })
             if index + 1 < pairs.count { try await Task.sleep(for: .milliseconds(80)) }
         }
         try checkCancellation()
@@ -211,7 +214,7 @@ final class WindowPointerInput {
     func drag(
         in route: WindowRoute, from start: WindowPoint, to end: WindowPoint, durationMs: Int, steps: Int,
         button: String = "left", modifiers: [String] = [], useSystemInput: Bool = false,
-        isolation: isolated (any Actor)? = #isolation
+        pointerDown: (@MainActor @Sendable () -> Void)? = nil, isolation: isolated (any Actor)? = #isolation
     ) async throws {
         try checkCancellation()
         try Self.validate(start, in: route)
@@ -274,7 +277,10 @@ final class WindowPointerInput {
                 if type == Self.down(selected) { try Self.requireReleasedButtons() }
             }
             try check()
-        }, post: post)
+        }, post: { event in
+            post(event)
+            if event === down, let pointerDown { DispatchQueue.main.async(execute: pointerDown) }
+        })
         try checkCancellation()
     }
 

@@ -93,6 +93,11 @@ final class AXAccess {
     private let windowFunction: AXWindowFunction?
     private var enabledProcesses: Set<ProcessIdentityKey> = []
 
+    /// Bound each focus query used to attribute input so a busy app cannot stall the event tap or key dispatch.
+    static func forInputObservation(cancellation: CancellationLatch = CancellationLatch()) -> AXAccess {
+        AXAccess(timeout: 0.05, cancellation: cancellation)
+    }
+
     init(timeout: Float, cancellation: CancellationLatch) {
         self.timeout = timeout
         self.cancellation = cancellation
