@@ -11,12 +11,12 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: linux-desktop-test-package
-  cancel-in-progress: false
-
 jobs:
   package:
+    concurrency:
+      group: ci4web-package
+      queue: max
+      cancel-in-progress: false
     runs-on: [self-hosted, Linux, X64, '${{ vars.DESKTOP_LINUX_PACKAGE_RUNNER_LABEL }}']
     outputs:
       directory: ${{ steps.retained.outputs.directory }}
