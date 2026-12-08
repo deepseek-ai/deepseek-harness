@@ -1,8 +1,11 @@
 /** An `execHosts` registry that runs each registered execution-host function in this process over the local filesystem. */
 import * as nodeFs from 'node:fs/promises'
+import { homedir } from 'node:os'
 import * as nodePath from 'node:path'
-import { type ExecHostContext, type ExecHostDefineOptions, type ExecHostFunction, type ExecHostHandlers,
-  type ExecHostInfo, type ExecHostRunner, type ExecHostValue } from '@deepseek-ai/dsh-exec-host'
+import {
+  type ExecHostCapabilities, type ExecHostContext, type ExecHostDefineOptions, type ExecHostFunction,
+  type ExecHostHandlers, type ExecHostInfo, type ExecHostRunner, type ExecHostValue,
+} from '@deepseek-ai/dsh-exec-host'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 
 /** Message limits of the stand-in connection. */
@@ -42,6 +45,13 @@ export interface InProcessRegistry {
    * @returns the same handle, which the runs ignore.
    */
   handle(value: string): string
+  /**
+   * Report the execution host's platform, working directory, optional home directory, and sandbox capability.
+   * @param handle - execution host handle.
+   * @param options - request cancellation.
+   * @returns the capabilities configured for this registry.
+   */
+  capabilities(handle: string, options: { readonly signal: AbortSignal }): Promise<ExecHostCapabilities>
   /** Run one execution-host function in this process instead of sending it to a daemon. */
   readonly define: <A extends ExecHostValue, T, H extends ExecHostHandlers = Record<never, never>>(
     fn: ExecHostFunction<A, NoInfer<H>>, options: ExecHostDefineOptions<T, H>,
@@ -90,8 +100,27 @@ function inProcess<
  * Build a registry whose runs execute the shipped execution-host function against this machine's filesystem, so a directory
  * read needs no daemon.
  * @param execHosts - execution hosts the registry lists.
+ * @param capabilities - optional working directory and home directory reported by `capabilities()`.
  * @returns the registry.
  */
-export function inProcessRegistry(execHosts: readonly ExecHostInfo[]): InProcessRegistry {
-  return { limits: LIMITS, list: () => execHosts, handle: value => value, define: inProcess }
+export function inProcessRegistry(
+  execHosts: readonly ExecHostInfo[],
+  capabilities: { readonly cwd?: string; readonly home?: string } = {},
+): InProcessRegistry {
+  const reported: ExecHostCapabilities = {
+    platform: process.platform,
+    cwd: capabilities.cwd ?? process.cwd(),
+    home: capabilities.home ?? homedir(),
+    sandbox: { runners: [], enforcement: 'none' },
+  }
+  return {
+    limits: LIMITS,
+    list: () => execHosts,
+    handle: value => value,
+    capabilities: async (_handle, { signal }) => {
+      signal.throwIfAborted()
+      return await Promise.resolve(reported)
+    },
+    define: inProcess,
+  }
 }

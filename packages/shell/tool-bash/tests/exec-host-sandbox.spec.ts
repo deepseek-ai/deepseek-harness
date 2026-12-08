@@ -148,6 +148,7 @@ class FakeExecHosts extends ExecHostRegistry {
     return {
       platform: this.platform,
       cwd: this.cwd,
+      home: this.cwd,
       sandbox: { runners: ['bwrap'], enforcement: 'full' },
     }
   }

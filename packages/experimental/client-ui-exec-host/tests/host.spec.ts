@@ -24,15 +24,12 @@ import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import { ExecHostOptionService } from '../src/index.ts'
 import { inProcessRegistry, runFailure } from './fixtures/in-process-registry.ts'
 
-/** The Session's local directory, which no selection moves. */
-let local = '/local/project'
-let context: Context | undefined
+const contexts: Context[] = []
 let directory: string | undefined
 let sessions = 0
 
 afterEach(async () => {
-  await context?.fiber.dispose()
-  context = undefined
+  for (const ctx of contexts.splice(0).reverse()) await ctx.fiber.dispose()
   if (directory !== undefined) await rm(directory, { recursive: true, force: true })
   directory = undefined
 })
@@ -43,6 +40,7 @@ const BUILD_HOST: ToolExecHost = { handle: 'build', displayName: 'Build host', l
 const CI_HOST: ToolExecHost = { handle: 'ci', displayName: 'CI host', local: false }
 
 async function newSession(): Promise<Session> {
+  const context = contexts.at(-1)
   if (context === undefined) throw new Error('no Context is booted for this test')
   return await createUnpublishedSession(context, { id: brandString<SessionId>(`exec-host-${++sessions}`) })
 }
@@ -53,14 +51,12 @@ async function newSession(): Promise<Session> {
  * @returns the registered Remote.
  */
 async function boot(services: {
-  readonly workingDirectory?: object
   readonly toolExecHosts?: object
   readonly execHosts?: object
 }): Promise<ExecHostOptionService> {
   const ctx = new Context()
-  context = ctx
+  contexts.push(ctx)
   await ctx.plugin(MemorySessionDataService)
-  if (services.workingDirectory !== undefined) ctx.provide('workingDirectory', services.workingDirectory)
   if (services.toolExecHosts !== undefined) ctx.provide('toolExecHosts', services.toolExecHosts)
   if (services.execHosts !== undefined) ctx.provide('execHosts', services.execHosts)
   await ctx.plugin(ExecHostOptionService)
@@ -92,17 +88,15 @@ function hostService(
   return { service, targets }
 }
 
-/** The working-directory surface this Remote reads. */
-function workingDirectory(): object {
-  return { get: () => local }
-}
-
 /** A registry whose every run reports a missing path, so a read fails without touching a filesystem. */
 function missingRegistry(): object {
   return {
     limits: { maxMessageBytes: 1024 },
     list: () => [execHostInfo('build')],
     handle: (value: string) => value,
+    capabilities: async () => await Promise.resolve({
+      platform: process.platform, cwd: '/remote/cwd', home: '/remote/home', sandbox: { runners: [], enforcement: 'none' },
+    }),
     define: () => async () => {
       throw runFailure({ name: 'FsError', message: 'cannot list: not found', code: 'FS_NOT_FOUND' })
     },
@@ -115,44 +109,35 @@ function execHostInfo(handle: string, displayName = handle): { readonly handle: 
 }
 
 describe('state', () => {
-  it('lists the execution hosts with the Session\'s local directory, and no selection on the local machine', async () => {
+  it('lists the execution hosts with no selection on the local machine', async () => {
     const { service } = hostService([LOCAL_HOST, BUILD_HOST, CI_HOST])
-    const remote = await boot({ workingDirectory: workingDirectory(), toolExecHosts: service })
+    const remote = await boot({ toolExecHosts: service })
     await expect(remote.state(await newSession(), AbortSignal.timeout(5_000))).resolves.toEqual({
       hosts: [
         { handle: 'build', displayName: 'Build host' },
         { handle: 'ci', displayName: 'CI host' },
       ],
       selection: null,
-      startDirectory: local,
     })
   })
 
   it('reports the selection the Session recorded', async () => {
     const selection = { host: 'build', cwd: '/srv/app' }
     const { service } = hostService([LOCAL_HOST, BUILD_HOST], { selection })
-    const remote = await boot({ workingDirectory: workingDirectory(), toolExecHosts: service })
+    const remote = await boot({ toolExecHosts: service })
     const state = await remote.state(await newSession(), AbortSignal.timeout(5_000))
     expect(state.selection).toEqual(selection)
   })
 
   it('lists no hosts while the Host runs no tool-exec-host service', async () => {
-    const remote = await boot({ workingDirectory: workingDirectory() })
-    await expect(remote.state(await newSession(), AbortSignal.timeout(5_000))).resolves.toEqual({
-      hosts: [], selection: null, startDirectory: local,
-    })
-  })
-
-  it('refuses to describe a Session the Host cannot locate', async () => {
     const remote = await boot({})
-    await expect(remote.state(await newSession(), AbortSignal.timeout(5_000))).rejects.toMatchObject({
-      code: 'execHostOption/unavailable',
-      message: 'this Host runs no working-directory service',
+    await expect(remote.state(await newSession(), AbortSignal.timeout(5_000))).resolves.toEqual({
+      hosts: [], selection: null,
     })
   })
 
   it('stops a cancelled read', async () => {
-    const remote = await boot({ workingDirectory: workingDirectory() })
+    const remote = await boot({})
     const controller = new AbortController()
     controller.abort(new Error('cancelled'))
     await expect(remote.state(await newSession(), controller.signal)).rejects.toThrow('cancelled')
@@ -161,14 +146,19 @@ describe('state', () => {
 
 describe('listDirectories', () => {
   /** Create the temporary directory the reads below walk. */
-  async function bench(): Promise<{ remote: ExecHostOptionService; root: string }> {
+  async function bench(
+    capabilities: { readonly cwd?: string; readonly home?: string | ((root: string) => string) } = {},
+  ): Promise<{ remote: ExecHostOptionService; root: string }> {
     directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-client-ui-exec-host-')))
     await mkdir(join(directory, 'alpha'))
     await mkdir(join(directory, 'beta'))
     await writeFile(join(directory, 'notes.txt'), 'readme\n')
+    const home = typeof capabilities.home === 'function' ? capabilities.home(directory) : (capabilities.home ?? directory)
     const remote = await boot({
-      workingDirectory: workingDirectory(),
-      execHosts: inProcessRegistry([execHostInfo('build', 'Build host')]),
+      execHosts: inProcessRegistry([execHostInfo('build', 'Build host')], {
+        cwd: capabilities.cwd ?? directory,
+        home,
+      }),
     })
     return { remote, root: directory }
   }
@@ -178,6 +168,7 @@ describe('listDirectories', () => {
     const listing = await remote.listDirectories('build', root, AbortSignal.timeout(5_000))
     expect(listing.path).toBe(root)
     expect(listing.root).toBe(parse(root).root)
+    expect(listing.home).toBe(root)
     expect(listing.directories).toEqual([
       { name: 'alpha', path: join(root, 'alpha'), hidden: false },
       { name: 'beta', path: join(root, 'beta'), hidden: false },
@@ -194,7 +185,29 @@ describe('listDirectories', () => {
     // The second read reuses the file operations the first one defined.
     await expect(remote.listDirectories('build', join(root, 'alpha'), AbortSignal.timeout(5_000))).resolves.toMatchObject({
       path: join(root, 'alpha'),
+      home: root,
       directories: [],
+    })
+  })
+
+  it('defaults to the execution host home directory when path is omitted', async () => {
+    const { remote, root } = await bench({ home: base => join(base, 'alpha') })
+    const homeDir = join(root, 'alpha')
+    const initial = await remote.listDirectories('build', undefined, AbortSignal.timeout(5_000))
+    expect(initial.path).toBe(homeDir)
+    expect(initial.home).toBe(homeDir)
+    expect(initial.directories).toEqual([])
+    // Explicit paths keep the execution host's home anchor.
+    const parent = await remote.listDirectories('build', root, AbortSignal.timeout(5_000))
+    expect(parent.path).toBe(root)
+    expect(parent.home).toBe(homeDir)
+  })
+
+  it('reports a missing default home directory with its resolved path and parent', async () => {
+    const remote = await boot({ execHosts: missingRegistry() })
+    await expect(remote.listDirectories('build', undefined, AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'execHostOption/not-a-directory',
+      details: { path: '/remote/home', parent: '/remote' },
     })
   })
 
@@ -251,20 +264,36 @@ describe('listDirectories', () => {
   })
 
   it('reports an unreachable host as unavailable', async () => {
-    const remote = await boot({
+    const connectFailed = await boot({
       execHosts: {
         limits: { maxMessageBytes: 1024 },
         list: () => [execHostInfo('build')],
         handle: (value: string) => value,
+        capabilities: async () => { throw new HarnessError('the connection closed', 'EXEC_HOST_UNREACHABLE') },
         define: () => async () => { throw new HarnessError('the connection closed', 'EXEC_HOST_UNREACHABLE') },
       },
     })
-    await expect(remote.listDirectories('build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
+    await expect(connectFailed.listDirectories('build', undefined, AbortSignal.timeout(5_000))).rejects.toMatchObject({
+      code: 'execHostOption/unavailable',
+      details: { host: 'build', reason: 'unreachable' },
+    })
+    const readFailed = await boot({
+      execHosts: {
+        limits: { maxMessageBytes: 1024 },
+        list: () => [execHostInfo('build')],
+        handle: (value: string) => value,
+        capabilities: async () => await Promise.resolve({
+          platform: process.platform, cwd: '/remote/cwd', home: '/remote/home', sandbox: { runners: [], enforcement: 'none' },
+        }),
+        define: () => async () => { throw new HarnessError('the connection closed', 'EXEC_HOST_UNREACHABLE') },
+      },
+    })
+    await expect(readFailed.listDirectories('build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'execHostOption/unavailable',
       details: { host: 'build', reason: 'unreachable' },
     })
     // The failure keeps the transport's own diagnostic rather than a fixed sentence.
-    await expect(remote.listDirectories('build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toThrow('the connection closed')
+    await expect(readFailed.listDirectories('build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toThrow('the connection closed')
   })
 
   it('recognizes a setup failure behind a plain error from the provider', async () => {
@@ -284,6 +313,9 @@ describe('listDirectories', () => {
         limits: { maxMessageBytes: 1024 },
         list: () => [execHostInfo('build')],
         handle: (value: string) => value,
+        capabilities: async () => await Promise.resolve({
+          platform: process.platform, cwd: '/remote/cwd', home: '/remote/home', sandbox: { runners: [], enforcement: 'none' },
+        }),
         define: () => async () => { throw 'nothing listens' },
       },
     })
@@ -312,7 +344,7 @@ describe('listDirectories', () => {
 describe('setSelection', () => {
   it('records the host and directory the Session\'s following tool calls run in', async () => {
     const { service, targets } = hostService([LOCAL_HOST, BUILD_HOST])
-    const remote = await boot({ workingDirectory: workingDirectory(), toolExecHosts: service })
+    const remote = await boot({ toolExecHosts: service })
     await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).resolves.toEqual({
       host: 'build', cwd: '/srv/app',
     })
@@ -321,7 +353,7 @@ describe('setSelection', () => {
 
   it('refuses a host it does not list, writing nothing', async () => {
     const { service, targets } = hostService([LOCAL_HOST, BUILD_HOST])
-    const remote = await boot({ workingDirectory: workingDirectory(), toolExecHosts: service })
+    const remote = await boot({ toolExecHosts: service })
     await expect(remote.setSelection(await newSession(), 'local', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'execHostOption/unknown-host',
       details: { handle: 'local' },
@@ -339,7 +371,7 @@ describe('setSelection', () => {
   ] as const)('reports a %s refusal as %s', async (code, reason) => {
     const failure = new HarnessError('the Host refused the selection', code)
     const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure })
-    const remote = await boot({ workingDirectory: workingDirectory(), toolExecHosts: service })
+    const remote = await boot({ toolExecHosts: service })
     await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'execHostOption/refused',
       message: 'the Host refused the selection',
@@ -360,7 +392,7 @@ describe('setSelection', () => {
   ] as const)('reports %s as unavailable for %s', async (code, reason) => {
     const failure = new HarnessError('the execution host is unavailable', code)
     const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure })
-    const remote = await boot({ workingDirectory: workingDirectory(), toolExecHosts: service })
+    const remote = await boot({ toolExecHosts: service })
     await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'execHostOption/unavailable',
       details: { host: 'build', reason },
@@ -371,7 +403,7 @@ describe('setSelection', () => {
     const failure = new HarnessError('cyclic failure', 'UNKNOWN_FAILURE')
     failure.cause = failure
     const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure })
-    const remote = await boot({ workingDirectory: workingDirectory(), toolExecHosts: service })
+    const remote = await boot({ toolExecHosts: service })
     await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'execHostOption/unavailable',
       details: { host: 'build' },
@@ -381,7 +413,7 @@ describe('setSelection', () => {
   it('reports an unrecognized Host failure as unavailable without a reason', async () => {
     const failure = new HarnessError('the host cannot check the directory', 'EXEC_HOST_RUN_FAILED')
     const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure })
-    const remote = await boot({ workingDirectory: workingDirectory(), toolExecHosts: service })
+    const remote = await boot({ toolExecHosts: service })
     await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'execHostOption/unavailable',
       message: 'the host cannot check the directory',
@@ -391,7 +423,7 @@ describe('setSelection', () => {
 
   it('reports a failure that is not a harness error as unavailable', async () => {
     const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure: 'nothing listens' })
-    const remote = await boot({ workingDirectory: workingDirectory(), toolExecHosts: service })
+    const remote = await boot({ toolExecHosts: service })
     await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'execHostOption/unavailable',
       message: 'nothing listens',
@@ -399,7 +431,7 @@ describe('setSelection', () => {
   })
 
   it('refuses to record while the Host runs no tool-exec-host service', async () => {
-    const remote = await boot({ workingDirectory: workingDirectory() })
+    const remote = await boot({})
     await expect(remote.setSelection(await newSession(), 'build', '/srv/app', AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'execHostOption/unavailable',
       message: 'this Host runs no tool-exec-host service',
@@ -408,7 +440,7 @@ describe('setSelection', () => {
 
   it('stops a cancelled selection', async () => {
     const { service } = hostService([LOCAL_HOST, BUILD_HOST])
-    const remote = await boot({ workingDirectory: workingDirectory(), toolExecHosts: service })
+    const remote = await boot({ toolExecHosts: service })
     const controller = new AbortController()
     controller.abort(new Error('cancelled'))
     await expect(remote.setSelection(await newSession(), 'build', '/srv/app', controller.signal)).rejects.toThrow('cancelled')
@@ -428,7 +460,7 @@ describe('a cancelled selection', () => {
         throw new Error('the host closed')
       },
     }
-    const remote = await boot({ workingDirectory: workingDirectory(), toolExecHosts: service })
+    const remote = await boot({ toolExecHosts: service })
     await expect(remote.setSelection(await newSession(), 'build', '/srv/app', selection.signal)).rejects.toThrow('cancelled')
     await expect(remote.clearSelection(await newSession(), clearing.signal)).rejects.toThrow('cancelled')
   })
@@ -437,7 +469,7 @@ describe('a cancelled selection', () => {
 describe('clearSelection', () => {
   it('returns the Session\'s tool calls to the local machine', async () => {
     const { service, targets } = hostService([LOCAL_HOST, BUILD_HOST])
-    const remote = await boot({ workingDirectory: workingDirectory(), toolExecHosts: service })
+    const remote = await boot({ toolExecHosts: service })
     await expect(remote.clearSelection(await newSession(), AbortSignal.timeout(5_000))).resolves.toBeUndefined()
     expect(targets).toEqual([undefined])
   })
@@ -445,7 +477,7 @@ describe('clearSelection', () => {
   it('reports a refusal with the reason the Host service gave', async () => {
     const failure = new HarnessError('This Session has used the worktree plugin', 'HOST_SWITCH_AFTER_WORKTREE')
     const { service } = hostService([LOCAL_HOST, BUILD_HOST], { failure })
-    const remote = await boot({ workingDirectory: workingDirectory(), toolExecHosts: service })
+    const remote = await boot({ toolExecHosts: service })
     await expect(remote.clearSelection(await newSession(), AbortSignal.timeout(5_000))).rejects.toMatchObject({
       code: 'execHostOption/refused',
       details: { host: null, reason: 'sessionLocked' },
@@ -454,7 +486,7 @@ describe('clearSelection', () => {
 
   it('stops a cancelled change', async () => {
     const { service } = hostService([LOCAL_HOST, BUILD_HOST])
-    const remote = await boot({ workingDirectory: workingDirectory(), toolExecHosts: service })
+    const remote = await boot({ toolExecHosts: service })
     const controller = new AbortController()
     controller.abort(new Error('cancelled'))
     await expect(remote.clearSelection(await newSession(), controller.signal)).rejects.toThrow('cancelled')
@@ -465,9 +497,8 @@ describe('a Session\'s recorded selection', () => {
   it('keeps the local directory and records the host and directory the tool-exec-host service validated', async () => {
     directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-exec-host-selection-')))
     await mkdir(join(directory, 'project'))
-    local = directory
     const ctx = new Context()
-    context = ctx
+    contexts.push(ctx)
     await ctx.plugin(MemorySessionDataService)
     ctx.provide('execHosts', inProcessRegistry([execHostInfo('build', 'Build host')]))
     await ctx.plugin(SessionProjectionRegistry)

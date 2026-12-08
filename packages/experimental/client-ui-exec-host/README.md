@@ -46,7 +46,7 @@ With `Host dev` in `~/.ssh/config`, adding the bundle is the whole setup: start 
       node: /opt/node/bin/node
 ```
 
-With an execution host registered, start a **New Session** and open the option at the right of the composer row, which shows **Local machine** until a host is chosen. The menu first states where tool calls run now, then lists the local machine and the registered execution hosts. Choosing a host closes the menu and opens this app's directory browser on that host, starting at the Session's local directory, so a host that holds the same project at the same path needs one more click; **Open** records the directory the browser shows, and **Cancel** leaves the previous selection alone.
+With an execution host registered, start a **New Session** and open the option at the right of the composer row, which shows **Local machine** until a host is chosen. The menu first states where tool calls run now, then lists the local machine and the registered execution hosts. Choosing a host closes the menu and opens this app's directory browser on that host, starting at that host's home directory; **Open** records the directory the browser shows, and **Cancel** leaves the previous selection alone.
 
 The browser is the one that picks a local workspace directory, so the selection navigates the same way: breadcrumbs, the parent level, typing a path, a hidden-file toggle, and a child list that scrolls. A directory this execution host does not have opens nothing, and the browser reports it in its own error surface, where editing the path is the way to a directory the host does have. The browser's **New folder** action is absent here, because an execution host has no way to create one.
 
@@ -65,8 +65,8 @@ The Host half registers a Typert Remote service named `execHostOption` with four
 
 | Method | Behavior |
 |---|---|
-| `state(session, signal)` | Lists the registered execution hosts, the Session's selection, and the Session's local directory, which is where the directory menu starts. A Host without the tool-exec-host service lists no execution hosts, which leaves the option hidden. |
-| `listDirectories(handle, path, signal)` | Lists one directory of an execution host through `ExecHostFiles` over `ctx.execHosts`: the canonical path, its breadcrumb ancestry from the host's own root, and the direct subdirectories in name order. A read that fails reports the directory above the requested path, read in the syntax that path shows, so the menu can still climb. |
+| `state(session, signal)` | Lists the registered execution hosts and the Session's current selection. A Host without the tool-exec-host service lists no hosts, which leaves the option hidden. |
+| `listDirectories(handle, path, signal)` | Lists one directory of an execution host through `ExecHostFiles` over `ctx.execHosts` (or that host's home directory when `path` is omitted): the canonical path, the host's home anchor, its breadcrumb ancestry from the host's own root, and the direct subdirectories in name order. A failed directory read reports the directory above the requested path, read in the syntax that path shows; a failure before a path is resolved reports `execHostOption/unavailable`. |
 | `setSelection(session, handle, cwd, signal)` | Records the execution host and directory through `ctx.toolExecHosts.set()`, which validates the host, checks the directory on it, and appends the Session's `workspace-root/change` with the Session's unchanged local `cwd`. |
 | `clearSelection(session, signal)` | Records the local machine the same way, which appends a `workspace-root/change` without a `host`. |
 

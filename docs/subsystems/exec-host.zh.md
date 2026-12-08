@@ -22,7 +22,7 @@
 
 ## 沙箱策略
 
-一次运行以 `sandbox` 选项携带来自 `@deepseek-ai/dsh-sandbox` 的 `SandboxExecutionPolicy`，其中的路径是目标机器上的绝对路径；缺省表示 `danger-full-access`。`capabilities(handle, { signal })` 报告在握手中协商、按连接缓存的 `ExecHostCapabilities`：守护进程的 `platform`、其 `cwd`，以及其 `ExecHostSandboxCapability`——其 `runners` 按偏好顺序列出可用的 `bwrap` 或 `landlock` runner，仅当其中之一可用时其 `enforcement` 为 `full`，否则为 `none`。报告 `none` 的守护进程仍会执行受限模式的运行：该次运行的写入受其文件围栏约束，而该次运行启动的每个命令都会以 `SANDBOX_UNAVAILABLE` 失败并指名模式和平台，而不是不加约束地运行。
+一次运行以 `sandbox` 选项携带来自 `@deepseek-ai/dsh-sandbox` 的 `SandboxExecutionPolicy`，其中的路径是目标机器上的绝对路径；缺省表示 `danger-full-access`。`capabilities(handle, { signal })` 报告在握手中协商、按连接缓存的 `ExecHostCapabilities`：守护进程的 `platform`、其 `cwd`、其规范 `home` 目录，以及其 `ExecHostSandboxCapability`——其 `runners` 按偏好顺序列出可用的 `bwrap` 或 `landlock` runner，仅当其中之一可用时其 `enforcement` 为 `full`，否则为 `none`。报告 `none` 的守护进程仍会执行受限模式的运行：该次运行的写入受其文件围栏约束，而该次运行启动的每个命令都会以 `SANDBOX_UNAVAILABLE` 失败并指名模式和平台，而不是不加约束地运行。
 
 `ExecHostSandbox` 以只读方式报告本次运行的策略——`mode`、`enforcement`、`workspaceRoot`、`additionalWritableRoots` 和 `canWrite(absolutePath)`——因此运行无法放宽它。`host.fs` 对每个写入类操作解析真实路径，并以 `SANDBOX_DENIED` 拒绝策略可写根目录之外的目标，因此通过 `..`、符号链接或硬链接逃逸的路径会按它真正所在的位置被拒绝；读取不受限制，与本地一致。每个 `exec` 结果携带 `ExecHostExecSandbox`：运行的 `mode`、runner 包装该命令时的 `enforcement`，以及该命令自身的失败是被拒绝的文件效果时的 `denied`。无法启动该命令的 runner 会以 `SANDBOX_UNAVAILABLE` 拒绝该次 exec，而不是不加约束地运行它。
 
@@ -73,12 +73,12 @@ list(): readonly ExecHostInfo[]
 get(handle: ExecHostHandle): ExecHostInfo
 
 /**
- * Read what one execution host's daemon can enforce: its platform, its working directory and its sandbox capability.
- * Opens or reuses the execution host's connection, so the facts are those of the daemon serving this registration; a
- * daemon that goes idle and restarts reports the facts of its replacement.
+ * Read what one execution host's daemon reports about itself: its platform, its working directory, its canonical home
+ * directory, and its sandbox capability. Opens or reuses the execution host's connection, so the facts are those of
+ * the daemon serving this registration; a daemon that goes idle and restarts reports the facts of its replacement.
  * @param handle - provider-owned execution host identifier.
  * @param options - cancellation while the connection opens.
- * @returns the daemon's platform, working directory and sandbox capability.
+ * @returns the daemon's platform, working directory, canonical home directory, and sandbox capability.
  * @throws {ExecHostError} `EXEC_HOST_UNREACHABLE` when the daemon cannot be reached, `EXEC_HOST_DISPOSED`
  * after disposal, and a transport's own `HarnessError`.
  */

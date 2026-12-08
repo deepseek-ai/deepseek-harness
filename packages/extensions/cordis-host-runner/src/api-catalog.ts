@@ -1463,16 +1463,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: '@Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async state(session: Session, signal: AbortSignal): Promise<ExecHostOptionState>',
-        description: 'Read what the option shows for one Session: the execution hosts its tool calls can run on, its current selection, and the directory its directory menu starts at. A Host without the tool-exec-host service answers no execution hosts, which leaves the option hidden.',
+        description: 'Read what the option shows for one Session: the execution hosts its tool calls can run on and its current selection. A Host without the tool-exec-host service answers no execution hosts, which leaves the option hidden.',
         parameters: [{ name: 'session', description: 'Session whose tool execution the option describes.' }, { name: 'signal', description: 'request cancellation.' }],
-        returns: 'the execution hosts, the selection, and the Session\'s local directory.',
-        throws: ['RemoteError `execHostOption/unavailable` when the Host runs no working-directory service.'],
+        returns: 'the execution hosts and the selection.',
       },
       {
-        signature: '@Remote async listDirectories(handle: string, path: string, signal: AbortSignal): Promise<ExecHostOptionListing>',
-        description: 'List one directory of an execution host, as the browser dialog lists it.',
-        parameters: [{ name: 'handle', description: 'execution host handle from {@link ExecHostOptionState.hosts}.' }, { name: 'path', description: 'absolute directory to list.' }, { name: 'signal', description: 'aborts the read.' }],
-        returns: 'the canonical directory, its breadcrumb ancestry, and its direct subdirectories in name order.',
+        signature: '@Remote async listDirectories(handle: string, path: string | undefined, signal: AbortSignal): Promise<ExecHostOptionListing>',
+        description: 'List one directory of an execution host, as the browser dialog lists it. Omitting `path` lists the execution host\'s home directory.',
+        parameters: [{ name: 'handle', description: 'execution host handle from {@link ExecHostOptionState.hosts}.' }, { name: 'path', description: 'absolute directory to list, or undefined for the execution host\'s home directory.' }, { name: 'signal', description: 'aborts the read.' }],
+        returns: 'the canonical directory, the execution host\'s home anchor, its breadcrumb ancestry, and its direct subdirectories in name order.',
         throws: ['RemoteError `execHostOption/unknown-host` when no execution host has the handle, `execHostOption/not-a-directory` when the path is missing or is not a directory, or `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no execution-host registry.'],
       },
       {
@@ -1526,9 +1525,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async capabilities(handle: ExecHostHandle, options: { readonly signal: AbortSignal }): Promise<ExecHostCapabilities>',
-        description: 'Read what one execution host\'s daemon can enforce: its platform, its working directory and its sandbox capability. Opens or reuses the execution host\'s connection, so the facts are those of the daemon serving this registration; a daemon that goes idle and restarts reports the facts of its replacement.',
+        description: 'Read what one execution host\'s daemon reports about itself: its platform, its working directory, its canonical home directory, and its sandbox capability. Opens or reuses the execution host\'s connection, so the facts are those of the daemon serving this registration; a daemon that goes idle and restarts reports the facts of its replacement.',
         parameters: [{ name: 'handle', description: 'provider-owned execution host identifier.' }, { name: 'options', description: 'cancellation while the connection opens.' }],
-        returns: 'the daemon\'s platform, working directory and sandbox capability.',
+        returns: 'the daemon\'s platform, working directory, canonical home directory, and sandbox capability.',
         throws: ['{ExecHostError} `EXEC_HOST_UNREACHABLE` when the daemon cannot be reached, `EXEC_HOST_DISPOSED` after disposal, and a transport\'s own `HarnessError`.'],
       },
       {
@@ -8635,7 +8634,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ExecHostCapabilities',
-    declaration: 'export interface ExecHostCapabilities {\n    readonly platform: string;\n    readonly cwd: string;\n    readonly sandbox: ExecHostSandboxCapability;\n}',
+    declaration: 'export interface ExecHostCapabilities {\n    readonly platform: string;\n    readonly cwd: string;\n    readonly home: string;\n    readonly sandbox: ExecHostSandboxCapability;\n}',
   },
   {
     name: 'ExecHostChannel',
@@ -8711,7 +8710,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ExecHostOptionListing',
-    declaration: 'export interface ExecHostOptionListing {\n    readonly path: string;\n    readonly root: string;\n    readonly crumbs: readonly ExecHostOptionDirectory[];\n    readonly directories: readonly ExecHostOptionDirectory[];\n    readonly truncated: boolean;\n}',
+    declaration: 'export interface ExecHostOptionListing {\n    readonly path: string;\n    readonly root: string;\n    readonly home: string;\n    readonly crumbs: readonly ExecHostOptionDirectory[];\n    readonly directories: readonly ExecHostOptionDirectory[];\n    readonly truncated: boolean;\n}',
   },
   {
     name: 'ExecHostOptionSelection',
@@ -8719,7 +8718,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ExecHostOptionState',
-    declaration: 'export interface ExecHostOptionState {\n    readonly hosts: readonly ExecHostOptionHost[];\n    readonly selection: ExecHostOptionSelection | null;\n    readonly startDirectory: string;\n}',
+    declaration: 'export interface ExecHostOptionState {\n    readonly hosts: readonly ExecHostOptionHost[];\n    readonly selection: ExecHostOptionSelection | null;\n}',
   },
   {
     name: 'ExecHostRunner',

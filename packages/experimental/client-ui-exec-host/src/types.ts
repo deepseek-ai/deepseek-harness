@@ -37,6 +37,8 @@ export interface ExecHostOptionListing {
   readonly path: string
   /** Absolute root of that path in the execution host's own syntax, which roots the breadcrumb trail. */
   readonly root: string
+  /** Canonical home directory of the execution host: inside it the browser collapses the breadcrumb trail to a Home crumb. */
+  readonly home: string
   /** Ancestors from that root to the listed directory, inclusive; each is a jump target. */
   readonly crumbs: readonly ExecHostOptionDirectory[]
   /** Direct subdirectories, in name order. */
@@ -51,8 +53,6 @@ export interface ExecHostOptionState {
   readonly hosts: readonly ExecHostOptionHost[]
   /** The Session's selection, or null while its tool calls run on the local machine. */
   readonly selection: ExecHostOptionSelection | null
-  /** Absolute directory the directory menu starts at: the Session's local directory. */
-  readonly startDirectory: string
 }
 
 /** Setup and connection failures for which the option can offer specific recovery instructions. */

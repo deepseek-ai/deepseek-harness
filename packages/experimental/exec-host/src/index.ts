@@ -84,7 +84,7 @@ const daemonSchema = z.object({
  */
 const authResponseSchema = z.object({
   mechanism: z.literal('transport'), protocol: versionSchema, capabilities: z.array(z.string().min(1)),
-  platform: z.string(), cwd: z.string(), sandbox: capabilitySchema, daemon: daemonSchema,
+  platform: z.string(), cwd: z.string(), home: z.string().min(1), sandbox: capabilitySchema, daemon: daemonSchema,
 })
 type AuthResponse = z.infer<typeof authResponseSchema>
 const callSchema = z.object({ run: z.number().int().positive(), method: z.string(), params: z.unknown().optional() }).strict()
@@ -153,7 +153,7 @@ interface Definition<T> extends RunDefinition {
 interface Connection {
   readonly peer: RpcPeer
   readonly channel: ExecHostChannel
-  /** What the daemon reported in its `auth` reply: its platform, working directory and sandbox capability. */
+  /** What the daemon reported in its `auth` reply: its platform, working directory, canonical home directory, and sandbox capability. */
   readonly capabilities: ExecHostCapabilities
   /** Hashes of the definitions the daemon holds: it has answered a run that carried each of them. */
   readonly definitions: Set<string>
@@ -312,12 +312,12 @@ export class ExecHostRegistry extends Service {
   }
 
   /**
-   * Read what one execution host's daemon can enforce: its platform, its working directory and its sandbox capability.
-   * Opens or reuses the execution host's connection, so the facts are those of the daemon serving this registration; a
-   * daemon that goes idle and restarts reports the facts of its replacement.
+   * Read what one execution host's daemon reports about itself: its platform, its working directory, its canonical home
+   * directory, and its sandbox capability. Opens or reuses the execution host's connection, so the facts are those of
+   * the daemon serving this registration; a daemon that goes idle and restarts reports the facts of its replacement.
    * @param handle - provider-owned execution host identifier.
    * @param options - cancellation while the connection opens.
-   * @returns the daemon's platform, working directory and sandbox capability.
+   * @returns the daemon's platform, working directory, canonical home directory, and sandbox capability.
    * @throws {ExecHostError} `EXEC_HOST_UNREACHABLE` when the daemon cannot be reached, `EXEC_HOST_DISPOSED`
    * after disposal, and a transport's own `HarnessError`.
    */
@@ -547,7 +547,12 @@ export class ExecHostRegistry extends Service {
         // enforce the verdict cannot serve this host.
         const refusal = handshakeRefusal(reply)
         if (refusal !== undefined) throw refusal
-        const capabilities: ExecHostCapabilities = { platform: reply.platform, cwd: reply.cwd, sandbox: reply.sandbox }
+        const capabilities: ExecHostCapabilities = {
+          platform: reply.platform,
+          cwd: reply.cwd,
+          home: reply.home,
+          sandbox: reply.sandbox,
+        }
         connection = { peer, channel, capabilities, definitions: new Set() }
       } catch (error) {
         if (peer.failed) {

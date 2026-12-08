@@ -126,17 +126,17 @@ describe('Execution Host bundle', () => {
   })
 
   it('offers each concrete SSH Host alias in the option without change_host, and unloads with the profile', async () => {
-    const { ctx, profile, local } = await boot()
+    const { ctx, profile } = await boot()
     expect(ctx.execHosts.list()).toEqual([{ handle: 'ssh-dev', displayName: 'dev' }])
     expect(ctx.toolExecHosts.hosts().map(host => [host.handle, host.local])).toEqual([['local', true], ['ssh-dev', false]])
     expect(ctx.tools.getAll().map(tool => tool.name)).not.toContain('change_host')
 
     const session = await createDetachedSession(ctx, { id: brandString<SessionId>('exec-host-bundle') })
     await expect(ctx.execHostOption.state(session, AbortSignal.timeout(5_000))).resolves.toEqual({
-      hosts: [{ handle: 'ssh-dev', displayName: 'dev' }], selection: null, startDirectory: local,
+      hosts: [{ handle: 'ssh-dev', displayName: 'dev' }], selection: null,
     })
     // The option reaches the alias through the registry and the SSH provider, which starts the configured ssh.
-    const listing = ctx.execHostOption.listDirectories('ssh-dev', '/', AbortSignal.timeout(20_000))
+    const listing = ctx.execHostOption.listDirectories('ssh-dev', undefined, AbortSignal.timeout(20_000))
     await expect(listing).rejects.toThrow('/nonexistent/configured-ssh')
     await expect(listing).rejects.toMatchObject({
       code: 'execHostOption/unavailable', details: { host: 'ssh-dev', reason: 'sshDependencyMissing' },

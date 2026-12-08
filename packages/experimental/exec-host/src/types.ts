@@ -66,12 +66,14 @@ export interface ExecHostSandboxCapability {
   readonly enforcement: ExecHostSandboxEnforcement
 }
 
-/** What a daemon reports about itself: the facts a caller needs before it can confine a run there. */
+/** What a daemon reports about itself: its platform, working directory, canonical home directory, and sandbox capability. */
 export interface ExecHostCapabilities {
   /** The daemon machine's `process.platform`. */
   readonly platform: string
   /** The daemon's working directory, as the workspace root of a call that names no directory. */
   readonly cwd: string
+  /** The daemon user's canonical home directory, falling back to the daemon's working directory when the platform reports none. */
+  readonly home: string
   /** The confinement the daemon can enforce. */
   readonly sandbox: ExecHostSandboxCapability
 }

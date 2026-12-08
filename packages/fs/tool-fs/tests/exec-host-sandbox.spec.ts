@@ -147,7 +147,7 @@ class FakeExecHosts extends ExecHostRegistry {
 
   /** The daemon's capability report: its platform, its default directory and its sandbox capability. */
   override async capabilities(): Promise<ExecHostCapabilities> {
-    return { platform: this.platform, cwd: this.cwd, sandbox: { runners: ['bwrap'], enforcement: 'full' } }
+    return { platform: this.platform, cwd: this.cwd, home: this.cwd, sandbox: { runners: ['bwrap'], enforcement: 'full' } }
   }
 }
 
