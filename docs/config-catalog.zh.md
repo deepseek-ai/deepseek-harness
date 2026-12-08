@@ -5605,7 +5605,10 @@ export interface Config {
   rawOutputMaxBytes?: number
   /** Terminate-escalation grace (ms), handed to the subprocess seam and bounded by `MAX_TIMER_DELAY_MS`. */
   graceMs?: number
-  /** Max bytes retained for one search's stderr tail; the excerpt is embedded in `SEARCH_*` error messages, never shown on success. */
+  /**
+   * Max bytes retained for one search's stderr tail; the excerpt rides in
+   * `SEARCH_*` error messages and in a partial search's model-facing result.
+   */
   stderrMaxBytes?: number
   /**
    * Cooperative tool-call timeout budget (ms) on both tools, enforced by

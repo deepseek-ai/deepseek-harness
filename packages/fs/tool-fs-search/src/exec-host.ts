@@ -56,7 +56,7 @@ const searchResult = z.object({
  * @param toolName - `glob` or `grep`, used in error messages.
  * @param argv - the ripgrep arguments the local search would run.
  * @param rawOutputMaxBytes - cap on the complete raw stdout the tool will parse.
- * @returns the complete stdout, the zero-result flag and the directory ripgrep ran in.
+ * @returns the complete stdout, ripgrep's exit code and stderr excerpt, and the directory ripgrep ran in.
  * @throws HostUnavailableError without an exec-host service; SearchError for a failed, aborted or over-cap
  *   search, and `SEARCH_RAW_OUTPUT_OVERFLOW` when the exec host discarded stdout; the service's own `HarnessError`
  *   when the exec host cannot run the search or its outcome is unknown.
