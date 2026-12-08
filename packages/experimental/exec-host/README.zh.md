@@ -38,7 +38,7 @@ kind: "package-reference"
     host: build-box
 ```
 
-无依赖的 `lib/daemon.js` 打包文件通过 `./daemon.js` 导出，需要 Node `^24.22.3 || >=26.13.1`。[单目标 SSH 提供方](../exec-host-ssh/README.zh.md)默认在远程 `~/.cache/dsh/daemon/daemon-<协议 major>.js` 安装缺失的守护进程，协议 1.1 对应 `daemon-1.js`；可选的 `daemonPath` 可指定其他绝对路径。校验、复用和替换规则，以及它如何在守护进程旁安装固定版本的 ripgrep，见该提供方文档。[SSH 配置提供方](../exec-host-ssh-config/README.zh.md)和[本地提供方](../exec-host-local/README.zh.md)各自独立提供执行主机。
+无依赖的 `lib/daemon.js` 打包文件通过 `./daemon.js` 导出，需要 Node `^24.22.3 || >=26.13.1`。[单目标 SSH 提供方](../exec-host-ssh/README.zh.md)默认在远程 `~/.cache/dsh/daemon/daemon-<协议 major>.js` 安装缺失的守护进程，协议 1.0 对应 `daemon-1.js`；可选的 `daemonPath` 可指定其他绝对路径。校验、复用和替换规则，以及它如何在守护进程旁安装固定版本的 ripgrep，见该提供方文档。[SSH 配置提供方](../exec-host-ssh-config/README.zh.md)和[本地提供方](../exec-host-local/README.zh.md)各自独立提供执行主机。
 
 | 注册表字段 | 默认值 | 含义 |
 |---|---|---|
@@ -120,7 +120,7 @@ export function apply(ctx: Context): void {
 
 ### 执行守护进程
 
-独立构建产物以 `// dsh-exec-host-daemon ` 开头，后接包含 `version`、`protocol`、`capabilities` 和 `node` 字段的 JSON，分别取自执行主机包版本、协议版本（`{ major, minor }`）、守护进程实现的能力以及仓库的 Node 引擎版本范围。协议 `major` 变化会改变已有消息的含义，两端必须一致；`minor` 变化只追加能力名称，因此对端会忽略自己不认识的名称。本版本使用协议 1.1，列出 `files` 能力。提供方无需执行守护进程即可检查首行；SSH 提供方还会校验整个打包文件的 SHA-256 摘要。
+独立构建产物以 `// dsh-exec-host-daemon ` 开头，后接包含 `version`、`protocol`、`capabilities` 和 `node` 字段的 JSON，分别取自执行主机包版本、协议版本（`{ major, minor }`）、守护进程实现的能力以及仓库的 Node 引擎版本范围。协议 `major` 变化会改变已有消息的含义，两端必须一致；`minor` 变化只追加能力名称，因此对端会忽略自己不认识的名称。本版本使用协议 1.0，不列出任何能力。提供方无需执行守护进程即可检查首行；SSH 提供方还会校验整个打包文件的 SHA-256 摘要。
 
 `node daemon.js serve --stdio` 通过标准输入输出服务一个连接。入口仅接受 `serve --stdio`，可选参数为 `--auth-timeout-ms` 和 `--ripgrep <绝对路径>`，后者指定运行通过 `host.ripgrep` 读取的可执行文件。SSH 和本地提供方均为每个新连接启动全新的守护进程；复用活跃通道时保留同一进程。守护进程没有常驻监听器，也不在连接之间共享状态。
 
@@ -128,7 +128,7 @@ export function apply(ctx: Context): void {
 
 每次运行都以 `[source, methods]` 经 JSON 编码后的 SHA-256 哈希指明其定义，定义由函数源码及其发起端方法名称组成；因此，源码相同但处理函数名称不同时，定义也不同。注册表在一个连接的运行中附带定义，直到守护进程应答其中一次运行；守护进程校验收到的每个定义的哈希，将定义保留到连接关闭，并拒绝指明未知哈希的运行。每个 worker 对一个定义的源码只编译一次，并在每次运行时于全新的上下文中对其求值。新连接（包括守护进程退出后打开的连接）会重新接收每个定义。
 
-`auth` 请求开启每个连接。它给出 host 的协议 `{ major, minor }`、host 对守护进程要求的能力（本版本为 `['files']`）、host 自身的包版本（供拒绝消息使用），以及该连接的机制与限制。应答给出守护进程的协议与能力清单、它的身份——包版本、Node 版本、平台和产物路径——以及它能强制执行什么。两个方向都会丢弃自己不认识的字段，因此追加字段的发布仍能连接。判定结果对该连接固定：两端都要求协议 `major` 相同且所要求的能力齐备，能力清单读取自握手而不再次询问。无法完成握手的守护进程会以 `EXEC_HOST_PROTOCOL_UNSUPPORTED` 拒绝；注册表以该错误码报告双方的版本与协议、缺失的能力、守护进程的绝对路径以及应采取的动作。
+`auth` 请求开启每个连接。它给出 host 的协议 `{ major, minor }`、host 对守护进程要求的能力（本版本没有）、host 自身的包版本（供拒绝消息使用），以及该连接的机制与限制。应答给出守护进程的协议与能力清单、它的身份——包版本、Node 版本、平台和产物路径——以及它能强制执行什么。两个方向都会丢弃自己不认识的字段，因此追加字段的发布仍能连接。判定结果对该连接固定：两端都要求协议 `major` 相同且所要求的能力齐备，能力清单读取自握手而不再次询问。无法完成握手的守护进程会以 `EXEC_HOST_PROTOCOL_UNSUPPORTED` 拒绝；注册表以该错误码报告双方的版本与协议、缺失的能力、守护进程的绝对路径以及应采取的动作。
 
 应答还会报告守护进程的 `platform`、其工作目录以及它能强制执行什么，注册表为连接的整个生命周期缓存这些事实。一次运行的策略在其 worker 存在之前就在守护进程上解析完成；无论那里是否有可用的 runner，在 `read-only` 和 `workspace-write` 下该次运行的每次写入都受其文件围栏约束。受限运行的每个 `exec` 调用由被选中的 runner 包装——Linux 上是 `bwrap`，profile 由 `@deepseek-ai/dsh-util-bwrap` 构建，`dsh-sandbox-local` 也使用它——因此命令在该机器上的受限方式与本机完全一致。每个 `exec` 结果报告 `sandbox`：运行的 `mode`、runner 包装该命令时的 `enforcement`，以及 `denied`——当该命令自身的失败是 runner 拒绝的文件效果时为真。在没有可用 runner 的守护进程上，以及 runner 无法启动命令时，该次 `exec` 会以 `SANDBOX_UNAVAILABLE` 拒绝，绝不退化为不加约束地运行命令。
 

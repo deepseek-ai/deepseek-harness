@@ -112,7 +112,7 @@ describe('execution host daemon', () => {
     const refusedCapability = peer.request('auth', authRequest(limits, { protocol: { ...protocol, minor: protocol.minor + 1 }, requires: ['later'] }))
     await expect(refusedCapability).rejects.toMatchObject({ code: 'EXEC_HOST_PROTOCOL_UNSUPPORTED' })
     await expect(refusedCapability).rejects
-      .toThrow(/with capabilities files; .* requires capabilities later\. The daemon does not provide later\./)
+      .toThrow(/with no capabilities; .* requires capabilities later\. The daemon does not provide later\./)
     await expect(peer.request('auth', authRequest(limits, { mechanisms: ['mutual-key'] }))).rejects
       .toThrow(/^Execution host daemon accepts transport; the host offered mutual-key$/)
     for (const invalid of [

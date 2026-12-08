@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在本地安装 `ssh` 和 `ssh-keygen`。目标机器需要 SSH 服务端、POSIX shell 和 Node `^24.22.3 || >=26.13.1`。与注册表一起挂载本提供方。首次执行时建立连接并准备守护进程。默认情况下，远程 Node 通过 `os.homedir()` 确定 SSH 用户的主目录，并将守护进程保存到 `~/.cache/dsh/daemon/daemon-<协议 major>.js`，因此协议 major 不同的发布可以共用一个目标机器；本版本使用协议 1.1，对应 `daemon-1.js`。可将 `daemonPath` 设为远程绝对路径以覆盖此位置。
+在本地安装 `ssh` 和 `ssh-keygen`。目标机器需要 SSH 服务端、POSIX shell 和 Node `^24.22.3 || >=26.13.1`。与注册表一起挂载本提供方。首次执行时建立连接并准备守护进程。默认情况下，远程 Node 通过 `os.homedir()` 确定 SSH 用户的主目录，并将守护进程保存到 `~/.cache/dsh/daemon/daemon-<协议 major>.js`，因此协议 major 不同的发布可以共用一个目标机器；本版本使用协议 1.0，对应 `daemon-1.js`。可将 `daemonPath` 设为远程绝对路径以覆盖此位置。
 
 ```yaml
 - name: '@deepseek-ai/dsh-exec-host'

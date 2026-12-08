@@ -1332,7 +1332,7 @@ describe('execution host capability negotiation and run policy', () => {
       limits: z.object({ maxMessageBytes: z.number() }),
     }).loose().parse(handshakes[0])
     expect(handshake.protocol).toEqual(EXEC_HOST_PROTOCOL_VERSION)
-    expect(handshake.requires).toEqual(['files'])
+    expect(handshake.requires).toEqual([])
     expect(handshake.mechanisms).toEqual(['transport'])
     expect(handshake.host.version).toMatch(/^\d+\.\d+\.\d+/)
   })
@@ -1397,11 +1397,11 @@ describe('execution host capability negotiation and run policy', () => {
   })
 })
 
-describe('protocol 1.1 between this host and its daemon', () => {
+describe('protocol 1.0 between this host and its daemon', () => {
   /** Whether this machine can run bubblewrap, which decides whether its daemon can confine a command. */
   const bwrapUsable = probeRunner('bwrap')
 
-  it('handshakes with protocol 1.1 and the files capability on both ends', async () => {
+  it('handshakes with protocol 1.0 and no capability names on either end', async () => {
     const ctx = await boot(serve)
     const handle = ExecHostHandle('tapped')
     const fromHostBytes: Buffer[] = []
@@ -1428,12 +1428,12 @@ describe('protocol 1.1 between this host and its daemon', () => {
     })
     await expect(ctx.execHosts.capabilities(handle, { signal: new AbortController().signal })).resolves
       .toMatchObject({ platform: process.platform })
-    expect(EXEC_HOST_PROTOCOL_VERSION).toEqual({ major: 1, minor: 1 })
-    expect([EXEC_HOST_CAPABILITIES, EXEC_HOST_REQUIRED_CAPABILITIES]).toEqual([['files'], ['files']])
+    expect(EXEC_HOST_PROTOCOL_VERSION).toEqual({ major: 1, minor: 0 })
+    expect([EXEC_HOST_CAPABILITIES, EXEC_HOST_REQUIRED_CAPABILITIES]).toEqual([[], []])
     const auth = decodeFrames(Buffer.concat(fromHostBytes)).find(frame => frame.type === 'request' && frame.method === 'auth')
-    expect(auth?.params).toMatchObject({ protocol: { major: 1, minor: 1 }, requires: ['files'] })
+    expect(auth?.params).toMatchObject({ protocol: { major: 1, minor: 0 }, requires: [] })
     const reply = decodeFrames(Buffer.concat(fromDaemonBytes)).find(frame => frame.type === 'result' && frame.id === auth?.id)
-    expect(reply?.value).toMatchObject({ protocol: { major: 1, minor: 1 }, capabilities: ['files'] })
+    expect(reply?.value).toMatchObject({ protocol: { major: 1, minor: 0 }, capabilities: [] })
   })
 
   it('fences the file writes of a confined call on any host', async () => {

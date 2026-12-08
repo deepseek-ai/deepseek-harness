@@ -18,7 +18,7 @@
 
 ## 握手
 
-每个连接都以注册表发送、守护进程应答的 `auth` 请求开始。请求包含 host 的 `protocol`（`{ major, minor }`）、host 对守护进程要求的能力、host 自身的包版本、可接受的认证机制以及该连接的限制。应答包含守护进程的协议、能力清单和 `ExecHostCapabilities`。本版本使用协议 1.1 并提供 `files` 能力（即 `ExecHostContext.files` / `ExecHostContextFiles`），两端均声明并要求 `['files']`。两个方向都会丢弃接收方不认识的字段，因此 `minor` 的追加不会破坏连接。判定结果对连接固定：协议 `major` 不同，或守护进程缺少 host 要求的能力，该连接就以 `EXEC_HOST_PROTOCOL_UNSUPPORTED` 关闭，消息给出双方的版本与协议、缺失的能力、守护进程的绝对路径以及应采取的动作。
+每个连接都以注册表发送、守护进程应答的 `auth` 请求开始。请求包含 host 的 `protocol`（`{ major, minor }`）、host 对守护进程要求的能力、host 自身的包版本、可接受的认证机制以及该连接的限制。应答包含守护进程的协议、能力清单和 `ExecHostCapabilities`。本版本使用协议 1.0，该协议不定义任何能力名称，因此两份清单都为空。两个方向都会丢弃接收方不认识的字段，因此 `minor` 的追加不会破坏连接。判定结果对连接固定：协议 `major` 不同，或守护进程缺少 host 要求的能力，该连接就以 `EXEC_HOST_PROTOCOL_UNSUPPORTED` 关闭，消息给出双方的版本与协议、缺失的能力、守护进程的绝对路径以及应采取的动作。
 
 ## 沙箱策略
 

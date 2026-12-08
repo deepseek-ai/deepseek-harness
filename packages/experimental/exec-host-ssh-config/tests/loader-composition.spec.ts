@@ -153,7 +153,7 @@ async function remote(directory: string): Promise<Record<string, unknown>> {
   const node = process.execPath
   const fake = fileURLToPath(new URL('../../exec-host-ssh/tests/fixtures/fake-openssh.ts', import.meta.url))
   const entry = fileURLToPath(new URL('../../exec-host/src/daemon-entry.ts', import.meta.url))
-  const metadata = { version: '1.0.0-test-source', protocol: { major: 1, minor: 1 }, capabilities: ['files'], node: '^24.22.3 || >=26.13.1' }
+  const metadata = { version: '1.0.0-test-source', protocol: { major: 1, minor: 0 }, capabilities: [], node: '^24.22.3 || >=26.13.1' }
   // A source daemon imports the tsx hook first, so its workspace imports resolve to `src/` without a built `lib/`.
   const hook = daemonSourceHook(entry)
   const source = `// dsh-exec-host-daemon ${JSON.stringify(metadata)}\n`
