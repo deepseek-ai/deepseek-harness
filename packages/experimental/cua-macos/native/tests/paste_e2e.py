@@ -60,6 +60,16 @@ def main():
             assert result == {"dispatched": True}, result
             foreground = wait_state(root / "target.json", lambda state: state["text"] == "test")
             assert foreground["pasteCalls"] == [False, True] and foreground["active"], foreground
+            window = next(row["windowId"] for row in helper.call("listWindows", owner) if row["title"] == "DSH paste target")
+            peer = NativeHelper(transcript, args.helper)
+            try:
+                other = peer.call("getApp", {"selector": str(processes[0].pid)})
+                peer.call("pressKey", {"appHandle": other["appHandle"], "key": "Right"})
+                assert helper.call("takeWindowActivity", {}) == [{**owner, "windowId": window, "source": "agent"}]
+                assert helper.call("takeWindowActivity", {}) == []
+            finally:
+                peer.stop()
+
             duplicate_path = root / "duplicate.json"
             duplicate = subprocess.Popen([str(binary), str(duplicate_path), "Duplicate Paste commands", "--duplicate"],
                                          stdout=subprocess.PIPE, text=True)
