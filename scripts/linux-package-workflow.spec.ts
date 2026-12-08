@@ -11,6 +11,7 @@ it('packages only test/nightly and archives the verified attempt on its original
   expect(Object.keys(workflow.on)).toEqual(['workflow_dispatch'])
   expect(Object.keys(workflow.on.workflow_dispatch.inputs)).toEqual(['test_release_id'])
   expect(workflow.permissions).toEqual({ contents: 'read' })
+  expect(workflow.jobs.package!['runs-on']).toEqual(['self-hosted', 'Linux', 'X64', 'dsh-linux-package'])
   expect(workflow.jobs.package!.concurrency).toEqual({ group: 'ci4web-package', queue: 'max', 'cancel-in-progress': false })
   expect(workflow.jobs.package!.env).toMatchObject({ DSH_PACKAGING_PRESET: 'test', DSH_DESKTOP_UPDATE_CHANNEL: 'nightly' })
   const archive = workflow.jobs['upload-artifact']!
