@@ -80,6 +80,29 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+.selectionAction {
+  padding: 5px 10px;
+  border: 0;
+  border-inline-start: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.selectionAction:focus-visible {
+  background: var(--dsw-alias-button-floating-hover);
+}
+
+@media (hover: hover) {
+  .selectionAction:hover {
+    background: var(--dsw-alias-button-floating-hover);
+  }
+}
+
 .dialogInput {
   box-sizing: border-box;
   width: 100%;

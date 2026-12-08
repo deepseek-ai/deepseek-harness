@@ -4,6 +4,7 @@ import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ConversationViewsProps, WorkspaceSelectedHandler } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {} from '@deepseek-ai/dsh-message-quotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SidechatArchiveConfirm, SidechatNotice, SidechatRenameTarget } from './control.ts'
 import { SidechatArchiveModal, SidechatRenameModal } from './dialogs.tsx'
@@ -56,17 +57,60 @@ export function SidechatTab({ useResource, useTabInfo, SessionProvider, renderSl
 /** A side conversation never shows the Hero, so its Workspace picker is never offered; a pick resolves without adoption. */
 const ignoreWorkspacePick: WorkspaceSelectedHandler = () => Promise.resolve()
 
+/** Side-conversation fork-with-quote verb injected into {@link SidechatSelectionAction}. */
+export interface SidechatSelectionInjected {
+  readonly forkWithQuote: (sessionId: SessionId, quoteText: string) => boolean
+}
+
 /**
  * Render the shared Conversation content, Chat view and composer, with the child's Session scope.
- * A side conversation always carries inherited history, so it never shows the blank-Session hero.
- * @param props - child Session selector and shared Factory renderer.
+ * A side conversation always carries inherited history, so it never shows the blank-Session hero and mounts
+ * directly in the active phase so the visible composer receives initial focus.
+ * @param props - shared Factory renderer.
  * @returns embedded Conversation tree.
  */
-export function SidechatConversation({ useSession, renderFactorySlot }: PropsRuntime<'sidechat.conversation'> & PropsRenderFactories) {
-  const phase = useSession(session => session.openState === 'loading' ? 'settling' : 'active')
-  return renderFactorySlot('conversation.content', { variant: 'embedded', phase, hero: false, onWorkspaceSelected: ignoreWorkspacePick }, {
+export function SidechatConversation({ renderFactorySlot }: PropsRuntime<'sidechat.conversation'> & PropsRenderFactories) {
+  return renderFactorySlot('conversation.content', { variant: 'embedded', phase: 'active', hero: false, onWorkspaceSelected: ignoreWorkspacePick }, {
     slots: { views: SidechatChatView },
   })
+}
+
+/**
+ * Floating selection-pill action offered only in a main conversation (`origin !== 'side'` and `origin !== 'subagent'`):
+ * forks a new side conversation, pre-fills its composer draft with the selected text as a quote block, and clears and
+ * dismisses the selection surface.
+ * @param props - Session identity, selection callbacks, Session list selector, fork callback, and translator.
+ * @returns the Side conversation button inside the selection pill, or null inside a side or subagent Session.
+ */
+export function SidechatSelectionAction({
+  sessionId, readText, clearSelection, dismiss, useSessions, forkWithQuote, t,
+}: PropsRuntime<'conversation.chat.selection-actions'> & InjectFace<SidechatSelectionInjected> & PropsLocale<typeof NS>) {
+  const eligible = useSessions((list) => {
+    const origin = list.byId[sessionId]?.origin
+    return origin !== 'side' && origin !== 'subagent'
+  })
+  if (!eligible) return null
+  const label = t('title')
+  return (
+    <button
+      type="button"
+      className={css.selectionAction}
+      aria-label={label}
+      onPointerDown={(event) => { event.preventDefault() }}
+      onClick={() => {
+        const text = readText()
+        if (text === null) {
+          dismiss()
+          return
+        }
+        if (!forkWithQuote(sessionId, text)) return
+        clearSelection()
+        dismiss()
+      }}
+    >
+      {label}
+    </button>
+  )
 }
 
 /**

@@ -114,7 +114,32 @@ describe('web e2e: side conversations', () => {
     await page.keyboard.press('ControlOrMeta+Alt+KeyS')
     await page.getByRole('tab', { name: `${SIDE_TITLE} (2)` }).waitFor()
 
-    for (const next of [3, 4]) {
+    // Selecting text in a main conversation message shows `[ Quote text | Side conversation ]`, and clicking
+    // `Side conversation` forks `(3)` with the selected excerpt pre-inserted as a quote block in its composer.
+    const mainMessage = page.locator('[data-text-interaction-source]:not([data-sidechat] [data-text-interaction-source])')
+      .filter({ hasText: INHERITED_PROMPT })
+      .first()
+    const box = await mainMessage.boundingBox()
+    expect(box).not.toBeNull()
+    await page.mouse.move(box!.x + 8, box!.y + box!.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box!.x + Math.min(180, box!.width - 8), box!.y + box!.height / 2, { steps: 6 })
+    await page.mouse.up()
+    const selectionBar = page.locator('[data-selection-action-bar]')
+    await selectionBar.waitFor({ state: 'visible' })
+    await selectionBar.getByRole('button', { name: 'Quote text', exact: true }).waitFor()
+    const selectionSideButton = selectionBar.getByRole('button', { name: SIDE_TITLE, exact: true })
+    await selectionSideButton.waitFor()
+    await selectionSideButton.click()
+    await page.getByRole('tab', { name: `${SIDE_TITLE} (3)` }).waitFor()
+    const activeSideComposer = page.locator('[data-dockkit-host]:not([hidden]) [data-sidechat] [data-composer-input][contenteditable="true"]')
+    await activeSideComposer.locator('[data-composer-quote]').waitFor()
+    expect(await selectionBar.count()).toBe(0)
+    await expect.poll(() => activeSideComposer.evaluate(el => document.activeElement === el)).toBe(true)
+    await page.keyboard.type('Side follow-up')
+    await expect.poll(() => activeSideComposer.textContent()).toContain('Side follow-up')
+
+    for (const next of [4, 5]) {
       expect(await scaffold.ctx.pluginManager.setBundleEnabled(BUNDLE, false)).toMatchObject({ changed: true, application: 'applied' })
       // Disabling the plugin unmounts the side tab body and live numbered title slot.
       await expect.poll(() => page.locator('[data-sidechat]').count()).toBe(0)

@@ -11,7 +11,9 @@ import { en as commonEn } from '../../../client/locale/src/locales/en.ts'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { SidechatArchiveConfirm, SidechatNotice, SidechatRenameTarget } from '../src/client/control.ts'
 import { SIDECHAT_SHORTCUT_ID, SidechatGuideArtwork, SidechatGuideEntry } from '../src/client/guide.tsx'
-import { SidechatConversation, SidechatTab, SidechatTitle, SidechatToast } from '../src/client/views.tsx'
+import {
+  SidechatConversation, SidechatSelectionAction, SidechatTab, SidechatTitle, SidechatToast,
+} from '../src/client/views.tsx'
 import { en } from '../src/client/locales.ts'
 
 const viewsCss = readFileSync(resolve(import.meta.dirname, '../src/client/views.module.css'), 'utf8')
@@ -57,26 +59,74 @@ interface ContentInput {
 type RenderView = (props: { renderSlot: (name: string, owner: object) => ReactNode }) => ReactNode
 interface ContentOptions { slots: { views: RenderView } }
 
-it.each([
-  { openState: 'loading', phase: 'settling' },
-  { openState: 'open', phase: 'active' },
-])('renders the embedded Chat content in the $phase phase without a Hero', async ({ openState, phase }) => {
+it('renders the embedded Chat content directly in the active phase without a Hero', async () => {
   const inputs: ContentInput[] = []
   const renderFactorySlot = (_name: string, input: ContentInput, options: ContentOptions): ReactNode => {
     inputs.push(input)
     return options.slots.views({ renderSlot: (name, owner) => <span>{name}:{JSON.stringify(owner)}</span> })
   }
   const props: Partial<Parameters<typeof SidechatConversation>[0]> = {
-    useSession: select => select({ openState } as never),
     renderFactorySlot: renderFactorySlot as never,
   }
   render(<SidechatConversation {...props as Parameters<typeof SidechatConversation>[0]} />)
-  expect(inputs.map(({ onWorkspaceSelected: _pick, ...rest }) => rest)).toEqual([{ variant: 'embedded', phase, hero: false }])
+  expect(inputs.map(({ onWorkspaceSelected: _pick, ...rest }) => rest)).toEqual([{ variant: 'embedded', phase: 'active', hero: false }])
   expect(document.body.textContent).toBe('conversation.session:{"view":"chat"}')
   // The Hero never shows, so a Workspace pick has nothing to adopt.
   const adopt = vi.fn()
   await inputs[0]!.onWorkspaceSelected('workspace', adopt)
   expect(adopt).not.toHaveBeenCalled()
+})
+
+it('renders the floating selection action only in main conversations and clears selection only after an accepted fork', () => {
+  const forkWithQuote = vi.fn(() => true)
+  const readText = vi.fn((): string | null => 'Selected main text')
+  const clearSelection = vi.fn()
+  const dismiss = vi.fn()
+  const makeProps = (origin?: 'side' | 'subagent'): Parameters<typeof SidechatSelectionAction>[0] => {
+    const base: Partial<Parameters<typeof SidechatSelectionAction>[0]> = {
+      sessionId: 'main' as SessionId,
+      readText,
+      clearSelection,
+      dismiss,
+      t,
+      useSessions: select => select({ byId: { main: { id: 'main', ...(origin === undefined ? {} : { origin }) } } } as never),
+      forkWithQuote,
+    }
+    return base as Parameters<typeof SidechatSelectionAction>[0]
+  }
+
+  // Hidden inside side and subagent conversations.
+  const view = render(<SidechatSelectionAction {...makeProps('side')} />)
+  expect(view.queryByRole('button')).toBeNull()
+  view.rerender(<SidechatSelectionAction {...makeProps('subagent')} />)
+  expect(view.queryByRole('button')).toBeNull()
+
+  // Shown in a main conversation; preserves browser selection on pointerDown.
+  view.rerender(<SidechatSelectionAction {...makeProps()} />)
+  const button = view.getByRole('button', { name: en.title })
+  const down = new Event('pointerdown', { bubbles: true, cancelable: true })
+  button.dispatchEvent(down)
+  expect(down.defaultPrevented).toBe(true)
+
+  // Invalidated DOM selection dismisses without forking.
+  readText.mockReturnValueOnce(null)
+  fireEvent.click(button)
+  expect(forkWithQuote).not.toHaveBeenCalled()
+  expect(clearSelection).not.toHaveBeenCalled()
+  expect(dismiss).toHaveBeenCalledOnce()
+  dismiss.mockClear()
+
+  // Refused fork leaves selection intact; accepted fork clears selection and dismisses.
+  forkWithQuote.mockReturnValueOnce(false)
+  fireEvent.click(button)
+  expect(forkWithQuote).toHaveBeenCalledExactlyOnceWith('main', 'Selected main text')
+  expect(clearSelection).not.toHaveBeenCalled()
+  expect(dismiss).not.toHaveBeenCalled()
+
+  fireEvent.click(button)
+  expect(forkWithQuote).toHaveBeenCalledTimes(2)
+  expect(clearSelection).toHaveBeenCalledOnce()
+  expect(dismiss).toHaveBeenCalledOnce()
 })
 
 it.each([

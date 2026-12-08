@@ -28,6 +28,10 @@ function makeArchiveError(code: 'workspace/session-active' | 'workspace/not-foun
 
 const translate = (key: string, params?: Record<string, unknown>) =>
   params === undefined ? `msg:${key}` : `msg:${key}:${JSON.stringify(params)}`
+interface MockInput {
+  readonly insertQuote: ReturnType<typeof vi.fn<(text: string) => boolean>>
+}
+
 function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side', listsChild = true) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
@@ -43,6 +47,39 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
   const rename = vi.fn((_request: { sessionId: SessionId; title: string }) => Promise.resolve(ok({ title: 'renamed', seq: 1 })))
   const archiveSession = vi.fn((_sessionId: SessionId, _options?: { readonly stopActivity?: boolean }) => Promise.resolve())
   const unarchiveSession = vi.fn((_sessionId: SessionId) => Promise.resolve())
+  const bindings = new Map<SessionId, { sessionId: SessionId; ctx: Context }>()
+  type RetainStore = ReturnType<typeof createSnapshotStore<{ referenceCount: number; retainedBy: Record<string, number> }>>
+  const retainCounts = new Map<SessionId, RetainStore>()
+  const ensureRetainStore = (sessionId: SessionId) => {
+    let store = retainCounts.get(sessionId)
+    if (store === undefined) {
+      store = createSnapshotStore({ referenceCount: 0, retainedBy: {} })
+      retainCounts.set(sessionId, store)
+    }
+    return store
+  }
+  let retainTabOnOpen = false
+  let countAtTabOpen = 0
+  const inputs = new Map<SessionId, MockInput>()
+  const ensureInput = (sessionId: SessionId): MockInput => {
+    let input = inputs.get(sessionId)
+    if (input === undefined) {
+      input = { insertQuote: vi.fn(() => true) }
+      inputs.set(sessionId, input)
+    }
+    return input
+  }
+  const retainBinding = (sessionId: SessionId): { sessionId: SessionId; ctx: Context } => {
+    let entry = bindings.get(sessionId)
+    if (entry === undefined) {
+      const scoped = new Context()
+      Object.assign(scoped, { __sessionId: sessionId })
+      entry = { sessionId, ctx: scoped }
+      bindings.set(sessionId, entry)
+    }
+    ensureInput(sessionId)
+    return entry
+  }
   ctx.provide('remote', { sidechat: { fork }, session: { rename } })
   const rows: Record<string, { id: SessionId; origin?: string; displayTitle?: string }> = {
     [SOURCE]: { id: SOURCE, ...(origin === undefined ? {} : { origin }) },
@@ -56,9 +93,37 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
     const current = list.getSnapshot()
     list.set({ ids: [...current.ids, id], byId: { ...current.byId, [id]: { id } } })
   }
-  ctx.provide('sessions', { list })
+  ctx.provide('sessions', {
+    list,
+    binding: (sessionId: SessionId) => bindings.get(sessionId),
+    retain: (sessionId: SessionId) => {
+      const binding = retainBinding(sessionId)
+      const store = ensureRetainStore(sessionId)
+      const next = store.getSnapshot().referenceCount + 1
+      store.set({ referenceCount: next, retainedBy: { sidechat: next } })
+      let released = false
+      return {
+        sessionId,
+        binding,
+        ready: Promise.resolve(binding),
+        release: () => {
+          if (released) return
+          released = true
+          const remaining = Math.max(0, store.getSnapshot().referenceCount - 1)
+          store.set({ referenceCount: remaining, retainedBy: remaining === 0 ? {} : { sidechat: remaining } })
+        },
+        [Symbol.dispose]: () => {},
+      }
+    },
+    retainInfo: (sessionId: SessionId) => ensureRetainStore(sessionId),
+  })
   ctx.provide('workspaces', { list: workspaceList })
   ctx.provide('uiWorkspace', { archiveSession, unarchiveSession })
+  ctx.provide('conversation', {
+    input: {
+      for: (scoped: Context & { __sessionId?: SessionId }) => ensureInput(scoped.__sessionId ?? MAIN),
+    },
+  })
   ctx.provide('sidebarRight', {
     mounted: mountedStore,
     openTabs,
@@ -70,6 +135,10 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
     },
     openResourceIn: (main: SessionId, address: string, options?: SidebarRightPlacement & { readonly kind?: string }) => {
       opened.push({ main, address, ...(options === undefined ? {} : { options }) })
+      if (retainTabOnOpen) {
+        countAtTabOpen = ensureRetainStore(CHILD).getSnapshot().referenceCount
+        ctx.sessions.retain(CHILD, { source: 'sidechat', facets: { conversation: true } })
+      }
     },
     isTargetCurrent: () => targetCurrent,
     tabsIn: () => sessionTabs,
@@ -80,6 +149,10 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
     control: new SidechatControl(ctx, translate), fork, rename, archiveSession, unarchiveSession,
     setTargetCurrent: (value: boolean) => { targetCurrent = value },
     setSessionTabs: (tabs: { id: TabId; kind: string }[]) => { sessionTabs = tabs },
+    setRetainTabOnOpen: (value: boolean) => { retainTabOnOpen = value },
+    getCountAtTabOpen: () => countAtTabOpen,
+    ensureInput,
+    ensureRetainStore,
     announce, opened, closedTabs, openTabs, workspaceList, unclosableSessions, mountedStore, error, warn,
   }
 }
@@ -189,6 +262,41 @@ describe('SidechatControl.fork', () => {
     await Promise.resolve()
     expect(failing.control.notice.getSnapshot()).toBeNull()
     expect(failing.error).not.toHaveBeenCalled()
+  })
+
+  it('forks with an initial quote into the child draft and releases the temporary reference right after openResourceIn retains the tab', async () => {
+    const unmounted = harness(null)
+    expect(unmounted.control.fork(SOURCE, undefined, 'Selected excerpt')).toBe(false)
+    expect(unmounted.warn).toHaveBeenCalledWith('Side conversation not created: no conversation is on screen')
+
+    const subagent = harness(MAIN, 'subagent')
+    expect(subagent.control.fork(SOURCE, undefined, 'Selected excerpt')).toBe(false)
+    expect(subagent.control.notice.getSnapshot()).toEqual({ serial: 1, key: 'subagentSource' })
+
+    const side = harness(MAIN, 'side')
+    expect(side.control.fork(SOURCE, undefined, 'Selected excerpt')).toBe(false)
+    expect(side.control.notice.getSnapshot()).toEqual({ serial: 1, key: 'sideSource' })
+
+    const h = harness()
+    expect(h.control.fork(SOURCE, undefined, '   ')).toBe(false)
+    expect(h.fork).not.toHaveBeenCalled()
+
+    // No-op `openResourceIn` still releases the temporary reference in `finally`.
+    expect(h.control.fork(SOURCE, undefined, '  First excerpt  ')).toBe(true)
+    await vi.waitFor(() => { expect(h.opened).toHaveLength(1) })
+    expect(h.ensureInput(CHILD).insertQuote).toHaveBeenCalledExactlyOnceWith('First excerpt')
+    expect(h.ensureRetainStore(CHILD).getSnapshot().referenceCount).toBe(0)
+
+    // Synchronous tab retention inside `openResourceIn` overlaps with the temporary reference, which releases right after.
+    const live = harness()
+    live.setRetainTabOnOpen(true)
+    expect(live.control.fork(SOURCE, undefined, 'Second excerpt')).toBe(true)
+    await vi.waitFor(() => { expect(live.opened).toHaveLength(1) })
+    expect(live.getCountAtTabOpen()).toBe(1)
+    expect(live.ensureRetainStore(CHILD).getSnapshot().referenceCount).toBe(1)
+
+    live.control.dispose()
+    expect(live.control.fork(SOURCE, undefined, 'After dispose')).toBe(false)
   })
 
   it('touches nothing on its released Cordis scope when the fork response lands after release', async () => {

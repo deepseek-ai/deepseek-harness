@@ -72,6 +72,9 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../session/message-quotes"
+    },
+    {
       "path": "../../session/session-projection"
     },
     {

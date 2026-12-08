@@ -95,6 +95,12 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const setInheritedHistoryFolded = vi.fn()
   const conversationOf = vi.fn(() => ({ setInheritedHistoryFolded }))
   ctx.provide('uiConversation', { binding: conversationOf } as never)
+  const insertQuote = vi.fn(() => true)
+  ctx.provide('conversation', {
+    input: {
+      for: () => ({ insertQuote }),
+    },
+  } as never)
   let definition: {
     title: () => string
     canOpen: (address: string) => boolean
@@ -223,6 +229,12 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const signal = new AbortController().signal
   expect([...menus.keys()]).toEqual(['sidechat.rename', 'sidechat.id', 'sidechat.archive'])
   for (const entry of menus.values()) expect(entry.observe?.(target).length).toBeGreaterThan(0)
+  // Selection-action slot wires to `control.fork`.
+  const selectionInjected = records.get('conversation.chat.selection-actions')!.inject!('main' as SessionId) as {
+    forkWithQuote: (id: SessionId, quoteText: string) => boolean
+  }
+  expect(selectionInjected.forkWithQuote('main' as SessionId, '   ')).toBe(false)
+
   const renameItems = await menus.get('sidechat.rename')!.resolve(target, signal)
   const copyItems = await menus.get('sidechat.id')!.resolve(target, signal)
   const archiveItems = await menus.get('sidechat.archive')!.resolve(target, signal)
@@ -337,6 +349,7 @@ it('loads the browser entry through its generated Remote contribution', async ()
   ctx.provide('shortcuts', { catalog: { getSnapshot: () => [], subscribe: () => () => {} }, register: () => () => {} } as never)
   ctx.provide('sidebarRight', { openTabs: { getSnapshot: () => [], subscribe: () => () => {} } } as never)
   ctx.provide('uiConversation', {} as never)
+  ctx.provide('conversation', {} as never)
   const fiber = ctx.plugin({ inject: [...browser.inject], apply: browser.apply })
   await fiber.await()
   expect(remote.mounted).toHaveBeenCalledExactlyOnceWith(contribution)
@@ -351,7 +364,7 @@ it('withdraws the Remote when the UI fails to register', async () => {
   ctx.provide('locale', { register: () => { throw new Error('no dictionaries') }, bind: () => (key: string) => key } as never)
   for (const name of [
     'slots', 'sessions', 'workspaces', 'uiWorkspace', 'remoteAccess',
-    'resources', 'shortcuts', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation', 'contextMenus',
+    'resources', 'shortcuts', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation', 'conversation', 'contextMenus',
   ]) {
     ctx.provide(name, {} as never)
   }

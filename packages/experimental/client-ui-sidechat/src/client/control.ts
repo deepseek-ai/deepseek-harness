@@ -1,8 +1,8 @@
 /** Client ownership of side creation, row menu actions, confirmation dialogs and outcome notices. */
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionActivity, WorkspaceArchiveError } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SidebarRightPlacement, SidebarRightTarget } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -95,22 +95,30 @@ export class SidechatControl {
    * source is the main conversation that lists it. The Host refuses both sources as well. It also refuses a
    * source without a started Turn, which the notice reports as having no started turn. The child records
    * `origin: 'side'`, which keeps it out of the left Sidebar, and receives a localized initial title from the
-   * Host (`title` for the first side conversation, `title (1)` and up for subsequent ones). Every other call forks.
+   * Host (`title` for the first side conversation, `title (1)` and up for subsequent ones). When `initialQuote` is
+   * supplied, its trimmed text is pre-inserted as an atomic quote block into the new side conversation's composer
+   * draft before the tab opens.
    * @param sessionId - source conversation.
    * @param placement - optional right-Sidebar pane and tab replacement (or deferred resolver) for Start card and shortcut launches.
+   * @param initialQuote - optional selected transcript text to quote into the child's draft.
+   * @returns whether the fork request was accepted.
    */
-  fork(sessionId: SessionId, placement?: SidechatPlacement): void {
+  fork(sessionId: SessionId, placement?: SidechatPlacement, initialQuote?: string): boolean {
+    if (this.closed) return false
+    const trimmedQuote = initialQuote?.trim()
+    if (initialQuote !== undefined && trimmedQuote === '') return false
     const main = this.ctx.sidebarRight.mounted.getSnapshot()
     if (main === undefined) {
       this.ctx.logger.warn('Side conversation not created: no conversation is on screen')
-      return
+      return false
     }
     const origin = this.ctx.sessions.list.getSnapshot().byId[sessionId]?.origin
     if (origin === 'subagent' || origin === 'side') {
       this.publish({ key: origin === 'subagent' ? 'subagentSource' : 'sideSource' })
-      return
+      return false
     }
-    void this.create(sessionId, main, placement)
+    void this.create(sessionId, main, placement, trimmedQuote)
+    return true
   }
 
   /**
@@ -312,18 +320,23 @@ export class SidechatControl {
     this.notice.set({ serial: ++this.serial, ...fields })
   }
 
-  private async create(sessionId: SessionId, main: SessionId, placement?: SidechatPlacement): Promise<void> {
+  private async create(
+    sessionId: SessionId,
+    main: SessionId,
+    placement?: SidechatPlacement,
+    initialQuote?: string,
+  ): Promise<void> {
     const result = await this.ctx.remote.sidechat.fork({ sessionId, titlePrefix: this.t('title') })
     if (this.closed) return
     if (result.ok) {
-      await this.open(result.value.sessionId, main, placement)
+      await this.open(result.value.sessionId, main, placement, initialQuote)
       return
     }
     const { error } = result
     // A child whose Workspace attachment failed is published, so it still opens.
     if (error.code === 'session/workspace-attach-failed') {
       this.ctx.logger.error('Side conversation setup failed after creation', error)
-      await this.open(error.details.sessionId, main, placement)
+      await this.open(error.details.sessionId, main, placement, initialQuote)
       return
     }
     const unavailable = error.code === 'session/fork-unavailable'
@@ -331,13 +344,27 @@ export class SidechatControl {
     if (!unavailable) this.ctx.logger.error('Side conversation creation failed', error)
   }
 
-  /** Open the forked child once the Client lists it. */
-  private async open(childId: SessionId, main: SessionId, placement?: SidechatPlacement): Promise<void> {
+  /** Open the forked child once the Client lists it, seeding any initial quote before `openResourceIn` pins the tab. */
+  private async open(
+    childId: SessionId,
+    main: SessionId,
+    placement?: SidechatPlacement,
+    initialQuote?: string,
+  ): Promise<void> {
     await this.listed(childId)
     if (this.closed) return
-    const resolvedPlacement = typeof placement === 'function' ? placement() : placement
-    // A released main Session store makes the open a no-op; the stored child then has no left sidebar row.
-    this.ctx.sidebarRight.openResourceIn(main, sidechatAddress(childId), { kind: 'sidechat', ...resolvedPlacement })
+    const options = { kind: 'sidechat', ...(typeof placement === 'function' ? placement() : placement) }
+    let reference: ReturnType<typeof this.ctx.sessions.retain> | undefined
+    try {
+      if (initialQuote !== undefined) {
+        reference = this.ctx.sessions.retain(childId, { source: 'sidechat', facets: { conversation: true }, connection: false })
+        this.ctx.conversation.input.for(reference.binding.ctx).insertQuote(initialQuote)
+      }
+      // A released main Session store makes the open a no-op; the stored child then has no left sidebar row.
+      this.ctx.sidebarRight.openResourceIn(main, sidechatAddress(childId), options)
+    } finally {
+      reference?.release()
+    }
   }
 
   /**

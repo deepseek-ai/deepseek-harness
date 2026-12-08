@@ -24,12 +24,15 @@ import { parseSidechatAddress, SIDECHAT_ADDRESS, sidechatAddress, sidechatResour
 import {
   createSidechatSectionStore, observeSidechatActivities, SidechatActivityIcon, SidechatSection, type SidechatSectionInjected,
 } from './section.tsx'
-import { SidechatConversation, SidechatTab, SidechatTitle, SidechatToast, type SidechatNoticeInjected } from './views.tsx'
+import {
+  SidechatConversation, SidechatSelectionAction, SidechatTab, SidechatTitle, SidechatToast,
+  type SidechatNoticeInjected, type SidechatSelectionInjected,
+} from './views.tsx'
 
 /** Services used by the side conversation plugin; the UI also waits for the `sidechat` and `session` Remotes. */
 export const inject = [
   'remote', 'slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace', 'remoteAccess',
-  'resources', 'shortcuts', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation', 'contextMenus',
+  'resources', 'shortcuts', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation', 'conversation', 'contextMenus',
 ]
 
 /**
@@ -131,6 +134,15 @@ function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.slots.inject('sidechat.conversation', () => ctx.slots.register({
     name: 'sidechat.conversation',
   }, SidechatConversation)), 'sidechat: embedded Conversation')
+  ctx.effect(() => ctx.slots.inject('conversation.chat.selection-actions', () => ctx.slots.register({
+    name: 'conversation.chat.selection-actions',
+    id: 'sidechat.selection',
+    order: 100,
+    locale: NS,
+    inject: (): SidechatSelectionInjected => ({
+      forkWithQuote: (sessionId, quoteText) => control.fork(sessionId, undefined, quoteText),
+    }),
+  }, SidechatSelectionAction)), 'sidechat: text selection action')
   ctx.effect(() => control.watchArchivedTabs(), 'sidechat: close archived tabs')
   ctx.effect(() => ctx.slots.inject('conversation.session.panel.activity.icon', () => ctx.slots.register({
     name: 'conversation.session.panel.activity.icon',
