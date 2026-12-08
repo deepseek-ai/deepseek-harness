@@ -9,6 +9,8 @@ import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import type { CommandContribution } from '@deepseek-ai/dsh-client-ui-commands/client'
 import type { MenuContribution } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import { IconQueueOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { SessionActivitySource } from '@deepseek-ai/dsh-client-ui-session-panel/client'
+import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { SidebarRightGuideEntry, SidebarRightTarget, TabId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
@@ -73,7 +75,13 @@ it('mounts the Remote, registers contributions through effects, and removes all 
     failing: { id: 'failing', retainedBy: { sidechat: 1 } },
     child: { id: 'child', origin: 'side', retainedBy: {} },
   }
-  const list = createSnapshotStore({ ids: Object.keys(byId), byId })
+  const list = createSnapshotStore({
+    ids: Object.keys(byId),
+    byId,
+    projectionsBySession: {
+      main: { state: 'ready', error: null, values: { sideConversations: ['child' as SessionId] } },
+    },
+  })
   const refreshProjections = vi.fn((id: string) => id === 'failing' ? Promise.reject(new Error('offline')) : Promise.resolve())
   const binding = { sessionId: 'child' as SessionId }
   ctx.provide('sessions', { retain: vi.fn(() => ({ release, binding })), list, refreshProjections } as never)
@@ -122,7 +130,17 @@ it('mounts the Remote, registers contributions through effects, and removes all 
       return unregisterShortcut
     },
   } as never)
-  ctx.provide('uiSession.sessionStatus', {} as never)
+  const statusStore = createSnapshotStore<SessionStatusSnapshot>(new Map())
+  ctx.provide('uiSession', { sessionStatus: statusStore } as never)
+  ctx.provide('uiSession.sessionStatus', statusStore as never)
+  let activitySource: SessionActivitySource | undefined
+  const unregisterActivitySource = vi.fn()
+  ctx.provide('sessionActivities', {
+    registerSource: (source: SessionActivitySource) => {
+      activitySource = source
+      return unregisterActivitySource
+    },
+  } as never)
   const opener = { getSnapshot: () => null, subscribe: () => () => {} }
   const menus = new Map<string, MenuContribution<'sidechat'>>()
   ctx.provide('contextMenus', {
@@ -248,6 +266,25 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   expect(await menus.get('sidechat.rename')!.resolve(target, signal)).toEqual([])
   expect(await menus.get('sidechat.archive')!.resolve(target, signal)).toEqual([])
 
+  expect(records.get('conversation.session.panel.activity.icon')).toMatchObject({
+    name: 'conversation.session.panel.activity.icon',
+    key: 'sidechat',
+  })
+  expect(activitySource!.id).toBe('sidechat')
+  expect(activitySource!.title()).toBe('section.title')
+  const observed = activitySource!.observe('main' as SessionId)
+  const firstActivities = observed.getSnapshot()
+  expect(firstActivities).toEqual([{ id: 'child', status: 'inactive' }])
+  expect(observed.getSnapshot()).toBe(firstActivities)
+  const onActivitiesChanged = vi.fn()
+  const offActivities = observed.subscribe(onActivitiesChanged)
+  statusStore.set(new Map([['child' as SessionId, { running: true } as never]]))
+  expect(onActivitiesChanged).toHaveBeenCalledTimes(1)
+  expect(observed.getSnapshot()).toEqual([{ id: 'child', status: 'running' }])
+  offActivities()
+  statusStore.set(new Map())
+  expect(onActivitiesChanged).toHaveBeenCalledTimes(1)
+
   expect(records.get('conversation.session.panel.section')!.label!()).toBe('section.title')
   const section = records.get('conversation.session.panel.section')!.inject!('main' as SessionId) as SidechatSectionInjected
   // The rows read the menu plugin's opener to tell their own open menu.
@@ -277,6 +314,7 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   expect(unregisterResource).toHaveBeenCalledOnce()
   expect(unregisterCommand).toHaveBeenCalledOnce()
   expect(unregisterShortcut).toHaveBeenCalledOnce()
+  expect(unregisterActivitySource).toHaveBeenCalledOnce()
   expect(unregisterLocale).toHaveBeenCalledOnce()
   expect(remote.unmounted).toHaveBeenCalledOnce()
 })

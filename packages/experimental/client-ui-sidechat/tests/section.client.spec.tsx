@@ -8,7 +8,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { bindSnapshotSelector, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
-import { createSidechatSectionStore, SidechatSection } from '../src/client/section.tsx'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { createSidechatSectionStore, sidechatActivities, SidechatActivityIcon, SidechatSection } from '../src/client/section.tsx'
 import { en } from '../src/client/locales.ts'
 
 afterEach(cleanup)
@@ -291,4 +292,52 @@ it('re-renders only when its own rows change, not on updates or archives elsewhe
     list.set({ byId: { ...list.getSnapshot().byId, second: side('second', 2) }, projectionsBySession: projection(['mine', 'second']) })
   })
   expect(view.getAllByRole('button').map(row => row.textContent)).toEqual(['Title mine', 'Title second'])
+})
+
+it('projects unarchived side conversations as sessionActivities and renders the 16px activity icon', () => {
+  const iconView = render(<SidechatActivityIcon />)
+  const svg = iconView.container.querySelector('svg')!
+  expect(svg.getAttribute('data-icon')).toBe('dsw-icon-queue-outline-regular')
+  expect(svg.getAttribute('width')).toBe('16')
+  iconView.unmount()
+
+  expect(sidechatActivities({}, {}, new Map(), [], 'main' as SessionId)).toEqual([])
+
+  const byId = {
+    busyStatus: side('busyStatus', 1),
+    busySummary: side('busySummary', 2, { running: true }),
+    waiting: side('waiting', 3, { running: true }),
+    idleStatus: side('idleStatus', 4, { running: true }),
+    idleSummary: side('idleSummary', 5, { running: false }),
+    archivedSide: side('archivedSide', 6, { running: true }),
+  }
+  const projections = {
+    main: {
+      state: 'ready' as const,
+      error: null,
+      values: {
+        sideConversations: [
+          'missing', 'archivedSide', 'busyStatus', 'busySummary', 'waiting', 'idleStatus', 'idleSummary',
+        ] as SessionId[],
+      },
+    },
+  }
+  const statuses = new Map<SessionId, Status>([
+    ['busyStatus' as SessionId, { running: true }],
+    ['waiting' as SessionId, { running: true, pendingInteraction: { kind: 'approval' } }],
+    ['idleStatus' as SessionId, { running: false }],
+  ])
+  expect(sidechatActivities(
+    projections as never,
+    byId as never,
+    statuses as never,
+    ['archivedSide' as SessionId],
+    'main' as SessionId,
+  )).toEqual([
+    { id: 'busyStatus', status: 'running' },
+    { id: 'busySummary', status: 'running' },
+    { id: 'waiting', status: 'inactive' },
+    { id: 'idleStatus', status: 'inactive' },
+    { id: 'idleSummary', status: 'inactive' },
+  ])
 })

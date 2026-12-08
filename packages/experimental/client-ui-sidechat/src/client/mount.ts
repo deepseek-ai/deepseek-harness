@@ -21,7 +21,9 @@ import { SidechatControl } from './control.ts'
 import { SIDECHAT_SHORTCUT_ID, SidechatGuideArtwork, SidechatGuideEntry, type SidechatGuideInjected } from './guide.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { parseSidechatAddress, SIDECHAT_ADDRESS, sidechatAddress, sidechatResourceProvider } from './resource.ts'
-import { createSidechatSectionStore, SidechatSection, type SidechatSectionInjected } from './section.tsx'
+import {
+  createSidechatSectionStore, observeSidechatActivities, SidechatActivityIcon, SidechatSection, type SidechatSectionInjected,
+} from './section.tsx'
 import { SidechatConversation, SidechatTab, SidechatTitle, SidechatToast, type SidechatNoticeInjected } from './views.tsx'
 
 /** Services used by the side conversation plugin; the UI also waits for the `sidechat` and `session` Remotes. */
@@ -32,7 +34,8 @@ export const inject = [
 
 /**
  * Mount the `sidechat` Remote, then register the `/side` command, the `sidechat.new` shortcut, the child resource,
- * its Sidebar tab and Start entry, the `sidechat` context menu actions, and the Session panel section until release.
+ * its Sidebar tab and Start entry, the `sidechat` context menu actions, and the Session panel section and activity
+ * source until release.
  * @param ctx - Client root with Remote, Session, Workspace, Conversation, resource and right-Sidebar services.
  * @param contribution - generated `sidechat` Remote definitions.
  * @returns the disposer that withdraws the UI, then the Remote.
@@ -129,6 +132,22 @@ function registerUi(ctx: Context): void {
     name: 'sidechat.conversation',
   }, SidechatConversation)), 'sidechat: embedded Conversation')
   ctx.effect(() => control.watchArchivedTabs(), 'sidechat: close archived tabs')
+  ctx.effect(() => ctx.slots.inject('conversation.session.panel.activity.icon', () => ctx.slots.register({
+    name: 'conversation.session.panel.activity.icon',
+    key: 'sidechat',
+  }, SidechatActivityIcon)), 'sidechat: activity icon')
+  // Reading `activityScope.uiSession.sessionStatus` traverses `uiSession`, so Cordis requires both service names.
+  ctx.inject(['uiSession', 'uiSession.sessionStatus', 'sessionActivities'], (activityScope) => {
+    activityScope.effect(() => activityScope.sessionActivities.registerSource({
+      id: 'sidechat',
+      title: () => t('section.title'),
+      observe: sessionId => observeSidechatActivities({
+        sessions: ctx.sessions.list,
+        statuses: activityScope.uiSession.sessionStatus,
+        workspaces: ctx.workspaces.list,
+      }, sessionId),
+    }), 'sidechat: activity source')
+  })
   // The section reads the `useSessionStatus` seat, so it follows the status service; its rows open the plugin's
   // `sidechat` context menu, whose `opener` tells each row whether its own menu is open.
   ctx.inject(['uiSession.sessionStatus'], (scope) => {
