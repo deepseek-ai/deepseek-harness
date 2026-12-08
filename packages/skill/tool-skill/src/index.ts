@@ -20,6 +20,7 @@ import {
   renderSkillContent,
   SkillError,
   type SkillInvocationSource,
+  type SkillResourceBase,
   type SkillSummary,
   type SkillViewOptions,
 } from '@deepseek-ai/dsh-skill'
@@ -95,9 +96,17 @@ export function apply(ctx: Context, config: Config = {}): void {
   // key, so the lookup resolves the layered registry exactly as this agent's composition sees it.
   const lookupFor = async (agent: Agent, signal: AbortSignal): Promise<SkillViewOptions> => {
     const host = ctx.workingDirectory.host(agent.session)
-    return host === undefined
-      ? { cwd: await ctx.workingDirectory.ensure(agent, signal), signal, scope: agent }
-      : { cwd: host.cwd, host: host.id, signal, scope: agent }
+    if (host === undefined) return { cwd: await ctx.workingDirectory.ensure(agent, signal), signal, scope: agent }
+    const hostOnly = ctx.workingDirectory.hostView()?.kind === 'single'
+    return { cwd: host.cwd, host: host.id, ...hostOnly ? { hostOnly } : {}, signal, scope: agent }
+  }
+
+  // A base directory names its host exactly while the model switches between named hosts.
+  const located = (base: SkillResourceBase | undefined): { resourceBase?: SkillResourceBase } => {
+    if (base?.kind !== 'directory') return base === undefined ? {} : { resourceBase: { ...base } }
+    const view = ctx.workingDirectory.hostView()
+    const host = view?.kind === 'named' ? base.host ?? view.local : undefined
+    return { resourceBase: { kind: 'directory', path: base.path, ...host === undefined ? {} : { host } } }
   }
 
   const skillTool = defineTool({
@@ -122,6 +131,7 @@ export function apply(ctx: Context, config: Config = {}): void {
                 properties: {
                   kind: { type: 'string', required: true, const: 'directory' },
                   path: { type: 'string', required: true },
+                  host: { type: 'string' },
                 },
               },
               {
@@ -169,9 +179,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       return {
         name: skill.name,
         provider: skill.provider,
-        ...skill.resourceBase !== undefined ? {
-          resourceBase: { ...skill.resourceBase },
-        } : {},
+        ...located(skill.resourceBase),
         content: skill.content,
       }
     },
@@ -216,7 +224,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       if (skill === undefined || !isUserInvocable(skill)) continue
       const source: SkillInvocationSource = { kind: 'skill-invocation', name, form: 'instructions' }
       injections.push(createUserMessage({
-        content: [{ type: 'text', text: renderSkillContent(skill) }],
+        content: [{ type: 'text', text: renderSkillContent({ ...skill, ...located(skill.resourceBase) }) }],
         source,
       }))
     }

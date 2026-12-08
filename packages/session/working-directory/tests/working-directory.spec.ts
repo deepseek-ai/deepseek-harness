@@ -92,6 +92,27 @@ describe('Session working directories', () => {
     expect(f.ctx.sessionProjections.getProjections(session).values.workingDirectoryHost).toBeNull()
   })
 
+  it('gives a selected execution host\'s directory only while a plugin describes it as the only machine', async () => {
+    await using f = await fixture()
+    const context = async () => renderContextSnapshot(await f.ctx.systemPrompt.assemble({ agent: f.agent, scope: f.agent }))
+    const local = `Current working directory: ${JSON.stringify(f.root)}.`
+    f.agent.session.append('workspace-root/change', { cwd: f.root, host: { id: 'build', cwd: '/srv/app' } })
+    // Without a declaration the selection names only a checkout.
+    expect(f.ctx.workingDirectory.hostView()).toBeUndefined()
+    expect(await context()).toContain(local)
+
+    for (const view of [{ kind: 'single' }, { kind: 'named', local: 'here' }] as const) {
+      const routing = f.ctx.plugin({ name: 'host-routing', inject: ['workingDirectory'], apply: (ctx: Context) => { ctx.workingDirectory.describeHosts(view) } })
+      await routing
+      expect(f.ctx.workingDirectory.hostView()).toEqual(view)
+      expect(await context()).toContain(view.kind === 'single' ? 'Current working directory: "/srv/app".' : local)
+      expect(() => f.ctx.workingDirectory.describeHosts({ kind: 'single' })).toThrow('working-directory: execution hosts are already described')
+      await routing.dispose()
+      expect(f.ctx.workingDirectory.hostView()).toBeUndefined()
+    }
+    expect(await context()).toContain(local)
+  })
+
   it('keeps the local directory of a change that selects an execution host', async () => {
     await using f = await fixture()
     const child = join(f.root, 'child')

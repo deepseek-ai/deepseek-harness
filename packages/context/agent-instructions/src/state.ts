@@ -34,6 +34,7 @@ import {
   USER_GLOBAL_FILE,
   type ChangeRenderItem,
   type AgentInstructionChange,
+  type InstructionHosts,
 } from './render.ts'
 
 export const name = 'agent-instructions'
@@ -253,8 +254,9 @@ function relativeScope(projectRoot: string, dir: string): string {
  * @param resolved - normalized plugin configuration.
  * @param versionCache - per-session scope metadata used to skip unchanged reads.
  * @param fileSystem - provider used for current file probes.
- * @param options - authoritative claimed context, pending scope hints, touched paths, baseline participation, and the
- *   provider of project scopes, `cwd`, and `projectRoot`, which defaults to `fileSystem`.
+ * @param options - authoritative claimed context, pending scope hints, touched paths, baseline participation, the
+ *   provider of project scopes, `cwd`, and `projectRoot`, which defaults to `fileSystem`, and the host names that
+ *   instruction headings give.
  * @returns rendered context plus deferred cache updates, or undefined when unchanged/unavailable.
  */
 export async function reconcileInstructionContext(
@@ -271,6 +273,7 @@ export async function reconcileInstructionContext(
     includeBaselineScopes: boolean
     excludedBaselineScopes?: ReadonlySet<string>
     projectRoot?: string
+    hosts?: InstructionHosts | undefined
     signal?: AbortSignal
   },
 ): Promise<ReconciledInstructionContext | undefined> {
@@ -456,7 +459,7 @@ export async function reconcileInstructionContext(
     }
   }
   if (items.length === 0) return undefined
-  const rendered = renderInstructionChanges(items, resolved.maxBytes)
+  const rendered = renderInstructionChanges(items, resolved.maxBytes, options.hosts)
   // When no transition survived rendering (tiny budgets render notice-only
   // text), emit nothing and commit nothing — the uncommitted versions make the
   // next pass retry instead of spamming notice-only contexts.

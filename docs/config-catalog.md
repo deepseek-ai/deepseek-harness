@@ -4579,7 +4579,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-skill`
 
-- `source`: [`packages/skill/skill/src/index.ts:287`](../packages/skill/skill/src/index.ts)
+- `source`: [`packages/skill/skill/src/index.ts:297`](../packages/skill/skill/src/index.ts)
 
 ```ts config-catalog
 /** Skill registry configuration. */
@@ -4596,7 +4596,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-skill-filesystem`
 
 - `inject`: `skills`
-- `source`: [`packages/skill/skill-filesystem/src/index.ts:74`](../packages/skill/skill-filesystem/src/index.ts)
+- `source`: [`packages/skill/skill-filesystem/src/index.ts:76`](../packages/skill/skill-filesystem/src/index.ts)
 
 ```ts config-catalog
 /** Local filesystem skill provider configuration. */
@@ -5577,8 +5577,9 @@ export interface Config {
   /** Name the model uses for the local host. */
   localAlias: string
   /**
-   * Whether the switch style offers `list_host` and `change_host` and shows the selected host in the model's runtime context.
-   * False by default; a Host plugin can still select the host through `ctx.toolExecHosts`.
+   * Whether the switch style offers `list_host` and `change_host`, shows the selected host in the model's runtime context,
+   * and names the host of instruction and skill paths. Without it, a selected execution host is the model's only
+   * machine. False by default; a Host plugin can still select the host through `ctx.toolExecHosts`.
    */
   allowHostSwitch: boolean
 }
@@ -5876,7 +5877,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-tool-skill`
 
 - `inject`: `agents` · `tools` · `skills` · `workingDirectory`
-- `source`: [`packages/skill/tool-skill/src/index.ts:66`](../packages/skill/tool-skill/src/index.ts)
+- `source`: [`packages/skill/tool-skill/src/index.ts:67`](../packages/skill/tool-skill/src/index.ts)
 
 ```ts config-catalog
 /** Model-facing skill catalog configuration. */
@@ -6430,7 +6431,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-working-directory`
 
 - `inject`: `fs` · `sessionProjections` · `systemPrompt`
-- `source`: [`packages/session/working-directory/src/index.ts:89`](../packages/session/working-directory/src/index.ts)
+- `source`: [`packages/session/working-directory/src/index.ts:106`](../packages/session/working-directory/src/index.ts)
 
 ```ts config-catalog
 /** Deployment default for Sessions without an original project directory. */

@@ -85,6 +85,23 @@ declare module '@deepseek-ai/dsh-session/types' {
   }
 }
 
+/**
+ * How model context describes the execution host a Session selects, as the plugin that routes the Session's tool calls
+ * there declares it with {@link WorkingDirectoryService.describeHosts}.
+ */
+export type HostView =
+  /**
+   * The model cannot switch hosts: a selected execution host is its only machine. The working-directory context gives
+   * that host's directory, and context from files only the local host holds, such as user-global instructions and
+   * installed skills, is left out.
+   */
+  | { readonly kind: 'single' }
+  /**
+   * The model switches hosts: context from the local host's files stays while another host is selected, and
+   * instruction and skill paths name their host, an execution host by its handle and the local host by `local`.
+   */
+  | { readonly kind: 'named'; readonly local: string }
+
 /** Deployment default for Sessions without an original project directory. */
 export interface Config {
   /** Absolute execution-world fallback directory; omitted values use the launch directory. */
@@ -114,6 +131,8 @@ export class WorkingDirectoryService extends Service {
 
   private workingDirectoryProjectionHandle!: ProjectionHandle<string | null>
   private hostProjectionHandle!: ProjectionHandle<{ readonly id: string; readonly cwd: string } | null>
+  /** The view {@link describeHosts} declared, while its declaration is in effect. */
+  private view: HostView | undefined
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'workingDirectory')
@@ -198,6 +217,31 @@ export class WorkingDirectoryService extends Service {
   }
 
   /**
+   * Declare how model context describes the execution host a Session selects, for the plugin that routes the Session's
+   * tool calls there. The declaration applies to every Session. Without one, only project context follows
+   * {@link host}, and the rest of model context describes the local host.
+   * @param view - whether the selected host is the model's only machine or the model switches between named hosts.
+   * @returns the effect disposer that withdraws the declaration.
+   * @throws Error while another declaration is in effect.
+   */
+  describeHosts(view: HostView): () => void {
+    if (this.view !== undefined) throw new Error('working-directory: execution hosts are already described')
+    // oxlint-disable-next-line typescript/no-misused-promises -- synchronous cleanup; preserve the Cordis disposer identity
+    return this.ctx.effect(() => {
+      this.view = view
+      return () => { this.view = undefined }
+    }, 'workingDirectory.describeHosts()')
+  }
+
+  /**
+   * Read how model context describes a selected execution host.
+   * @returns the view {@link describeHosts} declared, or undefined while no declaration is in effect.
+   */
+  hostView(): HostView | undefined {
+    return this.view
+  }
+
+  /**
    * Validate the current directory and restore the original project when it disappeared.
    * @param agent - live or unpublished Agent owning the Session.
    * @param signal - cancellation for filesystem inspection.
@@ -252,7 +296,8 @@ export class WorkingDirectoryService extends Service {
   }
 
   private contextText(session: Session): string {
-    return `Current working directory: ${JSON.stringify(this.get(session))}.`
+    const host = this.view?.kind === 'single' ? this.host(session) : undefined
+    return `Current working directory: ${JSON.stringify(host?.cwd ?? this.get(session))}.`
   }
 
   private async directory(

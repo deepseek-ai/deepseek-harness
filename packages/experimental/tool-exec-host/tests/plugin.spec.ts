@@ -432,18 +432,21 @@ describe('switch style root', () => {
     probe(ctx, 'bound_probe', 'bound')
     expect(ctx.tools.get('bound_probe')?.origin).toBeDefined()
     await call(ctx, 'change_host', { host: 'build' }, owner)
+    expect(ctx.workingDirectory.hostView()).toEqual({ kind: 'named', local: 'local' })
     await plugin!.dispose()
     expect(ctx.tools.get('change_host')).toBeUndefined()
     expect(ctx.tools.get('list_host')).toBeUndefined()
     const plain = ctx.tools.get('bound_probe')
     expect(plain?.origin).toBeUndefined()
     expect(plain && 'resolveHost' in plain).toBe(false)
-    // Without the plugin, the prompt context no longer names a host.
+    // Without the plugin, the prompt context no longer names a host, and model context no longer describes hosts.
     expect(await contextText(ctx, owner)).toBe('')
+    expect(ctx.workingDirectory.hostView()).toBeUndefined()
     // The plugin mounts again in the same scope.
-    await ctx.plugin(ToolExecHost, ToolExecHost.Config({ allowHostSwitch: true }))
+    await ctx.plugin(ToolExecHost, ToolExecHost.Config({ allowHostSwitch: true, localAlias: 'here' }))
     expect(ctx.tools.get('change_host')).toBeDefined()
     expect(await contextText(ctx, owner)).toMatch(/^Tool calls run on host "build"/)
+    expect(ctx.workingDirectory.hostView()).toEqual({ kind: 'named', local: 'here' })
   })
 })
 

@@ -25,7 +25,7 @@ Agents can discover and load skills during a session. For every Agent in the sco
 <a id="use-this-package"></a>
 ## Use this package
 
-Skill discovery, catalog updates, and explicit skill invocation use the Session's current working directory, or the checkout of the execution host its calls target after `change_host`: the lookup names that execution host so a provider reads project skills there while installed skills stay on the local host.
+Skill discovery, catalog updates, and explicit skill invocation use the Session's current working directory, or the checkout of the execution host its calls target, such as after `change_host`: the lookup names that execution host so a provider reads project skills there. Under the `named` host view that the working-directory service declares, installed skills stay on the local host, and a loaded skill's base directory gives its host. Under the `single` view, the selected execution host is the agent's only machine, so the lookup sets `hostOnly` and the catalog keeps only skills whose resources are on that host or need no machine.
 
 Mount the plugin alongside the skill registry to give agents a session skill catalog and the `skill` loader tool. It requires `ctx.agents`, `ctx.tools`, and `ctx.skills`.
 
@@ -174,7 +174,7 @@ Prefix-stable while the tool definition and visibility are unchanged. Shadowing,
 
 #### What the model sees
 
-A successful call uses the result template and the provider-managed, directory, URL, or opaque resource guidance below.
+A successful call uses the result template and the provider-managed, directory, URL, or opaque resource guidance below. Under the `named` host view, the directory guidance names the host that holds the directory, and the result value's `resourceBase.host` records the same name.
 
 ##### Skill result template
 
@@ -201,6 +201,13 @@ Load referenced resources only as needed.
 
 ```markdown
 Base directory for this skill: <path>
+Resolve relative paths mentioned by this skill against the base directory before using them. Load referenced resources only as needed.
+```
+
+##### Directory resource guidance under the named host view
+
+```markdown
+Base directory for this skill: <path> on host "<host>"
 Resolve relative paths mentioned by this skill against the base directory before using them. Load referenced resources only as needed.
 ```
 

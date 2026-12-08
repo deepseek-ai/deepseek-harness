@@ -37,6 +37,8 @@ kind: "package-reference"
 
 `get(session)` 读取记录的目录；`host(session)` 读取最后一次 `workspace-root/change` 选定的执行主机，调用在本地主机上运行时为 undefined。需要与 Agent 的工具调用读取同一批文件的消费方（例如项目指令与 skill 发现）由 `host` 决定其检出目录。
 
+将 Session 的工具调用路由到执行主机的插件通过 `describeHosts(view)` 声明模型上下文如何描述选定的主机；已有声明生效时再次声明会抛出错误，`hostView()` 读取该声明。使用 `{ kind: 'single' }` 时，模型无法切换主机，选定的执行主机就是模型唯一的机器：工作目录上下文给出该主机上的目录，消费方会省略只存在于本地主机上的文件所提供的上下文，例如用户全局指令和已安装的 skill。使用 `{ kind: 'named', local }` 时，由模型切换主机：消费方保留这些上下文，并标明指令路径和 skill 路径所在的主机，执行主机用其句柄标明，本地主机用 `local` 标明。没有声明时，只有项目上下文跟随 `host`。
+
 目录验证与发布通过 `working-directory/access` 委派，使正在删除某目录的所有者可以阻塞进入该目录的 `ensure` 与 `set`，直到其操作结束。监听器只为请求路径或当前路径上的操作等待，等待时遵守请求的 `signal`，其余情况立即调用 `next()`；拒绝会使本次访问失败并保持记录的目录不变，不做回退。已有子进程保留各自的目录。
 
 <a id="understand-the-implementation"></a>
@@ -69,7 +71,7 @@ Session 投影拥有当前目录，并通过 Session observation 暴露它，因
 
 #### 模型可见内容
 
-当前值为 `Current working directory: <JSON-quoted absolute path>.` 每次已提交变更（包括自动恢复）都会尝试通过普通 Agent 收件箱排入用户上下文通知。取消或销毁可能丢弃尚未进入请求的通知；持久化目录仍可供下一次请求使用。目录上下文不进入系统提示词，即使可选运行时上下文被禁用，也仍然保留。
+当前值为 `Current working directory: <JSON-quoted absolute path>.` 该路径是 Session 的目录；声明的主机视图为 `single` 时，则是选定的执行主机上的目录。每次已提交变更（包括自动恢复）都会尝试通过普通 Agent 收件箱排入用户上下文通知。取消或销毁可能丢弃尚未进入请求的通知；持久化目录仍可供下一次请求使用。目录上下文不进入系统提示词，即使可选运行时上下文被禁用，也仍然保留。
 
 #### Token 影响
 

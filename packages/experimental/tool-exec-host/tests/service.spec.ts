@@ -92,17 +92,24 @@ const selections = (owner: Agent) => owner.session.snapshotEvents().flatMap((eve
 })
 
 describe('allowHostSwitch', () => {
-  it('offers neither model tool by default while keeping Host selection available', async () => {
+  it('offers no model tool by default and describes a selected host as the only machine, keeping Host selection available', async () => {
     const ctx = await boot()
     expect(ctx.tools.get('change_host')).toBeUndefined()
     expect(ctx.tools.get('list_host')).toBeUndefined()
     expect(ctx.get('toolExecHosts')).toBeDefined()
+    expect(ctx.workingDirectory.hostView()).toEqual({ kind: 'single' })
   })
 
-  it('offers both model tools when enabled', async () => {
+  it('offers both model tools and describes named hosts when enabled', async () => {
     const ctx = await boot({ allowHostSwitch: true })
     expect(ctx.tools.get('change_host')).toBeDefined()
     expect(ctx.tools.get('list_host')).toBeDefined()
+    expect(ctx.workingDirectory.hostView()).toEqual({ kind: 'named', local: 'local' })
+  })
+
+  it.each(['parameter', 'prefix'] as const)('describes no host view in the %s style, whose calls name their host', async (style) => {
+    const ctx = await boot({ style })
+    expect(ctx.workingDirectory.hostView()).toBeUndefined()
   })
 })
 

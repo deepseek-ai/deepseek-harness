@@ -25,7 +25,7 @@ agent 可以在会话期间发现并加载 skill。对于注册了 `skill` 工�
 <a id="use-this-package"></a>
 ## 使用本包
 
-技能发现、目录更新与显式技能调用均使用 Session 的当前工作目录；用 `change_host` 切换后，则使用其调用所针对的执行宿主中的检出目录：查找会带上该执行宿主，使提供方在该处读取项目 skill，而已安装的 skill 仍留在本地宿主。
+skill 发现、目录更新与显式 skill 调用均使用 Session 的当前工作目录，或其调用所针对的执行宿主中的检出目录（例如用 `change_host` 切换后）：查找会带上该执行宿主，使提供方在该处读取项目 skill。在工作目录服务声明的 `named` 宿主视图下，已安装的 skill 仍留在本地宿主，已加载 skill 的基础目录会给出其所在宿主。在 `single` 视图下，选中的执行宿主就是 agent 唯一的机器，因此查找会设置 `hostOnly`，skill 目录只保留资源位于该宿主上或不需要任何机器的 skill。
 
 与 skill 注册表一起挂载该插件，即可让 agent 拥有会话 skill 目录和 `skill` 加载工具。它需要 `ctx.agents`、`ctx.tools` 与 `ctx.skills`。
 
@@ -174,7 +174,7 @@ A user may also invoke a skill directly; its <skill_content> block then appears 
 
 #### 模型看到什么
 
-成功调用使用下方结果模板，以及提供方管理的资源指引、目录资源指引、URL 资源指引或不透明资源指引。
+成功调用使用下方结果模板，以及提供方管理的资源指引、目录资源指引、URL 资源指引或不透明资源指引。在 `named` 宿主视图下，目录资源指引会标明持有该目录的宿主，结果值的 `resourceBase.host` 记录同一名称。
 
 ##### Skill 结果模板
 
@@ -201,6 +201,13 @@ Load referenced resources only as needed.
 
 ```markdown
 Base directory for this skill: <path>
+Resolve relative paths mentioned by this skill against the base directory before using them. Load referenced resources only as needed.
+```
+
+##### named 宿主视图下的目录资源指引
+
+```markdown
+Base directory for this skill: <path> on host "<host>"
 Resolve relative paths mentioned by this skill against the base directory before using them. Load referenced resources only as needed.
 ```
 

@@ -67,6 +67,7 @@ export interface ResolvedConfig extends ResolvedDiscoveryConfig {
  * @param cwd - absolute session working directory.
  * @param projectRoot - project root selected for the current baseline.
  * @param host - handle of the non-local execution host whose checkout holds `cwd`; undefined for the local host's.
+ * @param localHost - name of the local host while the baseline's paths name their host; undefined when they name none.
  * @returns stable serialized identity for compatibility checks on resume.
  */
 export function workspaceBaselineIdentity(
@@ -74,6 +75,7 @@ export function workspaceBaselineIdentity(
   cwd: string,
   projectRoot: string,
   host?: string,
+  localHost?: string,
 ): string {
   return JSON.stringify({
     projectRoot: relative(cwd, projectRoot),
@@ -83,6 +85,7 @@ export function workspaceBaselineIdentity(
     instructionFileCandidates: config.instructionFileCandidates,
     localInstructionFileCandidates: config.localInstructionFileCandidates,
     ...host === undefined ? {} : { host },
+    ...localHost === undefined ? {} : { localHost },
   })
 }
 

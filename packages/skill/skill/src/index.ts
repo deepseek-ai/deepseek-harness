@@ -43,9 +43,13 @@ export function isSkillName(name: string): boolean {
 /** Origin bucket for a skill contribution. The value is prompt-visible metadata, not precedence by itself. */
 export type SkillSource = 'project-dsh' | 'project-agents' | 'runtime' | 'user-dsh' | 'user-agents' | 'custom' | 'bundled' | (string & {})
 
-/** Optional provider-specific base used by loaded skill bodies to resolve relative resources. */
+/**
+ * Optional provider-specific base used by loaded skill bodies to resolve relative resources. A directory's `host`
+ * names the host that holds it: providers give it only for a non-local execution host, as its handle, and a consumer
+ * that names every host also gives it for the local host.
+ */
 export type SkillResourceBase =
-  | { readonly kind: 'directory'; readonly path: string }
+  | { readonly kind: 'directory'; readonly path: string; readonly host?: string }
   | { readonly kind: 'url'; readonly url: string }
   | { readonly kind: 'opaque'; readonly description: string }
 
@@ -112,6 +116,11 @@ export interface SkillLookupOptions {
    * Providers read workspace-sensitive skills there and keep reading host-installed skills on the local host.
    */
   readonly host?: string | undefined
+  /**
+   * Whether `host` is the caller's only machine. The registry then keeps only the skills whose resources are in a
+   * directory on that host or at a URL, or that have no resource base, and a provider may skip its local skill roots.
+   */
+  readonly hostOnly?: boolean | undefined
   /** Abort discovery or loading work for the current caller. */
   readonly signal?: AbortSignal | undefined
 }
@@ -202,7 +211,7 @@ function renderResourceHint(skill: Pick<SkillDefinition, 'provider' | 'resourceB
   switch (base.kind) {
     case 'directory':
       return [
-        `Base directory for this skill: ${escapeText(base.path)}`,
+        `Base directory for this skill: ${escapeText(base.path)}${base.host === undefined ? '' : ` on host ${escapeText(JSON.stringify(base.host))}`}`,
         'Resolve relative paths mentioned by this skill against the base directory before using them. Load referenced resources only as needed.',
       ]
     case 'url':
@@ -261,7 +270,8 @@ export interface SkillProvider {
    * plugins register synchronously during `apply()`; remote initialization,
    * authentication, and discovery are awaited inside this method. Implementations
    * should settle promptly when `options.signal` aborts.
-   * @param options - lookup options; `cwd` and `host` select workspace-sensitive skills and `signal` cancels work.
+   * @param options - lookup options; `cwd` and `host` select workspace-sensitive skills, `hostOnly` lets the provider
+   *   skip its local skill roots, and `signal` cancels work.
    * @returns provider candidates as a complete-array shorthand, or an explicit
    *   observation when usable candidates came from incomplete discovery.
    */
@@ -628,7 +638,7 @@ export class SkillRegistry extends Service {
         localOrder += 1
       }
     }
-    return { entries: candidates, cacheable }
+    return { entries: candidates.filter(entry => keptByLookup(entry.candidate, options)), cacheable }
   }
 
   private invalidateCache(): void {
@@ -699,6 +709,27 @@ const RUNTIME_SKILL_PROVIDER: SkillProvider = {
   get(candidate) {
     return Promise.resolve(candidate.locator as SkillDefinition)
   },
+}
+
+/**
+ * Whether a lookup keeps a skill. A lookup that makes its execution host the caller's only machine keeps only the
+ * skills whose resources are in a directory on that host or at a URL, or that have no resource base.
+ */
+function keptByLookup(skill: SkillCandidate, options: SkillLookupOptions): boolean {
+  const base = skill.resourceBase
+  if (options.host === undefined || options.hostOnly !== true || base === undefined) return true
+  switch (base.kind) {
+    case 'directory':
+      return base.host === options.host
+    case 'url':
+      return true
+    case 'opaque':
+      return false
+    /* v8 ignore start -- SkillResourceBase is a closed union; a future kind must fail compilation here. */
+    default:
+      return assertNever(base, 'SkillResourceBase.kind')
+    /* v8 ignore stop */
+  }
 }
 
 function runtimeCandidate(skill: SkillDefinition): SkillCandidate {

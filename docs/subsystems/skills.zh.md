@@ -36,7 +36,8 @@ interface SkillProvider {
    * plugins register synchronously during `apply()`; remote initialization,
    * authentication, and discovery are awaited inside this method. Implementations
    * should settle promptly when `options.signal` aborts.
-   * @param options - lookup options; `cwd` and `host` select workspace-sensitive skills and `signal` cancels work.
+   * @param options - lookup options; `cwd` and `host` select workspace-sensitive skills, `hostOnly` lets the provider
+   *   skip its local skill roots, and `signal` cancels work.
    * @returns provider candidates as a complete-array shorthand, or an explicit
    *   observation when usable candidates came from incomplete discovery.
    */
@@ -153,12 +154,16 @@ interface SkillCandidate extends SkillSummary {
 }
 ```
 
-`SkillDefinition` 是 `ctx.skills.get()` 返回的完整解析结果，供 `skill` 工具使用。`resourceBase` 告知工具如何为本地、URL 或提供方管理的 skill 渲染相对资源引导。
+`SkillDefinition` 是 `ctx.skills.get()` 返回的完整解析结果，供 `skill` 工具使用。`resourceBase` 告知工具如何为本地、URL 或提供方管理的 skill 渲染相对资源引导；目录资源基底所在的宿主不是本地宿主时，该资源基底会标明这个执行宿主。
 
 ```ts type-equiv
-/** Optional provider-specific base used by loaded skill bodies to resolve relative resources. */
+/**
+ * Optional provider-specific base used by loaded skill bodies to resolve relative resources. A directory's `host`
+ * names the host that holds it: providers give it only for a non-local execution host, as its handle, and a consumer
+ * that names every host also gives it for the local host.
+ */
 type SkillResourceBase =
-  | { readonly kind: 'directory'; readonly path: string }
+  | { readonly kind: 'directory'; readonly path: string; readonly host?: string }
   | { readonly kind: 'url'; readonly url: string }
   | { readonly kind: 'opaque'; readonly description: string }
 ```
@@ -187,7 +192,7 @@ type SkillRegistration = Omit<SkillDefinition, 'invocation' | 'provider'> & {
 
 ## 查找与配置
 
-skill 查找对 cwd 敏感，因为提供方可能暴露工作区本地的 skill；`environment` 给出其文件系统中含有 `cwd` 的非本地工具环境，提供方因此在该环境读取项目 skill，而安装在宿主上的 skill 仍留在宿主；由于没有提供方监视另一台机器上的文件，注册表的目录缓存既不会命中也不会保存这类查找。可选的 signal 为调用方取消提供方的工作。注册表读取还通过 `SkillViewOptions` 携带观察 scope——消费方传入调用中的 agent，agent 本身就是自己的 scope key；注册表消费 `scope` 做层选择，提供方只从同一个借用的选项对象中读取其 `SkillLookupOptions` 约定。取消在目录选择前后（包括缓存命中时）都会检查，并与发现和完整定义加载竞争。如果找不到 git root，本地提供方将所提供的 cwd 本身视为项目根目录。
+skill 查找对 cwd 敏感，因为提供方可能暴露工作区本地的 skill；`host` 给出其文件系统中含有 `cwd` 的非本地执行宿主，提供方因此在该宿主读取项目 skill，并继续从本地宿主读取安装在其上的 skill，除非 `hostOnly` 把该执行宿主作为调用方唯一的机器，此时注册表只保留资源位于该宿主上或不需要任何机器的 skill；由于没有提供方监视另一台机器上的文件，注册表的目录缓存既不会命中也不会保存这类查找。可选的 signal 为调用方取消提供方的工作。注册表读取还通过 `SkillViewOptions` 携带观察 scope——消费方传入调用中的 agent，agent 本身就是自己的 scope key；注册表消费 `scope` 做层选择，提供方只从同一个借用的选项对象中读取其 `SkillLookupOptions` 约定。取消在目录选择前后（包括缓存命中时）都会检查，并与发现和完整定义加载竞争。如果找不到 git root，本地提供方将所提供的 cwd 本身视为项目根目录。
 
 注册表不缓存完整定义。每次调用 `get()` 都会携所选候选项调用胜出提供方，因此本地提供方会重新读取当前正文。名称与该候选项不再匹配的定义会被拒绝，并使该提供方实例失效以便重新发现。
 
@@ -201,6 +206,11 @@ interface SkillLookupOptions {
    * Providers read workspace-sensitive skills there and keep reading host-installed skills on the local host.
    */
   readonly host?: string | undefined
+  /**
+   * Whether `host` is the caller's only machine. The registry then keeps only the skills whose resources are in a
+   * directory on that host or at a URL, or that have no resource base, and a provider may skip its local skill roots.
+   */
+  readonly hostOnly?: boolean | undefined
   /** Abort discovery or loading work for the current caller. */
   readonly signal?: AbortSignal | undefined
 }

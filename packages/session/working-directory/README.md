@@ -37,6 +37,8 @@ Client programs that read the `workingDirectory` and `workingDirectoryHost` proj
 
 `get(session)` reads the recorded directory; `host(session)` reads the execution host that the last `workspace-root/change` selected, or undefined while calls run on the local host. Consumers that must read the same files as the Agent's tool calls, such as project instruction and skill discovery, resolve their checkout from `host`.
 
+The plugin that routes a Session's tool calls to execution hosts declares how model context describes a selected host with `describeHosts(view)`; a second declaration while one is in effect throws, and `hostView()` reads it. With `{ kind: 'single' }`, the model cannot switch hosts and a selected execution host is its only machine: the working-directory context gives that host's directory, and consumers leave out context from files only the local host holds, such as user-global instructions and installed skills. With `{ kind: 'named', local }`, the model switches hosts: consumers keep that context and name the host of instruction and skill paths, an execution host by its handle and the local host by `local`. Without a declaration, only project context follows `host`.
+
 Directory validation and publication delegate through `working-directory/access`, so the owner of a directory being removed can hold `ensure` and `set` into that directory until its operation settles. A listener waits only for an operation on the requested or current path, honours the request's `signal` while waiting, and otherwise calls `next()` at once; a rejection fails that access and leaves the recorded directory unchanged, with no fallback. Existing subprocesses keep their own directories.
 
 <a id="understand-the-implementation"></a>
@@ -69,7 +71,7 @@ No runtime invariant companion is published because the service reads its only d
 
 #### What the model sees
 
-The current value is `Current working directory: <JSON-quoted absolute path>.` Each committed change, including automatic recovery, attempts to queue a user-context notice through the ordinary Agent inbox. Cancellation or disposal may discard unadmitted notices; the durable directory remains available to the next request. Directory context stays outside the system prompt and remains enabled when optional runtime context is disabled.
+The current value is `Current working directory: <JSON-quoted absolute path>.` The path is the Session's directory, or the selected execution host's directory while the declared host view is `single`. Each committed change, including automatic recovery, attempts to queue a user-context notice through the ordinary Agent inbox. Cancellation or disposal may discard unadmitted notices; the durable directory remains available to the next request. Directory context stays outside the system prompt and remains enabled when optional runtime context is disabled.
 
 #### Token effect
 

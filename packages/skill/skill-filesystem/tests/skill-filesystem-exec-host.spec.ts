@@ -272,9 +272,15 @@ describe('skill roots in a non-local execution host', () => {
       expect(skills.find(skill => skill.name === 'project-skill')?.path).toBe(join(workspace, '.agents/skills/project-skill/SKILL.md'))
       expect(await ctx.skills.get('project-skill', lookup)).toMatchObject({
         content: 'ExecHost body.',
-        resourceBase: { kind: 'directory', path: join(workspace, '.agents/skills/project-skill') },
+        resourceBase: { kind: 'directory', path: join(workspace, '.agents/skills/project-skill'), host: 'build' },
       })
       expect((await ctx.skills.get('installed-skill', lookup))?.content).toBe('Installed body.')
+      expect((await ctx.skills.get('installed-skill', lookup))?.resourceBase).toEqual({
+        kind: 'directory', path: join(home, '.agents/skills/installed-skill'),
+      })
+      // An execution host that is the caller's only machine leaves out the roots of the local host.
+      expect((await ctx.skills.list({ ...lookup, hostOnly: true })).map(skill => skill.name)).toEqual(['project-skill'])
+      expect((await ctx.skills.list({ cwd: local, hostOnly: true })).map(skill => skill.name)).toEqual(['installed-skill', 'project-skill'])
 
       // Nothing watches the execution host, so the next lookup discovers a change made there.
       await writeSkill(join(workspace, '.dsh/skills'), 'added-skill', 'Added in the execution host', 'Added body.')
@@ -338,7 +344,7 @@ describe('skill roots in a non-local execution host', () => {
       ])
       const linked = skills.find(s => s.name === 'linked-skill')
       expect(linked?.path).toBe(join(external, 'SKILL.md'))
-      expect(linked?.resourceBase).toEqual({ kind: 'directory', path: join(workspace, '.dsh/skills/linked-skill') })
+      expect(linked?.resourceBase).toEqual({ kind: 'directory', path: join(workspace, '.dsh/skills/linked-skill'), host: 'build' })
       expect((await ctx.skills.get('linked-skill', lookup))?.content).toBe('Linked body.')
     } finally {
       await ctx.fiber.dispose()

@@ -6111,6 +6111,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the execution host handle and its absolute directory, or undefined while the local host is selected.',
       },
       {
+        signature: 'describeHosts(view: HostView): () => void',
+        description: 'Declare how model context describes the execution host a Session selects, for the plugin that routes the Session\'s tool calls there. The declaration applies to every Session. Without one, only project context follows host, and the rest of model context describes the local host.',
+        parameters: [{ name: 'view', description: 'whether the selected host is the model\'s only machine or the model switches between named hosts.' }],
+        returns: 'the effect disposer that withdraws the declaration.',
+        throws: ['Error while another declaration is in effect.'],
+      },
+      {
+        signature: 'hostView(): HostView | undefined',
+        description: 'Read how model context describes a selected execution host.',
+        parameters: [],
+        returns: 'the view {@link describeHosts} declared, or undefined while no declaration is in effect.',
+      },
+      {
         signature: 'ensure(agent: Agent, signal?: AbortSignal): Promise<string>',
         description: 'Validate the current directory and restore the original project when it disappeared.',
         parameters: [{ name: 'agent', description: 'live or unpublished Agent owning the Session.' }, { name: 'signal', description: 'cancellation for filesystem inspection.' }],
@@ -9349,6 +9362,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type HostResolver = (hostname: string) => Promise<readonly string[]>;',
   },
   {
+    name: 'HostView',
+    declaration: 'export type HostView = {\n    readonly kind: \'single\';\n} | {\n    readonly kind: \'named\';\n    readonly local: string;\n};',
+  },
+  {
     name: 'ImActivity',
     declaration: 'export interface ImActivity {\n    session: ImSessionRecord;\n    turn: number;\n    status: \'running\' | \'done\' | \'cancelled\' | \'error\';\n    segments: readonly ImSegment[];\n    trigger?: ImMessage;\n    error?: string;\n    startedAt: number;\n    updatedAt: number;\n}',
   },
@@ -12502,7 +12519,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SkillLookupOptions',
-    declaration: 'export interface SkillLookupOptions {\n    readonly cwd?: string | undefined;\n    readonly host?: string | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
+    declaration: 'export interface SkillLookupOptions {\n    readonly cwd?: string | undefined;\n    readonly host?: string | undefined;\n    readonly hostOnly?: boolean | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
   },
   {
     name: 'SkillProvider',
@@ -12522,7 +12539,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SkillResourceBase',
-    declaration: 'export type SkillResourceBase = {\n    readonly kind: \'directory\';\n    readonly path: string;\n} | {\n    readonly kind: \'url\';\n    readonly url: string;\n} | {\n    readonly kind: \'opaque\';\n    readonly description: string;\n};',
+    declaration: 'export type SkillResourceBase = {\n    readonly kind: \'directory\';\n    readonly path: string;\n    readonly host?: string;\n} | {\n    readonly kind: \'url\';\n    readonly url: string;\n} | {\n    readonly kind: \'opaque\';\n    readonly description: string;\n};',
   },
   {
     name: 'SkillSource',

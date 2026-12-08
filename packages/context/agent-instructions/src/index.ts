@@ -6,7 +6,9 @@
  * Plugin lifecycle reads use the optional `ctx.fs` provider, so providerless products
  * mount it as a no-op. While the Session's tool calls target a non-local execution host,
  * the project chain comes from that execution host's checkout through the optional
- * `ctx.execHosts` service; user-global files stay on `ctx.fs`.
+ * `ctx.execHosts` service; user-global files stay on `ctx.fs`, unless the working-directory
+ * service describes that execution host as the model's only machine, which leaves them out.
+ * While it describes named hosts, instruction headings give the host of their file.
  *
  * @module @deepseek-ai/dsh-agent-instructions
  */
@@ -41,6 +43,7 @@ import {
   isUserGlobalDirectory,
   scopeForDisplayPath,
   type AgentInstructionChange,
+  type InstructionHosts,
 } from './render.ts'
 import {
   defineProjectSnapshot,
@@ -63,6 +66,9 @@ export type {
 } from './files.ts'
 export { renderAgentInstructions } from './render.ts'
 export type { RenderedAgentInstructions, TruncatedInstruction } from './render.ts'
+
+/** User-global files of an execution host that is the agent's only machine: the local host's files are not on it. */
+const NO_USER_GLOBAL_FILES = snapshotFileSystem({ projectRoot: '', entries: {} })
 
 function visibleBaselineSource(
   agent: Agent,
@@ -88,11 +94,12 @@ function expectedRelativeRoot(
   preparedIdentity: string | undefined,
   resolved: ResolvedConfig,
   hostId: string | undefined,
+  hosts: InstructionHosts | undefined,
 ): string | undefined {
   if (preparedIdentity === undefined) return undefined
   if (identity !== undefined && identity !== preparedIdentity) return undefined
   const prefix = '{"projectRoot":'
-  const suffix = workspaceBaselineIdentity(resolved, '', '', hostId).slice(prefix.length + 2)
+  const suffix = workspaceBaselineIdentity(resolved, '', '', hostId, hosts?.userGlobal).slice(prefix.length + 2)
   if (!preparedIdentity.endsWith(suffix)) return undefined
   return preparedIdentity.slice(prefix.length, -suffix.length)
 }
@@ -102,6 +109,7 @@ function buildSnapshotRequest(
   resolved: ResolvedConfig,
   cwd: string,
   hostId: string | undefined,
+  hosts: InstructionHosts | undefined,
   authorityMessages: readonly UserMessage[],
   pending: readonly UserMessage[],
   touchedPaths: readonly string[],
@@ -125,6 +133,7 @@ function buildSnapshotRequest(
     prepared?.identity,
     resolved,
     hostId,
+    hosts,
   )
   const expectedVersions: Record<string, string> = {}
   if (relativeRoot !== undefined && versions !== undefined) {
@@ -231,6 +240,8 @@ export function apply(ctx: Context, config: Config): void {
     const authorityMessages = [...claimed]
     // The project chain follows the checkout the Session's tool calls target; user-global files stay on ctx.fs.
     const host = ctx.workingDirectory.host(agent.session)
+    const view = ctx.workingDirectory.hostView()
+    const hosts = view?.kind === 'named' ? { userGlobal: view.local, project: host?.id ?? view.local } : undefined
     const touchedPaths = touches.filter(touch => inCheckout(touch, host)).map(touch => touch.path)
     const cwd = host === undefined ? await ctx.workingDirectory.ensure(agent, signal) : host.cwd
     const request = buildSnapshotRequest(
@@ -238,6 +249,7 @@ export function apply(ctx: Context, config: Config): void {
       resolved,
       cwd,
       host?.id,
+      hosts,
       authorityMessages,
       pending,
       touchedPaths,
@@ -260,8 +272,11 @@ export function apply(ctx: Context, config: Config): void {
     }
     const projectRoot = snapshot.projectRoot
     const projectFileSystem = snapshotFileSystem(snapshot)
-    const userGlobalFileSystem = host === undefined ? snapshotFileSystem(snapshot, fileSystem) : fileSystem
-    const identity = workspaceBaselineIdentity(resolved, cwd, projectRoot, host?.id)
+    // A selected execution host that is the agent's only machine holds no user-global file.
+    const userGlobalFileSystem = host === undefined
+      ? snapshotFileSystem(snapshot, fileSystem)
+      : view?.kind === 'single' ? NO_USER_GLOBAL_FILES : fileSystem
+    const identity = workspaceBaselineIdentity(resolved, cwd, projectRoot, host?.id, hosts?.userGlobal)
     if (touchedPaths.length === 0 && pending.length > 0
       && baselinePreparations.get(agent.session)?.identity === identity) return pending[0]
     const visibleBaseline = visibleBaselineSource(agent, authorityMessages)
@@ -285,6 +300,7 @@ export function apply(ctx: Context, config: Config): void {
         localInstructionFileCandidates: resolved.localInstructionFileCandidates,
         projectRoot,
         replacePreviousBaseline,
+        hosts,
         signal,
       }, userGlobalFileSystem, projectFileSystem)
       const baseline = baselineInstructionState(instructions?.included ?? [])
@@ -354,6 +370,7 @@ export function apply(ctx: Context, config: Config): void {
         ...keepVisibleBaseline ? { excludedBaselineScopes } : {},
         touchedPaths,
         projectRoot,
+        hosts,
         signal,
       },
     )

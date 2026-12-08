@@ -187,9 +187,7 @@ export class SandboxPolicyService extends Service {
         order: scope.systemPrompt.getContextOrder('SANDBOX_POLICY'),
         text: (context) => {
           const session = context.agent?.session
-          return session === undefined
-            ? ''
-            : renderPolicyContext(this.resolve({ session }))
+          return session === undefined ? '' : renderPolicyContext(this.contextPolicy(session))
         },
       })
     })
@@ -221,6 +219,17 @@ export class SandboxPolicyService extends Service {
       ...additionalWritableRoots === undefined ? {} : { additionalWritableRoots },
       ...session === undefined ? {} : { sessionId: session.id },
     }
+  }
+
+  /**
+   * The policy the model reads: the resolved one, or, while a selected execution host is the model's only machine, the
+   * policy that host's calls carry, rooted at its directory without this host's extra writable directories.
+   */
+  private contextPolicy(session: Session): SandboxExecutionPolicy {
+    const policy = this.resolve({ session })
+    const workingDirectory = this.ctx.get('workingDirectory')
+    const host = workingDirectory?.hostView()?.kind === 'single' ? workingDirectory.host(session) : undefined
+    return host === undefined ? policy : { mode: policy.mode, workspaceRoot: host.cwd }
   }
 
   /**

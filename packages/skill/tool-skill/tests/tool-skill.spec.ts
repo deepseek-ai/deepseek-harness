@@ -22,6 +22,7 @@ import AgentRegistry, { agentEvents, type Agent, type PreStepDecision } from '@d
 import SkillRegistry from '@deepseek-ai/dsh-skill'
 import * as SkillFileSystem from '@deepseek-ai/dsh-skill-filesystem'
 import * as toolSkill from '@deepseek-ai/dsh-tool-skill'
+import type { HostView } from '@deepseek-ai/dsh-working-directory'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -60,6 +61,7 @@ async function writeSkill(root: string, name: string, description: string, body:
 async function setup(
   home: string, config: toolSkill.Config = {},
   host?: (session: Session) => { readonly id: string; readonly cwd: string } | undefined,
+  hostView: () => HostView | undefined = () => undefined,
 ): Promise<Context> {
   const ctx = new Context()
   if (host === undefined) provideWorkingDirectoryFixture(ctx, home)
@@ -67,6 +69,7 @@ async function setup(
     ctx.provide('workingDirectory', {
       ensure: (agent: Agent) => Promise.resolve(agent.session.header.cwd ?? home),
       host,
+      hostView,
     })
   }
   await ctx.plugin(MemorySessionDataService)
@@ -245,8 +248,8 @@ describe('dsh-tool-skill', () => {
     const home = await tempDir('tool-exec-host-lookup')
     // The interface an Agent carries, which the store's class satisfies.
     const selected = new Set<Agent['session']>()
-    const ctx = await setup(home, {}, session => selected.has(session) ? { id: 'build', cwd: '/srv/app' } : undefined)
-    const lookups: { cwd?: string | undefined; host?: string | undefined }[] = []
+    const ctx = await setup(home, {}, session => selected.has(session) ? { id: 'build', cwd: '/srv/app' } : undefined, () => ({ kind: 'single' }))
+    const lookups: { cwd?: string | undefined; host?: string | undefined; hostOnly?: boolean | undefined }[] = []
     const candidate = (host: string | undefined) => ({
       name: 'checkout-skill',
       description: host === undefined ? 'Local checkout skill' : `Checkout skill on ${host}`,
@@ -258,8 +261,8 @@ describe('dsh-tool-skill', () => {
     })
     ctx.skills.registerProvider(() => ({
       name: 'checkout-probe',
-      async list({ cwd, host }) {
-        lookups.push({ cwd, host })
+      async list({ cwd, host, hostOnly }) {
+        lookups.push({ cwd, host, hostOnly })
         return [candidate(host)]
       },
       async get(found, { host }) {
@@ -279,11 +282,62 @@ describe('dsh-tool-skill', () => {
     const invoked = await proposeStep(ctx, agent, [createUserMessage({ content: [{ type: 'text', text: '/checkout-skill' }], source: { kind: 'user' } })])
     if (invoked.kind !== 'enter') throw new Error('expected enter')
     expect(JSON.stringify(invoked.messages.at(-1)?.content)).toContain('Body from build read in build.')
-    expect(lookups.every(lookup => lookup.cwd === '/srv/app' && lookup.host === 'build')).toBe(true)
+    // The selected execution host is the agent's only machine.
+    expect(lookups.every(lookup => lookup.cwd === '/srv/app' && lookup.host === 'build' && lookup.hostOnly === true)).toBe(true)
 
     selected.delete(agent.session)
     expect(JSON.stringify(await composePrefixForAgent(ctx, agent))).toContain('Local checkout skill')
-    expect(lookups.at(-1)).toEqual({ cwd: '/workspace/local', host: undefined })
+    expect(lookups.at(-1)).toEqual({ cwd: '/workspace/local', host: undefined, hostOnly: undefined })
+  })
+
+  it('gives the host of a base directory while hosts are named, and none otherwise', async () => {
+    const home = await tempDir('tool-exec-host-names')
+    const selected = new Set<Agent['session']>()
+    let view: HostView | undefined
+    const ctx = await setup(home, {}, session => selected.has(session) ? { id: 'build', cwd: '/srv/app' } : undefined, () => view)
+    const hostOnly: (boolean | undefined)[] = []
+    const summary = {
+      name: 'base-skill', description: 'Base skill', invocation: { modelInvocable: true, userInvocable: true },
+      source: 'project-agents', provider: 'base-probe',
+    }
+    ctx.skills.registerProvider(() => ({
+      name: 'base-probe',
+      async list(options) {
+        hostOnly.push(options.hostOnly)
+        return [{ ...summary, rank: 10, locator: null }]
+      },
+      async get(_found, { host }) {
+        return { ...summary, resourceBase: { kind: 'directory', path: '/skills/base', ...host === undefined ? {} : { host } }, content: 'Base body.' }
+      },
+    }))
+    const agent = await agentForCwd(ctx, '/workspace/local')
+    const load = async () => {
+      const result = await executeToolFixture(ctx, {
+        signal: testToolSignal, callId: brandString<ToolCallId>('base-load'), name: 'skill', arguments: { name: 'base-skill' }, agent,
+      })
+      return { text: result.content.map(block => block.type === 'text' ? block.text : '').join(''), value: result.value }
+    }
+
+    expect((await load()).text).toContain('Base directory for this skill: /skills/base\n')
+    selected.add(agent.session)
+    // Without a host view, only the checkout follows the selection.
+    expect((await load()).text).toContain('Base directory for this skill: /skills/base\n')
+    expect(hostOnly.at(-1)).toBeUndefined()
+
+    view = { kind: 'single' }
+    expect((await load()).text).toContain('Base directory for this skill: /skills/base\n')
+    expect(hostOnly.at(-1)).toBe(true)
+
+    view = { kind: 'named', local: 'local' }
+    const remote = await load()
+    expect(remote.text).toContain('Base directory for this skill: /skills/base on host "build"\n')
+    expect(remote.value).toMatchObject({ resourceBase: { kind: 'directory', path: '/skills/base', host: 'build' } })
+    expect(hostOnly.at(-1)).toBeUndefined()
+    selected.delete(agent.session)
+    expect((await load()).text).toContain('Base directory for this skill: /skills/base on host "local"\n')
+    const invoked = await proposeStep(ctx, agent, [createUserMessage({ content: [{ type: 'text', text: '/base-skill' }], source: { kind: 'user' } })])
+    if (invoked.kind !== 'enter') throw new Error('expected enter')
+    expect(JSON.stringify(invoked.messages.at(-1)?.content)).toContain('Base directory for this skill: /skills/base on host \\"local\\"')
   })
 
   it('forwards the step abort signal to skill discovery', async () => {

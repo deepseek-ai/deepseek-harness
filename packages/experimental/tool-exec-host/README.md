@@ -49,11 +49,13 @@ Over a PTC root, the plugin offers `run_code` on the selected host, and the call
 | `parameter` | `host` | Parameter name of the `parameter` style |
 | `separator` | `_` | Separator between host and tool name in the `prefix` style |
 | `localAlias` | `local` | Host name of the machine dsh runs on |
-| `allowHostSwitch` | `false` | In the `switch` style, offer `list_host` and `change_host` and show the selected host to the model |
+| `allowHostSwitch` | `false` | In the `switch` style, offer `list_host` and `change_host`, show the selected host to the model, and name the host of each path in its context |
 
 If you restrict which tools the model can call, include `list_host` so it can discover host names before it switches.
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-tool-exec-host) is the exhaustive field reference. `list_host` lists the local alias and registered host names without connecting to them or switching hosts. `change_host`, offered only with `allowHostSwitch`, accepts a registered execution host handle or `localAlias`. Its optional `cwd` selects the host's directory for relative paths; a relative `cwd` resolves against the host's last directory. Without `cwd`, the host's last directory in this Session is selected again, else the daemon's working directory. Each call targets a host and a directory: in the `switch` style, the selected ones; in the `parameter` and `prefix` styles, the named host and the directory last selected there, else the host's default directory. The local host always uses the Session's working directory. An execution host handle equal to `localAlias` fails every `change_host` call with `EXEC_HOST_ALIAS_CONFLICT`; `list_host` and the `prefix` style leave that host out. Once the Session's log records the worktree plugin creating or entering a checkout, every `change_host` call fails with `HOST_SWITCH_AFTER_WORKTREE` before it contacts a host or changes the selection, also after the Session leaves the checkout or resumes, and from a `run_code` program; installing the worktree plugin alone does not block switching.
+
+The switch style declares through `ctx.workingDirectory.describeHosts()` how the model's context describes the selected host. Without `allowHostSwitch`, a host that a Host plugin selects is the model's only machine: the working directory and the `workspace-write` root in the model's context are that host's directory, workspace instructions come from that host's checkout without the user-global instructions of this machine, and the skill catalog holds only skills whose resources are on that host or need no machine. With `allowHostSwitch`, this machine's user-global instructions and skills stay available while another host is selected, and instruction headings and skill base directories name the host of their path.
 
 -----
 
@@ -120,7 +122,7 @@ Registering or removing a host does not change the tool schemas. `list_host` add
 
 #### What the model sees
 
-In the switch style with `allowHostSwitch` enabled, the runtime context directly after the working directory names the selected host. It names the local host when selected, so the model can see when execution returns to it, such as after a change to the local working directory. With `allowHostSwitch` disabled, this entry is absent even if a Host plugin selects a remote host. The separate working-directory entry still shows the Session's local directory.
+In the switch style with `allowHostSwitch` enabled, the runtime context directly after the working directory names the selected host. It names the local host when selected, so the model can see when execution returns to it, such as after a change to the local working directory. With `allowHostSwitch` disabled, this entry is absent even if a Host plugin selects a remote host, and the working-directory and sandbox-policy entries give the selected host's directory instead of the Session's local one.
 
 ##### Verbatim text while the local host is selected
 
@@ -141,6 +143,20 @@ About 12 tokens per request while the local host is selected, and about 60 while
 #### KV Cache effect
 
 The runtime context follows the cached system prompt; selecting another host or directory replaces this entry and invalidates reuse from the runtime context onward.
+
+### Host names in paths
+
+#### What the model sees
+
+With `allowHostSwitch`, the paths in workspace instruction headings, such as `Instructions from: AGENTS.md on host "build"`, and in skill base directories, such as `Base directory for this skill: /srv/app/.agents/skills/review on host "build"`, end with `on host "<host>"`, which names the local alias or the execution host that holds the file; removal notices name no host. Without it, these paths name no host, and while another host is selected, the user-global instructions of this machine and the skills whose resources are on this machine are absent.
+
+#### Token effect
+
+About 5 tokens per path with `allowHostSwitch`. Without it, selecting another host removes the user-global instructions and the catalog entries of skills on this machine from the following requests.
+
+#### KV Cache effect
+
+Instruction and skill messages are appended history, so a host name changes no earlier request prefix; turning `allowHostSwitch` on or off between runs appends a replacement instruction baseline.
 
 ### Host parameter in the `parameter` style
 
@@ -192,7 +208,9 @@ Append-only: results join the transcript like any tool result.
 - **The model switches hosts only where a deployment allows it** — no profile or bundle sets `allowHostSwitch`; the Execution Host bundle's New Session option selects the host through `ctx.toolExecHosts.set()`, and a composition that wants model-driven switching sets the flag.
 - **A Session that used the worktree plugin stays on this machine** — checkout records describe local directories, so `change_host` refuses to switch hosts in such a Session; start a new Session to use another host. The `parameter` and `prefix` styles do not check this, since their calls record no selection.
 - **A local directory move returns tool calls to this machine** — the working-directory service records Host moves, such as entering a worktree, as `workspace-root/change` without `host`, which selects the local host; call `change_host` again afterwards.
-- **Unloading the plugin or resuming without it returns tool calls to this machine** — without the plugin, no style binds calls, so they run locally even when the Session's last `workspace-root/change` names another host; an older dsh or a composition without the plugin reads only its `cwd`. The selected-host context disappears with the plugin.
+- **Unloading the plugin or resuming without it returns tool calls to this machine** — without the plugin, no style binds calls, so they run locally even when the Session's last `workspace-root/change` names another host; an older dsh reads only its `cwd`. The selected-host context and the host view disappear with the plugin, while workspace instructions and project skills still come from the recorded host's checkout.
+- **The host view applies to every Session** — the switch style declares it to the working-directory service, which holds one declaration for the whole process, so a second switch-style mount fails to load and a mount in a preset scope also describes hosts to agents outside it.
+- **The skill menu lists this machine's skills** — the Web UI's `/` menu reads the Session's local directory on this machine, so while another host is selected it can offer a skill that the agent's catalog lacks, and choosing one sends its name as plain text.
 - **Child Agents start on this machine** — subagent and workflow children have Sessions of their own, whose selection starts at the local host.
 - **Selecting a host notifies directory observers** — readers of `workspace-root/change`, such as the change-request panel, receive each selection as an event with an unchanged `cwd` and may re-inspect the local checkout.
 - **Result paths carry no host** — `path` values in results are paths on the selected host, with no marker naming it.

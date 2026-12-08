@@ -341,6 +341,23 @@ describe('sandbox:policy request context', () => {
     )
   })
 
+  it.each([
+    ['single', '/srv/app'],
+    ['named', '/projects/current'],
+    ['undeclared', '/projects/current'],
+  ] as const)('roots workspace-write at a selected execution host only while it is the only machine (%s)', async (kind, root) => {
+    const ctx = await promptMounted({ mode: 'workspace-write', workspaceRoot: '/fallback', additionalWritableRoots: ['/projects/shared'] })
+    ctx.provide('workingDirectory', {
+      get: () => '/projects/current',
+      host: () => ({ id: 'build', cwd: '/srv/app' }),
+      hostView: () => kind === 'single' ? { kind } : kind === 'named' ? { kind, local: 'local' } : undefined,
+    } as never)
+    const text = await policyContext(ctx, await session(fixtureCtx, `sess-host-${kind}`, '/projects/current'))
+    expect(text).toContain(`may modify files under the session workspace: ${JSON.stringify(root)}.`)
+    // Calls on an execution host carry no extra writable directories of this host.
+    expect(text?.includes('Additional writable directories')).toBe(kind !== 'single')
+  })
+
   it('keeps the complete rendered prompt byte-stable across TMPDIR changes', async () => {
     const ctx = await promptMounted({ mode: 'workspace-write' })
     const active = await session(fixtureCtx, 'sess-tmpdir-stability', '/projects/current')

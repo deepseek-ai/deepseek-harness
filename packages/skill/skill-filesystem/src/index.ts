@@ -6,7 +6,8 @@
  * user roots, parses YAML frontmatter, and loads bodies through `ctx.fs` when a
  * filesystem service is present. A lookup that names a non-local execution host
  * reads the project roots in that execution host through the optional
- * `ctx.execHosts` service; the other roots stay on the local host.
+ * `ctx.execHosts` service; the other roots stay on the local host, and a lookup
+ * whose execution host is its only machine (`hostOnly`) leaves them out.
  *
  * @module @deepseek-ai/dsh-skill-filesystem
  */
@@ -38,6 +39,7 @@ import {
   type SkillProvider,
   type SkillProviderControl,
   type SkillProviderObservation,
+  type SkillResourceBase,
 } from '@deepseek-ai/dsh-skill'
 import {
   scanSkillRoots,
@@ -215,7 +217,8 @@ export class FileSystemSkillProvider implements SkillProvider {
 
   /**
    * Discover local skill summaries for a cwd-sensitive workspace.
-   * @param options - lookup options; `cwd` selects the project roots to scan, in `host` when it names one.
+   * @param options - lookup options; `cwd` selects the project roots to scan, in `host` when it names one, and
+   *   `hostOnly` leaves out every root on the local host.
    * @returns candidates from readable roots with stable ranks. Failed roots are
    *   logged and omitted; root or watcher failures make the observation incomplete.
    *   Roots in a non-local execution host are not watched, and an execution host without a
@@ -224,7 +227,9 @@ export class FileSystemSkillProvider implements SkillProvider {
   async list(options: SkillLookupOptions): Promise<SkillCandidate[] | SkillProviderObservation> {
     const host = options.host
     const execHostProject = host !== undefined && this.includeDefaultRoots && options.cwd !== undefined
-    const hostRoots = await this.roots(execHostProject ? undefined : options.cwd, options.signal)
+    const hostRoots = host !== undefined && options.hostOnly === true
+      ? []
+      : await this.roots(execHostProject ? undefined : options.cwd, options.signal)
     let complete = true
     try {
       await this.watchManager.observeRoots(hostRoots)
@@ -270,7 +275,7 @@ export class FileSystemSkillProvider implements SkillProvider {
       invocation: parsed.invocation,
       source: candidate.source,
       provider: this.name,
-      resourceBase: { kind: 'directory', path: locator.directory },
+      resourceBase: directoryBase(locator),
       path: parsed.path,
       ...parsed.metadata !== undefined ? { metadata: parsed.metadata } : {},
       content: parsed.content,
@@ -934,10 +939,15 @@ function buildSkillCandidate(
     source: root.source,
     rank: root.rank,
     locator,
-    resourceBase: { kind: 'directory', path: locator.directory },
+    resourceBase: directoryBase(locator),
     path: parsed.path,
     ...parsed.metadata !== undefined ? { metadata: parsed.metadata } : {},
   }
+}
+
+/** The skill's directory as its resource base, naming the execution host that holds it. */
+function directoryBase(locator: LocalLocator): SkillResourceBase {
+  return { kind: 'directory', path: locator.directory, ...locator.host === undefined ? {} : { host: locator.host } }
 }
 
 async function parseSkillFile(

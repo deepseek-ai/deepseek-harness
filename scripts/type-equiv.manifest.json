@@ -3218,6 +3218,11 @@
       "doc": "docs/subsystems/forge.md",
       "symbol": "ForgeAnnotationSource",
       "source": "packages/experimental/client-ui-forge/src/client/changes-service.ts"
+    },
+    {
+      "doc": "docs/subsystems/working-directory.md",
+      "symbol": "HostView",
+      "source": "packages/session/working-directory/src/index.ts"
     }
   ]
 }
