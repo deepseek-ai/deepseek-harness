@@ -1,5 +1,5 @@
 /**
- * Execution host daemon connection: authenticates one host connection, then serves its `run` requests over a
+ * Execution host daemon connection: authenticates one host connection, then serves its `run` and `copy` requests over a
  * byte stream pair. Each run occupies one worker thread of the connection's pool, which evaluates the function source
  * in a fresh `node:vm` context; `exec` processes and origin calls stay on the main thread. The connection keeps the
  * definitions it receives, function sources with their origin method names, by hash until it closes; nothing survives
@@ -25,6 +25,7 @@ import {
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { ExecHostAuthMechanism, ExecHostExecResult, ExecHostSandboxCapability } from './types.ts'
 import type { FromWorker, ToWorker, WorkerError } from './worker-loop.ts'
+import { serveCopy } from './copy.ts'
 
 const positive = z.number().int().positive().max(2_147_483_647)
 const versionSchema = z.object({ major: z.number().int().nonnegative(), minor: z.number().int().nonnegative() })
@@ -357,7 +358,8 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
     }
   }
 
-  const peer: RpcPeer = new RpcPeer(options.input, options.output, HANDSHAKE_LIMITS, async (method, params, signal) => {
+  const copies = new Set<Promise<void>>()
+  const peer: RpcPeer = new RpcPeer(options.input, options.output, HANDSHAKE_LIMITS, async (method, params, signal, stream) => {
     if (method === 'auth') {
       if (session !== undefined) throw new Error('Execution host connection is already authenticated')
       const request = authRequestSchema.parse(params)
@@ -375,6 +377,7 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
       session = {
         maxMessageBytes: limits.maxMessageBytes, killGraceMs, cancelGraceMs: limits.cancelGraceMs, sandbox: capability,
       }
+      peer.enableFileStreams()
       return {
         mechanism,
         protocol: EXEC_HOST_PROTOCOL_VERSION,
@@ -388,6 +391,12 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
     }
     if (session === undefined) throw new Error('Execution host connection is not authenticated')
     switch (method) {
+      case 'copy': {
+        const copy = serveCopy(params, stream, signal)
+        copies.add(copy)
+        try { await copy } finally { copies.delete(copy) }
+        return undefined
+      }
       case 'run': {
         const { run, hash, definition, args, sandbox } = runSchema.parse(params)
         // The run's facts fix its file guard and whether its commands can run wrapped, before its worker exists.
@@ -400,6 +409,7 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
   const stop = (): void => { peer.close(asError(options.signal?.reason)) }
   options.signal?.addEventListener('abort', stop, { once: true })
   return peer.closed.then(async (reason) => {
+    await Promise.allSettled(copies)
     clearTimeout(deadline)
     options.signal?.removeEventListener('abort', stop)
     closed = true

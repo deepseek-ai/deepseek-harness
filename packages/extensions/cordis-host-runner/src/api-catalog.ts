@@ -1524,6 +1524,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'its handle and display name; throws when the execution host is unavailable.',
       },
       {
+        signature: 'async copy(handle: ExecHostHandle, request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<void>',
+        description: 'Copy one regular file without an execution run. The provider\'s native operation, if available, takes precedence over a separate daemon channel. A failed or cancelled copy is never retried and its destination must not be used. This is for trusted host callers; it does not apply a run\'s sandbox policy.',
+        parameters: [{ name: 'handle', description: 'provider-owned execution host identifier.' }, { name: 'request', description: 'absolute paths; the destination must be absent in a caller-owned directory.' }, { name: 'options', description: 'cancellation, optional transport trust confirmation, bandwidth limit and compression.' }],
+      },
+      {
         signature: 'async capabilities(handle: ExecHostHandle, options: { readonly signal: AbortSignal }): Promise<ExecHostCapabilities>',
         description: 'Read what one execution host\'s daemon reports about itself: its platform, its working directory, its canonical home directory, and its sandbox capability. Opens or reuses the execution host\'s connection, so the facts are those of the daemon serving this registration; a daemon that goes idle and restarts reports the facts of its replacement.',
         parameters: [{ name: 'handle', description: 'provider-owned execution host identifier.' }, { name: 'options', description: 'cancellation while the connection opens.' }],
@@ -8681,6 +8686,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ExecHostContextFiles = Pick<FileSystem, \'resolve\' | \'processPath\' | \'stat\' | \'lstat\' | \'listDir\' | \'readText\' | \'streamText\' | \'readBytes\' | \'writeText\' | \'writeBytes\' | \'editText\' | \'patchText\' | \'deleteFile\' | \'moveFile\'>;',
   },
   {
+    name: 'ExecHostCopyOptions',
+    declaration: 'export interface ExecHostCopyOptions {\n    readonly signal: AbortSignal;\n    readonly confirm?: NonNullable<ExecHostOpenContext[\'confirm\']>;\n    readonly maxBytesPerSecond?: number;\n    readonly compression?: boolean;\n}',
+  },
+  {
+    name: 'ExecHostCopyRequest',
+    declaration: 'export interface ExecHostCopyRequest {\n    readonly direction: \'upload\' | \'download\';\n    readonly localPath: string;\n    readonly remotePath: string;\n}',
+  },
+  {
     name: 'ExecHostDefineOptions',
     declaration: 'export type ExecHostDefineOptions<T, H extends ExecHostHandlers = Record<never, never>> = {\n    readonly result: z.ZodType<T>;\n    readonly handlers?: H;\n} & (keyof H extends never ? unknown : {\n    readonly handlers: H;\n});',
   },
@@ -8766,7 +8779,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ExecHostTransport',
-    declaration: 'export interface ExecHostTransport {\n    open(context: ExecHostOpenContext): Promise<ExecHostChannel>;\n}',
+    declaration: 'export interface ExecHostTransport {\n    open(context: ExecHostOpenContext): Promise<ExecHostChannel>;\n    copy?(request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<\'copied\' | \'unsupported\'>;\n}',
   },
   {
     name: 'ExecHostValue',

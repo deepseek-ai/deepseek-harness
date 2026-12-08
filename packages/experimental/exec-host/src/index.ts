@@ -9,21 +9,23 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import schema from '@deepseek-ai/schemastery'
+import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import { ExecHostError, SANDBOX_UNAVAILABLE } from './errors.ts'
 import { ExecHostHandle } from './handle.ts'
+import { copyOnPeer } from './copy.ts'
 import {
   asError, definitionHash, EXEC_HOST_PROTOCOL_UNSUPPORTED,
   EXEC_HOST_PROTOCOL_VERSION, EXEC_HOST_REQUIRED_CAPABILITIES, MIN_LIMIT_BYTES, RemoteRequestError, RpcNotSentError,
-  RpcPeer, missingCapabilities, protocolUnsupportedMessage,
-  type RunDefinition,
+  RpcDisconnectedError, RpcPeer, missingCapabilities, protocolUnsupportedMessage,
+  type RpcLimits, type RunDefinition,
 } from './protocol.ts'
 import { packageVersion } from './version.ts'
 import type {
   ExecHostAuthMechanism, ExecHostCapabilities, ExecHostChannel, ExecHostChannelSecurity, ExecHostConfirmation,
-  ExecHostFunction, ExecHostHandler, ExecHostHandlers,
+  ExecHostCopyOptions, ExecHostCopyRequest, ExecHostOpenContext, ExecHostFunction, ExecHostHandler, ExecHostHandlers,
   ExecHostInfo, ExecHostLimits, ExecHostTransport, ExecHostValue,
 } from './types.ts'
 
@@ -32,7 +34,8 @@ export { EXEC_HOST_DAEMON_UPGRADE_REQUIRED } from './protocol.ts'
 export type { ExecHostHandle } from './handle.ts'
 export type {
   ExecHostAuthMechanism, ExecHostCapabilities, ExecHostChannel, ExecHostChannelSecurity,
-  ExecHostConfirmation, ExecHostContext, ExecHostContextFiles, ExecHostExecResult, ExecHostExecSandbox, ExecHostFunction,
+  ExecHostConfirmation, ExecHostContext, ExecHostContextFiles, ExecHostCopyOptions, ExecHostCopyRequest,
+  ExecHostExecResult, ExecHostExecSandbox, ExecHostFunction,
   ExecHostHandler, ExecHostHandlers, ExecHostInfo, ExecHostKey, ExecHostLimits, ExecHostOpenContext,
   ExecHostRemoteFailure, ExecHostSandbox, ExecHostSandboxCapability, ExecHostSandboxEnforcement,
   ExecHostSandboxRunner, ExecHostTransport, ExecHostValue,
@@ -180,6 +183,7 @@ interface Entry {
 
 interface Registration extends ExecHostInfo {
   readonly transport: ExecHostTransport
+  readonly lifetime: AbortController
 }
 
 interface ActiveRun {
@@ -227,6 +231,8 @@ export class ExecHostRegistry extends Service {
   private readonly registrations = new Map<ExecHostHandle, Registration>()
   private readonly connections = new Map<ExecHostHandle, Entry>()
   private readonly channels = new Set<ExecHostChannel>()
+  private readonly copies = new Set<Promise<void>>()
+  private readonly copyOpenings = new Set<Promise<void>>()
   private readonly runs = new Map<number, ActiveRun>()
   private readonly lifetime = new AbortController()
   private nextRun = 1
@@ -258,16 +264,17 @@ export class ExecHostRegistry extends Service {
   register(info: ExecHostInfo, transport: ExecHostTransport): () => void {
     const { handle, displayName } = info
     if (this.registrations.has(handle)) throw new Error(`Execution host "${handle}" is already registered`)
-    const registration: Registration = { handle, displayName, transport }
+    const registration: Registration = { handle, displayName, transport, lifetime: new AbortController() }
     this.registrations.set(handle, registration)
     this.changed()
     return () => {
       if (this.registrations.get(handle) !== registration) return
       this.registrations.delete(handle)
+      const reason = new ExecHostError(`Execution host "${handle}" was unregistered`, 'EXEC_HOST_UNREACHABLE')
+      registration.lifetime.abort(reason)
       const entry = this.connections.get(handle)
       if (entry !== undefined) {
         this.connections.delete(handle)
-        const reason = new Error(`Execution host "${handle}" was unregistered`)
         entry.controller.abort(reason)
         void entry.connection.then(({ peer }) => { peer.close(reason) }, () => {
           // The aborted open is reported to the runs that waited for it.
@@ -309,6 +316,91 @@ export class ExecHostRegistry extends Service {
   get(handle: ExecHostHandle): ExecHostInfo {
     const { displayName } = this.registration(handle)
     return { handle, displayName }
+  }
+
+  /**
+   * Copy one regular file without an execution run. The provider's native operation, if available, takes precedence
+   * over a separate daemon channel. A failed or cancelled copy is never retried and its destination must not be used.
+   * This is for trusted host callers; it does not apply a run's sandbox policy.
+   * @param handle - provider-owned execution host identifier.
+   * @param request - absolute paths; the destination must be absent in a caller-owned directory.
+   * @param options - cancellation, optional transport trust confirmation, bandwidth limit and compression.
+   */
+  async copy(handle: ExecHostHandle, request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<void> {
+    options.signal.throwIfAborted()
+    if (this.disposal !== undefined) throw this.disposal
+    if (!isAbsolute(request.localPath) || request.localPath.includes('\0') || request.remotePath.includes('\0')) {
+      throw new ExecHostError('File copy requires absolute paths without NUL bytes', 'EXEC_HOST_COPY_FAILED')
+    }
+    const rate = options.maxBytesPerSecond
+    if (rate !== undefined && (!Number.isSafeInteger(rate) || rate <= 0)) {
+      throw new ExecHostError('File-copy maxBytesPerSecond must be a positive integer', 'EXEC_HOST_COPY_FAILED')
+    }
+    const { transport, lifetime } = this.registration(handle)
+    if (this.copies.size >= this.config.maxPending) {
+      throw new ExecHostError('Execution host file-copy limit reached', 'EXEC_HOST_COPY_FAILED')
+    }
+    const signal = AbortSignal.any([options.signal, lifetime.signal, this.lifetime.signal])
+    const { confirm } = options
+    const pending = Promise.withResolvers<void>()
+    this.copies.add(pending.promise)
+    void this.copyFile(handle, transport, request, {
+      ...options, signal, ...confirm === undefined ? {} : { confirm: (question) => {
+        signal.throwIfAborted()
+        return abortable(confirm(question), signal)
+      } },
+    }).then(pending.resolve, pending.reject)
+    try {
+      await pending.promise
+    } catch (cause) {
+      signal.throwIfAborted()
+      if (cause instanceof HarnessError) throw cause
+      throw new ExecHostError(`File copy for execution host "${handle}" failed: ${asError(cause).message}`, 'EXEC_HOST_COPY_FAILED', { cause })
+    } finally {
+      this.copies.delete(pending.promise)
+    }
+  }
+
+  private async copyFile(
+    handle: ExecHostHandle, transport: ExecHostTransport, request: ExecHostCopyRequest, options: ExecHostCopyOptions,
+  ): Promise<void> {
+    if (transport.copy !== undefined && await transport.copy(request, options) === 'copied') return
+    const { signal, confirm } = options
+    signal.throwIfAborted()
+    const deadline = new Deadline(this.config.connectTimeoutMs, () => new ExecHostError(
+      `File-copy channel for execution host "${handle}" did not open in time`, 'EXEC_HOST_COPY_FAILED',
+    ))
+    const opening = AbortSignal.any([signal, deadline.signal])
+    try {
+      const channel = await this.openChannel(transport, {
+        signal: opening, killGraceMs: this.config.killGraceMs,
+        ...confirm === undefined ? {} : { confirm: async (question) => {
+          deadline.pause()
+          try { return await confirm(question) } finally { deadline.resume() }
+        } },
+      }, this.copyOpenings)
+      const { maxFrameBytes, maxMessageBytes, cancelGraceMs } = this.config
+      const limits = { maxFrameBytes, maxMessageBytes, maxPending: 1, cancelGraceMs }
+      const peer = new RpcPeer(channel.input, channel.output, limits)
+      void channel.ended.then((error) => { peer.close(error) })
+      try {
+        try {
+          await this.authenticate(peer, channel, limits, opening)
+        } catch (error) {
+          opening.throwIfAborted()
+          throw unsupportedHandshake(error) ?? error
+        }
+        deadline.clear()
+        peer.enableFileStreams()
+        await copyOnPeer(peer, request, options)
+      } finally {
+        peer.close(new RpcDisconnectedError())
+        channel.close()
+        await channel.ended
+      }
+    } finally {
+      deadline.clear()
+    }
   }
 
   /**
@@ -520,33 +612,17 @@ export class ExecHostRegistry extends Service {
       }
     }
     try {
-      const opening = transport.open({ signal: aborted, killGraceMs, confirm })
-      const channel = await abortable(opening, aborted).catch((error: unknown) => {
-        // A transport that finishes opening after the abort still hands over a channel, which is closed here.
-        void opening.then((late) => { late.close() }, () => {
-          // The transport's own failure is superseded by the abort already reported.
-        })
-        throw error
+      const channel = await this.openChannel(transport, {
+        signal: aborted, killGraceMs, confirm,
       })
-      this.channels.add(channel)
-      void channel.ended.finally(() => { this.channels.delete(channel) })
       const serve = (method: string, params: unknown, served: AbortSignal): Promise<unknown> => this.serve(peer, method, params, served)
-      const peer = new RpcPeer(channel.input, channel.output, { maxFrameBytes, maxMessageBytes, maxPending, cancelGraceMs }, serve)
+      const limits = { maxFrameBytes, maxMessageBytes, maxPending, cancelGraceMs }
+      const peer = new RpcPeer(channel.input, channel.output, limits, serve)
       void channel.ended.then((error) => { peer.close(error) })
       void peer.closed.then(() => { channel.close() })
       let connection: Connection
       try {
-        const reply = authResponseSchema.parse(await peer.request('auth', {
-          protocol: EXEC_HOST_PROTOCOL_VERSION,
-          requires: EXEC_HOST_REQUIRED_CAPABILITIES,
-          host: { version: packageVersion() },
-          mechanisms: MECHANISMS[channel.security.kind],
-          limits: { maxFrameBytes, maxMessageBytes, maxPending, cancelGraceMs, killGraceMs },
-        }, aborted))
-        // The daemon refuses an incompatible handshake itself; a reply is checked here too, so a daemon that does not
-        // enforce the verdict cannot serve this host.
-        const refusal = handshakeRefusal(reply)
-        if (refusal !== undefined) throw refusal
+        const reply = await this.authenticate(peer, channel, limits, aborted)
         const capabilities: ExecHostCapabilities = {
           platform: reply.platform,
           cwd: reply.cwd,
@@ -570,6 +646,40 @@ export class ExecHostRegistry extends Service {
     }
   }
 
+  private async authenticate(
+    peer: RpcPeer, channel: ExecHostChannel, limits: RpcLimits, signal: AbortSignal,
+  ): Promise<AuthResponse> {
+    const reply = authResponseSchema.parse(await peer.request('auth', {
+      protocol: EXEC_HOST_PROTOCOL_VERSION,
+      requires: EXEC_HOST_REQUIRED_CAPABILITIES,
+      host: { version: packageVersion() },
+      mechanisms: MECHANISMS[channel.security.kind],
+      limits: { ...limits, killGraceMs: this.config.killGraceMs },
+    }, signal))
+    const refusal = handshakeRefusal(reply)
+    if (refusal !== undefined) throw refusal
+    return reply
+  }
+
+  private async openChannel(
+    transport: ExecHostTransport, context: ExecHostOpenContext, lateOpenings?: Set<Promise<void>>,
+  ): Promise<ExecHostChannel> {
+    const opening = transport.open(context)
+    const ready = abortable(opening, context.signal)
+    const drained = ready.then(() => {}, () => opening.then(async (late) => {
+      late.close()
+      await late.ended
+    }, () => {
+      // The caller already received the open or cancellation error.
+    }))
+    lateOpenings?.add(drained)
+    void drained.then(() => lateOpenings?.delete(drained))
+    const channel = await ready
+    this.channels.add(channel)
+    void channel.ended.finally(() => { this.channels.delete(channel) })
+    return channel
+  }
+
   private async serve(peer: RpcPeer, method: string, params: unknown, signal: AbortSignal): Promise<unknown> {
     if (method !== 'call') throw new Error(`Unknown execution host method: ${method}`)
     const call = callSchema.parse(params)
@@ -591,7 +701,7 @@ export class ExecHostRegistry extends Service {
     await Promise.allSettled(entries.map(entry => entry.connection.then(({ peer }) => { peer.close(disposal) })))
     const channels = [...this.channels]
     for (const channel of channels) channel.close()
-    await Promise.allSettled(channels.map(channel => channel.ended))
+    await Promise.allSettled([...channels.map(channel => channel.ended), ...this.copies, ...this.copyOpenings])
   }
 }
 

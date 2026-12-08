@@ -1334,7 +1334,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-exec-host`
 
-- `source`: [`packages/experimental/exec-host/src/index.ts:42`](../packages/experimental/exec-host/src/index.ts)
+- `source`: [`packages/experimental/exec-host/src/index.ts:45`](../packages/experimental/exec-host/src/index.ts)
 
 ```ts config-catalog
 /** Connection and execution bounds shared by registered execution hosts. */
@@ -1398,7 +1398,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-exec-host-ssh`
 
 - `inject`: `execHosts` · `subprocess`
-- `source`: [`packages/experimental/exec-host-ssh/src/index.ts:34`](../packages/experimental/exec-host-ssh/src/index.ts)
+- `source`: [`packages/experimental/exec-host-ssh/src/index.ts:35`](../packages/experimental/exec-host-ssh/src/index.ts)
 
 ```ts config-catalog
 /** One SSH execution host; no model argument selects these values. */
@@ -1426,6 +1426,8 @@ export interface Config {
   ssh: string[]
   /** `ssh-keygen` argv prefix. */
   sshKeygen: string[]
+  /** `scp` argv prefix without options; defaults to `['scp']`. An empty prefix or missing executable selects the daemon protocol. */
+  scp?: string[]
   /** Grace between termination and forced kill of OpenSSH processes. */
   killGraceMs: number
   /** Retained bytes of OpenSSH standard error and helper output. */

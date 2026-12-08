@@ -45,6 +45,14 @@ describe.skipIf(process.platform === 'win32' || !existsSync(artifact))('SSH boot
     const other = `${bundle.source}// a different build of the same release\n`
     await writeFile(daemon, other)
     const first = await owner.plugin(SshExecHost, config)
+    const bytes = randomBytes(256 * 1024)
+    const localPath = join(directory, 'local.bin')
+    const remotePath = join(directory, "remote destination's", 'remote.bin')
+    await writeFile(localPath, bytes)
+    await owner.execHosts.copy(owner.execHosts.handle('built-ssh'), { direction: 'upload', localPath, remotePath }, {
+      signal: new AbortController().signal, compression: true,
+    })
+    expect(await readFile(remotePath)).toEqual(bytes)
     const print = owner.execHosts.define(async (node: string, env) => {
       return (await env.exec([node, '-e', 'process.stdout.write("bootstrapped")'])).stdout
     }, { result: z.string() })

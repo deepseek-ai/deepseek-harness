@@ -64,7 +64,13 @@ export function commandRunner(subprocess: SubprocessRuntime, cwd: string, graceM
     // The outcome judges a command that exits without reading its input, so a failed write is not reported.
     handle.stdin?.on('error', () => {})
     handle.stdin?.end(input)
-    const outcome = await handle.done
+    let outcome: Awaited<typeof handle.done>
+    try {
+      outcome = await handle.done
+    } finally {
+      if (signal.aborted) await handle.waitForExit()
+    }
+    signal.throwIfAborted()
     const read = (stream: 'stdout' | 'stderr'): { text: string; truncated: boolean } => {
       /* v8 ignore next -- collect dispositions always expose their readers. */
       const reader = handle.collected[stream] ?? { readFrom: () => ({ text: '', lossy: false }) }
@@ -145,7 +151,7 @@ export async function fetchHostKeys(
     const probe = await run(tools.ssh, [
       '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'HashKnownHosts=no',
       '-o', `UserKnownHostsFile=${sshOptionQuote(scratch)}`, '-o', 'GlobalKnownHostsFile=/dev/null',
-      '-o', 'PreferredAuthentications=none', '--', host, 'true',
+      '-o', 'ControlPath=none', '-o', 'PreferredAuthentications=none', '--', host, 'true',
     ], { signal })
     stderr = probe.stderr
     lines = (await readFile(scratch, 'utf8').catch(() => '')).split('\n').map(line => line.trim()).filter(line => line !== '' && !line.startsWith('#'))

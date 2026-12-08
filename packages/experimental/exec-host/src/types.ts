@@ -327,6 +327,28 @@ export interface ExecHostOpenContext {
   readonly confirm?: (question: ExecHostConfirmation) => Promise<boolean>
 }
 
+/** A copy of one regular file between a trusted dsh host caller and the selected execution host. */
+export interface ExecHostCopyRequest {
+  /** Upload reads the dsh host's file; download reads the execution host's file. */
+  readonly direction: 'upload' | 'download'
+  /** Absolute path on the dsh host. */
+  readonly localPath: string
+  /** Absolute path in the execution host's native syntax. */
+  readonly remotePath: string
+}
+
+/** Controls for one file copy. */
+export interface ExecHostCopyOptions {
+  /** Stops the transfer; the destination may contain incomplete data. */
+  readonly signal: AbortSignal
+  /** Asks a person to confirm a transport trust decision, if supplied; otherwise unconfirmed hosts are refused. */
+  readonly confirm?: NonNullable<ExecHostOpenContext['confirm']>
+  /** Positive integer payload bytes per second, or unlimited if omitted. A sender may burst by one chunk. */
+  readonly maxBytesPerSecond?: number
+  /** Allow transport compression. Omission or false transfers uncompressed. */
+  readonly compression?: boolean
+}
+
 /**
  * Supplies authenticated byte channels for one execution host. The provider owns execution-process startup,
  * termination and any persistence across connections; the registry owns the execution protocol.
@@ -338,4 +360,12 @@ export interface ExecHostTransport {
    * @returns the open channel.
    */
   open(context: ExecHostOpenContext): Promise<ExecHostChannel>
+  /**
+   * Copy a regular file without the daemon. Omitting this method selects the daemon protocol.
+   * @param request - endpoints; the destination must be an absent path in a caller-owned directory.
+   * @param options - cancellation, transport trust and transfer settings.
+   * @returns `copied` after success, or `unsupported` only if the provider declined before attempting the transfer.
+   * Rejects on failure; the destination may contain incomplete data and the registry does not retry.
+   */
+  copy?(request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<'copied' | 'unsupported'>
 }
