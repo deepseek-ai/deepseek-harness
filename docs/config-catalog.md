@@ -4173,7 +4173,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-sdk-jsonrpc-server`
 
-- `inject`: `agents` · `workingDirectory`
+- `inject`: `agents`
 - `refs`: `Readable` (`node:stream`) · `Writable` (`node:stream`)
 - `source`: [`packages/sdk/server/src/index.ts:26`](../packages/sdk/server/src/index.ts)
 
