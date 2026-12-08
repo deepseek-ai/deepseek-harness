@@ -48,7 +48,7 @@ export function WorkspaceId(id: string): WorkspaceId {
  * neither live nor in session persistence — a definite miss only; storage
  * faults propagate as themselves.
  */
-export class WorkspaceUnknownSessionError extends Error {
+export class WorkspaceUnknownSessionError extends /* plain-error: Routed by class like the archive errors. */ Error {
   /**
    * @param sessionId - The unknown session id.
    * @param verb - The registry operation that named the session.
@@ -90,7 +90,7 @@ export class WorkspaceArchivedSessionPinError extends Error {
  * A deleteSession request named a subagent Session. A subagent is deleted
  * only together with the Session that created it. Nothing was written.
  */
-export class WorkspaceSessionDeleteOriginError extends Error {
+export class WorkspaceSessionDeleteOriginError extends /* plain-error: Routed by class like the archive errors. */ Error {
   /**
    * @param sessionId - The subagent Session id.
    */
@@ -104,7 +104,7 @@ export class WorkspaceSessionDeleteOriginError extends Error {
  * A deleteSession request found that session persistence cannot delete
  * Sessions (`capabilities().delete` is false). Nothing was written.
  */
-export class WorkspaceSessionDeleteUnsupportedError extends Error {
+export class WorkspaceSessionDeleteUnsupportedError extends /* plain-error: Routed by class like the archive errors. */ Error {
   /**
    * @param sessionId - The Session the caller asked to delete.
    */
@@ -119,7 +119,7 @@ export class WorkspaceSessionDeleteUnsupportedError extends Error {
  * another process holds, for example a terminal or SDK process that has the
  * Session open. Nothing was written and no work was stopped.
  */
-export class WorkspaceSessionInUseError extends Error {
+export class WorkspaceSessionInUseError extends /* plain-error: Routed by class like the archive errors. */ Error {
   /**
    * @param sessionId - The Session the caller asked to delete.
    * @param sessionIds - Members of the deletion set held by another process.
@@ -140,7 +140,7 @@ export class WorkspaceSessionInUseError extends Error {
  * finalize. Work stopped by the release and owner clean-up already performed
  * are not undone.
  */
-export class WorkspaceSessionDeleteFailedError extends Error {
+export class WorkspaceSessionDeleteFailedError extends /* plain-error: Routed by class like the archive errors. */ Error {
   /**
    * @param sessionId - The Session the caller asked to delete.
    * @param remainingSessionIds - Members of the deletion set that still exist;
@@ -812,11 +812,13 @@ export class WorkspaceRegistry extends Service {
     } catch (error: unknown) {
       throw new WorkspaceSessionDeleteFailedError(rootId, sessionIds, failure === undefined
         ? error
-        : new AggregateError([failure.cause, error], `deleting session '${rootId}' and finalizing the deletion both failed`))
+        : /* plain-error: Groups the removal and finalization failures as the coded failure's cause. */ new AggregateError(
+          [failure.cause, error], `deleting session '${rootId}' and finalizing the deletion both failed`,
+        ))
     }
     if (failure !== undefined || remaining.length > 0) {
       throw new WorkspaceSessionDeleteFailedError(rootId, remaining, failure?.cause
-        ?? new Error(`session(s) ${remaining.join(', ')} still exist after deletion`))
+        ?? /* plain-error: Cause of the coded deletion failure. */ new Error(`session(s) ${remaining.join(', ')} still exist after deletion`))
     }
     this.ctx.parallel('workspace/session-deleted', { sessionIds }).catch((error: unknown) => {
       this.logListenerFailures(error, `announcing the deletion of session(s) ${sessionIds.join(', ')} failed`)
@@ -865,7 +867,9 @@ export class WorkspaceRegistry extends Service {
     })
     try {
       if (!(await Promise.race([released, timedOut]))) {
-        throw new Error(`releasing session(s) ${request.sessionIds.join(', ')} did not finish within ${String(this.deleteReleaseTimeoutMs)} ms`)
+        throw /* plain-error: Becomes the cause of the coded deletion failure. */ new Error(
+          `releasing session(s) ${request.sessionIds.join(', ')} did not finish within ${String(this.deleteReleaseTimeoutMs)} ms`,
+        )
       }
     } finally {
       clearTimeout(timer)
