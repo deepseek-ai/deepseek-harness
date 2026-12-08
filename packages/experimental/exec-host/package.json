@@ -19,6 +19,10 @@
       "default": "./lib/index.js"
     },
     "./daemon.js": "./lib/daemon.js",
+    "./node-runtime": {
+      "types": "./lib/types/node-runtime.d.ts",
+      "default": "./lib/types/node-runtime.js"
+    },
     "./src/*": "./src/*",
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"
@@ -27,6 +31,7 @@
     "locale/*.json",
     "lib/index.js",
     "lib/daemon.js",
+    "lib/types/**/*.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",

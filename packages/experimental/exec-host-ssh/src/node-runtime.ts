@@ -3,9 +3,9 @@
 import { createHash } from 'node:crypto'
 import { posix, win32 } from 'node:path'
 import { satisfies } from 'semver'
+import { NODE_RUNTIME_SHA256, NODE_RUNTIME_VERSION } from '@deepseek-ai/dsh-exec-host/node-runtime'
 import { bootstrapBytes, readBootstrapFile, transferBinary, tryBinarySources } from './binary-transfer.ts'
 import { SshExecHostError } from './errors.ts'
-import { NODE_RUNTIME_SHA256, NODE_RUNTIME_VERSION } from './node-runtime-release.ts'
 import { runtimeCommand, type RuntimeOperation } from './runtime-platform.ts'
 import type { RuntimeCommandRunner, RuntimeTarget } from './runtime-target.ts'
 

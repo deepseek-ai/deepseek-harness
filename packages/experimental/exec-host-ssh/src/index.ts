@@ -23,10 +23,9 @@ import { bootstrapDaemon, loadDaemon, type Installation } from './bootstrap.ts'
 import { SshExecHostError } from './errors.ts'
 import { RIPGREP_RELEASE } from './ripgrep.ts'
 import { provisionNode } from './node-runtime.ts'
-import { NODE_RUNTIME_VERSION } from './node-runtime-release.ts'
-import { NODE_RUNTIME_SOURCES } from './node-runtime-sources.ts'
 import { probeRuntimeTarget, type RuntimeCommandRunner } from './runtime-target.ts'
 import { EXEC_HOST_DAEMON_UPGRADE_REQUIRED } from '@deepseek-ai/dsh-exec-host'
+import { NODE_RUNTIME_SOURCES, NODE_RUNTIME_VERSION } from '@deepseek-ai/dsh-exec-host/node-runtime'
 
 export { SshExecHostError } from './bootstrap.ts'
 

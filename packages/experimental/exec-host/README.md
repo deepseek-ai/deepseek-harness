@@ -38,7 +38,7 @@ Mount the registry and one or more providers, then define each function once and
     host: build-box
 ```
 
-The dependency-free `lib/daemon.js` bundle is exported as `./daemon.js` and requires Node `^24.22.3 || >=26.13.1`. The [single SSH provider](../exec-host-ssh/README.md) installs a missing daemon at remote `~/.cache/dsh/daemon/daemon-<protocol major>.js` by default, which is `daemon-1.js` for protocol major 1; optional `daemonPath` selects another absolute path. Its documentation defines verification, reuse and replacement rules, and how it installs the pinned ripgrep beside the daemon. The [SSH config provider](../exec-host-ssh-config/README.md) and [local provider](../exec-host-local/README.md) contribute execution hosts independently.
+The dependency-free `lib/daemon.js` bundle is exported as `./daemon.js` and requires Node `^24.22.3 || >=26.13.1`. The [single SSH provider](../exec-host-ssh/README.md) installs a missing daemon at remote `~/.cache/dsh/daemon/daemon-<protocol major>.js` by default, which is `daemon-1.js` for protocol major 1; optional `daemonPath` selects another absolute path. Its documentation defines verification, reuse and replacement rules, and how it installs the pinned ripgrep beside the daemon. The [SSH config provider](../exec-host-ssh-config/README.md) and [local provider](../exec-host-local/README.md) contribute execution hosts independently. Providers that install Node on a destination share `NODE_RUNTIME_VERSION`, its per-distribution `NODE_RUNTIME_SHA256` checksums and the default `NODE_RUNTIME_SOURCES` from the `@deepseek-ai/dsh-exec-host/node-runtime` export.
 
 | Registry field | Default | Meaning |
 |---|---|---|

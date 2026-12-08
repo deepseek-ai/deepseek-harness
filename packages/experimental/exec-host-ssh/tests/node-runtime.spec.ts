@@ -4,8 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { provisionNode } from '../src/node-runtime.ts'
-import { NODE_RUNTIME_VERSION } from '../src/node-runtime-release.ts'
-import { NODE_RUNTIME_SOURCES } from '../src/node-runtime-sources.ts'
+import { NODE_RUNTIME_SOURCES, NODE_RUNTIME_VERSION } from '@deepseek-ai/dsh-exec-host/node-runtime'
 import type { RuntimeCommandRunner } from '../src/runtime-target.ts'
 
 const target = { platform: 'linux', arch: 'x64', distribution: 'linux-x64' } as const

@@ -1,9 +1,9 @@
-/** Pinned default Node release and SHA-256 hashes from its official distribution manifest. */
+/** Pinned default Node release and download sources for providers that install Node on an execution host. */
 
-/** Exact release installed unless the operator selects another version. */
+/** Default exact Node release a provider installs when its configuration names no other version. */
 export const NODE_RUNTIME_VERSION = '24.22.3'
 
-/** Distribution suffix to archive SHA-256, or executable SHA-256 for Windows. */
+/** Distribution suffix to archive SHA-256, or Windows executable SHA-256, from the official manifest of {@link NODE_RUNTIME_VERSION}. */
 export const NODE_RUNTIME_SHA256: Readonly<Record<string, string>> = {
   'darwin-arm64': 'ff6e17d4874b76d272212b908cc020d6e815fba5a6c7eaaa06add725840307fd',
   'darwin-x64': '977614af0504c81045e7fd85596dbca0e5f951b96681516dadafedcca8c447f7',
@@ -15,3 +15,6 @@ export const NODE_RUNTIME_SHA256: Readonly<Record<string, string>> = {
   'win-arm64': '172e320db179ce416fc012b96b9917dacfb442beb081de57c4deaed7b5a24644',
   'win-x64': '86fc4785327db5f5c7558dc6156c543b433c313e813a222e088086222ab4afa6',
 }
+
+/** Default HTTPS bases for Node distributions. The first supplies `SHASUMS256.txt` for releases other than {@link NODE_RUNTIME_VERSION}. */
+export const NODE_RUNTIME_SOURCES: [string, ...string[]] = ['https://nodejs.org/dist', 'https://npmmirror.com/mirrors/node']
