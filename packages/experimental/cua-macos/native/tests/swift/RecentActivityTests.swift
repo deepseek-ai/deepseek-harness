@@ -203,7 +203,9 @@ private let second: UInt64 = 1_000_000_000
         }, textEventInterval: 0)
         try keys.typeText(String(repeating: "a", count: 200), to: process.pid) { last in
             time += 1
-            tracker.post(last: last, duration: 30 * second, changed: { defer { changed = false }; return changed },
+            let invalidated = changed
+            changed = false
+            tracker.post(last: last, duration: 30 * second, changed: invalidated,
                          resolve: { queries += 1; return focus }, report: { use in
                 reports += 1
                 history.dispatched(use.target, handle: "app", owner: owner, typing: use)
@@ -226,7 +228,7 @@ private let second: UInt64 = 1_000_000_000
     var tracker = TextWindowActivity()
     var reports = 0
     func post() {
-        tracker.post(last: false, duration: second, changed: { reports == 0 }, resolve: { target }, report: { use in
+        tracker.post(last: false, duration: second, changed: reports == 0, resolve: { target }, report: { use in
             reports += 1
             history.dispatched(target, handle: "app", owner: owner, typing: use)
         }, now: { time })

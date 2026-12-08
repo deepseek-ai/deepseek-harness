@@ -45,7 +45,7 @@ final class TextFocusChanges {
     private let observer: AXObserver
     private let app: AXUIElement
     private let loop = CFRunLoopGetCurrent()
-    private let mode = "org.deepseek-harness.cua.text-focus" as CFString
+    private let mode = CFRunLoopMode(rawValue: "org.deepseek-harness.cua.text-focus" as CFString)
     private var dirty = true
 
     init?(pid: Int32) {
@@ -67,7 +67,7 @@ final class TextFocusChanges {
         defer { dirty = false }
         return dirty
     }
-    func close() {
+    deinit {
         CFRunLoopRemoveSource(loop, AXObserverGetRunLoopSource(observer), mode)
         AXObserverRemoveNotification(observer, app, kAXFocusedWindowChangedNotification as CFString)
     }
@@ -79,10 +79,10 @@ struct TextWindowActivity {
     private var target: ActivityTarget?
     private var first = true
 
-    mutating func post(last: Bool, duration: UInt64, changed: (() -> Bool)?, resolve: () -> ActivityTarget?,
+    mutating func post(last: Bool, duration: UInt64, changed: Bool?, resolve: () -> ActivityTarget?,
                        report: (TextWindowUse) -> Void, now: () -> UInt64 = { clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW) }) {
         // Without focus notifications only independently sampled endpoints have an attributable receiver.
-        let sample = changed?() ?? (first || last)
+        let sample = changed ?? (first || last)
         first = false
         if sample { target = resolve() }
         else if changed == nil { return }

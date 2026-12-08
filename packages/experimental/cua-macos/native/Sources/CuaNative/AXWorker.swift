@@ -422,11 +422,10 @@ actor AXWorker {
             if method == "typeText" {
                 let text = try params.string("text")
                 let changes = keyboardActivity != nil && !text.isEmpty ? TextFocusChanges(pid: recipient.pid) : nil
-                defer { changes?.close() }
                 var activity = TextWindowActivity()
                 try inputs().0.typeText(text, to: recipient.pid) { last in
                     guard let keyboardActivity else { return }
-                    activity.post(last: last, duration: keyboardActivity.duration, changed: changes.map { observer in observer.takeChange },
+                    activity.post(last: last, duration: keyboardActivity.duration, changed: changes?.takeChange(),
                                   resolve: { self.keyboardTarget(recipient) }, report: { use in keyboardActivity.report(use.target, handle, use) })
                 }
             } else {
