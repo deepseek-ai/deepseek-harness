@@ -16,7 +16,7 @@ import { SubagentHeaderLineage } from '../src/client/SubagentHeaderLineage.tsx'
 import type { SubagentCatalogInjected } from '../src/client/SubagentCatalog.tsx'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { en } from '../src/client/locales.ts'
-import { IconAgentPresetOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconAgentsOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import {
   SubagentReadOnlyComposer, type SubagentReadOnlyMatch,
 } from '../src/client/SubagentReadOnlyComposer.tsx'
@@ -154,7 +154,7 @@ describe('apply', () => {
     expect(source.title()).toBe(en['section.title'])
     const iconEntry = ctx.slots.entries('conversation.session.panel.activity.icon').find(entry => entry.options.key === 'subagents')
     const renderIcon = iconEntry?.component as (() => object) | undefined
-    expect(renderIcon?.()).toMatchObject({ type: IconAgentPresetOutlineRegular, props: { size: 16 } })
+    expect(renderIcon?.()).toMatchObject({ type: IconAgentsOutlineRegular, props: { size: 16 } })
     const snapshot = source.observe(sid('parent'))
     // Reading before subscribing sees live updates instead of sticking to a stale unsubscribed cache.
     expect(snapshot.getSnapshot()).toEqual([])

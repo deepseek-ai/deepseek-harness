@@ -1,18 +1,49 @@
 /**
  * Border glow motion for the Session panel toggle: builds a clockwise
- * rounded-rectangle transform track at a constant pixel speed and drives a
- * single compositor-eligible Web Animation whose distance remaps smoothly when
- * the toggle resizes.
+ * rounded-rectangle transform track at a constant pixel speed and drives
+ * compositor-eligible Web Animations on a solid leading bead plus overlapping
+ * linear-hat gradient tail beads spanning 30% of the perimeter, remapping
+ * smoothly when the toggle resizes.
  */
 
-/** Target linear speed of the glow center along the border, in CSS pixels per second. */
-export const GLOW_SPEED_PX_PER_SECOND = 72
+/** Target linear speed of the glow bar along the border, in CSS pixels per second. */
+export const GLOW_SPEED_PX_PER_SECOND = 48
 
 /** Shortest lap duration in milliseconds, keeping compact squares from spinning too quickly. */
-export const GLOW_MIN_DURATION_MS = 2400
+export const GLOW_MIN_DURATION_MS = 3600
 
 /** Longest lap duration in milliseconds, keeping wide multi-source pills responsive. */
-export const GLOW_MAX_DURATION_MS = 4500
+export const GLOW_MAX_DURATION_MS = 6750
+
+/** Share of the border perimeter covered by the moving gradient glow bar. */
+export const GLOW_ARC_SHARE = 0.3
+
+/** Minimum bar length in CSS pixels so compact squares keep a clear gradient tail. */
+export const GLOW_MIN_ARC_LENGTH_PX = 30
+
+/** Share of the bar length occupied by the solid leading head bead. */
+const GLOW_HEAD_SHARE = 0.2
+
+/** Minimum diameter of the solid leading head bead in CSS pixels. */
+const GLOW_MIN_HEAD_PX = 6
+
+/** Maximum diameter of the solid leading head bead in CSS pixels (radii stay under half the 28px toggle height). */
+const GLOW_MAX_HEAD_PX = 12
+
+/** Ratio of linear-hat tail bead radius to solid head diameter. */
+const GLOW_TAIL_RADIUS_RATIO = 0.92
+
+/** Center-to-center spacing of overlapping tail beads as a fraction of tail radius. */
+const GLOW_TAIL_STEP_RATIO = 0.5
+
+/** Tail opacity decay span along the normalized tail range. */
+const GLOW_TAIL_DECAY_SPAN = 0.92
+
+/** Tail opacity decay curve exponent. */
+const GLOW_TAIL_DECAY_EXPONENT = 1.5
+
+/** Tail opacity scale factor behind the leading overlap disc. */
+const GLOW_TAIL_DECAY_SCALE = 0.85
 
 /** Chord count per quarter-circle corner arc (max radial deviation < 0.3px at 8px radius). */
 const CORNER_SEGMENTS = 3
@@ -22,6 +53,26 @@ const RESIZE_EPSILON_PX = 0.05
 
 /** Extra slack beyond the opacity transition duration before the fallback timer cancels a paused glow. */
 const FADE_FALLBACK_EXTRA_MS = 50
+
+/** CSS class names applied to mounted solid head and gradient tail bead spans. */
+export interface GlowBeadClasses {
+  /** Class for the solid leading head bead. */
+  readonly head?: string | undefined
+  /** Class for each linear-hat gradient tail bead. */
+  readonly tail?: string | undefined
+}
+
+/** Layout specification for one compositor-animated bead along the border track. */
+export interface GlowBeadSpec {
+  /** Solid leading head or radial-gradient trailing tail bead. */
+  readonly kind: 'head' | 'tail'
+  /** Clockwise lag distance behind the leading tip of the bar, in CSS pixels. */
+  readonly lag: number
+  /** Circle diameter in CSS pixels. */
+  readonly diameter: number
+  /** Element opacity in `(0, 1]`. */
+  readonly opacity: number
+}
 
 /** Precomputed rounded-rectangle perimeter track for one toggle box. */
 export interface GlowTrack {
@@ -61,6 +112,43 @@ export interface BorderGlowController {
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value))
+}
+
+function wrapDistance(distance: number, perimeter: number): number {
+  return ((distance % perimeter) + perimeter) % perimeter
+}
+
+/**
+ * Compute paint-ordered bead specifications for one border perimeter: trailing
+ * linear-hat gradient tail beads back-to-front followed by the solid leading
+ * head bead on top, spanning `max(GLOW_MIN_ARC_LENGTH_PX, perimeter * GLOW_ARC_SHARE)`.
+ * @param perimeter - total border perimeter in CSS pixels.
+ * @returns paint-ordered bead specifications ending with the solid leading head.
+ */
+export function glowBeadSpecs(perimeter: number): readonly GlowBeadSpec[] {
+  const totalLength = Math.max(GLOW_MIN_ARC_LENGTH_PX, perimeter * GLOW_ARC_SHARE)
+  const headDiameter = clamp(totalLength * GLOW_HEAD_SHARE, GLOW_MIN_HEAD_PX, GLOW_MAX_HEAD_PX)
+  const tailRadius = headDiameter * GLOW_TAIL_RADIUS_RATIO
+  const tailEnd = Math.max(headDiameter, totalLength - tailRadius)
+  const steps = Math.max(1, Math.round((tailEnd - headDiameter) / (tailRadius * GLOW_TAIL_STEP_RATIO)))
+  const tailDiameter = tailRadius * 2
+  const specs: GlowBeadSpec[] = []
+  for (let i = steps; i >= 0; i -= 1) {
+    const t = i / steps
+    specs.push({
+      kind: 'tail',
+      lag: headDiameter + t * (tailEnd - headDiameter),
+      diameter: tailDiameter,
+      opacity: i === 0 ? 1 : ((1 - t * GLOW_TAIL_DECAY_SPAN) ** GLOW_TAIL_DECAY_EXPONENT) * GLOW_TAIL_DECAY_SCALE,
+    })
+  }
+  specs.push({
+    kind: 'head',
+    lag: headDiameter / 2,
+    diameter: headDiameter,
+    opacity: 1,
+  })
+  return specs
 }
 
 /**
@@ -149,7 +237,7 @@ export function buildGlowTrack(width: number, height: number, radius: number): G
  * @returns the corresponding clockwise distance along `next`, in `[0, next.perimeter)`.
  */
 export function remapGlowDistance(previous: GlowTrack, distance: number, next: GlowTrack, deltaLeft: number): number {
-  const s = ((distance % previous.perimeter) + previous.perimeter) % previous.perimeter
+  const s = wrapDistance(distance, previous.perimeter)
   const widthDelta = next.width - previous.width
   // External layout shifts (such as a sidebar opening) move the whole button;
   // clamp to the shift attributable to this width change alone.
@@ -205,18 +293,34 @@ function readTransitionDurationMs(element: HTMLElement): number {
   return match[2] === 'ms' ? value : value * 1000
 }
 
+function applyBeadSpec(element: HTMLSpanElement, spec: GlowBeadSpec, classes?: GlowBeadClasses): void {
+  const className = spec.kind === 'head' ? classes?.head : classes?.tail
+  element.className = className ?? ''
+  const radius = spec.diameter / 2
+  element.style.width = `${spec.diameter.toFixed(2)}px`
+  element.style.margin = `${(-radius).toFixed(2)}px`
+  element.style.opacity = spec.opacity === 1 ? '' : spec.opacity.toFixed(3)
+}
+
 /**
- * Create a border-glow controller for one toggle's glow overlay and moving disc.
- * When active, it observes box resizes and maintains one infinite linear
- * `transform` Web Animation on `disc` at {@link GLOW_SPEED_PX_PER_SECOND}.
- * When inactive, it holds no animation, observer, listener, or timer.
- * @param glow - the masked border overlay element whose box defines the track.
- * @param disc - the radial-gradient disc child animated around `glow`'s border.
+ * Create a border-glow controller for one toggle's glow overlay and masked
+ * ring track. When active, it observes box resizes and drives
+ * compositor-eligible linear `transform` Web Animations on a solid head bead
+ * and overlapping gradient tail beads at {@link GLOW_SPEED_PX_PER_SECOND}. When
+ * inactive, it holds no bead elements, animations, observer, listener, or timer.
+ * @param glow - the border overlay element whose box defines the track and fade transition.
+ * @param track - the masked ring element carrying `data-active` and hosting the bead spans.
+ * @param beadClasses - CSS class names applied to head and tail bead spans.
  * @returns the controller.
  */
-export function createBorderGlowController(glow: HTMLElement, disc: HTMLElement): BorderGlowController {
-  let animation: Animation | null = null
-  let track: GlowTrack | null = null
+export function createBorderGlowController(
+  glow: HTMLElement,
+  track: HTMLElement,
+  beadClasses?: GlowBeadClasses,
+): BorderGlowController {
+  let entries: { readonly element: HTMLSpanElement; readonly animation: Animation }[] = []
+  let currentTrack: GlowTrack | null = null
+  let currentHeadLag = 0
   let previousLeft = 0
   let observer: ResizeObserver | null = null
   let active = false
@@ -229,12 +333,16 @@ export function createBorderGlowController(glow: HTMLElement, disc: HTMLElement)
 
   const cancel = (): void => {
     clearPendingFade()
-    animation?.cancel()
-    animation = null
+    for (const entry of entries) {
+      entry.animation.cancel()
+      entry.element.remove()
+    }
+    entries = []
     observer?.disconnect()
     observer = null
-    disc.removeAttribute('data-active')
-    track = null
+    track.removeAttribute('data-active')
+    currentTrack = null
+    currentHeadLag = 0
   }
 
   const sync = (): void => {
@@ -243,34 +351,56 @@ export function createBorderGlowController(glow: HTMLElement, disc: HTMLElement)
     const next = buildGlowTrack(rect.width, rect.height, radius)
     if (next === null) return
     if (
-      track !== null
-      && Math.abs(next.width - track.width) < RESIZE_EPSILON_PX
-      && Math.abs(next.height - track.height) < RESIZE_EPSILON_PX
-      && Math.abs(next.radius - track.radius) < RESIZE_EPSILON_PX
+      currentTrack !== null
+      && Math.abs(next.width - currentTrack.width) < RESIZE_EPSILON_PX
+      && Math.abs(next.height - currentTrack.height) < RESIZE_EPSILON_PX
+      && Math.abs(next.radius - currentTrack.radius) < RESIZE_EPSILON_PX
     ) {
       previousLeft = rect.left
       return
     }
-    if (animation === null || track === null) {
-      if (typeof disc.animate !== 'function') return
-      disc.setAttribute('data-active', '')
-      animation = disc.animate(next.keyframes, {
-        duration: next.duration,
-        iterations: Infinity,
-        easing: 'linear',
-      })
-      track = next
-      previousLeft = rect.left
-      return
+    const specs = glowBeadSpecs(next.perimeter)
+    let tipDistance = 0
+    const headEntry = entries.at(-1)
+    if (headEntry === undefined || currentTrack === null) {
+      if (typeof track.animate !== 'function') return
+      track.setAttribute('data-active', '')
+    } else {
+      const rawTime = typeof headEntry.animation.currentTime === 'number' ? headEntry.animation.currentTime : 0
+      const oldHeadCenter = ((rawTime % currentTrack.duration) / currentTrack.duration) * currentTrack.perimeter
+      const oldTip = wrapDistance(oldHeadCenter + currentHeadLag, currentTrack.perimeter)
+      tipDistance = remapGlowDistance(currentTrack, oldTip, next, rect.left - previousLeft)
     }
-    const rawTime = typeof animation.currentTime === 'number' ? animation.currentTime : 0
-    const oldDistance = ((rawTime % track.duration) / track.duration) * track.perimeter
-    const nextDistance = remapGlowDistance(track, oldDistance, next, rect.left - previousLeft)
-    const effect = animation.effect as KeyframeEffect
-    effect.setKeyframes(next.keyframes)
-    effect.updateTiming({ duration: next.duration })
-    animation.currentTime = (nextDistance / next.perimeter) * next.duration
-    track = next
+    for (const removed of entries.splice(specs.length)) {
+      removed.animation.cancel()
+      removed.element.remove()
+    }
+    const doc = track.ownerDocument
+    for (const [index, spec] of specs.entries()) {
+      const beadTime = (wrapDistance(tipDistance - spec.lag, next.perimeter) / next.perimeter) * next.duration
+      const existing = entries[index]
+      if (existing !== undefined) {
+        applyBeadSpec(existing.element, spec, beadClasses)
+        const effect = existing.animation.effect as KeyframeEffect
+        effect.setKeyframes(next.keyframes)
+        effect.updateTiming({ duration: next.duration })
+        existing.animation.currentTime = beadTime
+      } else {
+        const element = doc.createElement('span')
+        applyBeadSpec(element, spec, beadClasses)
+        track.append(element)
+        const animation = element.animate(next.keyframes, {
+          duration: next.duration,
+          iterations: Infinity,
+          easing: 'linear',
+        })
+        animation.currentTime = beadTime
+        if (!active) animation.pause()
+        entries.push({ element, animation })
+      }
+      currentHeadLag = spec.lag
+    }
+    currentTrack = next
     previousLeft = rect.left
   }
 
@@ -279,7 +409,7 @@ export function createBorderGlowController(glow: HTMLElement, disc: HTMLElement)
       active = nextActive
       clearPendingFade()
       if (nextActive) {
-        animation?.play()
+        for (const entry of entries) entry.animation.play()
         sync()
         if (observer === null && typeof ResizeObserver === 'function') {
           observer = new ResizeObserver(() => { sync() })
@@ -287,7 +417,7 @@ export function createBorderGlowController(glow: HTMLElement, disc: HTMLElement)
         }
         return
       }
-      if (animation === null) {
+      if (entries.length === 0) {
         cancel()
         return
       }
@@ -296,7 +426,7 @@ export function createBorderGlowController(glow: HTMLElement, disc: HTMLElement)
         cancel()
         return
       }
-      animation.pause()
+      for (const entry of entries) entry.animation.pause()
       const onTransitionEnd = (event: TransitionEvent): void => {
         if (event.target === glow && event.propertyName === 'opacity' && !active) cancel()
       }
