@@ -210,6 +210,11 @@ export type ChangesViewProps = Omit<ChangesTabProps, TabOnlyProps> & {
   readonly source: ChangesSource
   /** The view plugins see, or null on the review page, where plugin slots and annotations do not show. */
   readonly target: ChangesTarget | null
+  /**
+   * Whether the toolbar offers refresh. A surface whose own refresh reads the view again, through the tab's refresh
+   * command, leaves it out.
+   */
+  readonly toolbarRefresh?: boolean | undefined
   /** The panel facts while known, and whether their stream ended. */
   readonly snapshot: { readonly state: ChangesPanelState | null; readonly disconnected: boolean } | undefined
   /** Plugin annotations of the view, or undefined before any. */
@@ -720,7 +725,8 @@ export function ChangesTab({
  * @returns the view body.
  */
 export function ChangesView({
-  tab, source, target: viewTarget, snapshot, annotations: viewAnnotations, openFile, quoteCopy, reviewQueueId, status, useStore,
+  tab, source, target: viewTarget, toolbarRefresh = true, snapshot, annotations: viewAnnotations, openFile, quoteCopy, reviewQueueId,
+  status, useStore,
   actions, reconnect,
   localDiff,
   localWrite, diffBases, localText,
@@ -1734,11 +1740,13 @@ export function ChangesView({
             <span className={clsx(css.totals, css.foldViews)}><Counts file={{ additions, deletions, binary: false }} t={t} /></span>
           )}
           <span className={css.tools}>
-            <Tooltip label={t('diff.refresh')} side="bottom" delayMs={500}>
-              <button type="button" className={clsx(css.tool, css.foldRefresh)} aria-label={t('diff.refresh')} onClick={refresh}>
-                <RefreshGlyph busy={rereading} size={16} />
-              </button>
-            </Tooltip>
+            {toolbarRefresh && (
+              <Tooltip label={t('diff.refresh')} side="bottom" delayMs={500}>
+                <button type="button" className={clsx(css.tool, css.foldRefresh)} aria-label={t('diff.refresh')} onClick={refresh}>
+                  <RefreshGlyph busy={rereading} size={16} />
+                </button>
+              </Tooltip>
+            )}
             <Tooltip label={expansionLabel} side="bottom" delayMs={500}>
               <button type="button" className={clsx(css.tool, css.foldViews)} data-expanded={anyExpanded ? '' : undefined} aria-label={expansionLabel}
                 disabled={files.length === 0} onClick={toggleExpansion}>
@@ -1768,7 +1776,7 @@ export function ChangesView({
             </span>
             <ViewOptionsMenu visible={tab.visible} options={{
               anyExpanded, hasFiles: files.length > 0, toggleExpansion, split, toggleSplit, wrap, toggleWrap,
-              hideTests: allFiles.length > 0 ? hideTests : undefined, toggleTests, refresh,
+              hideTests: allFiles.length > 0 ? hideTests : undefined, toggleTests, refresh: toolbarRefresh ? refresh : undefined,
               lenses: allFiles.length > 0 && activeLens === null ? lensChoices : [], chooseLens,
               plugins: close => target === null ? null : renderSlot('forge.changes.toolbar', { target, form: 'menu', close }),
             }} t={t} />

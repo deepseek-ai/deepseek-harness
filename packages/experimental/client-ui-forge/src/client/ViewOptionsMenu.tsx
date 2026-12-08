@@ -23,7 +23,8 @@ export interface ViewOptions {
   /** Whether test files hide, or undefined when the toolbar offers no test switch. */
   readonly hideTests: boolean | undefined
   readonly toggleTests: () => void
-  readonly refresh: () => void
+  /** Read the changes again, or undefined where the toolbar offers no refresh. */
+  readonly refresh: (() => void) | undefined
   /** Lenses the menu offers while the lens menu folds, empty while a lens is chosen and its menu stays in the row. */
   readonly lenses: readonly LensChoice[]
   readonly chooseLens: (lens: string | null) => void
@@ -52,7 +53,7 @@ export function ViewOptionsMenu({ options, visible, t }: PropsLocale<typeof NS> 
     )
     if (fold >= 2 && options.hideTests !== undefined) entries.push({ type: 'separator', id: 'tests-separator' }, { id: 'tests', label: t('tests.hide') })
     if (fold >= 2 && options.lenses.length > 0) entries.push({ type: 'separator', id: 'lens-separator' }, ...lensEntries(options.lenses, t))
-    if (fold >= 3) entries.push({ type: 'separator', id: 'refresh-separator' }, { id: 'refresh', label: t('diff.refresh') })
+    if (fold >= 3 && options.refresh !== undefined) entries.push({ type: 'separator', id: 'refresh-separator' }, { id: 'refresh', label: t('diff.refresh') })
   }
   const selected = [options.split && 'split', options.wrap && 'wrap', options.hideTests === true && 'tests', options.lenses.length > 0 && NO_LENS]
     .filter(item => item !== false)
@@ -67,7 +68,7 @@ export function ViewOptionsMenu({ options, visible, t }: PropsLocale<typeof NS> 
       case 'split': options.toggleSplit(); break
       case 'wrap': options.toggleWrap(); break
       case 'tests': options.toggleTests(); break
-      case 'refresh': options.refresh(); break
+      case 'refresh': options.refresh?.(); break
       /* v8 ignore next -- the menu offers only the rows above */
       default: break
     }

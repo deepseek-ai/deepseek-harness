@@ -549,7 +549,6 @@ function Summary({ frame, snapshot, description, readActivity, addComment, onOpe
     <div className={clsx(css.summary, status !== null && css.summaryDocked)}>
       <div className={css.document}>
         <section aria-label={t('reviewPage.description')}>
-          <h3 className={css.caption}>{t('reviewPage.description')}</h3>
           {markdown === null
             ? description.failure === null
               ? <DescriptionSkeleton />
@@ -661,11 +660,9 @@ export function ReviewDetail({
             <div className={clsx(css.summary, room.wide && !statusHidden && css.summaryDocked)}>
               <div className={css.document}>
                 <section aria-label={t('reviewPage.description')}>
-                  <h3 className={css.caption}>{t('reviewPage.description')}</h3>
                   <DescriptionSkeleton />
                 </section>
                 <section className={css.activity} aria-label={t('reviewPage.activity')}>
-                  <h3 className={css.caption}>{t('reviewPage.activity')}</h3>
                   <ActivitySkeleton />
                 </section>
               </div>
