@@ -1,0 +1,230 @@
+/*
+ * The layer is portalled beside the application root, so it states its level in
+ * the root stacking context. ui-theme defines no z-index scale; the neighbouring
+ * levels are literals owned elsewhere. The right Sidebar's floating panels (60)
+ * stay below; the narrow-window drawer and its mask (71, 70), DockKit's tab menus
+ * (70), hover cards (100), modal dialogs (1000), and portalled menus, tooltips and
+ * toasts (1100) stay above. The box itself is empty: it groups the panels, which
+ * stack inside it by rank, without covering anything.
+ */
+.layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: 65;
+}
+
+/* Inline left, top, width, height and z-index place each panel. */
+.panel {
+  position: fixed;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* A release past a viewport edge eases the panel back to the position it keeps. */
+.panel[data-returning] {
+  transition:
+    left var(--ds-transition-duration-slow) var(--ds-ease-in-out),
+    top var(--ds-transition-duration-slow) var(--ds-ease-in-out);
+}
+
+/* macOS desktop: a panel subtracts its box from window drag rows beneath it.
+   The portal rule of ui-web reaches only the layer, the portal's direct child. */
+:global(:where(html[data-platform='darwin'])) .panel {
+  -webkit-app-region: no-drag;
+}
+
+/* The picture fills the panel and is its move handle. */
+.surface {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--dsw-radius-panel);
+  background: var(--dsw-alias-bg-layer-2);
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l2);
+  box-shadow: var(--dsw-elevation-prominent);
+  cursor: grab;
+}
+
+.surface:active {
+  cursor: grabbing;
+}
+
+/* Frame forwarding mounts its video inside, in an isolated layer below the overlays. */
+.screen {
+  position: absolute;
+  inset: 0;
+}
+
+.spinner,
+.notice {
+  position: relative;
+  grid-area: 1 / 1;
+}
+
+.spinner {
+  color: var(--dsw-alias-label-tertiary);
+  animation: spin 1s linear infinite;
+}
+
+.notice {
+  max-width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0 24px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+/* A failure explains itself and offers the two remedies the person can take from the panel. */
+.notice p {
+  margin: 0;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.actions button {
+  padding: 2px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-button-floating-fill);
+  font: inherit;
+  cursor: pointer;
+}
+
+/* Clear of the rounded corners, the window name shows while the pointer is over the panel or focus is inside it. */
+.caption {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 0;
+  padding: 6px 24px 8px;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  background: color-mix(in srgb, var(--dsw-alias-button-floating-fill) 76%, transparent);
+  backdrop-filter: blur(8px);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+}
+
+/* Each corner resizes the panel around the opposite corner. */
+.corner {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+}
+
+.corner[data-corner='nw'] {
+  top: 0;
+  left: 0;
+  cursor: nwse-resize;
+}
+
+.corner[data-corner='ne'] {
+  top: 0;
+  right: 0;
+  cursor: nesw-resize;
+}
+
+.corner[data-corner='sw'] {
+  bottom: 0;
+  left: 0;
+  cursor: nesw-resize;
+}
+
+.corner[data-corner='se'] {
+  right: 0;
+  bottom: 0;
+  cursor: nwse-resize;
+}
+
+/* Revealed by hover or keyboard focus; touch-first devices keep it visible. */
+.close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  corner-shape: round;
+  color: var(--dsw-alias-label-primary);
+  background: color-mix(in srgb, var(--dsw-alias-button-floating-fill) 76%, transparent);
+  backdrop-filter: blur(8px);
+  box-shadow: var(--dsw-elevation-panel);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+}
+
+.panel:focus-within .close {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.panel:focus-within .caption {
+  opacity: 1;
+}
+
+@media (hover: hover) {
+  .panel:hover .caption {
+    opacity: 1;
+  }
+
+  .panel:hover .close {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .close:hover {
+    background: color-mix(in srgb, var(--dsw-alias-button-floating-fill) 92%, transparent);
+  }
+}
+
+@media (hover: none) {
+  .close {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel[data-returning],
+  .caption,
+  .close {
+    transition: none;
+  }
+
+  .spinner {
+    animation: none;
+  }
+}

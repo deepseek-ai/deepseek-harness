@@ -11,6 +11,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import UserQuestions, { type AskUserQuestionAnswer } from '@deepseek-ai/dsh-user-questions'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { ApplicationAuthorizationResult, installCuaAccess } from '../src/access.ts'
+import * as Cua from '../src/index.ts'
 import type { CuaApplicationGrant } from '../src/access-types.ts'
 import type { CuaAppHandle } from '../src/types.ts'
 import { NativeClient, NativeError } from '../src/native-client.ts'
@@ -162,6 +163,13 @@ it('refuses to promise revocation of a saved decision without persistence', asyn
   const f = await setup('Deny', { initial: [identity], writable: false })
   await expect(f.ctx.cuaAccess.revoke(identity.id)).rejects.toThrow('cannot be saved')
   expect(f.grants()).toEqual([identity])
+})
+
+it('reads the consented application behind a selected handle', async () => {
+  const f = await setup('Always allow')
+  await f.access.select(f.agent, f.client, handle, identity, signal)
+  expect(f.access.selectedApplication(f.client, handle)).toMatchObject({ id: identity.id, name: 'Test application' })
+  expect(f.access.selectedApplication(f.client, 'unselected-app' as CuaAppHandle)).toBeUndefined()
 })
 
 it('checks native permissions without converting an OS request into a grant', async () => {
@@ -511,6 +519,29 @@ it('refuses input-policy changes for a provider without explicit system input', 
   const f = await setup()
   expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: null, writable: false })
   await expect(f.ctx.cuaAccess.setSystemInputBlocked(true)).rejects.toThrow('no editable provider entry')
+})
+
+it('reports the preview preference as applicable only while a plugin that displays previews is loaded', async () => {
+  const f = await setup()
+  expect(f.ctx.cuaAccess.previewAvailable()).toBe(false)
+  const entry = f.ctx.plugin(Cua)
+  await entry
+  const preference = f.ctx.get('cuaPreviewPreference')!
+  expect(preference.blocked.get()).toBe(false)
+  expect(f.ctx.cuaAccess.previewAvailable()).toBe(false)
+  const first = preference.register(), second = preference.register()
+  expect(f.ctx.cuaAccess.previewAvailable()).toBe(true)
+  first()
+  expect(f.ctx.cuaAccess.previewAvailable()).toBe(true)
+  second()
+  expect(f.ctx.cuaAccess.previewAvailable()).toBe(false)
+  const preview = vi.fn(), input = vi.fn()
+  onTestFinished(preference.onChange(preview))
+  onTestFinished(f.ctx.get('cuaInputPreference')!.onChange(input))
+  entry.ctx.emit('loader/volatile-update', [['blockPreview']])
+  expect([preview.mock.calls.length, input.mock.calls.length]).toEqual([1, 0])
+  entry.ctx.emit('loader/volatile-update', [['blockSystemInput']])
+  expect([preview.mock.calls.length, input.mock.calls.length]).toEqual([1, 1])
 })
 
 it.each(['function-body', 'repl', 'script', 'scoped-repl'] as const)('enables retention for effective %s semantics with one profile edit', async (programFormat) => {

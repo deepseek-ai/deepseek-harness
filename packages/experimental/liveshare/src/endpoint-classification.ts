@@ -209,6 +209,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'cuaAccess/applications': 'owner-only', // owner computer-use permissions
   'cuaAccess/enablePersistentPtc': 'owner-only', // owner computer-use permissions
   'cuaAccess/openSettings': 'owner-only', // owner computer-use permissions
+  'cuaAccess/previewAvailable': 'owner-only', // owner computer-use permissions
   'cuaAccess/ptcConfiguration': 'owner-only', // owner computer-use permissions
   'cuaAccess/requestPermission': 'owner-only', // owner computer-use permissions
   'cuaAccess/retryApproval': 'owner-only', // owner computer-use permissions

@@ -264,6 +264,28 @@ def main():
             assert a.ready == b.ready == ready[0]
             for client in clients:
                 client.call("protocol-unsupported", {}, error="UNSUPPORTED")
+            # Keep the data socket open while releasing the control connection that owns the capture child.
+            companion = Connection(socket_path, key)
+            clients.append(companion)
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
+                path = str(root / "cast.sock")
+                listener.bind(path)
+                listener.listen(1)
+                listener.settimeout(5)
+                params = {"kind": "app-cast", "socket": path}
+                companion.call("spawnCompanion", {"executable": "/bin/cat", "arguments": [], "socket": path}, error="UNSUPPORTED")
+                for invalid in ({"kind": "other"}, {"executable": "/bin/cat"}, {"arguments": []}):
+                    companion.call("startCompanion", {**params, **invalid}, error="INVALID_ARGUMENT")
+                assert companion.call("startCompanion", params) == {"ready": True}
+                peer, _ = listener.accept()
+                with peer, peer.makefile("rb") as output:
+                    peer.settimeout(5)
+                    assert json.loads(output.readline()) == {"event": "ready", "protocol": 1}
+                    peer.sendall(b'{"id":"probe","op":"unknown"}\n')
+                    probe = json.loads(output.readline())
+                    assert probe["id"] == "probe" and probe["error"]["code"] == "invalid-request", probe
+                    companion.close()
+                    assert output.readline() == b"", "Capture child survived release of its control connection"
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as invalid:
                 invalid.settimeout(15)
                 invalid.connect(str(socket_path))
