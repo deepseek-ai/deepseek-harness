@@ -10,7 +10,7 @@ const SAFE_TIMER_SET = new Set<PropertyKey>(SAFE_TIMER_GLOBALS)
  * @returns Descriptive error directing the model to host-supplied bindings.
  */
 export function disabledImportError(specifier: string): Error {
-  return new Error(`Module loading (import) is disabled when disableNodeApi is enabled (${specifier}); use the supplied bindings instead.`)
+  return /* plain-error: guest-visible VM runtime error inside isolated worker process. */ new Error(`Module loading (import) is disabled when disableNodeApi is enabled (${specifier}); use the supplied bindings instead.`)
 }
 
 /**
@@ -23,8 +23,7 @@ export function disabledImportError(specifier: string): Error {
 export function populateContextGlobals(target: Record<string, unknown>, realm: object, disableNodeApi: boolean): void {
   if (disableNodeApi) {
     for (const key of SAFE_TIMER_GLOBALS) {
-      const descriptor = Object.getOwnPropertyDescriptor(globalThis, key)
-      if (descriptor !== undefined) Object.defineProperty(target, key, descriptor)
+      Object.defineProperty(target, key, Object.getOwnPropertyDescriptor(globalThis, key) as PropertyDescriptor)
     }
     return
   }

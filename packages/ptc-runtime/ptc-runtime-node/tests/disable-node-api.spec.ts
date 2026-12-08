@@ -1,10 +1,15 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Duplex, PassThrough } from 'node:stream'
 import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { createProgramEvaluator } from '../src/evaluators/index.ts'
+import { decodePtcJsonWire, encodePtcJsonWire } from '../src/json-wire.ts'
+import { runNodeMain, type ProgramProcess } from '../src/process.ts'
+import type { HostMethods, ProgramMethods } from '../src/protocol.ts'
+import { createProcessRpc } from '../src/rpc.ts'
 import { mountConfiguredRuntime, mountRuntime } from './setup.ts'
 
 const MODES = [
@@ -158,5 +163,53 @@ describe('disableNodeApi', () => {
     const second = await runtime.run(runtime.resolve({ program: 'count + 1', bindings: [], stateOwner: owner }))
     expect(second.error).toBeUndefined()
     expect(second.value).toBe(42)
+  })
+
+  it('enforces disableNodeApi in-process for repl and runNodeMain', async () => {
+    const replDefault = await new Promise<{ ok: boolean; error?: unknown }>((resolve) => {
+      const evaluator = createProgramEvaluator(
+        'repl',
+        (message) => { resolve({ ok: false, error: message }) },
+        undefined,
+        true,
+      )
+      onTestFinished(() => { evaluator.close() })
+      evaluator.evaluate("await import('node:fs')", resolve)
+    })
+    expect(replDefault.ok).toBe(false)
+    expect(String(replDefault.error)).toContain('Module loading (import) is disabled when disableNodeApi is enabled (node:fs)')
+
+    const first = new PassThrough()
+    const second = new PassThrough()
+    const child = Duplex.from({ readable: first, writable: second })
+    const host = Duplex.from({ readable: second, writable: first })
+    child.on('error', () => {})
+    host.on('error', () => {})
+    const state: ProgramProcess = {
+      env: {}, stdout: { write: () => true }, stderr: { write: () => true }, exitCode: undefined, chdir: () => {},
+    }
+    const ready = Promise.withResolvers<undefined>()
+    const methods: HostMethods = {
+      ready: () => { ready.resolve(undefined) },
+      initialized: async () => {},
+      invoke: async () => ({ value: encodePtcJsonWire(null) }),
+      log: () => {},
+      image: () => {},
+      outputLimit: () => {},
+    }
+    const peer = createProcessRpc<ProgramMethods, HostMethods>(host, 4096, methods, [], () => {})
+    const main = runNodeMain(child, 4096, state)
+    onTestFinished(async () => { peer.$close(); child.destroy(); host.destroy(); await main })
+    await ready.promise
+    const runResult = await peer.run('/', {
+      code: 'typeof process',
+      programFormat: 'repl',
+      namespaces: [],
+      maxOutputBytes: 1024,
+      retainsState: false,
+      disableNodeApi: true,
+    })
+    expect(runResult.error).toBeUndefined()
+    expect(decodePtcJsonWire(runResult.value)).toBe('undefined')
   })
 })

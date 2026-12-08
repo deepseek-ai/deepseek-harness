@@ -83,7 +83,7 @@ export function resolveReplScoped(config: Pick<Config, 'executionMode' | 'replSc
 export function validateConfig(config: ResolvedConfig): void {
   if (config.scriptPersistence && config.executionMode !== 'vm-script') throw new Error('ptc-runtime-node: scriptPersistence requires executionMode: vm-script')
   if (config.replScoped && config.executionMode !== 'persistent-in-memory') throw new Error('ptc-runtime-node: replScoped requires executionMode: persistent-in-memory')
-  if (config.disableNodeApi && config.executionMode === 'per-call') throw new Error('ptc-runtime-node: disableNodeApi is not supported with executionMode: per-call')
+  if (config.disableNodeApi && config.executionMode === 'per-call') throw /* plain-error: plugin load-time config validation matching sibling checks. */ new Error('ptc-runtime-node: disableNodeApi is not supported with executionMode: per-call')
   for (const [key, value] of Object.entries(config)) {
     if (typeof value === 'number' && (!Number.isFinite(value) || value <= 0)) throw new Error(`ptc-runtime-node: ${key} must be positive and finite`)
   }
