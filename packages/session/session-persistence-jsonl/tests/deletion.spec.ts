@@ -33,7 +33,7 @@ const refuse = vi.hoisted(() => ({
   rename: false,
   /** Removals of residue directories fail EACCES while set. */
   residueRemoval: false,
-  /** Next flock call fails EACCES (a non-contention kernel refusal). */
+  /** Next lock acquisition (flock, or the Windows semaphore) fails EACCES, a non-contention refusal. */
   flock: false,
 }))
 
@@ -69,6 +69,21 @@ vi.mock('@deepseek-ai/node-addon-system/flock', async (importOriginal) => {
         throw Object.assign(new Error('EACCES: injected flock refusal'), { code: 'EACCES' })
       }
       return actual.tryLockExclusive(fd)
+    },
+  }
+})
+
+// Windows locks a named semaphore instead of calling flock; the same flag refuses it.
+vi.mock('../src/win32.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/win32.ts')>()
+  return {
+    ...actual,
+    acquireLockHandleWin32: async (path: string): Promise<number> => {
+      if (refuse.flock) {
+        refuse.flock = false
+        throw Object.assign(new Error('EACCES: injected lock refusal'), { code: 'EACCES' })
+      }
+      return actual.acquireLockHandleWin32(path)
     },
   }
 })

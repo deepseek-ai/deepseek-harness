@@ -22,6 +22,18 @@ vi.mock('@deepseek-ai/node-addon-system/flock', async (importOriginal) => {
     await actual.tryLockExclusive(fd)
   } }
 })
+// Windows locks a named semaphore instead of calling flock; the same fault refuses it.
+vi.mock('../src/win32.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/win32.ts')>()
+  return { ...actual, acquireLockHandleWin32: async (path: string) => {
+    if (faults.flock !== '') {
+      const code = faults.flock
+      faults.flock = ''
+      throw Object.assign(new Error(`lock failed: ${code}`), { code })
+    }
+    return await actual.acquireLockHandleWin32(path)
+  } }
+})
 afterEach(() => { faults.flock = '' })
 
 const header = (id: string): SessionHeader => ({ version: SESSION_FORMAT_VERSION, id: SessionId(id), createdAt: 1, cwd: '/work', isSeeded: false })
