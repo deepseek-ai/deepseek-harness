@@ -1828,6 +1828,9 @@ it.skipIf(MODE === 'record')('marks a draft change request ready for review and 
 
 it.skipIf(MODE === 'record')('shows the local changes of the Session by scope and the changes of its change requests, expanding unchanged lines', async () => {
   const { scaffold, page, root, project, tripwire } = await launchPanel('web-e2e-forge-panel-changes', 'follow-up', { branch: 'feat' })
+  // The recorded review rows carry fixed dates, so the page's clock decides their relative labels; a
+  // month after the recording, a real clock would read "2 个月前" against the same golden.
+  await page.clock.setFixedTime(Date.parse('2026-11-18T00:00:00Z'))
   // origin/main stops at the twelve-line README; the branch adds a commit, which `topic` also has, a staged file, an edit,
   // and an untracked file.
   await writeFile(join(project, 'README.md'), Array.from({ length: 12 }, (_, index) => `line ${index + 1}\n`).join(''))
