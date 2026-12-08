@@ -33,8 +33,8 @@
   en: 49891ca9be5ac123
   zh: 49891ca9be5ac123
 /session-persistence-event-catalog/events/agent-preset/agent-preset-selected-log-only:
-  en: 50a6b116a29bc6b0
-  zh: 7fce128060557296
+  en: f3185aa14378c24e
+  zh: 5ba0177111963151
 /session-persistence-event-catalog/events/approval:
   en: 9d2ec4c4c3664b9f
   zh: 9d2ec4c4c3664b9f
@@ -1500,8 +1500,8 @@
   en: 9b1052ccb6ac9048
   zh: 7232a791aad84083
 /session-persistence-event-catalog/resolved-persistence-types/agentpreset:
-  en: 1282a0b3d5fa8d4d
-  zh: aa533aea643dbefb
+  en: 40fd368913abd3f1
+  zh: f2606d7be66dc0fd
 /session-persistence-event-catalog/resolved-persistence-types/allowedmodels:
   en: 907e67254ba20fbc
   zh: 8303150908078063
