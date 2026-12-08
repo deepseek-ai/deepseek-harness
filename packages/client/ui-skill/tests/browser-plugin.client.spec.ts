@@ -379,15 +379,15 @@ describe('catalog cache', () => {
     expect(payloads[2]).toEqual({ sessionId: 's1' })
   })
 
-  it.each(['workingDirectory', 'workingDirectoryHost'])('refetches a session whose %s moved since its catalog was listed', async (key) => {
+  it('refetches a session that selected another execution host since its catalog was listed', async () => {
     const { list, payloads } = countingList()
     const { source, sessions } = await bench(list)
     await source.candidates(proj('s1'), req(''))
     await source.candidates(proj('s2'), req(''))
     await source.candidates(proj('s1'), req('co'))
     expect(payloads).toHaveLength(2)
-    // The Host lists the skills of the checkout the Session's tool calls target.
-    await sessions.setProjection('s1', key, key === 'workingDirectory' ? '/work/moved' : { id: 'build', cwd: '/srv/app' })
+    // The Host lists the skills of the checkout of the execution host the Session's tool calls target.
+    await sessions.setProjection('s1', 'workingDirectoryHost', { id: 'build', cwd: '/srv/app' })
     await source.candidates(proj('s1'), req(''))
     await source.candidates(proj('s2'), req(''))
     await source.candidates(proj('s1'), req('co'))

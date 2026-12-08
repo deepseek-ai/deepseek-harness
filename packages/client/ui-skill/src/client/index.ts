@@ -19,9 +19,8 @@
  * snapshot locally, so one session costs one RPC. The scope-birth warm hook
  * prewarms the session's key; a preset switch drops that one key (the
  * catalog is the preset's, and a blank session may switch after the warm),
- * and so does a later read that finds the Session's checkout moved: the
- * Host lists the skills of the Session's directory, or of the execution host
- * its tool calls target;
+ * and so does a later read that finds another execution host selected: the
+ * Host then lists the skills of that host's checkout;
  * plugin-manager/changed clears everything — a manager operation may add or
  * remove providers any session's catalog reads; connection/reset clears
  * everything — the host catalog may differ across generations. A shared
@@ -75,7 +74,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 interface CatalogFetch {
   readonly promise: Promise<readonly SkillEntry[]>
   readonly abort: AbortController
-  /** The Session's checkout the Host listed, recorded once the Session is open (unset before). */
+  /** The execution host selection the Host listed for, recorded once the Session is open (unset before). */
   readonly basis: { checkout?: string }
   /** Settled catalog for synchronous lexicon reads (unset while in flight or on failure). */
   settled?: readonly SkillEntry[]
@@ -117,11 +116,10 @@ export function apply(ctx: ClientContext): void {
     }
   }
 
-  // The checkout the Host lists skills for: the Session's directory and the execution host its tool calls target.
-  const checkoutOf = (sessionId: SessionId): string => {
-    const projections = sessions.binding(sessionId)?.session.projections
-    return JSON.stringify([projections?.faceOf('workingDirectory').getSnapshot(), projections?.faceOf('workingDirectoryHost').getSnapshot()])
-  }
+  // The execution host whose checkout the Host lists skills for. A local directory move keeps the cached catalog, since
+  // the Host's listing for the local host also recovers a missing directory.
+  const checkoutOf = (sessionId: SessionId): string =>
+    JSON.stringify(sessions.binding(sessionId)?.session.projections.faceOf('workingDirectoryHost').getSnapshot() ?? null)
 
   const fetchCatalog = (sessionId: SessionId): CatalogFetch => {
     const existing = fetches.get(sessionId)
