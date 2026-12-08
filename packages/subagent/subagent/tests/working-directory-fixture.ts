@@ -26,6 +26,16 @@ class FixtureWorkingDirectory extends Service {
     this.directories.set(agent.session, cwd)
     return cwd
   }
+
+  /** Every Session selects the local execution host. */
+  host(): undefined {
+    return undefined
+  }
+
+  /** No plugin describes execution hosts to model context. */
+  hostView(): undefined {
+    return undefined
+  }
 }
 
 /** Mount the directory collaborator without filesystem or model-context behavior unrelated to an orchestration test. */
