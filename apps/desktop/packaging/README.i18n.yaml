@@ -12,8 +12,8 @@
   en: e98e516b9e1bd0f4
   zh: 1a2abd7d89ef78a1
 /desktop-packaging/table-of-contents:
-  en: a6203dc2e690c7e1
-  zh: 07b516549b8e3328
+  en: 765c88f53c00da28
+  zh: cc21eb18b6974937
 /desktop-packaging/choose-a-build-path:
   en: 2dca92f626abd13e
   zh: f48e5f6890f1881d
@@ -23,6 +23,9 @@
 /desktop-packaging/configuration-and-local-builds:
   en: a78c3931fcd4c5ce
   zh: 55634befb7e0e70f
+/desktop-packaging/linux-runner-vm-operations:
+  en: 87866b5f4d3aca01
+  zh: d6a0e01fbc866dd9
 /desktop-packaging/windows-actions-packaging:
   en: b39449c2f945cab9
   zh: a742ba9efa282be8

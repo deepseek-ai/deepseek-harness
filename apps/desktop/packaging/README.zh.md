@@ -15,6 +15,7 @@ description: "在本地或 Windows／macOS Actions 中生成 Desktop 安装包�
 - [选择打包方式](#choose-a-build)
 - [发布版本](#release-versions)
 - [配置与本地构建](#configuration-and-local-builds)
+- [Linux runner 虚拟机运维](#linux-runner-vm-operations)
 - [Windows Actions 打包](#windows-actions)
 - [macOS 自托管打包](#macos-actions)
 - [未签名 Windows 测试安装包](#unsigned-windows-test-installer)
@@ -108,6 +109,16 @@ macOS 正式发布和本地未签名 DMG 都通过 [electron-builder 配置](../
 每个目标都在 `apps/desktop/.desktop-build/targets/<target>/` 下持有自己的打包输入、已准备运行时、包集合、dsh 依赖树、pnpm 准备状态、未打包应用、更新元数据和最终产物。Electron 归档缓存继续由 `.desktop-build/downloads` 共享，因为每个归档文件名都包含版本、平台和架构，并且在解包前经过验证。目标构建绝不读取其他目标的可变准备状态。
 
 <a id="windows-actions"></a>
+
+## Linux runner 虚拟机运维
+
+Windows 打包宿主 CI4web 上的 Ubuntu x64 Hyper-V 虚拟机名为 `dsh-ci-linux-x64`，配置为 4 个虚拟 CPU、8 GiB 内存和 100 GiB 动态扩展磁盘。Linux runner 使用标签 `dsh-linux-package`。Windows 和 Linux 打包 job 共用 `ci4web-package` 并发组。手工维护前先确认有没有正在执行的构建。
+
+使用已授权凭据登录 Windows 宿主，在打包账号的 PowerShell 中执行 `ssh dsh-linux`，再执行 `hostname`，应返回 `dsh-ci-linux-x64`。该别名使用内部交换机 `dsh-linux-mgmt` 上的来宾固定地址和宿主账号的 VM 专用 SSH 密钥。Default Switch 为来宾提供 DHCP 地址和默认路由，用于连接 GitHub 和下载依赖。宿主桌面上的 `CI4web-Linux-runner.txt` 记录了具体地址和密钥配置步骤。
+
+如果 SSH 连接失败，在 PowerShell 中执行 `Get-VM dsh-ci-linux-x64` 和 `Get-VMNetworkAdapter dsh-ci-linux-x64`。核对两张网卡连接的交换机，并将管理网卡的 MAC 地址与已挂载的 NoCloud 初始化 ISO 网络配置比对。迁移 VM 时保留这份 ISO。宿主启动时由 Hyper-V 自动启动 VM。来宾通过 systemd 的用户驻留机制在无人登录时启动 runner 用户服务。
+
+以 Ubuntu 用户 `runner` 执行 `systemctl --user status dsh-actions-runner` 和 `journalctl --user -u dsh-actions-runner -b` 查看服务和日志。VM 重启后，通过固定地址验证 SSH，执行 `ip -4 route` 核对默认路由，并确认本次启动日志出现 `Listening for Jobs`。实际接单能力通过一次成功的 test/nightly 工作流验证。
 
 ## Windows Actions 打包
 

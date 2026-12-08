@@ -15,6 +15,7 @@ Build Desktop installers locally or through Windows or macOS Actions, choose dep
 - [Choose a build path](#choose-a-build)
 - [Release versions](#release-versions)
 - [Configuration and local builds](#configuration-and-local-builds)
+- [Linux runner VM operations](#linux-runner-vm-operations)
 - [Windows Actions packaging](#windows-actions)
 - [macOS self-hosted packaging](#macos-actions)
 - [Unsigned Windows test installer](#unsigned-windows-test-installer)
@@ -108,6 +109,16 @@ Both release and local unsigned macOS DMGs use LZMA compression (`dmg.format: 'U
 Each target owns its packed package inputs, prepared runtime, package set, dsh tree, pnpm preparation state, unpacked application, update metadata, and final artifacts under `apps/desktop/.desktop-build/targets/<target>/`. The Electron archive cache remains shared under `.desktop-build/downloads` because every archive name includes its version, platform, and architecture and is verified before extraction. A target build never consumes another target's mutable preparation state.
 
 <a id="windows-actions"></a>
+
+## Linux runner VM operations
+
+The Windows packaging host CI4web runs the Ubuntu x64 Hyper-V VM `dsh-ci-linux-x64` with four virtual CPUs, 8 GiB of RAM and a 100 GiB dynamically expanding disk. The Linux runner uses the label `dsh-linux-package`. Windows and Linux packaging jobs share the `ci4web-package` concurrency group. Check for active builds before manual maintenance.
+
+Sign in to the Windows host with authorized credentials. In the packaging account’s PowerShell session, run `ssh dsh-linux` and verify that `hostname` returns `dsh-ci-linux-x64`. The alias uses the guest’s fixed address on the internal switch `dsh-linux-mgmt` and the host account’s VM-specific SSH key. The Default Switch supplies the guest’s DHCP address and default route for GitHub and downloads. The host desktop file `CI4web-Linux-runner.txt` lists the addresses and key setup.
+
+If SSH fails, run `Get-VM dsh-ci-linux-x64` and `Get-VMNetworkAdapter dsh-ci-linux-x64` in PowerShell. Check both switch attachments and the management NIC’s MAC against the NoCloud network configuration in the attached seed ISO. Preserve that ISO when relocating the VM. Hyper-V starts the VM on host boot. In Ubuntu, user lingering starts the runner’s systemd user service without an interactive login.
+
+As the guest user `runner`, check `systemctl --user status dsh-actions-runner` and `journalctl --user -u dsh-actions-runner -b`. After a VM reboot, verify SSH via the fixed address, check the default route with `ip -4 route`, and confirm a new `Listening for Jobs` entry. A successful test/nightly dispatch verifies job execution.
 
 ## Windows Actions packaging
 
