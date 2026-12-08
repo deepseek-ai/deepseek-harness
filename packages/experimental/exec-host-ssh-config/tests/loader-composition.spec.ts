@@ -192,6 +192,15 @@ describe('SSH configuration provider through Loader', () => {
     expect(ctx.execHosts.list()).toEqual([])
   })
 
+  it('forwards the nested bootstrap settings to discovered SSH hosts', async () => {
+    const { ctx, file, directory } = await boot()
+    const ssh = { ...await remote(directory), node: undefined, bootstrap: { node: { version: '24.0.0' } } }
+    await contribute(ctx, { file, hosts: ['build'], ssh })
+    const running = daemonPid(ctx, 'ssh-build')
+    await expect(running).rejects.toMatchObject({ code: 'EXEC_HOST_SSH_NODE_BOOTSTRAP_FAILED' })
+    await expect(running).rejects.toThrow('Node 24.0.0 cannot run')
+  })
+
   it('skips registered handles and reconsiders them only when discovery reloads', async () => {
     const { ctx, file } = await boot()
     const explicit = await ctx.plugin(SshExecHost, SshExecHost.Config({
@@ -258,6 +267,14 @@ describe('SSH configuration provider through Loader', () => {
     await writeFile(file, 'Host *\n  User nobody\n')
     await expect(contribute(ctx, { file, ssh: { ...shared, killGraceMs: 0 } })).rejects.toThrow()
     await expect(contribute(ctx, { file, ssh: { ...shared, unknownField: true } })).rejects.toThrow('unknownField')
+    const typo = { ripgrep: { source: ['https://registry.npmjs.org'] } }
+    await expect(contribute(ctx, { file, ssh: { ...shared, bootstrap: typo } })).rejects.toThrow('bootstrap.ripgrep.source')
+    const malformed = { ripgrep: { sources: ['https://registry.example:not-a-port'] } }
+    await expect(contribute(ctx, { file, ssh: { ...shared, bootstrap: malformed } })).rejects.toThrow('Expected a plain HTTP or HTTPS')
+    const nullSources = { ripgrep: { sources: null } }
+    await expect(contribute(ctx, { file, ssh: { ...shared, bootstrap: nullSources } })).rejects.toThrow('bootstrap.ripgrep.sources cannot be null')
+    const conflictingNode = { ...shared, node: 'node', bootstrap: { node: { file: process.execPath } } }
+    await expect(contribute(ctx, { file, ssh: conflictingNode })).rejects.toThrow('Configure either ssh.node or ssh.bootstrap.node.file')
   })
 
   it('rejects unknown aliases, identity overrides and invalid child configuration', async () => {

@@ -16,8 +16,8 @@ const archive = Buffer.from('test archive bytes')
 const digest = createHash('sha256').update(archive).digest('hex')
 const registry = 'https://trusted.example/download'
 const config = {
-  host: 'build', nodeRuntimeVersion: '26.14.0', nodeRuntimeSources: [registry] as const,
-  nodeRuntimeDownloadTimeoutMs: 1000, downloadStallTimeoutMs: 25,
+  host: 'build', version: '26.14.0', sources: [registry] as const,
+  downloadTimeoutMs: 1000, downloadStallTimeoutMs: 25,
 }
 const filename = 'node-v26.14.0-linux-x64.tar.gz'
 const manifest = `9${digest.slice(1)}  unrelated.tar.gz\n${digest}  ${filename}\n`
@@ -48,7 +48,7 @@ it('probes the remote networks and downloads the pinned build there first', asyn
   })
   const fetch = vi.fn()
   vi.stubGlobal('fetch', fetch)
-  const pinned = { ...config, nodeRuntimeVersion: NODE_RUNTIME_VERSION, nodeRuntimeSources: NODE_RUNTIME_SOURCES }
+  const pinned = { ...config, version: NODE_RUNTIME_VERSION, sources: NODE_RUNTIME_SOURCES }
   await expect(provisionNode(run, target, pinned, engine, active())).resolves.toBe(path)
   expect(run).toHaveBeenCalledTimes(4)
   expect(fetch).not.toHaveBeenCalled()
@@ -110,7 +110,7 @@ it.each([
     return timed.signal
   })
   try {
-    const options = { ...config, nodeRuntimeSources: [registry, backup] as const, nodeRuntimeDownloadTimeoutMs: 12_000 }
+    const options = { ...config, sources: [registry, backup] as const, downloadTimeoutMs: 12_000 }
     const completed = provisionNode(run, target, options, engine, active()).then(value => ({ value }), (error: unknown) => ({ error }))
     await vi.runAllTimersAsync()
     await expect(completed).resolves.toEqual({ value: path })
@@ -156,7 +156,7 @@ it('uses the Host for a missing checksum without skipping reachable remote mirro
     .mockResolvedValueOnce(failure).mockResolvedValueOnce(success()).mockResolvedValueOnce(success(path))
   const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(new Response(manifest))
   vi.stubGlobal('fetch', fetch)
-  await expect(provisionNode(run, target, { ...config, nodeRuntimeSources: [registry, mirror] }, engine, active())).resolves.toBe(path)
+  await expect(provisionNode(run, target, { ...config, sources: [registry, mirror] }, engine, active())).resolves.toBe(path)
   expect(fetch.mock.calls.map(call => call[0])).toEqual([`${registry}/v26.14.0/SHASUMS256.txt`])
   expect(run.mock.lastCall?.[0]).toContain(`${mirror}/v26.14.0/${filename}`)
   expect(run.mock.lastCall?.[1]).toBeUndefined()
@@ -170,11 +170,11 @@ it('streams a configured local executable without probing a distribution', async
   const run = vi.fn<RuntimeCommandRunner>().mockResolvedValueOnce(success()).mockResolvedValueOnce(success(path))
   const fetch = vi.fn()
   vi.stubGlobal('fetch', fetch)
-  await expect(provisionNode(run, target, { ...config, nodeRuntimeFile: file }, engine, active())).resolves.toBe(path)
+  await expect(provisionNode(run, target, { ...config, file: file }, engine, active())).resolves.toBe(path)
   expect(fetch).not.toHaveBeenCalled()
   expect(run.mock.lastCall?.[0]).toContain(digest)
   expect(run.mock.lastCall?.[1]).toEqual(archive)
-  await expect(provisionNode(run, target, { ...config, nodeRuntimeFile: root }, engine, active())).rejects.toThrow('regular Node executable')
+  await expect(provisionNode(run, target, { ...config, file: root }, engine, active())).rejects.toThrow('regular Node executable')
 })
 
 it('cancels at the remote phase without starting a Host fallback', async () => {
@@ -192,9 +192,9 @@ it('cancels at the remote phase without starting a Host fallback', async () => {
 
 it('fails explicitly for a release without a target build or a compatible Node version', async () => {
   const run = vi.fn<RuntimeCommandRunner>()
-  await expect(provisionNode(run, { ...target, distribution: 'linux-riscv64' }, { ...config, nodeRuntimeVersion: NODE_RUNTIME_VERSION }, engine, active()))
+  await expect(provisionNode(run, { ...target, distribution: 'linux-riscv64' }, { ...config, version: NODE_RUNTIME_VERSION }, engine, active()))
     .rejects.toThrow('does not publish linux-riscv64')
-  await expect(provisionNode(run, target, { ...config, nodeRuntimeVersion: '24.0.0' }, engine, active())).rejects.toThrow('cannot run the execution host daemon')
+  await expect(provisionNode(run, target, { ...config, version: '24.0.0' }, engine, active())).rejects.toThrow('cannot run the execution host daemon')
   expect(run).not.toHaveBeenCalled()
 })
 
@@ -211,7 +211,7 @@ it('probes mirrors independently on the Host after both remote probes fail', asy
     return new Response(archive)
   })
   vi.stubGlobal('fetch', fetch)
-  await expect(provisionNode(run, target, { ...config, nodeRuntimeSources: [registry, mirror] }, engine, active())).resolves.toBe(path)
+  await expect(provisionNode(run, target, { ...config, sources: [registry, mirror] }, engine, active())).resolves.toBe(path)
   expect(fetch.mock.calls.map(call => call[1].method)).toEqual(['HEAD', 'HEAD', 'GET'])
   expect(run.mock.calls.filter(call => call[0].includes('--head'))).toHaveLength(2)
   expect(run.mock.lastCall?.[1]).toEqual(archive)
@@ -232,7 +232,7 @@ it.each([['cache lookup', []], ['checksum', [success()]], ['archive', [success()
 it('uses a pinned Windows executable and rejects a relative path reported by a destination', async () => {
   const windows = { platform: 'win32', arch: 'arm64', distribution: 'win-arm64' } as const
   const run = vi.fn<RuntimeCommandRunner>().mockResolvedValueOnce(success()).mockResolvedValueOnce(success('C:\\Users\\Example\\node.exe'))
-  await expect(provisionNode(run, windows, { ...config, nodeRuntimeVersion: NODE_RUNTIME_VERSION }, engine, active())).resolves.toBe('C:\\Users\\Example\\node.exe')
+  await expect(provisionNode(run, windows, { ...config, version: NODE_RUNTIME_VERSION }, engine, active())).resolves.toBe('C:\\Users\\Example\\node.exe')
   for (const [command] of run.mock.calls) {
     const script = Buffer.from(command.split(' ').at(-1)!, 'base64').toString('utf16le')
     expect(script).toContain('172e320db179ce416fc012b96b9917dacfb442beb081de57c4deaed7b5a24644')
@@ -273,7 +273,7 @@ it('reports a missing local override without attempting the network', async () =
   const root = await mkdtemp(join(tmpdir(), 'dsh-missing-runtime-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const run = vi.fn<RuntimeCommandRunner>()
-  await expect(provisionNode(run, target, { ...config, nodeRuntimeFile: join(root, 'missing') }, engine, active())).rejects.toMatchObject({ code: 'EXEC_HOST_SSH_NODE_BOOTSTRAP_FAILED', cause: { code: 'ENOENT' } })
+  await expect(provisionNode(run, target, { ...config, file: join(root, 'missing') }, engine, active())).rejects.toMatchObject({ code: 'EXEC_HOST_SSH_NODE_BOOTSTRAP_FAILED', cause: { code: 'ENOENT' } })
   expect(run).not.toHaveBeenCalled()
 })
 

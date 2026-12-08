@@ -43,10 +43,10 @@ Install `ssh` and `ssh-keygen` locally and mount this provider beside the regist
 | `host` | required | OpenSSH destination or alias |
 | `daemonPath` | Remote `~/.cache/dsh/daemon/daemon-<protocol major>.js` | Optional absolute destination path; a missing daemon, and one that predates a required capability, is installed automatically |
 | `node` | Omitted | Use this already installed destination executable instead of managed Node |
-| `nodeRuntimeVersion` | `24.22.3` | Exact version of the managed Node executable, including a local override |
-| `nodeRuntimeSources` | `https://nodejs.org/dist`, `https://npmmirror.com/mirrors/node` | HTTPS distribution bases; the first supplies checksums for non-default releases |
-| `nodeRuntimeFile` | Omitted | Absolute local path (or `~/` path) to an unpacked executable for the destination; skips both downloads |
-| `nodeRuntimeDownloadTimeoutMs` | 12000 | Separate download budget for the destination and the host |
+| `bootstrap.node.version` | `24.22.3` | Exact version of managed Node, including a local override |
+| `bootstrap.node.sources` | `https://nodejs.org/dist`, `https://npmmirror.com/mirrors/node` | HTTPS distribution bases; the first supplies checksums for non-default releases |
+| `bootstrap.node.file` (legacy: `nodeRuntimeFile`) | Omitted | Local path to a trusted, unpacked Node executable for the destination; do not combine with `node` |
+| `bootstrap.node.downloadTimeoutMs` (legacy: `nodeRuntimeDownloadTimeoutMs`) | 12000 | Separate download budget for the destination and the host |
 | `configFile` | OpenSSH search | Configuration passed with `-F` to every SSH operation |
 | `hostKeys` | `[]` | Verified `SHA256:` fingerprints accepted for unknown hosts |
 | `knownHostsFile` | `$DSH_HOME/state/exec-host-ssh/known_hosts` | File receiving explicitly trusted keys |
@@ -54,10 +54,11 @@ Install `ssh` and `ssh-keygen` locally and mount this provider beside the regist
 | `scp` | `[]` | `scp` argv prefix without options, such as `['scp']`, which copies files with OpenSSH `scp`; when empty, copies go through the daemon |
 | `killGraceMs` | 2000 | Grace before forcibly terminating SSH processes |
 | `maxOutputBytes` | 64 KiB | Retained helper output and SSH stderr |
-| `npmRegistry` | `https://registry.npmjs.org` | npm registry base URL of the ripgrep tarball, for the destination and this host |
-| `downloadTimeoutMs` | 10000 | Time one ripgrep tarball download may take |
-| `downloadStallTimeoutMs` | 5000 | Time one ripgrep tarball download may go without receiving bytes |
-| `ripgrepInstallTimeoutMs` | 20000 | Time the whole ripgrep installation may take, below the registry's `connectTimeoutMs` |
+| `bootstrap.ripgrep.sources` | `['https://registry.npmjs.org']` | HTTP(S) npm registry bases for the pinned ripgrep tarball, tried in order |
+| `bootstrap.ripgrep.file` | Omitted | Local path to the unpacked ripgrep executable that matches the pinned build for the destination |
+| `bootstrap.ripgrep.downloadTimeoutMs` | 10000 | Time one ripgrep tarball download may take |
+| `bootstrap.ripgrep.installTimeoutMs` | 20000 | Time the whole ripgrep installation may take, below the registry's `connectTimeoutMs` |
+| `bootstrap.downloadStallTimeoutMs` | 5000 | Bound on a Node source or checksum probe, and on time without data during a ripgrep download |
 
 The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-exec-host-ssh) owns the exhaustive field reference. Set a distinct handle when separate registrations would otherwise collide. Display names never select an execution host.
 
@@ -71,7 +72,11 @@ For an unknown host, OpenSSH fetches the offered key through the user's configur
 
 By default the [host file-copy API](../exec-host/README.md#copy-one-file) copies through the execution daemon, over a connection that the registry keeps for later copies. Set `scp: ['scp']` to copy with OpenSSH `scp` in SFTP mode instead, without starting a daemon. This requires a local `scp` that supports SFTP mode and an SSH server that offers SFTP. The provider uses the same SSH destination and strict host-key checks as it does for runs, and opens a new SSH connection for every copy. For an unknown host, pin its fingerprint or pass a `confirm` callback to the copy.
 
-With `scp` set, the copy still goes through the daemon when the `scp` executable is missing, `ssh` has extra prefix arguments, the host or path syntax is unsupported by the direct copy, or the requested limit is below 128 bytes per second. A failed `scp` attempt is not retried through the daemon. When the caller passes `onProgress`, the provider runs `scp -vvv` and counts the SFTP write acknowledgements of an upload, or the received byte ranges of a download, from its debug output. That wording can differ between OpenSSH versions: an unrecognized line reports nothing, the copy continues, and its result comes only from the exit status of `scp`. Direct copies use SSH compression when requested and round the limit down to whole kibibits per second. Neither daemon nor ripgrep bootstrap uses this copy API.
+With `scp` set, the copy still goes through the daemon when the `scp` executable is missing, `ssh` has extra prefix arguments, the host or path syntax is unsupported by the direct copy, or the requested limit is below 128 bytes per second. A failed `scp` attempt is not retried through the daemon. When the caller passes `onProgress`, the provider runs `scp -vvv` and counts the SFTP write acknowledgements of an upload, or the received byte ranges of a download, from its debug output. That wording can differ between OpenSSH versions: an unrecognized line reports nothing, the copy continues, and its result comes only from the exit status of `scp`. Direct copies use SSH compression when requested and round the limit down to whole kibibits per second. Binary bootstrap does not use this copy API.
+
+### Binary bootstrap
+
+Configure managed Node and ripgrep under `bootstrap.node` and `bootstrap.ripgrep`. Nested values override the matching flat fields individually; existing configurations still work. For an offline installation, set `file` for each executable you want to supply. Use a local absolute path or a path starting with `~/`. If there is no matching cache entry, a supplied file is uploaded without contacting download sources. On a cache miss without a supplied file, the provider tries downloading on the destination first. If that fails and SSH still works, it downloads on this host and uploads over SSH stdin. No daemon or SFTP is required to upload.
 
 <a id="node-runtime"></a>
 ### Node runtime
@@ -98,9 +103,9 @@ The provider never replaces a daemon of another protocol major, nor a newer daem
 
 The `glob` and `grep` tools run ripgrep on the destination. Once the daemon is in place, the provider installs ripgrep from the `@vscode/ripgrep` release that local search runs, beside the daemon at `rg-<version>-<platform>-<arch>`, where the platform and architecture are those of the destination's Node, and starts the daemon with `--ripgrep` naming that file. The source pins, for every Linux and macOS package of that release, the version, the tarball integrity and the SHA-256 digest of its `package/bin/rg`. A regular file at that path whose digest matches is reused, so later connections download nothing; a file with another digest is replaced.
 
-Otherwise, when the daemon's directory admits a new file, remote Node downloads `<npmRegistry>/@vscode/ripgrep-<platform>-<arch>/-/ripgrep-<platform>-<arch>-<version>.tgz`, refuses a response over 64 MiB, verifies the tarball's `sha512` integrity and the executable's digest, and publishes it atomically: it writes a private `rg-*.upload-*` file, sets mode 0755 and renames it into place, so a symlink at the path is replaced, never followed. A download fails when it does not finish within `downloadTimeoutMs` or receives nothing for `downloadStallTimeoutMs`. When the destination's download fails, this host downloads and verifies the same tarball and uploads the executable over SSH stdin, and remote Node checks it against the pinned digest before publishing it. A killed installer can leave a private `rg-*.upload-*` file beside the daemon. The whole installation runs while the execution host connects and ends after `ripgrepInstallTimeoutMs`, which stays below the registry's `connectTimeoutMs`.
+On a cache miss, downloads try the configured npm registries in order and verify the tarball's `sha512` integrity and the extracted executable's SHA-256. Each tarball is limited to 64 MiB. An offline `bootstrap.ripgrep.file` must match the same pinned executable digest or installation fails without trying the network. The remote installer checks the digest before publishing, then renames a private `rg-*.upload-*` file into place with mode 0755. This replaces a symlink at the destination, never follows it, and can leave only the private temporary file if the installer is killed before publication.
 
-When both downloads fail, the installation outlasts its budget, the daemon's directory admits no new file, or the release has no build for the destination's platform and architecture, the daemon starts without `--ripgrep`: the provider logs a warning naming the cause, and `glob` and `grep` fail there with `SEARCH_FAILED`. The provider remembers that outcome, so later connections start the daemon without ripgrep and download nothing until the provider reloads.
+If ripgrep cannot be installed within `bootstrap.ripgrep.installTimeoutMs`, or installation fails for another reason, the daemon starts without `--ripgrep`. The provider logs the cause, and `glob` and `grep` fail there with `SEARCH_FAILED`. Later connections skip ripgrep installation until the provider reloads.
 
 ### Independent execution hosts
 
@@ -123,6 +128,7 @@ The provider contributes metadata and a transport; it implements no function-exe
 | [`src/ripgrep.ts`](src/ripgrep.ts) | Pinned ripgrep release, and the tarball download, verification and extraction the destination and this host share |
 | [`src/openssh.ts`](src/openssh.ts) | Effective settings, host-key verification and command launch |
 | [`src/node-runtime.ts`](src/node-runtime.ts), [`src/runtime-target.ts`](src/runtime-target.ts), [`src/runtime-platform.ts`](src/runtime-platform.ts) | Select releases and sources, bound each mirror attempt, detect the destination, and generate installer commands |
+| [`src/binary-transfer.ts`](src/binary-transfer.ts) | Download fallback and bounded local file reads shared by both installers |
 
 </details>
 

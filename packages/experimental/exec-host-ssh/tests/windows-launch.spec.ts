@@ -73,7 +73,7 @@ it.each(lanes)('installs a daemon and preserves binary stdin and stdout through 
   const bundle: DaemonBundle = { ...metadata, source, digest: createHash('sha256').update(source).digest('hex') }
   const config = {
     shell: 'windows' as const, host: 'test-box', node: process.execPath, daemonPath,
-    npmRegistry: 'http://127.0.0.1:9', downloadTimeoutMs: 10_000, downloadStallTimeoutMs: 5000, ripgrepInstallTimeoutMs: 20_000,
+    ripgrepSources: ['http://127.0.0.1:9'] as const, downloadTimeoutMs: 10_000, downloadStallTimeoutMs: 5000, ripgrepInstallTimeoutMs: 20_000,
   }
   const phases: string[] = []
   const run = (command: string, input?: string | Uint8Array) => {

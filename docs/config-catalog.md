@@ -1398,7 +1398,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-exec-host-ssh`
 
 - `inject`: `execHosts` · `subprocess`
-- `source`: [`packages/experimental/exec-host-ssh/src/index.ts:39`](../packages/experimental/exec-host-ssh/src/index.ts)
+- `source`: [`packages/experimental/exec-host-ssh/src/index.ts:49`](../packages/experimental/exec-host-ssh/src/index.ts)
 
 ```ts config-catalog
 /** One SSH execution host; no model argument selects these values. */
@@ -1416,8 +1416,26 @@ export interface Config {
    * machine, so releases of different protocol majors share one destination.
    */
   daemonPath?: string
-  /** Use this destination executable instead of provisioning Node. Omission selects the managed runtime. */
+  /** Use this destination executable instead of provisioning Node. Omit for managed Node. Incompatible with a local Node file. */
   node?: string
+  /** Managed executable options. Each omitted field uses the corresponding flat setting or its default. */
+  bootstrap?: {
+    /** Node sources are HTTPS distribution bases. The first supplies checksums for unpinned releases. */
+    node?: BinaryBootstrapConfig & {
+      /** Exact managed Node release, including when a local executable is supplied. */
+      version?: string
+    }
+    /** Ripgrep sources are HTTP(S) npm registry bases for the pinned `@vscode/ripgrep` tarball. */
+    ripgrep?: BinaryBootstrapConfig & {
+      /**
+       * Total ripgrep installation budget in milliseconds. Keep below the registry's `connectTimeoutMs`.
+       * When it expires, the daemon starts without ripgrep.
+       */
+      installTimeoutMs?: number
+    }
+    /** Node source and checksum probe budget, and maximum time without data during a ripgrep download, in milliseconds. */
+    downloadStallTimeoutMs?: number
+  }
   /** Exact version of managed Node, including when a local executable is supplied. */
   nodeRuntimeVersion?: string
   /** HTTPS distribution bases, in checksum authority order. The first provides checksums for unpinned releases. */
@@ -1457,6 +1475,16 @@ export interface Config {
    * so it stays below the registry's `connectTimeoutMs`; when it runs out, the daemon starts without ripgrep.
    */
   ripgrepInstallTimeoutMs: number
+}
+
+/** Acquisition options shared by the managed executables. */
+interface BinaryBootstrapConfig {
+  /** At least one source base URL. Replaces the legacy Node source list or ripgrep registry. */
+  sources?: string[]
+  /** Absolute local path (or `~/` path) to a destination executable. Supplying a file skips downloads. */
+  file?: string
+  /** Download budget in milliseconds on the destination and then on this host. */
+  downloadTimeoutMs?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-exec-host-ssh -->

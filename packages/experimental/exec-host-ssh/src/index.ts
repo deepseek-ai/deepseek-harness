@@ -35,6 +35,16 @@ export const name = 'exec-host-ssh'
 /** Services the transport registers with and starts OpenSSH through. */
 export const inject = ['execHosts', 'subprocess']
 
+/** Acquisition options shared by the managed executables. */
+interface BinaryBootstrapConfig {
+  /** At least one source base URL. Replaces the legacy Node source list or ripgrep registry. */
+  sources?: string[]
+  /** Absolute local path (or `~/` path) to a destination executable. Supplying a file skips downloads. */
+  file?: string
+  /** Download budget in milliseconds on the destination and then on this host. */
+  downloadTimeoutMs?: number
+}
+
 /** One SSH execution host; no model argument selects these values. */
 export interface Config {
   /** Provider-owned registry key; omission derives it from the SSH destination. */
@@ -50,8 +60,26 @@ export interface Config {
    * machine, so releases of different protocol majors share one destination.
    */
   daemonPath?: string
-  /** Use this destination executable instead of provisioning Node. Omission selects the managed runtime. */
+  /** Use this destination executable instead of provisioning Node. Omit for managed Node. Incompatible with a local Node file. */
   node?: string
+  /** Managed executable options. Each omitted field uses the corresponding flat setting or its default. */
+  bootstrap?: {
+    /** Node sources are HTTPS distribution bases. The first supplies checksums for unpinned releases. */
+    node?: BinaryBootstrapConfig & {
+      /** Exact managed Node release, including when a local executable is supplied. */
+      version?: string
+    }
+    /** Ripgrep sources are HTTP(S) npm registry bases for the pinned `@vscode/ripgrep` tarball. */
+    ripgrep?: BinaryBootstrapConfig & {
+      /**
+       * Total ripgrep installation budget in milliseconds. Keep below the registry's `connectTimeoutMs`.
+       * When it expires, the daemon starts without ripgrep.
+       */
+      installTimeoutMs?: number
+    }
+    /** Node source and checksum probe budget, and maximum time without data during a ripgrep download, in milliseconds. */
+    downloadStallTimeoutMs?: number
+  }
   /** Exact version of managed Node, including when a local executable is supplied. */
   nodeRuntimeVersion?: string
   /** HTTPS distribution bases, in checksum authority order. The first provides checksums for unpinned releases. */
@@ -94,6 +122,26 @@ export interface Config {
 }
 
 const nodeRuntimeDownloadTimeoutMs = 12_000
+const nodeVersionPattern = /^\d+\.\d+\.\d+$/
+const nodeSourcePattern = /^https:\/\/[^/?#@\\\s]+(?:\/[^?#\\\s]*)?$/
+const registrySourcePattern = /^https?:\/\/[^/?#@\\\s]+(?:\/[^?#\\\s]*)?$/
+const nodeSourceError = 'Expected a plain HTTPS base URL'
+const registrySourceError = 'Expected a plain HTTP or HTTPS npm registry base URL'
+
+function sourceUrl(pattern: RegExp, message: string): schema<string> {
+  return schema.transform(schema.string().pattern(pattern), (value) => {
+    if (!URL.canParse(value)) throw new schema.ValidationError(message, {})
+    return value
+  })
+}
+
+/* v8 ignore next -- SSH provider execution is POSIX-tested; retain Windows host-path syntax for the bootstrap files. */
+const localFilePattern = process.platform === 'win32' ? /^(?:~?[\\/]|[a-zA-Z]:[\\/])/ : /^~?\//
+const bootstrapTimeout = schema.natural().min(1).max(2_147_483_647)
+const binaryBootstrapFields = {
+  file: schema.string().pattern(localFilePattern),
+  downloadTimeoutMs: bootstrapTimeout,
+}
 
 /** Loader configuration with defaults. */
 export const Config: schema<Partial<Config>, Config> = schema.object({
@@ -103,10 +151,24 @@ export const Config: schema<Partial<Config>, Config> = schema.object({
   host: schema.string().min(1).pattern(/^[^-]/).required(),
   daemonPath: schema.string().pattern(/^(?:\/|[a-zA-Z]:[\\/]|\\\\)/),
   node: schema.string().min(1),
-  nodeRuntimeVersion: schema.string().pattern(/^\d+\.\d+\.\d+$/).default(NODE_RUNTIME_VERSION),
+  // Clear Schemastery's implicit empty defaults so omitted bootstrap fields fall back to the flat settings.
+  bootstrap: schema.object({
+    node: schema.object({
+      ...binaryBootstrapFields,
+      sources: schema.array(sourceUrl(nodeSourcePattern, nodeSourceError)).min(1).extra('default', undefined),
+      version: schema.string().pattern(nodeVersionPattern),
+    }).extra('default', undefined),
+    ripgrep: schema.object({
+      ...binaryBootstrapFields,
+      sources: schema.array(sourceUrl(registrySourcePattern, registrySourceError)).min(1).extra('default', undefined),
+      installTimeoutMs: bootstrapTimeout,
+    }).extra('default', undefined),
+    downloadStallTimeoutMs: bootstrapTimeout,
+  }).extra('default', undefined),
+  nodeRuntimeVersion: schema.string().pattern(nodeVersionPattern).default(NODE_RUNTIME_VERSION),
   nodeRuntimeSources: schema.array(schema.string().pattern(/^https:\/\//)).min(1).default(NODE_RUNTIME_SOURCES),
   nodeRuntimeFile: schema.string().min(1),
-  nodeRuntimeDownloadTimeoutMs: schema.natural().min(1).max(2_147_483_647).default(nodeRuntimeDownloadTimeoutMs),
+  nodeRuntimeDownloadTimeoutMs: bootstrapTimeout.default(nodeRuntimeDownloadTimeoutMs),
   hostKeys: schema.array(schema.string().pattern(/^SHA256:/)).default([]),
   /* v8 ignore next -- SSH provider execution is POSIX-tested; retain Windows host-path syntax for config compatibility. */
   knownHostsFile: schema.string().pattern(process.platform === 'win32' ? /^(?:[a-zA-Z]:[\\/]|\\\\|\/)/ : /^\//),
@@ -116,31 +178,82 @@ export const Config: schema<Partial<Config>, Config> = schema.object({
   killGraceMs: schema.natural().min(1).max(2_147_483_647).default(2000),
   maxOutputBytes: schema.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(64 * 1024),
   npmRegistry: schema.string().pattern(/^https?:\/\//).default('https://registry.npmjs.org'),
-  downloadTimeoutMs: schema.natural().min(1).max(2_147_483_647).default(10_000),
-  downloadStallTimeoutMs: schema.natural().min(1).max(2_147_483_647).default(5000),
-  ripgrepInstallTimeoutMs: schema.natural().min(1).max(2_147_483_647).default(20_000),
+  downloadTimeoutMs: bootstrapTimeout.default(10_000),
+  downloadStallTimeoutMs: bootstrapTimeout.default(5000),
+  ripgrepInstallTimeoutMs: bootstrapTimeout.default(20_000),
 })
 
 // OpenSSH keeps the first value of each option, so a prefix option could override the enforced ones.
 const argv = z.tuple([z.string().min(1)], z.string().refine(word => !word.startsWith('-'), 'tool prefixes must not contain options'))
 const runtimeSource = z.string().refine(isRuntimeSource, 'nodeRuntimeSources must contain plain HTTPS base URLs')
+const nodeSource = z.string().refine(value => nodeSourcePattern.test(value) && URL.canParse(value), nodeSourceError)
+const registrySource = z.string().refine(value => registrySourcePattern.test(value) && URL.canParse(value), registrySourceError)
+const timeoutMs = z.number().int().positive().max(2_147_483_647)
+const binaryBootstrapShape = {
+  file: z.string().refine(value => localFilePattern.test(value) && !value.includes('\0'), 'File must be absolute or start with ~/')
+    .transform(expandHomePath).optional(),
+  downloadTimeoutMs: timeoutMs.optional(),
+}
 const configSchema = z.object({
   handle: z.string().min(1).optional(), displayName: z.string().min(1).optional(), configFile: z.string().min(1).optional(), host: z.string().min(1).refine(host => !host.startsWith('-'), 'host must not start with a dash'),
   daemonPath: z.string().regex(/^(?:\/|[a-zA-Z]:[\\/]|\\\\)/, 'daemonPath must be an absolute path on the destination').optional(),
   node: z.string().min(1).optional(),
-  nodeRuntimeVersion: z.string().regex(/^\d+\.\d+\.\d+$/).default(NODE_RUNTIME_VERSION),
+  bootstrap: z.strictObject({
+    node: z.strictObject({
+      ...binaryBootstrapShape,
+      sources: z.tuple([nodeSource], nodeSource).optional(),
+      version: z.string().regex(nodeVersionPattern).optional(),
+    }).optional(),
+    ripgrep: z.strictObject({
+      ...binaryBootstrapShape,
+      sources: z.tuple([registrySource], registrySource).optional(),
+      installTimeoutMs: timeoutMs.optional(),
+    }).optional(),
+    downloadStallTimeoutMs: timeoutMs.optional(),
+  }).optional(),
+  nodeRuntimeVersion: z.string().regex(nodeVersionPattern).default(NODE_RUNTIME_VERSION),
   nodeRuntimeSources: z.tuple([runtimeSource], runtimeSource).default(NODE_RUNTIME_SOURCES),
-  nodeRuntimeFile: z.string().refine(value => isAbsolute(expandHomePath(value)), 'nodeRuntimeFile must be absolute or start with ~/').optional(),
-  nodeRuntimeDownloadTimeoutMs: z.number().int().positive().max(2_147_483_647).default(nodeRuntimeDownloadTimeoutMs),
+  nodeRuntimeFile: z.string().transform(expandHomePath)
+    .refine(isAbsolute, 'nodeRuntimeFile must be absolute or start with ~/').optional(),
+  nodeRuntimeDownloadTimeoutMs: timeoutMs.default(nodeRuntimeDownloadTimeoutMs),
   hostKeys: z.array(z.string().startsWith('SHA256:')),
   knownHostsFile: z.string().refine(isAbsolute, 'knownHostsFile must be an absolute path').optional(),
   ssh: argv, sshKeygen: argv, scp: z.union([z.tuple([]), argv]).default([]),
   killGraceMs: z.number().int().positive().max(2_147_483_647), maxOutputBytes: z.number().int().positive(),
   npmRegistry: z.url({ protocol: /^https?$/, error: 'npmRegistry must be an http or https URL' }),
-  downloadTimeoutMs: z.number().int().positive().max(2_147_483_647),
-  downloadStallTimeoutMs: z.number().int().positive().max(2_147_483_647),
-  ripgrepInstallTimeoutMs: z.number().int().positive().max(2_147_483_647),
-}).strict().refine(value => value.node === undefined || value.nodeRuntimeFile === undefined, 'Configure either node or nodeRuntimeFile, not both.')
+  downloadTimeoutMs: timeoutMs,
+  downloadStallTimeoutMs: timeoutMs,
+  ripgrepInstallTimeoutMs: timeoutMs,
+}).strict().superRefine((value, context) => {
+  if (value.node === undefined) return
+  if (value.bootstrap?.node?.file !== undefined) {
+    context.addIssue({ code: 'custom', path: ['bootstrap', 'node', 'file'], message: 'Configure either node or bootstrap.node.file, not both.' })
+  } else if (value.nodeRuntimeFile !== undefined) {
+    context.addIssue({ code: 'custom', path: ['nodeRuntimeFile'], message: 'Configure either node or nodeRuntimeFile, not both.' })
+  }
+})
+
+function resolveBootstrap(config: z.infer<typeof configSchema>) {
+  const { node, ripgrep, downloadStallTimeoutMs = config.downloadStallTimeoutMs } = config.bootstrap ?? {}
+  const ripgrepSources: readonly [string, ...string[]] = ripgrep?.sources ?? [config.npmRegistry]
+  return {
+    node: {
+      host: config.host,
+      version: node?.version ?? config.nodeRuntimeVersion,
+      sources: node?.sources ?? config.nodeRuntimeSources,
+      file: node?.file ?? config.nodeRuntimeFile,
+      downloadTimeoutMs: node?.downloadTimeoutMs ?? config.nodeRuntimeDownloadTimeoutMs,
+      downloadStallTimeoutMs,
+    },
+    ripgrep: {
+      ripgrepSources,
+      ripgrepFile: ripgrep?.file,
+      downloadTimeoutMs: ripgrep?.downloadTimeoutMs ?? config.downloadTimeoutMs,
+      downloadStallTimeoutMs,
+      ripgrepInstallTimeoutMs: ripgrep?.installTimeoutMs ?? config.ripgrepInstallTimeoutMs,
+    },
+  }
+}
 
 /** No trusted host key was available and no person confirmed one; code `EXEC_HOST_SSH_HOST_KEY_UNTRUSTED`. */
 export class SshHostKeyUntrustedError extends HarnessError {
@@ -157,6 +270,7 @@ export class SshHostKeyUntrustedError extends HarnessError {
  */
 export function apply(ctx: Context, config: Config): void {
   const parsed = configSchema.parse(config)
+  const bootstrap = resolveBootstrap(parsed)
   const configArgs = parsed.configFile === undefined ? [] : ['-F', expandHomePath(parsed.configFile)]
   const ssh: [string, ...string[]] = [parsed.ssh[0], ...parsed.ssh.slice(1), ...configArgs]
   const info = { handle: ctx.execHosts.handle(parsed.handle ?? `ssh-${parsed.host}`), displayName: parsed.displayName ?? parsed.host }
@@ -190,12 +304,13 @@ export function apply(ctx: Context, config: Config): void {
         ? /^(?:[a-zA-Z]:[\\/]|\\\\)/.test(resolved.daemonPath) : posix.isAbsolute(resolved.daemonPath))) {
         throw new SshExecHostError('EXEC_HOST_SSH_BOOTSTRAP_FAILED', `daemonPath must be an absolute path on ${resolved.host}.`)
       }
-      const nodeRuntimeFile = resolved.nodeRuntimeFile === undefined ? undefined : expandHomePath(resolved.nodeRuntimeFile)
-      const node = resolved.node ?? await provisionNode(remoteRun, target, { ...resolved, nodeRuntimeFile }, bundle.node, context.signal)
+      const node = resolved.node ?? await provisionNode(remoteRun, target, bootstrap.node, bundle.node, context.signal)
       let installed: Installation
       try {
         const release = ripgrepFailure === undefined ? RIPGREP_RELEASE : undefined
-        installed = await bootstrapDaemon(remoteRun, { ...resolved, node, shell }, bundle, release, context.signal)
+        installed = await bootstrapDaemon(remoteRun, {
+          host: resolved.host, daemonPath: resolved.daemonPath, node, shell, ...bootstrap.ripgrep,
+        }, bundle, release, context.signal)
       } catch (error) {
         if (error instanceof SshExecHostError && error.code === EXEC_HOST_DAEMON_UPGRADE_REQUIRED) refused = error
         throw error

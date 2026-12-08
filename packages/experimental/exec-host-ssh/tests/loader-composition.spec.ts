@@ -140,6 +140,35 @@ it.skipIf(process.platform === 'win32')('boots the daemon from a managed runtime
   expect(await readFile(installed)).toEqual(await readFile(executable))
 })
 
+it.skipIf(process.platform === 'win32')('bootstraps Node and pinned ripgrep offline from the same YAML configuration', async () => {
+  const directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-rx-ssh-')))
+  root = directory
+  const nodeFile = join(directory, 'offline node')
+  const rgFile = join(directory, 'offline rg')
+  const executable = Buffer.from('#!/bin/sh\nprintf "offline rg\\n"\n')
+  await writeFile(nodeFile, `#!/bin/sh\nexec ${shellQuote(node)} "$@"\n`)
+  await writeFile(rgFile, executable)
+  const target = `${process.platform}-${process.arch}`
+  ripgrep.builds[target] = { integrity: 'unused', sha256: createHash('sha256').update(executable).digest('hex') }
+  let downloads = 0
+  const registry = await serve(servers, () => { downloads++; return { status: 503, body: Buffer.alloc(0) } })
+  const { ctx } = await boot({ state: { home: directory }, config: {
+    node: undefined, nodeRuntimeFile: join(directory, 'absent legacy file'), nodeRuntimeVersion: '24.0.0',
+    hostKeys: [fingerprint], scp: [],
+    bootstrap: {
+      node: { version: process.versions.node, file: nodeFile, sources: ['https://node.example.invalid/dist'] },
+      ripgrep: { file: rgFile, sources: [registry], downloadTimeoutMs: 1000, installTimeoutMs: 10_000 },
+      downloadStallTimeoutMs: 500,
+    },
+  } })
+  const runHelper = ctx.execHosts.define(async (_input: null, env) => {
+    return (await env.exec([env.ripgrep!, '--version'])).stdout
+  }, { result: z.string() })
+  await expect(runHelper(ctx.execHosts.handle('box'), null, { signal: new AbortController().signal })).resolves.toBe('offline rg\n')
+  expect(await readFile(join(directory, "remote directory's", `rg-9.9.9-test-${target}`))).toEqual(executable)
+  expect(downloads).toBe(0)
+})
+
 describe.skipIf(process.platform === 'win32')('native SSH file copies through Loader', () => {
   it('uploads and downloads literal paths through the alias and its strict SSH configuration without starting the daemon', async () => {
     const directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-rx-ssh-')))
@@ -433,7 +462,9 @@ describe('SSH transport through real Loader composition', () => {
     const target = `${process.platform}-${process.arch}`
     ripgrep.builds[target] = { integrity: integrityOf(tarball), sha256: createHash('sha256').update(executable).digest('hex') }
     const npmRegistry = await serve(servers, () => ({ status: 200, body: tarball }))
-    const { ctx } = await boot({ config: { hostKeys: [fingerprint], npmRegistry } })
+    const { ctx } = await boot({ config: {
+      hostKeys: [fingerprint], npmRegistry: 'http://127.0.0.1:9', bootstrap: { ripgrep: { sources: [npmRegistry] } },
+    } })
     const version = ctx.execHosts.define(async (_args: null, env) => ({
       path: env.ripgrep, stdout: env.ripgrep === undefined ? undefined : (await env.exec([env.ripgrep, '--version'])).stdout,
     }), { result: z.object({ path: z.string().optional(), stdout: z.string().optional() }) })
@@ -505,6 +536,13 @@ describe('SSH transport through real Loader composition', () => {
     expect(() => { SshTransport.apply(owner, { ...base, ssh: ['ssh', '-o', 'StrictHostKeyChecking=no'] }) }).toThrow('tool prefixes must not contain options')
     expect(() => { SshTransport.apply(owner, { ...base, knownHostsFile: 'known_hosts' }) }).toThrow('knownHostsFile must be an absolute path')
     expect(() => { SshTransport.apply(owner, { ...base, npmRegistry: 'file:///registry' }) }).toThrow('npmRegistry must be an http or https URL')
+    expect(() => { SshTransport.apply(owner, { ...base, nodeRuntimeFile: node }) }).toThrow('Configure either node or nodeRuntimeFile, not both.')
+    expect(() => { SshTransport.apply(owner, { ...base, bootstrap: { node: { file: node } } }) }).toThrow('Configure either node or bootstrap.node.file, not both.')
+    expect(() => { SshTransport.apply(owner, { ...base, bootstrap: { ripgrep: { file: 'relative-rg' } } }) }).toThrow('File must be absolute or start with ~/')
+    expect(() => { SshTransport.apply(owner, { ...base, bootstrap: { node: { sources: ['http://node.example'] } } }) }).toThrow('Expected a plain HTTPS base URL')
+    expect(() => { SshTransport.apply(owner, { ...base, bootstrap: { ripgrep: { sources: ['https://registry.example:not-a-port'] } } }) }).toThrow('Expected a plain HTTP or HTTPS npm registry base URL')
+    expect(() => { SshTransport.apply(owner, { ...base, bootstrap: { ripgrep: { sources: [] } } }) }).toThrow()
+    expect(() => { SshTransport.apply(owner, { ...base, bootstrap: { ripgrep: { installTimeoutMs: 0 } } }) }).toThrow()
     await owner.fiber.dispose()
   })
 })

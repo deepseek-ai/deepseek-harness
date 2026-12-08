@@ -43,10 +43,10 @@ kind: "package-reference"
 | `host` | 必填 | OpenSSH 目标或别名 |
 | `daemonPath` | 远程 `~/.cache/dsh/daemon/daemon-<协议 major>.js` | 可选的绝对目标路径；守护进程缺失或早于所需能力时自动安装 |
 | `node` | 未设置 | 指定目标机器上已安装的 Node 可执行文件，不使用受管理的 Node |
-| `nodeRuntimeVersion` | `24.22.3` | 受管理的 Node 可执行文件的确切版本，也适用于本地提供的可执行文件 |
-| `nodeRuntimeSources` | `https://nodejs.org/dist`, `https://npmmirror.com/mirrors/node` | HTTPS 分发源的基础 URL；第一个源提供非默认版本的校验值 |
-| `nodeRuntimeFile` | 未设置 | 本地绝对路径或以 `~/` 开头的路径，指向适用于目标机器的已解包可执行文件；本宿主和目标机器都不下载 |
-| `nodeRuntimeDownloadTimeoutMs` | 12000 | 目标机器与本宿主分别使用此下载时限 |
+| `bootstrap.node.version` | `24.22.3` | 受管理的 Node 的确切版本，也适用于本地提供的可执行文件 |
+| `bootstrap.node.sources` | `https://nodejs.org/dist`, `https://npmmirror.com/mirrors/node` | HTTPS 分发源的基础 URL；第一个源提供非默认版本的校验值 |
+| `bootstrap.node.file`（旧字段：`nodeRuntimeFile`） | 未设置 | 适用于目标机器的可信、已解包的 Node 可执行文件的本地路径；不要与 `node` 同时配置 |
+| `bootstrap.node.downloadTimeoutMs`（旧字段：`nodeRuntimeDownloadTimeoutMs`） | 12000 | 目标机器与本宿主分别使用此下载时限 |
 | `configFile` | OpenSSH 搜索规则 | 通过 `-F` 传给每次 SSH 操作的配置文件 |
 | `hostKeys` | `[]` | 对未知主机接受的已核实 `SHA256:` 指纹 |
 | `knownHostsFile` | `$DSH_HOME/state/exec-host-ssh/known_hosts` | 写入显式信任密钥的文件 |
@@ -54,10 +54,11 @@ kind: "package-reference"
 | `scp` | `[]` | 不含选项的 `scp` argv 前缀，例如 `['scp']`，此时用 OpenSSH `scp` 复制文件；为空时通过守护进程复制 |
 | `killGraceMs` | 2000 | 强制终止 SSH 进程前的宽限时间 |
 | `maxOutputBytes` | 64 KiB | 保留的 helper 输出和 SSH stderr |
-| `npmRegistry` | `https://registry.npmjs.org` | 目标机器与本宿主下载 ripgrep tarball 所用的 npm 注册表基础 URL |
-| `downloadTimeoutMs` | 10000 | 一次 ripgrep tarball 下载允许的总时长 |
-| `downloadStallTimeoutMs` | 5000 | 一次 ripgrep tarball 下载允许连续收不到字节的时长 |
-| `ripgrepInstallTimeoutMs` | 20000 | 整个 ripgrep 安装允许的时长，须小于注册表的 `connectTimeoutMs` |
+| `bootstrap.ripgrep.sources` | `['https://registry.npmjs.org']` | npm 注册表的 HTTP(S) 基础 URL，按顺序尝试从各地址下载固定版本的 ripgrep tarball |
+| `bootstrap.ripgrep.file` | 未设置 | 已解包的本地 ripgrep 可执行文件路径；文件须匹配目标机器对应的固定构建 |
+| `bootstrap.ripgrep.downloadTimeoutMs` | 10000 | 一次 ripgrep tarball 下载允许的总时长 |
+| `bootstrap.ripgrep.installTimeoutMs` | 20000 | 整个 ripgrep 安装允许的时长，须小于注册表的 `connectTimeoutMs` |
+| `bootstrap.downloadStallTimeoutMs` | 5000 | 探测 Node 分发源或校验文件的时限，以及下载 ripgrep 时连续未收到数据的时限 |
 
 [配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-exec-host-ssh)提供完整字段参考。不同注册项可能冲突时，应设置不同的 handle。展示名称不用于选择执行主机。
 
@@ -71,7 +72,11 @@ kind: "package-reference"
 
 默认情况下，[宿主文件复制 API](../exec-host/README.zh.md#copy-one-file) 通过执行守护进程复制，所用连接由注册表保留，供后续复制使用。设置 `scp: ['scp']` 后，改用 SFTP 模式的 OpenSSH `scp` 复制，无需启动守护进程。这要求本机的 `scp` 支持 SFTP 模式，且 SSH 服务端提供 SFTP。提供方沿用执行函数时的 SSH 目标和严格的主机密钥检查，并为每次复制打开新的 SSH 连接。对于未知主机，请固定其指纹，或在调用复制 API 时传入 `confirm` 回调。
 
-设置了 `scp` 时，如果找不到 `scp` 可执行文件、`ssh` 前缀包含额外参数、直接复制不支持所用的主机或路径语法，或请求的限速低于每秒 128 字节，复制仍通过守护进程进行。`scp` 尝试失败后不会通过守护进程重试。调用方传入 `onProgress` 时，提供方运行 `scp -vvv`，并根据其调试输出统计上传时的 SFTP 写入确认，或下载时已接收的字节范围。这些调试输出的措辞可能因 OpenSSH 版本而异：无法识别的行不产生进度报告，复制继续进行，其结果仅由 `scp` 的退出状态决定。直接复制在调用方请求时使用 SSH 压缩，限速向下取整到每秒 1024 比特的整数倍。守护进程和 ripgrep 的准备过程均不使用此复制 API。
+设置了 `scp` 时，如果找不到 `scp` 可执行文件、`ssh` 前缀包含额外参数、直接复制不支持所用的主机或路径语法，或请求的限速低于每秒 128 字节，复制仍通过守护进程进行。`scp` 尝试失败后不会通过守护进程重试。调用方传入 `onProgress` 时，提供方运行 `scp -vvv`，并根据其调试输出统计上传时的 SFTP 写入确认，或下载时已接收的字节范围。这些调试输出的措辞可能因 OpenSSH 版本而异：无法识别的行不产生进度报告，复制继续进行，其结果仅由 `scp` 的退出状态决定。直接复制在调用方请求时使用 SSH 压缩，限速向下取整到每秒 1024 比特的整数倍。提供方准备二进制文件时不使用此复制 API。
+
+### 二进制文件准备
+
+在 `bootstrap.node` 和 `bootstrap.ripgrep` 下分别配置受管理的 Node 和 ripgrep。嵌套字段逐项覆盖对应的顶层字段，现有配置仍可使用。离线安装时，为要提供的每个可执行文件设置 `file`，使用本地绝对路径或以 `~/` 开头的路径。没有匹配的缓存时，提供方直接上传已提供的文件，不访问下载源。如果既没有匹配的缓存，也未提供文件，提供方先尝试在目标机器上下载。若目标机器下载失败且 SSH 连接仍可用，则改由本宿主下载，再通过 SSH 的标准输入上传。上传无需守护进程或 SFTP。
 
 <a id="node-runtime"></a>
 ### Node 运行时
@@ -98,9 +103,9 @@ kind: "package-reference"
 
 `glob` 和 `grep` 工具在目标机器上运行 ripgrep。守护进程就绪后，提供方从本地搜索所用的 `@vscode/ripgrep` 发布版本安装 ripgrep，放在守护进程旁的 `rg-<版本>-<平台>-<架构>`，其中平台和架构取自目标机器的 Node，并以指向该文件的 `--ripgrep` 启动守护进程。源码为该发布版本中每个 Linux 与 macOS 包固定版本、tarball 完整性值以及其 `package/bin/rg` 的 SHA-256 摘要。该路径上摘要相符的普通文件会被复用，因此后续连接不再下载；摘要不同的文件会被替换。
 
-否则，在守护进程目录允许新建文件时，远程 Node 下载 `<npmRegistry>/@vscode/ripgrep-<平台>-<架构>/-/ripgrep-<平台>-<架构>-<版本>.tgz`，拒绝超过 64 MiB 的响应，校验 tarball 的 `sha512` 完整性值和可执行文件的摘要，再原子发布：先写入私有的 `rg-*.upload-*` 文件，设为 0755 权限后重命名到位，因此该路径上的符号链接会被替换，绝不会被跟随。下载在 `downloadTimeoutMs` 内未完成，或连续 `downloadStallTimeoutMs` 未收到任何数据时失败。目标机器下载失败时，本宿主下载并校验同一 tarball，再通过 SSH stdin 上传可执行文件，远程 Node 在发布前按固定的摘要校验它。被强制终止的安装进程可能在守护进程旁遗留私有的 `rg-*.upload-*` 文件。整个安装在执行主机连接期间进行，并在 `ripgrepInstallTimeoutMs` 后结束，该值须小于注册表的 `connectTimeoutMs`。
+没有匹配的缓存时，提供方按配置顺序尝试从各 npm 注册表下载，并校验 tarball 的 `sha512` 完整性值和解包后可执行文件的 SHA-256 摘要。每个 tarball 的大小上限为 64 MiB。离线安装时，`bootstrap.ripgrep.file` 指向的可执行文件也必须与固定摘要相符，否则安装失败，且不会尝试联网。远程安装程序在发布前校验摘要，然后将权限为 0755 的私有 `rg-*.upload-*` 文件重命名到目标路径。这样会替换目标路径上的符号链接，而不会跟随链接。如果安装进程在发布前被强制终止，最多只会留下该私有临时文件。
 
-两次下载都失败、安装超出时限、守护进程目录不允许新建文件，或该发布版本没有目标机器平台与架构的构建时，守护进程不带 `--ripgrep` 启动：提供方记录一条写明原因的警告，`glob` 和 `grep` 在该执行主机上以 `SEARCH_FAILED` 失败。提供方会记住这一结果，因此在提供方重新加载之前，后续连接都不带 ripgrep 启动守护进程，也不再下载。
+如果未能在 `bootstrap.ripgrep.installTimeoutMs` 内完成安装，或安装因其他原因失败，守护进程不带 `--ripgrep` 启动。提供方记录失败原因，`glob` 和 `grep` 在该执行主机上以 `SEARCH_FAILED` 失败。在提供方重新加载之前，后续连接会跳过 ripgrep 安装。
 
 ### 独立执行主机
 
@@ -123,6 +128,7 @@ kind: "package-reference"
 | [`src/ripgrep.ts`](src/ripgrep.ts) | 固定的 ripgrep 发布版本，以及目标机器与本宿主共用的 tarball 下载、校验与解包 |
 | [`src/openssh.ts`](src/openssh.ts) | 有效设置、主机密钥验证与命令启动 |
 | [`src/node-runtime.ts`](src/node-runtime.ts), [`src/runtime-target.ts`](src/runtime-target.ts), [`src/runtime-platform.ts`](src/runtime-platform.ts) | 选择运行时版本和分发源，限制每次镜像下载的时长，检测目标机器并生成安装命令 |
+| [`src/binary-transfer.ts`](src/binary-transfer.ts) | 两个安装程序共用的下载失败处理和本地文件限量读取 |
 
 </details>
 
