@@ -418,7 +418,7 @@ export function apply(ctx: Context, config: Config): void {
   })
   ctx.tools.register(defineTool({
     name: 'ralph',
-    environment: 'independent',
+    host: 'independent',
     description: DESCRIPTION,
     parameters: {
       objective: {

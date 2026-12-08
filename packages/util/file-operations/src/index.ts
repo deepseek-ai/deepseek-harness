@@ -1,7 +1,7 @@
 /**
  * The `FileSystem` file-operation rules as one function over a machine's `node:fs/promises` and `node:path`, which
- * references only its parameters and JavaScript globals. An execution environment runs it from its source text on the
- * machine where the file lives, because `ctx.environments.define()` sends only that text; `FileOperationEnv.limits` and
+ * references only its parameters and JavaScript globals. An execution host runs it from its source text on the
+ * machine where the file lives, because `ctx.execHosts.define()` sends only that text; `FileOperationEnv.limits` and
  * `FileOperationEnv.sandbox` carry such a run's message bound and write sandbox. `fileOperations` builds the
  * `FileSystem` methods on a runner of that function.
  * @module @deepseek-ai/dsh-util-file-operations
@@ -60,7 +60,7 @@ export interface FileOperationEnv {
   /** Cancels the operation at its checkpoints with `FS_ABORTED`. */
   readonly signal?: AbortSignal
   /**
-   * Bound on the result of a list, read, edit or load, as an execution environment's connection sets it: text whose
+   * Bound on the result of a list, read, edit or load, as an execution host's connection sets it: text whose
    * UTF-16 units at two bytes each, plus a 4096-byte margin, exceed `maxMessageBytes` fails with `FS_TOO_LARGE`.
    * Omitted: unbounded.
    */
@@ -68,7 +68,7 @@ export interface FileOperationEnv {
   /** Native publication steps and test hooks. */
   readonly hooks?: FileOperationHooks
   /**
-   * The run's sandbox where the machine fences writes, as an execution environment's run does. A move checks with it
+   * The run's sandbox where the machine fences writes, as an execution host's run does. A move checks with it
    * that its source may be removed before it publishes anything, so a denied source leaves no copy behind. Omitted where
    * the caller checks every path before the operation runs.
    */
@@ -186,10 +186,10 @@ export interface FileOperationResults {
 
 /**
  * Perform one file operation. It references only its parameters and JavaScript globals (`Buffer`, `TextDecoder`), and
- * keeps no module state; a change must keep it so, because an execution environment evaluates its source text in another
+ * keeps no module state; a change must keep it so, because an execution host evaluates its source text in another
  * process. That run's `fs` throws errors of another realm, so errors are read by their fields, never by `instanceof`.
  * Failures carry an `FS_*` `code` and their diagnostic, or are defects without a code; {@link fileOperationError} turns
- * them into `FsError`s. A publication or removal that the environment's file guard refuses with code `SANDBOX_DENIED`
+ * them into `FsError`s. A publication or removal that the execution host's file guard refuses with code `SANDBOX_DENIED`
  * fails `FS_SANDBOX_DENIED` with the guard's message.
  *
  * Text is UTF-8: a read rejects a NUL byte in its first 8192 bytes, and a mutation that reads text rejects any NUL.
@@ -214,7 +214,7 @@ export async function fileOperation(
   const fail = (code: string, message: string, cause?: unknown): Error =>
     Object.assign(new Error(message), cause === undefined ? { code } : { code, cause })
   const codeOf = (error: unknown): unknown => (error as { code?: unknown } | null)?.code
-  // An execution environment runs this function in its own realm, where `instanceof Error` fails for the errors its
+  // An execution host runs this function in its own realm, where `instanceof Error` fails for the errors its
   // `fs` throws, so errors are read by their fields.
   const messageOf = (error: unknown): string => {
     const message = (error as { message?: unknown } | null)?.message
@@ -224,7 +224,7 @@ export async function fileOperation(
   const absent = (error: unknown): boolean => codeOf(error) === 'ENOENT' || codeOf(error) === 'ENOTDIR'
   const permission = (error: unknown): boolean => codeOf(error) === 'EACCES' || codeOf(error) === 'EPERM'
   const abortError = (error: unknown): boolean => (error as { name?: unknown } | null)?.name === 'AbortError'
-  // An execution environment's file guard refuses a write outside the run's policy with this code; it is a policy
+  // An execution host's file guard refuses a write outside the run's policy with this code; it is a policy
   // denial, not an errno failure, and keeps the guard's message, which names the path, the mode and the roots.
   const sandboxDenied = (error: unknown): Error | undefined =>
     codeOf(error) === 'SANDBOX_DENIED' ? fail('FS_SANDBOX_DENIED', messageOf(error), error) : undefined
@@ -243,7 +243,7 @@ export async function fileOperation(
   // A string counts at most two bytes per UTF-16 code unit; the margin covers the rest of the result message.
   const fits = (units: number): boolean => env.limits === undefined || units * 2 + 4096 <= env.limits.maxMessageBytes
   const tooLarge = (verb: string, display: string): Error =>
-    fail('FS_TOO_LARGE', `cannot ${verb} "${display}": larger than the environment connection carries`)
+    fail('FS_TOO_LARGE', `cannot ${verb} "${display}": larger than the execution host connection carries`)
   const changed = (verb: string, display: string): Error => fail('FS_STALE_VERSION', `cannot ${verb} "${display}": file changed since it was read`)
 
   const versionOf = (info: BigIntStats): string => `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`
@@ -539,7 +539,7 @@ export async function fileOperation(
       await (hooks.removeFile ?? fs.rm)(path)
       return null
     } catch (error) {
-      // An execution environment's file guard refuses the removal with its own message.
+      // An execution host's file guard refuses the removal with its own message.
       if (codeOf(error) === 'SANDBOX_DENIED') return { code: 'FS_SANDBOX_DENIED', message: messageOf(error), cause: error }
       const code = permission(error) ? 'FS_PERMISSION_DENIED' : 'FS_IO_ERROR'
       return { code, message: `cannot delete "${display}": ${messageOf(error)}`, cause: error }
@@ -806,7 +806,7 @@ export type SharedFileOperations = Pick<FileSystem,
  * @param options - `keyOf` and `pathOf` convert between a realpath and a target key; `cwd` is the default directory of
  *   relative paths (undefined: the machine's); `expandPath` rewrites a requested path first; `basisMaxBytes` bounds
  *   each diff basis; `maxTextUnits` bounds, in UTF-16 units, the loaded text plus its patched text for a patch or a
- *   move with hunks (`FS_TOO_LARGE`), as an execution environment's connection requires.
+ *   move with hunks (`FS_TOO_LARGE`), as an execution host's connection requires.
  * @returns the operations; mutations hold no locks of their own.
  */
 export function fileOperations(run: FileOperationRunner, options: {
@@ -834,7 +834,7 @@ export function fileOperations(run: FileOperationRunner, options: {
       throw new FsError(`cannot patch "${target.displayPath}": hunk at patch line ${result.failure.hunkLineNumber} (${result.failure.stage}) does not match`, 'FS_PATCH_MISMATCH')
     }
     if (options.maxTextUnits !== undefined && content.length + result.after.length > options.maxTextUnits) {
-      throw new FsError(`cannot patch "${target.displayPath}": larger than the environment connection carries`, 'FS_TOO_LARGE')
+      throw new FsError(`cannot patch "${target.displayPath}": larger than the execution host connection carries`, 'FS_TOO_LARGE')
     }
     return result.after
   }

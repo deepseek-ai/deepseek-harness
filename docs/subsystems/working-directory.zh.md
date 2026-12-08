@@ -10,20 +10,20 @@ Session 的当前目录由 [`dsh-working-directory`](../../packages/session/work
 
 `get` 是读取 Session 目录的唯一接口：相对路径从它解析，跟随 Session 检出的一切也以它为工作区根。服务记录的每次变更都是 `workspace-root/change`。写于模型还能移动目录时期的日志含有 `working-directory/change` 事件，现在没有写入方。服务忽略它们：这样的 Session 在原始项目中恢复，或在最近一条 `workspace-root/change` 的目录中恢复，下一次请求的上下文会报告该目录。
 
-`environment(session)` 读取最后一条 `workspace-root/change` 选定的工具环境；调用在 host 上运行时没有返回值。这条记录选定的是一个检出，而不是目录。必须读取 Agent 工具调用所触及的同一批文件的插件（例如项目指令和技能发现）从它取得检出位置，而 host 级的文件（例如用户全局指令链和已安装技能）仍留在 host 上。`setEnvironment(session, selection)` 记录一次选择，并保留 Session 的目录。
+`host(session)` 读取最后一条 `workspace-root/change` 选定的执行宿主；调用在本地宿主上运行时没有返回值。这条记录选定的是一个检出，而不是目录。必须读取 Agent 工具调用所触及的同一批文件的插件（例如项目指令和技能发现）从它取得检出位置，而宿主级的文件（例如用户全局指令链和已安装技能）仍留在本地宿主上。`setHost(session, selection)` 记录一次选择，并保留 Session 的目录。
 
 变更仅影响一个 Session。相对路径文件系统操作、新启动的进程、指令发现、技能和文件补全使用当前目录。沙箱 `workspace-write` 边界、文件树与目录列举以及变更摘要也跟随它。已有终端和持久 shell 保留自己的目录。项目归属继续绑定原始项目。
 
 ## 一种事件，一个写入方
 
-`workspace-root/change` 同时说明三件事：Session 的本机目录、它的调用所指向的工具环境，以及它跟随的已保存环境和从中抄来的其余目录。每条事件都是完整状态，所以最后一条就能回答这三件事。本服务是唯一的写入方：`set` 和 `ensure` 的恢复改变目录并选定本机工具环境，`setEnvironment` 改变工具环境，`setEnvProfile` 改变跟随的环境，每次写入都原样带上它不改的部分。
+`workspace-root/change` 同时说明三件事：Session 的本机目录、它的调用所指向的执行宿主，以及它跟随的已保存环境和从中抄来的其余目录。每条事件都是完整状态，所以最后一条就能回答这三件事。本服务是唯一的写入方：`set` 和 `ensure` 的恢复改变目录并选定本地宿主，`setHost` 改变执行宿主，`setEnvProfile` 改变跟随的环境，每次写入都原样带上它不改的部分。
 
 ```ts type-equiv
-/** The non-local tool environment a Session's following tool calls target, and the directory they run in there. */
-interface WorkingDirectoryEnvironment {
-  /** Handle of the execution environment. */
+/** The non-local execution host a Session's following tool calls target, and the directory they run in there. */
+interface WorkingDirectoryHost {
+  /** Handle of the execution host. */
   readonly id: string
-  /** Absolute directory in that environment. */
+  /** Absolute directory on that host. */
   readonly cwd: string
 }
 ```
@@ -74,13 +74,13 @@ A Session works in one directory. Relative paths resolve from it, and it is the 
 get(session: Session): string
 
 /**
- * Read the tool environment the Session's last `workspace-root/change` selected, without I/O. Project
+ * Read the execution host the Session's last `workspace-root/change` selected, without I/O. Project
  * discovery that follows the Agent's tool calls reads its files there instead of in {@link get}.
  * @param session - Session whose selection is requested.
- * @returns the environment handle and its absolute directory, or undefined while the local environment is
+ * @returns the execution host handle and its absolute directory, or undefined while the local host is
  *   selected.
  */
-environment(session: Session): { readonly id: string; readonly cwd: string } | undefined
+host(session: Session): { readonly id: string; readonly cwd: string } | undefined
 
 /**
  * Read the saved environment the Session's last `workspace-root/change` follows, without I/O. The
@@ -118,18 +118,18 @@ ensure(agent: Agent, signal?: AbortSignal): Promise<string>
 set(agent: Agent, path: string, signal?: AbortSignal): Promise<string>
 
 /**
- * Record the tool environment one Session's following tool calls target. The event keeps the Session's
+ * Record the execution host one Session's following tool calls target. The event keeps the Session's
  * directory and the saved environment it follows. A call that names the selection already recorded
  * records nothing. The service checks neither the handle nor the directory: the caller that owns the
- * environments does.
+ * execution hosts does.
  * @param session - Session whose selection changes.
- * @param environment - environment handle and absolute directory in it, or undefined for the local environment.
+ * @param host - execution host handle and absolute directory on it, or undefined for the local host.
  */
-setEnvironment(session: Session, environment: WorkingDirectoryEnvironment | undefined): void
+setHost(session: Session, host: WorkingDirectoryHost | undefined): void
 
 /**
  * Record the saved environment one Session follows and the complete list of other directories copied
- * from it. The event keeps the Session's directory and its selected tool environment. A call that names
+ * from it. The event keeps the Session's directory and its selected execution host. A call that names
  * the environment and the list already recorded, in the same order, records nothing. The record grants
  * nothing by itself: a plugin that reads {@link envProfile} decides which directories become writable.
  * @param session - Session whose record changes.

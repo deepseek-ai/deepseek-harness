@@ -132,6 +132,7 @@ export async function forkBeforeMessage(ctx: Context, request: RewindRequest): P
   if (source.header.origin === 'side') {
     throw new RemoteError('gateway/bad-request', 'a side conversation cannot be rewound', {})
   }
+  // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
   const boundary = boundaryBeforeTurn(source.events, request.retractedUserMessageId)
   if (boundary === undefined) {
     throw new RemoteError(

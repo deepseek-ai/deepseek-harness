@@ -8,7 +8,7 @@
 import { Session } from 'node:inspector/promises'
 import type { Profiler } from 'node:inspector/promises'
 import type { InspectorStallConfig } from '../../shared/bridge/messages/control.ts'
-import { StallTracker } from './stall-tracker.ts'
+import { StallTracker, type StallTiming } from './stall-tracker.ts'
 import { InspectorError } from '../../shared/error.ts'
 import { inspectorId } from '../../shared/identity.ts'
 import { STALL_ROTATION_SOURCE_URL, type StallProfileSummary } from '../../shared/stalls.ts'
@@ -49,6 +49,14 @@ const NS_PER_MS = 1_000_000n
 // finished within this interval will not finish, and rotation drops that one capture instead of waiting forever.
 const ROTATION_TIMEOUT_MS = 10_000
 
+function stallTiming(config: InspectorStallConfig): StallTiming {
+  return {
+    thresholdNs: BigInt(config.thresholdMs) * NS_PER_MS,
+    windowNs: BigInt(config.windowMs) * NS_PER_MS,
+    maxCaptureNs: BigInt(config.maxCaptureMs) * NS_PER_MS,
+  }
+}
+
 /** Rolling main-thread profiler driven by a shared heartbeat. */
 export class StallProfiler implements StallProfileFeed {
   private readonly session = new Session()
@@ -62,14 +70,20 @@ export class StallProfiler implements StallProfileFeed {
   private captured = 0
   private closed = false
   private timer: NodeJS.Timeout | undefined
+  /** Interval sampling the heartbeat during a rotation; `close()` clears it for a rotation that failed or is still pending. */
+  private watch: NodeJS.Timeout | undefined
+  /** Limits from {@link StallProfiler.reconfigure} that the next observation adopts. */
+  private replacement: InspectorStallConfig | undefined
+  private maxProfiles: number
 
   private constructor(
-    private readonly config: InspectorStallConfig,
+    private config: InspectorStallConfig,
     heartbeat: SharedArrayBuffer,
     private readonly paused: () => boolean,
     private readonly retainedChanged: () => void,
   ) {
     this.heartbeat = new BigInt64Array(heartbeat)
+    this.maxProfiles = config.maxProfiles
     this.session.on('Profiler.consoleProfileFinished', ({ params }) => {
       const title = params.title ?? ''
       const waiter = this.finished.get(title)
@@ -82,7 +96,7 @@ export class StallProfiler implements StallProfileFeed {
 
   /**
    * Connect to the main thread and start the first profile.
-   * @param config - Validated stall limits.
+   * @param config - Validated stall limits; `samplingIntervalUs` stays fixed until the profiler closes.
    * @param heartbeat - One `BigInt64Array` slot holding the latest main-thread `process.hrtime.bigint()`.
    * @param paused - Reports whether a DevTools session holds the main thread at a breakpoint.
    * @param retainedChanged - Receives capture, eviction, and shutdown metadata changes.
@@ -104,12 +118,24 @@ export class StallProfiler implements StallProfileFeed {
       profiler.close()
       throw error
     }
-    profiler.schedule(new StallTracker({
-      thresholdNs: BigInt(config.thresholdMs) * NS_PER_MS,
-      windowNs: BigInt(config.windowMs) * NS_PER_MS,
-      maxCaptureNs: BigInt(config.maxCaptureMs) * NS_PER_MS,
-    }, process.hrtime.bigint()))
+    profiler.schedule(new StallTracker(stallTiming(config), process.hrtime.bigint()))
     return profiler
+  }
+
+  /**
+   * Replace the limits of the running profiler and keep its retained captures.
+   * Captures beyond `maxProfiles` are evicted at once, oldest first. The timing limits and the polling interval take
+   * effect between observations, so an observation or profile restart already in progress is judged by the limits it
+   * started with. `samplingIntervalUs` is ignored: V8 rejects a sampling interval change while a profile is recording.
+   * @param config - Validated stall limits.
+   */
+  reconfigure(config: InspectorStallConfig): void {
+    this.replacement = config
+    this.maxProfiles = config.maxProfiles
+    const evicted = this.captures.length - config.maxProfiles
+    if (evicted <= 0) return
+    this.captures.splice(0, evicted)
+    this.retainedChanged()
   }
 
   retained(): readonly StallProfile[] {
@@ -126,6 +152,7 @@ export class StallProfiler implements StallProfileFeed {
     if (this.closed) return
     this.closed = true
     clearTimeout(this.timer)
+    clearInterval(this.watch)
     for (const waiter of this.finished.values()) waiter(undefined)
     this.finished.clear()
     this.listeners.clear()
@@ -137,6 +164,11 @@ export class StallProfiler implements StallProfileFeed {
   private schedule(tracker: StallTracker): void {
     if (this.closed) return
     this.timer = setTimeout(() => {
+      if (this.replacement !== undefined) {
+        this.config = this.replacement
+        this.replacement = undefined
+        tracker.retime(stallTiming(this.config))
+      }
       void this.observe(tracker).then(
         () => { this.schedule(tracker) },
         (error: unknown) => {
@@ -182,7 +214,7 @@ export class StallProfiler implements StallProfileFeed {
       profile: Buffer.from(JSON.stringify(profile)),
     }
     this.captures.push(stall)
-    if (this.captures.length > this.config.maxProfiles) this.captures.shift()
+    if (this.captures.length > this.maxProfiles) this.captures.shift()
     this.retainedChanged()
     for (const listener of [...this.listeners]) {
       try {
@@ -251,10 +283,10 @@ export class StallProfiler implements StallProfileFeed {
       const gap = now - Atomics.load(this.heartbeat, 0)
       if (gap > largest) largest = gap
     }
-    const timer = setInterval(sample, this.config.heartbeatIntervalMs)
+    this.watch = setInterval(sample, this.config.heartbeatIntervalMs)
     return {
       stop: () => {
-        clearInterval(timer)
+        clearInterval(this.watch)
         sample()
         return late ? undefined : largest
       },

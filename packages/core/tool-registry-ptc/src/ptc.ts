@@ -37,7 +37,7 @@ import { CodeRunFailedError, ToolCallLimitExceededError } from './errors.ts'
 import { substituteProgramImages } from './program-images.ts'
 import type { Config } from './config.ts'
 import type {
-  ToolDefinition, ToolEnvironmentMode, ToolExecution, ToolExecutionFailure, ToolExecutionResult, ToolRunContext,
+  ToolDefinition, ToolHostMode, ToolExecution, ToolExecutionFailure, ToolExecutionResult, ToolRunContext,
 } from '@deepseek-ai/dsh-tools'
 import type {} from './types.ts'
 
@@ -254,8 +254,8 @@ export interface ProgramEntrySpec {
   readonly name: string
   /** Capability instructions replacing the runtime's default entry description. */
   readonly description?: string
-  /** The entry's `environment`; omitted declares none. */
-  readonly environment?: ToolEnvironmentMode
+  /** The entry's `host`; omitted declares none. */
+  readonly host?: ToolHostMode
   /** Runtime for the next program; throws when no supported runtime is available. */
   readonly runtime: () => PtcRuntime
   /** Sandbox mode of the current runtime for model-facing guidance, without failing when none is loaded. */
@@ -341,7 +341,7 @@ export function createRunCodeTransport(
   })
   const definition = defineTool({
     name: toolName,
-    ...entry.environment === undefined ? {} : { environment: entry.environment },
+    ...entry.host === undefined ? {} : { host: entry.host },
     // Getters below project the current program format; argument validation uses this static spec.
     description: TYPESCRIPT_FLAVOR.description,
     parameters: {
@@ -574,7 +574,7 @@ export function createRunCodeTransport(
             ...exec.agent ? { agent: exec.agent } : {},
             ...exec.toolStep !== undefined ? { toolStep: exec.toolStep } : {},
             // The token keeps correlation; the target travels with it so the child inherits the parent's host and directory.
-            parent: { token: exec.token, environment: exec.environment },
+            parent: { token: exec.token, host: exec.host },
             signal: AbortSignal.any([toolSignal, controller.signal]),
           }
           type DispatchOutcome = { isError: true; message: string }

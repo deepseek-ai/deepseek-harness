@@ -1,0 +1,40 @@
+/* [host] · [directory]: the name keeps its width up to the row, and the directory fills the rest of the line and
+   clips with an ellipsis, as the working folder row above it does. With less than 5em left, the directory wraps onto a
+   second line the one-line height hides, so the row never shows a separator without a directory. The separator is
+   decorative, so assistive technology reads the name and the directory alone. */
+
+.place {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  min-width: 0;
+  height: 1lh;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.place:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+
+.name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.directory {
+  flex: 1 1 0;
+  min-width: 5em;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  text-overflow: ellipsis;
+}
+
+.directory::before {
+  padding: 0 4px;
+  content: '·' / '';
+}

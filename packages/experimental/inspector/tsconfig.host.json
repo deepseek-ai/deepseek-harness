@@ -122,6 +122,7 @@
     "src/worker/inspection/query-router.ts",
     "src/worker/inspection/realm-store.ts",
     "src/worker/inspection/realm.ts",
+    "src/worker/inspection/stall-capture.ts",
     "src/worker/inspection/stall-profiler.ts",
     "src/worker/inspection/stall-tracker.ts",
     "src/worker/realms/client/bridge.ts",
@@ -145,6 +146,8 @@
   "references": [
     { "path": "../../client/connection/tsconfig.host.json" },
     { "path": "../../skill/skill" },
+    { "path": "../../settings/settings" },
+    { "path": "../../../vendor/loader" },
     {
       "path": "../../boot/cmdline"
     },

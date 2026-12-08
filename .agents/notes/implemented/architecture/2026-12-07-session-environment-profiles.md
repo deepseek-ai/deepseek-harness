@@ -24,7 +24,7 @@ A Session does not choose an environment: it follows the default environment of 
 
 ### The Session log states facts; grants are registered each time
 
-`workspace-root/change` is one event with one writer, `WorkingDirectoryService`, and every event states the complete state: directory, tool environment, and followed environment. A write changes one part and repeats the others. The Session format version does not change: a reader that ignores `envProfile` sees a Session with one directory.
+`workspace-root/change` is one event with one writer, `WorkingDirectoryService`, and every event states the complete state: directory, execution host, and followed environment. A write changes one part and repeats the others. The Session format version does not change: a reader that ignores `envProfile` sees a Session with one directory.
 
 The log stores which directories the Session has, not a permission. `@deepseek-ai/dsh-session-env-profile` registers the recorded directories through `ctx.sandboxPolicy.registerWritableRoot` at every Agent creation and before every model request, as the [writable-directory decision](2026-10-26-session-writable-directory-effects.md) requires of every runtime grant, so removing the plugin removes the authority.
 
@@ -44,7 +44,7 @@ Replacing an environment's resources writes only the environment. At the first s
 
 **A separate `env-profile/bind` event beside an `additionalRoots` field.** It changes one event schema and adds another type for one fact: the directory list is a copy of one environment, so its id belongs beside it.
 
-**Reuse the existing `environment` field.** Its `id` is a host handle and its presence means a remote host is selected, so a local Session that carried it would be read as remote by releases that have the field. A later format migration, made together with resources on other hosts, renames the field to `host`.
+**Put the followed environment into the existing `host` field.** Its `id` is an execution host handle and its presence means a remote host is selected, so a local Session that carried it would be read as remote. The field names where tool calls run; the followed environment is a second fact, recorded beside it.
 
 **Derive a Session's directories from its workspace or from `header.cwd`.** A Session that another workspace accounts, or whose main folder is not the environment's first resource, could not be resolved, and a deleted environment would take the Session's directories with it.
 
@@ -62,4 +62,4 @@ Several workspaces may start in one directory, so `resolveByPath` returns the fi
 
 Adding a resource to an environment widens the write scope of every Session that follows it, whatever workspace accounts it. Deleting a workspace deletes its environment: a Session that followed it keeps the directories its log records and copies no further change. A recorded directory that contains the main folder keeps the main checkout writable from a worktree Session. Other directories are shared checkouts: worktrees isolate only the main folder's repository.
 
-An earlier release refuses the version 3 domain. Not built: resources on another host, several environments per workspace or per Session, a choice of environment at Session creation, environment variables, the other directories' instruction files and skills, and file views over more than the current directory.
+An earlier release refuses the version 3 domain. Not built: resources on another host, which turn `envProfile.additionalRoots` into `envProfile.resources: { host?, path }[]` and leave the rest of the event as it is; several environments per workspace or per Session, a choice of environment at Session creation, environment variables, the other directories' instruction files and skills, and file views over more than the current directory.

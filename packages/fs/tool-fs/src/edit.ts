@@ -1,6 +1,6 @@
 /**
  * Model-facing literal edit, unique-match by default. It obtains an optional guard from the
- * single intent slot, calls `editText` on the files of the call's environment without a
+ * single intent slot, calls `editText` on the files of the call's execution host without a
  * separate stat, then records the observed version; no policy means an unconditional atomic edit.
  * @module @deepseek-ai/dsh-tool-fs/src/edit
  */
@@ -12,7 +12,7 @@ import type {} from '@deepseek-ai/dsh-fs'
 import { computeHunkDiffs, diffsFromMeta } from './diff.ts'
 import { remediateFsError } from './error.ts'
 import { mutationResult } from './mutation-result.ts'
-import type { CallFileSelection } from './environment.ts'
+import type { CallFileSelection } from './exec-host.ts'
 import type { FsSandboxController } from './sandbox.ts'
 
 /** Validated `edit` arguments after defaulting. */
@@ -70,7 +70,7 @@ export function formatEditOutput(displayPath: string, replaceAll: boolean): stri
 
 /**
  * Register the `edit` tool and its system-prompt guidance with the same lifetime.
- * @param ctx - the plugin context; registrations are effects scoped to it, and execution uses the files of each call's environment.
+ * @param ctx - the plugin context; registrations are effects scoped to it, and execution uses the files of each call's execution host.
  * @param sandbox - the shared sandbox-escalation API (advertisement, mode stamping, denial mapping).
  * @param selection - the plugin's selection of each call's files.
  */
@@ -114,7 +114,7 @@ export function applyEditTool(ctx: Context, sandbox: FsSandboxController, select
           .map(({ path, oldText, newText }) => ({ path, oldText, newText })),
       }),
     },
-    environment: 'bound',
+    host: 'bound',
     async execute(args: EditToolArgs, exec) {
       const input = parseEditArgs(args)
       // Resolve the per-call sandbox policy (approved mode > session override

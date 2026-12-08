@@ -34,7 +34,7 @@ export class InspectorEndpoint {
   private readonly cdpSessions = new Map<WebSocket, CdpSession>()
   private readonly ingestConnections = new Map<WebSocket, SourceConnection>()
 
-  private readonly stallViewer: StallViewer | undefined
+  private readonly stallViewer: StallViewer
 
   constructor(
     private readonly config: InspectorWorkerConfig,
@@ -44,11 +44,9 @@ export class InspectorEndpoint {
     private readonly cordisDom: CordisDomBackend,
     private readonly cordisTrees: CordisRuntimeTreeReader,
     private readonly queries: InspectorQueryRouter,
-    stalls: StallProfileFeed | undefined,
+    stalls: StallProfileFeed,
   ) {
-    this.stallViewer = stalls === undefined
-      ? undefined
-      : new StallViewer(stalls, () => `http://${this.config.host}:${String(this.boundPort())}`)
+    this.stallViewer = new StallViewer(stalls, () => `http://${this.config.host}:${String(this.boundPort())}`)
     this.cdpServer = new WebSocketServer({ noServer: true, maxPayload: config.maxSourceFrameBytes })
     this.ingestServer = new WebSocketServer({ noServer: true, maxPayload: config.maxSourceFrameBytes })
   }
@@ -111,7 +109,7 @@ export class InspectorEndpoint {
       this.json(response, [this.target()])
       return
     }
-    if (this.stallViewer?.handle(request, response) === true) return
+    if (this.stallViewer.handle(request, response)) return
     if (pathname === '/json/version') {
       this.json(response, {
         Browser: 'dsh-experimental-inspector/0',
@@ -150,7 +148,7 @@ export class InspectorEndpoint {
         return
       }
       const origin = request.headers.origin
-      if (origin !== undefined) this.stallViewer?.observeAppOrigin(origin)
+      if (origin !== undefined) this.stallViewer.observeAppOrigin(origin)
       this.ingestServer.handleUpgrade(request, socket, head, (ws) => { this.acceptIngest(ws) })
       return
     }

@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/fs/fs-exec-host/README.md
+/:
+  en: b62259be083b892f
+  zh: 9ae7809beecfce9e
+/deepseek-ai-dsh-fs-exec-host:
+  en: f945ae1e9ea42c64
+  zh: c0df70f07423ef17
+/deepseek-ai-dsh-fs-exec-host/summary:
+  en: 42cada2212e7d702
+  zh: 90442ae919a7090c
+/deepseek-ai-dsh-fs-exec-host/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-fs-exec-host/use-this-package:
+  en: 4416793ab6329af8
+  zh: 8662b3571f13f485
+/deepseek-ai-dsh-fs-exec-host/use-this-package/when-to-choose-it:
+  en: 2d4eb8315c54c228
+  zh: 36f427312fdbe44d
+/deepseek-ai-dsh-fs-exec-host/use-this-package/sandbox-policy:
+  en: 5d510ff0583035aa
+  zh: c5eac2c084855fa9
+/deepseek-ai-dsh-fs-exec-host/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: 4ed0861911abaf5d
+/deepseek-ai-dsh-fs-exec-host/understand-the-implementation/design-concept:
+  en: 124f1d6a26805bdb
+  zh: 3c56e8fad0f0bd32
+/deepseek-ai-dsh-fs-exec-host/understand-the-implementation/source-map:
+  en: 63471a53c455daf0
+  zh: faba4b03d95d6fb0
+/deepseek-ai-dsh-fs-exec-host/understand-the-implementation/how-one-operation-runs:
+  en: 27fba04acbad814a
+  zh: 48267362544a58f8
+/deepseek-ai-dsh-fs-exec-host/further-exploration:
+  en: e00389a8187aec36
+  zh: eb551dc307c5d295
+/deepseek-ai-dsh-fs-exec-host/model-experience:
+  en: b1874d23ac5a6035
+  zh: f2c68c1cff42dc93
+/deepseek-ai-dsh-fs-exec-host/model-experience/kv-cache-effect:
+  en: 40294c1c31b74824
+  zh: 0857e9b4dd363e0a
+/deepseek-ai-dsh-fs-exec-host/known-limitations-and-deferred-work:
+  en: 2a835675bad748b9
+  zh: 484946d9700b2b94
+/deepseek-ai-dsh-fs-exec-host/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98

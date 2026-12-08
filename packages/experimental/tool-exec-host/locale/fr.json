@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Hôtes d’exécution d’outils",
+    "description": "Permet au modèle d’exécuter les outils de fichiers sur un autre hôte d’exécution enregistré."
+  }
+}

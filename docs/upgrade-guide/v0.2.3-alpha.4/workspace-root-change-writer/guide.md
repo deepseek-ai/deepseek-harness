@@ -15,7 +15,7 @@ English | [中文](guide.zh.md)
 
 ## Migration
 
-1. Replace an appended tool-environment selection with the service call, which keeps the directory and the followed environment:
+1. Replace an appended execution host selection with the service call, which keeps the directory and the followed environment:
 
    ```ts
    import type { Context } from '@deepseek-ai/cordis'
@@ -25,8 +25,8 @@ English | [中文](guide.zh.md)
    declare const ctx: Context
    declare const session: Session
 
-   ctx.workingDirectory.setEnvironment(session, { id: 'ssh-build-box', cwd: '/srv/app' })
-   ctx.workingDirectory.setEnvironment(session, undefined)
+   ctx.workingDirectory.setHost(session, { id: 'ssh-build-box', cwd: '/srv/app' })
+   ctx.workingDirectory.setHost(session, undefined)
    ```
 
 2. Move a Session's directory with `ctx.workingDirectory.set(agent, path)`, as before.

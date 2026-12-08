@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Hôte d’exécution",
+    "description": "Exécutez des fonctions sur des hôtes d’exécution fournis par les fournisseurs, avec des rappels typés vers le dsh d’origine."
+  }
+}

@@ -8,12 +8,12 @@ import { errorMessage } from '@deepseek-ai/dsh-error'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { assertNever, deepFreeze, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
-import { EnvironmentUnsupportedError, TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, ToolCompositionError, ToolNotFoundError, ToolOutputError } from './contracts.ts'
+import { HostUnsupportedError, TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, ToolCompositionError, ToolNotFoundError, ToolOutputError } from './contracts.ts'
 import { APPROVAL_CANCELLED, APPROVAL_ERROR_NAME, APPROVAL_REJECTED, APPROVAL_UNAVAILABLE, type ApprovalErrorCode } from './error-codes.ts'
 import { validateJsonSchemaValue } from './json-schema.ts'
 import type { ToolsService } from './index.ts'
 import type { ToolStep } from './step.ts'
-import type { ToolDefinition, ToolEnvironmentTarget, ToolExecutionInput, ToolExecutionMode, ToolExecution, ToolRunContext, ToolExecutionResult, ToolExecutionSuccess, ToolErrorInfo, ToolExecutionToken, PreToolDecision, PostToolDecision } from './contracts.ts'
+import type { ToolDefinition, ToolHostTarget, ToolExecutionInput, ToolExecutionMode, ToolExecution, ToolRunContext, ToolExecutionResult, ToolExecutionSuccess, ToolErrorInfo, ToolExecutionToken, PreToolDecision, PostToolDecision } from './contracts.ts'
 
 /** Registry-owned lookup and refusals for the calls one pipeline runs. */
 export interface ToolExecutionSource {
@@ -215,10 +215,10 @@ export class ToolExecutionPipeline {
     } catch (error: unknown) {
       args = { error }
     }
-    let environment: ToolEnvironmentTarget | undefined
+    let host: ToolHostTarget | undefined
     if (visible !== undefined && 'value' in args) {
       try {
-        environment = this.resolveCallEnvironment({
+        host = this.resolveCallHost({
           callId, rootCallId, name, signal, arguments: args.value,
           ...agent !== undefined ? { agent } : {},
           ...exec.toolStep !== undefined ? { toolStep: exec.toolStep } : {},
@@ -242,7 +242,7 @@ export class ToolExecutionPipeline {
       ...visible !== undefined ? { definition: visible } : {},
       ...parent !== undefined ? { parent } : {},
       ...exec.schema !== undefined ? { schema: exec.schema } : {},
-      ...environment !== undefined ? { environment } : {},
+      ...host !== undefined ? { host } : {},
       deferContext(context: UserMessage): void {
         deferredContexts.push(context)
       },
@@ -271,26 +271,26 @@ export class ToolExecutionPipeline {
   }
 
   /**
-   * The target one call runs in: none for an `'explicit'` or `'independent'`
+   * The target one call runs on: none for an `'explicit'` or `'independent'`
    * tool; otherwise a program call inherits the target its enclosing execution
    * was prepared with, and a root call asks its definition. The definition must
    * support it.
    * @param exec - the call with its snapshotted arguments.
    * @param definition - the definition the call resolved.
-   * @returns the target, or undefined for the local environment.
-   * @throws EnvironmentUnsupportedError when the definition does not support the environment.
+   * @returns the target, or undefined for the local host.
+   * @throws HostUnsupportedError when the definition does not support the host.
    */
-  private resolveCallEnvironment(exec: ToolExecutionInput, definition: ToolDefinition): ToolEnvironmentTarget | undefined {
-    if (definition.environment === 'explicit' || definition.environment === 'independent') return undefined
+  private resolveCallHost(exec: ToolExecutionInput, definition: ToolDefinition): ToolHostTarget | undefined {
+    if (definition.host === 'explicit' || definition.host === 'independent') return undefined
     // A program call runs where its enclosing execution runs; that target travels in the input, so a pipeline that
     // never saw the enclosing execution still inherits it.
-    const environment = exec.parent === undefined
-      ? definition.resolveEnvironment?.(exec.arguments, exec)
-      : exec.parent.environment
-    if (environment !== undefined && definition.environment !== 'bound') {
-      throw new EnvironmentUnsupportedError(definition.name, environment.id)
+    const host = exec.parent === undefined
+      ? definition.resolveHost?.(exec.arguments, exec)
+      : exec.parent.host
+    if (host !== undefined && definition.host !== 'bound') {
+      throw new HostUnsupportedError(definition.name, host.id)
     }
-    return environment
+    return host
   }
 
   /**

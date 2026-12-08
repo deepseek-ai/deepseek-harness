@@ -1,6 +1,6 @@
 /** Host Cordis plugin for the cross-realm Inspector Worker and full fetch capture. */
 
-import type { Context } from '@deepseek-ai/cordis'
+import type { Context, Volatile } from '@deepseek-ai/cordis'
 import { request as httpRequest, type IncomingMessage, type ServerResponse } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { connect } from 'node:net'
@@ -8,7 +8,15 @@ import type { Duplex } from 'node:stream'
 import type { IndexInjection, WebRoute } from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-cmdline'
-import { resolveInspectorOptions, startInspector, type InspectorHandle, type InspectorOptions } from './bridge/controller.ts'
+// Type-only: the Loader's `loader/volatile-update` event and the optional `settings` service.
+import type {} from '@deepseek-ai/cordis-plugin-loader'
+import type {} from '@deepseek-ai/dsh-settings'
+import {
+  resolveInspectorOptions,
+  startInspector,
+  type InspectorHandle,
+  type InspectorOptions,
+} from './bridge/controller.ts'
 import type { InspectorClientBootstrap } from '../shared/bridge/messages/control.ts'
 import { createInspectorService } from '../shared/service.ts'
 import { publishCordisTree } from './inspection/cordis.ts'
@@ -53,12 +61,55 @@ export type {
   CordisTreeSnapshot,
 } from '../shared/cordis/snapshot.ts'
 
-/** Configuration consumed by the Host implementation after package-entry validation. */
-export interface HostPluginConfig extends Omit<InspectorOptions, 'clientOrigins'> {
+/** Inspector options that the Host plugin reads again on every `loader/volatile-update`. */
+type LiveOption = 'captureFetch' | 'profileStalls' | 'stallThresholdMs' | 'stallHeartbeatIntervalMs' | 'stallWindowMs'
+  | 'stallMaxCaptureMs' | 'maxStallProfiles'
+
+/**
+ * Configuration consumed by the Host implementation after package-entry validation.
+ * A `Volatile` field applies to the running Inspector without restarting its Worker; every other field is fixed when
+ * the Worker starts.
+ */
+export interface HostPluginConfig extends Omit<InspectorOptions, 'clientOrigins' | LiveOption> {
   /** Browser origins allowed to open the Client ingest WebSocket. */
   clientOrigins?: string[]
-  /** Whether to register the `inspector-trace` skill while a skill registry exists; defaults to true. */
-  traceSkill?: boolean
+  /** Whether to observe calls through `globalThis.fetch`; switching it off keeps the Network records already retained. */
+  captureFetch: Volatile<boolean>
+  /**
+   * Whether to keep a rolling CPU profile of the Host main thread and retain the profile covering each stall;
+   * switching it off drops the retained captures.
+   */
+  profileStalls: Volatile<boolean>
+  /** Host main-thread heartbeat gap, in milliseconds, that counts as a stall. */
+  stallThresholdMs: Volatile<number>
+  /** Host heartbeat and Worker polling interval in milliseconds; smaller than `stallThresholdMs`. */
+  stallHeartbeatIntervalMs: Volatile<number>
+  /** Stall-free profile length, in milliseconds, after which the profile is discarded and restarted. */
+  stallWindowMs: Volatile<number>
+  /** Stall length, in milliseconds, at which the profile is captured while the stall continues. */
+  stallMaxCaptureMs: Volatile<number>
+  /** Captured stall profiles retained for DevTools connections; lowering it evicts the oldest captures. */
+  maxStallProfiles: Volatile<number>
+  /** Whether to register the `inspector-trace` skill, which adds one entry to every Agent's skill catalog. */
+  traceSkill: Volatile<boolean>
+}
+
+/**
+ * Read the current value of every live field beside the ordinary fields.
+ * @param config - Validated plugin configuration.
+ * @returns Plain options for {@link resolveInspectorOptions}.
+ */
+function inspectorOptions(config: HostPluginConfig): InspectorOptions {
+  return {
+    ...config,
+    captureFetch: config.captureFetch.get(),
+    profileStalls: config.profileStalls.get(),
+    stallThresholdMs: config.stallThresholdMs.get(),
+    stallHeartbeatIntervalMs: config.stallHeartbeatIntervalMs.get(),
+    stallWindowMs: config.stallWindowMs.get(),
+    stallMaxCaptureMs: config.stallMaxCaptureMs.get(),
+    maxStallProfiles: config.maxStallProfiles.get(),
+  }
 }
 
 /**
@@ -66,14 +117,34 @@ export interface HostPluginConfig extends Omit<InspectorOptions, 'clientOrigins'
  * The bootstrap route exists before the Worker is ready, so a Client published during startup waits instead of failing.
  * When the platform cannot run the Worker (`ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`), the plugin warns once and stays active
  * with only that route, which answers 503; every other startup failure rolls back and rejects the fiber.
+ * While the plugin runs, a configuration candidate for it that violates a limit spanning several fields, such as a
+ * `stallHeartbeatIntervalMs` that is not smaller than `stallThresholdMs`, is rejected with the error of
+ * {@link resolveInspectorOptions} before the Loader commits it or a settings write stores it.
+ * A `loader/volatile-update` applies fetch capture, the stall limits, and the trace skill to the running Inspector in
+ * arrival order. Each of the three is applied on its own: a failure is logged and does not skip the others. Updates
+ * that arrive after disposal began are not applied.
+ * @param ctx - Host Cordis plugin context.
+ * @param config - Validated plugin configuration; its `Volatile` fields are read again on every update.
  */
 export async function apply(ctx: Context, config: HostPluginConfig): Promise<void> {
+  // The Client half ships the settings page, so Settings generates none for this entry.
+  ctx.inject(['settings'], (scope) => { scope.effect(() => scope.settings.configure({ auto: false }, ctx.fiber)) })
+  // Prepended, so the candidate arrives interpolated and validated by the schema, with its fields as references.
+  ctx.on('internal/config', (fiber, next) => {
+    const candidate: unknown = next()
+    if (fiber === ctx.fiber) resolveInspectorOptions(inspectorOptions(candidate as HostPluginConfig))
+    return candidate
+  }, { prepend: true })
   await ctx.effect(async () => {
-    const spec = resolveInspectorOptions(config)
+    const spec = resolveInspectorOptions(inspectorOptions(config))
     const ready = Promise.withResolvers<InspectorClientBootstrap | undefined>()
     const disposers: Array<() => unknown> = []
     let worker: InspectorHandle | undefined
-    const dispose = () => disposeInspectorResources(disposers, () => worker?.close(), 'experimental-inspector: disposal failed')
+    let disposing = false
+    const dispose = (): Promise<void> => {
+      disposing = true
+      return disposeInspectorResources(disposers, () => worker?.close(), 'experimental-inspector: disposal failed')
+    }
     try {
       disposers.push(ctx.connection.fetch.register({
         path: INSPECTOR_BOOTSTRAP_PATH, methods: ['GET'], requestBody: 'buffered',
@@ -97,10 +168,34 @@ export async function apply(ctx: Context, config: HostPluginConfig): Promise<voi
       }))
       disposers.push(ctx.provide('inspector', createInspectorService(handle.source)))
       // The skill registry is optional: profiles without one still run the Inspector.
-      if (config.traceSkill !== false) {
-        const skill = ctx.inject(['skills'], (skillCtx) => { registerTraceSkill(skillCtx) })
-        disposers.push(() => skill.dispose())
+      let skill: ReturnType<Context['inject']> | undefined
+      const setTraceSkill = async (enabled: boolean): Promise<void> => {
+        if (enabled === (skill !== undefined)) return
+        const registered = skill
+        skill = enabled ? ctx.inject(['skills'], (skillCtx) => { registerTraceSkill(skillCtx) }) : undefined
+        await registered?.dispose()
       }
+      disposers.push(() => setTraceSkill(false))
+      await setTraceSkill(config.traceSkill.get())
+      const live: ReadonlyArray<readonly [name: string, apply: () => unknown]> = [
+        ['fetch capture', () => handle.setFetchCapture(config.captureFetch.get())],
+        ['stall limits', () => { handle.configureStalls(resolveInspectorOptions(inspectorOptions(config))) }],
+        ['trace skill', () => setTraceSkill(config.traceSkill.get())],
+      ]
+      const applyLive = async (): Promise<void> => {
+        for (const [name, apply] of live) {
+          // An update queued behind a slow step must not register on a fiber that is being disposed.
+          if (disposing) return
+          try {
+            await apply()
+          } catch (error) {
+            ctx.logger.error(`experimental-inspector: live update of ${name} failed`, error)
+          }
+        }
+      }
+      let pending: Promise<void> = Promise.resolve()
+      disposers.push(() => pending)
+      disposers.push(ctx.on('loader/volatile-update', () => { pending = pending.then(applyLive) }))
       disposers.push(ctx.on('webserver/index-inject', (table: IndexInjection[]) => {
         table.push({ kind: 'global', name: '__DSH_INSPECTOR__', value: handle.endpoint.client })
       }))

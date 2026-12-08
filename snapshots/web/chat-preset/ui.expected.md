@@ -1,0 +1,28 @@
+- banner:
+  - navigation "Session hierarchy": Reply exactly CHAT_PRESET_REQUEST_OK and
+  - text: Chat mode
+  - button "Session panel"
+  - button "More actions"
+  - button "Open right sidebar"
+  - tablist:
+    - tab "Chat" [selected]
+    - tab "Trajectory"
+  - button "More conversation views"
+- text: Reply exactly CHAT_PRESET_REQUEST_OK and stop. {{clock}}
+- button "Copy"
+- status: Completed
+- button "Completed in {{duration}}"
+- paragraph: CHAT_PRESET_REQUEST_OK
+- button "Copy"
+- button "Good response"
+- button "Bad response"
+- button "Branch into a new conversation"
+- text: {{clock}}
+- textbox "Message or run a task, / commands, @ files or sessions"
+- button "Add files or run commands"
+- 'button "Access mode, current: Workspace Write"': Workspace Write
+- button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
+- button "Send message" [disabled]
+- button "1 turns 1 steps · {{throughput}} tok/s": 1 turns 1 steps{{throughput}} tok/s
+- button "14 tok · Cache hit 0%": 14 tokCache hit 0%
+- button "0% of context used": 0%

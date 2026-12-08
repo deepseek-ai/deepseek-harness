@@ -97,9 +97,9 @@ ctx.tools.register(defineTool({
 
 工具的 `projectContent` 在执行后策略之前安装执行期间准备的图文内容。策略仍可替换或阻止这些内容；`finalizeContent` 保留为策略之后的最终内容处理。
 
-### 在执行环境中运行工具
+### 在执行主机上运行工具
 
-`ctx.tools.setEnvironments(registry)` 为发起调用的作用域及其下没有自己 env registry 的作用域选中一个 env registry。`ctx.tools` 把各查询作用域选中的根（每次查询时解析）include 给它，因此它始终位于作用域选中的任何根之上，包括之后加载或重新加载的根；查找、声明和调用都经过它；它不得读取 `ctx.tools`。它派生的条目在 `origin` 中指明来源，并带有 `resolveEnvironment(args, exec)`：准备阶段在参数快照之后、`tools/pre-execute` 之前调用它一次，选出一个 `ToolEnvironmentTarget`，即环境 `id` 和该环境中的工作目录 `cwd`；抛错则拒绝该调用。程序内的调用不绑定，而是继承以其 `parent` 令牌标识的调用的目标。`exec.environment` 把目标交给策略、审批、工具体和结果观察者。工具声明 `environment: 'bound'` 表示在选定的目标中运行，声明 `'explicit'` 表示它在自己的参数里接收环境，声明 `'independent'` 表示其调用不接收目标机器，因为调用效果不依赖任何机器，或者工具自行找到它读取的机器；`'explicit'` 和 `'independent'` 工具的调用从不指向任何环境。目标为某个环境的调用，除非其工具声明了 `'bound'`，都会在策略之前以 `ENVIRONMENT_UNSUPPORTED` 失败，不会回退到本地环境。[`@deepseek-ai/dsh-tool-environment`](../../experimental/tool-environment/README.zh.md) 为 `ctx.environments` 中的环境提供 env registry。
+`ctx.tools.setHosts(registry)` 为发起调用的作用域及其下没有自己 host registry 的作用域选中一个执行主机注册表。`ctx.tools` 把各查询作用域选中的根（每次查询时解析）include 给它，因此它始终位于作用域选中的任何根之上，包括之后加载或重新加载的根；查找、声明和调用都经过它；它不得读取 `ctx.tools`。它派生的条目在 `origin` 中指明来源，并带有 `resolveHost(args, exec)`：准备阶段在参数快照之后、`tools/pre-execute` 之前调用它一次，选出一个 `ToolHostTarget`，即主机 `id` 和该主机上的工作目录 `cwd`；抛错则拒绝该调用。程序内的调用不绑定，而是继承以其 `parent` 令牌标识的调用的目标。`exec.host` 把目标交给策略、审批、工具体和结果观察者。工具声明 `host: 'bound'` 表示在选定的目标上运行，声明 `'explicit'` 表示它在自己的参数里接收主机，声明 `'independent'` 表示其调用不接收目标机器，因为调用效果不依赖任何机器，或者工具自行找到它读取的机器；`'explicit'` 和 `'independent'` 工具的调用从不指向任何主机。目标为某个主机的调用，除非其工具声明了 `'bound'`，都会在策略之前以 `HOST_UNSUPPORTED` 失败，不会回退到本地主机。[`@deepseek-ai/dsh-tool-exec-host`](../../experimental/tool-exec-host/README.zh.md) 为 `ctx.execHosts` 中的主机提供 host registry。
 
 ### Host 展示描述
 
@@ -117,7 +117,7 @@ ctx.tools.register(defineTool({
 
 ### 设计理念
 
-注册表在作用域层中持有类型化 `ToolDefinition`，并在请求时把它们投影为面向模型的 `ToolSchema` 集合——`output`、`execute`、`finalizeContent`、`timeoutMs`、`environment` 与呈现回调绝不会泄漏到协议上。内置注册表复用共享流水线：`tools/pre-execute`（可扩展的允许／拒绝／询问）→ 已注册单调守卫 → `tools/execute`（环绕分发包装层）→ `tools/post-execute`（检查／替换、附加上下文）→ 由定义持有的 `finalizeContent` → 仅观测的 `tools/result` 事件。只有 `tools/execute` 视图可以替换必填信号，注册表会在调用主体前重新融合调用方信号。
+注册表在作用域层中持有类型化 `ToolDefinition`，并在请求时把它们投影为面向模型的 `ToolSchema` 集合——`output`、`execute`、`finalizeContent`、`timeoutMs`、`host` 与呈现回调绝不会泄漏到协议上。内置注册表复用共享流水线：`tools/pre-execute`（可扩展的允许／拒绝／询问）→ 已注册单调守卫 → `tools/execute`（环绕分发包装层）→ `tools/post-execute`（检查／替换、附加上下文）→ 由定义持有的 `finalizeContent` → 仅观测的 `tools/result` 事件。只有 `tools/execute` 视图可以替换必填信号，注册表会在调用主体前重新融合调用方信号。
 
 ### 源码地图
 

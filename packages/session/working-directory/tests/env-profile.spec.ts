@@ -87,28 +87,28 @@ describe('the saved environment a Session follows', () => {
     ])
   })
 
-  it('keeps the environment across a move and a recovery, which both select the local tool environment', async () => {
+  it('keeps the environment across a move and a recovery, which both select the local host', async () => {
     await using f = await fixture()
     const { session } = f.agent
     const worktree = join(f.root, 'worktree')
     await mkdir(worktree)
     f.ctx.workingDirectory.setEnvProfile(session, SHOP)
-    f.ctx.workingDirectory.setEnvironment(session, { id: 'build', cwd: '/srv/app' })
+    f.ctx.workingDirectory.setHost(session, { id: 'build', cwd: '/srv/app' })
 
     await f.ctx.workingDirectory.set(f.agent, worktree)
     expect(f.ctx.workingDirectory.envProfile(session)).toEqual(SHOP)
-    expect(f.ctx.workingDirectory.environment(session)).toBeUndefined()
+    expect(f.ctx.workingDirectory.host(session)).toBeUndefined()
     await rm(worktree, { recursive: true })
     await expect(f.ctx.workingDirectory.ensure(f.agent)).resolves.toBe(f.root)
     expect(f.changes()).toEqual([
       { cwd: f.root, envProfile: SHOP },
-      { cwd: f.root, environment: { id: 'build', cwd: '/srv/app' }, envProfile: SHOP },
+      { cwd: f.root, host: { id: 'build', cwd: '/srv/app' }, envProfile: SHOP },
       { cwd: worktree, envProfile: SHOP },
       { cwd: f.root, envProfile: SHOP },
     ])
   })
 
-  it('keeps the directory and the environment when a tool environment is selected, and the selection when the environment changes', async () => {
+  it('keeps the directory and the environment when an execution host is selected, and the selection when the environment changes', async () => {
     await using f = await fixture()
     const { session } = f.agent
     const worktree = join(f.root, 'worktree')
@@ -117,18 +117,18 @@ describe('the saved environment a Session follows', () => {
     f.ctx.workingDirectory.setEnvProfile(session, SHOP)
     const build = { id: 'build', cwd: '/srv/app' }
 
-    f.ctx.workingDirectory.setEnvironment(session, build)
-    f.ctx.workingDirectory.setEnvironment(session, { ...build })
+    f.ctx.workingDirectory.setHost(session, build)
+    f.ctx.workingDirectory.setHost(session, { ...build })
     f.ctx.workingDirectory.setEnvProfile(session, { id: SHOP.id, additionalRoots: [] })
-    expect(f.ctx.workingDirectory.environment(session)).toEqual(build)
-    f.ctx.workingDirectory.setEnvironment(session, { id: 'build', cwd: '/srv/other' })
-    f.ctx.workingDirectory.setEnvironment(session, undefined)
-    f.ctx.workingDirectory.setEnvironment(session, undefined)
+    expect(f.ctx.workingDirectory.host(session)).toEqual(build)
+    f.ctx.workingDirectory.setHost(session, { id: 'build', cwd: '/srv/other' })
+    f.ctx.workingDirectory.setHost(session, undefined)
+    f.ctx.workingDirectory.setHost(session, undefined)
     expect(f.ctx.workingDirectory.get(session)).toBe(worktree)
     expect(f.changes().slice(2)).toEqual([
-      { cwd: worktree, environment: build, envProfile: SHOP },
-      { cwd: worktree, environment: build, envProfile: { id: SHOP.id, additionalRoots: [] } },
-      { cwd: worktree, environment: { id: 'build', cwd: '/srv/other' }, envProfile: { id: SHOP.id, additionalRoots: [] } },
+      { cwd: worktree, host: build, envProfile: SHOP },
+      { cwd: worktree, host: build, envProfile: { id: SHOP.id, additionalRoots: [] } },
+      { cwd: worktree, host: { id: 'build', cwd: '/srv/other' }, envProfile: { id: SHOP.id, additionalRoots: [] } },
       { cwd: worktree, envProfile: { id: SHOP.id, additionalRoots: [] } },
     ])
   })

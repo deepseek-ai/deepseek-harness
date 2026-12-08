@@ -1,0 +1,25 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types"
+  },
+  "include": ["src"],
+  "references": [
+    {
+      "path": "../fs"
+    },
+    {
+      "path": "../fs-patch"
+    },
+    {
+      "path": "../../util/file-operations"
+    },
+    {
+      "path": "../../experimental/exec-host"
+    },
+    {
+      "path": "../../sandbox/sandbox"
+    }
+  ]
+}

@@ -80,6 +80,8 @@ export function ownerSharesDouble(overrides: OwnerSharesOverrides = {}): OwnerSh
       access: OPEN_ACCESS,
     }),
     addSessions: async request => accepted({ shareId: request.shareId, sessionIds: request.sessionIds }),
+    removeSessions: async request => accepted({ shareId: request.shareId, sessionIds: [] }),
+    setPrimarySession: async request => accepted({ shareId: request.shareId, sessionIds: [request.sessionId] }),
     list: async () => accepted({ shares: [] }),
     stop: async () => accepted({ ok: true }),
     reconnect: async () => accepted(undefined),
@@ -109,6 +111,8 @@ export function ownerSharesDouble(overrides: OwnerSharesOverrides = {}): OwnerSh
   const shares: OwnerShares = {
     create: async request => record('create', request, () => base.create(request)),
     addSessions: async request => record('addSessions', request, () => base.addSessions(request)),
+    removeSessions: async request => record('removeSessions', request, () => base.removeSessions(request)),
+    setPrimarySession: async request => record('setPrimarySession', request, () => base.setPrimarySession(request)),
     list: async () => record('list', undefined, () => base.list()),
     stop: async request => record('stop', request, () => base.stop(request)),
     reconnect: async request => record('reconnect', request, () => base.reconnect(request)),

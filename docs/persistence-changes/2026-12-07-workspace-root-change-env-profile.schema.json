@@ -1,18 +1,18 @@
 {
   "formatVersion": 2,
   "roots": [
-    {"key":"event:workspace-root/change","kind":"event","event":"workspace-root/change","surface":false,"digest":"21bceb1a9bbe2b6a90468a8d669ff583c3b368da178a81d0125f41b99cd8d291"}
+    {"key":"event:workspace-root/change","kind":"event","event":"workspace-root/change","surface":false,"digest":"df600dc20dedc756b39156b2b9c4edf52fcfac07ade01d1778fd92c693cbb38f"}
   ],
   "types": [],
   "nodes": {
     "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
-    "21bceb1a9bbe2b6a": {"kind":"object","properties":[{"name":"data","type":"9ec4f6d6676298a6","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"5f22f22ce033e6ce","optional":false}],"indices":[]},
     "4cd48f3e5108bd6e": {"kind":"primitive","type":"string"},
     "5f22f22ce033e6ce": {"kind":"literal","value":"workspace-root/change"},
     "6d3c1dec608011e1": {"kind":"object","properties":[{"name":"additionalRoots","type":"93c33d9687613293","optional":false},{"name":"id","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
+    "7381c2818a23a2ca": {"kind":"object","properties":[{"name":"cwd","type":"4cd48f3e5108bd6e","optional":false},{"name":"envProfile","type":"6d3c1dec608011e1","optional":true},{"name":"host","type":"f4c87ddbba2ef55c","optional":true}],"indices":[]},
     "93c33d9687613293": {"kind":"array","element":"4cd48f3e5108bd6e"},
-    "9ec4f6d6676298a6": {"kind":"object","properties":[{"name":"cwd","type":"4cd48f3e5108bd6e","optional":false},{"name":"envProfile","type":"6d3c1dec608011e1","optional":true},{"name":"environment","type":"f4c87ddbba2ef55c","optional":true}],"indices":[]},
     "dacf3d5f3e4ff619": {"kind":"literal","value":true},
+    "df600dc20dedc756": {"kind":"object","properties":[{"name":"data","type":"7381c2818a23a2ca","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"5f22f22ce033e6ce","optional":false}],"indices":[]},
     "f4c87ddbba2ef55c": {"kind":"object","properties":[{"name":"cwd","type":"4cd48f3e5108bd6e","optional":false},{"name":"id","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]}
   }
 }

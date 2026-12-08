@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-11-25-latest-reminder-source.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-11-25-latest-reminder-source.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-11-25-latest-reminder-source:
+  en: 99556627821a9bf2
+  zh: 5a586197d9202ca1
+/2026-11-25-latest-reminder-source/summary:
+  en: 736590a152dcbba4
+  zh: 5a57f73412870c57
+/2026-11-25-latest-reminder-source/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-11-25-latest-reminder-source/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-11-25-latest-reminder-source/compatibility:
+  en: a039e65d305a2ad7
+  zh: e4b1ea003ba12f0d
+/2026-11-25-latest-reminder-source/verification:
+  en: 9efc3e4cefb7fb99
+  zh: 01fd7a7bcefc3e07
+/2026-11-25-latest-reminder-source/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

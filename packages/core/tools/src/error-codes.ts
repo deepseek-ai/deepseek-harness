@@ -23,8 +23,8 @@ export type ApprovalErrorCode = typeof APPROVAL_REJECTED | typeof APPROVAL_CANCE
 /** Code of `ToolContextUnavailableError`. */
 export const TOOL_CONTEXT_UNAVAILABLE = 'TOOL_CONTEXT_UNAVAILABLE'
 
-/** Code of `EnvironmentUnsupportedError`. */
-export const ENVIRONMENT_UNSUPPORTED = 'ENVIRONMENT_UNSUPPORTED'
+/** Code of `HostUnsupportedError`. */
+export const HOST_UNSUPPORTED = 'HOST_UNSUPPORTED'
 
-/** Code of `EnvironmentUnavailableError`. */
-export const ENVIRONMENT_UNAVAILABLE = 'ENVIRONMENT_UNAVAILABLE'
+/** Code of `HostUnavailableError`. */
+export const HOST_UNAVAILABLE = 'HOST_UNAVAILABLE'

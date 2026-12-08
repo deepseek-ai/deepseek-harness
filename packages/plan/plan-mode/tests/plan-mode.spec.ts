@@ -879,7 +879,7 @@ describe('exit_plan_mode', () => {
     const ctx = await setup()
     const exit = ctx.tools.get(EXIT_PLAN_MODE)
     expect(exit).toBeDefined()
-    expect(exit?.environment).toBe('independent')
+    expect(exit?.host).toBe('independent')
     const exec: ToolRunContext = {
       callId: brandString<ToolCallId>('direct-exit'), rootCallId: brandString<ToolCallId>('direct-exit'), name: EXIT_PLAN_MODE,
       arguments: { plan: '# P' }, token: Symbol('direct-exit') as ToolExecutionToken, signal: testToolSignal,

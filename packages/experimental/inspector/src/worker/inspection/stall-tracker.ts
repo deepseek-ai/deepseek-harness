@@ -49,9 +49,18 @@ export class StallTracker {
    * @param timing - Validated limits.
    * @param now - Start time of the first profile.
    */
-  constructor(private readonly timing: StallTiming, now: bigint) {
+  constructor(private timing: StallTiming, now: bigint) {
     this.windowStart = now
     this.observed = now
+  }
+
+  /**
+   * Replace the limits; later observations judge a stall or profile window already in progress by them. The caller
+   * replaces them only between observations, after any profile restart the previous observation requested.
+   * @param timing - Validated limits.
+   */
+  retime(timing: StallTiming): void {
+    this.timing = timing
   }
 
   /**

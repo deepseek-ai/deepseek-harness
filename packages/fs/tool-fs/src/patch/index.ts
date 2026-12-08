@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { PatchParseError } from '@deepseek-ai/dsh-fs-patch'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
-import type { CallFiles } from '../environment.ts'
+import type { CallFiles } from '../exec-host.ts'
 import type { FsSandboxController } from '../sandbox.ts'
 import { commitPatch } from './execute.ts'
 import { planPatch } from './plan.ts'
@@ -14,7 +14,7 @@ export type { PatchExecutionReport, PatchExecutionRequest, PatchFailure, PatchFa
 /**
  * Preflight a whole patch before sequential guarded mutations; business failures become records.
  * @param ctx - observation-policy events.
- * @param files - the files of the call's environment.
+ * @param files - the files of the call's execution host.
  * @param sandbox - denial mapper shared with existing filesystem tools.
  * @param exec - session cwd, observation actor, and cancellation signal.
  * @param request - raw patch and policy already resolved by the caller.

@@ -256,6 +256,25 @@ describe('full fetch observer', () => {
     expect(globalThis.fetch).toBe(replacement)
   })
 
+  it('passes a retained wrapper straight through after the observer stops', async () => {
+    const records: InspectorRecordInput[] = []
+    const native = vi.fn(async (..._args: Parameters<typeof fetch>) => new Response('unobserved'))
+    Object.defineProperty(globalThis, 'fetch', { value: native, writable: true, configurable: true })
+    observer = installFetchObserver({
+      publish(topic: string, payload: InspectorJsonValue, monotonicMs = performance.now()) {
+        records.push({ topic, payload, monotonicMs })
+      },
+    }, { maxRequestBodyBytes: 1_024, maxResponseBodyBytes: 1_024, maxChunkBytes: 1_024 })
+    const retained = globalThis.fetch
+    await observer.stop()
+    records.length = 0
+
+    const init = { headers: { authorization: 'Bearer hidden' } }
+    expect(await (await retained('https://example.test/after-stop', init)).text()).toBe('unobserved')
+    expect(native).toHaveBeenCalledExactlyOnceWith('https://example.test/after-stop', init)
+    expect(records).toEqual([])
+  })
+
   it('rejects installation without a callable global fetch', () => {
     Object.defineProperty(globalThis, 'fetch', { value: undefined, writable: true, configurable: true })
     expect(() => installFetchObserver({ publish: vi.fn() }, {

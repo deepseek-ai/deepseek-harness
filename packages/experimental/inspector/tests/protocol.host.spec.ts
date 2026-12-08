@@ -2,6 +2,7 @@
 
 import { describe, expect, it, vi } from 'vitest'
 import { INSPECTOR_PROTOCOL_VERSION, parseSourceFrame, parseWorkerSourceFrame } from '../src/shared/bridge/messages/observation.ts'
+import { parseInspectorHostControl } from '../src/shared/bridge/control-codec.ts'
 import { InspectorSourceRegistry, type InspectorRecordConsumer, type SourceConnection } from '../src/worker/bridge/hub.ts'
 
 describe('Inspector source protocol', () => {
@@ -270,5 +271,39 @@ describe('Inspector source protocol', () => {
         },
       },
     }, 4)).toThrow('chunk data')
+  })
+})
+
+describe('Inspector Host control messages', () => {
+  const stall = {
+    thresholdMs: 200, heartbeatIntervalMs: 50, samplingIntervalUs: 5000, windowMs: 10_000, maxCaptureMs: 10_000, maxProfiles: 20,
+  }
+
+  it('decodes shutdown and both forms of the stall configuration', () => {
+    expect(parseInspectorHostControl({ type: 'shutdown' })).toEqual({ type: 'shutdown' })
+    expect(parseInspectorHostControl({ type: 'configure-stalls', stall: null })).toEqual({ type: 'configure-stalls', stall: null })
+    expect(parseInspectorHostControl({ type: 'configure-stalls', stall })).toEqual({ type: 'configure-stalls', stall })
+  })
+
+  it.each([
+    ['a value that is not an object', 'shutdown', 'Host control message must have a type'],
+    ['a message without a type', { stall: null }, 'Host control message must have a type'],
+    ['an unknown type', { type: 'restart' }, 'unknown Host control message'],
+    ['shutdown with an undeclared field', { type: 'shutdown', stall: null }, 'Host shutdown message has unknown field "stall"'],
+    ['a stall configuration without limits', { type: 'configure-stalls' }, 'Worker stall config must be an object'],
+    ['a stall configuration with an undeclared field', { type: 'configure-stalls', stall: null, force: true },
+      'Host stall configuration message has unknown field "force"'],
+    ['limits with an undeclared field', { type: 'configure-stalls', stall: { ...stall, extra: 1 } },
+      'Worker stall config has unknown field "extra"'],
+    ['limits with a missing field', { type: 'configure-stalls', stall: { ...stall, windowMs: undefined } },
+      'stall.windowMs must be a positive safe integer'],
+    ['a zero limit', { type: 'configure-stalls', stall: { ...stall, maxProfiles: 0 } }, 'stall.maxProfiles must be a positive safe integer'],
+    ['a fractional limit', { type: 'configure-stalls', stall: { ...stall, thresholdMs: 200.5 } },
+      'stall.thresholdMs must be a positive safe integer'],
+    ['a heartbeat interval that is not smaller than the threshold',
+      { type: 'configure-stalls', stall: { ...stall, heartbeatIntervalMs: 200 } },
+      'Worker stall.heartbeatIntervalMs must be smaller than stall.thresholdMs'],
+  ])('rejects %s', (_label, message, reason) => {
+    expect(() => parseInspectorHostControl(message)).toThrow(`inspector protocol: ${reason}`)
   })
 })

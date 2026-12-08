@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-使用 `dsh-util-file-operations` 让 `ctx.fs` 提供方遵循 `dsh-fs-local` 的文件规则：realpath 身份、版本防护、原子发布、UTF-8 文本检查、字面量编辑、补丁、删除与移动。`fileOperation` 使用某台机器的 `node:fs/promises` 与 `node:path` 执行一个请求。它只引用自身参数与 JavaScript 全局对象，因此执行环境也可以在文件所在的机器上从其源码文本运行它。`fileOperations` 在该函数的任意 runner 之上构建 `FileSystem` 方法。加锁、监听、主目录展开与原生发布步骤仍归提供方负责。
+使用 `dsh-util-file-operations` 让 `ctx.fs` 提供方遵循 `dsh-fs-local` 的文件规则：realpath 身份、版本防护、原子发布、UTF-8 文本检查、字面量编辑、补丁、删除与移动。`fileOperation` 使用某台机器的 `node:fs/promises` 与 `node:path` 执行一个请求。它只引用自身参数与 JavaScript 全局对象，因此执行宿主也可以在文件所在的机器上从其源码文本运行它。`fileOperations` 在该函数的任意 runner 之上构建 `FileSystem` 方法。加锁、监听、主目录展开与原生发布步骤仍归提供方负责。
 
 ## 目录
 
@@ -29,7 +29,7 @@ kind: "package-library"
 
 ### 何时使用
 
-[`dsh-fs-local`](../../fs/fs-local/README.zh.md) 与 [`dsh-fs-env`](../../fs/fs-env/README.zh.md) 是当前的消费方。`dsh-fs-local` 在自身进程中运行 `fileOperation`，传入 Windows 发布钩子与自己的暂存名称，并在每次变更外持有每目标锁。`dsh-fs-env` 把 `fileOperation` 交给 `ctx.environments.define()`，使每个请求在已注册的执行环境中运行，并向 `fileOperations` 传入 `maxTextUnits`。本库只提供单台机器上的规则；函数在哪里运行、并发变更如何排序，由提供方决定。
+[`dsh-fs-local`](../../fs/fs-local/README.zh.md) 与 [`dsh-fs-exec-host`](../../fs/fs-exec-host/README.zh.md) 是当前的消费方。`dsh-fs-local` 在自身进程中运行 `fileOperation`，传入 Windows 发布钩子与自己的暂存名称，并在每次变更外持有每目标锁。`dsh-fs-exec-host` 把 `fileOperation` 交给 `ctx.execHosts.define()`，使每个请求在已注册的执行宿主中运行，并向 `fileOperations` 传入 `maxTextUnits`。本库只提供单台机器上的规则；函数在哪里运行、并发变更如何排序，由提供方决定。
 
 ### 入口
 
@@ -61,7 +61,7 @@ await files.writeText(target, 'hello\n', { kind: 'createIfAbsent' })
 
 每个方法返回 [`dsh-fs`](../../fs/fs/README.zh.md) 定义的 `FileSystem` 结果。每个文件系统失败都以带稳定 `FS_*` 错误码的 `FsError` 拒绝；不带此类错误码的抛出值属于缺陷，原样传播。`env.hooks` 中的 `FileOperationHooks` 可加入原生发布步骤（如 Windows DACL 复制与保留安全描述符的替换），覆盖暂存名称与不替换的链接发布，并提供测试用的检查点；省略的钩子使用可移植的 `node:fs/promises` 行为。
 
-有两个 `env` 字段服务于执行环境中的运行，在承载进程中的提供方两者都省略。`env.limits.maxMessageBytes` 限制列出、读取、编辑或 `load` 返回的文本，按每个 UTF-16 单元两个字节再加 4096 字节余量计算；更大的结果以 `FS_TOO_LARGE` 失败。`env.sandbox` 携带该次运行的模式与 `canWrite(path)`：移动在发布目标之前询问源文件能否删除，不能则以 `FS_SANDBOX_DENIED` 失败，因此被拒绝的源文件不会留下副本。环境的文件守卫以 `SANDBOX_DENIED` 错误码拒绝的发布或删除同样以 `FS_SANDBOX_DENIED` 失败，并保留守卫的消息。`fileOperations` 的 `maxTextUnits` 选项以 UTF-16 单元计，限制补丁或带 hunk 的移动所加载的文本与打补丁后的文本之和；超出时以 `FS_TOO_LARGE` 失败。
+有两个 `env` 字段服务于执行宿主中的运行，在承载进程中的提供方两者都省略。`env.limits.maxMessageBytes` 限制列出、读取、编辑或 `load` 返回的文本，按每个 UTF-16 单元两个字节再加 4096 字节余量计算；更大的结果以 `FS_TOO_LARGE` 失败。`env.sandbox` 携带该次运行的模式与 `canWrite(path)`：移动在发布目标之前询问源文件能否删除，不能则以 `FS_SANDBOX_DENIED` 失败，因此被拒绝的源文件不会留下副本。执行宿主的文件守卫以 `SANDBOX_DENIED` 错误码拒绝的发布或删除同样以 `FS_SANDBOX_DENIED` 失败，并保留守卫的消息。`fileOperations` 的 `maxTextUnits` 选项以 UTF-16 单元计，限制补丁或带 hunk 的移动所加载的文本与打补丁后的文本之和；超出时以 `FS_TOO_LARGE` 失败。
 
 -----
 
@@ -81,7 +81,7 @@ await files.writeText(target, 'hello\n', { kind: 'createIfAbsent' })
 
 ### 每台机器一个函数
 
-`fileOperation` 依据 `request.op` 分支：解析、元数据、列出目录、文本与字节读取、流式读取的单个解码步骤、写入、字面量编辑、补丁的 `load` 与 `store` 两步、删除与移动。它只通过 `env` 参数访问所在机器，且不保存模块状态，因此每次调用只取决于它的参数。失败以带 `FS_*` `code` 的普通错误离开函数；`fileOperationError` 在调用方一侧把它们转为 `FsError`。执行环境在另一个进程中求值该函数的源码文本，那里的 `fs` 抛出的错误来自另一个 realm，`instanceof Error` 判断为假，因此函数以字段方式读取错误的 `code`、`message` 与 `name`。
+`fileOperation` 依据 `request.op` 分支：解析、元数据、列出目录、文本与字节读取、流式读取的单个解码步骤、写入、字面量编辑、补丁的 `load` 与 `store` 两步、删除与移动。它只通过 `env` 参数访问所在机器，且不保存模块状态，因此每次调用只取决于它的参数。失败以带 `FS_*` `code` 的普通错误离开函数；`fileOperationError` 在调用方一侧把它们转为 `FsError`。执行宿主在另一个进程中求值该函数的源码文本，那里的 `fs` 抛出的错误来自另一个 realm，`instanceof Error` 判断为假，因此函数以字段方式读取错误的 `code`、`message` 与 `name`。
 
 ### runner 上的方法
 
@@ -98,7 +98,7 @@ await files.writeText(target, 'hello\n', { kind: 'createIfAbsent' })
 
 - [dsh-fs](../../fs/fs/README.zh.md)——`ctx.fs` 约定、结果与错误码。
 - [dsh-fs-local](../../fs/fs-local/README.zh.md)——在每目标锁下运行这些规则的宿主后端。
-- [dsh-fs-env](../../fs/fs-env/README.zh.md)——在已注册的执行环境中运行这些规则的提供方。
+- [dsh-fs-exec-host](../../fs/fs-exec-host/README.zh.md)——在已注册的执行宿主中运行这些规则的提供方。
 - [文件系统子系统](../../../docs/subsystems/filesystem.zh.md)——提供方约定、策略事件与错误分类体系。
 
 -----

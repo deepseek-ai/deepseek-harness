@@ -133,6 +133,7 @@ export class HistoryController {
         throw new RemoteError('gateway/internal', 'Session history no longer covers the wait cursor', {})
       }
       const records: SessionHistoryRecord[] = []
+      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
       const events = observation.events
       for (let index = throughSeq; index > afterSeq; index--) {
         const event = events[index] as SessionEvent
@@ -219,6 +220,7 @@ export function history(observation: SessionObservation, request: Omit<SessionPa
     throw new RemoteError('gateway/bad-request', `session history cut ${String(cursor)} exceeds ${String(observation.cursor)}`, {})
   }
   const page = paginate(
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     observation.events,
     request.beforeSeq === undefined ? undefined : SessionLogOffset(request.beforeSeq),
     request.maxMessages,

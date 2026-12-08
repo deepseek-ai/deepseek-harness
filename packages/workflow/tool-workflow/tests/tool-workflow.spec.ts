@@ -234,7 +234,7 @@ describe('dsh-tool-workflow', () => {
     const { ctx, engine, parent, session } = await setup()
     const pending = execute(ctx, { script: SCRIPT, meta: META }, {
       agent: parent,
-      parent: { token: Symbol('outer') as ToolExecutionToken, environment: undefined },
+      parent: { token: Symbol('outer') as ToolExecutionToken, host: undefined },
     })
     await vi.waitFor(() => { expect(engine.requests).toHaveLength(1) })
     engine.settleRun(brandString<WorkflowRunId>('run-1'), { value: null, stopReason: 'completed', agentsStarted: 0 })
@@ -443,7 +443,7 @@ describe('dsh-tool-workflow', () => {
     const tool = ctx.tools.get('workflow')!
     const view = tool.presentCall!({ script: SCRIPT, meta: META })
     expect(view).toMatchObject({ card: 'generic', title: 'workflow: audit', rawInput: SCRIPT })
-    expect(tool.environment).toBe('independent')
+    expect(tool.host).toBe('independent')
   })
 
   it('presentResult keeps the generic card; presentation is pure and replay-safe on malformed args', async () => {
@@ -609,7 +609,7 @@ describe('dsh-tool-workflow', () => {
       const result = await execute(
         ctx,
         { script: SCRIPT, meta: META, run_in_background: true },
-        { agent: parent, parent: { token: {} as ToolExecutionToken, environment: undefined } },
+        { agent: parent, parent: { token: {} as ToolExecutionToken, host: undefined } },
       )
       if (result.isError) throw new Error('expected background acceptance')
       const jobId = (result.value as { jobId: string }).jobId as JobId

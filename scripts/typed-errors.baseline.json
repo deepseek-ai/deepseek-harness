@@ -2206,7 +2206,7 @@
   },
   "packages/context/agent-instructions/src/index.ts": {
     "58a7b0364e0b2723afd3903faf61d39303df4b771b13b116083ca4551177feed": 1,
-    "739d9671e192cbef9ed2b9ee8bf44ca8ed1604c769b0fa9b39cd2ed8e7daf249": 1
+    "9fd7d2b4b9c2eb8ae631088162e97e6ff0ea10a7334bfb7d9385dbe10b1cfbaa": 1
   },
   "packages/context/file-reference-local/src/index.ts": {
     "26c6342eb10ec9414d764e0a3dbfadf1dd54c93a809ac3c0990be81c29f5bb83": 1,
@@ -2477,7 +2477,7 @@
     "a1435d06849f3bf547937c9c3512fb490cbe00d55a2e0adccb4fa1fef794c4a0": 1
   },
   "packages/core/tools/src/index.ts": {
-    "11e70a0e76d6606d08bd56b99e38efd69eb78f27acf707b3537a280118fb9567": 1,
+    "3ad9c2414696aa8c7953952ecbb9d8fc2eca288f93b78b0b42b60609d3ed89fa": 1,
     "40fea461a4e2d35d269e7b95784ed914a1f097c5b872b44ce6bc820049722f1e": 1,
     "4d35592a4ec0897c018fb8946952d1c63de9c5f4959a27005ff8b838f07fb7b7": 1,
     "7728d95d2d598c11787f4a4277ff4772f3b9636044897660a26033140cc05425": 1,
@@ -2727,8 +2727,8 @@
     "3c869cd9c2e593ec026aa05b7586373622044054455a066ba8aa47f3741b2c12": 1,
     "647d3427aa2ac060a1462dedf9b6820b23a4a45ee5165cb9799f339e3d75c80e": 1
   },
-  "packages/experimental/client-ui-environment/src/client/EnvironmentOption.tsx": {
-    "e2a533d9d0eaa6baf96e689737dc0062cefb27013b44b10f08526e8a4e0e290a": 1
+  "packages/experimental/client-ui-exec-host/src/client/ExecHostOption.tsx": {
+    "3dee2d2134f9671e0112195f81a274ec91e46e19274fa83a6e4df499eed1ffa2": 1
   },
   "packages/experimental/client-ui-forge/src/client/changes-service.ts": {
     "2e264fdcadeb8f6e92ad31cd96708fe309a4e2dae63d307307a9ccc1d1f6dd7e": 1,
@@ -3001,32 +3001,32 @@
     "5dc4b5ff94273acc5b9a84768287bfb4f10eabecb43629d003a713f7f02127f1": 1,
     "df1b2c404fd1b2a2836f9759acbf9dc68c45521bb29f798035a3d26803293fc2": 1
   },
-  "packages/experimental/environment-local/src/index.ts": {
-    "1d81b8a77e9c00b1107c40dfc633a8e659e445cc32fe4c92fcb3ad6a22a9b852": 1,
-    "89d78d86ab4bf102f55955ef4f0c36af85062b391b1a37369e974ad3a73d82f9": 1,
-    "b34c9f1d4cbba739dc71e0966fba99aa6ab539313b481d007db8e1ba7e910ee5": 1,
-    "f340b36280f049d131900f49b0bd7f1671b0ef3839dc562c5384a2dd4ea4a78a": 1
+  "packages/experimental/exec-host-local/src/index.ts": {
+    "0cd86e723622e70abc553fa141d8de284433a8da263308e18b6c0c3e302fc1bd": 1,
+    "6eece416a71beae218b4c475efb70ddaeaaa2c7ebb6cb0fad681188e929eec8e": 1,
+    "7b6f1f79e2659eb268154d91651203dbd1d4d9662db0334710d67202b27cd107": 1,
+    "a90dad8ade28c3a778ad7ce5ba9b65b8f5d3543909623198959c53641a2445ff": 1
   },
-  "packages/experimental/environment-ssh-config/src/discover.ts": {
+  "packages/experimental/exec-host-ssh-config/src/discover.ts": {
     "30e3362fc0c529cca6be0fb0d43d70156dfaf1dcc57c6bd0a8a093989b547e4b": 1,
     "a509e1bd4e901dc0a33ca8cb89fd0d5cbddfd7a07c729f37a5f299761ba3839e": 1
   },
-  "packages/experimental/environment-ssh-config/src/index.ts": {
+  "packages/experimental/exec-host-ssh-config/src/index.ts": {
     "4c00812d04c4cbea94625e7398a3d3016645d4e5089a9791670a3af6af406dba": 1,
     "73720af3ef1fb1fdcf1686a6b87d64cc16de8071bcf4717b627f552e960c19d7": 1,
     "9219a4f5505bc12159d0a66858857ea6fa8958c1c6f1a6d259e4617176950471": 1,
     "99d92c4afeb8c9de2464c95a2d32b2ce8601a2bc7540ea16c7575c50069da6db": 1
   },
-  "packages/experimental/environment-ssh/src/bootstrap.ts": {
+  "packages/experimental/exec-host-ssh/src/bootstrap.ts": {
     "1e380aa83e88d682895cdf19aa00f3f58dc7d126b1334e373eb3421fdb7d434d": 1,
     "6004b14fb5cb15362662cdaa75c1be56f95ed94c8e443d0130f5586a9416e8cd": 1,
     "d8444d6fe4d290b7c74f0954a7f881e921f8835a95ca1783ffbc57c82ebdd743": 1,
     "f81c39d64d882b25af637986d879767e1da3156e528f043a1bb9d65bce8dd78d": 1
   },
-  "packages/experimental/environment-ssh/src/index.ts": {
-    "1295cb76f6ba58dab89a7e851f8d14f35ece6ee165b00e1d448bb630a74051e5": 1
+  "packages/experimental/exec-host-ssh/src/index.ts": {
+    "2c202f8171dfd9e2b2e21cc55ca78fe1e1d6e2f2bdfcd4c724b0d9a426c9b9a3": 1
   },
-  "packages/experimental/environment-ssh/src/openssh.ts": {
+  "packages/experimental/exec-host-ssh/src/openssh.ts": {
     "2c3c06a0f15aa095e93c7ba39451ea661848d87c14bd8ed2021db5f1beb05584": 1,
     "3b7df19ef94704fdc49fcc6a7ff305f499c5c0bf82926f4b03ed7e62d644ae65": 1,
     "8cf2ef60ad7c736dccea3b2518d6805bc5a878fead845796dbdea9adfc82d1a5": 1,
@@ -3035,7 +3035,7 @@
     "c9a0573d0422317d6909626cf37708d01a5607ebe848c158e8f85ddc4d85cf1a": 1,
     "eded9e8f404af6570bca71b26006082aa76c5956c30f390dd4bd4a4ebf4ced1b": 1
   },
-  "packages/experimental/environment-ssh/src/ripgrep.ts": {
+  "packages/experimental/exec-host-ssh/src/ripgrep.ts": {
     "0e180f7a5c8f8cd0c9bc8027dfdf431dc092db76bd09f44eb111e4a5b6b5b8c6": 1,
     "0f56d4dbeed75cbaa2d6ce883b2032f3db133e37e69a00921c67abfeee967b59": 1,
     "1b0a3d72a4c3d082acccf61ce82bc3424950d6165550cb80e7683d02d579df31": 1,
@@ -3045,71 +3045,71 @@
     "39c5f5f5b19873be1e66807b09ede65ae3e8b4a30f3f853d9339be9d23aa0fb8": 1,
     "4e6d05e7577403311f398bdf18d74e871abb03f0627e30a36b78a84545b8d280": 1
   },
-  "packages/experimental/environment/src/daemon-entry.ts": {
+  "packages/experimental/exec-host/src/daemon-entry.ts": {
     "20349b117902ea37cb58d3c832d88c3f4bb1aab6cf22859274c6e3cfca5416db": 1,
-    "498d4ab8bf12833c91d67e8e4cc7e269e2f7fd7429bd520515a049cd752894cf": 1,
+    "4721e93464d8287337df62996fa339af2babb68e61fc794d8c94d7f00a240d0c": 1,
     "51dd0e9db5ec5547c8a7569a65d709ad57b9060b7608373902b9c784e9a51b73": 1,
     "c6f7659b990b1794eb9fb154bc0795d65ba89e32d7afd6a5be3c2bd85f5689a0": 1
   },
-  "packages/experimental/environment/src/daemon.ts": {
-    "0e272fc1daa9a4d82e69b7082c759fe40b390ce179a4d5db327ee7943811fcb4": 1,
-    "4d66e724ece781fe9942da401c22d4d445ad17dece379cd15113e270e909f9f4": 1,
-    "779f6f41260ebd343a37be83597bd682430e1288d5f1aa82d7fe891f2bbc81c2": 1,
-    "98b556a854d9e5be92923e2777ab362bd4c38fff728300f27563f5f037d23c27": 1,
-    "9b5cc74f3d65860e8be259a7441c7383b0a5a8c28524870ac4ad75f981495f12": 1,
-    "9ccf488e2f8fe48daee43020db63b2ac91f511574e9d469a8375742a61ace2dd": 1,
+  "packages/experimental/exec-host/src/daemon.ts": {
+    "07ecc742021386433e5c98f39b8f015e9bbe6422fe7274aa6d01fff50ef19024": 1,
+    "11e5c3c1f0762b221d80bf974c8f81d2aa721b6bd62ea224a4534d2eeec0dcca": 1,
+    "1a214570688e96d9813af44217abf78c31b7eb2409fef90214188f7f82aac0a5": 1,
+    "22d14509a138fe2c4061d3c4451e1cc71718f7173bd230eb0e428d6314355e6f": 1,
+    "4f2bbd23b61b397426195ecbeb3842d069d04bf75b34f3b2bc390b8f53e8d4cd": 1,
+    "50f576c288af2a5994f442a3f87e77badefbc23705a8e2ea2ce91e59b4aba67e": 1,
+    "53e50e120a12d985ebd95c06e074f0a95dabe7f6500a378a618370690a3ffec4": 1,
+    "81a40cf5f2771069f2dfe5166b1c9d80d2d18aecb2b8697056af96cb381a20ce": 1,
+    "84c3690454215462109045093d02453fa2839b10e66cfecedfc3703bb6966100": 1,
+    "917665f435393001728118483181fb70a8d0d49e607a8690ef877595a824f0cb": 1,
     "ab561c28224ff668acbc80df56b1d73ef8c5510e6b813a79d6d884f10b365e49": 1,
-    "b5170d59e0dc57a4eb2c76dc1dbcb3c19527d6c6af67203cf6d836eec1e1ad06": 1,
-    "c6572800a1cbda87c8b34dcc025e4d04cce858e7da9ab8e72b793682d034d6b3": 1,
     "e00f1865cc39fe8ecbc38549c3f99500470f7a9d16299abe473376e721008130": 1,
-    "f9e2be355a72aa5b8947db9136a7903e531d084acf9941c71ea9ba29b0c23d9a": 1,
-    "fae2d503e452118946d5ab417df3aa3a3a3b9df4ca6575eebd2327863b959648": 1,
-    "ffe8601117b08fff0c46ef2259c3d8d74b443e17581bc7154cb31c0203239823": 1
+    "e98b7d0a7b7d071791b0972f3cfb0fbf2fff5d709d1725730bfcf9798eabaf2d": 1
   },
-  "packages/experimental/environment/src/index.ts": {
-    "0e272fc1daa9a4d82e69b7082c759fe40b390ce179a4d5db327ee7943811fcb4": 1,
+  "packages/experimental/exec-host/src/index.ts": {
     "208b7f35f826db84f3e7350d53738d500b49282f3494beb16abdc67a9802b2a1": 1,
-    "2ec043d192b7d508e1b01a680a526359c28e44fade19b2425d690a38ad83abcc": 2,
+    "22d14509a138fe2c4061d3c4451e1cc71718f7173bd230eb0e428d6314355e6f": 1,
+    "2b80bdc00ec5186e5083da3551b706046442bbfab2d5df7f437f140c3a78da8d": 1,
+    "2e74eb2888f9181bca857af63f234a90960379e7a95009dd168da32e871afc01": 1,
+    "315e2199035a57f68c6f54036f97d626147624c796fef23a41007484a9cb7a92": 2,
+    "4392b7253682f99cc60c7e88e169646d6083c0d9817d86db96fbe58a7a7cd4a5": 1,
     "46daeee1a4d0736942892daa71a571b87df89adf783950738b7b87ab9f333f4b": 1,
-    "58758f98f944e3d35de5f14b5cdf0562dcb59131dd85ea8b18701ead8adc226f": 1,
+    "50f576c288af2a5994f442a3f87e77badefbc23705a8e2ea2ce91e59b4aba67e": 1,
     "5a0572479e169629974456ecffd0431cf0c70ad2c5c50d2d454a636b65265618": 1,
-    "92a95444e044f9dad093bd8e0ee4f57dd2ca0ee1010dc81643d2c9efba6fdafa": 1,
-    "968e9cb3d930a2cb36e7577035688970b534a94b55c9b0a640b3da1ec67e7714": 1,
-    "b4641d76e6c4c61c328a23e4a814e8ddbe11b0c7d28f3b48e2292721dd797cfb": 1,
-    "c9e70c051cedd278a541e0a7574c7e4c190f845f3969e1d33d5a58347abf47ca": 1,
-    "d30e9997d4d8df7247eb923ff05613d5b61b3bfa4c78adb89cbc9fddece26fe6": 1
+    "b39d7982776d5df2ccaaa5b790a988bee97cd0caa820142ba023a5a645af3586": 1,
+    "f108ed5809c0b14d76fa9a72ceb0c434408afb529d8eee2c0d63f42baef73142": 1
   },
-  "packages/experimental/environment/src/protocol.ts": {
-    "07b6d453e284efe78835f570e2a497a5c5cf4c059eff44caa9ad0de0aa71be50": 1,
-    "08c2820bc2a52c1451b4b8216a88e82d645f787f31483a9eac5d94f675ff88fe": 1,
-    "1355885253c317d491a5a0ef4d94c82737fe0929512e58e4f722183b9fe9d8fd": 1,
-    "1a27cdfa8096a8681a980556ae5c1aa2cd080005104964f55c3e860800b17e3d": 1,
-    "2f660c43c07e670927f6205a382817994b4aecbfe7ff968b52d2f8b2e8a864d8": 1,
+  "packages/experimental/exec-host/src/protocol.ts": {
+    "258e9f4a1cbd94639507687f0326710957d4469c106ab9df41fb0214f71f1e08": 1,
+    "27ebf53937b1c22b55329aba411917d2366389af20278e5a3e4bfcde1766bcb1": 2,
+    "35f2630914f53240037a7ce31c78d83ec1301885d721a553af5659a6296720b7": 1,
     "3d811fcb7fadd2f2a0839aca35245debb88f62b571f2ca42a14d97b19d7bd904": 1,
+    "41b631fc5ce7fdd0df85eb3e9a2ca8010b749ce3732b672cd3696f9294c7a375": 1,
     "477700002973b3c48929dedfb400b4f08a151930447947dfb537a9ef5425f92c": 1,
     "485c16fd39eac9289390a765430b9ad2d56fc965336f9bcc890ced59c06aedd0": 1,
-    "4df90bfde5a2c811837e6dbb934c75aa7b0629aee337b7d5ddfeaae7eb63ea54": 1,
-    "7158d5af4c61e3d5081bf0d00442eae2cfe8035b2e2bb32ce925f0e3ae778ffd": 2,
-    "862774104d7abfd942dabcb33cb8df1b603bed8b4acfdf832d7e774bdbb4dfd6": 1,
-    "9de3653fb500fafce7763e7e3c4166b6a3f2bc8429f3d685b1210a54ceafa7dc": 2,
-    "a4443cb99db04d571e455ef91398b8de2443d01cfd80e843425137675a04393a": 1,
-    "b4f88c090aaa014454fc42c7ef448c54a56660e4e92361be5afcd94426fd465c": 1,
-    "d2b6a701e45a9614a92580fd071a20db81f6d9ecf30301787d6b0c87fa19846c": 1,
-    "dbdc84d9e18ed36def3056c4a4c3e961bf87314876b3069b4bfdb25af65949bb": 1,
-    "e280d4fc0751c0840a15b710b3ccaaa8144557a03d49b38d25d6785e0acda139": 1,
-    "e682d8b9f85e1c9897a873d4e98aeb1741171a77c84d3c843aba5ac921662fd1": 1
+    "51fed88659c7b41fab1602638d5ece2366824a881428d37d47b7956f52a83cfb": 1,
+    "5c538381983be320e80042d7c31f75ff8be3b76f6d0f21cfddb73fecc5cf51b5": 1,
+    "66438b440fbe7475a58a046feabe0006a03e88ccdae44e983b8555c2b397495f": 1,
+    "7bc353f39128d5e78daa4167c94cb231a6f3538be1b36ef291d034ad37c7f125": 1,
+    "802dc797fdcb074ea5ab5d2dfc1a2bf04641e5fbbe916b97d1dbf61c7ec10e41": 1,
+    "a35ccc2ab2b02dae6d626324547899d512d1f487ba0989c4002ee62da904cfe0": 1,
+    "bc8e011da469ebe0043f3b0566caaa27c6ce75f76828073b96f7ee51938e1ac6": 1,
+    "c6d7ad8b6e00a6a4f6795160f010ff7c631bb37e2804a9d749172d2932e23ca5": 2,
+    "d3adfa7b56e4db5e394fcd14516e99cc9a5a2021e66bd14351f185b170d08194": 1,
+    "d5220a9102096bb4da0d120a3b64d17090bf5726825d46b4bd30194d6852b85d": 1,
+    "dbdc84d9e18ed36def3056c4a4c3e961bf87314876b3069b4bfdb25af65949bb": 1
   },
-  "packages/experimental/environment/src/sandbox.ts": {
+  "packages/experimental/exec-host/src/sandbox.ts": {
     "74b79e12440630421cd2685c53f7b614ab43f42fe94bdc0c0efef1e295b1876b": 1
   },
-  "packages/experimental/environment/src/worker-loop.ts": {
+  "packages/experimental/exec-host/src/worker-loop.ts": {
     "04b28c7cd8cd6f76eae4b15157680e51ded2a256bb01616d1d918878efb51a58": 1,
-    "0e272fc1daa9a4d82e69b7082c759fe40b390ce179a4d5db327ee7943811fcb4": 1,
+    "50f576c288af2a5994f442a3f87e77badefbc23705a8e2ea2ce91e59b4aba67e": 1,
     "62123d1d71ffe58e74c90eb18a2d1a59423a38f72245302849dced31edc85b86": 1,
     "9d1ee3c42e4fb5421f77a4029d1a1e5d4a24e9e72e5e163b93740917cc9a8aa7": 1,
     "ab561c28224ff668acbc80df56b1d73ef8c5510e6b813a79d6d884f10b365e49": 1,
-    "cfb5ee181ebbcf50359e64aa918306a9425f6fa187ee467de71ad9fc5b1dfb8c": 1,
-    "d8296c2a2fe9a34d057a4b0ef5e79377f182ea7e187d7a12c5b02e703dea843b": 1
+    "d8296c2a2fe9a34d057a4b0ef5e79377f182ea7e187d7a12c5b02e703dea843b": 1,
+    "df335f707be30f9333ecc111c09f29e2f56a46cade55a453d8268124ef49b48e": 1
   },
   "packages/experimental/forge-github/src/compare.ts": {
     "9592c96b44fa701ab5eb583321f8594a2948029c2e67b98582a64f7c4cf6fbf4": 1
@@ -4070,12 +4070,12 @@
     "c6118150e83faf29f9f1f60eedff06f0416789c8e143974b535525594b8d47c3": 1,
     "ec1a7f7457f3084822326247a76d4440f5adcc77bfaf71d606b9cd8017bc98e0": 1
   },
-  "packages/experimental/tool-environment/src/service.ts": {
-    "a18e796b20761e8418ba4a04604f516b109ae95b0cb1e312991d47316aca885e": 1
+  "packages/experimental/tool-exec-host/src/service.ts": {
+    "e3bbf94fc33a8420698e6feb777350f803d78b206c551fccdf143a13a61b27d5": 1
   },
-  "packages/experimental/tool-environment/src/style.ts": {
-    "84b2a34faa15d7dd59d54b0a780c92d93b01d4a490e64e6eea6f2726fe75973d": 1,
-    "cea1f930ad54677530dcaecfbc151c6a4cff5b5e83ed4285815f3f8474da9318": 1
+  "packages/experimental/tool-exec-host/src/style.ts": {
+    "46f88dc622041a1b0e12e06730dce43d5fe21b8abcacba156c7bc5254bdc0fee": 1,
+    "de3896b6e82bfed9e2d12d1fa8b2680c6d3821c2ab0cc944ead1abcdaf1fa9aa": 1
   },
   "packages/experimental/tool-ralph/src/index.ts": {
     "1c418eaf9adca637c31214b4663c806ba7b0c42d93f0288e3c0401522eb1f5d9": 1,
@@ -4414,6 +4414,7 @@
     "2473f5bd640ff3a215022042494f6cb70ebacd41794445d4387891031092f65f": 2,
     "29defae080744fa71f355fb5c592d7835ab95cffdb6ad77c726abf6132b0286b": 1,
     "2cc4c3588c7ded7b85d55e2246a6dcef5471830e7d512a62fb92bfe26927d8c6": 1,
+    "4e53ce76161b74c7368058807bd5ce718b7aef5b166b14434f822f01d424dedc": 1,
     "4ee003873086f8dc6a93dd60fde00596427710aa89a80414137b2d0116bcbced": 1,
     "6045a41f97a002da6eccff3789e0ab240602f5c891b9882059f809da34e9a24d": 1,
     "6317e5df830f130b2839ad09db13cb34ce7f09fbc148dc1f932e17d075ce984b": 1,
@@ -4426,7 +4427,6 @@
     "8b85b1c5b06a5edd5c0a88afa3d816497a418da9125b6b6d3fe4721aca48973c": 1,
     "a2dd3b2340b07d6f7007278cdc37ac9c44f649d1882c2b4a378ed0b3446821c1": 2,
     "ab561c28224ff668acbc80df56b1d73ef8c5510e6b813a79d6d884f10b365e49": 1,
-    "ad29259d203fb0a25359031bb6a6ffdc395607eb616bdc55fe97bd5a6fcedd09": 1,
     "ad600802441cbca68635b72630466ba70a0838f27c78410230429f8cd19a79b6": 1,
     "afa639e8a1b231df8e7d5cc9541a9d345bb2dc7522bc83668f9295ead7e6588f": 1,
     "b0654d7359806b8600b44d12e599bae2ea72e03423881ac9275a22d9f5afa89c": 1,
@@ -4498,8 +4498,8 @@
   "packages/fs/fs-patch/src/parse.ts": {
     "4aac0a003193b28a8bd27c105f22fb4a0deceb0c381aed8e5e4e01f681bf84bb": 1
   },
-  "packages/fs/tool-fs-search/src/environment.ts": {
-    "7f45f5584a4b2ed660a5b3687c82f8fc29c527286e34db9056c571bcf1542bff": 1
+  "packages/fs/tool-fs-search/src/exec-host.ts": {
+    "bceb918a368197eec5698e63db74d5b71263d85169b53be6011fa010bdad21c4": 1
   },
   "packages/fs/tool-fs-search/src/index.ts": {
     "68906c678fa5c8a6692e5c020bd27d585e1e7aabebbc3cca97478753b34b9a87": 1,
@@ -5578,7 +5578,7 @@
     "8d69cf5174aa5fcbb287dcc0501b9fa2d18debe32ddf8e956b7b12051959c265": 1,
     "acd2ca423f46bc773a4bf24bcef5858bafe113d4923459dc3710b40c89632e0e": 1
   },
-  "packages/shell/tool-bash/src/environment.ts": {
+  "packages/shell/tool-bash/src/exec-host.ts": {
     "7fcff8c14bd47d392fc8ad7b8bbbae81d49ffa990282b2826c262a4fc4dcf562": 1,
     "a864b8b9ddd80ec396af50e3c17ea5a3e157ce964dabb2c3f18c36c763e305ce": 1
   },

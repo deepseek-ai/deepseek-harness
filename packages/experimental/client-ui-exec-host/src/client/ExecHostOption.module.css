@@ -1,0 +1,147 @@
+/* Execution-host option at the right of the New Session row: the compact
+   28px chip geometry and secondary ink of the composer mode controls. */
+.root {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  min-width: 0;
+}
+
+.option {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  box-sizing: content-box;
+  max-width: 200px;
+  height: 28px;
+  /* The trailing 4px matches the worktree chip beside it: the chevron carries its own ink. */
+  padding: 0 4px 0 8px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* A selected host leads; its directory after it gives way first. */
+.option[data-selected] {
+  max-width: 280px;
+}
+
+@media (hover: hover) {
+  .option:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.option:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
+}
+
+.option:disabled {
+  cursor: progress;
+}
+
+.option svg {
+  flex: none;
+}
+
+.name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-secondary);
+  text-overflow: ellipsis;
+}
+
+.option[data-selected] .name {
+  color: var(--dsw-alias-label-primary);
+}
+
+/* A long host name must not consume the whole chip: the path keeps a readable start. */
+.directory {
+  flex: 0 1 auto;
+  min-width: 4em;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-family: var(--ds-font-family-code);
+  text-overflow: ellipsis;
+}
+
+.chevron {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  transition: transform 120ms ease;
+}
+
+.option[data-open] .chevron {
+  transform: rotate(180deg);
+}
+
+.anchor {
+  flex: none;
+  min-width: 0;
+}
+
+.menu {
+  width: min(320px, calc(100vw - 24px));
+}
+
+/* A stage's status: row-sized text, so a read, a missing directory, and an unreachable host read like the rows. */
+.status {
+  padding: 6px 8px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: normal;
+}
+
+/* The pinned reason of a refused selection, above the pinned action it applies to. */
+.refusal {
+  display: block;
+  padding: 2px 0;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 13px;
+  line-height: 20px;
+  white-space: normal;
+}
+
+/* The footer row that selects the listed directory: its label leads and the
+   canonical path after it truncates. */
+.use {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.useLabel {
+  flex: none;
+}
+
+.usePath {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--dsw-alias-label-tertiary);
+  font-family: var(--ds-font-family-code);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 600px) {
+  .option {
+    max-width: 120px;
+  }
+
+  .option[data-selected] {
+    max-width: 160px;
+  }
+}

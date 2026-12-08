@@ -182,8 +182,8 @@ export function apply(ctx: Context, config: Config): void {
   }, { prepend: true })
   ctx.on('tools/pre-execute', async (exec, next) => {
     const session = exec.agent?.session
-    // A call bound to a non-local environment mutates that environment's files, not the Session directory.
-    const recorder = session === undefined || exec.environment !== undefined ? undefined : recorders.get(session)
+    // A call bound to a non-local host mutates that host's files, not the Session directory.
+    const recorder = session === undefined || exec.host !== undefined ? undefined : recorders.get(session)
     if (recorder !== undefined) {
       mutations.set(exec, recorder)
       await recorder.settled()

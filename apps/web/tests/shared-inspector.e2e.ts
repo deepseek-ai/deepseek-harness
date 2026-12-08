@@ -38,8 +38,13 @@ it('toggles bottom DevTools from the page and iframe without a selected Session'
       const panelHeight = (await panel.boundingBox())!.height
       expect((await main.boundingBox())!.height).toBe(fullHeight - panelHeight)
       const original = await iframe.evaluateHandle(node => (node as HTMLIFrameElement).contentDocument)
-      const titleSize = await panel.locator('header > span').evaluate(node => getComputedStyle(node).fontSize)
-      expect(titleSize).toBe('12px')
+      const tablist = panel.getByRole('tablist', { name: 'Developer tools views', exact: true })
+      const nodeTab = tablist.getByRole('tab', { name: 'NodeJS inspector', exact: true })
+      const titleSize = await nodeTab.evaluate(node => getComputedStyle(node).fontSize)
+      expect(titleSize).toBe('13px')
+      expect(await nodeTab.getAttribute('aria-selected')).toBe('true')
+      expect(await panel.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe(await nodeTab.getAttribute('id'))
+      expect(await nodeTab.getAttribute('aria-controls')).toBe(await panel.getByRole('tabpanel').getAttribute('id'))
       const close = panel.getByRole('button', { name: 'Collapse', exact: true })
       expect(await close.textContent()).toBe('')
       expect(await close.locator('svg').count()).toBe(1)
@@ -75,7 +80,7 @@ it('toggles bottom DevTools from the page and iframe without a selected Session'
       expect(tripwire.pageErrors).toEqual([])
       await compareOrRefreshGolden(fileURLToPath(new URL('./expected/shared-inspector/bottom.expected.md', import.meta.url)), [
         '- shortcut: Ctrl/Cmd+Shift+.',
-        `- header: ${titleSize}, X collapse button`,
+        `- header: ${titleSize}, tablist [NodeJS inspector selected], X collapse button`,
         `- opened: main ${fullHeight - panelHeight}px, bottom ${panelHeight}px`,
         `- resized up/down: main ${fullHeight - resizedHeight}px, bottom ${resizedHeight}px`,
         `- collapsed: main ${fullHeight}px, iframe retained`,
@@ -145,8 +150,9 @@ it.each([
   const nodeGuide = page.locator('[data-sidebar-right-guide-entry="nodejs-inspector"]')
   expect(await nodeGuide.count()).toBe(0)
   await page.keyboard.press('ControlOrMeta+Shift+Period')
-  const bottomTitle = page.locator('[data-inspector-panel] > header > span')
-  await bottomTitle.getByText(copy.inspector, { exact: true }).waitFor()
+  const bottomTitle = page.locator('[data-inspector-panel]')
+    .getByRole('tab', { name: copy.inspector, exact: true })
+  await bottomTitle.waitFor()
   snapshot.push(`- session sidebar: ${await sessionGuide.getByText(copy.session, { exact: true }).innerText()}`,
     `  description: ${await sessionGuide.getByText(copy.sidebarDescription, { exact: true }).innerText()}`,
     `- NodeJS bottom: ${await bottomTitle.innerText()}`)

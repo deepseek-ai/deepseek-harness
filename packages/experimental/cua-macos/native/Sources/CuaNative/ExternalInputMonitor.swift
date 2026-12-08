@@ -6,12 +6,18 @@ import Foundation
 @MainActor final class ExternalInputMonitor {
     private let activity: RecentActivity
     private let ownerOfWindow: (UInt32) -> Int32?
+    private let keyWindow: (Int32) -> UInt32?
+    private static let mouseTypes: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+    private static let keyTypes: [CGEventType] = [.keyDown, .keyUp, .flagsChanged]
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
 
-    init(activity: RecentActivity, ownerOfWindow: @escaping (UInt32) -> Int32? = ExternalInputMonitor.windowOwner) {
+    init(activity: RecentActivity, ownerOfWindow: @escaping (UInt32) -> Int32? = ExternalInputMonitor.windowOwner,
+         keyWindow: ((Int32) -> UInt32?)? = nil) {
         self.activity = activity
         self.ownerOfWindow = ownerOfWindow
+        let ax = AXAccess.forInputObservation()
+        self.keyWindow = keyWindow ?? { try? ax.focusedWindowID($0) }
     }
 
     func start() {
@@ -19,10 +25,7 @@ import Foundation
             if !CGEvent.tapIsEnabled(tap: tap) { CGEvent.tapEnable(tap: tap, enable: true) }
             return
         }
-        // A click or scroll may make an observed window stale. The tap forwards only the target and time.
-        // It does not subscribe to keyboard input or retain pointer coordinates or scroll deltas.
-        let types: [CGEventType] = [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
-        let mask = types.reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
+        let mask = (Self.mouseTypes + Self.keyTypes).reduce(CGEventMask(0)) { $0 | (CGEventMask(1) << $1.rawValue) }
         guard let created = CGEvent.tapCreate(tap: .cgAnnotatedSessionEventTap, place: .tailAppendEventTap,
             options: .listenOnly, eventsOfInterest: mask, callback: { _, type, event, info in
                 guard let info else { return Unmanaged.passUnretained(event) }
@@ -55,9 +58,14 @@ import Foundation
         let rawPID = event.getIntegerValueField(.eventTargetUnixProcessID)
         guard let pid = Int32(exactly: rawPID), pid > 0, let process = try? NativePlatform.identity(pid),
               activity.isTracked(process) else { return }
-        guard [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel].contains(type) else { return }
-        let rawWindow = event.getIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent)
-        guard let id = UInt32(exactly: rawWindow), id > 0, ownerOfWindow(id) == pid else { return }
+        let window: UInt32?
+        if Self.keyTypes.contains(type) {
+            let number = NSEvent(cgEvent: event)?.windowNumber ?? 0
+            window = number == 0 ? keyWindow(pid) : UInt32(exactly: number)
+        } else if Self.mouseTypes.contains(type) {
+            window = UInt32(exactly: event.getIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent))
+        } else { return }
+        guard let id = window, id > 0, ownerOfWindow(id) == pid else { return }
         activity.recordExternal(ActivityTarget(process: process, windowID: id), eventUptime: event.timestamp)
     }
 

@@ -10,20 +10,20 @@ A Session's active directory is owned by [`dsh-working-directory`](../../package
 
 `get` is the one read of a Session's directory: relative paths resolve from it, and it is the workspace root for everything that follows the Session's checkout. Every change the service records is a `workspace-root/change`. A log written while the model could move the directory holds `working-directory/change` events, which have no writer now. The service ignores them: such a Session resumes in its original project, or in the directory of its last `workspace-root/change`, and the next request's context reports the directory.
 
-`environment(session)` reads the tool environment that the last `workspace-root/change` selected, or nothing while calls run on the host; the record selects a checkout, not a directory. Plugins that must read the same files the Agent's tool calls touch, such as project instruction and skill discovery, take the checkout from it and keep host-wide files, such as the user-global instruction chain and installed skills, on the host. `setEnvironment(session, selection)` records a selection and keeps the Session's directory.
+`host(session)` reads the execution host that the last `workspace-root/change` selected, or nothing while calls run on the local host; the record selects a checkout, not a directory. Plugins that must read the same files the Agent's tool calls touch, such as project instruction and skill discovery, take the checkout from it and keep host-wide files, such as the user-global instruction chain and installed skills, on the local host. `setHost(session, selection)` records a selection and keeps the Session's directory.
 
 Changes are local to one Session. Relative filesystem operations, newly started processes, instruction discovery, skills, and file completion use the active directory. The sandbox `workspace-write` boundary, the Files tree and directory listings, and the change summaries follow it too. Existing terminals and persistent shells retain their own directories. Project membership remains anchored to the original project.
 
 ## One event, one writer
 
-`workspace-root/change` states three things at once: the Session's local directory, the tool environment its calls target, and the saved environment it follows with the other directories copied from it. Every event is the complete state, so the last one answers all three. The service is the only writer: `set` and the recovery of `ensure` change the directory and select the local tool environment, `setEnvironment` changes the tool environment, `setEnvProfile` changes the followed environment, and each write repeats what it does not change.
+`workspace-root/change` states three things at once: the Session's local directory, the execution host its calls target, and the saved environment it follows with the other directories copied from it. Every event is the complete state, so the last one answers all three. The service is the only writer: `set` and the recovery of `ensure` change the directory and select the local host, `setHost` changes the execution host, `setEnvProfile` changes the followed environment, and each write repeats what it does not change.
 
 ```ts type-equiv
-/** The non-local tool environment a Session's following tool calls target, and the directory they run in there. */
-interface WorkingDirectoryEnvironment {
-  /** Handle of the execution environment. */
+/** The non-local execution host a Session's following tool calls target, and the directory they run in there. */
+interface WorkingDirectoryHost {
+  /** Handle of the execution host. */
   readonly id: string
-  /** Absolute directory in that environment. */
+  /** Absolute directory on that host. */
   readonly cwd: string
 }
 ```
@@ -74,13 +74,13 @@ A Session works in one directory. Relative paths resolve from it, and it is the 
 get(session: Session): string
 
 /**
- * Read the tool environment the Session's last `workspace-root/change` selected, without I/O. Project
+ * Read the execution host the Session's last `workspace-root/change` selected, without I/O. Project
  * discovery that follows the Agent's tool calls reads its files there instead of in {@link get}.
  * @param session - Session whose selection is requested.
- * @returns the environment handle and its absolute directory, or undefined while the local environment is
+ * @returns the execution host handle and its absolute directory, or undefined while the local host is
  *   selected.
  */
-environment(session: Session): { readonly id: string; readonly cwd: string } | undefined
+host(session: Session): { readonly id: string; readonly cwd: string } | undefined
 
 /**
  * Read the saved environment the Session's last `workspace-root/change` follows, without I/O. The
@@ -118,18 +118,18 @@ ensure(agent: Agent, signal?: AbortSignal): Promise<string>
 set(agent: Agent, path: string, signal?: AbortSignal): Promise<string>
 
 /**
- * Record the tool environment one Session's following tool calls target. The event keeps the Session's
+ * Record the execution host one Session's following tool calls target. The event keeps the Session's
  * directory and the saved environment it follows. A call that names the selection already recorded
  * records nothing. The service checks neither the handle nor the directory: the caller that owns the
- * environments does.
+ * execution hosts does.
  * @param session - Session whose selection changes.
- * @param environment - environment handle and absolute directory in it, or undefined for the local environment.
+ * @param host - execution host handle and absolute directory on it, or undefined for the local host.
  */
-setEnvironment(session: Session, environment: WorkingDirectoryEnvironment | undefined): void
+setHost(session: Session, host: WorkingDirectoryHost | undefined): void
 
 /**
  * Record the saved environment one Session follows and the complete list of other directories copied
- * from it. The event keeps the Session's directory and its selected tool environment. A call that names
+ * from it. The event keeps the Session's directory and its selected execution host. A call that names
  * the environment and the list already recorded, in the same order, records nothing. The record grants
  * nothing by itself: a plugin that reads {@link envProfile} decides which directories become writable.
  * @param session - Session whose record changes.

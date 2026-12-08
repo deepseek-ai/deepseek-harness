@@ -4,9 +4,9 @@
  * This package is one implementation of the `ctx.skills` provider registry. It
  * discovers directory-bundle and flat Markdown skills from project, custom, and
  * user roots, parses YAML frontmatter, and loads bodies through `ctx.fs` when a
- * filesystem service is present. A lookup that names a non-local tool environment
- * reads the project roots in that environment through the optional
- * `ctx.environments` service; the other roots stay on the host.
+ * filesystem service is present. A lookup that names a non-local execution host
+ * reads the project roots in that execution host through the optional
+ * `ctx.execHosts` service; the other roots stay on the local host.
  *
  * @module @deepseek-ai/dsh-skill-filesystem
  */
@@ -15,8 +15,8 @@ import { access, lstat, readdir, readFile, realpath, stat } from 'node:fs/promis
 import { unwatchFile, watchFile, type Stats } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import type { EnvironmentRegistry } from '@deepseek-ai/dsh-environment'
-import { EnvironmentFiles } from '@deepseek-ai/dsh-fs-env'
+import type { ExecHostRegistry } from '@deepseek-ai/dsh-exec-host'
+import { ExecHostFiles } from '@deepseek-ai/dsh-fs-exec-host'
 import chokidar from 'chokidar'
 import z from '@deepseek-ai/schemastery'
 import type Schema from '@deepseek-ai/schemastery'
@@ -100,8 +100,8 @@ interface SkillRoot {
   skipSystem?: boolean
   projectRoot?: string
   trustedHost?: boolean
-  /** Non-local tool environment that holds the root; undefined for the host. */
-  environment?: string
+  /** Non-local execution host that holds the root; undefined for the local host. */
+  host?: string
 }
 
 /** Filesystem operations that discovery and loading read through. */
@@ -129,8 +129,8 @@ interface ParsedSkill extends SkillText {
 interface LocalLocator {
   path: string
   directory: string
-  /** Non-local tool environment that holds the file; undefined for the host. */
-  environment?: string
+  /** Non-local execution host that holds the file; undefined for the local host. */
+  host?: string
 }
 
 interface ResolvedWatchConfig {
@@ -168,7 +168,7 @@ export class FileSystemSkillProvider implements SkillProvider {
   private readonly watchManager: SkillWatchManager
   private readonly bundledSkillDir: string | undefined
   private disposal: Promise<void> | undefined
-  private environmentFiles: { readonly environments: EnvironmentRegistry; readonly files: EnvironmentFiles } | undefined
+  private execHostFiles: { readonly execHosts: ExecHostRegistry; readonly files: ExecHostFiles } | undefined
 
   constructor(
     private readonly ctx: Context,
@@ -188,26 +188,26 @@ export class FileSystemSkillProvider implements SkillProvider {
     const bundledSkillDir = config.bundledSkillDir
       ?? (this.includeDefaultRoots ? process.env.DSH_BUNDLED_SKILL_DIR : undefined)
     this.bundledSkillDir = bundledSkillDir === undefined ? undefined : resolve(bundledSkillDir)
-    ctx.inject(['environments'], (scope) => {
-      this.environmentFiles = { environments: scope.environments, files: new EnvironmentFiles(scope.environments) }
-      // One registry provides `environments` at a time, so its unload clears its own files.
-      scope.effect(() => () => { this.environmentFiles = undefined }, 'skill-filesystem environment files')
+    ctx.inject(['execHosts'], (scope) => {
+      this.execHostFiles = { execHosts: scope.execHosts, files: new ExecHostFiles(scope.execHosts) }
+      // One registry provides `execHosts` at a time, so its unload clears its own files.
+      scope.effect(() => () => { this.execHostFiles = undefined }, 'skill-filesystem exec-host files')
     })
   }
 
   /**
    * Discover local skill summaries for a cwd-sensitive workspace.
-   * @param options - lookup options; `cwd` selects the project roots to scan, in `environment` when it names one.
+   * @param options - lookup options; `cwd` selects the project roots to scan, in `host` when it names one.
    * @returns candidates from readable roots with stable ranks. Failed roots are
    *   logged and omitted; root or watcher failures make the observation incomplete.
-   *   Roots in a non-local environment are not watched, and an environment without a
-   *   loaded `environments` service fails its roots.
+   *   Roots in a non-local execution host are not watched, and an execution host without a
+   *   loaded `execHosts` service fails its roots.
    */
   async list(options: SkillLookupOptions): Promise<SkillCandidate[] | SkillProviderObservation> {
-    const roots = await this.roots(options.cwd, options.environment)
+    const roots = await this.roots(options.cwd, options.host)
     let complete = true
     try {
-      await this.watchManager.observeRoots(roots.filter(root => root.environment === undefined))
+      await this.watchManager.observeRoots(roots.filter(root => root.host === undefined))
     } catch (error) {
       if (this.disposal !== undefined) throw error
       complete = false
@@ -216,13 +216,13 @@ export class FileSystemSkillProvider implements SkillProvider {
     for (const root of roots) {
       options.signal?.throwIfAborted()
       try {
-        const discovered = await discoverRoot(root, this.ctx, this.name, this.files(root.trustedHost === true, root.environment))
+        const discovered = await discoverRoot(root, this.ctx, this.name, this.files(root.trustedHost === true, root.host))
         options.signal?.throwIfAborted()
         candidates.push(...discovered)
       } catch (error) {
         options.signal?.throwIfAborted()
         complete = false
-        const where = root.environment === undefined ? '' : ` in environment "${root.environment}"`
+        const where = root.host === undefined ? '' : ` in execution host "${root.host}"`
         this.ctx.logger.warn(`skill root "${root.path}"${where} skipped: ${errorMessage(error)}. Other roots remain available; check this directory's permissions and symlinks. Discovery retries on the next lookup.`)
       }
     }
@@ -237,7 +237,7 @@ export class FileSystemSkillProvider implements SkillProvider {
    */
   async get(candidate: SkillCandidate, options: SkillLookupOptions): Promise<SkillDefinition | undefined> {
     const locator = candidate.locator as LocalLocator
-    const files = this.files(candidate.source === 'bundled', locator.environment)
+    const files = this.files(candidate.source === 'bundled', locator.host)
     const parsed = await parseSkillFile(locator.path, this.ctx, files, options.signal)
     if (parsed === undefined) return undefined
     return {
@@ -273,22 +273,22 @@ export class FileSystemSkillProvider implements SkillProvider {
 
   /**
    * Operations that read one root or file: the host filesystem directly for trusted host roots, else `ctx.fs` or,
-   * in a non-local environment, that environment's files.
+   * in a non-local execution host, that execution host's files.
    */
-  private files(trustedHost: boolean, environment: string | undefined): SkillFileSystem | undefined {
+  private files(trustedHost: boolean, host: string | undefined): SkillFileSystem | undefined {
     if (trustedHost) return undefined
-    if (environment === undefined) return optionalFileSystem(this.ctx)
-    const environmentFiles = this.environmentFiles
-    return environmentFiles === undefined
-      ? unavailableFiles(environment)
-      : environmentFiles.files.files(environmentFiles.environments.handle(environment))
+    if (host === undefined) return optionalFileSystem(this.ctx)
+    const execHostFiles = this.execHostFiles
+    return execHostFiles === undefined
+      ? unavailableFiles(host)
+      : execHostFiles.files.files(execHostFiles.execHosts.handle(host))
   }
 
-  private async roots(cwd: string | undefined, environment: string | undefined): Promise<SkillRoot[]> {
+  private async roots(cwd: string | undefined, host: string | undefined): Promise<SkillRoot[]> {
     const roots: SkillRoot[] = []
     if (this.includeDefaultRoots && cwd !== undefined) {
-      const projectRoot = await findProjectRoot(resolve(cwd), this.files(false, environment))
-      const place = environment === undefined ? { projectRoot } : { projectRoot, environment }
+      const projectRoot = await findProjectRoot(resolve(cwd), this.files(false, host))
+      const place = host === undefined ? { projectRoot } : { projectRoot, host }
       roots.push(
         { path: join(projectRoot, '.dsh/skills'), source: 'project-dsh', rank: PROJECT_DSH_RANK, ...place },
         { path: join(projectRoot, '.agents/skills'), source: 'project-agents', rank: PROJECT_AGENTS_RANK, ...place },
@@ -745,10 +745,10 @@ function containedSegments(root: string, path: string): string[] | undefined {
   return child.split(sep)
 }
 
-/** The local file tool behind an observation; a call bound to a non-local environment observed that environment's files. */
+/** The local file tool behind an observation; a call bound to a non-local execution host observed that execution host's files. */
 function mutationToolName(actor: object | undefined): 'edit' | 'write' | undefined {
   if (actor === undefined || !('name' in actor)) return undefined
-  if ('environment' in actor && actor.environment !== undefined) return undefined
+  if ('host' in actor && actor.host !== undefined) return undefined
   const value = actor.name
   return value === 'edit' || value === 'write' ? value : undefined
 }
@@ -774,12 +774,12 @@ function hasErrorCode(error: unknown, code: string): boolean {
 }
 
 /**
- * Unavailable operations of an environment no `environments` service serves; every read fails, so the roots there are
+ * Unavailable operations of an execution host no `execHosts` service serves; every read fails, so the roots there are
  * skipped and reported.
  */
-function unavailableFiles(environment: string): SkillFileSystem {
+function unavailableFiles(host: string): SkillFileSystem {
   const fail = (): never => {
-    throw new SkillError(`environment "${environment}" is unavailable: no execution environment registry is loaded`, 'SKILL_READ_FAILED')
+    throw new SkillError(`execution host "${host}" is unavailable: no execution host registry is loaded`, 'SKILL_READ_FAILED')
   }
   return { resolve: fail, stat: fail, listDir: fail, readText: fail, processPath: fail }
 }
@@ -789,7 +789,7 @@ async function discoverRoot(
 ): Promise<SkillCandidate[]> {
   const skills: SkillCandidate[] = []
   const entries = await listSkillRootEntries(root, ctx, files)
-  const place = root.environment === undefined ? {} : { environment: root.environment }
+  const place = root.host === undefined ? {} : { host: root.host }
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     if (root.skipSystem && entry.name === '.system') continue
     let locator: LocalLocator | undefined

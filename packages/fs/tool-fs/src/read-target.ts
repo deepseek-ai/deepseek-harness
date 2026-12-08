@@ -7,12 +7,12 @@ import type { Context } from '@deepseek-ai/cordis'
 import { FsError } from '@deepseek-ai/dsh-fs'
 import type { FsInfo, FsTarget } from '@deepseek-ai/dsh-fs'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
-import type { CallFiles } from './environment.ts'
+import type { CallFiles } from './exec-host.ts'
 
 /**
  * Resolve a model-supplied path, observe absence, and require a regular file.
  * @param ctx - the plugin context that emits observation events.
- * @param files - the files of the call's environment.
+ * @param files - the files of the call's execution host.
  * @param exec - the current tool execution, including the owning Agent and cancellation.
  * @param requestedPath - the raw path supplied to the tool.
  * @returns the resolved target and its single stat result.

@@ -114,7 +114,7 @@ This package contributes no prompt text of its own. Both contexts change when a 
 - **Windows** — process confinement ignores additional writable directories there; file tools honor them, sandboxed shell commands cannot write them.
 - **Linked worktrees among the other directories** — the [Git directory grant](../../experimental/sandbox-policy-git/README.md) reads only the Session's current directory, so `git add` and `git commit` in another directory that is itself a linked worktree are denied under `workspace-write`.
 - **Instructions and skills** — `AGENTS.md` files and skills of the other directories are not read; file views, `@` references, change summaries, and language servers cover the current directory only.
-- **Remote tool environments** — the recorded directories are local paths and apply to calls that run on this machine.
+- **Remote execution hosts** — the recorded directories are local paths and apply to calls that run on this machine.
 - **Out-of-process children** — a child Agent that runs in another DSH process through the SDK receives only its working directory, not the parent's environment record.
 - **Sessions without an Agent** — only Sessions of live Agents receive registrations.
 

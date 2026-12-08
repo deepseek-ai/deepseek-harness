@@ -172,7 +172,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   })
   ctx.tools.register(defineTool({
     name: TODO_WRITE_TOOL_NAME,
-    environment: 'independent',
+    host: 'independent',
     description: describe(allowParallel),
     parameters: {
       todos: {

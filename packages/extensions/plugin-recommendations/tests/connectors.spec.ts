@@ -87,7 +87,7 @@ describe('official connector cards', () => {
     const catalog = JSON.parse(skill!.content.split('## Official plugins\n\n')[1]!) as { name: string }[]
     const connectors = new Set(OFFICIAL_CONNECTOR_CATALOG.map(entry => entry.packageName))
     expect(catalog.map(entry => entry.name).filter(name => !connectors.has(name))).toEqual([bundle.name])
-    const card = f.propose('card-hidden', { title: 'Environment', brief: 'Run tool calls elsewhere.', details: { name: '@deepseek-ai/dsh-client-ui-environment' } })
+    const card = f.propose('card-hidden', { title: 'Execution host', brief: 'Run tool calls elsewhere.', details: { name: '@deepseek-ai/dsh-client-ui-exec-host' } })
     expect(await f.ctx.pluginRecommendations.describe(f.agent, card)).toEqual({ status: 'refused', reason: 'unavailable' })
   })
 

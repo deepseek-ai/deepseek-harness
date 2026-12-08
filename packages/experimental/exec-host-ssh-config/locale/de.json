@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Ausführungshosts aus der SSH-Konfiguration",
+    "description": "Stellen Sie Ausführungshosts aus Host-Aliasen von OpenSSH bereit."
+  }
+}

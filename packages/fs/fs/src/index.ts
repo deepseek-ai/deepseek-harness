@@ -65,8 +65,8 @@ declare module '@deepseek-ai/cordis' {
      * that returns an intent owns the decision rather than composing with peers.
      * @param target - the resolved target about to be written.
      * @param actor - the opaque tool-execution context the decider keys off.
-     *   When it is a tool execution whose `environment` is set, the target
-     *   belongs to that environment's files, not `ctx.fs`.
+     *   When it is a tool execution whose `host` is set, the target
+     *   belongs to that execution host's files, not `ctx.fs`.
      * @mode waterfall
      */
     'fs/write-intent'(target: FsTarget, actor: object | undefined, next: () => FsWriteIntent | undefined | Promise<FsWriteIntent | undefined>): Promise<FsWriteIntent | undefined>
@@ -75,8 +75,8 @@ declare module '@deepseek-ai/cordis' {
      * `next()` yields an unconditional edit; the first returned guard wins.
      * @param target - the resolved target about to be edited.
      * @param actor - the opaque tool-execution context the decider keys off.
-     *   When it is a tool execution whose `environment` is set, the target
-     *   belongs to that environment's files, not `ctx.fs`.
+     *   When it is a tool execution whose `host` is set, the target
+     *   belongs to that execution host's files, not `ctx.fs`.
      * @mode waterfall
      */
     'fs/edit-intent'(target: FsTarget, actor: object | undefined, next: () => { version: FsVersion } | undefined | Promise<{ version: FsVersion } | undefined>): Promise<{ version: FsVersion } | undefined>
@@ -85,8 +85,8 @@ declare module '@deepseek-ai/cordis' {
      * Calling next() delegates to an unconditional deletion.
      * @param target - the resolved source about to be removed.
      * @param actor - the opaque tool-execution context used to select observed state.
-     *   When it is a tool execution whose `environment` is set, the target
-     *   belongs to that environment's files, not `ctx.fs`.
+     *   When it is a tool execution whose `host` is set, the target
+     *   belongs to that execution host's files, not `ctx.fs`.
      * @mode waterfall
      */
     'fs/delete-intent'(target: FsTarget, actor: object | undefined, next: () => { version: FsVersion } | undefined | Promise<{ version: FsVersion } | undefined>): Promise<{ version: FsVersion } | undefined>
@@ -97,8 +97,8 @@ declare module '@deepseek-ai/cordis' {
      * @param target - the target whose presence or absence was observed.
      * @param observation - present with its version, or confirmed absent.
      * @param actor - the observing tool-execution context; undefined records nothing useful.
-     *   When it is a tool execution whose `environment` is set, the target
-     *   belongs to that environment's files, not `ctx.fs`.
+     *   When it is a tool execution whose `host` is set, the target
+     *   belongs to that execution host's files, not `ctx.fs`.
      * @mode emit
      */
     'fs/observed'(target: FsTarget, observation: FsObservation, actor: object | undefined): void

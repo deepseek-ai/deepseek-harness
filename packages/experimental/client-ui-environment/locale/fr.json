@@ -1,7 +1,0 @@
-{
-  "meta": {
-    "title": "Environnement",
-    "description": "Ajoute une option à la nouvelle session qui exécute les appels d’outils dans un environnement d’exécution enregistré, dans le dossier choisi.",
-    "detail": "docs/DETAIL.md"
-  }
-}

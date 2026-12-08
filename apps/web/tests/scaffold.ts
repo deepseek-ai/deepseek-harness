@@ -1117,6 +1117,18 @@ function isTimeContextReading(value: unknown): boolean {
   return record.type === 'user/message' && record.data?.source?.kind === 'time-context'
 }
 
+/** Replace the date, weekday, and Host language a latest-reminder line carries; the empty location and platform stay. */
+function tokenizeLatestReminder(text: string): string {
+  return text.replace(/\d{4}-\d{2}-\d{2},[^,\n]+,,Web,[^,\n]+/, '{{reminderDate}},{{reminderWeekday}},,Web,{{reminderLanguage}}')
+}
+
+/** Whether one parsed Session record is a durable latest-reminder line. */
+function isLatestReminder(value: unknown): boolean {
+  if (value === null || typeof value !== 'object') return false
+  const record = value as { type?: unknown; data?: { source?: { kind?: unknown } } }
+  return record.type === 'user/message' && record.data?.source?.kind === 'latest-reminder'
+}
+
 /** Tokenize the browser timezone carried by user message sources. */
 function normalizeClientTimeZones(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(item => normalizeClientTimeZones(item))
@@ -1216,6 +1228,9 @@ export function normalizeWebSessionVolatiles(log: string, workspaceCwd?: string,
     }
     if (isTimeContextReading(record)) {
       record = mapJsonStringValues(record, tokenizeTimeContextReading) as typeof record
+    }
+    if (isLatestReminder(record)) {
+      record = mapJsonStringValues(record, tokenizeLatestReminder) as typeof record
     }
     return JSON.stringify(record)
   }).join('\n')
@@ -1846,7 +1861,13 @@ export function watchConsole(page: Page): WebConsoleTripwire {
     const text = message.text()
     if (/connection lost|gap repair|discontinuous|web boot: warning/i.test(text)) warnings.push(text)
   })
-  page.on('pageerror', (error) => { pageErrors.push(String(error)) })
+  // WebKit reports a benign layout warning here: an observation callback changed a size and the browser
+  // dropped the follow-up delivery. It describes browser scheduling, not an application fault.
+  page.on('pageerror', (error) => {
+    const text = String(error)
+    if (/ResizeObserver loop/.test(text)) return
+    pageErrors.push(text)
+  })
   return { warnings, pageErrors }
 }
 

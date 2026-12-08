@@ -5,7 +5,7 @@ import { executePatch } from './patch/index.ts'
 import { patchOutputSchema, patchToolValue, renderPatch, patchPresentationMeta } from './apply-patch-output.ts'
 import { presentPatchCall, presentPatchResult } from './apply-patch-presentation.ts'
 import type { FsEscalationArgs, FsSandboxController } from './sandbox.ts'
-import type { CallFileSelection } from './environment.ts'
+import type { CallFileSelection } from './exec-host.ts'
 
 /** Model arguments after tool-schema validation. */
 interface ApplyPatchArgs extends FsEscalationArgs { input: string }
@@ -43,7 +43,7 @@ export function applyApplyPatchTool(ctx: Context, sandbox: FsSandboxController, 
       render: (_args, value) => [{ type: 'text', text: renderPatch(value) }],
       presentationMeta: (_args, value) => patchPresentationMeta(value),
     },
-    environment: 'bound',
+    host: 'bound',
     async execute(args: ApplyPatchArgs, exec) {
       const policy = await sandbox.resolvePolicy('apply_patch', args, exec)
       const files = await selection.files(exec)

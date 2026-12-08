@@ -120,4 +120,29 @@ describe('sidechat resources', () => {
     expect(await stream.next()).toMatchObject({ done: true })
     expect(release).toHaveBeenCalledTimes(1)
   })
+
+  it('skips retention for an already-archived child and closes its tab on a microtask unless aborted first', async () => {
+    const retain = vi.fn<ISessions['retain']>()
+    const onArchived = vi.fn()
+    const provider = sidechatResourceProvider({ retain }, conversations(), {
+      isArchived: id => id === ('archived' as SessionId),
+      onArchived,
+    })
+
+    const active = new AbortController()
+    const stream = provider.open(sidechatAddress('archived' as SessionId), { signal: active.signal })[Symbol.asyncIterator]()
+    expect(await stream.next()).toMatchObject({ done: true })
+    expect(retain).not.toHaveBeenCalled()
+    await Promise.resolve()
+    expect(onArchived).toHaveBeenCalledExactlyOnceWith('archived')
+
+    // Cancellation before the scheduled microtask runs suppresses the tab-close callback.
+    onArchived.mockClear()
+    const abortedBeforeFlush = new AbortController()
+    const pending = provider.open(sidechatAddress('archived' as SessionId), { signal: abortedBeforeFlush.signal })[Symbol.asyncIterator]().next()
+    abortedBeforeFlush.abort()
+    expect(await pending).toMatchObject({ done: true })
+    await Promise.resolve()
+    expect(onArchived).not.toHaveBeenCalled()
+  })
 })

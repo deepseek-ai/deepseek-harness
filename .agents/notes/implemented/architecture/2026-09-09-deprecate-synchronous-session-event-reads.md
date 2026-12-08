@@ -12,11 +12,11 @@ New callers increase that dependency even when they read only one old event. Rep
 
 ## Decision
 
-All operations that synchronously read arbitrary positions or ranges of Session event history are deprecated, including `Session.eventAt()`, `Session.snapshotEvents()`, and `Session.ownEvents()`. Existing logic may remain unmigrated for now, but new calls are prohibited. New aliases or wrappers that expose the same synchronous historical access are prohibited as well.
+All operations that synchronously read arbitrary positions or ranges of Session event history are deprecated, including `Session.eventAt()`, `Session.snapshotEvents()`, `Session.ownEvents()`, `ReadonlySessionData.eventAt()`/`snapshotEvents()`, and `SessionObservation.events`. Existing logic may remain unmigrated for now, but new calls are prohibited. New aliases or wrappers that expose the same synchronous historical access are prohibited as well.
 
-The three methods carry this rule in `@deprecated` JSDoc. This is an API-use decision; the current Session implementation still retains the complete event sequence in memory.
+The declarations carry this rule in `@deprecated` JSDoc. This is an API-use decision; the current Session implementation still retains the complete event sequence in memory.
 
-Repository test files, including `scripts/**/*.spec.{ts,tsx}`, may call these three readers to inspect emitted events and exercise Session history behavior. The test-file lint override allows `snapshotEvents`, `eventAt`, and `ownEvents`; all other deprecated names remain errors. This allowance also covers unrelated declarations with the same three names under the current linter. It does not apply to production source or non-test repository scripts.
+Repository test files, including `scripts/**/*.spec.{ts,tsx}`, may call these history readers to inspect emitted events and exercise Session history behavior. The test-file lint override allows history-reader names from their declaring files; all other deprecated names remain errors, and this allowance also covers unrelated declarations with those names under the current linter. Tests are outside the inventory corpus and their references are not recorded in the baseline. The allowance does not apply to production source or non-test repository scripts.
 
 ### State needed after resume
 
@@ -36,7 +36,7 @@ Fork and a small number of operations may genuinely need a complete historical s
 
 **Require every existing caller to migrate immediately.** Existing logic may defer migration under this decision. Preventing new dependencies bounds the remaining work without making every existing consumer part of the same change.
 
-**Disable deprecation lint throughout test files or exempt production readers by name.** Tests only need the three reader names; other deprecated APIs must remain errors. Production code retains the prohibition on new synchronous reads.
+**Disable deprecation lint throughout test files or exempt production readers by name.** Tests need only the history-reader names; other deprecated APIs must remain errors. The inventory gate records production source references and does not gate test reads. Production code retains the prohibition on new synchronous reads.
 
 **Add a separate test-only reader API.** The three existing readers already expose the observations these tests need. Wrapping them adds an API and production-import checks without changing those observations.
 
@@ -44,7 +44,7 @@ Fork and a small number of operations may genuinely need a complete historical s
 
 New domain behavior must make its event data and projected state sufficient for resumed execution. User-requested history may still load progressively, and genuine full-history operations still have a storage path to design. This decision does not claim that resume or fork already avoids loading the complete log.
 
-Calls outside test files carry line-scoped `typescript/no-deprecated` waivers that identify deferred migration or delegation between deprecated readers. Remove a waiver when its deprecated call is removed; copying a waiver to a new production call violates this policy. The executable lint check accepts test reads and existing waived reads, rejects unwaived production reads, and rejects unrelated deprecated APIs in tests. Documentation checks verify the source-equivalent API declarations and bilingual records.
+Calls outside test files carry line-scoped `typescript/no-deprecated` waivers that identify deferred migration or delegation between deprecated readers. Remove a waiver when its deprecated call is removed; copying a waiver to a new production call violates this policy. The executable inventory gate rejects production references not recorded in `scripts/no-new-deprecated-api-uses.baseline.json`; its explicit glob list excludes tests, untracked-by-TypeScript extensions, build configs, fixtures, and snapshots, and eligible source missing from both compiler faces fails. Test calls are outside its corpus. Documentation checks verify the source-equivalent API declarations and bilingual records.
 
 ## Related decisions
 

@@ -15,7 +15,7 @@ description: "`workspace-root/change` 用 `envProfile` 记录会话跟随的已�
 
 ## 迁移
 
-1. 把追加的工具环境选择改为调用服务，它会保留目录和跟随的环境：
+1. 把追加的执行主机选择改为调用服务，它会保留目录和跟随的环境：
 
    ```ts
    import type { Context } from '@deepseek-ai/cordis'
@@ -25,8 +25,8 @@ description: "`workspace-root/change` 用 `envProfile` 记录会话跟随的已�
    declare const ctx: Context
    declare const session: Session
 
-   ctx.workingDirectory.setEnvironment(session, { id: 'ssh-build-box', cwd: '/srv/app' })
-   ctx.workingDirectory.setEnvironment(session, undefined)
+   ctx.workingDirectory.setHost(session, { id: 'ssh-build-box', cwd: '/srv/app' })
+   ctx.workingDirectory.setHost(session, undefined)
    ```
 
 2. 移动会话的目录仍然用 `ctx.workingDirectory.set(agent, path)`。

@@ -45,18 +45,29 @@ export function parseSidechatAddress(address: string): SessionId | undefined {
   }
 }
 
+/** Archive check and tab-close callback for {@link sidechatResourceProvider}. */
+export interface SidechatArchiveGuard {
+  /** Whether the child Session is currently in the Workspace archive set. */
+  readonly isArchived: (id: SessionId) => boolean
+  /** Close open Sidebar tabs targeting the archived child Session. */
+  readonly onArchived: (id: SessionId) => void
+}
+
 /**
  * Retain the child Session with its `conversation` facet while its resource is mounted, so the tab's Chat
  * folds the event window, and keep its inherited history folded for that lifetime; the Conversation binding is
- * shared with the main area, so release unfolds it. Releasing never cancels the Host Agent.
- * Acquisition failures and malformed addresses yield a failure frame.
+ * shared with the main area, so release unfolds it. Releasing never cancels the Host Agent. If the child is
+ * already archived when a saved or newly adopted Sidebar layout pins the tab, retention is skipped and closing
+ * the tab is deferred to a microtask. Acquisition failures and malformed addresses yield a failure frame.
  * @param sessions - ordinary Session reference owner.
  * @param uiConversation - Conversation bindings of retained Sessions.
+ * @param archive - optional archive check that skips retaining archived children and closes their tabs.
  * @returns the resource provider.
  */
 export function sidechatResourceProvider(
   sessions: Pick<ISessions, 'retain'>,
   uiConversation: Pick<UiConversation, 'binding'>,
+  archive?: SidechatArchiveGuard,
 ): ResourceProvider<'sidechat'> {
   return {
     protocol: 'sidechat',
@@ -67,6 +78,12 @@ export function sidechatResourceProvider(
         return
       }
       if (signal.aborted) return
+      if (archive?.isArchived(id) === true) {
+        queueMicrotask(() => {
+          if (!signal.aborted) archive.onArchived(id)
+        })
+        return
+      }
       let reference: SessionReference
       try {
         reference = sessions.retain(id, { source: 'sidechat', facets: { conversation: true }, signal })

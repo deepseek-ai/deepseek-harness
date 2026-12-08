@@ -57,6 +57,7 @@
     "Sources/CuaNative/PointerObstruction.swift",
     "Sources/CuaNative/Protocol.swift",
     "Sources/CuaNative/RecentActivity.swift",
+    "Sources/CuaNative/TextWindowActivity.swift",
     "Sources/CuaNative/RequestAdmission.swift",
     "Sources/CuaNative/RequestCoordinator.swift",
     "Sources/CuaNative/RequestScheduler.swift",

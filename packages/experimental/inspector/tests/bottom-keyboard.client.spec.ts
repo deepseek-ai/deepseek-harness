@@ -17,7 +17,7 @@ it('replaces document listeners on load and removes them on disposal or cross-or
   const second = document.implementation.createHTMLDocument()
   const delivered = vi.fn((event: KeyboardEvent) => { event.preventDefault() })
   frame.addEventListener('keydown', delivered)
-  const off = bindInspectorKeyboard(frame, () => ({ code: 'F12', modifiers: ['shift'] }))
+  const off = bindInspectorKeyboard(frame, () => ({ code: 'F12', modifiers: ['shift'] }), () => true)
   const original = key()
   first.dispatchEvent(original)
   expect(original.defaultPrevented).toBe(true)
@@ -47,7 +47,7 @@ it('leaves composing, consumed, unbound, and nonmatching keys inside DevTools', 
   let binding: ShortcutCatalogEntry['binding'] | undefined
   const delivered = vi.fn()
   frame.addEventListener('keydown', delivered)
-  const off = bindInspectorKeyboard(frame, () => binding)
+  const off = bindInspectorKeyboard(frame, () => binding, () => true)
   try {
     target.dispatchEvent(key())
     binding = null
@@ -69,5 +69,28 @@ it('leaves composing, consumed, unbound, and nonmatching keys inside DevTools', 
     target.dispatchEvent(repeat)
     expect(delivered).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'F12', repeat: true }))
     expect(repeat.defaultPrevented).toBe(false)
+  } finally { off() }
+})
+
+it('leaves every key inside the frame while its tab or panel is inactive', () => {
+  const frame = document.createElement('iframe')
+  document.body.append(frame)
+  const target = frame.contentDocument!
+  let active = true
+  const delivered = vi.fn()
+  frame.addEventListener('keydown', delivered)
+  const off = bindInspectorKeyboard(frame, () => ({ code: 'F12', modifiers: ['shift'] }), () => active)
+  try {
+    const first = key()
+    target.dispatchEvent(first)
+    expect(delivered).toHaveBeenCalledTimes(1)
+    active = false
+    const inactive = key()
+    target.dispatchEvent(inactive)
+    expect(inactive.defaultPrevented).toBe(false)
+    expect(delivered).toHaveBeenCalledTimes(1)
+    active = true
+    target.dispatchEvent(key())
+    expect(delivered).toHaveBeenCalledTimes(2)
   } finally { off() }
 })

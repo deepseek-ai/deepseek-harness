@@ -93,16 +93,19 @@ export interface ReviewDetailProps extends ReviewSummaryFace {
   readonly onTab: (tab: ReviewTab) => void
   /** Show the changes tab with one commit chosen, named as the activity names it. */
   readonly onOpenCommit: (sha: string) => void
-  /** Whether the list column hides. */
-  readonly listHidden: boolean
-  /** Hide or show the list column. */
-  readonly onToggleList: () => void
+  /** The page's list controls, or undefined for a right-Sidebar resource tab without a list column. */
+  readonly navigation?: {
+    /** Whether the list column hides. */
+    readonly listHidden: boolean
+    /** Hide or show the list column. */
+    readonly onToggleList: () => void
+    /** Leave the detail for the list, where the page shows one column. */
+    readonly onBack: () => void
+  } | undefined
   /** Whether the reader folded the status column away, where the detail is wide enough to show it beside the summary. */
   readonly statusHidden: boolean
   /** Fold the status column away, or show it again. */
   readonly onToggleStatus: () => void
-  /** Leave the detail for the list, where the page shows one column. */
-  readonly onBack: () => void
   /** Current epoch milliseconds for relative times. */
   readonly now: number
   /** Active UI language for numeric formatting. */
@@ -576,7 +579,7 @@ function Summary({ frame, snapshot, description, readActivity, addComment, onOpe
  * @returns the detail.
  */
 export function ReviewDetail({
-  url, read, tab, onTab, onOpenCommit, listHidden, onToggleList, statusHidden, onToggleStatus, onBack, now, locale, actions,
+  url, read, tab, onTab, onOpenCommit, navigation, statusHidden, onToggleStatus, now, locale, actions,
   readDescription, readActivity, addComment, onAddHost, renderChanges, renderChat, unseenQuotes, coarsePointer, t,
 }: ReviewDetailProps): ReactNode {
   const frame = read.frame
@@ -602,31 +605,37 @@ export function ReviewDetail({
   // The floating panel belongs to the tab and the width it opened at.
   useEffect(() => { setFloating(false) }, [tab, docks])
   // The list column's heading names the page. While that column does not show, the control that brings it back does.
-  const pageName = <span className={css.pageName}>{t('reviewPage.title')}</span>
-  // A control's accessible name is its content: the page name where it is drawn, then the action, which is never
-  // drawn. The space between them is a text node of the control itself, because a name computed from content drops
-  // the white space at the edges of each child and joins inline children without any.
-  const action = (text: string): ReactNode => <>{' '}<span className={css.visuallyHidden}>{text}</span></>
-  const toggleLabel = t(listHidden ? 'reviewPage.showList' : 'reviewPage.hideList')
-  const listToggle = (
-    <>
-      <button type="button" className={clsx(css.iconButton, css.backButton, css.namedButton)} onClick={onBack}>
-        <IconChevronLeftOutlineRegular size={16} />
-        {pageName}
-        {action(t('reviewPage.back'))}
-      </button>
-      <Tooltip label={toggleLabel} side="bottom">
-        <button type="button" className={clsx(css.iconButton, css.listToggle, listHidden && css.namedButton)} aria-pressed={!listHidden}
-          onClick={onToggleList}>
-          <ListPanelGlyph />
-          {listHidden && pageName}
-          {action(toggleLabel)}
+  let listToggle: ReactNode = null
+  if (navigation !== undefined) {
+    const pageName = <span className={css.pageName}>{t('reviewPage.title')}</span>
+    // A control's accessible name is its content: the page name where it is drawn, then the action, which is never
+    // drawn. The space between them is a text node of the control itself, because a name computed from content drops
+    // the white space at the edges of each child and joins inline children without any.
+    const action = (text: string): ReactNode => <>{' '}<span className={css.visuallyHidden}>{text}</span></>
+    const toggleLabel = t(navigation.listHidden ? 'reviewPage.showList' : 'reviewPage.hideList')
+    listToggle = (
+      <>
+        <button type="button" className={clsx(css.iconButton, css.backButton, css.namedButton)} onClick={navigation.onBack}>
+          <IconChevronLeftOutlineRegular size={16} />
+          {pageName}
+          {action(t('reviewPage.back'))}
         </button>
-      </Tooltip>
-    </>
-  )
+        <Tooltip label={toggleLabel} side="bottom">
+          <button type="button" className={clsx(css.iconButton, css.listToggle, navigation.listHidden && css.namedButton)}
+            aria-pressed={!navigation.listHidden} onClick={navigation.onToggleList}>
+            <ListPanelGlyph />
+            {navigation.listHidden && pageName}
+            {action(toggleLabel)}
+          </button>
+        </Tooltip>
+      </>
+    )
+  }
   const forge = frame?.forge ?? null
-  const retryDetail = useCallback((): void => { void (read.stopped !== null ? read.retry : actions.retry)() }, [actions, read])
+  const retryDetail = useCallback((): void => {
+    if (read.stopped !== null) read.retry()
+    else void actions.retry()
+  }, [actions, read])
   const openDetail = useCallback((): void => { actions.openLink(url) }, [actions, url])
   const openChanges = useCallback((): void => { onTab('changes') }, [onTab])
   if (frame === undefined || snapshot === null) {

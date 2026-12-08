@@ -75,9 +75,10 @@ function renderDetail(overrides: Partial<ReviewDetailProps> = {}) {
     markReady: vi.fn(async () => {}),
   }
   const read = stream(reviewed(7))
+  const navigation = { listHidden: false, onToggleList: vi.fn(), onBack: vi.fn() }
   const props: ReviewDetailProps = {
-    url: URL7, read, tab: 'summary', onTab: vi.fn(), onOpenCommit: vi.fn(), listHidden: false, onToggleList: vi.fn(), statusHidden: false,
-    onToggleStatus: vi.fn(), onBack: vi.fn(), now: NOW, locale: 'en',
+    url: URL7, read, tab: 'summary', onTab: vi.fn(), onOpenCommit: vi.fn(), navigation, statusHidden: false,
+    onToggleStatus: vi.fn(), now: NOW, locale: 'en',
     actions, readDescription: vi.fn(async () => ok(description('Body'))), readActivity: vi.fn(async () => ok(null)),
     addComment: vi.fn(async () => ok(undefined)), onAddHost: undefined,
     renderChanges: vi.fn(() => <p>changes body</p>), renderChat: vi.fn(() => <p>chat body</p>), unseenQuotes: 0, coarsePointer: false, t,
@@ -124,12 +125,12 @@ describe('ReviewDetail before a status', () => {
     fireEvent.click(b.view.getByRole('button', { name: 'Refresh status' }))
     expect(b.actions.retry).toHaveBeenCalledOnce()
     fireEvent.click(b.view.getByRole('button', { name: 'Code review Back to list' }))
-    expect(b.props.onBack).toHaveBeenCalledOnce()
+    expect(b.props.navigation?.onBack).toHaveBeenCalledOnce()
     const toggle = b.view.getByRole('button', { name: 'Hide list' })
     expect(toggle.getAttribute('aria-pressed')).toBe('true')
     fireEvent.click(toggle)
-    expect(b.props.onToggleList).toHaveBeenCalledOnce()
-    b.rerender({ listHidden: true })
+    expect(b.props.navigation?.onToggleList).toHaveBeenCalledOnce()
+    b.rerender({ navigation: { ...b.props.navigation!, listHidden: true } })
     expect(b.view.getByRole('button', { name: 'Code review Show list' }).getAttribute('aria-pressed')).toBe('false')
   })
 
@@ -148,7 +149,7 @@ describe('ReviewDetail before a status', () => {
     expect(hide.querySelector('[data-forge-list-panel]')?.getAttribute('aria-hidden')).toBe('true')
     expect(drawn(hide)).toBeUndefined()
     expect(hide.matches(`.${css.namedButton}`)).toBe(false)
-    b.rerender({ listHidden: true })
+    b.rerender({ navigation: { ...b.props.navigation!, listHidden: true } })
     const show = b.view.getByRole('button', { name: 'Code review Show list' })
     expect(show.querySelector('[data-forge-list-panel]')).not.toBeNull()
     expect(drawn(show)).toBe('Code review')
@@ -919,7 +920,7 @@ describe('ReviewDetail activity', () => {
       truncated: false, viewerCanComment: true,
     }
     const readActivity = vi.fn<ReviewDetailProps['readActivity']>(async () => ok(activity))
-    const addComment = vi.fn<ReviewDetailProps['addComment']>(async () => ok(undefined))
+    const addComment = vi.fn<NonNullable<ReviewDetailProps['addComment']>>(async () => ok(undefined))
     const b = renderDetail({ readActivity, addComment })
     await settle()
     const region = b.view.getByRole('region', { name: 'Activity' })

@@ -31,6 +31,9 @@ export interface SessionObservation extends Disposable {
    * Immutable contiguous events at {@link cursor}. A live observation
    * materializes this array on first read, so a consumer that reads only the
    * header, cursor, or projections never copies the log.
+   * @deprecated Existing logic may remain unmigrated for now, but new calls are prohibited.
+   * Compute Session-derived data through its owning Projection state or read event payloads explicitly with `readEvents()`.
+   * See the [Agent Note](../../../../.agents/notes/implemented/architecture/2026-09-09-deprecate-synchronous-session-event-reads.md).
    */
   readonly events: readonly SessionEvent[]
   /** Last observed event seq, or -1 for an empty log. */
@@ -145,6 +148,7 @@ export class SessionObservationReader {
           persistenceIdentity: persistence.identity,
           revision: snapshot.revision,
           data,
+          // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
           events: data.snapshotEvents(),
           refs: 0,
         }
@@ -264,6 +268,7 @@ export class SessionObservationReader {
         header: entry.data.header,
         inheritedEventCount: entry.data.inheritedEventCount,
         persistedEventCount: entry.persistedEventCount,
+        // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
         events: entry.events,
         cursor: entry.events.at(-1)?.seq ?? -1,
         revision: entry.revision,
@@ -313,6 +318,7 @@ export class SessionObservationReader {
         source: 'live',
         header: session.header,
         inheritedEventCount: session.inheritedEventCount,
+        // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
         get events() {
           // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
           materialized ??= session.snapshotEvents(SessionLogOffset(0), seq)

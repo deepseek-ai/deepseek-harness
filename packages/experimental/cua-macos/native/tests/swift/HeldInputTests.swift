@@ -138,3 +138,75 @@ func pointerReleaseUsesSavedRouteAfterWindowAndProcessChanges(_ system: Bool) th
     try held.release(connection: owner.connection)
     #expect(events == [.leftMouseDown, .rightMouseDown, .leftMouseUp, .rightMouseUp])
 }
+
+private enum KeyTransition: CaseIterable, Sendable {
+    case down, repeatDown, up
+}
+
+@Test(arguments: KeyTransition.allCases, [false, true])
+private func slowKeyWindowLookupAllowsPeerCleanup(_ transition: KeyTransition, _ replaceHold: Bool) throws {
+    let held = HeldInputs()
+    let a = UUID(), b = UUID()
+    let target = try NativePlatform.identity(getpid())
+    let input = KeyboardInput(post: { _, _ in }, textEventInterval: 0, held: held, connection: a)
+    let peer = KeyboardInput(post: { _, _ in }, textEventInterval: 0, held: held, connection: b)
+    try peer.keyDown("d", app: "peer", recipient: { target })
+    try peer.keyDown("s", app: "peer", recipient: { target })
+    if transition != .down { try input.keyDown("w", app: "editor", recipient: { target }) }
+
+    var reported = false
+    let cleanup = DispatchGroup()
+    defer { cleanup.wait() }
+    func prepare(_ pid: Int32) -> (() -> Void)? {
+        #expect(pid == target.pid)
+        let finished = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async(group: cleanup) {
+            defer { finished.signal() }
+            do {
+                let released = try held.release(connection: b)
+                #expect(released.map { $0["key"] } == [.string("s"), .string("d")])
+                if replaceHold {
+                    try held.release(connection: a)
+                    let next = KeyboardInput(post: { _, _ in }, textEventInterval: 0, held: held, connection: a)
+                    try next.keyDown("w", app: "editor", recipient: { target })
+                }
+            } catch { Issue.record(error) }
+        }
+        // The peer must finish while the simulated AX lookup is still on this stack.
+        #expect(finished.wait(timeout: .now() + 5) == .success)
+        return { reported = true }
+    }
+    func dispatch() throws {
+        if transition == .up {
+            #expect(try input.keyUp("w", app: "editor", preparePost: prepare, recipientIfUnheld: { target }))
+        } else {
+            try input.keyDown("w", app: "editor", preparePost: prepare, recipient: { target })
+        }
+    }
+
+    if replaceHold {
+        #expect(throws: NativeFailure.self) { try dispatch() }
+    } else { try dispatch() }
+    #expect(reported == !replaceHold)
+    #expect(try held.held(connection: b) == .array([]))
+    let remaining = try held.release(connection: a)
+    #expect(remaining.map { $0["key"] } == (replaceHold || transition != .up ? [.string("w")] : []))
+}
+
+@Test(arguments: [false, true])
+func cancellingDuringKeyObservationDoesNotPostOrReportADown(_ repeatDown: Bool) throws {
+    let held = HeldInputs(), latch = CancellationLatch()
+    let owner = UUID(), target = try NativePlatform.identity(getpid())
+    var events: [CGEventType] = []
+    let input = KeyboardInput(post: { event, _ in events.append(event.type) }, textEventInterval: 0,
+                              held: held, connection: owner, checkCancellation: { try latch.check() })
+    if repeatDown { try input.keyDown("w", app: "app", recipient: { target }) }
+    #expect(throws: NativeFailure.self) {
+        try input.keyDown("w", app: "app", preparePost: { _ in
+            latch.cancel()
+            return { Issue.record("Reported a cancelled down") }
+        }, recipient: { target })
+    }
+    try held.release(connection: owner)
+    #expect(events == (repeatDown ? [.keyDown, .keyUp] : []))
+}

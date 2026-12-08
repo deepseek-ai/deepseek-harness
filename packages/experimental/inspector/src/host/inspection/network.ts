@@ -1,5 +1,6 @@
 /** Full `globalThis.fetch` capture that publishes without delaying response delivery. */
 
+import { randomUUID } from 'node:crypto'
 import type { InspectorJsonValue } from '../../shared/json.ts'
 import type { InspectorPublisher } from '../../shared/bridge/publisher.ts'
 import { FETCH_TOPICS } from '../../shared/bridge/messages/network.ts'
@@ -31,7 +32,10 @@ interface CaptureOutcome {
 
 /** Active global fetch wrapper. */
 export interface FetchObserver {
-  /** Restore the prior fetch implementation, cancel clone readers, and await their settlement. */
+  /**
+   * Restore the prior fetch implementation, cancel clone readers, and await their settlement.
+   * A reference to the wrapper retained by a caller publishes nothing afterwards and calls the prior implementation.
+   */
   stop(): Promise<void>
 }
 
@@ -54,6 +58,8 @@ export function installFetchObserver(
 
   const controller = new AbortController()
   const pending = new Set<Promise<void>>()
+  // The Worker retains records across observers of one source, so each observer numbers requests under its own id.
+  const observerId = randomUUID()
   let nextRequestId = 0
 
   const track = (promise: Promise<void>): void => {
@@ -65,8 +71,10 @@ export function installFetchObserver(
   }
 
   const observedFetch: typeof fetch = async (input, init) => {
+    // A caller that kept this wrapper past `stop()` reaches the original fetch unobserved.
+    if (controller.signal.aborted) return original.call(globalThis, input, init)
     const request = new Request(input, init)
-    const requestId = `fetch-${++nextRequestId}`
+    const requestId = `fetch-${observerId}-${++nextRequestId}`
     publisher.publish('fetch/start', {
       requestId,
       url: request.url,

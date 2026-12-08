@@ -976,12 +976,12 @@ export function installForkEnforcement(
 /**
  * Copy a definition with a confined body. The body checks the source
  * Session's grants and resolves paths through this host's filesystem, so the
- * copy runs only on this host and declares no environment mode.
+ * copy runs only on this host and declares no host mode.
  * @param deployment - The definition being replaced.
  * @param execute - The confined body.
  * @returns The replacement definition.
  */
 function localReplacement(deployment: ToolDefinition, execute: ToolDefinition['execute']): ToolDefinition {
-  const { environment: _environment, ...rest } = deployment
+  const { host: _host, ...rest } = deployment
   return { ...rest, execute }
 }

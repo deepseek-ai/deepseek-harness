@@ -1,6 +1,6 @@
 /** Locale-owned sandbox approval text; audit inputs remain verbatim. */
 
-import type { EscalationEnvironment } from './escalation.ts'
+import type { EscalationHost } from './escalation.ts'
 
 /** English escalation messages. */
 export const en = {
@@ -62,14 +62,14 @@ export const pt = {
  * Build translations for the existing Client localized-text resolver.
  * @param mode - requested sandbox mode.
  * @param justification - raw model justification, preserved in every translation.
- * @param environment - the execution environment the call runs in, named in every translation; absent for this host.
+ * @param host - the execution host the call runs on, named in every translation; absent for this host.
  * @returns localized approval text.
  */
 export function escalationDisplayReason(
-  mode: string, justification: string, environment?: EscalationEnvironment,
+  mode: string, justification: string, host?: EscalationHost,
 ): Record<'en' | 'zh' | 'ja' | 'es' | 'fr' | 'de' | 'ru' | 'pt', string> {
-  const text = (locale: typeof en): string => environment === undefined
+  const text = (locale: typeof en): string => host === undefined
     ? locale.escalation(mode, justification)
-    : locale.escalationIn(mode, environment.name, environment.directory, justification)
+    : locale.escalationIn(mode, host.name, host.directory, justification)
   return { en: text(en), zh: text(zh), ja: text(ja), es: text(es), fr: text(fr), de: text(de), ru: text(ru), pt: text(pt) }
 }

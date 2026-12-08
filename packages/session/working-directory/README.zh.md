@@ -33,11 +33,11 @@ kind: "package-reference"
 
 -----
 
-读取 `workingDirectory` 与 `workingDirectoryEnvironment` 投影的 Client 程序从 `@deepseek-ai/dsh-working-directory/types` 导入它们的类型声明，该入口不加载运行时代码。`workingDirectoryEnvironment` 是最后一次 `workspace-root/change` 选定的工具环境，形式为 `{ id, cwd }`；工具调用在宿主上运行时为 null。打开的 Session 的客户端视图携带它，Session 列表摘要不携带。
+读取 `workingDirectory` 与 `workingDirectoryHost` 投影的 Client 程序从 `@deepseek-ai/dsh-working-directory/types` 导入它们的类型声明，该入口不加载运行时代码。`workingDirectoryHost` 是最后一次 `workspace-root/change` 选定的执行主机，形式为 `{ id, cwd }`；工具调用在本地主机上运行时为 null。打开的 Session 的客户端视图携带它，Session 列表摘要不携带。
 
-`get(session)` 读取记录的目录；`environment(session)` 读取最后一次 `workspace-root/change` 选定的工具环境，调用在宿主上运行时为 undefined。需要与 Agent 的工具调用读取同一批文件的消费方（例如项目指令与 skill 发现）由 `environment` 决定其检出目录。`envProfile(session)` 读取 Session 跟随的已保存环境以及从它抄来的其余目录，不跟随任何环境时为 undefined。
+`get(session)` 读取记录的目录；`host(session)` 读取最后一次 `workspace-root/change` 选定的执行主机，调用在本地主机上运行时为 undefined。需要与 Agent 的工具调用读取同一批文件的消费方（例如项目指令与 skill 发现）由 `host` 决定其检出目录。`envProfile(session)` 读取 Session 跟随的已保存环境以及从它抄来的其余目录，不跟随任何环境时为 undefined。
 
-本服务是 `workspace-root/change` 的唯一写入方，每条事件同时写明目录、工具环境和跟随的环境。`set(agent, path)` 移动目录、选定本机工具环境，并保留跟随的环境。`setEnvironment(session, selection)` 记录一次工具环境选择，`setEnvProfile(session, envProfile)` 记录跟随的环境及其完整的其余目录列表；两者都保留另外两部分，所给内容与已记录内容相同时不记录任何事件。自己追加这条事件的插件会丢掉它没有写的部分（[升级指南](../../../docs/upgrade-guide/v0.2.3-alpha.4/workspace-root-change-writer/guide.zh.md)）。
+本服务是 `workspace-root/change` 的唯一写入方，每条事件同时写明目录、执行主机和跟随的环境。`set(agent, path)` 移动目录、选定本地主机，并保留跟随的环境。`setHost(session, selection)` 记录一次执行主机选择，`setEnvProfile(session, envProfile)` 记录跟随的环境及其完整的其余目录列表；两者都保留另外两部分，所给内容与已记录内容相同时不记录任何事件。自己追加这条事件的插件会丢掉它没有写的部分（[升级指南](../../../docs/upgrade-guide/v0.2.3-alpha.4/workspace-root-change-writer/guide.zh.md)）。
 
 `registerOtherDirectory(session, directory)` 让 Session 的模型上下文多列出一个目录。这次注册是调用方上下文的 effect，只对该 Session 生效，从不存储：决定记录中哪些目录实际生效的插件，要为每个 Agent 重新注册。对 `envProfile` 里的目录来说，这个插件是[会话环境插件](../session-env-profile/README.zh.md)。
 
@@ -49,7 +49,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节 — 点击展开</summary>
 
-Session 投影拥有当前目录，并通过 Session observation 暴露它，因此冷态读取方无需激活 Agent 即可使用；header 继续标识原始项目。每次变更都是服务通过同一个私有入口写出的 `workspace-root/change`，它写明完整状态：`cwd`、可选的 `environment`（后续工具调用所针对的工具环境及其目录），以及可选的 `envProfile`（跟随的已保存环境及其其余目录）。目录折叠只读取 `cwd`；另有 `workingDirectoryEnvironment` 投影折叠该选择供 `environment(session)` 读取，并向打开的 Session 的客户端视图提供同一个值；仅宿主可见的 `envProfile` 投影折叠跟随的环境，供 `envProfile(session)` 读取。移动不写 `environment`，因此会选择本地环境，并原样带上已记录的 `envProfile`。其他插件为模型上下文注册的目录存在服务按 Session 保存的映射里，不在日志中。折叠忽略早期版本存储的 `working-directory/change` 事件，现在没有写入方，因此模型曾选择的目录永远不会成为工作区。每个 Session 的变更串行执行，通过文件系统 provider 验证，并检查取消状态与 Agent 生命周期，提交事件后排入用户上下文通知。若提交后通知入队失败，操作仍返回已提交的目录并记录警告；下一次请求或恢复仍会收到必需的目录上下文。提示词组装在发布必需的上下文条目前验证当前目录。已有进程与沙箱授权继续由各自的服务拥有。[服务实现](src/index.ts) 定义 API。失败均为 `WorkingDirectoryError`：路径为空或格式错误时为 `WORKING_DIRECTORY_INVALID`，请求切换到不存在的目录时为 `WORKING_DIRECTORY_NOT_FOUND`，当前目录与原始项目都不存在或服务已释放时为 `WORKING_DIRECTORY_UNAVAILABLE`。
+Session 投影拥有当前目录，并通过 Session observation 暴露它，因此冷态读取方无需激活 Agent 即可使用；header 继续标识原始项目。每次变更都是服务通过同一个私有入口写出的 `workspace-root/change`，它写明完整状态：`cwd`、可选的 `host`（后续工具调用所针对的执行主机及其目录），以及可选的 `envProfile`（跟随的已保存环境及其其余目录）。目录折叠只读取 `cwd`；另有 `workingDirectoryHost` 投影折叠该选择供 `host(session)` 读取，并向打开的 Session 的客户端视图提供同一个值；仅宿主可见的 `envProfile` 投影折叠跟随的环境，供 `envProfile(session)` 读取。移动不写 `host`，因此会选择本地主机，并原样带上已记录的 `envProfile`。其他插件为模型上下文注册的目录存在服务按 Session 保存的映射里，不在日志中。折叠忽略早期版本存储的 `working-directory/change` 事件，现在没有写入方，因此模型曾选择的目录永远不会成为工作区。每个 Session 的变更串行执行，通过文件系统 provider 验证，并检查取消状态与 Agent 生命周期，提交事件后排入用户上下文通知。若提交后通知入队失败，操作仍返回已提交的目录并记录警告；下一次请求或恢复仍会收到必需的目录上下文。提示词组装在发布必需的上下文条目前验证当前目录。已有进程与沙箱授权继续由各自的服务拥有。[服务实现](src/index.ts) 定义 API。失败均为 `WorkingDirectoryError`：路径为空或格式错误时为 `WORKING_DIRECTORY_INVALID`，请求切换到不存在的目录时为 `WORKING_DIRECTORY_NOT_FOUND`，当前目录与原始项目都不存在或服务已释放时为 `WORKING_DIRECTORY_UNAVAILABLE`。
 
 不发布 `./invariant` 伴生模块，因为服务从 Session 投影读取唯一的目录状态，并在使用时检查文件系统有效性。
 

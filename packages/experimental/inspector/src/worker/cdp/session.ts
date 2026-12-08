@@ -36,7 +36,7 @@ export class CdpSession implements NetworkSink {
     realmRegistry: InspectorRealmRegistry,
     domBackend: CordisDomBackend,
     private readonly cordisTrees: CordisRuntimeTreeReader,
-    private readonly stallViewer: StallViewer | undefined,
+    private readonly stallViewer: StallViewer,
     private readonly clientSourceId?: InspectorSourceId,
   ) {
     this.realms = new InspectorRealmSessionSet(realmRegistry, clientSourceId)
@@ -119,7 +119,7 @@ export class CdpSession implements NetworkSink {
   // Each retained and later stall appears in the DevTools Console with a link that opens its CPU profile.
   private announceStalls(): void {
     const viewer = this.stallViewer
-    if (viewer === undefined || this.unsubscribeStalls !== undefined) return
+    if (this.unsubscribeStalls !== undefined) return
     const announce = (stall: StallProfile): void => {
       this.sendEvent('Log.entryAdded', {
         entry: {

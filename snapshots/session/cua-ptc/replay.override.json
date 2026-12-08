@@ -14,7 +14,7 @@
           "type": "tool-call",
           "id": "cua-ptc-activity-without-inspect",
           "name": "run_code",
-          "arguments": "{\"code\":\"const app = await tools.cua({ method: 'getApp', params: { selector: 'test.fixture' } });\\nawait tools.cua({ method: 'getState', params: { appHandle: app.appHandle, windowId: '7' } });\",\"description\":\"Read app state without inspecting the result\"}"
+          "arguments": "{\"code\":\"const app = await tools.cua({ method: 'getApp', params: { selector: 'test.fixture' } });\\nfor (const windowId of ['7', '8', '7', '9', '7']) {\\n  await tools.cua({ method: 'getState', params: { appHandle: app.appHandle, windowId } });\\n}\",\"description\":\"Read three windows and revisit window 7\"}"
         }
       },
       {

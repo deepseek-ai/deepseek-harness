@@ -600,7 +600,7 @@ function pluginToolFailure(error: unknown): PluginToolError {
  * {@link PluginToolError} `PLUGIN_TOOL_INVALID_RESULT` instead of poisoning the session log, and a
  * value thrown by `execute` fails it with `PLUGIN_TOOL_FAILED` unless it is a `HarnessError` or
  * the caller's cancellation.
- * @param options - the standard `defineTool` options without `guidance` or `environment`; `parameters` may be the
+ * @param options - the standard `defineTool` options without `guidance` or `host`; `parameters` may be the
  *   ParameterSchemaSpec DSL or a JSON-Schema-style wrapper.
  * @returns the marker-tagged definition `harness.registerTool` (and the guarded `ctx.tools.register`) accepts.
  */
@@ -609,8 +609,8 @@ export function sandboxDefineTool(options: unknown): ToolDefinition {
   if (options.guidance !== undefined) {
     throw new Error('harness.defineTool does not accept guidance; describe the tool in its description and parameter descriptions')
   }
-  if (options.environment !== undefined) {
-    throw new Error('harness.defineTool does not accept environment; a runtime-written tool runs only on this host')
+  if (options.host !== undefined) {
+    throw new Error('harness.defineTool does not accept host; a runtime-written tool runs only on this host')
   }
   const normalized = normalizeParameterSchemaSpec(options.parameters)
   if (!isPlainRecord(options.output)) {

@@ -79,7 +79,7 @@ export const OPTIONAL_BUNDLES: readonly string[] = [
   '@deepseek-ai/dsh-experimental-forge-bundle',
   '@deepseek-ai/dsh-session-auto-resume',
   '@deepseek-ai/dsh-client-ui-connectors',
-  '@deepseek-ai/dsh-client-ui-environment',
+  '@deepseek-ai/dsh-client-ui-exec-host',
 ]
 
 /** Public DSH release members available through the ordinary on-demand bundle installer. */

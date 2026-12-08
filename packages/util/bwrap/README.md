@@ -1,5 +1,5 @@
 ---
-description: "Bubblewrap (bwrap) arguments and stderr diagnostics that confine a Linux command's file writes under a read-only or workspace-write sandbox policy; used by dsh-sandbox-local and the dsh-environment daemon."
+description: "Bubblewrap (bwrap) arguments and stderr diagnostics that confine a Linux command's file writes under a read-only or workspace-write sandbox policy; used by dsh-sandbox-local and the dsh-exec-host daemon."
 kind: "package-library"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use `dsh-util-bwrap` to run a Linux command under Bubblewrap (`bwrap`) so that it writes only where a sandbox policy allows. `bwrapRunnerArgv` returns the `bwrap` program and profile arguments that precede `--` and the command; `bwrapProfileArgs` returns the profile arguments alone. `BWRAP_DENIAL_SIGNATURES` and `BWRAP_RUNNER_FAILURE_RULES` let a caller tell a write the profile denied from a Bubblewrap failure that stopped the command from running. [`dsh-sandbox-local`](../../sandbox/sandbox-local/README.md) imports this library for its Linux `bwrap` runner, and the daemon of [`dsh-environment`](../../experimental/environment/README.md) imports it for the commands of a confined run; the library registers no service.
+Use `dsh-util-bwrap` to run a Linux command under Bubblewrap (`bwrap`) so that it writes only where a sandbox policy allows. `bwrapRunnerArgv` returns the `bwrap` program and profile arguments that precede `--` and the command; `bwrapProfileArgs` returns the profile arguments alone. `BWRAP_DENIAL_SIGNATURES` and `BWRAP_RUNNER_FAILURE_RULES` let a caller tell a write the profile denied from a Bubblewrap failure that stopped the command from running. [`dsh-sandbox-local`](../../sandbox/sandbox-local/README.md) imports this library for its Linux `bwrap` runner, and the daemon of [`dsh-exec-host`](../../experimental/exec-host/README.md) imports it for the commands of a confined run; the library registers no service.
 
 ## Table of Contents
 
@@ -29,7 +29,7 @@ Import the builders when you construct a Bubblewrap invocation yourself. Mount [
 
 ### When to use it
 
-`dsh-sandbox-local` uses this library at three call sites: the `bwrap` rung of its Linux runner chain, the probe that decides whether that rung is usable, and the profile arguments it appends to an operator-configured `runnerCommand`. The `dsh-environment` daemon uses it at two: the wrap of each command of a confined run, which carries both diagnostic constants, and the probe behind the runners its handshake reports. The Bubblewrap end-to-end suites run the same read-only profile to decide whether the host can run `bwrap`.
+`dsh-sandbox-local` uses this library at three call sites: the `bwrap` rung of its Linux runner chain, the probe that decides whether that rung is usable, and the profile arguments it appends to an operator-configured `runnerCommand`. The `dsh-exec-host` daemon uses it at two: the wrap of each command of a confined run, which carries both diagnostic constants, and the probe behind the runners its handshake reports. The Bubblewrap end-to-end suites run the same read-only profile to decide whether the host can run `bwrap`.
 
 ### Entry point
 
@@ -86,7 +86,7 @@ Under `workspace-write`, `--tmpfs /tmp` replaces `/tmp` with an empty file syste
 Read the provider first, then the sandbox contract it implements.
 
 - [Local sandbox provider](../../sandbox/sandbox-local/README.md) — selects and probes the `bwrap` runner and carries these diagnostics on each wrapped command.
-- [Execution environments](../../experimental/environment/README.md) — the daemon that wraps each command of a confined run with `bwrapRunnerArgv` on another machine.
+- [Execution hosts](../../experimental/exec-host/README.md) — the daemon that wraps each command of a confined run with `bwrapRunnerArgv` on another machine.
 - [Sandbox seam package](../../sandbox/sandbox/README.md) — `SandboxPolicy`, `RunnerFailureRule`, and the writable-root derivation.
 - [Process sandbox subsystem](../../../docs/subsystems/sandbox.md) — modes, per-call policy, and denial and runner-failure classification.
 

@@ -28,7 +28,7 @@ Open **Plugins**, select **More** beside **Experimental plugins**, and enable **
 
 The **Statistics** tab beside Chat and Trajectory shows per-turn and per-step context, timing, cache, and tool cost; see the [performance view package](../client-ui-stats/README.md). Open **Session log** from the Sidebar's new-tab menu or guide. [Session Inspector](../session-inspector/README.md) provides one view with selectable Raw log and Chat group presentations; Raw log is selected initially.
 
-Press **Ctrl/Cmd+Shift+.** to open or collapse **NodeJS inspector** in the bottom panel with the packaged DevTools frontend. Enabling this bundle starts the local debugging backend and unredacted Host fetch capture; no user override or debugging argument is required.
+Press **Ctrl/Cmd+Shift+.** to open or collapse **NodeJS inspector** in the bottom panel with the packaged DevTools frontend. The panel's tab strip hosts its built-in NodeJS inspector tab first and any Developer tools tabs that other plugins contribute to the Inspector's `devtools.bottom.tab` slot. Enabling this bundle starts the local debugging backend and unredacted Host fetch capture; no user override or debugging argument is required.
 
 -----
 

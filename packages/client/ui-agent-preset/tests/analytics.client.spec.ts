@@ -10,6 +10,7 @@ import { analyticsMode } from '../src/client/analytics.ts'
 describe('analyticsMode', () => {
   it.each([
     ['cordis', 'creator'],
+    ['chat', 'chat'],
     ['ptc', 'ptc'],
     ['minimal', 'minimal'],
     ['standard', 'standard'],

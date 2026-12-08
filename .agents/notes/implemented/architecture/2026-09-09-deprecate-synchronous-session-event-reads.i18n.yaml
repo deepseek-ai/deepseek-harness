@@ -9,8 +9,8 @@
   en: 95224617f6a308be
   zh: 1d4187bb1e50efb4
 /agent-note-deprecate-synchronous-reads-of-arbitrary-session-events/decision:
-  en: 29d7cb4415f01a29
-  zh: a414d90693e7150e
+  en: 8625b669e766a7fa
+  zh: fafe1aed56aba812
 /agent-note-deprecate-synchronous-reads-of-arbitrary-session-events/decision/state-needed-after-resume:
   en: e393309432e87d21
   zh: e1de0efa07abfdba
@@ -18,11 +18,11 @@
   en: 38653e50be5bd235
   zh: a2e4dead2ad61124
 /agent-note-deprecate-synchronous-reads-of-arbitrary-session-events/alternatives-considered:
-  en: 82d983c9c1110797
-  zh: 2f491c4bb559b4f2
+  en: ad4c09c258ee6f25
+  zh: bac0264ef4187003
 /agent-note-deprecate-synchronous-reads-of-arbitrary-session-events/consequences:
-  en: eadd46697f6ad6bf
-  zh: 38de0e9a72c027e9
+  en: 2ea1ec1a54817c04
+  zh: 29c61407d88a8ec4
 /agent-note-deprecate-synchronous-reads-of-arbitrary-session-events/related-decisions:
   en: 037813a1627520ee
   zh: b0f7a75ab4c26bff

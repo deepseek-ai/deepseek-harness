@@ -53,6 +53,11 @@ export const inject: string[] = []
 export async function apply(ctx: Context): Promise<void> {
   const session = new InspectorClientSession(ctx)
   ctx.effect(() => () => session.dispose(), 'experimental-inspector: Client lifetime')
+  // The settings page edits Host configuration, so it does not depend on a connected Worker source.
+  ctx.inject(['slots', 'locale', 'configForms'], async (scope) => {
+    const { registerInspectorSettings } = await import('./settings/settings.tsx')
+    registerInspectorSettings(scope)
+  })
   ctx.on('connection/reset', () => {
     void session.refresh().catch((error: unknown) => {
       ctx.logger.warn('experimental-inspector: Client connection failed; reconnect or reload the page to retry', error)

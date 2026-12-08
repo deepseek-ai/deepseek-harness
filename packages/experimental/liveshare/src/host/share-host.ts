@@ -651,6 +651,7 @@ export async function apply(ctx: Context, config: Config): Promise<() => Promise
     sourceConfined,
     accessChanged,
     cancelShareTurn: (shareId) => { sourceAccess.cancelShareTurn(shareId) },
+    cancelSessionTurn: (sessionId) => { sourceAccess.cancelSessionTurn(sessionId) },
     cancelChildTurns: (shareId, viewer) => { sourceAccess.cancelChildTurns(shareId, viewer) },
     reconcileSourceAccess: (sessionId) => { sourceAccess.reconcileSessionAccess(sessionId) },
   })

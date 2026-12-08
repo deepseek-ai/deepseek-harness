@@ -30,7 +30,7 @@ const profiles = {
   test: {
     count: 84,
     indexes: [0, 3, 4, 5],
-    sha256: '27d026ecc016bf1bcf6f371c50a51ac06a052f7d03b586ea87b3fea71bbaa459',
+    sha256: '3a874a5b1079263e001d1870b9a8f9a80a40631948bae72d5effb4958abfc263',
   },
 } as const satisfies Record<string, Profile>
 

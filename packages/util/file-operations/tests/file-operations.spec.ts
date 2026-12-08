@@ -2,7 +2,7 @@
  * `fileOperation` and `fileOperations` with a caller-supplied machine. `@deepseek-ai/dsh-fs-local` runs every
  * `FileSystem` operation through them, so its tests cover the file rules; these cover the defaults a caller leaves to
  * the module, machine answers a test host may not produce, such as a permission denial, a symbolic link or a FIFO,
- * and the result bound and write sandbox that an execution environment's run supplies.
+ * and the result bound and write sandbox that an execution host's run supplies.
  */
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import * as fs from 'node:fs/promises'
@@ -138,8 +138,8 @@ describe('fileOperation with a result limit', () => {
     const run = (request: FileOperationRequest) => fileOperation(request, env).catch(fileOperationError)
     expect(await run({ op: 'list', path: path.join(dir, 'empty'), display: 'empty' })).toEqual([])
     expect(await run({ op: 'list', path: dir, display: dir }))
-      .toMatchObject({ code: 'FS_TOO_LARGE', message: `cannot list "${dir}": larger than the environment connection carries` })
-    const tooLarge = { code: 'FS_TOO_LARGE', message: `cannot read "${file}": larger than the environment connection carries` }
+      .toMatchObject({ code: 'FS_TOO_LARGE', message: `cannot list "${dir}": larger than the execution host connection carries` })
+    const tooLarge = { code: 'FS_TOO_LARGE', message: `cannot read "${file}": larger than the execution host connection carries` }
     expect(await run({ op: 'read', path: file, display: file })).toMatchObject(tooLarge)
     expect(await run({ op: 'load', path: file, display: file, verb: 'read', expected: undefined })).toMatchObject(tooLarge)
     expect(await run({ op: 'edit', path: file, display: file, edit: { oldString: 'a', newString: 'b', replaceAll: false }, expected: undefined }))
@@ -151,7 +151,7 @@ describe('fileOperation with a result limit', () => {
   })
 })
 
-describe('fileOperation under an execution environment file guard', () => {
+describe('fileOperation under an execution host file guard', () => {
   /** The guard's refusal of one write-class call: a name of its own and the `SANDBOX_DENIED` code. */
   const refusal = (call: string, target: string): Error => Object.assign(
     new Error(`cannot ${call} "${target}": file access denied under workspace-write mode; writable roots: /srv/app`),
@@ -260,7 +260,7 @@ describe('fileOperations', () => {
     const hunk = (from: string, to: string) => [{ lineNumber: 1, oldLines: [from], newLines: [to], isEndOfFile: false }]
     expect(await files.patchText(target, hunk('one', 'two'))).toMatchObject({ before: 'one\n', after: 'two\n' })
     await expect(files.patchText(target, hunk('two', 'three'))).rejects.toMatchObject({
-      name: 'FsError', code: 'FS_TOO_LARGE', message: `cannot patch "${file}": larger than the environment connection carries`,
+      name: 'FsError', code: 'FS_TOO_LARGE', message: `cannot patch "${file}": larger than the execution host connection carries`,
     })
     expect(await readFile(file, 'utf8')).toBe('two\n')
   })

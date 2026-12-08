@@ -443,7 +443,7 @@ describe('bash tool', () => {
       .toContain('run_in_background')
     expect(JSON.stringify(bashSchema.parameters)).toContain('job_output')
     expect(JSON.stringify(bashSchema.parameters)).toContain('moves to the background as a job')
-    expect(ctx.tools.get('bash')?.environment).toBe('bound')
+    expect(ctx.tools.get('bash')?.host).toBe('bound')
   })
 
   it('registers a foreground-only schema without a job registry', async () => {
@@ -455,7 +455,7 @@ describe('bash tool', () => {
       .toEqual(['description', 'command', 'timeoutMs', 'workdir'])
     expect(JSON.stringify(bashSchema.parameters)).not.toContain('job_output')
     expect(JSON.stringify(bashSchema.parameters)).toContain('kills the command on expiry')
-    expect(ctx.tools.get('bash')?.environment).toBe('bound')
+    expect(ctx.tools.get('bash')?.host).toBe('bound')
   })
 
   it('contributes the exit-code habit as its prompt section (guidance the descriptions cannot carry)', async () => {

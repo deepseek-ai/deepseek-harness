@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Hosts de execução da configuração SSH",
+    "description": "Forneça hosts de execução a partir dos aliases Host do OpenSSH."
+  }
+}

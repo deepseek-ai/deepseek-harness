@@ -228,6 +228,7 @@ export class SessionStateRegistry {
           entry.def,
           view.header,
           view.inheritedEventCount,
+          // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
           view.snapshotEvents(SessionLogOffset(0), SessionLogOffset(event.seq)),
         )
         entry.cells.set(view, cell)
@@ -400,6 +401,7 @@ export class SessionStateRegistry {
         entry.def,
         view.header,
         view.inheritedEventCount,
+        // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
         view.snapshotEvents(),
       )
       entry.cells.set(view, cell)
@@ -418,6 +420,7 @@ export class SessionStateRegistry {
   ): void {
     if (cell.failure !== undefined || cell.observedSeq >= throughSeq) return
     for (let seq = cell.observedSeq + 1; seq <= throughSeq; seq++) {
+      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
       const event = view.eventAt(SessionSeq(seq))
       /* v8 ignore next 3 -- throughSeq never exceeds the committed log, whose seqs are contiguous by the Session invariant. */
       if (event === undefined || event.seq !== seq) {

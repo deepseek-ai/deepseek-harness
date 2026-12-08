@@ -314,14 +314,10 @@ function createApplicationState(socket, record, application, captureBroker, conn
     return { dispatched: true }
   }
   return (requestId, method, params) => {
-    if (method === 'clearWindowActivity') {
-      pendingActivity.clear()
-      return null
-    }
     if (method === 'takeWindowActivity') {
-      const rows = [...pendingActivity].filter(row => observedWindows.has(row.windowId) && row.windowId in params.observations)
+      const rows = [...pendingActivity].filter(row => observedWindows.has(row.windowId))
       for (const row of rows) pendingActivity.delete(row)
-      return rows
+      return rows.map(row => ({ appHandle: 'fixture-app', ...row }))
     }
     const result = call(requestId, method, params)
     return result && params.windowId && (method === 'getState' || method === 'screenshot')

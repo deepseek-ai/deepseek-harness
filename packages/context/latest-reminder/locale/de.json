@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Datums- und Sprachhinweis",
+    "description": "Teilt dem Modell bei jeder Nachricht Datum, Wochentag, Plattform und Sprache im Format der DeepSeek-Chat-App mit."
+  }
+}

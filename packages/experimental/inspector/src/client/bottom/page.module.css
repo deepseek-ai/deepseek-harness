@@ -19,15 +19,76 @@
   flex: none;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 12px 4px;
+  gap: 8px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 8px;
   color: var(--dsw-alias-label-primary);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 20px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  box-sizing: border-box;
+}
+
+.tabs {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: stretch;
+  align-self: stretch;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.tab {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  margin: 0;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 0;
+  appearance: none;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .tab:hover {
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.tab[aria-selected='true'] {
+  color: var(--dsw-alias-state-business-primary);
+}
+
+.tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  right: 10px;
+  bottom: 0;
+  left: 10px;
+  height: 2px;
+  background: var(--dsw-alias-state-business-primary);
+}
+
+.tab:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
 }
 
 .close {
   width: 28px;
   padding: 0;
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .resize {
@@ -49,6 +110,27 @@
   }
 }
 
+.body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.tabPanel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.tabPanel[hidden] {
+  display: none;
+}
+
 .page {
   display: block;
   flex: 1;
@@ -57,4 +139,23 @@
   min-width: 0;
   min-height: 0;
   border: 0;
+}
+
+.failure {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.failureMessage {
+  margin: 0;
+  color: var(--dsw-alias-state-error-primary);
 }

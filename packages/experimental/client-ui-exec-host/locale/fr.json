@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Hôte",
+    "description": "Ajoute une option à la nouvelle session qui exécute les appels d’outils sur un hôte d’exécution enregistré, dans le dossier choisi.",
+    "detail": "docs/DETAIL.md"
+  }
+}

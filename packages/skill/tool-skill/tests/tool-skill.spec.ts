@@ -59,14 +59,14 @@ async function writeSkill(root: string, name: string, description: string, body:
 
 async function setup(
   home: string, config: toolSkill.Config = {},
-  environment?: (session: Session) => { readonly id: string; readonly cwd: string } | undefined,
+  host?: (session: Session) => { readonly id: string; readonly cwd: string } | undefined,
 ): Promise<Context> {
   const ctx = new Context()
-  if (environment === undefined) provideWorkingDirectoryFixture(ctx, home)
+  if (host === undefined) provideWorkingDirectoryFixture(ctx, home)
   else {
     ctx.provide('workingDirectory', {
       ensure: (agent: Agent) => Promise.resolve(agent.session.header.cwd ?? home),
-      environment,
+      host,
     })
   }
   await ctx.plugin(MemorySessionDataService)
@@ -226,7 +226,7 @@ describe('dsh-tool-skill', () => {
     const fiber = await ctx.plugin(toolSkill)
     expect(ctx.tools.getAll().map(tool => tool.name)).toEqual(['skill'])
     expect(await composePrefix(ctx, '/workspace')).toHaveLength(1)
-    expect(ctx.tools.get('skill')?.environment).toBe('independent')
+    expect(ctx.tools.get('skill')?.host).toBe('independent')
     expect(ctx.tools.get('skill')?.presentCall?.({ name: 'project-skill' })).toEqual({
       card: 'generic',
       title: 'Load skill project-skill',
@@ -241,30 +241,30 @@ describe('dsh-tool-skill', () => {
     expect(ctx.tools.getAll().map(tool => tool.name)).toEqual(['skill'])
   })
 
-  it('looks skills up in the checkout of the selected tool environment for the catalog, loads, and invocations', async () => {
-    const home = await tempDir('tool-environment-lookup')
+  it('looks skills up in the checkout of the selected execution host for the catalog, loads, and invocations', async () => {
+    const home = await tempDir('tool-exec-host-lookup')
     // The interface an Agent carries, which the store's class satisfies.
     const selected = new Set<Agent['session']>()
     const ctx = await setup(home, {}, session => selected.has(session) ? { id: 'build', cwd: '/srv/app' } : undefined)
-    const lookups: { cwd?: string | undefined; environment?: string | undefined }[] = []
-    const candidate = (environment: string | undefined) => ({
+    const lookups: { cwd?: string | undefined; host?: string | undefined }[] = []
+    const candidate = (host: string | undefined) => ({
       name: 'checkout-skill',
-      description: environment === undefined ? 'Local checkout skill' : `Checkout skill on ${environment}`,
+      description: host === undefined ? 'Local checkout skill' : `Checkout skill on ${host}`,
       invocation: { modelInvocable: true, userInvocable: true },
       source: 'project-agents',
       provider: 'checkout-probe',
       rank: 10,
-      locator: environment ?? 'local',
+      locator: host ?? 'local',
     })
     ctx.skills.registerProvider(() => ({
       name: 'checkout-probe',
-      async list({ cwd, environment }) {
-        lookups.push({ cwd, environment })
-        return [candidate(environment)]
+      async list({ cwd, host }) {
+        lookups.push({ cwd, host })
+        return [candidate(host)]
       },
-      async get(found, { environment }) {
-        const where = environment ?? 'local'
-        return { ...candidate(environment), content: `Body from ${String(found.locator)} read in ${where}.` }
+      async get(found, { host }) {
+        const where = host ?? 'local'
+        return { ...candidate(host), content: `Body from ${String(found.locator)} read in ${where}.` }
       },
     }))
     const agent = await agentForCwd(ctx, '/workspace/local')
@@ -279,11 +279,11 @@ describe('dsh-tool-skill', () => {
     const invoked = await proposeStep(ctx, agent, [createUserMessage({ content: [{ type: 'text', text: '/checkout-skill' }], source: { kind: 'user' } })])
     if (invoked.kind !== 'enter') throw new Error('expected enter')
     expect(JSON.stringify(invoked.messages.at(-1)?.content)).toContain('Body from build read in build.')
-    expect(lookups.every(lookup => lookup.cwd === '/srv/app' && lookup.environment === 'build')).toBe(true)
+    expect(lookups.every(lookup => lookup.cwd === '/srv/app' && lookup.host === 'build')).toBe(true)
 
     selected.delete(agent.session)
     expect(JSON.stringify(await composePrefixForAgent(ctx, agent))).toContain('Local checkout skill')
-    expect(lookups.at(-1)).toEqual({ cwd: '/workspace/local', environment: undefined })
+    expect(lookups.at(-1)).toEqual({ cwd: '/workspace/local', host: undefined })
   })
 
   it('forwards the step abort signal to skill discovery', async () => {

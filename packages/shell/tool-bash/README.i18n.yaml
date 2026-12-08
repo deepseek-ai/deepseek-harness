@@ -30,17 +30,17 @@
   en: d6da2d08afdca324
   zh: 606b7b1da7447874
 /deepseek-ai-dsh-tool-bash/use-this-package/sandboxed-execution-and-escalation:
-  en: db24fe6f5a2ea5d7
-  zh: 890d7a88bbb11e11
-/deepseek-ai-dsh-tool-bash/use-this-package/running-in-a-remote-execution-environment:
-  en: e2223be16eefd13c
-  zh: 7c10a9c98936db32
+  en: 1019dcc6e496440d
+  zh: 58072e570275c842
+/deepseek-ai-dsh-tool-bash/use-this-package/running-on-a-remote-execution-host:
+  en: ef9171462a2d9744
+  zh: 57251ec7d23d90c2
 /deepseek-ai-dsh-tool-bash/use-this-package/remote-background-commands:
-  en: 4f27e325be1548f2
-  zh: 496fa74d96e705a8
+  en: 1356a0157fddfee4
+  zh: 55f0f192d40b2538
 /deepseek-ai-dsh-tool-bash/use-this-package/remote-confinement:
-  en: c813be0945571b28
-  zh: e8661986da3ce5dc
+  en: 4a34b5700a320885
+  zh: 8a761cb4676ee793
 /deepseek-ai-dsh-tool-bash/use-this-package/what-can-go-wrong:
   en: 52c02853f32bf6f9
   zh: 77355e3df066527b
@@ -51,8 +51,8 @@
   en: d48955a059276d4a
   zh: f1372910a64afcc1
 /deepseek-ai-dsh-tool-bash/understand-the-implementation/source-map:
-  en: 53c99357332a1385
-  zh: cb2b84949bb144db
+  en: 443196d4ee1a0242
+  zh: 537619839da82e91
 /deepseek-ai-dsh-tool-bash/understand-the-implementation/request-resolution:
   en: 4ec549c109066c2b
   zh: 5a6b2aba23f53bf1
@@ -96,8 +96,8 @@
   en: d83f1f25a3719c54
   zh: 445ca808e28dc936
 /deepseek-ai-dsh-tool-bash/model-experience/foreground-result/what-the-model-sees:
-  en: 2001580cde263dd7
-  zh: 4837015573117cc1
+  en: 7b47526f920260ae
+  zh: ea88775016f72d9a
 /deepseek-ai-dsh-tool-bash/model-experience/foreground-result/token-effect:
   en: b2018adbda15b8a7
   zh: 79521073a45c7f80
@@ -120,8 +120,8 @@
   en: 2d4f2c8605eccab3
   zh: 67f1f0218f73c6bf
 /deepseek-ai-dsh-tool-bash/model-experience/tool-errors/what-the-model-sees:
-  en: bb0e8e33fc89bcfd
-  zh: 6bdd799aeac736b9
+  en: fdce6112c41ca0c3
+  zh: 77f539ff6bb160a4
 /deepseek-ai-dsh-tool-bash/model-experience/tool-errors/token-effect:
   en: a3a78ef476ec5e56
   zh: dd2c8ad0f69e8ff1
@@ -129,8 +129,8 @@
   en: f5d5f97a153f7c70
   zh: 31911b4f3506d6c8
 /deepseek-ai-dsh-tool-bash/known-limitations-and-deferred-work:
-  en: 40da6358557a94a2
-  zh: b74b67344bebec48
+  en: a577f0a0e57675e3
+  zh: 71aeb4cc5056b970
 /deepseek-ai-dsh-tool-bash/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

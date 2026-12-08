@@ -5,7 +5,7 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 
 /**
  * Return the accepted canonical value only when this tool's definition, or an entry a root derived from it
- * through `origin` such as its offer in an execution environment, ran a direct successful top-level call and no
+ * through `origin` such as its offer on an execution host, ran a direct successful top-level call and no
  * downstream policy replaced either projection.
  * @param tool - the exact registered definition whose value may be projected.
  * @param exec - the completed execution identity and the definition it ran.

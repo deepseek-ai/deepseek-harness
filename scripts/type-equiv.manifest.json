@@ -818,7 +818,7 @@
     },
     {
       "doc": "docs/subsystems/tools.md",
-      "symbol": "ToolEnvironmentMode",
+      "symbol": "ToolHostMode",
       "source": "packages/core/tools/src/contracts.ts"
     },
     {
@@ -3241,7 +3241,7 @@
     },
     {
       "doc": "docs/subsystems/working-directory.md",
-      "symbol": "WorkingDirectoryEnvironment",
+      "symbol": "WorkingDirectoryHost",
       "source": "packages/session/working-directory/src/types.ts"
     },
     {

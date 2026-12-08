@@ -7,30 +7,22 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import type {
-  GlobalStandardProps, HostObservable, InjectFace, PropsLocale, PropsRenderSlots, PropsStore,
+  GlobalStandardProps, HostObservable, InjectFace, PropsLocale, PropsRenderFactories, PropsStore,
 } from '@deepseek-ai/dsh-client-ui-slots/client'
 // Type-only: the `useMediaQuery` standard prop merge.
 import type {} from '@deepseek-ai/dsh-client-ui-responsive/client'
-import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-store'
-import type { ForgeReviewThread } from '@deepseek-ai/dsh-experimental-forge/types'
 import type { ForgeReviewChangeRequest, ForgeReviewFrame, ForgeReviewQuery } from '../../types.ts'
 import type { ChangeRequestActions } from '../ChangeRequestCard.tsx'
-import type { ForgeLensDescription } from '../changes-service.ts'
-import { ChangesView, type ChangesTabInjected, type ChangesViewTab } from '../ChangesTab.tsx'
-import { useHostStream, type StreamRead } from './host-stream.ts'
+import type { ChangesTabInjected } from '../ChangesTab.tsx'
+import { useHostStream } from './host-stream.ts'
 import type { NS } from '../locales.ts'
 import { useMinuteClock } from '../minute-clock.ts'
-import { ReviewChat, useReviewConversation, type ReviewChatFace } from './ReviewChat.tsx'
-import { ReviewDetail, type ReviewSummaryFace } from './ReviewDetail.tsx'
 import { ReviewList } from './ReviewList.tsx'
-import type { QuoteCopy, ReviewSelection } from '../review.ts'
 import { reviewAuthors, reviewListsComplete, reviewRepositories, scopeRepository, type ReviewScope } from './review-lists.ts'
-import { changesTabOf, type createReviewStore, type ReviewTab, type ReviewView } from './review-store.ts'
-import type { HostStream, StreamSnapshot } from '../source.ts'
-import type { ChangesPanelState } from '../status.ts'
+import type { createReviewStore, ReviewView } from './review-store.ts'
+import type { HostStream } from '../source.ts'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ChangeRequestState, ForgeViewerFilter, ForgeViewerOrder } from '@deepseek-ai/dsh-experimental-forge/types'
-import type { ForgeExtensionState } from '../../types.ts'
 import css from './ReviewPage.module.css'
 
 /**
@@ -41,11 +33,8 @@ import css from './ReviewPage.module.css'
 export type ReviewChangesFace = Omit<ChangesTabInjected,
   'keyedHooks' | 'hooks' | 'reconnect' | 'addReviewToInput' | 'addThreadToInput' | 'changeActions'>
 
-/** The quote copy of the review page, which quotes into the change request's conversation. */
-const CHAT_QUOTE_COPY: QuoteCopy = { add: 'reviewPage.addToChat', added: 'reviewPage.addedToChat', failed: 'reviewPage.addToChatFailed' }
-
 /** Business face of the review page. */
-export interface ReviewPageInjected extends ReviewSummaryFace {
+export interface ReviewPageInjected {
   readonly hooks: {
     /** The UI language; the renderer binds it as `useLocale`. */
     readonly locale: HostObservable<string>
@@ -64,152 +53,13 @@ export interface ReviewPageInjected extends ReviewSummaryFace {
   readonly openHostSettings: () => void
   /** The card actions acting on one change request; `showChanges` opens the changes tab. */
   readonly actionsFor: (url: string, showChanges: () => void) => ChangeRequestActions
-  /** Reads and writes of the changes view. */
-  readonly changes: ReviewChangesFace
   /** Copy text and report the outcome. */
   readonly copyText: (text: string) => void
-  /** What the chat tab asks of the forge panel. */
-  readonly chat: ReviewChatFace
-  /** Quote a comment in a retained Session's draft; returns whether the draft took it. */
-  readonly quoteReview: (sessionId: SessionId, selection: ReviewSelection) => boolean
-  /** Quote a whole thread in a retained Session's draft; returns whether the draft took it. */
-  readonly quoteThread: (sessionId: SessionId, thread: ForgeReviewThread, url: string, range: string | null) => boolean
 }
 
 /** Full props of the review page. */
 export type ReviewPageProps = InjectFace<ReviewPageInjected> & PropsStore<ReturnType<typeof createReviewStore>>
-  & Pick<PropsRenderSlots<'forge.review.conversation'>, 'renderSlot' | 'SessionProvider'> & PropsLocale<typeof NS>
-  & Pick<GlobalStandardProps, 'useMediaQuery'>
-
-/** Selector hooks over a fixed value, for the parts of the changes view the review page does not offer. */
-function fixedHook<T>(value: T): SnapshotSelectorHook<T> {
-  return selector => selector(value)
-}
-
-const NO_LENSES = fixedHook<readonly ForgeLensDescription[]>([])
-const NO_EXTENSIONS = fixedHook<StreamSnapshot<ForgeExtensionState | null>>({ state: null, disconnected: false })
-const NO_BINDING = (): (() => void) => () => {}
-/* v8 ignore next -- the changes view renders plugin slots only for a target, and the review page passes none */
-const NO_SLOT = (): null => null
-
-/** The changes view of one change request, kept while its URL stays shown. */
-function ReviewChanges({ frame, visible, changes, useStore, actions, t }: {
-  readonly frame: ForgeReviewChangeRequest
-  readonly visible: boolean
-  readonly changes: Omit<ChangesTabInjected, 'keyedHooks' | 'hooks' | 'reconnect' | 'changeActions'>
-  readonly useStore: ReviewPageProps['useStore']
-  readonly actions: ReviewPageProps['actions']
-  readonly t: ReviewPageProps['t']
-}): ReactNode {
-  const { url } = frame
-  // Pending review comments live as long as this signal: until the page shows another change request or unmounts.
-  const [lifetime, setLifetime] = useState<AbortController | null>(null)
-  useEffect(() => {
-    const controller = new AbortController()
-    setLifetime(controller)
-    return () => { controller.abort() }
-  }, [url])
-  const tab = useMemo((): ChangesViewTab | null => lifetime === null ? null : {
-    id: changesTabOf(url), visible, navigation: { address: url, params: undefined, revision: 1 }, signal: lifetime.signal,
-    actions: { bindCommands: NO_BINDING },
-  }, [url, visible, lifetime])
-  const source = useMemo(() => ({ kind: 'change' as const, url }), [url])
-  const snapshot = useMemo((): { readonly state: ChangesPanelState; readonly disconnected: boolean } => ({
-    state: { checkout: { state: 'none' }, repository: frame.ref.repository, local: null, changeRequests: [frame] }, disconnected: false,
-  }), [frame])
-  if (tab === null) return null
-  return (
-    <ChangesView {...changes} tab={tab} source={source} target={null} snapshot={snapshot} annotations={undefined} openFile={undefined}
-      quoteCopy={CHAT_QUOTE_COPY}
-      reconnect={NO_BINDING} useLenses={NO_LENSES} useExtensions={NO_EXTENSIONS} renderSlot={NO_SLOT}
-      useStore={useStore} actions={actions} t={t} />
-  )
-}
-
-/** Props of the detail pane, keyed by the shown change request. */
-interface DetailPaneProps {
-  readonly url: string
-  readonly read: StreamRead<ForgeReviewChangeRequest>
-  readonly tab: ReviewTab
-  readonly listHidden: boolean
-  readonly statusHidden: boolean
-  readonly now: number
-  readonly locale: string
-  readonly cardActions: ChangeRequestActions
-  readonly conversationId: SessionId | undefined
-  readonly onConversation: (sessionId: SessionId | null) => void
-  readonly unseenQuotes: number
-  readonly coarsePointer: boolean
-  readonly page: ReviewPageProps
-}
-
-/**
- * The detail of the shown change request with the conversation the page keeps for it: quotes from the changes tab go
- * into that conversation's draft, starting the conversation when there is none.
- * @param props - the change request stream, the tab, the conversation, and the page's face.
- * @returns the detail.
- */
-function DetailPane({
-  url, read, tab, listHidden, statusHidden, now, locale, cardActions, conversationId, onConversation, unseenQuotes, coarsePointer, page,
-}: DetailPaneProps): ReactNode {
-  const { actions, changes, chat, quoteReview, quoteThread, readDescription, readActivity, addComment, renderSlot } = page
-  const { SessionProvider, useStore, t } = page
-  const hostSettings = page.usePluginNavigation(value => value)
-  const conversation = useReviewConversation(read.frame, conversationId, onConversation, chat)
-  const { start } = conversation
-  const quoteChanges = useMemo(() => {
-    const quote = async (insert: (sessionId: SessionId) => boolean): Promise<boolean> => {
-      const retained = await start()
-      if (retained === undefined || !insert(retained.sessionId)) return false
-      actions.quoted(url)
-      return true
-    }
-    return {
-      ...changes,
-      addReviewToInput: async (selection: ReviewSelection) => await quote(sessionId => quoteReview(sessionId, selection)),
-      addThreadToInput: async (thread: ForgeReviewThread, threadUrl: string, range: string | null) =>
-        await quote(sessionId => quoteThread(sessionId, thread, threadUrl, range)),
-    }
-  }, [changes, start, quoteReview, quoteThread, actions, url])
-  const tabbed = useCallback((value: ReviewTab): void => { actions.tabbed(value) }, [actions])
-  const openedCommit = useCallback((sha: string): void => { actions.openedCommit(url, sha) }, [actions, url])
-  const toggledList = useCallback((): void => { actions.toggledList() }, [actions])
-  const toggledStatus = useCallback((): void => { actions.toggledStatus() }, [actions])
-  const back = useCallback((): void => { actions.select(null) }, [actions])
-  const showChangesTab = useCallback((frame: ForgeReviewChangeRequest): ReactNode => (
-    <ReviewChanges frame={frame} visible={tab === 'changes'} changes={quoteChanges} useStore={useStore} actions={actions} t={t} />
-  ), [actions, quoteChanges, t, tab, useStore])
-  const showChatTab = useCallback((frame: ForgeReviewChangeRequest): ReactNode => (
-    <ReviewChat frame={frame} sessionId={conversationId} conversation={conversation} onConversation={onConversation} chat={chat}
-      renderSlot={renderSlot} SessionProvider={SessionProvider} t={t} />
-  ), [SessionProvider, chat, conversation, conversationId, onConversation, renderSlot, t])
-  return (
-    <ReviewDetail
-      url={url}
-      read={read}
-      tab={tab}
-      onTab={tabbed}
-      onOpenCommit={openedCommit}
-      listHidden={listHidden}
-      onToggleList={toggledList}
-      statusHidden={statusHidden}
-      onToggleStatus={toggledStatus}
-      onBack={back}
-      now={now}
-      locale={locale}
-      actions={cardActions}
-      readDescription={readDescription}
-      readActivity={readActivity}
-      addComment={addComment}
-      onAddHost={hostSettings ? page.openHostSettings : undefined}
-      renderChanges={showChangesTab}
-      renderChat={showChatTab}
-      unseenQuotes={unseenQuotes}
-      coarsePointer={coarsePointer}
-      t={t}
-    />
-  )
-}
+  & PropsLocale<typeof NS> & Pick<GlobalStandardProps, 'useMediaQuery'> & PropsRenderFactories
 
 /**
  * Render the review page.
@@ -217,7 +67,9 @@ function DetailPane({
  * @returns the page.
  */
 export function ReviewPage(props: ReviewPageProps): ReactNode {
-  const { useLocale, openLists, openChangeRequest, subscribeReset, refresh, actionsFor, copyText, useStore, actions, t } = props
+  const {
+    useLocale, openLists, openChangeRequest, subscribeReset, refresh, actionsFor, copyText, useStore, actions, t, renderFactorySlot,
+  } = props
   const locale = useLocale(value => value)
   const coarsePointer = props.useMediaQuery('(pointer: coarse)')
   const now = useMinuteClock()
@@ -264,6 +116,8 @@ export function ReviewPage(props: ReviewPageProps): ReactNode {
     void refresh().finally(() => { setRefreshing(false) })
   }, [refresh, refreshing])
   const selectUrl = useCallback((next: string): void => { actions.select(next) }, [actions])
+  const back = useCallback((): void => { actions.select(null) }, [actions])
+  const toggledList = useCallback((): void => { actions.toggledList() }, [actions])
   const search = useCallback((value: string): void => { actions.searched(value) }, [actions])
   const scopedTo = useCallback((value: ReviewScope | null): void => { actions.scopedTo(value) }, [actions])
   const toggledDirect = useCallback((): void => { actions.toggledDirect() }, [actions])
@@ -319,22 +173,22 @@ export function ReviewPage(props: ReviewPageProps): ReactNode {
             </div>
           )
           : (
-            <DetailPane
-              key={selected}
-              url={selected}
-              read={detail}
-              tab={tab}
-              listHidden={listHidden}
-              statusHidden={statusHidden}
-              now={now}
-              locale={locale}
-              cardActions={cardActions}
-              conversationId={conversation}
-              onConversation={onConversation}
-              unseenQuotes={unseenQuotes}
-              coarsePointer={coarsePointer}
-              page={props}
-            />
+            renderFactorySlot('forge.review.detail', {
+              url: selected,
+              placement: 'page',
+              read: detail,
+              tab,
+              navigation: { listHidden, onToggleList: toggledList, onBack: back },
+              statusHidden,
+              now,
+              locale,
+              cardActions,
+              conversationId: conversation,
+              onConversation,
+              unseenQuotes,
+              coarsePointer,
+              page: { useStore, actions },
+            })
           )}
       </div>
     </div>

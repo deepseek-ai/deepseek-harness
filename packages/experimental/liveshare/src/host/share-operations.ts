@@ -19,8 +19,10 @@ import type {
   ReconnectShareRequest,
   RelayConnectivityView,
   RelayPublishView,
+  RemoveShareSessionsRequest,
   SetRelayRequest,
   SetShareCapabilitiesRequest,
+  SetSharePrimarySessionRequest,
   ShareAudit,
   ShareAuditRequest,
   ShareCapabilities,
@@ -53,6 +55,20 @@ export interface OwnerShareOperations {
    * @returns The source Sessions the share now serves.
    */
   addSessions(request: AddShareSessionsRequest): Promise<ShareSessions>
+
+  /**
+   * Remove source Sessions from one share this host publishes.
+   * @param request - Share and the Sessions to remove.
+   * @returns The source Sessions the share still serves.
+   */
+  removeSessions(request: RemoveShareSessionsRequest): Promise<ShareSessions>
+
+  /**
+   * Make one existing source Session the share's primary Session.
+   * @param request - Share and the Session to move to the front.
+   * @returns The source Sessions in their new primary-first order.
+   */
+  setPrimarySession(request: SetSharePrimarySessionRequest): Promise<ShareSessions>
 
   /**
    * Refresh titles and Relay authority, then list this host's shares.

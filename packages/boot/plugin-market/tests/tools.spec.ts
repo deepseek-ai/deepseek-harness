@@ -197,7 +197,7 @@ it('presents a read and disposes its registration', async () => {
   const { ctx, fiber } = await fixture()
   const definition = ctx.tools.get('plugin_market')!
   expect(definition.presentCall?.({ action: 'list_indexes' })).toMatchObject({ card: 'generic', kind: 'read' })
-  expect(definition.environment).toBe('independent')
+  expect(definition.host).toBe('independent')
   await fiber.dispose()
   expect(ctx.tools.get('plugin_market')).toBeUndefined()
 })

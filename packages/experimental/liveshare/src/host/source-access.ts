@@ -215,6 +215,11 @@ export interface SourceAccess {
    */
   cancelShareTurn(shareId: string): void
   /**
+   * Stop the turn one source Session is running when a share viewer started it.
+   * @param sessionId - Source Session whose share grant ended.
+   */
+  cancelSessionTurn(sessionId: string): void
+  /**
    * Make the Session's layer match its shares after one of them stopped, expired, or changed tier.
    *
    * A Session whose shares are all inactive loses its layer, which restores the Session's own tools; a
@@ -546,7 +551,22 @@ export function createSourceAccess(deps: SourceAccessDeps): SourceAccess {
   }
 
   /**
-   * Stop whatever turn one share's source Sessions are running, when those turns belong to the share.
+   * Stop the turn one source Session is running when a share viewer started it.
+   * @param sessionId - Source Session whose share grant ended.
+   */
+  const cancelSessionTurn = (sessionId: string): void => {
+    const agents = deps.ctx.get('agents') as
+      | { get?: (id: string) => LiveAgent | undefined }
+      | undefined
+    const live = agents?.get?.(sessionId)
+    if (live === undefined || live.status !== 'running') return
+    if (!deps.turnIsViewerDriven(sessionId)) return
+    console.warn(`[liveshare] cancelling source turn session=${sessionId}`)
+    live.cancel?.({ kind: 'user' }, { keepInbox: true })
+  }
+
+  /**
+   * Stop whatever turns one share's source Sessions are running, when those turns belong to the share.
    *
    * Revoking a share's capability unestablishes the work it admitted. A turn the owner started is not
    * that work, so it keeps running; a turn this host cannot attribute is stopped with the same
@@ -558,16 +578,7 @@ export function createSourceAccess(deps: SourceAccessDeps): SourceAccess {
   const cancelShareTurn = (shareId: string): void => {
     const share = ownerShares.get(shareId)
     if (share === undefined) return
-    const agents = deps.ctx.get('agents') as
-      | { get?: (id: string) => LiveAgent | undefined }
-      | undefined
-    for (const sessionId of share.sessionIds) {
-      const live = agents?.get?.(sessionId)
-      if (live === undefined || live.status !== 'running') continue
-      if (!deps.turnIsViewerDriven(sessionId)) continue
-      console.warn(`[liveshare] cancelling source turn share=${shareId} session=${sessionId}`)
-      live.cancel?.({ kind: 'user' }, { keepInbox: true })
-    }
+    for (const sessionId of share.sessionIds) cancelSessionTurn(sessionId)
   }
 
   /**
@@ -680,6 +691,7 @@ export function createSourceAccess(deps: SourceAccessDeps): SourceAccess {
     cancelChildTurns,
     childToolAuthorized,
     cancelShareTurn,
+    cancelSessionTurn,
     reconcileSessionAccess,
     prepareSourceSession,
     prepareSourceForReader,
