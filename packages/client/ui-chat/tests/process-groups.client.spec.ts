@@ -1,4 +1,3 @@
-import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { SessionSeq } from '@deepseek-ai/dsh-session/types'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
@@ -7,7 +6,7 @@ import { PartialArguments } from '@deepseek-ai/dsh-util-values'
 import type { ChatConversationViewNode, ChatNode } from '../src/client/contract/chat-nodes.ts'
 import { ChatSnapshotBuilder } from '../src/client/conversation-nodes/chat-snapshot-builder.ts'
 import { ProcessState } from '../src/client/conversation-nodes/process-groups.ts'
-import { KNOWN_TOOL_ACTIVITIES, processActivity } from '../src/client/conversation-nodes/process-activity.ts'
+import { processActivity } from '../src/client/conversation-nodes/process-activity.ts'
 import { ConversationGroupStore } from '../../ui-conversation/src/client/conversation/group-store.ts'
 import type { ProcessGroupData } from '../src/client/contract/process-groups.ts'
 
@@ -74,7 +73,7 @@ function harness(nodes: readonly ChatConversationViewNode[], currentTimeline = t
 describe('Definition-owned Chat process groups', () => {
   it.each([
     ['whitespace', '  one\t\n two  ', 'one two'],
-    ['empty text', ' \t\n ', ''],
+    ['empty text', ' \t\n ', 'bash'],
     ['exact limit', 'x'.repeat(160), 'x'.repeat(160)],
     ['overflow', 'x'.repeat(161), `${'x'.repeat(159)}…`],
     ['space at cutoff', `${'x'.repeat(158)} \n yz`, `${'x'.repeat(158)}…`],
@@ -215,9 +214,6 @@ describe('Definition-owned Chat process groups', () => {
     ['run_code', 'code'], ['cua_run_code', 'code'],
     ['todo_write', 'plan'], ['create_goal', 'plan'], ['update_goal', 'plan'], ['get_goal', 'plan'],
     ['list_mcp_resources', 'tools'], ['list_mcp_resource_templates', 'tools'], ['read_mcp_resource', 'tools'],
-    ['wait_agent', 'subagents'], ['send_message', 'subagents'], ['job_output', 'commands'],
-    ['str_replace_editor', 'edit'], ['subagent_custom', 'subagents'], ['mcp__linear__search', 'tools'],
-    ['browser_inspect', 'search'], ['terminal_custom', 'commands'], ['structured_output', 'tools'],
   ] as const)('%s keeps its activity category through preparation, dispatch, and result', (name, kind) => {
     const started = tool('call', 2, name)
     const args = new PartialArguments()
@@ -235,8 +231,7 @@ describe('Definition-owned Chat process groups', () => {
     args.append('{}')
     h.builder.apply({ upserts: [{ ...preparing, data: { root: { ...preparing.data.root } } }], timeline })
     h.commit()
-    // A shipped tool's wire name is not localized copy; only an unknown tool's name stands in as detail.
-    expect(source.getSnapshot()?.data.summary.runningDetail).toBe(KNOWN_TOOL_ACTIVITIES.has(name) ? '' : name)
+    expect(source.getSnapshot()?.data.summary.runningDetail).toBe(name)
     h.builder.apply({ upserts: [started], timeline })
     h.commit()
     expect(source.getSnapshot()?.data.summary).toEqual({ counts: [{ kind, count: 1 }], running: kind, runningDetail: 'pwd' })
@@ -251,14 +246,6 @@ describe('Definition-owned Chat process groups', () => {
     h.builder.apply({ upserts: [settled], timeline })
     h.commit()
     expect(source.getSnapshot()?.data.summary).toEqual({ counts: [{ kind, count: 1 }], running: undefined, runningDetail: '' })
-  })
-
-  it('classifies every tool in the shipped tool catalog', () => {
-    // A new shipped tool regenerates the catalog and must choose a localized category here.
-    const catalog = readFileSync(new URL('../../../../docs/tool-catalog.md', import.meta.url), 'utf8')
-    const names = new Set([...catalog.matchAll(/^### `([a-z0-9_]+)`$/gm)].map(match => match[1]!))
-    expect(names.size).toBeGreaterThan(50)
-    expect([...names].filter(name => !KNOWN_TOOL_ACTIVITIES.has(name))).toEqual([])
   })
 
   it.each(['process', 'turn', 'input'] as const)('ends the group at a Node declared at %s, whatever its kind', (position) => {

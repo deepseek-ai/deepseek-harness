@@ -260,23 +260,23 @@ Deduplication is group-local. Counts sort descending; ties retain the category's
 
 ### Tool-name classification
 
-Classification uses the recorded tool name exactly: no case folding, namespace stripping, provider lookup, or inference from arguments. A fixed tool name that DSH registers or recorded Sessions contain uses its exact-name row in the known-tool table in [process-activity.ts](process-activity.ts); any other name, such as an MCP tool, matches the first applicable pattern below. All nonzero categories remain in the summary. A spec fails when a tool in the generated [tool catalog](../../../../../../docs/tool-catalog.md) is missing from the known-tool table, so every new catalog tool chooses a category.
+Classification uses the recorded tool name exactly: no case folding, namespace stripping, provider lookup, or inference from arguments. Names match the first applicable row below. All nonzero categories remain in the summary.
 
-| Category | Known tools (exact names) | Other names |
-|---|---|---|
-| `read` | `read` | - |
-| `readImage` | `read_image` | - |
-| `search` | `grep`, `glob`, `cordis_inspect`, `cordis_package_inspect`, `cordis_runtime_inspect` | suffix `_inspect` |
-| `write` | `write` | - |
-| `edit` | `edit`, `apply_patch`, `str_replace_editor` | - |
-| `commands` | `bash`, `pwsh`, `exec_command`, `write_stdin`, `job_kill`, `job_list`, `job_output`, `terminal_close`, `terminal_list`, `terminal_open`, `terminal_read`, `terminal_send`, `terminal_signal`, `user_terminal_list`, `user_terminal_read` | prefix `terminal_` |
-| `code` | `run_code`, `cua_run_code` | - |
-| `webSearch` | `web_search` | - |
-| `webFetch` | `web_fetch` | - |
-| `subagents` | `subagent`, `subagent_fork`, `subagent_oar`, `list_subagent_models`, `list_agents`, `send_message`, `session_send_message`, `interrupt_agent`, `wait_agent`, `spawn_teammate`, `team_task_create`, `team_task_get`, `team_task_list`, `team_task_update` | prefix `subagent_` |
-| `plan` | `todo_write`, `create_goal`, `update_goal`, `get_goal`, `exit_plan_mode`, `timeline_pull`, `timeline_read`, `timeline_reply`, `timeline_tasks`, `timeline_tree` | - |
-| `questions` | `ask_user_question`, `request_user_input` | - |
-| `tools` | Every other shipped tool, such as `skill`, `present`, `workflow`, and the MCP resource tools | every remaining name |
+| Category | Tool-name match |
+|---|---|
+| `read` | `read` |
+| `readImage` | `read_image` |
+| `search` | `grep`, `glob`, or suffix `_inspect` |
+| `write` | `write` |
+| `edit` | `edit`, `apply_patch` |
+| `commands` | `bash`, `pwsh`, `exec_command`, `write_stdin`, or prefix `terminal_` |
+| `code` | `run_code`, `cua_run_code` |
+| `webSearch` | `web_search` |
+| `webFetch` | `web_fetch` |
+| `subagents` | `subagent` or prefix `subagent_` |
+| `plan` | `todo_write`, `create_goal`, `update_goal`, `get_goal` |
+| `questions` | `ask_user_question`, `request_user_input` |
+| `tools` | Every other name, including `list_mcp_resources`, `list_mcp_resource_templates`, and `read_mcp_resource` |
 
 ### Subagents, background jobs, and nested calls
 
@@ -285,7 +285,8 @@ A subagent tool follows ordinary group boundaries: it does not create a group me
 | Case | Category and activity behavior |
 |---|---|
 | `subagent`, `subagent_codex`, `subagent_claude_code`, or another `subagent_*` name | Count one `subagents` call per distinct `callId`, unless an earlier name rule matches. Provider and model choices do not change the category. |
-| A configured name such as `subagent_inspect` that DSH does not ship | Classify as `search`: suffix `_inspect` is checked before prefix `subagent_`. The same precedence makes `terminal_inspect` a `search` call rather than `commands`. |
+| A configured name such as `subagent_inspect` | Classify as `search`: suffix `_inspect` is checked before prefix `subagent_`. The same precedence makes `terminal_inspect` a `search` call rather than `commands`. |
+| Subagent controls `send_message`, `list_agents`, and `list_subagent_models`; job controls `job_output` and `job_kill` | Classify as `tools`, not `subagents`. Their business purpose does not override the name table. |
 | A delegation tool renamed to a name outside the table, such as `research_agent` | Classify as `tools`, even if it invokes the same subagent provider. |
 | Background subagent startup has returned its tool result, while the child is still running | Keep its category count, but remove that call from running-activity candidates. The child does not keep the parent's group in the subagent activity state. |
 | Tool calls recorded only in a child Session | Do not include them in the parent group's counts or live detail. Only calls actually attached to a member's `subCalls` participate recursively. |
@@ -315,26 +316,24 @@ Live selection uses call start `time`, not the latest output/progress time. A ca
 | No running tool or usable running reasoning; the group is not closed | No live tool category and empty detail, even when category counts are nonzero. |
 | A reply or another group boundary closes the group while a tool still lacks a result | Published live category and detail are cleared. Group closure takes precedence over the unfinished call. |
 
-Tool detail uses the first nonempty supported argument field in this priority order: `title`, `description`, `objective`, `task`, `task_name`, `name`, `question`, `questions`, `prompt`, `message`, `command`, `cmd`, `queries`, `query`, `pattern`, `url`, `uri`, `file_path`, `path`, `target`, `action`, `status`. Strings may still be streaming; arrays become available when complete and must contain only strings, joined with `, `. The `questions` field instead selects the first nonempty `question` in its object array. Without usable detail, every category stays empty while fields can still arrive. Once the view is closed, invalid, or sealed after dispatch, a tool outside the known-tool table falls back to its name; a known tool keeps empty detail, because its localized category already names the activity and its wire name is not product copy.
+Tool detail uses the first nonempty supported argument field in this priority order: `title`, `description`, `objective`, `task`, `task_name`, `name`, `question`, `questions`, `prompt`, `message`, `command`, `cmd`, `queries`, `query`, `pattern`, `url`, `uri`, `file_path`, `path`, `target`, `action`, `status`. Strings may still be streaming; arrays become available when complete and must contain only strings, joined with `, `. The `questions` field instead selects the first nonempty `question` in its object array. Without usable detail, every category stays empty while fields can still arrive and falls back to the tool name only once the view is closed, invalid, or sealed after dispatch.
 
 The priority list is shared by every tool, not specialized per category. For example, `description` can override `command` on a shell call, and `title` can override a file path. The first field whose supported value remains nonempty after whitespace normalization wins; unsupported values are skipped.
 
 | Tool and argument example | Resulting detail |
 |---|---|
 | `subagent` with `{"description":"Review parser","prompt":"Long instructions"}` | `Review parser`; the prompt is not appended. |
-| `send_message` with `{"subagent_id":"child-1","message":"Check tests"}` | `Check tests`, in the `subagents` category. |
+| `send_message` with `{"subagent_id":"child-1","message":"Check tests"}` | `Check tests`; its category is still `tools`. |
 | `exec_command` with `{"cmd":"pnpm test","description":"Run focused tests"}` | `Run focused tests`; without a usable description, `pnpm test`. |
 | `read` with `{"file_path":"src/app.ts","path":"fallback.ts"}` | `src/app.ts`; `file_path` precedes `path`. |
 | `grep` with `{"pattern":"TODO","path":"src"}` | `TODO`; the searched path is not appended. |
 | `web_search` with `{"queries":["React hooks","external store"]}` | `React hooks, external store`. |
-| `web_search` with only `{"queries":[{"query":"React hooks"}]}` | Empty; object-array queries are not extracted recursively. |
+| `web_search` with only `{"queries":[{"query":"React hooks"}]}` | `web_search`; object-array queries are not extracted recursively. |
 | `web_fetch` with `{"url":"https://example.com"}`; `read_mcp_resource` with `{"uri":"resource://guide"}` | The URL or URI itself. |
 | `request_user_input` with `{"questions":[{"header":"Scope","question":"Which package?"},{"question":"Which mode?"}]}` | `Which package?`; ignore headers and later questions once a nonempty question is found. |
-| `run_code` with only `{"code":"print(1)"}` | Empty; `code` is not in the detail-field list. |
-| `apply_patch` with raw patch text rather than a JSON object | Empty; no patch-path extraction. |
-| `wait_agent` with `{"timeout_ms":30000}` | Empty; the title reads “Coordinating subagents”. |
-| An MCP tool `mcp__linear__search` with `{"limit":5}` | `mcp__linear__search`. |
+| `run_code` with only `{"code":"print(1)"}` | `run_code`; `code` is not in the detail-field list. |
+| `apply_patch` with raw patch text rather than a JSON object | `apply_patch`; no patch-path extraction. |
 | Any tool with `{"description":" ","command":42,"path":"src/app.ts"}` | `src/app.ts`; whitespace-only strings and numbers are skipped. |
-| No usable field yet | Empty while arguments can grow; otherwise the name of a tool outside the known-tool table. |
+| No usable field yet | Empty while arguments can grow; otherwise the tool name. |
 
 All live detail collapses whitespace, trims its ends, and is limited to 160 grapheme clusters, including a final `…` when truncated. String arguments initially supply at most 512 decoded UTF-16 units; normalization expands that prefix only when whitespace or multi-unit clusters leave too little text to determine truncation. Each truncation pass reads at most 161 clusters. A closed group's published summary clears its live category and detail while retaining category counts.
