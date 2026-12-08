@@ -33,6 +33,13 @@ const COMPOSER_CARD = '[data-composer-card]'
 const COMPOSER_EDITOR = '[data-composer-input]'
 /** The editor cancels `beforeinput` to apply text itself, so `input` alone would miss ordinary typing. */
 const EDITOR_INPUT_EVENTS = ['beforeinput', 'input'] as const
+/**
+ * The arrow's outline in a 16 by 7 box whose first pixel row lies on the notice's bottom border: a concave arc leaves
+ * the border on each side, and the tip is rounded.
+ */
+const ARROW_OUTLINE = 'M0 .5A4 4 0 0 1 2.828 1.672L6.586 5.43A2 2 0 0 0 9.414 5.43L13.172 1.672A4 4 0 0 1 16 .5'
+/** The outline closed along the box's top edge: the area that hides the border under the arrow. */
+const ARROW_AREA = `${ARROW_OUTLINE}V0H0Z`
 
 /**
  * Render the composer preset notice inside the chip's positioned wrapper.
@@ -88,7 +95,10 @@ export function ComposerPresetNotice({ title, body, closeLabel, onClose, onYield
       <button type="button" className={css.close} aria-label={closeLabel} onClick={close}>
         <IconCloseOutlineRegular size={10} />
       </button>
-      <span className={css.arrow} aria-hidden="true" />
+      <svg className={css.arrow} viewBox="0 0 16 7" width={16} height={7} aria-hidden="true">
+        <path className={css.arrowArea} d={ARROW_AREA} />
+        <path className={css.arrowEdge} d={ARROW_OUTLINE} />
+      </svg>
     </span>
   )
 }

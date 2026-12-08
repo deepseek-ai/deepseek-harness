@@ -510,6 +510,9 @@ describe('the composer chip notice', () => {
 
     const notice = screen.getByRole('note', { name: en.composerNoticeTitle })
     expect(notice.textContent).toContain(en.composerNoticeBody)
+    // The arrow is a drawing only, so assistive technology skips it.
+    expect(notice.lastElementChild).toMatchObject({ tagName: 'svg' })
+    expect(notice.lastElementChild?.getAttribute('aria-hidden')).toBe('true')
     // The chip stays usable under the notice.
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Agent preset: Standard mode' }).disabled).toBe(false)
 

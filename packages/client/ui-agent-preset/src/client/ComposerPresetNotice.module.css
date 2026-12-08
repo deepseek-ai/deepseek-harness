@@ -99,19 +99,27 @@
   outline-offset: 2px;
 }
 
-/* A square turned 45 degrees: its two lower edges continue the notice's edge. */
+/* The arrow hangs below the notice. `top: 100%` is the top of the bottom
+   border, so the drawing's first pixel row lies on that border and its stroke
+   continues the border at the same width and color. */
 .arrow {
   position: absolute;
-  bottom: -6px;
+  top: 100%;
   left: 50%;
-  width: 10px;
-  height: 10px;
-  border: solid var(--dsh-composer-notice-edge);
-  border-width: 0 1px 1px 0;
-  border-bottom-right-radius: 2px;
-  background: var(--dsw-specific-input-major);
+  display: block;
   translate: -50% 0;
-  rotate: 45deg;
+}
+
+/* Hides the border under the arrow; the stroke also covers the border where
+   the outline has not yet left it. */
+.arrowArea {
+  fill: var(--dsw-specific-input-major);
+  stroke: var(--dsw-specific-input-major);
+}
+
+.arrowEdge {
+  fill: none;
+  stroke: var(--dsh-composer-notice-edge);
 }
 
 /* Below the access-mode chip's own cut at 460px, the controls before this
