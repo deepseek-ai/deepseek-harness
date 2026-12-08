@@ -93,6 +93,25 @@ describe('native helper transport', () => {
     expect(onWindowActivity).toHaveBeenCalledWith(event)
   })
 
+  it('discards a queued notice when the connection closes before delivery', async () => {
+    const onWindowActivity = vi.fn()
+    const f = fixture({ onWindowActivity })
+    f.reply({ type: 'windowActivity', appHandle: 'app', windowId: '12', source: 'agent' })
+    f.client.invalidate()
+    f.finish()
+    await f.client.dispose()
+    expect(onWindowActivity).not.toHaveBeenCalled()
+  })
+
+  it('reports a failed window notice handler to the active request', async () => {
+    const f = fixture({ onWindowActivity: async () => { throw new Error('inbox unavailable') } })
+    const result = f.client.request('getState', {}, new AbortController().signal)
+    f.reply({ type: 'windowActivity', appHandle: 'app', windowId: '12', source: 'agent' })
+    f.reply({ id: f.id(), result: 'state' })
+    f.finish()
+    await expect(result).rejects.toMatchObject({ code: 'NATIVE_ACTIVITY_DELIVERY' })
+  })
+
   it('waits for turn-end mouse release before sending the next request', async () => {
     const f = fixture()
     const cleanup = f.client.requestCleanup('releaseSystemButton', {})

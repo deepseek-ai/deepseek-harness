@@ -31,7 +31,7 @@ import { PtcToolRegistry } from '@deepseek-ai/dsh-tool-registry-ptc'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import { LlmAdapter, LlmError, type ToolCallId, type LlmResolvedModelInfo, type StreamChunk, createUserMessage } from '@deepseek-ai/dsh-llm'
-import type { CuaAppHandle } from '@deepseek-ai/dsh-cua/types'
+import { StateResult } from '@deepseek-ai/dsh-cua/protocol'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import Subprocess from '@deepseek-ai/dsh-subprocess'
 import SubprocessLocal from '@deepseek-ai/dsh-subprocess-local'
@@ -268,17 +268,34 @@ async function selectApplication(f: Awaited<ReturnType<typeof setup>>) {
   expect(selected.isError).toBe(false)
 }
 
-it('queues an authorized window notice without requesting another helper operation', async () => {
+it.each([
+  ['agent', 'Another agent'],
+  ['external-input', 'A user or an automated program'],
+] as const)('queues an authorized %s window notice without another helper request', async (source, actor) => {
   const f = await setup()
   await selectApplication(f)
   const inject = vi.spyOn(f.handle.agent, 'inject')
   const calls = native.request.mock.calls.length
-  native.activity!({ type: 'windowActivity', appHandle: brandString<CuaAppHandle>('app-one'), windowId: '7', source: 'external-input' })
-  await vi.waitFor(() => expect(inject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+  const appHandle = StateResult.shape.appHandle.parse('app-one')
+  await native.activity!({ type: 'windowActivity', appHandle, windowId: '7', source })
+  expect(inject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
     source: { kind: 'cua-activity', form: 'notice', summary: 'Computer use activity update' },
-    content: [{ type: 'text', text: '<system-reminder>\nA user or an automated program interacted with window 7. Check its current state before acting on an earlier observation.\n</system-reminder>' }],
-  })))
+    content: [{ type: 'text', text: `<system-reminder>\n${actor} interacted with window 7. Check its current state before acting on an earlier observation.\n</system-reminder>` }],
+  }))
   expect(native.request.mock.calls).toHaveLength(calls)
+})
+
+it('discards a notice without consent or during provider disposal', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  const inject = vi.spyOn(f.handle.agent, 'inject')
+  const event = { type: 'windowActivity', appHandle: StateResult.shape.appHandle.parse('app-one'), windowId: '7', source: 'agent' } as const
+  const activity = native.activity!
+  await activity({ ...event, appHandle: StateResult.shape.appHandle.parse('unselected') })
+  const delivery = activity(event)
+  await Promise.all([f.provider.dispose(), delivery])
+  await activity(event)
+  expect(inject).not.toHaveBeenCalled()
 })
 
 it.each([
