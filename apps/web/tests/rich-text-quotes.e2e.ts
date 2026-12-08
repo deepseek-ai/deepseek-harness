@@ -29,6 +29,8 @@ const CURRENT_DRAFT_KEY = `dsh.conversation.${SESSION_ID}`
 const LEGACY_DRAFT = JSON.stringify({ draft: 'Imported plain draft', view: 'chat', viewRequest: null })
 const SOURCE_TEXT = 'Durable source phrase selected from an earlier message and preserved as structured quote metadata.'
 const THINKING_TEXT = 'Settled reasoning source'
+const INLINE_CODE_REPLY = 'Use `demo_option` to keep the original sample settings.'
+const INLINE_CODE_TEXT = 'Use demo_option to keep the original sample settings.'
 const LITERAL_CREDENTIAL = 'sk-1234567890abcdefghijklmnopqrstuvwxyz'
 const SESSION_MENTION = formatSessionReferenceMention({ sessionId: brandString<SessionId>(OTHER_ID), label: 'Quote source' })
 const DIRECT_SYNTAX_TEXT = [
@@ -138,7 +140,7 @@ function quoteHistoryFixture(raw: string): string {
         role: 'assistant',
         content: [
           { type: 'reasoning', text: THINKING_TEXT },
-          { type: 'text', text: 'Quote fixture ready.' },
+          { type: 'text', text: INLINE_CODE_REPLY },
         ],
         source: { kind: 'model', provider: 'fixture', model: 'fixture' },
       },
@@ -147,8 +149,8 @@ function quoteHistoryFixture(raw: string): string {
         { type: 'reasoning-chunks', time0: 0, index: 0, dt: [], texts: [THINKING_TEXT] },
         { type: 'chunk', time: 0, chunk: { type: 'block-end', index: 0, block: { type: 'reasoning', text: THINKING_TEXT } } },
         { type: 'chunk', time: 0, chunk: { type: 'block-start', index: 1, blockType: 'text' } },
-        { type: 'text-chunks', time0: 0, index: 1, dt: [], texts: ['Quote fixture ready.'] },
-        { type: 'chunk', time: 0, chunk: { type: 'block-end', index: 1, block: { type: 'text', text: 'Quote fixture ready.' } } },
+        { type: 'text-chunks', time0: 0, index: 1, dt: [], texts: [INLINE_CODE_REPLY] },
+        { type: 'chunk', time: 0, chunk: { type: 'block-end', index: 1, block: { type: 'text', text: INLINE_CODE_REPLY } } },
         { type: 'chunk', time: 0, chunk: { type: 'finish', reason: { kind: 'stop' } } },
       ],
     },
@@ -279,9 +281,10 @@ async function crossQuoteGap(page: Page, quote: Locator, text: string, placement
   await page.mouse.move(body.x + 60, body.y + 15, { steps: 5 })
   await page.mouse.up()
   expect(await page.evaluate(() => window.getSelection()?.toString().trim())).not.toBe('')
-  expect(await content.count()).toBe(1)
+  expect(await content.allTextContents()).toEqual([text])
   await page.keyboard.press('Escape')
-  await expect.poll(() => content.count()).toBe(0)
+  // Dismissing this card can expose a neighboring quote under the pointer.
+  await expect.poll(() => content.allTextContents()).not.toContain(text)
 }
 
 describe.skipIf(MODE === 'record')('web e2e: rich-text quotes', () => {
@@ -611,6 +614,24 @@ describe.skipIf(MODE === 'record')('web e2e: rich-text quotes', () => {
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
     await assertFixtureInventory(SNAPSHOT_DIR, ['ui.expected.md'])
+
+    const inlineCodeSource = page.locator('[data-text-interaction-source] p').filter({ hasText: INLINE_CODE_TEXT })
+    await inlineCodeSource.locator('code').waitFor()
+    await inlineCodeSource.evaluate((element) => { element.scrollIntoView({ block: 'center' }) })
+    try {
+      await selectAllText(inlineCodeSource)
+      await quoteAction.waitFor()
+      const { left, right, top, center, bottom } = await quoteAction.evaluate((element) => {
+        const { left, right, top } = window.getSelection()!.getRangeAt(0).getBoundingClientRect()
+        const action = element.getBoundingClientRect()
+        return { left, right, top, center: action.left + action.width / 2, bottom: action.bottom }
+      })
+      expect(Math.abs(center - (left + right) / 2)).toBeLessThan(1)
+      expect(bottom).toBeLessThan(top)
+    } finally {
+      await page.keyboard.press('Escape')
+      await page.evaluate(() => window.getSelection()?.removeAllRanges())
+    }
   }, 120_000)
 
   it('keeps the typed line layout and exclusive hover gaps of adjacent quote previews', async () => {
