@@ -145,7 +145,8 @@ def check_window_typing(helper, root, key, socket_path, fixture, state):
         second = next(row["windowId"] for row in windows if row["title"] == "DSH CUA secondary fixture")
 
         focus("secondary", second)
-        a.call("typeText", {"appHandle": app_a, "windowId": primary, "text": "a"})
+        a.call("typeText", {"appHandle": app_a, "windowId": primary, "text": "a"}, error="INVALID_ARGUMENT")
+        a.call("typeText", {"appHandle": app_a, "text": "a"})
         received("secondaryText", "a")
         focus("primary", primary)
         b.call("pressKey", {"appHandle": app_b, "key": "b"})
