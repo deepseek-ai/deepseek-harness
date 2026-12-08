@@ -11,7 +11,7 @@ Desktop product events use the optional [product analytics service](../product-a
 
 ## Summary
 
-Use the **Plugins** entry in the Web sidebar to manage the profile's installed bundles and the official bundles the installation ships switched off. Switch bundles and their rows on and off, install a bundle after the Host has read what the spec names, watch pnpm's output, stop a run, and enable what it added. Uninstalling asks for confirmation. A plugin that registers a configuration page is edited here, on its own page; **Settings → Plugins** opens this page.
+Use the **Plugins** entry in the Web sidebar to manage the profile's installed bundles and the official bundles the installation ships switched off. Switch bundles and their rows on and off, install a bundle after the Host has read what the spec names, watch pnpm's output, stop a run, and enable what it added. Uninstalling asks for confirmation. A plugin that registers a configuration page is edited here, on its own page.
 
 ## Table of Contents
 
@@ -103,7 +103,7 @@ ctx.slots.inject('plugins.row.config', () => ctx.slots.register({
 
 The bundle's patch must declare the row under that id, and the registration exists while the bundle is on, so a bundle that is off shows no configure control.
 
-A plugin's own settings page is a `settings.section` entry, whose type lives in [ui-settings](../ui-settings/README.md#filling-the-settings-slots); Settings lists every entry, and this page also renders an entry, through the same `settings.section.view` Component Factory, where a listed bundle claims it. The listed bundle row whose module name equals the package that registered the entry claims it when that row has no `plugins.row.config` entry: that row gets a **Configure** control, and the row's page renders the entry with a `close` prop that returns to the bundle's page. When the registering package is a listed bundle's own package name, no listed row has that module, and the bundle has no `plugins.bundle.config` entry, the bundle's page renders the entry with a `close` that returns to the view the bundle's page was opened from. An entry that no listed row or bundle claims, or whose registering package is unknown, appears only in Settings. Settings' **Plugins** entry, a `settings.section` registration with id `plugins` and order 15, closes Settings and opens this page's main list.
+A plugin's own settings page is a `settings.section` entry, whose type lives in [ui-settings](../ui-settings/README.md#filling-the-settings-slots); Settings lists every entry, and this page also renders an entry, through the same `settings.section.view` Component Factory, where a listed bundle claims it. The listed bundle row whose module name equals the package that registered the entry claims it when that row has no `plugins.row.config` entry: that row gets a **Configure** control, and the row's page renders the entry with a `close` prop that returns to the bundle's page. When the registering package is a listed bundle's own package name, no listed row has that module, and the bundle has no `plugins.bundle.config` entry, the bundle's page renders the entry with a `close` that returns to the view the bundle's page was opened from. An entry that no listed row or bundle claims, or whose registering package is unknown, appears only in Settings.
 
 ### Detail page extension points
 
