@@ -6,6 +6,7 @@ import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-resources/client'
+import type {} from '@deepseek-ai/dsh-client-shortcuts/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -17,6 +18,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { SidechatControl } from './control.ts'
+import { SIDECHAT_SHORTCUT_ID, SidechatGuideArtwork, SidechatGuideEntry, type SidechatGuideInjected } from './guide.tsx'
 import { de, en, es, fr, ja, NS, pt, ru, zh } from './locales.ts'
 import { parseSidechatAddress, SIDECHAT_ADDRESS, sidechatAddress, sidechatResourceProvider } from './resource.ts'
 import { createSidechatSectionStore, SidechatSection, type SidechatSectionInjected } from './section.tsx'
@@ -25,12 +27,12 @@ import { SidechatConversation, SidechatTab, SidechatTitle, SidechatToast, type S
 /** Services used by the side conversation plugin; the UI also waits for the `sidechat` and `session` Remotes. */
 export const inject = [
   'remote', 'slots', 'locale', 'sessions', 'workspaces', 'uiWorkspace', 'remoteAccess',
-  'resources', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation', 'contextMenus',
+  'resources', 'shortcuts', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation', 'contextMenus',
 ]
 
 /**
- * Mount the `sidechat` Remote, then register the `/side` command, the child resource, its Sidebar tab, the
- * `sidechat` context menu actions, and the Session panel section until release.
+ * Mount the `sidechat` Remote, then register the `/side` command, the `sidechat.new` shortcut, the child resource,
+ * its Sidebar tab and Start entry, the `sidechat` context menu actions, and the Session panel section until release.
  * @param ctx - Client root with Remote, Session, Workspace, Conversation, resource and right-Sidebar services.
  * @param contribution - generated `sidechat` Remote definitions.
  * @returns the disposer that withdraws the UI, then the Remote.
@@ -76,12 +78,49 @@ function registerUi(ctx: Context): void {
     isArchived: childId => ctx.workspaces.list.getSnapshot().archivedSessionIds.includes(childId),
     onArchived: (childId) => { control.closeArchivedTab(childId) },
   })), 'sidechat: child resources')
+  const defaultShortcut = { code: 'KeyS', modifiers: ['primary', 'alt'] } as const
+  ctx.effect(() => ctx.shortcuts.register({
+    id: SIDECHAT_SHORTCUT_ID,
+    label: () => t('guide.title'),
+    aliases: ['side conversation', 'sidechat', 'side'],
+    regions: ['page', 'editable', 'terminal'],
+    modals: [],
+    // `dsh-client-shortcuts` restricts `web:linux` defaults to its three-combination browser set, so Linux Web leaves it unbound.
+    defaults: {
+      'desktop:macos': defaultShortcut,
+      'desktop:windows': defaultShortcut,
+      'desktop:linux': defaultShortcut,
+      'web:macos': defaultShortcut,
+      'web:windows': defaultShortcut,
+    },
+    resolve: ({ target: element }) => {
+      const target = ctx.sidebarRight.commandTarget(element)
+      if (target === undefined) return { status: 'blocked', reason: t('shortcut.noSession') }
+      return { status: 'handled', run: () => { control.forkFromTarget(target) } }
+    },
+  }), 'sidechat: shortcut')
   ctx.effect(() => ctx.sidebarRightTabs.register({
     id, kind: 'sidechat',
     patterns: [`${SIDECHAT_ADDRESS}**`],
     canOpen: address => parseSidechatAddress(address) !== undefined,
     title: () => t('title'),
+    guide: [{
+      id: 'new',
+      commandId: SIDECHAT_SHORTCUT_ID,
+      order: 40,
+      title: () => t('guide.title'),
+      description: () => t('guide.description'),
+      icon: SidechatGuideArtwork,
+    }],
   }), 'sidechat: tab type')
+  ctx.effect(() => ctx.slots.inject('sidebar.right.tab.guide.entry', () => ctx.slots.register({
+    name: 'sidebar.right.tab.guide.entry',
+    key: id,
+    inject: (): SidechatGuideInjected => ({
+      hooks: { shortcuts: ctx.shortcuts.catalog },
+      openFromGuide: (sessionId, placement) => { control.fork(sessionId, placement) },
+    }),
+  }, SidechatGuideEntry)), 'sidechat: Start page entry')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab', key: id, locale: NS,
     children: { 'sidechat.conversation': { kind: 'single', scope: 'session' } },

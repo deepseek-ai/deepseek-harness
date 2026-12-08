@@ -33,6 +33,9 @@
       "path": "../../client/resources"
     },
     {
+      "path": "../../client/shortcuts/tsconfig.client.json"
+    },
+    {
       "path": "../../client/store"
     },
     {

@@ -5,6 +5,9 @@ export const NS = 'sidechat'
 export const zh = {
   'command': '侧栏对话',
   'command.description': '从当前位置分支，在右侧栏继续',
+  'guide.title': '侧边会话',
+  'guide.description': '基于当前上下文开启对话',
+  'shortcut.noSession': '请先打开一个会话',
   'title': '侧栏对话',
   'loading': '正在打开对话…',
   'openFailed': '无法打开对话',
@@ -54,6 +57,9 @@ export const zh = {
 export const en: Record<keyof typeof zh, string> = {
   'command': 'Side conversation',
   'command.description': 'Branch from the current point and continue in the right sidebar',
+  'guide.title': 'Side conversation',
+  'guide.description': 'Start a conversation from the current context',
+  'shortcut.noSession': 'Open a session first',
   'title': 'Side conversation',
   'loading': 'Opening conversation…',
   'openFailed': 'Could not open conversation',
@@ -103,6 +109,9 @@ export const en: Record<keyof typeof zh, string> = {
 export const ja: Record<keyof typeof zh, string> = {
   'command': 'サイド会話',
   'command.description': '現在の位置から分岐し、右サイドバーで続ける',
+  'guide.title': 'サイド会話',
+  'guide.description': '現在のコンテキストから会話を開始',
+  'shortcut.noSession': '先にセッションを開いてください',
   'title': 'サイド会話',
   'loading': '会話を開いています…',
   'openFailed': '会話を開けませんでした',
@@ -152,6 +161,9 @@ export const ja: Record<keyof typeof zh, string> = {
 export const es: Record<keyof typeof zh, string> = {
   'command': 'Conversación lateral',
   'command.description': 'Crear una rama desde el punto actual y continuar en la barra lateral derecha',
+  'guide.title': 'Conversación lateral',
+  'guide.description': 'Iniciar una conversación desde el contexto actual',
+  'shortcut.noSession': 'Primero abra una sesión',
   'title': 'Conversación lateral',
   'loading': 'Abriendo la conversación…',
   'openFailed': 'No se pudo abrir la conversación',
@@ -201,6 +213,9 @@ export const es: Record<keyof typeof zh, string> = {
 export const fr: Record<keyof typeof zh, string> = {
   'command': 'Conversation latérale',
   'command.description': 'Créer une branche depuis le point actuel et continuer dans la barre latérale droite',
+  'guide.title': 'Conversation latérale',
+  'guide.description': 'Démarrer une conversation à partir du contexte actuel',
+  'shortcut.noSession': "Ouvrir d'abord une session",
   'title': 'Conversation latérale',
   'loading': 'Ouverture de la conversation…',
   'openFailed': 'Impossible d’ouvrir la conversation',
@@ -250,6 +265,9 @@ export const fr: Record<keyof typeof zh, string> = {
 export const de: Record<keyof typeof zh, string> = {
   'command': 'Seitengespräch',
   'command.description': 'Vom aktuellen Punkt verzweigen und in der rechten Seitenleiste fortsetzen',
+  'guide.title': 'Seitengespräch',
+  'guide.description': 'Gespräch aus dem aktuellen Kontext starten',
+  'shortcut.noSession': 'Öffnen Sie zunächst eine Sitzung',
   'title': 'Seitengespräch',
   'loading': 'Gespräch wird geöffnet…',
   'openFailed': 'Gespräch konnte nicht geöffnet werden',
@@ -299,6 +317,9 @@ export const de: Record<keyof typeof zh, string> = {
 export const ru: Record<keyof typeof zh, string> = {
   'command': 'Боковой разговор',
   'command.description': 'Создать ветку от текущей точки и продолжить в правой боковой панели',
+  'guide.title': 'Боковой разговор',
+  'guide.description': 'Начать разговор из текущего контекста',
+  'shortcut.noSession': 'Сначала откройте сеанс',
   'title': 'Боковой разговор',
   'loading': 'Открытие разговора…',
   'openFailed': 'Не удалось открыть разговор',
@@ -348,6 +369,9 @@ export const ru: Record<keyof typeof zh, string> = {
 export const pt: Record<keyof typeof zh, string> = {
   'command': 'Conversa lateral',
   'command.description': 'Criar uma ramificação a partir do ponto atual e continuar na barra lateral direita',
+  'guide.title': 'Conversa lateral',
+  'guide.description': 'Iniciar uma conversa a partir do contexto atual',
+  'shortcut.noSession': 'Abra uma sessão primeiro',
   'title': 'Conversa lateral',
   'loading': 'Abrindo a conversa…',
   'openFailed': 'Não foi possível abrir a conversa',

@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionActivity, WorkspaceArchiveError } from '@deepseek-ai/dsh-api-workspace-controller/client'
-import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type { SidebarRightPlacement, SidebarRightTarget } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
@@ -84,6 +84,9 @@ function increasedForkTitle(title: string, taken: ReadonlySet<string>): string {
 }
 /* jscpd:ignore-end */
 
+/** Placement or deferred placement resolver evaluated once the forked child is ready to open. */
+export type SidechatPlacement = SidebarRightPlacement | (() => SidebarRightPlacement)
+
 /** Forks through the `sidechat` Remote, opens the child beside the active Session, and runs row menu actions. */
 export class SidechatControl {
   /** Latest outcome notice, retained across conversation navigation until dismissed. */
@@ -112,8 +115,9 @@ export class SidechatControl {
    * `origin: 'side'`, which keeps it out of the left Sidebar, and receives a numbered title like an ordinary
    * fork. Every other call forks.
    * @param sessionId - source conversation.
+   * @param placement - optional right-Sidebar pane and tab replacement (or deferred resolver) for Start card and shortcut launches.
    */
-  fork(sessionId: SessionId): void {
+  fork(sessionId: SessionId, placement?: SidechatPlacement): void {
     const main = this.ctx.sidebarRight.mounted.getSnapshot()
     if (main === undefined) {
       this.ctx.logger.warn('Side conversation not created: no conversation is on screen')
@@ -124,7 +128,26 @@ export class SidechatControl {
       this.publish({ key: origin === 'subagent' ? 'subagentSource' : 'sideSource' })
       return
     }
-    void this.create(sessionId, main)
+    void this.create(sessionId, main, placement)
+  }
+
+  /**
+   * Fork the Session of a captured shortcut target into a side conversation, replacing a Start (guide) tab when the
+   * target points at one and targeting its docked pane if that pane remains current when the fork response arrives.
+   * @param target - live sidebar target captured when the shortcut resolved.
+   */
+  forkFromTarget(target: SidebarRightTarget): void {
+    if (!this.ctx.sidebarRight.isTargetCurrent(target)) return
+    const tab = target.tabId === undefined
+      ? undefined
+      : this.ctx.sidebarRight.tabsIn(target.sessionId).find(candidate => candidate.id === target.tabId)
+    const guideTabId = tab?.kind === 'guide' ? tab.id : undefined
+    this.fork(target.sessionId, () => {
+      if (guideTabId !== undefined) return { replaceTab: guideTabId }
+      return target.host === 'dock' && this.ctx.sidebarRight.isTargetCurrent(target)
+        ? { paneId: target.paneId }
+        : {}
+    })
   }
 
   /**
@@ -307,19 +330,19 @@ export class SidechatControl {
     this.notice.set({ serial: ++this.serial, ...fields })
   }
 
-  private async create(sessionId: SessionId, main: SessionId): Promise<void> {
+  private async create(sessionId: SessionId, main: SessionId, placement?: SidechatPlacement): Promise<void> {
     const sourceTitle = this.ctx.sessions.list.getSnapshot().byId[sessionId]?.title
     const result = await this.ctx.remote.sidechat.fork({ sessionId })
     if (this.closed) return
     if (result.ok) {
-      await this.open(result.value.sessionId, main, sourceTitle)
+      await this.open(result.value.sessionId, main, sourceTitle, placement)
       return
     }
     const { error } = result
     // A child whose Workspace attachment failed is published, so it still opens.
     if (error.code === 'session/workspace-attach-failed') {
       this.ctx.logger.error('Side conversation setup failed after creation', error)
-      await this.open(error.details.sessionId, main, sourceTitle)
+      await this.open(error.details.sessionId, main, sourceTitle, placement)
       return
     }
     const unavailable = error.code === 'session/fork-unavailable'
@@ -331,7 +354,12 @@ export class SidechatControl {
    * Number the child's title after the source's, skipping numbers Host-listed titles already use, then open
    * it once the Client lists it. A refused rename is logged and the child still opens.
    */
-  private async open(childId: SessionId, main: SessionId, sourceTitle: string | undefined): Promise<void> {
+  private async open(
+    childId: SessionId,
+    main: SessionId,
+    sourceTitle: string | undefined,
+    placement?: SidechatPlacement,
+  ): Promise<void> {
     if (sourceTitle !== undefined) {
       const list = this.ctx.sessions.list.getSnapshot()
       const taken = new Set(list.ids.flatMap(id => list.byId[id]?.title ?? []))
@@ -341,8 +369,9 @@ export class SidechatControl {
     }
     await this.listed(childId)
     if (this.closed) return
+    const resolvedPlacement = typeof placement === 'function' ? placement() : placement
     // A released main Session store makes the open a no-op; the stored child then has no left sidebar row.
-    this.ctx.sidebarRight.openResourceIn(main, sidechatAddress(childId), { kind: 'sidechat' })
+    this.ctx.sidebarRight.openResourceIn(main, sidechatAddress(childId), { kind: 'sidechat', ...resolvedPlacement })
   }
 
   /**

@@ -3,6 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { SidebarRightPlacement, SidebarRightTarget, TabId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import * as primitives from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -28,11 +29,13 @@ function makeArchiveError(code: 'workspace/session-active' | 'workspace/not-foun
 function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side', title?: string, listsChild = true) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  const opened: { main: SessionId; address: string; options?: { readonly kind?: string } }[] = []
+  const opened: { main: SessionId; address: string; options?: SidebarRightPlacement & { readonly kind?: string } }[] = []
   const closedTabs: { sessionId: SessionId; tabId: string }[] = []
   const unclosableSessions = new Set<SessionId>()
   const mountedStore = createSnapshotStore<SessionId | undefined>(mounted ?? undefined)
   const openTabs = createSnapshotStore<{ sessionId: SessionId; tabId: string; kind: string; contentId: string }[]>([])
+  let targetCurrent = true
+  let sessionTabs: { id: TabId; kind: string }[] = []
   const workspaceList = createSnapshotStore<{ archivedSessionIds: readonly SessionId[] }>({ archivedSessionIds: [] })
   const fork = vi.fn((_request: { sessionId: SessionId }) => Promise.resolve(ok({ sessionId: CHILD })))
   const rename = vi.fn((_request: { sessionId: SessionId; title: string }) => Promise.resolve(ok({ title: 'renamed', seq: 1 })))
@@ -63,14 +66,18 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
         openTabs.set(openTabs.getSnapshot().filter(entry => !(entry.sessionId === sessionId && entry.tabId === tabId)))
       }
     },
-    openResourceIn: (main: SessionId, address: string, options?: { readonly kind?: string }) => {
+    openResourceIn: (main: SessionId, address: string, options?: SidebarRightPlacement & { readonly kind?: string }) => {
       opened.push({ main, address, ...(options === undefined ? {} : { options }) })
     },
+    isTargetCurrent: () => targetCurrent,
+    tabsIn: () => sessionTabs,
   })
   const error = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
   return {
     control: new SidechatControl(ctx), fork, rename, archiveSession, unarchiveSession,
+    setTargetCurrent: (value: boolean) => { targetCurrent = value },
+    setSessionTabs: (tabs: { id: TabId; kind: string }[]) => { sessionTabs = tabs },
     announce, opened, closedTabs, openTabs, workspaceList, unclosableSessions, mountedStore, error, warn,
   }
 }
@@ -226,6 +233,101 @@ describe('SidechatControl.fork', () => {
       await Promise.resolve()
       expect(opened).toEqual([])
     }
+  })
+
+  it('forwards pane and Start-tab replacement from forkFromTarget for current docked and floating targets', async () => {
+    const h = harness()
+    const guideId = 'tab-guide' as TabId
+    const filesId = 'tab-files' as TabId
+    h.setSessionTabs([{ id: guideId, kind: 'guide' }, { id: filesId, kind: 'files' }])
+
+    // Stale target does nothing.
+    h.setTargetCurrent(false)
+    h.control.forkFromTarget({
+      sessionId: SOURCE,
+      paneId: 'pane-dock' as never,
+      host: 'dock',
+      tabId: guideId,
+      occurrence: undefined,
+      navigationRevision: undefined,
+    } satisfies SidebarRightTarget)
+    expect(h.fork).not.toHaveBeenCalled()
+
+    // Docked Start target replaces the guide tab without pinning `paneId`, so a closed split pane falls back safely.
+    h.setTargetCurrent(true)
+    h.control.forkFromTarget({
+      sessionId: SOURCE,
+      paneId: 'pane-dock' as never,
+      host: 'dock',
+      tabId: guideId,
+      occurrence: undefined,
+      navigationRevision: undefined,
+    })
+    await vi.waitFor(() => {
+      expect(h.opened).toEqual([{
+        main: MAIN,
+        address: sidechatAddress(CHILD),
+        options: { kind: 'sidechat', replaceTab: guideId },
+      }])
+    })
+
+    // Docked pane without an active tab targets the pane while it remains current, and drops `paneId` if it closed in flight.
+    h.opened.length = 0
+    h.control.forkFromTarget({
+      sessionId: SOURCE,
+      paneId: 'pane-empty' as never,
+      host: 'dock',
+      tabId: undefined,
+      occurrence: undefined,
+      navigationRevision: undefined,
+    })
+    await vi.waitFor(() => {
+      expect(h.opened).toEqual([{
+        main: MAIN,
+        address: sidechatAddress(CHILD),
+        options: { kind: 'sidechat', paneId: 'pane-empty' as never },
+      }])
+    })
+
+    h.opened.length = 0
+    const pendingFork = Promise.withResolvers<RemoteResult<{ sessionId: SessionId }>>()
+    h.fork.mockReturnValueOnce(pendingFork.promise)
+    h.control.forkFromTarget({
+      sessionId: SOURCE,
+      paneId: 'pane-closed-in-flight' as never,
+      host: 'dock',
+      tabId: filesId,
+      occurrence: undefined,
+      navigationRevision: undefined,
+    })
+    h.setTargetCurrent(false)
+    pendingFork.resolve(ok({ sessionId: CHILD }))
+    await vi.waitFor(() => {
+      expect(h.opened).toEqual([{
+        main: MAIN,
+        address: sidechatAddress(CHILD),
+        options: { kind: 'sidechat' },
+      }])
+    })
+    h.setTargetCurrent(true)
+
+    // Floating non-guide target opens in the default docked column without replacing the floating tab.
+    h.opened.length = 0
+    h.control.forkFromTarget({
+      sessionId: SOURCE,
+      paneId: 'pane-float' as never,
+      host: 'float',
+      tabId: filesId,
+      occurrence: undefined,
+      navigationRevision: undefined,
+    })
+    await vi.waitFor(() => {
+      expect(h.opened).toEqual([{
+        main: MAIN,
+        address: sidechatAddress(CHILD),
+        options: { kind: 'sidechat' },
+      }])
+    })
   })
 })
 

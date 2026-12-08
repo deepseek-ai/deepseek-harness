@@ -8,7 +8,9 @@ import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { en as commonEn } from '../../../client/locale/src/locales/en.ts'
+import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { SidechatArchiveConfirm, SidechatNotice, SidechatRenameTarget } from '../src/client/control.ts'
+import { SIDECHAT_SHORTCUT_ID, SidechatGuideArtwork, SidechatGuideEntry } from '../src/client/guide.tsx'
 import { SidechatConversation, SidechatTab, SidechatTitle, SidechatToast } from '../src/client/views.tsx'
 import { en } from '../src/client/locales.ts'
 
@@ -248,4 +250,73 @@ it('lists every activity family, guards in-flight dismissal, and handles errors 
   fireEvent.click(confirm)
   await act(async () => { pending.resolve(undefined); await pending.promise })
   expect(closeArchiveConfirm).toHaveBeenCalledTimes(2)
+})
+
+it('renders the Start page entry card and blue artwork with or without descriptions and bound shortcuts', () => {
+  const artworkDefault = render(<SidechatGuideArtwork />)
+  const defaultSvg = artworkDefault.container.querySelector('svg')!
+  expect(defaultSvg.getAttribute('width')).toBe('36')
+  expect(defaultSvg.getAttribute('height')).toBe('36')
+  expect(defaultSvg.querySelector('path')!.getAttribute('stroke')).toBe('#708FF8')
+  artworkDefault.unmount()
+
+  const openFromGuide = vi.fn()
+  const shortcutEntry: ShortcutCatalogEntry = {
+    id: SIDECHAT_SHORTCUT_ID,
+    label: en['guide.title'],
+    aliases: ['side'],
+    keys: ['⌥', '⌘', 'S'],
+    aria: 'Alt+Meta+S',
+    binding: null,
+    modified: false,
+    conflicts: [],
+    issue: null,
+  }
+  const makeGuideProps = (options: {
+    description?: string
+    shortcuts: readonly ShortcutCatalogEntry[]
+  }): Parameters<typeof SidechatGuideEntry>[0] => {
+    const base: Partial<Parameters<typeof SidechatGuideEntry>[0]> = {
+      sessionId: 'main' as SessionId,
+      entryId: 'new',
+      kind: 'sidechat',
+      title: en['guide.title'],
+      ...(options.description === undefined ? {} : { description: options.description }),
+      useTabInfo: () => ({ tab: { id: 'tab-guide' } }) as never,
+      useShortcuts: select => select(options.shortcuts),
+      openFromGuide,
+    }
+    return base as Parameters<typeof SidechatGuideEntry>[0]
+  }
+
+  const view = render(<SidechatGuideEntry {...makeGuideProps({
+    description: en['guide.description'],
+    shortcuts: [shortcutEntry],
+  })} />)
+  const button = view.getByRole('button')
+  expect(button.getAttribute('data-sidebar-right-guide-entry')).toBe('sidechat')
+  expect(button.getAttribute('aria-keyshortcuts')).toBe('Alt+Meta+S')
+  expect(button.textContent).toContain(en['guide.title'])
+  expect(button.textContent).toContain(en['guide.description'])
+  expect(button.querySelector('svg')!.getAttribute('width')).toBe('26')
+  expect(button.querySelectorAll('kbd').length).toBe(3)
+  fireEvent.click(button)
+  expect(openFromGuide).toHaveBeenCalledExactlyOnceWith('main', { replaceTab: 'tab-guide' })
+
+  openFromGuide.mockClear()
+  view.rerender(<SidechatGuideEntry {...makeGuideProps({
+    shortcuts: [{ ...shortcutEntry, keys: [], aria: undefined }],
+  })} />)
+  const compact = view.getByRole('button')
+  expect(compact.getAttribute('aria-keyshortcuts')).toBeNull()
+  expect(compact.textContent).toBe(en['guide.title'])
+  expect(compact.querySelector('svg')!.getAttribute('width')).toBe('22')
+  expect(compact.querySelectorAll('kbd').length).toBe(0)
+  fireEvent.click(compact)
+  expect(openFromGuide).toHaveBeenCalledExactlyOnceWith('main', { replaceTab: 'tab-guide' })
+
+  view.rerender(<SidechatGuideEntry {...makeGuideProps({
+    shortcuts: [],
+  })} />)
+  expect(view.getByRole('button').querySelectorAll('kbd').length).toBe(0)
 })

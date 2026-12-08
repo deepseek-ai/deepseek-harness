@@ -35,9 +35,13 @@ describe('web e2e: side conversations', () => {
     page = await newEnglishPage(browser)
     await page.setViewportSize({ width: 1600, height: 900 })
     tripwire = watchConsole(page)
-    await page.addInitScript((sessionId) => {
+    // Linux Web leaves `sidechat.new` unbound so browser menu mnemonics win; pin non-macOS hosts to `Win32`
+    // so `ControlOrMeta+Alt+KeyS` matches `web:macos` (`Meta+Alt+KeyS`) on macOS and `web:windows` (`Control+Alt+KeyS`) elsewhere.
+    const navigatorPlatform = process.platform === 'darwin' ? 'MacIntel' : 'Win32'
+    await page.addInitScript(({ sessionId, platform }) => {
+      Object.defineProperty(navigator, 'platform', { value: platform })
       localStorage.setItem('dsh.sessions.current', JSON.stringify({ sessionId }))
-    }, id)
+    }, { sessionId: id, platform: navigatorPlatform })
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
   })
 
@@ -96,8 +100,20 @@ describe('web e2e: side conversations', () => {
       await expect.poll(() => mainEditable.textContent()).toBe('')
     }
 
-    await side(2)
-    await side(3)
+    // Start page card replaces the Start tab with `(2)`, and the global shortcut forks `(3)`.
+    const addTab = page.locator('[data-sidebar-right-session]:not([hidden]) [data-dockkit-add-tab]')
+    await addTab.click()
+    const guideCard = page.locator('[data-sidebar-right-guide-entry="sidechat"]')
+    await guideCard.waitFor({ state: 'visible' })
+    expect(await guideCard.textContent()).toContain('Side conversation')
+    await guideCard.click()
+    await page.getByRole('tab', { name: `${TITLE} (2)` }).waitFor()
+    expect(await page.getByRole('tab', { name: 'Start' }).count()).toBe(0)
+
+    await mainEditable.focus()
+    await page.keyboard.press('ControlOrMeta+Alt+KeyS')
+    await page.getByRole('tab', { name: `${TITLE} (3)` }).waitFor()
+
     for (const next of [4, 5]) {
       expect(await scaffold.ctx.pluginManager.setBundleEnabled(BUNDLE, false)).toMatchObject({ changed: true, application: 'applied' })
       // The tab type leaves with the plugin, and so do its tabs.

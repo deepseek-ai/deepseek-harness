@@ -3,13 +3,16 @@ import { Context } from '@deepseek-ai/cordis'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import * as primitives from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ResourceProvider } from '@deepseek-ai/dsh-client-resources/client'
+import type { ShortcutCatalogEntry, ShortcutCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import type { CommandContribution } from '@deepseek-ai/dsh-client-ui-commands/client'
 import type { MenuContribution } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import { IconQueueOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import type { SidebarRightGuideEntry, SidebarRightTarget, TabId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
+import { SIDECHAT_SHORTCUT_ID, SidechatGuideArtwork, type SidechatGuideInjected } from '../src/client/guide.tsx'
 import { inject, mountSidechat } from '../src/client/mount.ts'
 import { sidechatAddress } from '../src/client/resource.ts'
 import type { SidechatNoticeInjected } from '../src/client/views.tsx'
@@ -29,7 +32,7 @@ class MountingRemote extends TestRemote {
 }
 
 it('mounts the Remote, registers contributions through effects, and removes all of them at disposal', async () => {
-  expect(inject).toEqual(expect.arrayContaining(['remote', 'commandUi', 'workspaces', 'uiWorkspace', 'remoteAccess']))
+  expect(inject).toEqual(expect.arrayContaining(['remote', 'shortcuts', 'commandUi', 'workspaces', 'uiWorkspace', 'remoteAccess']))
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const fork = vi.fn(() => Promise.resolve({ ok: false as const, error: new RemoteError('gateway/internal', 'offline', {}) }))
@@ -84,12 +87,17 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const setInheritedHistoryFolded = vi.fn()
   const conversationOf = vi.fn(() => ({ setInheritedHistoryFolded }))
   ctx.provide('uiConversation', { binding: conversationOf } as never)
-  let definition: { title: () => string; canOpen: (address: string) => boolean } | undefined
+  let definition: {
+    title: () => string
+    canOpen: (address: string) => boolean
+    guide?: readonly SidebarRightGuideEntry[]
+  } | undefined
   const unregisterTabs = vi.fn()
   ctx.provide('sidebarRightTabs', { register: (value: typeof definition) => { definition = value; return unregisterTabs } } as never)
   const openResource = vi.fn()
   const openResourceIn = vi.fn()
   const closeIn = vi.fn()
+  const commandTarget = vi.fn<() => SidebarRightTarget | undefined>(() => undefined)
   const openTabs = createSnapshotStore([
     { sessionId: 'main' as SessionId, tabId: 'tab-child', kind: 'sidechat', contentId: sidechatAddress('child' as SessionId) },
     { sessionId: 'main' as SessionId, tabId: 'tab-file', kind: 'file', contentId: 'dsh-resource://file/session/main/a.ts' },
@@ -100,6 +108,19 @@ it('mounts the Remote, registers contributions through effects, and removes all 
     closeIn,
     openResourceIn,
     openResource,
+    commandTarget,
+    isTargetCurrent: () => true,
+    tabsIn: () => [{ id: 'tab-guide' as TabId, kind: 'guide' }],
+  } as never)
+  const catalog = createSnapshotStore<readonly ShortcutCatalogEntry[]>([])
+  let registeredShortcut: ShortcutCommand | undefined
+  const unregisterShortcut = vi.fn()
+  ctx.provide('shortcuts', {
+    catalog,
+    register: (entry: ShortcutCommand) => {
+      registeredShortcut = entry
+      return unregisterShortcut
+    },
   } as never)
   ctx.provide('uiSession.sessionStatus', {} as never)
   const opener = { getSnapshot: () => null, subscribe: () => () => {} }
@@ -128,6 +149,42 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   expect(definition!.title()).toBe('title')
   expect(definition!.canOpen(sidechatAddress('child' as SessionId))).toBe(true)
   expect(definition!.canOpen('https://example.test')).toBe(false)
+  expect(definition!.guide).toHaveLength(1)
+  expect(definition!.guide![0]!.id).toBe('new')
+  expect(definition!.guide![0]!.commandId).toBe(SIDECHAT_SHORTCUT_ID)
+  expect(definition!.guide![0]!.order).toBe(40)
+  expect(definition!.guide![0]!.title()).toBe('guide.title')
+  expect(definition!.guide![0]!.description?.()).toBe('guide.description')
+  expect(definition!.guide![0]!.icon).toBe(SidechatGuideArtwork)
+
+  // Start page slot forwards `shortcuts.catalog` directly and launches `control.fork` with placement.
+  const guideInjected = records.get('sidebar.right.tab.guide.entry')!.inject!('main' as SessionId) as SidechatGuideInjected
+  expect(guideInjected.hooks.shortcuts).toBe(catalog)
+  guideInjected.openFromGuide('main' as SessionId, { replaceTab: 'tab-guide' as TabId })
+  await vi.waitFor(() => { expect(fork).toHaveBeenCalledOnce() })
+  fork.mockClear()
+
+  // Global shortcut reports blocked without an on-screen Session and forks from the captured target otherwise.
+  expect(registeredShortcut!.id).toBe(SIDECHAT_SHORTCUT_ID)
+  expect(registeredShortcut!.label()).toBe('guide.title')
+  expect(registeredShortcut!.defaults['desktop:macos']).toEqual({ code: 'KeyS', modifiers: ['primary', 'alt'] })
+  expect(registeredShortcut!.defaults['desktop:windows']).toEqual({ code: 'KeyS', modifiers: ['primary', 'alt'] })
+  expect(registeredShortcut!.defaults['web:linux']).toBeUndefined()
+  expect(registeredShortcut!.resolve({ target: null } as never)).toEqual({ status: 'blocked', reason: 'shortcut.noSession' })
+  commandTarget.mockReturnValueOnce({
+    sessionId: 'main' as SessionId,
+    paneId: 'pane-1' as never,
+    host: 'dock',
+    tabId: 'tab-guide' as TabId,
+    occurrence: undefined,
+    navigationRevision: undefined,
+  })
+  const resolved = registeredShortcut!.resolve({ target: null } as never)
+  expect(resolved.status).toBe('handled')
+  if (resolved.status === 'handled') resolved.run()
+  await vi.waitFor(() => { expect(fork).toHaveBeenCalledOnce() })
+  fork.mockClear()
+
   // The command is always offered, so a typed `/side` is consumed instead of reaching the model as a message.
   expect(command!.name).toBe('side')
   expect(command!.label?.()).toBe('command')
@@ -219,6 +276,7 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   expect(unregisterTabs).toHaveBeenCalledOnce()
   expect(unregisterResource).toHaveBeenCalledOnce()
   expect(unregisterCommand).toHaveBeenCalledOnce()
+  expect(unregisterShortcut).toHaveBeenCalledOnce()
   expect(unregisterLocale).toHaveBeenCalledOnce()
   expect(remote.unmounted).toHaveBeenCalledOnce()
 })
@@ -238,6 +296,7 @@ it('loads the browser entry through its generated Remote contribution', async ()
   ctx.provide('uiWorkspace', {} as never)
   ctx.provide('remoteAccess', { source: () => ({ getSnapshot: () => true, subscribe: () => () => {} }) } as never)
   for (const name of ['resources', 'sidebarRightTabs', 'commandUi', 'contextMenus']) ctx.provide(name, { register: () => () => {} } as never)
+  ctx.provide('shortcuts', { catalog: { getSnapshot: () => [], subscribe: () => () => {} }, register: () => () => {} } as never)
   ctx.provide('sidebarRight', { openTabs: { getSnapshot: () => [], subscribe: () => () => {} } } as never)
   ctx.provide('uiConversation', {} as never)
   const fiber = ctx.plugin({ inject: [...browser.inject], apply: browser.apply })
@@ -254,7 +313,7 @@ it('withdraws the Remote when the UI fails to register', async () => {
   ctx.provide('locale', { register: () => { throw new Error('no dictionaries') }, bind: () => (key: string) => key } as never)
   for (const name of [
     'slots', 'sessions', 'workspaces', 'uiWorkspace', 'remoteAccess',
-    'resources', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation', 'contextMenus',
+    'resources', 'shortcuts', 'sidebarRight', 'sidebarRightTabs', 'commandUi', 'uiConversation', 'contextMenus',
   ]) {
     ctx.provide(name, {} as never)
   }
