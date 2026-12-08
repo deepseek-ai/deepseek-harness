@@ -257,6 +257,7 @@ final class CaptureSession: NSObject, SCStreamOutput, SCStreamDelegate, @uncheck
         // The last complete frame keeps its size; Metal scales it when a static window sends no frame at the new size.
         captureWidth = width
         captureHeight = height
+        diagnostic("capture \(width)x\(height)")
         let config = configuration(width: width, height: height)
         let configured: @Sendable (Error?) -> Void = { error in
             self.worker.async {

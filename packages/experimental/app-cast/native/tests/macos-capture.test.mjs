@@ -21,10 +21,11 @@ async function until(condition, description) {
   }
 }
 
-function launch(executable, onMessage, args = []) {
-  const child = spawn(executable, args, { stdio: ['pipe', 'pipe', 'inherit'] })
+function launch(executable, onMessage, args = [], onDiagnostic) {
+  const child = spawn(executable, args, { stdio: ['pipe', 'pipe', onDiagnostic ? 'pipe' : 'inherit'] })
   const exited = once(child, 'exit')
   createInterface({ input: child.stdout }).on('line', line => onMessage(JSON.parse(line)))
+  if (onDiagnostic) createInterface({ input: child.stderr }).on('line', onDiagnostic)
   return { child, async stop() { if (child.exitCode === null) child.kill(); await exited } }
 }
 
@@ -58,16 +59,22 @@ test('a visible cast arrives at the preview size, pauses while the preview resiz
         addon.release(receiver.native, event.deliveryId)
       }
     }, addon.createBudget(bytes), '', 3000)
-    helper = launch(path(`../bin/darwin-${process.arch}/dsh-app-cast-helper`), message => messages.push(message))
+    const diagnostics = []
+    helper = launch(path(`../bin/darwin-${process.arch}/dsh-app-cast-helper`), message => messages.push(message), [],
+      line => diagnostics.push(line))
+    const captured = (width, height) => diagnostics.some(line => line.includes(`capture ${width}x${height}`))
     helper.child.stdin.write(JSON.stringify({ op: 'start', id: 'start', cast: 'test', tx: receiver.tx, windowId: identity.windowId,
       frameRate: 30, resizeSettleMs: 500, connectTimeoutMs: 3000 }) + '\n')
     await until(() => messages.some(message => message.id === 'start'), 'capture start answered')
     const started = messages.find(message => message.id === 'start')
     if (started.error?.code === 'permission-denied') { t.skip('screen recording is not permitted for this process'); return }
-    assert.deepEqual(started, { id: 'start', ok: true, result: { appName: 'source', title: 'DSH capture test', width: 320, height: 240 } })
+    assert.deepEqual(started, { id: 'start', ok: true, result: { title: 'DSH capture test', width: 320, height: 240 } })
     // The window is 320x240 points; a 160x160 viewport bounds the frame to 160x120 whatever the display scale.
     await until(() => frames.some(frame => frame.version === 1), 'first frame arrived')
     assert.deepEqual(frames.find(frame => frame.version === 1), { version: 1, width: 160, height: 120 })
+    // The helper configures the stream at the capture size instead of letting WindowServer capture at native pixels
+    // and scaling afterwards; a regression to native pixels shows up here even when forwarded frame sizes match.
+    await until(() => captured(160, 120), 'stream configured at the 160x160 viewport capture size')
     const initialFrames = frames.length
     source.child.stdin.write('u\n')
     await until(() => frames.length > initialFrames && frames.at(-1).version === 1, 'updated window reached the same viewport')
@@ -91,6 +98,7 @@ test('a visible cast arrives at the preview size, pauses while the preview resiz
     viewport(190)
     const floored = () => frames.filter(frame => frame.version === version && frame.width === 190 && frame.height === 142)
     await until(() => floored().length >= 1, 'off-ratio viewport redrawn at its floored capture size')
+    await until(() => captured(190, 142), 'stream configured at the floored off-ratio capture size')
     const settledFrames = floored().length
     source.child.stdin.write('u\n')
     await until(() => floored().length > settledFrames, 'a new frame off the window aspect ratio arrives at its floored capture size')
