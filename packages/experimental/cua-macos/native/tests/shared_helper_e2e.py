@@ -23,7 +23,7 @@ from native_test_support import copy_helper, default_binary, ROOT, line, stop, u
 
 
 CONFIG = {"maxRequestBytes": 1024 * 1024, "maxResponseBytes": 32 * 1024 * 1024,
-          "axTimeoutMs": 3000, "textEventIntervalMs": 0.25, "maxClickHoldMs": 5000, "recentActivityWindowMs": 60000, "screenshotTimeoutMs": 5000,
+          "axTimeoutMs": 3000, "textEventIntervalMs": 0.25, "maxClickHoldMs": 5000, "recentActivityWindowMs": 30000, "screenshotTimeoutMs": 5000,
           "timeoutMs": 30000, "graceMs": 3000}
 
 
@@ -35,15 +35,16 @@ class Connection:
         self.reader = self.socket.makefile("rb")
         self.sequence = 0
         self.diagnostics = []
+        self.activity = []
         self.cleanup_timeout = overrides.get("graceMs", CONFIG["graceMs"]) / 1000
-        self.send({"type": "hello", "protocol": 1, "runtimeKey": key, "config": {**CONFIG, **overrides}})
+        self.send({"type": "hello", "protocol": 2, "runtimeKey": key, "config": {**CONFIG, **overrides}})
         self.ready = self.read()
         assert self.ready["type"] == "ready", self.ready
 
     def send(self, value):
         self.socket.sendall(json.dumps(value, separators=(",", ":")).encode() + b"\n")
 
-    def read(self):
+    def read(self, *, activity=False):
         while True:
             data = self.reader.readline()
             if not data:
@@ -51,8 +52,14 @@ class Connection:
             value = json.loads(data)
             if value.get("type") == "diagnostic":
                 self.diagnostics.append(value)
+            elif value.get("type") == "windowActivity" and not activity:
+                self.activity.append(value)
             else:
                 return value
+
+    def expect_activity(self, handle, window, source):
+        event = self.activity.pop(0) if self.activity else self.read(activity=True)
+        assert event == {"type": "windowActivity", "appHandle": handle, "windowId": window, "source": source}, event
 
     def call(self, method, params, error=None):
         self.sequence += 1
@@ -234,17 +241,11 @@ def main():
                 while json.loads(state.read_text())["count"] != before + 1:
                     assert time.monotonic() < changed_until, "B input did not update the fixture exactly once"
                     time.sleep(0.025)
-                def take(client, handle, receipt):
-                    return client.call("takeWindowActivity", {"appHandle": handle, "observations": {window: receipt}})
-
-                events = take(a, app_a, observed["activityObservedAt"])
-                assert len(events) == 1 and events[0]["source"] == "agent" and events[0]["windowId"] == window, events
-                assert 0 <= events[0]["ageSeconds"] <= 60 and take(a, app_a, observed["activityObservedAt"]) == []
+                a.expect_activity(app_a, window, "agent")
                 after = a.call("getState", {"appHandle": app_a, "windowId": window, "maxElements": 300, "maxDepth": 20})
                 assert f"Count: {before + 1}" in after["tree"], "A retained handle did not observe B's input"
                 off_read["windowId"] = window
                 off_state = off.call("getState", off_read)
-                assert "activityObservedAt" not in off_state
                 off_button = next(element for element in off_state["elements"]
                                   if element["role"] == "AXButton" and element["title"] == "Increment primary")
                 off.call("invoke", {"appHandle": off_app, "snapshotId": off_state["snapshotId"], "elementId": off_button["elementId"]})
@@ -252,14 +253,11 @@ def main():
                 while json.loads(state.read_text())["count"] != before + 2:
                     assert time.monotonic() < deadline, "Disabled activity tracking blocked ordinary input"
                     time.sleep(0.025)
-                assert not take(a, app_a, after["activityObservedAt"])
-                assert not take(b, app_b, own_observation["activityObservedAt"])
-                assert not take(off, off_app, "0")
-
-                # Exercise rearming even when the system does not allow external event injection.
+                a.expect_activity(app_a, window, "agent")
+                b.expect_activity(app_b, window, "agent")
+                a.call("getState", params)
                 b.call("invoke", {"appHandle": app_b, "snapshotId": own_observation["snapshotId"], "elementId": button["elementId"]})
-                events = take(a, app_a, after["activityObservedAt"])
-                assert any(event["source"] == "agent" and event["windowId"] == window for event in events), events
+                a.expect_activity(app_a, window, "agent")
 
                 if has_listener():
                     can_post = subprocess.check_output([str(sender), "--can-post"], text=True, timeout=5).strip() == "yes"
@@ -279,13 +277,9 @@ def main():
                         before_count = before + 3
                         with external_input(sender, fixture.pid, x + width / 2, y + height / 2, window):
                             deadline = time.monotonic() + 5
-                            reported = False
-                            while True:
-                                reported |= any(event["source"] == "external-input" and event["windowId"] == window
-                                                for event in take(a, app_a, after["activityObservedAt"]))
-                                if reported and json.loads(state.read_text())["count"] == before_count + 1:
-                                    break
-                                assert time.monotonic() < deadline, ("External click was not received and reported", reported)
+                            a.expect_activity(app_a, window, "external-input")
+                            while json.loads(state.read_text())["count"] != before_count + 1:
+                                assert time.monotonic() < deadline, "External click did not reach the fixture"
                                 time.sleep(0.025)
                         print("PASS: external window input notice")
                 else:
@@ -293,12 +287,6 @@ def main():
 
                 a.call("getState", {"appHandle": app_a, "windowId": window, "maxElements": 300, "maxDepth": 20})
                 b.call("getState", {"appHandle": app_b, "windowId": window, "maxElements": 300, "maxDepth": 20})
-                if has_listener():
-                    a.call("clearWindowActivity", {})
-                    assert has_listener(), "Clearing A disconnected B's window monitor"
-                    b.call("clearWindowActivity", {})
-                    assert not has_listener(), "Last turn ended but the window monitor is still installed"
-
                 def capture(pair):
                     client, handle = pair
                     result = client.call("screenshot", {"appHandle": handle, "windowId": window})
@@ -336,7 +324,8 @@ def main():
             b.close()
             clients.remove(b)
             if not args.without_desktop:
-                assert "activityObservedAt" not in off.call("getState", off_read)
+                off.call("getState", off_read)
+                assert not off.activity
                 assert not has_listener(), "Off-only helper retained the external input listener"
                 off.close()
                 clients.remove(off)

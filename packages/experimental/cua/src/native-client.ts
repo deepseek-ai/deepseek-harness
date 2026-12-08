@@ -6,6 +6,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { ToolExecution } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
+import type { CuaAppHandle } from './types.ts'
 import type { Readable, Writable } from 'node:stream'
 
 const Reply = z.union([
@@ -17,7 +18,11 @@ const screenshotPrefix = '[cua-screenshot] '
 const ScreenshotDiagnostic = z.object({
   requestId: z.string(), stage: z.string(), elapsedMs: z.number().nonnegative(), errorCode: z.string().optional(),
 })
-const WireReply = z.union([Reply, ScreenshotDiagnostic.extend({ type: z.literal('diagnostic') })])
+const WindowActivity = z.object({
+  type: z.literal('windowActivity'), appHandle: z.string().min(1).transform(handle => handle as CuaAppHandle),
+  windowId: z.string().regex(/^[1-9][0-9]{0,9}$/), source: z.enum(['agent', 'external-input']),
+}).strict()
+const WireReply = z.union([Reply, WindowActivity, ScreenshotDiagnostic.extend({ type: z.literal('diagnostic') })])
 
 /**
  * Native refusal, transport failure, or host-side CUA refusal with a stable machine-readable code.
@@ -111,9 +116,11 @@ export class NativeClient {
    * @param config - Executable, transport bounds and deadlines.
    * @param createChannel - Platform-owned connection and process lifecycle.
    * @param reportDiagnostic - Optional Host diagnostic sink; never receives captured content.
+   * @param onWindowActivity - Receives a consumed window watch independently of request replies.
    */
   constructor(owner: { subprocess: Pick<SubprocessRuntime, 'spawn'> }, config: NativeClientConfig, createChannel: NativeChannelFactory,
-    private readonly reportDiagnostic?: (message: string) => void) {
+    private readonly reportDiagnostic?: (message: string) => void,
+    private readonly onWindowActivity?: (event: z.output<typeof WindowActivity>) => void) {
     this.config = config
     this.handle = createChannel(owner, config)
     this.handle.stdout.on('data', (chunk: Buffer) => { this.receive(chunk) })
@@ -374,7 +381,8 @@ export class NativeClient {
       this.chunks.length = 0
       this.bufferedBytes = 0
       if ('type' in reply) {
-        this.retainDiagnostic(reply)
+        if (reply.type === 'diagnostic') this.retainDiagnostic(reply)
+        else if (!this.disposed) this.onWindowActivity?.(reply)
         return
       }
       const active = this.active

@@ -1,4 +1,4 @@
-// Window activity uses the monotonic event time shared by the helper and Quartz.
+// Watch intervals use event time on the monotonic clock, including time spent asleep.
 import CoreGraphics
 import Foundation
 import Testing
@@ -6,92 +6,85 @@ import Testing
 
 private let process = ProcessIdentity(pid: 42, startedSeconds: 1, startedMicroseconds: 0)
 private let target = ActivityTarget(process: process, windowID: 10)
+private let otherWindow = ActivityTarget(process: process, windowID: 11)
 private let second: UInt64 = 1_000_000_000
 
-@Test @MainActor func reportsLatestTimePerSourceOnceBetweenWindowUses() throws {
+@Test @MainActor func firstOtherInputConsumesEachOwnersWindowWatch() {
     var time = second
-    let history = RecentActivity(now: { time })
+    let history = RecentActivity(now: { time }, uptime: { time }, monitoring: { _ in })
     let a = UUID(), b = UUID()
-    let lookback = try #require(HelperConfiguration(arguments: []).recentActivityWindowMs)
-    #expect(lookback == 60_000)
-    history.connect(a, lookbackMs: lookback)
-    let observed = history.observe(target, handle: "app", owner: a)
-    func take() -> [JSONValue] { history.take(owner: a, handle: "app", observations: ["10": observed]) }
-    history.record(target, owner: b, at: time)
-    time += second
-    history.record(target, owner: a)
-    #expect(take().isEmpty)
-    history.record(target, owner: b)
-    time += second
-    history.record(target, owner: b)
-    history.record(target, owner: b, at: time - second)
-    time += second
-    history.record(target, owner: nil)
-    time += second
-    #expect(history.take(owner: a, handle: "other", observations: ["10": observed]).isEmpty)
-    #expect(history.take(owner: a, handle: "app", observations: ["11": observed]).isEmpty)
-    #expect(take() == [
-        .object(["source": .string("agent"), "windowId": .string("10"), "ageSeconds": .number(2)]),
-        .object(["source": .string("external-input"), "windowId": .string("10"), "ageSeconds": .number(1)]),
-    ])
+    var notices: [String] = []
+    for (owner, name) in [(a, "A"), (b, "B")] {
+        history.connect(owner, durationMs: 30_000) { handle, window, source in
+            notices.append("\(name):\(handle):\(window):\(source)")
+        }
+    }
+    history.dispatched(target, handle: "a", owner: a)
+    history.arm(otherWindow, handle: "a", owner: a)
+    time += 29 * second
+    history.dispatched(target, handle: "a", owner: a)
+    time += 2 * second
+    history.arm(target, handle: "b", owner: b)
+    #expect(notices.isEmpty)
+    history.dispatched(target, handle: "b", owner: b)
+    history.recordExternal(target, eventUptime: time)
+    history.recordExternal(target, eventUptime: time)
+    history.recordExternal(otherWindow, eventUptime: time)
+    #expect(notices == ["A:a:10:agent", "B:b:10:external-input"])
+    history.arm(target, handle: "a", owner: a)
+    history.arm(otherWindow, handle: "a", owner: a)
+    history.dispatched(otherWindow, handle: "unwatched", owner: UUID())
+    history.recordExternal(target, eventUptime: time)
+    #expect(notices.suffix(2) == ["A:a:11:agent", "A:a:10:external-input"])
     #expect(!history.hasInterests)
-    history.record(target, owner: b)
-    #expect(take().isEmpty)
-    time += 1
-    history.record(target, owner: a)
-    #expect(history.hasInterests)
-    time += 1
-    history.record(target, owner: b)
-    #expect(take().count == 1)
 }
 
-@Test @MainActor func filtersByLatestObservationLookbackAndProcessLifetime() {
-    var time = second
-    let history = RecentActivity(now: { time })
-    let owner = UUID(), other = UUID()
-    history.connect(owner, lookbackMs: 1_000)
-    var observed: UInt64 = 0
-    func observe() { observed = history.observe(target, handle: "app", owner: owner) }
-    func take() -> [JSONValue] { history.take(owner: owner, handle: "app", observations: ["10": observed]) }
-    observe()
-    time += 1
-    history.record(target, owner: other)
-    // A native capture that the Host could not deliver keeps the previous receipt valid.
-    let pending = history.observe(target, handle: "app", owner: owner)
-    #expect(history.take(owner: owner, handle: "app", observations: ["10": observed]).count == 1)
-    time += 1
-    observe()
-    #expect(observed > pending)
-    history.record(target, owner: nil, at: time - 1)
-    #expect(take().isEmpty)
-    history.record(ActivityTarget(process: ProcessIdentity(pid: 42, startedSeconds: 2, startedMicroseconds: 0), windowID: 10), owner: other)
-    history.record(ActivityTarget(process: process, windowID: 11), owner: other)
-    #expect(take().isEmpty)
-    time += 1
-    history.record(target, owner: nil)
-    time += second + 1
-    #expect(take().isEmpty)
-    history.record(target, owner: other)
-    time += second
-    #expect(take().count == 1)
-    observe()
-    history.clear(owner)
-    #expect(!history.isTracked(process))
-    history.record(target, owner: other)
-    #expect(take().isEmpty)
-    observe()
-    history.disconnect(owner)
-    #expect(!history.hasInterests)
-    #expect(take().isEmpty)
-}
-
-@Test @MainActor func externalInputNeedsAWindowAndANonHelperSource() throws {
+@Test @MainActor func windowWatchUsesTheEventTimeAndProcessLifetime() throws {
+    var current = second, awake = second
+    let history = RecentActivity(now: { current }, uptime: { awake }, monitoring: { _ in })
     let owner = UUID()
+    var sources: [String] = []
+    #expect(try HelperConfiguration(arguments: []).recentActivityWindowMs == 30_000)
+    history.connect(owner, durationMs: 1001) { _, _, source in sources.append(source) }
+    history.arm(target, handle: "app", owner: owner)
+    history.recordExternal(target, eventUptime: awake - 1)
+    history.recordExternal(target, eventUptime: awake + 1)
+    let reused = ActivityTarget(process: .init(pid: 42, startedSeconds: 2, startedMicroseconds: 0), windowID: 10)
+    history.dispatched(reused, handle: "new", owner: UUID())
+    current += 1_001_000_000
+    history.recordExternal(target, eventUptime: awake)
+    #expect(sources.isEmpty)
+    history.arm(target, handle: "app", owner: owner)
+    current += 1_001_000_000
+    awake += 1_001_000_000
+    history.recordExternal(target, eventUptime: awake - 1)
+    #expect(sources == ["external-input"])
+    history.arm(target, handle: "app", owner: owner)
+    history.disconnect(owner)
+    history.dispatched(target, handle: "off", owner: UUID())
+    #expect(!history.hasInterests)
+    #expect(sources.count == 1)
+}
+
+@Test(.timeLimit(.minutes(1))) @MainActor func idleWatchReleasesTheMonitorAtExpiry() async throws {
+    let ended = AsyncStream<Void>.makeStream()
+    let history = RecentActivity { if !$0 { ended.continuation.finish() } }
+    let owner = UUID()
+    history.connect(owner, durationMs: 1) { _, _, _ in Issue.record("Expiry emitted a notice") }
+    history.arm(target, handle: "app", owner: owner)
+    #expect(history.hasInterests)
+    for await _ in ended.stream {}
+    #expect(!history.hasInterests)
+}
+
+@Test @MainActor func onlyAttributedExternalClicksAndScrollingConsumeAWatch() throws {
     var time = second
-    let history = RecentActivity(now: { time }, uptime: { time })
+    let history = RecentActivity(now: { time }, uptime: { time }, monitoring: { _ in })
+    let owner = UUID()
     let target = ActivityTarget(process: try NativePlatform.identity(getpid()), windowID: 10)
-    history.connect(owner, lookbackMs: 60_000)
-    let observed = history.observe(target, handle: "app", owner: owner)
+    var sources: [String] = []
+    history.connect(owner, durationMs: 30_000) { _, _, source in sources.append(source) }
+    history.arm(target, handle: "app", owner: owner)
     let monitor = ExternalInputMonitor(activity: history, ownerOfWindow: { $0 == 10 ? getpid() : nil })
     let event = try #require(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: .zero, mouseButton: .left))
     event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(getpid()))
@@ -104,61 +97,9 @@ private let second: UInt64 = 1_000_000_000
     monitor.receive(.keyDown, event: event)
     event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: 0)
     monitor.receive(.scrollWheel, event: event)
-    #expect(history.take(owner: owner, handle: "app", observations: ["10": observed]).isEmpty)
+    #expect(sources.isEmpty)
     event.setIntegerValueField(.mouseEventWindowUnderMousePointerThatCanHandleThisEvent, value: 10)
     monitor.receive(.leftMouseDown, event: event)
-    #expect(history.take(owner: owner, handle: "app", observations: ["10": observed]) == [
-        .object(["source": .string("external-input"), "windowId": .string("10"), "ageSeconds": .number(0)]),
-    ])
-}
-
-@Test @MainActor func elapsedTimeIncludesSleepAfterExternalInput() {
-    var awake = second
-    var continuous = 5 * second
-    let history = RecentActivity(now: { continuous }, uptime: { awake })
-    let owner = UUID()
-    history.connect(owner, lookbackMs: 60_000)
-    let observed = history.observe(target, handle: "app", owner: owner)
-    awake += second
-    continuous += second
-    history.recordExternal(target, eventUptime: awake)
-    continuous += 3_600 * second
-    #expect(history.take(owner: owner, handle: "app", observations: ["10": observed]).isEmpty)
-}
-
-@Test @MainActor func capturesInputDuringWindowReadsAndRollsBackFailedInterests() async throws {
-    var time = second
-    let history = RecentActivity(now: { time })
-    let owner = UUID()
-    history.connect(owner, lookbackMs: 60_000)
-    func read() async throws -> UInt64 {
-        let result = try await history.withObservation(target, handle: "app", owner: owner) {
-            time += second
-            history.record(target, owner: nil)
-            time += second
-            return .object([:])
-        }
-        let stamp = try #require(result["activityObservedAt"].string)
-        return try #require(UInt64(stamp))
-    }
-    func fail() async throws {
-        _ = try await history.withObservation(target, handle: "app", owner: owner) {
-            time += second
-            history.record(target, owner: nil)
-            throw CancellationError()
-        }
-    }
-    func take(_ receipt: UInt64) -> [JSONValue] {
-        history.take(owner: owner, handle: "app", observations: ["10": receipt])
-    }
-    await #expect(throws: CancellationError.self) { try await fail() }
-    #expect(!history.hasInterests)
-    let first = try await read()
-    #expect(take(first) == [.object(["windowId": .string("10"), "source": .string("external-input"), "ageSeconds": .number(1)])])
-    await #expect(throws: CancellationError.self) { try await fail() }
-    #expect(!history.hasInterests)
-    time += second
-    let next = try await read()
-    await #expect(throws: CancellationError.self) { try await fail() }
-    #expect(take(next) == [.object(["windowId": .string("10"), "source": .string("external-input"), "ageSeconds": .number(0)])])
+    monitor.receive(.scrollWheel, event: event)
+    #expect(sources == ["external-input"])
 }

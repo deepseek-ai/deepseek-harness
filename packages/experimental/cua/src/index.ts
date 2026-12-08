@@ -175,15 +175,6 @@ async function screenshotStore(ctx: Context, execution: Readonly<CuaExecution>, 
   return { attachments, target: (image: ImageAttachmentRef) => llm.imageRequestTarget(provider, model, image) }
 }
 
-/** Window read on a session's authorized native connection. */
-export interface CuaWindowRead {
-  agent: Agent
-  client: NativeClient
-  access: Pick<ReturnType<typeof installCuaAccess>, 'readCached'>
-  appHandle: CuaAppHandle
-  windowId: string
-}
-
 /** Prepared platform executable, transport, platform-specific instructions and startup capabilities. */
 export interface CuaBackend {
   helperPath: string
@@ -205,8 +196,8 @@ export interface CuaBackend {
   acceptsPidSelector?: boolean
   /** Opt in to connection-scoped getHeldInputs and releaseHeldInputs; omission preserves the provider's existing protocol. */
   heldInputState?: boolean
-  /** Registers a window read. The returned receipt handler sees the native reply only after Host decoding succeeds. */
-  windowRead?: (read: CuaWindowRead) => (reply: JsonValue) => void
+  /** Queue a native window activity notice after the Host checks the owning Agent's application grant. */
+  windowActivity?: (agent: Agent, windowId: string, source: 'agent' | 'external-input') => void
   /**
    * Build native permission parameters for the selected action and Client language.
    * @param method Native permission action.
@@ -344,10 +335,6 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
             : method === 'drag' ? { ...params, durationMs: config.dragDurationMs, steps: config.dragSteps }
               : params
       const requestNative = () => client.request(method, nativeParams, signal, execution.callId)
-      const confirmRead = (request.method === 'getState' || request.method === 'screenshot') && request.params.windowId
-        ? backend.windowRead?.({ agent, client, access, appHandle: request.params.appHandle as CuaAppHandle,
-          windowId: request.params.windowId })
-        : undefined
       if (method === 'screenshot') {
         const { attachments, target } = await screenshotStore(ctx, execution, config.screenshotTarget)
         const reply = await requestNative()
@@ -379,7 +366,6 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
           signal.throwIfAborted()
         }
         execution.coordinates.screenshot(parsedParams.appHandle as CuaAppHandle, screenshot.windowId, screenshot.bounds, image)
-        confirmRead?.(reply)
         return { ...screenshot, mimeType: image.mediaType, data: Buffer.from(image.data).toString('base64'),
           pixelWidth: image.width, pixelHeight: image.height, coordinateSpace: 'screenshot-pixels', attachment }
       }
@@ -420,9 +406,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
         }
       }
       if (request.method === 'getState' || request.method === 'listWindows') {
-        const observation = observeNativeWindows(request, result, execution.coordinates)
-        confirmRead?.(result)
-        return observation
+        return observeNativeWindows(request, result, execution.coordinates)
       }
       return result
     }
@@ -463,7 +447,20 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
             throw new NativeError('APP_ACCESS_REQUIRED', 'Select the application with getApp before reading or controlling it')
           }
           if (!client || (client.disposed && !('appHandle' in request.params))) {
-            client = new NativeClient(ctx, native, backend.createChannel, (message) => { ctx.logger.debug(message) })
+            const connection = new NativeClient(ctx, native, backend.createChannel,
+              (message) => { ctx.logger.debug(message) },
+              (event) => {
+                const notify = backend.windowActivity
+                if (!notify || lifetime.signal.aborted || owner.signal.aborted) return
+                const delivery = access.checkWindowAccess(connection, event.appHandle, owner.signal).then(() => {
+                  if (!connection.disposed && !lifetime.signal.aborted && !owner.signal.aborted) {
+                    notify(agent, event.windowId, event.source)
+                  }
+                }).catch((error: unknown) => { ctx.logger.warn('Could not deliver window activity: %s', error) })
+                pending.set(delivery, agent)
+                void delivery.finally(() => pending.delete(delivery))
+              })
+            client = connection
             clients.set(agent, client)
             owner.coordinates = new CuaCoordinates()
           }

@@ -99,7 +99,7 @@ struct HelperConfiguration: Sendable {
     var textEventIntervalSeconds: Double = 0.00025
     var maxClickHoldMs = 5000
     var inputGap = InputGaps()
-    var recentActivityWindowMs: Int? = 60_000
+    var recentActivityWindowMs: Int? = 30_000
     var timeoutSeconds: Double = 30
     var screenshotTimeoutSeconds: Double = 5
 
@@ -150,10 +150,10 @@ struct HelperConfiguration: Sendable {
     init(hello: Data, runtimeKey: String) throws {
         let decoded = try JSONDecoder().decode(JSONValue.self, from: hello)
         guard let fields = decoded.object, Set(fields.keys) == ["type", "protocol", "runtimeKey", "config"],
-              fields["type"] == .string("hello"), fields["protocol"] == .number(1),
+              fields["type"] == .string("hello"), fields["protocol"] == .number(2),
               fields["runtimeKey"] == .string(runtimeKey), let config = fields["config"]?.object,
               Set(config.keys).subtracting(["inputGap"]) == ["maxRequestBytes", "maxResponseBytes", "axTimeoutMs", "textEventIntervalMs", "maxClickHoldMs", "screenshotTimeoutMs", "timeoutMs", "graceMs", "recentActivityWindowMs"] else {
-            throw NativeFailure(code: "NATIVE_PROTOCOL", message: "Expected shared helper protocol 1 hello for this runtime")
+            throw NativeFailure(code: "NATIVE_PROTOCOL", message: "Expected shared helper protocol 2 hello for this runtime")
         }
         func number(_ name: String) throws -> String {
             guard let number = config[name]?.number, number.isFinite else { throw RequestParameters.invalid("\(name) must be finite") }
@@ -222,6 +222,15 @@ final class JSONLWriter: Sendable {
     private let writeTimeout: Double
     init(limit: Int, channel: SharedSocket, writeTimeout: Double) {
         self.limit = limit; self.channel = channel; self.writeTimeout = writeTimeout
+    }
+
+    func windowActivity(handle: String, window: UInt32, source: String) {
+        queue.async { [self] in
+            do {
+                try send(.object(["type": .string("windowActivity"), "appHandle": .string(handle),
+                                  "windowId": .string(String(window)), "source": .string(source)]))
+            } catch { channel.shutdown() }
+        }
     }
 
     func diagnostic(_ value: JSONValue) {

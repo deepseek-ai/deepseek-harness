@@ -69,7 +69,7 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 | `sourceSigning` | `ad-hoc` | Source signing: `ad-hoc`, or `{ identity, keychain }` for an existing certificate and keychain path. Ignored for installed packages and `helperPath`. |
 | `buildTimeoutMs` | `300000` | Maximum native preparation time. |
 | `timeoutMs` | `30000` | Per-operation deadline; cancellation can leave partial input. |
-| `recentActivityWindowMs` | `60000` | Lookback in milliseconds. Set `recentActivityWindowMs: "off"` to disable activity tracking and notices for this connection. |
+| `recentActivityWindowMs` | `30000` | Watch duration in milliseconds after each window use. Set to `"off"` to disable watches for this connection. |
 | `inputGap.show` | `{ quietForMs: 500, maxWaitMs: 2000, events: keyboard }` | Before showing a window. |
 | `inputGap.activate` | `{ quietForMs: 1000, maxWaitMs: 4000, events: keyboard }` | Before activating an application. |
 | `inputGap.useSystemInput` | `{ quietForMs: 500, maxWaitMs: 1000, events: all }` | Before dispatching system keyboard or mouse input. |
@@ -86,9 +86,9 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 | `dragDurationMs` / `dragSteps` | `400` / `20` | Duration and movement segments for a drag. |
 | `textEventIntervalMs` | `0.25` | Delay after each Unicode down/up event, from 0 to 999 ms. Keystroke timing is independent. |
 
-After a window accessibility read or screenshot, the plugin warns the Agent when other input may have changed the window. Before the next scheduled model step, it checks for activity since the start of the last successfully delivered read, within the configured lookback. Each window can produce one notice until the Agent uses it again. Watches end with the turn or connection.
+Reading a window accessibility tree, taking its screenshot or dispatching an action to an identified window starts a watch for that Session. Using the same window again renews the watch. The first external click, scroll or action dispatched by another Agent on that window consumes the watch and queues one notice for the owning Agent’s next model request. A running program continues.
 
-The external input listener subscribes only to mouse button presses and scrolling. For a watched window, the helper keeps the latest timestamp per source (another Agent or external input) in memory. The activity notice sent to the model and recorded in the Session contains only the window ID, source and elapsed time. The listener does not record keystrokes, typed text, pointer coordinates or scroll distances.
+Each Session watches its windows independently. Watches expire or end on disconnect. The external input listener subscribes only to mouse button presses and scrolling and stops when the last watch ends. Notices contain only the window ID and input source.
 
 Each `inputGap` action accepts independent overrides. Set `events` to `keyboard` for key presses, releases and modifier changes, or `all` for any desktop input, including pointer movement and scrolling. The helper checks immediately, every `quietForMs` while busy, and at `maxWaitMs`. It dispatches on the first quiet check, including after approval. For example, to allow more time for the pointer to settle after approval, set only the following field in the plugin’s `config`.
 
@@ -293,7 +293,7 @@ Before dispatch, macOS checks for a quiet interval. If input is recent, it check
 
 USER_ACTIVE means the helper exhausted the wait budget and the action was not dispatched. Continue with background work if possible, or wait for the user before retrying.
 
-Recent activity notices identify when another agent or external input was last detected on a window you observed. You may continue using the window. Recheck its state if your next action depends on what you saw.
+After you read or act on a window, a notice identifies the first subsequent interaction by another agent or external input during its watch interval. Check the window before using an earlier observation.
 ```
 
 #### Token effect

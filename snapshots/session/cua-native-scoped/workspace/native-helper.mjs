@@ -54,7 +54,7 @@ function serve() {
     input.on('line', line => {
       const request = JSON.parse(line)
       if (!connected) {
-        if (request.type !== 'hello' || request.protocol !== 1 || request.runtimeKey !== runtimeKey) {
+        if (request.type !== 'hello' || request.protocol !== 2 || request.runtimeKey !== runtimeKey) {
           socket.destroy()
           return
         }
@@ -62,7 +62,7 @@ function serve() {
         hadClient = true
         clearTimeout(startupDeadline)
         scopedRecord('connect')
-        socket.write(JSON.stringify({ type: 'ready', protocol: 1, runtimeKey, pid: process.pid, instanceId }) + '\n')
+        socket.write(JSON.stringify({ type: 'ready', protocol: 2, runtimeKey, pid: process.pid, instanceId }) + '\n')
         return
       }
       if (request.type === 'cancel') {
@@ -130,8 +130,6 @@ function createApplicationState(socket, record, application, captureBroker, conn
   let incompleteInputTargets = false
   function refuse(code, message) { throw Object.assign(new Error(message), { code }) }
   function call(requestId, method, params) {
-    if (method === 'takeWindowActivity') return []
-    if (method === 'clearWindowActivity') return null
     record('call', { requestId, method, params })
     if (method === 'applicationIcons') return Object.fromEntries(params.paths.map(path => [path, `data:image/png;base64,${png}`]))
     if (method === 'openPermissionSettings') return { opened: true }

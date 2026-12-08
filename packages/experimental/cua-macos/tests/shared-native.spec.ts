@@ -102,7 +102,7 @@ async function fixture(options: {
           hello = false
           hellos.push(JSON.parse(line))
           for (const waiter of helloWaiters.splice(0)) waiter()
-          const ready = Buffer.from(JSON.stringify({ type: 'ready', protocol: 1, runtimeKey, pid: process.pid, instanceId: randomUUID() }) + '\n')
+          const ready = Buffer.from(JSON.stringify({ type: 'ready', protocol: 2, runtimeKey, pid: process.pid, instanceId: randomUUID() }) + '\n')
           if (options.ready) options.ready(socket, ready)
           else socket.write(ready)
         } else {
@@ -203,7 +203,7 @@ describe.skipIf(process.platform === 'win32')('shared native Unix connection', (
       maxRequestBytes: 65536, maxResponseBytes: 1048576, textEventIntervalMs: 0.5, maxClickHoldMs: 7000,
     }
     expect(f.hellos).toHaveLength(2)
-    for (const hello of f.hellos) expect(hello).toMatchObject({ type: 'hello', protocol: 1, config: limits })
+    for (const hello of f.hellos) expect(hello).toMatchObject({ type: 'hello', protocol: 2, config: limits })
   })
 
   it('waits for both launcher outcome and managed range release before sending any bytes', async () => {
@@ -256,7 +256,7 @@ describe.skipIf(process.platform === 'win32')('shared native Unix connection', (
 
   const pidField = `"pid":${process.pid},`
   const invalidHandshakes: [string, (frame: string) => string | Buffer, string?][] = [
-    ['protocol', frame => frame.replace('"protocol":1', '"protocol":2')],
+    ['protocol', frame => frame.replace('"protocol":2', '"protocol":1')],
     ['identity', frame => frame.replace(/"runtimeKey":"[^"]*"/, '"runtimeKey":"other"')],
     ['missing PID', frame => frame.replace(pidField, '')],
     ['zero PID', frame => frame.replace(pidField, '"pid":0,')],

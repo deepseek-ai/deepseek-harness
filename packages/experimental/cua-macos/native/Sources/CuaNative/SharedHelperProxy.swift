@@ -12,7 +12,7 @@ import Darwin
             "--runtime-directory", "/tmp/dsh-cua-\(getuid())", "--startup-timeout-ms", String(configuration.timeoutSeconds * 1000)])
         let channel = try await connect(options)
         defer { channel.shutdown() }
-        let hello = JSONValue.object(["type": .string("hello"), "protocol": .number(1), "runtimeKey": .string(digest), "config": .object([
+        let hello = JSONValue.object(["type": .string("hello"), "protocol": .number(2), "runtimeKey": .string(digest), "config": .object([
             "maxRequestBytes": .number(Double(configuration.maxRequestBytes)), "maxResponseBytes": .number(Double(configuration.maxResponseBytes)),
             "axTimeoutMs": .number(Double(configuration.axTimeoutSeconds) * 1000), "textEventIntervalMs": .number(configuration.textEventIntervalSeconds * 1000),
             "maxClickHoldMs": .number(Double(configuration.maxClickHoldMs)),
@@ -46,7 +46,7 @@ import Darwin
         if !buffer.isEmpty { try exchange(buffer, channel: channel, frames: frames, configuration: configuration) }
         Darwin.shutdown(channel.descriptor, SHUT_WR)
         while let frame = try frames.next(timeout: configuration.shutdownGraceSeconds) {
-            guard try diagnostic(frame) else { throw NativeFailure(code: "NATIVE_PROTOCOL", message: "Unexpected response during stdio cleanup") }
+            guard try sideband(frame) else { throw NativeFailure(code: "NATIVE_PROTOCOL", message: "Unexpected response during stdio cleanup") }
         }
     }
 
@@ -54,15 +54,20 @@ import Darwin
         guard data.count + 1 <= configuration.maxRequestBytes else { throw NativeFailure(code: "NATIVE_REQUEST_LIMIT", message: "Request exceeded helper byte limit") }
         try channel.write(data + Data([10]), timeout: configuration.timeoutSeconds)
         while let frame = try frames.next(timeout: configuration.timeoutSeconds) {
-            if try diagnostic(frame) { continue }
+            if try sideband(frame) { continue }
             try FileHandle.standardOutput.write(contentsOf: frame + Data([10]))
             return
         }
         throw NativeFailure(code: "NATIVE_EOF", message: "Shared helper closed before its operation reply")
     }
 
-    private static func diagnostic(_ data: Data) throws -> Bool {
-        guard var fields = try JSONDecoder().decode(JSONValue.self, from: data).object, fields["type"] == .string("diagnostic") else { return false }
+    private static func sideband(_ data: Data) throws -> Bool {
+        guard var fields = try JSONDecoder().decode(JSONValue.self, from: data).object else { return false }
+        if fields["type"] == .string("windowActivity") {
+            try FileHandle.standardError.write(contentsOf: data + Data([10]))
+            return true
+        }
+        guard fields["type"] == .string("diagnostic") else { return false }
         fields.removeValue(forKey: "type")
         let value = try JSONEncoder().encode(JSONValue.object(fields))
         try FileHandle.standardError.write(contentsOf: Data("[cua-screenshot] ".utf8) + value + Data([10]))

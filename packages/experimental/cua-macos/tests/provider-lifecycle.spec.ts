@@ -48,6 +48,7 @@ const native = vi.hoisted(() => ({
   architecture: vi.fn(() => 'arm64' as const),
   cleanup: vi.fn<NativeClient['requestCleanup']>(),
   request: vi.fn<NativeClient['request']>(), dispose: vi.fn(), instances: [] as Array<{ disposed: boolean }>,
+  activity: undefined as ConstructorParameters<typeof NativeClient>[4],
   reportDiagnostic: undefined as ((message: string) => void) | undefined,
 }))
 vi.mock('../src/shared-native.ts', () => ({ createSharedNativeChannel: native.connect }))
@@ -63,6 +64,7 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
     constructor(...args: ConstructorParameters<typeof NativeClient>) {
       args[2](args[0], args[1])
       native.reportDiagnostic = args[3]
+      native.activity = args[4]
       native.instances.push(this)
     }
     private readonly cleanups = new Set<Parameters<NativeClient['registerCleanup']>[0]>()
@@ -90,7 +92,7 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
 }))
 
 const config = {
-  permissionPollIntervalMs: 1000, recentActivityWindowMs: 60_000,
+  permissionPollIntervalMs: 1000, recentActivityWindowMs: 30_000,
   inputGap: NativeProvider.Config({}).inputGap,
   blockSystemInput: false, requireSystemInputApproval: true,
   agentPreset: false,
@@ -101,8 +103,8 @@ const config = {
 
 const { helperPath: _helperPath, ...automaticConfig } = config
 
-it('keeps the activity lookback macOS-owned and validates integer milliseconds', () => {
-  expect(NativeProvider.Config({}).recentActivityWindowMs).toBe(60_000)
+it('keeps the watch duration macOS-owned and validates integer milliseconds', () => {
+  expect(NativeProvider.Config({}).recentActivityWindowMs).toBe(30_000)
   expect(NativeProvider.Config({ recentActivityWindowMs: 1001 }).recentActivityWindowMs).toBe(1001)
   expect(CuaConfig({})).not.toHaveProperty('recentActivityWindowMs')
   for (const recentActivityWindowMs of [0, -1, 0.5, 2 ** 31]) {
@@ -265,46 +267,17 @@ async function selectApplication(f: Awaited<ReturnType<typeof setup>>) {
   expect(selected.isError).toBe(false)
 }
 
-it('delivers window activity at the next accepted step and clears it at turn end', async () => {
+it('queues an authorized window notice without requesting another helper operation', async () => {
   const f = await setup()
   await selectApplication(f)
-  const agent = f.handle.agent
-  const step = (signal = new AbortController().signal) => f.ctx.waterfall('agent/pre-step', {
-    agent, messages: [], turn: 1, step: 2, modelSelection: { provider: 'test', model: 'test' }, signal,
-  }, async () => ({ kind: 'enter' as const, messages: [] }))
-  const read = async (windowId: string | null, receipt = '100') => {
-    native.request.mockResolvedValueOnce({ appHandle: 'app-one', windowId, activityObservedAt: receipt, snapshotId: 's', tree: '', windows: [], truncated: false })
-    return f.execute('getState', { appHandle: 'app-one', ...windowId && { windowId } })
-  }
-  await read(null)
-  expect(await step()).toMatchObject({ messages: [] })
-  await read('7')
-  expect((await read('7', '101')).additionalContexts ?? []).toEqual([])
-  await read('7', '99')
-  native.request.mockResolvedValueOnce([
-    { windowId: '7', source: 'agent', ageSeconds: 1 },
-    { windowId: '7', source: 'external-input', ageSeconds: 0 },
-  ])
-  expect(await step()).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{ type: 'text',
-    text: '<system-reminder>\nActivity from another agent was last detected on window 7, 1 second ago.\nActivity from a user or an automated program was last detected on window 7, less than a second ago.\nYour actions may have been influenced.\n</system-reminder>',
-  }] }] })
-  expect(native.request).toHaveBeenLastCalledWith('takeWindowActivity', { appHandle: 'app-one', observations: { '7': '101' } }, expect.any(AbortSignal))
-  expect(await step()).toMatchObject({ messages: [] })
-  native.request.mockRejectedValueOnce(new NativeError('NATIVE_BUSY', 'Another request is in flight'))
-  expect(await step()).toMatchObject({ messages: [] })
-  native.request.mockResolvedValueOnce([{ windowId: '7', source: 'agent', ageSeconds: 5 }])
-  expect(JSON.stringify(await step())).toContain('5 seconds ago')
-  const controller = new AbortController()
-  native.request.mockImplementationOnce(() => { controller.abort(); return Promise.reject(new Error('cancelled')) })
-  expect(await step(controller.signal)).toMatchObject({ messages: [] })
-  native.request.mockResolvedValueOnce([{ windowId: '8', source: 'agent', ageSeconds: 5 }])
-  expect(await step()).toMatchObject({ messages: [] })
-  native.cleanup.mockRejectedValueOnce(new Error('fixture connection lost'))
-  agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-  expect(native.cleanup).toHaveBeenCalledWith('clearWindowActivity', {})
-  native.request.mockClear()
-  expect(await step()).toMatchObject({ messages: [] })
-  expect(native.request).not.toHaveBeenCalled()
+  const inject = vi.spyOn(f.handle.agent, 'inject')
+  const calls = native.request.mock.calls.length
+  native.activity!({ type: 'windowActivity', appHandle: brandString('app-one'), windowId: '7', source: 'external-input' })
+  await vi.waitFor(() => expect(inject).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    source: { kind: 'cua-activity', form: 'notice', summary: 'Computer use activity update' },
+    content: [{ type: 'text', text: '<system-reminder>\nA user or an automated program interacted with window 7. Check its current state before acting on an earlier observation.\n</system-reminder>' }],
+  })))
+  expect(native.request.mock.calls).toHaveLength(calls)
 })
 
 it.each([

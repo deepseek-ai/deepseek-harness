@@ -306,22 +306,14 @@ export class ApplicationAccess {
   }
 
   /**
-   * Read helper-owned metadata without queuing behind desktop input. Consent is checked again before delivery.
-   * @param client Helper that holds the cached data.
-   * @param handle Selected application.
-   * @param signal Calling step lifetime.
-   * @param read Read-only cache query, cancelled on local revocation.
-   * @returns The result while the original grant remains valid.
+   * Check a pushed window notice against current consent without waiting for desktop input.
+   * @param client Connection that reported the notice.
+   * @param handle Application that owns the watched window.
+   * @param signal Receiving Agent lifetime.
+   * @returns Completion while the original grant remains valid.
    */
-  async readCached<T>(client: NativeClient, handle: CuaAppHandle, signal: AbortSignal,
-    read: (signal: AbortSignal) => Promise<T>): Promise<T> {
-    const { agent, selected, lifetime, requireAccess } = this.authorizedHandle(client, handle, signal)
-    return this.withOperation(agent, client, selected.identity, lifetime, async (authorized) => {
-      await requireAccess()
-      const result = await read(authorized)
-      await requireAccess()
-      return result
-    })
+  async checkWindowAccess(client: NativeClient, handle: CuaAppHandle, signal: AbortSignal): Promise<void> {
+    await this.authorizedHandle(client, handle, signal).requireAccess()
   }
 
   private authorizedHandle(client: NativeClient, handle: CuaAppHandle, signal: AbortSignal) {

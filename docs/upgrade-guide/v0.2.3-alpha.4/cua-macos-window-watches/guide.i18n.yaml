@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/cua-macos-window-watches/guide.md
+/:
+  en: 414a70286fa93d86
+  zh: 0abc5bd829141e0c
+/macos-computer-use-window-watches:
+  en: a1d58cff1642b304
+  zh: de97d51cd71be8fb
+/macos-computer-use-window-watches/change:
+  en: 464e8894f5b0e1a8
+  zh: 12f4142f7a4d8fbc
+/macos-computer-use-window-watches/migration:
+  en: 732201e05f1c8e1c
+  zh: feeeae0c52cbbb1d

@@ -69,7 +69,7 @@ struct SharedHelperOptions: Sendable {
     }
 
     func ready(pid: Int32, instanceID: String) -> JSONValue {
-        .object(["type": .string("ready"), "protocol": .number(1), "runtimeKey": .string(runtimeKey),
+        .object(["type": .string("ready"), "protocol": .number(2), "runtimeKey": .string(runtimeKey),
                  "pid": .number(Double(pid)), "instanceId": .string(instanceID)])
     }
 

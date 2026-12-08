@@ -29,7 +29,6 @@ struct AXReadDelivery {
     private let capture: WindowCapture
     private let permissions: SystemPermissions
     private let connectionID: UUID
-    private let inputMonitor: ExternalInputMonitor
     private let activity: RecentActivity
     private let desktopInput: DesktopInputActivity
     private let clipboard = ClipboardPaste()
@@ -52,7 +51,7 @@ struct AXReadDelivery {
 
     init(configuration: HelperConfiguration, capture: WindowCapture, channel: SharedSocket,
          cancellation: CancellationLatch, scheduler: RequestScheduler, writer: JSONLWriter, permissions: SystemPermissions, connectionID: UUID,
-         activity: RecentActivity, inputMonitor: ExternalInputMonitor,
+         activity: RecentActivity,
          onClose: @escaping @MainActor @Sendable () -> Void,
          onFatal: @escaping @Sendable (NativeFailure, Double) -> Void) {
         self.configuration = configuration
@@ -61,9 +60,12 @@ struct AXReadDelivery {
         self.connectionID = connectionID
         let systemEvents = scheduler.heldInputs.systemEvents
         self.desktopInput = DesktopInputActivity(configuration: configuration, sample: systemEvents.idleTime)
-        self.inputMonitor = inputMonitor
         self.activity = activity
-        if let lookback = configuration.recentActivityWindowMs { activity.connect(connectionID, lookbackMs: lookback) }
+        if let duration = configuration.recentActivityWindowMs {
+            activity.connect(connectionID, durationMs: duration) { handle, window, source in
+                writer.windowActivity(handle: handle, window: window, source: source)
+            }
+        }
         self.cancellation = cancellation
         self.channel = channel
         self.scheduler = scheduler
@@ -137,29 +139,12 @@ struct AXReadDelivery {
                 requestID = .string(request.id)
                 let params = try RequestParameters(request)
                 if request.method == "screenshot" { try self.capture.requireAvailable() }
-                let result: JSONValue
-                if request.method == "takeWindowActivity" || request.method == "clearWindowActivity" {
-                    // This query reads in-memory history and must not wait for another client's desktop operation.
-                    if request.method == "takeWindowActivity" {
-                        guard let values = params.values["observations"]?.object else { throw RequestParameters.invalid("Missing window observations") }
-                        let observations = try values.mapValues { value in
-                            guard let time = value.string.flatMap(UInt64.init) else { throw RequestParameters.invalid("Invalid observation time") }
-                            return time
-                        }
-                        result = .array(activity.take(owner: connectionID, handle: try params.string("appHandle"), observations: observations))
-                    } else {
-                        activity.clear(connectionID)
-                        result = .null
-                    }
-                    if !activity.hasInterests { inputMonitor.stop() }
-                } else {
-                    let protection = DesktopInputActivity.protection(request.method, params: params)
-                    result = try await desktopInput.perform(request.method, protection: protection) { deadline, check in
-                        try await self.scheduler.perform(cancellation: self.cancellation, queueDeadline: deadline) {
-                            try check()
-                            control.startOperation()
-                            return try await self.execute(request, params: params, deadline: requestDeadline, trace: trace)
-                        }
+                let protection = DesktopInputActivity.protection(request.method, params: params)
+                let result = try await desktopInput.perform(request.method, protection: protection) { deadline, check in
+                    try await self.scheduler.perform(cancellation: self.cancellation, queueDeadline: deadline) {
+                        try check()
+                        control.startOperation()
+                        return try await self.execute(request, params: params, deadline: requestDeadline, trace: trace)
                     }
                 }
                 if let failure = control.failure { throw failure }
@@ -228,19 +213,15 @@ struct AXReadDelivery {
         }
         if request.method == "screenshot" { try capture.requireAvailable() }
         // A dispatched action can invalidate the snapshot that identifies its window.
-        let target = configuration.recentActivityWindowMs != nil && params.contains("appHandle")
-            ? await worker.activityTarget(params) : nil
-        if let target, request.method == "getState" || request.method == "screenshot" {
-            inputMonitor.start()
-            defer { if !activity.hasInterests { inputMonitor.stop() } }
-            return try await activity.withObservation(target, handle: params.string("appHandle"), owner: connectionID) {
-                try await self.dispatch(request, params: params, deadline: deadline, trace: trace)
-            }
-        }
+        let track = configuration.recentActivityWindowMs != nil || activity.hasInterests
+        let target = track && params.contains("appHandle") ? await worker.activityTarget(params) : nil
         let result = try await dispatch(request, params: params, deadline: deadline, trace: trace)
-        if let target, result["dispatched"] == .bool(true) {
-            activity.record(target, owner: connectionID)
-            if activity.hasInterests { inputMonitor.start() }
+        if let target, let handle = params.values["appHandle"]?.string {
+            if result["dispatched"] == .bool(true) {
+                activity.dispatched(target, handle: handle, owner: connectionID)
+            } else if request.method == "getState" || request.method == "screenshot" {
+                activity.arm(target, handle: handle, owner: connectionID)
+            }
         }
         return result
     }

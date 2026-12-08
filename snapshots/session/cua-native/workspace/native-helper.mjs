@@ -54,7 +54,7 @@ function serve() {
     input.on('line', line => {
       const request = JSON.parse(line)
       if (!connected) {
-        if (request.type !== 'hello' || request.protocol !== 1 || request.runtimeKey !== runtimeKey) {
+        if (request.type !== 'hello' || request.protocol !== 2 || request.runtimeKey !== runtimeKey) {
           socket.destroy()
           return
         }
@@ -62,7 +62,7 @@ function serve() {
         hadClient = true
         clearTimeout(startupDeadline)
         scopedRecord('connect')
-        socket.write(JSON.stringify({ type: 'ready', protocol: 1, runtimeKey, pid: process.pid, instanceId }) + '\n')
+        socket.write(JSON.stringify({ type: 'ready', protocol: 2, runtimeKey, pid: process.pid, instanceId }) + '\n')
         return
       }
       if (request.type === 'cancel') {
@@ -314,17 +314,15 @@ function createApplicationState(socket, record, application, captureBroker, conn
     return { dispatched: true }
   }
   return (requestId, method, params) => {
-    if (method === 'clearWindowActivity') {
-      pendingActivity.clear()
-      return null
-    }
-    if (method === 'takeWindowActivity') {
-      const rows = [...pendingActivity].filter(row => observedWindows.has(row.windowId) && row.windowId in params.observations)
-      for (const row of rows) pendingActivity.delete(row)
-      return rows
-    }
     const result = call(requestId, method, params)
-    return result && params.windowId && (method === 'getState' || method === 'screenshot')
-      ? { ...result, activityObservedAt: '1' } : result
+    if (params.windowId && (method === 'getState' || method === 'screenshot')) {
+      for (const event of pendingActivity) {
+        if (event.windowId !== params.windowId) continue
+        pendingActivity.delete(event)
+        socket.write(JSON.stringify({ type: 'windowActivity', appHandle: params.appHandle, ...event }) + '\n')
+        break
+      }
+    }
+    return result
   }
 }

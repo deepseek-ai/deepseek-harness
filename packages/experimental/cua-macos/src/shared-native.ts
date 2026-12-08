@@ -13,7 +13,7 @@ import type { NativeClientConfig, NativeChannel } from '@deepseek-ai/dsh-cua/nat
 export type { NativeChannel } from '@deepseek-ai/dsh-cua/native-client'
 
 const Ready = z.object({
-  type: z.literal('ready'), protocol: z.literal(1), runtimeKey: z.string(),
+  type: z.literal('ready'), protocol: z.literal(2), runtimeKey: z.string(),
   pid: z.number().int().positive(), instanceId: z.string().min(1),
 }).strict()
 const Refusal = z.object({ type: z.literal('error'), code: z.string().min(1), message: z.string() }).strict()
@@ -217,7 +217,7 @@ class SharedNativeChannel implements NativeChannel {
     socket.once('connect', () => {
       const { maxRequestBytes, maxResponseBytes, axTimeoutMs, textEventIntervalMs, maxClickHoldMs,
         screenshotTimeoutMs, timeoutMs, graceMs } = this.config
-      socket.write(JSON.stringify({ type: 'hello', protocol: 1, runtimeKey,
+      socket.write(JSON.stringify({ type: 'hello', protocol: 2, runtimeKey,
         config: { maxRequestBytes, maxResponseBytes, axTimeoutMs, textEventIntervalMs, maxClickHoldMs,
           screenshotTimeoutMs, timeoutMs, graceMs, recentActivityWindowMs: this.activity.recentActivityWindowMs,
           inputGap: this.activity.inputGap } }) + '\n')

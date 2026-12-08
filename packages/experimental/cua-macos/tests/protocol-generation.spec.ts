@@ -89,8 +89,6 @@ describe('native protocol generation', () => {
     { method: 'findApps', params: { query: 'Editor', maxAppMatches: 1 } },
     { method: 'getHeldInputs', params: {} },
     { method: 'releaseHeldInputs', params: {} },
-    { method: 'takeWindowActivity', params: { appHandle: 'app', observations: { '7': '123' } } },
-    { method: 'clearWindowActivity', params: {} },
     { method: 'applicationIcons', params: { paths: ['/Applications/Fixture.app'] } },
     { method: 'permissionStatus', params: {} },
     { method: 'requestPermission', params: { permission: 'accessibility' } },
