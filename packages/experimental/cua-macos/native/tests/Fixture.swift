@@ -160,6 +160,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
                     DispatchQueue.main.async {
                         let window = target == "primary" ? self.window! : self.second!
                         let field = target == "primary" ? self.field! : editor
+                        NSApp.activate(ignoringOtherApps: true)
                         window.makeKeyAndOrderFront(nil)
                         window.makeFirstResponder(field)
                         self.persist()
@@ -189,7 +190,15 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         fflush(stdout)
     }
     @objc func pasteIntoEditor(_ sender: Any?) {
-        (NSApp.keyWindow?.firstResponder as? NSTextView)?.paste(sender)
+        let pasteboard = NSPasteboard.general
+        guard pasteboard.data(forType: .init("org.deepseek-harness.cua.clipboard-owner")) != nil,
+              let text = pasteboard.string(forType: .string), let receiver = NSApp.keyWindow,
+              receiver === window || receiver === second else { return }
+        let target = receiver === window ? field : secondaryField
+        guard let target else { return }
+        if let editor = target.currentEditor() as? NSTextView { editor.insertText(text, replacementRange: editor.selectedRange()) }
+        else { target.stringValue += text }
+        persist()
     }
     @objc func increment() { count += 1; countLabel.stringValue = "Count: \(count)"; persist() }
     @objc func cycleOverlay() {

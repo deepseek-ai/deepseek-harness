@@ -38,8 +38,10 @@ import SubprocessLocal from '@deepseek-ai/dsh-subprocess-local'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import sharp from 'sharp'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import { watchWindowActivity } from '../src/recent-activity.ts'
+import { StateResult } from '@deepseek-ai/dsh-cua/protocol'
 import * as NativeProvider from '../src/index.ts'
-import { NativeError, type NativeClient } from '@deepseek-ai/dsh-cua/native-client'
+import { NativeError, NativeClient } from '@deepseek-ai/dsh-cua/native-client'
 import type { NativeBuildSpec } from '../src/native-build.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -291,6 +293,22 @@ it.each([['agent', 'Another agent'], ['external-input', 'A user or an automated 
     expect(await activityStep(f)).toMatchObject({ messages: [] })
   },
 )
+
+it('keeps an unrelated authorized read out of another provider’s notice collector', async () => {
+  const f = await setup()
+  const other = new Context()
+  onTestFinished(() => other.fiber.dispose())
+  const collector = watchWindowActivity(other, NativeProvider.Config(config))
+  const client = new NativeClient(f.ctx, { ...config, cwd: process.cwd() }, (host, bounds) => native.connect(host, bounds, config))
+  onTestFinished(() => client.dispose())
+  const readCached = vi.fn()
+  collector.windowRead!({ agent: f.handle.agent, windowId: '7', appHandle: StateResult.shape.appHandle.parse('other'),
+    client, access: { readCached } })({})
+  expect(await other.waterfall('agent/pre-step', { agent: f.handle.agent, messages: [], turn: 1, step: 1,
+    modelSelection: { provider: 'test', model: 'test' }, signal: new AbortController().signal },
+  async () => ({ kind: 'enter' as const, messages: [] })) ).toMatchObject({ messages: [] })
+  expect(readCached).not.toHaveBeenCalled()
+})
 
 it('collects a keyboard-only watch once after a cancelled step and checks the live application grant', async () => {
   const f = await setup()
