@@ -60,6 +60,7 @@ describe('snapshot mapping', () => {
       title: 'Change 1',
       state: 'open',
       draft: false,
+      stateChanges: [],
       author: 'octo',
       headBranch: 'topic-1',
       headSha: 'f'.repeat(40),
@@ -540,6 +541,19 @@ describe('overview mapping', () => {
     ['a head behind its base whose merge state is blocked', { mergeStateStatus: 'BLOCKED' }, ['merge']],
   ])('offers branch updates for %s', async (_label, overrides, updates) => {
     expect((await single(pullRequestNode(1, { viewerCanUpdateBranch: true, ...overrides }))).branchUpdates).toEqual(updates)
+  })
+
+  it.each([
+    ['a ready pull request the viewer may edit and close', { viewerCanUpdate: true, viewerCanClose: true }, ['draft', 'close']],
+    ['a draft the viewer may edit and close', { isDraft: true, viewerCanUpdate: true, viewerCanClose: true }, ['ready', 'close']],
+    ['an open pull request the viewer may only close', { viewerCanClose: true }, ['close']],
+    // The right to reopen says nothing about a pull request that is open.
+    ['an open pull request the viewer may neither edit nor close', { viewerCanReopen: true }, []],
+    ['a closed pull request the viewer may reopen', { state: 'CLOSED', viewerCanUpdate: true, viewerCanClose: true, viewerCanReopen: true }, ['reopen']],
+    ['a closed pull request the viewer may not reopen', { state: 'CLOSED', viewerCanUpdate: true }, []],
+    ['a merged pull request', { state: 'MERGED', viewerCanUpdate: true, viewerCanClose: true, viewerCanReopen: true }, []],
+  ] as const)('lists the changes of state of %s', async (_label, overrides, changes) => {
+    expect((await single(pullRequestNode(1, overrides))).stateChanges).toEqual(changes)
   })
 
   it.each([

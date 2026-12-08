@@ -10,14 +10,17 @@ import { app, fakeGlab, HOST, json, output, sent, sha } from './fixtures.ts'
 
 const signal = new AbortController().signal
 
-/** Every project on {@link HOST}, 20 merge requests. */
-const scope = { host: HOST, repository: null, limit: 20 }
+/** The open merge requests of every author in every project on {@link HOST}, 20 of them, most recently updated first. */
+const scope = { host: HOST, repository: null, limit: 20, state: 'open' as const, order: 'updated' as const, author: null }
+
+/** The page variables of {@link scope}. */
+const opened = { state: 'opened', sort: 'UPDATED_DESC' }
 
 /** One merge request as the list queries return it: in `group/sub/app`, with a passed pipeline and no reviewers. */
 function row(iid: string, overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     iid, title: `Change ${iid}`, webUrl: `https://${HOST}/group/sub/app/-/merge_requests/${iid}`, draft: false,
-    updatedAt: '2026-11-10T08:00:00Z', diffHeadSha: sha('a'), approved: false,
+    updatedAt: '2026-11-10T08:00:00Z', createdAt: '2026-11-01T08:00:00Z', diffHeadSha: sha('a'), approved: false,
     author: { username: 'octo', avatarUrl: '/uploads/-/system/user/avatar/7/octo.png', bot: false },
     project: { fullPath: 'group/sub/app' }, headPipeline: { status: 'SUCCESS' }, reviewers: { nodes: [] },
     ...overrides,
@@ -40,17 +43,20 @@ function api(answer: GlabOutput) {
 }
 
 describe('GitLab viewer queries', () => {
-  const page = 'state: opened, sort: UPDATED_DESC, first: $first, projectPath: $project'
+  const page = 'state: $state, sort: $sort, first: $first, projectPath: $project'
+  const narrowed = `${page}, authorUsername: $author`
   const rows = '{ count nodes { ...ViewerRow } }'
   const awaited = 'reviewStates: [UNREVIEWED, REVIEW_STARTED]'
   const reviewed = 'reviewStates: [REVIEWED, REQUESTED_CHANGES, APPROVED, UNAPPROVED], not: { authorUsername: $me }'
   const assigned = 'not: { authorUsername: $me, reviewerUsername: $me }'
 
-  it('selects the open merge requests of each list, most recently updated first', () => {
-    expect(VIEWER_LIST_QUERIES['review-requested']).toContain(`list: reviewRequestedMergeRequests(${page}, ${awaited}) ${rows}`)
+  it('selects the merge requests of each list in one state and order, of one author where the connection can', () => {
+    expect(VIEWER_LIST_QUERIES['review-requested']).toContain(`list: reviewRequestedMergeRequests(${narrowed}, ${awaited}) ${rows}`)
     expect(VIEWER_LIST_QUERIES.authored).toContain(`list: authoredMergeRequests(${page}) ${rows}`)
-    expect(VIEWER_INVOLVED_QUERY).toContain(`reviewed: reviewRequestedMergeRequests(${page}, ${reviewed}) ${rows}`)
-    expect(VIEWER_INVOLVED_QUERY).toContain(`assigned: assignedMergeRequests(${page}, ${assigned}) ${rows}`)
+    expect(VIEWER_INVOLVED_QUERY).toContain(`reviewed: reviewRequestedMergeRequests(${narrowed}, ${reviewed}) ${rows}`)
+    expect(VIEWER_INVOLVED_QUERY).toContain(`assigned: assignedMergeRequests(${narrowed}, ${assigned}) ${rows}`)
+    // GitLab refuses a document that declares a variable it does not use.
+    expect(VIEWER_LIST_QUERIES.authored).not.toContain('$author')
     for (const query of [...Object.values(VIEWER_LIST_QUERIES), VIEWER_INVOLVED_QUERY]) {
       expect(query).toContain('reviewers(first: 20) { nodes { username mergeRequestInteraction { reviewState } } }')
     }
@@ -93,13 +99,14 @@ describe('GitLab viewer lists', () => {
 
     expect(calls.map(call => call.args))
       .toEqual([['api', 'graphql', '--hostname', HOST, '--input', '-', '-H', 'Content-Type: application/json']])
-    expect(sent(calls[0])).toEqual({ query: VIEWER_LIST_QUERIES['review-requested'], variables: { first: 20, project: null } })
+    expect(sent(calls[0])).toEqual({ query: VIEWER_LIST_QUERIES['review-requested'], variables: { first: 20, project: null, ...opened, author: null } })
     expect(list).toEqual({
       viewer: 'lin',
       total: 32,
       items: [
         {
           ref: { repository: app, number: 8 },
+          state: 'open',
           url: `https://${HOST}/group/sub/app/-/merge_requests/8`,
           title: 'Change 8',
           draft: false,
@@ -110,6 +117,7 @@ describe('GitLab viewer lists', () => {
           viewerReview: null,
           viewerRequest: { team: null },
           updatedAt: '2026-11-10T08:00:00Z',
+          createdAt: '2026-11-01T08:00:00Z',
         },
         expect.objectContaining({
           ref: { repository: { forge: 'gitlab', host: HOST, owner: 'group', name: 'app' }, number: 7 },
@@ -133,10 +141,10 @@ describe('GitLab viewer lists', () => {
       row('6', { reviewers: { nodes: [reviewer('zhou', 'REVIEWED')] } }),
     ]))
 
-    const inProject = { host: HOST, repository: { owner: 'group/sub', name: 'app' }, limit: 5 }
+    const inProject = { ...scope, repository: { owner: 'group/sub', name: 'app' }, limit: 5 }
     const list = await readViewerList(subject, 'authored', inProject, signal)
 
-    expect(sent(calls[0])).toEqual({ query: VIEWER_LIST_QUERIES.authored, variables: { first: 5, project: 'group/sub/app' } })
+    expect(sent(calls[0])).toEqual({ query: VIEWER_LIST_QUERIES.authored, variables: { first: 5, project: 'group/sub/app', ...opened } })
     expect('items' in list ? list.items.map(item => [item.ref.number, item.viewerReview, item.viewerRequest]) : list).toEqual([
       [9, { verdict: 'approved', reviewedSha: null }, null],
       [8, null, { team: null }],
@@ -163,7 +171,7 @@ describe('GitLab viewer lists', () => {
 
     const list = await readInvolvedList(subject, { ...scope, limit: 3 }, 'lin', signal)
 
-    expect(sent(calls[0])).toEqual({ query: VIEWER_INVOLVED_QUERY, variables: { first: 3, project: null, me: 'lin' } })
+    expect(sent(calls[0])).toEqual({ query: VIEWER_INVOLVED_QUERY, variables: { first: 3, project: null, ...opened, author: null, me: 'lin' } })
     expect(calls).toHaveLength(1)
     expect('items' in list ? list.items.map(item => [item.ref.number, item.viewerReview, item.viewerRequest]) : list).toEqual([
       [1, { verdict: 'commented', reviewedSha: null }, null],
@@ -171,6 +179,38 @@ describe('GitLab viewer lists', () => {
       [3, null, null],
     ])
     expect(list).toMatchObject({ viewer: 'lin', total: 9 })
+  })
+
+  it('reads one state in one order for one author, and the list of what the user wrote is empty for another author', async () => {
+    const merged = { ...scope, state: 'merged' as const, order: 'oldest' as const, author: 'Octo' }
+    const awaitedList = api(listAnswer([row('8')], 3))
+    await expect(readViewerList(awaitedList.subject, 'review-requested', merged, signal))
+      .resolves.toMatchObject({ total: 3, items: [{ state: 'merged', createdAt: '2026-11-01T08:00:00Z' }] })
+    expect(sent(awaitedList.calls[0]).variables).toEqual({ first: 20, project: null, state: 'merged', sort: 'CREATED_ASC', author: 'Octo' })
+
+    // The connection of what the user wrote takes no author: the user's own name keeps the list, another empties it.
+    const own = api(listAnswer([row('8')], 3))
+    await expect(readViewerList(own.subject, 'authored', { ...merged, state: 'closed', order: 'newest', author: 'LIN' }, signal))
+      .resolves.toMatchObject({ total: 3, items: [{ state: 'closed' }] })
+    expect(sent(own.calls[0]).variables).toEqual({ first: 20, project: null, state: 'closed', sort: 'CREATED_DESC' })
+    await expect(readViewerList(api(listAnswer([row('8')], 3)).subject, 'authored', merged, signal))
+      .resolves.toEqual({ viewer: 'lin', items: [], total: 0 })
+  })
+
+  it('merges the two connections of the involved list in creation order when asked', async () => {
+    const answer = (): GlabOutput => json({ data: { currentUser: {
+      username: 'lin',
+      reviewed: { count: 2, nodes: [row('1', { createdAt: '2026-11-03T00:00:00Z' }), row('3', { createdAt: '2026-11-01T00:00:00Z' })] },
+      assigned: { count: 1, nodes: [row('2', { createdAt: '2026-11-02T00:00:00Z' })] },
+    } } })
+    const numbers = async (order: 'newest' | 'oldest'): Promise<unknown> => {
+      const { subject, calls } = api(answer())
+      const list = await readInvolvedList(subject, { ...scope, state: 'closed', order, author: 'octo' }, 'lin', signal)
+      expect(sent(calls[0]).variables).toMatchObject({ state: 'closed', sort: order === 'newest' ? 'CREATED_DESC' : 'CREATED_ASC', author: 'octo', me: 'lin' })
+      return 'items' in list ? list.items.map(item => [item.ref.number, item.state]) : list
+    }
+    await expect(numbers('newest')).resolves.toEqual([[1, 'closed'], [2, 'closed'], [3, 'closed']])
+    await expect(numbers('oldest')).resolves.toEqual([[3, 'closed'], [2, 'closed'], [1, 'closed']])
   })
 
   it('refuses a project path GitLab cannot hold without a request', async () => {

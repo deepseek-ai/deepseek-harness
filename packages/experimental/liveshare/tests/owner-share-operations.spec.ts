@@ -10,7 +10,7 @@ import type { OwnerShare } from '../src/host/owner-types.ts'
 import type { RelayAuthorityRead } from '../src/host/relay-authority.ts'
 import type { ShareAccessStateFrame } from '@deepseek-ai/dsh-experimental-liveshare-protocol'
 import type { OwnerShareOperations } from '../src/host/share-operations.ts'
-import { createOwnerShareOperations } from '../src/host/owner-share-operations.ts'
+import { allocateShareId, createOwnerShareOperations } from '../src/host/owner-share-operations.ts'
 
 const RELAY = 'https://relay.example.test/liveshare'
 
@@ -60,7 +60,10 @@ interface Harness {
     probeRelayPublish: ReturnType<typeof vi.fn>
   }
   readonly relay: { readRelayAuthority: Mock<() => Promise<RelayAuthorityRead>>; drivableModeOf: ReturnType<typeof vi.fn> }
-  readonly viewerRead: { closeShare: ReturnType<typeof vi.fn>; cancelPendingCalls: ReturnType<typeof vi.fn> }
+  readonly viewerRead: {
+    closeShare: ReturnType<typeof vi.fn>
+    cancelPendingCalls: ReturnType<typeof vi.fn>
+  }
   readonly forks: { revokeShare: ReturnType<typeof vi.fn> }
   readonly offeredEndpoints: ReturnType<typeof vi.fn>
   readonly offeredCapabilities: ReturnType<typeof vi.fn>
@@ -69,6 +72,7 @@ interface Harness {
   readonly applySourceAccess: ReturnType<typeof vi.fn>
   readonly accessChanged: ReturnType<typeof vi.fn>
   readonly cancelShareTurn: ReturnType<typeof vi.fn>
+  readonly cancelSessionTurn: ReturnType<typeof vi.fn>
   readonly cancelChildTurns: ReturnType<typeof vi.fn>
   readonly reconcileSourceAccess: ReturnType<typeof vi.fn>
   readonly selectRelayAddress: ReturnType<typeof vi.fn>
@@ -115,6 +119,7 @@ function harness(options: { readonly allowedSubjectIds?: readonly string[] } = {
   const applySourceAccess = vi.fn(async () => {})
   const accessChanged = vi.fn()
   const cancelShareTurn = vi.fn()
+  const cancelSessionTurn = vi.fn()
   const cancelChildTurns = vi.fn()
   const reconcileSourceAccess = vi.fn()
   const selectRelayAddress = vi.fn((override: string | undefined) => { effective = override })
@@ -145,12 +150,13 @@ function harness(options: { readonly allowedSubjectIds?: readonly string[] } = {
     sourceConfined,
     accessChanged,
     cancelShareTurn,
+    cancelSessionTurn,
     cancelChildTurns,
     reconcileSourceAccess,
   } as never)
   return {
     operations, ownerShares, pendingRemovals, tunnel, relay, viewerRead, forks, offeredEndpoints, offeredCapabilities, workspaces,
-    persistOwnerState, applySourceAccess, accessChanged, cancelShareTurn, cancelChildTurns, reconcileSourceAccess,
+    persistOwnerState, applySourceAccess, accessChanged, cancelShareTurn, cancelSessionTurn, cancelChildTurns, reconcileSourceAccess,
     selectRelayAddress, bumpRelayRevision, sourceConfined, storedCredential, effectiveRelay,
     holdOwnerState: (held: boolean) => { ownerStateHeld = held },
   }
@@ -339,6 +345,55 @@ describe('creating a share', () => {
     expect(h.accessChanged).toHaveBeenCalled()
   })
 
+  it('builds the Share id from the requested prefix and a random suffix', async () => {
+    const h = harness()
+    const created = await h.operations.create({ sessionId: 'session-1', shareIdPrefix: 'team-a_' })
+
+    expect(created.shareId).toMatch(/^team-a_[A-Za-z0-9_-]{12}$/u)
+    expect(created.link).toBe(`${RELAY}/?shareId=${encodeURIComponent(created.shareId)}`)
+  })
+
+  it('validates the prefix characters and length', async () => {
+    const h = harness()
+    for (const shareIdPrefix of ['', 'x'.repeat(33), 'has space', 'dots.no']) {
+      await expect(h.operations.create({ sessionId: 'session-1', shareIdPrefix }))
+        .rejects.toMatchObject({ code: 'liveshareShares/invalid-share-id-prefix' })
+    }
+    expect(h.tunnel.send).not.toHaveBeenCalled()
+
+    const longest = 'x'.repeat(32)
+    const created = await h.operations.create({ sessionId: 'session-1', shareIdPrefix: longest })
+    expect(created.shareId.startsWith(longest)).toBe(true)
+    expect(created.shareId.slice(longest.length)).toMatch(/^[A-Za-z0-9_-]{12}$/u)
+  })
+
+  it('regenerates a used id and gives up after the attempt bound', () => {
+    const taken = vi.fn().mockReturnValueOnce(true).mockReturnValue(false)
+    expect(allocateShareId('prefix-', taken)).toMatch(/^prefix-[A-Za-z0-9_-]{12}$/u)
+    expect(taken).toHaveBeenCalledTimes(2)
+
+    let failure: unknown
+    try {
+      allocateShareId('prefix-', () => true)
+    } catch (error: unknown) {
+      failure = error
+    }
+    expect(failure).toMatchObject({
+      code: 'liveshareShares/share-id-conflict',
+      details: { prefix: 'prefix-' },
+    })
+    let unprefixed: unknown
+    try {
+      allocateShareId('', () => true)
+    } catch (error: unknown) {
+      unprefixed = error
+    }
+    expect(unprefixed).toMatchObject({
+      code: 'liveshareShares/share-id-conflict',
+      details: { prefix: '' },
+    })
+  })
+
   it('refuses a Session from another workspace', async () => {
     const h = harness()
     h.ownerShares.set('share-1', storedShare())
@@ -502,6 +557,201 @@ describe('creating a share', () => {
     expect(h.tunnel.clearShareExpiry).toHaveBeenCalled()
     expect(h.tunnel.send).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'remove-share' }))
     expect(h.applySourceAccess).not.toHaveBeenCalled()
+  })
+})
+
+describe('changing the primary Session', () => {
+  it('moves one source first, persists only that change, and re-registers the same share', async () => {
+    const h = harness()
+    const original = storedShare({
+      sessionIds: ['session-1', 'session-2', 'session-3'],
+      accessMode: 'selected',
+      allowedSubjectIds: ['alice'],
+      allowsFork: true,
+      sessionMode: 'write',
+      expiresAt: '2030-01-01T00:00:00.000Z',
+      viewerPlugins: [{ plugin: 'files', mode: 'selected', endpoints: ['files/read'] }],
+      viewerPluginAccess: 'custom',
+    })
+    h.ownerShares.set(original.shareId, original)
+
+    await expect(h.operations.setPrimarySession({ shareId: original.shareId, sessionId: 'session-2' }))
+      .resolves.toEqual({ shareId: original.shareId, sessionIds: ['session-2', 'session-1', 'session-3'] })
+
+    const next = h.ownerShares.get(original.shareId)
+    expect(next).toMatchObject({
+      sessionIds: ['session-2', 'session-1', 'session-3'],
+      revision: 2,
+      link: original.link,
+      relay: original.relay,
+      gatewayToken: original.gatewayToken,
+      accessMode: original.accessMode,
+      allowedSubjectIds: original.allowedSubjectIds,
+      allowsFork: true,
+      sessionMode: 'write',
+      expiresAt: original.expiresAt,
+      viewerPlugins: original.viewerPlugins,
+      viewerPluginAccess: 'custom',
+    })
+    expect(h.persistOwnerState).toHaveBeenCalledTimes(1)
+    expect(h.accessChanged).toHaveBeenCalledTimes(1)
+    expect(h.tunnel.shareSpec).toHaveBeenCalledWith(next, undefined)
+    expect(h.tunnel.send).toHaveBeenCalledOnce()
+    expect(h.tunnel.send).toHaveBeenCalledWith({ type: 'add-share', share: next })
+    expect(h.tunnel.deleteRelayRow).not.toHaveBeenCalled()
+  })
+
+  it('is idempotent for the current primary and refuses unusable requests', async () => {
+    const h = harness()
+    const share = storedShare({ sessionIds: ['session-1', 'session-2'] })
+    h.ownerShares.set(share.shareId, share)
+
+    await expect(h.operations.setPrimarySession({ shareId: share.shareId, sessionId: 'session-1' }))
+      .resolves.toEqual({ shareId: share.shareId, sessionIds: share.sessionIds })
+    expect(h.persistOwnerState).not.toHaveBeenCalled()
+    expect(h.tunnel.send).not.toHaveBeenCalled()
+
+    await expect(h.operations.setPrimarySession({ shareId: '', sessionId: 'session-1' }))
+      .rejects.toMatchObject({ code: 'liveshareShares/missing-share-id' })
+    await expect(h.operations.setPrimarySession({ shareId: share.shareId, sessionId: '' }))
+      .rejects.toMatchObject({ code: 'liveshareShares/missing-session-id' })
+    await expect(h.operations.setPrimarySession({ shareId: 'missing', sessionId: 'session-1' }))
+      .rejects.toMatchObject({ code: 'liveshareShares/share-not-found' })
+    await expect(h.operations.setPrimarySession({ shareId: share.shareId, sessionId: 'session-9' }))
+      .rejects.toMatchObject({
+        code: 'liveshareShares/session-not-in-share',
+        details: { shareId: share.shareId, sessionId: 'session-9' },
+      })
+    expect(h.ownerShares.get(share.shareId)).toBe(share)
+    expect(h.persistOwnerState).not.toHaveBeenCalled()
+    expect(h.tunnel.send).not.toHaveBeenCalled()
+  })
+
+  it('restores the previous primary and skips registration when the state cannot be written', async () => {
+    const h = harness()
+    const share = storedShare({ sessionIds: ['session-1', 'session-2'] })
+    h.ownerShares.set(share.shareId, share)
+    h.persistOwnerState.mockRejectedValue(new Error('disk full'))
+
+    await expect(h.operations.setPrimarySession({ shareId: share.shareId, sessionId: 'session-2' }))
+      .rejects.toMatchObject({ code: 'liveshareShares/owner-state-unavailable' })
+    expect(h.ownerShares.get(share.shareId)).toBe(share)
+    expect(h.accessChanged).not.toHaveBeenCalled()
+    expect(h.tunnel.send).not.toHaveBeenCalled()
+  })
+
+  it('re-registers the stored ACL instead of deployment defaults', async () => {
+    const h = harness({ allowedSubjectIds: ['deployment'] })
+    const share = storedShare({ sessionIds: ['session-1', 'session-2'], allowedSubjectIds: ['alice'] })
+    h.ownerShares.set(share.shareId, share)
+    h.tunnel.shareSpec.mockReturnValueOnce({
+      shareId: share.shareId,
+      allowedSubjectIds: ['deployment', 'alice'],
+    })
+
+    await h.operations.setPrimarySession({ shareId: share.shareId, sessionId: 'session-2' })
+    expect(h.tunnel.send).toHaveBeenCalledWith({
+      type: 'add-share',
+      share: { shareId: share.shareId, allowedSubjectIds: ['alice'] },
+    })
+  })
+})
+
+describe('removing source Sessions', () => {
+  it('removes a later source, preserves share settings, and revokes its local access', async () => {
+    const h = harness()
+    const original = storedShare({
+      sessionIds: ['session-1', 'session-2', 'session-3'],
+      accessMode: 'selected',
+      allowedSubjectIds: ['alice'],
+      allowsFork: true,
+      sessionMode: 'write',
+      expiresAt: '2030-01-01T00:00:00.000Z',
+    })
+    h.ownerShares.set(original.shareId, original)
+
+    await expect(h.operations.removeSessions({
+      shareId: original.shareId,
+      sessionIds: ['session-2', 'session-9', 'session-2'],
+    })).resolves.toEqual({ shareId: original.shareId, sessionIds: ['session-1', 'session-3'] })
+
+    expect(h.ownerShares.get(original.shareId)).toMatchObject({
+      sessionIds: ['session-1', 'session-3'],
+      revision: 2,
+      link: original.link,
+      gatewayToken: original.gatewayToken,
+      accessMode: original.accessMode,
+      allowedSubjectIds: original.allowedSubjectIds,
+      allowsFork: true,
+      sessionMode: 'write',
+      expiresAt: original.expiresAt,
+    })
+    expect(h.persistOwnerState).toHaveBeenCalledTimes(1)
+    expect(h.viewerRead.closeShare).toHaveBeenCalledWith(original.shareId)
+    expect(h.viewerRead.closeShare).toHaveBeenCalledTimes(1)
+    expect(h.cancelSessionTurn).toHaveBeenCalledWith('session-2')
+    expect(h.cancelSessionTurn).toHaveBeenCalledTimes(1)
+    expect(h.reconcileSourceAccess).toHaveBeenCalledWith('session-2')
+    expect(h.reconcileSourceAccess).toHaveBeenCalledTimes(1)
+    expect(h.tunnel.send).not.toHaveBeenCalled()
+  })
+
+  it('promotes the next source when the primary is removed and re-registers the same share', async () => {
+    const h = harness()
+    const original = storedShare({ sessionIds: ['session-1', 'session-2'] })
+    h.ownerShares.set(original.shareId, original)
+
+    await expect(h.operations.removeSessions({ shareId: original.shareId, sessionIds: ['session-1'] }))
+      .resolves.toEqual({ shareId: original.shareId, sessionIds: ['session-2'] })
+    const next = h.ownerShares.get(original.shareId)
+    expect(next).toMatchObject({ sessionIds: ['session-2'], gatewayToken: original.gatewayToken, revision: 2 })
+    expect(h.tunnel.shareSpec).toHaveBeenCalledWith(next, undefined)
+    expect(h.tunnel.send).toHaveBeenCalledWith({ type: 'add-share', share: next })
+    expect(h.tunnel.send).toHaveBeenCalledOnce()
+    expect(h.viewerRead.closeShare).toHaveBeenCalledWith(original.shareId)
+    expect(h.cancelSessionTurn).toHaveBeenCalledWith('session-1')
+    expect(h.reconcileSourceAccess).toHaveBeenCalledWith('session-1')
+  })
+
+  it('ignores unserved ids and refuses requests that would leave no source', async () => {
+    const h = harness()
+    const share = storedShare({ sessionIds: ['session-1', 'session-2'] })
+    h.ownerShares.set(share.shareId, share)
+
+    await expect(h.operations.removeSessions({ shareId: share.shareId, sessionIds: ['session-9'] }))
+      .resolves.toEqual({ shareId: share.shareId, sessionIds: share.sessionIds })
+    expect(h.persistOwnerState).not.toHaveBeenCalled()
+    expect(h.viewerRead.closeShare).not.toHaveBeenCalled()
+
+    await expect(h.operations.removeSessions({ shareId: share.shareId, sessionIds: ['session-1', 'session-2'] }))
+      .rejects.toMatchObject({ code: 'liveshareShares/last-share-session', details: { shareId: share.shareId } })
+    await expect(h.operations.removeSessions({ shareId: '', sessionIds: ['session-1'] }))
+      .rejects.toMatchObject({ code: 'liveshareShares/missing-share-id' })
+    await expect(h.operations.removeSessions({ shareId: share.shareId, sessionIds: [] }))
+      .rejects.toMatchObject({ code: 'liveshareShares/missing-session-ids' })
+    await expect(h.operations.removeSessions({ shareId: share.shareId, sessionIds: [''] }))
+      .rejects.toMatchObject({ code: 'liveshareShares/missing-session-ids' })
+    await expect(h.operations.removeSessions({ shareId: 'missing', sessionIds: ['session-1'] }))
+      .rejects.toMatchObject({ code: 'liveshareShares/share-not-found' })
+    expect(h.ownerShares.get(share.shareId)).toBe(share)
+    expect(h.persistOwnerState).not.toHaveBeenCalled()
+    expect(h.tunnel.send).not.toHaveBeenCalled()
+  })
+
+  it('restores the record and skips revocation when the state cannot be written', async () => {
+    const h = harness()
+    const share = storedShare({ sessionIds: ['session-1', 'session-2'] })
+    h.ownerShares.set(share.shareId, share)
+    h.persistOwnerState.mockRejectedValue(new Error('disk full'))
+
+    await expect(h.operations.removeSessions({ shareId: share.shareId, sessionIds: ['session-1'] }))
+      .rejects.toMatchObject({ code: 'liveshareShares/owner-state-unavailable' })
+    expect(h.ownerShares.get(share.shareId)).toBe(share)
+    expect(h.accessChanged).not.toHaveBeenCalled()
+    expect(h.viewerRead.closeShare).not.toHaveBeenCalled()
+    expect(h.cancelSessionTurn).not.toHaveBeenCalled()
+    expect(h.reconcileSourceAccess).not.toHaveBeenCalled()
+    expect(h.tunnel.send).not.toHaveBeenCalled()
   })
 })
 
@@ -1077,6 +1327,8 @@ describe('a state another live host owns', () => {
       // The persisted record is the whole map, so an addition from a stale snapshot rolls back every
       // share the holder created, changed, or stopped since this host restored its own.
       () => h.operations.addSessions({ shareId: 'share-1', sessionIds: ['session-2'] }),
+      () => h.operations.removeSessions({ shareId: 'share-1', sessionIds: ['session-1'] }),
+      () => h.operations.setPrimarySession({ shareId: 'share-1', sessionId: 'session-1' }),
       () => h.operations.stop({ shareId: 'share-1' }),
       () => h.operations.updatePermissions({ shareId: 'share-1', sessionMode: 'write' }),
       // A request that repeats the stored state installs an access layer instead of returning.

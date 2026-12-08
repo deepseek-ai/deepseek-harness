@@ -91,6 +91,19 @@ describe('the account sign-in', () => {
     expect(rejected).toHaveBeenCalledExactlyOnceWith('account-token')
   })
 
+  it('forwards both account header maps and leaves API-key authorization unchanged', async () => {
+    const clientHeaders = { 'x-client-platform': 'desktop-mac', 'x-client-version': '1.2.3' }
+    const credentialHeaders = { 'x-dsh-auth-token': 'account-token' }
+    const account = accountStub({ token: () => 'account-token', clientHeaders })
+    const ctx = await mount({ account, stored: { DEEPSEEK_API_KEY: 'sk-stored' } })
+    const authorized = await ctx.deepseekAuth.authorize(signIn)
+    expect(authorized?.headers).toEqual({ ...clientHeaders, ...credentialHeaders })
+    expect(authorized?.credentialHeaders).toEqual(credentialHeaders)
+    expect(await ctx.deepseekAuth.authorize(key)).toEqual({
+      kind: 'api-key', endpoint: SEARCH, reference: 'DEEPSEEK_API_KEY', headers: { authorization: 'Bearer sk-stored' },
+    })
+  })
+
   it('is absent while the account releases nothing for the endpoint, and starts no read for a cancelled lookup', async () => {
     const token = vi.fn(() => undefined)
     const ctx = await mount({ account: accountStub({ token }) })

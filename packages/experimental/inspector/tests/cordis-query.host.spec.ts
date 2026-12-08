@@ -134,7 +134,7 @@ describe('Inspector query protocol', () => {
     const sent: InspectorQueryRequestFrame[] = []
     const connection = new InspectorQueryConnection({ timeoutMs: 20, maxFrameBytes: 16_384 })
     connection.connect(sourceId('host-1'), generation('generation-1'), {
-      send: (frame) => { sent.push(frame) },
+      send: (frame) => { if (frame.t === 'query/request') sent.push(frame) },
     })
 
     const first = connection.request({ op: 'cordis-tree/get' })
@@ -160,7 +160,7 @@ describe('Inspector query protocol', () => {
     await malformedRejection
 
     connection.connect(sourceId('host-1'), generation('generation-2'), {
-      send: (frame) => { sent.push(frame) },
+      send: (frame) => { if (frame.t === 'query/request') sent.push(frame) },
     })
     vi.useFakeTimers()
     const timedOut = connection.request({ op: 'cordis-tree/get' })
@@ -181,8 +181,8 @@ describe('Inspector query protocol', () => {
       kind: 'context',
       children: Array.from({ length: 100 }, () => ({ kind: 'context', children: [] } as const)),
     })
-    const router = new InspectorQueryRouter(createCordisRuntimeTreeReader(() => largeTree), 512)
-    const peer = router.open({ send: (frame) => { responses.push(frame) }, close })
+    const router = new InspectorQueryRouter(createCordisRuntimeTreeReader(() => largeTree), 512, () => [])
+    const peer = router.open({ send: (frame) => { if (frame.t === 'query/response') responses.push(frame) }, close })
     peer.accept(sourceId('host-1'), generation('generation-1'))
 
     expect(peer.receive(requestFrame('query-stale', 'generation-old'))).toBe(true)
@@ -212,8 +212,8 @@ describe('Inspector query protocol', () => {
 
   it('revokes an older carrier when the same source opens a new generation', () => {
     const firstResponses: InspectorQueryResponseFrame[] = []
-    const router = new InspectorQueryRouter(createCordisRuntimeTreeReader(() => runtimeTree()), 16_384)
-    const first = router.open({ send: (frame) => { firstResponses.push(frame) }, close: vi.fn() })
+    const router = new InspectorQueryRouter(createCordisRuntimeTreeReader(() => runtimeTree()), 16_384, () => [])
+    const first = router.open({ send: (frame) => { if (frame.t === 'query/response') firstResponses.push(frame) }, close: vi.fn() })
     const second = router.open({ send: vi.fn(), close: vi.fn() })
     first.accept(sourceId('client-1'), generation('generation-1'))
     second.accept(sourceId('client-1'), generation('generation-2'))
@@ -240,9 +240,11 @@ describe('Cordis query service integration', () => {
   })
 
   it('returns the same Worker snapshot to Host and Client services without a CDP connection', async () => {
+    // A running V8 CPU profiler discards the coverage counts of code compiled before it started.
     inspector = await startInspector({
       port: 0,
       captureFetch: false,
+      profileStalls: false,
       queryTimeoutMs: 1_000,
       maxCordisNodes: 100,
     })

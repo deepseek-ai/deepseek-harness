@@ -8,7 +8,8 @@ import { backoffDelay, nextPollDelay } from './schedule.ts'
 import type {
   AutoMergeRequest, BranchUpdateRequest, ChangeRequestActivity, ChangeRequestBrief, ChangeRequestBriefListener, ChangeRequestBriefUpdate,
   ChangeRequestDescription, ChangeRequestKey,
-  ChangeRequestKnownState, ChangeRequestListener, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestUpdate, ChangeRequestWatchOptions,
+  ChangeRequestKnownState, ChangeRequestListener, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestStateChange, ChangeRequestUpdate,
+  ChangeRequestWatchOptions,
   Config,
   ForgeCommitList, ForgeActionFailure, ForgeDescription, ForgeFailure, ForgeProvider, ForgeReadiness, ForgeRegistrationHandle,
   ForgeRepository, ForgeRerunRequest,
@@ -314,6 +315,19 @@ export class ForgeService extends Service {
   }
 
   /**
+   * Change the state of a change request, then poll it at once when it is watched.
+   * @param ref - change request served by a registered provider.
+   * @param change - the change of state to ask the host for.
+   * @param signal - cancellation of the request.
+   * @returns undefined once the host accepted the change, or why it did not; a provider that changes no state fails.
+   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   */
+  async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
+    return await this.act(ref, signal, provider => provider.changeState?.bind(provider), 'changes no state',
+      (action, operation) => action(ref, change, operation))
+  }
+
+  /**
    * Merge a change request while its head is still `request.headSha`, then
    * poll it at once when it is watched.
    * @param ref - change request served by a registered provider.
@@ -582,9 +596,9 @@ export class ForgeService extends Service {
   }
 
   /**
-   * Read one list of open change requests that involve the signed-in user.
+   * Read the change requests of one list, in one state, that involve the signed-in user.
    * @param forge - forge family of a registered provider.
-   * @param query - host, list, repository, and limit of the read.
+   * @param query - host, list, state, order, repository, author, and limit of the read.
    * @param signal - cancellation of the read.
    * @returns the list, or why the host did not provide it; `unsupported` when the provider does not offer the host or list.
    * @throws when no provider serves `forge`, or with `signal.reason` when it aborts.

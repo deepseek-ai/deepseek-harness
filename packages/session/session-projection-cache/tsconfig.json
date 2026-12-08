@@ -34,9 +34,6 @@
     },
     {
       "path": "../../storage/storage-json"
-    },
-    {
-      "path": "../session-projection"
     }
   ]
 }

@@ -11,16 +11,25 @@ import type { InjectFace, PropsLocale, PropsRenderFactories } from '@deepseek-ai
 // Type-only: the generic dialog Factory's input props and listing contract.
 import type { DirectoryBrowserListing } from '@deepseek-ai/dsh-client-ui-directory-picker-browse/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { RemoteFailure, RemoteResult } from '@deepseek-ai/dsh-typert-protocol'
-import type { EnvironmentHost, EnvironmentListing, EnvironmentState } from '../types.ts'
+import type { EnvironmentHost, EnvironmentListing, EnvironmentRefusedReason, EnvironmentState } from '../types.ts'
 import type { EnvironmentFace } from './controller.ts'
-import type { NS } from './locales.ts'
+import type { EnvironmentLocaleKey, NS } from './locales.ts'
 import css from './EnvironmentOption.module.css'
 
 /** Row id of the local machine. */
 const LOCAL = 'local'
 /** Prefix of an environment row's id. */
 const HOST = 'host:'
+/** Code of the Client-local failure handed to the directory browser dialog. */
+const DIRECTORY_READ_FAILED = 'ENVIRONMENT_DIRECTORY_READ_FAILED'
+/** Copy key for each reason the Host refuses a selection. */
+const REFUSED_COPY = {
+  sessionLocked: 'refusedUse',
+  invalidSelection: 'invalidSelection',
+  aliasConflict: 'aliasConflict',
+} as const satisfies Record<EnvironmentRefusedReason, EnvironmentLocaleKey>
 
 /** The selection the chip shows: the Host's committed environment and directory, with the name the option gives it. */
 interface Chosen {
@@ -74,8 +83,7 @@ function tipOf(chosen: Chosen | undefined, listed: EnvironmentHost | undefined, 
 }
 
 /**
- * The sentence a refused selection shows. A refusal the Session cannot undo says so in this option's own words; only a
- * failure that names no environment-specific cause keeps the Host's diagnostic.
+ * The localized notice for a refused selection, with recovery instructions for known setup failures.
  * @param refusal - the refused call and the environment it named.
  * @param t - copy of this option.
  * @returns the sentence to pin under the chip.
@@ -83,14 +91,26 @@ function tipOf(chosen: Chosen | undefined, listed: EnvironmentHost | undefined, 
 function refusalTextOf(refusal: Refusal, t: Translate): string {
   const { failure } = refusal
   if (failure.code === 'environmentOption/refused') {
-    return refusal.kind === 'use' ? t('refusedUse', { host: refusal.host }) : t('refusedLocal')
+    if (refusal.kind === 'local') return t('refusedLocal')
+    return t(REFUSED_COPY[failure.details.reason], { host: refusal.host })
   }
   if (failure.code === 'environmentOption/unavailable') {
-    return refusal.kind === 'use' ? t('unreachable', { host: refusal.host }) : t('localUnavailable')
+    if (refusal.kind === 'local') return t('localUnavailable')
+    return t(failure.details.reason ?? 'switchFailed', { host: refusal.host })
   }
-  return refusal.kind === 'use'
-    ? t('switchFailed', { host: refusal.host, message: failure.message })
-    : t('localFailed', { message: failure.message })
+  if (refusal.kind === 'local') return t('localFailed')
+  if (failure.code === 'environmentOption/unknown-host') return t('invalidSelection', { host: refusal.host })
+  return t('switchFailed', { host: refusal.host })
+}
+
+/** The localized directory notice consumed by the shared browser dialog. */
+function listingFailureText(failure: RemoteFailure, path: string, host: string, t: Translate): string {
+  if (failure.code === 'environmentOption/not-a-directory') return t('missingDirectory', { path })
+  if (failure.code === 'environmentOption/unknown-host') return t('invalidSelection', { host })
+  if (failure.code === 'environmentOption/unavailable' && failure.details.reason !== undefined) {
+    return t(failure.details.reason, { host })
+  }
+  return t('directoryReadFailed', { path, host })
 }
 
 /** Props of the option once the Host has described the Session and there is something to choose. */
@@ -157,11 +177,14 @@ function ReadyOption({ state, listDirectories, select, clear, t, renderFactorySl
     const call = AbortSignal.any(signal === undefined ? [controller.signal] : [signal, controller.signal])
     /* v8 ignore next -- the dialog only renders for a chosen environment */
     if (browsing === undefined) throw new Error('no environment is being browsed')
-    const answer = await listDirectories(browsing.handle, path ?? startDirectory, call)
-    // The dialog prefers this Host business message over an ordinary error's text.
-    if (!answer.ok) throw Object.assign(new Error(answer.error.message), { rpcError: { message: answer.error.message } })
+    const directory = path ?? startDirectory
+    const answer = await listDirectories(browsing.handle, directory, call)
+    if (!answer.ok) {
+      const message = listingFailureText(answer.error, directory, browsing.displayName, t)
+      throw new HarnessError(message, DIRECTORY_READ_FAILED, { cause: answer.error })
+    }
     return browserListing(answer.value)
-  }, [browsing, listDirectories, startDirectory])
+  }, [browsing, listDirectories, startDirectory, t])
   /** Run one selection call: the dialog closes when the Host committed it, and the reason stays pinned when it refused. */
   const settle = useCallback((call: Promise<RemoteResult<unknown>>, refused: (failure: RemoteFailure) => Refusal): void => {
     setWorking(true)

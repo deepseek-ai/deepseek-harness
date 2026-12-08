@@ -3,13 +3,15 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-connection/client'
 import type { InspectorClientBootstrap } from '../shared/bridge/messages/control.ts'
-import { INSPECTOR_BOOTSTRAP_ROUTE } from '../shared/web.ts'
+import { INSPECTOR_BOOTSTRAP_ROUTE, INSPECTOR_DEVTOOLS_ROUTE, INSPECTOR_OPEN_CAPTURE_MESSAGE } from '../shared/web.ts'
 import { parseInspectorClientBootstrap } from '../shared/bridge/control-codec.ts'
 import { createInspectorService, type InspectorService as SharedInspectorService } from '../shared/service.ts'
 import { publishCordisTree } from './inspection/cordis.ts'
 import { maxStatePayloadBytes } from '../shared/bridge/buffer.ts'
 import { startInspectorClient } from './bridge/controller.ts'
 import { disposeInspectorResources } from '../shared/dispose.ts'
+import type { InspectorCaptureRequests } from './bottom/page.tsx'
+import type { StallProfileSummary } from '../shared/stalls.ts'
 
 export type { CordisRuntimeTreeReader } from '../shared/cordis/reader.ts'
 export type {
@@ -51,6 +53,11 @@ export const inject: string[] = []
 export async function apply(ctx: Context): Promise<void> {
   const session = new InspectorClientSession(ctx)
   ctx.effect(() => () => session.dispose(), 'experimental-inspector: Client lifetime')
+  // The settings page edits Host configuration, so it does not depend on a connected Worker source.
+  ctx.inject(['slots', 'locale', 'configForms'], async (scope) => {
+    const { registerInspectorSettings } = await import('./settings/settings.tsx')
+    registerInspectorSettings(scope)
+  })
   ctx.on('connection/reset', () => {
     void session.refresh().catch((error: unknown) => {
       ctx.logger.warn('experimental-inspector: Client connection failed; reconnect or reload the page to retry', error)
@@ -71,6 +78,7 @@ class InspectorClientSession {
   private pending: Promise<void> = Promise.resolve()
   private bootstrap: InspectorClientBootstrap | undefined
   private release: (() => Promise<void>) | undefined
+  private rereading = false
 
   constructor(private readonly ctx: Context) {}
 
@@ -82,16 +90,16 @@ class InspectorClientSession {
     return this.enqueue(() => this.replace(bootstrap))
   }
 
-  private async readBootstrap(): Promise<void> {
+  private async readBootstrap(reportFailure = true): Promise<void> {
     let response: Response
     try {
       response = await fetch(INSPECTOR_BOOTSTRAP_ROUTE, { signal: this.lifetime.signal })
     } catch (error) {
-      this.connectionFailed(error)
+      if (reportFailure) this.connectionFailed(error)
       return
     }
     if (!response.ok) {
-      this.connectionFailed(new Error(`Inspector bootstrap failed: HTTP ${response.status}`))
+      if (reportFailure) this.connectionFailed(new Error(`Inspector bootstrap failed: HTTP ${response.status}`))
       return
     }
     const value: unknown = await response.json()
@@ -120,7 +128,17 @@ class InspectorClientSession {
     this.bootstrap = undefined
     let source: Awaited<ReturnType<typeof startInspectorClient>>
     try {
-      source = await startInspectorClient(bootstrap)
+      // A restarted Host plugin issues a new Worker token, so a closed transport rereads the bootstrap; an unchanged
+      // bootstrap keeps the transport's own reconnect.
+      source = await startInspectorClient(bootstrap, () => {
+        // Closes until a queued bootstrap read settles share that read. Its failures stay silent: the transport keeps
+        // retrying, and a Host outage would otherwise log once per reconnect attempt.
+        if (this.rereading) return
+        this.rereading = true
+        void this.enqueue(() => this.readBootstrap(false))
+          .catch((error: unknown) => { this.connectionFailed(error) })
+          .finally(() => { this.rereading = false })
+      })
     } catch (error) {
       this.connectionFailed(error)
       return
@@ -134,11 +152,21 @@ class InspectorClientSession {
         maxBytes: maxStatePayloadBytes(bootstrap.maxFrameBytes),
       }))
       disposers.push(this.ctx.provide('inspector', createInspectorService(source)))
+      const captures = captureRequests()
       const panel = this.ctx.inject(['slots', 'shortcuts', 'locale'], async (ctx) => {
         const { registerInspectorPage } = await import('./bottom/page.tsx')
-        registerInspectorPage(ctx, source.sourceId)
+        registerInspectorPage(ctx, source.sourceId, {
+          frontendPath: INSPECTOR_DEVTOOLS_ROUTE,
+          openCaptureMessage: INSPECTOR_OPEN_CAPTURE_MESSAGE,
+          captures,
+        })
       })
       disposers.push(() => panel.dispose())
+      const launcher = this.ctx.inject(['slots', 'locale', 'inspector'], async (ctx) => {
+        const { registerInspectorLauncher } = await import('./launcher/launcher.tsx')
+        registerInspectorLauncher(ctx, (capture) => { captures.open(capture) })
+      })
+      disposers.push(() => launcher.dispose())
     } catch (error) {
       try {
         await dispose()
@@ -156,5 +184,33 @@ class InspectorClientSession {
     await this.pending
     await this.release?.()
     this.release = undefined
+  }
+}
+
+/**
+ * Launcher-to-panel capture requests owned by the entry, so neither lazy chunk imports the other.
+ * @returns The request channel; an undefined capture id only shows the panel. The latest capture requested before the
+ * panel subscribes is delivered on subscription; a later panel-only request keeps it.
+ */
+function captureRequests(): InspectorCaptureRequests & { open(capture?: StallProfileSummary): void } {
+  const listeners = new Set<(capture: StallProfileSummary | undefined) => void>()
+  let pending: { readonly capture: StallProfileSummary | undefined } | undefined
+  return {
+    open(capture) {
+      if (listeners.size === 0) {
+        pending = { capture: capture ?? pending?.capture }
+        return
+      }
+      for (const listener of [...listeners]) listener(capture)
+    },
+    subscribe(listener) {
+      listeners.add(listener)
+      if (pending !== undefined) {
+        const { capture } = pending
+        pending = undefined
+        listener(capture)
+      }
+      return () => { listeners.delete(listener) }
+    },
   }
 }

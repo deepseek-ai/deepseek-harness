@@ -47,6 +47,8 @@ export interface LarkWsConfig extends WsClientConfig {
   maxPendingEvents: number
   /** Lifetime of a partial message, in milliseconds. */
   frameTimeoutMs: number
+  /** Longest wait (ms) for a gateway `pong` after a `ping` before the socket is treated as dead and reconnected. */
+  pongTimeoutMs: number
 }
 
 export const WsConfig: z<LarkWsConfig> = z.object({
@@ -58,6 +60,7 @@ export const WsConfig: z<LarkWsConfig> = z.object({
   maxPendingFrames: z.natural().min(1).default(64).description('同时重组的消息上限。'),
   maxPendingEvents: z.natural().min(1).default(64).description('已接收但尚未入库的事件上限。'),
   frameTimeoutMs: z.natural().min(1).role('ms').default(30_000).description('未完成消息的重组超时。'),
+  pongTimeoutMs: z.natural().min(1).role('ms').default(30_000).description('心跳发出后等待网关 pong 的超时时间。'),
 }).description('长连接设置')
 
 /** Adapter configuration. */

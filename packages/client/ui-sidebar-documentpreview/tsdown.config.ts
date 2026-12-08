@@ -4,10 +4,6 @@ import { dirname, join } from 'node:path'
 import { Rolldown, type UserConfig } from 'tsdown'
 import { clientBundle } from '../tsdown.client.ts'
 
-const bundle = clientBundle(import.meta.dirname, ['lib/types/index.js'], {
-  clientBanner: fileName => fileName.endsWith('client.pdf.js') ? pdfLicenseBanner()
-    : fileName.endsWith('client.excel.js') ? excelLicenseBanner() : undefined,
-})
 const require = createRequire(import.meta.url)
 const workerSpecifier = 'pdfjs-dist/build/pdf.worker.min.mjs?raw'
 const workerModule = '\0dsh-pdf-worker.mjs'
@@ -97,14 +93,129 @@ const excelWorker: NonNullable<UserConfig['plugins']> = [{
   },
 }]
 
-export default (options: Parameters<typeof bundle>[0]): UserConfig[] => bundle(options).map(config =>
-  config.name?.endsWith('/client') === true ? {
-    ...config,
-    inputOptions: {
-      ...config.inputOptions,
-      resolve: { ...config.inputOptions?.resolve, mainFields: ['browser', 'module', 'main'], aliasFields: [['browser']] },
+const unusedGrammar = '\0dsh-unused-grammar'
+
+/**
+ * Grammar modules the editor can load: `src/client/source/editor.ts` resolves a language the same way, and only
+ * files with a code-highlight suffix reach it, so every other `@codemirror/language-data` grammar is unreachable.
+ * @param fromSource - whether the bundle consumes source files. Artifact builds load the compiled language table.
+ * @returns the dynamic-import specifiers of the reachable language descriptions.
+ */
+async function reachableGrammars(fromSource: boolean): Promise<ReadonlySet<string>> {
+  const { LanguageDescription } = await import('@codemirror/language')
+  const { languages } = await import('@codemirror/language-data')
+  let codeLanguage: typeof import('@deepseek-ai/dsh-util-code-language')
+  if (fromSource) {
+    codeLanguage = await import('@deepseek-ai/dsh-util-code-language/src/index.ts')
+  } else {
+    codeLanguage = await import('@deepseek-ai/dsh-util-code-language')
+  }
+  const { CODE_HIGHLIGHT_EXTENSIONS, languageForPath } = codeLanguage
+  const specifiers = new Set<string>()
+  for (const extension of CODE_HIGHLIGHT_EXTENSIONS) {
+    const path = `file.${extension}`
+    const language = LanguageDescription.matchLanguageName(languages, languageForPath(path) ?? '', false)
+      ?? LanguageDescription.matchFilename(languages, path)
+    // language-data keeps each loader's dynamic import on the description; its source names the grammar module.
+    const loader = (language as { loadFunc?: () => unknown } | null)?.loadFunc
+    for (const match of String(loader).matchAll(/import\(["']([^"']+)["']\)/gu)) specifiers.add(match[1]!)
+  }
+  if (specifiers.size === 0) throw new Error('tsdown: no reachable @codemirror/language-data grammar was found')
+  return specifiers
+}
+
+/** Remove the named plugin, which must not run in a nested build. */
+function withoutPlugin(option: UserConfig['plugins'], name: string): UserConfig['plugins'] {
+  if (Array.isArray(option)) return option.map(item => withoutPlugin(item, name))
+  return option !== null && typeof option === 'object' && 'name' in option && option.name === name ? null : option
+}
+
+/** Keep CodeMirror and its grammar imports in one lazy module with one state identity. */
+function sourcePreview(config: UserConfig, onLicenses: (banner: string) => void): NonNullable<UserConfig['plugins']> {
+  const sourceEntry = join(import.meta.dirname, 'src/client/source/source-preview.tsx')
+  const compiledEntry = join(import.meta.dirname, 'lib/types/client/source/source-preview.js')
+  return [{
+    name: 'dsh-source-preview',
+    load: {
+      order: 'pre',
+      async handler(id) {
+        if (id !== sourceEntry && id !== compiledEntry) return null
+        const parent = this
+        const grammars = await reachableGrammars(id === sourceEntry)
+        const source = await Rolldown.rolldown({
+          ...config.inputOptions,
+          input: id,
+          platform: 'browser',
+          external: config.deps?.neverBundle,
+          transform: { define: config.define, jsx: { runtime: 'automatic' } },
+          plugins: [{
+            // The outer build compiles these stylesheets so they register with its chunk's style factory.
+            name: 'dsh-source-preview-stylesheets',
+            resolveId(specifier) { return specifier.endsWith('.css') ? { id: specifier, external: true } : null },
+          }, {
+            // Replace grammars no code-highlight suffix can reach, so they stay out of the chunk.
+            name: 'dsh-source-preview-grammars',
+            resolveId(specifier, importer, options) {
+              if (options.kind !== 'dynamic-import' || importer === undefined
+                || !/[\\/]@codemirror[\\/]language-data[\\/]/u.test(importer)) return null
+              return grammars.has(specifier) ? null : { id: unusedGrammar }
+            },
+            load(id) {
+              return id === unusedGrammar ? 'throw new Error("ui-sidebar-documentpreview: this grammar is not bundled")' : null
+            },
+          }, withoutPlugin(config.plugins, 'dsh-client-style-factory'), {
+            name: 'dsh-source-preview-dependencies',
+            async resolveId(specifier, importer) {
+              // Keep embedded dependencies visible to the outer license analysis.
+              if (importer !== undefined && !specifier.startsWith('.') && !specifier.startsWith('\0')) {
+                await parent.resolve(specifier, importer)
+              }
+              return null
+            },
+          }],
+        })
+        try {
+          const result = await source.generate({ format: 'esm', codeSplitting: false, sourcemap: true, file: id })
+          const chunk = result.output[0]
+          if (chunk?.type !== 'chunk') throw new Error('Source preview did not emit a JavaScript chunk')
+          const roots = new Set(Object.keys(chunk.modules).flatMap((path) => {
+            const match = /^(.*\/node_modules\/(?:@[^/]+\/)?[^/]+)\//u.exec(path.replaceAll('\\', '/'))
+            return match === null ? [] : [match[1]!]
+          }))
+          const notices = new Set([...roots].sort().map((root) => {
+            const path = join(root, 'LICENSE')
+            parent.addWatchFile(path)
+            return readFileSync(path, 'utf8').trimEnd()
+          }))
+          onLicenses(['//! Bundled source preview license notices',
+            ...[...notices].join('\n\n').split('\n').map(line => `// ${line}`)].join('\n'))
+          for (const path of await source.watchFiles) this.addWatchFile(path)
+          return { code: chunk.code, map: chunk.map }
+        } finally { await source.close() }
+      },
     },
-    plugins: [config.plugins, pdfWorker, excelWorker],
-    define: { ...config.define, __DSH_PDFJS_ASSETS__: pdfAssets() },
-  } : config,
-)
+  }]
+}
+
+export default (options: Parameters<ReturnType<typeof clientBundle>>[0]): UserConfig[] => {
+  let sourceLicenses = ''
+  const bundle = clientBundle(import.meta.dirname, ['lib/types/index.js'], {
+    clientBanner: (fileName) => {
+      if (fileName.endsWith('client.pdf.js')) return pdfLicenseBanner()
+      if (fileName.endsWith('client.excel.js')) return excelLicenseBanner()
+      if (fileName.endsWith('client.source-preview.js')) return sourceLicenses
+      return undefined
+    },
+  })
+  return bundle(options).map(config =>
+    config.name?.endsWith('/client') === true ? {
+      ...config,
+      inputOptions: {
+        ...config.inputOptions,
+        resolve: { ...config.inputOptions?.resolve, mainFields: ['browser', 'module', 'main'], aliasFields: [['browser']] },
+      },
+      plugins: [config.plugins, sourcePreview(config, (banner) => { sourceLicenses = banner }), pdfWorker, excelWorker],
+      define: { ...config.define, __DSH_PDFJS_ASSETS__: pdfAssets() },
+    } : config,
+  )
+}

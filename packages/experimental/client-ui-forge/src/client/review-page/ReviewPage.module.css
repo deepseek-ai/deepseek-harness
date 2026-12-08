@@ -6,6 +6,19 @@
   min-height: 0;
 }
 
+.resource {
+  display: flex;
+  flex-direction: column;
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-primary);
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: 20px;
+}
+
+.resource .detail {
+  flex: 1 1 auto;
+}
+
 .page {
   display: grid;
   grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
@@ -88,7 +101,7 @@
 .iconButton:focus-visible,
 .item:focus-visible,
 .sectionHeader:focus-visible,
-.tab:focus-visible,
+.statusToggle:focus-visible,
 .labelMore:focus-visible,
 .openUrl:focus-visible,
 .repository:focus-visible {
@@ -708,12 +721,52 @@
   flex: none;
   align-items: center;
   gap: 4px;
-  padding: 1px 8px;
+  padding: 2px 10px 2px 8px;
   border-radius: 999px;
   corner-shape: round;
   background: var(--dsw-alias-card-fill);
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
+}
+
+/* The chip as the button of the state menu. */
+.stateChipButton {
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+
+.stateChipButton:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.stateChipButton:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  .stateChipButton:hover:not(:disabled),
+  .stateChipButton[aria-expanded='true'] {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+/* The chip takes the colour of the change request's state, as its glyph does; a draft stays neutral. */
+.stateChip[data-tone='open'] {
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
+  color: var(--dsw-alias-state-success-primary);
+}
+
+.stateChip[data-tone='merged'] {
+  background: color-mix(in srgb, var(--dsw-alias-state-done-primary) 12%, transparent);
+  color: var(--dsw-alias-state-done-primary);
+}
+
+.stateChip[data-tone='closed'] {
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 12%, transparent);
+  color: var(--dsw-alias-state-error-primary);
 }
 
 /* A flex item wraps by its base size, so the repository link and the labels slot start small and grow: the bar then
@@ -858,10 +911,68 @@
   overflow-wrap: anywhere;
 }
 
+/* The title and the line under it are one block of a one-row grid, so the row's height can run to nothing where the
+   header folds. The fold and its button apply only where the page shows one column; the rules are with that layout's. */
+.headerFold {
+  display: grid;
+  grid-template-rows: 1fr;
+}
+
+.headerFoldBody {
+  min-height: 0;
+}
+
+.foldToggle {
+  display: none;
+}
+
+/* The tabs, then the Status button at the row's end. The button keeps its place; tabs that do not fit scroll. */
+.tabRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-top: 8px;
+}
+
 .tabs {
   display: flex;
+  flex: 0 1 auto;
   gap: 4px;
-  margin-top: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* Outlined, so it does not read as one more tab. */
+.statusToggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  padding: 0;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.statusToggle[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .statusToggle:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
 }
 
 .tab {
@@ -883,6 +994,12 @@
   font-weight: 600;
 }
 
+/* Inside the tab, where the scrolling tab list does not cut it. */
+.tab:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
 /* The case-sensitive forms of the UI font centre `+` and `−` on the digits; its default forms sit lower. */
 .added,
 .deleted {
@@ -898,10 +1015,22 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
+/* Holds the scrolling tab panel and positions the floating status over it. */
+.panelHost {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* The scrolling tab panel. Its height comes from the column around it, not from its content, so it can be a size
+   container: the docked status column bounds its own height by the panel's (`100cqh`). */
 .panel {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  container-type: size;
 }
 
 .panelFill {
@@ -921,10 +1050,15 @@
 
 .summary {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+  grid-template-columns: minmax(0, 1fr);
   gap: 24px;
   align-items: start;
   padding: 16px 20px 24px;
+}
+
+/* The status column docks beside the document only where the detail measures wide enough for both. */
+.summaryDocked {
+  grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
 }
 
 .document {
@@ -947,6 +1081,40 @@
   flex-direction: column;
   gap: 12px;
   min-width: 0;
+}
+
+/* Docked, the status stays in view while the description and the activity scroll under it; blocks taller than the
+   panel scroll inside the column. */
+.summaryDocked > .facts {
+  position: sticky;
+  top: 16px;
+  max-height: calc(100cqh - 32px);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+/* The status over a tab: an opaque card at the panel's top trailing corner, as the status panel of a Session's changes
+   view is, above the changes view's sticky file headers (z-index 2) and its floating thread list (3). */
+.statusFloat {
+  position: absolute;
+  z-index: 4;
+  top: 8px;
+  inset-inline-end: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  width: min(340px, calc(100% - 24px));
+  max-height: calc(100% - 16px);
+  padding: 10px;
+  overflow: auto;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: var(--dsw-elevation-prominent);
+}
+
+.statusFloat:focus {
+  outline: none;
 }
 
 /* The activity under the description: one line per commit run, review, and change of state, and a card per comment. */
@@ -1197,8 +1365,8 @@ button.activityLine:focus-visible,
   font-size: 12px;
 }
 
-/* The status column: bordered blocks. A card holds rows of the Session panel's change request card on the same four
-   tracks, without the indent that aligns them under the card's title there; `.statusRows` sets the track widths. */
+/* The status column: bordered blocks. A card holds rows of the Session panel's change request card, without the indent
+   that aligns them under the card's title there; `.statusRows` sets the widths of a row's first and last track. */
 .statusCard,
 .statusSection {
   border: 0.5px solid var(--dsw-alias-border-l3);
@@ -1212,13 +1380,15 @@ button.activityLine:focus-visible,
 
 .statusRows {
   /* Contains the visually hidden row labels. */
-  position: relative;
-  display: grid;
-  /* A row's 8px side padding lies inside the first and the last track. That leaves the icon the 20px of `.statusIcon`,
+  /* A row's 8px side padding lies inside its first and its last track. That leaves the icon the 20px of `.statusIcon`,
      so the rows start their icons and text where the lines of the other blocks do, and it leaves the chevron 12px that
      end where those lines end their trailing text. */
-  grid-template-columns: 28px minmax(0, 1fr) auto 20px;
-  gap: 0 8px;
+  --forge-row-lead: 28px;
+  --forge-row-end: 20px;
+
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   padding: 4px;
 }
 
@@ -1373,12 +1543,6 @@ button.activityLine:focus-visible,
   white-space: nowrap;
 }
 
-@container forge-review (max-width: 960px) {
-  .summary {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
 @container forge-review (max-width: 880px) {
   .page {
     grid-template-columns: minmax(0, 1fr);
@@ -1409,6 +1573,41 @@ button.activityLine:focus-visible,
 
   .summary {
     padding: 12px;
+  }
+
+  /* One column is also the phone's layout, where a long title, the author line, and a merge action on a second bar
+     row leave the tab under half the screen. Folded, the header keeps its first bar row and the tabs. */
+  .foldToggle {
+    display: inline-flex;
+  }
+
+  .headerFold {
+    transition: grid-template-rows var(--ds-transition-duration) var(--ds-ease-in-out);
+  }
+
+  .headerFoldBody {
+    overflow: hidden;
+  }
+
+  .detailHeader[data-folded] .headerFold {
+    grid-template-rows: 0fr;
+  }
+
+  /* Hidden once the row has closed, so the keyboard and assistive technology pass over the folded title. */
+  .detailHeader[data-folded] .headerFoldBody {
+    visibility: hidden;
+    transition: visibility 0s linear var(--ds-transition-duration);
+  }
+
+  .detailHeader[data-folded] .primary {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .headerFold,
+  .detailHeader[data-folded] .headerFoldBody {
+    transition: none;
   }
 }
 

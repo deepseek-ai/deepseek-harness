@@ -783,7 +783,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'configuration(): Array<{ entry: Entry; inherited: Record<string, unknown>; override: Record<string, unknown>; inserted: boolean }>',
-        description: 'Read inherited and explicit profile values for the active entries.',
+        description: 'Read inherited and explicit values of each entry\'s written layer.',
         parameters: [],
         returns: 'Detached layer values alongside their Loader entries. `inserted` marks a row that an `insert` item of the profile patch lists directly; `remove()` accepts only such a row.',
       },
@@ -1194,6 +1194,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'true once the server accepts the event; false if signed out or credentials changed during the call.',
       },
       {
+        signature: 'openChatHistoryExport(client: AccountClientMetadata): ChatHistoryExportAccess',
+        description: 'Open the chat-history export requests of the account signed in now. Host-only: a consumer that imports the export requests it, then follows the task. Every request of one access is sent with the grant stored when the access was opened, so a sequence of requests never continues with another account.',
+        parameters: [{ name: 'client', description: 'identity of the requesting UI, sent with each request.' }],
+        returns: 'the requests; each answers null once that grant is replaced or removed.',
+      },
+      {
         signature: 'async getDeviceIdentity(): Promise<{ deviceId?: string; userId?: AccountUserId; osVersion: string }>',
         description: 'Read existing login identity without creating a device or returning credentials.',
         parameters: [],
@@ -1296,14 +1302,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'deepseekChatImport',
-    summary: 'Serves the owner-only export upload route and the limits the browser checks first.',
-    description: 'Serves the owner-only export upload route and the limits the browser checks first.',
+    summary: 'Serves the owner-only upload and account import routes and the limits the browser reads first.',
+    description: 'Serves the owner-only upload and account import routes and the limits the browser reads first.',
     methods: [
       {
         signature: '@Remote limits(signal: AbortSignal): DeepseekChatImportLimits',
-        description: 'Report the limits the browser checks before uploading. Only the owner may import, so every other principal is refused.',
+        description: 'Report what the browser reads before it offers an import. Only the owner may import, so every other principal is refused.',
         parameters: [{ name: 'signal', description: 'Client cancellation or Remote withdrawal.' }],
-        returns: 'the largest accepted archive size.',
+        returns: 'the largest accepted archive size, the most Sessions one import writes, and whether the Host can import from the DeepSeek account.',
         throws: ['{RemoteError} `deepseekChatImport/owner-only` for a caller that is not the owner.'],
       },
     ],
@@ -1619,6 +1625,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
       },
       {
+        signature: 'async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined>',
+        description: 'Change the state of a change request, then poll it at once when it is watched.',
+        parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'change', description: 'the change of state to ask the host for.' }, { name: 'signal', description: 'cancellation of the request.' }],
+        returns: 'undefined once the host accepted the change, or why it did not; a provider that changes no state fails.',
+        throws: ['when no provider serves the change request\'s forge, or with `signal.reason` when it aborts.'],
+      },
+      {
         signature: 'async merge(ref: ChangeRequestRef, request: MergeRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>',
         description: 'Merge a change request while its head is still `request.headSha`, then poll it at once when it is watched.',
         parameters: [{ name: 'ref', description: 'change request served by a registered provider.' }, { name: 'request', description: 'merge method and the head commit the user confirmed.' }, { name: 'signal', description: 'cancellation of the request.' }],
@@ -1731,8 +1744,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async listForViewer(forge: string, query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure>',
-        description: 'Read one list of open change requests that involve the signed-in user.',
-        parameters: [{ name: 'forge', description: 'forge family of a registered provider.' }, { name: 'query', description: 'host, list, repository, and limit of the read.' }, { name: 'signal', description: 'cancellation of the read.' }],
+        description: 'Read the change requests of one list, in one state, that involve the signed-in user.',
+        parameters: [{ name: 'forge', description: 'forge family of a registered provider.' }, { name: 'query', description: 'host, list, state, order, repository, author, and limit of the read.' }, { name: 'signal', description: 'cancellation of the read.' }],
         returns: 'the list, or why the host did not provide it; `unsupported` when the provider does not offer the host or list.',
         throws: ['when no provider serves `forge`, or with `signal.reason` when it aborts.'],
       },
@@ -1833,14 +1846,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when the Host lacks the Session query, projection cache, storage, or Session store service.'],
       },
       {
-        signature: '@Remote({ mode: \'stream\' }) async *reviewLists( repository: ForgeReviewRepository | null, signal: AbortSignal, ): AsyncIterable<ForgeReviewFrame>',
-        description: 'Stream the review page\'s lists of the signed-in user\'s open change requests on every host a provider lists them on: the lists read so far first, then a frame after each read settles. Readers of one repository scope share one reader, which reads each host every `reviewListIntervalMs` while some stream lasts and reads a host whose read failed again later each time, up to `reviewMaxBackoffMs`, without delaying the other hosts; nothing is read while no stream lasts. The stream ends when `signal` aborts or the Remote stops.',
-        parameters: [{ name: 'repository', description: 'one repository to list in, read on its host only, or null for every repository the user can read on every host.' }, { name: 'signal', description: 'ends the stream.' }],
+        signature: '@Remote({ mode: \'stream\' }) async *reviewLists(query: ForgeReviewQuery, signal: AbortSignal): AsyncIterable<ForgeReviewFrame>',
+        description: 'Stream the review page\'s lists of the signed-in user\'s change requests on every host a provider lists them on: the lists read so far first, then a frame after each read settles. Streams of the same repository, states, order, and author share one reader, which reads each host every `reviewListIntervalMs` while some stream lasts, one state after the other, and reads a host whose read failed again later each time, up to `reviewMaxBackoffMs`, without delaying the other hosts; nothing is read while no stream lasts. The stream ends when `signal` aborts or the Remote stops.',
+        parameters: [{ name: 'query', description: 'the repository to list in, or every repository the user can read on every host; the states, whose change requests each list holds up to `reviewPageSize` of; the order each host cuts a state to that size in; and the one author to list, or every author.' }, { name: 'signal', description: 'ends the stream.' }],
         returns: 'frames, each complete.',
       },
       {
         signature: '@Remote({ mode: \'stream\' }) async *reviewCount(signal: AbortSignal): AsyncIterable<ForgeReviewCountFrame>',
-        description: 'Stream the number of open change requests that ask the signed-in user for a review, summed over the hosts read: the latest count first, then each change. It is read every `reviewCountIntervalMs` while some stream lasts, and a list stream of every repository updates it as well. The stream ends when `signal` aborts or the Remote stops.',
+        description: 'Stream the number of open change requests that ask the signed-in user for a review, summed over the hosts read: the latest count first, then each change. It is read every `reviewCountIntervalMs` while some stream lasts, and a list stream of the open change requests of every author in every repository updates it as well. The stream ends when `signal` aborts or the Remote stops.',
         parameters: [{ name: 'signal', description: 'ends the stream.' }],
         returns: 'frames, each complete.',
       },
@@ -1954,6 +1967,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote async reviewMarkReady(url: string, signal: AbortSignal): Promise<void>',
         description: 'Mark a draft change request the review page shows ready for review.',
         parameters: [{ name: 'url', description: 'web URL of the change request.' }, { name: 'signal', description: 'request cancellation.' }],
+        throws: ['`forgePanel/unrecognized-url` when no provider serves the URL; `forgePanel/action-failed` or `forgePanel/action-unknown` with the host\'s reason.'],
+      },
+      {
+        signature: '@Remote async reviewChangeState(url: string, change: ChangeRequestStateChange, signal: AbortSignal): Promise<void>',
+        description: 'Change the state of a change request the review page shows: mark a draft ready, turn it back into a draft, close it, or reopen it.',
+        parameters: [{ name: 'url', description: 'web URL of the change request.' }, { name: 'change', description: 'the change of state.' }, { name: 'signal', description: 'request cancellation.' }],
         throws: ['`forgePanel/unrecognized-url` when no provider serves the URL; `forgePanel/action-failed` or `forgePanel/action-unknown` with the host\'s reason.'],
       },
       {
@@ -2815,6 +2834,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read-only Cordis topology queries independent of CDP sessions.',
         parameters: [],
       },
+      {
+        signature: 'readonly stalls: StallProfileReader',
+        description: 'Read and observe retained Host stall metadata through the authenticated source transport.',
+        parameters: [],
+      },
     ],
   },
   {
@@ -2923,6 +2947,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Add source Sessions to one share this host already publishes.',
         parameters: [{ name: 'request', description: 'Share and the Sessions to add.' }],
         returns: 'The source Sessions the share now serves.',
+      },
+      {
+        signature: '@Remote(\'removeSessions\') removeSessions(request: RemoveShareSessionsRequest): Promise<ShareSessions>',
+        description: 'Remove source Sessions from one share this host already publishes.',
+        parameters: [{ name: 'request', description: 'Share and the Sessions to remove.' }],
+        returns: 'The source Sessions the share still serves.',
+      },
+      {
+        signature: '@Remote(\'setPrimarySession\') setPrimarySession(request: SetSharePrimarySessionRequest): Promise<ShareSessions>',
+        description: 'Make one existing source Session the share\'s primary Session.',
+        parameters: [{ name: 'request', description: 'Share and the Session to move to the front.' }],
+        returns: 'The source Sessions in their new primary-first order.',
       },
       {
         signature: '@Remote(\'list\') list(): Promise<OwnerShareList>',
@@ -3504,9 +3540,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{PluginManagerError} `PLUGIN_MANAGER_PROFILE_READ_FAILED` to in-process callers when the profile patches cannot be read; Remote callers receive `gateway/internal`.'],
       },
       {
-        signature: '@Remote listBundles(): Promise<BundleInfo[]>',
+        signature: '@Remote listBundles(options?: ListBundlesOptions): Promise<BundleInfo[]>',
         description: 'Read installed, installation-provided, and offline Official catalog bundles, plus selected non-bundle names. A dependency without a bundle patch is listed, as a `not-bundle` problem, only while it is selected.',
-        parameters: [],
+        parameters: [{ name: 'options', description: '`names` limits the listing to those packages; absent, every bundle.' }],
         returns: 'Package versions, manifest descriptions, the installable spec of profile dependencies, rows, optional display metadata, activation selections, whether the installation offers the bundle, and removal availability.',
         throws: ['{PluginManagerError} `PLUGIN_MANAGER_PROFILE_READ_FAILED` to in-process callers when a profile or installation manifest cannot be read; Remote callers receive `gateway/internal`.'],
       },
@@ -3889,6 +3925,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'rewind',
+    summary: 'A rewind is one Remote call: the plugin forks the source at the completed prefix before the retracted message\'s Turn, then archives the source with its running work stopped.',
+    description: 'A rewind is one Remote call: the plugin forks the source at the completed prefix before the retracted message\'s Turn, then archives the source with its running work stopped. The child is a seeded Session in the source\'s Workspace with `origin: \'rewind\'` and the source as `parentSession`, which names the lineage a reader follows back through archived sources, and the Chat draws no inherited-history divider in the child, as the inherited history is the conversation\'s own; the caller titles the child and opens it. The archived source keeps the retracted message and everything after it. An archive that fails is logged and reported through `sourceArchived: false`, leaving the source listed; the child is returned either way. A request for a source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once.',
+    methods: [
+      {
+        signature: '@Remote(\'rewind\') async rewind(request: RewindRequest): Promise<RewindResponse>',
+        description: 'Continue the conversation from before one sent message in a new Session that takes this one\'s place. The child inherits the completed prefix before the message\'s Turn and cancels the pending input it inherits, so the retracted message runs in neither Session again; once the child is published, the source is archived with its running work stopped, and an archive failure is logged and reported through `sourceArchived: false`. A source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once; a settled rewind leaves the source open to another.',
+        parameters: [{ name: 'request', description: 'source Session and the message to retract.' }],
+        returns: 'the child identity and whether the source archive committed.',
+        throws: ['{RemoteError} `session/not-found`, `gateway/bad-request` for a subagent or side-conversation source, `rewind/in-flight` if a rewind of the source is already running, `session/fork-unavailable` if the message is outside a Turn or has no preceding completed Turn, `session/workspace-attach-failed` after publication, or `gateway/internal`.'],
+      },
+    ],
+  },
+  {
     key: 'sandbox',
     summary: 'Abstract process-sandbox service.',
     description: 'Abstract process-sandbox service. confine must return enforcing argv or fail closed at wrap or runner-execution time; silent unconfined passthrough is forbidden. Functional probes arbitrate multi-runner chains and may be skipped for a sole candidate, whose own refusal remains the fail-closed end.',
@@ -4183,8 +4233,33 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'sessionData',
     summary: 'Service (`ctx.sessionData`) that creates and opens SessionData.',
-    description: 'Service (`ctx.sessionData`) that creates and opens SessionData. Data binds the service instance that created it for its whole lifetime. Once this instance expires, because its plugin unloads or restarts, it creates and opens nothing more: `create` and a provider\'s `open` refuse with SESSION_DATA_SERVICE_UNAVAILABLE before any storage access, so a fork of data bound to an expired instance is refused and nothing is stored, as if the Session\'s persistence had failed. A replacement service never adopts existing data.',
+    description: 'Service (`ctx.sessionData`) that creates and opens SessionData. Data binds the service instance that created it for its whole lifetime. Once this instance expires, because its plugin unloads or restarts, it creates and opens nothing more: `create` and a provider\'s `open` refuse with SESSION_DATA_SERVICE_UNAVAILABLE before any storage access, so a fork of data bound to an expired instance is refused and nothing is stored, as if the Session\'s persistence had failed. A replacement service never adopts existing data. The service also holds the State Map: registered state definitions and, per data view, one cell per key. A prepended `session/event` listener advances every live registration to the committed event in registration order; a read advances the read keys to the log end. A transition that throws stops its key at the watermark before the failure for that data: the key keeps the accepted prefix as its state, reports the thrown value through its meta, and folds no later event; other keys are unaffected. The service warns once per failed key.',
     methods: [
+      {
+        signature: 'register<K extends string, S>(registration: SessionStateRegistration<K, S>): SessionStateRegistrationResult<S>',
+        description: 'Register one state definition on the calling context\'s fiber. Registrants sharing a key share the first definition and are counted; a `stateVersion` different from the live generation\'s throws synchronously. The final release keeps the generation\'s cells readable without advancing them until the key registers again, which starts a new generation from `init`.',
+        parameters: [{ name: 'registration', description: 'key, initial state, transition, and persisted form.' }],
+        returns: 'the registration\'s effect disposer, awaitable to the handle after the registration handoff.',
+        throws: ['`HarnessError` with code {@link SESSION_STATE_INVALID_PERSISTED_FORM}, synchronously, when the persisted form is invalid (`stateVersion` is not a non-negative integer, or `stateVersion` and `stateSchema` are not given together), and with code `SESSION_STATE_VERSION_CONFLICT` when the key is live at another `stateVersion`.'],
+      },
+      {
+        signature: 'getState(data: ReadonlySessionData, key: string): SessionStateEntry<unknown> | undefined',
+        description: 'Read one registered state of `data` at its log end. A live key advances first; a released key serves its existing cell without advancing.',
+        parameters: [{ name: 'data', description: 'the Session data, writable or view; cells are keyed by its view.' }, { name: 'key', description: 'the registered state key.' }],
+        returns: 'the state and its meta, or `undefined` when the key is not registered or a released generation has no cell for `data`.',
+      },
+      {
+        signature: 'getStates(data: ReadonlySessionData, keys?: SessionStateKeySelection): SessionStateSnapshot',
+        description: 'Read every selected registered state of `data` as getState does.',
+        parameters: [{ name: 'data', description: 'the Session data, writable or view; cells are keyed by its view.' }, { name: 'keys', description: 'optional key selection; omitted reads every registered key, released generations with a cell for `data` included.' }],
+        returns: 'the states and meta per served key; `asOfSeq` is the log end.',
+      },
+      {
+        signature: 'getStatesFromCache( _header: SessionHeader, _keys?: SessionStateKeySelection, _options?: { readonly acceptLowerFormatVersion?: boolean }, ): SessionStateSnapshot | undefined',
+        description: 'Read the stored states of a Session from the persisted cache: decodes the stored rows for `header`; runs no transition and opens no log. The record of `header.id` is accepted only when its lifecycle identity matches the header, and each row is decoded through the registered `stateVersion` and `stateSchema`. The base implementation serves nothing.',
+        parameters: [{ name: '_header', description: 'the Session\'s header, the only identity witness.' }, { name: '_keys', description: 'optional key selection; omitted decodes every registered persisted key.' }, { name: '_options', description: '`acceptLowerFormatVersion: true` also accepts a record written under a lower Session format version than the header\'s; omitted, the record must carry the header\'s.' }],
+        returns: 'the decoded states with `asOfSeq` at the lowest served row, or `undefined` when no key decodes.',
+      },
       {
         signature: 'create(header: SessionHeader, options?: SessionDataCreateOptions): Promise<SessionData>',
         description: 'Validate a new Session\'s header and seed and create its storage.',
@@ -4289,38 +4364,32 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'sessionProjectionCache',
     summary: 'The persisted projection cache service.',
-    description: 'The persisted projection cache service. Opens the `session_projcache` domain at init, checkpoints live sessions on a throttled write-behind (count/interval triggers from Config) plus three mandatory points — session creation, `turn/end`, and session disposal (the live-to-cold moment) — and serves the cached rows for a session header. Every durable write is fail-soft: failures log a warning and the cache self-heals on the next write.',
+    description: 'The persisted projection cache service. Opens the `session_projcache` domain at init, checkpoints live sessions on a throttled write-behind (count/interval triggers from Config) plus three mandatory points — session creation, `turn/end`, and session disposal (the live-to-cold moment) — and serves the stored rows of a session id to the `sessionData` provider. Every durable write is fail-soft: failures log a warning and the cache self-heals on the next write.',
     methods: [
       {
-        signature: 'cachedSnapshot( meta: SessionHeader, keys?: ProjectionKeySelection, options?: CachedSnapshotOptions, ): ProjectionSnapshot | undefined',
-        description: 'The zero-I/O listing read: whole values viewed straight from the stored rows (version-matching keys only) of the record bound to the caller\'s lifecycle. The header is the only identity witness a listing holds, so this face matches the lifecycle identity (`formatVersion`, `createdAt`, `cwd`, `isSeeded`) and not the inherited cut: within one format generation the cut is fixed at fork time, so it distinguishes no lifecycle the other fields do not, and a viewed value never seeds a fold. With `checkSchemaVersion: false` the record must instead predate the header\'s Session format: a cache checkpoint can lag the log but cannot lead it because writes flush the log first, so a lifecycle-matching predecessor row is a genuine, possibly stale, fact from this Session, and the registry still requires the current row version and schema of every served key. Format normalization can change the meaning of other predecessor keys, so a caller passes `keys` naming only those whose text is invariant across the adjacent format edges, such as `title`; omitting `keys` serves every matching row. The view is as stale as the last durable checkpoint but never wrong and never from an unrelated log. Its `asOfSeq` is the lowest watermark among the served rows: the stored record\'s own position, which the header cannot relate to the log the caller later opens. The Session list therefore labels the block as cached, and the client lets every value the connected Session produces supersede it whatever this number says.',
-        parameters: [{ name: 'meta', description: 'the listed session\'s header (identity witness; no log read).' }, { name: 'keys', description: 'optional projection keys required by the caller\'s audience.' }, { name: 'options', description: 'whether the record\'s Session format version must equal the header\'s.' }],
-        returns: 'the viewed block, or `undefined` when no usable row exists for this lifecycle at the accepted Session formats.',
+        signature: 'checkpointRowsFor(data: ReadonlySessionData): CheckpointRows | undefined',
+        description: 'The stored rows that may seed the fold of `data`: the record of its session id, accepted only when its bound identity carries the data\'s lifecycle at the current Session format and its exact inherited cut (recordFor). Synchronous from the domain\'s in-memory state.',
+        parameters: [{ name: 'data', description: 'the opened data whose header and inherited cut witness the identity.' }],
+        returns: 'the record\'s rows, or `undefined` when no record exists or its identity differs.',
       },
       {
-        signature: 'hydratePrepared( session: Session | ReadonlySessionData, events: readonly SessionEvent[], ): ProjectionSnapshot',
-        description: 'Hydrate projection cells for an already-prepared Session or opened session data without another persistence read. The cache seeds matching rows; the supplied exact log advances every unit to the observation cut. A row the registry cannot decode or fold through the log only sends its own key back to `init`; the other rows still seed. No checkpoint is written because the logical observation may contain recovery events not yet durable.',
-        parameters: [{ name: 'session', description: 'exact unpublished Session or read-only session data retained by the observation.' }, { name: 'events', description: 'exact logical event prefix represented by the observation.' }],
-        returns: 'all projection values at the event cut, with `meta`/`error` as the registry\'s `hydrate` reports them.',
+        signature: 'checkpointRowsForHeader(header: SessionHeader, options?: CachedSnapshotOptions): CheckpointRows | undefined',
+        description: 'The stored rows a header alone can claim, for a read that opens no log: the record of `header.id`, accepted only when its bound identity carries the header\'s lifecycle (`formatVersion`, `createdAt`, `cwd`, `isSeeded`) at the header\'s Session format version, or at a lower one with `acceptLowerFormatVersion: true`; a higher one is never served. The inherited cut is not checked: within one format generation it is fixed at fork time, so it distinguishes no lifecycle the other fields do not, and a served row never seeds a fold. The rows are not decoded here: the `sessionData` State Map checks each row\'s version and schema against the registered definitions. Synchronous from the domain\'s in-memory state, as checkpointRowsFor.',
+        parameters: [{ name: 'header', description: 'the Session\'s header, the only identity witness.' }, { name: 'options', description: 'whether a record written under a lower Session format version is accepted too.' }],
+        returns: 'the record\'s rows, or `undefined` when no record exists or its identity differs.',
       },
       {
         signature: 'async write(session: Session): Promise<void>',
-        description: 'Durably checkpoint one live session NOW (all mandatory points call this; tests and carriers may too). The registry cut is snapshotted at this boundary (states are live references), then the session\'s record is replaced on the domain\'s write chain. NOT fail-soft — callers on the fail-soft paths contain it.',
+        description: 'Durably checkpoint one live session NOW (all mandatory points call this; tests and carriers may too). The state cut is read from `sessionData` at this boundary: one row per key with a `stateVersion`, released generations with a cell for this Session included, each `val` a detached structured clone of the live state (plain JSON by the unit contract). A key stopped by a failed transition keeps its row at the seq it stopped at: the accepted prefix is exact up to there, so the zero-I/O read serves it; a read open that seeds from it and meets the same failure drops the seeded cell and refolds the key from `init`. Then the session\'s record is replaced on the domain\'s write chain. NOT fail-soft — callers on the fail-soft paths contain it.',
         parameters: [{ name: 'session', description: 'the live session to checkpoint.' }],
         returns: 'resolution after durability and event emission.',
-      },
-      {
-        signature: 'coldSnapshot( meta: SessionHeader, inheritedEventCount: SessionLogOffset, events: readonly SessionEvent[], ): ProjectionSnapshot',
-        description: 'Cold-read one session\'s projections from its complete log. Each unit is seeded from the identity-checked cached rows — the registry skips `apply` for the already-folded prefix (events at or below the row\'s `seq`) — and the refreshed checkpoint is written back (fail-soft, fire-and-forget), so the first cold read creates the cache row and later ones seed from it. The caller supplies the complete log in seq order: this service never consults the persistence layer.',
-        parameters: [{ name: 'meta', description: 'the stored session header (identity witness).' }, { name: 'inheritedEventCount', description: 'exact inherited prefix length for projection initialization and identity.' }, { name: 'events', description: 'the session\'s complete log, in seq order.' }],
-        returns: 'the projection cut at the log end.',
       },
     ],
   },
   {
     key: 'sessionProjections',
     summary: '`ctx.sessionProjections`: the projection unit table and its drive.',
-    description: '`ctx.sessionProjections`: the projection unit table and its drive. The service subscribes to `session/event` once and runs two passes: `deriveState` folds every registered unit\'s state through the event, then `publishView` compares each client-visible unit\'s state with the reference it last compared and notifies the change feed only when its raw view changes by `Object.is`. Cells build lazily — a unit registered after events flowed, or a session older than the registry, folds `init` over the in-memory log on first touch (event or read). Consumers declare `sessionProjections` as a required injection, await registration during activation, and retain its ready handle. A transition that throws stops its unit for that Session at the event before the throw: the cell keeps the accepted prefix and folds nothing more, while other units keep driving; a stop met by the state pass is warned once. Reads report the stopped unit through the snapshot\'s `meta`/`error`, handle reads throw the value, and checkpoints keep its row at the stopped seq. Registrants sharing a key share one unit and are counted. The last release removes the unit from live drives, restores, and client snapshots, while checkpoints keep each Session\'s last cell of it until the key registers again and the new unit refolds the log; retained handles still fold new events on demand using the original unit.',
+    description: '`ctx.sessionProjections`: the projection unit table and its drive. Each unit\'s state is registered on `sessionData`, whose prepended `session/event` listener folds it over committed events before this service\'s own listener runs; `publishView` then compares each client-visible unit\'s state with the reference it last compared and notifies the change feed only when its raw view changes by `Object.is`. Cells build lazily — a unit registered after events flowed, or a session older than the registry, folds `init` over the in-memory log on first touch (event or read). Consumers declare `sessionProjections` as a required injection, await registration during activation, and retain its ready handle. A transition that throws stops its unit for that Session at the event before the throw: the cell keeps the accepted prefix and folds nothing more, while other units keep driving; `sessionData` warns once for a stop met by its drive. Reads report the stopped unit through the snapshot\'s `meta`/`error`, handle reads throw the value, and checkpoints keep its row at the stopped seq. Registrants sharing a key share one unit and are counted. The last release removes the unit from live drives and client snapshots, while checkpoints keep each Session\'s last cell of it until the key registers again and the new unit refolds the log; retained handles still fold new events on demand using the original unit.',
     methods: [
       {
         signature: 'register<K extends keyof SessionProjectionMap, S>( definition: Omit<ProjectionDefinition<K, S>, \'wire\'> & { wire: NonNullable<ProjectionDefinition<K, S>[\'wire\']> }, ): Promise<ProjectionHandle<S>>',
@@ -4347,52 +4416,22 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the exact disposer that unsubscribes.',
       },
       {
-        signature: 'snapshot(session: Session, keys?: ProjectionKeySelection): ProjectionSnapshot',
-        description: 'snapshotData for a Session\'s data.',
-        parameters: [{ name: 'session', description: 'the session whose projection values are read.' }, { name: 'keys', description: 'optional key selection; only these units are computed.' }],
-        returns: 'the snapshot; `values` is empty when no selected client-visible unit is registered.',
-      },
-      {
-        signature: 'snapshotData( data: ReadonlySessionData, keys?: ProjectionKeySelection, ): ProjectionSnapshot',
-        description: 'One consistent cut over the selected registered units for one session, read from the watermark cache (missing cells fold lazily over the in-memory log). Only the selected units are computed; a selection-free read folds every registered unit, reporting Host-only units in `meta` without a value. Fully synchronous — every value and `asOfSeq` reflect the same log position. Each value passes its unit\'s `viewSchema` before leaving. A unit whose transition threw does not fail the read: its value is the view of the prefix it accepted, its `meta.error` is `true`, and the first such client-visible unit\'s thrown value is the snapshot\'s `error`.',
-        parameters: [{ name: 'data', description: 'the session data\'s view (`readonlyView()`); state is keyed by it.' }, { name: 'keys', description: 'optional key selection; only these units are computed.' }],
+        signature: 'getProjections(subject: Session | ReadonlySessionData, keys?: ProjectionKeySelection): ProjectionSnapshot',
+        description: 'One consistent cut over the selected registered units for one Session or session data, read from the `sessionData` state cells (missing cells fold lazily over the in-memory log). Only the selected units are computed; a selection-free read folds every registered unit, reporting Host-only units in `meta` without a value. Fully synchronous — every value and `asOfSeq` reflect the same log position. Each value passes its unit\'s `viewSchema` before leaving. A unit whose transition threw does not fail the read: its value is the view of the prefix it accepted, its `meta.error` is `true`, and the first such client-visible unit\'s thrown value is the snapshot\'s `error`.',
+        parameters: [{ name: 'subject', description: 'the Session or its data, writable or view; state is keyed by the data\'s view.' }, { name: 'keys', description: 'optional key selection; only these units are computed.' }],
         returns: 'the snapshot; `values` is empty when no selected client-visible unit is registered.',
       },
       {
         signature: 'summaryKeys(): ReadonlySet<Extract<keyof SessionProjectionMap, string>>',
-        description: 'The keys a Session summary carries: every registered client-visible key whose unit does not declare `summary: false`. The returned set is stable — the same instance on every call — until a registration or its disposal changes the key table, so a consumer may hold it across rows. Callers pass it to a key-taking read face such as `snapshot(session, summaryKeys())` or `viewCheckpoint(rows, summaryKeys())`; those faces use the set as-is.',
+        description: 'The keys a Session summary carries: every registered client-visible key whose unit does not declare `summary: false`. The returned set is stable — the same instance on every call — until a registration or its disposal changes the key table, so a consumer may hold it across rows. Callers pass it to a key-taking read face such as `getProjections(session, summaryKeys())` or `getProjectionsFromCache(header, summaryKeys())`; those faces use the set as-is.',
         parameters: [],
         returns: 'the current summary key set; do not mutate it.',
       },
       {
-        signature: 'checkpoint(session: Session): ProjectionCheckpoint',
-        description: 'State-level checkpoint of every persisted unit for one session, read from the watermark cache (missing cells fold lazily over the in-memory log). This is the write side of the persisted projection cache: the returned rows are the `(key → {ver, seq, val})` part of the durable `(sessionId, key, ver, seq, val)` rows. Every `val` is a DETACHED structured clone — never the live cell reference: the watermark cache is this registry\'s authoritative mutable state, and a caller reaching the live reference could corrupt every subsequent snapshot and frame through it (plain JSON by the unit contract, so the clone is total). A released unit contributes the Session\'s last cell. The registry no longer advances that cell, while a retained handle read still advances it forward, so a writer running after a plugin unloads keeps that unit\'s latest state; a Session that has no cell of it gets no row. restore folds only live units, so its refreshed rows omit released units. A unit whose transition threw keeps its row at the seq it stopped at: the accepted prefix is exact up to there, and a later fold seeded from it stops at the same event.',
-        parameters: [{ name: 'session', description: 'the session whose unit states are checkpointed.' }],
-        returns: 'one row per registered key, plus one per released key with a cell for this Session.',
-      },
-      {
-        signature: 'restoreFloor(checkpoint: ProjectionCheckpoint): SessionLogOffset | undefined',
-        description: 'The stored seq a restore tail read over `checkpoint` must start at: one event BELOW the lowest usable watermark (a row is usable when its `ver` matches the live unit\'s `stateVersion`; an absent or mismatched row pulls the floor to `0` — that key must refold the full log). The one-below anchor is load-bearing: the tail then proves how far the stored log still extends, so restore can detect a log that shrank below a row\'s watermark (crash-repair truncation) instead of serving the stale row as current — an empty tail read from the anchor yields an end below every watermark and the restore rejects for a full re-read.',
-        parameters: [{ name: 'checkpoint', description: 'persisted rows for one session (possibly stale or empty).' }],
-        returns: 'the offset for the stored-log suffix read (`SessionHandle.read`), or `undefined` when no live unit is registered (released predecessors do not count; no read needed — {@link restore} would serve empty values regardless).',
-      },
-      {
-        signature: 'viewCheckpoint( checkpoint: ProjectionCheckpoint, keys?: ProjectionKeySelection, ): Partial<SessionProjectionMap>',
-        description: 'View a checkpoint\'s rows without any log read: for every registered client-visible unit whose row\'s `ver` matches, serve the schema-validated `view` of the schema-validated stored state; mismatched, malformed, or absent rows leave their key absent (a cold or listing consumer treats it as not-yet-available and a fuller read path refolds it). The zero-I/O rung of the read ladder — values are as stale as their rows, never wrong.',
-        parameters: [{ name: 'checkpoint', description: 'persisted rows for one session (possibly stale or empty).' }, { name: 'keys', description: 'optional wire keys to view.' }],
-        returns: 'whole values per key with a usable row; empty when none.',
-      },
-      {
-        signature: 'restore( checkpoint: ProjectionCheckpoint, events: readonly SessionEvent[], baseSeq: SessionLogOffset, header: SessionHeader, inheritedEventCount: SessionLogOffset, ): { snapshot: ProjectionSnapshot; checkpoint: ProjectionCheckpoint }',
-        description: 'Cold read: fold every persisted unit over a stored log suffix, seeding each from its checkpoint row when usable — the one read recipe (cached state + forward tail replay + `view`) applied without a live `Session`. Call with the stored events at or past `restoreFloor(checkpoint)` (a `SessionHandle.read` slice) and that same floor as `baseSeq`; the floor\'s one-below anchor makes the supplied end honest, so a shrunk log is detected here. A row is usable iff its `ver` matches the live unit\'s `stateVersion`, it does not predate `baseSeq` (`seq >= baseSeq - 1`), and it does not claim events past the supplied end (`seq <= endSeq`); an unusable row is discarded and its key refolds from `init` — which is only sound over the full log, so a discarded row with `baseSeq > 0` throws (the caller re-reads from seq 0, e.g. after a crash-repair truncation shrank the log below a row\'s watermark). Over the full log a row the unit\'s `stateSchema` rejects or that its transition cannot fold through is discarded the same way, key by key. A transition that throws while folding from `init` stops that key at the prefix it accepted, as a live fold would: the snapshot reports it through `meta`/`error`, serves the accepted prefix, and the refreshed row sits at the stopped seq. A row whose folded result the `viewSchema` rejects is discarded the same way over the full log; a rejected view of the `init`-folded state, or any rejection over a suffix, still throws.',
-        parameters: [{ name: 'checkpoint', description: 'persisted rows for one session (possibly stale or empty).' }, { name: 'events', description: 'the stored events with `seq >= baseSeq`, in seq order.' }, { name: 'baseSeq', description: 'the seq `events` starts at (its first event\'s seq when non-empty).' }, { name: 'header', description: 'immutable metadata for the Session being restored.' }, { name: 'inheritedEventCount', description: 'exact fork-inherited prefix length supplied to unit initialization.' }],
-        returns: 'the snapshot cut at the supplied log end (`asOfSeq` is the last supplied event\'s seq, `baseSeq - 1` for an empty tail) plus the refreshed checkpoint rows at that cut, ready for a durable write-back. The rows cover live units only: a released unit has no cell for a log folded without a live `Session`, so a write-back of them omits it.',
-      },
-      {
-        signature: 'hydrate( session: Session | ReadonlySessionData, checkpoint: ProjectionCheckpoint, events: readonly SessionEvent[], baseSeq: SessionLogOffset, ): ProjectionSnapshot',
-        description: 'Restore an exact cut as restore does and install its states on the supplied prepared Session, a unit restore stopped included, stopped at the same prefix. A later publication reuses these cells; ordinary live reads and event drive advance any constructor-owned suffix exactly once. A cell is served as it is when it represents the cut: a live cell at the cut\'s seq, or a stopped cell whose failing event lies inside the cut.',
-        parameters: [{ name: 'session', description: 'exact prepared Session or read-only session data that owns the restored log prefix; states are keyed by its data\'s view.' }, { name: 'checkpoint', description: 'persisted rows for this Session lifecycle.' }, { name: 'events', description: 'exact events at the observation cut.' }, { name: 'baseSeq', description: 'first supplied event sequence.' }],
-        returns: 'all projection values at the supplied cut, with `meta`/`error` as {@link restore} reports them.',
+        signature: 'getProjectionsFromCache( header: SessionHeader, keys?: ProjectionKeySelection, options?: { readonly acceptLowerFormatVersion?: boolean }, ): ProjectionSnapshot | undefined',
+        description: 'The zero-I/O read: runs each unit\'s `view` on the decoded state; runs no transition and opens no log. The states come from `sessionData`\'s persisted cache for the header\'s lifecycle (`sessionData.getStatesFromCache`), for every selected registered unit with a usable stored state. `values` holds the client-visible units; `meta` covers every registered unit whose row decoded, Host-only units included, each at its row\'s own seq with `error: false` (a row holds no stop), so a selection without a client-visible unit returns empty `values` beside its `meta`. Values are as stale as their rows, never wrong, and never from an unrelated log; `asOfSeq` is the stored record\'s own position, which the header cannot relate to the log a caller later opens.',
+        parameters: [{ name: 'header', description: 'the Session\'s header, the only identity witness.' }, { name: 'keys', description: 'optional key selection; only these units are read.' }, { name: 'options', description: '`acceptLowerFormatVersion: true` also accepts a record written under a lower Session format version than the header\'s; omitted, the record must carry the header\'s.' }],
+        returns: 'the viewed block, or `undefined` when `sessionData` serves no stored state for the selection.',
       },
     ],
   },
@@ -7253,7 +7292,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AccountRequestCredential',
-    declaration: 'export interface AccountRequestCredential {\n    readonly headers: Readonly<Record<string, string>>;\n    reject(): Promise<void>;\n    readonly revoked: AbortSignal;\n}',
+    declaration: 'export interface AccountRequestCredential {\n    readonly headers: Readonly<Record<string, string>>;\n    readonly credentialHeaders?: Readonly<Record<string, string>> | undefined;\n    reject(): Promise<void>;\n    readonly revoked: AbortSignal;\n}',
   },
   {
     name: 'AccountUpdate',
@@ -7405,7 +7444,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AnalyticsPreset',
-    declaration: 'export type AnalyticsPreset = \'creator\' | \'ptc\' | \'minimal\' | \'standard\';',
+    declaration: 'export type AnalyticsPreset = \'creator\' | \'chat\' | \'ptc\' | \'minimal\' | \'standard\';',
   },
   {
     name: 'AnonymousTranslationProvider',
@@ -7673,7 +7712,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CachedSnapshotOptions',
-    declaration: 'export interface CachedSnapshotOptions {\n    readonly checkSchemaVersion?: boolean;\n}',
+    declaration: 'export interface CachedSnapshotOptions {\n    readonly acceptLowerFormatVersion?: boolean;\n}',
   },
   {
     name: 'ChangeRequestActivity',
@@ -7741,15 +7780,19 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ChangeRequestSnapshot',
-    declaration: 'export interface ChangeRequestSnapshot {\n    readonly ref: ChangeRequestRef;\n    readonly url: string;\n    readonly title: string;\n    readonly state: ChangeRequestState;\n    readonly draft: boolean;\n    readonly author: string | null;\n    readonly headBranch: string;\n    readonly headSha: string;\n    readonly baseBranch: string;\n    readonly baseSha?: string;\n    readonly additions: number;\n    readonly deletions: number;\n    readonly mergeability: Mergeability;\n    readonly mergeReady: boolean;\n    readonly mergeMethods: readonly MergeMethod[];\n    readonly autoMerge?: ChangeRequestAutoMerge;\n    readonly branchUpdates: readonly BranchUpdateMethod[];\n    readonly reviewDecision: ReviewDecision;\n    readonly reviewers: readonly ChangeRequestReviewer[];\n    readonly reviewersTruncated: boolean;\n    readonly canRequestReviews: boolean;\n    readonly checks: readonly ChangeRequestCheck[];\n    readonly checksRollup: ChecksRollup;\n    readonly checksTruncated: boolean;\n    readonly canRerunChecks: boolean;\n    readonly unresolvedThreads: number;\n    readonly threadsTruncated: boolean;\n    readonly closingIssues: readonly ChangeRequestIssue[];\n    readonly closingIssuesTruncated: boolean;\n    readonly updatedAt: string;\n    readonly closedAt: string | null;\n}',
+    declaration: 'export interface ChangeRequestSnapshot {\n    readonly ref: ChangeRequestRef;\n    readonly url: string;\n    readonly title: string;\n    readonly state: ChangeRequestState;\n    readonly draft: boolean;\n    readonly stateChanges?: readonly ChangeRequestStateChange[];\n    readonly author: string | null;\n    readonly headBranch: string;\n    readonly headSha: string;\n    readonly baseBranch: string;\n    readonly baseSha?: string;\n    readonly additions: number;\n    readonly deletions: number;\n    readonly mergeability: Mergeability;\n    readonly mergeReady: boolean;\n    readonly mergeMethods: readonly MergeMethod[];\n    readonly autoMerge?: ChangeRequestAutoMerge;\n    readonly branchUpdates: readonly BranchUpdateMethod[];\n    readonly reviewDecision: ReviewDecision;\n    readonly reviewers: readonly ChangeRequestReviewer[];\n    readonly reviewersTruncated: boolean;\n    readonly canRequestReviews: boolean;\n    readonly checks: readonly ChangeRequestCheck[];\n    readonly checksRollup: ChecksRollup;\n    readonly checksTruncated: boolean;\n    readonly canRerunChecks: boolean;\n    readonly unresolvedThreads: number;\n    readonly threadsTruncated: boolean;\n    readonly closingIssues: readonly ChangeRequestIssue[];\n    readonly closingIssuesTruncated: boolean;\n    readonly updatedAt: string;\n    readonly closedAt: string | null;\n}',
   },
   {
     name: 'ChangeRequestState',
     declaration: 'export type ChangeRequestState = \'open\' | \'closed\' | \'merged\';',
   },
   {
+    name: 'ChangeRequestStateChange',
+    declaration: 'export type ChangeRequestStateChange = \'ready\' | \'draft\' | \'close\' | \'reopen\';',
+  },
+  {
     name: 'ChangeRequestSummary',
-    declaration: 'export interface ChangeRequestSummary {\n    readonly ref: ChangeRequestRef;\n    readonly url: string;\n    readonly title: string;\n    readonly draft: boolean;\n    readonly author: ForgeCommentAuthor | null;\n    readonly headSha: string;\n    readonly checksRollup: ChecksRollup;\n    readonly reviewDecision: ReviewDecision;\n    readonly viewerReview: ChangeRequestViewerReview | null;\n    readonly viewerRequest: {\n        readonly team: string | null;\n    } | null;\n    readonly updatedAt: string;\n}',
+    declaration: 'export interface ChangeRequestSummary {\n    readonly ref: ChangeRequestRef;\n    readonly state: ChangeRequestState;\n    readonly url: string;\n    readonly title: string;\n    readonly draft: boolean;\n    readonly author: ForgeCommentAuthor | null;\n    readonly headSha: string;\n    readonly checksRollup: ChecksRollup;\n    readonly reviewDecision: ReviewDecision;\n    readonly viewerReview: ChangeRequestViewerReview | null;\n    readonly viewerRequest: {\n        readonly team: string | null;\n    } | null;\n    readonly updatedAt: string;\n    readonly createdAt: string;\n}',
   },
   {
     name: 'ChangeRequestUpdate',
@@ -7766,6 +7809,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ChangeResult',
     declaration: 'export interface ChangeResult {\n    changed: boolean;\n    application: \'applied\' | \'restart-required\' | \'overridden\' | \'failed\' | \'cancelled\';\n    restartReason?: RestartReason;\n    stage: \'install\' | \'enable\' | \'remove\';\n    target: string;\n    enabled?: boolean;\n    error?: ManagementError;\n    warnings?: string[];\n    packageResult?: PackageResult;\n    bundle?: string;\n    version?: string;\n    pendingBuilds?: string[];\n    approvedBuilds?: string[];\n    registries?: Registry[];\n    failedAt?: \'registry\' | \'spec-host\';\n}',
+  },
+  {
+    name: 'ChatHistoryExport',
+    declaration: 'export type ChatHistoryExport = {\n    readonly status: \'no-chat-user\';\n} | {\n    readonly status: \'none\';\n} | {\n    readonly status: \'expired\';\n} | {\n    readonly status: \'queued\' | \'running\' | \'failed\';\n} | {\n    readonly status: \'finished\';\n    readonly downloadUrl: string;\n    readonly exportedAt: number;\n};',
+  },
+  {
+    name: 'ChatHistoryExportAccess',
+    declaration: 'export interface ChatHistoryExportAccess {\n    request(signal: AbortSignal): Promise<ChatHistoryExportRequestOutcome | null>;\n    read(signal: AbortSignal): Promise<ChatHistoryExport | null>;\n}',
+  },
+  {
+    name: 'ChatHistoryExportRequestOutcome',
+    declaration: 'export type ChatHistoryExportRequestOutcome = \'created\' | \'exists\' | \'no-chat-user\';',
+  },
+  {
+    name: 'CheckpointRows',
+    declaration: 'export type CheckpointRows = SessionStoredStateRows;',
   },
   {
     name: 'ChecksRollup',
@@ -8181,7 +8240,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CreateShareRequest',
-    declaration: 'export interface CreateShareRequest {\n    readonly sessionId: string;\n    readonly sessionTitle?: string;\n    readonly accessMode?: \'open\' | \'selected\';\n    readonly ttlMinutes?: number;\n    readonly allowedSubjectIds?: readonly string[];\n    readonly allowsFork?: boolean;\n    readonly sessionMode?: \'view\' | \'write\';\n}',
+    declaration: 'export interface CreateShareRequest {\n    readonly sessionId: string;\n    readonly shareIdPrefix?: string;\n    readonly sessionTitle?: string;\n    readonly accessMode?: \'open\' | \'selected\';\n    readonly ttlMinutes?: number;\n    readonly allowedSubjectIds?: readonly string[];\n    readonly allowsFork?: boolean;\n    readonly sessionMode?: \'view\' | \'write\';\n}',
   },
   {
     name: 'CreateTeamTaskRequest',
@@ -8297,7 +8356,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'DeepSeekAuthorization',
-    declaration: 'export interface DeepSeekAuthorization {\n    readonly kind: DeepSeekAuthKind;\n    readonly endpoint: string;\n    readonly headers: Readonly<Record<string, string>>;\n    readonly reference?: CredentialRef;\n    reject?(): Promise<void>;\n    readonly revoked?: AbortSignal;\n}',
+    declaration: 'export interface DeepSeekAuthorization {\n    readonly kind: DeepSeekAuthKind;\n    readonly endpoint: string;\n    readonly headers: Readonly<Record<string, string>>;\n    readonly credentialHeaders?: Readonly<Record<string, string>> | undefined;\n    readonly reference?: CredentialRef;\n    reject?(): Promise<void>;\n    readonly revoked?: AbortSignal;\n}',
   },
   {
     name: 'DeepSeekAuthRequest',
@@ -8309,7 +8368,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'DeepseekChatImportLimits',
-    declaration: 'export interface DeepseekChatImportLimits {\n    maxUploadBytes: number;\n}',
+    declaration: 'export interface DeepseekChatImportLimits {\n    maxUploadBytes: number;\n    maxSessions: number;\n    account: boolean;\n}',
   },
   {
     name: 'DeepSeekLlmApiExtensionMap',
@@ -8777,7 +8836,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ForgeFailure',
-    declaration: 'export interface ForgeFailure {\n    readonly code: \'not-found\' | \'unauthenticated\' | \'too-large\' | \'stale\' | \'rate-limited\' | \'unsupported\' | \'unavailable\';\n    readonly message: string;\n}',
+    declaration: 'export interface ForgeFailure {\n    readonly code: \'not-found\' | \'unauthenticated\' | \'too-large\' | \'stale\' | \'rate-limited\' | \'unsupported\' | \'tool-missing\' | \'unavailable\';\n    readonly message: string;\n}',
   },
   {
     name: 'ForgeFileLayer',
@@ -8881,7 +8940,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ForgeReadiness',
-    declaration: 'export interface ForgeReadiness {\n    readonly state: \'ready\' | \'unauthenticated\' | \'unavailable\';\n    readonly message: string | null;\n    readonly signIn: {\n        readonly command: string;\n    } | null;\n}',
+    declaration: 'export interface ForgeReadiness {\n    readonly state: \'ready\' | \'unauthenticated\' | \'tool-missing\' | \'unavailable\';\n    readonly message: string | null;\n    readonly signIn: {\n        readonly command: string;\n    } | null;\n}',
   },
   {
     name: 'ForgeRegisteredLens',
@@ -8956,6 +9015,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ForgeReviewList {\n    readonly items: readonly ChangeRequestSummary[] | null;\n    readonly total: number;\n    readonly fetchedAt: number | null;\n    readonly failure: ForgeFailure | null;\n}',
   },
   {
+    name: 'ForgeReviewQuery',
+    declaration: 'export interface ForgeReviewQuery {\n    readonly repository: ForgeReviewRepository | null;\n    readonly states: readonly ChangeRequestState[];\n    readonly order: ForgeViewerOrder;\n    readonly author: string | null;\n}',
+  },
+  {
     name: 'ForgeReviewRepository',
     declaration: 'export interface ForgeReviewRepository {\n    readonly host: string;\n    readonly owner: string;\n    readonly name: string;\n}',
   },
@@ -9012,8 +9075,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ForgeViewerList {\n    readonly viewer: string;\n    readonly items: readonly ChangeRequestSummary[];\n    readonly total: number;\n}',
   },
   {
+    name: 'ForgeViewerOrder',
+    declaration: 'export type ForgeViewerOrder = \'updated\' | \'newest\' | \'oldest\';',
+  },
+  {
     name: 'ForgeViewerQuery',
-    declaration: 'export interface ForgeViewerQuery {\n    readonly host: string;\n    readonly filter: ForgeViewerFilter;\n    readonly repository: Pick<ForgeRepository, \'owner\' | \'name\'> | null;\n    readonly limit: number;\n}',
+    declaration: 'export interface ForgeViewerQuery {\n    readonly host: string;\n    readonly filter: ForgeViewerFilter;\n    readonly repository: Pick<ForgeRepository, \'owner\' | \'name\'> | null;\n    readonly limit: number;\n    readonly state: ChangeRequestState;\n    readonly order: ForgeViewerOrder;\n    readonly author: string | null;\n}',
   },
   {
     name: 'ForgeViewerSource',
@@ -9790,6 +9857,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'KvUnitDescriptor',
     declaration: 'export interface KvUnitDescriptor {\n    readonly name: string;\n    readonly version: number;\n    readonly tables: readonly string[];\n    readonly hasGlobal: boolean;\n    readonly layout?: \'single\' | \'per-record\';\n    readonly compatibleVersions?: readonly number[];\n}',
+  },
+  {
+    name: 'ListBundlesOptions',
+    declaration: 'export interface ListBundlesOptions {\n    readonly names?: readonly string[];\n}',
   },
   {
     name: 'ListVersionsOptions',
@@ -10744,14 +10815,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ProjectionChangeListener = (session: Session, key: Extract<keyof SessionProjectionMap, string>, value: unknown, seq: SessionSeq) => void;',
   },
   {
-    name: 'ProjectionCheckpoint',
-    declaration: 'export type ProjectionCheckpoint = Record<string, ProjectionCheckpointRow>;',
-  },
-  {
-    name: 'ProjectionCheckpointRow',
-    declaration: 'export interface ProjectionCheckpointRow {\n    ver: number;\n    seq: SessionSeqCursor;\n    val: unknown;\n}',
-  },
-  {
     name: 'ProjectionDefinition',
     declaration: 'export interface ProjectionDefinition<K extends string, S> {\n    key: K;\n    stateSchema: ZodType<S>;\n    init(header: SessionHeader, inheritedEventCount: SessionLogOffset): NoInfer<S>;\n    apply(state: NoInfer<S>, event: SessionEvent): NoInfer<S>;\n    wire?: K extends keyof SessionProjectionMap ? {\n        viewSchema: ZodType<SessionProjectionViewValue<SessionProjectionMap[K]>>;\n        view(state: NoInfer<S>): SessionProjectionViewValue<SessionProjectionMap[K]>;\n        summary?: boolean;\n    } : never;\n    stateVersion: number;\n}',
   },
@@ -10913,7 +10976,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ReadonlySessionData',
-    declaration: 'export interface ReadonlySessionData {\n    readonly header: SessionHeader;\n    readonly inheritedEventCount: SessionLogOffset;\n    readonly seq: SessionLogOffset;\n    readonly isEmpty: boolean;\n    readonly persistedEventCount?: SessionLogOffset;\n    readEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): Promise<readonly SessionEvent[]>;\n    eventAt(seq: SessionSeq): SessionEvent | undefined;\n    snapshotEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): readonly SessionEvent[];\n    evaluateState<S>(definition: SessionStateDefinition<string, S>): S;\n    fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData>;\n}',
+    declaration: 'export interface ReadonlySessionData {\n    readonly header: SessionHeader;\n    readonly inheritedEventCount: SessionLogOffset;\n    readonly seq: SessionLogOffset;\n    readonly isEmpty: boolean;\n    readonly persistedEventCount?: SessionLogOffset;\n    readEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): Promise<readonly SessionEvent[]>;\n    eventAt(seq: SessionSeq): SessionEvent | undefined;\n    snapshotEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): readonly SessionEvent[];\n    getState(key: string): SessionStateEntry<unknown> | undefined;\n    getStates(keys?: SessionStateKeySelection): SessionStateSnapshot;\n    fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData>;\n}',
   },
   {
     name: 'ReadResultView',
@@ -11076,6 +11139,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface RemoteUplinkWindow {\n    readonly maxBytes: number;\n    readonly frameOverheadBytes: number;\n}',
   },
   {
+    name: 'RemoveShareSessionsRequest',
+    declaration: 'export interface RemoveShareSessionsRequest {\n    readonly shareId: string;\n    readonly sessionIds: readonly string[];\n}',
+  },
+  {
     name: 'RenderedDocumentBytes',
     declaration: 'export interface RenderedDocumentBytes extends WorkspaceFileBytes {\n    readonly missingFonts: string[];\n    readonly generation: OfficeKitGeneration;\n}',
   },
@@ -11166,6 +11233,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ReviewVerdict',
     declaration: 'export type ReviewVerdict = \'approved\' | \'changes-requested\' | \'commented\' | \'dismissed\';',
+  },
+  {
+    name: 'RewindRequest',
+    declaration: 'export interface RewindRequest {\n    readonly sessionId: SessionId;\n    readonly retractedUserMessageId: MessageId;\n}',
+  },
+  {
+    name: 'RewindResponse',
+    declaration: 'export interface RewindResponse {\n    readonly newSessionId: SessionId;\n    readonly sourceArchived: boolean;\n}',
   },
   {
     name: 'RpcId',
@@ -11777,7 +11852,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionOrigin',
-    declaration: 'export type SessionOrigin = \'subagent\' | \'side\';',
+    declaration: 'export type SessionOrigin = \'subagent\' | \'side\' | \'rewind\';',
   },
   {
     name: 'SessionPage',
@@ -12000,8 +12075,40 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionStateDefinition<K extends string, S> {\n    readonly key: K;\n    readonly init: (header: SessionHeader, inheritedEventCount: SessionLogOffset) => S;\n    readonly apply: (state: S, event: SessionEvent) => S;\n}',
   },
   {
+    name: 'SessionStateEntry',
+    declaration: 'export interface SessionStateEntry<S> {\n    readonly value: S;\n    readonly meta: SessionStateMeta;\n    readonly error?: unknown;\n}',
+  },
+  {
+    name: 'SessionStateHandle',
+    declaration: 'export interface SessionStateHandle<S> {\n    stateOf(subject: Session | ReadonlySessionData): S;\n    readerFor(subject: Session | ReadonlySessionData): () => S;\n    dispose(): Promise<void>;\n}',
+  },
+  {
+    name: 'SessionStateKeySelection',
+    declaration: 'export type SessionStateKeySelection = readonly string[] | ReadonlySet<string>;',
+  },
+  {
+    name: 'SessionStateMeta',
+    declaration: 'export interface SessionStateMeta {\n    readonly seq: SessionSeqCursor;\n    readonly stateVersion: number | undefined;\n    readonly registered: boolean;\n    readonly error: boolean;\n}',
+  },
+  {
+    name: 'SessionStateRegistration',
+    declaration: 'export interface SessionStateRegistration<K extends string, S> extends SessionStateDefinition<K, S> {\n    readonly stateVersion?: number;\n    readonly stateSchema?: ZodType<S>;\n}',
+  },
+  {
+    name: 'SessionStateRegistrationResult',
+    declaration: 'export type SessionStateRegistrationResult<S> = (() => Promise<void>) & Promise<SessionStateHandle<S>>;',
+  },
+  {
     name: 'SessionStateRequest',
     declaration: 'export interface SessionStateRequest {\n    readonly sessionId: SessionId;\n}',
+  },
+  {
+    name: 'SessionStateSnapshot',
+    declaration: 'export interface SessionStateSnapshot {\n    readonly asOfSeq: SessionSeqCursor;\n    readonly states: Record<string, unknown>;\n    readonly meta: Record<string, SessionStateMeta>;\n    readonly error?: unknown;\n}',
+  },
+  {
+    name: 'SessionStoredStateRows',
+    declaration: 'export type SessionStoredStateRows = Readonly<Record<string, {\n    readonly ver: number;\n    readonly seq: SessionSeqCursor;\n    readonly val: unknown;\n}>>;',
   },
   {
     name: 'SessionSummary',
@@ -12106,6 +12213,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SetShareCapabilitiesRequest',
     declaration: 'export interface SetShareCapabilitiesRequest {\n    readonly shareId: string;\n    readonly viewerPluginAccess?: ViewerPluginAccess;\n    readonly viewerPlugins?: readonly ViewerPluginPolicy[];\n}',
+  },
+  {
+    name: 'SetSharePrimarySessionRequest',
+    declaration: 'export interface SetSharePrimarySessionRequest {\n    readonly shareId: string;\n    readonly sessionId: string;\n}',
   },
   {
     name: 'SettingsDescribeOptions',
@@ -12426,6 +12537,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'StagedAttachment',
     declaration: 'export type StagedAttachment = {\n    readonly type: \'file\';\n    readonly attachment: FileAttachmentRef;\n} | {\n    readonly type: \'image\';\n    readonly attachment: ImageAttachmentRef;\n    readonly encodedBytes: number;\n};',
+  },
+  {
+    name: 'StallProfileReader',
+    declaration: 'export interface StallProfileReader {\n    list(): Promise<readonly StallProfileSummary[]>;\n    subscribe(listener: (profiles: readonly StallProfileSummary[]) => void): () => void;\n}',
+  },
+  {
+    name: 'StallProfileSummary',
+    declaration: 'export interface StallProfileSummary {\n    readonly id: InspectorId<\'StallProfileId\'>;\n    readonly capturedAt: number;\n    readonly durationMs: number;\n}',
   },
   {
     name: 'StopShareRequest',

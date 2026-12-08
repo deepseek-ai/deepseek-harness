@@ -142,7 +142,10 @@ describe.skipIf(process.platform === 'win32')('Web sidebar shortcuts', () => {
       expect(await panel.locator('[data-sidebar-terminal]').count()).toBe(0)
       await page.keyboard.press('Escape')
       await page.getByRole('menu').waitFor({ state: 'detached' })
-      expect(await shellMenu.evaluate(element => element === document.activeElement)).toBe(true)
+      // Focus returns to the trigger on the frame after the menu leaves, which a loaded runner stretches; the
+      // entry may also remount, so the contract is the active element being that control, not one instance of it.
+      await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? ''), { timeout: 10_000 })
+        .toBe('Choose shell')
 
       await bind(page, primary, 'Browser', 'Toggle right sidebar')
       const browserGuide = panel.locator('[data-sidebar-right-guide-entry="browser"]')

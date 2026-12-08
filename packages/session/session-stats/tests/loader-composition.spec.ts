@@ -80,7 +80,7 @@ describe('real Loader composition', () => {
     session.append('step/start', { turn: 1, step: 1 })
     session.append('step/end', { turn: 1, step: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    expect(loaded.sessionProjections.snapshot(session).values.sessionStats)
+    expect(loaded.sessionProjections.getProjections(session).values.sessionStats)
       .toMatchObject({ turns: 1, steps: 1 })
   })
 

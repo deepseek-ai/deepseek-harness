@@ -41,6 +41,7 @@
     "src/shared/bridge/messages/query/commands.ts",
     "src/shared/bridge/messages/query/frames.ts",
     "src/shared/bridge/messages/query/index.ts",
+    "src/shared/bridge/messages/query/stalls.ts",
     "src/shared/bridge/messages/runtime/command-codec.ts",
     "src/shared/bridge/messages/runtime/commands.ts",
     "src/shared/bridge/messages/runtime/console-frames.ts",
@@ -78,16 +79,20 @@
     "src/shared/cordis/reader.ts",
     "src/shared/cordis/snapshot.ts",
     "src/shared/dispose.ts",
+    "src/shared/error.ts",
     "src/shared/identity.ts",
     "src/shared/index.ts",
     "src/shared/json.ts",
     "src/shared/network/event-source.ts",
     "src/shared/network/observation.ts",
     "src/shared/service.ts",
+    "src/shared/stalls.ts",
+    "src/skill/index.ts",
     "src/shared/validation.ts",
     "src/shared/web.ts",
     "src/worker/bridge/endpoint.ts",
     "src/worker/bridge/hub.ts",
+    "src/worker/bridge/stall-http.ts",
     "src/worker/bridge/runtime-rpc.ts",
     "src/worker/bridge/session.ts",
     "src/worker/bridge/source-rpc.ts",
@@ -117,6 +122,9 @@
     "src/worker/inspection/query-router.ts",
     "src/worker/inspection/realm-store.ts",
     "src/worker/inspection/realm.ts",
+    "src/worker/inspection/stall-capture.ts",
+    "src/worker/inspection/stall-profiler.ts",
+    "src/worker/inspection/stall-tracker.ts",
     "src/worker/realms/client/bridge.ts",
     "src/worker/realms/client/console.ts",
     "src/worker/realms/client/debugger.ts",
@@ -137,6 +145,9 @@
   ],
   "references": [
     { "path": "../../client/connection/tsconfig.host.json" },
+    { "path": "../../skill/skill" },
+    { "path": "../../settings/settings" },
+    { "path": "../../../vendor/loader" },
     {
       "path": "../../boot/cmdline"
     },
@@ -154,6 +165,9 @@
     },
     {
       "path": "../../util/crypto"
+    },
+    {
+      "path": "../../util/error"
     }
   ]
 }

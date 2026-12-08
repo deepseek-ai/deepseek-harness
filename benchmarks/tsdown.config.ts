@@ -78,11 +78,28 @@ export default defineConfig([
   {
     ...shared,
     entry: {
+      'first-request.worker': 'first-request/first-request.worker.ts',
+      'request-clock': 'first-request/request-clock.ts',
+    },
+    outDir: '.dsh-build/first-request',
+    clean: true,
+    tsconfig: 'tsconfig.host.json',
+  },
+  {
+    ...shared,
+    entry: {
       'session-corpus.worker': 'session-corpus/session-corpus.worker.ts',
       'projection-list.worker': 'session-corpus/projection-list.worker.ts',
       'workspace-startup.worker': 'session-corpus/workspace-startup.worker.ts',
     },
     outDir: '.dsh-build/session-corpus',
+    clean: true,
+    tsconfig: 'tsconfig.host.json',
+  },
+  {
+    ...shared,
+    entry: { 'web-startup.worker': 'web-startup/web-startup.worker.ts' },
+    outDir: '.dsh-build/web-startup',
     clean: true,
     tsconfig: 'tsconfig.host.json',
   },

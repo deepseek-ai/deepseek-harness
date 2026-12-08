@@ -12,7 +12,8 @@ import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createLiveSession, createUnpublishedSession, createInboxStub, MemorySessionDataService, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ForgeService, { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
-  ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ForgeActionFailure, ForgeCommitList, ForgeFailure, ForgeProvider,
+  ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestStateChange, ForgeActionFailure, ForgeCommitList, ForgeFailure,
+  ForgeProvider,
   ForgeReadiness, ForgeRepository, MergeRequest,
 } from '@deepseek-ai/dsh-experimental-forge'
 import { GH_COMMANDS } from '@deepseek-ai/dsh-experimental-forge-github/src/commands.ts'
@@ -363,6 +364,11 @@ export class FakeProvider implements ForgeProvider {
 
   markReady(ref: ChangeRequestRef): Promise<ForgeActionFailure | undefined> {
     this.actions.push(`ready ${ref.number}`)
+    return Promise.resolve(this.actionResult)
+  }
+
+  changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange): Promise<ForgeActionFailure | undefined> {
+    this.actions.push(`state ${ref.number} ${change}`)
     return Promise.resolve(this.actionResult)
   }
 

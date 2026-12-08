@@ -868,8 +868,8 @@ export class Session implements SessionFace {
       if (result.retireAttemptId !== undefined) this.eventSource.settleAssistant(result.retireAttemptId)
       if (changed || result.retireAttemptId !== undefined) this.notifier.markDirty()
     } else if (result?.type === 'transient') {
+      // A live chunk changes no SessionSnapshot field; the event feed alone publishes it.
       this.eventSource.append(result.entry)
-      this.notifier.markDirty()
     }
   }
 

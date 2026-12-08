@@ -770,27 +770,26 @@ declare class Session implements SessionInterface {
   /**
      * The {@link EpochHeader} in force after the log's last header event — the
      * header the NEXT request will be compared against — or undefined before
-     * the first `request/header` snapshot. Read by evaluating
-     * `requestHeaderStateDefinition` over this Session's data, so each header
-     * event is folded once.
+     * the first `request/header` snapshot. Read from the `requestHeader` state
+     * the Store registers on `sessionData`.
      * @returns the immutable header, or undefined when no header event exists yet.
      */
   requestHeader(): EpochHeader | undefined;
   /**
      * Return the latest resolved route metadata, or `undefined` before the first
-     * `request/context` event. Read by evaluating `requestContextStateDefinition`
-     * over this Session's data, so each event is folded once.
+     * `request/context` event. Read from the `requestContext` state the Store
+     * registers on `sessionData`.
      * @returns the latest immutable route metadata.
      */
   requestContext(): RequestContext | undefined;
   /**
      * Return the capability-independent tool history for request projection.
-     * Read by evaluating `toolHistoryStateDefinition` over this Session's data,
-     * so each committed header and developer message is folded once.
+     * Read from the `toolHistory` state the Store registers on `sessionData`.
      * @returns the immutable snapshot: the current series' active declarations
      * with the historical additions recorded by developer messages, or the
      * complete active declarations alone while the latest header lacks its
      * update record.
+     * @throws `HarnessError` with code `SESSION_STATE_UNREGISTERED` when the state is not registered.
      */
   toolHistory(): ToolHistory;
   deriveMessages(): Message[];
@@ -861,32 +860,38 @@ interface ReadonlySessionData {
   readEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): Promise<readonly SessionEvent[]>
   /**
    * Transitional synchronous random access for the projection registry only.
+   * @deprecated Existing logic may remain unmigrated for now, but new calls are prohibited.
+   * Use a Projection state for derived Session data or {@link readEvents} for explicit event payloads.
+   * See the [Agent Note](../../../../.agents/notes/implemented/architecture/2026-09-09-deprecate-synchronous-session-event-reads.md).
    * @param seq - event sequence number.
    * @returns the event, or undefined beyond the log.
    */
   eventAt(seq: SessionSeq): SessionEvent | undefined
   /**
    * Transitional synchronous range read for the projection registry only.
+   * @deprecated Existing logic may remain unmigrated for now, but new calls are prohibited.
+   * Use a Projection state for derived Session data or {@link readEvents} for explicit event payloads.
+   * See the [Agent Note](../../../../.agents/notes/implemented/architecture/2026-09-09-deprecate-synchronous-session-event-reads.md).
    * @param fromSeq - inclusive start; defaults to 0.
    * @param toSeqExclusive - exclusive end; defaults to {@link seq}.
    * @returns a frozen array; the full-log array is reused until the next append.
    */
   snapshotEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): readonly SessionEvent[]
   /**
-   * Evaluate one state definition over the committed events at the current log
-   * end. The first call for a definition object starts from
-   * `definition.init(header, inheritedEventCount)` and applies every committed
-   * event in order; later calls with the same object apply only the events
-   * appended since. Each data object keeps its own folds, a read-only view
-   * shares the folds of the data that created it, and the definition object
-   * itself identifies the fold, so no registration is required. This is the
-   * interim main read of Session state; registered definitions read by key
-   * will sit beside it.
-   * @param definition - the state's key, initial state, and transition.
-   * @returns the state at the log end as the reference the data holds internally,
-   *   which is not frozen; treat it as read-only.
+   * Read one registered state at the current log end through the `sessionData`
+   * service that created this data; see {@link SessionDataService.getState}.
+   * @param key - the registered state key.
+   * @returns the state and its meta, or `undefined` when the key is not registered
+   *   or a released generation has no cell for this data.
    */
-  evaluateState<S>(definition: SessionStateDefinition<string, S>): S
+  getState(key: string): SessionStateEntry<unknown> | undefined
+  /**
+   * Read every selected registered state at the current log end through the
+   * `sessionData` service that created this data; see {@link SessionDataService.getStates}.
+   * @param keys - optional key selection; omitted reads every registered key.
+   * @returns the states and meta per served key.
+   */
+  getStates(keys?: SessionStateKeySelection): SessionStateSnapshot
   /**
    * Create writable child data whose log inherits events `[0..at]`, marks the
    * inherited cut, and closes a turn left open at `at` with forked results.
@@ -954,14 +959,14 @@ interface SessionDataCreateOptions {
 }
 ```
 
-State is read by definition. `evaluateState(definition)` on any Session data evaluates a `SessionStateDefinition` over the committed events at the current log end: the first call for a definition object starts from `definition.init(header, inheritedEventCount)` and applies every committed event in order, later calls with the same object apply only the events appended since, and each data object keeps one fold per definition object. A read-only view shares the folds of the data that created it. No registration is involved; this is the interim main read of Session state, and registered definitions read by key arrive with the projection-registry integration. The Session Store owns the first two definitions and keeps them internal to its `src/request-header.ts`, where only the Session reads them: `requestHeaderStateDefinition` canonicalizes the latest `request/header` snapshot, `requestContextStateDefinition` copies the latest `request/context` route metadata, and both start at `null`. `Session.requestHeader()` and `Session.requestContext()` evaluate them over the Session's data, freeze each new state, and return `undefined` while the state is `null`.
+State is registered and read by key. `ctx.sessionData.register(registration)` registers a `SessionStateDefinition`, optionally with its persisted form (`stateVersion`, `stateSchema`), on the service that creates the data; the service advances every registered state on each committed event, and `data.getState(key)` or `data.getStates(keys?)` reads the state at the current log end with its meta (`seq`, `stateVersion`, `registered`, `error`). The first read of a key on a data folds the log from `definition.init(header, inheritedEventCount)`; later reads apply only the events appended since. A read-only view shares the cells of the data that created it. The Session Store registers the kernel definitions through `ctx.inject(['sessionData'], …)` and keeps the first two internal to its `src/request-header.ts`, where only the Session reads them: `requestHeaderStateDefinition` canonicalizes the latest `request/header` snapshot, `requestContextStateDefinition` copies the latest `request/context` route metadata, and both start at `null`. `Session.requestHeader()` and `Session.requestContext()` read them by key, freeze each new state, and return `undefined` while the state is `null` or the key is not registered; `Session.toolHistory()` throws when its key is not registered.
 
 ```ts type-equiv
 /**
  * One state derived from a Session log: a key naming the state, the state of
- * the empty log, and a pure transition over committed events. Data evaluates a
- * definition with {@link ReadonlySessionData.evaluateState}, which keeps one
- * incremental fold per definition object.
+ * the empty log, and a pure transition over committed events. A registered
+ * definition ({@link SessionDataService.register}) is read by key with
+ * {@link ReadonlySessionData.getState}.
  */
 interface SessionStateDefinition<K extends string, S> {
   /** Name of the state. */
@@ -1137,6 +1142,32 @@ type SessionLogUploadExclusion = (request: SessionLogUploadRequest) => boolean
 ## Cordis API
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxrewind--rewindcontroller"></a>
+
+### `ctx.rewind` — `RewindController`
+
+A rewind is one Remote call: the plugin forks the source at the completed prefix before the retracted message's Turn, then archives the source with its running work stopped. The child is a seeded Session in the source's Workspace with `origin: 'rewind'` and the source as `parentSession`, which names the lineage a reader follows back through archived sources, and the Chat draws no inherited-history divider in the child, as the inherited history is the conversation's own; the caller titles the child and opens it. The archived source keeps the retracted message and everything after it. An archive that fails is logged and reported through `sourceArchived: false`, leaving the source listed; the child is returned either way. A request for a source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once.
+
+```ts cordis-catalog
+/**
+ * Continue the conversation from before one sent message in a new Session that takes this one's place. The
+ * child inherits the completed prefix before the message's Turn and cancels the pending input it inherits,
+ * so the retracted message runs in neither Session again; once the child is published, the source is archived
+ * with its running work stopped, and an archive failure is logged and reported through `sourceArchived: false`.
+ * A source whose rewind is in flight is refused, so two controls or two pages cannot rewind one source at once;
+ * a settled rewind leaves the source open to another.
+ * @param request - source Session and the message to retract.
+ * @returns the child identity and whether the source archive committed.
+ * @throws {RemoteError} `session/not-found`, `gateway/bad-request` for a subagent or side-conversation source,
+ * `rewind/in-flight` if a rewind of the source is already running, `session/fork-unavailable` if the message is
+ * outside a Turn or has no preceding completed Turn, `session/workspace-attach-failed` after publication, or
+ * `gateway/internal`.
+ */
+@Remote('rewind') async rewind(request: RewindRequest): Promise<RewindResponse>
+```
+
+Source: [`packages/experimental/client-ui-rewind/src/index.ts`](../../packages/experimental/client-ui-rewind/src/index.ts)
 
 <a id="ctxsessionautoresume--sessionautoresume"></a>
 
@@ -1337,9 +1368,54 @@ Source: [`packages/api/session-controller/src/index.ts`](../../packages/api/sess
 
 ### `ctx.sessionData` — `SessionDataService` (abstract seam)
 
-Service (`ctx.sessionData`) that creates and opens SessionData. Data binds the service instance that created it for its whole lifetime. Once this instance expires, because its plugin unloads or restarts, it creates and opens nothing more: `create` and a provider's `open` refuse with SESSION_DATA_SERVICE_UNAVAILABLE before any storage access, so a fork of data bound to an expired instance is refused and nothing is stored, as if the Session's persistence had failed. A replacement service never adopts existing data.
+Service (`ctx.sessionData`) that creates and opens SessionData. Data binds the service instance that created it for its whole lifetime. Once this instance expires, because its plugin unloads or restarts, it creates and opens nothing more: `create` and a provider's `open` refuse with SESSION_DATA_SERVICE_UNAVAILABLE before any storage access, so a fork of data bound to an expired instance is refused and nothing is stored, as if the Session's persistence had failed. A replacement service never adopts existing data. The service also holds the State Map: registered state definitions and, per data view, one cell per key. A prepended `session/event` listener advances every live registration to the committed event in registration order; a read advances the read keys to the log end. A transition that throws stops its key at the watermark before the failure for that data: the key keeps the accepted prefix as its state, reports the thrown value through its meta, and folds no later event; other keys are unaffected. The service warns once per failed key.
 
 ```ts cordis-catalog
+/**
+ * Register one state definition on the calling context's fiber. Registrants
+ * sharing a key share the first definition and are counted; a `stateVersion`
+ * different from the live generation's throws synchronously. The final
+ * release keeps the generation's cells readable without advancing them until
+ * the key registers again, which starts a new generation from `init`.
+ * @param registration - key, initial state, transition, and persisted form.
+ * @returns the registration's effect disposer, awaitable to the handle after the registration handoff.
+ * @throws `HarnessError` with code {@link SESSION_STATE_INVALID_PERSISTED_FORM}, synchronously, when the persisted
+ *   form is invalid (`stateVersion` is not a non-negative integer, or `stateVersion` and `stateSchema` are not given
+ *   together), and with code `SESSION_STATE_VERSION_CONFLICT` when the key is live at another `stateVersion`.
+ */
+register<K extends string, S>(registration: SessionStateRegistration<K, S>): SessionStateRegistrationResult<S>
+
+/**
+ * Read one registered state of `data` at its log end. A live key advances
+ * first; a released key serves its existing cell without advancing.
+ * @param data - the Session data, writable or view; cells are keyed by its view.
+ * @param key - the registered state key.
+ * @returns the state and its meta, or `undefined` when the key is not registered or a released generation has no cell for `data`.
+ */
+getState(data: ReadonlySessionData, key: string): SessionStateEntry<unknown> | undefined
+
+/**
+ * Read every selected registered state of `data` as {@link getState} does.
+ * @param data - the Session data, writable or view; cells are keyed by its view.
+ * @param keys - optional key selection; omitted reads every registered key, released generations with a cell for `data` included.
+ * @returns the states and meta per served key; `asOfSeq` is the log end.
+ */
+getStates(data: ReadonlySessionData, keys?: SessionStateKeySelection): SessionStateSnapshot
+
+/**
+ * Read the stored states of a Session from the persisted cache: decodes the
+ * stored rows for `header`; runs no transition and opens no log. The record
+ * of `header.id` is accepted only when its lifecycle identity matches the
+ * header, and each row is decoded through the registered `stateVersion` and
+ * `stateSchema`. The base implementation serves nothing.
+ * @param _header - the Session's header, the only identity witness.
+ * @param _keys - optional key selection; omitted decodes every registered persisted key.
+ * @param _options - `acceptLowerFormatVersion: true` also accepts a record written under a lower
+ *   Session format version than the header's; omitted, the record must carry the header's.
+ * @returns the decoded states with `asOfSeq` at the lowest served row, or `undefined` when no key decodes.
+ */
+getStatesFromCache( _header: SessionHeader, _keys?: SessionStateKeySelection, _options?: { readonly acceptLowerFormatVersion?: boolean }, ): SessionStateSnapshot | undefined
+
 /**
  * Validate a new Session's header and seed and create its storage.
  * @param header - complete new header supplied by the caller.

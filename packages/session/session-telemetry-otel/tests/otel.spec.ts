@@ -11,7 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, expectTypeOf, it, vi 
 import { createServer, type Server } from 'node:http'
 import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { platform, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gunzipSync } from 'node:zlib'
 import { Context } from '@deepseek-ai/cordis'
@@ -24,7 +24,6 @@ import {
 } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
-import { cpuFields, osName } from '../src/environment.ts'
 import MessageFeedbackService from '@deepseek-ai/dsh-message-feedback'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
@@ -694,16 +693,16 @@ describe('OpenTelemetrySessionBackend per-batch record format', () => {
     expect(typeof deliveryAttribute(record, 'os_name')?.stringValue).toBe('string')
   })
 
-  it('reports a side conversation origin on its batch', async () => {
+  it.each(['side', 'rewind'] as const)('reports a %s origin on its batch', async (origin) => {
     const { url, captures } = await mockCollector()
     const { ctx, fiber } = await boot(url, { recordFormat: 'per-batch' })
-    const session = await createLiveSession(ctx, { id: brandString<SessionId>('batch-side'), meta: { origin: 'side' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>(`batch-${origin}`), meta: { origin } })
     session.append('turn/start', { turn: 1 })
-    recordFeedback(session, { text: 'side feedback' })
+    recordFeedback(session, { text: `${origin} feedback` })
     await fiber.dispose()
 
     const [batch] = batchRecords(captures)
-    expect(deliveryAttribute(batch!.record, 'session.origin')).toEqual({ stringValue: 'side' })
+    expect(deliveryAttribute(batch!.record, 'session.origin')).toEqual({ stringValue: origin })
   })
 
   it('never mixes two interleaved sessions in one record', async () => {
@@ -861,16 +860,29 @@ describe('OpenTelemetrySessionBackend per-batch record format', () => {
       expect(typeof createdAt?.intValue).toBe('number')
     }
     // Host facts ride on both formats under the product-analytics field names.
+    const hostFactKeys = [
+      'os_name', 'os_version', 'os_version_full', 'os_build', 'os_arch', 'app_arch',
+      'cpu_model', 'cpu_logical_count', 'cpu_physical_core_count', 'memory_total_bytes',
+    ]
     const hostFacts = (captures: Capture[]): Record<string, unknown> =>
       Object.fromEntries((allRecords(captures)[0]!.record.attributes ?? [])
-        .filter(attribute => ['os_name', 'os_version', 'os_arch', 'app_arch'].includes(attribute.key))
+        .filter(attribute => hostFactKeys.includes(attribute.key))
         .map(attribute => [attribute.key, attribute.value]))
-    expect(Object.keys(hostFacts(perEvent)).sort()).toEqual(['app_arch', 'os_arch', 'os_name', 'os_version'])
-    expect(hostFacts(perBatch)).toEqual(hostFacts(perEvent))
-    expect(['darwin', 'win32', 'linux'].map(osName)).toEqual(['macos', 'windows', 'linux'])
-    expect(cpuFields([{ model: ' Fixture CPU ' }])).toEqual({ cpu_model: 'Fixture CPU', cpu_logical_count: 1 })
-    expect(cpuFields([{ model: '' }, { model: 'b' }])).toEqual({ cpu_logical_count: 2 })
-    expect(cpuFields([])).toEqual({ cpu_logical_count: 0 })
+    // Purely local node:os facts are identical in both formats even when disposal
+    // aborts the platform queries that refine Windows os_version or add external facts.
+    const localFacts = (facts: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(
+      Object.entries(facts).filter(([key]) => ['os_name', 'app_arch', 'cpu_model', 'cpu_logical_count', 'memory_total_bytes'].includes(key)),
+    )
+    const productOsName = (value: NodeJS.Platform): string => {
+      if (value === 'darwin') return 'macos'
+      if (value === 'win32') return 'windows'
+      return value
+    }
+    expect(localFacts(hostFacts(perEvent))).toMatchObject({
+      os_name: { stringValue: productOsName(platform()) },
+      app_arch: { stringValue: process.arch },
+    })
+    expect(localFacts(hostFacts(perBatch))).toEqual(localFacts(hostFacts(perEvent)))
   })
 
   it('keeps the default per-event format and record attributes', async () => {
@@ -925,6 +937,22 @@ describe('OpenTelemetrySessionBackend config fails loud', () => {
     ctx.plugin(OTel)
     await ctx.plugin(SessionStore)
     await expect(ctx.plugin(OpenTelemetrySessionBackend, config as Config)).rejects.toThrow(message)
+  })
+
+  it.each([
+    ['environmentQueryTimeoutMillis', 0],
+    ['environmentQueryTimeoutMillis', 1.5],
+    ['environmentQueryMaxOutputBytes', 0],
+    ['environmentQueryMaxOutputBytes', 2_147_483_648],
+  ] as const)('rejects direct %s=%s before transport setup', async (field, value) => {
+    const ctx = new Context()
+    ctx.plugin(OTel)
+    await ctx.plugin(SessionStore)
+    // JSON.parse keeps the invalid runtime value past the runtime schema.
+    const config = JSON.parse(
+      `{"mode":"FEEDBACK_ONLY","exporter":{"url":"http://c/v1/logs"},"${field}":${String(value)}}`,
+    ) as Config
+    expect(() => new OpenTelemetrySessionBackend(ctx, config)).toThrow(field)
   })
 
   it.each(['INVALID', 'FULL'])('rejects direct mode %s before reading transport config', async (mode) => {

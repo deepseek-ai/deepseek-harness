@@ -1,14 +1,15 @@
 /**
  * Choices of the review page that outlive its mount: the change request shown in full, its tab, whether the list column
- * hides, which list sections fold, the host or repository the lists are narrowed to, the search text, the conversation the page
- * started for each change request, and the changes view's choices for each change request.
+ * hides, whether the status column is folded away, which list sections fold, the states, the order, the author, and
+ * the host or repository the lists are narrowed to, the search text, the conversation the page started for each change
+ * request, and the changes view's choices for each change request.
  */
 
 import { defineStore, type EngineStoreHandle } from '@deepseek-ai/dsh-client-store'
-import type { ForgeViewerFilter } from '@deepseek-ai/dsh-experimental-forge/types'
+import type { ChangeRequestState, ForgeViewerFilter, ForgeViewerOrder } from '@deepseek-ai/dsh-experimental-forge/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { changesActions, type ChangesState } from '../changes-store.ts'
-import { mergeRepositories, type ReviewRepository, type ReviewScope } from './review-lists.ts'
+import { mergeAuthors, mergeRepositories, REVIEW_STATES, type ReviewRepository, type ReviewScope } from './review-lists.ts'
 
 /** A tab of the review page's detail. */
 export type ReviewTab = 'summary' | 'changes' | 'chat'
@@ -33,6 +34,8 @@ export interface ReviewPageState extends ChangesState {
   tab: ReviewTab
   /** Whether the list column hides. */
   listHidden: boolean
+  /** Whether the reader folded the status column away, where the detail is wide enough to show it beside the summary. */
+  statusHidden: boolean
   /** List sections the reader folded. */
   folded: Partial<Record<ForgeViewerFilter, boolean>>
   /** What the lists are narrowed to: one host, one repository, or null for every repository of every host. */
@@ -42,6 +45,14 @@ export interface ReviewPageState extends ChangesState {
    * while the lists are read in one.
    */
   repositories: readonly ReviewRepository[]
+  /** The states the lists show, each once, in list order, and at least one. */
+  states: ChangeRequestState[]
+  /** The order of each list. */
+  order: ForgeViewerOrder
+  /** Login of the one author whose change requests the lists show, or null for every author. */
+  author: string | null
+  /** Authors the lists named while they showed every author, which the author menu keeps offering while they show one. */
+  authors: readonly string[]
   /** Text the lists are searched for. */
   query: string
   /** Whether the review-requested list leaves out requests that ask only one of the user's teams. */
@@ -78,16 +89,27 @@ const reviewActions = {
     state.unseenQuotes[url] = (state.unseenQuotes[url] ?? 0) + 1
   },
   toggledList: (state: ReviewPageState) => { state.listHidden = !state.listHidden },
+  toggledStatus: (state: ReviewPageState) => { state.statusHidden = !state.statusHidden },
   folded: (state: ReviewPageState, filter: ForgeViewerFilter) => { state.folded[filter] = state.folded[filter] !== true },
   scopedTo: (state: ReviewPageState, scope: ReviewScope | null) => { state.scope = scope },
+  /** Show or stop showing the change requests in one state; the last shown state stays shown. */
+  toggledState: (state: ReviewPageState, name: ChangeRequestState) => {
+    const shown = state.states.includes(name)
+    if (shown && state.states.length === 1) return
+    state.states = REVIEW_STATES.filter(other => other === name ? !shown : state.states.includes(other))
+  },
+  ordered: (state: ReviewPageState, order: ForgeViewerOrder) => { state.order = order },
+  authoredBy: (state: ReviewPageState, author: string | null) => { state.author = author },
   /**
-   * Record the repositories the lists read in every repository name: a complete read replaces the record, and a read
-   * still under way or failed in part adds to it.
+   * Record the repositories and the authors that the lists of every repository and every author name: a complete read
+   * replaces the record, and a read still under way or failed in part adds to it.
    */
-  listed: (state: ReviewPageState, repositories: ReviewPageState['repositories'], complete: boolean) => {
+  listed: (state: ReviewPageState, repositories: ReviewPageState['repositories'], authors: readonly string[], complete: boolean) => {
     const next = complete ? mergeRepositories(repositories) : mergeRepositories(state.repositories, repositories)
     const names = (list: ReviewPageState['repositories']): string => list.map(item => `${item.host} ${item.owner}/${item.name}`).join('\n')
     if (names(next) !== names(state.repositories)) state.repositories = [...next]
+    const writers = complete ? mergeAuthors(authors) : mergeAuthors(state.authors, authors)
+    if (writers.join('\n') !== state.authors.join('\n')) state.authors = writers
   },
   searched: (state: ReviewPageState, query: string) => { state.query = query },
   toggledDirect: (state: ReviewPageState) => { state.directOnly = !state.directOnly },
@@ -104,7 +126,8 @@ const reviewActions = {
 export function createReviewStore(): EngineStoreHandle<ReviewPageState, typeof reviewActions> {
   return defineStore({
     init: (): ReviewPageState => ({
-      selected: null, tab: 'summary', listHidden: false, folded: {}, scope: null, repositories: [], query: '', directOnly: false, conversations: {}, view: 'detailed', unseenQuotes: {}, byTab: {},
+      selected: null, tab: 'summary', listHidden: false, statusHidden: false, folded: {}, scope: null, repositories: [], states: ['open'],
+      order: 'updated', author: null, authors: [], query: '', directOnly: false, conversations: {}, view: 'detailed', unseenQuotes: {}, byTab: {},
     }),
     actions: reviewActions,
   })

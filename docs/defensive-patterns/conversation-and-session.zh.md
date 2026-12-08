@@ -9,10 +9,12 @@
 Session 数据一律经 Projection 读取与计算。客户端读投影值，而不是拉 Session 日志；属于该会话的计算以注册单元的形式运行并**推送**结果，而不是按需重算。同一个问题若有两个答案——一个拉取、一个推送——两者就会分叉，渲染可能显示出 Session 日志已不再支持的值。
 
 - 判定条件：客户端渲染的每个 Session 派生值都在渲染位置经投影读取取得，每个新增的会话内计算都注册为单元、其结果以已发布值的形式到达客户端。组件自己拉取 Session 数据、或读者按需触发一次计算，都属违规。
-- State 与 View：单元折叠 host 侧 State，并在其上声明客户端可见的 View，二者分工写在注册里。`ProjectionDefinition` 的字段与驱动它们的注册表归 [session-projection.zh.md](../subsystems/session-projection.zh.md#ctxsessionprojections--sessionprojectionregistry)。
+- State 计算：Session 派生值由所属服务注册的 `ProjectionDefinition` 计算：其同步 `init`/`apply` 折叠生成 host State，所属服务再通过领域方法暴露该 State。消费方或组件折叠事件、拼装事件数组或维护第二份缓存，均违反这一分工。
+- Projection 计算：同一定义的可选 `wire.view` 将 State 映射为客户端可见的 Projection 值；projection 读取面与缓存行读取该值，绝不从事件重算。`ProjectionDefinition` 的字段与驱动它们的注册表归 [session-projection.zh.md](../subsystems/session-projection.zh.md#ctxsessionprojections--sessionprojectionregistry)。
 - 版本：`stateVersion` 从 1 起。遵循[检查点版本规则](../../packages/session/session-projection/README.zh.md)：状态字段或折叠变化需要递增版本，但经过测试、保留历史含义且旧检查点加后缀恢复与全量回放一致的可选字段扩展除外。同一 key 以不同版本注册两次会抛错，而不是合并。
 - 计算策略：单元默认全量计算。收窄某个单元的计算范围需要对应领域专家确认，绝不能由实现者自行决定。
 - 边界：非完全 projection 渲染可用于某些 key 的界面可用性展示，例如在连接中的 Session 应答之前先画缓存块。它绝不参与对外可见结果的判定，那些结果等标准 projection 值。
+- 历史读取：`ReadonlySessionData.eventAt`/`snapshotEvents`、`SessionObservation.events` 以及既有的 `Session.eventAt`/`snapshotEvents`/`ownEvents` 包装已废弃；禁止新增生产代码引用。计算派生值使用所属服务的 projection State；仅在显式读取事件负载时 `await ReadonlySessionData.readEvents()`。`verify-no-new-deprecated-api-uses` 拒绝未记录在 `scripts/no-new-deprecated-api-uses.baseline.json` 中的生产引用；删除存量引用后运行 `pnpm run verify-no-new-deprecated-api-uses --prune`。测试文件和辅助非源码文件由门禁的显式 glob 列表排除，测试文件可以使用这些历史读取方法；其他弃用 API 仍由 lint 报错。两个 compiler face 之外的生产源码会失败。
 
 在渲染位置读取、并以注册代替拉取，两者都合规：
 
@@ -64,7 +66,7 @@ type ListingView =
   | { kind: 'unknown' }
 
 function readListing(header: SessionHeader, keys: readonly ProjectionKey[]): ListingView {
-  const cached = ctx.sessionProjectionCache.cachedSnapshot(header, keys)
+  const cached = ctx.sessionProjections.getProjectionsFromCache(header, keys)
   return cached === undefined ? { kind: 'unknown' } : { kind: 'cached', snapshot: cached }
 }
 // Opening the complete log is a separate operation the caller names, never this fallback.
@@ -74,7 +76,7 @@ function readListing(header: SessionHeader, keys: readonly ProjectionKey[]): Lis
 
 ```ts ignore-check
 function readListing(header: SessionHeader, session: Session): ListingView {
-  const cached = ctx.sessionProjectionCache.cachedSnapshot(header)
+  const cached = ctx.sessionProjections.getProjectionsFromCache(header)
   if (cached !== undefined) return { kind: 'cached', snapshot: cached }
   return coldReadCompleteLog(session)   // every miss pays the full-log read
 }

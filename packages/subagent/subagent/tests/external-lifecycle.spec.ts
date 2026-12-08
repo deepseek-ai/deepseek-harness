@@ -93,7 +93,7 @@ describe('external activation ownership', () => {
     await createLiveSession(fixture.ctx, { id: brandString<SessionId>('occupied-id') })
     await expect(fixture.start()).rejects.toMatchObject({ code: 'DUPLICATE_CHILD' })
     expect(dispose).toHaveBeenCalledTimes(1)
-    expect(fixture.ctx.sessionProjections.snapshot(fixture.parent.session, ['subagentCatalog']).values.subagentCatalog).toEqual([])
+    expect(fixture.ctx.sessionProjections.getProjections(fixture.parent.session, ['subagentCatalog']).values.subagentCatalog).toEqual([])
   })
 
   it('rejects a repeated external id across parents without disturbing its first execution', async () => {
@@ -110,8 +110,8 @@ describe('external activation ownership', () => {
       await expect(fixture.start(otherParent)).rejects.toMatchObject({ code: 'DUPLICATE_CHILD' })
       expect(duplicateDispose).toHaveBeenCalledOnce()
       expect(firstDispose).not.toHaveBeenCalled()
-      expect(fixture.ctx.sessionProjections.snapshot(otherParent.session, ['subagentCatalog']).values.subagentCatalog).toEqual([])
-      expect(fixture.ctx.sessionProjections.snapshot(fixture.parent.session, ['subagentCatalog']).values.subagentCatalog)
+      expect(fixture.ctx.sessionProjections.getProjections(otherParent.session, ['subagentCatalog']).values.subagentCatalog).toEqual([])
+      expect(fixture.ctx.sessionProjections.getProjections(fixture.parent.session, ['subagentCatalog']).values.subagentCatalog)
         .toMatchObject([{ id: first.childId, mode: 'external' }])
       await expect(fixture.ctx.subagents.waitForTreeWork(otherParent)).resolves.toBe(false)
     } finally {

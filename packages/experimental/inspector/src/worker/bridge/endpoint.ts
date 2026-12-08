@@ -16,6 +16,8 @@ import type { CordisRuntimeTreeReader } from '../../shared/cordis/reader.ts'
 import type { InspectorQueryRouter } from '../inspection/query-router.ts'
 import type { InspectorRealmRegistry } from '../inspection/realm-store.ts'
 import type { InspectorSourceRegistry, SourceConnection } from './hub.ts'
+import type { StallProfileFeed } from '../inspection/stall-profiler.ts'
+import { StallViewer } from './stall-http.ts'
 
 /** Bound endpoint information returned to the Host controller. */
 export interface InspectorEndpointInfo {
@@ -32,6 +34,8 @@ export class InspectorEndpoint {
   private readonly cdpSessions = new Map<WebSocket, CdpSession>()
   private readonly ingestConnections = new Map<WebSocket, SourceConnection>()
 
+  private readonly stallViewer: StallViewer
+
   constructor(
     private readonly config: InspectorWorkerConfig,
     private readonly sources: InspectorSourceRegistry,
@@ -40,7 +44,9 @@ export class InspectorEndpoint {
     private readonly cordisDom: CordisDomBackend,
     private readonly cordisTrees: CordisRuntimeTreeReader,
     private readonly queries: InspectorQueryRouter,
+    stalls: StallProfileFeed,
   ) {
+    this.stallViewer = new StallViewer(stalls, () => `http://${this.config.host}:${String(this.boundPort())}`)
     this.cdpServer = new WebSocketServer({ noServer: true, maxPayload: config.maxSourceFrameBytes })
     this.ingestServer = new WebSocketServer({ noServer: true, maxPayload: config.maxSourceFrameBytes })
   }
@@ -103,6 +109,7 @@ export class InspectorEndpoint {
       this.json(response, [this.target()])
       return
     }
+    if (this.stallViewer.handle(request, response)) return
     if (pathname === '/json/version') {
       this.json(response, {
         Browser: 'dsh-experimental-inspector/0',
@@ -140,6 +147,8 @@ export class InspectorEndpoint {
         socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n')
         return
       }
+      const origin = request.headers.origin
+      if (origin !== undefined) this.stallViewer.observeAppOrigin(origin)
       this.ingestServer.handleUpgrade(request, socket, head, (ws) => { this.acceptIngest(ws) })
       return
     }
@@ -162,6 +171,7 @@ export class InspectorEndpoint {
       this.realms,
       this.cordisDom,
       this.cordisTrees,
+      this.stallViewer,
       clientSourceId,
     )
     this.cdpSessions.set(socket, session)

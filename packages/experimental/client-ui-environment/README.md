@@ -72,7 +72,7 @@ The Host half registers a Typert Remote service named `environmentOption` with f
 
 This package never writes `workspace-root/change` itself: the tool-environment service owns that event, so the model's `change_host` and this option commit the same record, and the Session's `workingDirectory.environment(session)` projection answers both.
 
-Failures are coded Remote errors: `environmentOption/unknown-host`, `environmentOption/not-a-directory` for a directory the environment does not have, `environmentOption/unavailable` for an unreachable environment or a Host service this bundle needs, and `environmentOption/refused` for a selection the tool-environment service refuses, such as a Session that has used the worktree plugin. The menu states a missing directory and an unreachable environment in its own words; a failure that names no environment-specific cause keeps the Host's diagnostic.
+Failures use the Remote error codes `environmentOption/unknown-host`, `environmentOption/not-a-directory` for a missing directory, `environmentOption/unavailable` for an unavailable environment or required Host service, and `environmentOption/refused` for a selection the tool-environment service refuses. Every `refused` error carries the refusal type, such as a Session that has used the worktree plugin, and a recognized setup failure on `unavailable`, such as a missing remote Node, also carries its reason. The option and its directory browser turn each reason into localized recovery instructions; the original Host diagnostic stays on the Remote error and is not rendered in this UI.
 
 The browser half contributes one entry to `conversation.hero.options` with the id `remote-environment` and one row to `conversation.session.panel.environment.row` with the id `environment.execution` at order 10, between the working folder row and the checkout rows. It keeps one controller for each Session they show, shared by the option and the row, and hides the option until the Host describes that Session and while no environment is registered and nothing is selected. Its copy lives in `locale/*.json` for the plugin card and in a typed dictionary for the option itself. The directory dialog is not bundled here: the option renders the reusable `directory.browser.dialog` Factory of [`ui-directory-picker-browse`](../../client/ui-directory-picker-browse/README.md) through the slot renderer and supplies its own environment listing call, so the dialog's labels come from that package's locale namespace and the option loads whichever directory picker the Host mounts.
 
@@ -87,11 +87,11 @@ The browser half contributes one entry to `conversation.hero.options` with the i
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the [`tool-environment` plugin](../tool-environment/README.md#model-experience) that this bundle mounts, which adds a line naming the selected host to the runtime context of every request, also while the local machine is selected, and runs the tool calls that support environments on that host.
+Indirectly, through the [`tool-environment` plugin](../tool-environment/README.md#model-experience), which runs supported tool calls in the chosen environment and, under this bundle's default settings, does not name the selected host in the model's runtime context.
 
 #### KV Cache effect
 
-Each selection the option records, of an environment, a directory, or the local machine, replaces that runtime-context line, which follows the cached system prompt, so reuse ends there; the option itself sends no model request.
+The option itself sends no model request.
 
 ## Known Limitations and Deferred Work
 
@@ -101,7 +101,7 @@ Each selection the option records, of an environment, a directory, or the local 
 - **No selection after a worktree** — the tool-environment service refuses an environment change for a Session that has used the worktree plugin. The option keeps that reason pinned under the rows, and starting a new Session is the way to choose an environment.
 - **No folder creation in an environment** — the browser's **New folder** action needs an environment that can create a directory, which this release does not provide, so the action is absent.
 - **A failed read hides the option** — when the Host cannot describe the Session, the option shows nothing. An operation the person starts reports its failure inside the menu; the initial read has no surface to report in.
-- **No host-key confirmation** — nothing in this composition asks a person to trust an unknown host key, so reading the directories of a host whose key is in neither `known_hosts` nor `ssh.hostKeys` fails with the provider's untrusted-key report. Connecting once with `ssh` records the key.
+- **No host-key confirmation** — nothing in this composition asks a person to trust an unknown host key, so reading the directories of a host whose key is in neither `known_hosts` nor `ssh.hostKeys` fails with a localized notice that the key is untrusted. Connecting once with `ssh` records the key.
 - **Shell commands need a sandbox runner on the host** — under **Workspace Write** or **Read Only**, a `bash` command in an environment without a usable sandbox runner, such as `bwrap` on Linux, fails instead of running unconfined; **Full access** runs it. File tools run under the environment's own file guard. The [tool-environment limitations](../tool-environment/README.md#known-limitations-and-deferred-work) state the rule.
 - **Every concrete alias is listed** — discovery registers each concrete `Host` alias of `~/.ssh/config`, including hosts that cannot run the daemon; such a host fails when the option reads its directories. The `hosts` allowlist of the `environment-ssh-config` row narrows the list.
 

@@ -92,7 +92,7 @@ describe('real Loader composition', () => {
       }),
     }, { surfaceOp: 'append' })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    expect(loaded.sessionProjections.snapshot(session).values.turnOutline)
+    expect(loaded.sessionProjections.getProjections(session).values.turnOutline)
       .toEqual([{ turn: 1, seq: boundary, prompt: 'composed prompt', response: 'composed answer' }])
   })
 

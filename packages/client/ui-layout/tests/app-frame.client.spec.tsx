@@ -657,6 +657,23 @@ describe('AppFrame pointer resizing', () => {
     expect(handle.style.left).toBe('690px')
   })
 
+  it('keeps a conceded right preference on a press without travel', () => {
+    const { frame, instance, rightOwner } = mountFrame()
+    act(() => { instance.actions.openRightbar(true, false) })
+    resize(1100)
+    const handle = handleFor(frame, 'rightbar')
+    pointer(handle, 'pointerdown', 680)
+    pointer(handle, 'pointermove', 680)
+    act(flushFrames)
+    pointer(handle, 'pointerup', 680)
+    expect(instance.getSnapshot().layoutInfo.rightbar).toBe(864)
+    expect(rightOwner().width).toBe(420)
+    pointer(handle, 'pointerdown', 680)
+    pointer(handle, 'pointermove', 700)
+    pointer(handle, 'pointerup', 680)
+    expect(instance.getSnapshot().layoutInfo.rightbar).toBe(420)
+  })
+
   it('widens to the 70% limit and shrinks to 300px through pointer input', () => {
     frameWidth = 3000
     const { frame, instance, rightOwner } = mountFrame()

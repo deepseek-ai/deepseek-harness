@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Inspect one running dsh Host and its browser Clients in Chrome DevTools: Host and Client Console contexts, Host Sources and debugging, captured Host fetches, and a shared Cordis tree, with all CDP state in a Worker.
+Inspect one running dsh Host and its browser Clients in Chrome DevTools: Host and Client Console contexts, Host Sources and debugging, captured Host fetches, and a shared Cordis tree, with all CDP state in a Worker. It also records Host main-thread stalls as CPU profiles that open in the DevTools Performance panel.
 
 The optional [Developer tools bundle](../inspector-profile/README.md) enables both NodeJS inspector and Session log, including Host fetch capture. Web startup does not require or accept `--inspect`.
 
@@ -18,9 +18,11 @@ The optional [Developer tools bundle](../inspector-profile/README.md) enables bo
 - [Use this package](#use-this-package)
 - [Runtime layout](#runtime-layout)
 - [Configuration](#configuration)
+- [Configuration on the Plugins page](#plugins-page-configuration)
 - [Observation API](#observation-api)
 - [Cordis tree inspection](#cordis-tree-inspection)
 - [Host fetch capture](#host-fetch-capture)
+- [Host stall capture](#host-stall-capture)
 - [Security](#security)
 - [Model Experience](#model-experience)
 - [Known Limitations and Deferred Work](#known-limitations-and-deferred-work)
@@ -35,7 +37,39 @@ For trusted local development, `pnpm run demo:inspector` explicitly mounts the s
 
 The bundle sets `experimental-inspector` to `disabled: false` with `captureFetch: true`. The Host's optional `--inspect` argument hook only opens an external Chrome window; it does not control whether the Inspector runs.
 
-When this component is enabled, **Ctrl/Cmd+Shift+.** toggles **NodeJS inspector** in the full-width bottom panel without requiring a selected Session. Drag its top edge to resize it, taking space from the content above; the selected height is retained across collapse and navigation. The focused divider also accepts Up/Down, Home and End. Its iframe loads on the first open and remains mounted while collapsed and across Session or main-panel navigation; unloading the component resets it. The X button and shortcut restore the opening control's focus when that control remains connected. The iframe automatically connects to this Host and opens Console; the manual Connection panel is omitted. Each embedded frontend shows Host and only its embedding page's Client in Console, Sources and the Cordis tree. The printed `devtools://` URL shows all Clients.
+When this component is enabled, **Ctrl/Cmd+Shift+.** toggles **NodeJS inspector** in the full-width bottom panel without requiring a selected Session. The header is an accessible tab strip: the built-in NodeJS inspector tab is active by default, contributed tabs follow in slot ledger order, and capture requests select the NodeJS tab. Drag its top edge to resize it, taking space from the content above; the selected height is retained across collapse and navigation. The focused divider also accepts Up/Down, Home and End. Its iframe loads on the first open and remains mounted while collapsed, across tab switches, and across Session or main-panel navigation; inactive contributed tab bodies unmount, and unloading the component resets the frontend. The X button and shortcut restore the opening control's focus when that control remains connected. The iframe automatically connects to this Host and opens Console; the manual Connection panel is omitted. Each embedded frontend shows Host and only its embedding page's Client in Console, Sources and the Cordis tree. The printed `devtools://` URL shows all Clients.
+
+### Contribute a Developer tools tab
+
+The Inspector is the single root-scoped `shell.bottom` occupant. Its Client entry exports `DEVTOOLS_TAB_SLOT`, the `DevtoolsTabSlot` and `DevtoolsTabProps` types, and the `SlotMap` row for the Inspector-declared, root-scoped list slot `devtools.bottom.tab`. Import the Client declarations so the registration type-checks, then contribute through `ctx.slots.inject`:
+
+```ts ignore-check
+import type { Context } from '@deepseek-ai/cordis'
+import type {} from '@deepseek-ai/dsh-experimental-inspector/client'
+import type { DevtoolsTabProps } from '@deepseek-ai/dsh-experimental-inspector/client'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
+import { DEVTOOLS_TAB_SLOT } from '@deepseek-ai/dsh-experimental-inspector/client'
+import { NS, dictionaries } from './locales.ts'
+import { SlotsView } from './SlotsView.tsx'
+
+type SlotsViewProps = DevtoolsTabProps & PropsLocale<typeof NS>
+
+export const inject = ['slots', 'locale']
+
+export function apply(ctx: Context): void {
+  ctx.effect(() => ctx.locale.register(NS, dictionaries))
+  const t = ctx.locale.bind(NS)
+  ctx.slots.inject(DEVTOOLS_TAB_SLOT, () => ctx.slots.register({
+    name: DEVTOOLS_TAB_SLOT,
+    id: 'slots',
+    label: () => t('tab.title'),
+    locale: NS,
+    inject: () => ({}),
+  }, SlotsView))
+}
+```
+
+Each entry requires a unique `id`; `order` follows the slot ledger's list ordering. The `label` thunk is resolved on each render, so changing the active locale updates the tab strip. Only the active contributed tab's component is mounted. A contributed tab that fails to render is reported through the slot entry boundary; the panel keeps its tab strip usable, keeps that tab selected, and shows a localized notice with Retry. Retry rebuilds the panel entry so the contribution mounts again while the selected tab is retained. A failure in the panel host itself shows a localized notice in the panel root, and its Retry rebuilds the panel entry, resetting the panel's local height.
 
 The Host serves the mirrored DevTools frontend at the application-relative `inspector/devtools/devtools_app.html` path, requiring WebServer admission and an owner Peer. The `inspector/devtools` prefix redirects to that entry; GET and HEAD serve files, missing resources return 404, and other methods return 405. Its `cdp` WebSocket route requires an owner Peer before opening the upstream connection and forwards only to this Inspector's Worker page target. The bottom panel supplies its claimed `clientSourceId` to the entry and automatic WebSocket endpoint; the selection follows that logical Client across reconnects. An absent selector includes all Clients, an unavailable selected Client leaves Host visible, and empty or repeated selectors reject the upgrade with 400. Explicit `ws` or `wss` query parameters override the automatic endpoint, including its selection.
 
@@ -43,14 +77,14 @@ The build compiles the official `chrome-devtools-frontend@1.0.1638082` TypeScrip
 
 The [distribution build](scripts/build-devtools.ts) emits ESM entries, shared chunks, explicit Workers, injected scripts, and runtime assets into `lib/devtools`. It preserves original module-relative resource URLs, including deployment prefixes. CSS text modules, image variables, and minimal English locale constants replace GN-generated inputs without modifying npm sources. The frontend uses English UIStrings directly from upstream modules, with no translation files or dictionary generator. Other language preferences resolve to English. All upstream panels, including Lighthouse, remain included. Memory retains its parser Worker; Performance records Host CPU. Published packages contain the built assets, integrity manifest, and Chromium license, not the build-time npm source or Vite dependencies.
 
-The frontend uses browser runtime adapters and excludes Node-only transports at build time, without an import map. Its same-origin connection bootstrap precedes the application entry. The bottom panel adds `disableLocaleInfoBar=true`; the bootstrap sets DevTools' own `disable-locale-info-bar` preference without changing its language. Updating the frontend requires changing the npm pin and source configuration together, then rerunning the panel and Worker checks; incompatible source edits fail the build.
+The frontend uses browser runtime adapters and excludes Node-only transports at build time, without an import map. Its same-origin connection bootstrap and capture loader precede the application entry; a page opened with `dshProfile` skips the live connection. The bottom panel adds `disableLocaleInfoBar=true`; the bootstrap sets DevTools' own `disable-locale-info-bar` preference without changing its language. Updating the frontend requires changing the npm pin and source configuration together, then rerunning the panel and Worker checks; incompatible source edits fail the build.
 
 <a id="runtime-layout"></a>
 ## Runtime layout
 
 The Worker never accesses live Cordis objects: the shared Host/Client collector projects them into validated snapshots before transport. Cordis owns plugin composition, `ctx.inspector` registration, bootstrap injection, and disposal. A late-loading Client fetches its bootstrap through an authenticated Host route, which the Host registers before it starts the Worker: a request waits for Worker readiness and then receives the bootstrap, or `503` when startup fails; an aborted request stops waiting even if garbage collection runs during startup. When the platform cannot run the Worker and reports Node's `ERR_FEATURE_UNAVAILABLE_ON_PLATFORM`, such as the browser preview's Worker host, the Host logs one warning and the plugin still starts with only that route, which answers `503`; it provides no `ctx.inspector`, DevTools routes, bootstrap injection, or `devtools://` URL. Any other startup error still rejects the plugin. Bootstrap transport and source-setup failures warn and retain connection-reset recovery for both injected and fetched startup; invalid bootstrap data or service-registration failures reject startup. Source replacement joins old service-consumer cleanup before claiming another source, and unloading an active plugin cancels its pending bootstrap refresh.
 
-The Host plugin starts the Worker and connects a dedicated `MessagePort`. The Client uses injected or fetched browser-source parameters to open an authenticated WebSocket directly to the Worker; it receives no DevTools URL. Chrome DevTools connects to the Worker's CDP WebSocket. A private `node:inspector.Session` per DevTools connection attaches from the Worker to the Host main thread, so Host debugging remains available while Host JavaScript is paused.
+The Host plugin starts the Worker and connects a dedicated `MessagePort`. After startup the Host sends the Worker two control messages: a replacement of the stall limits, and shutdown. The Client uses injected or fetched browser-source parameters to open an authenticated WebSocket directly to the Worker; it receives no DevTools URL. Chrome DevTools connects to the Worker's CDP WebSocket. A private `node:inspector.Session` per DevTools connection attaches from the Worker to the Host main thread, so Host debugging remains available while Host JavaScript is paused.
 
 The source tree follows those execution environments: `client/` and `host/` provide mirrored adapter entry paths, `worker/` contains only Worker-thread orchestration and Chrome protocol state, and `shared/` contains environment-independent Cordis and network models, normalized realm backend interfaces, and the internal bridge protocol. Worker-side Client and Host adapters are mirrored under `worker/realms/`; a Client adapter in that directory still executes in the Worker.
 
@@ -67,36 +101,55 @@ Both plugin faces run the same browser-safe Cordis collector. It converts reacha
 
 The Host plugin injects `webServer` and `connection` and accepts these fields:
 
-| Field | Default | Meaning |
-|---|---:|---|
-| `host` | `127.0.0.1` | Worker endpoint bind address; only loopback is accepted |
-| `port` | `9230` | First Worker endpoint port; occupied ports advance upward, while `0` requests an OS-assigned port |
-| `clientOrigins` | `[]` | Additional exact browser origins accepted by `/ingest`; loopback origins remain accepted |
-| `captureFetch` | `true` | Wrap `globalThis.fetch` and publish every later call |
-| `maxRequestBodyBytes` | 8 MiB | Per-request captured request-body prefix |
-| `maxResponseBodyBytes` | 32 MiB | Per-request captured response-body prefix |
-| `maxBodyChunkBytes` | 48 KiB | Raw bytes carried by one body record before base64 encoding |
-| `maxJournalBytes` | 256 MiB | Worker-retained request and response body bytes |
-| `maxRetainedRequests` | `2000` | Active and completed requests retained by the Worker |
-| `maxSourceFrameBytes` | 128 KiB | Encoded source-frame limit; values below 5121 bytes fail at load because they leave no room for the Cordis tree snapshot |
-| `maxSourceRecordsPerFrame` | `128` | Records in one source batch |
-| `maxQueuedRecords` | `2048` | Per-producer records waiting for transport |
-| `maxQueuedBytes` | 16 MiB | Per-producer queued encoded bytes |
-| `startupTimeoutMs` | 10 seconds | Worker readiness deadline |
-| `stopTimeoutMs` | 5 seconds | Graceful Worker shutdown deadline before termination |
-| `clientReconnectBaseMs` | 250 ms | First Client reconnect backoff cap |
-| `clientReconnectMaxMs` | 5 seconds | Maximum Client reconnect backoff cap |
-| `clientRuntimeTimeoutMs` | 30 seconds | Deadline for one Worker-to-Client Runtime or Sources command |
-| `queryTimeoutMs` | 10 seconds | Deadline for one non-CDP semantic query |
-| `maxClientRuntimeObjects` | `10000` | Live Client object handles retained per DevTools connection |
-| `maxClientRuntimeProperties` | `2000` | Property descriptors returned by one Client object inspection |
-| `maxClientSourceBytes` | 8 MiB | Maximum encoded bytes read from one Client script or source map |
-| `maxCordisNodes` | `2048` | Context and Fiber nodes admitted from one realm snapshot before truncation |
-| `maxDisconnectedCordisTrees` | `8` | Last disconnected realm trees retained as non-live snapshots |
+| Field | Default | Live | Meaning |
+|---|---:|:---:|---|
+| `host` | `127.0.0.1` | no | Worker endpoint bind address; only loopback is accepted |
+| `port` | `9230` | no | First Worker endpoint port; occupied ports advance upward, while `0` requests an OS-assigned port |
+| `clientOrigins` | `[]` | no | Additional exact browser origins accepted by `/ingest`; loopback origins remain accepted |
+| `captureFetch` | `true` | yes | Wrap `globalThis.fetch` and publish every later call |
+| `maxRequestBodyBytes` | 8 MiB | no | Per-request captured request-body prefix |
+| `maxResponseBodyBytes` | 32 MiB | no | Per-request captured response-body prefix |
+| `maxBodyChunkBytes` | 48 KiB | no | Raw bytes carried by one body record before base64 encoding |
+| `maxJournalBytes` | 256 MiB | no | Worker-retained request and response body bytes |
+| `maxRetainedRequests` | `2000` | no | Active and completed requests retained by the Worker |
+| `maxSourceFrameBytes` | 128 KiB | no | Encoded source-frame limit; values below 5121 bytes fail at load because they leave no room for the Cordis tree snapshot |
+| `maxSourceRecordsPerFrame` | `128` | no | Records in one source batch |
+| `maxQueuedRecords` | `2048` | no | Per-producer records waiting for transport |
+| `maxQueuedBytes` | 16 MiB | no | Per-producer queued encoded bytes |
+| `startupTimeoutMs` | 10 seconds | no | Worker readiness deadline |
+| `stopTimeoutMs` | 5 seconds | no | Graceful Worker shutdown deadline before termination |
+| `clientReconnectBaseMs` | 250 ms | no | First Client reconnect backoff cap |
+| `clientReconnectMaxMs` | 5 seconds | no | Maximum Client reconnect backoff cap |
+| `clientRuntimeTimeoutMs` | 30 seconds | no | Deadline for one Worker-to-Client Runtime or Sources command |
+| `queryTimeoutMs` | 10 seconds | no | Deadline for one non-CDP semantic query |
+| `maxClientRuntimeObjects` | `10000` | no | Live Client object handles retained per DevTools connection |
+| `maxClientRuntimeProperties` | `2000` | no | Property descriptors returned by one Client object inspection |
+| `maxClientSourceBytes` | 8 MiB | no | Maximum encoded bytes read from one Client script or source map |
+| `maxCordisNodes` | `2048` | no | Context and Fiber nodes admitted from one realm snapshot before truncation |
+| `maxDisconnectedCordisTrees` | `8` | no | Last disconnected realm trees retained as non-live snapshots |
+| `profileStalls` | `true` | yes | Keep a rolling Host main-thread CPU profile and retain the profile covering each stall |
+| `stallThresholdMs` | 200 ms | yes | Host heartbeat gap that counts as a stall |
+| `stallHeartbeatIntervalMs` | 50 ms | yes | Host heartbeat and Worker polling interval; smaller than `stallThresholdMs`. A stall shorter than `stallThresholdMs` plus this interval can go uncaptured, and a reported duration can exceed the stall by up to two intervals |
+| `stallSamplingIntervalUs` | 5000 µs | no | V8 sampling interval of the stall profile |
+| `stallWindowMs` | 10 seconds | yes | Stall-free profile length after which the profile restarts |
+| `stallMaxCaptureMs` | 10 seconds | yes | Stall length at which an ongoing stall is captured |
+| `maxStallProfiles` | `20` | yes | Captures retained by the Worker, at most 20 |
+| `traceSkill` | `true` | yes | Register the `inspector-trace` skill while a skill registry exists |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-experimental-inspector) is the exhaustive source for accepted fields and their declarations.
 
+Fields marked **Live** are declared `.volatile()`: a change, from the [Plugins page](#plugins-page-configuration) or a configuration file, applies to the running Inspector without restarting the Worker or remounting the plugin. Every other field is fixed in the Worker and in the Client bootstrap when the Worker starts, so changing one restarts the Inspector. `stallSamplingIntervalUs` is not live because V8 rejects a sampling interval change while a profile is recording, and the rolling profile is always recording.
+
+The Host applies live changes in arrival order, and applies fetch capture, the stall limits, and the trace skill independently: a failure of one is logged and does not skip the others. While the plugin runs, a configuration candidate in which `stallHeartbeatIntervalMs` is not smaller than `stallThresholdMs` is rejected with an `InspectorError` of code `INSPECTOR_INVALID_CONFIG` before it is applied: a settings write fails without being stored, and for a configuration file edit the Loader logs the error and keeps the running values. Such a file still fails the next Inspector start with the same error. Config validation likewise rejects a `maxStallProfiles` above 20.
+
 The Host logs a `devtools://` URL after the Worker listens. The same Worker serves `/json`, `/json/list`, `/json/version`, the target WebSocket under `/devtools/page/<id>`, and the Client source at `/ingest`.
+
+<a id="plugins-page-configuration"></a>
+## Configuration on the Plugins page
+
+The Client half registers the configuration of the bundle row `experimental-inspector` in the Plugins page's `plugins.row.config` slot, under the key `@deepseek-ai/dsh-experimental-inspector-profile#experimental-inspector`, while the Host serves the form of the profile entry `experimental-inspector`. The row on the Developer tools bundle's page then has a **Configure** control that opens the page; Settings does not list it. The page needs the `slots`, `locale`, and `configForms` services and loads as its own chunk; it does not need a connected Worker. The Host plugin registers `configure({ auto: false })` with an available Settings service, because this page replaces a generated one.
+
+The page groups the eight live fields under **Network** (`captureFetch`) and **Stall capture** (`profileStalls`, the five whole-number limits, and `traceSkill`). Edits are staged: **Save** writes them in one revision-fenced mutation, and leaving the page drops unsaved edits. A number field shows whether a stored override exists and offers **Reset to default**; an empty field saves as that reset. The page marks a number below 1 and a `maxStallProfiles` above 20 as invalid, marks both the heartbeat interval and the stall threshold when the interval is not smaller than the threshold, and disables **Save** while any of them is staged.
 
 <a id="observation-api"></a>
 ## Observation API
@@ -137,7 +190,24 @@ Fetch capture is on by default and records the complete URL, all request and res
 
 The configured body limits bound retention rather than select fields: capture keeps the prefix and marks the result truncated. `Network.getRequestPostData` and `Network.getResponseBody` read the Worker's retained bytes. `Network.streamResourceContent` returns the buffered prefix and adds later response bytes to `Network.dataReceived` for that DevTools connection, which drives live Response and EventStream views. Direct Undici Client/Dispatcher calls and fetch references retained before plugin activation are outside this observer.
 
+Switching `captureFetch` on installs the observer on the running Inspector, and switching it off restores the previous `globalThis.fetch`; requests the Worker already retains stay readable. A caller that kept a reference to the observed `fetch`, such as an SDK constructed while capture was on, reaches the previous `fetch` unobserved from then on, including after capture is switched on again. A fetch in flight when capture stops returns to its caller unchanged; a body still being read keeps the bytes captured so far and ends with a capture error.
+
 After response headers arrive, a caller-side abort can stop the observer's clone; captured bytes remain available through `Network.getResponseBody`, capture metadata records the error and truncation, and CDP emits `Network.loadingFinished` because fetch returned a Response. A fetch rejection before response headers emits `Network.loadingFailed`, with `canceled: true` for an abort.
+
+<a id="host-stall-capture"></a>
+## Host stall capture
+
+With `profileStalls` on, the Host main thread writes a `process.hrtime.bigint()` heartbeat into shared memory every `stallHeartbeatIntervalMs`. The Worker keeps a V8 console profile of the main thread running at `stallSamplingIntervalUs` and restarts it every `stallWindowMs`. A heartbeat gap longer than `stallThresholdMs` ends the current profile when the heartbeat resumes, or once when the gap reaches `stallMaxCaptureMs`, and retains it as one capture. Gaps during a Host debugger pause, gaps in which the Worker itself did not run, such as system sleep, and the time spent restarting the profile produce no capture; a restart that waits longer than `stallThresholdMs` for the main thread outside a debugger pause is itself retained as the capture of that stall. The profile keeps restarting every `stallWindowMs` during a debugger pause and after a long stall's capture, so a running profile stays bounded. The Worker keeps the latest `maxStallProfiles` captures; restarting the Inspector clears them and restarts capture ids at 1.
+
+The stall fields other than `stallSamplingIntervalUs` apply to the running profiler. The Host sends the complete limits to the Worker and restarts its heartbeat timer when the interval changes. The Worker adopts the timing limits and the polling interval between two observations: an observation or profile restart in progress keeps the limits it started with, and later observations judge a heartbeat gap or profile window already in progress by the new ones. The retained captures stay. Lowering `maxStallProfiles` evicts the oldest captures beyond the new bound at once and publishes the remaining metadata. Switching `profileStalls` off stops the Host heartbeat and the Worker's profiler and drops the retained captures; switching it on starts a new profiler whose capture ids start at 1 again. DevTools Console connections and `ctx.inspector.stalls` subscribers stay attached while profiling is off and receive the captures of the next profiler.
+
+Each capture is announced in every DevTools Console that enabled the `Log` domain, including captures retained before it connected. The announcement links to the Host's `inspector/devtools/devtools_app.html?panel=timeline&dshProfile=<url>` entry, which loads the capture into the Performance panel without connecting to the live target; before any browser Client has connected, it links to the raw profile on the Worker origin. The Host serves each capture at `inspector/stall-profiles/<id>.cpuprofile`, requiring WebServer admission and an owner Peer, and streams it from the Worker without passing through fetch capture. Every generated link adds `?at=<capturedAt>`, so a link issued before an Inspector restart returns 404 instead of another capture with the same id. Unknown ids return 404, methods other than GET and HEAD return 405, and an unreachable Worker returns 502. The `dshProfile` loader accepts only same-origin capture URLs; an id that is no longer retained shows a notice instead of an empty timeline.
+
+The Web Client adds a floating button at the window's lower right. Its badge counts retained captures this tab has not listed; the viewed set survives reloads of the same tab and treats a reused id with a new capture time as new. The menu lists captures newest first with their local time, preceded by the date for earlier days, and duration. Selecting one opens the bottom NodeJS inspector panel and loads the capture into its Performance panel; the menu's **Open NodeJS inspector** row opens the panel without a capture.
+
+`ctx.inspector.stalls.list()` returns the retained capture metadata, oldest first, and `ctx.inspector.stalls.subscribe(listener)` delivers the cached list and every later change; neither carries CPU samples.
+
+When `traceSkill` is on and the profile provides a skill registry, the Host plugin registers the bundled [`inspector-trace` skill](skills/inspector-trace/SKILL.md); switching `traceSkill` off removes it from the registry, and switching it on registers it again. Its helper `scripts/captures.mjs` lists retained captures from the Worker's DevTools `Log` replay and saves one profile from the Worker origin to a new local file.
 
 <a id="security"></a>
 ## Security
@@ -149,11 +219,11 @@ The CDP target grants arbitrary code execution in both Host and connected Client
 <a id="model-experience"></a>
 ## Model Experience
 
-None, as this developer-only inspector observes runtime activity without changing model requests.
+Indirectly, through `dsh-tool-skill`, which renders the `inspector-trace` catalog entry and its instruction body; the Inspector itself adds no model-facing input.
 
 #### KV Cache effect
 
-None; this package neither assembles nor sends a provider request.
+Loading the plugin with `traceSkill` on and a skill registry adds one catalog entry; loading the skill adds its body at the existing skill-tool insertion point. Switching `traceSkill` while the plugin runs adds or removes that entry for later requests. The plugin adds no separate prompt section.
 
 ## Known Limitations and Deferred Work
 
@@ -165,9 +235,17 @@ None; this package neither assembles nor sends a provider request.
 - **Client Sources expose the Inspector bundle only** — other page scripts are not cataloged by this package.
 - **Client evaluation uses page JavaScript** — page Content Security Policy can block dynamic evaluation, and the synthetic context does not provide DevTools command-line helpers or native REPL declaration semantics.
 - **Client identity arbitration requires Web Locks** — browsers without that API retain reconnect and refresh identity through `sessionStorage`, but cannot distinguish two simultaneously live tabs copied from the same storage state.
-- **Fetch interception covers `globalThis.fetch`** — direct Undici APIs and fetch references retained before activation are not observed.
+- **Fetch interception covers `globalThis.fetch`** — direct Undici APIs, fetch references retained before activation, and references retained from an observer that has since stopped are not observed.
 - **Body cloning has cost** — full capture tees request and response streams up to the configured limits and can increase memory and I/O pressure. The retained-body limit does not include buffering inside the stream tee, including an oversized source chunk or data queued for a slower application reader.
+- **A restarted Worker needs a reconnect** — after the Host plugin reloads, each open page rereads its bootstrap on the next transport close and moves to the new Worker. Moving to the new Worker closes an open bottom panel, and its next opening loads a fresh frontend.
 - **No automatic Worker restart** — an unexpected Worker exit fails the current Inspector instance; lifecycle recovery belongs to a later change.
+- **Stall profiling has a constant cost** — the main thread samples continuously at `stallSamplingIntervalUs` and serializes one profile every `stallWindowMs`. V8 also runs each rotation's `console.profile` and `console.profileEnd` in every connected DevTools session with Profiler enabled; each session serializes and discards that profile.
+- **A profiling error stops stall capture** — the Worker logs the error once and the capture list stays empty until `profileStalls` is switched off and on again or the Inspector restarts; when profiling cannot start, the rest of the Inspector still runs. When another session ends the rotation profile early, such as with an untitled `console.profileEnd()`, the Worker restarts it at its next observation and records no capture for a stall that began before the restart; a profile that does not finish within 10 seconds after the main thread answers drops that one capture.
+- **Live stall limits reach the Host timer and the Worker separately** — the Host changes its heartbeat cadence right after it posts the new limits, so a Worker that has not yet processed them judges the heartbeat gaps in between by the previous threshold.
+- **The configuration page follows one bundle row** — the page is keyed to the row `experimental-inspector` of the Developer tools bundle and edits the profile entry of that id. A profile that mounts the plugin through another bundle or under another id gets no page; its live fields still apply from configuration files.
+- **A saved switch always stores an override** — the page offers no reset for the three switches; remove the field from the profile patch to inherit the bundle's value again.
+- **Console links assume a root mount** — capture links in the DevTools Console use the latest connected browser Client's origin without its base path. The bottom panel loads a document-relative frontend, which resolves captures relative to itself.
+- **A capture request can be ignored while Performance is busy** — the Performance panel ignores a load while it records or loads another trace, and no notice is shown.
 
 <a id="dev-note"></a>
 ### Dev Note

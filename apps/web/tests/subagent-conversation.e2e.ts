@@ -8,7 +8,7 @@ import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed, onTestFinished, vi } from 'vitest'
 import { prepareSessionSnapshotFixtureForComparison } from '@deepseek-ai/dsh-llm-replay'
 import {
-  SESSION_FORMAT_VERSION, type SessionId as sessionId, SessionLogOffset, SessionSeq,
+  SESSION_FORMAT_VERSION, type SessionId as sessionId, SessionSeq,
   type SessionEvent, type SessionHeader, type SessionId,
 } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-agent'
@@ -17,7 +17,7 @@ import { checkpointRecord, projectionCacheDomainSpec } from '@deepseek-ai/dsh-se
 import {
   acknowledgeReloadConnectionLoss, captureExpandedTurnProcessAria, captureStableAria,
   compareOrRefreshGolden,
-  launchWebScaffold, readPersistedEvents, realizeSeedFixture, seedSession, selectedSessionFixture, watchConsole,
+  foldStoredSession, launchWebScaffold, readPersistedEvents, realizeSeedFixture, seedSession, selectedSessionFixture, watchConsole,
   webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
 import {
@@ -110,13 +110,13 @@ async function waitForAgentToSettle(scaffold: WebScaffold, id: SessionId): Promi
   }
 }
 
-/** Poll until the cold-read write-back of {@link coldSnapshot} lands a visible row. */
+/** Poll until the checkpoint written by {@link foldStoredSession} serves a visible row. */
 async function waitForCacheRow(
   scaffold: WebScaffold,
   header: SessionHeader,
 ): Promise<void> {
   const deadline = Date.now() + 10_000
-  while (scaffold.ctx.sessionProjectionCache.cachedSnapshot(header) === undefined) {
+  while (scaffold.ctx.sessionProjections.getProjectionsFromCache(header) === undefined) {
     if (Date.now() >= deadline) throw new Error(`cache row for "${header.id}" did not land`)
     await new Promise<void>(resolve => setTimeout(resolve, 10))
   }
@@ -242,7 +242,7 @@ describe('web e2e: persisted subagent conversation and human continuation', () =
     ] as SessionEvent[]
     await oneShotHandle.append(oneShotEvents)
     await oneShotHandle.close()
-    scaffold.ctx.sessionProjectionCache.coldSnapshot(oneShotHeader, SessionLogOffset(0), oneShotEvents)
+    await foldStoredSession(scaffold, oneShotId)
     await waitForCacheRow(scaffold, oneShotHeader)
     const pushedSection = await showSubagentsSection(page)
     await pushedSection.getByRole('treeitem', { name: new RegExp(LABEL) }).waitFor({ timeout: 15_000 })
@@ -309,11 +309,10 @@ describe('web e2e: persisted subagent conversation and human continuation', () =
     ] as SessionEvent[]
     await grandchildHandle.append(grandchildEvents)
     await grandchildHandle.close()
-    scaffold.ctx.sessionProjectionCache.coldSnapshot(grandchildHeader, SessionLogOffset(0), grandchildEvents)
+    await foldStoredSession(scaffold, grandchildId)
     await waitForCacheRow(scaffold, grandchildHeader)
     const childHandle = await scaffold.ctx.sessionPersistence.open(childId, 'write')
     const childHeader = childHandle.header
-    const childInheritedEventCount = childHandle.inheritedEventCount
     const { events: childEvents } = await childHandle.read()
     const grandchildCatalogEvent: SessionEvent<'subagent/catalog'> = {
       type: 'subagent/catalog',
@@ -329,11 +328,7 @@ describe('web e2e: persisted subagent conversation and human continuation', () =
     }
     await childHandle.append([grandchildCatalogEvent])
     await childHandle.close()
-    scaffold.ctx.sessionProjectionCache.coldSnapshot(
-      childHeader,
-      childInheritedEventCount,
-      [...childEvents, grandchildCatalogEvent],
-    )
+    await foldStoredSession(scaffold, childId)
     expect(scaffold.ctx.agents.get(childId)).toBeUndefined()
     expect(scaffold.ctx.agents.get(oneShotId)).toBeUndefined()
     expect(scaffold.ctx.agents.get(grandchildId)).toBeUndefined()
@@ -811,9 +806,10 @@ describe('web e2e: persisted subagent conversation and human continuation', () =
       // Labels follow the in-memory Session; release follows the durability check.
       await expect.poll(() => scaffold.ctx.agents.get(childId), { timeout: 10_000 }).toBeUndefined()
       const after = await readPersistedEvents(scaffold, childId)
-      // Each cold save restores the child for maintenance, which records its ordinary resume marker first.
+      // Each cold save restores the child for maintenance, which records its ordinary resume marker first;
+      // the fold already stored the first marker, so the first save records only its selection.
       expect(after.slice(before.length).map(event => event.type))
-        .toEqual(['session/end-seed', 'model/selection', 'session/end-seed', 'model/selection'])
+        .toEqual(['model/selection', 'session/end-seed', 'model/selection'])
       expect(after.at(-1)?.data).toEqual({
         provider: 'deepseek-official', model: 'deepseek-v4-flash-vision-exp', reasoningEffort: 'max',
       })
@@ -1167,7 +1163,7 @@ describe('web e2e: migration-required subagent catalog', () => {
       const stored = await scaffold.ctx.sessionPersistence.stat(id)
       expect(stored?.formatStatus).toBe('migration-required')
       if (stored === undefined) throw new Error(`historical fixture ${id} is missing`)
-      expect(scaffold.ctx.sessionProjectionCache.cachedSnapshot(stored.header)).toBeUndefined()
+      expect(scaffold.ctx.sessionProjections.getProjectionsFromCache(stored.header)).toBeUndefined()
     }
     browser = await chromium.launch()
     page = await newEnglishPage(browser)

@@ -40,7 +40,7 @@ describe.skipIf(!built)('built lib real load path (plain node)', () => {
       const { NodePtcRuntime } = await import('@deepseek-ai/dsh-ptc-runtime-node')
       const { PtcInspectableValue } = await import('@deepseek-ai/dsh-ptc-runtime')
       const ctx = new Context()
-      for (const name of ['session-projection', 'fs-local', 'subprocess-local', 'sandbox-local']) {
+      for (const name of ['session-data-persisted', 'session-projection', 'fs-local', 'subprocess-local', 'sandbox-local']) {
         const plugin = await import('@deepseek-ai/dsh-' + name)
         await ctx.plugin(plugin.default, {})
       }

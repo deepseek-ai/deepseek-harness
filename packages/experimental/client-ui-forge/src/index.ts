@@ -8,7 +8,7 @@ import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
   AutoMergeRequest, BranchUpdateMethod, ChangeRequestActivity, ChangeRequestDescription, ChangeRequestKey, ChangeRequestRef,
   ChangeRequestReviewer,
-  ChangeRequestSnapshot, ChangeRequestUpdate, ForgeActionFailure, ForgeCommitList,
+  ChangeRequestSnapshot, ChangeRequestStateChange, ChangeRequestUpdate, ForgeActionFailure, ForgeCommitList,
   ForgeFailure,
   ForgeLineComment, ForgeReadiness, ForgeRerunRequest, ForgeReviewChange, ForgeReviewData, ForgeReviewerCandidate, ForgeReviewRequest,
   ForgeReviewResult, ForgeReviewWrite, ForgeReviewWriteResult, ForgeViewedFiles, ForgeViewedRequest, MergeMethod,
@@ -18,7 +18,6 @@ import type { WorktreeCleanup } from '@deepseek-ai/dsh-experimental-worktree/typ
 import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
-import type {} from '@deepseek-ai/dsh-session-projection-cache'
 import type {} from '@deepseek-ai/dsh-session-query'
 import { deadline, MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -47,7 +46,7 @@ import { Reader, ViewerLists } from './viewer-lists.ts'
 import type { KeptPanel, PanelConfig } from './panel.ts'
 import type {
   Config, ForgeBaseBranches, ForgeChangeCommits, ForgeChangeRequestDiff, ForgeChangeRequestStatesFrame, ForgeCommitRange, ForgeDiffFile,
-  ForgeReviewChangeRequest, ForgeReviewCountFrame, ForgeReviewFrame, ForgeReviewRepository,
+  ForgeReviewChangeRequest, ForgeReviewCountFrame, ForgeReviewFrame, ForgeReviewQuery,
   ForgeExtensionState, ForgeLens, ForgeLensFrame, ForgeLensRequest, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalScope,
   ForgeLocalWrite, ForgeLocalWriteResult,
   ForgeMissingWorktree, ForgePanelState, ForgeSessionWorktree, ForgeWorktreeBases, ForgeWorktreeState,
@@ -68,7 +67,7 @@ declare module '@deepseek-ai/cordis' {
 interface LocalTarget {
   /** The checkout Git runs in: the Session's own, or the worktree that has the head branch checked out. */
   readonly inspection: Inspection
-  /** The worktree the Session created, while the read targets its own checkout; it fixes the automatic fork point. */
+  /** The worktree the Session created, while the read targets its own checkout; its base gives the automatic fork point. */
   readonly created: ForgeSessionWorktree | null
   /** `HEAD` for the checkout's working tree, or the verified ref of a head branch read from its commits. */
   readonly tip: string
@@ -306,27 +305,28 @@ export class ForgePanelController extends TypertRemoteService {
   }
 
   /**
-   * Stream the review page's lists of the signed-in user's open change requests on every host a provider lists them on:
-   * the lists read so far first, then a frame after each read settles. Readers of one repository scope share one
-   * reader, which reads each host every `reviewListIntervalMs` while some stream lasts and reads a host whose read failed
-   * again later each time, up to `reviewMaxBackoffMs`, without delaying the other hosts; nothing is read while no stream
-   * lasts. The stream ends when `signal` aborts or the Remote stops.
-   * @param repository - one repository to list in, read on its host only, or null for every repository the user can
-   * read on every host.
+   * Stream the review page's lists of the signed-in user's change requests on every host a provider lists them on:
+   * the lists read so far first, then a frame after each read settles. Streams of the same repository, states, order,
+   * and author share one reader, which reads each host every `reviewListIntervalMs` while some stream lasts, one state
+   * after the other, and reads a host whose read failed again later each time, up to `reviewMaxBackoffMs`, without
+   * delaying the other hosts; nothing is read while no stream lasts. The stream ends when `signal` aborts or the
+   * Remote stops.
+   * @param query - the repository to list in, or every repository the user can read on every host; the states, whose
+   * change requests each list holds up to `reviewPageSize` of; the order each host cuts a state to that size in; and
+   * the one author to list, or every author.
    * @param signal - ends the stream.
    * @returns frames, each complete.
    */
   @Remote({ mode: 'stream' })
-  async *reviewLists(
-    repository: ForgeReviewRepository | null, signal: AbortSignal,
-  ): AsyncIterable<ForgeReviewFrame> {
-    yield* this.viewerLists.lists(repository, signal)
+  async *reviewLists(query: ForgeReviewQuery, signal: AbortSignal): AsyncIterable<ForgeReviewFrame> {
+    yield* this.viewerLists.lists(query, signal)
   }
 
   /**
    * Stream the number of open change requests that ask the signed-in user for a review, summed over the hosts read:
    * the latest count first, then each change. It is read every `reviewCountIntervalMs` while some stream lasts, and a
-   * list stream of every repository updates it as well. The stream ends when `signal` aborts or the Remote stops.
+   * list stream of the open change requests of every author in every repository updates it as well. The stream ends
+   * when `signal` aborts or the Remote stops.
    * @param signal - ends the stream.
    * @returns frames, each complete.
    */
@@ -621,6 +621,22 @@ export class ForgePanelController extends TypertRemoteService {
   async reviewMarkReady(url: string, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
     const failure = await this.home.forge.markReady(this.served(url).ref, signal)
+    if (failure !== undefined) throw actionError(failure)
+  }
+
+  /**
+   * Change the state of a change request the review page shows: mark a draft ready, turn it back into a draft, close
+   * it, or reopen it.
+   * @param url - web URL of the change request.
+   * @param change - the change of state.
+   * @param signal - request cancellation.
+   * @throws `forgePanel/unrecognized-url` when no provider serves the URL; `forgePanel/action-failed` or
+   * `forgePanel/action-unknown` with the host's reason.
+   */
+  @Remote
+  async reviewChangeState(url: string, change: ChangeRequestStateChange, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const failure = await this.home.forge.changeState(this.served(url).ref, change, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 
@@ -1882,8 +1898,8 @@ export class ForgePanelController extends TypertRemoteService {
       sessions: async signal => (await query.listSessions(signal)).map(({ header }) => {
         const live = store.get(header.id)
         if (live !== undefined) return { id: header.id, urls: visibleUrls(live) }
-        // The zero-I/O read of a Session that is not loaded; without the cache its bindings stay unknown.
-        const bindings = ctx.get('sessionProjectionCache')?.cachedSnapshot(header, ['forgeChangeRequests'])?.values.forgeChangeRequests
+        // The zero-I/O read of a Session that is not loaded; without a stored state its bindings stay unknown.
+        const bindings = ctx.sessionProjections.getProjectionsFromCache(header, ['forgeChangeRequests'])?.values.forgeChangeRequests
         return { id: header.id, urls: bindings?.filter(binding => !binding.dismissed).map(binding => binding.url) }
       }),
       onBindings: listener => ctx.sessionProjections.onChanged((session, key) => {
@@ -2089,6 +2105,7 @@ function readError(failure: ForgeFailure): RemoteError {
     case 'unauthenticated':
     case 'rate-limited':
     case 'unsupported':
+    case 'tool-missing':
     case 'unavailable': return new RemoteError('forgePanel/diff-failed', failure.message, {})
     /* v8 ignore next -- closed ForgeFailure code union exhaustiveness guard */
     default: return assertNever(failure.code, 'ForgeFailure.code')
@@ -2118,6 +2135,7 @@ function reviewError(failure: ForgeFailure): RemoteError {
     case 'unauthenticated':
     case 'too-large':
     case 'rate-limited':
+    case 'tool-missing':
     case 'unavailable': return new RemoteError('forgePanel/review-failed', failure.message, {})
     /* v8 ignore next -- closed ForgeFailure code union exhaustiveness guard */
     default: return assertNever(failure.code, 'ForgeFailure.code')

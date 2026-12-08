@@ -1,14 +1,22 @@
 // @vitest-environment jsdom
-/** Tabs show loading, failure and the embedded Chat; titles follow the child; the root Toast reports a failed creation. */
+/** Tabs show loading, failure and the embedded Chat; titles follow the child; the root overlay renders notices and dialogs. */
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import type { ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import { en as commonEn } from '../../../client/locale/src/locales/en.ts'
+import type { SidechatArchiveConfirm, SidechatNotice, SidechatRenameTarget } from '../src/client/control.ts'
 import { SidechatConversation, SidechatTab, SidechatTitle, SidechatToast } from '../src/client/views.tsx'
 import { en } from '../src/client/locales.ts'
 
+const viewsCss = readFileSync(resolve(import.meta.dirname, '../src/client/views.module.css'), 'utf8')
+
 afterEach(cleanup)
-const t = makeTranslate(en)
+const t = makeTranslate({ ...commonEn, ...en })
+const CHILD = 'child' as SessionId
 
 it('shows loading and failure feedback before binding the retained child around the Conversation', () => {
   const reference = { id: 'child' }
@@ -30,6 +38,12 @@ it('shows loading and failure feedback before binding the retained child around 
   view.rerender(<SidechatTab {...props as Parameters<typeof SidechatTab>[0]} />)
   expect(view.getByText('Child conversation')).toBeDefined()
   expect(received).toHaveBeenCalledWith(reference)
+})
+
+it('paints the base ground and isolates the tab stacking context so a floating panel keeps its resize corner above the composer', () => {
+  const rootRule = /(?:^|\})\s*\.root\s*\{(?<body>[^}]*)\}/.exec(viewsCss)?.groups?.['body']
+  expect(rootRule).toContain('background: var(--dsw-alias-bg-base);')
+  expect(rootRule).toContain('isolation: isolate;')
 })
 
 interface ContentInput {
@@ -67,19 +81,171 @@ it.each([
   { address: 'dsh-resource://sidechat/session/child', title: 'Live title', byId: { child: { displayTitle: 'Live title' } } },
   { address: 'dsh-resource://sidechat/session/child', title: en.title, byId: {} },
   { address: 'https://example.test', title: en.title, byId: {} },
-])('shows the child display title with the localized type title as fallback: $title', ({ address, title, byId }) => {
+])('shows the child display title behind the chat bubble glyph, with the localized type title as fallback: $title', ({ address, title, byId }) => {
   const props: Partial<Parameters<typeof SidechatTitle>[0]> = {
     t,
     useTabInfo: () => ({ tab: { contentId: address, title: 'Stored title' } }) as never,
     useSessions: selector => selector({ byId } as never),
   }
-  expect(render(<SidechatTitle {...props as Parameters<typeof SidechatTitle>[0]} />).container.textContent).toBe(title)
+  const view = render(<SidechatTitle {...props as Parameters<typeof SidechatTitle>[0]} />)
+  expect(view.container.textContent).toBe(title)
+  expect(view.container.querySelector('svg')!.getAttribute('data-icon')).toBe('dsw-icon-queue-outline-regular')
 })
 
-it('keeps the root failure notice optional and renders its localized text', () => {
-  const props: Partial<Parameters<typeof SidechatToast>[0]> = { t, dismiss: vi.fn(), useNotice: selector => selector(null) }
-  const view = render(<SidechatToast {...props as Parameters<typeof SidechatToast>[0]} />)
+function overlayProps(overrides: {
+  notice?: SidechatNotice | null
+  renameTarget?: SidechatRenameTarget | null
+  archiveConfirm?: SidechatArchiveConfirm | null
+  dismiss?: () => void
+  undoArchive?: (id: SessionId) => void
+  rename?: (id: SessionId, title: string) => Promise<void>
+  closeRename?: () => void
+  stopAndArchive?: (id: SessionId) => Promise<void>
+  closeArchiveConfirm?: () => void
+} = {}): Parameters<typeof SidechatToast>[0] {
+  const base: Partial<Parameters<typeof SidechatToast>[0]> = {
+    t,
+    useNotice: selector => selector(overrides.notice ?? null),
+    useRenameTarget: selector => selector(overrides.renameTarget ?? null),
+    useArchiveConfirm: selector => selector(overrides.archiveConfirm ?? null),
+    dismiss: overrides.dismiss ?? vi.fn(),
+    undoArchive: overrides.undoArchive ?? vi.fn(),
+    rename: overrides.rename ?? vi.fn(() => Promise.resolve()),
+    closeRename: overrides.closeRename ?? vi.fn(),
+    stopAndArchive: overrides.stopAndArchive ?? vi.fn(() => Promise.resolve()),
+    closeArchiveConfirm: overrides.closeArchiveConfirm ?? vi.fn(),
+  }
+  return base as Parameters<typeof SidechatToast>[0]
+}
+
+it('renders plain and Undo archive notices without a sidebar-filter button', () => {
+  const dismiss = vi.fn()
+  const undoArchive = vi.fn()
+  const view = render(<SidechatToast {...overlayProps()} />)
   expect(view.container.textContent).toBe('')
-  view.rerender(<SidechatToast {...{ ...props, useNotice: selector => selector({ serial: 1, key: 'createFailed' }) } as Parameters<typeof SidechatToast>[0]} />)
+
+  view.rerender(<SidechatToast {...overlayProps({ notice: { serial: 1, key: 'createFailed' }, dismiss })} />)
   expect(document.body.textContent).toContain(en.createFailed)
+
+  view.rerender(<SidechatToast {...overlayProps({
+    notice: { serial: 2, key: 'archived', tone: 'success', holdMs: 6000, undoSessionId: CHILD, reopenIn: ['main' as SessionId] },
+    dismiss,
+    undoArchive,
+  })} />)
+  const alert = within(document.body).getByRole('alert')
+  expect(alert.textContent).toBe('Side conversation archived. Undo')
+  fireEvent.click(within(alert).getByRole('button', { name: 'Undo' }))
+  expect(dismiss).toHaveBeenCalledOnce()
+  expect(undoArchive).toHaveBeenCalledExactlyOnceWith(CHILD, ['main'])
+})
+
+it('validates, guards IME composition, submits, and surfaces failures in the rename modal', async () => {
+  let pending = Promise.withResolvers<undefined>()
+  const rename = vi.fn(() => pending.promise)
+  const closeRename = vi.fn()
+  render(<SidechatToast {...overlayProps({
+    renameTarget: { sessionId: CHILD, title: 'Initial' },
+    rename,
+    closeRename,
+  })} />)
+
+  const dialog = within(document.body).getByRole('dialog', { name: en['rename.title'] })
+  const input = within(dialog).getByLabelText(en['rename.field']) as HTMLInputElement
+  const select = vi.spyOn(input, 'select')
+  fireEvent.focus(input)
+  expect(select).toHaveBeenCalledOnce()
+
+  // Blank draft disables submission and ignores Enter.
+  fireEvent.change(input, { target: { value: '   ' } })
+  const saveButton = within(dialog).getByRole('button', { name: en['menu.rename'] })
+  expect((saveButton as HTMLButtonElement).disabled).toBe(true)
+  fireEvent.click(saveButton)
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(rename).not.toHaveBeenCalled()
+
+  // IME composition Enter does not submit; non-Enter keys do nothing.
+  fireEvent.change(input, { target: { value: '  Trimmed  ' } })
+  fireEvent.compositionStart(input)
+  fireEvent.keyDown(input, { key: 'Enter' })
+  fireEvent.compositionEnd(input)
+  fireEvent.keyDown(input, { key: 'a' })
+  expect(rename).not.toHaveBeenCalled()
+
+  // Submitting disables Escape/close while in flight; an Error rejection renders in role=alert.
+  fireEvent.keyDown(input, { key: 'Enter' })
+  expect(rename).toHaveBeenCalledExactlyOnceWith(CHILD, 'Trimmed')
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(closeRename).not.toHaveBeenCalled()
+  await act(async () => { pending.reject(new Error('Bad name')); await pending.promise.catch(() => {}) })
+  expect(within(dialog).getByRole('alert').textContent).toBe('Bad name')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  expect(closeRename).toHaveBeenCalledOnce()
+
+  // Editing clears the alert; a non-Error rejection renders String(reason); success closes the modal.
+  fireEvent.change(input, { target: { value: 'Second' } })
+  expect(within(dialog).queryByRole('alert')).toBeNull()
+  pending = Promise.withResolvers<undefined>()
+  fireEvent.click(saveButton)
+  await act(async () => { pending.reject('string failure'); await pending.promise.catch(() => {}) })
+  expect(within(dialog).getByRole('alert').textContent).toBe('string failure')
+
+  pending = Promise.withResolvers<undefined>()
+  fireEvent.click(saveButton)
+  await act(async () => { pending.resolve(undefined); await pending.promise })
+  expect(closeRename).toHaveBeenCalledTimes(2)
+})
+
+it('lists every activity family, guards in-flight dismissal, and handles errors in the stop-and-archive modal', async () => {
+  let pending = Promise.withResolvers<undefined>()
+  const stopAndArchive = vi.fn(() => pending.promise)
+  const closeArchiveConfirm = vi.fn()
+  const activity = [
+    { kind: 'turn' as never },
+    { kind: 'subagent' as never, items: [{ id: 's1', label: 'Researcher' }] },
+    { kind: 'subagent' as never, items: [{ id: 's1' }, { id: 's2', label: 'Writer' }] },
+    { kind: 'job' as never, items: [{ id: 'j1', label: 'Build' }] },
+    { kind: 'schedule' as never, items: [{ id: 'c1', label: 'Hourly' }, { id: 'c2', label: 'Daily' }] },
+    { kind: 'custom' as never },
+  ]
+  render(<SidechatToast {...overlayProps({
+    archiveConfirm: { sessionId: CHILD, displayTitle: 'Active side', activity },
+    stopAndArchive,
+    closeArchiveConfirm,
+  })} />)
+
+  const dialog = within(document.body).getByRole('dialog', { name: en['archive.confirm.title'] })
+  const items = within(within(dialog).getByRole('list', { name: en['archive.confirm.activity'] }))
+    .getAllByRole('listitem')
+    .map(node => node.textContent)
+  expect(items).toEqual([
+    'The turn in progress',
+    '1 running subagent: Researcher',
+    '2 running subagents: s1, Writer',
+    '1 background job: Build',
+    '2 scheduled reminders: Hourly, Daily',
+    '0 other items of work (custom)',
+  ])
+
+  const confirm = within(dialog).getByRole('button', { name: en['archive.confirm.action'] })
+  fireEvent.click(confirm)
+  expect(stopAndArchive).toHaveBeenCalledExactlyOnceWith(CHILD)
+  expect(within(dialog).getByRole('status').textContent).toBe(en['archive.confirm.pending'])
+  // Escape is ignored while stopping is in flight.
+  fireEvent.keyDown(document, { key: 'Escape' })
+  expect(closeArchiveConfirm).not.toHaveBeenCalled()
+
+  await act(async () => { pending.reject(new Error('Could not stop')); await pending.promise.catch(() => {}) })
+  expect(within(dialog).getByRole('alert').textContent).toBe('Could not stop')
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+  expect(closeArchiveConfirm).toHaveBeenCalledOnce()
+
+  pending = Promise.withResolvers<undefined>()
+  fireEvent.click(confirm)
+  await act(async () => { pending.reject('plain stop failure'); await pending.promise.catch(() => {}) })
+  expect(within(dialog).getByRole('alert').textContent).toBe('plain stop failure')
+
+  pending = Promise.withResolvers<undefined>()
+  fireEvent.click(confirm)
+  await act(async () => { pending.resolve(undefined); await pending.promise })
+  expect(closeArchiveConfirm).toHaveBeenCalledTimes(2)
 })

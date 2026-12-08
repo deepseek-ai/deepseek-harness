@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import type { Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -116,6 +116,19 @@ describe('SSH transport through real Loader composition', () => {
     expect(() => process.kill(Number(processId), 0)).toThrow()
     const again = await boot({ config })
     expect(await daemonPid(again.ctx)).not.toBe(processId)
+  })
+
+  it('launches a reused compatible daemon from another release using its verified digest', async () => {
+    const { ctx } = await boot({ config: { hostKeys: [fingerprint] } })
+    const olderMetadata = { ...metadata, version: '0.9.0-test-source' }
+    const olderSource = `// dsh-environment-daemon ${JSON.stringify(olderMetadata)}\n`
+      + `${hook === undefined ? '' : `await import(${JSON.stringify(hook)})\n`}await import(${JSON.stringify(pathToFileURL(sourceEntry).href)})\n`
+    const daemonDir = join(root!, "remote directory's")
+    const daemonFile = join(daemonDir, 'daemon.mjs')
+    await mkdir(daemonDir, { recursive: true })
+    await writeFile(daemonFile, olderSource)
+    await expect(daemonPid(ctx)).resolves.toMatch(/^\d+$/)
+    expect(await readFile(daemonFile, 'utf8')).toBe(olderSource)
   })
 
   it('derives a provider handle and admits an explicit display name', async () => {

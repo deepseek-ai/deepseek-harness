@@ -165,7 +165,7 @@ describe('SessionController facade', () => {
       header: { config: { provider: 'fixture', model: 'fixture-model' } },
       reason: 'initial',
     })
-    expect(ctx.sessionProjections.snapshot(session).values.modelSelection).toEqual({
+    expect(ctx.sessionProjections.getProjections(session).values.modelSelection).toEqual({
       lastUsed: { provider: 'fixture', model: 'fixture-model' }, next: { provider: 'fixture', model: 'fixture-model' },
     })
     const unowned = await createLiveSession(ctx, {
@@ -176,7 +176,7 @@ describe('SessionController facade', () => {
       header: { config: { provider: 'fixture', model: 'other-model' } },
       reason: 'initial',
     })
-    expect(ctx.sessionProjections.snapshot(unowned).values.modelSelection).toEqual({
+    expect(ctx.sessionProjections.getProjections(unowned).values.modelSelection).toEqual({
       lastUsed: { provider: 'fixture', model: 'other-model' }, next: { provider: 'fixture', model: 'other-model' },
     })
 

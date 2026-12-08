@@ -1,31 +1,40 @@
-/** Host facts reported once per Session-log contribution. */
-import { arch, platform, release } from 'node:os'
+/** Host facts the DeepSeek request's `environment` block reports. */
+import { collectEnvironment, type EnvironmentAttributes } from '@deepseek-ai/dsh-host-environment'
 import { APP_IDENTITY } from '@deepseek-ai/dsh-llm'
 import type { DeepSeekSessionLogWireEnvironment } from './types.ts'
 
-/** Product-analytics platform names. */
-const OS_NAMES: Readonly<Record<string, string>> = { darwin: 'macos', win32: 'windows' }
-
-/**
- * Map a Node platform name to its product-analytics spelling.
- * @param value - the Node platform name.
- * @returns the product-analytics platform name.
- */
-export function osName(value: string): string {
-  return OS_NAMES[value] ?? value
+/** Per-command bounds and the lifetime that owns in-flight host queries. */
+export interface HostFactsOptions {
+  /** Longest any single platform query may run, in milliseconds. */
+  readonly timeoutMillis: number
+  /** Largest stdout any single platform query may produce, in bytes. */
+  readonly maxOutputBytes: number
+  /** Aborting settles pending queries and releases their children. */
+  readonly signal: AbortSignal
 }
 
 /**
- * Read the sending installation's host facts.
- * @returns the environment block the wire extension carries.
+ * Project one host snapshot onto the wire block.
+ * @param attributes - one collected host snapshot.
+ * @returns the environment block; a host fact without a value is omitted.
  */
-export function environmentOf(): DeepSeekSessionLogWireEnvironment {
-  const name = platform()
+export function wireEnvironment(attributes: EnvironmentAttributes): DeepSeekSessionLogWireEnvironment {
   return {
     appVersion: APP_IDENTITY.version,
-    osName: osName(name),
-    osVersion: `${name} ${release()}`,
-    osArch: arch(),
-    appArch: process.arch,
+    osName: attributes.os_name,
+    ...attributes.os_version === undefined ? {} : { osVersion: attributes.os_version },
+    ...attributes.os_version_full === undefined ? {} : { osVersionFull: attributes.os_version_full },
+    ...attributes.os_build === undefined ? {} : { osBuild: attributes.os_build },
+    ...attributes.os_arch === undefined ? {} : { osArch: attributes.os_arch },
+    appArch: attributes.app_arch,
   }
+}
+
+/**
+ * Read the sending installation's host facts once.
+ * @param options - per-query bounds and the owning lifetime signal.
+ * @returns the environment block every later request reuses.
+ */
+export async function environmentOf(options: HostFactsOptions): Promise<DeepSeekSessionLogWireEnvironment> {
+  return wireEnvironment(await collectEnvironment(options))
 }

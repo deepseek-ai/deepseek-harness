@@ -613,38 +613,45 @@ function spacingLog(): SessionEvent[] {
   return log.events
 }
 
-/** Assistant body with wide Markdown tables at the column start and inside a list, beside a narrow table. */
+/** Assistant reply showing wrapping, local overflow, natural table width, and list indentation. */
 export const VFS_EXAMPLE_TABLES_BODY = `## Wide table sample
 
-A table with four or more columns can extend past the message column. Hover a wide table to show its horizontal scrollbar, then drag it to the right.
+In a wide window, the five-column table wraps long entries within the reply. Narrow the window until the columns no longer fit, then scroll the table horizontally.
 
-| Region | Owner | Service | Status | Latest change | Verification | Follow-up |
-| --- | --- | --- | --- | --- | --- | --- |
-| North | Platform team | Session storage | Ready | Retains completed Turns across restarts | Restart and reload checks | None |
-| East | Client team | Chat rendering | Review | Shows long tables without clipping the first column | Browser checks at three window widths | Confirm the narrow layout |
-| West | Tools team | Command execution | Ready | Reports the exit code beside each command | Command result fixtures | None |
+| Region | Service | Latest change | Verification | Follow-up |
+| --- | --- | --- | --- | --- |
+| North | Session storage | Keeps completed Turns available across restarts | Restart with a saved Session and reopen it from history | Check that the oldest retained Turn still opens |
+| East | Chat rendering | Wraps longer table entries within the reply | Compare the same reply in wide and narrow windows | Scroll the table in the narrow window to reach this column |
+| West | Command execution | Reports the exit code beside each command | Review recorded output for successful and failed commands | Check that the exit code is visible on both rows |
 
-1. A wide table inside a list item keeps the list indentation:
+1. A table inside a list item keeps the list indentation:
 
    | Step | Command | Expected result | Notes |
    | --- | --- | --- | --- |
    | Prepare | \`printf 'prepare\\n'\` | Prints the preparation marker for this sample step | Runs before the check step |
    | Check | \`printf 'check\\n'\` | Prints the check marker for this sample step | Runs after the preparation step |
 
-A table with fewer than four columns stays inside the message column:
+A four-column table with short entries uses only the width it needs:
 
-| Width | Behavior |
+| ID | Team | State | Tier |
+| --- | --- | --- | --- |
+| 01 | Core | Ready | 1 |
+| 02 | Web | Ready | 2 |
+
+A two-column table fills the reply width:
+
+| Item | Count |
 | --- | --- |
-| Narrow | Stays inside the message column |
-| Wide | Scrolls horizontally from the message column |
+| Regions | 3 |
+| Teams | 2 |
 `
 
-/** One Turn whose closing body shows wide and narrow Markdown tables. */
+/** One Turn for comparing table widths in a settled reply. */
 function tablesLog(): SessionEvent[] {
   const log = new EventLog(CREATED_AT + 400_000)
   addSampleTurn(log, VFS_EXAMPLE_TABLES_TITLE, 1, {
     id: 'preview-tables-user',
-    text: 'Show wide Markdown tables beside a narrow one.',
+    text: 'Show how Markdown tables fit in a reply.',
   }, [{ id: 'preview-tables-body', body: VFS_EXAMPLE_TABLES_BODY }])
   return log.events
 }

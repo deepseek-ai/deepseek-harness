@@ -72,7 +72,7 @@ Host 侧注册一个名为 `environmentOption` 的 Typert Remote 服务，共四
 
 本包从不自己写入 `workspace-root/change`：这个事件归 tool-environment 服务所有，所以模型的 `change_host` 和这个选项提交的是同一条记录，会话的 `workingDirectory.environment(session)` 投影对两者给出同一个答案。
 
-失败以带错误码的 Remote 错误报告：`environmentOption/unknown-host`、`environmentOption/not-a-directory`（环境没有该目录）、`environmentOption/unavailable`（环境不可达，或 Host 缺少本 bundle 需要的服务），以及 `environmentOption/refused`（tool-environment 服务拒绝该选择，例如会话已用过 worktree 插件）。菜单用自己的话说明缺失的目录和连不上的环境；没有指出环境相关原因的失败则保留 Host 诊断信息。
+失败通过带错误码的 Remote 错误报告，包括 `environmentOption/unknown-host`、`environmentOption/not-a-directory`（环境没有该目录）、`environmentOption/unavailable`（执行环境或所需的 Host 服务不可用），以及 `environmentOption/refused`（tool-environment 服务拒绝该选择）。每个 `refused` 错误都携带拒绝类型，例如会话已用过 worktree 插件；`unavailable` 只有在识别出配置或启动故障时才携带原因，例如远端缺少 Node。选项及其目录浏览器把每种原因显示为本地化的恢复指引；原始 Host 诊断保留在 Remote 错误中，不在这个界面中显示。
 
 浏览器侧向 `conversation.hero.options` 提供一个 id 为 `remote-environment` 的条目，并向 `conversation.session.panel.environment.row` 提供一个 id 为 `environment.execution`、order 为 10 的行，位于工作目录行与检出行之间。它为选项和这一行所显示的每个会话保留一个控制器，由二者共用，并在 Host 描述该会话之前、以及没有注册任何执行环境且没有已选的选择时隐藏选项。插件卡片的文案在 `locale/*.json`，选项自身的文案在类型化字典里。目录对话框不是本包内置的：选项通过 slot 渲染器渲染 [`ui-directory-picker-browse`](../../client/ui-directory-picker-browse/README.zh.md) 的可复用 `directory.browser.dialog` Factory，并提供自己的环境列目录调用，因此对话框的 label 来自该包的 locale 命名空间，无论 Host 挂载哪种目录选择器，选项都能加载。
 
@@ -87,11 +87,11 @@ Host 侧注册一个名为 `environmentOption` 的 Typert Remote 服务，共四
 <a id="model-experience"></a>
 ## 模型体验
 
-间接通过本 bundle 挂载的 [`tool-environment` 插件](../tool-environment/README.zh.md#model-experience)影响模型：它在每个请求的运行时上下文中加入一行，写出选中的主机，选中本机时也会加入，并让支持执行环境的工具调用在该主机上运行。
+间接通过 [`tool-environment` 插件](../tool-environment/README.zh.md#model-experience)影响模型：插件在所选环境中运行支持执行环境的工具调用，且按本 bundle 的默认设置，不在模型的运行时上下文中说明所选主机。
 
 #### KV Cache 影响
 
-这个选项每记录一次选择，无论是执行环境、目录还是本机，都会替换运行时上下文中的这一行；这一行位于已缓存的 system prompt 之后，因此缓存复用到此为止。选项本身不发送任何模型请求。
+此选项自身不发起模型请求。
 
 ## 已知限制与后续工作
 
@@ -101,7 +101,7 @@ Host 侧注册一个名为 `environmentOption` 的 Typert Remote 服务，共四
 - **用过 worktree 后无法再选** —— 对已用过 worktree 插件的会话，tool-environment 服务会拒绝切换执行环境。选项把这个原因固定在行下方；要选择执行环境，需要新建会话。
 - **不能在执行环境中创建文件夹** —— 浏览器的**新建文件夹**操作需要环境能够创建目录，本版本不提供这一能力，因此不显示该操作。
 - **读取失败时隐藏选项** —— Host 无法描述会话时，选项不显示任何内容。由人发起的操作会在菜单里报告失败；最初那次读取没有可以报告的位置。
-- **不确认主机密钥** —— 这个组合中没有任何环节请人信任未知的主机密钥，所以读取一台密钥既不在 `known_hosts` 中、也不在 `ssh.hostKeys` 中的主机的目录时，会失败并给出提供方的不受信任密钥报告。先用 `ssh` 连接一次即可记录该密钥。
+- **不确认主机密钥** —— 这个组合中没有任何环节请人信任未知的主机密钥，所以读取一台密钥既不在 `known_hosts` 中、也不在 `ssh.hostKeys` 中的主机的目录时，会失败并显示主机密钥不受信任的本地化提示。先用 `ssh` 连接一次即可记录该密钥。
 - **shell 命令需要主机上的沙箱运行器** —— 在**工作区内修改**或**仅可查看**模式下，执行环境中没有可用沙箱运行器（例如 Linux 上的 `bwrap`）时，`bash` 命令会失败，而不是在无约束的情况下运行；**完全权限**下它会运行。文件工具在执行环境自身的文件防护下运行。[tool-environment 的限制](../tool-environment/README.zh.md#known-limitations-and-deferred-work)说明了这条规则。
 - **列出每个具体别名** —— 发现过程会为 `~/.ssh/config` 中每个具体 `Host` 别名注册执行环境，包括无法运行守护进程的主机；这类主机在选项读取其目录时失败。`environment-ssh-config` 行的 `hosts` 允许列表可以缩小这个列表。
 

@@ -37,7 +37,7 @@ it.each([1001, 'off'] as const)('forwards activity setting %s to each channel an
   expect(createSharedNativeChannel).toHaveBeenCalledExactlyOnceWith(owner, native, config)
   for (const mode of ['raw', 'standalone'] as const) {
     const background = backend.getGuidance(mode, false)
-    expect(background.includes('Recent activity notices')).toBe(lookback !== 'off')
+    expect(background.includes('during its watch interval')).toBe(lookback !== 'off')
     expect(background).not.toContain('useSystemInput')
     expect(background).toContain('`show()` requires 500 ms without desktop input and waits up to 2000 ms.')
     expect(background).toContain('`activate()` requires 1000 ms without keyboard input and waits up to 1750 ms.')

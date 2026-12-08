@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Rappel de date et de langue",
+    "description": "Indique au modèle la date, le jour de la semaine, la plateforme et la langue à chaque message, au format utilisé par l'application de chat DeepSeek."
+  }
+}

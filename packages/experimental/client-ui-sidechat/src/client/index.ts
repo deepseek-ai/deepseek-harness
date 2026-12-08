@@ -4,7 +4,8 @@ import remote from '@deepseek-ai/dsh-client-ui-sidechat/remote'
 import { mountSidechat } from './mount.ts'
 
 export { inject } from './mount.ts'
-// Type-only re-exports publish the slot, resource and locale augmentations through the `/client` entry.
+export type { SidechatMenuTarget } from './section.tsx'
+// Type-only re-exports publish the slot, resource, context-menu target and locale augmentations through `/client`.
 export type {} from './locales.ts'
 export type {} from './resource.ts'
 export type {} from '../types.ts'

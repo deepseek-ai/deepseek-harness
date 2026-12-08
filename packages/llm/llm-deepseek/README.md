@@ -11,7 +11,7 @@ English | [中文](README.zh.md)
 
 Provide the shared DeepSeek Messages transport, request configuration, and model capabilities. Compose [API-key](../llm-deepseek-api-key/README.md) or [account](../llm-deepseek-account/README.md) plugins for authentication, model discovery, and provider registration. Valid settings changes affect subsequent calls while in-flight calls retain their configuration. This package can run beside the [pi-ai adapter](../llm-pi-ai/README.md).
 
-`resolveAuth(connection, endpoint)` returns the credential one request to `endpoint` carries: its headers, an optional failure callback, and an optional `revoked` signal, or `undefined` when none is configured. Messages and Files send those headers without selecting a credential mode. Upload reuse is isolated by endpoint and a hash of the authentication headers; raw credentials are not persisted.
+Messages and Files use the provider's request headers without choosing an authentication mode. Uploaded file IDs are reused by endpoint and credential fingerprint; raw credentials are not persisted.
 
 ## Table of Contents
 
@@ -92,9 +92,9 @@ Messages sends text, thinking, tool calls, and tool results as content blocks, r
 
 `deepseek-official` resolves only its configured API-key reference. `deepseek-account` resolves only the stored grant from the [account service](../../account/deepseek-account/README.md), whose allowed `inferenceOrigin` defaults to `https://api.deepseek.com`. Neither route falls back to the other. Signing out removes the account grant and preserves API keys.
 
-Messages and Files requests send account tokens as `x-dsh-auth-token` without a Bearer prefix; API keys use `x-api-key`. Neither credential mode follows redirects. The account route owns HTTP 401 classification and the account service the credential invalidation; the transport passes failures to the credential's callback.
+Messages and Files send DSH account tokens as `x-dsh-auth-token` without a Bearer prefix; API keys use `x-api-key`. These routes send `x-client-platform` and `x-client-version` only with a DSH account token. File reuse and model-list caching use the endpoint and a hash of `credentialHeaders ?? headers`, excluding client metadata. Neither credential mode follows redirects. The account route classifies HTTP 401, the account service invalidates the credential, and the transport passes failures to the credential's callback.
 
-Provider plugins supply credentials through two adapter hooks. `resolveAuth(connection, endpoint)` returns the credential one request to `endpoint` carries: the headers the Messages, Files, and listing requests send, an optional failure callback, and an optional `revoked` signal, or `undefined` when none is configured. The signal ends the model request and its file operations when the credential's owner withdraws it, and the failure callback names that end. `missingCredential(connection, provider)` names the failure of a request without one; the default is `MISSING_CREDENTIAL`. The plugins take both the API key and the account sign-in from [`ctx.deepseekAuth`](../../account/deepseek-auth/README.md); this transport reads no credential.
+Provider plugins supply authorization through two adapter hooks. `resolveAuth(connection, endpoint)` returns `headers` ready to send, optional `credentialHeaders` for fingerprinting, an optional failure callback, and an optional `revoked` signal, or `undefined` when no credential is configured. Revocation ends the model request and its file operations, and the callback classifies that failure. `missingCredential(connection, provider)` names the failure when no credential is configured; the default is `MISSING_CREDENTIAL`. The plugins obtain both kinds of authorization from [`ctx.deepseekAuth`](../../account/deepseek-auth/README.md); the transport does not read credentials itself.
 
 ### Streaming with thinking and images
 

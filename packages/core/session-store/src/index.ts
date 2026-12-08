@@ -10,6 +10,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { deepFreeze, snapshotJsonValue } from '@deepseek-ai/dsh-util-values'
 import { scopeOf, scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { Scoped } from '@deepseek-ai/dsh-scope'
+import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { Message, ToolHistory } from '@deepseek-ai/dsh-llm'
 import {
   needsInheritedSeedMarker,
@@ -36,10 +37,12 @@ import type {
   SurfaceIntent,
 } from '@deepseek-ai/dsh-session'
 import type { Session as SessionInterface, SessionStore as SessionStoreInterface } from '@deepseek-ai/dsh-session'
+import { SESSION_STATE_UNREGISTERED } from '@deepseek-ai/dsh-session-data'
 import type { ReadonlySessionData, SessionData } from '@deepseek-ai/dsh-session-data'
 import { SurfaceManager } from './surface.ts'
 import { requestContextStateDefinition, requestHeaderStateDefinition } from './request-header.ts'
 import { snapshotToolHistory, toolHistoryStateDefinition } from './tool-history.ts'
+import type { ToolHistoryState } from './tool-history.ts'
 import { replaySurfaceEvents } from './validation.ts'
 
 export { SessionPreparation } from './preparation.ts'
@@ -258,6 +261,7 @@ export class Session implements SessionInterface {
   ) {
     this.data = data
     this.surfaceManager = new SurfaceManager(this.log, SessionLogOffset(0), projections)
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     replaySurfaceEvents(data.snapshotEvents(), this.log, this.surfaceManager)
     this.firstLiveSeq = SessionLogOffset(this.log.length)
     this.header = data.header
@@ -285,6 +289,7 @@ export class Session implements SessionInterface {
    * @returns the accepted event, or undefined when the log does not contain it.
    */
   eventAt(seq: SessionSeq): SessionEvent | undefined {
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     return this.data.eventAt(seq)
   }
 
@@ -302,6 +307,7 @@ export class Session implements SessionInterface {
     fromSeq: SessionLogOffset = SessionLogOffset(0),
     toSeqExclusive: SessionLogOffset = this.seq,
   ): readonly SessionEvent[] {
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     return this.data.snapshotEvents(fromSeq, toSeqExclusive)
   }
 
@@ -500,13 +506,14 @@ export class Session implements SessionInterface {
   /**
    * The {@link EpochHeader} in force after the log's last header event — the
    * header the NEXT request will be compared against — or undefined before
-   * the first `request/header` snapshot. Read by evaluating
-   * `requestHeaderStateDefinition` over this Session's data, so each header
-   * event is folded once.
+   * the first `request/header` snapshot. Read from the `requestHeader` state
+   * the Store registers on `sessionData`.
    * @returns the immutable header, or undefined when no header event exists yet.
    */
   requestHeader(): EpochHeader | undefined {
-    const header = this.data.evaluateState(requestHeaderStateDefinition) ?? undefined
+    const entry = this.data.getState(requestHeaderStateDefinition.key)
+    if (entry?.meta.error) throw entry.error
+    const header = (entry?.value as EpochHeader | null | undefined) ?? undefined
     // Frozen before it is returned: the header is session state exposed by
     // reference — a consumer mutating it in place (instead of building a
     // replacement) would desync every later comparison against the log, so
@@ -520,12 +527,14 @@ export class Session implements SessionInterface {
 
   /**
    * Return the latest resolved route metadata, or `undefined` before the first
-   * `request/context` event. Read by evaluating `requestContextStateDefinition`
-   * over this Session's data, so each event is folded once.
+   * `request/context` event. Read from the `requestContext` state the Store
+   * registers on `sessionData`.
    * @returns the latest immutable route metadata.
    */
   requestContext(): RequestContext | undefined {
-    const context = this.data.evaluateState(requestContextStateDefinition) ?? undefined
+    const entry = this.data.getState(requestContextStateDefinition.key)
+    if (entry?.meta.error) throw entry.error
+    const context = (entry?.value as RequestContext | null | undefined) ?? undefined
     if (context !== undefined && context !== this.frozenContext) this.frozenContext = deepFreeze(context)
     return context
   }
@@ -535,15 +544,21 @@ export class Session implements SessionInterface {
 
   /**
    * Return the capability-independent tool history for request projection.
-   * Read by evaluating `toolHistoryStateDefinition` over this Session's data,
-   * so each committed header and developer message is folded once.
+   * Read from the `toolHistory` state the Store registers on `sessionData`.
    * @returns the immutable snapshot: the current series' active declarations
    * with the historical additions recorded by developer messages, or the
    * complete active declarations alone while the latest header lacks its
    * update record.
+   * @throws `HarnessError` with code `SESSION_STATE_UNREGISTERED` when the state is not registered.
    */
   toolHistory(): ToolHistory {
-    const snapshot = snapshotToolHistory(this.data.evaluateState(toolHistoryStateDefinition))
+    const entry = this.data.getState(toolHistoryStateDefinition.key)
+    if (entry?.meta.error) throw entry.error
+    const state = entry?.value as ToolHistoryState | undefined
+    if (state === undefined) {
+      throw new HarnessError(`session "${this.id}" has no registered "${toolHistoryStateDefinition.key}" state`, SESSION_STATE_UNREGISTERED)
+    }
+    const snapshot = snapshotToolHistory(state)
     if (snapshot !== this.frozenToolHistory) this.frozenToolHistory = deepFreeze(snapshot)
     return snapshot
   }
@@ -619,6 +634,13 @@ export class SessionStore extends Service implements SessionStoreInterface {
         wireTypeSymbol: '@deepseek-ai/dsh-session/types#SessionId',
         resolve: sessionId => this.get(sessionId),
       })
+    })
+    ctx.inject(['sessionData'], async (dataCtx) => {
+      await Promise.all([
+        dataCtx.sessionData.register(requestHeaderStateDefinition),
+        dataCtx.sessionData.register(requestContextStateDefinition),
+        dataCtx.sessionData.register(toolHistoryStateDefinition),
+      ])
     })
   }
 

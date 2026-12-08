@@ -3,8 +3,8 @@
 import type {} from '@deepseek-ai/dsh-typert-protocol'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type {
-  ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestSummary, ChangeRequestUpdate, ForgeCommit, ForgeDescription, ForgeFailure,
-  ForgeReadiness, ForgeRepository, ForgeViewerFilter,
+  ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestState, ChangeRequestSummary, ChangeRequestUpdate, ForgeCommit, ForgeDescription,
+  ForgeFailure, ForgeReadiness, ForgeRepository, ForgeViewerFilter, ForgeViewerOrder,
 } from '@deepseek-ai/dsh-experimental-forge/types'
 import type { SessionChangeRequest } from '@deepseek-ai/dsh-experimental-forge-session/types'
 
@@ -207,11 +207,26 @@ export type ForgeChangeRequestStatesFrame =
   | { readonly type: 'baseline'; readonly states: readonly ForgeChangeRequestListState[] }
   | { readonly type: 'changed'; readonly states: readonly ForgeChangeRequestListState[] }
 
+/** What one stream of the review page's lists reads. */
+export interface ForgeReviewQuery {
+  /** One repository to list in, read on its host only, or null for every repository the user can read on every host. */
+  readonly repository: ForgeReviewRepository | null
+  /** The states to list; each list holds up to the page size of every state, and none for no state. */
+  readonly states: readonly ChangeRequestState[]
+  /** The order each host cuts a state's change requests to the page size in. */
+  readonly order: ForgeViewerOrder
+  /** Login of the one author whose change requests to list, as a list named it, or null for every author. */
+  readonly author: string | null
+}
+
 /** One list of the review page: the latest successful read of one viewer list on one host, and the latest failure. */
 export interface ForgeReviewList {
-  /** Change requests most recently updated first, from the latest successful read, or null before the first. */
+  /**
+   * Change requests of every listed state from the latest successful read, state after state and each state in the
+   * stream's order, or null before the first.
+   */
   readonly items: readonly ChangeRequestSummary[] | null
-  /** Size of the whole list the host reported with `items`; 0 before the first successful read. */
+  /** Size of the whole list the host reported with `items`, summed over the listed states; 0 before the first successful read. */
   readonly total: number
   /** Epoch milliseconds of the read `items` come from, or null before the first successful read. */
   readonly fetchedAt: number | null
@@ -361,7 +376,10 @@ export interface ForgeAutomaticBase {
    * for a scope with a `head`, the Session's checked-out branch, or its abbreviated HEAD commit when detached.
    */
   readonly name: string
-  /** Whether the fork point is the base commit of the worktree the Session created rather than a merge base. */
+  /**
+   * Whether the fork point is the commit the worktree the Session created started at, which stands in while that
+   * worktree has no base branch to find a merge base with.
+   */
   readonly worktree: boolean
 }
 
@@ -410,9 +428,10 @@ export type ForgeLocalScope =
   /**
    * The working tree and untracked files against a fork point: the merge base of HEAD with the `base` ref. While
    * `base` is null, a scope with a `head` uses the merge base with the commit the Session's own HEAD names; a scope
-   * without one uses the base commit of the worktree the Session created, else the merge base of HEAD with the
-   * default branch of the code host remote. With `commits`, only the changes of those commits between the fork
-   * point and HEAD, without uncommitted or untracked files.
+   * without one uses, in the worktree the Session created, the nearest commit HEAD shares with the worktree's base
+   * branch, with that branch's upstream, or with the commit the worktree started at, and elsewhere the merge base of
+   * HEAD with the default branch of the code host remote. With `commits`, only the changes of those commits between
+   * the fork point and HEAD, without uncommitted or untracked files.
    */
   | { readonly kind: 'branch'; readonly head?: string; readonly base: string | null; readonly commits: ForgeCommitRange | null }
   /** The working tree and untracked files against HEAD. */

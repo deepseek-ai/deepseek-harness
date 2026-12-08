@@ -8,14 +8,19 @@ import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import { needsInheritedSeedMarker, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { CheckSessionLogResult, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import { SESSION_DATA_READONLY, SESSION_DATA_SERVICE_UNAVAILABLE } from './data.ts'
-import type { ReadonlySessionData, SessionData, SessionDataService, SessionForkOptions, SessionStateDefinition } from './data.ts'
+import type {
+  ReadonlySessionData, SessionData, SessionDataService, SessionForkOptions, SessionStateEntry, SessionStateKeySelection,
+  SessionStateSnapshot,
+} from './data.ts'
 
 /**
  * Array-backed Session data holding all array behavior. The `writable` flag
  * alone separates read-only instances (this class) from {@link ArraySessionData}.
  * `flush` and `close` do nothing. The data binds the `sessionData` service it
  * is constructed with, the service that creates it, for its whole lifetime: a
- * service mounted later never adopts the data.
+ * service mounted later never adopts the data. State reads go to that service,
+ * which holds the data's State Map: after it unloads, its registrations are
+ * released and reads serve their last states with `registered: false`.
  */
 export class ReadonlyArraySessionData implements ReadonlySessionData {
   readonly header: SessionHeader
@@ -27,8 +32,6 @@ export class ReadonlyArraySessionData implements ReadonlySessionData {
   /** Cached immutable full snapshot, reused until the next append. */
   protected eventsSnapshot: readonly SessionEvent[] | undefined
   private view: ReadonlySessionData | undefined
-  /** Incremental state evaluations by definition object: the state and how many events it reflects. */
-  private readonly folds = new WeakMap<object, { state: unknown; seq: number }>()
 
   /**
    * @param log - log from `checkSessionLog`; the data takes ownership of `log.events`.
@@ -58,10 +61,22 @@ export class ReadonlyArraySessionData implements ReadonlySessionData {
     return this.events.length === 0
   }
 
+  /**
+   * Transitional synchronous random access for the projection registry only.
+   * @deprecated Existing logic may remain unmigrated for now, but new calls are prohibited.
+   * Use a Projection state or {@link ReadonlySessionData.readEvents}.
+   * See the [Agent Note](../../../../.agents/notes/implemented/architecture/2026-09-09-deprecate-synchronous-session-event-reads.md).
+   */
   eventAt(seq: SessionSeq): SessionEvent | undefined {
     return this.events[seq]
   }
 
+  /**
+   * Transitional synchronous range read for the projection registry only.
+   * @deprecated Existing logic may remain unmigrated for now, but new calls are prohibited.
+   * Use a Projection state or {@link ReadonlySessionData.readEvents}.
+   * See the [Agent Note](../../../../.agents/notes/implemented/architecture/2026-09-09-deprecate-synchronous-session-event-reads.md).
+   */
   snapshotEvents(
     fromSeq: SessionLogOffset = SessionLogOffset(0),
     toSeqExclusive: SessionLogOffset = this.seq,
@@ -77,6 +92,7 @@ export class ReadonlyArraySessionData implements ReadonlySessionData {
     fromSeq: SessionLogOffset = SessionLogOffset(0),
     toSeqExclusive: SessionLogOffset = this.seq,
   ): Promise<readonly SessionEvent[]> {
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     return Promise.resolve(this.snapshotEvents(fromSeq, toSeqExclusive))
   }
 
@@ -89,13 +105,12 @@ export class ReadonlyArraySessionData implements ReadonlySessionData {
     return this.view ??= new ReadonlySessionDataView(this)
   }
 
-  evaluateState<S>(definition: SessionStateDefinition<string, S>): S {
-    const fold = this.folds.get(definition) ?? { state: definition.init(this.header, this.inheritedEventCount), seq: 0 }
-    // The fold only ever holds results of this definition.
-    let state = fold.state as S
-    for (let seq = fold.seq; seq < this.events.length; seq++) state = definition.apply(state, this.events[seq] as SessionEvent)
-    this.folds.set(definition, { state, seq: this.events.length })
-    return state
+  getState(key: string): SessionStateEntry<unknown> | undefined {
+    return this.service.getState(this, key)
+  }
+
+  getStates(keys?: SessionStateKeySelection): SessionStateSnapshot {
+    return this.service.getStates(this, keys)
   }
 
   fork(_childId: SessionId, _options: SessionForkOptions): Promise<SessionData> {
@@ -158,16 +173,34 @@ class ReadonlySessionDataView implements ReadonlySessionData {
     return this.source.readEvents(fromSeq, toSeqExclusive)
   }
 
+  /**
+   * Transitional synchronous random access for the projection registry only.
+   * @deprecated Existing logic may remain unmigrated for now, but new calls are prohibited.
+   * Use a Projection state or {@link ReadonlySessionData.readEvents}.
+   * See the [Agent Note](../../../../.agents/notes/implemented/architecture/2026-09-09-deprecate-synchronous-session-event-reads.md).
+   */
   eventAt(seq: SessionSeq): SessionEvent | undefined {
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     return this.source.eventAt(seq)
   }
 
+  /**
+   * Transitional synchronous range read for the projection registry only.
+   * @deprecated Existing logic may remain unmigrated for now, but new calls are prohibited.
+   * Use a Projection state or {@link ReadonlySessionData.readEvents}.
+   * See the [Agent Note](../../../../.agents/notes/implemented/architecture/2026-09-09-deprecate-synchronous-session-event-reads.md).
+   */
   snapshotEvents(fromSeq?: SessionLogOffset, toSeqExclusive?: SessionLogOffset): readonly SessionEvent[] {
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     return this.source.snapshotEvents(fromSeq, toSeqExclusive)
   }
 
-  evaluateState<S>(definition: SessionStateDefinition<string, S>): S {
-    return this.source.evaluateState(definition)
+  getState(key: string): SessionStateEntry<unknown> | undefined {
+    return this.source.getState(key)
+  }
+
+  getStates(keys?: SessionStateKeySelection): SessionStateSnapshot {
+    return this.source.getStates(keys)
   }
 
   fork(childId: SessionId, options: SessionForkOptions): Promise<SessionData> {

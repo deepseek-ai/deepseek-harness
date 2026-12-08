@@ -14,7 +14,7 @@ Windows 显示窗口时不请求前台激活，因此不要求桌面空闲，输
 
 窗口活动在模型下一次正常调用时形成 system reminder，不打断当前程序。Windows provider 通过已有的 `CuaBackend.windowRead` 回调管理自己的监听器，其共享原生 helper 为已授权的窗口观察记录其他连接的成功派发，以及被动检测到的外部点击、滚轮输入。截图或辅助功能遍历前即开始观察，首次读取失败会撤销观察，刷新失败则保留此前已送达的观察。提醒送达后停用该窗口，直到再次读取或观察方自身的动作重新启用。Host 重新核对缓存授权，历史查询绕过桌面队列。[README](../../../../packages/experimental/cua-windows/README.zh.md#interaction-rules)负责配置和模型可见行为。
 
-存在启用的窗口观察时，Windows 在专用线程上通过 `WH_MOUSE_LL` 回调观察点击和滚轮。它根据事件坐标、前台线程的鼠标捕获和滚轮路由设置识别根 HWND，再匹配所属进程。旧的混合滚轮路由无法明确识别跨进程目标，因此不报告。回调只保留目标、来源和时间，不阻止或改变输入。[鼠标钩子](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelmouseproc)、[事件元数据](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-msllhookstruct)、[滚轮路由](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-systemparametersinfow)。
+Windows 通过已有的 [Raw Input 接收器](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawmouse)识别外部鼠标按下和滚轮事件，只在存在监视窗口时判断归属。它使用[消息坐标](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getmessagepos)、前台线程的鼠标捕获和滚轮路由来确定根 HWND 并匹配所属进程。无法明确归属的滚轮事件被略过。窗口活动和 Raw Input 统一使用 GetTickCount64 毫秒时钟。
 
 准入使用独立的 Raw Input 接收器，分别保留键盘和全部输入的时间。helper 为 SendInput 和释放事件添加 32 位标记，只有设备句柄为空且标记匹配时才排除，真实设备优先。启动时用一次 `GetLastInputInfo` 初始化两个时钟。由于无法知道这次输入的类型，它会保守地影响两种范围，直到满足所需空闲时长。[Raw Input 注册](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices)、[设备身份](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawinputheader)、[启动时钟](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo)。
 
@@ -30,4 +30,4 @@ Windows 显示窗口时不请求前台激活，因此不要求桌面空闲，输
 
 ## 结果
 
-输入时钟覆盖当前 Windows 交互会话。无标记自动输入可以延迟派发，应用投递的窗口消息不能证明硬件输入。窗口提醒在投递前推断路由，应用转发或后续钩子可能改变实际接收方。Windows 可能静默移除过慢的低级钩子，输入保护独立于这项可选观察。除真实 SendInput 夹具外，物理键盘、鼠标、精确式触控板、输入法和 RDP 仍需分别验收。可控时钟测试覆盖截止时间与取消，桌面测试覆盖带标记输入、各动作的检测范围、配置覆盖和两种提醒来源。
+输入时钟覆盖当前 Windows 交互会话。无标记自动输入可以延迟派发，应用投递的窗口消息不能证明硬件输入。窗口提醒在投递前推断路由，应用转发或后续钩子可能改变实际接收方。除真实 SendInput 夹具外，物理键盘、鼠标、精确式触控板、输入法和 RDP 仍需分别验收。可控时钟测试覆盖截止时间与取消，桌面测试覆盖带标记输入、各动作的检测范围、配置覆盖和两种提醒来源。

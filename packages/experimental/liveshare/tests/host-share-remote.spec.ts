@@ -28,6 +28,20 @@ describe('owner share Remote', () => {
     expect(addSessions).toHaveBeenCalledWith({ shareId: 'share-one', sessionIds: ['session-two'] })
   })
 
+  it('delegates removal and primary changes to the operations implementation', async () => {
+    const removeSessions = vi.fn(async () => ({ shareId: 'share-one', sessionIds: ['session-two'] }))
+    const setPrimarySession = vi.fn(async () => ({ shareId: 'share-one', sessionIds: ['session-two', 'session-one'] }))
+    ctx = new Context()
+    const remote = new LiveshareShares(ctx, { removeSessions, setPrimarySession } as never)
+
+    await expect(remote.removeSessions({ shareId: 'share-one', sessionIds: ['session-one'] }))
+      .resolves.toEqual({ shareId: 'share-one', sessionIds: ['session-two'] })
+    await expect(remote.setPrimarySession({ shareId: 'share-one', sessionId: 'session-two' }))
+      .resolves.toEqual({ shareId: 'share-one', sessionIds: ['session-two', 'session-one'] })
+    expect(removeSessions).toHaveBeenCalledWith({ shareId: 'share-one', sessionIds: ['session-one'] })
+    expect(setPrimarySession).toHaveBeenCalledWith({ shareId: 'share-one', sessionId: 'session-two' })
+  })
+
   it('delegates reconnection and preserves a failed registration', async () => {
     const failure = new Error('registration unavailable')
     const reconnect = vi.fn().mockRejectedValue(failure)

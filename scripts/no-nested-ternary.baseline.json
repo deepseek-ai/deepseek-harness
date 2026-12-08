@@ -515,12 +515,6 @@
   "packages/client/modules/tests/loader.client.spec.ts": {
     "95a049ad40396bdd87dad338c57f74e1ebfb08470b4d01b60cec51059dfbc3ac": 1
   },
-  "packages/client/product-analytics/src/environment-query.ts": {
-    "3a1b559ec36278a98017bc71f023c4091995de8aa4a96584b45216f00b78aaad": 1
-  },
-  "packages/client/product-analytics/src/environment.ts": {
-    "2775d18dc22c7bf3a70bde76a26da0dfb1a4808b3db9cbcc71757183d24b5493": 1
-  },
   "packages/client/remote-connection/src/anonymous/pairing.ts": {
     "2a5286a1ffe4640f85193c30e4c45cefea931427cd48834de537192dc9d2a6c8": 1,
     "2e492c0e8d20dca27d8b764c18d52f407960a4687e6f744b179f86416ce05b06": 1,
@@ -1396,9 +1390,6 @@
   "packages/client/ui-sidebar-documentpreview/tests/renderer-loading.client.spec.tsx": {
     "32d4b2fe5e8bdce3ccbd4b832a291f88ba05c4d11a12742fa64895a7491855de": 1
   },
-  "packages/client/ui-sidebar-documentpreview/tsdown.config.ts": {
-    "5c4283b302c14423b711d0a2aed801f87ee731bce326395af67b6877e82ba6ec": 1
-  },
   "packages/client/ui-sidebar-files/src/client/FileNavigator.tsx": {
     "06619cfb046bc16e9b38241fb08d9023ed638411298cbc32c1d47bc188e895e2": 1,
     "11ed7f2ca8cc82711392727d2e118911d0cb9409a40ecacf9bca27423f5650ee": 1,
@@ -1847,8 +1838,6 @@
     "ee19f6fd104b9c88be3ca7dc213e21e61980ae7aa33c34931442798e8c6239ce": 1
   },
   "packages/experimental/client-ui-forge/src/client/review-page/ReviewList.tsx": {
-    "0e54a343729b4427f04bd716378cad41691e667cfa5044578760681b1b8f4f05": 1,
-    "7e6cce7785a0c128472c17bbf980dc79e2a907b103d5d5dff1edd3da07a558e6": 1,
     "c50ad72e56d9490dfacc96ee6aadee67e5e33def860f21010cb16c7a7e3bce70": 1
   },
   "packages/experimental/client-ui-forge/src/client/review-threads.ts": {
@@ -2030,9 +2019,6 @@
     "2509b52d356c27b951f4171d06a0a880cb00ef2ba4c6da20d7d818b10c61d1e2": 1,
     "3c18f176689dca468962c4e9a6aa9f02266ba76d3613b1efe0fd7cacb332e5d7": 1
   },
-  "packages/experimental/cua-macos/src/recent-activity.ts": {
-    "ca19d366c4900e9e2cd5eb775a59e8716a820759f8ec581ff8118d70e46b1213": 1
-  },
   "packages/experimental/cua-macos/tests/held-inputs.desktop.e2e.ts": {
     "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1
   },
@@ -2090,15 +2076,6 @@
   },
   "packages/experimental/cua/tests/run-code-composition.spec.ts": {
     "081b4ec66eb7dcdbec649edbf9cd72f056012b2e603ae461eb3945ac043df549": 1
-  },
-  "packages/experimental/deepseek-chat-import/src/client/ImportSessions.tsx": {
-    "a0e028f711e0d009befe89d0aa3cce31727a8826fb4471c1f54d7bf7b52a1418": 1
-  },
-  "packages/experimental/deepseek-chat-import/src/conversation.ts": {
-    "4543b0aaf31e9f057713d3c86d10efd73dd2b3ec015bda9eee17e93bf086f54c": 1
-  },
-  "packages/experimental/deepseek-chat-import/tests/resume.host.spec.ts": {
-    "daa6a8adbff4fdc13720db489c6b247fbae63a0b05d9e3d97b62f4526012d938": 1
   },
   "packages/experimental/forge-github/src/graphql.ts": {
     "5d7d8ccb73ffa9951883182bb66e3565e579bba2a7e4c3feaf6c6ca757e43f33": 1,

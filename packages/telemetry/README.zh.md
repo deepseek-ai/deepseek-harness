@@ -22,6 +22,7 @@ kind: "package-group"
 
 | 包 | 职责 |
 |---|---|
+| [`host-environment`](host-environment/README.zh.md) | 共享静态主机环境信息辅助库 |
 | [`otel`](otel/README.zh.md) | 创建独立普通事件通道和受字节上限约束的 Session 日志通道的 Cordis 服务 |
 
 <a id="related-documentation"></a>

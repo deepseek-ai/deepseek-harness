@@ -143,7 +143,8 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'deepseek-chat-import',
     title: 'DeepSeek chat export import',
     mode: 'service',
-    note: 'Serves the owner-only upload route that imports each conversation of a DeepSeek chat export as a Session, and the upload limits the browser checks first.',
+    note: 'Serves the owner-only routes that import each conversation of a DeepSeek chat export as a Session, from an upload or from the signed-in account, '
+      + 'and the limits the browser reads first.',
   },
   {
     key: 'sessionAutoResume',
@@ -491,6 +492,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Forks a side conversation at its source\'s latest event with the inherited queue canceled, records it on its source, and projects the source\'s list; its Client half calls the fork from `/side` and lists the records in the Session panel.',
   },
   {
+    key: 'rewind',
+    pkg: 'client-ui-rewind',
+    title: 'Conversation rewind Remote',
+    mode: 'core',
+    consumers: ['client-ui-rewind'],
+    note: 'Forks a conversation at the completed prefix before a retracted message\'s Turn with the inherited queue canceled, then archives the source with its running work stopped so the child takes its place.',
+  },
+  {
     key: 'sessionStatus',
     pkg: 'client-ui-session-status',
     title: 'Host Session reading records',
@@ -623,8 +632,8 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Session data seam',
     mode: 'seam',
     implementations: ['session-data-persisted'],
-    consumers: ['agent-loop', 'session-query'],
-    note: 'Creates, opens for writing or reading, and forks the event data that Sessions and cold observations are built on.',
+    consumers: ['agent-loop', 'session-projection', 'session-projection-cache', 'session-query', 'session-store'],
+    note: 'Creates, opens for writing or reading, and forks the event data that Sessions and cold observations are built on, and holds the State Map: registered states folded over each log, read by key, decoded from and restored through checkpoint rows.',
   },
   {
     key: 'configEditor',
@@ -841,15 +850,15 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Session projection units',
     mode: 'core',
     consumers: ['api-session-controller', 'tool-todo', 'session-title'],
-    note: 'Domains register state-driven fold units; the eager drive keeps per-session watermark states and the Session controller serves baselines and pushes changed values.',
+    note: 'Domains register state-driven fold units, whose state lives on sessionData; the view pass maps state to client views, and the Session controller serves baselines and pushes changed values.',
   },
   {
     key: 'sessionProjectionCache',
     pkg: 'session-projection-cache',
     title: 'Persisted projection cache',
     mode: 'core',
-    consumers: ['api-session-controller', 'session-query', 'session-reference'],
-    note: 'Durably checkpoints projection unit states per session (throttled + turn/end/detach mandatory points), serves cached projection views, and accelerates prepared-Session projection hydration.',
+    consumers: ['session-data-persisted'],
+    note: 'Durably checkpoints registered states per session (throttled + turn/end/detach mandatory points) and serves identity-checked rows that a read open restores and the zero-I/O read decodes.',
   },
   {
     key: 'skills',

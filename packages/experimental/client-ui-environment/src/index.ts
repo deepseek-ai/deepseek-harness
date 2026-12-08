@@ -15,7 +15,8 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import type { ToolEnvironmentService } from '@deepseek-ai/dsh-tool-environment'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import type {
-  EnvironmentDirectory, EnvironmentHost, EnvironmentListing, EnvironmentSelection, EnvironmentState,
+  EnvironmentDirectory, EnvironmentHost, EnvironmentListing, EnvironmentRefusedReason, EnvironmentSelection, EnvironmentState,
+  EnvironmentUnavailableReason,
 } from './types.ts'
 
 export type * from './types.ts'
@@ -27,13 +28,39 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-/** Codes the tool-environment service raises for a selection it refuses, which this Remote passes on unchanged. */
-const SELECTION_REFUSALS: ReadonlySet<string> = new Set([
-  'TOOL_ENVIRONMENT_SELECTION_INVALID', 'HOST_SWITCH_AFTER_WORKTREE', 'ENVIRONMENT_ALIAS_CONFLICT',
+const SELECTION_REFUSALS: ReadonlyMap<string, EnvironmentRefusedReason> = new Map([
+  ['HOST_SWITCH_AFTER_WORKTREE', 'sessionLocked'],
+  ['TOOL_ENVIRONMENT_SELECTION_INVALID', 'invalidSelection'],
+  ['ENVIRONMENT_ALIAS_CONFLICT', 'aliasConflict'],
 ])
 
 function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
+}
+
+const UNAVAILABLE_REASONS: ReadonlyMap<string, EnvironmentUnavailableReason> = new Map([
+  ['ENVIRONMENT_UNREACHABLE', 'unreachable'],
+  ['ENVIRONMENT_SSH_NODE_NOT_FOUND', 'nodeNotFound'],
+  ['ENVIRONMENT_SSH_NODE_UNSUPPORTED', 'nodeUnsupported'],
+  ['ENVIRONMENT_SSH_DEPENDENCY_MISSING', 'sshDependencyMissing'],
+  ['ENVIRONMENT_SSH_HOST_KEY_UNTRUSTED', 'sshHostKeyUntrusted'],
+  ['ENVIRONMENT_SSH_DAEMON_INCOMPATIBLE', 'daemonIncompatible'],
+  ['ENVIRONMENT_DAEMON_UPGRADE_REQUIRED', 'daemonIncompatible'],
+  ['ENVIRONMENT_PROTOCOL_UNSUPPORTED', 'daemonIncompatible'],
+  ['ENVIRONMENT_SSH_BOOTSTRAP_FAILED', 'bootstrapFailed'],
+])
+
+/** Preserve a known setup failure across Remote calls, including when the filesystem adapter wraps it. */
+function unavailableFailure(host: string | null, error: unknown): RemoteError<'environmentOption/unavailable'> {
+  const seen = new Set<Error>()
+  for (let cause = error; cause instanceof Error && !seen.has(cause); cause = cause.cause) {
+    seen.add(cause)
+    const reason = cause instanceof HarnessError ? UNAVAILABLE_REASONS.get(cause.code) : undefined
+    if (reason !== undefined) {
+      return new RemoteError('environmentOption/unavailable', messageOf(error), { host, reason }, { cause: error })
+    }
+  }
+  return new RemoteError('environmentOption/unavailable', messageOf(error), { host }, { cause: error })
 }
 
 /**
@@ -85,7 +112,7 @@ function readFailure(host: string, path: string, error: unknown): RemoteError {
   if (code === 'FS_NOT_FOUND' || code === 'FS_NOT_DIRECTORY') {
     return new RemoteError('environmentOption/not-a-directory', messageOf(error), { path, parent: parentPath(path) }, { cause: error })
   }
-  return new RemoteError('environmentOption/unavailable', messageOf(error), { host }, { cause: error })
+  return unavailableFailure(host, error)
 }
 
 /**
@@ -96,10 +123,10 @@ function readFailure(host: string, path: string, error: unknown): RemoteError {
  * @returns the coded failure to report.
  */
 function selectionFailure(host: string | null, error: unknown): RemoteError {
-  const refusal = error instanceof HarnessError && SELECTION_REFUSALS.has(error.code)
-  return refusal
-    ? new RemoteError('environmentOption/refused', messageOf(error), { host }, { cause: error })
-    : new RemoteError('environmentOption/unavailable', messageOf(error), { host }, { cause: error })
+  const reason = error instanceof HarnessError ? SELECTION_REFUSALS.get(error.code) : undefined
+  return reason !== undefined
+    ? new RemoteError('environmentOption/refused', messageOf(error), { host, reason }, { cause: error })
+    : unavailableFailure(host, error)
 }
 
 /**

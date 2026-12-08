@@ -116,8 +116,10 @@ declare module '@deepseek-ai/cordis' {
  * carries it. Host-only: it holds the token and never crosses the Remote.
  */
 export interface AccountRequestCredential {
-  /** Request headers carrying the account token. */
+  /** Request headers ready to send, including the account token and any client identity. */
   readonly headers: Readonly<Record<string, string>>
+  /** Credential-only headers for cache scopes. When omitted, {@link headers} already contains only credentials. */
+  readonly credentialHeaders?: Readonly<Record<string, string>> | undefined
   /**
    * Remove the stored token after the destination rejected it, unless a newer
    * sign-in replaced it. The removal runs on the account service mounted when
@@ -134,6 +136,50 @@ export interface AccountRequestCredential {
    * unaborted when the account service that released it has been unloaded, because no sign-out reaches it then.
    */
   readonly revoked: AbortSignal
+}
+
+/**
+ * What the server answered to a chat-history export request: `created` started a new export task, `exists` refused
+ * because an earlier task is still running or its result is recent, and `no-chat-user` means the account has never
+ * used DeepSeek chat.
+ */
+export type ChatHistoryExportRequestOutcome = 'created' | 'exists' | 'no-chat-user'
+
+/** The account's latest chat-history export task on the server. */
+export type ChatHistoryExport =
+  /** The account has never used DeepSeek chat. */
+  | { readonly status: 'no-chat-user' }
+  /** No export was ever requested. */
+  | { readonly status: 'none' }
+  /** The latest export's result is past its retention. */
+  | { readonly status: 'expired' }
+  /** The latest export waits for a worker, is being written, or failed. */
+  | { readonly status: 'queued' | 'running' | 'failed' }
+  | {
+    readonly status: 'finished'
+    /** Signed link to the export ZIP; fetching it needs no credential. HTTPS, or loopback HTTP under `allowLoopbackHttp`. */
+    readonly downloadUrl: string
+    /** When the server finished the export, in Unix milliseconds. */
+    readonly exportedAt: number
+  }
+
+/**
+ * Chat-history export requests of one sign-in. Host-only. Both requests use the grant stored when the access was
+ * opened and answer null once that grant is replaced or removed, without sending a request.
+ */
+export interface ChatHistoryExportAccess {
+  /**
+   * Ask the server to start a chat-history export.
+   * @param signal - caller cancellation.
+   * @returns what the server answered, or null if signed out or the grant changed.
+   */
+  request(signal: AbortSignal): Promise<ChatHistoryExportRequestOutcome | null>
+  /**
+   * Read the account's latest chat-history export task.
+   * @param signal - caller cancellation.
+   * @returns the task, or null if signed out or the grant changed.
+   */
+  read(signal: AbortSignal): Promise<ChatHistoryExport | null>
 }
 
 /** Host-only credentials for an embedded Platform document; never expose through account RPC. */

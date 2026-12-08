@@ -1,0 +1,21 @@
+# The account import scenario points the shipped account provider at a loopback
+# Platform and Harness double. The scenario substitutes {{origin}} after the
+# listener binds, so no port is ever committed here.
+- id: deepseek-account
+  config:
+    platformOrigin: "{{origin}}"
+    harnessOrigin: "{{origin}}"
+    allowLoopbackHttp: true
+# The scenario opens Settings after initial setup.
+- id: ui-settings-account
+  config:
+    step: done
+    completion: completed
+# A long query interval keeps later notification reads out of the scenario.
+- id: ui-account-notifications
+  config:
+    notificationPollIntervalMs: 7200000
+# The double finishes the export on its second task read; a short interval keeps the wait brief.
+- id: deepseek-chat-import
+  config:
+    exportPollIntervalMs: 50

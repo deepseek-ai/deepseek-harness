@@ -29,7 +29,6 @@ struct AXReadDelivery {
     private let capture: WindowCapture
     private let permissions: SystemPermissions
     private let connectionID: UUID
-    private let inputMonitor: ExternalInputMonitor
     private let activity: RecentActivity
     private let desktopInput: DesktopInputActivity
     private let clipboard = ClipboardPaste()
@@ -52,7 +51,7 @@ struct AXReadDelivery {
 
     init(configuration: HelperConfiguration, capture: WindowCapture, channel: SharedSocket,
          cancellation: CancellationLatch, scheduler: RequestScheduler, writer: JSONLWriter, permissions: SystemPermissions, connectionID: UUID,
-         activity: RecentActivity, inputMonitor: ExternalInputMonitor,
+         activity: RecentActivity,
          onClose: @escaping @MainActor @Sendable () -> Void,
          onFatal: @escaping @Sendable (NativeFailure, Double) -> Void) {
         self.configuration = configuration
@@ -61,9 +60,10 @@ struct AXReadDelivery {
         self.connectionID = connectionID
         let systemEvents = scheduler.heldInputs.systemEvents
         self.desktopInput = DesktopInputActivity(configuration: configuration, sample: systemEvents.idleTime)
-        self.inputMonitor = inputMonitor
         self.activity = activity
-        if let lookback = configuration.recentActivityWindowMs { activity.connect(connectionID, lookbackMs: lookback) }
+        if let duration = configuration.recentActivityWindowMs {
+            activity.connect(connectionID, durationMs: duration, readKey: configuration.activityReadKey)
+        }
         self.cancellation = cancellation
         self.channel = channel
         self.scheduler = scheduler
@@ -138,20 +138,10 @@ struct AXReadDelivery {
                 let params = try RequestParameters(request)
                 if request.method == "screenshot" { try self.capture.requireAvailable() }
                 let result: JSONValue
-                if request.method == "takeWindowActivity" || request.method == "clearWindowActivity" {
-                    // This query reads in-memory history and must not wait for another client's desktop operation.
-                    if request.method == "takeWindowActivity" {
-                        guard let values = params.values["observations"]?.object else { throw RequestParameters.invalid("Missing window observations") }
-                        let observations = try values.mapValues { value in
-                            guard let time = value.string.flatMap(UInt64.init) else { throw RequestParameters.invalid("Invalid observation time") }
-                            return time
-                        }
-                        result = .array(activity.take(owner: connectionID, handle: try params.string("appHandle"), observations: observations))
-                    } else {
-                        activity.clear(connectionID)
-                        result = .null
-                    }
-                    if !activity.hasInterests { inputMonitor.stop() }
+                if request.method == "takeWindowActivity" {
+                    let key = try params.optionalString("readKey")
+                    if let key, UUID(uuidString: key) == nil { throw RequestParameters.invalid("Invalid window activity read key") }
+                    result = .array(activity.take(owner: connectionID, readKey: key.flatMap(UUID.init(uuidString:))))
                 } else {
                     let protection = DesktopInputActivity.protection(request.method, params: params)
                     result = try await desktopInput.perform(request.method, protection: protection) { deadline, check in
@@ -228,23 +218,33 @@ struct AXReadDelivery {
         }
         if request.method == "screenshot" { try capture.requireAvailable() }
         // A dispatched action can invalidate the snapshot that identifies its window.
-        let target = configuration.recentActivityWindowMs != nil && params.contains("appHandle")
-            ? await worker.activityTarget(params) : nil
+        let track = configuration.recentActivityWindowMs != nil || activity.hasInterests
+        let target = track && !params.usesAppKeyboard && params.contains("appHandle") ? await worker.activityTarget(params) : nil
+        let keyboardActivity: KeyboardActivity?
+        if track && params.usesAppKeyboard {
+            let systemRelease = request.method == "sendKeyEvent" && params.values["direction"] == .string("up")
+                && params.values["useSystemInput"] == .bool(true)
+            let duration = configuration.recentActivityWindowMs.map { UInt64($0) * 1_000_000 } ?? UInt64.max
+            keyboardActivity = KeyboardActivity(watchedProcesses: systemRelease ? activity.watchedProcesses : [],
+                                                duration: duration) { [activity, connectionID] target, handle, typing in
+                DispatchQueue.main.async { activity.dispatched(target, handle: handle, owner: connectionID, typing: typing) }
+            }
+        } else { keyboardActivity = nil }
         if let target, request.method == "getState" || request.method == "screenshot" {
-            inputMonitor.start()
-            defer { if !activity.hasInterests { inputMonitor.stop() } }
             return try await activity.withObservation(target, handle: params.string("appHandle"), owner: connectionID) {
-                try await self.dispatch(request, params: params, deadline: deadline, trace: trace)
+                try await self.dispatch(request, params: params, deadline: deadline, trace: trace, keyboardActivity: nil)
             }
         }
-        let result = try await dispatch(request, params: params, deadline: deadline, trace: trace)
+        let didDispatch = target.map { activity.beginAction($0, owner: connectionID) }
+        let result = try await dispatch(request, params: params, deadline: deadline, trace: trace, keyboardActivity: keyboardActivity,
+                                        pointerDown: didDispatch)
         if let target, result["dispatched"] == .bool(true) {
-            activity.record(target, owner: connectionID)
-            if activity.hasInterests { inputMonitor.start() }
+            didDispatch?()
+            activity.arm(target, handle: try params.string("appHandle"), owner: connectionID)
         }
         return result
     }
-    private func dispatch(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?) async throws -> JSONValue {
+    private func dispatch(_ request: NativeRequest, params: RequestParameters, deadline: ContinuousClock.Instant, trace: ScreenshotTrace?, keyboardActivity: KeyboardActivity?, pointerDown: (@MainActor @Sendable () -> Void)? = nil) async throws -> JSONValue {
         let requiresCatalog = ["getApp", "launchApp", "listApps", "findApps", "typeText", "pressKey", "sendKeyEvent", "click"].contains(request.method)
         let catalog = requiresCatalog ? ApplicationCatalog.snapshot() : ApplicationCatalogSnapshot(applications: [], frontPID: nil)
         let result: JSONValue
@@ -284,7 +284,7 @@ struct AXReadDelivery {
                 }
             }
             trace?.mark("worker.begin")
-            let outcome = try await worker.execute(request.method, deadline: deadline, params: params, catalog: catalog, installed: installed, trace: trace)
+            let outcome = try await worker.execute(request.method, deadline: deadline, params: params, catalog: catalog, installed: installed, trace: trace, keyboardActivity: keyboardActivity, pointerDown: pointerDown)
             trace?.mark("worker.end")
             switch outcome {
             case .result(let value):
@@ -310,10 +310,12 @@ struct AXReadDelivery {
                                                  checkCancellation: { try cancellation.check() })
                 result = AXWorker.actionResult
             case .paste(let plan):
+                var destination: ActivityTarget?
                 try await clipboard.perform(text: plan.text, format: plan.format, maxBytes: plan.maxBytes, readTimeout: plan.readTimeout,
                     checkCancellation: { try cancellation.check() }) { requireClipboard in
-                    try await worker.performPaste(plan, beforeDispatch: requireClipboard)
+                    destination = try await worker.performPaste(plan, observeWindow: keyboardActivity != nil, beforeDispatch: requireClipboard)
                 }
+                if let destination { keyboardActivity?.report(destination, plan.handle, nil) }
                 result = AXWorker.actionResult
             case .launch(let plan):
                 if plan.source != nil {

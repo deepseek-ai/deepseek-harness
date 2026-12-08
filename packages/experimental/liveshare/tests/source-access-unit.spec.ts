@@ -286,8 +286,12 @@ describe('turn and tool helpers', () => {
   it('stops the running turn of a share that ends when the share started it', () => {
     const h = harness()
     h.access.cancelShareTurn('absent')
+    h.access.cancelSessionTurn('absent')
     h.ownerShares.set('share-1', share())
     h.access.cancelShareTurn('share-1')
+    expect(h.live.cancel).toHaveBeenCalledWith({ kind: 'user' }, { keepInbox: true })
+    h.live.cancel.mockClear()
+    h.access.cancelSessionTurn('session-1')
     expect(h.live.cancel).toHaveBeenCalledWith({ kind: 'user' }, { keepInbox: true })
     h.live.cancel.mockClear()
     // A share that is not being served by a running Session stops nothing.

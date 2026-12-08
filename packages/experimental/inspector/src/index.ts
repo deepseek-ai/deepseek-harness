@@ -2,16 +2,16 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import {
-  apply as applyHost,
-} from './host/plugin.ts'
-import { resolveInspectorOptions, type InspectorOptions } from './host/bridge/controller.ts'
+import { apply as applyHost, type HostPluginConfig } from './host/plugin.ts'
+import { resolveInspectorOptions } from './host/bridge/controller.ts'
 import type { CordisRuntimeTreeReader } from './shared/cordis/reader.ts'
 import type { InspectorJsonValue } from './shared/json.ts'
+import { MAX_STALL_PROFILES, type StallProfileReader } from './shared/stalls.ts'
 
 export { resolveInspectorOptions, startInspector } from './host/plugin.ts'
 export type { InspectorEndpoint, InspectorHandle, InspectorOptions, InspectorSpec } from './host/plugin.ts'
 export type { CordisRuntimeTreeReader } from './shared/cordis/reader.ts'
+export type { StallProfileReader, StallProfileSummary } from './shared/stalls.ts'
 export type {
   CordisRuntimeConnection,
   CordisRuntimeContext,
@@ -47,6 +47,9 @@ export interface InspectorService {
 
   /** Read-only Cordis topology queries independent of CDP sessions. */
   readonly cordis: CordisRuntimeTreeReader
+
+  /** Read and observe retained Host stall metadata through the authenticated source transport. */
+  readonly stalls: StallProfileReader
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -63,19 +66,16 @@ export const name = 'experimental-inspector'
 export const inject = ['webServer', 'connection']
 
 /** Host plugin configuration. Fetch capture is enabled by default. */
-export interface Config extends Omit<InspectorOptions, 'clientOrigins'> {
-  /** Browser origins allowed to open the Client ingest WebSocket. */
-  clientOrigins?: string[]
-}
+export interface Config extends HostPluginConfig {}
 
 const libraryDefaults = resolveInspectorOptions()
 
 /** Runtime validation for {@link Config}. */
-export const Config: z<Config> = z.object({
+export const Config = z.object({
   host: z.const('127.0.0.1').default('127.0.0.1'),
   port: z.natural().max(65_535).default(9_230),
   clientOrigins: z.array(z.string()).default([]),
-  captureFetch: z.boolean().default(true),
+  captureFetch: z.boolean().default(true).volatile(),
   maxRequestBodyBytes: z.natural().min(1).default(libraryDefaults.maxRequestBodyBytes),
   maxResponseBodyBytes: z.natural().min(1).default(libraryDefaults.maxResponseBodyBytes),
   maxBodyChunkBytes: z.natural().min(1).default(libraryDefaults.maxBodyChunkBytes),
@@ -96,6 +96,14 @@ export const Config: z<Config> = z.object({
   maxClientSourceBytes: z.natural().min(1).default(libraryDefaults.maxClientSourceBytes),
   maxCordisNodes: z.natural().min(1).default(libraryDefaults.maxCordisNodes),
   maxDisconnectedCordisTrees: z.natural().default(libraryDefaults.maxDisconnectedCordisTrees),
+  profileStalls: z.boolean().default(libraryDefaults.profileStalls).volatile(),
+  stallThresholdMs: z.natural().min(1).default(libraryDefaults.stallThresholdMs).volatile(),
+  stallHeartbeatIntervalMs: z.natural().min(1).default(libraryDefaults.stallHeartbeatIntervalMs).volatile(),
+  stallSamplingIntervalUs: z.natural().min(1).default(libraryDefaults.stallSamplingIntervalUs),
+  stallWindowMs: z.natural().min(1).default(libraryDefaults.stallWindowMs).volatile(),
+  stallMaxCaptureMs: z.natural().min(1).default(libraryDefaults.stallMaxCaptureMs).volatile(),
+  maxStallProfiles: z.natural().min(1).max(MAX_STALL_PROFILES).default(libraryDefaults.maxStallProfiles).volatile(),
+  traceSkill: z.boolean().default(true).volatile(),
 })
 
 /**

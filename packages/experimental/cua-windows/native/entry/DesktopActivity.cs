@@ -18,15 +18,17 @@ internal sealed class DesktopActivity : Forms.NativeWindow, IDisposable
     private long lastKeyboardInput;
     private bool unreadable;
     private readonly bool registered;
+    private readonly WindowActivity activity;
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Device { internal ushort Page, Usage; internal uint Flags; internal nint Target; }
     [StructLayout(LayoutKind.Sequential)]
     private struct Header { internal uint Type, Size; internal nint Device, Parameter; }
-    // Only the source tag is inspected. RAWMOUSE and RAWKEYBOARD place it at different offsets.
+    // RAWMOUSE and RAWKEYBOARD place their source tags at different offsets.
     [StructLayout(LayoutKind.Explicit, Size = 24)]
     private struct Payload
     {
+        [FieldOffset(4)] internal RawMouseButtons Buttons;
         [FieldOffset(20)] internal uint MouseExtra;
         [FieldOffset(12)] internal uint KeyboardExtra;
     }
@@ -41,8 +43,9 @@ internal sealed class DesktopActivity : Forms.NativeWindow, IDisposable
     [DllImport("user32.dll")] private static extern uint GetMessageTime();
     [DllImport("kernel32.dll")] internal static extern long GetTickCount64();
 
-    internal DesktopActivity()
+    internal DesktopActivity(WindowActivity activity)
     {
+        this.activity = activity;
         try
         {
             CreateHandle(new Forms.CreateParams { Parent = (nint)(-3) });
@@ -88,6 +91,7 @@ internal sealed class DesktopActivity : Forms.NativeWindow, IDisposable
                 var time = Expand(GetMessageTime());
                 Interlocked.Exchange(ref lastInput, Math.Max(lastInput, time));
                 if (packet.Header.Type == 1) Interlocked.Exchange(ref lastKeyboardInput, Math.Max(lastKeyboardInput, time));
+                else WindowInputMonitor.Mouse(activity, packet.Data.Buttons, time);
             }
         }
         base.WndProc(ref message);

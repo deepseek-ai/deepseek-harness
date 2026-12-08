@@ -39,7 +39,7 @@ async function untilAbort<T>(operation: Promise<T>, signal: AbortSignal): Promis
   finally { signal.removeEventListener('abort', abort) }
 }
 
-type ActivityConfig = Pick<Config, 'recentActivityWindowMs' | 'inputGap'>
+type ActivityConfig = Pick<Config, 'recentActivityWindowMs' | 'inputGap'> & { activityReadKey?: string }
 
 class SharedNativeChannel implements NativeChannel {
   readonly stdin: Writable
@@ -220,7 +220,7 @@ class SharedNativeChannel implements NativeChannel {
       socket.write(JSON.stringify({ type: 'hello', protocol: 1, runtimeKey,
         config: { maxRequestBytes, maxResponseBytes, axTimeoutMs, textEventIntervalMs, maxClickHoldMs,
           screenshotTimeoutMs, timeoutMs, graceMs, recentActivityWindowMs: this.activity.recentActivityWindowMs,
-          inputGap: this.activity.inputGap } }) + '\n')
+          inputGap: this.activity.inputGap, activityReadKey: this.activity.activityReadKey } }) + '\n')
     })
     const receive = (chunk: Buffer): void => {
       const newline = chunk.indexOf(10)
@@ -292,7 +292,7 @@ class SharedNativeChannel implements NativeChannel {
  * Prepare or join the native process; writes wait for identity-checked readiness.
  * @param owner - Provider owning the short-lived native startup command.
  * @param config - Native runtime identity, operation limits and connection deadlines.
- * @param activity - Per-connection lookback and foreground timing settings.
+ * @param activity - Per-connection window watch duration and foreground timing settings.
  * @returns One independently disposable Agent connection, without operation replay.
  */
 export function createSharedNativeChannel(

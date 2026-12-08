@@ -11,12 +11,15 @@ const controlPort = parentPort
 
 const bootData: unknown = workerData
 if (!isPlainObject(bootData)
-  || !(bootData.hostSourcePort instanceof MessagePort)) {
+  || !(bootData.hostSourcePort instanceof MessagePort)
+  || !(bootData.stallHeartbeat instanceof SharedArrayBuffer)
+  || bootData.stallHeartbeat.byteLength < BigInt64Array.BYTES_PER_ELEMENT) {
   throw new Error('experimental inspector: invalid Worker boot data')
 }
 const boot: InspectorWorkerBoot<MessagePort> = {
   hostSourcePort: bootData.hostSourcePort,
   config: parseInspectorWorkerConfig(bootData.config),
+  stallHeartbeat: bootData.stallHeartbeat,
 }
 
 let runtime: Awaited<ReturnType<typeof startInspectorWorker>> | undefined
@@ -31,10 +34,12 @@ const stop = (): Promise<void> => {
   return stopping
 }
 
+// The Host sends control messages only after `ready`, so a stall configuration always finds the runtime.
 controlPort.on('message', (message: unknown) => {
   try {
-    parseInspectorHostControl(message)
-    void stop()
+    const control = parseInspectorHostControl(message)
+    if (control.type === 'configure-stalls') runtime?.configureStalls(control.stall)
+    else void stop()
   } catch (error) {
     controlPort.postMessage({
       type: 'failure',
