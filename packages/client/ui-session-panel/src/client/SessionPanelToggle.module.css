@@ -191,9 +191,9 @@
   animation: none;
 }
 
-/* The border of an entry with running work: a resting hairline and a solid
-   bar that circles it. The clip keeps the moving beads out of every ancestor's
-   scrollable overflow. */
+/* The border of an entry with running work: a resting hairline and a bar with
+   a solid head and a tail that fades to transparent circling it. The clip keeps
+   the moving beads out of every ancestor's scrollable overflow. */
 .glow {
   position: absolute;
   inset: 0;
@@ -210,8 +210,8 @@
   opacity: 1;
 }
 
-/* Masked 1px ring for the overlapping solid beads driven by `glow.ts`: setting
-   opacity here blends the whole union once at 40% without darkening overlaps,
+/* Masked 1px ring for the solid head and fading tail beads driven by `glow.ts`:
+   setting opacity here blends the group once at 40% without darkening overlaps,
    while leaving the resting hairline on `.glow` at full contrast. Only an
    active or fading glow carries `data-active`, so an idle entry mounts no
    beads and holds no animations. */
@@ -233,11 +233,11 @@
   display: block;
 }
 
-/* Solid leading head and linear-hat gradient tail beads whose centers ride the
-   rounded border via compositor-driven Web Animations (`glow.ts`). Radii stay
-   under half the entry's 28px height so no bead reaches the opposite border,
-   and overlapping tail discs spaced at half-radius sum into a gentle fade
-   across 30% of the perimeter. */
+/* Solid leading head and radial-gradient tail beads that fade to transparent
+   as their centers ride the rounded border via compositor-driven Web Animations
+   (`glow.ts`). Radii stay under half the entry's 28px height so no bead reaches
+   the opposite border, and overlapping tail discs spaced at half-radius form a
+   smooth tail fading to transparent across 30% of the perimeter. */
 .beadHead,
 .beadTail {
   position: absolute;

@@ -1,9 +1,9 @@
 /**
  * Border glow motion for the Session panel toggle: builds a clockwise
  * rounded-rectangle transform track at a constant pixel speed and drives
- * compositor-eligible Web Animations on a solid leading bead plus overlapping
- * linear-hat gradient tail beads spanning 30% of the perimeter, remapping
- * smoothly when the toggle resizes.
+ * compositor-eligible Web Animations on a solid leading bead followed by
+ * overlapping radial-gradient tail beads that fade to transparent across 30% of
+ * the perimeter, remapping smoothly when the toggle resizes.
  */
 
 /** Target linear speed of the glow bar along the border, in CSS pixels per second. */
@@ -30,7 +30,7 @@ const GLOW_MIN_HEAD_PX = 6
 /** Maximum diameter of the solid leading head bead in CSS pixels (radii stay under half the 28px toggle height). */
 const GLOW_MAX_HEAD_PX = 12
 
-/** Ratio of linear-hat tail bead radius to solid head diameter. */
+/** Ratio of fading tail bead radius to solid head diameter. */
 const GLOW_TAIL_RADIUS_RATIO = 0.92
 
 /** Center-to-center spacing of overlapping tail beads as a fraction of tail radius. */
@@ -58,7 +58,7 @@ const FADE_FALLBACK_EXTRA_MS = 50
 export interface GlowBeadClasses {
   /** Class for the solid leading head bead. */
   readonly head?: string | undefined
-  /** Class for each linear-hat gradient tail bead. */
+  /** Class for each radial-gradient tail bead that fades to transparent. */
   readonly tail?: string | undefined
 }
 
@@ -120,8 +120,9 @@ function wrapDistance(distance: number, perimeter: number): number {
 
 /**
  * Compute paint-ordered bead specifications for one border perimeter: trailing
- * linear-hat gradient tail beads back-to-front followed by the solid leading
- * head bead on top, spanning `max(GLOW_MIN_ARC_LENGTH_PX, perimeter * GLOW_ARC_SHARE)`.
+ * radial-gradient tail beads that fade to transparent back-to-front followed by
+ * the solid leading head bead on top, spanning
+ * `max(GLOW_MIN_ARC_LENGTH_PX, perimeter * GLOW_ARC_SHARE)`.
  * @param perimeter - total border perimeter in CSS pixels.
  * @returns paint-ordered bead specifications ending with the solid leading head.
  */
