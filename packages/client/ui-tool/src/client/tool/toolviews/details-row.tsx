@@ -4,6 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import {
   IconAgentsOutlineRegular, IconBranchOutlineRegular, IconChecklistOutlineRegular, IconClockOutlineRegular,
   IconCodeOutlineRegular, IconCordisPluginOutlineRegular, IconGoalOutlineRegular, IconSearchOutlineRegular,
+  IconTerminalOutlineRegular,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ToolCallViewProps } from '../../contract/slots.ts'
@@ -32,7 +33,8 @@ function detailIcon(toolName: string) {
   if (toolName.startsWith('cordis_')) return <IconCordisPluginOutlineRegular />
   if (toolName.startsWith('terminal_')) return <IconCodeOutlineRegular size={14} />
   if (toolName.startsWith('session_') || toolName === 'lsp') return <IconSearchOutlineRegular size={14} />
-  if (toolName.startsWith('job_') || toolName.startsWith('team_task_')) return <IconChecklistOutlineRegular />
+  if (toolName.startsWith('job_')) return <IconTerminalOutlineRegular size={14} />
+  if (toolName.startsWith('team_task_')) return <IconChecklistOutlineRegular />
   if (toolName === 'workflow' || toolName === 'ralph') return <IconBranchOutlineRegular size={14} />
   return <IconAgentsOutlineRegular size={14} />
 }

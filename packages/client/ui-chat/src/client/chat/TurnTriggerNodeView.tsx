@@ -3,8 +3,8 @@ import { useId, useState, type ComponentType } from 'react'
 import {
   IconAgentsOutlineRegular, IconClockOutlineRegular, IconBranchOutlineRegular,
   IconChevronDownOutlineRegular, IconContextInjectionOutlineRegular, IconCordisPluginOutlineRegular,
-  IconGoalOutlineRegular, IconGlobeOutlineRegular, IconPaperPlaneOutlineRegular, IconQueueOutlineRegular,
-  IconPlayOutlineRegular, type IconProps,
+  IconGoalOutlineRegular, IconGlobeOutlineRegular, IconPaperPlaneOutlineRegular, IconPlayOutlineRegular,
+  IconTerminalOutlineRegular, type IconProps,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ChatNodeViewProps } from '../contract/slots.ts'
 import { formatMessageClock } from './message-chrome.ts'
@@ -22,7 +22,7 @@ const TRIGGER_ICONS: Record<TurnTriggerIcon, ComponentType<IconProps>> = {
   github: IconBranchOutlineRegular,
   webhook: IconGlobeOutlineRegular,
   schedule: IconClockOutlineRegular,
-  job: IconQueueOutlineRegular,
+  job: IconTerminalOutlineRegular,
   plugin: IconCordisPluginOutlineRegular,
 }
 
