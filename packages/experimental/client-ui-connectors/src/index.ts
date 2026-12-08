@@ -20,7 +20,7 @@ import { Config as ServerRowConfig } from '@deepseek-ai/dsh-mcp-manager/server'
 import type { ChangeResult, PluginEntryId, PluginManager } from '@deepseek-ai/dsh-plugin-manager'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { assertNever, type JsonValue } from '@deepseek-ai/dsh-util-values'
-import { directoriesAmong, readSources, type ImportCandidate } from './import.ts'
+import { directoriesAmong, readSources, type ImportCandidate } from './import/index.ts'
 import { serverCopy } from './server-copy.ts'
 import { credentialRef, entryFromDraft, entryRefs, holdsExpression, ownedRefs, validateDraft } from './server-form.ts'
 import type {

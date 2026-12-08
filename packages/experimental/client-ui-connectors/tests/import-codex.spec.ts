@@ -4,7 +4,7 @@
  */
 import { join, resolve } from 'node:path'
 import { expect, it } from 'vitest'
-import { codexAdapter } from '../src/import-codex.ts'
+import { codexAdapter } from '../src/import/codex.ts'
 
 const DOCS_URL = 'https://docs.example/mcp'
 const HOME = resolve('/home/user')

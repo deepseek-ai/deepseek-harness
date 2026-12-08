@@ -1,5 +1,5 @@
 /** The import adapter of Claude Code: locates its `.claude.json` and reads the MCP servers the file holds. */
-import { blockedServer, Fields, fileIn, isTable, type FoundServer, type ImportAdapter, type Table } from './import-adapter.ts'
+import { blockedServer, Fields, fileIn, isTable, type FoundServer, type ImportAdapter, type Table } from './adapter.ts'
 
 // The `type` values Claude Code reads as a streamable HTTP server.
 const REMOTE_TYPES = new Set(['http', 'streamable-http'])

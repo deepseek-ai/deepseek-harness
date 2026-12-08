@@ -1,8 +1,8 @@
 /** The import adapter of Codex: locates its user-level `config.toml` and reads the MCP servers the file holds. */
 import { join } from 'node:path'
 import { parse } from 'smol-toml'
-import { blockedServer, entryBlock, Fields, fileIn, isTable, type FoundServer, type ImportAdapter } from './import-adapter.ts'
-import type { ImportBlock } from './types.ts'
+import { blockedServer, entryBlock, Fields, fileIn, isTable, type FoundServer, type ImportAdapter } from './adapter.ts'
+import type { ImportBlock } from '../types.ts'
 
 // The Codex desktop application writes entries with these names for the tools it bundles.
 const APP_ENTRY_NAMES = new Set(['node_repl', 'computer-use'])

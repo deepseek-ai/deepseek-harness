@@ -3,11 +3,11 @@
  * server form can hold of each server an adapter returns.
  */
 import { readFile, stat } from 'node:fs/promises'
-import type { FoundEntry, FoundServer, ImportAdapter } from './import-adapter.ts'
-import { claudeCodeAdapter } from './import-claude-code.ts'
-import { codexAdapter } from './import-codex.ts'
-import { emptyDraft, validateDraft } from './server-form.ts'
-import type { ImportBlock, ImportSourceKind, ServerDraft } from './types.ts'
+import type { FoundEntry, FoundServer, ImportAdapter } from './adapter.ts'
+import { claudeCodeAdapter } from './claude-code.ts'
+import { codexAdapter } from './codex.ts'
+import { emptyDraft, validateDraft } from '../server-form.ts'
+import type { ImportBlock, ImportSourceKind, ServerDraft } from '../types.ts'
 
 /** One configuration file an import reads. */
 export interface ImportFile {

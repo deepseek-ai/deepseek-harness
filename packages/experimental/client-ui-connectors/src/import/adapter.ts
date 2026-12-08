@@ -3,7 +3,7 @@
  * file, and the reader of one entry's fields.
  */
 import { resolve } from 'node:path'
-import type { ImportBlock, ImportSourceKind } from './types.ts'
+import type { ImportBlock, ImportSourceKind } from '../types.ts'
 
 /** A parsed TOML table or JSON object whose values are unchecked. */
 export type Table = Readonly<Record<string, unknown>>
