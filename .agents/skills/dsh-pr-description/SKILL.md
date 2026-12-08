@@ -18,7 +18,7 @@ This skill defines what a deepseek-harness PR description contains, how to write
 
 The description uses four second-level headings, in this order: `## Motivation`, `## Changes`, `## Testing`, and `## AI Usage`.
 
-Write fixed section headings and labels, such as **Interface changes**, **Behavior changes**, **Module responsibilities and dependencies**, **Test design**, and **Test entries**, in English. Write table headers and the rest of the description in the PR description's language, Chinese unless a human asked for another language.
+Write fixed section headings and labels, such as **Interface changes**, **Behavior changes**, **Module responsibilities and dependencies**, **Public-facing impact**, **Test design**, and **Test entries**, in English. Write table headers and the rest of the description in the PR description's language, Chinese unless a human asked for another language.
 
 ### Motivation
 
@@ -30,6 +30,7 @@ Write fixed section headings and labels, such as **Interface changes**, **Behavi
 - Interface changes: summarize changes to commands (including repository scripts), flags, configuration keys, environment variables, public exports, plugin registration values, protocols, or persisted formats; write None when there are none.
 - Behavior changes: summarize results that users, models, developers, or the system can observe, including defaults, performance, timing, and output; write None when there are none. Changes to documentation and agent instructions, such as READMEs, AGENTS.md, and skills, are behavior changes for the readers they guide.
 - Module responsibilities and dependencies: state the responsibility of each package that the structural change involves, and every runtime dependency between workspace packages that the PR adds or removes, in the form that [Module responsibilities and dependencies](#module-responsibilities-and-dependencies) defines; write None when the PR adds or removes no package, adds or removes no runtime dependency between workspace packages, and moves no responsibility between packages.
+- Public-facing impact: summarize material changes to user data handling, documented behavior, product commitments, and third-party references; write None when there are none. [dsh-public-content-check](../dsh-public-content-check/SKILL.md#pull-request-statement) owns what counts as material.
 - State only behavior that the diff guarantees and the tests cover.
 
 #### Module responsibilities and dependencies
