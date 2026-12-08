@@ -11,7 +11,10 @@ import type {
   WorkspaceArchiveAllSessionsValue,
   WorkspaceBaseline,
   WorkspaceCreateRequest,
+  WorkspaceCapabilities,
   WorkspaceCreateValue,
+  WorkspaceDeleteSessionRequest,
+  WorkspaceDeleteSessionValue,
   WorkspaceDeleteValue,
   WorkspaceInsertSessionBeforeRequest,
   WorkspaceOrderValue,
@@ -37,6 +40,10 @@ export interface WorkspaceSnapshot {
   readonly archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds']
   /** Complete registry-global pin set, most recently pinned first. */
   readonly pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']
+  /** Members of the permanent deletion in progress; grouping surfaces hide them. */
+  readonly deletingSessionIds: WorkspaceBaseline['deletingSessionIds']
+  /** Workspace operations the Host supports; nothing is supported before the first baseline. */
+  readonly capabilities: WorkspaceCapabilities
   readonly state: 'idle' | 'loading' | 'error'
   readonly phase: WorkspaceListPhase
   readonly error: RemoteFailure | null
@@ -56,6 +63,8 @@ export interface WorkspaceFollowSink {
   replaceArchived(sessionIds: WorkspaceArchiveValue['archivedSessionIds']): void
   /** Replace the complete pinned Session set. */
   replacePinned(pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']): void
+  /** Replace the complete set of Sessions being deleted. */
+  replaceDeleting(deletingSessionIds: WorkspaceBaseline['deletingSessionIds']): void
 }
 
 /**
@@ -65,6 +74,8 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   private items: readonly WorkspaceView[] = []
   private archivedSessionIds: WorkspaceArchiveValue['archivedSessionIds'] = []
   private pinnedSessionIds: WorkspacePinValue['pinnedSessionIds'] = []
+  private deletingSessionIds: WorkspaceBaseline['deletingSessionIds'] = []
+  private capabilities: WorkspaceCapabilities = { sessionDelete: false }
   private state: WorkspaceSnapshot['state'] = 'loading'
   private phase: WorkspaceListPhase = 'pending'
   private error: RemoteFailure | null = null
@@ -247,6 +258,20 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   }
 
   /**
+   * Permanently delete one Session with its subagents and side conversations.
+   * Nothing is installed locally: the follow stream's `deleting` frame hides
+   * the Sessions while the deletion runs, and the Session list drops them once
+   * it completes.
+   * @param sessionId - Session to delete.
+   * @returns generated Remote result.
+   */
+  deleteSession(
+    sessionId: WorkspaceDeleteSessionRequest['sessionId'],
+  ): Promise<RemoteResult<WorkspaceDeleteSessionValue>> {
+    return this.remote.deleteSession({ sessionId })
+  }
+
+  /**
    * Pin one Session and install the returned complete pin set.
    * A reply superseded by a later pin request or a pushed set installs nothing.
    * @param sessionId - Session to pin.
@@ -291,6 +316,10 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     this.installViews(baseline.items)
     this.installArchived(baseline.archivedSessionIds)
     this.installPinned(baseline.pinnedSessionIds)
+    this.installDeleting(baseline.deletingSessionIds)
+    if (baseline.capabilities.sessionDelete !== this.capabilities.sessionDelete) {
+      this.capabilities = { ...baseline.capabilities }
+    }
     this.state = 'idle'
     this.phase = 'ready'
     this.error = null
@@ -329,6 +358,14 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   replacePinned(pinnedSessionIds: WorkspacePinValue['pinnedSessionIds']): void {
     this.pinRequestSeq++
     this.installPinned(pinnedSessionIds)
+  }
+
+  /**
+   * Replace the set of Sessions being deleted from the current follow generation.
+   * @param deletingSessionIds - complete Host-confirmed deletion set; empty when no deletion runs.
+   */
+  replaceDeleting(deletingSessionIds: WorkspaceBaseline['deletingSessionIds']): void {
+    this.installDeleting(deletingSessionIds)
   }
 
   /** Keep the last complete projection visible while a lost carrier reconnects. */
@@ -373,6 +410,8 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
       items: this.items,
       archivedSessionIds: this.archivedSessionIds,
       pinnedSessionIds: this.pinnedSessionIds,
+      deletingSessionIds: this.deletingSessionIds,
+      capabilities: this.capabilities,
       state: this.state,
       phase: this.phase,
       error: this.error,
@@ -390,6 +429,13 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     if (pinnedSessionIds.length === this.pinnedSessionIds.length
       && pinnedSessionIds.every((id, index) => id === this.pinnedSessionIds[index])) return
     this.pinnedSessionIds = [...pinnedSessionIds]
+    this.invalidate()
+  }
+
+  private installDeleting(deletingSessionIds: WorkspaceBaseline['deletingSessionIds']): void {
+    if (deletingSessionIds.length === this.deletingSessionIds.length
+      && deletingSessionIds.every((id, index) => id === this.deletingSessionIds[index])) return
+    this.deletingSessionIds = [...deletingSessionIds]
     this.invalidate()
   }
 

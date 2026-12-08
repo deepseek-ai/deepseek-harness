@@ -187,7 +187,7 @@ interface SessionActivity {
 6. **删除。** 每个预留删除对应的已存储历史。
 7. **收尾。** 在注册表队列内执行，不论成功，还是从第 3 步起的任何失败：已不存在的成员从头部索引、所有 Workspace 记账和归档集合中移除；仍然存在的成员恢复第 2 步之前的归档状态，置顶不恢复；同一次全局写入清除标记。所有成员都已删除时，`workspace/session-deleted`（parallel，不等待）宣布这个集合；否则调用以 `WorkspaceSessionDeleteFailedError` 拒绝，其 `remainingSessionIds` 列出仍然存在的成员。
 
-三个事件的监听器失败只记日志，不会使删除失败；没有释放的持有方会让第 4 步失败。删除不派发 `workspace/session-stop` 和 `workspace/session-archived`，也不询问 `workspace/session-activity` 提供方：dispose 停止工作，期间归档闸门挡住新的模型步骤和定时投递。崩溃或收尾写入失败留下的标记，会在下一次启动或下一次删除之前收尾；删除本身从不重放。删除失败时，已释放的 Agent、已取消的工作和已执行的所有者清理都不会撤销。[永久删除会话 Agent Note](../../.agents/notes/proposed/feature/2026-12-03-permanent-session-deletion.zh.md) 记录了被否决的方案。
+三个事件的监听器失败只记日志，不会使删除失败；没有释放的持有方会让第 4 步失败。删除不派发 `workspace/session-stop` 和 `workspace/session-archived`，也不询问 `workspace/session-activity` 提供方：dispose 停止工作，期间归档闸门挡住新的模型步骤和定时投递。崩溃或收尾写入失败留下的标记，会在下一次启动或下一次删除之前收尾；删除本身从不重放。删除失败时，已释放的 Agent、已取消的工作和已执行的所有者清理都不会撤销。[永久删除会话 Agent Note](../../.agents/notes/implemented/feature/2026-12-03-permanent-session-deletion.zh.md) 记录了被否决的方案。
 
 ## 消费方
 
@@ -485,6 +485,18 @@ Host service backing the generated `ctx.remote.workspace` namespace.
  * @returns the complete resulting archive set and the Sessions this call archived.
  */
 @Remote('archiveAllSessions') archiveAllSessions( request: WorkspaceArchiveAllSessionsRequest, ): Promise<WorkspaceArchiveAllSessionsValue>
+
+/**
+ * Permanently delete one Session together with its subagents and side
+ * conversations; ordinary forks stay. The Session is hidden through the
+ * follow stream's `deleting` frame while the deletion runs. Refusals and
+ * failures use `session/not-found`, `gateway/bad-request` (a subagent),
+ * `session/in-use`, `session/delete-unsupported`, and
+ * `workspace/session-delete-failed`.
+ * @param request - Session identity to delete.
+ * @returns the deleted Session ids, the requested Session first.
+ */
+@Remote('deleteSession') deleteSession(request: WorkspaceDeleteSessionRequest): Promise<WorkspaceDeleteSessionValue>
 
 /**
  * Surface one known unarchived Session ahead of unpinned Sessions.

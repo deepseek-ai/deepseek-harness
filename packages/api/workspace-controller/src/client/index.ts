@@ -16,7 +16,9 @@ export { ClientWorkspaceModel } from './model.ts'
 export type {
   WorkspaceFollowSink, WorkspaceListPhase, WorkspaceRemote, WorkspaceSnapshot,
 } from './model.ts'
-export { WorkspaceArchiveError, WorkspaceController, WorkspaceCreateError } from './service.ts'
+export {
+  WorkspaceArchiveError, WorkspaceController, WorkspaceCreateError, WorkspaceSessionDeleteError,
+} from './service.ts'
 export type { IWorkspaces, WorkspaceSource } from './service.ts'
 export type {
   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, WorkspaceId,
@@ -116,6 +118,9 @@ function acceptIncrement(accept: WorkspaceFollowSink, frame: WorkspaceFollowIncr
       return
     case 'pinned':
       accept.replacePinned(frame.pinnedSessionIds)
+      return
+    case 'deleting':
+      accept.replaceDeleting(frame.deletingSessionIds)
       return
     /* v8 ignore next -- the generated Remote codec validates this closed union */
     default:

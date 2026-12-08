@@ -10,6 +10,8 @@ import type {
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
   WorkspaceDeleteRequest,
+  WorkspaceDeleteSessionRequest,
+  WorkspaceDeleteSessionValue,
   WorkspaceDeleteValue,
   WorkspaceFollowFrame,
   WorkspaceInsertBeforeRequest,
@@ -108,6 +110,10 @@ class FakeWorkspaceRemote implements WorkspaceRemote {
     _request: WorkspaceUnpinSessionRequest,
   ) => Promise<RemoteResult<WorkspacePinValue>> = () =>
     Promise.resolve(remoteOk({ pinnedSessionIds: [] }))
+  onDeleteSession: (
+    request: WorkspaceDeleteSessionRequest,
+  ) => Promise<RemoteResult<WorkspaceDeleteSessionValue>> = request =>
+    Promise.resolve(remoteOk({ deletedSessionIds: [request.sessionId] }))
 
   create(request: WorkspaceCreateRequest): Promise<RemoteResult<WorkspaceCreateValue>> {
     this.record('create', request)
@@ -161,6 +167,11 @@ class FakeWorkspaceRemote implements WorkspaceRemote {
     return this.onUnpinSession(request)
   }
 
+  deleteSession(request: WorkspaceDeleteSessionRequest): Promise<RemoteResult<WorkspaceDeleteSessionValue>> {
+    this.record('deleteSession', request)
+    return this.onDeleteSession(request)
+  }
+
   follow(_signal?: AbortSignal): RemoteStreamHandle<WorkspaceFollowFrame, never> {
     return streamHandle<WorkspaceFollowFrame>((async function* () {})())
   }
@@ -180,7 +191,9 @@ function baseline(
   archivedSessionIds: readonly SessionId[] = [],
   pinnedSessionIds: readonly SessionId[] = [],
 ): void {
-  model.replaceBaseline({ items, archivedSessionIds, pinnedSessionIds })
+  model.replaceBaseline({
+    items, archivedSessionIds, pinnedSessionIds, deletingSessionIds: [], capabilities: { sessionDelete: true },
+  })
 }
 
 describe('ClientWorkspaceModel', () => {
@@ -485,6 +498,41 @@ describe('ClientWorkspaceModel', () => {
     model.replacePinned([sid('other')])
     expect(model.getSnapshot()).not.toBe(before)
     expect(model.getSnapshot().pinnedSessionIds).toEqual([sid('other')])
+  })
+
+  it('reports Host capabilities and the deleting set from the baseline and deleting frames', () => {
+    const model = modelFor()
+    expect(model.getSnapshot()).toMatchObject({ deletingSessionIds: [], capabilities: { sessionDelete: false } })
+    baseline(model)
+    const ready = model.getSnapshot()
+    expect(ready).toMatchObject({ deletingSessionIds: [], capabilities: { sessionDelete: true } })
+    // An unchanged baseline keeps the same capability object and deleting set.
+    baseline(model)
+    expect(model.getSnapshot().capabilities).toBe(ready.capabilities)
+    expect(model.getSnapshot().deletingSessionIds).toBe(ready.deletingSessionIds)
+
+    model.replaceDeleting([sid('doomed'), sid('child')])
+    const deleting = model.getSnapshot()
+    expect(deleting.deletingSessionIds).toEqual(['doomed', 'child'])
+    model.replaceDeleting([sid('doomed'), sid('child')])
+    expect(model.getSnapshot()).toBe(deleting)
+    model.replaceDeleting([sid('doomed'), sid('other')])
+    expect(model.getSnapshot().deletingSessionIds).toEqual(['doomed', 'other'])
+    model.replaceDeleting([])
+    expect(model.getSnapshot().deletingSessionIds).toEqual([])
+  })
+
+  it('deletes through the Remote without installing local state', async () => {
+    const remote = new FakeWorkspaceRemote()
+    const model = modelFor(remote)
+    baseline(model, [], [], [sid('kept')])
+    const before = model.getSnapshot()
+    await expect(model.deleteSession(sid('doomed'))).resolves.toEqual({ ok: true, value: { deletedSessionIds: ['doomed'] } })
+    expect(remote.calls).toContainEqual({ method: 'deleteSession', request: { sessionId: 'doomed' } })
+    const failure = new RemoteError('session/in-use', 'held', { sessionId: sid('doomed'), sessionIds: [sid('doomed')] })
+    remote.onDeleteSession = () => Promise.resolve(workspaceError(failure))
+    await expect(model.deleteSession(sid('doomed'))).resolves.toEqual({ ok: false, error: failure })
+    expect(model.getSnapshot()).toBe(before)
   })
 
   it('keeps the latest pin reply when overlapping requests settle out of order', async () => {

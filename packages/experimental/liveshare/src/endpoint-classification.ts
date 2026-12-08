@@ -150,6 +150,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'workspace/archiveAllSessions': 'owner-only', // owner archives a Workspace's Sessions
   'workspace/create': 'owner-only', // owner creates a Workspace
   'workspace/delete': 'owner-only', // owner deletes a Workspace
+  'workspace/deleteSession': 'owner-only', // owner permanently deletes a Session
   'workspace/initializeDefault': 'owner-only', // owner initializes the default Workspace
   'workspace/insertBefore': 'owner-only', // owner reorders Workspaces
   'workspace/insertSessionBefore': 'owner-only', // owner reorders Sessions

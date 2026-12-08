@@ -269,9 +269,12 @@ describe('WorkspaceRegistry.deleteSession', () => {
     result.ctx.on('workspace/session-release', () => {
       seen.push(storedState(result.pool).pendingDeletion)
       expect(result.registry.archivedSessionIds).toEqual(['kid', 'root'])
+      expect(result.registry.deletingSessionIds).toEqual(['root', 'kid'])
     })
+    expect(result.registry.deletingSessionIds).toEqual([])
     await result.registry.deleteSession(id('root'))
     expect(seen).toEqual([{ sessionIds: ['root', 'kid'], unarchivedSessionIds: ['root'] }])
+    expect(result.registry.deletingSessionIds).toEqual([])
   })
 
   it('refuses an unknown root, a subagent root, and an unsupported backend without writing', async () => {
@@ -282,7 +285,9 @@ describe('WorkspaceRegistry.deleteSession', () => {
 
     await expect(result.registry.deleteSession(id('ghost'))).rejects.toThrow(/cannot delete session 'ghost'/)
     await expect(result.registry.deleteSession(id('agent'))).rejects.toBeInstanceOf(WorkspaceSessionDeleteOriginError)
+    expect(result.registry.canDeleteSessions).toBe(true)
     persistence.deleteSupported = false
+    expect(result.registry.canDeleteSessions).toBe(false)
     await expect(result.registry.deleteSession(id('root'))).rejects.toBeInstanceOf(WorkspaceSessionDeleteUnsupportedError)
     expect(storedState(result.pool)).toBe(before)
     expect(result.events).toEqual([])

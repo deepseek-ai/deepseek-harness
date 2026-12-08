@@ -826,6 +826,7 @@ function SearchResults({
   workspaces,
   archivedSessionIds,
   archivedFilter,
+  deletingSessionIds,
   query,
   remote,
   resultLimit,
@@ -837,6 +838,8 @@ function SearchResults({
   archivedSessionIds: readonly SessionNode['id'][]
   /** Search matches follow the archived filter selected for the list. */
   archivedFilter: ArchivedFilter
+  /** Sessions being permanently deleted; search never shows them. */
+  deletingSessionIds: readonly SessionNode['id'][]
   /** Unarchive an archived result row in place. */
   onUnarchive: (id: SessionNode['id']) => void
   query: string
@@ -852,14 +855,15 @@ function SearchResults({
   // The Session list republishes while replies run; each republish updates the
   // previous index so unchanged titles, labels, and ids keep their preparation.
   const [built, setBuilt] = useState(() => ({
-    list, workspaces, archivedSessionIds, archivedFilter,
-    index: sessionSearchIndex(list, workspaces, archivedSessionIds, archivedFilter),
+    list, workspaces, archivedSessionIds, archivedFilter, deletingSessionIds,
+    index: sessionSearchIndex(list, workspaces, archivedSessionIds, archivedFilter, deletingSessionIds),
   }))
   let index = built.index
   if (built.list !== list || built.workspaces !== workspaces
-    || built.archivedSessionIds !== archivedSessionIds || built.archivedFilter !== archivedFilter) {
-    index = sessionSearchIndex(list, workspaces, archivedSessionIds, archivedFilter, built.index)
-    setBuilt({ list, workspaces, archivedSessionIds, archivedFilter, index })
+    || built.archivedSessionIds !== archivedSessionIds || built.archivedFilter !== archivedFilter
+    || built.deletingSessionIds !== deletingSessionIds) {
+    index = sessionSearchIndex(list, workspaces, archivedSessionIds, archivedFilter, deletingSessionIds, built.index)
+    setBuilt({ list, workspaces, archivedSessionIds, archivedFilter, deletingSessionIds, index })
   }
   const results = useMemo(
     () => deriveSearchResults(
@@ -868,12 +872,13 @@ function SearchResults({
       query,
       archivedSessionIds,
       archivedFilter,
+      deletingSessionIds,
       statuses,
       currentRemote,
       resultLimit,
       index,
     ),
-    [list, workspaces, query, archivedSessionIds, archivedFilter, statuses, currentRemote, resultLimit, index],
+    [list, workspaces, query, archivedSessionIds, archivedFilter, deletingSessionIds, statuses, currentRemote, resultLimit, index],
   )
   const pending = currentRemote.status === 'loading'
   const currentId = panelActive
@@ -985,6 +990,7 @@ export function WorkspaceBrowser({
   const workspaceStreamState = useWorkspaces(state => state.state)
   const archivedSessionIds = useWorkspaces(state => state.archivedSessionIds)
   const pinnedSessionIds = useWorkspaces(state => state.pinnedSessionIds)
+  const deletingSessionIds = useWorkspaces(state => state.deletingSessionIds)
   // Live occupancy of this surface's directory-flow hole (the same source the
   // flow reads): a composition without a picking affordance can add nothing.
   const directoryFlowAvailable = useDirectoryFlow(occupied => occupied)
@@ -1017,8 +1023,8 @@ export function WorkspaceBrowser({
     [archivedSessionIds, pinnedSessionIds],
   )
   const rowState = useMemo<SessionRowState>(
-    () => ({ ...orderState, archivedFilter }),
-    [orderState, archivedFilter],
+    () => ({ ...orderState, deletingSessionIds, archivedFilter }),
+    [orderState, deletingSessionIds, archivedFilter],
   )
   const flatMemberIds = useMemo(() => sessionMemberIds(list), [list])
   const orderedWorkspaces = useMemo(() => workspaces.map((workspace) => {
@@ -1397,79 +1403,78 @@ export function WorkspaceBrowser({
       {/* Always-mounted seat keeps the region's flex slot while the list
           itself is wide-only. */}
       <div ref={wide ? bindScrollerRef : undefined} className={css.listArea} data-sidebar-list-area="">
-        {wide && (normalizedQuery !== ''
-          ? (
-            <SearchResults
-              usePanelInfo={usePanelInfo}
-              useSessionAccess={useSessionAccess}
-              useSessions={useSessions}
-              useSessionStatus={useSessionStatus}
-              open={openSearchResult}
-              onUnarchive={onSessionUnarchive}
-              workspaces={workspaces}
-              archivedSessionIds={archivedSessionIds}
-              archivedFilter={archivedFilter}
-              query={normalizedQuery}
-              remote={remoteSearch}
-              resultLimit={searchResultLimit}
-              t={t}
-            />
-          )
-          : groupBy === 'flat'
-            ? (
-              <FlatList
-                useSessionAccess={useSessionAccess}
-                usePanelInfo={usePanelInfo}
-                list={list}
-                sessionIds={orderedFlatSessionIds}
-                rowState={rowState}
-                onLeaveArchivedOnly={leaveArchivedOnly}
-                workspaceReady={workspaceReady}
-                animationResetKey={`${groupBy}/${orderBy}/${archivedFilter}`}
-                useSessionStatus={useSessionStatus}
-                open={guardedOpen}
-                onSessionRenameRequest={requestSessionRename}
-                renderSlot={renderSlot}
-                renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu}
-                useContextMenuOpener={useContextMenuOpener}
-                setSessionOrder={saveSessionOrder}
-                revealSessionId={revealSessionId}
-                onSessionRevealed={acknowledgeSessionReveal}
-                home={home}
-                t={t}
-              />
-            )
-            : (
-              <SessionTree
-                useSessionAccess={useSessionAccess}
-                useWorkspaceAccess={useWorkspaceAccess}
-                usePanelInfo={usePanelInfo}
-                list={list}
-                shortcuts={shortcuts}
-                useSessionStatus={useSessionStatus}
-                onSessionRenameRequest={requestSessionRename}
-                renderSlot={renderSlot}
-                renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu}
-                useContextMenuOpener={useContextMenuOpener}
-                workspaces={orderedWorkspaces}
-                ungroupedSessionIds={orderedUngroupedSessionIds}
-                workspaceReady={workspaceReady}
-                nestWorkspaces={groupBy === 'workspace-tree'}
-                animationResetKey={`${groupBy}/${orderBy}/${archivedFilter}`}
-                groupExpansion={groupExpansion}
-                setGroupExpanded={actions.setGroupExpanded}
-                setSessionOrder={saveSessionOrder}
-                rowState={rowState}
-                onLeaveArchivedOnly={leaveArchivedOnly}
-                startSession={startSession}
-                open={guardedOpen}
-                insertWorkspaceBefore={insertWorkspaceBefore}
-                revealSessionId={revealSessionId}
-                onSessionRevealed={acknowledgeSessionReveal}
-                home={home}
-                t={t}
-              />
-            ))}
+        {wide && normalizedQuery !== '' && (
+          <SearchResults
+            usePanelInfo={usePanelInfo}
+            useSessionAccess={useSessionAccess}
+            useSessions={useSessions}
+            useSessionStatus={useSessionStatus}
+            open={openSearchResult}
+            onUnarchive={onSessionUnarchive}
+            workspaces={workspaces}
+            archivedSessionIds={archivedSessionIds}
+            archivedFilter={archivedFilter}
+            deletingSessionIds={deletingSessionIds}
+            query={normalizedQuery}
+            remote={remoteSearch}
+            resultLimit={searchResultLimit}
+            t={t}
+          />
+        )}
+        {wide && normalizedQuery === '' && groupBy === 'flat' && (
+          <FlatList
+            useSessionAccess={useSessionAccess}
+            usePanelInfo={usePanelInfo}
+            list={list}
+            sessionIds={orderedFlatSessionIds}
+            rowState={rowState}
+            onLeaveArchivedOnly={leaveArchivedOnly}
+            workspaceReady={workspaceReady}
+            animationResetKey={`${groupBy}/${orderBy}/${archivedFilter}`}
+            useSessionStatus={useSessionStatus}
+            open={guardedOpen}
+            onSessionRenameRequest={requestSessionRename}
+            renderSlot={renderSlot}
+            renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu}
+            useContextMenuOpener={useContextMenuOpener}
+            setSessionOrder={saveSessionOrder}
+            revealSessionId={revealSessionId}
+            onSessionRevealed={acknowledgeSessionReveal}
+            home={home}
+            t={t}
+          />
+        )}
+        {wide && normalizedQuery === '' && groupBy !== 'flat' && (
+          <SessionTree
+            useSessionAccess={useSessionAccess}
+            useWorkspaceAccess={useWorkspaceAccess}
+            usePanelInfo={usePanelInfo}
+            list={list}
+            shortcuts={shortcuts}
+            useSessionStatus={useSessionStatus}
+            onSessionRenameRequest={requestSessionRename}
+            renderSlot={renderSlot}
+            renderFactorySlot={renderFactorySlot} useContextMenu={useContextMenu}
+            useContextMenuOpener={useContextMenuOpener}
+            workspaces={orderedWorkspaces}
+            ungroupedSessionIds={orderedUngroupedSessionIds}
+            workspaceReady={workspaceReady}
+            nestWorkspaces={groupBy === 'workspace-tree'}
+            animationResetKey={`${groupBy}/${orderBy}/${archivedFilter}`}
+            groupExpansion={groupExpansion}
+            setGroupExpanded={actions.setGroupExpanded}
+            setSessionOrder={saveSessionOrder}
+            rowState={rowState}
+            onLeaveArchivedOnly={leaveArchivedOnly}
+            startSession={startSession}
+            open={guardedOpen}
+            insertWorkspaceBefore={insertWorkspaceBefore}
+            revealSessionId={revealSessionId}
+            onSessionRevealed={acknowledgeSessionReveal}
+            home={home}
+            t={t}
+          />
+        )}
       </div>
 
       {workspaceActionRequest !== null && <WorkspaceDialogs key={`${workspaceActionRequest.action}/${workspaceActionRequest.workspaceId}`}

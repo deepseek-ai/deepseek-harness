@@ -19,10 +19,11 @@ type SearchArgs = Parameters<typeof deriveSearchResults>
 /** Sidebar search as the component runs it: build the list's index, then search it. */
 function searchResults(
   sessions: SearchArgs[0], workspaces: SearchArgs[1], query: string, archivedIds: SearchArgs[3],
-  archivedFilter: SearchArgs[4], statuses: SearchArgs[5], content: SearchArgs[6], limit: number,
+  archivedFilter: SearchArgs[4], statuses: SearchArgs[6], content: SearchArgs[7], limit: number,
+  deletingIds: SearchArgs[5] = [],
 ): ReturnType<typeof deriveSearchResults> {
-  const index = sessionSearchIndex(sessions, workspaces, archivedIds, archivedFilter)
-  return deriveSearchResults(sessions, workspaces, query, archivedIds, archivedFilter, statuses, content, limit, index)
+  const index = sessionSearchIndex(sessions, workspaces, archivedIds, archivedFilter, deletingIds)
+  return deriveSearchResults(sessions, workspaces, query, archivedIds, archivedFilter, deletingIds, statuses, content, limit, index)
 }
 
 const sid = (id: string) => id as SessionId
@@ -101,10 +102,12 @@ const archived = (...ids: string[]): readonly SessionId[] => ids.map(sid)
 const rowState = (options: {
   pinned?: readonly string[]
   archived?: readonly string[]
+  deleting?: readonly string[]
   archivedFilter?: ArchivedFilter
 } = {}) => ({
   pinnedSessionIds: (options.pinned ?? []).map(sid),
   archivedSessionIds: (options.archived ?? []).map(sid),
+  deletingSessionIds: (options.deleting ?? []).map(sid),
   archivedFilter: options.archivedFilter ?? 'default' as const,
 })
 const noRows = rowState()
@@ -302,7 +305,7 @@ describe('deriveGroups', () => {
       sessions, [workspace('project', ['awaiting'])], noRows, attention, view(['project']),
     )
     expect(grouped[0]!.sessions[0]).toMatchObject({ pendingInteraction: 'plan-review', running: true })
-    expect(deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default'), noRows, attention)[0])
+    expect(deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default', []), noRows, attention)[0])
       .toMatchObject({ pendingInteraction: 'plan-review', running: true })
   })
 
@@ -393,7 +396,7 @@ describe('deriveGroups', () => {
     const plainNode = groups[0]!.sessions.find(session => session.id === plain.id)!
     expect(doneNode.completed).toBe(true)
     expect(plainNode.completed).toBe(false)
-    expect(deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default'), noRows, statuses)
+    expect(deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default', []), noRows, statuses)
       .find(node => node.id === done.id)!.completed).toBe(true)
     const search = searchResults(
       sessions, [workspace('first', ['done', 'plain'])], 'done', noArchive, 'default',
@@ -408,7 +411,7 @@ describe('deriveGroups', () => {
     const statuses: SessionStatusSnapshot = new Map([[failed.id, status(undefined, {
       completionUnread: unread, completionFailed: unread,
     })]])
-    const rows = deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default'), noRows, statuses)
+    const rows = deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default', []), noRows, statuses)
     expect(rows[0]).toMatchObject({ completed: unread, failed: unread })
     const search = searchResults(sessions, [], 'failed', noArchive, 'default', statuses, { items: [], hasMore: false }, 10)
     expect(search.items[0]).toMatchObject({ completed: unread, failed: unread })
@@ -449,7 +452,7 @@ describe('deriveGroups', () => {
     expect(groups[0]!.sessionCount).toBe(2)
     expect(groups[0]!.sessions[0]).toMatchObject({ running: false, runningSubagentCount: 1 })
     expect(groups[0]!.sessions[1]).toMatchObject({ running: false, runningSubagentCount: 1 })
-    expect(deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default'), noRows, noAttention)
+    expect(deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default', []), noRows, noAttention)
       .map(node => [node.id, node.runningSubagentCount])).toEqual([
       [parent.id, 1], [fork.id, 1],
     ])
@@ -467,7 +470,7 @@ describe('deriveGroups', () => {
 
     expect(groups[0]!.sessions.map(node => node.id)).toEqual([source.id])
     expect(groups[0]!.sessionCount).toBe(1)
-    expect(deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default'), noRows, noAttention)
+    expect(deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default', []), noRows, noAttention)
       .map(node => node.id)).toEqual([source.id])
     expect(searchResults(sessions, [], 'source', noArchive, 'default', noAttention, { items: [], hasMore: false }, 10)
       .items.map(item => item.id)).toEqual([source.id])
@@ -641,13 +644,13 @@ describe('deriveFlat', () => {
     const parent = summary('parent', 1)
     const fork = { ...summary('fork', 2), parentId: parent.id }
     const subagent = { ...summary('subagent', 3), parentId: parent.id, origin: 'subagent' as const }
-    const ids = visibleSessionIds(withMain(list(parent, fork, subagent), subagent.id), noArchive, 'default')
+    const ids = visibleSessionIds(withMain(list(parent, fork, subagent), subagent.id), noArchive, 'default', [])
     expect(ids).toEqual([parent.id, fork.id])
   })
 
   it('tolerates ids whose summary has not landed yet', () => {
     const partial: SessionListState = { ...list(summary('present', 1)), ids: [sid('ghost'), sid('present')] }
-    expect(visibleSessionIds(partial, noArchive, 'default')).toEqual([sid('present')])
+    expect(visibleSessionIds(partial, noArchive, 'default', [])).toEqual([sid('present')])
   })
 
   it('leaves plugin-owned lineage interpretation to row slots in both list modes', () => {
@@ -665,7 +668,7 @@ describe('deriveFlat', () => {
     const currentBlank = { ...summary('current-blank', 9), blank: true, retainedBy: { mainView: 1 } }
     const staleBlank = { ...summary('stale-blank', 8), blank: true }
     const sessions = list(currentBlank, summary('real', 1), staleBlank)
-    const rows = deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default'), noRows, noAttention)
+    const rows = deriveFlat(sessions, visibleSessionIds(sessions, noArchive, 'default', []), noRows, noAttention)
     expect(rows.map(row => row.id)).toEqual([currentBlank.id, sid('real')])
     expect(rows.map(row => row.title)).toEqual(['', 'real'])
     expect(rows.map(row => row.blank)).toEqual([true, false])
@@ -674,19 +677,19 @@ describe('deriveFlat', () => {
   it('hides archived sessions in flat mode', () => {
     const kept = summary('kept', 1)
     const gone = summary('gone', 2)
-    expect(visibleSessionIds(list(kept, gone), archived('gone'), 'default')).toEqual([kept.id])
+    expect(visibleSessionIds(list(kept, gone), archived('gone'), 'default', [])).toEqual([kept.id])
   })
 
   it('keeps archived sessions visible while the view shows them', () => {
     const kept = summary('kept', 1)
     const gone = summary('gone', 2)
-    expect(visibleSessionIds(list(kept, gone), archived('gone'), 'show')).toEqual([kept.id, gone.id])
+    expect(visibleSessionIds(list(kept, gone), archived('gone'), 'show', [])).toEqual([kept.id, gone.id])
   })
 
   it('restricts the view to archived sessions under the only filter', () => {
     const kept = summary('kept', 1)
     const gone = summary('gone', 2)
-    expect(visibleSessionIds(list(kept, gone), archived('gone'), 'only')).toEqual([gone.id])
+    expect(visibleSessionIds(list(kept, gone), archived('gone'), 'only', [])).toEqual([gone.id])
   })
 
   it('leads the flat list with pinned rows in the supplied order', () => {
@@ -740,6 +743,35 @@ describe('deriveSearchResults archive filtering', () => {
   })
 })
 
+describe('Sessions being deleted', () => {
+  it('hides them from groups, stray rows, flat rows, and visible ids under every archived filter', () => {
+    const sessions = list(summary('kept', 3), summary('doomed', 2), summary('stray', 1))
+    const workspaces = [workspace('first', ['kept', 'doomed'])]
+    // Under the default filter nothing is archived; under the others every Session is.
+    for (const archivedFilter of ['default', 'show', 'only'] as const) {
+      const archivedIds = archivedFilter === 'default' ? [] : ['kept', 'doomed', 'stray']
+      const state = rowState({ archived: archivedIds, deleting: ['doomed', 'stray'], archivedFilter })
+      const groups = deriveGroups(sessions, workspaces, state, noAttention, view(['first', UNGROUPED_KEY]))
+      expect(groups.flatMap(group => group.sessions.map(session => session.id))).toEqual([sid('kept')])
+      expect(deriveFlat(sessions, sessions.ids, state, noAttention).map(row => row.id)).toEqual([sid('kept')])
+      expect(visibleSessionIds(sessions, archived(...archivedIds), archivedFilter, archived('doomed', 'stray')))
+        .toEqual([sid('kept')])
+    }
+  })
+
+  it('keeps them out of search, including backend content hits', () => {
+    const kept = summary('kept', 2)
+    kept.title = kept.displayTitle = 'Needle kept'
+    const doomed = summary('doomed', 1)
+    doomed.title = doomed.displayTitle = 'Needle doomed'
+    const result = searchResults(
+      list(kept, doomed), [], 'needle', [], 'default', noAttention,
+      { items: [{ sessionId: doomed.id, snippet: 'needle body' }], hasMore: false }, 10, archived('doomed'),
+    )
+    expect(result.items.map(item => item.id)).toEqual([kept.id])
+  })
+})
+
 describe('deriveSearchResults branch marks', () => {
   it('carries the same branch facts a matching row shows in the list', () => {
     const source = summary('shared', 1)
@@ -765,12 +797,12 @@ describe('deriveSearchResults', () => {
     const first = { ...summary('first', 1), title: 'Weekly sync notes' }
     const second = { ...summary('second', 2), title: 'Sync dashboard' }
     const before = list(first, second)
-    const previous = sessionSearchIndex(before, [], noArchive, 'default')
+    const previous = sessionSearchIndex(before, [], noArchive, 'default', [])
     previous.search('sync')
     // A republish rebuilds every summary object; one title changes and one Session is new.
     const after = list({ ...first, title: 'Weekly planning' }, { ...second }, { ...summary('third', 3), title: 'Sync retro' })
-    const updated = sessionSearchIndex(after, [], noArchive, 'default', previous)
-    const fresh = sessionSearchIndex(after, [], noArchive, 'default')
+    const updated = sessionSearchIndex(after, [], noArchive, 'default', [], previous)
+    const fresh = sessionSearchIndex(after, [], noArchive, 'default', [])
     for (const query of ['sync', 'wkpl', 'retro']) {
       expect(updated.search(query).map(row => row.id)).toEqual(fresh.search(query).map(row => row.id))
     }

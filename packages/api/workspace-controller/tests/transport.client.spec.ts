@@ -17,6 +17,7 @@ import {
   WorkspaceController,
   WorkspaceCreateError,
   type WorkspaceFollowSink,
+  WorkspaceSessionDeleteError,
 } from '../src/client/index.ts'
 import type { WorkspaceFollowFrame, WorkspaceId } from '../src/types.ts'
 import { FOLLOW, baseline, err, followGenerations, workspace, workspaceWorld } from './remote/workspace.client.ts'
@@ -61,6 +62,7 @@ function accepts(overrides: Partial<WorkspaceFollowSink> = {}): WorkspaceFollowS
     replaceOrder: ignore,
     replaceArchived: ignore,
     replacePinned: ignore,
+    replaceDeleting: ignore,
     ...overrides,
   }
 }
@@ -157,6 +159,7 @@ describe('Workspace state stream', () => {
       { type: 'order', workspaceIds: [view.workspaceId] },
       { type: 'archived', archivedSessionIds: [sid('session-one')] },
       { type: 'pinned', pinnedSessionIds: [sid('session-two')] },
+      { type: 'deleting', deletingSessionIds: [sid('session-three')] },
     ]
     mock.stream(FOLLOW, openStream([opening, ...increments]))
     const replaceBaseline = vi.fn<WorkspaceFollowSink['replaceBaseline']>()
@@ -165,14 +168,15 @@ describe('Workspace state stream', () => {
     const replaceOrder = vi.fn<WorkspaceFollowSink['replaceOrder']>()
     const replaceArchived = vi.fn<WorkspaceFollowSink['replaceArchived']>()
     const replacePinned = vi.fn<WorkspaceFollowSink['replacePinned']>()
+    const replaceDeleting = vi.fn<WorkspaceFollowSink['replaceDeleting']>()
     const stream = createWorkspaceStateStream(remote, {
-      accept: accepts({ replaceBaseline, upsertView, removeView, replaceOrder, replaceArchived, replacePinned }),
+      accept: accepts({ replaceBaseline, upsertView, removeView, replaceOrder, replaceArchived, replacePinned, replaceDeleting }),
       failed: vi.fn(),
     })
 
     stream.start()
     stream.start()
-    await vi.waitFor(() => { expect(replacePinned).toHaveBeenCalledOnce() })
+    await vi.waitFor(() => { expect(replaceDeleting).toHaveBeenCalledOnce() })
 
     expect(replaceBaseline).toHaveBeenCalledWith(opening.value)
     expect(upsertView).toHaveBeenCalledWith(view)
@@ -180,6 +184,7 @@ describe('Workspace state stream', () => {
     expect(replaceOrder).toHaveBeenCalledWith([view.workspaceId])
     expect(replaceArchived).toHaveBeenCalledWith(['session-one'])
     expect(replacePinned).toHaveBeenCalledWith(['session-two'])
+    expect(replaceDeleting).toHaveBeenCalledWith(['session-three'])
     await stream.dispose()
     expect(streamStates(mock)).toEqual(['cancelled'])
   })
@@ -347,7 +352,8 @@ describe('WorkspaceController', () => {
   it('returns no Workspace when startup is ineligible without changing the list', async ({ mock, start }) => {
     const { remote, client } = await gatewayClient(mock, start)
     const model = new ClientWorkspaceModel(remote.workspace)
-    model.replaceBaseline({ items: [], archivedSessionIds: [], pinnedSessionIds: [] })
+    model.replaceBaseline({ items: [], archivedSessionIds: [], pinnedSessionIds: [],
+      deletingSessionIds: [], capabilities: { sessionDelete: false } })
     const controller = new WorkspaceController(client.ctx, model)
     const before = model.getSnapshot()
     mock.remote.workspace.initializeDefault.mockResolvedValueOnce({ ok: true, value: undefined })
@@ -358,7 +364,8 @@ describe('WorkspaceController', () => {
   it('publishes the model source and exposes successful Workspace commands', async ({ mock, start }) => {
     const { remote, client } = await gatewayClient(mock, start)
     const model = new ClientWorkspaceModel(remote.workspace)
-    model.replaceBaseline({ items: [workspace('one')], archivedSessionIds: [], pinnedSessionIds: [] })
+    model.replaceBaseline({ items: [workspace('one')], archivedSessionIds: [], pinnedSessionIds: [],
+      deletingSessionIds: [], capabilities: { sessionDelete: false } })
     const controller = new WorkspaceController(client.ctx, model)
 
     expect(controller.list).toBe(model)
@@ -376,6 +383,7 @@ describe('WorkspaceController', () => {
     expect(mock.log.requests('workspace/archiveAllSessions')).toEqual([{ workspaceId: 'one' }])
     await expect(controller.pinSession(sid('session'))).resolves.toBeUndefined()
     await expect(controller.unpinSession(sid('session'))).resolves.toBeUndefined()
+    await expect(controller.deleteSession(sid('session'))).resolves.toEqual(['session'])
     await expect(controller.delete(wid('one'))).resolves.toBeUndefined()
     // Each command crosses the wire as one positional request object.
     expect(mock.log.requests('workspace/create')).toEqual([{ path: '/work/created' }])
@@ -387,6 +395,7 @@ describe('WorkspaceController', () => {
     expect(mock.log.requests('workspace/unarchiveSession')).toEqual([{ sessionId: 'session' }])
     expect(mock.log.requests('workspace/pinSession')).toEqual([{ sessionId: 'session' }])
     expect(mock.log.requests('workspace/unpinSession')).toEqual([{ sessionId: 'session' }])
+    expect(mock.log.requests('workspace/deleteSession')).toEqual([{ sessionId: 'session' }])
     expect(mock.log.requests('workspace/delete')).toEqual([{ workspaceId: 'one' }])
   })
 
@@ -441,6 +450,15 @@ describe('WorkspaceController', () => {
     mock.remote.workspace.unpinSession.mockResolvedValueOnce(err(missingSession))
     await expect(controller.unpinSession(sid('session')))
       .rejects.toThrow('workspace session unpin failed: session/not-found: missing session')
+    const inUse = new RemoteError('session/in-use', 'held', { sessionId: sid('session'), sessionIds: [sid('session')] })
+    mock.remote.workspace.deleteSession.mockResolvedValueOnce(err(inUse))
+    const deleteHeld = controller.deleteSession(sid('session'))
+    await expect(deleteHeld).rejects.toBeInstanceOf(WorkspaceSessionDeleteError)
+    await expect(deleteHeld).rejects.toMatchObject({
+      name: 'WorkspaceSessionDeleteError',
+      message: 'workspace session delete failed: session/in-use: held',
+      rpcError: { code: 'session/in-use', details: { sessionIds: ['session'] } },
+    })
     mock.remote.workspace.insertSessionBefore.mockResolvedValueOnce(err(new RemoteError(
       'workspace/move-invalid', 'invalid move', { workspaceId: wid('missing'), sessionId: sid('session') },
     )))

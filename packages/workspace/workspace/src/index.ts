@@ -572,6 +572,24 @@ export class WorkspaceRegistry extends Service {
   }
 
   /**
+   * Members of the deletion in progress, from its durable marker; empty when
+   * no deletion is in progress. A marker a failed finalization left behind
+   * still lists its members until the next deletion or Host start finalizes it.
+   * @returns the Session ids being deleted, root first.
+   */
+  get deletingSessionIds(): readonly SessionId[] {
+    return this.requireState().pendingDeletion?.sessionIds ?? []
+  }
+
+  /**
+   * Whether the session persistence backend supports permanent deletion.
+   * @returns `capabilities().delete` of the composed backend.
+   */
+  get canDeleteSessions(): boolean {
+    return this.ctx.sessionPersistence.capabilities().delete
+  }
+
+  /**
    * Archive one session durably. The session must exist (live or in session
    * persistence); its workspace accounting — or lack of one — is irrelevant.
    * Without `stopActivity` the session must also be inactive: the

@@ -18,6 +18,8 @@ import type {
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
   WorkspaceDeleteRequest,
+  WorkspaceDeleteSessionRequest,
+  WorkspaceDeleteSessionValue,
   WorkspaceDeleteValue,
   WorkspaceFollowFrame,
   WorkspaceId,
@@ -188,6 +190,21 @@ export class WorkspaceController extends TypertRemoteService {
   }
 
   /**
+   * Permanently delete one Session together with its subagents and side
+   * conversations; ordinary forks stay. The Session is hidden through the
+   * follow stream's `deleting` frame while the deletion runs. Refusals and
+   * failures use `session/not-found`, `gateway/bad-request` (a subagent),
+   * `session/in-use`, `session/delete-unsupported`, and
+   * `workspace/session-delete-failed`.
+   * @param request - Session identity to delete.
+   * @returns the deleted Session ids, the requested Session first.
+   */
+  @Remote('deleteSession')
+  deleteSession(request: WorkspaceDeleteSessionRequest): Promise<WorkspaceDeleteSessionValue> {
+    return this.commands.deleteSession(request)
+  }
+
+  /**
    * Surface one known unarchived Session ahead of unpinned Sessions.
    * @param request - Session identity to pin.
    * @returns the complete resulting pin set, most recently pinned first.
@@ -235,6 +252,8 @@ export class WorkspaceController extends TypertRemoteService {
         items: items.map(item => ({ ...item, sessionIds: sessions(item.sessionIds) })),
         archivedSessionIds: sessions(value.archivedSessionIds),
         pinnedSessionIds: sessions(value.pinnedSessionIds),
+        deletingSessionIds: sessions(value.deletingSessionIds),
+        capabilities: value.capabilities,
       }
     }
     for await (const frame of this.feed.follow(signal)) {
@@ -267,6 +286,9 @@ export class WorkspaceController extends TypertRemoteService {
           break
         case 'pinned':
           yield { type: 'pinned', pinnedSessionIds: sessions(frame.pinnedSessionIds) }
+          break
+        case 'deleting':
+          yield { type: 'deleting', deletingSessionIds: sessions(frame.deletingSessionIds) }
           break
         /* v8 ignore next -- closed follow-frame union. */
         default:

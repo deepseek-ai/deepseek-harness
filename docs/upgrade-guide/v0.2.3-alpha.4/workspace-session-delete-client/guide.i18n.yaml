@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/workspace-session-delete-client/guide.md
+/:
+  en: 8f6d33a6d9567ad0
+  zh: 17dd51617e196b88
+/workspace-client-implementations-add-session-deletion:
+  en: 2b07cbd0d3c85ccf
+  zh: ef8e9d8d642cea55
+/workspace-client-implementations-add-session-deletion/change:
+  en: fa8ef27806da193a
+  zh: 11b5da12e099c448
+/workspace-client-implementations-add-session-deletion/migration:
+  en: 94c7cab14f79dac8
+  zh: 87b9bda1ef0673dd

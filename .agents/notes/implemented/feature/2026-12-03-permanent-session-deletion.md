@@ -1,6 +1,6 @@
 # Agent Note: Permanent Session deletion
 
-Status: proposed
+Status: implemented
 
 English | [中文](2026-12-03-permanent-session-deletion.zh.md)
 
@@ -10,7 +10,7 @@ Users can archive a Session and remove a Workspace registration, but nothing rem
 
 Deleting a Session is harder than deleting a file. A Session can have a live Agent with a running turn, resident subagents, background jobs, and scheduled reminders; another process can have it open; schedules, projection caches, Git worktrees, LiveShare records, and IM bindings hold its id; and subagent and side-conversation children exist only as parts of it. A deletion must not remove a log that another process is writing, must not leave the sidebar showing a half-deleted Session, and must leave a consistent registry after a crash.
 
-## Proposal
+## Decision
 
 The GUI offers a Delete item in the Session menu. Deletion is permanent and covers the Session, its subagents, and its side conversations; ordinary forks keep their copied history. Only the GUI exposes it: there is no model tool and no CLI, ACP, or SDK entry.
 
@@ -25,9 +25,9 @@ The GUI offers a Delete item in the Session menu. Deletion is permanent and cove
 5. The reservations remove the stored history; the JSONL backend renames the Session directory before removing it.
 6. Finalization runs after success, failure, or a crash: deleted members leave the registry, and surviving members return to their previous archive state. `workspace/session-deleted` follows only when every member is gone.
 
-**Persistence seam.** `SessionPersistence` gains `capabilities()`, `isWriteHeldElsewhere(id)`, and `reserveDeletion(id)`. The JSONL backend implements deletion; the SQLite backend reports `delete: false` and refuses reservations until it implements deletion.
+**Persistence seam.** `SessionPersistence` has `capabilities()`, `isWriteHeldElsewhere(id)`, and `reserveDeletion(id)`. The JSONL backend implements deletion; the SQLite backend reports `delete: false` and refuses reservations.
 
-**Owners.** The API Session Controller keeps the handles of the Agents it creates or resumes, so it can release them; IM resets its binding on release. On `workspace/session-deleting`, schedules delete the tasks that target a member without notifying any Session, and the projection cache, Git worktrees, and LiveShare remove their records. On `workspace/session-deleted`, the Session Controller emits the existing `api-session/removed`. The Workspace feed publishes the `pendingDeletion` members as a full `deleting` frame, so clients hide them before the archive frame arrives.
+**Owners.** The API Session Controller keeps the handles of the Agents it creates or resumes, so it can release them; IM resets its binding on release. On `workspace/session-deleting`, schedules delete the tasks that target a member without notifying any Session, and the projection cache, Git worktrees, and LiveShare remove their records. On `workspace/session-deleted`, the Session Controller emits the existing `api-session/removed`. The Workspace feed publishes the `pendingDeletion` members as a full `deleting` frame before the archive frame of the same commit, so clients hide them first; the baseline carries the same set and a `sessionDelete` capability that gates the menu item.
 
 **Left in place.** Content copied elsewhere stays: forks, quoted snapshots, spilled outputs until their retention ends, attachments, telemetry, and search index entries. Browser storage keyed by the Session id stays because nothing reads it again.
 
@@ -49,20 +49,17 @@ The GUI offers a Delete item in the Session menu. Deletion is permanent and cove
 
 **Delete ordinary forks with the source.** A fork carries its own copy of the inherited history and is an independent conversation.
 
-## Acceptance criteria
+## Consequences
 
-- Deleting a Session removes the Session, its subagents, and its side conversations from persistence, the registry, and the client list; a fork of it stays intact.
-- Another process holding a member refuses the deletion before anything changes.
-- A deletion of a Session with a running turn, resident subagents, and background jobs stops them and completes; no other Session's log gains a message.
-- A release timeout, a write lock that cannot be taken, or a removal failure finalizes the deletion: surviving Sessions reappear in their previous archive state and the client reports a failure.
-- A crash during a deletion is finalized at the next start.
-- Unit tests cover the persistence seam, the registry steps and failures, and each owner listener; a Web end-to-end test covers the menu item, the confirmation, the result toast, and navigation away from a deleted open Session.
+Users can remove a conversation and everything that exists only as part of it, including from another window, and a deletion never leaves a half-deleted Session in the registry or the sidebar. The cost is that a failed deletion does not undo its effects:
 
-## Risks
-
-- A failed deletion does not undo its effects: stopped turns and cancelled jobs stay stopped, IM bindings stay reset, owner clean-up already performed stays, and pins are not restored.
+- Stopped turns and cancelled jobs stay stopped, IM bindings stay reset, owner clean-up already performed stays, and pins are not restored.
 - After a release timeout the disposal continues in the background; until it ends the Session reappears but cannot be opened, and a reminder that falls due is delivered to the disposing Agent and lost.
 - A Session released before a later failure leaves the client list until the page reloads, because the protocol does not resend a released Session's list item.
 - Owner clean-up failures are logged only and can leave orphaned records, including scheduled tasks that later recreate a Session with the deleted id.
 - The deletion set is computed once; a subagent created by a running turn after that stays on disk.
 - Copies of the content outside the Session, listed above, remain, and the GUI does not say so.
+
+## Testing
+
+Unit tests cover the persistence seam and the JSONL removal, the registry steps, refusals, failures, and crash finalization, each owner listener, the Workspace feed and Remote error mapping, and the client menu, confirmation, toasts, and navigation. `apps/web/tests/session-delete.e2e.ts` deletes an open Session with a side conversation and a fork through the Web UI and checks that main clears, the rows stay gone after a reload, and the fork survives.

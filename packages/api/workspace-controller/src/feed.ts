@@ -54,6 +54,7 @@ export class WorkspaceFeed {
   private order: readonly string[]
   private archived: readonly string[]
   private pinned: readonly string[]
+  private deleting: readonly string[]
 
   /** @param ctx - Host context containing the authoritative Workspace registry. */
   constructor(private readonly ctx: Context) {
@@ -62,6 +63,7 @@ export class WorkspaceFeed {
     this.order = baseline.map(workspace => String(workspace.id))
     this.archived = ctx.workspaceRegistry.archivedSessionIds.map(String)
     this.pinned = ctx.workspaceRegistry.pinnedSessionIds.map(String)
+    this.deleting = ctx.workspaceRegistry.deletingSessionIds.map(String)
     ctx.on('domain/changed', (change: DomainChanged) => { this.changed(change) })
     ctx.effect(() => () => {
       for (const follower of this.followers) follower.close()
@@ -71,13 +73,16 @@ export class WorkspaceFeed {
 
   /**
    * Read the complete current projection synchronously.
-   * @returns all active Workspaces plus archived and pinned Session identities.
+   * @returns all active Workspaces, the archived, pinned, and deleting Session identities, and the capabilities.
    */
   baseline(): WorkspaceBaseline {
+    const registry = this.ctx.workspaceRegistry
     return {
-      items: this.ctx.workspaceRegistry.list().map(workspaceView),
-      archivedSessionIds: [...this.ctx.workspaceRegistry.archivedSessionIds],
-      pinnedSessionIds: [...this.ctx.workspaceRegistry.pinnedSessionIds],
+      items: registry.list().map(workspaceView),
+      archivedSessionIds: [...registry.archivedSessionIds],
+      pinnedSessionIds: [...registry.pinnedSessionIds],
+      deletingSessionIds: [...registry.deletingSessionIds],
+      capabilities: { sessionDelete: registry.canDeleteSessions },
     }
   }
 
@@ -117,6 +122,14 @@ export class WorkspaceFeed {
       }
       this.order = nextOrder
       if (orderChanged) this.publish({ type: 'order', workspaceIds: [...state.workspaceIds] })
+      // The deleting frame precedes the archive frame of the same write, so a
+      // Client hides Sessions being deleted before it would show them archived.
+      const deleting = state.pendingDeletion?.sessionIds ?? []
+      const nextDeleting = deleting.map(String)
+      if (!sameStrings(this.deleting, nextDeleting)) {
+        this.deleting = nextDeleting
+        this.publish({ type: 'deleting', deletingSessionIds: [...deleting] })
+      }
       const nextArchived = state.archivedSessionIds.map(String)
       if (!sameStrings(this.archived, nextArchived)) {
         this.archived = nextArchived

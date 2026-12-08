@@ -56,6 +56,23 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
         readonly activity: readonly SessionActivity[]
       }[]
     }
+    /**
+     * Another process, such as a terminal or SDK process, has a Session of the
+     * deletion set open, so the deletion was refused before anything changed;
+     * `sessionIds` names the held Sessions.
+     */
+    'session/in-use': { readonly sessionId: SessionId; readonly sessionIds: readonly SessionId[] }
+    /** The Host's session persistence backend cannot delete Sessions; nothing changed. */
+    'session/delete-unsupported': { readonly sessionId: SessionId }
+    /**
+     * The deletion failed after it started: Sessions in `remainingSessionIds`
+     * still exist and are back in their previous archive state, without their
+     * pins. Work the deletion stopped stays stopped.
+     */
+    'workspace/session-delete-failed': {
+      readonly sessionId: SessionId
+      readonly remainingSessionIds: readonly SessionId[]
+    }
     /** The Session or its anchor is not in the Workspace's manual order. */
     'workspace/move-invalid': {
       readonly workspaceId: WorkspaceId
@@ -157,6 +174,17 @@ export interface WorkspaceArchiveAllSessionsValue extends WorkspaceArchiveValue 
   readonly newlyArchivedSessionIds: readonly SessionId[]
 }
 
+/** Session requested for permanent deletion together with its subagents and side conversations. */
+export interface WorkspaceDeleteSessionRequest {
+  readonly sessionId: SessionId
+}
+
+/** Sessions a completed permanent deletion removed. */
+export interface WorkspaceDeleteSessionValue {
+  /** The requested Session first, then its subagent and side-conversation descendants. */
+  readonly deletedSessionIds: readonly SessionId[]
+}
+
 /** Session requested for pinning ahead of unpinned Sessions on grouping surfaces. */
 export interface WorkspacePinSessionRequest {
   readonly sessionId: SessionId
@@ -178,6 +206,16 @@ export interface WorkspaceBaseline {
   readonly archivedSessionIds: readonly SessionId[]
   /** Registry-global pin set, most recently pinned first. */
   readonly pinnedSessionIds: readonly SessionId[]
+  /** Members of the permanent deletion in progress; empty when none runs. */
+  readonly deletingSessionIds: readonly SessionId[]
+  /** Workspace operations the Host supports. */
+  readonly capabilities: WorkspaceCapabilities
+}
+
+/** Workspace operations whose support depends on the Host composition. */
+export interface WorkspaceCapabilities {
+  /** Whether `deleteSession` can delete Sessions with the composed session persistence backend. */
+  readonly sessionDelete: boolean
 }
 
 /**
@@ -192,6 +230,7 @@ export type WorkspaceFollowIncrement =
   | { readonly type: 'order'; readonly workspaceIds: readonly WorkspaceId[] }
   | { readonly type: 'archived'; readonly archivedSessionIds: readonly SessionId[] }
   | { readonly type: 'pinned'; readonly pinnedSessionIds: readonly SessionId[] }
+  | { readonly type: 'deleting'; readonly deletingSessionIds: readonly SessionId[] }
 
 /** Workspace state stream; every generation starts with exactly one baseline. */
 export type WorkspaceFollowFrame =

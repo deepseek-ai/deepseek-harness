@@ -6,7 +6,10 @@ import { sessionLinkState } from '../src/client/session-link.ts'
 
 const id = 'session-original' as SessionId
 
-const ready: WorkspaceSnapshot = { items: [], archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null }
+const ready: WorkspaceSnapshot = {
+  items: [], archivedSessionIds: [], pinnedSessionIds: [],
+  deletingSessionIds: [], capabilities: { sessionDelete: false }, state: 'idle', phase: 'ready', error: null,
+}
 
 /** Session list whose Host-list projection is `ids` and whose rows are `byId`. */
 function sessions(ids: SessionId[], rows: SessionId[]): SessionListState {

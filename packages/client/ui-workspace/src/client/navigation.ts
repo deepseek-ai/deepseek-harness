@@ -103,6 +103,14 @@ export interface UiWorkspace {
    */
   unarchiveSession(sessionId: SessionId): Promise<void>
   /**
+   * Permanently delete a Session with its subagents and side conversations,
+   * and clear the current selection when the deletion removed it.
+   * @param sessionId - Session to delete.
+   * @returns every Session the deletion removed.
+   * @throws {WorkspaceSessionDeleteError} when the Host refuses or the deletion fails.
+   */
+  deleteSession(sessionId: SessionId): Promise<readonly SessionId[]>
+  /**
    * Pin a Session on the Host, then lead it in its accounts' saved orders
    * (its Workspace group or Ungrouped, and the flat list). The order write
    * reads the memberships current at completion, so reorders that landed
@@ -424,6 +432,13 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     await this.workspaces.unarchiveSession(sessionId)
   }
 
+  async deleteSession(sessionId: SessionId): Promise<readonly SessionId[]> {
+    const deleted = await this.workspaces.deleteSession(sessionId)
+    const current = this.mainReference?.sessionId
+    if (current !== undefined && deleted.includes(current)) this.clearMain()
+    return deleted
+  }
+
   async archiveAllSessions(workspaceId: WorkspaceId): Promise<readonly SessionId[]> {
     const archived = await this.workspaces.archiveAllSessions(workspaceId)
     const current = this.mainReference?.sessionId
@@ -475,7 +490,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     let initial: 'waiting' | 'connecting' | 'done' = 'waiting'
     const reconcile = (): void => {
       if (this.lifetime.signal.aborted) return
-      if (this.clearArchivedCurrent()) return
+      if (this.clearHiddenCurrent()) return
       if (initial !== 'waiting' || this.restorationNavigation?.aborted === true) return
       const workspace = this.workspaces.list.getSnapshot()
       const sessions = this.sessions.list.getSnapshot()
@@ -546,11 +561,17 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     }
   }
 
-  /** @returns true when an archived current selection was cleared. */
-  private clearArchivedCurrent(): boolean {
+  /**
+   * Clear a main view whose Session is archived or being permanently deleted.
+   * A deletion set contains the subagents of its roots, so a subagent view
+   * inside a deleted Session is cleared too.
+   * @returns true when the current selection was cleared.
+   */
+  private clearHiddenCurrent(): boolean {
     const current = this.mainReference?.sessionId
-    if (current === undefined
-      || !this.workspaces.list.getSnapshot().archivedSessionIds.includes(current)) return false
+    if (current === undefined) return false
+    const { archivedSessionIds, deletingSessionIds } = this.workspaces.list.getSnapshot()
+    if (!archivedSessionIds.includes(current) && !deletingSessionIds.includes(current)) return false
     this.clearMain()
     return true
   }

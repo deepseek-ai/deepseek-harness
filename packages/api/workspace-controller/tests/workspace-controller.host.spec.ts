@@ -10,7 +10,10 @@ import SessionStore from '@deepseek-ai/dsh-session-store'
 import Storage from '@deepseek-ai/dsh-storage'
 import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { RemoteError, type PeerId, type Principal, type RemoteInvocation } from '@deepseek-ai/dsh-typert-protocol'
-import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
+import WorkspaceRegistry, {
+  WorkspaceSessionDeleteFailedError, WorkspaceSessionDeleteOriginError, WorkspaceSessionDeleteUnsupportedError,
+  WorkspaceSessionInUseError, WorkspaceUnknownSessionError,
+} from '@deepseek-ai/dsh-workspace'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import RemoteAccessService, { type RemoteAccessCondition, type RemoteAccessRole } from '@deepseek-ai/dsh-api-remote-access'
 import WorkspaceController from '../src/index.ts'
@@ -56,7 +59,7 @@ function deferred<T>(): Deferred<T> {
   return { promise, resolve }
 }
 
-async function harness(options: { systemDocuments?: boolean } = {}) {
+async function harness(options: { systemDocuments?: boolean; sessionDelete?: boolean } = {}) {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-workspace-controller-')))
   tempDirs.push(root)
   const ctx = new Context()
@@ -68,7 +71,10 @@ async function harness(options: { systemDocuments?: boolean } = {}) {
   const storageDomain = new DomainFacility(ctx, { backend: 'memory', routes: {} })
   ctx.storage.mount('domain', storageDomain)
   ctx.provide('storageDomain', storageDomain)
-  ctx.provide('sessionPersistence', { list: () => Promise.resolve([]) } as never)
+  ctx.provide('sessionPersistence', {
+    list: () => Promise.resolve([]),
+    capabilities: () => ({ delete: options.sessionDelete ?? false }),
+  } as never)
   await ctx.plugin(WorkspaceRegistry)
   const dispose = (): void => {}
   ctx.provide('typert', {
@@ -339,6 +345,36 @@ describe('WorkspaceController commands', () => {
     await expect(controller.archiveAllSessions({ workspaceId: created.workspace.workspaceId })).rejects.toBe(failure)
   })
 
+  it('deletes a Session and maps each registry refusal to its Remote code', async () => {
+    const { controller, ctx } = await harness({ sessionDelete: true })
+    const root = brandString<SessionId>('root')
+    const child = brandString<SessionId>('child')
+    const deleteSession = vi.spyOn(ctx.workspaceRegistry, 'deleteSession')
+    deleteSession.mockResolvedValueOnce([root, child])
+    await expect(controller.deleteSession({ sessionId: root })).resolves.toEqual({ deletedSessionIds: [root, child] })
+    expect(deleteSession).toHaveBeenCalledWith(root)
+
+    const cause = new Error('release timed out')
+    const refusals = [
+      [new WorkspaceUnknownSessionError(root, 'delete'), { code: 'session/not-found', details: { sessionId: root } }],
+      [new WorkspaceSessionDeleteOriginError(root), { code: 'gateway/bad-request' }],
+      [new WorkspaceSessionInUseError(root, [child]), { code: 'session/in-use', details: { sessionId: root, sessionIds: [child] } }],
+      [new WorkspaceSessionDeleteUnsupportedError(root), { code: 'session/delete-unsupported', details: { sessionId: root } }],
+      [new WorkspaceSessionDeleteFailedError(root, [child], cause), {
+        code: 'workspace/session-delete-failed', details: { sessionId: root, remainingSessionIds: [child] },
+      }],
+    ] as const
+    for (const [error, expected] of refusals) {
+      deleteSession.mockRejectedValueOnce(error)
+      const failure = controller.deleteSession({ sessionId: root })
+      await expect(failure).rejects.toBeInstanceOf(RemoteError)
+      await expect(failure).rejects.toMatchObject({ ...expected, cause: error })
+    }
+    const unexpected = new Error('registry down')
+    deleteSession.mockRejectedValueOnce(unexpected)
+    await expect(controller.deleteSession({ sessionId: root })).rejects.toBe(unexpected)
+  })
+
   it('pins only known unarchived Sessions and unpins idempotently', async () => {
     const { controller, ctx, root } = await harness()
     const created = await controller.create({ path: stageDir(root, 'pins') })
@@ -396,6 +432,72 @@ describe('WorkspaceController follow', () => {
     }))
   })
 
+  it('publishes the deletion set before the archive set of the same commit', async () => {
+    const { ctx } = await harness({ sessionDelete: true })
+    const doomed = brandString<SessionId>('doomed')
+    const child = brandString<SessionId>('doomed-child')
+    const feed = new WorkspaceFeed(ctx)
+    const abort = new AbortController()
+    const iterator = feed.follow(abort.signal)[Symbol.asyncIterator]()
+    const marker = { sessionIds: [doomed, child], unarchivedSessionIds: [doomed, child] }
+    const commit = (state: { archivedSessionIds: readonly SessionId[]; pendingDeletion?: object }): void => {
+      ctx.emit('domain/changed', {
+        domain: 'workspace', table: '', key: '', operation: 'put',
+        value: { initialized: true, workspaceIds: [], pinnedSessionIds: [], ...state },
+      })
+    }
+    try {
+      await expect(nextFrame(iterator)).resolves.toEqual({
+        type: 'baseline',
+        value: { items: [], archivedSessionIds: [], pinnedSessionIds: [], deletingSessionIds: [], capabilities: { sessionDelete: true } },
+      })
+      commit({ archivedSessionIds: [doomed, child], pendingDeletion: marker })
+      await expect(nextFrame(iterator)).resolves.toEqual({ type: 'deleting', deletingSessionIds: [doomed, child] })
+      await expect(nextFrame(iterator)).resolves.toEqual({ type: 'archived', archivedSessionIds: [doomed, child] })
+      // An unchanged deletion set publishes nothing; finalization publishes the empty set first.
+      commit({ archivedSessionIds: [doomed], pendingDeletion: marker })
+      await expect(nextFrame(iterator)).resolves.toEqual({ type: 'archived', archivedSessionIds: [doomed] })
+      commit({ archivedSessionIds: [] })
+      await expect(nextFrame(iterator)).resolves.toEqual({ type: 'deleting', deletingSessionIds: [] })
+      await expect(nextFrame(iterator)).resolves.toEqual({ type: 'archived', archivedSessionIds: [] })
+    } finally {
+      abort.abort()
+      await iterator.return?.()
+    }
+  })
+
+  it('shows a non-owner only the deleting Sessions it may follow', async () => {
+    const { ctx } = await harness({ sessionDelete: true })
+    const shared = brandString<SessionId>('shared')
+    const secret = brandString<SessionId>('secret')
+    ctx.remoteAccess.registerPolicy('test-guest', {
+      bindings: () => [
+        { role: FOLLOWER, resource: { kind: 'global' } },
+        { role: SESSION_VIEWER, resource: { kind: 'session', id: shared } },
+      ],
+    })
+    const abort = new AbortController()
+    const guest: Principal = { kind: 'test-guest', guest: 'workspace-deletion' }
+    const iterator = followerContext(ctx, guest).workspaceController.follow(abort.signal)[Symbol.asyncIterator]()
+    await expect(nextFrame(iterator)).resolves.toMatchObject({ type: 'baseline', value: { deletingSessionIds: [] } })
+    ctx.emit('domain/changed', {
+      domain: 'workspace', table: '', key: '', operation: 'put',
+      value: {
+        initialized: true, workspaceIds: [], pinnedSessionIds: [], archivedSessionIds: [shared, secret],
+        pendingDeletion: { sessionIds: [shared, secret], unarchivedSessionIds: [shared, secret] },
+      },
+    })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'deleting', deletingSessionIds: [shared] })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'archived', archivedSessionIds: [shared] })
+    ctx.emit('domain/changed', {
+      domain: 'workspace', table: '', key: '', operation: 'put',
+      value: { initialized: true, workspaceIds: [], pinnedSessionIds: [], archivedSessionIds: [shared, secret] },
+    })
+    await expect(nextFrame(iterator)).resolves.toEqual({ type: 'deleting', deletingSessionIds: [] })
+    abort.abort()
+    await iterator.return?.()
+  })
+
   it('starts a fresh feed with existing pins and follows their removal', async () => {
     const { controller, ctx, root } = await harness()
     const session = await createLiveSession(ctx, { id: brandString<SessionId>('already-pinned'), meta: { cwd: root } })
@@ -421,7 +523,7 @@ describe('WorkspaceController follow', () => {
     const iterator = controller.follow(abort.signal)[Symbol.asyncIterator]()
     await expect(nextFrame(iterator)).resolves.toEqual({
       type: 'baseline',
-      value: { items: [], archivedSessionIds: [], pinnedSessionIds: [] },
+      value: { items: [], archivedSessionIds: [], pinnedSessionIds: [], deletingSessionIds: [], capabilities: { sessionDelete: false } },
     })
 
     const first = await controller.create({ path: stageDir(root, 'first') })
@@ -518,6 +620,8 @@ describe('WorkspaceController follow', () => {
         items: [expect.objectContaining({ workspaceId: shownId, sessionIds: [shared.id] })],
         archivedSessionIds: [],
         pinnedSessionIds: [shared.id],
+        deletingSessionIds: [],
+        capabilities: { sessionDelete: false },
       },
     })
 

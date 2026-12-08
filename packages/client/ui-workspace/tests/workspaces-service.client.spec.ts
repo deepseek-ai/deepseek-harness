@@ -98,6 +98,8 @@ function workspaceState(
     items,
     archivedSessionIds,
     pinnedSessionIds: [],
+    deletingSessionIds: [],
+    capabilities: { sessionDelete: true },
     phase,
     state: phase === 'ready' ? 'idle' : 'loading',
     error: null,
@@ -229,6 +231,8 @@ class FakeWorkspaces implements IWorkspaces {
     this.pinCalls.push(sessionId)
     return this.onPin(sessionId)
   }
+
+  readonly deleteSession = vi.fn<IWorkspaces['deleteSession']>(async sessionId => [sessionId])
 
   async unpinSession(sessionId: SessionId): Promise<void> {
     this.unpinCalls.push(sessionId)
@@ -1730,6 +1734,40 @@ describe('UiWorkspaceService', () => {
 
     expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
     expect(b.selectPanel).toHaveBeenCalledTimes(2)
+  })
+
+  it('clears a selected Session, or a subagent view inside it, while it is being deleted', () => {
+    const b = bench()
+    b.uiWorkspace.openSession(sid('current'))
+    b.workspaces.list.set({ ...workspaceState(), deletingSessionIds: [sid('other')] })
+    expect(b.sessions.retained[0]!.release).not.toHaveBeenCalled()
+
+    b.workspaces.list.set({ ...workspaceState(), deletingSessionIds: [sid('current')] })
+    expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
+    expect(b.selectPanel).toHaveBeenCalledTimes(2)
+
+    b.uiWorkspace.openSession({ parentSessionId: sid('root'), childSessionId: sid('child'), mode: 'continuable' })
+    b.workspaces.list.set({ ...workspaceState(), deletingSessionIds: [sid('root'), sid('child')] })
+    expect(b.sessions.retained[1]!.release).toHaveBeenCalledOnce()
+  })
+
+  it('forwards deletion and clears the selection only when the deletion removed the selected Session', async () => {
+    const b = bench()
+    b.uiWorkspace.openSession(sid('current'))
+    b.workspaces.deleteSession.mockResolvedValueOnce([sid('other')])
+    await expect(b.uiWorkspace.deleteSession(sid('other'))).resolves.toEqual([sid('other')])
+    expect(b.sessions.retained[0]!.release).not.toHaveBeenCalled()
+
+    b.workspaces.deleteSession.mockResolvedValueOnce([sid('root'), sid('current')])
+    await expect(b.uiWorkspace.deleteSession(sid('root'))).resolves.toEqual([sid('root'), sid('current')])
+    expect(b.workspaces.deleteSession).toHaveBeenLastCalledWith(sid('root'))
+    expect(b.sessions.retained[0]!.release).toHaveBeenCalledOnce()
+    // Nothing is selected any more, so a later deletion clears nothing.
+    await expect(b.uiWorkspace.deleteSession(sid('current'))).resolves.toEqual([sid('current')])
+    expect(b.selectPanel).toHaveBeenCalledTimes(2)
+
+    b.workspaces.deleteSession.mockRejectedValueOnce(new Error('delete refused'))
+    await expect(b.uiWorkspace.deleteSession(sid('current'))).rejects.toThrow('delete refused')
   })
 
   it('clears a selected Session after archiving it without an intervening snapshot', async () => {

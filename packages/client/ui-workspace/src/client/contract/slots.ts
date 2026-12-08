@@ -372,6 +372,12 @@ export type RowToast =
   | { kind: 'defaultWorkspaceFailed' }
   | { kind: 'forkRequiresOpen'; sessionId: SessionId }
   | { kind: 'shortcutForkFailed'; reason: 'unavailable' | 'failed' }
+  /** A permanent Session deletion completed, or the Session was already gone. */
+  | { kind: 'sessionDeleted' }
+  /** A permanent Session deletion was refused because another process writes to one of its Sessions. */
+  | { kind: 'sessionDeleteInUse' }
+  /** A permanent Session deletion failed for any other reason. */
+  | { kind: 'sessionDeleteFailed' }
   /**
    * An explicit New Session request that failed. `message` is untranslated:
    * a Host refusal as `code: message` — the stable code stays in the copy so
@@ -456,6 +462,34 @@ export interface SessionArchiveConfirmInjected {
   stopAndArchiveSession: (sessionId: SessionId) => Promise<void>
 }
 
+/** Delete action share (menu row): the row only raises the confirmation; the dialog entry answers it. */
+export interface DeleteSessionInjected {
+  /** Ask for the delete confirmation of a Session. */
+  requestSessionDelete: (sessionId: SessionId) => void
+}
+
+/** A permanent deletion the delete action asked to confirm. */
+export interface SessionDeleteConfirmRequest {
+  /** Session to delete with its subagents and side conversations. */
+  sessionId: SessionId
+}
+
+/**
+ * Delete confirmation share: the pending request, its settlement, and the
+ * deletion the dialog starts. The dialog closes as soon as the deletion
+ * starts; its outcome is reported by a notice.
+ */
+export interface SessionDeleteConfirmInjected {
+  hooks: {
+    /** The confirmation asked for, until the dialog consumes or cancels it. */
+    deleteRequest: HostObservable<SessionDeleteConfirmRequest | null>
+  }
+  /** Consume or cancel the pending confirmation. */
+  settleSessionDelete: () => void
+  /** Start the permanent deletion of a Session; the outcome raises a notice. */
+  deleteSession: (sessionId: SessionId) => void
+}
+
 /** Fork action share. */
 export interface ForkSessionInjected {
   /** Fork a Session at its last completed turn; the child arrives through the Host list. */
@@ -527,6 +561,13 @@ export type SessionArchiveConfirmProps =
   & PropsLocale<'workspace'>
   & Omit<SessionArchiveConfirmInjected, 'hooks'>
   & PropsHooks<SessionArchiveConfirmInjected['hooks']>
+
+/** Props of the delete confirmation entry in `shell.overlay`. */
+export type SessionDeleteConfirmProps =
+  PropsRuntime<'shell.overlay'>
+  & PropsLocale<'workspace'>
+  & Omit<SessionDeleteConfirmInjected, 'hooks'>
+  & PropsHooks<SessionDeleteConfirmInjected['hooks']>
 
 /** Props of the existing overlay's keyed notice dispatcher. */
 export type RowToastProps =

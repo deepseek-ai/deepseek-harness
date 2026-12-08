@@ -77,6 +77,7 @@ import {
   type Session,
   type SessionEvent,
   type SessionHeader,
+  type SessionOrigin,
 } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import type {} from '@deepseek-ai/dsh-session-data'
@@ -1521,7 +1522,8 @@ export async function foldStoredSession(scaffold: WebScaffold, id: SessionId): P
  * @param fixtureText - raw recorded session.jsonl contents.
  * @param id - the seeded session id.
  * @param agentPreset - preset recorded by scenarios that assert resumed composition.
- * @param options - deterministic metadata overrides for ordering-sensitive scenarios.
+ * @param options - deterministic metadata overrides for ordering-sensitive scenarios;
+ *   `parent` records the seed as a child of an earlier seed, a fork when `origin` is omitted.
  * @returns the seeded id.
  */
 export async function seedSession(
@@ -1529,7 +1531,10 @@ export async function seedSession(
   fixtureText: string,
   id: string,
   agentPreset?: string,
-  options: { readonly createdAt?: number } = {},
+  options: {
+    readonly createdAt?: number
+    readonly parent?: { readonly sessionId: SessionId; readonly origin?: SessionOrigin }
+  } = {},
 ): Promise<SessionId> {
   const decoded = parseSeedFixture(realizeSeedFixture(scaffold, fixtureText, id))
   const events = decoded.events
@@ -1545,8 +1550,10 @@ export async function seedSession(
     createdAt,
     isSeeded: false,
     cwd: scaffold.workspaceCwd,
-    delegationDepth: 0,
+    delegationDepth: options.parent?.origin === 'subagent' ? 1 : 0,
     ...agentPreset === undefined ? {} : { agentPreset },
+    ...options.parent === undefined ? {} : { parentSession: options.parent.sessionId },
+    ...options.parent?.origin === undefined ? {} : { origin: options.parent.origin },
   }
   const fixtureCreatedAt = decoded.header.createdAt
   if (typeof fixtureCreatedAt !== 'number') {
