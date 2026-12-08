@@ -117,8 +117,9 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     const windows = Windows.parse(await native.request('listWindows', { appHandle: app.appHandle }, signal))
     const windowId = initial.state.window
     expect(windows.some(window => window.windowId === windowId)).toBe(true)
+    const systemTarget = { appHandle: app.appHandle, windowId, useSystemInput: true }
     const toggle = async (mouseButton: 'left' | 'right' | 'middle', direction: 'down' | 'up') =>
-      ToggleResult.parse(await native.request('toggleMouse', { appHandle: app.appHandle, windowId, mouseButton, direction }, signal))
+      ToggleResult.parse(await native.request('toggleMouse', { ...systemTarget, mouseButton, direction }, signal))
 
     const { cursor } = await fixture.command('pointer', FixtureState)
     for (const mouseButton of ['left', 'right', 'middle'] as const) {
@@ -158,15 +159,14 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     expect((await toggle('left', 'up')).dispatched).toBe(true)
     await observed({ buttons: 'None', cursor: outside.cursor, ups: { left: pressed.ups.left + 1 }, clicks: pressed.clicks })
 
-    const target = { appHandle: app.appHandle, windowId }
-    const key = (key: string, direction: 'down' | 'up') => native.request('sendKeyEvent', { ...target, key, direction }, signal)
+    const key = (key: string, direction: 'down' | 'up') => native.request('sendKeyEvent', { ...systemTarget, key, direction }, signal)
     const holds = () => native.request('getHeldInputs', {}, signal)
     const released = z.array(z.object({ kind: z.string(), key: z.string().nullable(), button: z.string().nullable(), mode: z.literal('system') }))
     await fixture.command('pointer', FixtureState)
     const offset = (await inspect()).inputEvents.length
     await key('shift', 'down')
     await toggle('left', 'down')
-    await expect(native.request('drag', { appHandle: app.appHandle, windowId, fromX: 20, fromY: 20, toX: 30, toY: 30,
+    await expect(native.request('drag', { ...systemTarget, fromX: 20, fromY: 20, toX: 30, toY: 30,
       mouseButton: 'left', durationMs: 100, steps: 2 }, signal)).rejects.toMatchObject({ code: 'INPUT_BUSY' })
     await key('w', 'down')
     expect(released.parse(await holds()).map(input => input.key ?? input.button)).toEqual(['shift', 'left', 'w'])
@@ -177,7 +177,7 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     const otherApp = App.parse(await other.request('getApp', { selector: fixturePath! }, signal))
     expect(await other.request('getHeldInputs', {}, signal)).toEqual([])
     expect(await other.requestCleanup('releaseHeldInputs', {})).toEqual([])
-    await expect(other.request('sendKeyEvent', { ...target, appHandle: otherApp.appHandle, key: 'w', direction: 'up' }, signal))
+    await expect(other.request('sendKeyEvent', { ...systemTarget, appHandle: otherApp.appHandle, key: 'w', direction: 'up' }, signal))
       .rejects.toMatchObject({ code: 'INPUT_NOT_HELD' })
     const release = await native.requestCleanup('releaseHeldInputs', {})
     expect(released.parse(release).map(input => input.key ?? input.button)).toEqual(['w', 'left', 'shift'])
@@ -199,7 +199,7 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     await expect.poll(async () => (await inspect()).inputEvents.slice(beforeSwitch)).toContain('W:down')
     const switched = await fixture.command('sibling', FixtureState)
     expect(switched.foreground).toBe(switched.window)
-    const peerTarget = { appHandle: otherApp.appHandle, windowId: switched.window, key: 'd' }
+    const peerTarget = { appHandle: otherApp.appHandle, windowId: switched.window, key: 'd', useSystemInput: true }
     await other.request('sendKeyEvent', { ...peerTarget, direction: 'down' }, signal)
     await native.dispose()
     await expect.poll(async () => {
