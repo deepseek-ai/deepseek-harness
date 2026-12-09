@@ -132,6 +132,7 @@ function kitFor(snapshot: SessionSnapshot, injected: Partial<QueueDockInjected> 
     updateQueue: vi.fn(() => Promise.resolve()),
     notify: vi.fn(),
     loadImage: vi.fn(() => Promise.resolve('blob:unused')),
+    appendToDraft: vi.fn(() => true),
     ...injected,
   }
 }
@@ -661,6 +662,102 @@ describe('QueueDock', () => {
     expect(getByLabelText('编辑排队消息')).toBeTruthy()
   })
 
+  it('moves a changed edit into the composer when the row leaves the queue before it is saved', () => {
+    const snap = snapshotWith([row('i-edit', 'before'), row('i-next', 'next')])
+    const source = liveSession(snap)
+    const appendToDraft = vi.fn(() => true)
+    const notify = vi.fn()
+    const view = render(
+      <QueueDock {...kitFor(snap, { appendToDraft, notify })} useSession={source.useSession} useProjection={source.useProjection} />,
+    )
+
+    fireEvent.click(view.getByRole('button', { name: '2 条排队消息' }))
+    fireEvent.click(view.getAllByLabelText('编辑排队消息')[0]!)
+    fireEvent.change(view.getByRole('textbox', { name: '编辑排队消息' }), { target: { value: 'after\nsecond line' } })
+    act(() => { source.push(snapshotWith([row('i-next', 'next')])) })
+
+    expect(appendToDraft).toHaveBeenCalledExactlyOnceWith('after\nsecond line')
+    expect(notify).not.toHaveBeenCalled()
+    expect(view.queryByRole('textbox')).toBeNull()
+    expect(view.getByText('next')).toBeTruthy()
+  })
+
+  it.each([
+    ['unchanged', 'before'],
+    ['blank', '  \n '],
+  ])('drops an %s edit when its row leaves the queue', (_name, value) => {
+    const snap = snapshotWith([row('i-edit', 'before')])
+    const source = liveSession(snap)
+    const appendToDraft = vi.fn(() => true)
+    const view = render(
+      <QueueDock {...kitFor(snap, { appendToDraft })} useSession={source.useSession} useProjection={source.useProjection} />,
+    )
+
+    fireEvent.click(view.getByLabelText('编辑排队消息'))
+    fireEvent.change(view.getByRole('textbox', { name: '编辑排队消息' }), { target: { value } })
+    act(() => { source.push(snapshotWith([])) })
+
+    expect(appendToDraft).not.toHaveBeenCalled()
+    expect(view.container.innerHTML).toBe('')
+  })
+
+  it('reports an edit the composer refuses once its row leaves the queue', () => {
+    const snap = snapshotWith([row('i-edit', 'before')])
+    const source = liveSession(snap)
+    const appendToDraft = vi.fn(() => false)
+    const notify = vi.fn()
+    const view = render(
+      <QueueDock {...kitFor(snap, { appendToDraft, notify })} useSession={source.useSession} useProjection={source.useProjection} />,
+    )
+
+    fireEvent.click(view.getByLabelText('编辑排队消息'))
+    fireEvent.change(view.getByRole('textbox', { name: '编辑排队消息' }), { target: { value: 'after' } })
+    act(() => { source.push(snapshotWith([])) })
+
+    expect(appendToDraft).toHaveBeenCalledExactlyOnceWith('after')
+    expect(notify).toHaveBeenCalledExactlyOnceWith('error', '编辑失败：这条消息可能已经开始发送。')
+  })
+
+  it.each([
+    ['moves the text once a save that lost the race fails', false],
+    ['keeps nothing extra once a racing save succeeds', true],
+  ])('%s', async (_name, saved) => {
+    const snap = snapshotWith([row('i-edit', 'before')])
+    const source = liveSession(snap)
+    const save = Promise.withResolvers<undefined>()
+    const updateQueue = vi.fn(() => save.promise)
+    const appendToDraft = vi.fn(() => true)
+    const notify = vi.fn()
+    const view = render(
+      <QueueDock
+        {...kitFor(snap, { updateQueue, appendToDraft, notify })}
+        useSession={source.useSession}
+        useProjection={source.useProjection}
+      />,
+    )
+
+    fireEvent.click(view.getByLabelText('编辑排队消息'))
+    fireEvent.change(view.getByRole('textbox', { name: '编辑排队消息' }), { target: { value: 'after' } })
+    fireEvent.click(view.getByLabelText('保存排队消息'))
+    act(() => { source.push(snapshotWith([])) })
+    expect(appendToDraft).not.toHaveBeenCalled()
+
+    await act(async () => {
+      if (saved) save.resolve(undefined)
+      else save.reject(new Error('session/queue-item-not-found'))
+      await Promise.resolve()
+    })
+
+    await waitFor(() => { expect(view.container.innerHTML).toBe('') })
+    if (saved) {
+      expect(appendToDraft).not.toHaveBeenCalled()
+      expect(notify).not.toHaveBeenCalled()
+    } else {
+      expect(notify).toHaveBeenCalledExactlyOnceWith('error', '编辑失败：这条消息可能已经开始发送。')
+      expect(appendToDraft).toHaveBeenCalledExactlyOnceWith('after')
+    }
+  })
+
   it('removes the addressed row', async () => {
     const snap = snapshotWith([row('i-1', 'one'), row('i-2', 'two')])
     const source = liveSession(snap)
@@ -795,5 +892,26 @@ describe('QueueDock', () => {
       expect.objectContaining({ name: 'conversation.input.dock', id: 'queue', order: 20 }),
       QueueDock,
     )
+  })
+
+  it('appends an unsaved edit after the draft of its own retained Session', () => {
+    const binding = { sessionId: SID }
+    const requestDraftInitialization = vi.fn((_binding: unknown, _options: unknown) => 'applied')
+    const conversation = { input: { requestDraftInitialization } }
+    const sessions = {
+      scope: vi.fn(() => ({ get: (name: string) => name === 'conversation' ? conversation : undefined })),
+      binding: vi.fn((sessionId: SessionId) => sessionId === SID ? binding : undefined),
+    }
+    const register = vi.fn((_options: { inject: (sessionId: SessionId) => QueueDockInjected }, _component: unknown) => () => undefined)
+    queueDockEntry.apply({ slots: { inject: (_name: string, callback: () => unknown) => callback(), register }, sessions } as never)
+    const { appendToDraft } = register.mock.calls[0]![0].inject(SID)
+
+    expect(appendToDraft('kept edit')).toBe(true)
+    expect(requestDraftInitialization).toHaveBeenCalledExactlyOnceWith(binding, { prompt: 'kept edit', whenDraftExists: 'append' })
+    requestDraftInitialization.mockReturnValueOnce('blocked')
+    expect(appendToDraft('kept edit')).toBe(false)
+    sessions.binding.mockReturnValueOnce(undefined)
+    expect(appendToDraft('kept edit')).toBe(false)
+    expect(requestDraftInitialization).toHaveBeenCalledTimes(2)
   })
 })
