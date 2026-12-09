@@ -149,9 +149,6 @@ export class WorkingDirectoryService extends Service {
   private readonly operations = new Set<Promise<unknown>>()
   private readonly lifecycle = new AbortController()
 
-  /** Directories other plugins listed for a Session's model context, by registration; never restored from its log. */
-  private readonly otherDirectories = new WeakMap<Session, Map<symbol, string>>()
-
   private workingDirectoryProjectionHandle!: ProjectionHandle<string | null>
   private hostProjectionHandle!: ProjectionHandle<{ readonly id: string; readonly cwd: string } | null>
   private envProfileProjectionHandle!: ProjectionHandle<{ readonly id: string; readonly additionalRoots: readonly string[] } | null>
@@ -335,7 +332,8 @@ export class WorkingDirectoryService extends Service {
    * Record the saved environment one Session follows and the complete list of other directories copied
    * from it. The event keeps the Session's directory and its selected execution host. A call that names
    * the environment and the list already recorded, in the same order, records nothing. The record grants
-   * nothing by itself: a plugin that reads {@link envProfile} decides which directories become writable.
+   * nothing by itself: a plugin that reads {@link envProfile} decides which directories become writable
+   * and names them to the model.
    * @param session - Session whose record changes.
    * @param envProfile - environment id and other directories, or undefined to follow no saved environment.
    */
@@ -344,37 +342,8 @@ export class WorkingDirectoryService extends Service {
     this.record(session, { cwd: this.get(session), host: this.host(session), envProfile })
   }
 
-  /**
-   * List one more directory of a Session in its model context, after the current directory. The calling
-   * context owns the effect; disposal removes only this registration, and a directory stays listed while
-   * another registration names it. Registrations are runtime-only: register again after resume or fork.
-   * The service does not inspect the directory.
-   * @param session - live Session whose context lists the directory.
-   * @param directory - absolute directory in the execution world.
-   * @returns the exact Cordis effect disposer for this registration.
-   */
-  registerOtherDirectory(session: Session, directory: string): () => void {
-    const dispose = this.ctx.effect(() => {
-      let registrations = this.otherDirectories.get(session)
-      if (registrations === undefined) {
-        registrations = new Map()
-        this.otherDirectories.set(session, registrations)
-      }
-      const key = Symbol()
-      registrations.set(key, directory)
-      return () => {
-        registrations.delete(key)
-        if (registrations.size === 0) this.otherDirectories.delete(session)
-      }
-    }, 'workingDirectory.registerOtherDirectory()')
-    // oxlint-disable-next-line typescript/no-misused-promises -- synchronous cleanup preserves the exact Cordis effect disposer
-    return dispose
-  }
-
   private contextText(session: Session): string {
-    const current = `Current working directory: ${JSON.stringify(this.get(session))}.`
-    const others = [...new Set(this.otherDirectories.get(session)?.values())]
-    return others.length === 0 ? current : `${current} Other directories of this session: ${JSON.stringify(others)}.`
+    return `Current working directory: ${JSON.stringify(this.get(session))}.`
   }
 
   /** The single writer of `workspace-root/change`: one event that states the complete state. */

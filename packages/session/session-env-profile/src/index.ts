@@ -2,8 +2,8 @@
  * Applies the saved environment a Session follows. At the start of each turn it copies the environment's
  * current directories into the Session's log through `ctx.workingDirectory.setEnvProfile`, when a workspace
  * registry is mounted. Before each model request it grants `workspace-write` under the recorded other
- * directories that can be used and lists them in the model context. Grants and listings are never stored;
- * the [README](../README.md) states when each directory is read.
+ * directories that can be used and names the same directories in the model context. Neither is stored; the
+ * [README](../README.md) states when each directory is read.
  * @module @deepseek-ai/dsh-session-env-profile
  */
 
@@ -12,6 +12,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-fs'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import type { Session } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { physicalDirectory, usableDirectories } from './directories.ts'
@@ -19,16 +20,16 @@ import { followedEnvProfile } from './follow.ts'
 
 /** Cordis plugin name. */
 export const name = 'session-env-profile'
-/** Services that read the directories, hold the grants, and record and list a Session's directories. */
-export const inject = ['fs', 'sandboxPolicy', 'workingDirectory']
+/** Services that read the directories, hold the grants, carry the model context, and record a Session's directories. */
+export const inject = ['fs', 'sandboxPolicy', 'systemPrompt', 'workingDirectory']
 
 /** What one live Session has registered. */
 interface Registered {
   /** The Agent whose lifetime bounds the registrations. */
   readonly agent: Agent
-  /** The granted and listed directories, in recorded order. */
+  /** The granted directories, in recorded order; the model context names exactly these. */
   directories: readonly string[]
-  /** Release every registration of {@link directories}. */
+  /** Release every grant of {@link directories} and clear the list. */
   dispose: () => void
 }
 
@@ -77,10 +78,7 @@ export function apply(ctx: Context): void {
       state.directories = []
     }
     try {
-      for (const directory of directories) {
-        disposers.push(ctx.sandboxPolicy.registerWritableRoot(session, directory))
-        disposers.push(ctx.workingDirectory.registerOtherDirectory(session, directory))
-      }
+      for (const directory of directories) disposers.push(ctx.sandboxPolicy.registerWritableRoot(session, directory))
     } catch (error) {
       // The plugin's fiber refuses new effects from the start of its unload, before `lifetime` aborts.
       state.dispose()
@@ -168,6 +166,20 @@ export function apply(ctx: Context): void {
       ctx.logger.warn(`session-env-profile: could not record the environment of Session ${JSON.stringify(session.id)}; its recorded directories stay as they are: ${String(error)}`)
     }
   }
+
+  // Rendered at each request from what the Session has registered by then; empty text contributes nothing,
+  // so a Session without other directories receives the context it had before.
+  ctx.systemPrompt.context({
+    name: 'session-env-profile:other-directories',
+    order: ctx.systemPrompt.getContextOrder('OTHER_DIRECTORIES'),
+    required: true,
+    interpolate: false,
+    text: ({ agent }) => {
+      const directories = agent === undefined ? undefined : registered.get(agent.session)?.directories
+      if (directories === undefined || directories.length === 0) return ''
+      return `Other directories of this session: ${JSON.stringify(directories)}.`
+    },
+  })
 
   ctx.on('agent/created', async ({ agent, signal }) => {
     await refresh(agent, signal)

@@ -41,11 +41,11 @@ interface WorkingDirectoryEnvProfile {
 }
 ```
 
-`envProfile(session)` 读取跟随的环境；没有该字段的事件表示不跟随任何环境。这条记录是关于 Session 的事实，不是权限：由[会话环境插件](../../packages/session/session-env-profile/README.zh.md)决定记录中的哪些目录可写，并通过 `registerOtherDirectory(session, directory)` 注册实际生效的目录，模型上下文据此列出它们。这些注册只存在于运行时，从不由日志恢复。fork 随复制的事件继承这条记录，子 Agent 在创建时得到父 Session 的记录。
+`envProfile(session)` 读取跟随的环境；没有该字段的事件表示不跟随任何环境。这条记录是关于 Session 的事实，不是权限：由[会话环境插件](../../packages/session/session-env-profile/README.zh.md)决定记录中的哪些目录可写，并在模型上下文里列出这些目录。授权和这份列表都不存储，也不由日志恢复。fork 随复制的事件继承这条记录，子 Agent 在创建时得到父 Session 的记录。
 
 ## 模型上下文
 
-初始值和之后的当前值以必需的用户上下文快照送达模型，即使可选的运行时上下文被关闭也是如此。这句话是 `Current working directory: "<path>".`；有插件为该 Session 注册了其余目录时，后面接着 `Other directories of this session: [...]`。每次提交的目录变更都会尝试通过普通的 Agent 收件箱排入一条通知；取消或销毁可能在请求准入之前丢弃通知。目录事件会保留，下一次准入的请求会收到当前值。其余目录的变化不排入通知：由下一次请求的快照带上。目录上下文从不进入系统提示词。
+初始值与后续当前值通过必需的用户上下文快照到达模型，即使可选运行时上下文被禁用也不例外。每次已提交变更都会尝试通过普通 Agent 收件箱排入通知；取消或销毁可能丢弃尚未进入请求的通知。目录事件仍然保留，下一次获准进入的请求会收到当前值。目录上下文不进入系统提示词。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -131,22 +131,12 @@ setHost(session: Session, host: WorkingDirectoryHost | undefined): void
  * Record the saved environment one Session follows and the complete list of other directories copied
  * from it. The event keeps the Session's directory and its selected execution host. A call that names
  * the environment and the list already recorded, in the same order, records nothing. The record grants
- * nothing by itself: a plugin that reads {@link envProfile} decides which directories become writable.
+ * nothing by itself: a plugin that reads {@link envProfile} decides which directories become writable
+ * and names them to the model.
  * @param session - Session whose record changes.
  * @param envProfile - environment id and other directories, or undefined to follow no saved environment.
  */
 setEnvProfile(session: Session, envProfile: WorkingDirectoryEnvProfile | undefined): void
-
-/**
- * List one more directory of a Session in its model context, after the current directory. The calling
- * context owns the effect; disposal removes only this registration, and a directory stays listed while
- * another registration names it. Registrations are runtime-only: register again after resume or fork.
- * The service does not inspect the directory.
- * @param session - live Session whose context lists the directory.
- * @param directory - absolute directory in the execution world.
- * @returns the exact Cordis effect disposer for this registration.
- */
-registerOtherDirectory(session: Session, directory: string): () => void
 ```
 
 Types: [Agent](core.zh.md) · [Session](session.zh.md)

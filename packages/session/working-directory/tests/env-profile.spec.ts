@@ -57,7 +57,7 @@ describe('the saved environment a Session follows', () => {
     expect(f.ctx.workingDirectory.envProfile(session)).toEqual(SHOP)
     expect(f.ctx.workingDirectory.get(session)).toBe(f.root)
     expect(f.changes()).toEqual([{ cwd: f.root, envProfile: SHOP }])
-    // The record is a fact about the Session; it is no client view and lists nothing by itself.
+    // The record is a fact about the Session; it is no client view, and this service names no other directory.
     expect(f.ctx.sessionProjections.getProjections(session).values).not.toHaveProperty('envProfile')
     expect(await f.context()).toBe(`Current working directory: ${JSON.stringify(f.root)}.`)
   })
@@ -169,40 +169,5 @@ describe('the saved environment a Session follows', () => {
     } finally {
       await ctx.fiber.dispose()
     }
-  })
-})
-
-describe('other directories in the model context', () => {
-  it('lists registered directories after the current one, once each, in registration order, for that Session only', async () => {
-    await using f = await fixture()
-    const { session } = f.agent
-    const sibling = await f.harness.create(brandString<SessionId>('sibling'), {}, { cwd: f.root })
-    const current = `Current working directory: ${JSON.stringify(f.root)}.`
-    expect(await f.context()).toBe(current)
-
-    const api = f.ctx.workingDirectory.registerOtherDirectory(session, '/code/shop-api')
-    const wiki = f.ctx.workingDirectory.registerOtherDirectory(session, '/docs/wiki')
-    const again = f.ctx.workingDirectory.registerOtherDirectory(session, '/code/shop-api')
-    expect(await f.context()).toBe(`${current} Other directories of this session: ["/code/shop-api","/docs/wiki"].`)
-    expect(await f.context(sibling)).toBe(current)
-
-    // A directory stays listed while another registration names it.
-    api()
-    expect(await f.context()).toBe(`${current} Other directories of this session: ["/docs/wiki","/code/shop-api"].`)
-    again()
-    wiki()
-    wiki()
-    expect(await f.context()).toBe(current)
-  })
-
-  it('stops listing the directories a plugin registered when that plugin unloads', async () => {
-    await using f = await fixture()
-    const plugin = await f.ctx.plugin({
-      inject: ['workingDirectory'],
-      apply: (ctx: Context) => { ctx.workingDirectory.registerOtherDirectory(f.agent.session, '/code/shop-api') },
-    })
-    expect(await f.context()).toContain('Other directories of this session: ["/code/shop-api"].')
-    await plugin.dispose()
-    expect(await f.context()).not.toContain('Other directories of this session')
   })
 })

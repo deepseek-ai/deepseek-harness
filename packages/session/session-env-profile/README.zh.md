@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-基于 `dsh-base` 的 profile 已经带有本插件。其他组合把它与 `fs`、`sandboxPolicy`、`workingDirectory` 的提供方一起挂载；它没有配置。
+基于 `dsh-base` 的 profile 已经带有本插件。其他组合把它与 `fs`、`sandboxPolicy`、`systemPrompt`、`workingDirectory` 的提供方一起挂载；它没有配置。
 
 ```yaml
 - name: '@deepseek-ai/dsh-session-env-profile'
@@ -43,7 +43,7 @@ Session 的日志按环境列出的原样保存其余目录。本插件在注册
 
 记录中包含主文件夹的目录会保留，因此整个外层目录可写，Session 在主文件夹的工作树里工作时主检出也可写。
 
-保留下来的每个目录按记录顺序通过 `ctx.sandboxPolicy.registerWritableRoot` 和 `ctx.workingDirectory.registerOtherDirectory` 注册。注册遵循这两个方法的规则：只对该 Session 生效，只影响之后解析策略的操作，不随 Session 存储。`read-only` 下不授予写权限，目录仍会列出。无法检查的目录按不存在处理；本插件对每个 Session 和目录记录一条警告。
+保留下来的每个目录按记录顺序通过 `ctx.sandboxPolicy.registerWritableRoot` 授权，本插件自己的运行时上下文贡献向模型列出同样的目录。授权遵循该方法的规则：只对该 Session 生效，只影响之后解析策略的操作，不随 Session 存储。`read-only` 下不授予写权限，目录仍会列出。无法检查的目录按不存在处理；本插件对每个 Session 和目录记录一条警告。
 
 ### 何时读取目录
 
@@ -72,7 +72,7 @@ Session 的日志按环境列出的原样保存其余目录。本插件在注册
 <details>
 <summary>实现细节——点击展开</summary>
 
-本插件监听 `agent/created`、`agent/pre-step`、`agent/disposed`，以及一个前置的 `session/event`。在 `agent/pre-step` 中，它先在第 1 步抄环境，再读取目录，然后调用 `next()`，所以循环为这次请求刷新上下文时，渲染的已经是这一步记录和注册的内容。同一个 Session 的读取逐个进行；读取检查目录期间记录发生了变化时，这次读取不注册任何目录，因为改变记录的事件已经排入了自己的读取。本插件为每个 Session 保存已注册的目录及其所属的 Agent。所有注册都归本插件的上下文所有，卸载本插件会全部移除。
+本插件监听 `agent/created`、`agent/pre-step`、`agent/disposed`，以及一个前置的 `session/event`。在 `agent/pre-step` 中，它先在第 1 步抄环境，再读取目录，然后调用 `next()`，所以循环为这次请求刷新上下文时，渲染的已经是这一步记录和注册的内容。同一个 Session 的读取逐个进行；读取检查目录期间记录发生了变化时，这次读取不注册任何目录，因为改变记录的事件已经排入了自己的读取。本插件为每个 Session 保存已注册的目录及其所属的 Agent；它的 `session-env-profile:other-directories` 上下文在每次请求时渲染这份列表，列表为空时不贡献任何内容。所有注册都归本插件的上下文所有，卸载本插件会全部移除。
 
 | 源文件 | 职责 |
 |---|---|
@@ -80,7 +80,7 @@ Session 的日志按环境列出的原样保存其余目录。本插件在注册
 | [`src/directories.ts`](src/directories.ts) | 对记录目录的三条过滤 |
 | [`src/follow.ts`](src/follow.ts) | 根据注册表里的环境决定 Session 应持有的记录 |
 
-本包不发布运行时不变量伴随模块：授权归沙箱策略所有，记录和列表归工作目录服务所有，环境归工作区注册表所有；本包不存储其中任何一项。
+本包不发布运行时不变量伴随模块：授权归沙箱策略所有，记录归工作目录服务所有，环境归工作区注册表所有；本包不存储其中任何一项，并根据自己授权的目录渲染上下文里的那一句。
 
 </details>
 
@@ -99,11 +99,19 @@ Session 的日志按环境列出的原样保存其余目录。本插件在注册
 <a id="model-experience"></a>
 ## 模型体验
 
-间接地，通过工作目录的 `working-directory:current` 上下文和沙箱策略的 `sandbox:policy` 上下文：前者为本插件注册的目录追加 `Other directories of this session: [...]`，后者在 Session 的模式为 `workspace-write` 时把它们列在 `Additional writable directories` 中。
+### Session 的其余目录
+
+#### 模型看到什么
+
+Session 至少有一个已注册目录时，运行时上下文快照里有一条 `session-env-profile:other-directories` 贡献，位于工作目录和文件策略之间：`Other directories of this session: <JSON array of absolute paths>.`，按记录顺序排列。可选的运行时上下文被关闭时它仍然保留；没有其余目录的 Session 不会收到这条贡献。Session 的模式为 `workspace-write` 时，沙箱策略的 `sandbox:policy` 上下文在 `Additional writable directories` 中列出同样的目录。
+
+#### Token 影响
+
+一句话，长度随已注册的路径而定，出现在第一次请求以及列表变化后每次请求的上下文消息里；没有其余目录的 Session 为零。
 
 #### KV Cache 影响
 
-本包自己不贡献提示词文本。注册被添加或移除时这两个上下文都会变化，对话末尾因此追加一条运行时上下文消息；之前的消息和稳定的系统提示词不受影响，没有其余目录的 Session 不会多出消息。
+稳定的系统提示词不受影响。注册被添加或移除时，这条贡献和策略贡献都会变化，于是在保留的历史之后追加一份完整的上下文快照；之前的消息保持已缓存的前缀，没有其余目录的 Session 不会多出消息。
 
 ## 已知限制与延期工作
 

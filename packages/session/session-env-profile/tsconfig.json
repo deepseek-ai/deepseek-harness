@@ -30,6 +30,9 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../core/system-prompt"
+    },
+    {
       "path": "../working-directory"
     },
     {

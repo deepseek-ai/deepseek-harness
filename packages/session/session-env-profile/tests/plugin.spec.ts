@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
+import { renderContextSnapshot } from '@deepseek-ai/dsh-system-prompt'
 import * as sessionEnvProfile from '../src/index.ts'
 import { announced, changesOf, cleanup, compose, contextOf, ENV, extraRoots, mountRegistry, proposeStep, scratch } from './harness.ts'
 
@@ -30,7 +31,7 @@ async function otherDirectories(ctx: Context, agent: Parameters<typeof contextOf
 }
 
 describe('a Session whose log records other directories', () => {
-  it('may write them, and the model context names them; other Sessions and agentless calls gain nothing', async () => {
+  it('may write them, and the model context names them after the working directory; other Sessions and agentless calls gain nothing', async () => {
     const { ctx, web, api, wiki } = await mounted()
     const { agent } = await announced(ctx, web, 'follower', [api, wiki])
     const single = await announced(ctx, web, 'single')
@@ -39,11 +40,17 @@ describe('a Session whose log records other directories', () => {
       mode: 'workspace-write', workspaceRoot: web, additionalWritableRoots: [api, wiki], sessionId: agent.session.id,
     })
     const context = await contextOf(ctx, agent)
-    expect(context).toContain(`Current working directory: ${JSON.stringify(web)}. Other directories of this session: ${JSON.stringify([api, wiki])}.`)
+    // Its own paragraph, between the working directory and the file policy.
+    expect(context).toContain(
+      `Current working directory: ${JSON.stringify(web)}.\n\nOther directories of this session: ${JSON.stringify([api, wiki])}.\n\nCurrent DSH file policy:`,
+    )
     expect(context).toContain(`Additional writable directories: ${JSON.stringify([api, wiki])}.`)
     expect(extraRoots(ctx, single.agent)).toBeUndefined()
     expect(await otherDirectories(ctx, single.agent)).toBeUndefined()
+    // A Session without other directories receives the context it had without this plugin.
+    expect(await contextOf(ctx, single.agent)).toContain(`Current working directory: ${JSON.stringify(web)}.\n\nCurrent DSH file policy:`)
     expect(ctx.sandboxPolicy.resolve().additionalWritableRoots).toBeUndefined()
+    expect(renderContextSnapshot(await ctx.systemPrompt.assemble())).not.toContain('Other directories')
   })
 
   it('names them under read-only too, where the policy grants no write', async () => {
@@ -106,15 +113,31 @@ describe('a Session whose log records other directories', () => {
     expect(changesOf(agent)).toEqual(recorded)
   })
 
-  it('keeps one registration per directory across steps that change nothing', async () => {
+  it('names them when optional runtime context is suppressed, as the working directory is', async () => {
+    const { ctx, web, api } = await mounted()
+    const { agent } = await announced(ctx, web, 'suppressed', [api])
+    ctx.systemPrompt.suppressRuntimeContext()
+    const context = await contextOf(ctx, agent)
+    expect(context).toContain(`Current working directory: ${JSON.stringify(web)}.`)
+    expect(context).toContain(`Other directories of this session: ${JSON.stringify([api])}.`)
+  })
+
+  it('names a directory whose name reads like a prompt variable as it is', async () => {
+    const { ctx, base, web } = await mounted('{{name}}')
+    const literal = join(base, '{{name}}')
+    const { agent } = await announced(ctx, web, 'literal', [literal])
+    // Under read-only the file policy names no directory, so this sentence is the only one that carries the name.
+    setSandboxMode(agent.session, 'read-only')
+    expect(await otherDirectories(ctx, agent)).toBe(JSON.stringify([literal]))
+  })
+
+  it('keeps one grant per directory across steps that change nothing', async () => {
     const { ctx, web, api } = await mounted()
     const grant = vi.spyOn(ctx.sandboxPolicy, 'registerWritableRoot')
-    const list = vi.spyOn(ctx.workingDirectory, 'registerOtherDirectory')
     const { agent } = await announced(ctx, web, 'steady', [api])
     await proposeStep(ctx, agent, 1)
     await proposeStep(ctx, agent, 2)
     expect(grant).toHaveBeenCalledTimes(1)
-    expect(list).toHaveBeenCalledTimes(1)
   })
 
   it('reads no directory for a Session that records none', async () => {
@@ -309,16 +332,16 @@ describe('the lifetime of the registrations', () => {
     expect(extraRoots(ctx, agent)).toBeUndefined()
   })
 
-  it('logs and registers nothing when a registration is refused, as during its own unload', async () => {
+  it('logs, grants nothing, and names nothing when a grant is refused, as during its own unload', async () => {
     const { ctx, web, api, wiki } = await mounted()
     const debug = vi.spyOn(ctx.logger, 'debug').mockImplementation(() => {})
-    const original = ctx.workingDirectory.registerOtherDirectory.bind(ctx.workingDirectory)
-    vi.spyOn(ctx.workingDirectory, 'registerOtherDirectory').mockImplementation((session, directory) => {
+    const original = ctx.sandboxPolicy.registerWritableRoot.bind(ctx.sandboxPolicy)
+    vi.spyOn(ctx.sandboxPolicy, 'registerWritableRoot').mockImplementation((session, directory) => {
       if (directory === wiki) throw new Error('inactive context')
       return original(session, directory)
     })
     const { agent } = await announced(ctx, web, 'refused', [api, wiki])
-    // The directory registered before the refusal is released with it.
+    // The directory granted before the refusal is released with it, and the model is told of none.
     expect(extraRoots(ctx, agent)).toBeUndefined()
     expect(await otherDirectories(ctx, agent)).toBeUndefined()
     expect(debug).toHaveBeenCalledWith(expect.stringContaining('could not register the directories of Session "refused"'))

@@ -41,11 +41,11 @@ interface WorkingDirectoryEnvProfile {
 }
 ```
 
-`envProfile(session)` reads the followed environment; an event without the field follows none. The record is a fact about the Session, not a permission: the [session environment plugin](../../packages/session/session-env-profile/README.md) decides which recorded directories become writable, and registers the ones in effect through `registerOtherDirectory(session, directory)` so that the model context lists them. Those registrations are runtime-only and never restored from the log. A fork inherits the record with the copied events, and a child Agent receives its parent's record at creation.
+`envProfile(session)` reads the followed environment; an event without the field follows none. The record is a fact about the Session, not a permission: the [session environment plugin](../../packages/session/session-env-profile/README.md) decides which recorded directories become writable and names those directories in the model context. Neither the grants nor that list is stored or restored from the log. A fork inherits the record with the copied events, and a child Agent receives its parent's record at creation.
 
 ## Model context
 
-The initial value and subsequent current values reach the model as required user-context snapshots, even when optional runtime context is disabled. The sentence is `Current working directory: "<path>".`, followed by `Other directories of this session: [...]` while a plugin has registered other directories for the Session. Each committed change of the directory attempts to queue a notice through the ordinary Agent inbox; cancellation or disposal can discard notices before request admission. The directory event survives, and the next admitted request receives the current value. A change of the other directories queues no notice: the next request's snapshot carries it. Directory context never enters the system prompt.
+The initial value and subsequent current values reach the model as required user-context snapshots, even when optional runtime context is disabled. Each committed change attempts to queue a notice through the ordinary Agent inbox; cancellation or disposal can discard notices before request admission. The directory event survives, and the next admitted request receives the current value. Directory context never enters the system prompt.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -131,22 +131,12 @@ setHost(session: Session, host: WorkingDirectoryHost | undefined): void
  * Record the saved environment one Session follows and the complete list of other directories copied
  * from it. The event keeps the Session's directory and its selected execution host. A call that names
  * the environment and the list already recorded, in the same order, records nothing. The record grants
- * nothing by itself: a plugin that reads {@link envProfile} decides which directories become writable.
+ * nothing by itself: a plugin that reads {@link envProfile} decides which directories become writable
+ * and names them to the model.
  * @param session - Session whose record changes.
  * @param envProfile - environment id and other directories, or undefined to follow no saved environment.
  */
 setEnvProfile(session: Session, envProfile: WorkingDirectoryEnvProfile | undefined): void
-
-/**
- * List one more directory of a Session in its model context, after the current directory. The calling
- * context owns the effect; disposal removes only this registration, and a directory stays listed while
- * another registration names it. Registrations are runtime-only: register again after resume or fork.
- * The service does not inspect the directory.
- * @param session - live Session whose context lists the directory.
- * @param directory - absolute directory in the execution world.
- * @returns the exact Cordis effect disposer for this registration.
- */
-registerOtherDirectory(session: Session, directory: string): () => void
 ```
 
 Types: [Agent](core.md) · [Session](session.md)

@@ -6161,14 +6161,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'setEnvProfile(session: Session, envProfile: WorkingDirectoryEnvProfile | undefined): void',
-        description: 'Record the saved environment one Session follows and the complete list of other directories copied from it. The event keeps the Session\'s directory and its selected execution host. A call that names the environment and the list already recorded, in the same order, records nothing. The record grants nothing by itself: a plugin that reads envProfile decides which directories become writable.',
+        description: 'Record the saved environment one Session follows and the complete list of other directories copied from it. The event keeps the Session\'s directory and its selected execution host. A call that names the environment and the list already recorded, in the same order, records nothing. The record grants nothing by itself: a plugin that reads envProfile decides which directories become writable and names them to the model.',
         parameters: [{ name: 'session', description: 'Session whose record changes.' }, { name: 'envProfile', description: 'environment id and other directories, or undefined to follow no saved environment.' }],
-      },
-      {
-        signature: 'registerOtherDirectory(session: Session, directory: string): () => void',
-        description: 'List one more directory of a Session in its model context, after the current directory. The calling context owns the effect; disposal removes only this registration, and a directory stays listed while another registration names it. Registrations are runtime-only: register again after resume or fork. The service does not inspect the directory.',
-        parameters: [{ name: 'session', description: 'live Session whose context lists the directory.' }, { name: 'directory', description: 'absolute directory in the execution world.' }],
-        returns: 'the exact Cordis effect disposer for this registration.',
       },
     ],
   },

@@ -15,11 +15,11 @@
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-session-env-profile/use-this-package:
-  en: e1b94933bfa8fe9e
-  zh: 7ad1bfcdda36e3b0
+  en: dfde8895e81fcca0
+  zh: e5574ff3b7997277
 /deepseek-ai-dsh-session-env-profile/use-this-package/which-directories-a-session-may-use:
-  en: fb4f63428342b09e
-  zh: f42a031e538db473
+  en: f6d8000f630be00d
+  zh: 73b716f0d45c9b95
 /deepseek-ai-dsh-session-env-profile/use-this-package/when-the-directories-are-read:
   en: 7a34eaa04f6cc4de
   zh: 9193f115ab83e895
@@ -27,17 +27,26 @@
   en: a46710134ad151b8
   zh: 88867c0ab35d7c46
 /deepseek-ai-dsh-session-env-profile/understand-the-implementation:
-  en: 4e34d8802a866eac
-  zh: ca6dc88459b35e58
+  en: ab302002431b8576
+  zh: 8ab69e4e6a5fde3e
 /deepseek-ai-dsh-session-env-profile/further-exploration:
   en: 7cdd47a6b52125ee
   zh: 3d54833978cb656c
 /deepseek-ai-dsh-session-env-profile/model-experience:
-  en: a867c2196c38fc22
-  zh: 98900b57cb6c2bfb
-/deepseek-ai-dsh-session-env-profile/model-experience/kv-cache-effect:
-  en: a7c533838ada01fc
-  zh: 4d9b6e0eae031de8
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-session-env-profile/model-experience/other-directories-of-a-session:
+  en: 52438215eb16d123
+  zh: e8aa76fce12054dc
+/deepseek-ai-dsh-session-env-profile/model-experience/other-directories-of-a-session/what-the-model-sees:
+  en: 52eba393adeb5c22
+  zh: 907ad3cb23ec94bb
+/deepseek-ai-dsh-session-env-profile/model-experience/other-directories-of-a-session/token-effect:
+  en: e7087f3435fa3c1f
+  zh: f3dead467c42cb31
+/deepseek-ai-dsh-session-env-profile/model-experience/other-directories-of-a-session/kv-cache-effect:
+  en: ddafa476135435ef
+  zh: 06d4761d27d9b9a7
 /deepseek-ai-dsh-session-env-profile/known-limitations-and-deferred-work:
   en: 9e8c45a63bb75c67
   zh: a80bbb7b70450e72

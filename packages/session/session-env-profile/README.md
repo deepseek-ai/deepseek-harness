@@ -25,7 +25,7 @@ Apply the saved environment a Session follows. A Session's log records, in the `
 <a id="use-this-package"></a>
 ## Use this package
 
-A profile built on `dsh-base` already has this plugin. Another composition mounts it beside `fs`, `sandboxPolicy`, and `workingDirectory` providers; it has no configuration.
+A profile built on `dsh-base` already has this plugin. Another composition mounts it beside `fs`, `sandboxPolicy`, `systemPrompt`, and `workingDirectory` providers; it has no configuration.
 
 ```yaml
 - name: '@deepseek-ai/dsh-session-env-profile'
@@ -43,7 +43,7 @@ The Session's log keeps the environment's other directories as the environment l
 
 A recorded directory that contains the main folder stays, so the whole outer directory is writable, including the main checkout while the Session works in a worktree of it.
 
-Each remaining directory is registered through `ctx.sandboxPolicy.registerWritableRoot` and `ctx.workingDirectory.registerOtherDirectory`, in recorded order. The registrations follow those methods' rules: they apply to that Session only, to operations that resolve their policy afterwards, and they are not stored with the Session. `read-only` grants no write, and the directories are still listed. A directory that cannot be inspected counts as missing; the plugin logs one warning per Session and directory.
+Each remaining directory is granted through `ctx.sandboxPolicy.registerWritableRoot`, in recorded order, and the plugin's own runtime-context contribution names the same directories to the model. A grant follows that method's rules: it applies to that Session only, to operations that resolve their policy afterwards, and it is not stored with the Session. `read-only` grants no write, and the directories are still named. A directory that cannot be inspected counts as missing; the plugin logs one warning per Session and directory.
 
 ### When the directories are read
 
@@ -72,7 +72,7 @@ The copy is one `workspace-root/change` written through `ctx.workingDirectory.se
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The plugin listens to `agent/created`, `agent/pre-step`, `agent/disposed`, and a prepended `session/event`. In `agent/pre-step` it copies the environment at step 1, then reads the directories, then calls `next()`, so the loop's context refresh for that request already renders what the step recorded and registered. Reads of one Session run one after another; a read whose record changed while it inspected directories registers nothing, because the event that changed the record queued its own read. The plugin keeps, per Session, the registered directories and the Agent they belong to. Its context owns every registration, so unloading the plugin removes them all.
+The plugin listens to `agent/created`, `agent/pre-step`, `agent/disposed`, and a prepended `session/event`. In `agent/pre-step` it copies the environment at step 1, then reads the directories, then calls `next()`, so the loop's context refresh for that request already renders what the step recorded and registered. Reads of one Session run one after another; a read whose record changed while it inspected directories registers nothing, because the event that changed the record queued its own read. The plugin keeps, per Session, the registered directories and the Agent they belong to; its `session-env-profile:other-directories` context renders that list at each request and contributes nothing while it is empty. Its context owns every registration, so unloading the plugin removes them all.
 
 | Source | Responsibility |
 |---|---|
@@ -80,7 +80,7 @@ The plugin listens to `agent/created`, `agent/pre-step`, `agent/disposed`, and a
 | [`src/directories.ts`](src/directories.ts) | The three filters over the recorded directories |
 | [`src/follow.ts`](src/follow.ts) | The record a Session should hold, decided from the registry's environments |
 
-No runtime invariant companion is published: the sandbox policy owns the grants, the working-directory service owns the record and the listing, and the workspace registry owns the environments; this package stores none of them.
+No runtime invariant companion is published: the sandbox policy owns the grants, the working-directory service owns the record, and the workspace registry owns the environments; this package stores none of them and renders its context sentence from the directories it granted.
 
 </details>
 
@@ -99,11 +99,19 @@ No runtime invariant companion is published: the sandbox policy owns the grants,
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the working-directory `working-directory:current` context, which appends `Other directories of this session: [...]` for the directories this plugin registered, and the sandbox policy's `sandbox:policy` context, which lists them under `Additional writable directories` while the Session's mode is `workspace-write`.
+### Other directories of a Session
+
+#### What the model sees
+
+One `session-env-profile:other-directories` contribution in the runtime-context snapshot, between the working directory and the file policy, while the Session has at least one registered directory: `Other directories of this session: <JSON array of absolute paths>.`, in recorded order. It stays when optional runtime context is disabled, and a Session without other directories receives no contribution. The sandbox policy's `sandbox:policy` context lists the same directories under `Additional writable directories` while the Session's mode is `workspace-write`.
+
+#### Token effect
+
+One sentence whose length follows the registered paths, carried in the context message of the first request and of each request after the list changed; zero for a Session without other directories.
 
 #### KV Cache effect
 
-This package contributes no prompt text of its own. Both contexts change when a registration is added or removed, which appends one runtime-context message to the conversation; earlier messages and the stable system prompt are unaffected, and a Session without other directories receives no additional message.
+The stable system prompt is unaffected. A registration that is added or removed changes this contribution and the policy contribution, which appends one full context snapshot after retained history; earlier messages keep their cached prefix, and a Session without other directories receives no additional message.
 
 ## Known Limitations and Deferred Work
 
