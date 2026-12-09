@@ -270,6 +270,8 @@ interface SessionSearchCapabilities {
 
 Cross-session and workspace-scoped queries stream ranked `SessionSearchSessionHit` batches through `stream(query, options)` and conclude with one `done` frame reporting `hasMore` and `complete`, allowing type-as-you-go UIs to render top hits immediately and abort superseded keystrokes. A provider that is still indexing answers from the part it holds, reports `complete: false`, and lets the caller ask again. Unary callers use `search(query, options)` to collect the same stream, while `searchSession(query, options)` returns ranked field-level matches inside one target session.
 
+The [SQLite provider](../../packages/session-search/session-search-sqlite/README.md) implements the contract with a separate trigram index that matches folded substrings. It reads Sessions through `ctx.sessionPersistence`, which covers the default JSONL storage, or attaches a SQLite Session store read-only.
+
 Archive membership (`includeSessionIds` / `excludeSessionIds`), workspace path restriction (`scope: { kind: 'workspace', paths }`), the recorded-working-directory filter (`requireCwd`), and origin filtering (`origins`) are passed explicitly by the caller so the search service owns no workspace-registry or principal state. See the [architecture Agent Note](../../.agents/notes/implemented/architecture/2026-12-08-standalone-session-search-service.md) for the service boundary rationale.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->

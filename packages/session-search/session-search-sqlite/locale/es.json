@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Búsqueda de sesiones SQLite",
+    "description": "Busca cualquier fragmento de texto en títulos, indicaciones, respuestas, razonamiento y herramientas del historial de sesiones."
+  }
+}

@@ -478,6 +478,12 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@deepseek-ai/dsh-session-query-sqlite` | yes | Concrete ctx.sessionQuery backend with SQLite FTS5 search |
 | `@deepseek-ai/dsh-tool-session-list` | no | Read-only paginated Workspace and Session metadata tools |
 
+## session-search
+
+| Package | Config | Description |
+|---|---|---|
+| `@deepseek-ai/dsh-session-search-sqlite` | yes | SQLite FTS5 trigram session search over Sessions read through ctx.sessionPersistence or a read-only attached SQLite Session store, with folded substring matching and highlighted excerpts |
+
 ## settings
 
 | Package | Config | Description |

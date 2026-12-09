@@ -270,6 +270,8 @@ interface SessionSearchCapabilities {
 
 跨会话与工作区范围查询通过 `stream(query, options)` 分批流式产出按相关度排序的 `SessionSearchSessionHit`，并以携带 `hasMore` 与 `complete` 的单帧 `done` 结束，使实时输入界面能够立即渲染前排命中并在新按键到达时中止旧请求。仍在建立索引的提供方会用已索引的部分作答，报告 `complete: false`，由调用方再次询问。单次调用方使用 `search(query, options)` 收集同一流，单会话内部检索则调用 `searchSession(query, options)` 获取按相关度排序的字段级匹配。
 
+[SQLite 提供方](../../packages/session-search/session-search-sqlite/README.zh.md)使用单独的 trigram 索引实现该约定，按折叠后的子串匹配。它通过 `ctx.sessionPersistence` 读取会话，从而覆盖默认的 JSONL 存储；也可以只读方式挂接 SQLite 会话存储。
+
 归档集合过滤（`includeSessionIds`／`excludeSessionIds`）、工作区路径限定（`scope: { kind: 'workspace', paths }`）、已记录工作目录过滤（`requireCwd`）与来源过滤（`origins`）均由调用方显式传入，使搜索服务自身不持有工作区注册表或主体权限状态。服务边界的设计依据见[架构 Agent Note](../../.agents/notes/implemented/architecture/2026-12-08-standalone-session-search-service.zh.md)。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
