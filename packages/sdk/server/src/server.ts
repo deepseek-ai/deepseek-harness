@@ -19,7 +19,8 @@ import { admitEncodedImages, type EncodedImageAttachment, type ImageAttachmentRe
 import { createUserMessage, type ReasoningEffortId, type ContentBlock, type LlmRuntime } from '@deepseek-ai/dsh-llm'
 import type { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import { canonicalClientTimeZone } from '@deepseek-ai/dsh-util-time'
-import type {} from '@deepseek-ai/dsh-working-directory'
+import { WorkingDirectoryError } from '@deepseek-ai/dsh-working-directory'
+import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-permission-presets'
 
@@ -544,7 +545,7 @@ export class HarnessSdkJsonRpcServer {
    */
   async getWorkingDirectory(params: SessionWorkingDirectoryParams): Promise<SessionWorkingDirectoryResult> {
     const agent = await this.workingDirectoryAgent(params.sessionId)
-    return { cwd: await this.ctx.workingDirectory.ensure(agent) }
+    return { cwd: await this.workingDirectory().ensure(agent) }
   }
 
   /**
@@ -554,7 +555,23 @@ export class HarnessSdkJsonRpcServer {
    */
   async setWorkingDirectory(params: SessionWorkingDirectorySetParams): Promise<SessionWorkingDirectoryResult> {
     const agent = await this.workingDirectoryAgent(params.sessionId)
-    return { cwd: await this.ctx.workingDirectory.set(agent, params.path) }
+    return { cwd: await this.workingDirectory().set(agent, params.path) }
+  }
+
+  /**
+   * Read the Session directory service for one call, so its reload leaves this server and its handshake mounted.
+   * @returns the service the composition currently provides.
+   * @throws WorkingDirectoryError `WORKING_DIRECTORY_UNAVAILABLE` while no provider is mounted.
+   */
+  private workingDirectory(): WorkingDirectoryService {
+    const service = this.ctx.get('workingDirectory')
+    if (service === undefined) {
+      throw new WorkingDirectoryError(
+        'working-directory: the service is not mounted; retry after it reloads, or add the working-directory plugin to the profile',
+        'WORKING_DIRECTORY_UNAVAILABLE',
+      )
+    }
+    return service
   }
 
   private async workingDirectoryAgent(sessionId: string): Promise<Agent> {

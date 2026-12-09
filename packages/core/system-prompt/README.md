@@ -51,6 +51,8 @@ The config owns the fixed opener, runtime context, deployment persona prefix and
 | `personaSuffix` | `''` | Global `deployment:persona-suffix` template at order `10200`, after first-party guidance |
 | `toolOrder` | — | Explicit model-facing tool order with one `'<unlisted-tools>'` rest entry |
 
+`personaPrefix` and `personaSuffix` are read at each assembly. A configuration update that changes only these two fields keeps the plugin and every registration mounted, and a Session receives the new text as an ordinary section update. A change to any other field remounts the plugin, and every contributor registers again.
+
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-system-prompt) is the exhaustive source for every accepted field. A `toolOrder` list without exactly one rest entry or with duplicates fails at load. At `assemble()`, each listed name must be offered by the assembling scope's own or inherited registrations and inclusions, or declared by its root; any other name rejects that assembly, so a name nothing registers rejects every one. `run_code` is declared only by a PTC root, so listing it rejects assemblies under a native root. A known name that the scope does not declare, because a restriction hides it or a PTC root binds it in programs, is absent from that scope's order.
 
 ### Contribute a prompt section
