@@ -43,7 +43,7 @@ kind: "package-reference"
 
 **Release publish (dsh)** 接受可选的 `cua_macos_run_id`：填写构建运行页面 URL 中 `/actions/runs/` 后的数字，不填 job ID。发布工作流开启 `reuse`，并通过 helper 的 `workflow_call` 参数传入这个选择；这两个复用参数均不出现在 helper 的手动表单中。`cua_macos_run_id` 留空时自动查找，查询这两个工作流最近 14 天创建且已结束的运行，选择未过期的匹配产物。只有旧格式产物 `cua-helper-<run>-<attempt>-<key>` 的运行无法复用。发起新版本发布时，将该字段留空即可查找匹配的 `cua-helper-macos-<run>-<attempt>-<key>` 产物，找不到时会重新构建。选择在 Mac 上执行，早于 pnpm 准备和依赖安装。命中时跳过安装、编译、签名和公证，自动查找未命中时重新构建。手动指定 run ID 时先固定最新 attempt，再选取该 run 历史中最后一次实际执行的 helper job。仅重跑 pack/publish 时仍可使用原 helper 产物；若更新的 helper 执行失败，则不复用更早的成功产物。产物缺失或过期、输入不匹配时直接失败，不改选其他运行。后续 npm 失败不影响成功的 helper job。GitHub API 读取失败会停止选择。运行摘要链接实际构建者；只复用产物的运行不重新上传副本，手动选择时填写摘要所链接的构建 run ID。产物保留 14 天。选择后过期或被删除会使下载失败，不自动改选或构建不同字节；按下方重试说明处理。
 
-[源码摘要](../../../../scripts/cua-helper/build-inputs.ts)覆盖受跟踪的 helper 源码、资源、CUA/Desktop 打包脚本、两份工作流、包与编译器配置、锁定依赖、pnpm 配置和补丁；受跟踪的 `node_modules` 文件也参与比较。包清单只排除版本字段，其余字段保留。构建摘要还包含 preset、Node/Swift/Clang/Python 版本、macOS SDK build、签名身份、Team ID 和证书容器摘要，不包含密码。选择时使用生产运行的 GitHub `head_sha`，独立比较对应 Git 树与包清单 blob 和当前 checkout 的路径、字节及执行权限，不能仅凭产物自报摘要认定源码一致。helper 依赖安装禁用生命周期脚本和 pnpmfile hooks。输入缺失或 GitHub 证据无法读取时失败。没有匹配记录的旧产物需要重新构建。选择仍需等待 Mac runner 并检出代码，消费产物的 pack job 再校验下载的应用字节。
+[源码摘要](../../../../scripts/cua-helper/build-inputs.ts)覆盖 CUA 原生源码和资源、app-cast 采集源码、构建脚本与包清单、CUA/Desktop 打包脚本、两份工作流、包与编译器配置、锁定依赖、pnpm 配置和补丁；受跟踪的 `node_modules` 文件也参与比较。包清单只排除版本字段，其余字段保留。构建摘要还包含 preset、Node/Swift/Clang/Python 版本、macOS SDK build、签名身份、Team ID 和证书容器摘要，不包含密码。选择时使用生产运行的 GitHub `head_sha`，独立比较对应 Git 树与包清单 blob 和当前 checkout 的路径、字节及执行权限，不能仅凭产物自报摘要认定源码一致。helper 依赖安装禁用生命周期脚本和 pnpmfile hooks。输入缺失或 GitHub 证据无法读取时失败。没有匹配记录的旧产物需要重新构建。选择仍需等待 Mac runner 并检出代码，消费产物的 pack job 再校验下载的应用字节。
 
 npm 发布在上传部分包后失败时，只重跑 **Publish to npm**，复用保留期内的 `dsh-npm-tarballs`（7 天）。该 job 上传原 tarball，跳过已发布且字节相同的包。此次重试不要重跑全部 job。若必须新建运行，以同一 commit 和版本重新打包，填写 pack 摘要中的原始构建 `cua_macos_run_id`。原产物不可用或任何重新打包的内容不同时，应停止发布；不能用不同内容替换已有 npm 版本。
 
@@ -61,11 +61,13 @@ AppKit 在主事件循环上运行。阻塞式 socket 接收与握手使用后�
 <a id="request-protocol"></a>
 ## 请求协议
 
-每条连接通过握手字段 `recentActivityWindowMs` 或参数 `--recent-activity-window-ms` 设置回看时长，默认 60000 毫秒，填 `"off"` 可关闭。为判断先前观察到的窗口是否可能发生变化，启用的连接在内存中按窗口和来源保留最近一次活动的时间。外部输入监听器通过进程和窗口 ID 判断点击或滚动属于哪个窗口，处理后即丢弃事件。Host 在每个已授权的应用句柄下调用 `takeWindowActivity` 查询观察过的窗口，并在本轮结束时调用 `clearWindowActivity`。所有窗口都停止等待提醒时，helper 卸载共享监听器。
+每条连接通过握手字段 `recentActivityWindowMs` 或参数 `--recent-activity-window-ms` 设置窗口监视时长，默认 30000 毫秒，填 `"off"` 可关闭本连接的监视。其他连接仍可检测这条连接派发的操作。输入文本时，helper 订阅接收进程的焦点窗口变化。同一窗口连续收键时沿用同一个到期任务，监视时长从最近一次派发算起。应用不支持焦点通知时，只在首尾两次派发分别核对窗口。保持键的焦点查询在共享输入锁外执行。外部按键事件带有窗口编号时直接使用该编号。helper 核对窗口归属，不保留键码或文本。令牌按进程实例、窗口 ID 和连接区分。命中时 helper 消耗令牌，为持有令牌的连接保存一条提醒。Host 在请求模型前通过 `takeWindowActivity` 取走待投递提醒。连接关闭时清除剩余提醒。
 
 窗口活动与输入准入分别处理。helper 通过 Quartz 查询键盘或整机输入距今的时间。握手中的 `inputGap.show`、`inputGap.activate` 和 `inputGap.useSystemInput` 分别指定 `quietForMs`、`maxWaitMs` 和 `events`（`keyboard` 或 `all`）。桌面队列等待超过该动作的准入期限时，在派发前返回 `DESKTOP_QUEUE_TIMEOUT`。复查延迟且无法确认截止时已满足空闲间隔时，派发前返回 `INPUT_GAP_TIMEOUT`。
 
 操作帧为 `{ "id": "opaque request id", "method": "method name", "params": {} }`。对应回复只包含 `result` 或 `error: {code, message}` 中的一项；无效信封返回 `INVALID_REQUEST`，ID 为 null。每条连接同时最多发送一个操作。`{ "type": "cancel", "id": "request id" }` 取消该请求，迟到的取消不会产生额外回复。`protocol.schema.json` 定义操作字段。
+
+仅供 Host 使用的私有请求 `startCompanion {kind: "app-cast", socket}` 连接绝对的 Unix socket，校验应用包内 `Contents/Helpers/dsh-app-cast-helper` 的签名（helper 应用带团队签名时要求同一 Team ID）并拒绝符号链接，然后以 `--companion` 启动该可执行文件，把 socket 作为标准输入输出，并在 fd 3 上传入就绪管道。子进程向 socket 写入采集协议握手并把一个就绪字节写入 fd 3 后，请求返回 `{ready: true}`。每条连接至多持有一个伴随进程，关闭连接会停止并回收它。未知种类和无效参数返回 `INVALID_ARGUMENT`；未签名或团队不符的可执行文件返回 `COMPANION_REJECTED`；socket、启动和提前退出失败返回 `COMPANION_START`。
 
 截图诊断通过原始连接发送 `type: "diagnostic"` 帧。记录包含 requestId、stage、从接收开始计算的 elapsedMs 和可选的 errorCode，不含窗口标题、AX 文本或图片字节。stdin/stdout 代理在 stderr 上以 `[cua-screenshot]` 前缀转发诊断，操作回复仍写入 stdout。Host 保留有上限的诊断缓冲区，并将其附在截图失败中。
 
@@ -88,7 +90,7 @@ AppKit 在主事件循环上运行。阻塞式 socket 接收与握手使用后�
 
 每个面向应用的操作都要求使用同一 helper 的 `getApp` 返回的 `appHandle`。helper 固定 PID 和内核进程启动时间，进程退出或 PID 被复用后使句柄及其全部快照失效。再次调用 `getApp` 可取得替代进程，不会重新激活旧句柄。随机的 helper 命名空间防止已终止 helper 的句柄与替代实例重合。只有进程仍存活且授权身份相同时才复用句柄；授权身份变化会使旧句柄失效并创建新句柄。完成待启动选择时，如果授权后当前连接已经持有同一进程、同一授权身份的句柄，`launchApp` 返回 `STALE_APP`，只有待启动句柄失效。启动后检查失败会使待启动句柄失效，并保留原错误；已经启动的进程不会被终止，launchApp 也不能复用失败的待启动句柄。
 
-稳定错误码包括 `INVALID_REQUEST`（信封无效）、`INVALID_ARGUMENT`（参数无效）、`UNSUPPORTED`（操作未知）、`APP_UNAVAILABLE`、`APP_PATH_UNAVAILABLE`、`PROCESS_INSPECTION_FAILED`、`AMBIGUOUS_APP`、`STALE_APP`、`STALE_SNAPSHOT`、`AX_OBSERVATION_UNAVAILABLE`（观察准备阶段 AX 对象失效或 AX 观察通信失败）、`WINDOW_UNAVAILABLE`、`WINDOW_CHANGED`、`PERMISSION_DENIED`、`BACKGROUND_RESTORE_UNAVAILABLE`（无法在保留键盘焦点的前提下恢复窗口）、`WINDOW_ON_OTHER_SPACE`（辅助功能未暴露位于其他桌面的目标窗口）、`HOVER_UNAVAILABLE`、`FOREGROUND_REQUIRED`（按下鼠标键或移动系统指针要求所选应用在前台且指针位于所选窗口内）、`WINDOW_OBSCURED`（目标点的系统指针被其他窗口或系统界面接收）、`INPUT_BUSY`（已按住的键与请求的操作冲突）、`PANEL_NOT_READY`（输入前系统面板接收方尚不可用）及 `NATIVE_ERROR`（其余操作系统失败）。错误不保证已分派的部分输入被回滚，Host 不得自动重试输入。
+稳定错误码包括 `INVALID_REQUEST`（信封无效）、`INVALID_ARGUMENT`（参数无效）、`UNSUPPORTED`（操作未知）、`APP_UNAVAILABLE`、`APP_PATH_UNAVAILABLE`、`PROCESS_INSPECTION_FAILED`、`AMBIGUOUS_APP`、`STALE_APP`、`STALE_SNAPSHOT`、`AX_OBSERVATION_UNAVAILABLE`（观察准备阶段 AX 对象失效或 AX 观察通信失败）、`WINDOW_UNAVAILABLE`、`WINDOW_CHANGED`、`PERMISSION_DENIED`、`BACKGROUND_RESTORE_UNAVAILABLE`（无法在保留键盘焦点的前提下恢复窗口）、`WINDOW_ON_OTHER_SPACE`（辅助功能未暴露位于其他桌面的目标窗口）、`HOVER_UNAVAILABLE`、`FOREGROUND_REQUIRED`（按下鼠标键或移动系统指针要求所选应用在前台且指针位于所选窗口内）、`WINDOW_OBSCURED`（目标点的系统指针被其他窗口或系统界面接收）、`INPUT_BUSY`（已按住的键与请求的操作冲突）、`PANEL_NOT_READY`（输入前系统面板接收方尚不可用）、`COMPANION_REJECTED`（内置伴随程序未通过可执行文件或签名校验）、`COMPANION_START`（伴随 socket、进程启动或就绪等待失败）及 `NATIVE_ERROR`（其余操作系统失败）。错误不保证已分派的部分输入被回滚，Host 不得自动重试输入。
 
 应用选择向 Host 返回授权记录：区分大小写的 Bundle ID 加上 `macos:bundle-id:` 前缀后计算的 SHA-256 摘要、显示名称和可选的可执行文件路径。相同标识的所有安装副本共用授权，包括未签名和临时签名的应用。缺少非空 Bundle ID 时，运行中和未启动应用都对 `macos:executable-path:` 与解析符号链接后的可执行路径计算 SHA-256，仍可保存长期授权。运行中应用的 executablePath 取自 macOS 应用元数据，即使进程从临时代码签名副本运行，也指向已安装的可执行文件；只有没有应用元数据的进程才通过进程路径查询取得。该查询失败时，运行中的有效 Bundle ID 仍可用于授权，记录省略 executablePath；路径可取得时仍须与所选目标一致。两种身份均不可用时，在执行目标操作前返回 APP_PATH_UNAVAILABLE，保留路径查询原因和 errno。PROCESS_INSPECTION_FAILED 表示无法验证进程实例，只有进程检查返回 ESRCH 时才报告进程不存在；两种失败都不触发自动重试。进程号和启动时间只校验存活句柄，不进入已保存身份。Host 从模型结果中移除此记录，并在启动、观察和输入前取得用户许可。此管道协议用于可信 Host 传输，无法隔离另一个已获授权的 shell 进程。
 
@@ -130,7 +132,7 @@ AppKit 在主事件循环上运行。阻塞式 socket 接收与握手使用后�
 
 helper 只派发一次 `AXZoomWindow`。如果 `AXUIElementPerformAction` 返回 `kAXErrorAttributeUnsupported`（`-25205`），且派发前后两次读取的同一窗口尺寸均有效且不同，helper 会报告成功。窗口仅移动位置，或在第二次读取后才改变大小时，helper 会保留原错误。如果用户或应用恰好在两次读取之间调整了窗口大小，也会被判为成功。
 
-读取树或枚举动作时，某个元素的动作名查询返回一般性 AX 失败，helper 将其视为缺少动作元数据。枚举时跳过无法确认可写性的属性。`invoke` 需要成功查询元素动作才能报告没有默认动作。`setValue` 仅在元素确认 `AXValue` 可写时尝试写入。
+批量读取控件的布尔状态时，如果系统返回数值，helper 会单独读取该属性。读取树或枚举动作时，某个元素的动作名查询返回一般性 AX 失败，helper 将其视为缺少动作元数据。枚举时跳过无法确认可写性的属性。`invoke` 需要成功查询元素动作才能报告没有默认动作。`setValue` 仅在元素确认 `AXValue` 可写时尝试写入。
 
 `selectText` 要求新近元素快照和可写 AXSelectedTextRange。它匹配唯一的字面文本，可用紧邻的 prefix/suffix 缩小范围，然后选中文本或将光标放在前后。匹配和返回范围采用 UTF-16 偏移。歧义或缺失文本会失败，helper 不改写内容，并重新核实值和选区。AX 文本包含可用的可写性、禁用状态、选中状态和选区信息；AXAccess 持有元素 ID 和原生引用，AXTextFormatter 渲染已观察的值。
 

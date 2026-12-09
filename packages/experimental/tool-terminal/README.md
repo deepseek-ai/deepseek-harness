@@ -38,7 +38,7 @@ Enable these tools when the composition mounts a terminal backend and the model 
 | `terminal_read` | Reads a bounded page of retained output without sending input | Text with line pagination metadata |
 | `terminal_signal` | Delivers one allowed signal to the foreground process group | `delivered` plus the target process group id |
 | `terminal_close` | Closes a session and waits for its process tree to end | Closed or already-closing outcome |
-| `terminal_list` | Lists the caller's live sessions | Owner-scoped session summaries |
+| `terminal_list` | Lists the caller's live sessions | Owner-scoped session summaries; a line ends with `control=agent` or `control=user` when the backend reports who controls the session |
 
 ### Composition
 

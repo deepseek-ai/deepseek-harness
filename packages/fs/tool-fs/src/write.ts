@@ -1,6 +1,6 @@
 /**
  * Model-facing full-file write. It obtains an optional intent from the single policy slot, calls
- * `writeText` on the files of the call's environment without a stat, then records the resulting
+ * `writeText` on the files of the call's execution host without a stat, then records the resulting
  * version; no policy means an unconditional atomic create-or-overwrite.
  * @module @deepseek-ai/dsh-tool-fs/src/write
  */
@@ -13,7 +13,7 @@ import type {} from '@deepseek-ai/dsh-fs'
 import { computeHunkDiffs, diffsFromMeta, pathFromMeta } from './diff.ts'
 import { remediateFsError } from './error.ts'
 import { mutationResult } from './mutation-result.ts'
-import type { CallFileSelection } from './environment.ts'
+import type { CallFileSelection } from './exec-host.ts'
 import type { FsSandboxController } from './sandbox.ts'
 
 /**
@@ -56,7 +56,7 @@ interface WriteToolArgs {
 
 /**
  * Register the `write` tool and its system-prompt guidance with the same lifetime.
- * @param ctx - the plugin context; registrations are effects scoped to it, and execution uses the files of each call's environment.
+ * @param ctx - the plugin context; registrations are effects scoped to it, and execution uses the files of each call's execution host.
  * @param sandbox - the shared sandbox-escalation API (advertisement, mode stamping, denial mapping).
  * @param withEdit - whether this plugin also registers `edit`, which the guidance then recommends for targeted changes.
  * @param selection - the plugin's selection of each call's files.
@@ -106,7 +106,7 @@ export function applyWriteTool(ctx: Context, sandbox: FsSandboxController, withE
             .map(({ path, oldText, newText }) => ({ path, oldText, newText })),
       }),
     },
-    environment: 'bound',
+    host: 'bound',
     async execute(args: WriteToolArgs, exec) {
       const input = parseWriteArgs(args)
       // Resolve the per-call sandbox policy (approved mode > session override

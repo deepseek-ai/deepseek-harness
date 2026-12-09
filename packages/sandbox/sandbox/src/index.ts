@@ -23,7 +23,7 @@ export {
 export type {
   EscalationApproval,
   EscalationApprover,
-  EscalationEnvironment,
+  EscalationHost,
   EscalationOutcome,
   EscalationRequest,
   SandboxEscalationErrorCode,

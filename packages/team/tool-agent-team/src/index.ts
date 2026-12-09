@@ -135,7 +135,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   })
   ctx.effect(() => tools.register(defineTool({
     name: 'team_task_create',
-    environment: 'independent',
+    host: 'independent',
     description: 'Create one unowned pending task on the shared Team task board.',
     parameters: {
       subject: { type: 'string', required: true, description: 'Concise task title.' },
@@ -162,7 +162,7 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   ctx.effect(() => tools.register(defineTool({
     name: 'team_task_list',
-    environment: 'independent',
+    host: 'independent',
     description: 'List shared tasks, including readiness, owner, revision, blockers, and write-scope warnings.',
     parameters: {
       status: {
@@ -204,7 +204,7 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   ctx.effect(() => tools.register(defineTool({
     name: 'team_task_get',
-    environment: 'independent',
+    host: 'independent',
     description: 'Read the complete latest value of one shared task before changing or executing it.',
     parameters: {
       task_id: { type: 'string', required: true, description: 'Shared task id.' },
@@ -221,7 +221,7 @@ export function apply(ctx: Context, config: Config = {}): void {
 
   ctx.effect(() => tools.register(defineTool({
     name: 'team_task_update',
-    environment: 'independent',
+    host: 'independent',
     description: 'Compare-and-set a shared task action using the latest revision from team_task_get or team_task_list.',
     parameters: {
       task_id: { type: 'string', required: true, description: 'Shared task id.' },

@@ -12,6 +12,7 @@ import {
   approvalEventFromWorkflowDispatch,
   isPublisherReview,
   isStatusComment,
+  parseReviewResult,
   runApprovalCheck as runPublisher,
 } from './publish-approval.mjs'
 import {
@@ -25,6 +26,7 @@ import {
   delegationApi,
   evaluateDelegation,
   pullRequestEvent,
+  reviewResult,
   statusComment,
 } from './review-fixtures.mjs'
 
@@ -155,6 +157,63 @@ test('rejects reviews without immutable account IDs', () => {
   }
 })
 
+test('parses review results and treats unsupported or malformed results as unavailable', () => {
+  assert.deepEqual(parseReviewResult(JSON.stringify(reviewResult())), reviewResult())
+  assert.deepEqual(parseReviewResult('{"schemaVersion":1,"complete":false,"markdown":"Ask @dev-a","extra":true}'), {
+    schemaVersion: 1,
+    complete: false,
+    markdown: 'Ask dev-a',
+  })
+  for (const source of [
+    undefined,
+    '',
+    'not json',
+    'null',
+    '[]',
+    '{}',
+    JSON.stringify({ schemaVersion: 2, complete: true, markdown: 'status' }),
+    JSON.stringify({ schemaVersion: 1, complete: 'true', markdown: 'status' }),
+    JSON.stringify({ schemaVersion: 1, complete: true }),
+    JSON.stringify({ schemaVersion: 1, complete: true, markdown: '  ' }),
+  ]) {
+    assert.equal(parseReviewResult(source), null, String(source))
+  }
+})
+
+test('includes the review result in a pending status comment', async () => {
+  const { readApi, commentApi, commentCalls } = pilotApis()
+  await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi,
+    commentApi,
+    reviewResult: reviewResult({ markdown: '### Review coverage\n\nAsk @dev-a to review' }),
+    write: () => {},
+  })
+  const body = commentCalls.find(call => call.path.endsWith('/issues/42/comments'))?.body.body
+  assert.ok(typeof body === 'string')
+  assert.match(body, /## Weighted approval:/u)
+  assert.match(body, /### Review coverage\n\nAsk dev-a to review/u)
+  assert.doesNotMatch(body, /@dev-a/u)
+  assert.match(body, /The review coverage is advisory; it does not block the weighted approval\./u)
+  assert.match(body, /removed when the weighted policy holds and the review coverage is complete or unavailable/u)
+})
+
+test('marks review coverage unavailable when no result was published', async () => {
+  const { readApi, commentApi, commentCalls } = pilotApis()
+  await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi,
+    commentApi,
+    write: () => {},
+  })
+  const body = commentCalls.find(call => call.path.endsWith('/issues/42/comments'))?.body.body
+  assert.match(String(body), /### Review coverage\n\nUnavailable: this evaluation did not produce a review result\./u)
+})
+
 test('comments a write-capable change request while ignoring the author and read-only reviewers', async () => {
   const { readApi, commentApi, readCalls, commentCalls } = pilotApis({
     reviews: [
@@ -199,6 +258,7 @@ test('submits the approving review and removes a stale status comment', async ()
     readApi,
     commentApi,
     reviewApi,
+    reviewResult: reviewResult({ complete: true }),
     write: line => output.push(line),
   })
   assert.equal(result.state, 'success')
@@ -220,6 +280,51 @@ test('submits the approving review and removes a stale status comment', async ()
     'POST /repos/deepseek-harness/deepseek-harness/pulls/42/reviews',
   ])
   assert.ok(!commentCalls.some(call => call.path.endsWith('/issues/42/comments') && call.method === 'POST'))
+})
+
+test('approves but keeps the comment while review coverage remains incomplete', async () => {
+  const { readApi, commentApi, reviewApi, commentCalls, comments } = pilotApis({
+    reviews: [review('turtle2099', 'APPROVED')],
+    comments: [statusComment()],
+  })
+  const result = await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi,
+    commentApi,
+    reviewApi,
+    reviewResult: reviewResult({ complete: false, markdown: '### Review coverage\n\nReview needed: dev-a' }),
+    write: () => {},
+  })
+  assert.equal(result.state, 'success')
+  assert.ok(!commentCalls.some(call => call.method === 'DELETE'))
+  const update = commentCalls.find(call => call.method === 'PATCH')
+  assert.equal(update?.path, '/repos/deepseek-harness/deepseek-harness/issues/comments/90')
+  assert.match(update.body.body, /### Review coverage\n\nReview needed: dev-a/u)
+  assert.match(update.body.body, /The machine approval is published for the evaluated head\./u)
+  assert.match(update.body.body, /This comment is updated on each evaluation and removed when the review coverage is complete or unavailable\./u)
+  assert.equal(comments.length, 1)
+})
+
+test('creates the retained comment after approval when none exists', async () => {
+  const { readApi, commentApi, reviewApi, commentCalls, comments } = pilotApis({
+    reviews: [review('turtle2099', 'APPROVED')],
+  })
+  const result = await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi,
+    commentApi,
+    reviewApi,
+    reviewResult: reviewResult(),
+    write: () => {},
+  })
+  assert.equal(result.state, 'success')
+  assert.equal(commentCalls.filter(call => call.method === 'POST').length, 1)
+  assert.equal(comments.length, 1)
+  assert.match(comments[0].body, /The machine approval is published/u)
 })
 
 test('keeps its approval out of the score and does not submit a second review', async () => {

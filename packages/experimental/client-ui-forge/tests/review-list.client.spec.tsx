@@ -102,18 +102,18 @@ describe('ReviewList states', () => {
 
   it('refreshes from the header, showing the glyph turning while a refresh or a read runs', () => {
     const idle = renderList({ frame: frame() })
-    const button = idle.view.getByRole('button', { name: 'Refresh status' })
+    const button = idle.view.getByRole('button', { name: 'Refresh' })
     expect(button.getAttribute('aria-disabled')).toBe('false')
     expect(button.querySelector('[data-turning]')).toBeNull()
     fireEvent.click(button)
     expect(idle.props.onRefresh).toHaveBeenCalledOnce()
     cleanup()
     const refreshing = renderList({ frame: frame(), refreshing: true })
-    expect(refreshing.view.getByRole('button', { name: 'Refresh status' }).getAttribute('aria-disabled')).toBe('true')
-    expect(refreshing.view.getByRole('button', { name: 'Refresh status' }).querySelector('[data-turning]')).not.toBeNull()
+    expect(refreshing.view.getByRole('button', { name: 'Refresh' }).getAttribute('aria-disabled')).toBe('true')
+    expect(refreshing.view.getByRole('button', { name: 'Refresh' }).querySelector('[data-turning]')).not.toBeNull()
     cleanup()
     const reading = renderList({ frame: { ...frame(), reading: true } })
-    expect(reading.view.getByRole('button', { name: 'Refresh status' }).querySelector('[data-turning]')).not.toBeNull()
+    expect(reading.view.getByRole('button', { name: 'Refresh' }).querySelector('[data-turning]')).not.toBeNull()
   })
 })
 

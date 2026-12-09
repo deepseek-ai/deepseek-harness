@@ -69,7 +69,7 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 | `sourceSigning` | `ad-hoc` | Source signing: `ad-hoc`, or `{ identity, keychain }` for an existing certificate and keychain path. Ignored for installed packages and `helperPath`. |
 | `buildTimeoutMs` | `300000` | Maximum native preparation time. |
 | `timeoutMs` | `30000` | Per-operation deadline; cancellation can leave partial input. |
-| `recentActivityWindowMs` | `60000` | Lookback in milliseconds. Set `recentActivityWindowMs: "off"` to disable activity tracking and notices for this connection. |
+| `recentActivityWindowMs` | `30000` | Watch duration in milliseconds after each window use. Set to `"off"` to disable watches for this connection. |
 | `inputGap.show` | `{ quietForMs: 500, maxWaitMs: 2000, events: keyboard }` | Before showing a window. |
 | `inputGap.activate` | `{ quietForMs: 1000, maxWaitMs: 4000, events: keyboard }` | Before activating an application. |
 | `inputGap.useSystemInput` | `{ quietForMs: 500, maxWaitMs: 1000, events: all }` | Before dispatching system keyboard or mouse input. |
@@ -86,9 +86,9 @@ Source builds default to `sourceSigning: ad-hoc`, without creating certificates 
 | `dragDurationMs` / `dragSteps` | `400` / `20` | Duration and movement segments for a drag. |
 | `textEventIntervalMs` | `0.25` | Delay after each Unicode down/up event, from 0 to 999 ms. Keystroke timing is independent. |
 
-After a window accessibility read or screenshot, the plugin warns the Agent when other input may have changed the window. Before the next scheduled model step, it checks for activity since the start of the last successfully delivered read, within the configured lookback. Each window can produce one notice until the Agent uses it again. Watches end with the turn or connection.
+A window accessibility read or screenshot watches for input from the start of sampling. A successful read keeps the watch. A failed refresh preserves the previous watch and its original expiry. Dispatching an action to an identified window also starts a watch for that Session. Using the same window again renews the watch. The first external mouse button press, scroll, keyboard input or action dispatched by another Agent on that window consumes the watch. Before each model request, the provider combines authorized hits into one reminder, listing each window once per source. A single window with a single source keeps its individual reminder text. A running program continues.
 
-The external input listener subscribes only to mouse button presses and scrolling. For a watched window, the helper keeps the latest timestamp per source (another Agent or external input) in memory. The activity notice sent to the model and recorded in the Session contains only the window ID, source and elapsed time. The listener does not record keystrokes, typed text, pointer coordinates or scroll distances.
+Each Session watches its windows independently. Watches expire or end on disconnect. Keyboard input uses the receiving process’s focused window at dispatch. Text input follows focus changes within a call. If the app cannot report focus changes, only the first and last characters are checked. For external key events, the listener uses the event’s window number when available and otherwise checks the target process’s focused window. It skips input it cannot attribute to a window. The last watch ending stops the listener. Notices contain only the window ID and input source.
 
 Each `inputGap` action accepts independent overrides. Set `events` to `keyboard` for key presses, releases and modifier changes, or `all` for any desktop input, including pointer movement and scrolling. The helper checks immediately, every `quietForMs` while busy, and at `maxWaitMs`. It dispatches on the first quiet check, including after approval. For example, to allow more time for the pointer to settle after approval, set only the following field in the plugin’s `config`.
 
@@ -174,6 +174,8 @@ Element clicks use opaque element IDs from the current snapshot. Left clicks sup
 ## Understand the implementation
 
 The shared helper's `HeldInputs` records connection, process generation, application/window and actual input route before dispatch. One lock orders posts, state queries and releases. Program middleware queries native state after successful execution and defers a logged reminder to the outer tool result. Failure and cancellation close input admission and await `releaseHeldInputs` using an independent bounded request. Native connection shutdown cancels and joins in-flight work before fallback release. A killed host relies on that disconnect path; host callbacks cannot be guaranteed.
+
+Through `cuaCompanionLauncher`, the Host requests `startCompanion` with kind `app-cast` and a listening Unix socket. The helper application verifies and starts its signed `Contents/Helpers/dsh-app-cast-helper` child with the socket as standard input and output, and replies with `{ ready: true }` after the child writes its capture protocol handshake to that socket. macOS attributes screen capture to the helper application, so previews use its Screen Recording grant. Closing the control connection stops the child. When the provider begins unloading it rejects new companion starts and waits for existing control connections to close.
 
 <details>
 <summary>Dispatch and resource ownership</summary>
@@ -293,7 +295,7 @@ Before dispatch, macOS checks for a quiet interval. If input is recent, it check
 
 USER_ACTIVE means the helper exhausted the wait budget and the action was not dispatched. Continue with background work if possible, or wait for the user before retrying.
 
-Recent activity notices identify when another agent or external input was last detected on a window you observed. You may continue using the window. Recheck its state if your next action depends on what you saw.
+After you read or act on a window, a notice identifies the first subsequent interaction by another agent or external input during its watch interval. Check the window before using an earlier observation.
 ```
 
 #### Token effect

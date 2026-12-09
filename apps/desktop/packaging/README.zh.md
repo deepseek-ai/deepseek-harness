@@ -17,6 +17,7 @@ description: "在本地或 Windows／macOS Actions 中生成 Desktop 安装包�
 - [配置与本地构建](#configuration-and-local-builds)
 - [Linux runner 虚拟机运维](#linux-runner-vm)
 - [Windows Actions 打包](#windows-actions)
+- [恢复 Linux 打包 VM](#linux-runner-recovery)
 - [macOS 自托管打包](#macos-actions)
 - [未签名 Windows 测试安装包](#unsigned-windows-test-installer)
 - [无发布签名的本地 macOS DMG](#local-macos-dmg-without-release-signing)
@@ -128,7 +129,7 @@ runner 的受监督启动和恢复见 [Windows runner 机器准备](../windows-s
 
 `Package Desktop · Windows · x64` [手动工作流](../../../.github/workflows/windows-package.yml) 选择专用 Windows x64 runner 标签 `dsh-win-package-trial`，并使用机器 preset `test` 或 `production`。选择 `signed`（默认）或 `unsigned`；签名模式复用现有 EV token 预检、签名缓存与失败 interlock，不发布或上传 release。`version_mode` 默认为 `default`（production 使用 `follow-dsh`，test 使用 `build-number`）；`build-number` 使用[发布版本](#release-versions)中的 CI 标识。`manual` 模式必须填写 `build_version`，其他模式忽略该字段；其值可以是源码产品版本，或扩展构建版本，例如产品 `0.2.1-alpha.1` 对应 `0.2.1-alpha.1.20261009.1`。版本前缀必须匹配所选源码；校验错误显示其当前示例。manifest 保持不变。
 
-在 Actions 选择工作流、源码分支、preset、签名模式和版本，再点击 Run workflow。输入变更合并前，用 `gh workflow run windows-package.yml --ref <branch> -f source_ref=<branch> -f preset=test -f signing=unsigned -f version_mode=build-number` 测试已推送分支；合并后验证网页表单。它不监听 push 或 PR。日志和成功生成的 EXE 保留 14 天。依赖打包流程前检查日志和安装包；安装是独立操作。检出前，Node 删除 runner 专用源码目录，不跟随依赖 junction；工作流校验目标位置并拒绝链接祖先目录。不得指向日常开发目录。共享打包队列通过 `queue: max` 保留待执行的 job。仅在成功完成干净检出后上传诊断。机器配置位于 checkout 之外，不作为产物上传。
+在 Actions 选择工作流、源码分支、preset、签名模式和版本，再点击 Run workflow。输入变更合并前，用 `gh workflow run windows-package.yml --ref <branch> -f source_ref=<branch> -f preset=test -f signing=unsigned -f version_mode=build-number` 测试已推送分支；合并后验证网页表单。它不监听 push 或 PR。日志和成功生成的 EXE 保留 14 天。依赖打包流程前检查日志和安装包；安装是独立操作。检出前，Node 删除 runner 专用源码目录，不跟随依赖 junction；工作流校验目标位置并拒绝链接祖先目录。不得指向日常开发目录。在 Actions 中将测试 release ID 留空并手动触发 [Linux runner 检查](../../../.github/workflows/linux-package.yml)，可查看带有 `dsh-linux-package` 标签的 runner 的主机名、架构和内存。Windows 打包与该检查共用 job 级并发组 `ci4web-package`，通过 `queue: max` 保留待执行任务。仅在成功完成干净检出后上传诊断。机器配置位于 checkout 之外，不作为产物上传。
 
 所有 Windows 打包模式（含 test 和 unsigned）都要求仓库变量 `DESKTOP_PUBLISH_RUNNERS`；触发前配置[原机器路由](../publishing/ci/README.zh.md#machine-setup)。
 
@@ -139,6 +140,24 @@ runner 的受监督启动和恢复见 [Windows runner 机器准备](../windows-s
 依赖安装和打包步骤在启动子进程前，将自身 shell 的 CPU、I/O 和内存优先级调整为普通值。优先级辅助脚本从 workflow 的精确提交复制到本轮临时目录，与选中的产品源码分离。缺失辅助脚本会终止 CI 准备；无法调整优先级时明确告警并标记调度条件不适合性能对比，但继续打包。这不会修改 runner 任务或其他进程。版本、preset 和产物留存适配器仍跟随产品源码及其格式。
 
 安装器上传直接存储已经压缩的发布文件，不再进行 ZIP 二次压缩；安装器字节和签名保持不变。诊断日志上传保留通常的压缩方式。
+
+<a id="linux-runner-recovery"></a>
+
+## 恢复 Linux 打包 VM
+
+Linux 打包 VM 使用 Hyper-V 动态内存，启动内存为 8 GiB，上限为 12 GiB，客户机内配置 8 GiB swap 文件。
+
+Hyper-V 宿主使用离线、独立的 Ubuntu Server 24.04 LTS amd64 第二代云镜像 VHDX。在维护机上使用受信任的 Ubuntu Cloud Image 签名密钥验证 Canonical 的 SHA256SUMS 签名，用清单校验指定日期的 noble-server-cloudimg-amd64.img，再执行 `qemu-img convert -f qcow2 -O vhdx -o subformat=dynamic noble-server-cloudimg-amd64.img base.vhdx`。在私有恢复清单记录转换后镜像的 SHA-256，并在 Windows 宿主以外留存不可变镜像。另行保存已批准的 runner 版本及官方 SHA-256、测试 preset、网络前置条件、仓库路由和维护 SSH 私钥的访问方式。
+
+1. 使用支持 Hyper-V 的 Windows 版本，启用固件虚拟化。在管理员 PowerShell 执行 `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All -NoRestart`，在维护窗口重启，再执行 `Get-VMHost`。首次启动前确保上联网段可访问 Ubuntu 包仓库。在 Windows 上准备支持 DHCP 的上联网卡和内部管理交换机。新建管理网段时先执行 `New-VMSwitch -Name $ManagementSwitch -SwitchType Internal`，再执行 `New-NetIPAddress -InterfaceAlias "vEthernet ($ManagementSwitch)" -IPAddress $HostAddress -PrefixLength $PrefixLength`。从现场地址清单分配两个空闲单播 MAC 地址以及同网段的客户机地址。
+2. 在装有 xorriso 的 Linux 或带 hdiutil 的 macOS 上运行 [make-seed.py](linux-runner/make-seed.py)，传入 `--hostname NAME --public-key FILE --uplink-mac MAC --management-mac MAC --guest-cidr CIDR --output SEED.iso`。使用维护密钥的公钥。将生成的 ISO 和已验证的基础磁盘传到 Windows 宿主。
+3. 在管理员 PowerShell 中运行 [New-PackagingVM.ps1](linux-runner/New-PackagingVM.ps1)，传入 `-Name $Name -Root $Root -BaseVhdx $Base -BaseSha256 $Digest -SeedIso $Seed -UplinkSwitch $UplinkSwitch -ManagementSwitch $ManagementSwitch -UplinkMac $UplinkMac -ManagementMac $ManagementMac`。VM 从独立系统盘启动，随 Windows 自动启动，通过 seed 初始化客户机。保留挂载的 seed。创建中断后先检查指定 VM 和目录，再用新名称重试。
+4. 在 VM 控制台核对 SSH 主机密钥指纹，通过管理网卡以 runner 用户登录。执行 `cloud-init status --wait`、`swapon --show --bytes`、`command -v cc` 和 `loginctl show-user runner -p Linger`。将仅运维可读的测试 preset 恢复到 `~/dsh-ci/packaging/presets/test.env`。私有系统负责在开机时建立到端点的连接。恢复包仓库、GitHub 和 release 下载所需的无人值守网络出口。需要代理时，先执行 `install -d -m 700 ~/.config/dsh-runner`，再通过私有部署系统将客户机可达的端点写入权限为 0600 的 `~/.config/dsh-runner/network.env`，配置 HTTP_PROXY、HTTPS_PROXY、NO_PROXY 和 NODE_USE_ENV_PROXY=1，并在运行安装器的 shell 导出对应设置。服务为 Node 构建工具设置 4096 MiB 老生代堆上限，避免客户机空闲内存较小时按启动时内存选取过小的堆。重启后在无人登录图形界面的情况下验证网络出口。
+
+如果宿主网络出口仅监听回环地址，将 [Start-RunnerEgress.ps1](linux-runner/Start-RunnerEgress.ps1) 设为 Windows 启动计划任务的操作。选用可读取 SSH 私钥和已固定主机密钥 known_hosts 文件的维护账号，设置为无论账号是否登录均运行，执行时限为零，失败时重启。通过现场私有清单传入 GuestAddress、IdentityFile、KnownHostsFile、GuestPort 和 HostPort。以计划任务身份生成专用私钥，将对应公钥加入客户机授权列表。仅允许管理员修改任务脚本和 known_hosts。客户机连接自身回环地址上的 GuestPort，客户机重启后隧道自动重连。宿主的网络出口服务也须无人值守启动。
+
+5. 向仓库管理员获取新签发的注册 token。在 runner 用户 shell 设置 RUNNER_VERSION、RUNNER_SHA256、RUNNER_REPOSITORY、RUNNER_NAME 和 RUNNER_LABELS。为正式 runner 注册时，在 RUNNER_LABELS 中加入自定义标签 `dsh-linux-package`。运行 [install-runner.sh](linux-runner/install-runner.sh)，在隐藏输入的提示处输入 token。演练使用隔离仓库或仅选择演练专用标签的测试 workflow；同仓库演练只给 runner 分配演练标签，打包和归档两项任务均须路由到该机。替换原机时先等待旧 runner 空闲、停止服务并退役注册，再注册替代机。验收完成前保留旧磁盘。
+6. 重启客户机，核对 `systemctl --user is-active dsh-actions-runner` 和 GitHub 上注册的名称、标签及在线状态，再从 master 派发 [linux-package.yml](../../../.github/workflows/linux-package.yml)，确认接单。等 master 的 runner 路由校验接受 `linux-x64`，且使用旧提交的每日批次完成 COS 发布后，在 `DESKTOP_PUBLISH_RUNNERS` 中以注册名称为键追加路由，标签为 `dsh-linux-package`，目标为 `linux-x64`，保留其他条目（[机器配置](../publishing/ci/README.zh.md#machine-setup)）。从已批准且支持构建 test/nightly AppImage 的 ref 派发同一 workflow，验证原机留存及归档。分别记录从输入材料就绪到 runner 上线、到首次可用包的耗时。在共享 Windows 宿主上演练时，另约宿主重启窗口验收 Windows 重启后的无人值守启动。
 
 <a id="macos-actions"></a>
 

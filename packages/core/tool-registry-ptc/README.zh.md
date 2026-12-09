@@ -46,7 +46,7 @@ kind: "package-reference"
 
 共享分派事件与 `ptc-mode` 消息来源声明位于 `@deepseek-ai/dsh-tool-registry-ptc/types`；Client 代码通过 `@deepseek-ai/dsh-tool-registry-ptc/client` 导入同一组声明。两个入口都不引入 Host 服务声明。Host 策略扩展通过包主入口的 `import type` 获取 `PtcDispatchLog` 与 `tools/ptc-dispatch-log`，无需挂载该插件。
 
-要在 Agent 直接调用的工具旁提供一个具名程序工具，构造 `new PtcToolRegistry(ctx, { name, description?, runtime?, environment?, config? })`，注册其程序调用的工具，再用 `ctx.tools.include()` 引入该注册表。它的唯一条目是名为 `name` 的程序工具。它的注册与引入就是其程序调用的绑定：即使 Agent 能调用其他工具，程序也只能调用这些绑定，而且这些绑定绝不会进入引入方作用域的工具。嵌套调用保留正常审批、guard、派发日志、截图、延后上下文和轮次结束行为。`config` 接受与本插件相同的调用额度与并发设置，由 `PtcToolRegistry.Config` 校验。`environment` 是该条目的 `ToolDefinition.environment`；本插件的 `run_code` 声明 `'bound'`，而绑定只作用于本主机的条目省略它。
+要在 Agent 直接调用的工具旁提供一个具名程序工具，构造 `new PtcToolRegistry(ctx, { name, description?, runtime?, host?, config? })`，注册其程序调用的工具，再用 `ctx.tools.include()` 引入该注册表。它的唯一条目是名为 `name` 的程序工具。它的注册与引入就是其程序调用的绑定：即使 Agent 能调用其他工具，程序也只能调用这些绑定，而且这些绑定绝不会进入引入方作用域的工具。嵌套调用保留正常审批、guard、派发日志、截图、延后上下文和轮次结束行为。`config` 接受与本插件相同的调用额度与并发设置，由 `PtcToolRegistry.Config` 校验。`host` 是该条目的 `ToolDefinition.host`；本插件的 `run_code` 声明 `'bound'`，而绑定只作用于本主机的条目省略它。
 
 调用方拥有固定的 `runtime`，必须使其可用至注册表的上下文完成销毁；未提供 `runtime` 时，每个程序使用该上下文的 `ptcRuntime` 服务。对于保留状态或实施沙箱的运行时，销毁该上下文会取消活动的 Agent 程序并等待嵌套调用；Agent 销毁时释放其保留环境。环境初始化由传入[运行时的注册 API](../../ptc-runtime/ptc-runtime/README.zh.md#choose-a-backend)负责；应在引入程序工具前完成注册。`description` 替换运行时默认的条目描述，注册表再把运行时语法和执行说明追加到其后；其绑定的说明由调用方提供。
 
@@ -60,7 +60,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-插件的 `apply` 调用 `new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, config, environment: 'bound' }).mountRoot()`。`mountRoot()` 通过 `ctx.tools.setRoot()` 选择该注册表，`setRoot()` 把该作用域中 Agent 的注册项作为绑定交给它；`mountRoot()` 还为声明该注册表条目的步骤注册 `tools:ptc-only` 与 `tools:sdk` 提示词段落。若步骤声明的条目经 `origin` 派生自本注册表的条目（例如环境风格在执行环境中提供的副本），提示词段落同样生效。`run_code` 声明 `environment: 'bound'`，因此程序在其调用所指向的环境中运行，程序内的工具调用继承该环境。`ctx.tools.execute()` 运行原始调用批次，包括参数解析、调度、取消和可选的模型步骤日志，并把每个调用解析到该注册表的条目。每个程序的嵌套调用经由该注册表自有的共享调用流水线实例运行，以执行策略、工具主体和结果通知。销毁注册表的上下文（例如卸载插件）会中止 Agent 在支持沙箱或保留状态的运行时中执行的程序，并等待其嵌套调用结束。已接纳批次仍由该注册表结算，但可能返回取消错误。
+插件的 `apply` 调用 `new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, config, host: 'bound' }).mountRoot()`。`mountRoot()` 通过 `ctx.tools.setRoot()` 选择该注册表，`setRoot()` 把该作用域中 Agent 的注册项作为绑定交给它；`mountRoot()` 还为声明该注册表条目的步骤注册 `tools:ptc-only` 与 `tools:sdk` 提示词段落。若步骤声明的条目经 `origin` 派生自本注册表的条目（例如主机风格在执行主机上提供的副本），提示词段落同样生效。`run_code` 声明 `host: 'bound'`，因此程序在其调用所指向的主机上运行，程序内的工具调用继承该主机。`ctx.tools.execute()` 运行原始调用批次，包括参数解析、调度、取消和可选的模型步骤日志，并把每个调用解析到该注册表的条目。每个程序的嵌套调用经由该注册表自有的共享调用流水线实例运行，以执行策略、工具主体和结果通知。销毁注册表的上下文（例如卸载插件）会中止 Agent 在支持沙箱或保留状态的运行时中执行的程序，并等待其嵌套调用结束。已接纳批次仍由该注册表结算，但可能返回取消错误。
 
 ### PTC mode
 

@@ -4,15 +4,35 @@ on:
   workflow_dispatch:
     inputs:
       test_release_id:
-        description: '测试 release ID：32 位小写十六进制；连续升级验收请使用相同的专用 ID'
+        description: '测试 release ID：32 位小写十六进制；留空只检查 runner；连续升级使用同一专用 ID'
         type: string
-        required: true
+        required: false
 
-permissions:
-  contents: read
+permissions: {}
+
+env:
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
 jobs:
+  runner-check:
+    if: inputs.test_release_id == ''
+    concurrency:
+      group: ci4web-package
+      queue: max
+      cancel-in-progress: false
+    runs-on: [self-hosted, Linux, X64, dsh-linux-package]
+    timeout-minutes: 5
+    steps:
+      - name: Check runner and available memory
+        run: |
+          hostname
+          uname -m
+          free -h
+
   package:
+    if: inputs.test_release_id != ''
+    permissions:
+      contents: read
     concurrency:
       group: ci4web-package
       queue: max
@@ -66,6 +86,8 @@ jobs:
         run: node --import tsx apps/desktop/scripts/retain-desktop-ci.ts
 
   upload-artifact:
+    permissions:
+      contents: read
     needs: package
     runs-on: [self-hosted, '${{ needs.package.outputs.runner }}']
     timeout-minutes: 30

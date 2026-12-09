@@ -144,12 +144,12 @@ function isConnectionFace(value: Record<string, unknown>): value is Record<strin
 }
 
 function isWorktreeFace(value: Record<string, unknown>): value is Record<string, unknown> & WorktreeToggleInjected {
-  return typeof value.request === 'function' && typeof value.bases === 'function'
+  return typeof value.request === 'function' && typeof value.bases === 'function' && typeof value.prefixChoice === 'object'
 }
 
 function isProgressFace(value: Record<string, unknown>): value is Record<string, unknown> & WorktreeProgressInjected {
   return typeof value.stop === 'function' && typeof value.retry === 'function' && typeof value.withdraw === 'function'
-    && typeof value.restore === 'function' && typeof value.leave === 'function'
+    && typeof value.restore === 'function' && typeof value.leave === 'function' && typeof value.prefixChoice === 'object'
 }
 
 function isChangesFace(value: Record<string, unknown>): value is Record<string, unknown> & ChangesTabInjected {
@@ -1165,6 +1165,24 @@ describe('mountForgePanel worktree actions', () => {
     f.forgePanel.requestWorktree.mockResolvedValueOnce(refusal)
     expect(await f.progress(S1).request(null, 'taken')).toBe(result)
     expect(f.notice()).toBeNull()
+    await f.dispose()
+  })
+
+  it('keeps one prefix choice for the option and the card, starting with the prefix, across mounts', async () => {
+    const f = await fixture()
+    expect(f.worktree(S1).prefixChoice.get()).toBe(true)
+    f.progress(S1).prefixChoice.set(false)
+    expect(f.worktree(S2).prefixChoice.get()).toBe(false)
+    await f.dispose()
+    const again = await fixture()
+    expect(again.progress(S1).prefixChoice.get()).toBe(false)
+    await again.dispose()
+  })
+
+  it('starts with the prefix when browser storage holds anything but false', async () => {
+    localStorage.setItem('dsh.forge.worktreeNamePrefixed', '"false"')
+    const f = await fixture()
+    expect(f.worktree(S1).prefixChoice.get()).toBe(true)
     await f.dispose()
   })
 

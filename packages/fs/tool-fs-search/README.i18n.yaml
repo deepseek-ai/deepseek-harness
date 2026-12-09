@@ -9,8 +9,8 @@
   en: 6fd594ab2eacb521
   zh: bcbce1550c71bbae
 /deepseek-ai-dsh-tool-fs-search/summary:
-  en: e899a422de8cee43
-  zh: 58a223c369a8249f
+  en: 281b184db6e281e8
+  zh: 9bd69c18bf06da3f
 /deepseek-ai-dsh-tool-fs-search/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -24,17 +24,17 @@
   en: d4a0419665d3c3b3
   zh: 7fe718b32401b4cd
 /deepseek-ai-dsh-tool-fs-search/use-this-package/configuration:
-  en: 3e84e19a22aeb6c8
-  zh: 8ac44b21eb697f2f
-/deepseek-ai-dsh-tool-fs-search/use-this-package/execution-environments:
-  en: f68e90db891df64c
-  zh: 57aff50affbc0ece
+  en: bbbaa52d3efe57b3
+  zh: 5a84155b29c695c1
+/deepseek-ai-dsh-tool-fs-search/use-this-package/execution-hosts:
+  en: 1c6c75f026199d92
+  zh: dd561ce8020d9aaa
 /deepseek-ai-dsh-tool-fs-search/use-this-package/deployment-requirement:
   en: 4aa9b74deef586bc
   zh: f855f815829d4e1e
 /deepseek-ai-dsh-tool-fs-search/use-this-package/failures-and-recovery:
-  en: 961ec8a563673299
-  zh: c52488f78f6c3e52
+  en: 3763894fabe57dde
+  zh: 21f73ad598204610
 /deepseek-ai-dsh-tool-fs-search/understand-the-implementation:
   en: 7546db09c46181e0
   zh: 3aae6dc6a773511c
@@ -42,8 +42,8 @@
   en: 03bde21e022e845a
   zh: 9c9e8b9a9713dda5
 /deepseek-ai-dsh-tool-fs-search/understand-the-implementation/source-map:
-  en: ce1d80c408a79f5d
-  zh: 4e631dce1eed8887
+  en: e6c3d547dfb0d5d2
+  zh: 2a77a1dcb2426bf5
 /deepseek-ai-dsh-tool-fs-search/understand-the-implementation/how-a-search-runs:
   en: f3fc47e0bec9091f
   zh: af6723f131c40f10
@@ -93,8 +93,8 @@
   en: e9d1330ebd642a0d
   zh: f9bc6dffb0afd878
 /deepseek-ai-dsh-tool-fs-search/model-experience/results-and-spill-notices/what-the-model-sees:
-  en: 3a357b506d327e18
-  zh: b2d97abd9af096d4
+  en: 31b909323c9c6540
+  zh: 144f8754272b60e6
 /deepseek-ai-dsh-tool-fs-search/model-experience/results-and-spill-notices/token-effect:
   en: 033a5b99fec018a1
   zh: 79fc41e856cd9925
@@ -114,8 +114,8 @@
   en: f5d5f97a153f7c70
   zh: 14660e568cd51bdc
 /deepseek-ai-dsh-tool-fs-search/known-limitations-and-deferred-work:
-  en: db6e9064f489bc63
-  zh: 474fbd5d46a0e3d3
+  en: 0146a98f0c5a68d3
+  zh: 65aee0dcbaa1325a
 /deepseek-ai-dsh-tool-fs-search/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

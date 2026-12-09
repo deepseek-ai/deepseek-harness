@@ -76,7 +76,7 @@ Programmatic callers use `define`, `run`, `stop`, and `undefine`; the browser pa
 
 Definitions are session-scoped and process-local: other sessions read them as absent, and restart clears them. Historical logs retain tool arguments and receipts but do not restore the registry. Reloading a browser page requires another explicit run to load its Client half.
 
-`harness.defineTool` rejects `guidance`: a dynamic tool describes itself in its description and parameter descriptions. It also rejects `environment`, so a dynamic tool runs only on this host. A tool defined through `harness.defineTool` fails with `PluginToolError`: `PLUGIN_TOOL_FAILED` when `execute` throws, keeping the thrown message and any string `code` in `message`, and `PLUGIN_TOOL_INVALID_RESULT` when it returns a value that is not lossless JSON data. A thrown `HarnessError` and any failure after cancellation keep their own identity.
+`harness.defineTool` rejects `guidance`: a dynamic tool describes itself in its description and parameter descriptions. It also rejects `host`, so a dynamic tool runs only on this host. A tool defined through `harness.defineTool` fails with `PluginToolError`: `PLUGIN_TOOL_FAILED` when `execute` throws, keeping the thrown message and any string `code` in `message`, and `PLUGIN_TOOL_INVALID_RESULT` when it returns a value that is not lossless JSON data. A thrown `HarnessError` and any failure after cancellation keep their own identity.
 
 ### Trust stance
 

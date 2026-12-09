@@ -1,0 +1,35 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo"
+  },
+  "files": [
+    "src/index.ts",
+    "src/types.ts"
+  ],
+  "references": [
+    {
+      "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../core/session"
+    },
+    {
+      "path": "../../experimental/exec-host"
+    },
+    {
+      "path": "../../experimental/tool-exec-host"
+    },
+    {
+      "path": "../../fs/fs-exec-host"
+    },
+    {
+      "path": "../../typert/protocol"
+    },
+    {
+      "path": "../../util/error"
+    }
+  ]
+}

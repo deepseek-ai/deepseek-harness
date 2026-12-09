@@ -39,15 +39,17 @@
     "@deepseek-ai/cordis": "workspace:~"
   },
   "dependencies": {
-    "@deepseek-ai/dsh-fs-env": "workspace:*",
+    "@deepseek-ai/dsh-fs-exec-host": "workspace:*",
+    "@deepseek-ai/dsh-util-file-operations": "workspace:*",
     "chokidar": "5.0.0",
     "@deepseek-ai/schemastery": "workspace:~",
-    "yaml": "^2.4.2"
+    "yaml": "^2.4.2",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-error": "workspace:*",
-    "@deepseek-ai/dsh-environment": "workspace:*",
+    "@deepseek-ai/dsh-exec-host": "workspace:*",
     "@deepseek-ai/dsh-fs": "workspace:*",
     "@deepseek-ai/dsh-home-paths": "workspace:*",
     "@deepseek-ai/dsh-skill": "workspace:*",

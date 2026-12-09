@@ -33,8 +33,8 @@ import { FsError } from '@deepseek-ai/dsh-fs'
 import type { ImageAttachmentLimits, ImageAttachmentRef, SaveImageAttachment, StoredImageAttachment } from '@deepseek-ai/dsh-attachment'
 import * as ToolFs from '@deepseek-ai/dsh-tool-fs'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { buildHost, callIn, mountEnvironment } from './environment-daemon.ts'
-import { CallFileSelection } from '../src/environment.ts'
+import { buildHost, callIn, mountExecHost } from './exec-host-daemon.ts'
+import { CallFileSelection } from '../src/exec-host.ts'
 import {
   applyReadImageTool,
   formatImageReadOutput,
@@ -254,17 +254,17 @@ describe('read_image happy path', () => {
     expect(Buffer.from(stored.data)).toEqual(PNG_1X1)
   })
 
-  it.skipIf(process.platform === 'win32')('reads an image from the non-local environment a call targets', async (context) => {
+  it.skipIf(process.platform === 'win32')('reads an image from the non-local exec host a call targets', async (context) => {
     // Only the directory this test created is removed.
-    const environmentDir = await realpath(await mkdtemp(join(tmpdir(), 'dsh-tool-fs-environment-image-')))
-    context.onTestFinished(() => rm(environmentDir, { recursive: true, force: true }))
-    await writeFile(join(environmentDir, 'red.png'), PNG_1X1)
+    const execHostDir = await realpath(await mkdtemp(join(tmpdir(), 'dsh-tool-fs-exec-host-image-')))
+    context.onTestFinished(() => rm(execHostDir, { recursive: true, force: true }))
+    await writeFile(join(execHostDir, 'red.png'), PNG_1X1)
     const ctx = await setup()
-    await mountEnvironment(ctx)
-    expect(ctx.tools.get('read_image')?.environment).toBe('bound')
-    const result = await callIn(ctx, 'read_image', { file_path: 'red.png' }, { id: buildHost, cwd: environmentDir }, agentOn('vision-model'))
+    await mountExecHost(ctx)
+    expect(ctx.tools.get('read_image')?.host).toBe('bound')
+    const result = await callIn(ctx, 'read_image', { file_path: 'red.png' }, { id: buildHost, cwd: execHostDir }, agentOn('vision-model'))
 
-    expect(result).toMatchObject({ isError: false, value: { path: join(environmentDir, 'red.png') } })
+    expect(result).toMatchObject({ isError: false, value: { path: join(execHostDir, 'red.png') } })
     const image = result.content[1] as { type: string; attachment: ImageAttachmentRef }
     const stored = await mountedStore(ctx).readImage(image.attachment)
     expect(Buffer.from(stored.data)).toEqual(PNG_1X1)
@@ -935,7 +935,7 @@ describe('registration surface', () => {
     const ctx = await setup({ toolFs: { read: false, write: false, edit: false } })
     try {
       expect(ctx.tools.getAll().map(tool => tool.name)).toEqual(['read_image'])
-      expect(ctx.tools.get('read_image')?.environment).toBe('bound')
+      expect(ctx.tools.get('read_image')?.host).toBe('bound')
       expect((await ctx.systemPrompt.assemble()).sections.some(section => section.name.startsWith('tool:'))).toBe(false)
       await writeFile(join(dir, 'red.png'), PNG_1X1)
       const result = await readImage(ctx, { file_path: 'red.png' }, agentOn('vision-model'))

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "SSH 設定の実行ホスト",
+    "description": "OpenSSH の Host エイリアスから実行ホストを提供します。"
+  }
+}

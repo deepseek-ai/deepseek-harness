@@ -1,5 +1,5 @@
 /**
- * `ctx.environments.define()` sends only `fileOperation.toString()`, so the function must run with no module scope:
+ * `ctx.execHosts.define()` sends only `fileOperation.toString()`, so the function must run with no module scope:
  * these evaluate its source in a fresh `node:vm` context holding only the globals a daemon supplies, and run hook-free
  * requests through it.
  */
@@ -39,6 +39,8 @@ describe('fileOperation source is self-contained', () => {
     expect(await remote({ op: 'write', path: file, display: file, content: 'one\r\ntwo\r\n', expected: undefined, basisMaxBytes: 1024 }, env))
       .toMatchObject({ operation: 'create', before: null })
     expect(await remote({ op: 'read', path: file, display: file }, env)).toBe('one\r\ntwo\r\n')
+    expect(await remote({ op: 'readRegular', path: 'a.txt', cwd: undefined }, env))
+      .toMatchObject({ status: 'file', display: file, info: { type: 'file', size: 10 }, content: 'one\r\ntwo\r\n' })
     expect(await remote({ op: 'edit', path: file, display: file, edit: { oldString: 'two', newString: 'dos', replaceAll: false }, expected: undefined }, env))
       .toMatchObject({ before: 'one\ntwo\n', after: 'one\ndos\n' })
     expect(await remote({ op: 'list', path: dir, display: dir }, env)).toMatchObject([{ name: 'a.txt', info: { type: 'file', size: 10 } }])

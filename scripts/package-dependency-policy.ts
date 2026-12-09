@@ -79,7 +79,7 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
   // Pure rendering of the caller's own value; no shared class identity or module state.
   '@deepseek-ai/dsh-error': ['errorMessage'],
   // Each consumer defines its own file operations over its own registry instance; nothing shares identity.
-  '@deepseek-ai/dsh-fs-env': ['EnvironmentFiles'],
+  '@deepseek-ai/dsh-fs-exec-host': ['ExecHostFiles'],
   // Builds a dispatcher from the resolved proxy policy; the caller owns and closes it.
   '@deepseek-ai/dsh-http-proxy': ['createRouteDispatcher'],
   // Stateless host metadata reads over node:os and fixed system commands; each call owns its child processes.

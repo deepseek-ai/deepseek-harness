@@ -4,35 +4,51 @@
  * Baseline instructions enter durable context before the first request; successful fs
  * tool touches project nested, changed, and removed instructions into the inbox.
  * Plugin lifecycle reads use the optional `ctx.fs` provider, so providerless products
- * mount it as a no-op. While the Session's tool calls target a non-local environment,
- * the project chain comes from that environment's checkout through the optional
- * `ctx.environments` service; user-global files stay on `ctx.fs`.
+ * mount it as a no-op. While the Session's tool calls target a non-local execution host,
+ * the project chain comes from that execution host's checkout through the optional
+ * `ctx.execHosts` service; user-global files stay on `ctx.fs`.
  *
  * @module @deepseek-ai/dsh-agent-instructions
  */
 
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type { Context } from '@deepseek-ai/cordis'
+import * as nodePath from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
-import type { EnvironmentRegistry } from '@deepseek-ai/dsh-environment'
-import { EnvironmentFiles } from '@deepseek-ai/dsh-fs-env'
+import type { ExecHostRegistry, ExecHostRunner } from '@deepseek-ai/dsh-exec-host'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session, UserMessage } from '@deepseek-ai/dsh-session'
-import type { ToolEnvironmentTarget, ToolExecution, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
+import type { ToolHostTarget, ToolExecution, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import { Config, resolveConfig, workspaceBaselineIdentity, type ResolvedConfig } from './config.ts'
-import { findProjectRoot, loadBaselineInstructionSet, type InstructionFileSystem } from './files.ts'
+import { loadBaselineInstructionSet } from './files.ts'
 import { trimmedInstructionDigest } from './digest.ts'
 import {
   applyInstructionVersionUpdates,
   baselineInstructionState,
   name,
   reconcileInstructionContext,
+  visibleInstructionChanges,
   agentInstructionsMessage,
+  type InstructionVersionState,
   type InstructionVersionCache,
   type AgentInstructionSource,
 } from './state.ts'
-import { instructionCandidateGroup, instructionScopeKey, scopeForDisplayPath, type AgentInstructionChange } from './render.ts'
+import {
+  decodeScopeKey,
+  instructionCandidateGroup,
+  instructionScopeKey,
+  isUserGlobalDirectory,
+  scopeForDisplayPath,
+  type AgentInstructionChange,
+} from './render.ts'
+import {
+  defineProjectSnapshot,
+  inspectProjectInstructions,
+  snapshotFileSystem,
+  type ProjectInstructionSnapshot,
+  type ProjectSnapshotRequest,
+} from './snapshot.ts'
 
 export { Config, name }
 /** Services required by workspace instruction projection. */
@@ -67,6 +83,75 @@ function visibleBaselineSource(
   return undefined
 }
 
+function expectedRelativeRoot(
+  identity: string | undefined,
+  preparedIdentity: string | undefined,
+  resolved: ResolvedConfig,
+  hostId: string | undefined,
+): string | undefined {
+  if (preparedIdentity === undefined) return undefined
+  if (identity !== undefined && identity !== preparedIdentity) return undefined
+  const prefix = '{"projectRoot":'
+  const suffix = workspaceBaselineIdentity(resolved, '', '', hostId).slice(prefix.length + 2)
+  if (!preparedIdentity.endsWith(suffix)) return undefined
+  return preparedIdentity.slice(prefix.length, -suffix.length)
+}
+
+function buildSnapshotRequest(
+  agent: Agent,
+  resolved: ResolvedConfig,
+  cwd: string,
+  hostId: string | undefined,
+  authorityMessages: readonly UserMessage[],
+  pending: readonly UserMessage[],
+  touchedPaths: readonly string[],
+  prepared: { readonly identity: string; readonly excludedScopes: ReadonlySet<string> } | undefined,
+  versions: ReadonlyMap<string, InstructionVersionState> | undefined,
+): ProjectSnapshotRequest {
+  const effective = visibleInstructionChanges(agent, authorityMessages)
+  const extraDirectories = new Set<string>()
+  const addScopeDir = (scope: string): void => {
+    const { directory } = decodeScopeKey(scope)
+    if (!isUserGlobalDirectory(directory)) extraDirectories.add(directory)
+  }
+  for (const scope of effective.keys()) addScopeDir(scope)
+  for (const message of pending) {
+    /* v8 ignore next -- pending holds only agent-instructions messages from inbox.nextStep. */
+    if (message.source.kind !== 'agent-instructions') continue
+    for (const change of message.source.changes) addScopeDir(change.scope)
+  }
+  const relativeRoot = expectedRelativeRoot(
+    visibleBaselineSource(agent, authorityMessages)?.baselineIdentity,
+    prepared?.identity,
+    resolved,
+    hostId,
+  )
+  const expectedVersions: Record<string, string> = {}
+  if (relativeRoot !== undefined && versions !== undefined) {
+    const reusable = touchedPaths.length === 0 && pending.length > 0
+      ? visibleInstructionChanges(agent, [...authorityMessages, ...pending])
+      : effective
+    for (const [scope, cached] of versions) {
+      const { directory, candidateName } = decodeScopeKey(scope)
+      if (isUserGlobalDirectory(directory)) continue
+      const previous = reusable.get(scope)
+      if (previous === undefined || previous.action === 'remove' || previous.digest !== cached.digest) continue
+      expectedVersions[nodePath.join(directory, candidateName)] = cached.version
+    }
+  }
+  return {
+    cwd,
+    projectRootMarkers: resolved.projectRootMarkers,
+    instructionFileCandidates: resolved.instructionFileCandidates,
+    localInstructionFileCandidates: resolved.localInstructionFileCandidates,
+    extraDirectories: [...extraDirectories],
+    touchedPaths,
+    expectedVersions,
+    ...relativeRoot === undefined ? {} : { expectedRelativeRoot: relativeRoot },
+    maxSourceBytes: resolved.maxSourceBytes,
+  }
+}
+
 function isAgentInstructionsMessage(message: UserMessage): boolean {
   return message.source.kind === 'agent-instructions'
 }
@@ -78,7 +163,7 @@ function sameContextPayload(left: UserMessage, right: UserMessage): boolean {
 
 const FILE_TOUCH_TOOL_NAMES = new Set(['read', 'write', 'edit'])
 
-/** The file a successful file-tool call touched, in the environment `exec.environment` names. */
+/** The file a successful file-tool call touched, in the execution host `exec.host` names. */
 function filePathFromExecution(exec: ToolExecution): string | undefined {
   if (!FILE_TOUCH_TOOL_NAMES.has(exec.name)) return undefined
   if (typeof exec.arguments !== 'object' || exec.arguments === null) return undefined
@@ -95,13 +180,16 @@ export function apply(ctx: Context, config: Config): void {
     excludedScopes: ReadonlySet<string>
   }>()
   const projectionLifecycle = new AbortController()
-  /** A touched path and the target of the call that touched it; undefined for the local environment. */
-  type ProjectionTouch = { agent: Agent; path: string; environment: ToolEnvironmentTarget | undefined }
-  let environmentFiles: { readonly environments: EnvironmentRegistry; readonly files: EnvironmentFiles } | undefined
-  ctx.inject(['environments'], (scope) => {
-    environmentFiles = { environments: scope.environments, files: new EnvironmentFiles(scope.environments) }
-    // One registry provides `environments` at a time, so its unload clears its own files.
-    scope.effect(() => () => { environmentFiles = undefined }, 'agent-instructions.environmentFiles')
+  /** A touched path and the target of the call that touched it; undefined for the local host. */
+  type ProjectionTouch = { agent: Agent; path: string; host: ToolHostTarget | undefined }
+  let execHostSnapshot: {
+    readonly execHosts: ExecHostRegistry
+    readonly inspect: ExecHostRunner<ProjectSnapshotRequest, ProjectInstructionSnapshot>
+  } | undefined
+  ctx.inject(['execHosts'], (scope) => {
+    execHostSnapshot = { execHosts: scope.execHosts, inspect: defineProjectSnapshot(scope.execHosts) }
+    // One registry provides `execHosts` at a time, so its unload clears its own runner.
+    scope.effect(() => () => { execHostSnapshot = undefined }, 'agent-instructions.execHostSnapshot')
   })
   const executionTouches = new Map<ToolExecutionToken, ProjectionTouch[]>()
   ctx.effect(
@@ -118,11 +206,11 @@ export function apply(ctx: Context, config: Config): void {
   // boundaries before an asynchronous projection may mutate the agent inbox.
   const stepTouches = new WeakMap<Session, ProjectionTouch[]>()
 
-  /** Whether a touch was made in the checkout that `environment` selects. */
+  /** Whether a touch was made in the checkout that `host` selects. */
   const inCheckout = (
     touch: ProjectionTouch,
-    environment: { readonly id: string; readonly cwd: string } | undefined,
-  ): boolean => touch.environment?.id === environment?.id && touch.environment?.cwd === environment?.cwd
+    host: { readonly id: string; readonly cwd: string } | undefined,
+  ): boolean => touch.host?.id === host?.id && touch.host?.cwd === host?.cwd
 
   const compose = async (
     agent: Agent,
@@ -142,28 +230,38 @@ export function apply(ctx: Context, config: Config): void {
     let desiredBaseline = false
     const authorityMessages = [...claimed]
     // The project chain follows the checkout the Session's tool calls target; user-global files stay on ctx.fs.
-    const environment = ctx.workingDirectory.environment(agent.session)
-    const touchedPaths = touches.filter(touch => inCheckout(touch, environment)).map(touch => touch.path)
-    let cwd: string
-    let projectFileSystem: InstructionFileSystem = fileSystem
-    let projectRoot: string
-    if (environment === undefined) {
-      cwd = await ctx.workingDirectory.ensure(agent, signal)
-      projectRoot = await findProjectRoot(cwd, resolved.projectRootMarkers, fileSystem, signal)
+    const host = ctx.workingDirectory.host(agent.session)
+    const touchedPaths = touches.filter(touch => inCheckout(touch, host)).map(touch => touch.path)
+    const cwd = host === undefined ? await ctx.workingDirectory.ensure(agent, signal) : host.cwd
+    const request = buildSnapshotRequest(
+      agent,
+      resolved,
+      cwd,
+      host?.id,
+      authorityMessages,
+      pending,
+      touchedPaths,
+      baselinePreparations.get(agent.session),
+      instructionVersions.get(agent.session),
+    )
+    let snapshot: ProjectInstructionSnapshot
+    if (host === undefined) {
+      snapshot = await inspectProjectInstructions(request, { files: fileSystem, path: nodePath, signal })
     } else {
-      cwd = environment.cwd
       try {
-        if (environmentFiles === undefined) throw new Error('no execution environment registry is loaded')
-        projectFileSystem = environmentFiles.files.files(environmentFiles.environments.handle(environment.id))
-        projectRoot = await findProjectRoot(cwd, resolved.projectRootMarkers, projectFileSystem, signal)
+        if (execHostSnapshot === undefined) throw new Error('no execution host registry is loaded')
+        snapshot = await execHostSnapshot.inspect(execHostSnapshot.execHosts.handle(host.id), request, { signal })
       } catch (error: unknown) {
         signal.throwIfAborted()
         // An unreachable checkout keeps the visible instructions, so the agent can still select another host.
-        ctx.logger.warn('workspace instructions of environment %s are unavailable: %o', environment.id, error)
+        ctx.logger.warn('workspace instructions of execution host %s are unavailable: %o', host.id, error)
         return pending[0]
       }
     }
-    const identity = workspaceBaselineIdentity(resolved, cwd, projectRoot, environment?.id)
+    const projectRoot = snapshot.projectRoot
+    const projectFileSystem = snapshotFileSystem(snapshot)
+    const userGlobalFileSystem = host === undefined ? snapshotFileSystem(snapshot, fileSystem) : fileSystem
+    const identity = workspaceBaselineIdentity(resolved, cwd, projectRoot, host?.id)
     if (touchedPaths.length === 0 && pending.length > 0
       && baselinePreparations.get(agent.session)?.identity === identity) return pending[0]
     const visibleBaseline = visibleBaselineSource(agent, authorityMessages)
@@ -188,7 +286,7 @@ export function apply(ctx: Context, config: Config): void {
         projectRoot,
         replacePreviousBaseline,
         signal,
-      }, fileSystem, projectFileSystem)
+      }, userGlobalFileSystem, projectFileSystem)
       const baseline = baselineInstructionState(instructions?.included ?? [])
       const observedBaseline = baselineInstructionState(instructions?.observed ?? [])
       const includedDigestsByGroup = new Map<string, Set<string>>()
@@ -246,7 +344,7 @@ export function apply(ctx: Context, config: Config): void {
       agent,
       resolved,
       instructionVersions,
-      fileSystem,
+      userGlobalFileSystem,
       {
         cwd,
         projectFileSystem,
@@ -397,7 +495,7 @@ export function apply(ctx: Context, config: Config): void {
     executionTouches.delete(exec.token)
     if (!result.isError && exec.agent !== undefined && !exec.signal.aborted) {
       const ownPath = filePathFromExecution(exec)
-      if (ownPath !== undefined) touches.push({ agent: exec.agent, path: ownPath, environment: exec.environment })
+      if (ownPath !== undefined) touches.push({ agent: exec.agent, path: ownPath, host: exec.host })
     }
     if (exec.parent !== undefined) {
       if (touches.length > 0) {

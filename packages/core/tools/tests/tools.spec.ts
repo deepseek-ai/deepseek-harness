@@ -700,7 +700,7 @@ describe('ToolRuntime', () => {
       callId: brandString<ToolCallId>('nested'),
       name: 'meta-suppression',
       arguments: {},
-      parent: { token: Symbol('outer') as ToolExecutionToken, environment: undefined },
+      parent: { token: Symbol('outer') as ToolExecutionToken, host: undefined },
     })
     expect(direct.meta).toEqual({ card: true })
     expect(nested.meta).toEqual({ card: true })
@@ -729,7 +729,7 @@ describe('ToolRuntime', () => {
       async execute(_args, exec) {
         call += 1
         const nested = await executeToolFixture(ctx, {
-          signal: exec.signal, callId: brandString<ToolCallId>(`nested-${call}`), name: 'terminal-nested', arguments: {}, parent: { token: exec.token, environment: undefined },
+          signal: exec.signal, callId: brandString<ToolCallId>(`nested-${call}`), name: 'terminal-nested', arguments: {}, parent: { token: exec.token, host: undefined },
         })
         if (nested.concludesTurn) exec.concludeTurn()
         return nested.isError ? 'nested failed, composite recovered' : 'nested succeeded'
@@ -3091,17 +3091,17 @@ describe('defineTool validation (the runtime-validation Agent Note, part 1)', ()
     expect(tool.timeoutMs).toBe(30_000)
   })
 
-  it('attaches a declared environment mode to the definition and omits an undeclared one', () => {
+  it('attaches a declared host mode to the definition and omits an undeclared one', () => {
     const declared = defineContentToolFixture({
-      name: 'x', description: 'd', parameters: {}, environment: 'independent',
+      name: 'x', description: 'd', parameters: {}, host: 'independent',
       async execute() { return [{ type: 'text' as const, text: 'ok' }] },
     })
-    expect(declared.environment).toBe('independent')
+    expect(declared.host).toBe('independent')
     const undeclared = defineContentToolFixture({
       name: 'x', description: 'd', parameters: {},
       async execute() { return [{ type: 'text' as const, text: 'ok' }] },
     })
-    expect(undeclared).not.toHaveProperty('environment')
+    expect(undeclared).not.toHaveProperty('host')
   })
 
   it('omits timeoutMs when not declared', () => {

@@ -70,6 +70,8 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     var window: NSWindow!
     var second: NSWindow!
     var field: NSTextField!
+    var secondaryField: NSTextField?
+    var switchAfter: Int?
     var countLabel: NSTextField!
     var dragPad: DragPad!
     var scroll: CountingScrollView!
@@ -143,6 +145,29 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         let close = NSButton(title: "Close secondary", target: self, action: #selector(closeSecondary))
         close.frame = NSRect(x: 30, y: 30, width: 240, height: 32)
         second.contentView!.addSubview(close)
+        if CommandLine.arguments.last == "--keyboard-watches" {
+            let editor = NSTextField(frame: NSRect(x: 20, y: 150, width: 220, height: 26))
+            editor.delegate = self
+            second.contentView!.addSubview(editor)
+            secondaryField = editor
+            DispatchQueue.global().async {
+                while let target = readLine() {
+                    DispatchQueue.main.async {
+                        let command = "switch-after:"
+                        self.switchAfter = target.hasPrefix(command) ? Int(target.dropFirst(command.count)) : nil
+                        let primary = target == "primary" || self.switchAfter != nil
+                        let window = primary ? self.window! : self.second!
+                        let field = primary ? self.field! : editor
+                        NSApp.activate(ignoringOtherApps: true)
+                        window.makeKeyAndOrderFront(nil)
+                        window.makeFirstResponder(field)
+                        self.persist()
+                        print("KEY \(window.windowNumber)")
+                        fflush(stdout)
+                    }
+                }
+            }
+        }
         second.orderFront(nil)
         if alternateHover {
             window.orderFront(nil)
@@ -197,7 +222,15 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     }
     @objc func closeSecondary() { second.close(); second = nil; persist() }
     @objc func scrolled() { if field != nil && dragPad != nil && scroll != nil { persist() } }
-    func controlTextDidChange(_ notification: Notification) { persist() }
+    func controlTextDidChange(_ notification: Notification) {
+        if let switchAfter, let editor = secondaryField, notification.object as? NSTextField === field,
+           field.stringValue.unicodeScalars.count >= switchAfter {
+            self.switchAfter = nil
+            second.makeKeyAndOrderFront(nil)
+            second.makeFirstResponder(editor)
+        }
+        persist()
+    }
     func controlTextDidEndEditing(_ notification: Notification) { persist() }
     func windowPoints(_ view: NSView) -> [CGFloat] {
         let rect = view.convert(view.bounds, to: nil)
@@ -210,7 +243,7 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         let overlayRows = overlayID > 0
             ? CGWindowListCopyWindowInfo(.optionIncludingWindow, CGWindowID(overlayID)) as? [[String: Any]] : nil
         let overlayOnScreen = overlayRows?.contains { ($0[kCGWindowIsOnscreen as String] as? Bool) == true } ?? false
-        let state: [String: Any] = ["count": count, "secondaryCount": secondaryCount, "text": field.stringValue, "selectedFile": selectedFile,
+        let state: [String: Any] = ["count": count, "secondaryCount": secondaryCount, "text": field.stringValue, "secondaryText": secondaryField?.stringValue ?? "", "selectedFile": selectedFile,
             "rowCount": rowCount, "primaryWindowId": window.windowNumber > 0 ? String(window.windowNumber) as Any : NSNull(),
             "dragDownCount": dragPad.dragDownCount, "dragCount": dragPad.dragCount, "dragPoint": [dragPad.lastPoint.x, dragPad.lastPoint.y],
             "hoverVisible": !dragPad.hoverButton.isHidden, "hoverClicks": dragPad.hoverClicks,
@@ -228,13 +261,13 @@ final class Fixture: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
 }
 let arguments = CommandLine.arguments
 guard (2...4).contains(arguments.count), let rowCount = arguments.count >= 3 ? Int(arguments[2]) : 35,
-      arguments.count != 4 || arguments[3] == "--alternate-hover",
+      arguments.count != 4 || ["--alternate-hover", "--keyboard-watches"].contains(arguments[3]),
       (1...1000).contains(rowCount) else {
-    fputs("usage: Fixture STATE_PATH [ROW_COUNT:1...1000] [--alternate-hover]\n", stderr)
+    fputs("usage: Fixture STATE_PATH [ROW_COUNT:1...1000] [--alternate-hover|--keyboard-watches]\n", stderr)
     exit(2)
 }
 let application = NSApplication.shared
 application.setActivationPolicy(.regular)
-let fixture = Fixture(statePath: arguments[1], rowCount: rowCount, alternateHover: arguments.count == 4)
+let fixture = Fixture(statePath: arguments[1], rowCount: rowCount, alternateHover: arguments.last == "--alternate-hover")
 application.delegate = fixture
 application.run()

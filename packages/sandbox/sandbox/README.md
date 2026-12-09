@@ -105,11 +105,11 @@ The ladder is a closed table — `read-only` may escalate to `workspace-write` o
 
 ### Loadable from one copied file
 
-An execution environment's daemon is one JavaScript file copied to another machine. It bundles this package's entry for `writableRoots` and the runner-failure diagnostics, and [`dsh-util-bwrap`](../../util/bwrap/README.md), which it builds its bwrap argv from, imports `workspaceWritableRoots` from the same entry. The modules that entry reaches therefore raise `HarnessError` from the dependency-free `@deepseek-ai/dsh-error` rather than from `@deepseek-ai/dsh-llm`, whose entry reads its own `package.json` on import.
+An execution host's daemon is one JavaScript file copied to another machine. It bundles this package's entry for `writableRoots` and the runner-failure diagnostics, and [`dsh-util-bwrap`](../../util/bwrap/README.md), which it builds its bwrap argv from, imports `workspaceWritableRoots` from the same entry. The modules that entry reaches therefore raise `HarnessError` from the dependency-free `@deepseek-ai/dsh-error` rather than from `@deepseek-ai/dsh-llm`, whose entry reads its own `package.json` on import.
 
 ### The run policy of another machine
 
-`remoteSandboxPolicy(policy, directory, defaultDirectory)` derives the policy an execution environment's run carries. The mode travels unchanged, because the target machine must enforce the same file effects, or refuse a command it cannot confine. The workspace root becomes the call's directory on that machine, or the machine's default directory when the call names none and the mode confines. `additionalWritableRoots` and `sessionId` stay here: the target has no corresponding directories or session state, and granting either there would widen the run to paths the caller never named. A composition that mounts no policy, and a `danger-full-access` call that names no directory, send no policy at all.
+`remoteSandboxPolicy(policy, directory, defaultDirectory)` derives the policy an execution host's run carries. The mode travels unchanged, because the target machine must enforce the same file effects, or refuse a command it cannot confine. The workspace root becomes the call's directory on that machine, or the machine's default directory when the call names none and the mode confines. `additionalWritableRoots` and `sessionId` stay here: the target has no corresponding directories or session state, and granting either there would widen the run to paths the caller never named. A composition that mounts no policy, and a `danger-full-access` call that names no directory, send no policy at all.
 
 </details>
 

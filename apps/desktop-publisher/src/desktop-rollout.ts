@@ -43,7 +43,7 @@ export async function prepareDesktopRollout(directory: string, manifest: Desktop
   environment: NodeJS.ProcessEnv, targetChannel: 'nightly' | 'stable' | 'develop'): Promise<DesktopRolloutPlan> {
   const source = manifest.source
   if (source.target === 'linux-x64' && (source.preset !== 'test' || source.channel !== 'nightly' || targetChannel !== 'nightly' || source.qualification !== 'appimage')) {
-    throw new Error('desktop rollout: Linux supports only the test nightly feed')
+    throw /* plain-error: The packaging CLI reports invalid publication settings and exits. */ new Error('desktop rollout: Linux supports only the test nightly feed')
   }
   const windows = source.target === 'win-x64'
   const platform = source.target === 'linux-x64' ? 'linux' : windows ? 'win32' : 'darwin'

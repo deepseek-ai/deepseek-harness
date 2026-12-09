@@ -201,7 +201,7 @@ export function resolveDesktopAutoUpdateConfig(env, platform, arch) {
  */
 export function resolveDesktopUploadConfig(env, platform, arch) {
   const update = resolveDesktopAutoUpdateConfig(env, platform, arch)
-  if (update.target === 'linux-x64' && (update.channel !== 'nightly' || update.environment !== 'test')) throw new Error(`desktop upload: unsupported target ${update.target} outside the test nightly feed`)
+  if (update.target === 'linux-x64' && (update.channel !== 'nightly' || update.environment !== 'test')) throw /* plain-error: The packaging CLI reports invalid publication settings and exits. */ new Error(`desktop upload: unsupported target ${update.target} outside the test nightly feed`)
   const deployment = UPDATE_ENVIRONMENTS[update.environment]
   return {
     ...update,

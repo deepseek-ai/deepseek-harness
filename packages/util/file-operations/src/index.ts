@@ -1,7 +1,7 @@
 /**
  * The `FileSystem` file-operation rules as one function over a machine's `node:fs/promises` and `node:path`, which
- * references only its parameters and JavaScript globals. An execution environment runs it from its source text on the
- * machine where the file lives, because `ctx.environments.define()` sends only that text; `FileOperationEnv.limits` and
+ * references only its parameters and JavaScript globals. An execution host runs it from its source text on the
+ * machine where the file lives, because `ctx.execHosts.define()` sends only that text; `FileOperationEnv.limits` and
  * `FileOperationEnv.sandbox` carry such a run's message bound and write sandbox. `fileOperations` builds the
  * `FileSystem` methods on a runner of that function.
  * @module @deepseek-ai/dsh-util-file-operations
@@ -12,7 +12,7 @@ import type * as nodePath from 'node:path'
 import type { BigIntStats } from 'node:fs'
 import {
   FS_ERROR_CODES, FsError, FsTargetKey, FsVersion,
-  type FileSystem, type FsDirEntry, type FsEditRequest, type FsErrorCode, type FsTarget, type FsWriteIntent,
+  type FileSystem, type FsDirEntry, type FsEditRequest, type FsErrorCode, type FsInfo, type FsTarget, type FsWriteIntent,
 } from '@deepseek-ai/dsh-fs'
 import { applyHunks, type PatchHunk } from '@deepseek-ai/dsh-fs-patch'
 
@@ -60,7 +60,7 @@ export interface FileOperationEnv {
   /** Cancels the operation at its checkpoints with `FS_ABORTED`. */
   readonly signal?: AbortSignal
   /**
-   * Bound on the result of a list, read, edit or load, as an execution environment's connection sets it: text whose
+   * Bound on the result of a list, read, edit or load, as an execution host's connection sets it: text whose
    * UTF-16 units at two bytes each, plus a 4096-byte margin, exceed `maxMessageBytes` fails with `FS_TOO_LARGE`.
    * Omitted: unbounded.
    */
@@ -68,7 +68,7 @@ export interface FileOperationEnv {
   /** Native publication steps and test hooks. */
   readonly hooks?: FileOperationHooks
   /**
-   * The run's sandbox where the machine fences writes, as an execution environment's run does. A move checks with it
+   * The run's sandbox where the machine fences writes, as an execution host's run does. A move checks with it
    * that its source may be removed before it publishes anything, so a denied source leaves no copy behind. Omitted where
    * the caller checks every path before the operation runs.
    */
@@ -93,6 +93,7 @@ export type FileOperationRequest =
   | { readonly op: 'list'; readonly path: string; readonly display: string }
   | { readonly op: 'lstat'; readonly path: string; readonly cwd: string | undefined }
   | { readonly op: 'read'; readonly path: string; readonly display: string }
+  | { readonly op: 'readRegular'; readonly path: string; readonly cwd: string | undefined; readonly streamMinSize?: number }
   | {
     readonly op: 'text'
     readonly bytes: Uint8Array
@@ -164,6 +165,12 @@ export interface FileOperationResults {
   list: Array<{ name: string; display: string; real: string; info: FileOperationInfo | null }>
   lstat: FileOperationInfo | null
   read: string
+  /** Compound resolve, stat, and bounded UTF-8 read; `stream` stops before reading when `size >= streamMinSize`. */
+  readRegular:
+    | { status: 'absent'; display: string; real: string }
+    | { status: 'not-file'; display: string; real: string; info: FileOperationInfo }
+    | { status: 'stream'; display: string; real: string; info: FileOperationInfo }
+    | { status: 'file'; display: string; real: string; info: FileOperationInfo; content: string }
   /** One decoded step of a streamed read: its text and the split character it carries. */
   text: { text: string; tail: Uint8Array }
   bytes: Uint8Array
@@ -186,7 +193,7 @@ export interface FileOperationResults {
 
 /**
  * Perform one file operation. It references only its parameters and JavaScript globals (`Buffer`, `TextDecoder`), and
- * keeps no module state; a change must keep it so, because an execution environment evaluates its source text in another
+ * keeps no module state; a change must keep it so, because an execution host evaluates its source text in another
  * process. That run's `fs` throws errors of another realm, so errors are read by their fields, never by `instanceof`.
  * Failures carry an `FS_*` `code` and their diagnostic, or are defects without a code; {@link fileOperationError} turns
  * them into `FsError`s. A publication or removal that the environment's file guard refuses with code `SANDBOX_DENIED`
@@ -214,7 +221,7 @@ export async function fileOperation(
   const fail = (code: string, message: string, cause?: unknown): Error =>
     Object.assign(new Error(message), cause === undefined ? { code } : { code, cause })
   const codeOf = (error: unknown): unknown => (error as { code?: unknown } | null)?.code
-  // An execution environment runs this function in its own realm, where `instanceof Error` fails for the errors its
+  // An execution host runs this function in its own realm, where `instanceof Error` fails for the errors its
   // `fs` throws, so errors are read by their fields.
   const messageOf = (error: unknown): string => {
     const message = (error as { message?: unknown } | null)?.message
@@ -224,7 +231,7 @@ export async function fileOperation(
   const absent = (error: unknown): boolean => codeOf(error) === 'ENOENT' || codeOf(error) === 'ENOTDIR'
   const permission = (error: unknown): boolean => codeOf(error) === 'EACCES' || codeOf(error) === 'EPERM'
   const abortError = (error: unknown): boolean => (error as { name?: unknown } | null)?.name === 'AbortError'
-  // An execution environment's file guard refuses a write outside the run's policy with this code; it is a policy
+  // An execution host's file guard refuses a write outside the run's policy with this code; it is a policy
   // denial, not an errno failure, and keeps the guard's message, which names the path, the mode and the roots.
   const sandboxDenied = (error: unknown): Error | undefined =>
     codeOf(error) === 'SANDBOX_DENIED' ? fail('FS_SANDBOX_DENIED', messageOf(error), error) : undefined
@@ -243,7 +250,7 @@ export async function fileOperation(
   // A string counts at most two bytes per UTF-16 code unit; the margin covers the rest of the result message.
   const fits = (units: number): boolean => env.limits === undefined || units * 2 + 4096 <= env.limits.maxMessageBytes
   const tooLarge = (verb: string, display: string): Error =>
-    fail('FS_TOO_LARGE', `cannot ${verb} "${display}": larger than the environment connection carries`)
+    fail('FS_TOO_LARGE', `cannot ${verb} "${display}": larger than the execution host connection carries`)
   const changed = (verb: string, display: string): Error => fail('FS_STALE_VERSION', `cannot ${verb} "${display}": file changed since it was read`)
 
   const versionOf = (info: BigIntStats): string => `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`
@@ -350,6 +357,10 @@ export async function fileOperation(
     } finally {
       checkAborted(verb)
     }
+  }
+  const readTextChecked = async (path: string, display: string, size: number): Promise<string> => {
+    if (!fits(size)) throw tooLarge('read', display)
+    return decode(await readFile(path, display, 'read'), 'read', display)
   }
   // Text for a literal edit or patch: any NUL rejects, and the result is LF-normalized with the stored style.
   const readForEdit = async (path: string, display: string): Promise<{ content: string; crlf: boolean }> => {
@@ -539,7 +550,7 @@ export async function fileOperation(
       await (hooks.removeFile ?? fs.rm)(path)
       return null
     } catch (error) {
-      // An execution environment's file guard refuses the removal with its own message.
+      // An execution host's file guard refuses the removal with its own message.
       if (codeOf(error) === 'SANDBOX_DENIED') return { code: 'FS_SANDBOX_DENIED', message: messageOf(error), cause: error }
       const code = permission(error) ? 'FS_PERMISSION_DENIED' : 'FS_IO_ERROR'
       return { code, message: `cannot delete "${display}": ${messageOf(error)}`, cause: error }
@@ -643,8 +654,19 @@ export async function fileOperation(
     case 'read': {
       const { path, display } = request
       const info = await statRegular(path, display)
-      if (!fits(Number(info.size))) throw tooLarge('read', display)
-      return result('read', decode(await readFile(path, display, 'read'), 'read', display))
+      return result('read', await readTextChecked(path, display, Number(info.size)))
+    }
+    case 'readRegular': {
+      checkAborted('read')
+      const { display, real } = await resolveTarget(request.cwd ?? env.cwd, request.path)
+      const stat = await probe(real)
+      if (stat === null) return result('readRegular', { status: 'absent', display, real })
+      const info = describe(stat)
+      if (info.type !== 'file') return result('readRegular', { status: 'not-file', display, real, info })
+      if (request.streamMinSize !== undefined && info.size >= request.streamMinSize) {
+        return result('readRegular', { status: 'stream', display, real, info })
+      }
+      return result('readRegular', { status: 'file', display, real, info, content: await readTextChecked(real, display, info.size) })
     }
     case 'text': {
       // One step of a streamed read: the same NUL sample and UTF-8 rule a whole-file read applies.
@@ -794,10 +816,27 @@ export function fileOperationError(error: unknown): unknown {
 /** Runs one {@link fileOperation} on some machine; every filesystem failure rejects as an `FsError`. */
 export type FileOperationRunner = <R extends FileOperationRequest>(request: R, signal?: AbortSignal) => Promise<FileOperationResults[R['op']]>
 
-/** The `FileSystem` operations built on a {@link FileOperationRunner}. */
-export type SharedFileOperations = Pick<FileSystem,
+/** Outcome of a compound resolve, stat, and bounded UTF-8 read of one path. */
+export type RegularReadResult =
+  | { readonly status: 'absent'; readonly target: FsTarget }
+  | { readonly status: 'not-file' | 'stream'; readonly target: FsTarget; readonly info: FsInfo }
+  | { readonly status: 'file'; readonly target: FsTarget; readonly info: FsInfo; readonly content: string }
+
+/** The `FileSystem` operations built on a {@link FileOperationRunner}, plus compound `readRegular`. */
+export interface SharedFileOperations extends Pick<FileSystem,
   | 'resolve' | 'processPath' | 'stat' | 'lstat' | 'readText' | 'readBytes' | 'listDir'
-  | 'writeText' | 'writeBytes' | 'editText' | 'patchText' | 'deleteFile' | 'moveFile'>
+  | 'writeText' | 'writeBytes' | 'editText' | 'patchText' | 'deleteFile' | 'moveFile'> {
+  /**
+   * Resolve, stat, and read a regular UTF-8 file in one operation.
+   * @param path - path to read.
+   * @param options - resolution directory, cancellation signal, and optional streaming size threshold.
+   * @returns absent, non-regular, stream-threshold, or full UTF-8 content with target and stat metadata.
+   */
+  readRegular(
+    path: string,
+    options?: { readonly cwd?: string; readonly signal?: AbortSignal; readonly streamMinSize?: number },
+  ): Promise<RegularReadResult>
+}
 
 /**
  * The `FileSystem` operations of one machine. Patch hunks apply in the calling process between a `load` and a
@@ -806,7 +845,7 @@ export type SharedFileOperations = Pick<FileSystem,
  * @param options - `keyOf` and `pathOf` convert between a realpath and a target key; `cwd` is the default directory of
  *   relative paths (undefined: the machine's); `expandPath` rewrites a requested path first; `basisMaxBytes` bounds
  *   each diff basis; `maxTextUnits` bounds, in UTF-16 units, the loaded text plus its patched text for a patch or a
- *   move with hunks (`FS_TOO_LARGE`), as an execution environment's connection requires.
+ *   move with hunks (`FS_TOO_LARGE`), as an execution host's connection requires.
  * @returns the operations; mutations hold no locks of their own.
  */
 export function fileOperations(run: FileOperationRunner, options: {
@@ -827,6 +866,8 @@ export function fileOperations(run: FileOperationRunner, options: {
     return result
   }
   const metadata = (info: FileOperationInfo) => ({ version: FsVersion(info.version), type: info.type, size: info.size })
+  const statInfo = (info: FileOperationInfo): FsInfo => ({ ...metadata(info), type: info.type as FsInfo['type'] })
+  const targetOf = (display: string, real: string): FsTarget => ({ targetKey: FsTargetKey(keyOf(real)), displayPath: display })
   const patched = (target: FsTarget, content: string, hunks: readonly PatchHunk[] | undefined): string => {
     if (hunks === undefined) return content
     const result = applyHunks(content, hunks)
@@ -834,7 +875,7 @@ export function fileOperations(run: FileOperationRunner, options: {
       throw new FsError(`cannot patch "${target.displayPath}": hunk at patch line ${result.failure.hunkLineNumber} (${result.failure.stage}) does not match`, 'FS_PATCH_MISMATCH')
     }
     if (options.maxTextUnits !== undefined && content.length + result.after.length > options.maxTextUnits) {
-      throw new FsError(`cannot patch "${target.displayPath}": larger than the environment connection carries`, 'FS_TOO_LARGE')
+      throw new FsError(`cannot patch "${target.displayPath}": larger than the execution host connection carries`, 'FS_TOO_LARGE')
     }
     return result.after
   }
@@ -845,26 +886,40 @@ export function fileOperations(run: FileOperationRunner, options: {
       const { display, real } = await checked(
         'resolve', opts?.signal, () => run({ op: 'resolve', path: expand(path), cwd: cwdOf(opts?.cwd) }, opts?.signal),
       )
-      return { targetKey: FsTargetKey(keyOf(real)), displayPath: display }
+      return targetOf(display, real)
     },
     processPath: pathOf,
     async stat(target, signal) {
       const info = await checked('stat', signal, () => run({ op: 'stat', path: pathOf(target) }, signal))
       // `stat` follows links, so the type is never a link.
-      return info === null ? undefined : { ...metadata(info), type: info.type as 'file' | 'directory' | 'other' }
+      return info === null ? undefined : statInfo(info)
     },
     async lstat(path, opts, signal) {
       const info = await checked('lstat', signal, () => run({ op: 'lstat', path: expand(path), cwd: cwdOf(opts?.cwd) }, signal))
       return info === null ? undefined : metadata(info)
     },
     readText: (target, signal) => run({ op: 'read', path: pathOf(target), display: target.displayPath }, signal),
+    async readRegular(path, opts) {
+      const outcome = await checked(
+        'read',
+        opts?.signal,
+        () => run({
+          op: 'readRegular', path: expand(path), cwd: cwdOf(opts?.cwd),
+          ...opts?.streamMinSize === undefined ? {} : { streamMinSize: opts.streamMinSize },
+        }, opts?.signal),
+      )
+      const target = targetOf(outcome.display, outcome.real)
+      if (outcome.status === 'absent') return { status: 'absent', target }
+      const info = statInfo(outcome.info)
+      return outcome.status === 'file' ? { status: 'file', target, info, content: outcome.content } : { status: outcome.status, target, info }
+    },
     readBytes: (target, signal, maxBytes) => run({ op: 'bytes', path: pathOf(target), display: target.displayPath, maxBytes }, signal),
     async listDir(target, signal): Promise<FsDirEntry[]> {
       const entries = await run({ op: 'list', path: pathOf(target), display: target.displayPath }, signal)
       return entries.map(({ name, display, real, info }) => ({
         name,
         type: (info?.type ?? 'other') as FsDirEntry['type'],
-        target: { targetKey: FsTargetKey(keyOf(real)), displayPath: display },
+        target: targetOf(display, real),
         ...info === null ? {} : { version: FsVersion(info.version) },
         ...info?.type === 'file' ? { size: info.size } : {},
       }))

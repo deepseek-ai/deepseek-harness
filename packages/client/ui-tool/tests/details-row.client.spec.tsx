@@ -3,7 +3,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ToolResultNode } from '@deepseek-ai/dsh-client-ui-chat/client'
-import { IconUsersOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconAgentsOutlineRegular, IconChecklistOutlineRegular, IconTerminalOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { en } from '@deepseek-ai/dsh-client-ui-conversation/src/client/locales.ts'
 import { en as commonEn } from '@deepseek-ai/dsh-client-locale/src/locales/en.ts'
@@ -200,18 +200,31 @@ describe('DetailsRow', () => {
     ['subagent_fork', 'Fork subagent'],
     ['list_subagent_models', 'List models'],
     ['session_send_message', 'Send message'],
-  ])('%s uses the two-person icon and its own title', (name, title) => {
+  ])('%s uses the dual-bot agents icon and its own title', (name, title) => {
     const inspect = vi.fn()
-    const expectedIcon = render(<IconUsersOutlineRegular size={14} />).container.querySelector('svg')!.outerHTML
+    const expectedIcon = render(<IconAgentsOutlineRegular size={14} />).container.querySelector('svg')!.outerHTML
     const props = { useDisclosure, toolName: name, block: result(name, { timedOut: true }), inspect, t } as Parameters<typeof DetailsRow>[0]
     const view = render(<DetailsRow {...props} />)
     expect(screen.getByText(title)).toBeTruthy()
     expect(view.container.querySelector('svg')?.outerHTML).toBe(expectedIcon)
   })
 
+  it.each(['job_list', 'job_output', 'job_kill'] as const)('%s uses the framed terminal icon while team_task_list keeps the checklist', (name) => {
+    const expectedJobIcon = render(<IconTerminalOutlineRegular size={14} />).container.querySelector('svg')!.outerHTML
+    const jobProps = { useDisclosure, toolName: name, block: result(name, {}), t } as Parameters<typeof DetailsRow>[0]
+    const jobView = render(<DetailsRow {...jobProps} />)
+    expect(jobView.container.querySelector('svg')?.outerHTML).toBe(expectedJobIcon)
+    jobView.unmount()
+
+    const expectedTaskIcon = render(<IconChecklistOutlineRegular />).container.querySelector('svg')!.outerHTML
+    const taskProps = { useDisclosure, toolName: 'team_task_list', block: result('team_task_list', {}), t } as Parameters<typeof DetailsRow>[0]
+    const taskView = render(<DetailsRow {...taskProps} />)
+    expect(taskView.container.querySelector('svg')?.outerHTML).toBe(expectedTaskIcon)
+  })
+
   it.each([[false, 'Wait ended'], [true, 'Wait timed out']] as const)('shows one settled wait label with the team icon (%s)', (timedOut, label) => {
     const inspect = vi.fn()
-    const expectedIcon = render(<IconUsersOutlineRegular size={14} />).container.querySelector('svg')!.outerHTML
+    const expectedIcon = render(<IconAgentsOutlineRegular size={14} />).container.querySelector('svg')!.outerHTML
     const view = render(<DetailsRow {...{ useDisclosure, toolName: 'wait_agent', block: result('wait_agent', { timedOut }), inspect, t } as Parameters<typeof DetailsRow>[0]} />)
     const header = screen.getByRole('button', { expanded: false })
     expect(header.textContent).toBe(label)

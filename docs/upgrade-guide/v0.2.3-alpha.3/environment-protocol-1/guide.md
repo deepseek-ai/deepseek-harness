@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-In 0.2.3-alpha.3, `@deepseek-ai/dsh-environment` identified its wire protocol with the single integer `3`, which both ends had to match, and [`@deepseek-ai/dsh-environment-ssh`](../../../../packages/experimental/environment-ssh/README.md) installed its daemon at remote `~/.cache/dsh/environment/daemon.js`.
+In 0.2.3-alpha.3, `@deepseek-ai/dsh-environment` identified its wire protocol with the single integer `3`, which both ends had to match, and `@deepseek-ai/dsh-environment-ssh` installed its daemon at remote `~/.cache/dsh/environment/daemon.js`.
 
 After upgrading, the protocol is `{ major: 1, minor: 0 }` beside a capability list that protocol 1.0 leaves empty. The daemon artifact's first line carries both beside the package version and Node range, and the `auth` handshake exchanges them. The default remote path names the major, `~/.cache/dsh/environment/daemon-1.js`, so it never names the 0.2.3-alpha.3 file. An explicit `daemonPath` still overrides it.
 

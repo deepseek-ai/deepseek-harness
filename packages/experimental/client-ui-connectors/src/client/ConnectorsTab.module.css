@@ -4,7 +4,8 @@
   gap: 12px;
 }
 
-/* The heading wraps its text beside the actions; they move below it once its longest word no longer fits beside them. */
+/* The actions move below the heading once both no longer fit on one line, and wrap among themselves once they exceed
+   the row. */
 .headingRow {
   display: flex;
   flex-wrap: wrap;
@@ -13,7 +14,6 @@
 }
 
 .heading {
-  flex: 1;
   margin: 0;
   font-size: 14px;
   font-weight: 500;
@@ -22,10 +22,12 @@
 }
 
 .actions {
-  display: inline-flex;
-  flex: none;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
+  min-width: 0;
   margin-inline-start: auto;
 }
 

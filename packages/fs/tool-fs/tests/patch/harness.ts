@@ -23,7 +23,7 @@ import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import { onTestFinished, vi } from 'vitest'
 import * as ToolFs from '../../src/index.ts'
 import { executePatch } from '../../src/patch/index.ts'
-import { CallFileSelection, localFiles } from '../../src/environment.ts'
+import { CallFileSelection, localFiles } from '../../src/exec-host.ts'
 import type { PatchOperationRecord } from '../../src/patch/types.ts'
 import { FsSandboxController } from '../../src/sandbox.ts'
 

@@ -25,7 +25,7 @@ export async function resolveRetainedDesktopPublication(env: NodeJS.ProcessEnv, 
   const inputs = publishInputs ?? env
   if (route.target === 'linux-x64' && [inputs.DESKTOP_UPLOAD_WEBSITE, inputs.DESKTOP_PUBLISH_STABLE,
     inputs.DESKTOP_PUBLISH_DEVELOP, inputs.DESKTOP_ROLLOUT_STABLE, inputs.DESKTOP_ROLLOUT_DEVELOP].includes('true')) {
-    throw new Error('desktop publish: Linux supports only the test nightly feed')
+    throw /* plain-error: The packaging CLI reports invalid publication settings and exits. */ new Error('desktop publish: Linux supports only the test nightly feed')
   }
   const repository = env.GITHUB_REPOSITORY
   const source = z.object({ sha: z.string() }).parse(await api(`repos/${repository}/commits/${route.commit}`))

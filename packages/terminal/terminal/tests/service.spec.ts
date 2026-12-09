@@ -55,6 +55,7 @@ async function disposeAgentScope(agent: Agent): Promise<void> {
 class StubSession implements TerminalBackendSession {
   readonly motd = 'stub ready'
   readonly pid = 123
+  control?: 'agent' | 'user'
   closed: string[] = []
   statusValue: TerminalSessionStatus = { kind: 'running' }
   operation: TerminalSendOperation | undefined
@@ -492,6 +493,22 @@ describe('TerminalSessionService ownership and lifecycle', () => {
     Object.defineProperty(session, 'pid', { value: undefined })
     ctx.terminals.registerBackend({ type: 'virtual', spawn: () => Promise.resolve(session) })
     expect(await ctx.terminals.spawn(owner, { type: 'virtual' })).not.toHaveProperty('pid')
+  })
+
+  it('reports who controls a session at each snapshot when its backend does, and omits it otherwise', async () => {
+    const ctx = await harness()
+    const owner = await stubAgent(ctx, 'owner')
+    await ctx.agents.register(owner)
+    const shared = new StubSession()
+    shared.control = 'agent'
+    ctx.terminals.registerBackend({ type: 'shared', spawn: () => Promise.resolve(shared) })
+    ctx.terminals.registerBackend({ type: 'private', spawn: () => Promise.resolve(new StubSession()) })
+    expect(await ctx.terminals.spawn(owner, { type: 'shared' })).toMatchObject({ control: 'agent' })
+    expect(await ctx.terminals.spawn(owner, { type: 'private' })).not.toHaveProperty('control')
+    shared.control = 'user'
+    const [first, second] = ctx.terminals.list(owner)
+    expect(first).toMatchObject({ type: 'shared', control: 'user' })
+    expect(second).not.toHaveProperty('control')
   })
 
   it('reports rollback and close failures without publishing false success', async () => {

@@ -94,15 +94,15 @@ export function apply(ctx: Context, config: Config = {}): void {
   // Project skills come from the checkout the agent's tool calls target. The agent is its own scope
   // key, so the lookup resolves the layered registry exactly as this agent's composition sees it.
   const lookupFor = async (agent: Agent, signal: AbortSignal): Promise<SkillViewOptions> => {
-    const environment = ctx.workingDirectory.environment(agent.session)
-    return environment === undefined
+    const host = ctx.workingDirectory.host(agent.session)
+    return host === undefined
       ? { cwd: await ctx.workingDirectory.ensure(agent, signal), signal, scope: agent }
-      : { cwd: environment.cwd, environment: environment.id, signal, scope: agent }
+      : { cwd: host.cwd, host: host.id, signal, scope: agent }
   }
 
   const skillTool = defineTool({
     name: 'skill',
-    environment: 'independent',
+    host: 'independent',
     description: 'Load the full instructions for a skill. Call it before acting on a task that names or clearly matches a skill in the session skill catalog.',
     parameters: {
       name: { type: 'string', required: true, description: 'The exact skill name from the available skills list.' },

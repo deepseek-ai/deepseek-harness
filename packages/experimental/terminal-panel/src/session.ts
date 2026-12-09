@@ -8,11 +8,12 @@ import type { SubprocessTerminalForeground } from '@deepseek-ai/dsh-subprocess'
 import { TerminalError } from '@deepseek-ai/dsh-terminal'
 import type {
   TerminalBackendSession, TerminalReadRequest, TerminalReadResult, TerminalSendOperation, TerminalSendRead,
-  TerminalSendRequest, TerminalSendResult, TerminalSessionStatus, TerminalSignal, TerminalSignalResult, TerminalWaitReason,
+  TerminalSendRequest, TerminalSendResult, TerminalSessionControl, TerminalSessionStatus, TerminalSignal, TerminalSignalResult,
+  TerminalWaitReason,
 } from '@deepseek-ai/dsh-terminal'
 
-/** Refusal the model receives once the person has typed into an Agent terminal. */
-export const TAKEN_OVER = 'The user has taken over this terminal; read it with terminal_read or open a new terminal.'
+/** Refusal the model receives while the person controls an Agent terminal. */
+export const TAKEN_OVER = 'The user has taken over this terminal; read it with terminal_read or open a new terminal. You can send to it again after the user hands it back, when terminal_list shows control=agent.'
 
 /** Refusal the model receives once the Session's sandbox policy differs from the one the terminal launched under. */
 export const POLICY_CHANGED = 'The session sandbox settings changed after this terminal opened, so it no longer accepts input; open a new terminal with terminal_open. You can still read, signal or close this one.'
@@ -22,7 +23,24 @@ const DEFAULT_READ_LINES = 500
 
 /** The Agent terminal capabilities a session uses. */
 export type PanelTerminal = Pick<AgentTerminal,
-  'pid' | 'info' | 'revision' | 'changed' | 'drain' | 'write' | 'read' | 'mark' | 'inspectForeground' | 'signal' | 'close'>
+  'pid' | 'info' | 'revision' | 'changed' | 'drain' | 'write' | 'read' | 'mark' | 'inspectForeground' | 'signal' | 'close' | 'release'>
+
+/**
+ * End a terminal the Agent controls, or give up one the person took over, so that the person cannot hand it back
+ * to a registry session that no longer exists.
+ * @param terminal - Agent terminal whose registry session is ending or was never published.
+ * @returns after the terminal is closed or left to the person.
+ */
+export async function closeOrRelease(terminal: PanelTerminal): Promise<void> {
+  if (terminal.info.control !== 'agent') { terminal.release(); return }
+  try {
+    await terminal.close()
+  } catch (error: unknown) {
+    // The person may type between the control check and the close; the terminal then stays theirs.
+    if (!(error instanceof AgentTerminalError && error.code === 'user-control')) throw error
+    terminal.release()
+  }
+}
 
 /** Thresholds that decide when a send returns, and the byte bound of returned text. */
 export interface PanelSendOptions {
@@ -300,7 +318,8 @@ class PanelSend implements TerminalSendOperation {
 }
 
 /**
- * Registry session over one Agent terminal; closing before takeover ends the terminal, afterwards it only releases it.
+ * Registry session over one Agent terminal; closing ends a terminal the Agent controls and only gives up one the
+ * person took over. Sends are refused while the person controls it and accepted again after a hand-back.
  * The shell keeps its launch policy, so a send is refused once the Session resolves a different one.
  */
 export class PanelTerminalSession implements TerminalBackendSession {
@@ -323,6 +342,11 @@ export class PanelTerminalSession implements TerminalBackendSession {
   /** Top-level process id of the terminal's shell. */
   get pid(): number {
     return this.terminal.pid
+  }
+
+  /** Who can type into the terminal now: the person from their first typed input until they hand it back. */
+  get control(): TerminalSessionControl {
+    return this.terminal.info.control
   }
 
   startSend(request: TerminalSendRequest): TerminalSendOperation {
@@ -362,10 +386,7 @@ export class PanelTerminalSession implements TerminalBackendSession {
   async close(_reason: string): Promise<void> {
     this.closing = true
     try {
-      if (this.terminal.info.control === 'agent') await this.terminal.close()
-    } catch (error: unknown) {
-      // The person may type between the control check and the close; the terminal then stays theirs.
-      if (!(error instanceof AgentTerminalError && error.code === 'user-control')) throw error
+      await closeOrRelease(this.terminal)
     } finally {
       // A failed close still ends the wait of the send in flight; the registry reports the failure.
       this.active?.release()

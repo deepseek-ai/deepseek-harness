@@ -12,8 +12,8 @@
   en: e98e516b9e1bd0f4
   zh: 1a2abd7d89ef78a1
 /desktop-packaging/table-of-contents:
-  en: f7fef60a24547333
-  zh: 36acbc34262185d0
+  en: b0f12f6df70ce59e
+  zh: ebdce941d926e9f3
 /desktop-packaging/choose-a-build-path:
   en: a1da73638c289f92
   zh: 6e4ea118bcd85b94
@@ -27,8 +27,11 @@
   en: 7e46eb98e5a1a8a6
   zh: 5db278b0e061a739
 /desktop-packaging/windows-actions-packaging:
-  en: 582f7f3804fa9c0b
-  zh: 18f7afec256cc502
+  en: e8969b7a33e8723d
+  zh: 68c20b6fc3ad5997
+/desktop-packaging/linux-packaging-vm-recovery:
+  en: 2a4f9e53949a39f3
+  zh: 7fe8d1601518b53e
 /desktop-packaging/macos-self-hosted-packaging:
   en: b7c6668f451d2e16
   zh: d3125c2bb6cf8e7b

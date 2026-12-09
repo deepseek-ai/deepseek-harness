@@ -10,7 +10,7 @@ A Session's active directory is owned by [`dsh-working-directory`](../../package
 
 `get` is the one read of a Session's directory: relative paths resolve from it, and it is the workspace root for everything that follows the Session's checkout. Every change the service records is a `workspace-root/change`. A log written while the model could move the directory holds `working-directory/change` events, which have no writer now. The service ignores them: such a Session resumes in its original project, or in the directory of its last `workspace-root/change`, and the next request's context reports the directory.
 
-`environment(session)` reads the tool environment that the last `workspace-root/change` selected, or nothing while calls run on the host; the record selects a checkout, not a directory. Plugins that must read the same files the Agent's tool calls touch, such as project instruction and skill discovery, take the checkout from it and keep host-wide files, such as the user-global instruction chain and installed skills, on the host.
+`host(session)` reads the execution host that the last `workspace-root/change` selected, or nothing while calls run on the local host; the record selects a checkout, not a directory. Plugins that must read the same files the Agent's tool calls touch, such as project instruction and skill discovery, take the checkout from it and keep host-wide files, such as the user-global instruction chain and installed skills, on the local host.
 
 Changes are local to one Session. Relative filesystem operations, newly started processes, instruction discovery, skills, and file completion use the active directory. The sandbox `workspace-write` boundary, the Files tree and directory listings, and the change summaries follow it too. Existing terminals and persistent shells retain their own directories. Project membership remains anchored to the original project.
 
@@ -45,13 +45,13 @@ A Session works in one directory. Relative paths resolve from it, and it is the 
 get(session: Session): string
 
 /**
- * Read the tool environment the Session's last `workspace-root/change` selected, without I/O. Project
+ * Read the execution host the Session's last `workspace-root/change` selected, without I/O. Project
  * discovery that follows the Agent's tool calls reads its files there instead of in {@link get}.
  * @param session - Session whose selection is requested.
- * @returns the environment handle and its absolute directory, or undefined while the local environment is
+ * @returns the execution host handle and its absolute directory, or undefined while the local host is
  *   selected.
  */
-environment(session: Session): { readonly id: string; readonly cwd: string } | undefined
+host(session: Session): { readonly id: string; readonly cwd: string } | undefined
 
 /**
  * Validate the current directory and restore the original project when it disappeared.

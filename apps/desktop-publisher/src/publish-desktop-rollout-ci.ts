@@ -67,7 +67,7 @@ export async function prepareDesktopRolloutCi(env: NodeJS.ProcessEnv) {
   const website = booleanEnv(env, 'DESKTOP_UPLOAD_WEBSITE')
   const channels = selectedRolloutChannels(env, target, website)
   if (route.target === 'linux-x64' && (route.preset !== 'test' || route.channel !== 'nightly' || website || channels.some(channel => channel !== 'nightly'))) {
-    throw new Error('desktop publish: Linux supports only the test nightly feed')
+    throw /* plain-error: The packaging CLI reports invalid publication settings and exits. */ new Error('desktop publish: Linux supports only the test nightly feed')
   }
   if (website && route.preset !== 'production') {
     throw new Error('desktop rollout: website publication requires production')

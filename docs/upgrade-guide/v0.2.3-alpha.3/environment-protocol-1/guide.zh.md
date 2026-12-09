@@ -9,7 +9,7 @@ description: "执行环境改用线协议 1.0，并把 SSH 守护进程安装在
 
 ## 变更
 
-在 0.2.3-alpha.3 中，`@deepseek-ai/dsh-environment` 用单个整数 `3` 标识线协议，两端必须完全相等；[`@deepseek-ai/dsh-environment-ssh`](../../../../packages/experimental/environment-ssh/README.zh.md) 把守护进程安装在远程 `~/.cache/dsh/environment/daemon.js`。
+在 0.2.3-alpha.3 中，`@deepseek-ai/dsh-environment` 用单个整数 `3` 标识线协议，两端必须完全相等；`@deepseek-ai/dsh-environment-ssh` 把守护进程安装在远程 `~/.cache/dsh/environment/daemon.js`。
 
 升级后，协议是 `{ major: 1, minor: 0 }`，并附一份能力清单，协议 1.0 中该清单为空。守护进程产物首行在包版本和 Node 范围旁给出这两项，`auth` 握手也会交换它们。默认远程路径带上 major，即 `~/.cache/dsh/environment/daemon-1.js`，因此不会指向 0.2.3-alpha.3 的文件。显式设置的 `daemonPath` 仍可指定其他路径。
 

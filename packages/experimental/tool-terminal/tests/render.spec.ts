@@ -35,7 +35,12 @@ describe('tool-terminal rendering', () => {
       { sessionId: brandString<TerminalSessionId>('pty-2'), name: 'done', type: 'shell', pid: 9, status: { kind: 'exited', exitCode: 2, signal: null } },
       { sessionId: brandString<TerminalSessionId>('pty-3'), type: 'shell', status: { kind: 'exited', exitCode: null, signal: 'SIGTERM' } },
       { sessionId: brandString<TerminalSessionId>('pty-4'), type: 'shell', status: { kind: 'exited', exitCode: null, signal: null } },
-    ], 1024)).toBe('pty-1 [shell] running\npty-2 (done) [shell] exited code=2 signal=null pid=9\npty-3 [shell] exited code=null signal=SIGTERM\npty-4 [shell] exited code=null signal=null')
+      { sessionId: brandString<TerminalSessionId>('pty-5'), name: 'dev', type: 'shell', pid: 7, status: { kind: 'running' }, control: 'user' },
+      { sessionId: brandString<TerminalSessionId>('pty-6'), type: 'shell', status: { kind: 'running' }, control: 'agent' },
+    ], 1024)).toBe([
+      'pty-1 [shell] running', 'pty-2 (done) [shell] exited code=2 signal=null pid=9', 'pty-3 [shell] exited code=null signal=SIGTERM',
+      'pty-4 [shell] exited code=null signal=null', 'pty-5 (dev) [shell] running pid=7 control=user', 'pty-6 [shell] running control=agent',
+    ].join('\n'))
   })
 
   it('bounds complete UTF-8 results while retaining terminal metadata when it fits', () => {

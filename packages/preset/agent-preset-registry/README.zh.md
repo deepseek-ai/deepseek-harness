@@ -57,7 +57,9 @@ Web 内置定义来自 `dsh-web-app` bundle。定义使用普通插件行；注�
 
 preset 的服务提供方及其消费方必须共享同一个 `cordis:group` 隔离 realm。条目局部隔离不会沿 Agent 注册 scope 传播：组外的普通 Context 查找（包括 `agent.ctx`）仍选择 Host realm。`agentPresets.serviceFor()` 显式检查保留的组合，不改变普通服务查找。
 
-激活审计检查导入失败、缺失服务和向全局泄漏的服务。导入失败、激活失败和泄漏会拒绝挂载。等待 Host 服务的行保持挂载，每次读取和绑定都在 Host Loader 树结算后重新审计，因此启动顺序不决定结果。失败只禁用该定义的新绑定。`presetForSession(session)` 同步读取最新记录的预设 ID，未记录时返回 null。会话日志保存 preset ID 和空白会话的切换记录；重启恢复使用该 ID 的当前定义，缺失时拒绝恢复。若空白会话已记录所请求的 preset 且正运行其当前版本，`select` 不做任何改动，也不追加切换记录或触发 `tools/change`。
+激活审计检查导入失败、缺失服务和向全局泄漏的服务。导入失败、激活失败和泄漏会拒绝挂载。等待 Host 服务的行保持挂载，每次读取和绑定都在 Host Loader 树结算后重新审计，因此启动顺序不决定结果。失败只禁用该定义的新绑定。`presetForSession(session)` 同步读取最新记录的预设 ID，未记录时返回 null。会话日志保存 preset ID 和之后的切换记录；重启恢复使用该 ID 的当前定义，缺失时拒绝恢复。若会话已记录所请求的 preset 且正运行其当前版本，`select` 不做任何改动，也不追加切换记录或触发 `tools/change`。
+
+会话在没有轮次运行、且没有轮次在已记录的 preset 之下开始过时可以换 preset：`select` 重新装配 Agent 并追加 `agent-preset/selected`，否则以 `agent-preset/locked` 拒绝。日志里没有 preset 记录的会话（例如由导入器或不带 preset 名单的 profile 写入的）不论已有多少轮次都可以选择。它的 Agent 在某个 preset 之下进入 `running` 时，注册表在该轮的 `turn/start` 之前追加选择记录，因此它在 preset 名单之下运行的第一轮就固定了 preset。`agentPresetSelectable` 投影把这一状态带给客户端；日志没有记录时，`composed` Remote 读取运行中的 Agent 当前装配的 preset。
 
 `inspectCompositions()` 读取本注册表仍保留的全部代际；传入 Agent 上下文时只选择它绑定的精确代际，在此没有绑定时返回空列表。每个 `AgentPresetInspection` 包含 preset ID、纯数据形式的活动模块引用及解析基址，以及泄漏的服务名。检查器查询运行中的服务，而不是模块级挂载表；结果不包含 Loader 树或 fiber。这些记录定义在 [composition-inventory.ts](src/composition-inventory.ts) 中。
 
@@ -90,7 +92,7 @@ preset 的服务提供方及其消费方必须共享同一个 `cordis:group` 隔
 
 #### KV Cache effect
 
-已有 Agent 保留插件和提示词。新 Agent 从当前定义构建前缀。
+已有 Agent 保留插件和提示词。新 Agent 从当前定义构建前缀。为已有轮次的会话选择另一个 preset 会替换它的系统提示词和工具 schema，因此下一次请求与此前的请求没有共用的缓存前缀。
 
 ## 已知限制与待办
 

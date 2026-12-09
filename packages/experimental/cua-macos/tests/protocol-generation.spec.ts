@@ -12,6 +12,15 @@ describe('native protocol generation', () => {
     expect(await readFile(new URL('../native/Sources/CuaNative/NativeProtocol.generated.swift', import.meta.url), 'utf8')).toBe(generated.swift)
   })
 
+  it('admits only the bundled app-cast companion on the private protocol', () => {
+    const validate = new Ajv2020().compile(JSON.parse(renderNativeProtocol().json))
+    const request = { id: 'cast', method: 'startCompanion', params: { kind: 'app-cast', socket: '/tmp/cast.sock' } }
+    expect(validate(request)).toBe(true)
+    for (const extra of [{ kind: 'other' }, { executable: '/bin/cat' }, { arguments: [] }]) {
+      expect(validate({ ...request, params: { ...request.params, ...extra } })).toBe(false)
+    }
+  })
+
   it('uses the requesting connection for held-input queries and cleanup', () => {
     const validate = new Ajv2020().compile(JSON.parse(renderNativeProtocol().json))
     for (const method of ['getHeldInputs', 'releaseHeldInputs']) {
@@ -89,8 +98,8 @@ describe('native protocol generation', () => {
     { method: 'findApps', params: { query: 'Editor', maxAppMatches: 1 } },
     { method: 'getHeldInputs', params: {} },
     { method: 'releaseHeldInputs', params: {} },
-    { method: 'takeWindowActivity', params: { appHandle: 'app', observations: { '7': '123' } } },
-    { method: 'clearWindowActivity', params: {} },
+    { method: 'takeWindowActivity', params: {} },
+    { method: 'startCompanion', params: { kind: 'app-cast', socket: '/tmp/cast.sock' } },
     { method: 'applicationIcons', params: { paths: ['/Applications/Fixture.app'] } },
     { method: 'permissionStatus', params: {} },
     { method: 'requestPermission', params: { permission: 'accessibility' } },

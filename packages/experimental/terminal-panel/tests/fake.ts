@@ -40,6 +40,8 @@ export class FakeTerminal implements PanelTerminal {
     this.update({ state: 'exited', exitCode: 0 })
   })
 
+  readonly release = vi.fn((): void => { this.update({ control: 'user', agentReleased: true }) })
+
   readonly read = vi.fn((request: TerminalScreenRequest): TerminalScreenPage => {
     this.requireScreen()
     const end = Math.max(0, this.screen.length - request.offset)

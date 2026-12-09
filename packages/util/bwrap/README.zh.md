@@ -1,5 +1,5 @@
 ---
-description: "Bubblewrap（bwrap）参数与 stderr 诊断，在 read-only 或 workspace-write 沙箱策略下限制 Linux 命令的文件写入；由 dsh-sandbox-local 与 dsh-environment 守护进程使用。"
+description: "Bubblewrap（bwrap）参数与 stderr 诊断，在 read-only 或 workspace-write 沙箱策略下限制 Linux 命令的文件写入；由 dsh-sandbox-local 与 dsh-exec-host 守护进程使用。"
 kind: "package-library"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-library"
 
 ## 概述
 
-使用 `dsh-util-bwrap` 在 Bubblewrap（`bwrap`）下运行 Linux 命令，使其只能写入沙箱策略允许的位置。`bwrapRunnerArgv` 返回位于 `--` 与命令之前的 `bwrap` 程序和 profile 参数；`bwrapProfileArgs` 只返回 profile 参数。`BWRAP_DENIAL_SIGNATURES` 与 `BWRAP_RUNNER_FAILURE_RULES` 让调用方区分被 profile 拒绝的写入与导致命令未能运行的 Bubblewrap 失败。[`dsh-sandbox-local`](../../sandbox/sandbox-local/README.zh.md) 为其 Linux `bwrap` runner 导入本库，[`dsh-environment`](../../experimental/environment/README.zh.md) 的守护进程为受限运行的命令导入本库；本库不注册任何服务。
+使用 `dsh-util-bwrap` 在 Bubblewrap（`bwrap`）下运行 Linux 命令，使其只能写入沙箱策略允许的位置。`bwrapRunnerArgv` 返回位于 `--` 与命令之前的 `bwrap` 程序和 profile 参数；`bwrapProfileArgs` 只返回 profile 参数。`BWRAP_DENIAL_SIGNATURES` 与 `BWRAP_RUNNER_FAILURE_RULES` 让调用方区分被 profile 拒绝的写入与导致命令未能运行的 Bubblewrap 失败。[`dsh-sandbox-local`](../../sandbox/sandbox-local/README.zh.md) 为其 Linux `bwrap` runner 导入本库，[`dsh-exec-host`](../../experimental/exec-host/README.zh.md) 的守护进程为受限运行的命令导入本库；本库不注册任何服务。
 
 ## 目录
 
@@ -29,7 +29,7 @@ kind: "package-library"
 
 ### 何时使用
 
-`dsh-sandbox-local` 在三处调用本库：其 Linux runner 链中的 `bwrap` 档、判断该档是否可用的探测，以及追加到操作方配置的 `runnerCommand` 之后的 profile 参数。`dsh-environment` 守护进程在两处调用本库：受限运行中每条命令的包装（携带两个诊断常量），以及其握手所报告 runner 背后的探测。Bubblewrap 端到端测试套件运行同一个只读 profile，以判断主机能否运行 `bwrap`。
+`dsh-sandbox-local` 在三处调用本库：其 Linux runner 链中的 `bwrap` 档、判断该档是否可用的探测，以及追加到操作方配置的 `runnerCommand` 之后的 profile 参数。`dsh-exec-host` 守护进程在两处调用本库：受限运行中每条命令的包装（携带两个诊断常量），以及其握手所报告 runner 背后的探测。Bubblewrap 端到端测试套件运行同一个只读 profile，以判断主机能否运行 `bwrap`。
 
 ### 入口
 
@@ -86,7 +86,7 @@ profile 限制文件写入与进程可见性；主机文件树的其余部分仍
 先读提供方，再读它实现的沙箱约定。
 
 - [本地沙箱提供方](../../sandbox/sandbox-local/README.zh.md)——选择并探测 `bwrap` runner，并在每条被包装的命令上携带这些诊断。
-- [执行环境](../../experimental/environment/README.zh.md)——在另一台机器上用 `bwrapRunnerArgv` 包装受限运行的每条命令的守护进程。
+- [执行宿主](../../experimental/exec-host/README.zh.md)——在另一台机器上用 `bwrapRunnerArgv` 包装受限运行的每条命令的守护进程。
 - [沙箱 seam 包](../../sandbox/sandbox/README.zh.md)——`SandboxPolicy`、`RunnerFailureRule` 与可写根目录的推导。
 - [进程沙箱子系统](../../../docs/subsystems/sandbox.zh.md)——模式、逐调用策略，以及拒绝与 runner 失败的分类。
 

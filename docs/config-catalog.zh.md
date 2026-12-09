@@ -425,6 +425,44 @@ export interface SearchLimits {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-api-workspace-files -->
 
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-app-cast -->
+<a id="deepseek-aidsh-app-cast"></a>
+
+## `@deepseek-ai/dsh-app-cast`
+
+- `inject`: `subprocess` · `agents`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/experimental/app-cast/src/config.ts:7`](../packages/experimental/app-cast/src/config.ts)
+
+```ts config-catalog
+/** Deployment-specific capture limits, independent of model screenshot dimensions. */
+export interface Config extends AppCastClientConfig {
+  /** Maximum captured frames per second while visible. */
+  frameRate: number
+  /** Delay before applying changed capture dimensions; visibility changes apply immediately. */
+  resizeSettleMs: number
+  /** Maximum recent windows displayed in a Session. */
+  maxWindowsPerSession: number
+  /** Time a preview remains visible after its last operation finishes, in milliseconds. */
+  idleTimeoutMs: number
+  /** Time visible previews remain open after their Session's turn ends, in milliseconds. */
+  turnEndTimeoutMs: number
+  /** Deadline for helper readiness, commands and graceful shutdown. */
+  helperTimeoutMs: number
+  /** Maximum duration of one macOS accessibility message during document lookup. */
+  axTimeoutMs: number
+  /** Deadline for connecting a producer to its frame-forwarding receiver. */
+  connectTimeoutMs: number
+}
+
+/** Subscription timing published to the Desktop client. */
+export interface AppCastClientConfig {
+  /** Delay before reopening an interrupted preview subscription. */
+  reconnectDelayMs: Volatile<number>
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-app-cast -->
+
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-attachment-local -->
 <a id="deepseek-aidsh-attachment-local"></a>
 
@@ -1075,13 +1113,15 @@ export interface Config {
 ## `@deepseek-ai/dsh-cua`
 
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/experimental/cua/src/index.ts:511`](../packages/experimental/cua/src/index.ts)
+- `source`: [`packages/experimental/cua/src/index.ts:551`](../packages/experimental/cua/src/index.ts)
 
 ```ts config-catalog
 /** Settings owned by the ui-cua profile entry. */
 export interface Config {
   /** Hide and reject explicit requests for the system mouse or keyboard. */
   blockSystemInput: Volatile<boolean>
+  /** Stop the window previews that other plugins display for CUA operations. */
+  blockPreview: Volatile<boolean>
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-cua -->
@@ -1093,12 +1133,12 @@ export interface Config {
 
 - `inject`: `computerUse` · `tools` · `systemPrompt` · `subprocess` · `agents`
 - `refs`: [`CuaConfig`](../packages/experimental/cua/src/index.ts)
-- `source`: [`packages/experimental/cua-macos/src/index.ts:45`](../packages/experimental/cua-macos/src/index.ts)
+- `source`: [`packages/experimental/cua-macos/src/index.ts:46`](../packages/experimental/cua-macos/src/index.ts)
 
 ```ts config-catalog
 /** Native preparation, source-build signing, operation bounds, and profile-local application grants. */
 export interface Config extends CuaConfig {
-  /** Activity lookback in milliseconds. The literal "off" disables tracking and notices for this connection. */
+  /** Window watch lifetime in milliseconds after each use. The literal "off" disables watches for this connection. */
   recentActivityWindowMs: number | 'off'
   /** Desktop input checked before dispatching each foreground action. */
   inputGap: {
@@ -1289,15 +1329,15 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-dingtalk -->
 
-<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-environment -->
-<a id="deepseek-aidsh-environment"></a>
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-exec-host -->
+<a id="deepseek-aidsh-exec-host"></a>
 
-## `@deepseek-ai/dsh-environment`
+## `@deepseek-ai/dsh-exec-host`
 
-- `source`: [`packages/experimental/environment/src/index.ts:42`](../packages/experimental/environment/src/index.ts)
+- `source`: [`packages/experimental/exec-host/src/index.ts:42`](../packages/experimental/exec-host/src/index.ts)
 
 ```ts config-catalog
-/** Connection and execution bounds shared by registered environments. */
+/** Connection and execution bounds shared by registered execution hosts. */
 export interface Config {
   /** Largest frame in either direction; a larger message travels as several frames. At least 1024 and at most `maxMessageBytes`. */
   maxFrameBytes: number
@@ -1321,18 +1361,18 @@ export interface Config {
   connectTimeoutMs: number
 }
 ```
-<!-- END GENERATED config-catalog:@deepseek-ai/dsh-environment -->
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-exec-host -->
 
-<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-environment-local -->
-<a id="deepseek-aidsh-environment-local"></a>
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-exec-host-local -->
+<a id="deepseek-aidsh-exec-host-local"></a>
 
-## `@deepseek-ai/dsh-environment-local`
+## `@deepseek-ai/dsh-exec-host-local`
 
-- `inject`: `environments` · `subprocess`
-- `source`: [`packages/experimental/environment-local/src/index.ts:18`](../packages/experimental/environment-local/src/index.ts)
+- `inject`: `execHosts` · `subprocess`
+- `source`: [`packages/experimental/exec-host-local/src/index.ts:18`](../packages/experimental/exec-host-local/src/index.ts)
 
 ```ts config-catalog
-/** One local execution environment. */
+/** One local execution host. */
 export interface Config {
   /** Stable provider-owned registry key. */
   handle: string
@@ -1342,7 +1382,7 @@ export interface Config {
   cwd: string
   /** Node executable used to start the execution process. */
   node: string
-  /** Daemon entry; omission uses the installed environment package's bundle. */
+  /** Daemon entry; omission uses the installed execution host package's bundle. */
   daemon?: string
   /** Additional daemon termination grace after allowing its exec process groups their negotiated grace. */
   killGraceMs: number
@@ -1350,18 +1390,18 @@ export interface Config {
   maxStderrBytes: number
 }
 ```
-<!-- END GENERATED config-catalog:@deepseek-ai/dsh-environment-local -->
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-exec-host-local -->
 
-<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-environment-ssh -->
-<a id="deepseek-aidsh-environment-ssh"></a>
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-exec-host-ssh -->
+<a id="deepseek-aidsh-exec-host-ssh"></a>
 
-## `@deepseek-ai/dsh-environment-ssh`
+## `@deepseek-ai/dsh-exec-host-ssh`
 
-- `inject`: `environments` · `subprocess`
-- `source`: [`packages/experimental/environment-ssh/src/index.ts:34`](../packages/experimental/environment-ssh/src/index.ts)
+- `inject`: `execHosts` · `subprocess`
+- `source`: [`packages/experimental/exec-host-ssh/src/index.ts:34`](../packages/experimental/exec-host-ssh/src/index.ts)
 
 ```ts config-catalog
-/** One SSH environment; no model argument selects these values. */
+/** One SSH execution host; no model argument selects these values. */
 export interface Config {
   /** Provider-owned registry key; omission derives it from the SSH destination. */
   handle?: string
@@ -1372,7 +1412,7 @@ export interface Config {
   /** OpenSSH destination or `ssh_config` alias; user, key and proxy settings come from the user's OpenSSH configuration. */
   host: string
   /**
-   * Absolute daemon destination. Omission uses `~/.cache/dsh/environment/daemon-<protocol major>.js` on the remote
+   * Absolute daemon destination. Omission uses `~/.cache/dsh/daemon/daemon-<protocol major>.js` on the remote
    * machine, so releases of different protocol majors share one destination.
    */
   daemonPath?: string
@@ -1400,22 +1440,22 @@ export interface Config {
   /** Time one ripgrep tarball download may go without receiving bytes. */
   downloadStallTimeoutMs: number
   /**
-   * Time the whole ripgrep installation may take: both downloads and the upload. It runs while the environment connects,
+   * Time the whole ripgrep installation may take: both downloads and the upload. It runs while the execution host connects,
    * so it stays below the registry's `connectTimeoutMs`; when it runs out, the daemon starts without ripgrep.
    */
   ripgrepInstallTimeoutMs: number
 }
 ```
-<!-- END GENERATED config-catalog:@deepseek-ai/dsh-environment-ssh -->
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-exec-host-ssh -->
 
-<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-environment-ssh-config -->
-<a id="deepseek-aidsh-environment-ssh-config"></a>
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-exec-host-ssh-config -->
+<a id="deepseek-aidsh-exec-host-ssh-config"></a>
 
-## `@deepseek-ai/dsh-environment-ssh-config`
+## `@deepseek-ai/dsh-exec-host-ssh-config`
 
-- `inject`: `environments`
-- `refs`: [`SshEnvironment`](../packages/experimental/environment-ssh/src/index.ts)
-- `source`: [`packages/experimental/environment-ssh-config/src/index.ts:19`](../packages/experimental/environment-ssh-config/src/index.ts)
+- `inject`: `execHosts`
+- `refs`: [`SshExecHost`](../packages/experimental/exec-host-ssh/src/index.ts)
+- `source`: [`packages/experimental/exec-host-ssh-config/src/index.ts:19`](../packages/experimental/exec-host-ssh-config/src/index.ts)
 
 ```ts config-catalog
 /** Discovery source and common SSH-provider configuration. */
@@ -1429,10 +1469,10 @@ export interface Config {
   /** Milliseconds without further changes to the watched files and directories before discovery runs again. */
   debounceMs: number
   /** Common daemon and transport settings; each alias supplies host, handle, displayName and configFile. */
-  ssh: Omit<Partial<SshEnvironment.Config>, 'host' | 'handle' | 'displayName' | 'configFile'>
+  ssh: Omit<Partial<SshExecHost.Config>, 'host' | 'handle' | 'displayName' | 'configFile'>
 }
 ```
-<!-- END GENERATED config-catalog:@deepseek-ai/dsh-environment-ssh-config -->
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-exec-host-ssh-config -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-experimental-api-speech-to-text -->
 <a id="deepseek-aidsh-experimental-api-speech-to-text"></a>
@@ -1648,7 +1688,10 @@ export interface Config {
   maxCachedLensBytes?: number
   /** Most line annotations a changes view shows in one file, across every annotation source. */
   maxAnnotationsPerFile?: number
-  /** Milliseconds between two reads of the review page's lists while the page is open. */
+  /**
+   * Milliseconds between two reads of the review page's lists while the page is open, and how old a host's lists may
+   * be when the page opens again without reading them anew.
+   */
   reviewListIntervalMs?: number
   /** Milliseconds between two reads of the review page's navigation count while it is shown. */
   reviewCountIntervalMs?: number
@@ -3008,7 +3051,7 @@ export type PiAiModelOverride = Omit<PiAiModelProfile, 'id'>
  * not recognize the detection answers as though it were OpenAI itself, which
  * is wrong for most OpenAI-compatible gateways. So every field here is one a
  * deployment must be able to state because nothing can infer it, while the
- * fields pi-ai's catalog sets for a named vendor stay withheld.
+ * other fields pi-ai's catalog sets for a named vendor stay withheld.
  *
  * A field belongs to the protocols whose upstream compat type declares it: a
  * model-level switch its protocol does not take fails resolution, and a
@@ -3121,6 +3164,25 @@ export interface PiAiCompatProfile {
    * no other endpoint; `anthropic-messages`.
    */
   supportsMessageThreads?: boolean
+  /**
+   * Whether the endpoint reads a `system` message placed after the first user
+   * message. `true` sends later system prompts as `system` messages in history
+   * order; `false` sends each as a user message wrapped in `<system-reminder>`.
+   * Unset keeps the installed catalog entry's value, and is `false` for a model
+   * the catalog does not list. `anthropic-messages`.
+   */
+  supportsMidConvoSystemMessages?: boolean
+  /**
+   * Whether the endpoint accepts `tool_addition` and `tool_removal` blocks.
+   * `true` keeps the request's `tools` list unchanged when tools change during
+   * a conversation and sends each change in a later `system` message; the
+   * endpoint must then also accept the `inline-tools-2026-09-15` beta. Takes
+   * effect only beside `supportsMidConvoSystemMessages: true`. `false` sends
+   * the current tools in `tools` on every request. Unset keeps the installed
+   * catalog entry's value, and is `false` for a model the catalog does not
+   * list. `anthropic-messages`.
+   */
+  supportsMidConvoToolChanges?: boolean
 }
 
 /** One request modality a pi-ai model may accept. */
@@ -4116,7 +4178,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-sdk-jsonrpc-server`
 
-- `inject`: `agents` · `workingDirectory`
+- `inject`: `agents`
 - `refs`: `Readable` (`node:stream`) · `Writable` (`node:stream`)
 - `source`: [`packages/sdk/server/src/index.ts:26`](../packages/sdk/server/src/index.ts)
 
@@ -4539,7 +4601,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-skill-filesystem`
 
 - `inject`: `skills`
-- `source`: [`packages/skill/skill-filesystem/src/index.ts:54`](../packages/skill/skill-filesystem/src/index.ts)
+- `source`: [`packages/skill/skill-filesystem/src/index.ts:74`](../packages/skill/skill-filesystem/src/index.ts)
 
 ```ts config-catalog
 /** Local filesystem skill provider configuration. */
@@ -5034,7 +5096,8 @@ export interface Config {
 ## `@deepseek-ai/dsh-system-prompt`
 
 - `inject`: `sessionProjections`
-- `source`: [`packages/core/system-prompt/src/index.ts:316`](../packages/core/system-prompt/src/index.ts)
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/core/system-prompt/src/index.ts:317`](../packages/core/system-prompt/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: the deployment-authored fragment of the system prompt (see {@link Config.personaPrefix} for its contract). */
@@ -5046,13 +5109,16 @@ export interface Config {
   /**
    * Deployment-wide persona prefix template before first-party guidance. A section
    * named {@link PERSONA_PREFIX_SECTION} can override it; `{{variable}}` references are strict.
+   * Each assembly reads the current value: a configuration update keeps the plugin mounted and
+   * reaches a Session as an ordinary section update. Defaults to empty.
    */
-  personaPrefix?: string
+  personaPrefix: Volatile<string>
   /**
    * Persona suffix template after first-party guidance. A section named
-   * {@link PERSONA_SUFFIX_SECTION} can override it; `{{variable}}` references are strict. Defaults to empty.
+   * {@link PERSONA_SUFFIX_SECTION} can override it; `{{variable}}` references are strict.
+   * Each assembly reads the current value, as for {@link Config.personaPrefix}. Defaults to empty.
    */
-  personaSuffix?: string
+  personaSuffix: Volatile<string>
   /**
    * Model-facing tool names in order, with {@link TOOL_ORDER_REST} exactly once.
    * Invalid fields fail at load. At assembly each listed name must be offered
@@ -5496,37 +5562,37 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-document -->
 
-<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-environment -->
-<a id="deepseek-aidsh-tool-environment"></a>
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-exec-host -->
+<a id="deepseek-aidsh-tool-exec-host"></a>
 
-## `@deepseek-ai/dsh-tool-environment`
+## `@deepseek-ai/dsh-tool-exec-host`
 
-- `inject`: `tools` · `environments` · `sessionProjections` · `systemPrompt` · `workingDirectory`
-- `source`: [`packages/experimental/tool-environment/src/index.ts:42`](../packages/experimental/tool-environment/src/index.ts)
+- `inject`: `tools` · `execHosts` · `sessionProjections` · `systemPrompt` · `workingDirectory`
+- `source`: [`packages/experimental/tool-exec-host/src/index.ts:42`](../packages/experimental/tool-exec-host/src/index.ts)
 
 ```ts config-catalog
-/** Environment style, host names, and whether the model may switch hosts. */
+/** Execution-host style, host names, and whether the model may switch hosts. */
 export interface Config {
   /**
-   * How the model chooses an environment. `switch`: the `change_host` tool selects the environment of the
-   * following calls. `parameter`: bound tools take an optional parameter naming the environment. `prefix`:
-   * each environment receives a copy of every bound tool under a prefixed name.
+   * How the model chooses an execution host. `switch`: the `change_host` tool selects the host of the
+   * following calls. `parameter`: bound tools take an optional parameter naming the host. `prefix`:
+   * each execution host receives a copy of every bound tool under a prefixed name.
    */
   style: 'switch' | 'parameter' | 'prefix'
-  /** Name of the environment parameter of the `parameter` style. */
+  /** Name of the host parameter of the `parameter` style. */
   parameter: string
-  /** Separator between environment name and tool name in the `prefix` style. */
+  /** Separator between execution host name and tool name in the `prefix` style. */
   separator: string
-  /** Name the model uses for the local environment. */
+  /** Name the model uses for the local host. */
   localAlias: string
   /**
    * Whether the switch style offers `list_host` and `change_host` and shows the selected host in the model's runtime context.
-   * False by default; a Host plugin can still select the host through `ctx.toolEnvironments`.
+   * False by default; a Host plugin can still select the host through `ctx.toolExecHosts`.
    */
   allowHostSwitch: boolean
 }
 ```
-<!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-environment -->
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-tool-exec-host -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-tool-fs -->
 <a id="deepseek-aidsh-tool-fs"></a>
@@ -5586,7 +5652,10 @@ export interface Config {
   rawOutputMaxBytes?: number
   /** Terminate-escalation grace (ms), handed to the subprocess seam and bounded by `MAX_TIMER_DELAY_MS`. */
   graceMs?: number
-  /** Max bytes retained for one search's stderr tail; the excerpt is embedded in `SEARCH_*` error messages, never shown on success. */
+  /**
+   * Max bytes retained for one search's stderr tail; the excerpt rides in
+   * `SEARCH_*` error messages and in a partial search's model-facing result.
+   */
   stderrMaxBytes?: number
   /**
    * Cooperative tool-call timeout budget (ms) on both tools, enforced by
@@ -6467,7 +6536,7 @@ export interface Config {
 | `@deepseek-ai/dsh-client-ui-directory-picker-native` | — | [`packages/client/ui-directory-picker-native/src/index.ts`](../packages/client/ui-directory-picker-native/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-dockkit` | — | [`packages/client/ui-dockkit/src/index.js`](../packages/client/ui-dockkit/src/index.js) |
 | `@deepseek-ai/dsh-client-ui-entry-customization` | — | [`packages/client/ui-entry-customization/src/index.ts`](../packages/client/ui-entry-customization/src/index.ts) |
-| `@deepseek-ai/dsh-client-ui-environment` | — | [`packages/experimental/client-ui-environment/src/index.ts`](../packages/experimental/client-ui-environment/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-exec-host` | — | [`packages/experimental/client-ui-exec-host/src/index.ts`](../packages/experimental/client-ui-exec-host/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-file-actions` | — | [`packages/client/ui-file-actions/src/index.ts`](../packages/client/ui-file-actions/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-file-drag` | — | [`packages/client/ui-file-drag/src/index.ts`](../packages/client/ui-file-drag/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-goal` | — | [`packages/client/ui-goal/src/index.ts`](../packages/client/ui-goal/src/index.ts) |
@@ -6638,7 +6707,7 @@ export interface Config {
 | `@deepseek-ai/dsh-experimental-voice-input-bundle` | — | [`packages/experimental/voice-input-bundle/src/index.ts`](../packages/experimental/voice-input-bundle/src/index.ts) |
 | `@deepseek-ai/dsh-experimental-webworker-packer` | — | [`packages/experimental/webworker-packer/src/index.ts`](../packages/experimental/webworker-packer/src/index.ts) |
 | `@deepseek-ai/dsh-experimental-webworker-runtime` | — | [`packages/experimental/webworker-runtime/src/index.ts`](../packages/experimental/webworker-runtime/src/index.ts) |
-| `@deepseek-ai/dsh-fs-env` | — | [`packages/fs/fs-env/src/index.ts`](../packages/fs/fs-env/src/index.ts) |
+| `@deepseek-ai/dsh-fs-exec-host` | — | [`packages/fs/fs-exec-host/src/index.ts`](../packages/fs/fs-exec-host/src/index.ts) |
 | `@deepseek-ai/dsh-fs-patch` | — | [`packages/fs/fs-patch/src/index.ts`](../packages/fs/fs-patch/src/index.ts) |
 | `@deepseek-ai/dsh-home-paths` | — | [`packages/util/home-paths/src/index.ts`](../packages/util/home-paths/src/index.ts) |
 | `@deepseek-ai/dsh-hook-protocol` | — | [`packages/experimental/hook-protocol/src/index.ts`](../packages/experimental/hook-protocol/src/index.ts) |

@@ -1123,7 +1123,7 @@ it.skipIf(MODE === 'record')('names the page where its list does not show and cl
   await show.click()
   expect((await box(heading)).y).toBeGreaterThanOrEqual(band.y + band.height)
   expect(await middle(hide)).toBe(await middle(seat))
-  const refresh = page.locator('[data-forge-review-list]').getByRole('button', { name: '刷新状态', exact: true })
+  const refresh = page.locator('[data-forge-review-list]').getByRole('button', { name: '刷新', exact: true })
   expect(await middle(refresh)).toBe(await middle(seat) + 48)
 
   // Once the sidebar shows again nothing covers the corner, and the list column starts at the top.
@@ -1152,7 +1152,7 @@ it.skipIf(MODE === 'record')('keeps the link actions in the detail header, folds
   const links = detail.locator('[data-forge-review-actions]')
   const more = detail.getByRole('button', { name: '更多操作', exact: true })
   expect(await links.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
-    .toEqual(['在 GitHub 中打开', '复制链接', '刷新状态'])
+    .toEqual(['在 GitHub 中打开', '复制链接', '刷新'])
   expect(await more.isVisible()).toBe(false)
 
   // The status column's two action lines span their blocks like a check's line, so each highlights across its block.
@@ -1186,7 +1186,7 @@ it.skipIf(MODE === 'record')('keeps the link actions in the detail header, folds
   // The sidebar leaves the page a frame after the window narrows; until then the detail is narrower and its bar has two rows.
   await expect.poll(async () => (await detail.locator('header > div').first().boundingBox())?.height).toBe(32)
   await more.click()
-  expect(await page.getByRole('menu').getByRole('menuitem').allTextContents()).toEqual(['在 GitHub 中打开', '复制变更请求链接', '刷新状态'])
+  expect(await page.getByRole('menu').getByRole('menuitem').allTextContents()).toEqual(['在 GitHub 中打开', '复制变更请求链接', '刷新'])
   expect(tripwire.pageErrors).toEqual([])
   expect(tripwire.warnings).toEqual([])
 })
@@ -1399,7 +1399,7 @@ it.skipIf(MODE === 'record')('docks the status beside a wide summary, opens it o
   await floating.waitFor({ state: 'detached' })
   // Without the conflict, the review that is still awaited keeps the mark from the checks' success.
   await writeFile(join(root, 'overview.json'), JSON.stringify(waiting))
-  await detail.getByRole('button', { name: '刷新状态', exact: true }).click()
+  await detail.getByRole('button', { name: '刷新', exact: true }).click()
   await expect.poll(mark).toBe('pending')
 
   // A pasted link opens its pull request and leaves the search box, so the lists show again.
@@ -1828,9 +1828,8 @@ it.skipIf(MODE === 'record')('marks a draft change request ready for review and 
 
 it.skipIf(MODE === 'record')('shows the local changes of the Session by scope and the changes of its change requests, expanding unchanged lines', async () => {
   const { scaffold, page, root, project, tripwire } = await launchPanel('web-e2e-forge-panel-changes', 'follow-up', { branch: 'feat' })
-  // The recorded review rows carry fixed dates, so the page's clock decides their relative labels; a
-  // month after the recording, a real clock would read "2 个月前" against the same golden.
-  await page.clock.setFixedTime(Date.parse('2026-11-18T00:00:00Z'))
+  const fixedTime = Date.parse('2026-11-18T00:00:00Z')
+  await page.clock.setFixedTime(fixedTime)
   // origin/main stops at the twelve-line README; the branch adds a commit, which `topic` also has, a staged file, an edit,
   // and an untracked file.
   await writeFile(join(project, 'README.md'), Array.from({ length: 12 }, (_, index) => `line ${index + 1}\n`).join(''))
@@ -2117,7 +2116,7 @@ it.skipIf(MODE === 'record')('shows the local changes of the Session by scope an
   await page.getByRole('alert').filter({ hasText: '已提交评审' }).waitFor()
   await expect.poll(() => pendingThread.getByText('待提交', { exact: true }).count(), { timeout: 20_000 }).toBe(0)
   await compareOrRefreshGolden(join(EXPECTED, 'review-record.expected.md'),
-    await captureStableAria(page, '[data-forge-thread="new-1"]', scaffold.workspaceCwd), MODE)
+    await captureStableAria(page, '[data-forge-thread="new-1"]', scaffold.workspaceCwd, { fixedTime }), MODE)
   const mutations = (await readFile(join(root, 'mutations.jsonl'), 'utf8')).trim().split('\n').map((line): unknown => JSON.parse(line))
   expect(mutations).toEqual([
     { field: 'addPullRequestReview', variables: { pull: 'pull-7', commit: HEAD7,
@@ -2137,7 +2136,8 @@ it.skipIf(MODE === 'record')('shows the local changes of the Session by scope an
   await page.setViewportSize({ width: 1280, height: 500 })
   const scrollport = view.locator('[data-forge-changes-scroll]')
   await scrollport.evaluate((element) => { element.scrollTop = 100; element.dispatchEvent(new Event('scroll')) })
-  await panelFile.locator('[data-forge-file-label]').click()
+  // A pointer click auto-scrolls the label into view; dispatch the click so the captured position stays under test.
+  await panelFile.locator('[data-forge-file-label]').dispatchEvent('click')
   const position = await scrollport.evaluate(element => element.scrollTop)
   expect(position).toBeGreaterThan(0)
   const originalFile = await panelFile.elementHandle()
@@ -3083,6 +3083,9 @@ it.skipIf(MODE === 'record')('keeps local viewed marks across reloads, clears a 
   expect(tripwire.pageErrors).toEqual([])
 })
 
+const THREAD_CREATED_AT = '2026-10-09T00:00:00Z'
+const THREAD_FIXTURE_TIME = Date.parse(THREAD_CREATED_AT) + 2 * 3_600_000
+
 /**
  * One review thread node of pull request 7 as the GraphQL thread read returns it, its comments by `lin`, the viewer, then
  * `octo`, the pull request's author; the viewer may reply, resolve, and change their own comments.
@@ -3096,7 +3099,7 @@ function threadNode(
     root: { nodes: [{ diffHunk: '@@ -1,5 +1,5 @@\n export const n1 = 1\n-export const n2 = 2\n+export const n2 = \'two\'',
       commit: { oid: commit }, originalCommit: { oid: commit } }] },
     comments: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: bodies.map((body, index) => ({
-      id: `${id}-${index}`, state: 'SUBMITTED', createdAt: '2026-10-09T00:00:00Z', url: `${PULL}#discussion_${id}_${index}`, body,
+      id: `${id}-${index}`, state: 'SUBMITTED', createdAt: THREAD_CREATED_AT, url: `${PULL}#discussion_${id}_${index}`, body,
       viewerCanUpdate: index === 0, viewerCanDelete: index === 0, author: { __typename: 'User', login: index === 0 ? 'lin' : 'octo', avatarUrl: null },
     })) },
   }
@@ -3123,8 +3126,7 @@ const THREADS = [
 it.skipIf(MODE === 'record')('overlays the review threads of a change request and opens them from the thread list', async () => {
   const { scaffold, page, root, tripwire } = await launchPanel('web-e2e-forge-review-threads', 'follow-up')
   await writeFile(join(root, 'threads.json'), JSON.stringify(THREADS))
-  // Comments were written two hours before the browser's clock, so their relative times stay fixed.
-  await page.clock.setFixedTime(Date.parse('2026-10-09T02:00:00Z'))
+  await page.clock.setFixedTime(THREAD_FIXTURE_TIME)
   const { view, sessionId } = await openReview(page, scaffold)
   const panel = view.locator('[data-forge-diff-file="src/panel.ts"]')
   const onLine = panel.locator('[data-forge-thread="on-line"]')
@@ -3147,7 +3149,7 @@ it.skipIf(MODE === 'record')('overlays the review threads of a change request an
   await page.getByRole('tooltip').getByText('3 条未解决的讨论', { exact: true }).waitFor()
   await page.mouse.move(1, 1)
   await compareOrRefreshGolden(join(EXPECTED, 'review-threads.expected.md'),
-    await captureStableAria(page, '[data-forge-diff-file="src/panel.ts"]', scaffold.workspaceCwd), MODE)
+    await captureStableAria(page, '[data-forge-diff-file="src/panel.ts"]', scaffold.workspaceCwd, { fixedTime: THREAD_FIXTURE_TIME }), MODE)
 
   // The count steps through the file's unresolved threads in display order: R2, L15, then the outdated one.
   const centered = async (id: string): Promise<boolean> => await threadCentered(panel, id)
@@ -3237,7 +3239,7 @@ it.skipIf(MODE === 'record')('marks a thread lost when the host has no commit fo
     threadNode('unreadable', { isOutdated: true, originalLine: 9 }, ['This line moved.'], unreadable),
     threadNode('unrecorded', { isOutdated: true }, ['Written before the branch was rewritten.']),
   ]))
-  await page.clock.setFixedTime(Date.parse('2026-10-09T02:00:00Z'))
+  await page.clock.setFixedTime(THREAD_FIXTURE_TIME)
   const { view } = await openReview(page, scaffold)
   const panel = view.locator('[data-forge-diff-file="src/panel.ts"]')
   const section = panel.locator('[data-forge-outdated-threads]')
@@ -3275,7 +3277,7 @@ it.skipIf(MODE === 'record')('marks a thread lost when the host has no commit fo
 it.skipIf(MODE === 'record')('replies to, edits, deletes, and resolves review threads, and discards a pending review started from a reply', async () => {
   const { scaffold, page, root, tripwire } = await launchPanel('web-e2e-forge-review-writes')
   await writeFile(join(root, 'threads.json'), JSON.stringify(THREADS))
-  await page.clock.setFixedTime(Date.parse('2026-10-09T02:00:00Z'))
+  await page.clock.setFixedTime(THREAD_FIXTURE_TIME)
   const { view } = await openReview(page, scaffold)
   const panel = view.locator('[data-forge-diff-file="src/panel.ts"]')
   const onLine = panel.locator('[data-forge-thread="on-line"]')
@@ -3284,7 +3286,7 @@ it.skipIf(MODE === 'record')('replies to, edits, deletes, and resolves review th
   await onLine.getByRole('button', { name: '回复…', exact: true }).click()
   await onLine.getByRole('textbox', { name: '回复…', exact: true }).fill('已改为字符串')
   await compareOrRefreshGolden(join(EXPECTED, 'review-thread-reply.expected.md'),
-    await captureStableAria(page, '[data-forge-thread="on-line"]', scaffold.workspaceCwd), MODE)
+    await captureStableAria(page, '[data-forge-thread="on-line"]', scaffold.workspaceCwd, { fixedTime: THREAD_FIXTURE_TIME }), MODE)
   await onLine.getByRole('button', { name: '回复', exact: true }).click()
   await onLine.getByText('已改为字符串', { exact: true }).waitFor({ timeout: 20_000 })
 

@@ -417,7 +417,7 @@ describe('mode-aware wire contribution', () => {
     registry.mountRoot()
     const entry = registry.get(RUN_CODE_NAME)!
     const derived: ToolDefinition = { ...entry, origin: { ...entry, origin: entry } }
-    scope.ctx.tools.setEnvironments({
+    scope.ctx.tools.setHosts({
       register: () => () => {},
       include: () => () => {},
       get: name => name === RUN_CODE_NAME ? derived : undefined,
@@ -885,8 +885,8 @@ describe('mode-aware wire contribution', () => {
     const fiber = await ctx.plugin(ToolRuntime)
     await ctx.plugin(PtcRegistryPlugin)
     // The root entry's programs act on the machine its call runs on.
-    expect(ctx.tools.get(RUN_CODE_NAME)?.environment).toBe('bound')
-    expect(new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, environment: 'explicit' }).get(RUN_CODE_NAME)?.environment).toBe('explicit')
+    expect(ctx.tools.get(RUN_CODE_NAME)?.host).toBe('bound')
+    expect(new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, host: 'explicit' }).get(RUN_CODE_NAME)?.host).toBe('explicit')
     const agent = await stepAgent(ctx, 'ptc-registry-disposal')
     const session = agent.session
     await commitPrompt(ctx, session, agent)

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-使用 `dsh-tool-fs-search` 为模型提供本地工作区中的 `glob` 文件发现与 `grep` 内容搜索。搜索无需在宿主上安装 `rg`，也无需文件系统提供方；结果相对于工作目录，并包含隐藏与忽略文件但排除 VCS 元数据。可配置上限约束内联输出；挂载可选 spill 存储后，达到上限的结果仍可完整恢复。目标为非本地执行环境的调用则搜索该环境中的文件。若需读取、写入或编辑文件，请选择同级 `dsh-tool-fs` 包。
+使用 `dsh-tool-fs-search` 为模型提供本地工作区中的 `glob` 文件发现与 `grep` 内容搜索。搜索无需在宿主上安装 `rg`，也无需文件系统提供方；结果相对于工作目录，并包含隐藏与忽略文件但排除 VCS 元数据。可配置上限约束内联输出；挂载可选 spill 存储后，达到上限的结果仍可完整恢复。目标为非本地执行主机的调用则搜索该执行主机上的文件。若需读取、写入或编辑文件，请选择同级 `dsh-tool-fs` 包。
 
 ## 目录
 
@@ -67,14 +67,14 @@ kind: "package-reference"
 | `rawOutputMaxBytes` | `20000000` | 搜索将解析的完整原始 `rg` stdout 上限；更大的原始输出以 `SEARCH_RAW_OUTPUT_OVERFLOW` 失败 |
 | `timeoutMs` | `30000` | 附加到两个工具的协作式工具调用预算，通过 `exec.signal` 强制执行 |
 | `graceMs` | `3000` | subprocess seam 在 `timeoutMs` 之外授予的终止升级宽限期 |
-| `stderrMaxBytes` | `65536` | `rg` stderr 的诊断尾部预算 |
+| `stderrMaxBytes` | `65536` | `rg` stderr 的诊断尾部预算，在 `SEARCH_*` 错误与部分结果中展示 |
 | `searchMetaMaxBytes` | `65536` | 一次搜索序列化 `presentationMeta` 的字节上限；超出部分丢弃尾部的组/路径 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-fs-search)是每个受支持字段及其 JSDoc 的穷尽式真源。
 
-### 执行环境
+### 执行主机
 
-两个工具都声明 `environment: 'bound'`。当调用的 `exec.environment` 指向非本地环境时，工具在该机器上运行相同的 ripgrep 参数：一个自包含函数通过可选的 `ctx.environments` 服务（`@deepseek-ai/dsh-environment`，仅以类型导入的开发依赖）运行，经 `env.exec` 启动环境提供方安装的 ripgrep 可执行文件（`env.ripgrep`），附带 `--no-config` 且不带沙箱策略，因为 ripgrep 只读取文件。随后发起调用的 dsh 按与本地搜索相同的规则解释退出状态并解析输出，再执行渲染、采样、展示元数据与格式化结果 spill。相对路径与显示结果基于目标的 `cwd` 解析；目标未指定时使用环境自身的工作目录。未加载 `ctx.environments` 时调用以工具运行时的 `ENVIRONMENT_UNAVAILABLE` 失败；在未安装 ripgrep 的机器上以 `SEARCH_FAILED` 失败，并指出该机器的平台。环境最多保留 ripgrep 输出的 `floor((maxMessageBytes - 4096) / 4)` 字节，在注册表默认配置下约为 16 MiB；被丢弃的输出与超过 `rawOutputMaxBytes` 的原始输出一样，在解析之前以 `SEARCH_RAW_OUTPUT_OVERFLOW` 失败。
+两个工具都声明 `host: 'bound'`。当调用的 `exec.host` 指向非本地执行主机时，工具在该机器上运行相同的 ripgrep 参数：一个自包含函数通过可选的 `ctx.execHosts` 服务（`@deepseek-ai/dsh-exec-host`，仅以类型导入的开发依赖）运行，经 `host.exec` 启动执行主机提供方安装的 ripgrep 可执行文件（`host.ripgrep`），附带 `--no-config` 且不带沙箱策略，因为 ripgrep 只读取文件。随后发起调用的 dsh 按与本地搜索相同的规则解释退出状态并解析输出，再执行渲染、采样、展示元数据与格式化结果 spill。相对路径与显示结果基于目标的 `cwd` 解析；目标未指定时使用执行主机自身的工作目录。未加载 `ctx.execHosts` 时调用以工具运行时的 `HOST_UNAVAILABLE` 失败；在未安装 ripgrep 的机器上以 `SEARCH_FAILED` 失败，并指出该机器的平台。执行主机最多保留 ripgrep 输出的 `floor((maxMessageBytes - 4096) / 4)` 字节，在注册表默认配置下约为 16 MiB；被丢弃的输出与超过 `rawOutputMaxBytes` 的原始输出一样，在解析之前以 `SEARCH_RAW_OUTPUT_OVERFLOW` 失败。
 
 ### 部署要求
 
@@ -82,7 +82,7 @@ Node 部署在受支持的 macOS、Linux 与 Windows 目标上获得 `@vscode/ri
 
 ### 失败与恢复
 
-搜索失败携带本包定义的错误码：`SEARCH_INVALID_PATTERN`（ripgrep 拒绝正则或 glob）、`SEARCH_FAILED`（启动失败、目标不可访问、信号终止或 `--json` 输出格式错误）、`SEARCH_RAW_OUTPUT_OVERFLOW`（原始输出超过上限）与 `SEARCH_ABORTED`（协作式超时或调用方取消）。目标为执行环境的调用在未加载环境服务时以 `ENVIRONMENT_UNAVAILABLE` 失败，在环境无法运行搜索时以该服务的 `ENVIRONMENT_*` 错误码失败。退出 0 表示成功且有结果，退出 1 表示成功的空搜索；模型参数错误抛出 `ToolArgsError`，错误码为 `INVALID_ARGS`。
+搜索失败携带本包定义的错误码：`SEARCH_INVALID_PATTERN`（ripgrep 拒绝正则或 glob）、`SEARCH_FAILED`（启动失败、目标不可访问且未留下结果、信号终止或 `--json` 输出格式错误）、`SEARCH_RAW_OUTPUT_OVERFLOW`（原始输出超过上限）与 `SEARCH_ABORTED`（协作式超时或调用方取消）。目标为执行主机的调用在未加载执行主机服务时以 `HOST_UNAVAILABLE` 失败，在执行主机无法运行搜索时以该服务的 `EXEC_HOST_*` 错误码失败。退出 0 表示成功且有结果，退出 1 表示成功的空搜索。退出 2 表示部分搜索：ripgrep 对搜索的一部分报告了错误，因此仍会返回它找到的结果，并附上 ripgrep 自身对无法搜索部分的诊断；退出 2 但没有找到结果的运行是 `SEARCH_FAILED`，否则空结果会被读作对一个不存在或无法搜索的目标的完整搜索。模型参数错误抛出 `ToolArgsError`，错误码为 `INVALID_ARGS`。
 
 -----
 
@@ -108,7 +108,7 @@ Node 部署在受支持的 macOS、Linux 与 Windows 目标上获得 `@vscode/ri
 | [`src/search-core.ts`](src/search-core.ts) | 共享 spawn 助手、`rg` 结果解释、`SEARCH_*` 错误、spill 交接、工作目录相对展示 |
 | [`src/presentation.ts`](src/presentation.ts) | 搜索卡片元数据投影 |
 | [`src/direct-call.ts`](src/direct-call.ts) | spill 后处理的直接调用结果接受，包括通过 `origin` 派生的条目 |
-| [`src/environment.ts`](src/environment.ts) | 通过 `env.exec` 在执行环境中运行 ripgrep 的函数及其宿主侧调用 |
+| [`src/exec-host.ts`](src/exec-host.ts) | 通过 `host.exec` 在执行主机上运行 ripgrep 的函数及其宿主侧调用 |
 
 ### 搜索如何运行
 
@@ -200,7 +200,7 @@ glob 描述声明了配置的超过上限排序方式。生成的 [`glob` 和 `g
 
 #### 模型看到的内容
 
-`glob` 每行返回一个路径；`grep` 在每个路径下分组展示 `Line <line>: <preview>` 匹配。空搜索返回 `No files found` 或 `No matches found`。达到上限的结果以省略计数结尾，并附 spill locator 与后端检索提示，或说明完整结果无法保存。启用 `sampleOverCapGlobResults: true` 时，超过上限的 `glob` 页面按实际搜索根正下方的条目轮转取路径，页脚说明采样依据及其覆盖的顶层条目数；`false` 时页面是按修改时间排序的前部，并保留普通的上限结果页脚。spill 产物始终持有按修改时间排序的完整列表。
+`glob` 每行返回一个路径；`grep` 在每个路径下分组展示 `Line <line>: <preview>` 匹配。空搜索返回 `No files found` 或 `No matches found`。无法覆盖其全部目标的搜索会在末尾给出 ripgrep 对其无法搜索部分的诊断，以及一条说明结果不完整的提示。达到上限的结果以省略计数结尾，并附 spill locator 与后端检索提示，或说明完整结果无法保存。启用 `sampleOverCapGlobResults: true` 时，超过上限的 `glob` 页面按实际搜索根正下方的条目轮转取路径，页脚说明采样依据及其覆盖的顶层条目数；`false` 时页面是按修改时间排序的前部，并保留普通的上限结果页脚。spill 产物始终持有按修改时间排序的完整列表。
 
 #### Token 影响
 
@@ -235,7 +235,8 @@ glob 描述声明了配置的超过上限排序方式。生成的 [`glob` 和 `g
 - **打包二进制固定在依赖版本上**——Node 部署使用 `@vscode/ripgrep` 选择的版本；Python 单文件运行时将对应目标的原生版本复制为必需的 `-rg` 伴随文件。不支持的平台或损坏的安装会以 `SEARCH_FAILED` 使调用失败，Python 运行时包则会在启动前拒绝缺少伴随文件的安装。虚拟文件系统需要共置的工作区或另一个搜索消费方。
 - **目录通配符仍遍历工作区**——`src/**/*.ts` 这样的模式不会自动缩小遍历根目录；可显式提供 `path` 来限定范围。
 - **schema 只暴露一个有界页面**——偏移分页、大小写开关、替代输出模式与提供方支撑的发现仍不在本包范围内；达到上限的完整输出需要 spill 后端。
-- **环境搜索按本宿主的路径规则显示路径**——发起调用的 dsh 用自身的 `node:path` 将 ripgrep 在执行环境中输出的路径转换为相对路径，因此 Windows 宿主搜索 POSIX 机器时，绝对路径会以 Windows 分隔符显示。
+- **执行主机搜索按本宿主的路径规则显示路径**——发起调用的 dsh 用自身的 `node:path` 将 ripgrep 在执行主机上输出的路径转换为相对路径，因此 Windows 宿主搜索 POSIX 机器时，绝对路径会以 Windows 分隔符显示。
+- **搜索卡片不标记部分搜索**——面向模型的文本会指明无法搜索的部分，并标记结果不完整，而由 `presentationMeta` 投影出的搜索卡片会把部分结果渲染得像完整结果一样。
 - **启用采样时仅按搜索根正下方的第一段路径分组**——超过上限的 `glob` 页面在这些顶层条目之间平衡，因此集中在更深处的结果在该层级之下仍会呈现不均；递归平衡被延期。
 
 <a id="dev-note"></a>

@@ -2406,8 +2406,8 @@ Serves the forge panel. Following a Session inspects the checkout of its current
  * the lists read so far first, then a frame after each read settles. Streams of the same repository, states, order,
  * and author share one reader, which reads each host every `reviewListIntervalMs` while some stream lasts, one state
  * after the other, and reads a host whose read failed again later each time, up to `reviewMaxBackoffMs`, without
- * delaying the other hosts; nothing is read while no stream lasts. The stream ends when `signal` aborts or the
- * Remote stops.
+ * delaying the other hosts; nothing is read while no stream lasts. The lists stay for the next stream of the same
+ * choice, which reads a host again only once it is due. The stream ends when `signal` aborts or the Remote stops.
  * @param query - the repository to list in, or every repository the user can read on every host; the states, whose
  * change requests each list holds up to `reviewPageSize` of; the order each host cuts a state to that size in; and
  * the one author to list, or every author.

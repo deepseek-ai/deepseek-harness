@@ -1117,7 +1117,7 @@ describe('tool-call timeout budget is plugin config', () => {
     const { fiber, ctx } = await mountTools()
     expect(ctx.tools.get('web_fetch')?.timeoutMs).toBe(30_000)
     expect(ctx.tools.get('web_search')?.timeoutMs).toBe(30_000)
-    expect(['web_fetch', 'web_search'].map(name => ctx.tools.get(name)?.environment)).toEqual(['independent', 'independent'])
+    expect(['web_fetch', 'web_search'].map(name => ctx.tools.get(name)?.host)).toEqual(['independent', 'independent'])
     await fiber.dispose()
   })
 

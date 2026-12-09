@@ -6,11 +6,12 @@
  * experimental name only through this map.
  */
 export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, string>> = {
-  'packages/experimental/environment-local': '@deepseek-ai/dsh-environment-local',
-  'packages/experimental/environment-ssh-config': '@deepseek-ai/dsh-environment-ssh-config',
-  'packages/experimental/environment': '@deepseek-ai/dsh-environment',
-  'packages/experimental/environment-ssh': '@deepseek-ai/dsh-environment-ssh',
-  'packages/experimental/tool-environment': '@deepseek-ai/dsh-tool-environment',
+  'packages/experimental/exec-host-local': '@deepseek-ai/dsh-exec-host-local',
+  'packages/experimental/exec-host-ssh-config': '@deepseek-ai/dsh-exec-host-ssh-config',
+  'packages/experimental/exec-host': '@deepseek-ai/dsh-exec-host',
+  'packages/experimental/exec-host-ssh': '@deepseek-ai/dsh-exec-host-ssh',
+  'packages/experimental/tool-exec-host': '@deepseek-ai/dsh-tool-exec-host',
+  'packages/experimental/app-cast': '@deepseek-ai/dsh-app-cast',
   'packages/experimental/cua': '@deepseek-ai/dsh-cua',
   'packages/experimental/cua-bundle': '@deepseek-ai/dsh-cua-bundle',
   'packages/experimental/cua-macos': '@deepseek-ai/dsh-cua-macos',
@@ -44,7 +45,7 @@ export const EXPERIMENTAL_PACKAGE_NAME_EXCEPTIONS: Readonly<Record<string, strin
   'packages/experimental/speech-to-text-deepseek': '@deepseek-ai/dsh-speech-to-text-deepseek',
   'packages/experimental/sandbox-policy-git': '@deepseek-ai/dsh-sandbox-policy-git',
   'packages/experimental/client-ui-connectors': '@deepseek-ai/dsh-client-ui-connectors',
-  'packages/experimental/client-ui-environment': '@deepseek-ai/dsh-client-ui-environment',
+  'packages/experimental/client-ui-exec-host': '@deepseek-ai/dsh-client-ui-exec-host',
   'packages/experimental/text-to-speech': '@deepseek-ai/dsh-text-to-speech',
   'packages/experimental/text-to-speech-deepseek': '@deepseek-ai/dsh-text-to-speech-deepseek',
   'packages/experimental/read-aloud': '@deepseek-ai/dsh-read-aloud',
