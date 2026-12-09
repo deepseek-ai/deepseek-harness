@@ -1428,7 +1428,10 @@ export interface Config {
   ssh: string[]
   /** `ssh-keygen` argv prefix. */
   sshKeygen: string[]
-  /** `scp` argv prefix without options; defaults to `['scp']`. An empty prefix or missing executable selects the daemon protocol. */
+  /**
+   * `scp` argv prefix without options, such as `['scp']`, which copies files with OpenSSH `scp`. The default, an empty
+   * prefix, copies through the daemon, as a missing executable does.
+   */
   scp?: string[]
   /** Grace between termination and forced kill of OpenSSH processes. */
   killGraceMs: number

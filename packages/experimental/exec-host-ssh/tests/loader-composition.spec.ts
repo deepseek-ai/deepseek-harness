@@ -181,7 +181,7 @@ describe.skipIf(process.platform === 'win32')('native SSH file copies through Lo
   })
 
   it.each([
-    { label: 'it is disabled', config: { scp: [] }, nativeCopy: true },
+    { label: 'it is not configured', config: { scp: undefined }, nativeCopy: true },
     { label: 'its executable is absent', config: { scp: ['/nonexistent/scp'] }, nativeCopy: true },
     { label: 'the SSH prefix has multiple arguments', config: {}, nativeCopy: false },
     { label: 'the destination is an SSH URI', config: { host: 'ssh://box' }, nativeCopy: true },

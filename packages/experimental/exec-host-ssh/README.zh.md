@@ -47,7 +47,7 @@ kind: "package-reference"
 | `hostKeys` | `[]` | 对未知主机接受的已核实 `SHA256:` 指纹 |
 | `knownHostsFile` | `$DSH_HOME/state/exec-host-ssh/known_hosts` | 写入显式信任密钥的文件 |
 | `ssh`, `sshKeygen` | `ssh`, `ssh-keygen` | 不含选项的可执行文件 argv 前缀 |
-| `scp` | `['scp']` | 不含选项的可执行文件 argv 前缀；`[]` 禁用 SSH 直接复制 |
+| `scp` | `[]` | 不含选项的 `scp` argv 前缀，例如 `['scp']`，此时用 OpenSSH `scp` 复制文件；为空时通过守护进程复制 |
 | `killGraceMs` | 2000 | 强制终止 SSH 进程前的宽限时间 |
 | `maxOutputBytes` | 64 KiB | 保留的 helper 输出和 SSH stderr |
 | `npmRegistry` | `https://registry.npmjs.org` | 目标机器与本宿主下载 ripgrep tarball 所用的 npm 注册表基础 URL |
@@ -65,9 +65,9 @@ kind: "package-reference"
 
 ### 通过 SSH 复制文件
 
-[宿主文件复制 API](../exec-host/README.zh.md#copy-one-file) 可使用 SFTP 模式的 OpenSSH `scp`，无需启动守护进程。这要求本机的 `scp` 支持 SFTP 模式，且 SSH 服务端提供 SFTP。提供方沿用执行函数时的 SSH 目标和严格的主机密钥检查，但不复用 SSH 连接。对于未知主机，请固定其指纹，或在调用复制 API 时传入 `confirm` 回调。
+默认情况下，[宿主文件复制 API](../exec-host/README.zh.md#copy-one-file) 通过执行守护进程复制，所用连接由注册表保留，供后续复制使用。设置 `scp: ['scp']` 后，改用 SFTP 模式的 OpenSSH `scp` 复制，无需启动守护进程。这要求本机的 `scp` 支持 SFTP 模式，且 SSH 服务端提供 SFTP。提供方沿用执行函数时的 SSH 目标和严格的主机密钥检查，并为每次复制打开新的 SSH 连接。对于未知主机，请固定其指纹，或在调用复制 API 时传入 `confirm` 回调。
 
-若服务端不提供 SFTP 等，可将 `scp` 设为 `[]`，改用守护进程通道。如果找不到 `scp` 可执行文件、`ssh` 前缀包含额外参数、直接复制不支持所用的主机或路径语法，或请求的限速低于每秒 128 字节，提供方也会在传输前拒绝直接复制。`scp` 尝试失败后不会通过守护进程重试。调用方传入 `onProgress` 时，提供方运行 `scp -vvv`，并根据其调试输出统计上传时的 SFTP 写入确认，或下载时已接收的字节范围。这些调试输出的措辞可能因 OpenSSH 版本而异：无法识别的行不产生进度报告，复制继续进行，其结果仅由 `scp` 的退出状态决定。直接复制在调用方请求时使用 SSH 压缩，限速向下取整到每秒 1024 比特的整数倍。守护进程和 ripgrep 的准备过程均不使用此复制 API。
+设置了 `scp` 时，如果找不到 `scp` 可执行文件、`ssh` 前缀包含额外参数、直接复制不支持所用的主机或路径语法，或请求的限速低于每秒 128 字节，复制仍通过守护进程进行。`scp` 尝试失败后不会通过守护进程重试。调用方传入 `onProgress` 时，提供方运行 `scp -vvv`，并根据其调试输出统计上传时的 SFTP 写入确认，或下载时已接收的字节范围。这些调试输出的措辞可能因 OpenSSH 版本而异：无法识别的行不产生进度报告，复制继续进行，其结果仅由 `scp` 的退出状态决定。直接复制在调用方请求时使用 SSH 压缩，限速向下取整到每秒 1024 比特的整数倍。守护进程和 ripgrep 的准备过程均不使用此复制 API。
 
 ### 守护进程准备
 

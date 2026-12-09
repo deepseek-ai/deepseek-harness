@@ -47,7 +47,7 @@ Install `ssh` and `ssh-keygen` locally and mount this provider beside the regist
 | `hostKeys` | `[]` | Verified `SHA256:` fingerprints accepted for unknown hosts |
 | `knownHostsFile` | `$DSH_HOME/state/exec-host-ssh/known_hosts` | File receiving explicitly trusted keys |
 | `ssh`, `sshKeygen` | `ssh`, `ssh-keygen` | Executable argv prefixes without options |
-| `scp` | `['scp']` | Executable argv prefix without options; `[]` disables direct SSH copies |
+| `scp` | `[]` | `scp` argv prefix without options, such as `['scp']`, which copies files with OpenSSH `scp`; when empty, copies go through the daemon |
 | `killGraceMs` | 2000 | Grace before forcibly terminating SSH processes |
 | `maxOutputBytes` | 64 KiB | Retained helper output and SSH stderr |
 | `npmRegistry` | `https://registry.npmjs.org` | npm registry base URL of the ripgrep tarball, for the destination and this host |
@@ -65,9 +65,9 @@ For an unknown host, OpenSSH fetches the offered key through the user's configur
 
 ### File copies over SSH
 
-The [host file-copy API](../exec-host/README.md#copy-one-file) can use OpenSSH `scp` in SFTP mode without starting a daemon. This requires a local `scp` that supports SFTP mode and an SSH server that offers SFTP. The provider uses the same SSH destination and strict host-key checks as it does for runs, but does not reuse an SSH connection. For an unknown host, pin its fingerprint or pass a `confirm` callback to the copy.
+By default the [host file-copy API](../exec-host/README.md#copy-one-file) copies through the execution daemon, over a connection that the registry keeps for later copies. Set `scp: ['scp']` to copy with OpenSSH `scp` in SFTP mode instead, without starting a daemon. This requires a local `scp` that supports SFTP mode and an SSH server that offers SFTP. The provider uses the same SSH destination and strict host-key checks as it does for runs, and opens a new SSH connection for every copy. For an unknown host, pin its fingerprint or pass a `confirm` callback to the copy.
 
-Set `scp: []` to use the daemon channel instead, for example when the server does not offer SFTP. The provider also declines before transfer when the `scp` executable is missing, `ssh` has extra prefix arguments, the host or path syntax is unsupported by the direct copy, or the requested limit is below 128 bytes per second. A failed `scp` attempt is not retried through the daemon. When the caller passes `onProgress`, the provider runs `scp -vvv` and counts the SFTP write acknowledgements of an upload, or the received byte ranges of a download, from its debug output. That wording can differ between OpenSSH versions: an unrecognized line reports nothing, the copy continues, and its result comes only from the exit status of `scp`. Direct copies use SSH compression when requested and round the limit down to whole kibibits per second. Neither daemon nor ripgrep bootstrap uses this copy API.
+With `scp` set, the copy still goes through the daemon when the `scp` executable is missing, `ssh` has extra prefix arguments, the host or path syntax is unsupported by the direct copy, or the requested limit is below 128 bytes per second. A failed `scp` attempt is not retried through the daemon. When the caller passes `onProgress`, the provider runs `scp -vvv` and counts the SFTP write acknowledgements of an upload, or the received byte ranges of a download, from its debug output. That wording can differ between OpenSSH versions: an unrecognized line reports nothing, the copy continues, and its result comes only from the exit status of `scp`. Direct copies use SSH compression when requested and round the limit down to whole kibibits per second. Neither daemon nor ripgrep bootstrap uses this copy API.
 
 ### Daemon bootstrap
 

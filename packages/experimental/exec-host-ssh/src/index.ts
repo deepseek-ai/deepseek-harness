@@ -56,7 +56,10 @@ export interface Config {
   ssh: string[]
   /** `ssh-keygen` argv prefix. */
   sshKeygen: string[]
-  /** `scp` argv prefix without options; defaults to `['scp']`. An empty prefix or missing executable selects the daemon protocol. */
+  /**
+   * `scp` argv prefix without options, such as `['scp']`, which copies files with OpenSSH `scp`. The default, an empty
+   * prefix, copies through the daemon, as a missing executable does.
+   */
   scp?: string[]
   /** Grace between termination and forced kill of OpenSSH processes. */
   killGraceMs: number
@@ -91,7 +94,7 @@ export const Config: schema<Partial<Config>, Config> = schema.object({
   knownHostsFile: schema.string().pattern(process.platform === 'win32' ? /^(?:[a-zA-Z]:[\\/]|\\\\|\/)/ : /^\//),
   ssh: schema.array(schema.string().min(1).pattern(/^[^-]/)).min(1).default(['ssh']),
   sshKeygen: schema.array(schema.string().min(1).pattern(/^[^-]/)).min(1).default(['ssh-keygen']),
-  scp: schema.array(schema.string().min(1).pattern(/^[^-]/)).default(['scp']),
+  scp: schema.array(schema.string().min(1).pattern(/^[^-]/)).default([]),
   killGraceMs: schema.natural().min(1).max(2_147_483_647).default(2000),
   maxOutputBytes: schema.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(64 * 1024),
   npmRegistry: schema.string().pattern(/^https?:\/\//).default('https://registry.npmjs.org'),
@@ -107,7 +110,7 @@ const configSchema = z.object({
   daemonPath: z.string().startsWith('/', 'daemonPath must be an absolute path on the destination').optional(), node: z.string().min(1),
   hostKeys: z.array(z.string().startsWith('SHA256:')),
   knownHostsFile: z.string().refine(isAbsolute, 'knownHostsFile must be an absolute path').optional(),
-  ssh: argv, sshKeygen: argv, scp: z.union([z.tuple([]), argv]).default(['scp']),
+  ssh: argv, sshKeygen: argv, scp: z.union([z.tuple([]), argv]).default([]),
   killGraceMs: z.number().int().positive().max(2_147_483_647), maxOutputBytes: z.number().int().positive(),
   npmRegistry: z.url({ protocol: /^https?$/, error: 'npmRegistry must be an http or https URL' }),
   downloadTimeoutMs: z.number().int().positive().max(2_147_483_647),
