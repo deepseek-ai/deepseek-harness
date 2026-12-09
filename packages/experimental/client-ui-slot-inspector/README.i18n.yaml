@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/client-ui-slot-inspector/README.md
+/:
+  en: 6c6c255b6d64db1c
+  zh: 7b1a3fa7547a74e6
+/deepseek-ai-dsh-client-ui-slot-inspector:
+  en: cd8b1caf1769972a
+  zh: 46fa03f168ed4af0
+/deepseek-ai-dsh-client-ui-slot-inspector/summary:
+  en: bf9a7c402901202e
+  zh: 9cb4f32392ad99ed
+/deepseek-ai-dsh-client-ui-slot-inspector/table-of-contents:
+  en: 76368b6b1da79c80
+  zh: 52384aee991ac542
+/deepseek-ai-dsh-client-ui-slot-inspector/use-this-package:
+  en: 3eae7208b18d6c7c
+  zh: 2367d51d53cf8532
+/deepseek-ai-dsh-client-ui-slot-inspector/understand-the-implementation:
+  en: c7884b1e2c9e9dc0
+  zh: 8f48e6d463176468
+/deepseek-ai-dsh-client-ui-slot-inspector/model-experience:
+  en: a6fa0ae3dd21905a
+  zh: b7633b8f70964c8c
+/deepseek-ai-dsh-client-ui-slot-inspector/model-experience/kv-cache-effect:
+  en: b15e2cdeef0e28c5
+  zh: 4dab6a37116f4f92
+/deepseek-ai-dsh-client-ui-slot-inspector/known-limitations-and-deferred-work:
+  en: d19a3d50220f6a2d
+  zh: 1e280064b9ee3f3c
+/deepseek-ai-dsh-client-ui-slot-inspector/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 8ec3e73528ddb1a6

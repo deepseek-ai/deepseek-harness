@@ -69,6 +69,7 @@ describe('release families', () => {
       '@deepseek-ai/dsh-client-ui-read-aloud',
       '@deepseek-ai/dsh-client-ui-rewind',
       '@deepseek-ai/dsh-client-ui-sidechat',
+      '@deepseek-ai/dsh-client-ui-slot-inspector',
       '@deepseek-ai/dsh-experimental-client-ui-stats',
       '@deepseek-ai/dsh-experimental-client-ui-voice-input',
       '@deepseek-ai/dsh-experimental-computer-use-cua-driver-mcp',

@@ -3482,7 +3482,9 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     hookContext: '',
     slotInject: '',
     declaredBy: 'an entry in \'shell.bottom\' (experimental-inspector), so it exists while that entry is mounted',
-    occupants: [],
+    occupants: [
+      'client-ui-slot-inspector SlotInspectorView id \'slots\'',
+    ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'devtools.bottom.tab\', () => ctx.slots.register(\n      { name: \'devtools.bottom.tab\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
     source: 'packages/experimental/inspector/src/client/contract.ts:24',

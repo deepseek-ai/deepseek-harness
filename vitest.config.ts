@@ -390,6 +390,10 @@ export default defineConfig({
         // inspector session, or a browser realm, outside attributable parent
         // Vitest coverage.
         'packages/experimental/inspector/src/client/**',
+        // The Slot inspector binds live page DOM and browser layout geometry;
+        // source specs pin the query and state branches and the tab-host Web
+        // e2e owns the assembled browser interaction.
+        'packages/experimental/client-ui-slot-inspector/src/client/**',
         'packages/experimental/inspector/src/host/bridge/**',
         'packages/experimental/inspector/src/host/cdp/**',
         'packages/experimental/inspector/src/worker/bridge/**',
