@@ -15,7 +15,6 @@ import { fileURLToPath } from 'node:url'
 import { strToU8, zipSync } from 'fflate'
 import { chromium, type Browser } from 'playwright'
 import { expect, it, onTestFailed } from 'vitest'
-import type {} from '@deepseek-ai/dsh-session-projection-cache'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
 import { connectFreshWorkspace, newEnglishPage, openSettings, saveFailureShot } from './support.ts'
 
@@ -162,13 +161,6 @@ it('imports the signed-in account from the settings dialog and lists the importe
     const overlay = join(root, 'account-import.overlay.yml')
     await writeFile(overlay, (await readFile(OVERLAY_TEMPLATE, 'utf8')).replaceAll('{{origin}}', account.origin))
     scaffold = await launchWebScaffold({ harnessHome: home, extraOverlayPath: overlay })
-    // Slow every checkpoint write past the import response unless the import waits for the title row to land.
-    const cache = scaffold.ctx.sessionProjectionCache
-    const checkpoint = cache.write.bind(cache)
-    cache.write = async (session) => {
-      await new Promise<void>((resolve) => { setTimeout(resolve, 500) })
-      await checkpoint(session)
-    }
 
     browser = await chromium.launch()
     const page = await newEnglishPage(browser)

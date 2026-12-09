@@ -73,14 +73,13 @@ function chat(id: string, leafAt: number): ExportSessionFile {
 async function boot(
   saveImage: (input: SaveImageAttachment) => Promise<ImageAttachmentRef> = () => Promise.reject(new Error('unused')),
   account?: AccountExportSource,
-  options: { projectionCache?: boolean } = {},
 ) {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-deepseek-import-loader-')))
   const workspacePath = join(root, 'project')
   const stagingDirectory = join(root, 'staging')
   await mkdir(workspacePath)
   const configPath = join(root, 'cordis.yml')
-  const configLines = [
+  await writeFile(configPath, [
     "- name: '@deepseek-ai/dsh-session-store'",
     "- name: '@deepseek-ai/dsh-session-persistence-jsonl'",
     '  config:',
@@ -101,16 +100,10 @@ async function boot(
     '    fallbackMaxWords: 8',
     '    fallbackMaxBytes: 80',
     '    maxTitleBytes: 80',
-  ]
-  if (options.projectionCache !== false) {
-    configLines.push(
-      "- name: '@deepseek-ai/dsh-session-projection-cache'",
-      '  config:',
-      '    writeEveryEvents: 1',
-      '    writeIntervalMs: 1000',
-    )
-  }
-  configLines.push(
+    "- name: '@deepseek-ai/dsh-session-projection-cache'",
+    '  config:',
+    '    writeEveryEvents: 1',
+    '    writeIntervalMs: 1000',
     "- name: '@deepseek-ai/dsh-typert-registry'",
     '- id: deepseek-chat-import',
     "  name: '@deepseek-ai/dsh-deepseek-chat-import'",
@@ -121,8 +114,7 @@ async function boot(
     '    exportPollIntervalMs: 1',
     '    exportWaitTimeoutMs: 5000',
     '',
-  )
-  await writeFile(configPath, configLines.join('\n'))
+  ].join('\n'))
 
   context = new Context()
   context.baseUrl = pathToFileURL(root).href + '/'
@@ -203,17 +195,6 @@ async function boot(
 const lines = async (response: Response): Promise<DeepseekChatImportLine[]> =>
   (await response.text()).split('\n').filter(line => line !== '').map(line => JSON.parse(line) as DeepseekChatImportLine)
 
-function singleChatArchive(extra: Record<string, Uint8Array> = {}): Uint8Array<ArrayBuffer> {
-  return zipSync({
-    'manifest.json': strToU8('{"export_format_version":3}'),
-    'chat_session_index.json': strToU8(JSON.stringify([
-      { id: 'new', title: 'title new', pinned: false, inserted_at: at(0), updated_at: at(2_000), message_count: 2 },
-    ])),
-    ...extra,
-    'chat_sessions/new.json': strToU8(JSON.stringify(chat('new', 2_000))),
-  })
-}
-
 it('imports an uploaded archive through the registered route into a chosen Workspace', async () => {
   const { ctx, routes, workspace, workspacePath, stagingDirectory, post, postAccount } = await boot()
   const signal = new AbortController().signal
@@ -269,12 +250,14 @@ it('imports an uploaded archive through the registered route into a chosen Works
   const stored = await ctx.sessionPersistence.list()
   expect(stored.map(snapshot => [snapshot.header.id, snapshot.header.cwd, snapshot.header.createdAt]))
     .toEqual([[sessionId, workspacePath, BASE + 1_999]])
-  // The route waits for the imported Session's projection checkpoint before it answers, so the cold list row carries
-  // the title as soon as the import returns.
+  // The Agent created on the imported data announced the Session, so the cache writes its rows and the cold list reads
+  // the title. The cache starts that write without the import waiting for it, so the row is read once it has landed.
   expect(ctx.sessions.get(sessionId)).toBeUndefined()
   const header = stored[0]!.header
-  expect(ctx.sessionProjectionCache.checkpointRowsForHeader(header)).toBeDefined()
-  expect(ctx.sessionProjections.getProjectionsFromCache(header, ['title'])?.values).toEqual({ title: 'title new' })
+  await vi.waitFor(() => {
+    expect(ctx.sessionProjectionCache.checkpointRowsForHeader(header)).toBeDefined()
+    expect(ctx.sessionProjections.getProjectionsFromCache(header, ['title'])?.values).toEqual({ title: 'title new' })
+  })
   const handle = await ctx.sessionPersistence.open(sessionId, 'read')
   try {
     const { events } = await handle.read()
@@ -344,8 +327,13 @@ it('cancels a running import when the plugin unloads and finishes unloading only
 })
 
 it('imports the export of the signed-in account through the registered account route', async () => {
-  const archive = singleChatArchive({
+  const archive = zipSync({
+    'manifest.json': strToU8('{"export_format_version":3}'),
     'user.json': strToU8('{"email":"person@example.invalid"}'),
+    'chat_session_index.json': strToU8(JSON.stringify([
+      { id: 'new', title: 'title new', pinned: false, inserted_at: at(0), updated_at: at(2_000), message_count: 2 },
+    ])),
+    'chat_sessions/new.json': strToU8(JSON.stringify(chat('new', 2_000))),
   })
   const host = await fileHost((response) => { response.writeHead(200, { 'content-length': String(archive.byteLength) }).end(archive) })
   closers.push(host.close)
@@ -380,31 +368,4 @@ it('imports the export of the signed-in account through the registered account r
   expect(account.calls.map(([operation, client]) => [operation, client.version])).toEqual([
     ['request', '1.2.3'], ['task', '1.2.3'], ['task', '1.2.3'],
   ])
-})
-
-it('imports without a projection cache', async () => {
-  const { ctx, post } = await boot(undefined, undefined, { projectionCache: false })
-  expect(ctx.get('sessionProjectionCache')).toBeUndefined()
-  const answer = await lines(await post(singleChatArchive()))
-  const last = answer.at(-1)
-  if (last?.type !== 'outcome' || !last.outcome.ok) throw new Error(`unexpected answer ${JSON.stringify(answer)}`)
-  expect(last.outcome.value.sessionIds).toHaveLength(1)
-  expect(await ctx.sessionPersistence.list()).toHaveLength(1)
-})
-
-it('logs a failed projection checkpoint write and keeps the imported Session', async () => {
-  const { ctx, post } = await boot()
-  const failure = new Error('projection storage unavailable')
-  const write = vi.spyOn(ctx.sessionProjectionCache, 'write').mockRejectedValue(failure)
-  const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
-  const answer = await lines(await post(singleChatArchive()))
-  const last = answer.at(-1)
-  if (last?.type !== 'outcome' || !last.outcome.ok) throw new Error(`unexpected answer ${JSON.stringify(answer)}`)
-  const sessionId = SessionId(last.outcome.value.sessionIds[0]!)
-  expect(await ctx.sessionPersistence.list()).toHaveLength(1)
-  expect(write).toHaveBeenCalled()
-  expect(warn).toHaveBeenCalledWith(
-    `deepseek-chat-import: projection checkpoint for "${sessionId}" failed; a cold list shows the Session without its title`,
-    failure,
-  )
 })
