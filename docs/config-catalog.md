@@ -441,6 +441,8 @@ export interface Config extends AppCastClientConfig {
   resizeSettleMs: number
   /** Maximum recent windows displayed in a Session. */
   maxWindowsPerSession: number
+  /** Smallest width and height, in points, that a window needs to open a preview of its own. */
+  minWindowSize: number
   /** Time a preview remains visible after its last operation finishes, in milliseconds. */
   idleTimeoutMs: number
   /** Time visible previews remain open after their Session's turn ends, in milliseconds. */

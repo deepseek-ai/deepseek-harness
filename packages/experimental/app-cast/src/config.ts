@@ -11,6 +11,8 @@ export interface Config extends AppCastClientConfig {
   resizeSettleMs: number
   /** Maximum recent windows displayed in a Session. */
   maxWindowsPerSession: number
+  /** Smallest width and height, in points, that a window needs to open a preview of its own. */
+  minWindowSize: number
   /** Time a preview remains visible after its last operation finishes, in milliseconds. */
   idleTimeoutMs: number
   /** Time visible previews remain open after their Session's turn ends, in milliseconds. */
@@ -27,6 +29,7 @@ export const Config = Schema.object({
   frameRate: Schema.natural().min(1).max(120).default(15),
   resizeSettleMs: Schema.natural().max(2000).default(120),
   maxWindowsPerSession: Schema.natural().min(1).default(3),
+  minWindowSize: Schema.natural().min(1).max(2147483647).default(80),
   idleTimeoutMs: Schema.natural().min(1).max(2147483647).default(60000),
   turnEndTimeoutMs: Schema.natural().min(1).max(2147483647).default(10000),
   helperTimeoutMs: Schema.natural().min(1).max(2147483646).default(10000),

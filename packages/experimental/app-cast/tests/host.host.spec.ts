@@ -278,6 +278,17 @@ function holdLookup(f: ReturnType<typeof fixture>, windowId: string): Promise<Re
   return request.promise
 }
 
+test('window lookups carry the configured minimum preview size', async () => {
+  const f = fixture(2, { minWindowSize: 120 })
+  await f.next()
+  const lookup = holdLookup(f, 'A')
+  const finish = f.access('A')
+  const command = await lookup
+  expect(command.minWindowSize).toBe(120)
+  f.answer(command)
+  await finish()
+})
+
 test('a document revisited during another lookup keeps its channel until its new idle deadline', async () => {
   useClock()
   const f = fixture(2, { idleTimeoutMs: 100 })
