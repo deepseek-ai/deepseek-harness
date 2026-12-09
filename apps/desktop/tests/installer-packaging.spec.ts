@@ -21,7 +21,7 @@ describe('installer preparation preserves application dependencies', () => {
   it('stages a local Linux AppImage with a named executable and no publish provider', async () => {
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
     const config = createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.deepseek.harness', DSH_DESKTOP_UNSIGNED: '1' }, 'linux', 'x64')
-    expect(config).toMatchObject({ linux: { target: ['AppImage'], executableName: 'deepseek-harness', executableArgs: [] }, publish: null })
+    expect(config).toMatchObject({ toolsets: { appimage: '1.0.3' }, linux: { target: ['AppImage'], executableName: 'deepseek-harness', executableArgs: [] }, publish: null })
     const { generateAppRunScript } = await import('app-builder-lib/out/targets/appimage/appImageUtil.js')
     const launcher = generateAppRunScript({ ExecutableName: 'deepseek-harness', DesktopFileName: 'deepseek-harness.desktop', ProductFilename: 'DeepSeek Harness', ProductName: 'DeepSeek Harness', ResourceName: 'deepseek-harness' })
     expect(launcher).not.toContain('--no-sandbox')
@@ -37,7 +37,7 @@ describe('installer preparation preserves application dependencies', () => {
     const config = createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.deepseek.dsh',
       DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', DSH_DESKTOP_UPDATE_CHANNEL: channel,
       DSH_DESKTOP_MANDATORY_UPDATE_PROD_ORIGIN: 'https://policy.example.com' }, 'linux', 'x64')
-    expect(config).toMatchObject({ appId: 'com.deepseek.dsh', extraMetadata: { dshDesktopUpdateChannel: channel },
+    expect(config).toMatchObject({ toolsets: { appimage: '1.0.3' }, appId: 'com.deepseek.dsh', extraMetadata: { dshDesktopUpdateChannel: channel },
       publish: [{ provider: 'generic', url: 'https://download.deepseek.com/dsh-desk/feeds/linux-x64/', channel }] })
   })
 
@@ -67,6 +67,7 @@ describe('installer preparation preserves application dependencies', () => {
     try {
       const { createElectronBuilderConfig } = await import('../electron-builder.config.mjs')
       const config = createElectronBuilderConfig(env, platform, 'x64')
+      expect(config).not.toHaveProperty('toolsets')
       const metadataPackager = new Packager({ projectDir: tmpdir() })
       const metadata: unknown = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
       Object.defineProperties(metadataPackager, {

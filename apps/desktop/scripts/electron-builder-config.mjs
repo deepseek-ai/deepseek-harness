@@ -268,6 +268,7 @@ export function createElectronBuilderConfig(
       },
       target: ['nsis'],
     },
+    ...(resolvedPlatform === 'linux' ? { toolsets: { appimage: '1.0.3' } } : {}),
     linux: {
       executableName: 'deepseek-harness',
       executableArgs: [],
