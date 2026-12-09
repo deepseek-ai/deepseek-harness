@@ -36,7 +36,7 @@ async function fixture(
   inferenceOrigin = 'https://api.deepseek.com',
   beforeAccount?: (ctx: Context, origin: string) => Promise<void>,
   embeddedPageDist = '',
-  desktopPlatform: 'darwin' | 'win32' | null = null,
+  desktopPlatform: 'darwin' | 'win32' | 'linux' | null = null,
   balanceTimeoutMs = 30_000,
 ) {
   const home = await mkdtemp(join(tmpdir(), 'dsh-account-'))
@@ -367,7 +367,7 @@ it('does not persist a delayed exchange after cancellation or replace the next a
 })
 
 it.each([
-  [null, 'web'], ['darwin', 'desktop-mac'], ['win32', 'desktop-win'],
+  [null, 'web'], ['darwin', 'desktop-mac'], ['win32', 'desktop-win'], ['linux', 'desktop-linux'],
 ] as const)('releases the %s account credential and client headers only on the official HTTPS origin', async (platform, expected) => {
   const f = await fixture(undefined, {}, false, {}, undefined, undefined, '', platform)
   await f.ctx.credentials.modifyRecord(credentialKey('deepseek-account-platform', 'default'), () => Promise.resolve({
@@ -1086,7 +1086,7 @@ it('carries the configured embedded frontend selector in the private Platform se
 })
 
 it.each([
-  ['darwin', 'desktop-mac'], ['win32', 'desktop-win'], [null, 'web'],
+  ['darwin', 'desktop-mac'], ['win32', 'desktop-win'], ['linux', 'desktop-linux'], [null, 'web'],
 ] as const)('identifies %s Host API requests over deployment header overrides', async (desktopPlatform, expected) => {
   // Deployment configuration may name the client identity headers, but the caller's metadata always
   // wins for every Host API request. The embedded session keeps the deployment values, and its
@@ -1164,7 +1164,7 @@ it('derives the client headers independently for profile, balance, and logout ca
 
 it('rejects unsupported native desktop platforms in configuration', () => {
   // @ts-expect-error Configuration files can name unsupported operating systems.
-  expect(() => DeepSeekAccount.Config({ desktopPlatform: 'linux' })).toThrow()
+  expect(() => DeepSeekAccount.Config({ desktopPlatform: 'freebsd' })).toThrow()
 })
 
 it('retains successful profile data on current failure only for the same credential', async () => {
