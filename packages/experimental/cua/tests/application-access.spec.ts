@@ -523,6 +523,33 @@ it('shares an allowed root decision with a delegated agent, including nested del
   await expect(f.access.run(client, 'nested-handle' as CuaAppHandle, signal, async () => 'allowed')).resolves.toBe('allowed')
 })
 
+it('waits a delegated selection behind the root session decision', async () => {
+  const f = await setup()
+  const child = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-delegated-concurrent'),
+    meta: { origin: 'subagent', parentSession: f.agent.id } })
+  const answer = Promise.withResolvers<AskUserQuestionAnswer>()
+  const entered = Promise.withResolvers<undefined>()
+  onTestFinished(() => { answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Deny'] }] }) })
+  f.answer.mockImplementationOnce(() => { entered.resolve(undefined); return answer.promise })
+  const root = f.access.select(f.agent, f.client, handle, identity, signal)
+  await entered.promise
+  const client = new NativeClient(f.ctx, nativeConfig, unusedConnector)
+  const delegated = f.access.select(child.agent, client, 'child-handle' as CuaAppHandle, identity, signal)
+  answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] })
+  await Promise.all([root, delegated])
+  expect(f.answer).toHaveBeenCalledOnce()
+  await expect(f.access.run(client, 'child-handle' as CuaAppHandle, signal, async () => 'allowed')).resolves.toBe('allowed')
+})
+
+it('keeps its own session when a delegated parent is not live', async () => {
+  const f = await setup()
+  const child = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-delegated-orphan'),
+    meta: { origin: 'subagent', parentSession: brandString<SessionId>('cua-absent-parent') } })
+  await expect(f.access.select(child.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
+    .rejects.toThrow('APP_APPROVAL_UNAVAILABLE')
+  expect(f.answer).not.toHaveBeenCalled()
+})
+
 it('keeps a delegated agent without the root decision unable to ask', async () => {
   const f = await setup()
   const child = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-delegated-unapproved'),
