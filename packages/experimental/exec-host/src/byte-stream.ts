@@ -1,4 +1,4 @@
-/** One direction of a request's byte stream. The receiver grants a fixed window of frame slots. */
+/** The two ends of a copy's byte stream. The receiving end grants the sending end a fixed window of frames. */
 
 /** Largest payload of one frame before applying the connection's frame limit. */
 export const STREAM_CHUNK_BYTES = 64 * 1024
@@ -6,7 +6,7 @@ export const STREAM_CHUNK_BYTES = 64 * 1024
 export const STREAM_WINDOW = 32
 
 /**
- * Construct an internal file-stream protocol failure.
+ * Construct an internal failure of a copy or of the frames that carry it.
  * @param message - the invalid frame or terminal state.
  * @returns an error the registry can normalize to its public failure code.
  */

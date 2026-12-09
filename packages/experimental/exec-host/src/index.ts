@@ -346,23 +346,22 @@ export class ExecHostRegistry extends Service {
     }
     const signal = AbortSignal.any([options.signal, lifetime.signal, this.lifetime.signal])
     const { confirm } = options
-    const pending = Promise.withResolvers<void>()
-    this.copies.add(pending.promise)
-    void this.copyFile(handle, transport, request, {
+    const copying = this.copyFile(handle, transport, request, {
       ...options, signal, ...confirm === undefined ? {} : { confirm: (question) => {
         signal.throwIfAborted()
         return abortable(confirm(question), signal)
       } },
-    }).then(pending.resolve, pending.reject)
+    })
+    this.copies.add(copying)
     try {
-      await pending.promise
+      await copying
       return { remotePath: request.remotePath }
     } catch (cause) {
       signal.throwIfAborted()
       if (cause instanceof HarnessError) throw cause
       throw new ExecHostError(`File copy for execution host "${handle}" failed: ${asError(cause).message}`, 'EXEC_HOST_COPY_FAILED', { cause })
     } finally {
-      this.copies.delete(pending.promise)
+      this.copies.delete(copying)
     }
   }
 
@@ -375,7 +374,6 @@ export class ExecHostRegistry extends Service {
     for (let attempt = 0; ; attempt++) {
       const connection = await this.connected(handle, options, attempt === 0, this.copyConnections)
       if (connection === undefined) continue
-      connection.peer.enableFileStreams()
       await copyOnPeer(connection.peer, request, options)
       return
     }

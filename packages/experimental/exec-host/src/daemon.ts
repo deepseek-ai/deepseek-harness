@@ -219,7 +219,8 @@ interface PooledWorker {
 }
 
 /**
- * Serve one host connection until it closes. Every request before a successful `auth` other than `auth` is refused.
+ * Serve one host connection until it closes. Until an `auth` request succeeds, any frame other than that request, its
+ * parts or a cancellation closes the connection.
  * @param options - streams and accepted mechanisms.
  * @returns the close reason once the host disconnects or the protocol fails, after the connection's workers and
  * `exec` process groups have ended.
@@ -359,7 +360,7 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
   }
 
   const copies = new Set<Promise<void>>()
-  const peer: RpcPeer = new RpcPeer(options.input, options.output, HANDSHAKE_LIMITS, async (method, params, signal, stream) => {
+  const peer: RpcPeer = new RpcPeer(options.input, options.output, HANDSHAKE_LIMITS, async (method, params, signal) => {
     if (method === 'auth') {
       if (session !== undefined) throw new Error('Execution host connection is already authenticated')
       const request = authRequestSchema.parse(params)
@@ -370,15 +371,9 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
         throw new Error(`Execution host daemon accepts ${options.mechanisms.join(', ')}; the host offered ${request.mechanisms.join(', ')}`)
       }
       const { killGraceMs, ...limits } = request.limits
-      peer.setLimits(limits)
-      clearTimeout(deadline)
       // The probe runs once per connection, at the handshake that first needs its verdict.
       const capability = options.sandbox ?? daemonCapability()
-      session = {
-        maxMessageBytes: limits.maxMessageBytes, killGraceMs, cancelGraceMs: limits.cancelGraceMs, sandbox: capability,
-      }
-      peer.enableFileStreams()
-      return {
+      const reply = {
         mechanism,
         protocol: EXEC_HOST_PROTOCOL_VERSION,
         capabilities: EXEC_HOST_CAPABILITIES,
@@ -388,15 +383,17 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
         sandbox: capability,
         daemon: identity,
       }
+      // Nothing below throws, so the handshake ends only when `auth` succeeds.
+      session = {
+        maxMessageBytes: limits.maxMessageBytes, killGraceMs, cancelGraceMs: limits.cancelGraceMs, sandbox: capability,
+      }
+      peer.endHandshake(limits)
+      clearTimeout(deadline)
+      return reply
     }
+    /* v8 ignore next -- the peer closes on any other request until the handshake ends. */
     if (session === undefined) throw new Error('Execution host connection is not authenticated')
     switch (method) {
-      case 'copy': {
-        const copy = serveCopy(params, stream, signal)
-        copies.add(copy)
-        try { await copy } finally { copies.delete(copy) }
-        return undefined
-      }
       case 'run': {
         const { run, hash, definition, args, sandbox } = runSchema.parse(params)
         // The run's facts fix its file guard and whether its commands can run wrapped, before its worker exists.
@@ -405,7 +402,11 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
       }
       default: throw new Error(`Unknown execution host method: ${method}`)
     }
-  })
+  }, { handshake: 'auth', copyHandler: async (path, copyOptions, stream, signal) => {
+    const copy = serveCopy(path, copyOptions, stream, signal)
+    copies.add(copy)
+    try { await copy } finally { copies.delete(copy) }
+  } })
   const stop = (): void => { peer.close(asError(options.signal?.reason)) }
   options.signal?.addEventListener('abort', stop, { once: true })
   return peer.closed.then(async (reason) => {

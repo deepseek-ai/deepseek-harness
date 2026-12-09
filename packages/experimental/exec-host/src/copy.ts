@@ -1,4 +1,4 @@
-/** File I/O for a copy request. The RPC peer carries control and owns the bounded stream. */
+/** File I/O of both ends of a copy. The RPC peer carries the copy's frames and bounds its stream. */
 import { constants } from 'node:fs'
 import { open, rm } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
@@ -8,18 +8,15 @@ import { setTimeout } from 'node:timers/promises'
 import { createZstdCompress, createZstdDecompress } from 'node:zlib'
 import { z } from 'zod'
 import { STREAM_CHUNK_BYTES, streamFault, type StreamInbox, type StreamSender } from './byte-stream.ts'
-import type { RpcFileLane, RpcFileStream, RpcPeer } from './protocol.ts'
+import type { RpcFileStream, RpcPeer } from './protocol.ts'
 import type { ExecHostCopyOptions, ExecHostCopyRequest } from './types.ts'
 
+/** The options of a `copy` frame. */
 const copySettings = z.object({
   maxBytesPerSecond: z.number().int().positive().optional(),
   compression: z.boolean().optional(),
 }).strict()
-/** The path and options of a `copy` frame, as the RPC peer hands them to the serving peer. */
-const copyRequest = z.object({
-  path: z.string().refine(path => isAbsolute(path) && !path.includes('\0')),
-  options: copySettings,
-}).strict()
+const copyPath = z.string().refine(path => isAbsolute(path) && !path.includes('\0'), 'A file-copy path is absolute and has no NUL byte')
 type CopySettings = z.infer<typeof copySettings>
 type Progress = ExecHostCopyOptions['onProgress']
 
@@ -84,8 +81,16 @@ async function receiveFile(
   }
 }
 
+/** Run one end of a copy: send the file at `path` over the stream, or write the stream's bytes to a new file at `path`. */
+async function transferFile(
+  path: string, stream: RpcFileStream, settings: CopySettings, signal: AbortSignal, onProgress?: Progress,
+): Promise<void> {
+  if (stream.sender === undefined) await receiveFile(path, stream.inbox, settings, signal, onProgress)
+  else await sendFile(path, stream.sender, settings, onProgress)
+}
+
 /**
- * Run a copy without a worker on a connection with file streams enabled.
+ * Request a copy from the daemon and run the dsh host's end of it.
  * @param peer - the authenticated RPC peer of the execution host's copy connection.
  * @param request - copy direction and absolute paths.
  * @param options - cancellation and transfer settings.
@@ -94,22 +99,16 @@ export async function copyOnPeer(peer: RpcPeer, request: ExecHostCopyRequest, op
   const { direction, localPath, remotePath } = request
   const { signal, maxBytesPerSecond, compression, onProgress } = options
   const settings = { maxBytesPerSecond, compression }
-  const fileStream: RpcFileStream = direction === 'upload'
-    ? { direction, transfer: sender => sendFile(localPath, sender, settings, onProgress) }
-    : { direction, transfer: inbox => receiveFile(localPath, inbox, settings, signal, onProgress) }
-  const result = await peer.copy(remotePath, settings, fileStream, signal, true)
-  z.undefined().parse(result)
+  await peer.copy(direction, remotePath, settings, stream => transferFile(localPath, stream, settings, signal, onProgress), signal)
 }
 
 /**
- * Serve a file request on the daemon without invoking a worker or `define`.
- * @param params - the untrusted path and options of the peer's `copy` frame.
- * @param stream - the stream the RPC peer opened for that frame's direction; absent for any other request.
+ * Serve a copy on the daemon without invoking a worker or `define`.
+ * @param path - the untrusted path of the daemon's file.
+ * @param options - the untrusted transfer options.
+ * @param stream - the daemon's end of the copy's stream.
  * @param signal - aborts file I/O on cancellation or disconnect.
  */
-export async function serveCopy(params: unknown, stream: RpcFileLane | undefined, signal: AbortSignal): Promise<void> {
-  if (stream === undefined) throw streamFault('A file copy starts with a copy frame')
-  const { path, options } = copyRequest.parse(params)
-  if (stream.sender !== undefined) await sendFile(path, stream.sender, options)
-  else await receiveFile(path, stream.inbox, options, signal)
+export async function serveCopy(path: string, options: unknown, stream: RpcFileStream, signal: AbortSignal): Promise<void> {
+  await transferFile(copyPath.parse(path), stream, copySettings.parse(options), signal)
 }

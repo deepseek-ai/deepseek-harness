@@ -11,7 +11,7 @@ import ExecHostRegistry, {
   type Config, type ExecHostAuthMechanism, type ExecHostChannel, type ExecHostTransport,
 } from '../src/index.ts'
 import { serveConnection } from '../src/daemon.ts'
-import { asError, HANDSHAKE_LIMITS, RpcPeer, type RpcHandler } from '../src/protocol.ts'
+import { asError, HANDSHAKE_LIMITS, RpcPeer, type RpcCopyHandler } from '../src/protocol.ts'
 import { authReply, authRequest } from './fixtures/auth.ts'
 import { frame } from './fixtures/frames.ts'
 
@@ -57,17 +57,11 @@ function replyChannel(chunks: Iterable<Buffer | string> | AsyncIterable<never>, 
   return { input, output, security: { kind: 'authenticated-transport' }, ended, close: () => { input.destroy(); output.end() } }
 }
 
-/** An authenticated mock peer with a controllable copy handler. */
-function scriptedChannel(copy: RpcHandler, reply = authReply()): ExecHostChannel {
+/** A mock daemon that answers `auth` with `reply` and serves copies with `copy`. */
+function scriptedChannel(copy: RpcCopyHandler, reply = authReply()): ExecHostChannel {
   const input = new PassThrough()
   const output = new PassThrough()
-  const peer = new RpcPeer(output, input, HANDSHAKE_LIMITS, async (method, params, signal, lane) => {
-    if (method === 'auth') {
-      peer.enableFileStreams()
-      return reply
-    }
-    return await copy(method, params, signal, lane)
-  })
+  const peer = new RpcPeer(output, input, HANDSHAKE_LIMITS, async () => reply, { copyHandler: copy })
   return { input, output, security: { kind: 'authenticated-transport' }, ended: peer.closed, close: () => { output.end() } }
 }
 
@@ -226,9 +220,8 @@ describe('host file copy', () => {
   it('reports the daemon error that interrupts a paced upload', async () => {
     const { registry, handle, register, request } = await fixture()
     const detail = 'EFBIG: file too large'
-    register({ open: async () => scriptedChannel(async (method, _params, _signal, lane) => {
-      expect(method).toBe('copy')
-      expect((await lane?.inbox?.bytes().next())?.done).toBe(false)
+    register({ open: async () => scriptedChannel(async (_path, _options, stream) => {
+      expect((await stream.inbox?.bytes().next())?.done).toBe(false)
       throw new Error(detail)
     }) })
     await writeFile(request.localPath, Buffer.alloc(160 * 1024, 0xa5))
@@ -293,7 +286,7 @@ describe('host file copy', () => {
 
   it('refuses a daemon of another protocol major before opening the destination', async () => {
     const { registry, handle, register, request } = await fixture()
-    const used = vi.fn<RpcHandler>()
+    const used = vi.fn<RpcCopyHandler>()
     register({ open: async () => scriptedChannel(used, authReply({}, { protocol: { major: 2, minor: 0 } })) })
     await expect(registry.copy(handle, request, { signal: new AbortController().signal }))
       .rejects.toMatchObject({ code: 'EXEC_HOST_PROTOCOL_UNSUPPORTED' })
@@ -301,15 +294,12 @@ describe('host file copy', () => {
     await expect(stat(request.localPath)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
-  it('refuses a copy request before authentication and without its file stream', async () => {
+  it('closes a connection that requests a copy before it authenticates', async () => {
     const { request } = await fixture()
     const channel = daemonChannel()
     const client = new RpcPeer(channel.input, channel.output, HANDSHAKE_LIMITS)
-    onTestFinished(async () => { channel.close(); await channel.ended })
-    const params = { path: request.remotePath, options: {} }
-    await expect(client.request('copy', params)).rejects.toThrow('not authenticated')
-    await client.request('auth', authRequest({ ...HANDSHAKE_LIMITS, killGraceMs: 2000 }))
-    await expect(client.request('copy', params)).rejects.toThrow('A file copy starts with a copy frame')
+    await expect(client.copy('upload', request.remotePath, {}, stream => stream.sender!.send(Buffer.of(1)))).rejects.toThrow()
+    expect((await channel.ended).message).toBe('Execution host peer sent a copy frame before completing the auth handshake')
     await expect(stat(request.remotePath)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
@@ -349,11 +339,8 @@ describe('host file copy', () => {
     const client = new RpcPeer(channel.input, channel.output, limits)
     onTestFinished(async () => { channel.close(); await channel.ended })
     await client.request('auth', authRequest({ ...limits, killGraceMs: 2000 }))
-    client.enableFileStreams()
     const paths = [request.remotePath, `${request.remotePath}-second`]
-    await Promise.all(paths.map(path => client.copy(path, {}, {
-      direction: 'upload', transfer: sender => sender.send(Buffer.from(path)),
-    })))
+    await Promise.all(paths.map(path => client.copy('upload', path, {}, stream => stream.sender!.send(Buffer.from(path)))))
     for (const path of paths) expect(await readFile(path, 'utf8')).toBe(path)
   })
 
@@ -371,19 +358,14 @@ describe('host file copy', () => {
     const reason = new Error('copy channel stopped')
     const ended = serveConnection({ input, output, mechanisms: ['transport'], authTimeoutMs: 30_000, signal: controller.signal })
     onTestFinished(async () => { controller.abort(reason); releaseWrite?.(); await ended })
-    input.write(frame({ type: 'request', id: 1, method: 'copy', params: {} }))
+    // The daemon answers this malformed handshake with an error, whose write the transport never completes.
+    input.write(frame({ type: 'request', id: 1, method: 'auth', params: {} }))
     await writeStarted.promise
     let closed: Error | undefined
     void ended.then((result) => { closed = result })
     controller.abort(reason)
     await expect.poll(() => closed).toBe(reason)
     expect(output.listenerCount('close')).toBe(0)
-  })
-
-  it('refuses file bytes before authentication', async () => {
-    const channel = daemonChannel()
-    channel.output.write(frame({ type: 'stream', id: 1, reply: false, data: Buffer.of(1) }))
-    expect((await channel.ended).message).toContain('Unexpected file stream')
   })
 
   it('rejects malformed authenticated copy parameters', async () => {
@@ -406,9 +388,9 @@ describe('host file copy', () => {
   it('cancels a download when decoding fails before the sender ends its stream', async () => {
     const { registry, handle, register, request } = await fixture()
     const cancelled = Promise.withResolvers<undefined>()
-    register({ open: async () => scriptedChannel(async (_method, _params, signal, lane) => {
+    register({ open: async () => scriptedChannel(async (_path, _options, stream, signal) => {
       signal.addEventListener('abort', () => { cancelled.resolve(undefined) }, { once: true })
-      await lane!.sender!.send(Buffer.from('not a Zstandard frame'))
+      await stream.sender!.send(Buffer.from('not a Zstandard frame'))
       await cancelled.promise
       signal.throwIfAborted()
     }) })
