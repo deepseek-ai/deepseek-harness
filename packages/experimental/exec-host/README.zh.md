@@ -47,7 +47,7 @@ kind: "package-reference"
 | `maxPending` | 64 | 每个连接中未完成运行和未完成发起端调用各自的数量上限；一个连接的运行最多占用这么多个守护进程 worker 线程 |
 | `cancelGraceMs` | 10000 | 取消运行后等待应答的时限，超时则关闭连接；取消后超过该时长一半仍未停止的运行会被守护进程终止，其应答还会为该运行的 `exec` 进程组最多等待 `killGraceMs`；不大于 `killGraceMs` 时连接会先关闭，该运行的结果即为未知 |
 | `killGraceMs` | 2000 | 对剩余执行进程组发送 SIGTERM 后，等待发送 SIGKILL 的时间 |
-| `connectTimeoutMs` | 30000 | RPC 握手或守护进程复制准备的时限，包含打开通道的时间，不计人工信任确认耗时 |
+| `connectTimeoutMs` | 30000 | 连接和握手的时限，不计人工信任确认耗时 |
 
 两个字节上限均不得小于 1024，且 `maxFrameBytes` 不得大于 `maxMessageBytes`。完整字段参考见生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-exec-host)。
 
@@ -127,7 +127,7 @@ export function apply(ctx: Context): void {
 
 通过 `signal` 取消传输或设置传输期限。复制可通过 `confirm` 询问传输信任问题。若设置 `maxBytesPerSecond`，它必须是以字节/秒计的正整数；省略时不要求限速。`compression: true` 允许提供方使用自己的压缩方式；回退到守护进程时使用 Zstandard。省略该选项或设为 `false` 时请求不压缩传输。
 
-提供方可实现 `copy` 方法，注册表优先使用该方法。成功时返回 `'copied'`，只有在尚未尝试传输时才能返回 `'unsupported'`。如果没有该方法或方法返回 `'unsupported'`，注册表建立并认证一条独立的守护进程连接，随后发送一个 `copy` 请求。文件数据不经过执行连接，也不计入 `maxMessageBytes`。`connectTimeoutMs` 涵盖连接建立与认证，不含等待人工确认的时间。
+提供方可实现 `copy` 方法，注册表优先使用该方法。成功时返回 `'copied'`，只有在尚未尝试传输时才能返回 `'unsupported'`。如果没有该方法或方法返回 `'unsupported'`，注册表为该执行主机使用执行连接之外的第二条守护进程连接。第一次这样的复制会像运行打开执行连接那样打开并认证这条连接，之后的复制复用它，直到它关闭；打开失败时报告 `EXEC_HOST_UNREACHABLE`。每次复制是一个 `copy` 请求。文件数据不经过执行连接，也不计入 `maxMessageBytes`；复制失败或取消后，执行连接仍可使用。
 
 ### 执行守护进程
 

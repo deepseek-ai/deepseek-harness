@@ -47,7 +47,7 @@ The dependency-free `lib/daemon.js` bundle is exported as `./daemon.js` and requ
 | `maxPending` | 64 | Outstanding runs and outstanding origin calls per connection; a connection's runs occupy at most this many daemon worker threads |
 | `cancelGraceMs` | 10000 | Time to answer a cancelled run before closing its connection; the daemon terminates a cancelled run still running after half of it, and its answer also waits up to `killGraceMs` for the run's `exec` process groups; a value not above `killGraceMs` closes the connection first and reports the run's outcome as unknown |
 | `killGraceMs` | 2000 | Time between SIGTERM and SIGKILL for remaining execution-process groups |
-| `connectTimeoutMs` | 30000 | Deadline for an RPC handshake or daemon copy setup, including opening the channel but excluding human trust confirmation |
+| `connectTimeoutMs` | 30000 | Connection and handshake deadline, excluding human trust confirmation |
 
 Both byte limits are at least 1024, and `maxFrameBytes` is at most `maxMessageBytes`. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-exec-host) owns the exhaustive field reference.
 
@@ -127,7 +127,7 @@ A failed or cancelled copy can leave the destination absent, partial, or complet
 
 Pass `signal` to cancel or set a transfer deadline. A copy can use `confirm` for transport trust questions. If set, `maxBytesPerSecond` must be a positive integer in bytes per second; omit it for no requested rate limit. `compression: true` permits provider-specific compression; the daemon fallback uses Zstandard. Omission or `false` requests an uncompressed transfer.
 
-An optional provider `copy` method takes precedence. It returns `'copied'` on success or `'unsupported'` only before attempting the transfer. If the method is absent or returns `'unsupported'`, the registry opens and authenticates a separate daemon connection, then sends one `copy` request. File bytes do not use the execution connection or count toward `maxMessageBytes`. `connectTimeoutMs` covers opening and authentication, excluding human confirmation.
+An optional provider `copy` method takes precedence. It returns `'copied'` on success or `'unsupported'` only before attempting the transfer. If the method is absent or returns `'unsupported'`, the registry uses a second daemon connection for that execution host, apart from its execution connection. The first such copy opens and authenticates it exactly as a run opens the execution connection, and later copies reuse it until it closes; a failure to open it is reported as `EXEC_HOST_UNREACHABLE`. Each copy is one `copy` request. File bytes do not use the execution connection or count toward `maxMessageBytes`, and a failed or cancelled copy leaves the execution connection usable.
 
 ### Execution daemon
 

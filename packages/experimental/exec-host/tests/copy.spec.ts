@@ -3,10 +3,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PassThrough, Readable, Transform, Writable } from 'node:stream'
 import { finished } from 'node:stream/promises'
-import { setImmediate } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { z } from 'zod'
 import ExecHostRegistry, {
   type Config, type ExecHostAuthMechanism, type ExecHostChannel, type ExecHostTransport,
 } from '../src/index.ts'
@@ -194,27 +194,17 @@ describe('host file copy', () => {
     expect(copy).toHaveBeenCalledTimes(2)
   })
 
-  it('times out opening a file-copy channel without retrying', async () => {
+  it('times out opening the copy connection without retrying', async () => {
     const { registry, handle, register, request } = await fixture({ connectTimeoutMs: 20 })
     const open = vi.fn<ExecHostTransport['open']>(({ signal }) => new Promise((_, reject) => {
       signal.addEventListener('abort', () => { reject(asError(signal.reason)) }, { once: true })
     }))
     register({ open })
     const pending = registry.copy(handle, request, { signal: new AbortController().signal })
-    await expect(pending).rejects.toMatchObject({ code: 'EXEC_HOST_COPY_FAILED' })
-    await expect(pending).rejects.toThrow('File-copy channel for execution host "copy-target" did not open in time')
+    await expect(pending).rejects.toMatchObject({ code: 'EXEC_HOST_UNREACHABLE' })
+    await expect(pending).rejects.toThrow('Execution host "copy-target" did not connect within 20 ms')
     expect(open).toHaveBeenCalledTimes(1)
     expect(open.mock.calls[0]?.[0].signal.aborted).toBe(true)
-  })
-
-  it('reports a failed write on the dedicated channel without retrying', async () => {
-    const { registry, handle, register, request } = await fixture()
-    const cause = new Error('transport refused the write')
-    const open = vi.fn<ExecHostTransport['open']>(async () => replyChannel([], cause))
-    register({ open })
-    await expect(registry.copy(handle, request, { signal: new AbortController().signal }))
-      .rejects.toMatchObject({ code: 'EXEC_HOST_COPY_FAILED', cause })
-    expect(open).toHaveBeenCalledTimes(1)
   })
 
   it('reports the daemon error that interrupts a paced upload', async () => {
@@ -275,43 +265,6 @@ describe('host file copy', () => {
     }
   })
 
-  it('waits for a late copy channel to finish closing during registry disposal', async () => {
-    const { registry, handle, register, request, dispose } = await fixture()
-    const opened = Promise.withResolvers<ExecHostChannel>()
-    const entered = Promise.withResolvers<undefined>()
-    const closed = Promise.withResolvers<undefined>()
-    const ended = Promise.withResolvers<Error>()
-    const channel = {
-      input: new PassThrough(), output: new PassThrough(), security: { kind: 'authenticated-transport' }, ended: ended.promise,
-      close() { this.input.destroy(); this.output.destroy(); closed.resolve(undefined) },
-    } satisfies ExecHostChannel
-    register({ open: () => { entered.resolve(undefined); return opened.promise } })
-    const stop = new AbortController()
-    const pending = registry.copy(handle, request, { signal: stop.signal })
-    const settled = Promise.allSettled([pending])
-    let disposed = false
-    try {
-      await entered.promise
-      const reason = new Error('caller stopped during provider open')
-      stop.abort(reason)
-      await expect(pending).rejects.toBe(reason)
-      const disposing = dispose().then(() => { disposed = true })
-      opened.resolve(channel)
-      await closed.promise
-      // Only the provider's ended promise should still be keeping disposal pending.
-      await setImmediate()
-      expect(disposed).toBe(false)
-      ended.resolve(new Error('test channel closed'))
-      await disposing
-      expect(disposed).toBe(true)
-    } finally {
-      stop.abort()
-      opened.resolve(channel)
-      ended.resolve(new Error('test teardown'))
-      await settled
-    }
-  })
-
   it('reports disposal without opening a new copy channel', async () => {
     const { registry, handle, register, request, dispose } = await fixture()
     const open = vi.fn<ExecHostTransport['open']>().mockRejectedValue(new Error('daemon must not open'))
@@ -342,6 +295,35 @@ describe('host file copy', () => {
     await client.request('auth', authRequest({ ...HANDSHAKE_LIMITS, killGraceMs: 2000 }))
     await expect(client.request('copy', params)).rejects.toThrow('did not open the required file stream')
     await expect(stat(request.remotePath)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('reuses one copy connection for later copies and after an interrupted copy, beside a usable execution connection', async () => {
+    const { registry, handle, register, request } = await fixture()
+    const open = vi.fn<ExecHostTransport['open']>(async () => daemonChannel())
+    register({ open })
+    const run = registry.define(async (value: number) => value + 1, { result: z.number() })
+    const signal = new AbortController().signal
+    await expect(run(handle, 1, { signal })).resolves.toBe(2)
+    await writeFile(request.remotePath, 'first')
+    await registry.copy(handle, request, { signal })
+    expect(await readFile(request.localPath, 'utf8')).toBe('first')
+    expect(open).toHaveBeenCalledTimes(2)
+
+    const paced = `${request.remotePath}-paced`
+    await writeFile(paced, Buffer.alloc(160 * 1024, 0xa5))
+    const stop = new AbortController()
+    const reason = new Error('caller stopped the copy')
+    const interrupted = registry.copy(handle, { ...request, localPath: `${request.localPath}-paced`, remotePath: paced }, {
+      signal: stop.signal, maxBytesPerSecond: 1,
+    })
+    await expect.poll(async () => (await stat(`${request.localPath}-paced`)).size).toBeGreaterThan(0)
+    stop.abort(reason)
+    await expect(interrupted).rejects.toBe(reason)
+    await expect(run(handle, 2, { signal })).resolves.toBe(3)
+
+    await registry.copy(handle, { ...request, direction: 'upload', remotePath: `${request.remotePath}-second` }, { signal })
+    expect(await readFile(`${request.remotePath}-second`, 'utf8')).toBe('first')
+    expect(open).toHaveBeenCalledTimes(2)
   })
 
   it('serves concurrent copies on one authenticated connection', async () => {
@@ -425,14 +407,12 @@ describe('host file copy', () => {
     { chunks: [lengthPrefix(64 * 1024 + 1)], message: 'frames hold 1 to 1024 bytes' },
     { chunks: [lengthPrefix(1), Buffer.from([1])], message: 'undecodable frame' },
     { chunks: [Buffer.alloc(2), Buffer.alloc(2)], message: 'sent a frame of 0 bytes' },
-  ])('rejects a failed download: $message', async ({ chunks, message }) => {
+  ])('reports a copy connection that fails its handshake as unreachable: $message', async ({ chunks, message }) => {
     const { registry, handle, register, request } = await fixture()
-    const open = vi.fn<ExecHostTransport['open']>(async () => replyChannel(chunks))
-    register({ open })
+    register({ open: async () => replyChannel(chunks) })
     const pending = registry.copy(handle, request, { signal: new AbortController().signal })
-    await expect(pending).rejects.toMatchObject({ code: 'EXEC_HOST_COPY_FAILED' })
+    await expect(pending).rejects.toMatchObject({ code: 'EXEC_HOST_UNREACHABLE' })
     await expect(pending).rejects.toThrow(message)
-    expect(open).toHaveBeenCalledTimes(1)
     await expect(stat(request.localPath)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 })

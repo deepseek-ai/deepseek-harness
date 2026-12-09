@@ -18,7 +18,7 @@ Arguments, results and origin values are `ExecHostValue`s copied by structured c
 
 ## File copies
 
-Trusted host plugins can call `ctx.execHosts.copy()` to upload or download one regular file without defining or running a function. A provider can copy the file directly; otherwise the registry uses a separate authenticated daemon channel, not the execution RPC connection. See [file copy requirements](../../packages/experimental/exec-host/README.md#copy-one-file) for paths, cancellation and failure handling.
+Trusted host plugins can call `ctx.execHosts.copy()` to upload or download one regular file without defining or running a function. A provider can copy the file directly; otherwise the registry uses a second authenticated daemon connection per execution host, which later copies reuse, not the execution RPC connection. See [file copy requirements](../../packages/experimental/exec-host/README.md#copy-one-file) for paths, cancellation and failure handling.
 
 ## Handshake
 
@@ -44,7 +44,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.execHosts` — `ExecHostRegistry`
 
-Owner of execution host registrations and of one daemon connection per execution host. A connection opens on the first call and reopens on the next call after it closes; runs in flight when it closes fail and are never replayed. Providers contribute metadata and transports; the registry uses one common execution protocol for all of them.
+Owner of execution host registrations and of each execution host's daemon connections: one for runs, and one for copies that need the daemon. A connection opens on the first call and reopens on the next call after it closes; runs in flight when it closes fail and are never replayed. Providers contribute metadata and transports; the registry uses one common execution protocol for all of them.
 
 ```ts cordis-catalog
 /**
@@ -78,7 +78,7 @@ get(handle: ExecHostHandle): ExecHostInfo
 
 /**
  * Copy one regular file without an execution run. The provider's native operation, if available, takes precedence
- * over a separate daemon channel. A failed or cancelled copy is never retried and its destination must not be used.
+ * over the execution host's reusable copy connection. A failed or cancelled copy is never retried and its destination must not be used.
  * This is for trusted host callers; it does not apply a run's sandbox policy.
  * @param handle - provider-owned execution host identifier.
  * @param request - absolute paths; the destination must be absent in a caller-owned directory.

@@ -19,13 +19,13 @@ import { copyOnPeer } from './copy.ts'
 import {
   asError, definitionHash, EXEC_HOST_PROTOCOL_UNSUPPORTED,
   EXEC_HOST_PROTOCOL_VERSION, EXEC_HOST_REQUIRED_CAPABILITIES, MIN_LIMIT_BYTES, RemoteRequestError, RpcNotSentError,
-  RpcDisconnectedError, RpcPeer, missingCapabilities, protocolUnsupportedMessage,
-  type RpcLimits, type RunDefinition,
+  RpcPeer, missingCapabilities, protocolUnsupportedMessage,
+  type RunDefinition,
 } from './protocol.ts'
 import { packageVersion } from './version.ts'
 import type {
   ExecHostAuthMechanism, ExecHostCapabilities, ExecHostChannel, ExecHostChannelSecurity, ExecHostConfirmation,
-  ExecHostCopyOptions, ExecHostCopyRequest, ExecHostOpenContext, ExecHostFunction, ExecHostHandler, ExecHostHandlers,
+  ExecHostCopyOptions, ExecHostCopyRequest, ExecHostFunction, ExecHostHandler, ExecHostHandlers,
   ExecHostInfo, ExecHostLimits, ExecHostTransport, ExecHostValue,
 } from './types.ts'
 
@@ -210,8 +210,9 @@ declare module '@deepseek-ai/cordis' {
 }
 
 /**
- * Owner of execution host registrations and of one daemon connection per execution host. A connection opens on
- * the first call and reopens on the next call after it closes; runs in flight when it closes fail and are never replayed.
+ * Owner of execution host registrations and of each execution host's daemon connections: one for runs, and one for
+ * copies that need the daemon. A connection opens on the first call and reopens on the next call after it closes; runs
+ * in flight when it closes fail and are never replayed.
  * Providers contribute metadata and transports; the registry uses one common execution protocol for all of them.
  */
 export class ExecHostRegistry extends Service {
@@ -230,9 +231,10 @@ export class ExecHostRegistry extends Service {
   private readonly config: Config
   private readonly registrations = new Map<ExecHostHandle, Registration>()
   private readonly connections = new Map<ExecHostHandle, Entry>()
+  /** Each execution host's second connection, opened by its first copy that needs the daemon and reused by later ones. */
+  private readonly copyConnections = new Map<ExecHostHandle, Entry>()
   private readonly channels = new Set<ExecHostChannel>()
   private readonly copies = new Set<Promise<void>>()
-  private readonly copyOpenings = new Set<Promise<void>>()
   private readonly runs = new Map<number, ActiveRun>()
   private readonly lifetime = new AbortController()
   private nextRun = 1
@@ -272,9 +274,10 @@ export class ExecHostRegistry extends Service {
       this.registrations.delete(handle)
       const reason = new ExecHostError(`Execution host "${handle}" was unregistered`, 'EXEC_HOST_UNREACHABLE')
       registration.lifetime.abort(reason)
-      const entry = this.connections.get(handle)
-      if (entry !== undefined) {
-        this.connections.delete(handle)
+      for (const connections of [this.connections, this.copyConnections]) {
+        const entry = connections.get(handle)
+        if (entry === undefined) continue
+        connections.delete(handle)
         entry.controller.abort(reason)
         void entry.connection.then(({ peer }) => { peer.close(reason) }, () => {
           // The aborted open is reported to the runs that waited for it.
@@ -320,7 +323,7 @@ export class ExecHostRegistry extends Service {
 
   /**
    * Copy one regular file without an execution run. The provider's native operation, if available, takes precedence
-   * over a separate daemon channel. A failed or cancelled copy is never retried and its destination must not be used.
+   * over the execution host's reusable copy connection. A failed or cancelled copy is never retried and its destination must not be used.
    * This is for trusted host callers; it does not apply a run's sandbox policy.
    * @param handle - provider-owned execution host identifier.
    * @param request - absolute paths; the destination must be absent in a caller-owned directory.
@@ -365,41 +368,14 @@ export class ExecHostRegistry extends Service {
     handle: ExecHostHandle, transport: ExecHostTransport, request: ExecHostCopyRequest, options: ExecHostCopyOptions,
   ): Promise<void> {
     if (transport.copy !== undefined && await transport.copy(request, options) === 'copied') return
-    const { signal, confirm } = options
-    signal.throwIfAborted()
-    const deadline = new Deadline(this.config.connectTimeoutMs, () => new ExecHostError(
-      `File-copy channel for execution host "${handle}" did not open in time`, 'EXEC_HOST_COPY_FAILED',
-    ))
-    const opening = AbortSignal.any([signal, deadline.signal])
-    try {
-      const channel = await this.openChannel(transport, {
-        signal: opening, killGraceMs: this.config.killGraceMs,
-        ...confirm === undefined ? {} : { confirm: async (question) => {
-          deadline.pause()
-          try { return await confirm(question) } finally { deadline.resume() }
-        } },
-      }, this.copyOpenings)
-      const { maxFrameBytes, maxMessageBytes, cancelGraceMs } = this.config
-      const limits = { maxFrameBytes, maxMessageBytes, maxPending: 1, cancelGraceMs }
-      const peer = new RpcPeer(channel.input, channel.output, limits)
-      void channel.ended.then((error) => { peer.close(error) })
-      try {
-        try {
-          await this.authenticate(peer, channel, limits, opening)
-        } catch (error) {
-          opening.throwIfAborted()
-          throw unsupportedHandshake(error) ?? error
-        }
-        deadline.clear()
-        peer.enableFileStreams()
-        await copyOnPeer(peer, request, options)
-      } finally {
-        peer.close(new RpcDisconnectedError())
-        channel.close()
-        await channel.ended
-      }
-    } finally {
-      deadline.clear()
+    options.signal.throwIfAborted()
+    // As for a run, one reconnect covers a connection that closed before this copy was sent.
+    for (let attempt = 0; ; attempt++) {
+      const connection = await this.connected(handle, options, attempt === 0, this.copyConnections)
+      if (connection === undefined) continue
+      connection.peer.enableFileStreams()
+      await copyOnPeer(connection.peer, request, options)
+      return
     }
   }
 
@@ -484,9 +460,11 @@ export class ExecHostRegistry extends Service {
    * Wait for an open, authenticated connection. Failures here precede sending, so nothing ran remotely.
    * @returns the connection, or undefined when it closed before use and one retry remains.
    */
-  private async connected(id: ExecHostHandle, options: CallOptions, retry: boolean): Promise<Connection | undefined> {
+  private async connected(
+    id: ExecHostHandle, options: CallOptions, retry: boolean, connections = this.connections,
+  ): Promise<Connection | undefined> {
     const waiter: Waiter = { confirm: options.confirm, signal: options.signal }
-    const entry = this.connect(id, waiter)
+    const entry = this.connect(connections, id, waiter)
     let connection: Connection
     try {
       connection = await abortable(entry.connection, options.signal)
@@ -567,8 +545,8 @@ export class ExecHostRegistry extends Service {
     return new ExecHostError(reason.message, 'EXEC_HOST_OUTCOME_UNKNOWN', { cause: error })
   }
 
-  private connect(id: ExecHostHandle, waiter: Waiter): Entry {
-    const existing = this.connections.get(id)
+  private connect(connections: Map<ExecHostHandle, Entry>, id: ExecHostHandle, waiter: Waiter): Entry {
+    const existing = connections.get(id)
     if (existing !== undefined) {
       existing.waiters.add(waiter)
       return existing
@@ -577,12 +555,12 @@ export class ExecHostRegistry extends Service {
     const waiters = new Set([waiter])
     const pending = Promise.withResolvers<Connection>()
     const connection = pending.promise
-    const release = (): void => { if (this.connections.get(id) === entry) this.connections.delete(id) }
+    const release = (): void => { if (connections.get(id) === entry) connections.delete(id) }
     const entry: Entry = { connection, controller, waiters, settled: false, release }
     const settle = (): void => { entry.settled = true }
     void connection.then(settle, settle)
     connection.then(({ peer }) => peer.closed).then(release, release)
-    this.connections.set(id, entry)
+    connections.set(id, entry)
     void this.open(id, controller.signal, waiters).then(pending.resolve, pending.reject)
     return entry
   }
@@ -612,17 +590,33 @@ export class ExecHostRegistry extends Service {
       }
     }
     try {
-      const channel = await this.openChannel(transport, {
-        signal: aborted, killGraceMs, confirm,
+      const opening = transport.open({ signal: aborted, killGraceMs, confirm })
+      const channel = await abortable(opening, aborted).catch((error: unknown) => {
+        // A transport that finishes opening after the abort still hands over a channel, which is closed here.
+        void opening.then((late) => { late.close() }, () => {
+          // The transport's own failure is superseded by the abort already reported.
+        })
+        throw error
       })
+      this.channels.add(channel)
+      void channel.ended.finally(() => { this.channels.delete(channel) })
       const serve = (method: string, params: unknown, served: AbortSignal): Promise<unknown> => this.serve(peer, method, params, served)
-      const limits = { maxFrameBytes, maxMessageBytes, maxPending, cancelGraceMs }
-      const peer = new RpcPeer(channel.input, channel.output, limits, serve)
+      const peer = new RpcPeer(channel.input, channel.output, { maxFrameBytes, maxMessageBytes, maxPending, cancelGraceMs }, serve)
       void channel.ended.then((error) => { peer.close(error) })
       void peer.closed.then(() => { channel.close() })
       let connection: Connection
       try {
-        const reply = await this.authenticate(peer, channel, limits, aborted)
+        const reply = authResponseSchema.parse(await peer.request('auth', {
+          protocol: EXEC_HOST_PROTOCOL_VERSION,
+          requires: EXEC_HOST_REQUIRED_CAPABILITIES,
+          host: { version: packageVersion() },
+          mechanisms: MECHANISMS[channel.security.kind],
+          limits: { maxFrameBytes, maxMessageBytes, maxPending, cancelGraceMs, killGraceMs },
+        }, aborted))
+        // The daemon refuses an incompatible handshake itself; a reply is checked here too, so a daemon that does not
+        // enforce the verdict cannot serve this host.
+        const refusal = handshakeRefusal(reply)
+        if (refusal !== undefined) throw refusal
         const capabilities: ExecHostCapabilities = {
           platform: reply.platform,
           cwd: reply.cwd,
@@ -646,40 +640,6 @@ export class ExecHostRegistry extends Service {
     }
   }
 
-  private async authenticate(
-    peer: RpcPeer, channel: ExecHostChannel, limits: RpcLimits, signal: AbortSignal,
-  ): Promise<AuthResponse> {
-    const reply = authResponseSchema.parse(await peer.request('auth', {
-      protocol: EXEC_HOST_PROTOCOL_VERSION,
-      requires: EXEC_HOST_REQUIRED_CAPABILITIES,
-      host: { version: packageVersion() },
-      mechanisms: MECHANISMS[channel.security.kind],
-      limits: { ...limits, killGraceMs: this.config.killGraceMs },
-    }, signal))
-    const refusal = handshakeRefusal(reply)
-    if (refusal !== undefined) throw refusal
-    return reply
-  }
-
-  private async openChannel(
-    transport: ExecHostTransport, context: ExecHostOpenContext, lateOpenings?: Set<Promise<void>>,
-  ): Promise<ExecHostChannel> {
-    const opening = transport.open(context)
-    const ready = abortable(opening, context.signal)
-    const drained = ready.then(() => {}, () => opening.then(async (late) => {
-      late.close()
-      await late.ended
-    }, () => {
-      // The caller already received the open or cancellation error.
-    }))
-    lateOpenings?.add(drained)
-    void drained.then(() => lateOpenings?.delete(drained))
-    const channel = await ready
-    this.channels.add(channel)
-    void channel.ended.finally(() => { this.channels.delete(channel) })
-    return channel
-  }
-
   private async serve(peer: RpcPeer, method: string, params: unknown, signal: AbortSignal): Promise<unknown> {
     if (method !== 'call') throw new Error(`Unknown execution host method: ${method}`)
     const call = callSchema.parse(params)
@@ -695,13 +655,14 @@ export class ExecHostRegistry extends Service {
     const disposal = new ExecHostError('Execution host is disposed', 'EXEC_HOST_DISPOSED')
     this.disposal = disposal
     this.lifetime.abort(disposal)
-    const entries = [...this.connections.values()]
+    const entries = [...this.connections.values(), ...this.copyConnections.values()]
     this.connections.clear()
+    this.copyConnections.clear()
     for (const entry of entries) entry.controller.abort(disposal)
     await Promise.allSettled(entries.map(entry => entry.connection.then(({ peer }) => { peer.close(disposal) })))
     const channels = [...this.channels]
     for (const channel of channels) channel.close()
-    await Promise.allSettled([...channels.map(channel => channel.ended), ...this.copies, ...this.copyOpenings])
+    await Promise.allSettled([...channels.map(channel => channel.ended), ...this.copies])
   }
 }
 

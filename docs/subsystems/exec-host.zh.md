@@ -18,7 +18,7 @@
 
 ## 文件复制
 
-受信任的宿主插件可以调用 `ctx.execHosts.copy()` 上传或下载单个普通文件，无需定义或运行函数。提供方可以直接复制文件；否则，注册表使用独立的、经过认证的守护进程通道，不使用执行 RPC 连接。路径要求、取消和失败处理见[文件复制要求](../../packages/experimental/exec-host/README.zh.md#copy-one-file)。
+受信任的宿主插件可以调用 `ctx.execHosts.copy()` 上传或下载单个普通文件，无需定义或运行函数。提供方可以直接复制文件；否则，注册表为每个执行主机使用第二条经过认证的守护进程连接，之后的复制复用它，不使用执行 RPC 连接。路径要求、取消和失败处理见[文件复制要求](../../packages/experimental/exec-host/README.zh.md#copy-one-file)。
 
 ## 握手
 
@@ -44,7 +44,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.execHosts` — `ExecHostRegistry`
 
-Owner of execution host registrations and of one daemon connection per execution host. A connection opens on the first call and reopens on the next call after it closes; runs in flight when it closes fail and are never replayed. Providers contribute metadata and transports; the registry uses one common execution protocol for all of them.
+Owner of execution host registrations and of each execution host's daemon connections: one for runs, and one for copies that need the daemon. A connection opens on the first call and reopens on the next call after it closes; runs in flight when it closes fail and are never replayed. Providers contribute metadata and transports; the registry uses one common execution protocol for all of them.
 
 ```ts cordis-catalog
 /**
@@ -78,7 +78,7 @@ get(handle: ExecHostHandle): ExecHostInfo
 
 /**
  * Copy one regular file without an execution run. The provider's native operation, if available, takes precedence
- * over a separate daemon channel. A failed or cancelled copy is never retried and its destination must not be used.
+ * over the execution host's reusable copy connection. A failed or cancelled copy is never retried and its destination must not be used.
  * This is for trusted host callers; it does not apply a run's sandbox policy.
  * @param handle - provider-owned execution host identifier.
  * @param request - absolute paths; the destination must be absent in a caller-owned directory.
