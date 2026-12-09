@@ -18,17 +18,32 @@
   en: 3d9e72a43354bc17
   zh: 6bbf6f32143e524e
 /deepseek-ai-dsh-client-ui-sidechat/understand-the-implementation:
-  en: 850567a92ae436f9
-  zh: 4d29c6e033d3cab2
+  en: 53332c4826c54f74
+  zh: 8927f9408da88cdb
 /deepseek-ai-dsh-client-ui-sidechat/further-exploration:
   en: 536084e2dc8c547e
   zh: 3c251ee765376967
 /deepseek-ai-dsh-client-ui-sidechat/model-experience:
-  en: 98db2497a33218a8
-  zh: 63c3e8bbd28cd2f3
-/deepseek-ai-dsh-client-ui-sidechat/model-experience/kv-cache-effect:
-  en: b2c06decc72750bc
-  zh: a87eac03ef93236a
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-client-ui-sidechat/model-experience/side-conversation-policy-system-prompt:
+  en: cb7c1e2dfd664b2d
+  zh: 9026b0f7897627de
+/deepseek-ai-dsh-client-ui-sidechat/model-experience/side-conversation-policy-system-prompt/what-the-model-sees:
+  en: 8c0454dddfb4be79
+  zh: 7a24353e594b8b76
+/deepseek-ai-dsh-client-ui-sidechat/model-experience/side-conversation-policy-system-prompt/what-the-model-sees/active-sidechat-policy-section:
+  en: 0ad3c29bbaeec5de
+  zh: ef3cb21685ae8124
+/deepseek-ai-dsh-client-ui-sidechat/model-experience/side-conversation-policy-system-prompt/what-the-model-sees/retirement-notice-on-plugin-unload:
+  en: bea69f7d48ef1919
+  zh: 2bd0ebe141ede259
+/deepseek-ai-dsh-client-ui-sidechat/model-experience/side-conversation-policy-system-prompt/token-effect:
+  en: 2b7798b7d42a0ef0
+  zh: d7ab15c489d2bed3
+/deepseek-ai-dsh-client-ui-sidechat/model-experience/side-conversation-policy-system-prompt/kv-cache-effect:
+  en: d278de3f9df613a6
+  zh: 0bbb12161ccce9b1
 /deepseek-ai-dsh-client-ui-sidechat/known-limitations-and-deferred-work:
   en: c5b17733e6fa45e9
   zh: 160622c32b3e5f55

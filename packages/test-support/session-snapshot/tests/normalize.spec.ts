@@ -572,7 +572,7 @@ describe('normalizeSessionLog', () => {
     expect(normalized[6]?.data).toEqual({ startedAt: 300, finishedAt: 400 })
   })
 
-  it('normalizes subagent catalog child creation clocks', () => {
+  it('normalizes subagent catalog and sidechat forked child creation clocks', () => {
     const catalog = JSON.stringify({
       type: 'subagent/catalog',
       seq: 2,
@@ -584,8 +584,19 @@ describe('normalizeSessionLog', () => {
         mode: 'one-shot',
       },
     })
-    const out = normalizeSessionLog(`${header({})}\n${catalog}\n`, ctx)
-    expect(out).toContain('"childCreatedAt":0')
+    const sidechat = JSON.stringify({
+      type: 'plugin:client-ui-sidechat/forked',
+      seq: 3,
+      time: 6,
+      ignorable: true,
+      data: {
+        sourceId: 'parent',
+        childId: 'side-child',
+        childCreatedAt: 456,
+      },
+    })
+    const out = normalizeSessionLog(`${header({})}\n${catalog}\n${sidechat}\n`, ctx)
+    expect(out.match(/"childCreatedAt":0/g)).toHaveLength(2)
   })
 
   it('handles complete envelopes when optional normalized fields are absent', () => {

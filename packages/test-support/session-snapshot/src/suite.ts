@@ -862,7 +862,7 @@ export function reconcileCatalogCreationTimes(logs: readonly string[], policy: '
   return logs.map(log => log.split('\n').map((line) => {
     if (line.length === 0) return line
     const record = JSON.parse(line) as Record<string, unknown>
-    if (record.type !== 'subagent/catalog' || !isRecord(record.data)) return line
+    if ((record.type !== 'subagent/catalog' && record.type !== 'plugin:client-ui-sidechat/forked') || !isRecord(record.data)) return line
     const child = headers.get(record.data.childId)
     // Partial harvested corpora need not retain every cataloged child log.
     if (child === undefined || record.data.childCreatedAt === child.createdAt) return line

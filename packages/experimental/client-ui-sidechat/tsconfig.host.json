@@ -8,6 +8,7 @@
   "files": [
     "src/fork.ts",
     "src/index.ts",
+    "src/policy.ts",
     "src/projection.ts",
     "src/types.ts"
   ],
@@ -29,6 +30,12 @@
     },
     {
       "path": "../../core/session-store"
+    },
+    {
+      "path": "../../core/system-prompt"
+    },
+    {
+      "path": "../../llm/llm"
     },
     {
       "path": "../../plan/plan-mode"

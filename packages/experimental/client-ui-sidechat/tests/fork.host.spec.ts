@@ -17,13 +17,14 @@ import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-r
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import PlanModeController, { planProjectionDefinition } from '@deepseek-ai/dsh-plan-mode'
-import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { buildForkSeed, SESSION_FORMAT_VERSION, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as ToolTodo from '@deepseek-ai/dsh-tool-todo'
 import type { TodoItem } from '@deepseek-ai/dsh-tool-todo'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
@@ -31,6 +32,13 @@ import type { Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import SidechatController from '../src/index.ts'
+
+const SIDECHAT_SECTION_NAME = 'sidechat:policy'
+const SIDECHAT_POLICY_TEXT = [
+  'This is a side conversation forked from the main conversation at the point above.',
+  'Messages and tool calls here do not appear in the main conversation, though workspace edits affect the shared files.',
+  'Answer the user\'s side question directly using read-only inspection by default; do not modify files or run mutating commands unless the user explicitly asks.',
+].join('\n')
 
 const sid = (id: string): SessionId => brandString<SessionId>(id)
 const wid = (id: string): WorkspaceId => brandString<WorkspaceId>(id)
@@ -73,6 +81,7 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
   await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
+  await ctx.plugin(SystemPrompt)
   await new TestSessionQuery(ctx).initialize()
   ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds: [] } as never)
   ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'default-provider', model: 'default-model' }) } as never)
@@ -86,7 +95,14 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
         ...options.inheritedEventCount === undefined ? {} : { inheritedEventCount: options.inheritedEventCount },
       })
       const agent = {} as Agent
-      Object.assign(agent, { id: session.id, session, status: 'idle', ctx: ownerCtx, inbox: { clear: () => { clears.push(session.id) } } })
+      Object.assign(agent, {
+        id: session.id,
+        session,
+        status: 'idle',
+        ctx: ownerCtx,
+        inbox: { nextStep: [], clear: () => { clears.push(session.id) } },
+        inject: () => {},
+      })
       await options.setup?.(ownerCtx, agent)
       await ctx.agents.register(agent)
       return { agent, dispose: () => Promise.resolve() }
@@ -130,7 +146,15 @@ async function liveAgent(
       session.append('command/done', { commandId, kind: 'success', text: 'Entering plan mode.' })
     }
   }
-  await ctx.agents.register({ id: session.id, session, status: 'idle', ctx } as Agent)
+  const stub: Partial<Agent> = {
+    id: session.id,
+    session,
+    status: 'idle',
+    ctx,
+    inbox: { nextStep: [] } as never,
+    inject: () => {},
+  }
+  await ctx.agents.register(stub as Agent)
   return session
 }
 
@@ -229,10 +253,12 @@ describe('sidechat.fork', () => {
       ctx.on('session/event', (session, event) => {
         if (session === childSession) order.push(`${event.type} ${JSON.stringify(event.data)}`)
       })
-      const agent = {
-        inbox: { clear: () => { order.push('clear') } },
+      const stub: Partial<Agent> = {
+        inbox: { nextStep: [], clear: () => { order.push('clear') } } as never,
+        inject: () => {},
         session: childSession,
-      } as Agent
+      }
+      const agent = stub as Agent
       await options.setup?.(ctx, agent)
       return { agent, dispose: () => Promise.resolve() }
     })
@@ -336,7 +362,12 @@ describe('sidechat.fork', () => {
     await ctx.plugin(ToolTodo, { allowParallelInProgress: true })
     await ctx.plugin(PlanModeController, { section: 'Plan; do not edit.' })
     // The source's turn writes its plan through the real tool; the side child's turn answers in text.
-    const adapter = new MockAdapter([toolCallResponse('plan', 'todo_write', { todos: PLAN }), textResponse('reply'), textResponse('reply')])
+    const adapter = new MockAdapter([
+      toolCallResponse('plan', 'todo_write', { todos: PLAN }),
+      textResponse('reply'),
+      textResponse('reply'),
+      textResponse('branched reply'),
+    ])
     ctx.llm.registerAdapter(['mock'], adapter)
     await new TestSessionQuery(ctx).initialize()
     ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
@@ -385,15 +416,39 @@ describe('sidechat.fork', () => {
       ? item.content.flatMap(part => part.type === 'text' ? [part.text] : []) : [])
     expect(userTexts).toEqual(['A', 'preamble', 'C'])
     expect(adapter.requests.slice(requestCount)).toHaveLength(1)
-    // The child's request tells the model plan mode is inactive, without the user-switch notice the source queued.
+    // The child's request tells the model plan mode is inactive and admits `sidechat:policy`, without the source's queued switch notice.
     const systemTexts = adapter.requests.at(-1)?.messages.flatMap(item => item.role === 'system'
       ? item.content.flatMap(part => part.type === 'text' ? [part.text] : []) : []) ?? []
-    expect(systemTexts.at(-1)).toContain('Plan mode is inactive. The plan-mode instructions no longer apply.')
+    expect(systemTexts).toEqual(expect.arrayContaining([
+      expect.stringContaining('Plan mode is inactive. The plan-mode instructions no longer apply.'),
+      SIDECHAT_POLICY_TEXT,
+    ]))
     expect(source.inbox.nextTurn).toHaveLength(1)
     expect(source.inbox.nextStep).toHaveLength(1)
     // The source lists its side conversation once the record lands, and its queue stays.
     await vi.waitFor(() => { expect(ctx.sessionProjections.getProjections(source.session).values.sideConversations).toEqual([sessionId]) })
     expect(source.session.snapshotEvents().slice(0, original.length)).toEqual(original)
     expect(source.session.snapshotEvents().slice(original.length).map(event => event.type)).toEqual(['plugin:client-ui-sidechat/forked'])
+
+    // An ordinary fork from the side conversation withdraws `sidechat:policy` on its first turn.
+    const sideEvents = child.session.snapshotEvents()
+    const sideCut = sideEvents.at(-1)!.seq
+    const branched = await ctx.agents.create({
+      sessionId: sid('branched-from-side'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+      seed: buildForkSeed(sideEvents, sideCut),
+      inheritedEventCount: SessionLogOffset(sideCut + 1),
+      meta: { cwd: '/proj', isSeeded: true },
+    })
+    expect(branched.agent.session.header.origin).toBeUndefined()
+    expect(branched.agent.inbox.nextStep.map(item => item.source)).toMatchObject([{ kind: 'test' }])
+    branched.agent.followup(message('D'))
+    await branched.agent.whenIdle()
+    const branchedUserTexts = branched.agent.session.deriveMessages().flatMap(item => item.role === 'user'
+      ? item.content.flatMap(part => part.type === 'text' ? [part.text] : []) : [])
+    expect(branchedUserTexts).toEqual(['A', 'preamble', 'C', 'preamble', 'D'])
+    const branchedSystemTexts = adapter.requests.at(-1)?.messages.flatMap(item => item.role === 'system'
+      ? item.content.flatMap(part => part.type === 'text' ? [part.text] : []) : []) ?? []
+    expect(branchedSystemTexts).toContain(`The earlier instructions from ${SIDECHAT_SECTION_NAME} no longer apply.`)
   })
 })

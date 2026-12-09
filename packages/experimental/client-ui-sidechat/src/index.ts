@@ -10,6 +10,7 @@ import type {} from '@deepseek-ai/dsh-session-projection'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { forkSideConversation } from './fork.ts'
 import { recordSideConversation, sideConversationsProjection } from './projection.ts'
+import { registerSidechatPrompt } from './policy.ts'
 import type { SidechatForkRequest, SidechatForkValue } from './types.ts'
 
 export type {} from './types.ts'
@@ -32,7 +33,8 @@ declare module '@deepseek-ai/cordis' {
  */
 export default class SidechatController extends TypertRemoteService {
   static inject = [
-    'agents', 'sessions', 'sessionProjections', 'sessionController', 'sessionQuery', 'agentDefaultModel', 'workspaceRegistry',
+    'agents', 'sessions', 'sessionProjections', 'sessionController', 'sessionQuery', 'agentDefaultModel',
+    'workspaceRegistry', 'systemPrompt',
   ]
 
   /** @param ctx - Host context. */
@@ -57,6 +59,7 @@ export default class SidechatController extends TypertRemoteService {
     const ctx = this.ctx
     const projection = await ctx.sessionProjections.register(sideConversationsProjection)
     ctx.fiber.assertActive()
+    registerSidechatPrompt(ctx)
     const pending = new Set<Promise<void>>()
     ctx.on('agent/created', ({ agent, source: start }) => {
       const { header } = agent.session
