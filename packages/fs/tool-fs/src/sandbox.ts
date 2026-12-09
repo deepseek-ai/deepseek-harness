@@ -105,7 +105,7 @@ export class FsSandboxController {
     const target = exec.host
     const standingPolicy = this.policy?.resolve({
       ...exec.agent ? { session: exec.agent.session } : {},
-      ...exec.parent ? { parent: exec.parent } : {},
+      ...exec.parent ? { parent: exec.parent.token } : {},
     })
     const mode = await this.approvedMode(toolName, args, exec, standingPolicy)
     const policy = mode === undefined ? standingPolicy : { ...standingPolicy as SandboxExecutionPolicy, mode }

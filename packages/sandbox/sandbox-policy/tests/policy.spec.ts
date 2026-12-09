@@ -431,7 +431,7 @@ describe('execution-scoped sandbox mode inheritance', () => {
   it('widens child resolution via parent token without ever narrowing, and cleans up on release', async ({ onTestFinished }) => {
     const ctx = await mounted({ mode: 'read-only' })
     onTestFinished(() => ctx.fiber.dispose())
-    const active = session('exec-inherit')
+    const active = await session(fixtureCtx, 'exec-inherit')
     const parentToken = Symbol('run_code')
 
     expect(ctx.sandboxPolicy.resolve({ session: active, parent: parentToken }).mode).toBe('read-only')

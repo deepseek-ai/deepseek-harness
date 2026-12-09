@@ -269,7 +269,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   const resolveSandboxPolicy = (exec: ToolExecution): SandboxExecutionPolicy | undefined =>
     sandboxPolicy?.resolve({
       ...exec.agent === undefined ? {} : { session: exec.agent.session },
-      ...exec.parent === undefined ? {} : { parent: exec.parent },
+      ...exec.parent === undefined ? {} : { parent: exec.parent.token },
     })
 
   /* jscpd:ignore-start -- deliberate mirror of dsh-tool-bash's escalation resolver (pwsh-tool-and-executor Agent Note). */

@@ -3498,7 +3498,7 @@ describe('per-program execution controls', () => {
         execute: async (_args, exec) => {
           observedParentMode = ctx.sandboxPolicy.resolve({
             ...exec.agent === undefined ? {} : { session: exec.agent.session },
-            ...exec.parent === undefined ? {} : { parent: exec.parent },
+            ...exec.parent === undefined ? {} : { parent: exec.parent.token },
           }).mode
           return observedParentMode
         },

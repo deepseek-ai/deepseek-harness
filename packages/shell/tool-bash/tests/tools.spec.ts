@@ -777,7 +777,7 @@ describe('sandbox escalation through the generic task producer', () => {
         name: 'bash',
         arguments: { command: 'true', description: 'd' },
         signal: testToolSignal,
-        parent: parentToken,
+        parent: { token: parentToken, host: undefined },
       })
       expect(bash.modes[0]).toBe('danger-full-access')
     } finally {

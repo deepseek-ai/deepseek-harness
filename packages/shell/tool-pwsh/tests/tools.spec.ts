@@ -625,7 +625,7 @@ describe('per-call sandbox policy resolution', () => {
         name: 'pwsh',
         arguments: { command: 'Write-Output hi', description: 'say hi' },
         signal: testToolSignal,
-        parent: parentToken,
+        parent: { token: parentToken, host: undefined },
       })
       expect(bash.requests[0]?.sandboxPolicy?.mode).toBe('danger-full-access')
     } finally {

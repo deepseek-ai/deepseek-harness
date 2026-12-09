@@ -1013,7 +1013,7 @@ describe('sandbox escalation API (write/edit)', () => {
         name: 'write',
         arguments: { file_path: '/session-project/a.txt', content: 'ok' },
         signal: testToolSignal,
-        parent: parentToken,
+        parent: { token: parentToken, host: undefined },
       })
       expect(fs.stamped[0]?.mode).toBe('danger-full-access')
     } finally {
