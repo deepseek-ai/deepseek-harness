@@ -6477,7 +6477,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-workspace`
 
 - `inject`: `storageDomain` · `sessionPersistence`
-- `source`: [`packages/workspace/workspace/src/index.ts:204`](../packages/workspace/workspace/src/index.ts)
+- `source`: [`packages/workspace/workspace/src/index.ts:213`](../packages/workspace/workspace/src/index.ts)
 
 ```ts config-catalog
 /** Workspace registry deployment policy. */
@@ -6646,7 +6646,7 @@ export interface Config {
 | `@deepseek-ai/dsh-sandbox-ssh` | `ssh` | [`packages/ssh/sandbox-ssh/src/index.ts`](../packages/ssh/sandbox-ssh/src/index.ts) |
 | `@deepseek-ai/dsh-session-checkpoint-policy` | `llm` · `sessionPersistence` · `sessions` · `tools` | [`packages/session/session-checkpoint-policy/src/index.ts`](../packages/session/session-checkpoint-policy/src/index.ts) |
 | `@deepseek-ai/dsh-session-data-persisted` | — | [`packages/session/session-data-persisted/src/index.ts`](../packages/session/session-data-persisted/src/index.ts) |
-| `@deepseek-ai/dsh-session-env-profile` | `fs` · `sandboxPolicy` · `systemPrompt` · `workingDirectory` | [`packages/session/session-env-profile/src/index.ts`](../packages/session/session-env-profile/src/index.ts) |
+| `@deepseek-ai/dsh-session-env-profile` | `agents` · `fs` · `sandboxPolicy` · `systemPrompt` · `workingDirectory` | [`packages/session/session-env-profile/src/index.ts`](../packages/session/session-env-profile/src/index.ts) |
 | `@deepseek-ai/dsh-session-projection` | `sessionData` | [`packages/session/session-projection/src/index.ts`](../packages/session/session-projection/src/index.ts) |
 | `@deepseek-ai/dsh-session-stats` | `sessionProjections` | [`packages/session/session-stats/src/index.ts`](../packages/session/session-stats/src/index.ts) |
 | `@deepseek-ai/dsh-session-store` | — | [`packages/core/session-store/src/index.ts`](../packages/core/session-store/src/index.ts) |

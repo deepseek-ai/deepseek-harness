@@ -25,7 +25,7 @@ Apply the saved environment a Session follows. A Session's log records, in the `
 <a id="use-this-package"></a>
 ## Use this package
 
-A profile built on `dsh-base` already has this plugin. Another composition mounts it beside `fs`, `sandboxPolicy`, `systemPrompt`, and `workingDirectory` providers; it has no configuration.
+A profile built on `dsh-base` already has this plugin. Another composition mounts it beside `agents`, `fs`, `sandboxPolicy`, `systemPrompt`, and `workingDirectory` providers; it has no configuration.
 
 ```yaml
 - name: '@deepseek-ai/dsh-session-env-profile'
@@ -58,12 +58,16 @@ An Agent that existed before the plugin was mounted is read at its next model re
 
 ### When the environment is copied
 
+The plugin writes the record at two points, each as one `workspace-root/change` through `ctx.workingDirectory.setEnvProfile`.
+
+When a live Session joins a workspace, on the registry's `workspace/session-attached`: a Session whose log names no environment records the default environment of that workspace, when the Session started in that environment's main directory. The registry awaits the write before `attachSession` resolves, so a Session created in a workspace carries the record before its first turn. From then on the Session follows that environment by id: a new main directory of the environment or the deletion of the workspace before the first turn does not end it. A Session without a live Agent at that moment, and one that started elsewhere, record nothing then.
+
 At the first step of each turn, before the directories are read, the plugin compares the Session's record with the registry:
 
 - A Session that follows an environment takes the environment's directories other than its own main folder, in the environment's order, when that set differs from the recorded one. A new order alone, and a new main directory of the environment, change nothing. A deleted environment leaves the record as it is.
-- A Session whose log names no environment adopts the default environment of the workspace that accounts it, when the Session started in that environment's main directory. A Session that started elsewhere, or that no workspace accounts, follows none.
+- A Session whose log names no environment, such as one stored before this plugin existed or one that joined its workspace without a live Agent, adopts the default environment of the workspace that accounts it by the same rule. A Session that started elsewhere, or that no workspace accounts, follows none.
 
-The copy is one `workspace-root/change` written through `ctx.workingDirectory.setEnvProfile`. A turn that is already running keeps its directories, a Session that receives no further message never changes, and the Session's own main folder and current directory never move.
+A recorded environment is replaced and never removed. A turn that is already running keeps its directories, a Session that receives no further message never changes, and the Session's own main folder and current directory never move.
 
 -----
 

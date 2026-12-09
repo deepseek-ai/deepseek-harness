@@ -73,6 +73,14 @@ export interface WorkspaceEntityHost {
    * @returns the immutable indexed header.
    */
   sessionHeader(id: SessionId): SessionHeader
+
+  /**
+   * Announce that a workspace's durable account gained a session.
+   * @param workspaceId - Workspace that now accounts the session.
+   * @param sessionId - The session.
+   * @returns resolution after the announcement settled; never rejects.
+   */
+  sessionAttached(workspaceId: WorkspaceId, sessionId: SessionId): Promise<void>
 }
 
 /**
@@ -152,6 +160,8 @@ export class WorkspaceEntity implements Workspace {
     // passes the `sessionIds` filter. Ownership is decided on the write chain
     // inside `mutate`, never on this snapshot.
     if (!this.record.sessionIds.includes(sessionId)) await this.host.readSessionHeader(sessionId)
+    // Set on the write chain; an object, because the type checker does not follow an assignment made inside the callback.
+    const outcome = { joined: false }
     await this.mutate((record) => {
       if (record.sessionIds.includes(sessionId)) return record
       // Every write of the domain passes through one chain, so the other
@@ -161,8 +171,11 @@ export class WorkspaceEntity implements Workspace {
           throw new WorkspaceSessionOwnedError(sessionId, ownerId)
         }
       }
+      outcome.joined = true
       return { ...record, sessionIds: [sessionId, ...record.sessionIds] }
     })
+    // Announced after the durable write and outside the write chain; a repeated attach announces nothing.
+    if (outcome.joined) await this.host.sessionAttached(this.id, sessionId)
   }
 
   async insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void> {

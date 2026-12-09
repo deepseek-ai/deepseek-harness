@@ -903,6 +903,28 @@ Admit optional follow-up work after durable archival and any stop requests. Disp
 
 Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
 
+<a id="workspacesession-attached--parallel"></a>
+
+#### `workspace/session-attached` — parallel
+
+A workspace's durable account gained a Session through `Workspace.attachSession`. Dispatched after the write, outside the registry's write chain, and awaited before `attachSession` resolves, so a listener that records something for the Session does so before the caller that created the Session continues. A listener failure is logged without undoing the account. A repeated attach and the history bootstrap dispatch nothing.
+
+```ts cordis-catalog
+/**
+ * A workspace's durable account gained a Session through `Workspace.attachSession`. Dispatched after the
+ * write, outside the registry's write chain, and awaited before `attachSession` resolves, so a listener that
+ * records something for the Session does so before the caller that created the Session continues. A listener
+ * failure is logged without undoing the account. A repeated attach and the history bootstrap dispatch nothing.
+ * @param joined - the workspace and the Session it now accounts.
+ * @mode parallel
+ */
+'workspace/session-attached'(joined: { readonly workspaceId: WorkspaceId; readonly sessionId: SessionId }): Promise<void> | void
+```
+
+Types: [SessionId](core.zh.md)
+
+Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
+
 <a id="workspacesession-stop--parallel"></a>
 
 #### `workspace/session-stop` — parallel

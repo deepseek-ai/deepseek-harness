@@ -194,6 +194,15 @@ declare module '@deepseek-ai/cordis' {
      * @mode parallel
      */
     'workspace/session-unarchiving'(request: SessionActivityRequest): Promise<void> | void
+    /**
+     * A workspace's durable account gained a Session through `Workspace.attachSession`. Dispatched after the
+     * write, outside the registry's write chain, and awaited before `attachSession` resolves, so a listener that
+     * records something for the Session does so before the caller that created the Session continues. A listener
+     * failure is logged without undoing the account. A repeated attach and the history bootstrap dispatch nothing.
+     * @param joined - the workspace and the Session it now accounts.
+     * @mode parallel
+     */
+    'workspace/session-attached'(joined: { readonly workspaceId: WorkspaceId; readonly sessionId: SessionId }): Promise<void> | void
   }
 }
 
@@ -271,6 +280,7 @@ export class WorkspaceRegistry extends Service {
     table: () => this.requireTable(),
     sessionIndexed: id => this.headers.has(id),
     readSessionHeader: id => this.readSessionHeader(id),
+    sessionAttached: (workspaceId, sessionId) => this.announceAttached(workspaceId, sessionId),
     sessionHeader: (id) => {
       const header = this.headers.get(id)
       /* v8 ignore next 3 -- `sessionIds` returns indexed ids only. */
@@ -631,6 +641,15 @@ export class WorkspaceRegistry extends Service {
     if (this.headers.has(id)) return true
     this.indexHeaders(await this.listStoredHeaders())
     return this.headers.has(id)
+  }
+
+  /** Dispatch `workspace/session-attached`; a listener failure is logged without undoing the account. */
+  private async announceAttached(workspaceId: WorkspaceId, sessionId: SessionId): Promise<void> {
+    try {
+      await this.ctx.parallel('workspace/session-attached', { workspaceId, sessionId })
+    } catch (error) {
+      this.ctx.logger.warn('Session %s joined workspace %s, but a listener of the join failed: %s', sessionId, workspaceId, error)
+    }
   }
 
   /** Dispatch `workspace/session-archived` for a newly archived Session; a listener failure is logged without undoing archival. */

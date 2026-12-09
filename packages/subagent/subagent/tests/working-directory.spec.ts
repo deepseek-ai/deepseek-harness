@@ -99,8 +99,8 @@ describe('subagent working directories', () => {
     const child = run.localAgent
     expect(ctx.workingDirectory.envProfile(child.session)).toEqual(ENV_PROFILE)
     expect(ownRootChanges(child)).toEqual([{ cwd: origin, envProfile: ENV_PROFILE }])
-    // The child keeps what it copied when the parent stops following the environment.
-    ctx.workingDirectory.setEnvProfile(parent.session, undefined)
+    // The child keeps what it copied when the parent's record changes afterwards.
+    ctx.workingDirectory.setEnvProfile(parent.session, { id: ENV_PROFILE.id, additionalRoots: [] })
     expect(ctx.workingDirectory.envProfile(child.session)).toEqual(ENV_PROFILE)
     await run.dispose()
   })
@@ -140,15 +140,24 @@ describe('subagent working directories', () => {
     await run.dispose()
   })
 
-  it('fork stops following a saved environment that the parent left after the inherited history', async () => {
+  it('fork records the directories the parent follows at creation when they changed after the inherited history', async () => {
     const { ctx, parent, origin } = await fixture()
     ctx.workingDirectory.setEnvProfile(parent.session, ENV_PROFILE)
     await completeTurn(parent)
-    ctx.workingDirectory.setEnvProfile(parent.session, undefined)
+    const narrowed = { id: ENV_PROFILE.id, additionalRoots: [] }
+    ctx.workingDirectory.setEnvProfile(parent.session, narrowed)
     const run = await runChild(ctx, 'fork', parent)
     const child = run.localAgent
-    expect(ctx.workingDirectory.envProfile(child.session)).toBeUndefined()
-    expect(ownRootChanges(child)).toEqual([{ cwd: origin }])
+    expect(ctx.workingDirectory.envProfile(child.session)).toEqual(narrowed)
+    expect(ownRootChanges(child)).toEqual([{ cwd: origin, envProfile: narrowed }])
+    await run.dispose()
+  })
+
+  it.each(['spawn', 'fork'])('%s records no saved environment for the child of a parent that follows none', async (provider) => {
+    const { ctx, parent } = await fixture()
+    await completeTurn(parent)
+    const run = await runChild(ctx, provider, parent)
+    expect(ctx.workingDirectory.envProfile(run.localAgent.session)).toBeUndefined()
     await run.dispose()
   })
 

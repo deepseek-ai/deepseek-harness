@@ -1378,8 +1378,8 @@ Source: [`packages/deliverables/workspace-changes/src/types.ts:106`](../packages
  * execution host its Agent's following calls target, or a change of the saved environment it follows.
  * Every event states all three, so the last one alone answers each question; the immutable Session
  * header retains the directory the Session started in. An event without `host` selects the local
- * host, so a Host move returns tool calls to it, and one without `envProfile` follows no saved
- * environment.
+ * host, so a Host move returns tool calls to it. An event without `envProfile` belongs to a Session
+ * whose log records no saved environment yet; no writer removes a recorded one.
  */
 'workspace-root/change': {
   /** Absolute local directory the Session works in from this event on. */

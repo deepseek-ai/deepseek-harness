@@ -1,7 +1,8 @@
 /**
- * Applies the saved environment a Session follows. At the start of each turn it copies the environment's
- * current directories into the Session's log through `ctx.workingDirectory.setEnvProfile`, when a workspace
- * registry is mounted. Before each model request it grants `workspace-write` under the recorded other
+ * Applies the saved environment a Session follows. When a workspace registry is mounted, it records the
+ * environment in the Session's log through `ctx.workingDirectory.setEnvProfile` when a live Session joins a
+ * workspace, and at the start of each turn it copies the environment's current directories into that record.
+ * Before each model request it grants `workspace-write` under the recorded other
  * directories that can be used and names the same directories in the model context. Neither is stored; the
  * [README](../README.md) states when each directory is read.
  * @module @deepseek-ai/dsh-session-env-profile
@@ -17,11 +18,12 @@ import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { physicalDirectory, usableDirectories } from './directories.ts'
 import { followedEnvProfile } from './follow.ts'
+import type { EnvProfileSource } from './follow.ts'
 
 /** Cordis plugin name. */
 export const name = 'session-env-profile'
-/** Services that read the directories, hold the grants, carry the model context, and record a Session's directories. */
-export const inject = ['fs', 'sandboxPolicy', 'systemPrompt', 'workingDirectory']
+/** Services that find live Agents, read the directories, hold the grants, carry the model context, and record a Session's directories. */
+export const inject = ['agents', 'fs', 'sandboxPolicy', 'systemPrompt', 'workingDirectory']
 
 /** What one live Session has registered. */
 interface Registered {
@@ -154,9 +156,24 @@ export function apply(ctx: Context): void {
   }
 
   /**
+   * Write what a Session's log should record about its environment when that differs from the log; a failure
+   * is reported and leaves the log as it is.
+   */
+  const record = (registry: EnvProfileSource, session: Session, main: string | undefined): void => {
+    try {
+      const recorded = ctx.workingDirectory.envProfile(session)
+      const followed = followedEnvProfile(registry, session, recorded, main)
+      if (followed !== undefined && followed !== recorded) ctx.workingDirectory.setEnvProfile(session, followed)
+    } catch (error) {
+      ctx.logger.warn(`session-env-profile: could not record the environment of Session ${JSON.stringify(session.id)}; its recorded directories stay as they are: ${String(error)}`)
+    }
+  }
+
+  /**
    * Copy the directories of the followed environment into the Session's log when they changed; never rejects.
-   * A Session that follows no environment and belongs to no workspace is left without a filesystem read. The
-   * result is the main folder it resolved, or undefined when it resolved none or was cancelled.
+   * A Session whose log names no environment adopts one here when it was not live while it joined its
+   * workspace. A Session that follows no environment and belongs to no workspace is left without a filesystem
+   * read. The result is the main folder it resolved, or undefined when it resolved none or was cancelled.
    */
   const follow = async (agent: Agent, signal: AbortSignal): Promise<ResolvedMain | undefined> => {
     const registry = ctx.get('workspaceRegistry')
@@ -165,14 +182,22 @@ export function apply(ctx: Context): void {
     if (ctx.workingDirectory.envProfile(session) === undefined && registry.resolveBySession(session.id) === undefined) return undefined
     const main = await mainFolder(session, signal)
     if (signal.aborted || lifetime.signal.aborted) return undefined
-    try {
-      const recorded = ctx.workingDirectory.envProfile(session)
-      const followed = followedEnvProfile(registry, session, recorded, main)
-      if (followed !== recorded) ctx.workingDirectory.setEnvProfile(session, followed)
-    } catch (error) {
-      ctx.logger.warn(`session-env-profile: could not record the environment of Session ${JSON.stringify(session.id)}; its recorded directories stay as they are: ${String(error)}`)
-    }
+    record(registry, session, main)
     return { folder: main }
+  }
+
+  /**
+   * Record the environment of a live Session that joined a workspace and whose log names none, so that a later
+   * change of the workspace's environment reaches a Session that has not started a turn yet.
+   */
+  const join = async (agent: Agent): Promise<void> => {
+    const registry = ctx.get('workspaceRegistry')
+    const session = agent.session
+    if (registry === undefined || ctx.workingDirectory.envProfile(session) !== undefined) return
+    const main = await mainFolder(session, lifetime.signal)
+    // The Agent may have ended, the plugin may be unloading, and a turn that started meanwhile recorded the environment.
+    if (lifetime.signal.aborted || disposed.has(agent) || ctx.workingDirectory.envProfile(session) !== undefined) return
+    record(registry, session, main)
   }
 
   // Rendered at each request from what the Session has registered by then; empty text contributes nothing,
@@ -192,6 +217,16 @@ export function apply(ctx: Context): void {
   ctx.on('agent/created', async ({ agent, signal }) => {
     await refresh(agent, signal)
     return undefined
+  })
+  // The registry awaits this listener before the attach resolves, so the record precedes whatever the caller
+  // that created the Session does next. The plugin's unload waits for a write in flight.
+  ctx.on('workspace/session-attached', async ({ sessionId }) => {
+    const agent = ctx.agents.get(sessionId)
+    if (agent === undefined) return
+    const joining = join(agent)
+    const tracked = joining.finally(() => reads.delete(tracked))
+    reads.add(tracked)
+    await tracked
   })
   // The first step of a turn copies the environment; every step then reads the recorded directories once,
   // so one that disappeared stops being granted and one that returned is granted before the request.

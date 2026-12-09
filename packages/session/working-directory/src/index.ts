@@ -69,8 +69,8 @@ declare module '@deepseek-ai/dsh-session/types' {
      * execution host its Agent's following calls target, or a change of the saved environment it follows.
      * Every event states all three, so the last one alone answers each question; the immutable Session
      * header retains the directory the Session started in. An event without `host` selects the local
-     * host, so a Host move returns tool calls to it, and one without `envProfile` follows no saved
-     * environment.
+     * host, so a Host move returns tool calls to it. An event without `envProfile` belongs to a Session
+     * whose log records no saved environment yet; no writer removes a recorded one.
      */
     'workspace-root/change': {
       /** Absolute local directory the Session works in from this event on. */
@@ -253,8 +253,8 @@ export class WorkingDirectoryService extends Service {
    * Read the saved environment the Session's last `workspace-root/change` follows, without I/O. The
    * directories are the recorded ones; whether each exists is not checked here.
    * @param session - Session whose record is requested.
-   * @returns the environment id and the other directories copied from it, or undefined while the Session
-   *   follows no saved environment. The value keeps its identity until a later event records another.
+   * @returns the environment id and the other directories copied from it, or undefined while the Session's
+   *   log records no saved environment. The value keeps its identity until a later event records another.
    */
   envProfile(session: Session): WorkingDirectoryEnvProfile | undefined {
     return this.envProfileProjectionHandle.stateOf(session) ?? undefined
@@ -333,11 +333,12 @@ export class WorkingDirectoryService extends Service {
    * from it. The event keeps the Session's directory and its selected execution host. A call that names
    * the environment and the list already recorded, in the same order, records nothing. The record grants
    * nothing by itself: a plugin that reads {@link envProfile} decides which directories become writable
-   * and names them to the model.
+   * and names them to the model. A recorded environment is replaced, never removed: the service has no
+   * operation that makes a Session follow none again.
    * @param session - Session whose record changes.
-   * @param envProfile - environment id and other directories, or undefined to follow no saved environment.
+   * @param envProfile - environment id and other directories.
    */
-  setEnvProfile(session: Session, envProfile: WorkingDirectoryEnvProfile | undefined): void {
+  setEnvProfile(session: Session, envProfile: WorkingDirectoryEnvProfile): void {
     if (sameEnvProfile(this.envProfile(session), envProfile)) return
     this.record(session, { cwd: this.get(session), host: this.host(session), envProfile })
   }

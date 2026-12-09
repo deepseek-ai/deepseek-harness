@@ -41,7 +41,7 @@ interface WorkingDirectoryEnvProfile {
 }
 ```
 
-`envProfile(session)` reads the followed environment; an event without the field follows none. The record is a fact about the Session, not a permission: the [session environment plugin](../../packages/session/session-env-profile/README.md) decides which recorded directories become writable and names those directories in the model context. Neither the grants nor that list is stored or restored from the log. A fork inherits the record with the copied events, and a child Agent receives its parent's record at creation.
+`envProfile(session)` reads the followed environment. A Session whose last event lacks the field has no recorded environment and follows none; `setEnvProfile` replaces a recorded environment and no operation removes one. The record is a fact about the Session, not a permission: the [session environment plugin](../../packages/session/session-env-profile/README.md) decides which recorded directories become writable and names those directories in the model context. Neither the grants nor that list is stored or restored from the log. A fork inherits the record with the copied events, and a child Agent receives its parent's record at creation.
 
 ## Model context
 
@@ -86,8 +86,8 @@ host(session: Session): { readonly id: string; readonly cwd: string } | undefine
  * Read the saved environment the Session's last `workspace-root/change` follows, without I/O. The
  * directories are the recorded ones; whether each exists is not checked here.
  * @param session - Session whose record is requested.
- * @returns the environment id and the other directories copied from it, or undefined while the Session
- *   follows no saved environment. The value keeps its identity until a later event records another.
+ * @returns the environment id and the other directories copied from it, or undefined while the Session's
+ *   log records no saved environment. The value keeps its identity until a later event records another.
  */
 envProfile(session: Session): WorkingDirectoryEnvProfile | undefined
 
@@ -132,11 +132,12 @@ setHost(session: Session, host: WorkingDirectoryHost | undefined): void
  * from it. The event keeps the Session's directory and its selected execution host. A call that names
  * the environment and the list already recorded, in the same order, records nothing. The record grants
  * nothing by itself: a plugin that reads {@link envProfile} decides which directories become writable
- * and names them to the model.
+ * and names them to the model. A recorded environment is replaced, never removed: the service has no
+ * operation that makes a Session follow none again.
  * @param session - Session whose record changes.
- * @param envProfile - environment id and other directories, or undefined to follow no saved environment.
+ * @param envProfile - environment id and other directories.
  */
-setEnvProfile(session: Session, envProfile: WorkingDirectoryEnvProfile | undefined): void
+setEnvProfile(session: Session, envProfile: WorkingDirectoryEnvProfile): void
 ```
 
 Types: [Agent](core.md) · [Session](session.md)

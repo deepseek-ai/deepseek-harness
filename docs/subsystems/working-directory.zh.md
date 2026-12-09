@@ -41,7 +41,7 @@ interface WorkingDirectoryEnvProfile {
 }
 ```
 
-`envProfile(session)` 读取跟随的环境；没有该字段的事件表示不跟随任何环境。这条记录是关于 Session 的事实，不是权限：由[会话环境插件](../../packages/session/session-env-profile/README.zh.md)决定记录中的哪些目录可写，并在模型上下文里列出这些目录。授权和这份列表都不存储，也不由日志恢复。fork 随复制的事件继承这条记录，子 Agent 在创建时得到父 Session 的记录。
+`envProfile(session)` 读取跟随的环境。最后一条事件没有该字段的 Session 没有记录环境，不跟随任何环境；`setEnvProfile` 替换已记录的环境，没有任何操作移除它。这条记录是关于 Session 的事实，不是权限：由[会话环境插件](../../packages/session/session-env-profile/README.zh.md)决定记录中的哪些目录可写，并在模型上下文里列出这些目录。授权和这份列表都不存储，也不由日志恢复。fork 随复制的事件继承这条记录，子 Agent 在创建时得到父 Session 的记录。
 
 ## 模型上下文
 
@@ -86,8 +86,8 @@ host(session: Session): { readonly id: string; readonly cwd: string } | undefine
  * Read the saved environment the Session's last `workspace-root/change` follows, without I/O. The
  * directories are the recorded ones; whether each exists is not checked here.
  * @param session - Session whose record is requested.
- * @returns the environment id and the other directories copied from it, or undefined while the Session
- *   follows no saved environment. The value keeps its identity until a later event records another.
+ * @returns the environment id and the other directories copied from it, or undefined while the Session's
+ *   log records no saved environment. The value keeps its identity until a later event records another.
  */
 envProfile(session: Session): WorkingDirectoryEnvProfile | undefined
 
@@ -132,11 +132,12 @@ setHost(session: Session, host: WorkingDirectoryHost | undefined): void
  * from it. The event keeps the Session's directory and its selected execution host. A call that names
  * the environment and the list already recorded, in the same order, records nothing. The record grants
  * nothing by itself: a plugin that reads {@link envProfile} decides which directories become writable
- * and names them to the model.
+ * and names them to the model. A recorded environment is replaced, never removed: the service has no
+ * operation that makes a Session follow none again.
  * @param session - Session whose record changes.
- * @param envProfile - environment id and other directories, or undefined to follow no saved environment.
+ * @param envProfile - environment id and other directories.
  */
-setEnvProfile(session: Session, envProfile: WorkingDirectoryEnvProfile | undefined): void
+setEnvProfile(session: Session, envProfile: WorkingDirectoryEnvProfile): void
 ```
 
 Types: [Agent](core.zh.md) · [Session](session.zh.md)

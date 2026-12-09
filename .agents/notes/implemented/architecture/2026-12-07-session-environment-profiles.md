@@ -32,7 +32,7 @@ Before registering, the plugin leaves out a directory that does not exist under 
 
 ### Environments reach Sessions at turn start
 
-Replacing an environment's resources writes only the environment. At the first step of each turn the plugin compares the Session's record with the registry and writes one event when the set of other directories differs. A Session whose log names no environment adopts the default environment of its workspace when it started in that environment's main directory; this is how Sessions created before the model, and Sessions created by path through the SDK, schedules, or webhooks, come to follow one. A child Agent copies its parent's record at creation.
+Replacing an environment's resources writes only the environment. At the first step of each turn the plugin compares the Session's record with the registry and writes one event when the set of other directories differs. A Session records the default environment of its workspace when it joins the workspace, if it started in that environment's main directory: the registry announces the join and awaits the plugin's write, so the record exists before the first turn. A Session whose log names no environment at the first step of a turn adopts one by the same rule; this is how Sessions stored before the model, and Sessions that joined a workspace without a live Agent, come to follow one. No operation removes a recorded environment. A child Agent copies its parent's record at creation.
 
 ## Alternatives considered
 
@@ -47,6 +47,10 @@ Replacing an environment's resources writes only the environment. At the first s
 **Put the followed environment into the existing `host` field.** Its `id` is an execution host handle and its presence means a remote host is selected, so a local Session that carried it would be read as remote. The field names where tool calls run; the followed environment is a second fact, recorded beside it.
 
 **Derive a Session's directories from its workspace or from `header.cwd`.** A Session that another workspace accounts, or whose main folder is not the environment's first resource, could not be resolved, and a deleted environment would take the Session's directories with it.
+
+**Decide a new Session's environment at its first turn.** The decision compares the environment's main directory with the directory the Session started in, and both the main directory and the workspace can change between creation and the first message. A Session created in a workspace whose environment then got another main directory never followed it, and gained no other directory. The join is the moment the choice is known, so the record is written there; the first-turn rule remains for logs that hold no record.
+
+**Record an explicit "follows no environment" state.** Nothing removes a Session from its environment, so `setEnvProfile` takes no empty value. With one, an absent record would have two meanings, never recorded and removed on purpose, and the first-turn rule would bind a Session that was meant to stay unbound.
 
 **Freeze the directories at creation.** Every resource change would then need new Sessions to take effect, while the product rule is that a changed environment reaches the Sessions that follow it.
 

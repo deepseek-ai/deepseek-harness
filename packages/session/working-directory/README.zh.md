@@ -37,7 +37,7 @@ kind: "package-reference"
 
 `get(session)` 读取记录的目录；`host(session)` 读取最后一次 `workspace-root/change` 选定的执行主机，调用在本地主机上运行时为 undefined。需要与 Agent 的工具调用读取同一批文件的消费方（例如项目指令与 skill 发现）由 `host` 决定其检出目录。`envProfile(session)` 读取 Session 跟随的已保存环境以及从它抄来的其余目录，不跟随任何环境时为 undefined。
 
-本服务是 `workspace-root/change` 的唯一写入方，每条事件同时写明目录、执行主机和跟随的环境。`set(agent, path)` 移动目录、选定本地主机，并保留跟随的环境。`setHost(session, selection)` 记录一次执行主机选择，`setEnvProfile(session, envProfile)` 记录跟随的环境及其完整的其余目录列表；两者都保留另外两部分，所给内容与已记录内容相同时不记录任何事件。自己追加这条事件的插件会丢掉它没有写的部分（[升级指南](../../../docs/upgrade-guide/v0.2.3-alpha.4/workspace-root-change-writer/guide.zh.md)）。
+本服务是 `workspace-root/change` 的唯一写入方，每条事件同时写明目录、执行主机和跟随的环境。`set(agent, path)` 移动目录、选定本地主机，并保留跟随的环境。`setHost(session, selection)` 记录一次执行主机选择，`setEnvProfile(session, envProfile)` 记录跟随的环境及其完整的其余目录列表；两者都保留另外两部分，所给内容与已记录内容相同时不记录任何事件。已记录的环境只会被替换，不会被移除：没有方法能让 Session 重新变成不跟随任何环境。自己追加这条事件的插件会丢掉它没有写的部分（[升级指南](../../../docs/upgrade-guide/v0.2.3-alpha.4/workspace-root-change-writer/guide.zh.md)）。
 
 目录验证与发布通过 `working-directory/access` 委派，使正在删除某目录的所有者可以阻塞进入该目录的 `ensure` 与 `set`，直到其操作结束。监听器只为请求路径或当前路径上的操作等待，等待时遵守请求的 `signal`，其余情况立即调用 `next()`；拒绝会使本次访问失败并保持记录的目录不变，不做回退。已有子进程保留各自的目录。
 

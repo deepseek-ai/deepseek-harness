@@ -62,10 +62,9 @@ describe('the saved environment a Session follows', () => {
     expect(await f.context()).toBe(`Current working directory: ${JSON.stringify(f.root)}.`)
   })
 
-  it('records nothing for the same environment and list, and a new event for another order, list, or none', async () => {
+  it('records nothing for the same environment and list, and a new event for another order, list, or environment', async () => {
     await using f = await fixture()
     const { session } = f.agent
-    f.ctx.workingDirectory.setEnvProfile(session, undefined)
     f.ctx.workingDirectory.setEnvProfile(session, SHOP)
     const recorded = f.ctx.workingDirectory.envProfile(session)
     f.ctx.workingDirectory.setEnvProfile(session, { id: SHOP.id, additionalRoots: [...SHOP.additionalRoots] })
@@ -76,14 +75,12 @@ describe('the saved environment a Session follows', () => {
     f.ctx.workingDirectory.setEnvProfile(session, reordered)
     f.ctx.workingDirectory.setEnvProfile(session, { id: SHOP.id, additionalRoots: ['/docs/wiki'] })
     f.ctx.workingDirectory.setEnvProfile(session, { id: 'env-other', additionalRoots: ['/docs/wiki'] })
-    f.ctx.workingDirectory.setEnvProfile(session, undefined)
-    expect(f.ctx.workingDirectory.envProfile(session)).toBeUndefined()
+    expect(f.ctx.workingDirectory.envProfile(session)).toEqual({ id: 'env-other', additionalRoots: ['/docs/wiki'] })
     expect(f.changes()).toEqual([
       { cwd: f.root, envProfile: SHOP },
       { cwd: f.root, envProfile: reordered },
       { cwd: f.root, envProfile: { id: SHOP.id, additionalRoots: ['/docs/wiki'] } },
       { cwd: f.root, envProfile: { id: 'env-other', additionalRoots: ['/docs/wiki'] } },
-      { cwd: f.root },
     ])
   })
 

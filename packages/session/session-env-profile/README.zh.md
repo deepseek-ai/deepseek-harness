@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-基于 `dsh-base` 的 profile 已经带有本插件。其他组合把它与 `fs`、`sandboxPolicy`、`systemPrompt`、`workingDirectory` 的提供方一起挂载；它没有配置。
+基于 `dsh-base` 的 profile 已经带有本插件。其他组合把它与 `agents`、`fs`、`sandboxPolicy`、`systemPrompt`、`workingDirectory` 的提供方一起挂载；它没有配置。
 
 ```yaml
 - name: '@deepseek-ai/dsh-session-env-profile'
@@ -58,12 +58,16 @@ Session 的日志按环境列出的原样保存其余目录。本插件在注册
 
 ### 何时抄环境
 
+本插件在两个时刻写入这条记录，每次都是通过 `ctx.workingDirectory.setEnvProfile` 写的一条 `workspace-root/change`。
+
+存活的 Session 加入工作区时，即注册表发出 `workspace/session-attached` 时：日志里没有记环境的 Session，如果起始目录等于该工作区默认环境的主目录，就记下这个环境。注册表在 `attachSession` 完成之前等待这次写入，所以在工作区里创建的 Session 在第一轮之前就带有这条记录。此后 Session 按 id 跟随这个环境：第一轮之前环境换了主目录，或者工作区被删除，都不会让它停止跟随。当时没有存活 Agent 的 Session，以及起始目录在别处的 Session，这时不记录任何内容。
+
 每一轮的第一步，在读取目录之前，本插件把 Session 的记录与注册表对比：
 
 - 跟随某个环境的 Session，在该环境除它自己主文件夹以外的目录集合与记录不同时，按环境的顺序取用这些目录。只是顺序变化，或者环境换了主目录，都不产生变化。环境被删除时记录保持原样。
-- 日志里没有记环境的 Session，如果起始目录等于所在工作区默认环境的主目录，就采用这个环境。起始目录在别处的 Session，或者不属于任何工作区的 Session，不跟随环境。
+- 日志里没有记环境的 Session，例如在本插件出现之前保存的 Session，或者加入工作区时没有存活 Agent 的 Session，按同样的规则采用所在工作区的默认环境。起始目录在别处的 Session，或者不属于任何工作区的 Session，不跟随环境。
 
-这次抄写是通过 `ctx.workingDirectory.setEnvProfile` 写的一条 `workspace-root/change`。已经在运行的那一轮保持原有目录，之后不再收到消息的 Session 永远不变，Session 自己的主文件夹和当前目录从不移动。
+已记录的环境只会被替换，不会被移除。已经在运行的那一轮保持原有目录，之后不再收到消息的 Session 永远不变，Session 自己的主文件夹和当前目录从不移动。
 
 -----
 

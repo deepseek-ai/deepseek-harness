@@ -1041,7 +1041,7 @@ export class SubagentManager {
           await workingDirectory.set(child, create.cwd, inputs.signal)
           // The child follows the saved environment its parent followed when it was created; a seeded
           // child that already records the same one gains no event.
-          workingDirectory.setEnvProfile(child.session, create.envProfile)
+          if (create.envProfile !== undefined) workingDirectory.setEnvProfile(child.session, create.envProfile)
         }
         if (inputs.composition.agentPreset === undefined) await applyChildComposition(childCtx, create?.parent, inputs.composition)
         if (inputs.outputSchema !== undefined) {

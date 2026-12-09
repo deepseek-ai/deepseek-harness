@@ -6138,7 +6138,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'envProfile(session: Session): WorkingDirectoryEnvProfile | undefined',
         description: 'Read the saved environment the Session\'s last `workspace-root/change` follows, without I/O. The directories are the recorded ones; whether each exists is not checked here.',
         parameters: [{ name: 'session', description: 'Session whose record is requested.' }],
-        returns: 'the environment id and the other directories copied from it, or undefined while the Session follows no saved environment. The value keeps its identity until a later event records another.',
+        returns: 'the environment id and the other directories copied from it, or undefined while the Session\'s log records no saved environment. The value keeps its identity until a later event records another.',
       },
       {
         signature: 'ensure(agent: Agent, signal?: AbortSignal): Promise<string>',
@@ -6160,9 +6160,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'session', description: 'Session whose selection changes.' }, { name: 'host', description: 'execution host handle and absolute directory on it, or undefined for the local host.' }],
       },
       {
-        signature: 'setEnvProfile(session: Session, envProfile: WorkingDirectoryEnvProfile | undefined): void',
-        description: 'Record the saved environment one Session follows and the complete list of other directories copied from it. The event keeps the Session\'s directory and its selected execution host. A call that names the environment and the list already recorded, in the same order, records nothing. The record grants nothing by itself: a plugin that reads envProfile decides which directories become writable and names them to the model.',
-        parameters: [{ name: 'session', description: 'Session whose record changes.' }, { name: 'envProfile', description: 'environment id and other directories, or undefined to follow no saved environment.' }],
+        signature: 'setEnvProfile(session: Session, envProfile: WorkingDirectoryEnvProfile): void',
+        description: 'Record the saved environment one Session follows and the complete list of other directories copied from it. The event keeps the Session\'s directory and its selected execution host. A call that names the environment and the list already recorded, in the same order, records nothing. The record grants nothing by itself: a plugin that reads envProfile decides which directories become writable and names them to the model. A recorded environment is replaced, never removed: the service has no operation that makes a Session follow none again.',
+        parameters: [{ name: 'session', description: 'Session whose record changes.' }, { name: 'envProfile', description: 'environment id and other directories.' }],
       },
     ],
   },
@@ -7325,6 +7325,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'Admit optional follow-up work after durable archival and any stop requests.',
     description: 'Admit optional follow-up work after durable archival and any stop requests. Dispatched inside the registry\'s write queue: a listener registers its work and returns, and runs the work and any unbounded I/O afterwards. Listener failures are logged without undoing archival. Listeners own and drain their background work.',
     parameters: [{ name: 'request', description: 'newly archived Session; repeated archive requests do not dispatch.' }],
+  },
+  {
+    name: 'workspace/session-attached',
+    mode: 'parallel',
+    signature: '\'workspace/session-attached\'(joined: { readonly workspaceId: WorkspaceId; readonly sessionId: SessionId }): Promise<void> | void',
+    summary: 'A workspace\'s durable account gained a Session through `Workspace.attachSession`.',
+    description: 'A workspace\'s durable account gained a Session through `Workspace.attachSession`. Dispatched after the write, outside the registry\'s write chain, and awaited before `attachSession` resolves, so a listener that records something for the Session does so before the caller that created the Session continues. A listener failure is logged without undoing the account. A repeated attach and the history bootstrap dispatch nothing.',
+    parameters: [{ name: 'joined', description: 'the workspace and the Session it now accounts.' }],
   },
   {
     name: 'workspace/session-stop',
