@@ -510,6 +510,41 @@ it('reports delegated approval as a main-task action without granting access', a
   expect(f.grants()).toEqual([])
 })
 
+it('shares an allowed root decision with a delegated agent, including nested delegation', async () => {
+  const f = await setup()
+  const child = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-delegated-shared'),
+    meta: { origin: 'subagent', parentSession: f.agent.id } })
+  const grandchild = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-delegated-nested'),
+    meta: { origin: 'subagent', parentSession: child.agent.id } })
+  await f.access.select(f.agent, f.client, handle, identity, signal)
+  const client = new NativeClient(f.ctx, nativeConfig, unusedConnector)
+  await f.access.select(grandchild.agent, client, 'nested-handle' as CuaAppHandle, identity, signal)
+  expect(f.answer).toHaveBeenCalledOnce()
+  await expect(f.access.run(client, 'nested-handle' as CuaAppHandle, signal, async () => 'allowed')).resolves.toBe('allowed')
+})
+
+it('keeps a delegated agent without the root decision unable to ask', async () => {
+  const f = await setup()
+  const child = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-delegated-unapproved'),
+    meta: { origin: 'subagent', parentSession: f.agent.id } })
+  await expect(f.access.select(child.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
+    .rejects.toThrow('APP_APPROVAL_UNAVAILABLE')
+  expect(f.answer).not.toHaveBeenCalled()
+  expect(f.grants()).toEqual([])
+})
+
+it('does not share a root decision with a forked, side, or plain child session', async () => {
+  const f = await setup()
+  await f.access.select(f.agent, f.client, handle, identity, signal)
+  for (const [id, origin] of [['fork', 'rewind'], ['side', 'side'], ['plain', undefined]] as const) {
+    const child = await f.ctx.agents.create({ sessionId: brandString<SessionId>(`cua-nonsharing-${id}`),
+      meta: { parentSession: f.agent.id, ...(origin === undefined ? {} : { origin }) } })
+    await f.access.select(child.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector),
+      `${id}-handle` as CuaAppHandle, identity, signal)
+  }
+  expect(f.answer).toHaveBeenCalledTimes(4)
+})
+
 it('keeps another task allowed when the same application is denied in a new task', async () => {
   const f = await setup()
   await f.access.select(f.agent, f.client, handle, identity, signal)

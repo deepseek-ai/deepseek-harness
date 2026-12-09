@@ -152,7 +152,7 @@ export class ApplicationAccess {
 
   /**
    * Obtain consent for a freshly selected native handle. Free text never grants access.
-   * @param agent Live agent whose session owns the decision.
+   * @param agent Live agent requesting the application; a delegated agent shares its root Session's decision.
    * @param client Helper that issued the handle.
    * @param handle Helper handle for a running instance or an approved pending launch.
    * @param identity Native application identity and presentation.
@@ -166,8 +166,9 @@ export class ApplicationAccess {
     legacyPersistable?: boolean): Promise<void> {
     const allowSavedGrants = legacyPersistable !== false
     const observation = identity
+    const sessionId = this.consentSession(agent)
     identity = { ...identity }
-    await this.selectInOrder(agent, observation, () => this.withOperation(agent, client, identity, signal, async (signal, op) => {
+    await this.selectInOrder(sessionId, observation, () => this.withOperation(agent, client, identity, signal, async (signal, op) => {
       signal.throwIfAborted()
       const existing = client.disposed ? undefined : this.clients.get(client)?.handles.get(handle)
       if (existing) {
@@ -186,8 +187,8 @@ export class ApplicationAccess {
         const matches = matchingApplications(state.applications, observation)
         const resolved = matches.find(([, app]) => app.alwaysDeny)
           ?? matches.find(([, app]) => allowSavedGrants && app.always)
-          ?? matches.find(([, app]) => app.sessions[agent.id]?.decision === 'deny')
-          ?? matches.find(([, app]) => app.sessions[agent.id]?.decision === 'allow')
+          ?? matches.find(([, app]) => app.sessions[sessionId]?.decision === 'deny')
+          ?? matches.find(([, app]) => app.sessions[sessionId]?.decision === 'allow')
           ?? matches[0]
         if (resolved) identity.id = resolved[0]
         const merged = matches.length > 0
@@ -205,7 +206,7 @@ export class ApplicationAccess {
       })
       const savedDenied = observed.app.alwaysDeny !== undefined
       const saved = allowSavedGrants && observed.app.always !== undefined
-      const decision = observed.app.sessions[agent.id]
+      const decision = observed.app.sessions[sessionId]
       let scope: 'session' | 'persistent' = saved ? 'persistent' : 'session'
       if (savedDenied) {
         if (observed.syncDeny) await this.denyAlways(identity, observation, signal, op, false)
@@ -260,12 +261,12 @@ export class ApplicationAccess {
         const app = transaction.state.applications[identity.id] ?? this.empty()
         if (matches.some(([member, permission]) =>
           permission.alwaysDeny !== undefined || permission.revoked !== (observed.revoked.get(member) ?? 0))
-          || app.sessions[agent.id]?.revision !== observed.app.sessions[agent.id]?.revision) {
+          || app.sessions[sessionId]?.revision !== observed.app.sessions[sessionId]?.revision) {
           throw new NativeError('APP_ACCESS_REVOKED', 'Application consent changed while awaiting approval; select the application again')
         }
         if (scope === 'persistent' && !saved && !this.options.store.persistent) throw this.denied(identity)
         const { attributes: _attributes, ...grant } = identity
-        const previous = app.sessions[agent.id]
+        const previous = app.sessions[sessionId]
         if (previous?.decision === 'allow' && (scope === 'session' || app.always)) {
           await this.save(transaction, identity.id, app, observation)
           return { revoked: app.revoked, revision: previous.revision }
@@ -273,7 +274,7 @@ export class ApplicationAccess {
         const revision = (previous?.revision ?? 0) + 1
         const next = { ...app,
           ...(scope === 'persistent' ? { always: grant } : {}),
-          sessions: { ...app.sessions, [agent.id]: { identity: grant, decision: 'allow' as const,
+          sessions: { ...app.sessions, [sessionId]: { identity: grant, decision: 'allow' as const,
             revision } },
         }
         await this.save(transaction, identity.id, next, observation)
@@ -288,7 +289,7 @@ export class ApplicationAccess {
         for (const selected of previousState.handles.values()) selected.lifetime.abort()
         this.clients.delete(previous)
       }
-      state.handles.set(handle, { identity: grant, sessionId: agent.id, revoked: authorized.revoked,
+      state.handles.set(handle, { identity: grant, sessionId, revoked: authorized.revoked,
         revision: authorized.revision, lifetime: new AbortController() })
       this.clients.set(client, state)
     }))
@@ -365,9 +366,28 @@ export class ApplicationAccess {
     return { agent: state.agent, selected, lifetime, requireAccess }
   }
 
-  private async selectInOrder(agent: Agent, identity: ApplicationIdentity, select: () => Promise<void>): Promise<void> {
-    const selections = this.selections.get(agent.id) ?? new Map<CuaApplicationId, PendingSelection>()
-    this.selections.set(agent.id, selections)
+  /**
+   * Resolve the Session whose application decision governs this Agent. A
+   * delegated Agent uses its root Session; ordinary, forked, and side Sessions
+   * keep their own.
+   * @param agent Agent requesting the application.
+   * @returns the Session identity whose decision applies.
+   */
+  private consentSession(agent: Agent): Agent['id'] {
+    const visited = new Set<Agent['id']>([agent.id])
+    let header = agent.session.header
+    while (header.origin === 'subagent' && header.parentSession !== undefined && !visited.has(header.parentSession)) {
+      const parent = this.ctx.agents.get(header.parentSession)
+      if (parent === undefined) break
+      visited.add(parent.id)
+      header = parent.session.header
+    }
+    return header.id
+  }
+
+  private async selectInOrder(sessionId: Agent['id'], identity: ApplicationIdentity, select: () => Promise<void>): Promise<void> {
+    const selections = this.selections.get(sessionId) ?? new Map<CuaApplicationId, PendingSelection>()
+    this.selections.set(sessionId, selections)
     const matches = matchingApplications(Object.fromEntries(selections), identity)
     const id = matches[0]?.[0] ?? identity.id
     const attributes = applicationAttributes(identity, ...matches.map(([id, pending]) => ({ id, attributes: pending.attributes })))
@@ -376,7 +396,7 @@ export class ApplicationAccess {
     selections.set(id, pending)
     try { await operation } finally {
       if (selections.get(id) === pending) selections.delete(id)
-      if (selections.size === 0) this.selections.delete(agent.id)
+      if (selections.size === 0) this.selections.delete(sessionId)
     }
   }
 
