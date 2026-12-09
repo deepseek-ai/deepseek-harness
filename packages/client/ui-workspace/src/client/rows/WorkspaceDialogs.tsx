@@ -18,13 +18,8 @@ export function WorkspaceDialogs({ request, workspaces, renameWorkspace, deleteW
   const [renaming, setRenaming] = useState(false)
   const [renameError, setRenameError] = useState<string | null>(null)
   const renameTrimmed = renameDraft.trim()
-  // Self is excluded by identity, not by title: the draft is seeded with the
-  // localized label, which for an automatically titled Workspace equals its
-  // own displayed title without being a conflict with itself.
-  const renameDuplicate = renameTarget !== null && renameTrimmed !== ''
-    && workspaces.some(w => w.workspaceId !== renameTarget.workspaceId && w.title === renameTrimmed)
   const renameBlocked = renaming || renameTrimmed === ''
-    || renameTarget === null || renameTrimmed === renameTarget.storedTitle || renameDuplicate
+    || renameTarget === null || renameTrimmed === renameTarget.storedTitle
   const closeRename = useCallback((): void => {
     if (renaming) return
     settleWorkspaceAction()
@@ -106,9 +101,6 @@ export function WorkspaceDialogs({ request, workspaces, renameWorkspace, deleteW
           }
         }}
       />
-      {renameDuplicate && (
-        <div className={css.renameError} role="alert">{t('conflict.named', { name: renameTrimmed })}</div>
-      )}
       {renameError !== null && <div className={css.renameError} role="alert">{renameError}</div>}
     </Modal>
 

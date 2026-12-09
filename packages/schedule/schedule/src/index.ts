@@ -20,6 +20,7 @@ import { ScheduleRuntime, type ScheduleRuntimeLimits } from './runtime.ts'
 import { scheduleDomain, scheduleTaskSchema, type ScheduleTask } from './storage.ts'
 import { deliveryHistoryPage } from './delivery-history.ts'
 import { createScheduleRecord, updateScheduleRecord } from './update.ts'
+import { adoptWorkspaceTargets } from './workspace-targets.ts'
 import {
   ScheduleInputError, MIN_EVERY_INTERVAL_SECONDS,
 } from './domain.ts'
@@ -171,10 +172,14 @@ function activeSessionTasks(domain: Domain<typeof scheduleDomain>, sessionId: Se
  * @returns Creation values without absent members.
  */
 function createSpec(spec: ScheduleSessionCreateSpec | undefined): ScheduleSessionCreateSpec {
-  if (spec?.cwd === '' || spec?.agentPreset === '') {
-    throw new ScheduleInputError('invalid_rule', 'target create cwd and agentPreset must be non-empty when present.')
+  if (spec?.workspaceId === '' || spec?.cwd === '' || spec?.agentPreset === '') {
+    throw new ScheduleInputError('invalid_rule', 'target create workspaceId, cwd, and agentPreset must be non-empty when present.')
+  }
+  if (spec?.workspaceId !== undefined && spec.cwd !== undefined) {
+    throw new ScheduleInputError('invalid_rule', 'target create accepts workspaceId or cwd, not both.')
   }
   return {
+    ...(spec?.workspaceId === undefined ? {} : { workspaceId: spec.workspaceId }),
     ...(spec?.cwd === undefined ? {} : { cwd: spec.cwd }),
     ...(spec?.agentPreset === undefined ? {} : { agentPreset: spec.agentPreset }),
   }
@@ -322,7 +327,10 @@ export class ScheduleService extends TypertRemoteService {
       const tasks = domain.table('tasks')
       const runtime = this.runtime = new ScheduleRuntime(ctx,
         () => [...tasks.entries()].map(([, task]) => task),
-        work => this.serialize(work),
+        work => this.serialize(async () => {
+          await this.upgradeCreationTargets(domain)
+          return await work()
+        }),
         async (task) => {
           await tasks.put(task.record.id, scheduleTaskSchema.parse(task))
           this.emitChanged()
@@ -368,6 +376,20 @@ export class ScheduleService extends TypertRemoteService {
 
   async [Service.init](): Promise<void> {
     await this.initialized
+  }
+
+  /**
+   * Run the one-time upgrade of stored creation targets before a delivery pass. A failure is reported, and the
+   * upgrade runs again before the next pass.
+   */
+  private async upgradeCreationTargets(domain: Domain<typeof scheduleDomain>): Promise<void> {
+    try {
+      if (await adoptWorkspaceTargets(this.ctx, domain)) this.emitChanged()
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`schedule: stored creation targets keep their directories until the next delivery pass: ${String(error)}`)
+      // Some targets may have been written before the failure.
+      this.emitChanged()
+    }
   }
 
   /**
@@ -692,6 +714,12 @@ export class ScheduleService extends TypertRemoteService {
 
   /** Check arming prerequisites without activating a Session; repeated inside the mutation FIFO. */
   private async validateTarget(target: ScheduleTarget, signal?: AbortSignal): Promise<void> {
+    if (target.kind !== 'session') {
+      const { workspaceId } = target.create
+      if (workspaceId !== undefined && this.ctx.get('workspaceRegistry')?.get(workspaceId) === undefined) {
+        throw new ScheduleInputError('invalid_rule', `target project "${workspaceId}" does not exist.`)
+      }
+    }
     if (target.kind === 'new') {
       this.requireSessionCreation()
       return

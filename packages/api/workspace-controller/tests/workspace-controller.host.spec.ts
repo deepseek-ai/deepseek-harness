@@ -156,8 +156,9 @@ describe('WorkspaceController commands', () => {
     await expect(controller.rename({ workspaceId: first.workspace.workspaceId, title: '  ' }))
       .rejects.toMatchObject({ code: 'gateway/bad-request' })
     await controller.rename({ workspaceId: first.workspace.workspaceId, title: 'occupied' })
+    // Titles are not identities: a second Workspace takes a title that another one holds.
     await expect(controller.rename({ workspaceId: second.workspace.workspaceId, title: ' occupied ' }))
-      .rejects.toMatchObject({ code: 'workspace/name-conflict' })
+      .resolves.toMatchObject({ workspace: { workspaceId: second.workspace.workspaceId, title: 'occupied' } })
     await expect(controller.delete({ workspaceId: 'missing' as WorkspaceId }))
       .rejects.toMatchObject({ code: 'workspace/not-found' })
   })

@@ -555,12 +555,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -587,12 +589,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -620,12 +624,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -652,12 +658,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -684,12 +692,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -715,12 +725,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -748,12 +760,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -786,12 +800,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -818,12 +834,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -851,12 +869,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -883,12 +903,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -915,12 +937,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -946,12 +970,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -979,12 +1005,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1027,12 +1055,14 @@ interface ToolOutputMap {
         kind: "new_once";
         sessionId: string;
         create: {
+          workspaceId?: string;
           cwd?: string;
           agentPreset?: string;
         };
       } | {
         kind: "new";
         create: {
+          workspaceId?: string;
           cwd?: string;
           agentPreset?: string;
         };
@@ -1059,12 +1089,14 @@ interface ToolOutputMap {
         kind: "new_once";
         sessionId: string;
         create: {
+          workspaceId?: string;
           cwd?: string;
           agentPreset?: string;
         };
       } | {
         kind: "new";
         create: {
+          workspaceId?: string;
           cwd?: string;
           agentPreset?: string;
         };
@@ -1092,12 +1124,14 @@ interface ToolOutputMap {
         kind: "new_once";
         sessionId: string;
         create: {
+          workspaceId?: string;
           cwd?: string;
           agentPreset?: string;
         };
       } | {
         kind: "new";
         create: {
+          workspaceId?: string;
           cwd?: string;
           agentPreset?: string;
         };
@@ -1124,12 +1158,14 @@ interface ToolOutputMap {
         kind: "new_once";
         sessionId: string;
         create: {
+          workspaceId?: string;
           cwd?: string;
           agentPreset?: string;
         };
       } | {
         kind: "new";
         create: {
+          workspaceId?: string;
           cwd?: string;
           agentPreset?: string;
         };
@@ -1156,12 +1192,14 @@ interface ToolOutputMap {
         kind: "new_once";
         sessionId: string;
         create: {
+          workspaceId?: string;
           cwd?: string;
           agentPreset?: string;
         };
       } | {
         kind: "new";
         create: {
+          workspaceId?: string;
           cwd?: string;
           agentPreset?: string;
         };
@@ -1187,12 +1225,14 @@ interface ToolOutputMap {
         kind: "new_once";
         sessionId: string;
         create: {
+          workspaceId?: string;
           cwd?: string;
           agentPreset?: string;
         };
       } | {
         kind: "new";
         create: {
+          workspaceId?: string;
           cwd?: string;
           agentPreset?: string;
         };
@@ -1220,12 +1260,14 @@ interface ToolOutputMap {
         kind: "new_once";
         sessionId: string;
         create: {
+          workspaceId?: string;
           cwd?: string;
           agentPreset?: string;
         };
       } | {
         kind: "new";
         create: {
+          workspaceId?: string;
           cwd?: string;
           agentPreset?: string;
         };
@@ -1263,12 +1305,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1295,12 +1339,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1328,12 +1374,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1360,12 +1408,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1392,12 +1442,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1423,12 +1475,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
@@ -1456,12 +1510,14 @@ interface ToolOutputMap {
       kind: "new_once";
       sessionId: string;
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };
     } | {
       kind: "new";
       create: {
+        workspaceId?: string;
         cwd?: string;
         agentPreset?: string;
       };

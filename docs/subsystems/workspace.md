@@ -529,7 +529,7 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 @Remote('initializeDefault') async initializeDefault(signal: AbortSignal): Promise<WorkspaceValue | undefined>
 
 /**
- * Rename one Workspace to a unique non-blank title.
+ * Rename one Workspace to a non-blank title, which other Workspaces may also hold.
  * @param request - Workspace identity and proposed title.
  * @returns the updated Workspace projection.
  */

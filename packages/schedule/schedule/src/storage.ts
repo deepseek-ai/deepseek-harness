@@ -7,6 +7,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { MessageId } from '@deepseek-ai/dsh-llm/types'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { decodeScheduleRecord } from './domain.ts'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { ScheduleDeliveryRecord, ScheduleId, ScheduleRecord, ScheduleTarget } from './types.ts'
 
 const recordSchema = z.unknown().transform((value, context): ScheduleRecord => {
@@ -44,10 +45,17 @@ const deliveryHistorySchema = z.object({
   message: 'Delivery history message identities must be unique within a task',
 })
 
+/**
+ * A row written before version 3 names its Workspace by the directory in `cwd`; `adoptWorkspaceTargets` replaces
+ * that directory with the Workspace's id once per store.
+ */
 const createSpecSchema = z.object({
+  workspaceId: z.string().min(1).transform(brandString<WorkspaceId>).exactOptional(),
   cwd: z.string().min(1).exactOptional(),
   agentPreset: z.string().min(1).exactOptional(),
-}).strict()
+}).strict().refine(spec => spec.workspaceId === undefined || spec.cwd === undefined, {
+  message: 'A creation target names a project or a directory, not both',
+})
 
 const targetSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('session'), sessionId: sessionIdSchema }).strict(),
@@ -131,8 +139,18 @@ export const scheduleTaskSchema = z.object({
 /** Persistent task value; a delivery receipt does not record model execution completion. */
 export type ScheduleTask = z.infer<typeof scheduleTaskSchema>
 
-/** Authoritative Host tasks retain their domain, backend routing, and envelope; v2 also reads v1 without startup writes. */
+/** Facts about the whole store. */
+const scheduleStateSchema = z.object({
+  /** Whether the creation targets that named their Workspace by a directory were given its id. */
+  workspaceTargetsAdopted: z.boolean(),
+}).strict()
+
+/**
+ * Authoritative Host tasks retain their domain, backend routing, and envelope. Version 3 adds the Workspace id of a
+ * creation target and the global value, and also reads versions 1 and 2; decoding writes nothing.
+ */
 export const scheduleDomain = defineDomain({
-  name: 'schedule', version: 2, compatibleVersions: [1],
+  name: 'schedule', version: 3, compatibleVersions: [1, 2],
+  global: { schema: scheduleStateSchema, initial: { workspaceTargetsAdopted: false } },
   tables: { tasks: domainTable<ScheduleId, ScheduleTask>(scheduleTaskSchema) },
 })

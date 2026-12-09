@@ -3901,13 +3901,6 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
         })
       }
       if (title !== workspace.title) {
-        if (workspaces.some(candidate => candidate.workspaceId !== request.workspaceId && candidate.title === title)) {
-          return sessionErr({
-            code: 'workspace/name-conflict',
-            message: `workspace name '${title}' is already in use`,
-            details: { name: title },
-          })
-        }
         workspace.title = title
         workspace.updatedAt = new Date().toISOString()
         emitWorkspace({ type: 'upsert', workspace: workspaceSnapshot(workspace) })

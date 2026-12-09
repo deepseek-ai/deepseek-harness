@@ -180,8 +180,8 @@
   en: e5b55405bd2b69f5
   zh: e5b55405bd2b69f5
 /session-persistence-event-catalog/events/schedule/schedule-change-log-only:
-  en: 4dafad40db44e9a6
-  zh: 6ea8fd8a4a59cbbf
+  en: 551a211510322a7e
+  zh: 22cb30cc9881dff5
 /session-persistence-event-catalog/events/session:
   en: a1ac8f2660a4f61e
   zh: a1ac8f2660a4f61e
@@ -2091,8 +2091,8 @@
   en: 246940ea354e5493
   zh: 9f3f462ec3bc2000
 /session-persistence-event-catalog/resolved-persistence-types/kind-webhook-form-notice:
-  en: c6e1e91281b3f9c2
-  zh: 33225e83b0bd8cff
+  en: e5f56a54b8d7eaf9
+  zh: b89245ccd5bcbfd9
 /session-persistence-event-catalog/resolved-persistence-types/kind-working-directory:
   en: 01a24645da83d178
   zh: 8d816fb734e836db

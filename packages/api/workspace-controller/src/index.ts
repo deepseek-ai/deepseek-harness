@@ -114,7 +114,7 @@ export class WorkspaceController extends TypertRemoteService {
   }
 
   /**
-   * Rename one Workspace to a unique non-blank title.
+   * Rename one Workspace to a non-blank title, which other Workspaces may also hold.
    * @param request - Workspace identity and proposed title.
    * @returns the updated Workspace projection.
    */

@@ -70,7 +70,7 @@ export class WorkspaceCommands {
   }
 
   /**
-   * Rename one Workspace after serializing title ownership checks.
+   * Rename one Workspace. Other Workspaces may hold the same title; a Workspace is identified by its id.
    * @param request - Workspace identity and proposed title.
    * @returns the updated Workspace projection.
    */
@@ -81,17 +81,7 @@ export class WorkspaceCommands {
     }
     return this.enqueue(async () => {
       const workspace = this.requireWorkspace(request.workspaceId)
-      if (title !== workspace.title) {
-        if (this.ctx.workspaceRegistry.list().some(candidate =>
-          candidate.id !== workspace.id && candidate.title === title)) {
-          throw new RemoteError(
-            'workspace/name-conflict',
-            `Workspace name '${title}' is already in use`,
-            { name: title },
-          )
-        }
-        await workspace.setTitle(title)
-      }
+      if (title !== workspace.title) await workspace.setTitle(title)
       return { workspace: workspaceView(workspace, this.ctx.workspaceRegistry.envProfiles) }
     })
   }

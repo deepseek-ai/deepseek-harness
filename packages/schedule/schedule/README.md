@@ -79,16 +79,16 @@ The `session` target reuses an existing, unarchived, non-delegated Session; unlo
 <a id="storage-format"></a>
 ### Storage format and upgrades
 
-The `schedule` domain declares `version: 2, compatibleVersions: [1]` and uses the configured backend with a whole-unit layout. JSON uses `<DSH_HOME>/storages/schedule.json`. SQLite stores the complete task below as JSON text in `u_schedule_tasks.value`, with its id in the primary-key column `key`. It keeps physical schema version **1** (`PRAGMA user_version`) and the same tables; only the `schedule` row in `units.version` changes to **2** on the first successful write. No SQL DDL migration is needed.
+The `schedule` domain declares `version: 3, compatibleVersions: [1, 2]` and uses the configured backend with a whole-unit layout. JSON uses `<DSH_HOME>/storages/schedule.json`. SQLite stores the complete task below as JSON text in `u_schedule_tasks.value`, with its id in the primary-key column `key`. It keeps physical schema version **1** (`PRAGMA user_version`) and the same tables; only the `schedule` row in `units.version` changes to **3** on the first successful write. No SQL DDL migration is needed.
 
 Schedule loads and validates all tasks into memory at Host open. Task lookup, filtering by activity, due time, or target, sorting, pagination, and history queries use that memory. SQLite does not query inside the JSON or maintain separate timing, status, or target columns; its task operations are an initial full-table read and key-based writes/deletes. Pagination limits the response, not the stored rows loaded. The task decoder enforces the JSON fields below; SQLite treats `value` as opaque text.
 
-One current JSON task has this envelope; the table key must equal `record.id`:
+One current JSON task has this envelope; the table key must equal `record.id`. `global` is `null` until the one-time Workspace target upgrade described under When stored tasks upgrade has run:
 
 ```json
 {
-  "unit": { "name": "schedule", "version": 2 },
-  "global": null,
+  "unit": { "name": "schedule", "version": 3 },
+  "global": { "workspaceTargetsAdopted": true },
   "tables": { "tasks": { "deploy-check": {
     "record": {
       "id": "deploy-check", "kind": "cron", "title": "Deploy check",
@@ -109,18 +109,18 @@ One current JSON task has this envelope; the table key must equal `record.id`:
 | Task member | Meaning and read defaults |
 |---|---|
 | `record` | Required common fields and exactly the selected kind's fields, as defined below. All seven kinds remain first-class. |
-| `target` | Existing `session`, reserved-and-reused `new_once`, or per-delivery `new`. Without it, a stored top-level `sessionId` supplies the existing destination; without either, reserve a deterministic `new_once` destination. An explicit target ignores the old binding. |
+| `target` | Existing `session`, reserved-and-reused `new_once`, or per-delivery `new`. Without it, a stored top-level `sessionId` supplies the existing destination; without either, reserve a deterministic `new_once` destination. An explicit target ignores the old binding. A `new_once` or `new` target carries `create`: an optional `agentPreset`, and at most one of `workspaceId`, the Workspace the created Session starts in and belongs to, and `cwd`, the directory of a Session that belongs to no Workspace. |
 | `status` | `active`, `paused`, or `ended`; omission means `active`, and old `inactive` means `ended`. |
 | `involvedSessionIds` | Notification destinations; omission starts with the reusable/reserved target or `[]` for `new`. |
 | `createdAt`, `updatedAt` | Optional known timestamps. Unknown historical values stay absent. |
 | `lastDelivery`, `deliveryHistory` | Optional receipt and history. A missing history exposes the latest receipt and marks earlier records unavailable; no stored instruction snapshot or destination is invented. [Saved deliveries](../../../docs/subsystems/schedule.md#saved-delivery-records) defines receipt fields and retention. |
 | `pendingDelivery` | Optional `{ targetSessionId }` reservation before creating a per-delivery Session. |
 
-Current writers store explicit target, status, involvement, and history, omit top-level `sessionId`, and keep timestamps absent when unknown. Both versions decode into one task type using optional fields and defaults, without row-level versions. Existing timing kinds and committed occurrences are preserved. Custom text starting with `DTSTART` selects RRULE; other text selects Cron with the chosen zone, and the Host validates it. Model authoring tools expose RRULE only; user labels say Custom/Customize.
+Current writers store explicit target, status, involvement, and history, omit top-level `sessionId`, and keep timestamps absent when unknown. Every version decodes into one task type using optional fields and defaults, without row-level versions. Existing timing kinds and committed occurrences are preserved. Custom text starting with `DTSTART` selects RRULE; other text selects Cron with the chosen zone, and the Host validates it. Model authoring tools expose RRULE only; user labels say Custom/Customize.
 
 #### Timing record fields
 
-Every v2 `record` contains the five common fields below, plus exactly the fields selected by `kind`. The decoder rejects missing or extra fields. Stored field names use camelCase; management inputs such as `after_seconds`, `every_seconds`, and `time_zone` are not stored under those names.
+Every current `record` contains the five common fields below, plus exactly the fields selected by `kind`. The decoder rejects missing or extra fields. Stored field names use camelCase; management inputs such as `after_seconds`, `every_seconds`, and `time_zone` are not stored under those names.
 
 | Common field | Stored value |
 |---|---|
@@ -153,22 +153,23 @@ For example, the Cron record in the envelope above can instead be an RRULE recor
 
 #### When stored tasks upgrade
 
-`compatibleVersions: [1]` admits v1 alongside v2, then the current task decoder validates and normalizes each row in memory. No separate migration command is needed. Unknown versions reject before tasks activate; invalid input does not change the saved bytes.
+`compatibleVersions: [1, 2]` admits v1 and v2 alongside v3, then the current task decoder validates and normalizes each row in memory. No separate migration command is needed. Unknown versions reject before tasks activate; invalid input does not change the saved bytes.
 
 | Operation | Persistent effect |
 |---|---|
 | Open, catalog, or view | Decode once at Host open; later reads use normalized memory. No file write or Session activation. |
-| Save/edit, including an equivalent Save | Write the edited row in current format and atomically stamp the unit v2. Unchanged rows keep their saved fields. |
+| Save/edit, including an equivalent Save | Write the edited row in current format and atomically stamp the unit v3. Unchanged rows keep their saved fields. |
 | Fire or run now | Normal delivery commits write current task state, including destination reservations and receipts. No additional migration pass. |
+| First delivery pass of a Host that mounts a Workspace registry, once per store | A `new_once` or `new` target written before v3 names its Workspace by the directory in `create.cwd`. Each row whose directory exactly one Workspace starts in is rewritten with that Workspace's `workspaceId`; a directory that no Workspace starts in, that several do, or that cannot be inspected stays as saved, and the Sessions it creates belong to no Workspace. The pass then writes `global.workspaceTargetsAdopted: true`, so a directory stored afterwards is never looked up. A failed write is logged and the pass runs again before the next delivery. |
 | Delete | Remove the row through the same durable API; a successful write uses the current unit version. |
 
 Normalization walks the task and retained receipts; it neither enumerates missed occurrences nor resolves Sessions. Open cost grows with stored data. SQLite writes one row, with the initial version update in the same transaction; JSON atomically republishes the complete unit, so its write cost grows with the file. Viewing a task does not add an I/O operation. Successful edits and delivery perform the necessary write already, so normalization adds no extra write.
 
 #### Future versions
 
-A compatible v3 uses `version: 3, compatibleVersions: [1, 2]`, extends this decoder/defaults, and writes current rows on edits or deliveries. Keep one task type and management API. No startup script or v1→v2→v3 conversion chain is required. A current unit stamp can contain untouched older rows, so retain their decoding until all affected rows are rewritten and validated. If the same saved fields acquire a different meaning, use an explicit discriminator or a recoverable complete upgrade. The storage domain has no incompatible-value migration runner today; Session-log migrations and SQLite physical-layout versions have separate owners. See the shared [domain version policy](../../../docs/subsystems/storage.md#domain-versioning).
+A compatible v4 uses `version: 4, compatibleVersions: [1, 2, 3]`, extends this decoder/defaults, and writes current rows on edits or deliveries. Keep one task type and management API. No startup script or version-by-version conversion chain is required. A current unit stamp can contain untouched older rows, so retain their decoding until all affected rows are rewritten and validated. If the same saved fields acquire a different meaning, use an explicit discriminator or a recoverable complete upgrade. The storage domain has no incompatible-value migration runner today; Session-log migrations and SQLite physical-layout versions have separate owners. See the shared [domain version policy](../../../docs/subsystems/storage.md#domain-versioning).
 
-A v1 binary rejects a store after a v2 write. Invalid or ambiguous receipts reject rather than inventing their historical destination.
+A v1 or v2 binary rejects a store after a v3 write. Invalid or ambiguous receipts reject rather than inventing their historical destination.
 
 ### Dispatch and lifecycle
 

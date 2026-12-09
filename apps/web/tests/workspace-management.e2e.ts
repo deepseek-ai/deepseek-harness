@@ -186,7 +186,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
     expect(tripwire.pageErrors).toEqual([])
   }, 90_000)
 
-  it('renames a workspace over the wire with a duplicate-name pre-check', async () => {
+  it('renames a workspace over the wire, offering a title that another workspace holds without a conflict', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-ws-rename'))
     const alphaRow = page.locator('[role="treeitem"]').filter({ hasText: 'alpha-ws' }).first()
     await clickHoverAction(alphaRow, 'Workspace actions for alpha-ws')
@@ -194,14 +194,13 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
     const dialog = page.getByRole('dialog', { name: 'Rename workspace' })
     await dialog.waitFor({ timeout: 10_000 })
     const input = dialog.getByLabel('Workspace name')
-    // Client pre-check: a name colliding with another live workspace raises
-    // the inline alert and blocks the primary button before any wire call.
+    // Workspaces are told apart by id: the title of another live workspace raises
+    // no alert and leaves the primary button enabled.
     await input.fill('beta-ws')
-    await expect.poll(() => dialog.getByRole('alert').count(), { timeout: 5_000 }).toBe(1)
-    expect(await dialog.getByRole('button', { name: 'Rename' }).isDisabled()).toBe(true)
-    // A fresh name goes through workspace.rename to the durable registry.
+    await expect.poll(() => dialog.getByRole('button', { name: 'Rename' }).isDisabled(), { timeout: 5_000 }).toBe(false)
+    expect(await dialog.getByRole('alert').count()).toBe(0)
+    // The later cases look this workspace up by its own title, so it takes a fresh one through workspace.rename.
     await input.fill('gamma-ws')
-    await expect.poll(() => dialog.getByRole('alert').count(), { timeout: 5_000 }).toBe(0)
     await dialog.getByRole('button', { name: 'Rename' }).click()
     await expect.poll(() => page.getByRole('dialog', { name: 'Rename workspace' }).count(), { timeout: 10_000 }).toBe(0)
     await expect.poll(() => page.getByText('gamma-ws', { exact: true }).count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(1)
