@@ -3328,6 +3328,76 @@
       "doc": "docs/subsystems/otel.md",
       "symbol": "ExecutionEnvironmentSnapshot",
       "source": "packages/telemetry/otel/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchField",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchScope",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchHighlightSpan",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchMatch",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchSessionHit",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchStreamFrame",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchResult",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchWithinResult",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchNumberRange",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchQuery",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchWithinQuery",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchErrorCode",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchOptions",
+      "source": "packages/session-search/session-search/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-search.md",
+      "symbol": "SessionSearchCapabilities",
+      "source": "packages/session-search/session-search/src/types.ts"
     }
   ]
 }

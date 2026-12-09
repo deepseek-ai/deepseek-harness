@@ -20355,6 +20355,21 @@ importers:
         specifier: workspace:*
         version: link:../../workspace/workspace
 
+  packages/session-search/session-search:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/dsh-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@deepseek-ai/dsh-error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@deepseek-ai/dsh-session':
+        specifier: workspace:*
+        version: link:../../core/session
+
   packages/session/message-quotes:
     devDependencies:
       '@deepseek-ai/cordis':

@@ -891,13 +891,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'readonly authentication: ConnectionAuthentication',
-        description: 'Credential verifier sub-service; consumers inject `connection:authentication`.',
+        description: 'Credential verifier sub-service; consumers inject `connection.authentication`.',
         parameters: [],
       },
     ],
   },
   {
-    key: 'connection:authentication',
+    key: 'connection.authentication',
     summary: 'Credential verifier registry whose registrations belong to the calling plugin.',
     description: 'Credential verifier registry whose registrations belong to the calling plugin.',
     methods: [
@@ -3159,11 +3159,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'projection at settlement or timeout.',
       },
       {
-        signature: 'abstract detach(id: JobId, caller?: SessionId): void',
-        description: 'Promote an attached foreground job into the background roster and announce `detached`. No-op when the job is already detached. Throws for an unknown or foreign job.',
-        parameters: [{ name: 'id', description: 'job to detach.' }, { name: 'caller', description: 'detaching session checked against the owner.' }],
-      },
-      {
         signature: 'abstract remove(id: JobId, caller?: SessionId): void',
         description: 'Drop one settled job\'s record from the visible set and announce `removed`. For a caller that collected the terminal state through its own wait and never handed the id to the model, such as a shell tool\'s foreground call. Throws for a job that is still live, unknown, or foreign.',
         parameters: [{ name: 'id', description: 'settled job to drop.' }, { name: 'caller', description: 'removing session checked against the owner.' }],
@@ -4441,12 +4436,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'acknowledgement that the queue mutation was applied.',
       },
       {
-        signature: '@Remote(\'resumeQueue\') resumeQueue(request: SessionResumeQueueRequest): Promise<SessionResumeQueueValue>',
-        description: 'Wake an idle Agent to consume its already-pending inbox in original order, resuming a cold Agent first.',
-        parameters: [{ name: 'request', description: 'target Session.' }],
-        returns: 'acknowledgement that queue resumption was admitted.',
-      },
-      {
         signature: '@Remote(\'cancel\') cancel(request: SessionCancelRequest): SessionCancelValue',
         description: 'Cancel one active Agent turn without dropping its pending inbox.',
         parameters: [{ name: 'request', description: 'Session whose active Agent turn is cancelled.' }],
@@ -4913,6 +4902,37 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'data', description: 'writable data; the caller still owns it when this throws.' }, { name: 'options', description: '.mode - `create` for new data, `restore` for opened stored data.' }],
         returns: 'the store-owned session, not yet entered and read-only until announced.',
         throws: ['if a session with the data\'s id already exists or surface replay fails.'],
+      },
+    ],
+  },
+  {
+    key: 'sessionSearch',
+    summary: 'Abstract standalone session full-text search service (`ctx.sessionSearch`).',
+    description: 'Abstract standalone session full-text search service (`ctx.sessionSearch`).\n\nConcrete providers implement capabilities, stream, and searchSession; search collects stream frames into one bounded result for unary callers such as model tools.',
+    methods: [
+      {
+        signature: 'abstract capabilities(): SessionSearchCapabilities',
+        description: 'Report whether full-text search is enabled, which semantic fields are indexed, and the largest accepted `limit`.',
+        parameters: [],
+        returns: 'current provider capabilities.',
+      },
+      {
+        signature: 'abstract stream( query: SessionSearchQuery, options?: SessionSearchOptions, ): AsyncIterable<SessionSearchStreamFrame>',
+        description: 'Stream ranked cross-session or workspace-scoped search hits in bounded batches, ending with one `done` frame.',
+        parameters: [{ name: 'query', description: 'search text, scope, field selection, session filters, and result limit.' }, { name: 'options', description: 'optional cooperative cancellation.' }],
+        returns: 'ordered stream of `matches` batches followed by one terminal `done` frame.',
+      },
+      {
+        signature: 'async search( query: SessionSearchQuery, options?: SessionSearchOptions, ): Promise<SessionSearchResult>',
+        description: 'Collect the streamed cross-session or workspace-scoped hits into one bounded result, in arrival order.',
+        parameters: [{ name: 'query', description: 'search text, scope, field selection, session filters, and result limit.' }, { name: 'options', description: 'optional cooperative cancellation.' }],
+        returns: 'collected session hits with the `hasMore` and `complete` indicators.',
+      },
+      {
+        signature: 'abstract searchSession( query: SessionSearchWithinQuery, options?: SessionSearchOptions, ): Promise<SessionSearchWithinResult>',
+        description: 'Search semantic fields within one session and return ranked highlighted matches.',
+        parameters: [{ name: 'query', description: 'target session identity, search text, field selection, and bounds.' }, { name: 'options', description: 'optional cooperative cancellation.' }],
+        returns: 'target session metadata and ranked field matches.',
       },
     ],
   },
@@ -10485,7 +10505,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'JobEvent',
-    declaration: 'export type JobEvent = {\n    readonly type: \'registered\' | \'progress\' | \'stopping\' | \'detached\' | \'removed\';\n    readonly job: JobView;\n} | {\n    readonly type: \'settled\';\n    readonly job: JobView;\n    readonly cause: JobSettleCause;\n    readonly awaited: boolean;\n} | {\n    readonly type: \'output\';\n    readonly id: JobId;\n    readonly owner?: SessionId;\n    readonly total: number;\n};',
+    declaration: 'export type JobEvent = {\n    readonly type: \'registered\' | \'progress\' | \'stopping\' | \'removed\';\n    readonly job: JobView;\n} | {\n    readonly type: \'settled\';\n    readonly job: JobView;\n    readonly cause: JobSettleCause;\n    readonly awaited: boolean;\n} | {\n    readonly type: \'output\';\n    readonly id: JobId;\n    readonly owner?: SessionId;\n    readonly total: number;\n};',
   },
   {
     name: 'JobEventFilter',
@@ -10569,7 +10589,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'JobSpec',
-    declaration: 'export interface JobSpec {\n    kind: JobKind;\n    label: string;\n    description?: string;\n    owner?: SessionId;\n    toolCall?: JobToolCall;\n    attached?: boolean;\n    outputLimitBytes?: number;\n    output?: readonly JobOutputSource[];\n    run(job: JobHandle): JobHooks;\n}',
+    declaration: 'export interface JobSpec {\n    kind: JobKind;\n    label: string;\n    owner?: SessionId;\n    toolCall?: JobToolCall;\n    outputLimitBytes?: number;\n    output?: readonly JobOutputSource[];\n    run(job: JobHandle): JobHooks;\n}',
   },
   {
     name: 'JobStatus',
@@ -10581,7 +10601,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'JobView',
-    declaration: 'export interface JobView {\n    readonly id: JobId;\n    readonly kind: string;\n    readonly label: string;\n    readonly description?: string;\n    readonly owner?: SessionId;\n    readonly outputLimitBytes?: number;\n    readonly status: JobStatus;\n    readonly attached?: true;\n    readonly progress?: string;\n    readonly detail?: string;\n    readonly exitCode?: number;\n    readonly startedAt: number;\n    readonly finishedAt?: number;\n    readonly output: {\n        readonly total: number;\n        readonly earliest: number;\n        readonly spillPaths?: readonly string[];\n    };\n}',
+    declaration: 'export interface JobView {\n    readonly id: JobId;\n    readonly kind: string;\n    readonly label: string;\n    readonly owner?: SessionId;\n    readonly outputLimitBytes?: number;\n    readonly status: JobStatus;\n    readonly progress?: string;\n    readonly detail?: string;\n    readonly exitCode?: number;\n    readonly startedAt: number;\n    readonly finishedAt?: number;\n    readonly output: {\n        readonly total: number;\n        readonly earliest: number;\n        readonly spillPaths?: readonly string[];\n    };\n}',
   },
   {
     name: 'JsonSchemaNode',
@@ -11357,11 +11377,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PiAiCompatProfile',
-    declaration: 'export interface PiAiCompatProfile {\n    supportsStore?: boolean;\n    supportsDeveloperRole?: boolean;\n    supportsReasoningEffort?: boolean;\n    supportsUsageInStreaming?: boolean;\n    supportsFinishReason?: boolean;\n    maxTokensField?: NonNullable<OpenAICompletionsCompat[\'maxTokensField\']>;\n    requiresToolResultName?: boolean;\n    requiresAssistantAfterToolResult?: boolean;\n    requiresNonNullAssistantContent?: boolean;\n    requiresToolsWithToolHistory?: boolean;\n    requiresThinkingAsText?: boolean;\n    requiresReasoningContentOnAssistantMessages?: boolean;\n    thinkingFormat?: PiAiThinkingFormat;\n    chatTemplateKwargs?: Record<string, PiAiChatTemplateKwarg>;\n    chatTemplateArgs?: Record<string, PiAiChatTemplateKwarg>;\n    supportsThinkingTokenBudget?: boolean;\n    thinkingTokenBudgetField?: PiAiThinkingTokenBudgetField;\n    vllmPriority?: number;\n    supportsMaxOutputTokens?: boolean;\n    supportsStrictMode?: boolean;\n    thinkingConfig?: PiAiGoogleThinkingConfig;\n    requiresToolCallId?: boolean;\n    cacheControlFormat?: NonNullable<OpenAICompletionsCompat[\'cacheControlFormat\']>;\n    promptCacheKeyMode?: PiAiPromptCacheKeyMode;\n    supportsLongCacheRetention?: boolean;\n    supportsEagerToolInputStreaming?: boolean;\n    supportsCacheControlOnTools?: boolean;\n    supportsTemperature?: boolean;\n    forceAdaptiveThinking?: boolean;\n    allowEmptySignature?: boolean;\n    supportsStrictTools?: boolean;\n    supportsMessageThreads?: boolean;\n    supportsMidConvoSystemMessage /* …truncated — full shape in source */',
-  },
-  {
-    name: 'PiAiGoogleThinkingConfig',
-    declaration: 'export type PiAiGoogleThinkingConfig = NonNullable<GoogleCompat[\'thinkingConfig\']>;',
+    declaration: 'export interface PiAiCompatProfile {\n    supportsStore?: boolean;\n    supportsDeveloperRole?: boolean;\n    supportsReasoningEffort?: boolean;\n    supportsUsageInStreaming?: boolean;\n    supportsFinishReason?: boolean;\n    maxTokensField?: NonNullable<OpenAICompletionsCompat[\'maxTokensField\']>;\n    requiresToolResultName?: boolean;\n    requiresAssistantAfterToolResult?: boolean;\n    requiresNonNullAssistantContent?: boolean;\n    requiresToolsWithToolHistory?: boolean;\n    requiresThinkingAsText?: boolean;\n    requiresReasoningContentOnAssistantMessages?: boolean;\n    thinkingFormat?: PiAiThinkingFormat;\n    chatTemplateKwargs?: Record<string, PiAiChatTemplateKwarg>;\n    chatTemplateArgs?: Record<string, PiAiChatTemplateKwarg>;\n    supportsThinkingTokenBudget?: boolean;\n    thinkingTokenBudgetField?: PiAiThinkingTokenBudgetField;\n    vllmPriority?: number;\n    supportsMaxOutputTokens?: boolean;\n    supportsStrictMode?: boolean;\n    cacheControlFormat?: NonNullable<OpenAICompletionsCompat[\'cacheControlFormat\']>;\n    promptCacheKeyMode?: PiAiPromptCacheKeyMode;\n    supportsLongCacheRetention?: boolean;\n    supportsEagerToolInputStreaming?: boolean;\n    supportsCacheControlOnTools?: boolean;\n    supportsTemperature?: boolean;\n    forceAdaptiveThinking?: boolean;\n    allowEmptySignature?: boolean;\n    supportsStrictTools?: boolean;\n    supportsMessageThreads?: boolean;\n    supportsMidConvoSystemMessages?: boolean;\n    supportsMidConvoToolChanges?: boolean;\n}',
   },
   {
     name: 'PiAiModality',
@@ -12812,12 +12828,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionResultRange {\n    from?: number;\n    to?: number;\n}',
   },
   {
-    name: 'SessionResumeQueueRequest',
-    declaration: 'export interface SessionResumeQueueRequest {\n    readonly sessionId: SessionId;\n}',
-  },
-  {
-    name: 'SessionResumeQueueValue',
-    declaration: 'export interface SessionResumeQueueValue {\n    readonly accepted: true;\n}',
+    name: 'SessionSearchCapabilities',
+    declaration: 'export interface SessionSearchCapabilities {\n    readonly enabled: boolean;\n    readonly indexedFields: readonly SessionSearchField[];\n    readonly maxLimit: number;\n}',
   },
   {
     name: 'SessionSearchCursor',
@@ -12828,6 +12840,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionSearchExecContext {\n    signal?: AbortSignal;\n}',
   },
   {
+    name: 'SessionSearchField',
+    declaration: 'export type SessionSearchField = \'title\' | \'prompt\' | \'response\' | \'thinking\' | \'tool-call\' | \'tool-result\';',
+  },
+  {
+    name: 'SessionSearchHighlightSpan',
+    declaration: 'export interface SessionSearchHighlightSpan {\n    readonly start: number;\n    readonly end: number;\n}',
+  },
+  {
     name: 'SessionSearchHit',
     declaration: 'export interface SessionSearchHit extends SessionRecord {\n    bestMatch: SessionEventSearchHit;\n}',
   },
@@ -12836,12 +12856,52 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionSearchItem {\n    readonly sessionId: SessionId;\n    readonly snippet: string;\n}',
   },
   {
+    name: 'SessionSearchMatch',
+    declaration: 'export interface SessionSearchMatch {\n    readonly field: SessionSearchField;\n    readonly seq: OptionalSessionSeq;\n    readonly time: number;\n    readonly snippet: string;\n    readonly highlights: readonly SessionSearchHighlightSpan[];\n}',
+  },
+  {
+    name: 'SessionSearchNumberRange',
+    declaration: 'export interface SessionSearchNumberRange {\n    readonly from?: number;\n    readonly to?: number;\n}',
+  },
+  {
+    name: 'SessionSearchOptions',
+    declaration: 'export interface SessionSearchOptions {\n    readonly signal?: AbortSignal;\n    readonly preferContentExcerpt?: boolean;\n    readonly continuation?: boolean;\n}',
+  },
+  {
     name: 'SessionSearchPage',
     declaration: 'export interface SessionSearchPage<T> {\n    items: readonly T[];\n    nextCursor?: SessionSearchCursor;\n}',
   },
   {
+    name: 'SessionSearchQuery',
+    declaration: 'export interface SessionSearchQuery {\n    readonly query: string;\n    readonly scope?: SessionSearchScope;\n    readonly requireCwd?: boolean;\n    readonly fields?: readonly SessionSearchField[];\n    readonly includeSessionIds?: readonly SessionId[];\n    readonly excludeSessionIds?: readonly SessionId[];\n    readonly origins?: readonly (SessionOrigin | null)[];\n    readonly parentSessions?: readonly (SessionId | null)[];\n    readonly createdAt?: SessionSearchNumberRange;\n    readonly eventTime?: SessionSearchNumberRange;\n    readonly eventSeq?: {\n        readonly from?: SessionSeq;\n        readonly to?: SessionSeq;\n    };\n    readonly limit?: number;\n}',
+  },
+  {
+    name: 'SessionSearchResult',
+    declaration: 'export interface SessionSearchResult {\n    readonly items: readonly SessionSearchSessionHit[];\n    readonly hasMore: boolean;\n    readonly complete: boolean;\n}',
+  },
+  {
+    name: 'SessionSearchScope',
+    declaration: 'export type SessionSearchScope = {\n    readonly kind: \'global\';\n} | {\n    readonly kind: \'workspace\';\n    readonly paths: readonly string[];\n};',
+  },
+  {
+    name: 'SessionSearchSessionHit',
+    declaration: 'export interface SessionSearchSessionHit {\n    readonly sessionId: SessionId;\n    readonly title?: string;\n    readonly cwd?: string;\n    readonly createdAt: number;\n    readonly parentSession?: SessionId;\n    readonly match: SessionSearchMatch;\n}',
+  },
+  {
+    name: 'SessionSearchStreamFrame',
+    declaration: 'export type SessionSearchStreamFrame = {\n    readonly type: \'matches\';\n    readonly items: readonly SessionSearchSessionHit[];\n} | {\n    readonly type: \'done\';\n    readonly hasMore: boolean;\n    readonly complete: boolean;\n    readonly progress?: {\n        readonly state: \'indexing\' | \'settled\' | \'failed\';\n        readonly counts?: {\n            readonly indexed: number;\n            readonly total: number;\n        };\n    };\n};',
+  },
+  {
     name: 'SessionSearchValue',
     declaration: 'export interface SessionSearchValue {\n    readonly items: readonly SessionSearchItem[];\n    readonly hasMore: boolean;\n}',
+  },
+  {
+    name: 'SessionSearchWithinQuery',
+    declaration: 'export interface SessionSearchWithinQuery {\n    readonly sessionId: SessionId;\n    readonly query: string;\n    readonly fields?: readonly SessionSearchField[];\n    readonly seq?: {\n        readonly from?: SessionSeq;\n        readonly to?: SessionSeq;\n    };\n    readonly time?: SessionSearchNumberRange;\n    readonly limit?: number;\n}',
+  },
+  {
+    name: 'SessionSearchWithinResult',
+    declaration: 'export interface SessionSearchWithinResult {\n    readonly sessionId: SessionId;\n    readonly cwd?: string;\n    readonly items: readonly SessionSearchMatch[];\n    readonly hasMore: boolean;\n    readonly complete: boolean;\n}',
   },
   {
     name: 'SessionSeedEventState',
