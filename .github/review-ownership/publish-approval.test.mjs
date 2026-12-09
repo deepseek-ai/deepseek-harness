@@ -348,6 +348,17 @@ test('approves each new head but repeats the score breakdown only after it chang
   assert.equal(await submit(), first)
 })
 
+test('retains a marker-only approval on the same head and retracts it when points are lost', async () => {
+  const reviews = [{ ...publisherReview('APPROVED', 77), body: STATUS_MARKER }, review('turtle2099', 'APPROVED')]
+  const { readApi, commentApi, reviewApi, reviewCalls } = pilotApis({ reviews })
+  const evaluate = () => runApprovalCheck({ event: pullRequestEvent(), policySource, getOwnership: noOwnership, readApi, commentApi, reviewApi, write: () => {} })
+  assert.equal((await evaluate()).state, 'success')
+  assert.deepEqual(reviewCalls, [])
+  reviews.pop()
+  assert.equal((await evaluate()).state, 'pending')
+  assert.ok(reviewCalls.some(call => call.method === 'PUT' && call.path.endsWith('/reviews/77/dismissals')))
+})
+
 test('keeps its approval out of the score and does not submit a second review', async () => {
   const { readApi, commentApi, readCalls, reviewCalls, commentCalls } = pilotApis({
     reviews: [publisherReview(), review('writer', 'APPROVED'), review('second', 'APPROVED')],
