@@ -18,7 +18,7 @@ Windows 通过已有的 [Raw Input 接收器](https://learn.microsoft.com/en-us/
 
 准入使用独立的 Raw Input 接收器，分别保留键盘和全部输入的时间。helper 为 SendInput 和释放事件添加 32 位标记，只有设备句柄为空且标记匹配时才排除，真实设备优先。启动时用一次 `GetLastInputInfo` 初始化两个时钟。由于无法知道这次输入的类型，它会保守地影响两种范围，直到满足所需空闲时长。[Raw Input 注册](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices)、[设备身份](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawinputheader)、[启动时钟](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo)。
 
-原生 `findGap` 立即检查，之后按配置的空闲间隔复查，并在截止时再查一次。排队时间消耗同一份预算。每次尝试在睡眠前释放队列，并在第一个桌面副作用前验证输入与目标。检查延迟时，必须确认截止时已经存在所需空隙。动作开始后，新输入只影响后续动作，取消仍会释放已按住的输入。Windows 的文本输入、粘贴和滚动使用系统输入策略，启动应用可能使其置前，因此使用激活策略。
+桌面执行器立即检查输入空隙，之后按配置的空闲间隔复查，并在截止时再查一次。排队时间消耗同一份预算。每次尝试在睡眠前释放队列，并在第一个桌面副作用前验证输入与目标。检查延迟时，必须确认截止时已经存在所需空隙。动作开始后，新输入只影响后续动作，取消仍会释放已按住的输入。Windows 的文本输入、粘贴和滚动使用系统输入策略，启动应用可能使其置前，因此使用激活策略。
 
 ## 考虑过的替代方案
 

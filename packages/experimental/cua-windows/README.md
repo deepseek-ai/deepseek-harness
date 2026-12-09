@@ -70,7 +70,7 @@ These attributes group permissions, not authenticated publishers. An application
 <a id="interaction-rules"></a>
 ## Interaction rules
 
-For actions with an enabled input policy, `findGap` checks for a quiet interval, repeats at that interval while input remains recent, and checks once at the deadline. Each attempt acquires the desktop queue and validates the target; waiting releases the queue. The policies are independently configurable through Cordis:
+For actions with an enabled input policy, the Windows helper checks for a quiet interval, repeats at that interval while input remains recent, and checks once at the deadline. The helper checks the input interval under the desktop slot and holds it through target validation and dispatch. It releases the slot before waiting to retry. The policies are independently configurable through Cordis:
 
 ```yaml
 inputGap:

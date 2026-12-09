@@ -17,20 +17,20 @@ internal static class ActivityChecks
             var waits = new List<int>();
             var samples = 0;
             var dispatched = 0;
-            var gap = new InputGap(() => now, scope =>
+            using var slot = new SemaphoreSlim(1, 1);
+            var executor = new DesktopExecutor(slot, () => now, scope =>
             {
-                check(scope == policy.Events, "Each action samples its configured event scope");
+                check(slot.CurrentCount == 0 && scope == policy.Events, "Each action samples its configured events under the desktop slot");
                 return samples++ >= quietAt ? policy.QuietForMs : policy.QuietForMs - 1;
-            }, (delay, _) => { waits.Add(delay); now += delay; return Task.CompletedTask; });
+            }, (delay, _) =>
+            {
+                check(slot.CurrentCount == 1, "Backoff releases the desktop slot");
+                waits.Add(delay); now += delay; return Task.CompletedTask;
+            }, () => { dispatched++; return Task.FromResult<object>(true); });
             var retries = policy.MaxWaitMs / policy.QuietForMs;
             try
             {
-                await gap.FindGap(method, policy, (_, admit) =>
-                {
-                    admit();
-                    dispatched++;
-                    return Task.FromResult(true);
-                }, CancellationToken.None);
+                await executor.Run(method, policy);
                 check(quietAt <= retries, "Only an observed gap admits a request");
             }
             catch (NativeFailure e) { check(quietAt > retries && e.Code == "USER_ACTIVE", "Busy deadline returns a definite refusal"); }
@@ -41,9 +41,10 @@ internal static class ActivityChecks
         {
             long now = 0;
             var waits = new List<int>();
-            var gap = new InputGap(() => now, actual => { check(actual == scope, "Custom events reach the sampler"); return 0; },
-                (delay, _) => { waits.Add(delay); now += delay; return Task.CompletedTask; });
-            try { await gap.FindGap("show", new(100, 225, scope), (_, admit) => { admit(); return Task.FromResult(true); }, CancellationToken.None); }
+            using var slot = new SemaphoreSlim(1, 1);
+            var executor = new DesktopExecutor(slot, () => now, actual => { check(actual == scope, "Custom events reach the sampler"); return 0; },
+                (delay, _) => { waits.Add(delay); now += delay; return Task.CompletedTask; }, () => Task.FromResult<object>(true));
+            try { await executor.Run("show", new(100, 225, scope)); throw new Exception("Busy action dispatched"); }
             catch (NativeFailure e) { check(e.Code == "USER_ACTIVE", "Custom policy refuses continued activity"); }
             check(waits.SequenceEqual([100, 100, 25]), "The last interval ends at the configured deadline");
         }
@@ -51,32 +52,49 @@ internal static class ActivityChecks
         {
             long now = 0, age = 0;
             var waits = 0;
-            var gap = new InputGap(() => now, _ => age, (delay, _) => { now += delay; waits++; return Task.CompletedTask; });
-            try
+            using var slot = new SemaphoreSlim(1, 1);
+            var executor = new DesktopExecutor(slot, () => now, _ => age, (delay, _) =>
             {
-                await gap.FindGap("click", policies.UseSystemInput, (_, admit) =>
-                {
-                    if (waits == (final ? 2 : 1)) { now += 3000; age = 1000; }
-                    admit();
-                    return Task.FromException<bool>(new Exception("Late input gap dispatched"));
-                }, CancellationToken.None);
-            }
+                now += delay;
+                if (++waits == (final ? 2 : 1)) { now += 3000; age = 1000; }
+                return Task.CompletedTask;
+            }, () => throw new Exception("Late input gap dispatched"));
+            try { await executor.Run("click", policies.UseSystemInput); }
             catch (NativeFailure e) { check(e.Code == "INPUT_GAP_TIMEOUT", "A gap starting after the deadline cannot admit a late wake"); }
         }
         {
             long now = 0;
             var count = 0;
-            var gap = new InputGap(() => now, _ => count++ == 0 ? 0 : 2000,
-                (_, _) => { now = 1500; return Task.CompletedTask; });
-            check(await gap.FindGap("click", new(500, 500, InputEvents.All), (_, admit) => { admit(); return Task.FromResult(true); }, CancellationToken.None),
+            using var slot = new SemaphoreSlim(1, 1);
+            var executor = new DesktopExecutor(slot, () => now, _ => count++ == 0 ? 0 : 2000,
+                (_, _) => { now = 1500; return Task.CompletedTask; }, () => Task.FromResult<object>(true));
+            check((bool)await executor.Run("click", new(500, 500, InputEvents.All)),
                 "A late final probe can confirm a gap that already existed at the deadline");
         }
         {
             using var cancelled = new CancellationTokenSource();
-            var dispatched = false;
-            var gap = new InputGap(() => 0, _ => 0, (_, token) => { cancelled.Cancel(); token.ThrowIfCancellationRequested(); return Task.CompletedTask; });
-            try { await gap.FindGap("show", policies.Show, (_, admit) => { admit(); dispatched = true; return Task.FromResult(true); }, cancelled.Token); }
-            catch (OperationCanceledException) { check(!dispatched, "Cancellation during backoff prevents redispatch"); }
+            using var slot = new SemaphoreSlim(1, 1);
+            var executor = new DesktopExecutor(slot, () => 0, _ => 0, (_, token) =>
+            {
+                cancelled.Cancel(); token.ThrowIfCancellationRequested(); return Task.CompletedTask;
+            }, () => throw new Exception("Cancelled action dispatched"));
+            try { await executor.Run("show", policies.Show, cancelled.Token); throw new Exception("Expected cancellation"); }
+            catch (OperationCanceledException) { check(slot.CurrentCount == 1, "Cancellation during backoff leaves the slot free"); }
+        }
+        foreach (var atDeadline in new[] { false, true })
+        {
+            long time = atDeadline ? 1000 : 999;
+            long input = atDeadline ? 1000 : 500;
+            var waits = 0;
+            using var slot = new SemaphoreSlim(1, 1);
+            var executor = new DesktopExecutor(slot, () => time, _ =>
+            {
+                if (!atDeadline || waits == 1) time++;
+                return time - input;
+            }, (ms, _) => { input = 1001; time += ms; waits++; return Task.CompletedTask; }, () => Task.FromResult<object>(time));
+            var result = await executor.Run("click", new(500, atDeadline ? 500 : 1000, InputEvents.All));
+            check((long)result == (atDeadline ? 1501 : 1000) && waits == (atDeadline ? 1 : 0),
+                "An input sample crossing a clock tick uses the sampled idle duration");
         }
         var empty = JsonSerializer.SerializeToElement(new { });
         check(policies.For("show", empty) == policies.Show && policies.For("launchApp", empty) == policies.Activate, "Launch uses the activation policy because Windows may bring the app forward");
@@ -95,33 +113,34 @@ internal static class ActivityChecks
 
     private static async Task QueueChecks(Action<bool, string> check)
     {
-        using var slot = new SemaphoreSlim(1);
+        using var slot = new SemaphoreSlim(1, 1);
         var entered = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var finish = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var owner = DesktopQueue.Run(slot, () => Environment.TickCount64, null, CancellationToken.None, async () => { entered.SetResult(true); return await finish.Task; });
-        Task<bool>? showing = null;
+        var finish = new TaskCompletionSource<object>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var owner = new DesktopExecutor(slot, () => throw new Exception("Unprotected action read clock"),
+            _ => throw new Exception("Unprotected action sampled input"), (_, _) => throw new Exception("Unexpected delay"),
+            () => { entered.SetResult(true); return finish.Task; });
+        var running = owner.Run("show", null);
+        var showing = new DesktopExecutor(slot, () => throw new Exception("Disabled admission read clock"),
+            _ => throw new Exception("Disabled admission sampled input"), (_, _) => throw new Exception("Unexpected delay"),
+            () => Task.FromResult<object>(true));
+        Task<object>? waiting = null;
         try
         {
             await entered.Task;
-            try { await DesktopQueue.Run<bool>(slot, () => Environment.TickCount64, Environment.TickCount64 + 20, CancellationToken.None, () => throw new Exception("Expired queue dispatched")); }
+            var busy = new DesktopExecutor(slot, () => Environment.TickCount64, _ => throw new Exception("Queued action sampled input"),
+                (_, _) => throw new Exception("Unexpected delay"), () => throw new Exception("Expired waiter dispatched"));
+            try { await busy.Run("click", new(10, 20, InputEvents.All)); throw new Exception("Expected queue timeout"); }
             catch (NativeFailure e) { check(e.Code == "DESKTOP_QUEUE_TIMEOUT", "An occupied queue consumes the wait budget"); }
             using var stop = new CancellationTokenSource();
-            var waiting = DesktopQueue.Run(slot, () => Environment.TickCount64, null, stop.Token, () => Task.FromResult(false));
+            var cancelled = busy.Run("show", null, stop.Token);
             stop.Cancel();
-            try { await waiting; } catch (OperationCanceledException) { check(true, "Queued cancellation settles before the owner releases"); }
-            var gap = new InputGap(() => throw new Exception("Disabled admission read the clock"),
-                _ => throw new Exception("Disabled admission sampled input"), (_, _) => throw new Exception("Disabled admission backed off"));
-            showing = gap.FindGap("show", null, (deadline, admit) =>
-            {
-                check(deadline is null, "Disabled show admission does not impose a zero-length queue deadline");
-                return DesktopQueue.Run(slot, () => Environment.TickCount64, deadline, CancellationToken.None,
-                    () => { admit(); return Task.FromResult(true); });
-            }, CancellationToken.None);
-            check(!showing.IsCompleted, "Show can wait for an occupied desktop slot without checking input");
+            try { await cancelled; throw new Exception("Expected cancellation"); }
+            catch (OperationCanceledException) { check(slot.CurrentCount == 0, "Cancelling a waiter leaves the owner's slot held"); }
+            waiting = showing.Run("show", null);
+            check(!waiting.IsCompleted, "Default show can wait for the owner to finish without an input-gap deadline");
         }
-        finally { finish.TrySetResult(true); await owner; if (showing is not null) await showing; }
-        check(await showing!, "Show dispatches after the desktop slot is released");
-        check(await DesktopQueue.Run(slot, () => Environment.TickCount64, null, CancellationToken.None, () => Task.FromResult(true)), "Expired waiters leave the desktop queue usable");
+        finally { finish.TrySetResult(true); await running; }
+        check((bool)await waiting! && slot.CurrentCount == 1, "Default show dispatches after release and frees the slot");
     }
 
     private static async Task WindowChecks(Action<bool, string> check)

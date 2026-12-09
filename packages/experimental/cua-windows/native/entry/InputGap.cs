@@ -1,4 +1,4 @@
-// Admission uses a monotonic deadline shared by quiet-interval checks and desktop queue waits.
+// Window and system-input policies accepted in the connection handshake.
 using System.Text.Json;
 using DeepSeek.Cua.Protocol;
 
@@ -43,67 +43,5 @@ internal sealed record InputGapConfig(InputGapPolicy? Show, InputGapPolicy Activ
         // Windows always sends system input for these methods, even without an explicit route option.
         if (method is "typeText" or "paste" or "scroll") return UseSystemInput;
         return parameters.TryGetProperty("useSystemInput", out var input) && input.GetBoolean() ? UseSystemInput : null;
-    }
-}
-
-internal sealed class InputGap(Func<long> now, Func<InputEvents, long?> idleTime, Func<int, CancellationToken, Task> backoff)
-{
-    private sealed class Busy : Exception { }
-    private static NativeFailure Expired() => new("INPUT_GAP_TIMEOUT", "The input gap was not confirmed by the deadline. The requested action was not performed.");
-
-    internal async Task<T> FindGap<T>(string method, InputGapPolicy? policy,
-        Func<long?, Action, Task<T>> submit, CancellationToken cancellation)
-    {
-        if (policy is null) return await submit(null, () => { });
-        var deadline = now() + policy.MaxWaitMs;
-        var finalCheck = policy.MaxWaitMs == 0;
-        while (true)
-        {
-            cancellation.ThrowIfCancellationRequested();
-            var last = finalCheck;
-            try
-            {
-                return await submit(deadline, () =>
-                {
-                    var late = now() - deadline;
-                    if (late > 0 && !last) throw Expired();
-                    if (idleTime(policy.Events) is { } age)
-                    {
-                        if (age < policy.QuietForMs) throw new Busy();
-                        if (last && policy.MaxWaitMs > 0 && late > 0 && age - policy.QuietForMs < late) throw Expired();
-                    }
-                });
-            }
-            catch (Busy)
-            {
-                var remaining = deadline - now();
-                if (finalCheck || remaining <= 0)
-                {
-                    var input = policy.Events == InputEvents.All ? "user input" : "keyboard activity";
-                    throw new NativeFailure("USER_ACTIVE", $"Recent {input} on this PC. {method} was not performed.");
-                }
-                var interval = (int)Math.Min(policy.QuietForMs, remaining);
-                finalCheck = interval == remaining;
-                await backoff(interval, cancellation);
-            }
-        }
-    }
-}
-
-internal static class DesktopQueue
-{
-    private static NativeFailure Expired() => new("DESKTOP_QUEUE_TIMEOUT", "The desktop queue was busy through the wait deadline. The requested action was not performed.");
-
-    internal static async Task<T> Run<T>(SemaphoreSlim slot, Func<long> now, long? deadline, CancellationToken cancellation, Func<Task<T>> operation)
-    {
-        cancellation.ThrowIfCancellationRequested();
-        if (!slot.Wait(0))
-        {
-            var remaining = deadline is { } end ? Math.Max(0, Math.Min(int.MaxValue, end - now())) : Timeout.Infinite;
-            if (!await slot.WaitAsync((int)remaining, cancellation)) throw Expired();
-            if (deadline is { } due && now() > due) { slot.Release(); throw Expired(); }
-        }
-        try { cancellation.ThrowIfCancellationRequested(); return await operation(); }
-        finally { slot.Release(); }
     }
 }
