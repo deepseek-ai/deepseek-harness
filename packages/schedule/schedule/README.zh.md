@@ -83,12 +83,12 @@ RRULE 时间规则使用 `{ kind: "rrule", rrule: "DTSTART:…\nRRULE:…" }`。
 
 Schedule 在 Host 打开时将全部任务载入内存并校验。任务查找、按活动状态/到期时间/目标筛选、排序、分页与历史查询均使用该内存。SQLite 不查询 JSON 内部，也不维护独立的时间、状态或目标列；其任务操作只有首次全表读取及按键写入/删除。分页限制响应，不限制载入的已存行数。任务解码器约束下述 JSON 字段；SQLite 将 `value` 视为不透明文本。
 
-当前 JSON 任务使用以下封套；表键必须等于 `record.id`。“已存任务何时升级”一节所述的一次性 Workspace 目标升级运行之前，`global` 为 `null`：
+当前 JSON 任务使用以下封套；表键必须等于 `record.id`。在存入一个带目录的创建目标之前，`global` 为 `null`，见“已存任务何时升级”一节：
 
 ```json
 {
   "unit": { "name": "schedule", "version": 3 },
-  "global": { "workspaceTargetsAdopted": true },
+  "global": null,
   "tables": { "tasks": { "deploy-check": {
     "record": {
       "id": "deploy-check", "kind": "cron", "title": "Deploy check",
@@ -160,7 +160,8 @@ Schedule 在 Host 打开时将全部任务载入内存并校验。任务查找�
 | 打开、目录或查看 | Host 打开时解码一次；后续读取使用已规范化内存。不写文件，也不激活 Session。 |
 | 保存/编辑，包括等价保存 | 将被编辑行写为当前格式，并原子地将单元标记为 v3。未改动行保留原字段。 |
 | 触发或立即执行 | 正常投递提交会写入当前任务状态，包括目的地预留和回执。没有额外迁移扫描。 |
-| 挂载了 Workspace 注册表的 Host 的第一次投递扫描，每个存储只做一次 | v3 之前写入的 `new_once` 或 `new` 目标用 `create.cwd` 里的目录指代它的 Workspace。目录恰好是一个 Workspace 的起始目录的行，会被改写成该 Workspace 的 `workspaceId`；没有 Workspace 或有多个 Workspace 从该目录开始、或无法检查的目录，保持原样，它创建的 Session 不属于任何 Workspace。随后写入 `global.workspaceTargetsAdopted: true`，此后保存的目录不会再被查找。写入失败会记录日志，并在下一次投递之前重做。 |
+| 每次 Host 启动后的第一次投递扫描，前提是挂载了 Workspace 注册表且 `global.workspaceAdoptionClosed` 尚未设置 | v3 之前写入的 `new_once` 或 `new` 目标用 `create.cwd` 里的目录指代它的 Workspace。目录恰好是一个 Workspace 的起始目录的行，会被改写成该 Workspace 的 `workspaceId`。没有 Workspace 或有多个 Workspace 从该目录开始、或无法检查的目录，保持原样，并在下一次 Host 启动时再查。没有可改写的行时不写存储。写入失败会记录日志，并在下一次投递之前重做。 |
+| 创建或编辑时存入带 `create.cwd` 的 `new_once` 或 `new` 目标 | 这个目录不指代任何 Workspace。第一次这样写入之前，Host 在挂载了 Workspace 注册表时再做一次上面的改写，然后写入 `global: { "workspaceAdoptionClosed": true }`；此后不再查找任何已存目录。没有 Workspace 注册表的 Host 无法做这次改写，所以 v3 之前保存的目录保持为目录。 |
 | 删除 | 通过同一持久 API 移除行；成功写入使用当前单元版本。 |
 
 规范化遍历任务及保留回执，不枚举错过的发生时点，也不解析 Session。打开成本随已存数据增长。SQLite 写入一行，首次版本更新与数据处于同一事务；JSON 原子地重新发布整个单元，因此写入成本随文件增长。查看任务不会增加 I/O。成功编辑和投递本就执行所需写入，规范化不额外写入。

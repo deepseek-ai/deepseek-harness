@@ -256,6 +256,8 @@ export class ScheduleService extends TypertRemoteService {
     controller: Context['sessionController'] | undefined
   } | undefined
   private stopping = false
+  /** Whether this Host process already ran the upgrade of stored directory targets with a Workspace registry mounted. */
+  private targetsAdopted = false
 
   /**
    * @param ctx - Host services owning storage, dispatch, and Session restoration.
@@ -379,17 +381,48 @@ export class ScheduleService extends TypertRemoteService {
   }
 
   /**
-   * Run the one-time upgrade of stored creation targets before a delivery pass. A failure is reported, and the
-   * upgrade runs again before the next pass.
+   * Give stored directory targets their Workspace id and announce a change.
+   * @throws when a task cannot be written.
+   */
+  private async adoptTargets(domain: Domain<typeof scheduleDomain>, registry: Context['workspaceRegistry']): Promise<void> {
+    // A rejected pass may have written some targets.
+    let changed = true
+    try {
+      changed = await adoptWorkspaceTargets(this.ctx, registry, domain)
+    } finally {
+      if (changed) this.emitChanged()
+    }
+  }
+
+  /**
+   * Run the upgrade of stored directory targets before a delivery pass, once per Host process and only while a
+   * Workspace registry is mounted. A failure is reported, and the upgrade runs again before the next pass.
    */
   private async upgradeCreationTargets(domain: Domain<typeof scheduleDomain>): Promise<void> {
+    if (this.targetsAdopted) return
+    const registry = this.ctx.get('workspaceRegistry')
+    if (registry === undefined) return
     try {
-      if (await adoptWorkspaceTargets(this.ctx, domain)) this.emitChanged()
+      await this.adoptTargets(domain, registry)
+      this.targetsAdopted = true
     } catch (error: unknown) {
       this.ctx.logger.warn(`schedule: stored creation targets keep their directories until the next delivery pass: ${String(error)}`)
-      // Some targets may have been written before the failure.
-      this.emitChanged()
     }
+  }
+
+  /**
+   * Before a creation target that holds a directory is stored: run the upgrade of earlier directory targets a last
+   * time, then record that directories in this store name no Workspace. A Host without a Workspace registry
+   * records it without that upgrade, so directories saved before version 3 stay directories.
+   * @param target - destination about to be stored.
+   * @throws when the upgrade or the record cannot be written; the store then records nothing.
+   */
+  private async storingTarget(domain: Domain<typeof scheduleDomain>, target: ScheduleTarget): Promise<void> {
+    if (target.kind === 'session' || target.create.cwd === undefined) return
+    if (domain.global.get().workspaceAdoptionClosed) return
+    const registry = this.ctx.get('workspaceRegistry')
+    if (registry !== undefined) await this.adoptTargets(domain, registry)
+    await domain.global.set({ workspaceAdoptionClosed: true })
   }
 
   /**
@@ -463,6 +496,7 @@ export class ScheduleService extends TypertRemoteService {
         createdAt, updatedAt: createdAt,
         deliveryHistory: { records: [], earlierRecordsUnavailable: false, earlierRecordsPruned: false },
       })
+      await this.storingTarget(domain, target)
       await domain.table('tasks').put(id, task)
       this.emitChanged()
       this.runtime?.requestDrive()
@@ -629,7 +663,8 @@ export class ScheduleService extends TypertRemoteService {
       ? await this.resolveTarget(request.patch.target, signal)
       : undefined
     return this.serialize<ScheduleEditResult>(async () => {
-      const tasks = (await this.getDomain()).table('tasks')
+      const domain = await this.getDomain()
+      const tasks = domain.table('tasks')
       signal?.throwIfAborted()
       const current = tasks.get(request.id)
       if (current === undefined) return { id: request.id, code: 'schedule_not_found' }
@@ -649,6 +684,7 @@ export class ScheduleService extends TypertRemoteService {
         signal?.throwIfAborted()
       }
       const task = revisedTask(current, request.patch, target, actorSessionId, Date.now())
+      if (target !== undefined) await this.storingTarget(domain, target)
       await tasks.put(request.id, task)
       this.emitChanged()
       this.runtime?.requestDrive()

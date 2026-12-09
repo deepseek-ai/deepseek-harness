@@ -83,12 +83,12 @@ The `schedule` domain declares `version: 3, compatibleVersions: [1, 2]` and uses
 
 Schedule loads and validates all tasks into memory at Host open. Task lookup, filtering by activity, due time, or target, sorting, pagination, and history queries use that memory. SQLite does not query inside the JSON or maintain separate timing, status, or target columns; its task operations are an initial full-table read and key-based writes/deletes. Pagination limits the response, not the stored rows loaded. The task decoder enforces the JSON fields below; SQLite treats `value` as opaque text.
 
-One current JSON task has this envelope; the table key must equal `record.id`. `global` is `null` until the one-time Workspace target upgrade described under When stored tasks upgrade has run:
+One current JSON task has this envelope; the table key must equal `record.id`. `global` is `null` until a creation target that holds a directory is stored, as When stored tasks upgrade describes:
 
 ```json
 {
   "unit": { "name": "schedule", "version": 3 },
-  "global": { "workspaceTargetsAdopted": true },
+  "global": null,
   "tables": { "tasks": { "deploy-check": {
     "record": {
       "id": "deploy-check", "kind": "cron", "title": "Deploy check",
@@ -160,7 +160,8 @@ For example, the Cron record in the envelope above can instead be an RRULE recor
 | Open, catalog, or view | Decode once at Host open; later reads use normalized memory. No file write or Session activation. |
 | Save/edit, including an equivalent Save | Write the edited row in current format and atomically stamp the unit v3. Unchanged rows keep their saved fields. |
 | Fire or run now | Normal delivery commits write current task state, including destination reservations and receipts. No additional migration pass. |
-| First delivery pass of a Host that mounts a Workspace registry, once per store | A `new_once` or `new` target written before v3 names its Workspace by the directory in `create.cwd`. Each row whose directory exactly one Workspace starts in is rewritten with that Workspace's `workspaceId`; a directory that no Workspace starts in, that several do, or that cannot be inspected stays as saved, and the Sessions it creates belong to no Workspace. The pass then writes `global.workspaceTargetsAdopted: true`, so a directory stored afterwards is never looked up. A failed write is logged and the pass runs again before the next delivery. |
+| First delivery pass after each Host start, while a Workspace registry is mounted and `global.workspaceAdoptionClosed` is not set | A `new_once` or `new` target written before v3 names its Workspace by the directory in `create.cwd`. Each row whose directory exactly one Workspace starts in is rewritten with that Workspace's `workspaceId`. A directory that no Workspace starts in, that several do, or that cannot be inspected stays as saved and is looked up again at the next Host start. A store without a row to rewrite is not written. A failed write is logged and the pass runs again before the next delivery. |
+| Create or edit that stores a `new_once` or `new` target holding `create.cwd` | That directory names no Workspace. Before the first such write the Host runs the rewrite above once more, when a Workspace registry is mounted, and then writes `global: { "workspaceAdoptionClosed": true }`; from then on no stored directory is looked up. On a Host without a Workspace registry the rewrite cannot run, so directories saved before v3 stay directories. |
 | Delete | Remove the row through the same durable API; a successful write uses the current unit version. |
 
 Normalization walks the task and retained receipts; it neither enumerates missed occurrences nor resolves Sessions. Open cost grows with stored data. SQLite writes one row, with the initial version update in the same transaction; JSON atomically republishes the complete unit, so its write cost grows with the file. Viewing a task does not add an I/O operation. Successful edits and delivery perform the necessary write already, so normalization adds no extra write.

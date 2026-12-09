@@ -46,8 +46,8 @@ const deliveryHistorySchema = z.object({
 })
 
 /**
- * A row written before version 3 names its Workspace by the directory in `cwd`; `adoptWorkspaceTargets` replaces
- * that directory with the Workspace's id once per store.
+ * A row written before version 3 names its Workspace by the directory in `cwd`. `adoptWorkspaceTargets` replaces
+ * that directory with the Workspace's id until the store's global value closes that upgrade.
  */
 const createSpecSchema = z.object({
   workspaceId: z.string().min(1).transform(brandString<WorkspaceId>).exactOptional(),
@@ -141,16 +141,21 @@ export type ScheduleTask = z.infer<typeof scheduleTaskSchema>
 
 /** Facts about the whole store. */
 const scheduleStateSchema = z.object({
-  /** Whether the creation targets that named their Workspace by a directory were given its id. */
-  workspaceTargetsAdopted: z.boolean(),
+  /**
+   * Whether a version 3 writer has stored a creation target that holds a directory. From then on a directory in a
+   * creation target names no Workspace, and `adoptWorkspaceTargets` gives no stored target a Workspace id. While
+   * it is false, every stored directory was written before version 3 and names the Workspace that starts there.
+   */
+  workspaceAdoptionClosed: z.boolean(),
 }).strict()
 
 /**
  * Authoritative Host tasks retain their domain, backend routing, and envelope. Version 3 adds the Workspace id of a
- * creation target and the global value, and also reads versions 1 and 2; decoding writes nothing.
+ * creation target and the global value, and also reads versions 1 and 2. Opening and decoding write nothing, and
+ * the global value stays absent on the medium until a creation target that holds a directory is stored.
  */
 export const scheduleDomain = defineDomain({
   name: 'schedule', version: 3, compatibleVersions: [1, 2],
-  global: { schema: scheduleStateSchema, initial: { workspaceTargetsAdopted: false } },
+  global: { schema: scheduleStateSchema, initial: { workspaceAdoptionClosed: false } },
   tables: { tasks: domainTable<ScheduleId, ScheduleTask>(scheduleTaskSchema) },
 })

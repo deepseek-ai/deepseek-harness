@@ -11,7 +11,7 @@ description: "定时任务和 webhook 的会话请求改用 `workspaceId` 指定
 
 多个工作区可以从同一个目录开始，也可以同名，所以只有 `workspaceId` 能确定一个工作区。
 
-**定时任务。** `schedule` 存储域（默认 JSON 后端下是 `<DSH_HOME>/storages/schedule.json`）现在是版本 3。`new_once` 和 `new` 目标的 `create` 值接受 `workspaceId`：创建的会话从该工作区环境的主目录开始，并属于该工作区。`create.cwd` 不再把会话放进在该目录注册的工作区；它表示一个不属于任何工作区的会话的目录，一个目标至多有两者之一。每个存储只做一次：Host 把每个已存目标里恰好是一个工作区起始目录的目录，改写成该工作区的 id；其他目录保持原样，之后也不会再被查找。更早的版本会以 `version-mismatch` 拒绝改写后的存储。
+**定时任务。** `schedule` 存储域（默认 JSON 后端下是 `<DSH_HOME>/storages/schedule.json`）现在是版本 3。`new_once` 和 `new` 目标的 `create` 值接受 `workspaceId`：创建的会话从该工作区环境的主目录开始，并属于该工作区。`create.cwd` 不再把会话放进在该目录注册的工作区；它表示一个不属于任何工作区的会话的目录，一个目标至多有两者之一。Host 每次启动时，把每个已存目标里恰好是一个工作区起始目录的目录，改写成该工作区的 id，除此之外不写入。新版本第一次存入带 `create.cwd` 的目标之后，不再这样做。更早的版本会以 `version-mismatch` 拒绝改写后的存储。
 
 用一个没有工作区使用的 `workspaceId` 创建或编辑任务，会以 `invalid_rule` 失败。工作区被删除之后，指向它的任务每次投递都以 `workspace/not-found` 失败，不创建会话，任务保持启用和到期。调用方属于某个工作区时，`schedule_create` 和 `schedule_edit` 工具的结果里是 `target.create.workspaceId`。
 

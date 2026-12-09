@@ -43,7 +43,8 @@ it('reopens Host tasks of every target kind byte-identical without activating a 
   const bytes = await readFile(file, 'utf8')
   const document = storedUnit(bytes)
   expect(document.unit).toEqual({ name: 'schedule', version: 3 })
-  expect(document.global).toBeNull()
+  // The stored `new_once` target holds a directory, which the store records: that directory names no Workspace.
+  expect(document.global).toEqual({ workspaceAdoptionClosed: true })
   expect(Object.keys(document.tables.tasks).sort()).toEqual(created.map(entry => entry.id).sort())
   for (const entry of created) {
     const { target, involvedSessionIds, status, createdAt, updatedAt, ...record } = entry

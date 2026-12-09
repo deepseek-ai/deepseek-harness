@@ -1,10 +1,14 @@
-/** Stored creation targets that named their Workspace by a directory receive its id once per store. */
+/**
+ * Stored creation targets that named their Workspace by a directory receive its id; the store is written only when
+ * a target changes, and the upgrade ends when a directory target is stored.
+ */
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import { JsonStorageBackend } from '@deepseek-ai/dsh-storage-json'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { createRRuleScheduleRecord } from '../src/domain.ts'
@@ -18,6 +22,7 @@ const NOW = Date.parse('2026-09-16T00:00:00.000Z')
 /** A rule whose first occurrence lies a day ahead, so no delivery interferes. */
 const RRULE = 'DTSTART:20260917T090000Z\nRRULE:FREQ=DAILY'
 const SITE = '/work'
+const CLOSED = { workspaceAdoptionClosed: true }
 
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(NOW) })
 afterEach(async () => {
@@ -34,25 +39,28 @@ function row(name: string, kind: 'new_once' | 'new', create: Record<string, stri
 }
 
 /**
- * Write a version 2 store and describe a Workspace registry over it.
+ * Write a version 2 store and describe a Workspace registry beside it.
  * @param rows - stored rows by id.
- * @param starting - ids of the Workspaces that start in `SITE`; `/missing` cannot be inspected, and no Workspace starts elsewhere.
- * @returns the file, its bytes, a Host opener, readers of the stored unit, the registry's path lookups, and the Host's observations.
+ * @param starting - ids of the Workspaces that start in each directory; the map may change between Hosts.
+ *   `/missing` cannot be inspected, and no Workspace starts in a directory the map lacks.
+ * @returns the file, its bytes, a Host opener, readers of the stored unit, the registry, and the Host's observations.
  */
-async function store(rows: readonly (readonly [string, unknown])[], starting: readonly string[] = ['project']) {
+async function store(rows: readonly (readonly [string, unknown])[], starting: Record<string, string[]> = { [SITE]: ['project'] }) {
   const root = await mkdtemp(join(tmpdir(), 'dsh-schedule-workspace-targets-'))
   roots.push(root)
   const file = join(root, 'schedule.json')
   const bytes = JSON.stringify({ unit: { name: 'schedule', version: 2 }, global: null, tables: { tasks: Object.fromEntries(rows) } }, null, 2)
   await writeFile(file, bytes)
-  const workspaces = starting.map(id => ({ id: brandString<WorkspaceId>(id), defaultEnvId: 'env' }))
+  const workspace = (id: string, path: string) => ({ id: brandString<WorkspaceId>(id), defaultEnvId: path })
+  const all = () => Object.entries(starting).flatMap(([path, ids]) => ids.map(id => workspace(id, path)))
   const resolveByPath = vi.fn(async (path: string) => {
     if (path === '/missing') throw new Error(`ENOENT: ${path}`)
-    return path === SITE ? workspaces[0] : undefined
+    return all().find(candidate => candidate.defaultEnvId === path)
   })
   const registry = {
-    resolveByPath, list: () => workspaces, get: (id: string) => workspaces.find(workspace => workspace.id === id),
-    envProfiles: { mainDirectory: () => SITE }, archivedSessionIds: [],
+    resolveByPath, list: all, get: (id: string) => all().find(candidate => candidate.id === id),
+    // The fixture names each environment by its main directory.
+    envProfiles: { mainDirectory: (envId: string) => envId }, archivedSessionIds: [],
   }
   /** Warnings and task-change announcements of the Host opened last, observed from before its first delivery pass. */
   const seen = { warn: vi.fn<(message: string) => void>(), changed: vi.fn() }
@@ -65,12 +73,8 @@ async function store(rows: readonly (readonly [string, unknown])[], starting: re
     },
   })
   const saved = async () => storedUnit(await readFile(file, 'utf8'))
-  /** The stored unit once the delivery pass at Host start has recorded the upgrade. */
-  const upgraded = async () => {
-    await vi.waitFor(async () => { expect((await saved()).global).toEqual({ workspaceTargetsAdopted: true }) })
-    return saved()
-  }
-  return { file, bytes, open, saved, upgraded, resolveByPath, seen }
+  const targets = async () => Object.fromEntries(Object.entries((await saved()).tables.tasks).map(([id, task]) => [id, task.target]))
+  return { file, bytes, open, saved, targets, registry, starting, resolveByPath, seen }
 }
 
 /** Resolve after every delivery pass that was queued before the call; the missing task changes nothing. */
@@ -79,16 +83,23 @@ async function settled(host: Awaited<ReturnType<typeof harness>>): Promise<void>
   await host.service.run({ id: brandString<ScheduleId>('no-such-task') })
 }
 
-it('gives each directory target the id of the one Workspace that starts there before the first delivery pass, and records it', async () => {
+/** Request for a task whose creation target holds `create`. */
+const request = (create: Record<string, string>) => ({
+  title: 'Later', prompt: 'Do work', timing: { kind: 'rrule', rrule: RRULE }, target: { kind: 'new', create },
+} as const)
+
+it('gives each directory target the id of the one Workspace that starts there at the first delivery pass of a Host', async () => {
   const test = await store([
     row('once', 'new_once', { cwd: SITE, agentPreset: 'minimal' }), row('each', 'new', { cwd: SITE }),
     row('placed', 'new', { workspaceId: 'kept' }), row('bare', 'new', {}),
   ])
   const host = await test.open()
-  await vi.advanceTimersByTimeAsync(0)
-  const document = await test.upgraded()
+  await settled(host)
+  const document = await test.saved()
   expect(document.unit).toEqual({ name: 'schedule', version: 3 })
-  expect(Object.fromEntries(Object.entries(document.tables.tasks).map(([id, task]) => [id, task.target]))).toEqual({
+  // The upgrade writes the targets it changed and nothing about the store as a whole.
+  expect(document.global).toBeNull()
+  expect(await test.targets()).toEqual({
     // Decoding reserves the Session of a `new_once` target that names none.
     once: { kind: 'new_once', sessionId: expect.stringMatching(/^session-schedule-/) as string, create: { workspaceId: 'project', agentPreset: 'minimal' } },
     each: { kind: 'new', create: { workspaceId: 'project' } },
@@ -96,62 +107,107 @@ it('gives each directory target the id of the one Workspace that starts there be
     bare: { kind: 'new', create: {} },
   })
   // The catalog reports the same targets, and the rewrite is no user edit.
-  expect((await host.service.view({ id: brandString<ScheduleId>('each') }))).toMatchObject({ target: { kind: 'new', create: { workspaceId: 'project' } } })
-  expect((await host.service.view({ id: brandString<ScheduleId>('each') }))).not.toHaveProperty('updatedAt')
-  await settled(host)
+  expect(await host.service.view({ id: brandString<ScheduleId>('each') })).toMatchObject({ target: { kind: 'new', create: { workspaceId: 'project' } } })
+  expect(await host.service.view({ id: brandString<ScheduleId>('each') })).not.toHaveProperty('updatedAt')
   expect(test.seen.changed).toHaveBeenCalledOnce()
+
+  // A later pass of the same Host looks nothing up again.
+  const lookups = test.resolveByPath.mock.calls.length
+  await settled(host)
+  expect(test.resolveByPath).toHaveBeenCalledTimes(lookups)
 })
 
-it('never looks a directory up again: a directory target written afterwards stays one across restarts', async () => {
-  const test = await store([row('old', 'new', { cwd: SITE })])
+it('leaves the stored bytes as they are when no target changes, and looks again at the next Host start', async () => {
+  const test = await store([
+    row('placed', 'new', { workspaceId: 'kept' }), row('bare', 'new', {}),
+    row('elsewhere', 'new', { cwd: '/elsewhere' }), row('unreadable', 'new', { cwd: '/missing' }), row('shared', 'new', { cwd: '/shared' }),
+  ], { '/shared': ['project', 'twin'] })
   const first = await test.open()
-  await vi.advanceTimersByTimeAsync(0)
-  await test.upgraded()
-  const lookups = test.resolveByPath.mock.calls.length
-  expect(lookups).toBe(1)
-  const later = await first.service.remoteCreate({
-    title: 'Later', prompt: 'Do work', timing: { kind: 'rrule', rrule: RRULE }, target: { kind: 'new', create: { cwd: SITE } },
-  })
+  await settled(first)
+  // No Workspace starts in one directory, another cannot be inspected, and the registry order chooses none of two.
+  expect(await readFile(test.file, 'utf8')).toBe(test.bytes)
+  expect(test.seen.warn.mock.calls).toEqual([['schedule: task unreadable keeps the directory "/missing" as its target: Error: ENOENT: /missing']])
+  expect(test.seen.changed).not.toHaveBeenCalled()
   await first.ctx.fiber.dispose()
 
+  // Such a directory still names its Workspace: once exactly one starts there, the next Host start records its id.
+  test.starting['/elsewhere'] = ['arrived']
+  test.starting['/shared'] = ['twin']
+  const second = await test.open()
+  await settled(second)
+  expect(await test.targets()).toMatchObject({
+    elsewhere: { kind: 'new', create: { workspaceId: 'arrived' } },
+    shared: { kind: 'new', create: { workspaceId: 'twin' } },
+    unreadable: { kind: 'new', create: { cwd: '/missing' } },
+  })
+  expect((await test.saved()).global).toBeNull()
+})
+
+it('ends the upgrade when a directory target is stored, after one last pass: that directory names no Workspace', async () => {
+  const test = await store([row('old', 'new', { cwd: '/shared' })], { '/shared': ['project', 'twin'] })
+  const first = await test.open()
+  await settled(first)
+  expect(await readFile(test.file, 'utf8')).toBe(test.bytes)
+
+  // One Workspace is left in the directory when the first directory target of this release arrives.
+  test.starting['/shared'] = ['project']
+  const created = await first.service.remoteCreate(request({ cwd: SITE }))
+  expect((await test.saved()).global).toEqual(CLOSED)
+  expect(await test.targets()).toMatchObject({
+    old: { kind: 'new', create: { workspaceId: 'project' } },
+    [created.id]: { kind: 'new', create: { cwd: SITE } },
+  })
+  // An edit that stores another directory target writes the record no second time.
+  const lookups = test.resolveByPath.mock.calls.length
+  await first.service.edit({ id: created.id, action: 'update', patch: { target: { kind: 'new_once', create: { cwd: '/elsewhere' } } } })
+  expect(test.resolveByPath).toHaveBeenCalledTimes(lookups)
+  await first.ctx.fiber.dispose()
+
+  // A Workspace that starts in a stored directory afterwards changes nothing, and nothing is looked up.
+  test.starting['/elsewhere'] = ['arrived']
   const second = await test.open()
   await settled(second)
   expect(test.resolveByPath).toHaveBeenCalledTimes(lookups)
-  expect((await second.service.view({ id: later.id }))).toMatchObject({ target: { kind: 'new', create: { cwd: SITE } } })
+  expect(await test.targets()).toMatchObject({ [created.id]: { kind: 'new_once', create: { cwd: '/elsewhere' } } })
 })
 
-it('keeps a directory that no Workspace starts in, that several do, or that cannot be inspected, and still records the upgrade', async () => {
-  const test = await store([row('elsewhere', 'new', { cwd: '/elsewhere' }), row('unreadable', 'new', { cwd: '/missing' })])
+it('stores a target that names a Workspace or a Session without ending the upgrade', async () => {
+  const test = await store([row('old', 'new', { cwd: '/elsewhere' })])
   const host = await test.open()
-  await vi.advanceTimersByTimeAsync(0)
-  const document = await test.upgraded()
-  expect(document.tables.tasks.elsewhere?.target).toEqual({ kind: 'new', create: { cwd: '/elsewhere' } })
-  expect(document.tables.tasks.unreadable?.target).toEqual({ kind: 'new', create: { cwd: '/missing' } })
   await settled(host)
-  expect(test.seen.warn.mock.calls).toEqual([['schedule: task unreadable keeps the directory "/missing" as its target: Error: ENOENT: /missing']])
-  expect(test.seen.changed).not.toHaveBeenCalled()
-
-  // The registry order never chooses among Workspaces that start in one directory.
-  const twins = await store([row('shared', 'new', { cwd: SITE })], ['project', 'twin'])
-  await twins.open()
-  await vi.advanceTimersByTimeAsync(0)
-  expect((await twins.upgraded()).tables.tasks.shared?.target).toEqual({ kind: 'new', create: { cwd: SITE } })
+  const created = await host.service.remoteCreate(request({ workspaceId: 'project' }))
+  await host.service.edit({ id: created.id, action: 'update', patch: { title: 'Renamed' } })
+  await host.service.edit({ id: created.id, action: 'update', patch: { target: { kind: 'session', sessionId: brandString<SessionId>('existing') } } })
+  expect((await test.saved()).global).toBeNull()
 })
 
-it('upgrades nothing on a Host without a Workspace registry, and upgrades when a later Host mounts one', async () => {
+it('upgrades nothing on a Host without a Workspace registry, where a stored directory target still ends the upgrade', async () => {
   const test = await store([row('old', 'new', { cwd: SITE })])
   const bare = await test.open(false)
   await settled(bare)
   expect(await readFile(test.file, 'utf8')).toBe(test.bytes)
+  await bare.service.remoteCreate(request({ cwd: SITE }))
+  expect((await test.saved()).global).toEqual(CLOSED)
   await bare.ctx.fiber.dispose()
 
-  await test.open()
-  await vi.advanceTimersByTimeAsync(0)
-  const document = await test.upgraded()
-  expect(document.tables.tasks.old?.target).toEqual({ kind: 'new', create: { workspaceId: 'project' } })
+  // The directory saved before version 3 stays a directory on a later Host that mounts a registry.
+  const web = await test.open()
+  await settled(web)
+  expect(test.resolveByPath).not.toHaveBeenCalled()
+  expect(await test.targets()).toMatchObject({ old: { kind: 'new', create: { cwd: SITE } } })
 })
 
-it('reports a row that cannot be written and upgrades it before a later delivery pass', async () => {
+it('runs the upgrade a registry made possible after the first pass when a directory target is stored', async () => {
+  const test = await store([row('old', 'new', { cwd: SITE })])
+  const host = await test.open(false)
+  await settled(host)
+  host.ctx.provide('workspaceRegistry', test.registry)
+  await host.service.remoteCreate(request({ cwd: '/elsewhere' }))
+  expect(await test.targets()).toMatchObject({ old: { kind: 'new', create: { workspaceId: 'project' } } })
+  expect((await test.saved()).global).toEqual(CLOSED)
+})
+
+it('reports a target that cannot be written, upgrades it before a later delivery pass, and stores no directory target meanwhile', async () => {
   const pool = new MemoryMediaPool()
   let refuse = true
   const backend = gatedScheduleBackend(pool, {
@@ -160,6 +216,7 @@ it('reports a row that cannot be written and upgrades it before a later delivery
   const record = createRRuleScheduleRecord(brandString<ScheduleId>('old'), 'old', 'Do work', RRULE, NOW)
   const workspace = { id: brandString<WorkspaceId>('project'), defaultEnvId: 'env' }
   const warn = vi.fn<(message: string) => void>()
+  const changed = vi.fn()
   const host = await harness({
     pool, backend, onContext: ctx => contexts.push(ctx),
     beforeService: async (ctx, facility) => {
@@ -171,14 +228,21 @@ it('reports a row that cannot be written and upgrades it before a later delivery
         envProfiles: { mainDirectory: () => SITE }, archivedSessionIds: [],
       })
       vi.spyOn(ctx.logger, 'warn').mockImplementation(warn)
+      ctx.on('schedule/changed', changed)
     },
   })
-  await vi.advanceTimersByTimeAsync(0)
+  await settled(host)
   expect(warn).toHaveBeenCalledWith(expect.stringContaining('schedule: stored creation targets keep their directories until the next delivery pass:'))
+  // A rejected pass may have written some targets, so it announces a change.
+  expect(changed).toHaveBeenCalled()
   expect(await host.service.view({ id: record.id })).toMatchObject({ target: { kind: 'new', create: { cwd: SITE } } })
 
+  // The request that would end the upgrade fails with it, and the store records nothing.
+  await expect(host.service.remoteCreate(request({ cwd: '/elsewhere' }))).rejects.toThrow('disk full')
+  expect((await host.service.list({})).total).toBe(1)
+  expect(pool.media.get('schedule')?.global ?? null).toBeNull()
+
   refuse = false
-  // Any later pass through the delivery FIFO runs the upgrade again.
-  await host.service.run({ id: record.id }).catch(() => {})
+  await settled(host)
   expect(await host.service.view({ id: record.id })).toMatchObject({ target: { kind: 'new', create: { workspaceId: 'project' } } })
 })

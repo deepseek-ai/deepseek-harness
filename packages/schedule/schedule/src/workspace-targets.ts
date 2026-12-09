@@ -1,5 +1,5 @@
 /**
- * One-time upgrade of the creation targets that named their Workspace by a directory.
+ * Upgrade of the creation targets that named their Workspace by a directory.
  * @module
  */
 
@@ -20,18 +20,20 @@ async function soleWorkspaceStartingIn(registry: Context['workspaceRegistry'], d
 
 /**
  * Before version 3 a `new_once` or `new` target named its Workspace by the directory in `create.cwd`. Replace that
- * directory with the id of the Workspace that starts there, when exactly one does, then record in the domain's
- * global value that the store was upgraded, so that a directory written later is never looked up. Nothing happens
- * until a Workspace registry is mounted. A directory that no Workspace starts in, that several do, or that cannot
- * be inspected stays as saved, and its Sessions belong to no Workspace.
- * @param ctx - context whose optional Workspace registry resolves the directories.
+ * directory with the id of the Workspace that starts there, when exactly one does. A directory that no Workspace
+ * starts in, that several do, or that cannot be inspected stays as saved, and its Sessions belong to no Workspace
+ * until a later call finds one. Nothing is written for a store without a target to replace, and nothing happens
+ * once the store's global value has closed the upgrade.
+ * @param ctx - context whose logger reports a directory that cannot be inspected.
+ * @param registry - Workspace registry that resolves the directories.
  * @param domain - open Schedule domain.
  * @returns whether a task changed.
- * @throws when a task or the global value cannot be written; the upgrade then runs again at the next call.
+ * @throws when a task cannot be written; earlier tasks of the same call may have been written.
  */
-export async function adoptWorkspaceTargets(ctx: Context, domain: Domain<typeof scheduleDomain>): Promise<boolean> {
-  const registry = ctx.get('workspaceRegistry')
-  if (registry === undefined || domain.global.get().workspaceTargetsAdopted) return false
+export async function adoptWorkspaceTargets(
+  ctx: Context, registry: Context['workspaceRegistry'], domain: Domain<typeof scheduleDomain>,
+): Promise<boolean> {
+  if (domain.global.get().workspaceAdoptionClosed) return false
   const tasks = domain.table('tasks')
   let changed = false
   for (const [id, task] of [...tasks.entries()]) {
@@ -52,6 +54,5 @@ export async function adoptWorkspaceTargets(ctx: Context, domain: Domain<typeof 
     }))
     changed = true
   }
-  await domain.global.set({ workspaceTargetsAdopted: true })
   return changed
 }
