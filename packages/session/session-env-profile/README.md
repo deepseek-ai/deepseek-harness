@@ -47,13 +47,14 @@ Each remaining directory is granted through `ctx.sandboxPolicy.registerWritableR
 
 ### When the directories are read
 
-The plugin reads the recorded directories at three points:
+The plugin reads the recorded directories at two points:
 
 - when an Agent is created, which includes resume, fork, clear, and compaction, before the Agent accepts input;
-- before every model request, in the `agent/pre-step` waterfall. A directory that disappeared stops being granted and listed there, and one that returned is granted and listed again. Neither writes an event;
-- after a `workspace-root/change` whose record differs. A directory that left the record loses its grant in the step that commits the event, and the read that follows registers the directories that joined.
+- before every model request, in the `agent/pre-step` waterfall, once per step. A directory that disappeared stops being granted and listed there, and one that returned or joined the record is granted and listed. Neither writes an event.
 
-An Agent that existed before the plugin was mounted is read at its next model request. Disposing the Agent or unloading the plugin removes the registrations; a read still in flight then registers nothing, and the unload waits for it.
+A `workspace-root/change` starts no read. A directory that left the record loses its grant in the step that commits the event; a directory that joined it is granted by the read before the next model request, which in the step that copies the environment is the read of that same step and uses the main folder the copy resolved.
+
+An Agent that existed before the plugin was mounted is read at its next model request. Disposing the Agent or unloading the plugin removes the registrations; a read still in flight then registers nothing, and the unload waits for it. A read whose record was replaced while it inspected directories registers nothing either; the next read decides.
 
 ### When the environment is copied
 

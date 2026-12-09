@@ -178,7 +178,8 @@ export class SessionPanel {
 
   /**
    * React to one committed event of the Session: a directory change moves the
-   * panel and reinspects; a tool result reinspects, because the tool may have
+   * panel and reinspects, while a `workspace-root/change` that keeps the
+   * directory changes nothing here; a tool result reinspects, because the tool may have
    * changed the checkout; a sandbox mode change reinspects, because it decides
    * whether a worktree can be created; the first turn, the first step, and
    * worktree records update the worktree facts.
@@ -186,6 +187,8 @@ export class SessionPanel {
    */
   observe(event: SessionEvent): void {
     if (event.type === 'workspace-root/change') {
+      // The same event records an execution host selection or the followed environment without moving the Session.
+      if (event.data.cwd === this.current.directory) return
       this.publish({ ...this.current, directory: event.data.cwd, checkout: { state: 'pending' }, local: null })
       void this.inspect()
     } else if (event.type === 'tool/result' || event.type === 'sandbox/mode') {

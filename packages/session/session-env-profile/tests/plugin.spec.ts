@@ -171,17 +171,15 @@ describe('a change of the recorded directories', () => {
     expect(await otherDirectories(ctx, agent)).toBeUndefined()
   })
 
-  it('registers the directories that joined without waiting for the next step', async () => {
+  it('reads no directory at the event; the step before the next model request grants one that joined', async () => {
     const { ctx, web, api } = await mounted()
     const { agent } = await announced(ctx, web, 'joined', [])
-    const granted = gate()
-    const grant = ctx.sandboxPolicy.registerWritableRoot.bind(ctx.sandboxPolicy)
-    vi.spyOn(ctx.sandboxPolicy, 'registerWritableRoot').mockImplementation((session, directory) => {
-      granted.open()
-      return grant(session, directory)
-    })
+    const resolve = vi.spyOn(ctx.fs, 'resolve')
     ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [api] })
-    await granted.promise
+    await ctx.workingDirectory.set(agent, web)
+    expect(resolve.mock.calls.map(([path]) => path)).not.toContain(api)
+    expect(extraRoots(ctx, agent)).toBeUndefined()
+    await proposeStep(ctx, agent, 2)
     expect(extraRoots(ctx, agent)).toEqual([api])
     expect(await otherDirectories(ctx, agent)).toBe(JSON.stringify([api]))
   })
@@ -202,9 +200,10 @@ describe('a change of the recorded directories', () => {
     expect(extraRoots(ctx, agent)).toBeUndefined()
   })
 
-  it('lets the newer record decide when it lands while an earlier read is still inspecting directories', async () => {
+  it('grants nothing from a record that was replaced while its read was inspecting directories; a later read decides', async () => {
     const { ctx, web, api, wiki } = await mounted()
     const { agent } = await announced(ctx, web, 'overtaken', [])
+    ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [api] })
     const entered = gate()
     const released = gate()
     const original = ctx.fs.resolve.bind(ctx.fs)
@@ -213,11 +212,13 @@ describe('a change of the recorded directories', () => {
       await released.promise
       return original(...args)
     })
-    ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [api] })
+    const inspecting = proposeStep(ctx, agent, 2)
     await entered.promise
     ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [wiki] })
     released.open()
-    await proposeStep(ctx, agent, 2)
+    await inspecting
+    expect(extraRoots(ctx, agent)).toBeUndefined()
+    await proposeStep(ctx, agent, 3)
     expect(extraRoots(ctx, agent)).toEqual([wiki])
   })
 })
@@ -265,6 +266,7 @@ describe('the lifetime of the registrations', () => {
     const ctx = await compose(base)
     const plugin = await ctx.plugin(sessionEnvProfile)
     const { agent, dispose } = await announced(ctx, join(base, 'web'), 'disposed-early', [])
+    ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [join(base, 'api'), join(base, 'wiki')] })
     const grant = vi.spyOn(ctx.sandboxPolicy, 'registerWritableRoot')
     const entered = gate()
     const released = gate()
@@ -274,14 +276,15 @@ describe('the lifetime of the registrations', () => {
       await released.promise
       return original(...args)
     })
-    ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [join(base, 'api')] })
+    const inspecting = proposeStep(ctx, agent, 2)
     await entered.promise
-    ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [join(base, 'api'), join(base, 'wiki')] })
+    const queued = proposeStep(ctx, agent, 3)
     await dispose()
     released.open()
     // The unload waits for both reads: the one that was inspecting and the one queued behind it.
     await plugin.dispose()
     expect(grant).not.toHaveBeenCalled()
+    await Promise.all([inspecting, queued])
   })
 
   it('ends them when the plugin unloads, after the reads it started', async () => {
@@ -309,6 +312,7 @@ describe('the lifetime of the registrations', () => {
       throw options?.signal?.reason ?? new Error('read failed')
     })
     ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [join(base, 'api')] })
+    const inspecting = proposeStep(ctx, agent, 2)
     await entered.promise
     const unloaded = plugin.dispose()
     released.open()
@@ -316,6 +320,7 @@ describe('the lifetime of the registrations', () => {
     expect(extraRoots(ctx, agent)).toBeUndefined()
     // A cancelled read reports no directory as unreadable.
     expect(warn).not.toHaveBeenCalled()
+    await inspecting
   })
 
   it('skips the copy and the registration of a step whose turn is already cancelled', async () => {
@@ -355,14 +360,17 @@ describe('the lifetime of the registrations', () => {
     vi.spyOn(ctx.sandboxPolicy, 'registerWritableRoot').mockImplementationOnce(() => { throw new Error('policy unavailable') })
       .mockImplementation(register)
     ctx.workingDirectory.setEnvProfile(agent.session, { id: ENV, additionalRoots: [api, wiki] })
+    // The refused grant releases the others with it; the next step registers the whole list.
     await proposeStep(ctx, agent, 2)
+    expect(extraRoots(ctx, agent)).toBeUndefined()
+    await proposeStep(ctx, agent, 3)
     expect(extraRoots(ctx, agent)).toEqual([api, wiki])
     expect(warn).not.toHaveBeenCalled()
     // A failure outside the registrations themselves rejects the read; the next step reads again.
     const envProfile = ctx.workingDirectory.envProfile.bind(ctx.workingDirectory)
     vi.spyOn(ctx.workingDirectory, 'envProfile').mockImplementationOnce(() => { throw new Error('projection unavailable') })
       .mockImplementation(envProfile)
-    await proposeStep(ctx, agent, 3)
+    await proposeStep(ctx, agent, 4)
     expect(extraRoots(ctx, agent)).toEqual([api, wiki])
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('could not read the directories of Session "failed-read"; its registrations stay as they are: Error: projection unavailable'))
   })
@@ -407,6 +415,22 @@ describe('following a saved environment at the start of a turn', () => {
     expect(await otherDirectories(ctx, agent)).toBe(JSON.stringify([api]))
     await proposeStep(ctx, agent, 1)
     expect(changesOf(agent)).toHaveLength(1)
+  })
+
+  it('inspects the main folder and each other directory once in the step that records the environment', async () => {
+    const { ctx, web, api, wiki } = await followed()
+    const { agent } = await announced(ctx, web, 'inspected-once')
+    const workspace = await ctx.workspaceRegistry.create(web)
+    await workspace.attachSession(agent.session.id)
+    await ctx.workspaceRegistry.envProfiles.setResources(workspace.defaultEnvId, [web, api, wiki])
+    const resolve = vi.spyOn(ctx.fs, 'resolve')
+    await proposeStep(ctx, agent, 1)
+    expect(extraRoots(ctx, agent)).toEqual([api, wiki])
+    expect(resolve.mock.calls.map(([path]) => path)).toEqual([web, api, wiki])
+    // A later step of the turn copies nothing and inspects the three directories again, once each.
+    resolve.mockClear()
+    await proposeStep(ctx, agent, 2)
+    expect(resolve.mock.calls.map(([path]) => path)).toEqual([web, api, wiki])
   })
 
   it('records an environment of one resource with no other directory', async () => {

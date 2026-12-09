@@ -33,6 +33,12 @@ interface Registered {
   dispose: () => void
 }
 
+/** The physical main folder a step already resolved for a Session, which the read of that step uses again. */
+interface ResolvedMain {
+  /** The folder, or undefined when the Session's header records no directory. */
+  readonly folder: string | undefined
+}
+
 /** Whether two lists hold the same directories in the same order. */
 function sameOrder(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((directory, index) => directory === right[index])
@@ -117,7 +123,7 @@ export function apply(ctx: Context): void {
   }
 
   /** Choose the usable recorded directories of a Session and register them. */
-  const read = async (agent: Agent, caller: AbortSignal | undefined): Promise<void> => {
+  const read = async (agent: Agent, caller: AbortSignal | undefined, resolved?: ResolvedMain): Promise<void> => {
     const session = agent.session
     const state = stateOf(agent)
     if (state === undefined) return
@@ -125,10 +131,10 @@ export function apply(ctx: Context): void {
     const recorded = ctx.workingDirectory.envProfile(session)
     let directories: readonly string[] = []
     if (recorded !== undefined && recorded.additionalRoots.length > 0) {
-      const main = await mainFolder(session, signal)
+      const main = resolved === undefined ? await mainFolder(session, signal) : resolved.folder
       directories = await usableDirectories(path => inspect(session, path, signal), main, recorded.additionalRoots)
     }
-    // A cancelled read decides nothing, and a record written during the read has its own read after it.
+    // A cancelled read decides nothing, and a record written during the read is read at the next step.
     if (signal.aborted || registered.get(session) !== state || ctx.workingDirectory.envProfile(session) !== recorded) return
     if (!sameOrder(state.directories, directories)) register(state, directories)
   }
@@ -137,8 +143,8 @@ export function apply(ctx: Context): void {
    * Queue one read behind the Session's earlier ones; never rejects, and the plugin's unload waits for it. A
    * read that fails leaves the registrations as they are, and the next step reads again.
    */
-  const refresh = (agent: Agent, caller: AbortSignal | undefined): Promise<void> => {
-    const queued = (pending.get(agent.session) ?? Promise.resolve()).then(() => read(agent, caller)).catch((error: unknown) => {
+  const refresh = (agent: Agent, caller: AbortSignal | undefined, resolved?: ResolvedMain): Promise<void> => {
+    const queued = (pending.get(agent.session) ?? Promise.resolve()).then(() => read(agent, caller, resolved)).catch((error: unknown) => {
       ctx.logger.warn(`session-env-profile: could not read the directories of Session ${JSON.stringify(agent.session.id)}; its registrations stay as they are: ${String(error)}`)
     })
     const tracked = queued.finally(() => reads.delete(tracked))
@@ -149,15 +155,16 @@ export function apply(ctx: Context): void {
 
   /**
    * Copy the directories of the followed environment into the Session's log when they changed; never rejects.
-   * A Session that follows no environment and belongs to no workspace is left without a filesystem read.
+   * A Session that follows no environment and belongs to no workspace is left without a filesystem read. The
+   * result is the main folder it resolved, or undefined when it resolved none or was cancelled.
    */
-  const follow = async (agent: Agent, signal: AbortSignal): Promise<void> => {
+  const follow = async (agent: Agent, signal: AbortSignal): Promise<ResolvedMain | undefined> => {
     const registry = ctx.get('workspaceRegistry')
-    if (registry === undefined) return
+    if (registry === undefined) return undefined
     const session = agent.session
-    if (ctx.workingDirectory.envProfile(session) === undefined && registry.resolveBySession(session.id) === undefined) return
+    if (ctx.workingDirectory.envProfile(session) === undefined && registry.resolveBySession(session.id) === undefined) return undefined
     const main = await mainFolder(session, signal)
-    if (signal.aborted || lifetime.signal.aborted) return
+    if (signal.aborted || lifetime.signal.aborted) return undefined
     try {
       const recorded = ctx.workingDirectory.envProfile(session)
       const followed = followedEnvProfile(registry, session, recorded, main)
@@ -165,6 +172,7 @@ export function apply(ctx: Context): void {
     } catch (error) {
       ctx.logger.warn(`session-env-profile: could not record the environment of Session ${JSON.stringify(session.id)}; its recorded directories stay as they are: ${String(error)}`)
     }
+    return { folder: main }
   }
 
   // Rendered at each request from what the Session has registered by then; empty text contributes nothing,
@@ -185,15 +193,15 @@ export function apply(ctx: Context): void {
     await refresh(agent, signal)
     return undefined
   })
-  // The first step of a turn copies the environment; every step then reads the recorded directories again,
+  // The first step of a turn copies the environment; every step then reads the recorded directories once,
   // so one that disappeared stops being granted and one that returned is granted before the request.
   ctx.on('agent/pre-step', async ({ agent, step, signal }, next) => {
-    if (step === 1) await follow(agent, signal)
-    await refresh(agent, signal)
+    const resolved = step === 1 ? await follow(agent, signal) : undefined
+    await refresh(agent, signal, resolved)
     return await next()
   })
-  // A directory that left the record loses its grant in the step that commits the record; the read that
-  // follows registers the directories that joined it.
+  // A directory that left the record loses its grant in the step that commits the record. The event starts
+  // no read: the read before the next model request grants a directory that joined the record.
   ctx.on('session/event', (session, event) => {
     if (event.type !== 'workspace-root/change') return
     const state = registered.get(session)
@@ -201,7 +209,6 @@ export function apply(ctx: Context): void {
     const recorded = new Set(event.data.envProfile?.additionalRoots)
     const kept = state.directories.filter(directory => recorded.has(directory))
     if (kept.length !== state.directories.length) register(state, kept)
-    void refresh(state.agent, undefined)
   }, { prepend: true })
   ctx.on('agent/disposed', ({ agent }) => {
     disposed.add(agent)
