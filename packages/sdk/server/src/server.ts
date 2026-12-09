@@ -26,6 +26,7 @@ import type {} from '@deepseek-ai/dsh-permission-presets'
 
 import type {} from '@deepseek-ai/dsh-schedule'
 import type {} from '@deepseek-ai/dsh-mcp-manager'
+import type {} from '@deepseek-ai/dsh-agent-preset-registry'
 import type { SubagentRunEndInfo } from '@deepseek-ai/dsh-subagent'
 import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
 import * as LlmDeepSeek from '@deepseek-ai/dsh-llm-deepseek-api-key'
@@ -731,10 +732,10 @@ export class HarnessSdkJsonRpcServer {
     if (resume && (await this.ctx.get('sessionPersistence')?.stat(brandString<SessionId>(sessionId)))?.header.origin === 'subagent') {
       throw new Error(`subagent session "${sessionId}" cannot be resumed directly; resume its root session instead`)
     }
-    // No preset composition: this server's compositions keep the model-facing
-    // rows in the host plane, so this agent reads them from the global layer. A
-    // deployment that configures a roster has to join one here first
-    // (@deepseek-ai/dsh-agent-preset-registry README, "Composing a child agent").
+    // A profile without the preset registry keeps the model-facing rows in the
+    // host plane, and this Agent reads them from the global layer.
+    const presets = this.ctx.get('agentPresets')
+    const createdPreset = presets === undefined || resume ? undefined : (await presets.resolve()).id
     const agentOptions = {
       provider: this.provider,
       model: this.model,
@@ -744,11 +745,14 @@ export class HarnessSdkJsonRpcServer {
     // The header records the canonical spelling of the configured directory; see SessionHeader.cwd.
     const fs = this.ctx.get('fs')
     const cwd = fs === undefined ? this.cwd : fs.processPath(await fs.resolve(this.cwd))
+    const meta = createdPreset === undefined ? { cwd } : { cwd, agentPreset: createdPreset }
     const handle = await (resume ? this.ctx.agents.resume({
       resumeSessionId: brandString<SessionId>(sessionId),
       agentOptions,
       // The initialized route replaces the restored Session's model selection.
-      setup: (_agentCtx, agent) => {
+      setup: async (agentCtx, agent) => {
+        // A Session that records no preset joins the registry default.
+        await presets?.mount(agentCtx, presets.presetForSession(agent.session) ?? undefined)
         if (permissionMode !== undefined && permissions !== undefined) {
           permissions.set(agent.session, permissionMode)
         }
@@ -763,8 +767,9 @@ export class HarnessSdkJsonRpcServer {
       },
     }) : this.ctx.agents.create({
       sessionId: brandString<SessionId>(sessionId),
-      meta: { cwd },
+      meta,
       agentOptions,
+      setup: async (agentCtx) => { await presets?.mount(agentCtx, createdPreset) },
     }))
     const rec: SessionRecord = { handle, failure: undefined, disposal: undefined }
     this.sessions.set(sessionId, rec)
