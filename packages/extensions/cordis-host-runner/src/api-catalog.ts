@@ -140,8 +140,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'agentLoop',
-    summary: 'Concrete agent factory and driver service.',
-    description: 'Concrete agent factory and driver service.',
+    summary: 'Concrete agent driver service that registers its creation factory on `ctx.agents`.',
+    description: 'Concrete agent driver service that registers its creation factory on `ctx.agents`.',
     methods: [
       {
         signature: 'readonly config: Config',
@@ -150,27 +150,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async create(id: SessionId, options: AgentOptions = {}, meta: Pick<SessionHeader, \'cwd\'> = {}): Promise<Agent>',
-        description: 'Create an agent and session under one caller-supplied identity, owned by the accessing fiber. Constructor-driven config calls mint a fresh combined id before entering this boundary. When a persistence backend is mounted, the session\'s durable identity and any seed are stored before publication.',
+        description: 'Create an agent and session under one caller-supplied identity, owned by the accessing fiber. Delegates to `ctx.agents.create()`. Declarative config mints a fresh combined id before entering the registry factory. When a persistence backend is mounted, the session\'s durable identity and any seed are stored before publication.',
         parameters: [{ name: 'id', description: 'shared agent/session identity.' }, { name: 'options', description: 'concrete loop options.' }, { name: 'meta', description: 'optional fresh-session workspace metadata.' }],
         returns: 'the published running agent.',
-      },
-      {
-        signature: 'async createAgent(ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle>',
-        description: 'Create an owned agent on a caller-supplied session id.',
-        parameters: [{ name: 'ownerCtx', description: 'caller context that structurally owns the lifecycle.' }, { name: 'options', description: 'identities, optional live parent, session seed/metadata, loop options, setup, and cancellation.' }],
-        returns: 'the published handle.',
-      },
-      {
-        signature: 'async createFromData(ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle>',
-        description: 'Create an owned agent on writable data handed over by the caller.',
-        parameters: [{ name: 'ownerCtx', description: 'caller context that structurally owns the lifecycle.' }, { name: 'data', description: 'writable data that no Session was constructed from; closed on failure and at teardown.' }, { name: 'options', description: 'mode, loop options, setup, and cancellation.' }],
-        returns: 'the published handle.',
-      },
-      {
-        signature: 'async resume(ownerCtx: Context, options: ResumeAgentOptions): Promise<AgentHandle>',
-        description: 'Resume an owned agent from the configured persistence service.',
-        parameters: [{ name: 'ownerCtx', description: 'caller context that owns load, setup, and the live lifecycle.' }, { name: 'options', description: 'persisted identity, optional live parent, loop options, setup, and cancellation.' }],
-        returns: 'the published handle.',
       },
     ],
   },
@@ -320,7 +302,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'setFactory(factory: AgentFactory): () => void',
-        description: 'Register the agent-creation factory (the loop calls this on construction, effect-scoped). A traced Cordis service is canonicalized to its concrete target; each create/resume call is then traced through that caller\'s context so ownership follows the caller without stacking proxy layers. Throws if a factory is already registered. Returns the disposer; on dispose the factory slot is cleared.',
+        description: 'Register the agent-creation factory (the loop registers its factory during startup, effect-scoped). A traced Cordis service is canonicalized to its concrete target; plain factories are called as-is. Each create/resume call passes the caller\'s traced context as `ownerCtx`, so ownership follows the caller without stacking proxy layers. Throws if a factory is already registered. Returns the disposer; on dispose the factory slot is cleared.',
         parameters: [{ name: 'factory', description: 'the loop-owned factory {@link create}/{@link resume} delegate to.' }],
         returns: 'the disposer that clears the factory slot. The exact Cordis effect disposer (single-shot): composite (generator) effects may yield it directly — exact identity nests the teardown in order.',
       },

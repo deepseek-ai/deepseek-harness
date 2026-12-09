@@ -408,12 +408,12 @@ export class AgentRegistry extends Service {
   }
 
   /**
-   * Register the agent-creation factory (the loop calls this on construction,
-   * effect-scoped). A traced Cordis service is canonicalized to its concrete
-   * target; each create/resume call is then traced through that caller's
-   * context so ownership follows the caller without stacking proxy layers.
-   * Throws if a factory is already registered. Returns the disposer; on
-   * dispose the factory slot is cleared.
+   * Register the agent-creation factory (the loop registers its factory during
+   * startup, effect-scoped). A traced Cordis service is canonicalized to its
+   * concrete target; plain factories are called as-is. Each create/resume call
+   * passes the caller's traced context as `ownerCtx`, so ownership follows the
+   * caller without stacking proxy layers. Throws if a factory is already
+   * registered. Returns the disposer; on dispose the factory slot is cleared.
    * @param factory - the loop-owned factory {@link create}/{@link resume} delegate to.
    * @returns the disposer that clears the factory slot. The exact
    *   Cordis effect disposer (single-shot): composite (generator) effects may

@@ -795,7 +795,7 @@ describe('subagents, programmatic calls, and malformed tool arguments', () => {
     const h = await harness([mod], adapter)
     h.ctx.tools.register(echoTool('echo'))
     const root = await h.agent()
-    const child = await h.ctx.agentLoop.createAgent(h.ctx, {
+    const child = await h.ctx.agents.create({
       sessionId: brandString<SessionId>('child-1'), agentOptions: { provider: 'mock', model: 'mock' }, meta: { cwd: h.workspace, origin: 'subagent' },
     })
     await h.turn(child.agent, 'child task')
@@ -862,7 +862,7 @@ describe('turn.complete reasons and sessions the bridge did not follow from the 
       }
     `)
     const h = await harness([mod], new MockAdapter([]))
-    const handle = await h.ctx.agentLoop.createAgent(h.ctx, { sessionId: brandString<SessionId>('ends'), agentOptions: { provider: 'mock', model: 'mock' } })
+    const handle = await h.ctx.agents.create({ sessionId: brandString<SessionId>('ends'), agentOptions: { provider: 'mock', model: 'mock' } })
     // An assistant message outside any turn the bridge follows is left alone.
     handle.agent.session.append('assistant/message', {
       turn: 0, step: 0, stream: [],
