@@ -447,7 +447,7 @@ describe('web e2e: agent-preset selection', () => {
   })
 })
 
-const COMPOSER_NOTICE_TITLE = 'You can switch modes before continuing an imported conversation'
+const COMPOSER_NOTICE_TITLE = 'You can switch modes before starting the conversation'
 
 it('shows the composer preset notice in each Session that can still choose, until it is closed once', async () => {
   const scaffold = await launchWebScaffold({ agentPresets: { default: 'standard' } })
