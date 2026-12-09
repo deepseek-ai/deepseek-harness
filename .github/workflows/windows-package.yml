@@ -57,16 +57,16 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: windows-desktop-package
-  cancel-in-progress: false
-
 env:
   # Experimental TypeScript compiler switch (docs/development.md#typescript-project-layout).
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
 jobs:
   package:
+    concurrency:
+      group: ci4web-package
+      queue: max
+      cancel-in-progress: false
     outputs:
       directory: ${{ steps.retained.outputs.directory }}
       runner: ${{ steps.retained.outputs.runner }}

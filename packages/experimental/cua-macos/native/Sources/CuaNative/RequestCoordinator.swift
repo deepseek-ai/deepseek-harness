@@ -41,6 +41,7 @@ struct AXReadDelivery {
     private var deadline: NativeDeadline?
     private var active: UUID?
     private var operation: Task<Void, Never>?
+    private var companion: CompanionLaunch?
     private var stopping = false
     private var requestControl: NativeRequestControl?
     private var lastRead: AXReadDelivery?
@@ -142,6 +143,18 @@ struct AXReadDelivery {
                     let key = try params.optionalString("readKey")
                     if let key, UUID(uuidString: key) == nil { throw RequestParameters.invalid("Invalid window activity read key") }
                     result = .array(activity.take(owner: connectionID, readKey: key.flatMap(UUID.init(uuidString:))))
+                } else if request.method == "startCompanion" {
+                    // Starting a child touches no desktop state, so it does not wait for another client's operation.
+                    let params = try RequestParameters(request)
+                    guard companion == nil else { throw RequestParameters.invalid("This connection already started its companion") }
+                    let child = try CompanionLaunch.start(kind: params.string("kind"), socket: params.string("socket"))
+                    companion = child
+                    do { try await child.waitUntilReady() }
+                    catch {
+                        await child.stop()
+                        throw error
+                    }
+                    result = .object(["ready": .bool(true)])
                 } else {
                     let protection = DesktopInputActivity.protection(request.method, params: params)
                     result = try await desktopInput.perform(request.method, protection: protection) { deadline, check in
@@ -384,6 +397,7 @@ struct AXReadDelivery {
         pending?.cancel()
         Task { [self] in
             await pending?.value
+            await companion?.stop()
             deadline?.cancel()
             deadline = nil
             do { try scheduler.heldInputs.release(connection: connectionID) }

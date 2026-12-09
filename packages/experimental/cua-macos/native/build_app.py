@@ -59,7 +59,7 @@ def select(output, temporary, key, name):
     return output / key / name / "Contents/MacOS/dsh-cua-native"
 
 
-def publish(binary, output, identity, plist, variant="release", keychain=None):
+def publish(binary, output, identity, plist, companion, variant="release", keychain=None):
     """Publish a complete signed bundle before atomically selecting its generation.
 
     Certificate signatures embed a signing time, so development builds record which generation
@@ -72,10 +72,14 @@ def publish(binary, output, identity, plist, variant="release", keychain=None):
         executable = staged / "Contents/MacOS/dsh-cua-native"
         executable.parent.mkdir(parents=True)
         shutil.copy2(binary, executable)
+        bundled_companion = staged / "Contents/Helpers/dsh-app-cast-helper"
+        bundled_companion.parent.mkdir()
+        shutil.copy2(companion, bundled_companion)
         (staged / "Contents/Info.plist").write_bytes(application_info(plist, variant))
         shutil.copystat(plist, staged / "Contents/Info.plist")
         resources = staged / "Contents/Resources"
         resources.mkdir()
+        shutil.copy2(companion.with_suffix(".LICENSE"), resources / "LICENSE.frame-forwarding")
         for filename in ["DSHComputerUse.icns", "LICENSE.computer-use-icon", "LICENSE.cua-driver"]:
             shutil.copy2(plist.with_name(filename), resources / filename)
         index = None
@@ -91,8 +95,9 @@ def publish(binary, output, identity, plist, variant="release", keychain=None):
                    "--timestamp=none" if identity == "-" or variant == "dev" else "--timestamp"]
         if keychain is not None:
             command += ["--keychain", str(keychain)]
+        subprocess.run([*command, str(bundled_companion)], check=True)
         subprocess.run([*command, str(staged)], check=True)
-        subprocess.run(["/usr/bin/codesign", "--verify", "--strict", str(staged)], check=True)
+        subprocess.run(["/usr/bin/codesign", "--verify", "--strict", "--deep", str(staged)], check=True)
         key = bundle_digest(staged)
         generation = output / key
         application = generation / staged.name
@@ -133,7 +138,11 @@ def main():
     subprocess.run(["/usr/bin/xcrun", "swift", "build", "--package-path", str(root),
                     "--scratch-path", str(scratch), "--configuration", "release",
                     "--product", "dsh-cua-native", "--arch", args.arch], check=True)
-    executable = publish(scratch / "release/dsh-cua-native", output, args.identity, root / "Info.plist", args.variant, args.keychain)
+    companion_output = scratch / "app-cast"
+    subprocess.run(["node", str(root.parents[1] / "app-cast/native/build.mjs"), "--arch", architecture,
+                    "--output-directory", str(companion_output.resolve())], check=True)
+    executable = publish(scratch / "release/dsh-cua-native", output, args.identity, root / "Info.plist",
+                         companion_output / "dsh-app-cast-helper", args.variant, args.keychain)
     print(executable)
 
 

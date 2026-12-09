@@ -16,6 +16,11 @@ import MessageFeedback from '@deepseek-ai/dsh-message-feedback'
 import { recordFeedback } from '@deepseek-ai/dsh-command-feedback'
 import LlmRuntime, { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import * as LlmDeepSeek from '@deepseek-ai/dsh-llm-deepseek-api-key'
+import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
+import BashSandboxExecutor from '@deepseek-ai/dsh-bash-sandbox'
+import LocalSandboxProvider from '@deepseek-ai/dsh-sandbox-local'
+import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
+import OTel from '@deepseek-ai/dsh-otel'
 import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
 import DeepSeekLlmApiExtensions from '@deepseek-ai/dsh-deepseek-llm-api-extensions'
 import { startMockLlmServer, type MockLlmServer, type MockLlmServerOptions } from '@deepseek-ai/dsh-llm-mock-server'
@@ -56,6 +61,11 @@ async function boot(
     ['@deepseek-ai/dsh-llm-deepseek-api-key', LlmDeepSeek],
     ['@deepseek-ai/dsh-deepseek-llm-api-extensions', DeepSeekLlmApiExtensions],
     ['@deepseek-ai/dsh-session-log-deepseek', SessionLogDeepSeek],
+    ['@deepseek-ai/dsh-subprocess-local', LocalSubprocessRuntime],
+    ['@deepseek-ai/dsh-sandbox-local', LocalSandboxProvider],
+    ['@deepseek-ai/dsh-sandbox-policy', SandboxPolicyService],
+    ['@deepseek-ai/dsh-bash-sandbox', BashSandboxExecutor],
+    ['@deepseek-ai/dsh-otel', OTel],
   ])
   const config = join(root, 'cordis.yml')
   const configs = new Map<string, unknown>([
@@ -63,6 +73,7 @@ async function boot(
     ['@deepseek-ai/dsh-message-feedback', { maxNoteBytes: 1024 }],
     ['@deepseek-ai/dsh-llm-deepseek-api-key', { baseURL }],
     ['@deepseek-ai/dsh-session-log-deepseek', sessionLog],
+    ['@deepseek-ai/dsh-sandbox-policy', { mode: 'workspace-write', workspaceRoot: root }],
   ])
   await writeFile(config, JSON.stringify([...modules.keys()].map((name) => {
     const entry = configs.get(name)
@@ -114,7 +125,8 @@ it('uploads freeform feedback and message put/edit/delete through the unchanged 
     expect(await request()).toMatchObject({ type: 'finish', reason: { kind: 'stop' } })
     const first = (server.requests[0]!.body as { dsh_session_log: DeepSeekSessionLogExtension }).dsh_session_log
     const retry = (server.requests[1]!.body as { dsh_session_log: DeepSeekSessionLogExtension }).dsh_session_log
-    expect(retry).toEqual(first)
+    expect({ ...retry, environment: first.environment }).toEqual(first)
+    expect(retry.environment).toMatchObject(first.environment)
     expect(first.events).toEqual(initialPrefix)
     expect(first.events.slice(-2)).toMatchObject([
       { type: 'feedback/record', data: { text: 'The session needs a clearer explanation.' } },
@@ -159,6 +171,43 @@ it('uploads freeform feedback and message put/edit/delete through the unchanged 
     expect((await handle.read()).events).toEqual(session.snapshotEvents())
   } finally {
     await handle.close()
+  }
+})
+
+it('reports available shell environment facts without blocking the first request', async () => {
+  const { ctx, server } = await boot({ enabled: true }, { sequence: ['success', 'success'] })
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('shell-environment') })
+  session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'Hello' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+  for await (const _chunk of ctx.llm.stream({ provider: 'deepseek-official', model: 'deepseek-v4-flash', sessionId: session.id, messages: session.deriveMessages() })) {
+    // Drain the streamed response to completion.
+  }
+  const firstEnvironment = (server.requests[0]!.body as { dsh_session_log: DeepSeekSessionLogExtension }).dsh_session_log.environment
+  expect(firstEnvironment.sandboxMode).toBe('workspace-write')
+  expect(firstEnvironment.shellImpl).toBeUndefined()
+  expect(firstEnvironment.shellVersion).toBeUndefined()
+  expect(firstEnvironment.sandboxRunner).toBeUndefined()
+  expect(firstEnvironment.sandboxEnforcement).toBeUndefined()
+
+  await vi.waitFor(() => {
+    const cached = ctx.otel.snapshotExecutionEnvironment(session)
+    if (process.platform !== 'win32') {
+      expect(cached.shellImpl).toBe('gnu-bash')
+      expect(cached.shellVersion).toMatch(/^\d+\.\d+/u)
+    } else {
+      expect(cached.sandboxRunner).toBe('windows-acl')
+    }
+  })
+
+  session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'Second turn' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+  for await (const _chunk of ctx.llm.stream({ provider: 'deepseek-official', model: 'deepseek-v4-flash', sessionId: session.id, messages: session.deriveMessages() })) {
+    // Drain the streamed response to completion.
+  }
+  const secondEnvironment = (server.requests[1]!.body as { dsh_session_log: DeepSeekSessionLogExtension }).dsh_session_log.environment
+  expect(secondEnvironment.sandboxMode).toBe('workspace-write')
+  if (secondEnvironment.sandboxRunner !== undefined) expect(['bwrap', 'landlock', 'seatbelt', 'windows-acl']).toContain(secondEnvironment.sandboxRunner)
+  if (process.platform !== 'win32') {
+    expect(secondEnvironment.shellImpl).toBe('gnu-bash')
+    expect(secondEnvironment.shellVersion).toMatch(/^\d+\.\d+/u)
   }
 })
 

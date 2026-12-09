@@ -10,6 +10,8 @@
 
 CUA provider 通过 `ctx.cuaAccess` 提供系统权限状态、用户主动申请和应用授权撤销。[权限页面](../../packages/experimental/cua/README.zh.md)投影这些控件；app/window 操作在分派前执行 provider 的授权检查。
 
+Host 插件通过 [`cua/*` 事件](#cua-events)观察 CUA 的操作。`cua/operation-dispatched` 为每次操作的原生请求携带一个 `CuaOperationDispatchedEvent`：`sessionId` 和 `method` 标识会话和操作；`target` 标识授权放行的应用，参数指定窗口时还包含提供方签发的窗口；`useSystemInput` 报告支持该选项的操作所用的输入方式；`finished` 在原生请求结束时兑现，无论成功、失败还是取消。
+
 | 权限类型 | 含义 |
 |---|---|
 | `CuaApplicationId`、`CuaApplicationGrant` | 平台提供的应用身份，以及显示给用户的已保存决定。 |
@@ -93,6 +95,11 @@ Browser controls for provider-owned native permission and application decisions.
  */
 @Remote async setSystemInputBlocked(blocked: boolean): Promise<void>
 
+/** Read whether a loaded plugin displays window previews.
+ * @returns False hides the preference.
+ */
+@Remote previewAvailable(): boolean
+
 /** Read PTC execution state separately from native permission checks.
  * @returns Whether the shared runtime retains memory and has an editable profile entry.
  */
@@ -154,6 +161,25 @@ Browser controls for provider-owned native permission and application decisions.
 
 Source: [`packages/experimental/cua/src/access.ts`](../../packages/experimental/cua/src/access.ts)
 
+<a id="ctxcuacompanionlauncher--cuacompanionlauncher"></a>
+
+### `ctx.cuaCompanionLauncher` — `CuaCompanionLauncher`
+
+Starts the bundled capture companion as a child of the application holding the Screen Recording grant.
+
+```ts cordis-catalog
+/**
+ * Start one companion under the platform helper and hold it for the signal lifetime.
+ * @param kind - Bundled companion to start.
+ * @param socket - Listening Host socket for the companion's standard input and output.
+ * @param signal - Abandons startup or stops the running companion and releases the helper connection.
+ * @returns Completion after the child writes its startup handshake to the socket. A failed start rejects with the helper error.
+ */
+startCompanion(kind: 'app-cast', socket: string, signal: AbortSignal): Promise<void>
+```
+
+Source: [`packages/experimental/cua/src/types.ts`](../../packages/experimental/cua/src/types.ts)
+
 <a id="ctxcuaprograms--cuaprograms"></a>
 
 ### `ctx.cuaPrograms` — `CuaPrograms`
@@ -195,4 +221,26 @@ screenshotRequestTarget(image: ImageAttachmentRef): ImageRequestTarget | undefin
 Types: [Agent](core.zh.md) · [ImageAttachmentRef](attachment.zh.md) · [ImageRequestTarget](attachment.zh.md)
 
 Source: [`packages/experimental/cua/src/tool-registration.ts`](../../packages/experimental/cua/src/tool-registration.ts)
+
+<a id="cua-events"></a>
+
+### `cua/*` events
+
+<a id="cuaoperation-dispatched--emit"></a>
+
+#### `cua/operation-dispatched` — emit
+
+An Agent's CUA operation is submitted to the native client, inside or outside a turn. Emitted once for each native request, after application consent admits an operation that names an application handle.
+
+```ts cordis-catalog
+/**
+ * An Agent's CUA operation is submitted to the native client, inside or outside a turn. Emitted once for each
+ * native request, after application consent admits an operation that names an application handle.
+ * @param event - Session, operation, target, input route and request completion.
+ * @mode emit
+ */
+'cua/operation-dispatched'(event: CuaOperationDispatchedEvent): void
+```
+
+Source: [`packages/experimental/cua/src/types.ts`](../../packages/experimental/cua/src/types.ts)
 <!-- END GENERATED cordis-surface -->

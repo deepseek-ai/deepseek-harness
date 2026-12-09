@@ -25,6 +25,11 @@ const HUMAN = { id: 4, login: 'turtle1999' }
 const REPO = 'example/test'
 const SHA = '1'.repeat(40)
 const MARKER = '<!-- weighted-approval -->'
+const REVIEW_RESULT = JSON.stringify({
+  schemaVersion: 1,
+  complete: true,
+  markdown: '### Review coverage\n\nAll review areas are covered.',
+})
 
 const humanReview = (state = 'APPROVED', id = 10) => ({
   id,
@@ -226,6 +231,8 @@ function runCli(stub, eventPath, overrides = {}) {
     COMMENT_TOKEN,
     COMMENT_APP_SLUG: 'dsh-weighted-approval',
     APPROVAL_TOKEN: REVIEW_TOKEN,
+    REVIEW_RESULT_JSON: REVIEW_RESULT,
+    REVIEW_RESULT_HEAD_SHA: SHA,
     DSH_APPROVAL_REVIEW_SCOPE: '7',
     ...overrides,
   }
@@ -251,6 +258,7 @@ test('publishes the pending comment with the approval App token on every event r
     assert.equal(created.body.split('\n', 1)[0], MARKER, route)
     assert.match(created.body, /0\.2\/2 points/u, route)
     assert.match(created.body, /1\.8 more approval points are required/u, route)
+    assert.match(created.body, /### Review coverage\n\nAll review areas are covered\./u, route)
     assert.deepEqual(stub.requestsFor('review'), [], route)
     assert.ok(!stub.requests.some(request => request.path === '/user'), route)
     assert.ok(stub.requestsFor('read').every(request => request.method === 'GET'
@@ -348,6 +356,36 @@ test('ignores marked comments from other accounts and updates only its own', asy
   }
   assert.equal(stub.state.comments.length, 5)
   assert.match(stub.state.comments[4].body, /0\.2\/2 points/u)
+})
+
+test('keeps the status comment after approval while review coverage is incomplete', async t => {
+  const directory = await eventDirectory(t)
+  const stub = await startStub(t, { reviews: [humanReview()] })
+  const eventPath = join(directory, 'dispatch.json')
+  await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
+  await runCli(stub, eventPath, {
+    REVIEW_RESULT_JSON: JSON.stringify({
+      schemaVersion: 1,
+      complete: false,
+      markdown: '### Review coverage\n\nReview needed: reviewer',
+    }),
+  })
+  assert.equal(stub.state.reviews.find(entry => entry.user.id === MACHINE.id)?.state, 'APPROVED')
+  assert.equal(stub.state.comments.length, 1)
+  assert.match(stub.state.comments[0].body, /### Review coverage\n\nReview needed: reviewer/u)
+  assert.match(stub.state.comments[0].body, /The weighted approval policy is satisfied\./u)
+  assert.ok(!stub.requestsFor('comment').some(request => request.method === 'DELETE'))
+})
+
+test('ignores a review result computed for another head', async t => {
+  const directory = await eventDirectory(t)
+  const stub = await startStub(t)
+  const eventPath = join(directory, 'dispatch.json')
+  await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
+  await runCli(stub, eventPath, { REVIEW_RESULT_HEAD_SHA: '2'.repeat(40) })
+  assert.equal(stub.state.comments.length, 1)
+  assert.match(stub.state.comments[0].body, /### Review coverage\n\nUnavailable: this evaluation did not produce a review result\./u)
+  assert.doesNotMatch(stub.state.comments[0].body, /All review areas are covered/u)
 })
 
 test('removes every write credential from the environment before evaluation', async t => {

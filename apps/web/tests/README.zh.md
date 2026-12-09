@@ -16,6 +16,8 @@ pnpm --filter @deepseek-ai/dsh-web-frontend exec playwright install --with-deps 
 
 当天消息的 golden 使用共享的 `WEB_FIXTURE_TIME`：预置会话将它传为 `createdAt`，并通过 `pinBrowserClock` 固定浏览器日期；提交实时消息的场景还使用 `pinHostClock`，在清理后恢复。固定后的时钟随真实耗时前进，保留原生定时器，因此跨午夜不会改变场景的日期标签。
 
+在为 ARIA 快照渲染 Forge 评审评论前，使用固定的 fixture 日期，并调用 `await page.clock.setFixedTime(fixedTime)` 固定浏览器时钟。将同一个毫秒级 Unix 时间戳以 `{ fixedTime }` 传给 `captureStableAria`。如果捕获区域内有可见的评审评论，但没有按上述方式固定时钟，该 helper 会拒绝捕获快照，确保回放和刷新时的相对时间标签保持一致。
+
 每个场景都要求整个客户端组合全部激活。产品启动只对必需名单外的未激活 entry 告警，但 `watchConsole` 绊线、[真实 Host 冒烟](smoke-real.e2e.ts)与[组装 jsdom 启动](assembled-boot.ts)把 `web boot: warning` 视为失败。没有任何场景选项放宽这一点：产品组合中出现未激活插件就是需要修复的缺陷。
 
 [组装 jsdom 启动](assembled-boot.ts) 用本进程的 React 运行构建好的客户端 bundle：其模拟的外壳预置只登记产品外壳预置的模块（Cordis、Zod、`client-store`），helper 会在 `ui-react` row 的位置挂载客户端测试运行时的测试提供者 row（[`react-test-provider.ts`](../../../packages/test-support/client-runtime/src/assembly/react-test-provider.ts)），因此 `@testing-library/react` 与应用共用同一个 React。浏览器场景不加改动地启动产品组合，因而运行在 `ui-react` 提供的 React 上。

@@ -59,6 +59,7 @@ async function fixture(fail = false) {
   ctx.provide('remote.cuaAccess', {
     systemInputConfiguration: vi.fn(async () => ({ ok: true as const, value: { blocked: false, writable: true } })),
     setSystemInputBlocked: vi.fn(),
+    previewAvailable: vi.fn(async () => ({ ok: true as const, value: true })),
     applications: status, systemStatus, applicationIcons, requestPermission, openSettings, revoke, retryApproval })
   ctx.provide('locale', new LocaleRuntime(ctx))
   await ctx.plugin(SlotRegistry)
@@ -150,6 +151,10 @@ it('withdraws the permission Remote and all controls with the optional plugin', 
     expect(f.setBlocked).toHaveBeenCalledExactlyOnceWith('blockSystemInput', true)
     f.setBlocked.mockResolvedValueOnce(false)
     await expect(setBlocked(false)).resolves.toBe(false)
+    assert(typeof settings.setPreviewBlocked === 'function')
+    const setPreviewBlocked = settings.setPreviewBlocked as (blocked: boolean) => Promise<boolean>
+    await expect(setPreviewBlocked(true)).resolves.toBe(true)
+    expect(f.setBlocked).toHaveBeenLastCalledWith('blockPreview', true)
     await fiber.dispose()
     expect(f.ctx.slots.entries('conversation.composer')).toHaveLength(0)
     expect(f.ctx.slots.entries('plugins.bundle.config')).toHaveLength(0)

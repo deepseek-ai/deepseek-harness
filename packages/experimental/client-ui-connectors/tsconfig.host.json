@@ -6,6 +6,10 @@
     "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo"
   },
   "files": [
+    "src/import/adapter.ts",
+    "src/import/claude-code.ts",
+    "src/import/codex.ts",
+    "src/import/index.ts",
     "src/index.ts",
     "src/server-copy.ts",
     "src/server-form.ts",
@@ -38,6 +42,9 @@
     },
     {
       "path": "../../mcp/mcp-account"
+    },
+    {
+      "path": "../../util/launch-environment"
     },
     {
       "path": "../../util/values"

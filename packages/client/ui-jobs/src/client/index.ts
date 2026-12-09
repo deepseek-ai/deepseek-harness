@@ -8,7 +8,7 @@
 import { createElement, type ReactNode } from 'react'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { JobId } from '@deepseek-ai/dsh-jobs/types'
-import { IconLayersOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconTerminalOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionActivity, SessionActivityStatus } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import { JobsSection } from './JobsSection.tsx'
 import type { JobsSectionInjected } from './JobsSection.tsx'
@@ -49,7 +49,7 @@ const ACTIVITY_STATUS: Record<JobView['status'], SessionActivityStatus> = {
 
 /** 16px background-jobs glyph rendered in the Session island's keyed activity icon slot. */
 function JobsActivityIcon(): ReactNode {
-  return createElement(IconLayersOutlineRegular, { size: 16 })
+  return createElement(IconTerminalOutlineRegular, { size: 16 })
 }
 
 /**

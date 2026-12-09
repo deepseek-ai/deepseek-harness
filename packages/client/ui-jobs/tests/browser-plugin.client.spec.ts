@@ -13,7 +13,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
-import { IconLayersOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconTerminalOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { apply as applyLocale, inject as localeInject } from '@deepseek-ai/dsh-client-locale/client'
 import { apply, inject } from '../src/client/index.ts'
 import type { JobsSectionInjected } from '../src/client/JobsSection.tsx'
@@ -139,7 +139,7 @@ describe('ui-jobs browser half', () => {
     expect(source.title()).toBe(zh['list.aria'])
     const iconEntry = ctx.slots.entries('conversation.session.panel.activity.icon').find(entry => entry.options.key === 'background-jobs')
     const renderIcon = iconEntry?.component as (() => object) | undefined
-    expect(renderIcon?.()).toMatchObject({ type: IconLayersOutlineRegular, props: { size: 16 } })
+    expect(renderIcon?.()).toMatchObject({ type: IconTerminalOutlineRegular, props: { size: 16 } })
     const job = (id: string, status: JobView['status']): JobView => runningJob({ id: id as JobView['id'], status })
     state.set({ rows: { observed: [job('bash-1', 'running'), job('bash-2', 'stopping'), job('bash-3', 'completed'), job('bash-4', 'killed'), job('bash-5', 'failed')] }, observed: {} })
     const snapshot = source.observe(brandString<SessionId>('observed'))

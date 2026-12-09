@@ -30,6 +30,24 @@ function intersects(a: Bounds, b: Bounds): boolean {
   return a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom
 }
 
+function firstVisibleLine(rects: readonly DOMRect[], visible: Bounds): Bounds | undefined {
+  const fragments = rects.filter(rect => rect.width > 0 && rect.height > 0 && intersects(rect, visible))
+  const first = fragments.shift()
+  if (first === undefined) return undefined
+  const line = rectBounds(first)
+  // A range also returns boxes for fully selected elements, which can span several lines.
+  // Require most of both boxes to sit on the same line as the original fragment.
+  for (const rect of fragments) {
+    const overlap = Math.min(rect.bottom, first.bottom) - Math.max(rect.top, first.top)
+    if (overlap * 2 <= Math.max(rect.height, first.height)) continue
+    line.left = Math.min(line.left, rect.left)
+    line.right = Math.max(line.right, rect.right)
+    line.top = Math.min(line.top, rect.top)
+    line.bottom = Math.max(line.bottom, rect.bottom)
+  }
+  return line
+}
+
 function sameRange(a: Range | null, b: Range | null): boolean {
   return a === b || (a !== null && b !== null && a.startContainer === b.startContainer
     && a.startOffset === b.startOffset && a.endContainer === b.endContainer && a.endOffset === b.endOffset)
@@ -117,15 +135,18 @@ export function useTextInteraction(
     /* v8 ignore if -- Mounted browser content always has an owner window. */
     if (view === null) return
     const visible = visibleBounds(root, current.source, view)
-    const selectionRects = current.selection === null ? [] : [...current.selection.range.getClientRects()]
-    const fallback = current.selection?.range.getBoundingClientRect() ?? current.source.getBoundingClientRect()
-    const rects = selectionRects.length === 0 ? [fallback] : selectionRects
-    const sourceRect = current.source.getBoundingClientRect()
-    const pointX = current.point === null ? 0 : sourceRect.left + current.point.x - current.source.scrollLeft
-    const pointY = current.point === null ? 0 : sourceRect.top + current.point.y - current.source.scrollTop
-    const anchor = current.point === null
-      ? rects.map(rectBounds).find(rect => intersects(rect, visible))
-      : { left: pointX, right: pointX + 1, top: pointY, bottom: pointY + 1 }
+    let anchor: Bounds | undefined
+    if (current.point === null) {
+      const range = current.selection?.range
+      const rects = range === undefined ? [] : [...range.getClientRects()]
+      if (rects.length === 0) rects.push(range?.getBoundingClientRect() ?? current.source.getBoundingClientRect())
+      anchor = firstVisibleLine(rects, visible)
+    } else {
+      const sourceRect = current.source.getBoundingClientRect()
+      const x = sourceRect.left + current.point.x - current.source.scrollLeft
+      const y = sourceRect.top + current.point.y - current.source.scrollTop
+      anchor = { left: x, right: x + 1, top: y, bottom: y + 1 }
+    }
     if (anchor === undefined || !intersects(anchor, visible) || visible.right <= visible.left || visible.bottom <= visible.top) {
       surface.style.visibility = 'hidden'
       return

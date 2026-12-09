@@ -7,9 +7,11 @@
  */
 
 import { spawn, type ChildProcess } from 'node:child_process'
-import { closeSync, openSync, readSync } from 'node:fs'
+import { closeSync, existsSync, openSync, readSync, realpathSync } from 'node:fs'
+import { homedir } from 'node:os'
 import path from 'node:path'
 import type { Readable, Writable } from 'node:stream'
+import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { z } from 'zod'
 import {
@@ -22,7 +24,7 @@ import {
 } from './sandbox.ts'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { ExecHostAuthMechanism, ExecHostExecResult, ExecHostSandboxCapability } from './types.ts'
-import { runWorker, type FromWorker, type ToWorker, type WorkerError } from './worker-loop.ts'
+import type { FromWorker, ToWorker, WorkerError } from './worker-loop.ts'
 
 const positive = z.number().int().positive().max(2_147_483_647)
 const versionSchema = z.object({ major: z.number().int().nonnegative(), minor: z.number().int().nonnegative() })
@@ -66,17 +68,32 @@ const runSchema = z.object({
   sandbox: policySchema.optional(),
 }).strict()
 
+/* v8 ignore start -- source tests always run from .ts; built-daemon.e2e.ts exercises the artifact branch. */
 /**
- * Code of every worker thread. A worker cannot load a second file, so it evaluates the text of `runWorker`; the no-op
- * `__name` serves esbuild `keepNames` output. An exception or rejection that shipped code leaves uncaught goes to the
- * handlers `runWorker` returns instead of ending the worker.
+ * Start one daemon worker thread. Built bundles re-enter themselves (`daemon-entry.ts` runs the worker loop when
+ * `!isMainThread`); TypeScript source runs install the tsx ESM hook with `tsconfig.base.json` and import `worker-entry.ts`.
  */
-const WORKER_CODE = `'use strict';
-const __name = (target) => target;
-const handlers = (${runWorker.toString()})(process.getBuiltinModule('node:worker_threads').parentPort);
-process.on('uncaughtException', handlers.uncaughtException);
-process.on('unhandledRejection', handlers.unhandledRejection);
-`
+function spawnWorker(): Worker {
+  if (!import.meta.url.endsWith('.ts')) return new Worker(new URL(import.meta.url), { stdout: true, execArgv: [] })
+  const entry = new URL('./worker-entry.ts', import.meta.url)
+  let directory = path.dirname(fileURLToPath(entry))
+  let tsconfig: string | undefined
+  for (;;) {
+    const candidate = path.join(directory, 'tsconfig.base.json')
+    if (existsSync(candidate)) {
+      tsconfig = candidate
+      break
+    }
+    const parent = path.dirname(directory)
+    if (parent === directory) break
+    directory = parent
+  }
+  const loader = tsconfig === undefined
+    ? ''
+    : `import { register } from ${JSON.stringify(import.meta.resolve('tsx/esm/api'))};\nregister({ tsconfig: ${JSON.stringify(tsconfig)} });\n`
+  return new Worker(`${loader}await import(${JSON.stringify(entry.href)});\n`, { eval: true, stdout: true, execArgv: [] })
+}
+/* v8 ignore stop */
 
 const bannerPrefix = '// dsh-exec-host-daemon '
 
@@ -91,6 +108,34 @@ export function daemonIdentity(artifact: string | undefined): ExecHostDaemonIden
   const facts = { node: process.versions.node, platform: process.platform }
   if (artifact === undefined) return { ...facts, version: 'unknown', path: 'unknown' }
   return { ...facts, version: bannerVersion(artifact), path: path.resolve(artifact) }
+}
+
+/**
+ * Read the daemon user's canonical home directory, falling back to `fallback()` when the platform reports none.
+ * Resolves symbolic links so the path matches canonical directory listings, and falls back to the raw home path when
+ * canonicalization fails.
+ * @param readHome - home-directory lookup; defaults to `node:os` `homedir`.
+ * @param fallback - fallback directory when the platform reports no home; defaults to `process.cwd`.
+ * @returns the canonical home path, the raw home path if it cannot be canonicalized, or `fallback()`.
+ */
+export function daemonHome(
+  readHome: () => string = homedir,
+  fallback: () => string = () => process.cwd(),
+): string {
+  let raw: string
+  try {
+    raw = readHome()
+  } catch {
+    // A minimal container or unmapped UID without a resolvable home still authenticates with `cwd` as its home.
+    return fallback()
+  }
+  if (raw === '') return fallback()
+  try {
+    return realpathSync(raw)
+  } catch {
+    // A missing or unreadable home directory keeps its raw spelling so callers still know which path failed.
+    return raw
+  }
 }
 
 /** Read the package version out of one artifact's first line. */
@@ -217,7 +262,7 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
       idle.delete(reused)
       return reused
     }
-    const thread = new Worker(WORKER_CODE, { eval: true, stdout: true })
+    const thread = spawnWorker()
     // Standard output carries the protocol, so worker output is discarded.
     thread.stdout.resume()
     const exited = Promise.withResolvers<void>()
@@ -336,6 +381,7 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
         capabilities: EXEC_HOST_CAPABILITIES,
         platform: identity.platform,
         cwd: process.cwd(),
+        home: daemonHome(),
         sandbox: capability,
         daemon: identity,
       }

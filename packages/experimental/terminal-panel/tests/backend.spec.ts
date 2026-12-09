@@ -94,7 +94,7 @@ describe('spawn', () => {
     expect(error).toMatchObject({ spawnError: new Error('tool call cancelled'), cleanupError: new Error('cleanup failed') })
   })
 
-  it('leaves a terminal the person took over during startup open', async () => {
+  it('leaves a terminal the person took over during startup open and gives it up', async () => {
     const { terminal, backend: panel } = backend()
     terminal.close.mockRejectedValueOnce(new AgentTerminalError('user-control', 'The user has taken over this terminal'))
     const spawning = panel.spawn({ sessionId: brandString<TerminalSessionId>('pty-1'), owner: await agentFor(new Context(), 'session'), type: 'shell' })
@@ -103,6 +103,7 @@ describe('spawn', () => {
     terminal.update({ state: 'exited', exitCode: 1 })
     await rejected
     expect(terminal.close).toHaveBeenCalledOnce()
+    expect(terminal.release).toHaveBeenCalledOnce()
   })
 
   it('rejects an already cancelled request', async () => {

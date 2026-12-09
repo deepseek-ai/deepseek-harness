@@ -629,8 +629,8 @@ async drainDescendants(parents: readonly Agent[]): Promise<void>
  * produce unsupported diagnostics. Unreadable child catalogs produce corrupt
  * or unavailable diagnostics and stop only that branch. Root read failures,
  * missing services or projections, and cancellation reject the whole listing.
- * Each catalog is observed once and released before the next read. No Agent
- * is loaded or resumed; Sessions absent from reachable catalogs are omitted.
+ * The traversal reads each parent's live or cached catalog and observes the Session on a cache miss.
+ * It leaves Agents unloaded and omits Sessions absent from reachable catalogs.
  * @param rootSessionId - session whose catalog starts descendant discovery.
  * @param signal - cancellation forwarded to and checked around each catalog read.
  * @returns children and branch diagnostics in parent-catalog pre-order.

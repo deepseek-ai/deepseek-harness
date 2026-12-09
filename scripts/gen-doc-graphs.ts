@@ -383,6 +383,11 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'The provider owns the retained cua_run_code runtime; a host without a model releases one Agent\'s environment and reads the configured screenshot request target through it.',
   },
   {
+    key: 'cuaCompanionLauncher', pkg: 'cua', title: 'Computer Use companion launch',
+    mode: 'seam', implementations: ['cua-macos'], consumers: ['app-cast'],
+    note: 'The macOS helper application starts its bundled app-cast companion so previews use its Screen Recording grant.',
+  },
+  {
     key: 'sharedTexture',
     pkg: 'shared-texture',
     title: 'Shared-texture presentation',

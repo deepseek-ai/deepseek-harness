@@ -1,0 +1,79 @@
+/* Agent-preset chip in the composer tool row, beside the access-mode chip.
+   Geometry and ink mirror that chip so the two read as one row. */
+.seat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 220px;
+  height: 28px;
+  padding: 0 4px 0 12px;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  outline: none;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.seat[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+@media (hover: hover) {
+  .seat:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.seat:focus-visible {
+  box-shadow: 0 0 0 2px var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+}
+
+.seat:disabled {
+  color: var(--dsw-alias-label-dimmed);
+  cursor: default;
+}
+
+.seatIcon,
+.chevron {
+  flex: none;
+}
+
+.seatLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chevron {
+  color: var(--dsw-alias-label-caption);
+}
+
+/* The preset name is the first text the row gives up: the glyph stays, and the
+   trigger keeps its accessible name and title. Above the cut the row fits one
+   line even with both mode names at their 220px caps beside the compact model
+   seat (36 + 220 + 220 + 102 plus three 12px gaps = 614px); below it the name
+   takes no room, and the row stays on one line through the access-mode chip's
+   own cut at 460px. A row that wraps changes the composer height, which
+   restyles the whole transcript. The name is clipped rather than removed
+   (`display: none`), so the trigger's content is the same at every width:
+   a side panel that opens or closes moves the row across the cut, and the
+   accessibility tree must not change with it. The container is the composer
+   row (InputBar .row), queried anonymously because CSS modules hash container
+   names per module. */
+@container (max-width: 620px) {
+  .seatLabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+}

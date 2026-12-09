@@ -241,6 +241,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Its preset id, if bound.',
       },
       {
+        signature: '@Remote(\'composed\') remoteComposedPreset(agent: Agent): Promise<string | null>',
+        description: 'Read the preset a Session\'s live Agent is composed under, which its log may not record yet.',
+        parameters: [{ name: 'agent', description: 'Target Agent.' }],
+        returns: 'Its preset id, or null when no preset composes it.',
+      },
+      {
         signature: 'serviceFor<K extends string & keyof Context>(agent: { ctx: Context }, name: K): Context[K] | undefined',
         description: 'Read a service supplied inside an Agent\'s isolated preset group.',
         parameters: [{ name: 'agent', description: 'Agent whose composition is queried.' }, { name: 'name', description: 'Cordis service name.' }],
@@ -248,15 +254,16 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async recompose(ctx: Context, id: string): Promise<AgentPreset>',
-        description: 'Rebind a blank Agent; the caller owns the blank-session check.',
+        description: 'Rebind an Agent whose preset can still change; the caller owns that check.',
         parameters: [{ name: 'ctx', description: 'Agent context.' }, { name: 'id', description: 'Requested preset.' }],
         returns: 'The bound identity.',
       },
       {
         signature: '@Remote(\'select\') async select(agent: Agent, agentPreset: string): Promise<string>',
-        description: 'Select a preset before a session starts its first turn. A Session whose log records the preset and whose Agent runs its current revision keeps its composition; nothing is logged or announced.',
+        description: 'Select a preset while no turn is running and none has started under the Session\'s recorded preset. A Session that records no preset stays selectable whatever turns its log holds. A Session whose log records the preset and whose Agent runs its current revision keeps its composition; nothing is logged or announced.',
         parameters: [{ name: 'agent', description: 'Target Agent.' }, { name: 'agentPreset', description: 'Requested identity.' }],
         returns: 'Committed preset identity.',
+        throws: ['RemoteError `agent-preset/locked` once the Session\'s preset is fixed.'],
       },
       {
         signature: 'async acquireScope(id?: string): Promise<{ key: ScopeKey } & AsyncDisposable>',
@@ -921,8 +928,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'connectors',
-    summary: 'Streams and changes the MCP server rows of the profile\'s composition for the Connectors tab, and shows the account of each OAuth server row that is on.',
-    description: 'Streams and changes the MCP server rows of the profile\'s composition for the Connectors tab, and shows the account of each OAuth server row that is on.',
+    summary: 'Streams and changes the MCP server rows of the profile\'s composition for the Connectors tab, imports servers from the Codex and Claude Code configuration files as new rows, and shows the account of each OAuth server row that is on.',
+    description: 'Streams and changes the MCP server rows of the profile\'s composition for the Connectors tab, imports servers from the Codex and Claude Code configuration files as new rows, and shows the account of each OAuth server row that is on.',
     methods: [
       {
         signature: '@Remote({ mode: \'stream\' }) async* watchServers(signal: AbortSignal): AsyncIterable<CustomServersList>',
@@ -947,6 +954,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Switch one server row on or off through the plugin manager, which writes the switch to the profile patch and reloads the composition. A row that does not start after it is switched on stays switched on and is listed as failed.',
         parameters: [{ name: 'id', description: 'the row.' }, { name: 'enabled', description: 'whether the row runs.' }, { name: 'revision', description: 'the revision of the list the switch was made on.' }],
         throws: ['RemoteError `connectors/conflict` when the server rows changed after that revision, or `connectors/refused` when the switch did not take effect: the row did not start, another patch decides the switch, or the composition applies it only after a restart.'],
+      },
+      {
+        signature: '@Remote async scanImports(): Promise<readonly ImportSource[]>',
+        description: 'List the MCP servers that the user-level Codex `config.toml` and the Claude Code `.claude.json` hold, the latter in its user scope and in each project\'s local scope, with whether an import can write each. `CODEX_HOME` and `CLAUDE_CONFIG_DIR`, as the process inherited them, locate the files as the two tools do. The scan writes nothing and connects to no server.',
+        parameters: [],
+        returns: 'the Codex file, then the Claude Code file, each absent, unreadable, or read with the servers it holds.',
+        throws: ['RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be read.'],
+      },
+      {
+        signature: '@Remote importServers(picks: readonly ImportPick[]): Promise<readonly ImportResult[]>',
+        description: 'Import previewed servers, each as a new row that is switched on. The files are read again, and an item is written only while its digest is the one its preview gave it and no server row or manager server holds its name. Each item is written as the form saves a new server that has only a name and a URL, or a name and a command with its arguments and working directory: a remote server without headers and without authentication, and a command without environment variables. One item\'s refusal does not stop the others.',
+        parameters: [{ name: 'picks', description: 'the items, each with the digest its preview gave it.' }],
+        returns: 'one outcome per pick, in the order of the picks.',
+        throws: ['RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be read.'],
       },
     ],
   },
@@ -1071,6 +1092,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Completion after profile persistence and provider reconciliation.',
       },
       {
+        signature: '@Remote previewAvailable(): boolean',
+        description: 'Read whether a loaded plugin displays window previews.',
+        parameters: [],
+        returns: 'False hides the preference.',
+      },
+      {
         signature: '@Remote ptcConfiguration(): { persistent: boolean; writable: boolean }',
         description: 'Read PTC execution state separately from native permission checks.',
         parameters: [],
@@ -1123,6 +1150,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Clear this application\'s refusals across sessions so each session may ask for access again.',
         parameters: [{ name: 'id', description: 'Refused or revoked application displayed on the permission page.' }],
         returns: 'Completion after clearing refusals; no permission is granted and no action is replayed.',
+      },
+    ],
+  },
+  {
+    key: 'cuaCompanionLauncher',
+    summary: 'Starts the bundled capture companion as a child of the application holding the Screen Recording grant.',
+    description: 'Starts the bundled capture companion as a child of the application holding the Screen Recording grant.',
+    methods: [
+      {
+        signature: 'startCompanion(kind: \'app-cast\', socket: string, signal: AbortSignal): Promise<void>',
+        description: 'Start one companion under the platform helper and hold it for the signal lifetime.',
+        parameters: [{ name: 'kind', description: 'Bundled companion to start.' }, { name: 'socket', description: 'Listening Host socket for the companion\'s standard input and output.' }, { name: 'signal', description: 'Abandons startup or stops the running companion and releases the helper connection.' }],
+        returns: 'Completion after the child writes its startup handshake to the socket. A failed start rejects with the helper error.',
       },
     ],
   },
@@ -1423,16 +1463,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: '@Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async state(session: Session, signal: AbortSignal): Promise<ExecHostOptionState>',
-        description: 'Read what the option shows for one Session: the execution hosts its tool calls can run on, its current selection, and the directory its directory menu starts at. A Host without the tool-exec-host service answers no execution hosts, which leaves the option hidden.',
+        description: 'Read what the option shows for one Session: the execution hosts its tool calls can run on and its current selection. A Host without the tool-exec-host service answers no execution hosts, which leaves the option hidden.',
         parameters: [{ name: 'session', description: 'Session whose tool execution the option describes.' }, { name: 'signal', description: 'request cancellation.' }],
-        returns: 'the execution hosts, the selection, and the Session\'s local directory.',
-        throws: ['RemoteError `execHostOption/unavailable` when the Host runs no working-directory service.'],
+        returns: 'the execution hosts and the selection.',
       },
       {
-        signature: '@Remote async listDirectories(handle: string, path: string, signal: AbortSignal): Promise<ExecHostOptionListing>',
-        description: 'List one directory of an execution host, as the browser dialog lists it.',
-        parameters: [{ name: 'handle', description: 'execution host handle from {@link ExecHostOptionState.hosts}.' }, { name: 'path', description: 'absolute directory to list.' }, { name: 'signal', description: 'aborts the read.' }],
-        returns: 'the canonical directory, its breadcrumb ancestry, and its direct subdirectories in name order.',
+        signature: '@Remote async listDirectories(handle: string, path: string | undefined, signal: AbortSignal): Promise<ExecHostOptionListing>',
+        description: 'List one directory of an execution host, as the browser dialog lists it. Omitting `path` lists the execution host\'s home directory.',
+        parameters: [{ name: 'handle', description: 'execution host handle from {@link ExecHostOptionState.hosts}.' }, { name: 'path', description: 'absolute directory to list, or undefined for the execution host\'s home directory.' }, { name: 'signal', description: 'aborts the read.' }],
+        returns: 'the canonical directory, the execution host\'s home anchor, its breadcrumb ancestry, and its direct subdirectories in name order.',
         throws: ['RemoteError `execHostOption/unknown-host` when no execution host has the handle, `execHostOption/not-a-directory` when the path is missing or is not a directory, or `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no execution-host registry.'],
       },
       {
@@ -1486,9 +1525,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async capabilities(handle: ExecHostHandle, options: { readonly signal: AbortSignal }): Promise<ExecHostCapabilities>',
-        description: 'Read what one execution host\'s daemon can enforce: its platform, its working directory and its sandbox capability. Opens or reuses the execution host\'s connection, so the facts are those of the daemon serving this registration; a daemon that goes idle and restarts reports the facts of its replacement.',
+        description: 'Read what one execution host\'s daemon reports about itself: its platform, its working directory, its canonical home directory, and its sandbox capability. Opens or reuses the execution host\'s connection, so the facts are those of the daemon serving this registration; a daemon that goes idle and restarts reports the facts of its replacement.',
         parameters: [{ name: 'handle', description: 'provider-owned execution host identifier.' }, { name: 'options', description: 'cancellation while the connection opens.' }],
-        returns: 'the daemon\'s platform, working directory and sandbox capability.',
+        returns: 'the daemon\'s platform, working directory, canonical home directory, and sandbox capability.',
         throws: ['{ExecHostError} `EXEC_HOST_UNREACHABLE` when the daemon cannot be reached, `EXEC_HOST_DISPOSED` after disposal, and a transport\'s own `HarnessError`.'],
       },
       {
@@ -1612,7 +1651,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async readiness(repository: Pick<ForgeRepository, \'forge\' | \'host\'>, signal: AbortSignal): Promise<ForgeReadiness>',
-        description: 'Report whether a provider can reach one host with current credentials.',
+        description: 'Report whether a provider can reach one host with current credentials. A provider replaced while it is probed gives no answer; its successor is probed instead.',
         parameters: [{ name: 'repository', description: 'forge family of a registered provider and the host to probe; a repository names both.' }, { name: 'signal', description: 'cancellation for the probe.' }],
         returns: 'the provider\'s readiness for the host.',
         throws: ['when no provider serves the forge.'],
@@ -1847,7 +1886,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote({ mode: \'stream\' }) async *reviewLists(query: ForgeReviewQuery, signal: AbortSignal): AsyncIterable<ForgeReviewFrame>',
-        description: 'Stream the review page\'s lists of the signed-in user\'s change requests on every host a provider lists them on: the lists read so far first, then a frame after each read settles. Streams of the same repository, states, order, and author share one reader, which reads each host every `reviewListIntervalMs` while some stream lasts, one state after the other, and reads a host whose read failed again later each time, up to `reviewMaxBackoffMs`, without delaying the other hosts; nothing is read while no stream lasts. The stream ends when `signal` aborts or the Remote stops.',
+        description: 'Stream the review page\'s lists of the signed-in user\'s change requests on every host a provider lists them on: the lists read so far first, then a frame after each read settles. Streams of the same repository, states, order, and author share one reader, which reads each host every `reviewListIntervalMs` while some stream lasts, one state after the other, and reads a host whose read failed again later each time, up to `reviewMaxBackoffMs`, without delaying the other hosts; nothing is read while no stream lasts. The lists stay for the next stream of the same choice, which reads a host again only once it is due. The stream ends when `signal` aborts or the Remote stops.',
         parameters: [{ name: 'query', description: 'the repository to list in, or every repository the user can read on every host; the states, whose change requests each list holds up to `reviewPageSize` of; the order each host cuts a state to that size in; and the one author to list, or every author.' }, { name: 'signal', description: 'ends the stream.' }],
         returns: 'frames, each complete.',
       },
@@ -1856,6 +1895,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Stream the number of open change requests that ask the signed-in user for a review, summed over the hosts read: the latest count first, then each change. It is read every `reviewCountIntervalMs` while some stream lasts, and a list stream of the open change requests of every author in every repository updates it as well. The stream ends when `signal` aborts or the Remote stops.',
         parameters: [{ name: 'signal', description: 'ends the stream.' }],
         returns: 'frames, each complete.',
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *providerHosts(signal: AbortSignal): AsyncIterable<ForgeProviderHostsFrame>',
+        description: 'Stream the hosts on which each registered provider lists the signed-in user\'s change requests, for the host lists on the Plugins page: the current hosts first, then the hosts after each provider change. A provider lists them on the hosts of its configuration and on the hosts it adds itself, such as the ones its command-line tool is signed in to. The read names no Session, so, like the review page reads, only callers that may use the Host\'s code host credentials reach it. The stream ends when `signal` aborts or the Remote stops.',
+        parameters: [{ name: 'signal', description: 'ends the stream.' }],
+        returns: 'frames, each complete; a provider that lists no change requests is absent.',
       },
       {
         signature: '@Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async reviewRefresh(signal: AbortSignal): Promise<void>',
@@ -3423,6 +3468,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'options', description: 'transport, scope, resource, queue, and diagnostic settings selected by the consumer.' }],
         returns: 'the caller-owned channel, preserving complete accepted events within the request byte ceiling.',
       },
+      {
+        signature: 'snapshotExecutionEnvironment(session?: Session): ExecutionEnvironmentSnapshot',
+        description: 'Read settled shell and sandbox facts without waiting for background probes.',
+        parameters: [{ name: 'session', description: 'Session whose sandbox policy and working directory apply; absent for agentless calls.' }],
+        returns: 'currently available facts; unsettled or unavailable members stay omitted.',
+      },
+      {
+        signature: 'settleExecutionEnvironment(session?: Session, signal?: AbortSignal): Promise<ExecutionEnvironmentSnapshot>',
+        description: 'Start missing probes and wait for their bounded settlement.',
+        parameters: [{ name: 'session', description: 'Session whose sandbox policy and working directory apply; absent for agentless calls.' }, { name: 'signal', description: 'optional cancellation that releases the waiter without rejecting.' }],
+        returns: 'facts available when probes settle or the caller aborts.',
+      },
     ],
   },
   {
@@ -3948,6 +4005,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Wrap `argv` so it executes confined under `policy` on this host; the caller spawns the returned argv in place of its own.',
         parameters: [{ name: 'argv', description: 'the exact argv the caller is about to spawn (program plus arguments), NOT a shell string — a shell-shaped consumer passes `[\'bash\', \'-c\', command]`.' }, { name: 'policy', description: 'the file-effect policy this execution runs under, carried per call (see {@link SandboxPolicy}).' }, { name: 'signal', description: 'cancellation while the provider resolves the policy and runner.' }],
         returns: 'the argv to spawn instead, plus the enforcement completeness the selected backend achieves for it.',
+      },
+      {
+        signature: 'describe(signal?: AbortSignal): Promise<SandboxBackendDescription | undefined>',
+        description: 'Report a backend already selected or deterministically known without probing. Reporting consumers use this fact; it wraps no argv, prepares no state, and starts no probe.',
+        parameters: [{ name: 'signal', description: 'checks cancellation before returning the current description.' }],
+        returns: 'the selected runner and enforcement, or `undefined` until selection is known.',
       },
     ],
   },
@@ -5208,7 +5271,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'listDescendants(rootSessionId: SessionId, signal?: AbortSignal): Promise<SubagentDescendantListEntry[]>',
-        description: 'Recursively list reachable parent catalogs in stable pre-order, preserving each catalog\'s event order. Each row carries its catalog parent and depth; external children are leaves; one-shot and unknown-mode children remain traversal nodes. Unknown modes produce unsupported diagnostics. Unreadable child catalogs produce corrupt or unavailable diagnostics and stop only that branch. Root read failures, missing services or projections, and cancellation reject the whole listing. Each catalog is observed once and released before the next read. No Agent is loaded or resumed; Sessions absent from reachable catalogs are omitted.',
+        description: 'Recursively list reachable parent catalogs in stable pre-order, preserving each catalog\'s event order. Each row carries its catalog parent and depth; external children are leaves; one-shot and unknown-mode children remain traversal nodes. Unknown modes produce unsupported diagnostics. Unreadable child catalogs produce corrupt or unavailable diagnostics and stop only that branch. Root read failures, missing services or projections, and cancellation reject the whole listing. The traversal reads each parent\'s live or cached catalog and observes the Session on a cache miss. It leaves Agents unloaded and omits Sessions absent from reachable catalogs.',
         parameters: [{ name: 'rootSessionId', description: 'session whose catalog starts descendant discovery.' }, { name: 'signal', description: 'cancellation forwarded to and checked around each catalog read.' }],
         returns: 'children and branch diagnostics in parent-catalog pre-order.',
         throws: ['{@link SubagentError} when listing dependencies are unavailable or the caller cancels.', 'SessionQueryError when the root catalog cannot be read.'],
@@ -5372,7 +5435,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async openForAgent(agent: Agent, request: AgentTerminalRequest, signal: AbortSignal): Promise<AgentTerminal>',
-        description: 'Open a terminal for the Session\'s Agent under a caller-resolved sandbox policy; it appears in every window that watches the Session and passes to the person on the person\'s first typed input.',
+        description: 'Open a terminal for the Session\'s Agent under a caller-resolved sandbox policy; it appears in every window that watches the Session, passes to the person on the person\'s first typed input and returns to the Agent when the person hands it back.',
         parameters: [{ name: 'agent', description: 'Session owner whose Agent requests the terminal.' }, { name: 'request', description: 'title, directory, dimensions, sandbox policy and shell preference.' }, { name: 'signal', description: 'allocation cancellation; a committed terminal outlives it.' }],
         returns: 'the Agent\'s handle for the committed terminal.',
         throws: ['RemoteError `terminal/limit-reached` when the Session or Agent terminal limit is reached.', 'Error when the title is blank or longer than 120 characters.'],
@@ -5412,6 +5475,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote rename(agent: Agent, id: WebTerminalId, title: string): void',
         description: 'Rename a terminal without changing its shell.',
         parameters: [{ name: 'agent', description: 'Session owner supplied by the Gateway.' }, { name: 'id', description: 'terminal identity.' }, { name: 'title', description: 'nonempty display title, at most 120 characters.' }],
+      },
+      {
+        signature: '@Remote handBack(agent: Agent, id: WebTerminalId, confirmed: boolean): Promise<TerminalHandBackOutcome>',
+        description: 'Return input control of an Agent terminal to its Agent at the person\'s request.',
+        parameters: [{ name: 'agent', description: 'Session owner supplied by the Gateway.' }, { name: 'id', description: 'terminal identity.' }, { name: 'confirmed', description: 'the person accepted that a program other than the shell may receive the Agent\'s input.' }],
+        returns: '`returned` once the Agent controls input; `needs-confirmation` when the shell does not own the foreground, or the foreground cannot be observed, and `confirmed` is false; `unavailable` for a terminal the person opened, one its Agent released, or one that is not running.',
+        throws: ['RemoteError `terminal/unavailable` when the terminal is missing or closed.'],
       },
       {
         signature: '@Remote async close(agent: Agent, id: WebTerminalId): Promise<void>',
@@ -6639,6 +6709,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'ref', description: 'the reference whose stored value changed.' }],
   },
   {
+    name: 'cua/operation-dispatched',
+    mode: 'emit',
+    signature: '\'cua/operation-dispatched\'(event: CuaOperationDispatchedEvent): void',
+    summary: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn.',
+    description: 'An Agent\'s CUA operation is submitted to the native client, inside or outside a turn. Emitted once for each native request, after application consent admits an operation that names an application handle.',
+    parameters: [{ name: 'event', description: 'Session, operation, target, input route and request completion.' }],
+  },
+  {
     name: 'deepseek-account/model-sign-in-required',
     mode: 'emit',
     signature: '\'deepseek-account/model-sign-in-required\'(): void',
@@ -7456,7 +7534,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AgentTerminal',
-    declaration: 'export interface AgentTerminal {\n    readonly id: WebTerminalId;\n    readonly pid: number;\n    readonly info: WebTerminalInfo;\n    readonly revision: number;\n    changed(after: number, signal: AbortSignal): Promise<number>;\n    write(data: string): Promise<void>;\n    drain(): Promise<void>;\n    read(request: TerminalScreenRequest): TerminalScreenPage;\n    mark(): TerminalScreenMark;\n    inspectForeground(): Promise<SubprocessTerminalForeground | undefined>;\n    signal(signal: SubprocessTerminalSignal): Promise<number>;\n    close(): Promise<void>;\n}',
+    declaration: 'export interface AgentTerminal {\n    readonly id: WebTerminalId;\n    readonly pid: number;\n    readonly info: WebTerminalInfo;\n    readonly revision: number;\n    changed(after: number, signal: AbortSignal): Promise<number>;\n    write(data: string): Promise<void>;\n    drain(): Promise<void>;\n    read(request: TerminalScreenRequest): TerminalScreenPage;\n    mark(): TerminalScreenMark;\n    inspectForeground(): Promise<SubprocessTerminalForeground | undefined>;\n    signal(signal: SubprocessTerminalSignal): Promise<number>;\n    close(): Promise<void>;\n    release(): void;\n}',
   },
   {
     name: 'AgentTerminalRequest',
@@ -8327,6 +8405,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface CuaApplicationState {\n    allowedApps: readonly CuaApplicationGrant[];\n    blockedApps: readonly CuaApplicationGrant[];\n    persistentAvailable: boolean;\n}',
   },
   {
+    name: 'CuaOperation',
+    declaration: 'export type CuaOperation = z.output<typeof SystemInputRequest>;',
+  },
+  {
+    name: 'CuaOperationDispatchedEvent',
+    declaration: 'export interface CuaOperationDispatchedEvent {\n    readonly sessionId: Agent[\'id\'];\n    readonly method: CuaOperation[\'method\'];\n    readonly target?: {\n        readonly appName: string;\n        readonly windowId?: string;\n    };\n    readonly useSystemInput?: boolean;\n    readonly finished: Promise<void>;\n}',
+  },
+  {
     name: 'CuaPermissionProcess',
     declaration: 'export interface CuaPermissionProcess {\n    pid: number;\n    path?: string | undefined;\n    name?: string | undefined;\n}',
   },
@@ -8527,6 +8613,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DomainTableSpec<K extends string = string, V = unknown> {\n    readonly valueSchema: ZodType<V>;\n    readonly __key?: K;\n}',
   },
   {
+    name: 'DraftProblem',
+    declaration: 'export type DraftProblem = \'name-invalid\' | \'name-taken\' | \'url-invalid\' | \'command-missing\' | \'token-missing\' | \'row-key-missing\' | \'row-key-duplicate\' | \'row-key-reserved\' | \'row-secret-missing\' | \'authorization-header\' | \'name-oauth\';',
+  },
+  {
     name: 'DraftRow',
     declaration: 'export interface DraftRow {\n    readonly key: string;\n    readonly value: string;\n    readonly secret: boolean;\n    readonly ref?: string | undefined;\n}',
   },
@@ -8600,7 +8690,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ExecHostCapabilities',
-    declaration: 'export interface ExecHostCapabilities {\n    readonly platform: string;\n    readonly cwd: string;\n    readonly sandbox: ExecHostSandboxCapability;\n}',
+    declaration: 'export interface ExecHostCapabilities {\n    readonly platform: string;\n    readonly cwd: string;\n    readonly home: string;\n    readonly sandbox: ExecHostSandboxCapability;\n}',
   },
   {
     name: 'ExecHostChannel',
@@ -8616,7 +8706,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ExecHostContext',
-    declaration: 'export interface ExecHostContext<H extends ExecHostHandlers = Record<never, never>> {\n    readonly fs: typeof fs;\n    readonly path: typeof path;\n    readonly cwd: string;\n    readonly platform: string;\n    readonly ripgrep?: string;\n    readonly sandbox: ExecHostSandbox;\n    readonly signal: AbortSignal;\n    readonly limits: ExecHostLimits;\n    exec(argv: readonly string[], options?: {\n        readonly cwd?: string;\n        readonly input?: string;\n    }): Promise<ExecHostExecResult>;\n    readonly origin: {\n        readonly [K in keyof H & string]: (...params: Parameters<H[K]> extends [\n        ] ? [\n        ] : undefined extends Parameters<H[K]>[0] ? [\n            params?: OriginParams<Parameters<H[K]>[0]> | undefined\n        ] : [\n            params: OriginParams<Parameters<H[K]>[0]>\n        ]) => Promise<OriginCallResult<Awaited<ReturnType<H[K]>>>>;\n    };\n}',
+    declaration: 'export interface ExecHostContext<H extends ExecHostHandlers = Record<never, never>> {\n    readonly fs: typeof fs;\n    readonly files: ExecHostContextFiles;\n    readonly path: typeof path;\n    readonly cwd: string;\n    readonly platform: string;\n    readonly ripgrep?: string;\n    readonly sandbox: ExecHostSandbox;\n    readonly signal: AbortSignal;\n    readonly limits: ExecHostLimits;\n    exec(argv: readonly string[], options?: {\n        readonly cwd?: string;\n        readonly input?: string;\n    }): Promise<ExecHostExecResult>;\n    readonly origin: {\n        readonly [K in keyof H & string]: (...params: Parameters<H[K]> extends [\n        ] ? [\n        ] : undefined extends Parameters<H[K]>[0] ? [\n            params?: OriginParams<Parameters<H[K]>[0]> | undefined\n        ] : [\n            params: OriginParams<Parameters<H[K]>[0]>\n        ]) => Promise<OriginCallResult<Awaited<ReturnType<H[K]>>>>;\n    };\n}',
+  },
+  {
+    name: 'ExecHostContextFiles',
+    declaration: 'export type ExecHostContextFiles = Pick<FileSystem, \'resolve\' | \'processPath\' | \'stat\' | \'lstat\' | \'listDir\' | \'readText\' | \'streamText\' | \'readBytes\' | \'writeText\' | \'writeBytes\' | \'editText\' | \'patchText\' | \'deleteFile\' | \'moveFile\'>;',
   },
   {
     name: 'ExecHostDefineOptions',
@@ -8672,7 +8766,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ExecHostOptionListing',
-    declaration: 'export interface ExecHostOptionListing {\n    readonly path: string;\n    readonly root: string;\n    readonly crumbs: readonly ExecHostOptionDirectory[];\n    readonly directories: readonly ExecHostOptionDirectory[];\n    readonly truncated: boolean;\n}',
+    declaration: 'export interface ExecHostOptionListing {\n    readonly path: string;\n    readonly root: string;\n    readonly home: string;\n    readonly crumbs: readonly ExecHostOptionDirectory[];\n    readonly directories: readonly ExecHostOptionDirectory[];\n    readonly truncated: boolean;\n}',
   },
   {
     name: 'ExecHostOptionSelection',
@@ -8680,7 +8774,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ExecHostOptionState',
-    declaration: 'export interface ExecHostOptionState {\n    readonly hosts: readonly ExecHostOptionHost[];\n    readonly selection: ExecHostOptionSelection | null;\n    readonly startDirectory: string;\n}',
+    declaration: 'export interface ExecHostOptionState {\n    readonly hosts: readonly ExecHostOptionHost[];\n    readonly selection: ExecHostOptionSelection | null;\n}',
   },
   {
     name: 'ExecHostRunner',
@@ -8711,6 +8805,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ExecHostValue = undefined | null | boolean | number | bigint | string | object;',
   },
   {
+    name: 'ExecutionEnvironmentSnapshot',
+    declaration: 'export interface ExecutionEnvironmentSnapshot {\n    readonly shellImpl?: ShellImplementation;\n    readonly shellVersion?: string;\n    readonly sandboxMode?: SandboxMode;\n    readonly sandboxRunner?: SandboxRunner;\n    readonly sandboxEnforcement?: SandboxEnforcement;\n}',
+  },
+  {
     name: 'FeedbackCategory',
     declaration: 'export type FeedbackCategory = \'task-result\' | \'instruction-following\' | \'product-interaction\' | \'service-stability\' | \'resource-cost\' | \'security-privacy-permission\' | \'other\';',
   },
@@ -8737,6 +8835,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'FileReferenceCandidate',
     declaration: 'export interface FileReferenceCandidate {\n    path: string;\n    kind: \'file\' | \'directory\';\n}',
+  },
+  {
+    name: 'FileSystem',
+    declaration: 'export abstract class FileSystem extends Service {\n    constructor(ctx: Context);\n    watch(target: FsTarget, changed: (error?: Error) => void, signal: AbortSignal): Promise<() => Promise<void>>;\n    get sandboxMode(): SandboxMode | undefined;\n    abstract resolve(path: string, opts?: {\n        cwd?: string;\n        signal?: AbortSignal;\n    }): Promise<FsTarget>;\n    abstract processPath(target: FsTarget): string;\n    processPathFromHostPath(hostPath: string): string | undefined;\n    abstract fileUrl(target: FsTarget): string;\n    abstract contains(parent: FsTarget, child: FsTarget): boolean;\n    abstract stat(target: FsTarget, signal?: AbortSignal): Promise<FsInfo | undefined>;\n    abstract lstat(path: string, opts?: {\n        cwd?: string;\n    }, signal?: AbortSignal): Promise<FsPathInfo | undefined>;\n    abstract readText(target: FsTarget, signal?: AbortSignal): Promise<string>;\n    abstract streamText(target: FsTarget, signal?: AbortSignal): Promise<AsyncIterable<string>>;\n    abstract readBytes(target: FsTarget, signal: AbortSignal | undefined, maxBytes: number): Promise<Uint8Array>;\n    abstract readByteRange(target: FsTarget, range: {\n        offset: number;\n        length: number;\n    }, signal?: AbortSignal): Promise<Uint8Array>;\n    abstract listDir(target: FsTarget, signal?: AbortSignal): Promise<FsDirEntry[]>;\n    abstract writeText(target: FsTarget, content: string, expected?: FsWriteIntent, signal?: AbortSignal, sandboxPolicy?: SandboxExecutionPolicy): Promise< /* …truncated — full shape in source */',
   },
   {
     name: 'FileUploadReceiptId',
@@ -8969,6 +9071,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ForgeProvider',
     declaration: 'export interface ForgeProvider {\n    readonly forge: string;\n    readonly hosts: readonly string[];\n    readonly label: string;\n    readonly changeRequestNoun: ChangeRequestNoun;\n    readonly viewer?: ForgeViewerCapability;\n    listForViewer?(query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure>;\n    countForViewer?(host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure>;\n    readDescription?(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestDescription | ForgeFailure>;\n    readActivity?(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestActivity | ForgeFailure>;\n    addComment?(ref: ChangeRequestRef, body: string, signal: AbortSignal): Promise<ForgeActionFailure | undefined>;\n    submitReview?(ref: ChangeRequestRef, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult>;\n    readReview?(ref: ChangeRequestRef, headSha: string, signal: AbortSignal): Promise<ForgeReviewData | ForgeFailure>;\n    writeReview?(ref: ChangeRequestRef, write: ForgeReviewWrite, signal: AbortSignal): Promise<ForgeReviewWriteResult>;\n    repositoryFromRemote(url: string): ForgeRepository | undefined;\n    changeRequestFromUrl(url: string): ChangeRequestRef | undefined;\n    changeRequestUrl(ref: ChangeRequestRef): string;\n    fetch(refs: readonly ChangeRequestRef[], signal: AbortSignal): Promise<ReadonlyMap<ChangeRequestKey, ChangeRequestSnapshot | ForgeFailure>>;\n    fetchBrie /* …truncated — full shape in source */',
+  },
+  {
+    name: 'ForgeProviderHosts',
+    declaration: 'export interface ForgeProviderHosts {\n    readonly forge: string;\n    readonly hosts: readonly string[];\n}',
+  },
+  {
+    name: 'ForgeProviderHostsFrame',
+    declaration: 'export interface ForgeProviderHostsFrame {\n    readonly providers: readonly ForgeProviderHosts[];\n}',
   },
   {
     name: 'ForgeReadiness',
@@ -9565,6 +9675,34 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ImOutgoing',
     declaration: 'export interface ImOutgoing {\n    readonly chat: ImChatKey;\n    readonly options: Readonly<ImSendOptions>;\n    readonly original: Fragment;\n    content: Fragment;\n    drop?: string;\n}',
+  },
+  {
+    name: 'ImportBlock',
+    declaration: 'export type ImportBlock = {\n    readonly kind: \'app-entry\' | \'template\' | \'directory\';\n} | {\n    readonly kind: \'transport\' | \'environment\' | \'entry\' | \'name-taken\';\n    readonly detail: string;\n} | {\n    readonly kind: \'draft\';\n    readonly problems: readonly DraftProblem[];\n};',
+  },
+  {
+    name: 'ImportItem',
+    declaration: 'export interface ImportItem {\n    readonly id: string;\n    readonly digest: string;\n    readonly name: string;\n    readonly project?: string | undefined;\n    readonly command?: string | undefined;\n    readonly disabled: boolean;\n    readonly blocked?: ImportBlock | undefined;\n}',
+  },
+  {
+    name: 'ImportOutcome',
+    declaration: 'export type ImportOutcome = {\n    readonly status: \'imported\' | \'skipped\';\n} | {\n    readonly status: \'failed\';\n    readonly message: string;\n};',
+  },
+  {
+    name: 'ImportPick',
+    declaration: 'export interface ImportPick {\n    readonly id: string;\n    readonly digest: string;\n}',
+  },
+  {
+    name: 'ImportResult',
+    declaration: 'export type ImportResult = ImportOutcome & {\n    readonly id: string;\n};',
+  },
+  {
+    name: 'ImportSource',
+    declaration: 'export type ImportSource = {\n    readonly kind: ImportSourceKind;\n    readonly path: string;\n} & ({\n    readonly state: \'missing\';\n} | {\n    readonly state: \'unreadable\';\n    readonly reason: \'access\' | \'syntax\';\n} | {\n    readonly state: \'read\';\n    readonly servers: readonly ImportItem[];\n});',
+  },
+  {
+    name: 'ImportSourceKind',
+    declaration: 'export type ImportSourceKind = \'codex\' | \'claude-code\';',
   },
   {
     name: 'ImProvisioned',
@@ -10620,7 +10758,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PiAiCompatProfile',
-    declaration: 'export interface PiAiCompatProfile {\n    supportsStore?: boolean;\n    supportsDeveloperRole?: boolean;\n    supportsReasoningEffort?: boolean;\n    supportsUsageInStreaming?: boolean;\n    supportsFinishReason?: boolean;\n    maxTokensField?: NonNullable<OpenAICompletionsCompat[\'maxTokensField\']>;\n    requiresToolResultName?: boolean;\n    requiresAssistantAfterToolResult?: boolean;\n    requiresNonNullAssistantContent?: boolean;\n    requiresToolsWithToolHistory?: boolean;\n    requiresThinkingAsText?: boolean;\n    requiresReasoningContentOnAssistantMessages?: boolean;\n    thinkingFormat?: PiAiThinkingFormat;\n    chatTemplateKwargs?: Record<string, PiAiChatTemplateKwarg>;\n    chatTemplateArgs?: Record<string, PiAiChatTemplateKwarg>;\n    supportsThinkingTokenBudget?: boolean;\n    thinkingTokenBudgetField?: PiAiThinkingTokenBudgetField;\n    vllmPriority?: number;\n    supportsMaxOutputTokens?: boolean;\n    supportsStrictMode?: boolean;\n    cacheControlFormat?: NonNullable<OpenAICompletionsCompat[\'cacheControlFormat\']>;\n    promptCacheKeyMode?: PiAiPromptCacheKeyMode;\n    supportsLongCacheRetention?: boolean;\n    supportsEagerToolInputStreaming?: boolean;\n    supportsCacheControlOnTools?: boolean;\n    supportsTemperature?: boolean;\n    forceAdaptiveThinking?: boolean;\n    allowEmptySignature?: boolean;\n    supportsStrictTools?: boolean;\n    supportsMessageThreads?: boolean;\n}',
+    declaration: 'export interface PiAiCompatProfile {\n    supportsStore?: boolean;\n    supportsDeveloperRole?: boolean;\n    supportsReasoningEffort?: boolean;\n    supportsUsageInStreaming?: boolean;\n    supportsFinishReason?: boolean;\n    maxTokensField?: NonNullable<OpenAICompletionsCompat[\'maxTokensField\']>;\n    requiresToolResultName?: boolean;\n    requiresAssistantAfterToolResult?: boolean;\n    requiresNonNullAssistantContent?: boolean;\n    requiresToolsWithToolHistory?: boolean;\n    requiresThinkingAsText?: boolean;\n    requiresReasoningContentOnAssistantMessages?: boolean;\n    thinkingFormat?: PiAiThinkingFormat;\n    chatTemplateKwargs?: Record<string, PiAiChatTemplateKwarg>;\n    chatTemplateArgs?: Record<string, PiAiChatTemplateKwarg>;\n    supportsThinkingTokenBudget?: boolean;\n    thinkingTokenBudgetField?: PiAiThinkingTokenBudgetField;\n    vllmPriority?: number;\n    supportsMaxOutputTokens?: boolean;\n    supportsStrictMode?: boolean;\n    cacheControlFormat?: NonNullable<OpenAICompletionsCompat[\'cacheControlFormat\']>;\n    promptCacheKeyMode?: PiAiPromptCacheKeyMode;\n    supportsLongCacheRetention?: boolean;\n    supportsEagerToolInputStreaming?: boolean;\n    supportsCacheControlOnTools?: boolean;\n    supportsTemperature?: boolean;\n    forceAdaptiveThinking?: boolean;\n    allowEmptySignature?: boolean;\n    supportsStrictTools?: boolean;\n    supportsMessageThreads?: boolean;\n    supportsMidConvoSystemMessages?: boolean;\n    supportsMidConvoToolChanges?: boolean;\n}',
   },
   {
     name: 'PiAiModality',
@@ -11291,6 +11429,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SampleRequest {\n    readonly voice: string;\n    readonly language: string;\n}',
   },
   {
+    name: 'SandboxBackendDescription',
+    declaration: 'export interface SandboxBackendDescription {\n    readonly runner: SandboxRunner;\n    readonly enforcement: SandboxEnforcement;\n}',
+  },
+  {
     name: 'SandboxEnforcement',
     declaration: 'export type SandboxEnforcement = \'full\' | \'partial\';',
   },
@@ -11309,6 +11451,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SandboxPolicyRequest',
     declaration: 'export interface SandboxPolicyRequest {\n    session?: Session;\n    mode?: SandboxMode;\n}',
+  },
+  {
+    name: 'SandboxRunner',
+    declaration: 'export type SandboxRunner = typeof SANDBOX_RUNNERS[number];',
   },
   {
     name: 'SaveFileAttachment',
@@ -12359,6 +12505,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ShellExpiryPolicy = \'kill\' | \'none\';',
   },
   {
+    name: 'ShellImplementation',
+    declaration: 'export type ShellImplementation = \'gnu-bash\' | \'zsh\' | \'dash\' | \'busybox-ash\' | \'fish\' | \'mksh\' | \'pwsh-5\' | \'pwsh-6\' | \'pwsh-7\' | \'other\';',
+  },
+  {
     name: 'ShellObservedStreams',
     declaration: 'export interface ShellObservedStreams {\n    stdout: SubprocessOutputReader;\n    stderr: SubprocessOutputReader;\n}',
   },
@@ -12876,7 +13026,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SystemPrompt',
-    declaration: 'export class SystemPrompt extends Service {\n    static inject;\n    static Config: z<Config>;\n    constructor(ctx: Context, config: Config);\n    section(section: PromptSection): () => void;\n    getSectionOrder(name: PromptSectionOrderName): number;\n    getContextOrder(name: PromptContextOrderName): number;\n    context(context: PromptContext): () => void;\n    suppressRuntimeContext(): () => void;\n    tools(provider: (context: AssembleContext) => ToolProviderResult): () => void;\n    variable(name: string, provider: (context: AssembleContext) => string | undefined): () => void;\n    refreshContext(assembly: PromptAssembly, context: AssembleContext = {}): PromptAssembly;\n    async assemble(context: AssembleContext = {}): Promise<PromptAssembly>;\n}',
+    declaration: 'export class SystemPrompt extends Service {\n    static inject;\n    static Config;\n    constructor(ctx: Context, config: Config);\n    section(section: PromptSection): () => void;\n    getSectionOrder(name: PromptSectionOrderName): number;\n    getContextOrder(name: PromptContextOrderName): number;\n    context(context: PromptContext): () => void;\n    suppressRuntimeContext(): () => void;\n    tools(provider: (context: AssembleContext) => ToolProviderResult): () => void;\n    variable(name: string, provider: (context: AssembleContext) => string | undefined): () => void;\n    refreshContext(assembly: PromptAssembly, context: AssembleContext = {}): PromptAssembly;\n    async assemble(context: AssembleContext = {}): Promise<PromptAssembly>;\n}',
   },
   {
     name: 'SystemPromptMessageSource',
@@ -12928,7 +13078,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TerminalBackendSession',
-    declaration: 'export interface TerminalBackendSession {\n    readonly motd: string;\n    readonly pid?: number;\n    startSend(request: TerminalSendRequest): TerminalSendOperation;\n    read(request: TerminalReadRequest): TerminalReadResult;\n    signal(signal: TerminalSignal): Promise<TerminalSignalResult>;\n    status(): TerminalSessionStatus;\n    close(reason: string): Promise<void>;\n}',
+    declaration: 'export interface TerminalBackendSession {\n    readonly motd: string;\n    readonly pid?: number;\n    readonly control?: TerminalSessionControl;\n    startSend(request: TerminalSendRequest): TerminalSendOperation;\n    read(request: TerminalReadRequest): TerminalReadResult;\n    signal(signal: TerminalSignal): Promise<TerminalSignalResult>;\n    status(): TerminalSessionStatus;\n    close(reason: string): Promise<void>;\n}',
   },
   {
     name: 'TerminalBackendSpawnSpec',
@@ -12949,6 +13099,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TerminalFrame',
     declaration: 'export type TerminalFrame = {\n    readonly type: \'snapshot\';\n    readonly sequence: number;\n    readonly screen: string;\n    readonly info: WebTerminalInfo;\n    readonly writable: boolean;\n    readonly inputWindow?: RemoteUplinkWindow;\n} | {\n    readonly type: \'output\';\n    readonly sequence: number;\n    readonly data: string;\n} | {\n    readonly type: \'state\';\n    readonly info: WebTerminalInfo;\n    readonly writable: boolean;\n} | {\n    readonly type: \'ack\';\n    readonly sequence: number;\n    readonly refusal?: \'read-only\' | \'not-running\';\n};',
+  },
+  {
+    name: 'TerminalHandBackOutcome',
+    declaration: 'export type TerminalHandBackOutcome = \'returned\' | \'needs-confirmation\' | \'unavailable\';',
   },
   {
     name: 'TerminalInput',
@@ -13007,6 +13161,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface TerminalSendResult {\n    viewport: string;\n    waitReason: TerminalWaitReason;\n    sessionStatus: TerminalSessionStatus;\n    truncated: boolean;\n}',
   },
   {
+    name: 'TerminalSessionControl',
+    declaration: 'export type TerminalSessionControl = \'agent\' | \'user\';',
+  },
+  {
     name: 'TerminalSessionId',
     declaration: 'export type TerminalSessionId = TerminalSessionIdValue;',
   },
@@ -13016,7 +13174,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TerminalSessionSnapshot',
-    declaration: 'export interface TerminalSessionSnapshot {\n    sessionId: TerminalSessionIdValue;\n    name?: string;\n    type: string;\n    pid?: number;\n    status: TerminalSessionStatus;\n}',
+    declaration: 'export interface TerminalSessionSnapshot {\n    sessionId: TerminalSessionIdValue;\n    name?: string;\n    type: string;\n    pid?: number;\n    status: TerminalSessionStatus;\n    control?: TerminalSessionControl;\n}',
   },
   {
     name: 'TerminalSessionStatus',
@@ -13684,7 +13842,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WebTerminalInfo',
-    declaration: 'export interface WebTerminalInfo {\n    readonly id: WebTerminalId;\n    readonly title: string;\n    readonly shell: TerminalShell;\n    readonly cwd: string;\n    readonly cols: number;\n    readonly rows: number;\n    readonly state: \'running\' | \'exited\' | \'failed\';\n    readonly exitCode: number | null;\n    readonly error?: string;\n    readonly origin: TerminalParty;\n    readonly control: TerminalParty;\n    readonly sandboxMode?: TerminalSandboxMode;\n}',
+    declaration: 'export interface WebTerminalInfo {\n    readonly id: WebTerminalId;\n    readonly title: string;\n    readonly shell: TerminalShell;\n    readonly cwd: string;\n    readonly cols: number;\n    readonly rows: number;\n    readonly state: \'running\' | \'exited\' | \'failed\';\n    readonly exitCode: number | null;\n    readonly error?: string;\n    readonly origin: TerminalParty;\n    readonly control: TerminalParty;\n    readonly agentReleased?: boolean;\n    readonly sandboxMode?: TerminalSandboxMode;\n}',
   },
   {
     name: 'WebUpgradeRoute',

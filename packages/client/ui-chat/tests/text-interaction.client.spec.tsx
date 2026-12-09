@@ -10,17 +10,22 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 
 const rect = (left: number, top: number, width: number, height: number): DOMRect => new DOMRect(left, top, width, height)
 let selectionRect = rect(100, 120, 40, 20)
+let selectionFragments: DOMRect[] | undefined
 let resize: () => void
 
 beforeEach(() => {
   selectionRect = rect(100, 120, 40, 20)
+  selectionFragments = undefined
   vi.stubGlobal('ResizeObserver', class {
     constructor(callback: () => void) { resize = callback }
     observe() {}
     disconnect() {}
   })
   Object.defineProperty(Range.prototype, 'getBoundingClientRect', { configurable: true, value: () => selectionRect })
-  Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => Object.assign([selectionRect], { item: (i: number) => i === 0 ? selectionRect : null }) })
+  Object.defineProperty(Range.prototype, 'getClientRects', { configurable: true, value: () => {
+    const fragments = selectionFragments ?? [selectionRect]
+    return Object.assign(fragments, { item: (index: number) => fragments[index] ?? null })
+  } })
   vi.stubGlobal('PointerEvent', MouseEvent)
   vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
     if (this.dataset.surface !== undefined) return rect(0, 0, 80, 30)
@@ -175,6 +180,26 @@ describe('area text interactions', () => {
     await layout()
     expect(view.getByRole('button')).toBeTruthy()
     expect(surface.style.top).toBe('-18px')
+    selectionFragments = []
+    await layout()
+    expect(surface.style.left).toBe('40px')
+  })
+
+  it('centers on the selected fragments of the first visible line', async () => {
+    const view = render(<Area />)
+    const line = [rect(160, 120, 20, 20), rect(180, 118, 65, 24), rect(245, 121, 75, 18)]
+    const nextLine = rect(60, 141, 70, 22)
+    const multilineBox = rect(60, 91, 70, 78)
+    selectionFragments = [rect(340, 100, 0, 20), ...line, multilineBox, nextLine]
+    select(view.container.querySelector('[data-text-interaction-source]')!)
+    const surface = view.getByRole('button').parentElement!
+    expect(surface.style.left).toBe('160px')
+    expect(surface.style.top).toBe('-20px')
+
+    selectionFragments = [...line.map(box => rect(box.left, box.top - 65, box.width, box.height)), nextLine]
+    await layout()
+    expect(surface.style.left).toBe('15px')
+    expect(surface.style.top).toBe('3px')
   })
 
   it('hides behind the composer and its dock, restores on resize, and keeps explicit dismissal final', async () => {

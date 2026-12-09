@@ -1,6 +1,6 @@
 ---
 name: dsh-ci-test-reliability
-description: Design, review, and diagnose DeepSeek Harness tests and fixtures that can fail nondeterministically under CI concurrency, shared host resources, clocks, process-global state, subprocesses, network listeners, or asynchronous teardown. Use when adding or changing tests with those risks, investigating flaky CI, or reviewing test isolation; use dsh-pre-push-checks separately to select outgoing commands.
+description: Design, review, and diagnose DeepSeek Harness tests and fixtures that can fail nondeterministically under CI concurrency, shared host resources, clocks, process-global state, subprocesses, network listeners, or asynchronous teardown, or that fail on a later run date. Use when adding or changing tests with those risks, investigating flaky CI, or reviewing test isolation; use dsh-pre-push-checks separately to select outgoing commands.
 ---
 
 # Reliable DSH CI tests
@@ -81,6 +81,15 @@ A fixed sleep is not evidence that setup completed or cleanup settled.
 - Use a timeout only to bound a wait, never as the condition that makes the assertion correct.
 - Do not assert scheduler-dependent ordering unless that ordering is the product behavior under test.
 - When time itself is the subject, inject or fake the clock and always restore real timers.
+
+## Keep expectations independent of the run date
+
+A check must pass on every date CI runs it. An expected value that combines a recorded timestamp with the real clock passes only until the calendar moves: relative ages such as "1 month ago", expiry and retention windows, "today" grouping, date-derived names, and year or daylight-saving rollovers all change without any code change.
+
+- When an expected value depends on the current date or time, set the clock that the code under test reads to start at the instant the fixture data assumes, or derive the fixture timestamps from that same clock, and restore it in teardown. Use an injected `now` or fake timers; Web scenarios use the [clock helpers](../../../apps/web/tests/README.md) of their test support.
+- Set the timezone and locale of every date format that the assertion reads. Prefer a per-context option where one exists, such as Playwright `timezoneId` and `locale` or a child process's `TZ`; change the test process value only under the restoration rules in [Contain process-global state](#contain-process-global-state).
+- Do not commit an expected value, whether golden, snapshot, or literal, rendered from the real clock. Recorded inputs may keep real timestamps only when no expectation combines them with the current time.
+- In review, check that no expected value is computed from both a fixture timestamp and a clock the test does not set.
 
 ## Dispose to quiescence
 

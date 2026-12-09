@@ -6,7 +6,7 @@ import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-cli
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { CuaApplicationGrant, CuaSystemPermissionState } from '../access-types.ts'
-import type { PermissionFace } from './controller.ts'
+import type { PermissionFace, PermissionView } from './controller.ts'
 import type { NS } from './locales.ts'
 import css from './PermissionPanel.module.css'
 
@@ -17,30 +17,52 @@ export type PermissionProps = InjectFace<PermissionFace> & PropsLocale<typeof NS
 export type PermissionSetupProps = PermissionProps
   & Pick<PropsRuntime<'plugins.bundle.activation'>, 'onDismiss' | 'onOpenDetails'>
 
-/** The permission page lets the user change the provider's input policy. */
+/** Fields of the ui-cua profile entry that the permission page edits. */
+export interface CuaPreferences {
+  blockSystemInput: boolean
+  blockPreview: boolean
+}
+
+/** The permission page lets the user change the provider's input policy and stop window previews. */
 export type PermissionPanelProps = PermissionProps & InjectFace<{
-  hooks: { cuaInputPreference: ConfigForm<{ blockSystemInput: boolean }> }
+  hooks: { cuaInputPreference: ConfigForm<CuaPreferences> }
   setSystemInputBlocked: (blocked: boolean) => Promise<boolean>
+  setPreviewBlocked: (blocked: boolean) => Promise<boolean>
 }>
 
-function SystemInputSetting({
-  t, useCuaPermissions, useCuaInputPreference, setSystemInputBlocked, refresh, className,
-}: PermissionPanelProps & { className?: string | undefined }) {
-  const { systemInput, changing } = useCuaPermissions(value => value)
-  const form = useCuaInputPreference(value => value)
+/** One preference write: whether it is pending, and the failure a refused or failed write leaves. */
+function usePreferenceWrite(write: (blocked: boolean) => Promise<boolean>, t: PermissionProps['t']) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const save = useCallback(async (allowed: boolean) => {
+  const save = useCallback(async (blocked: boolean) => {
     setSaving(true)
     setError(null)
-    try { if (!await setSystemInputBlocked(!allowed)) setError(t('inputNotSaved')) }
+    try { if (!await write(blocked)) setError(t('inputNotSaved')) }
     catch (error) { setError(error instanceof Error ? error.message : String(error)) }
     finally { setSaving(false) }
-  }, [setSystemInputBlocked, t])
-  const saveAllowed = useCallback((allowed: boolean) => { void save(allowed) }, [save])
-  if (systemInput.value?.blocked === null) return null
+  }, [write, t])
+  return { saving, error, save }
+}
+
+/** Unsupported system input has no setting; an unanswered query keeps its place. */
+function systemInputShown(state: PermissionView): boolean {
+  return state.systemInput.value?.blocked !== null
+}
+
+/** The preview preference applies only while a loaded plugin displays previews; an unanswered query keeps its place. */
+function previewShown({ previewAvailable }: PermissionView): boolean {
+  return previewAvailable.value ?? previewAvailable.error === null
+}
+
+function SystemInputSetting({ t, useCuaPermissions, useCuaInputPreference, setSystemInputBlocked, refresh }: PermissionPanelProps) {
+  const state = useCuaPermissions(value => value)
+  const { systemInput, changing } = state
+  const form = useCuaInputPreference(value => value)
+  const { saving, error, save } = usePreferenceWrite(setSystemInputBlocked, t)
+  const saveAllowed = useCallback((allowed: boolean) => { void save(!allowed) }, [save])
+  if (!systemInputShown(state)) return null
   const failure = systemInput.error ?? error
-  return <div className={className}>
+  return <div>
     <div className={css.permission}>
       <div><strong>{t('allowInputTitle')}</strong><p>{t('allowInputBody')}</p></div>
       <Switch checked={systemInput.value?.blocked === false} label={t('allowInputTitle')}
@@ -53,6 +75,33 @@ function SystemInputSetting({
       {systemInput.error !== null && <Button size="sm" variant="outline" onClick={refresh}>{t('retry')}</Button>}
     </div>}
   </div>
+}
+
+function PreviewSetting({ t, useCuaPermissions, useCuaInputPreference, setPreviewBlocked }: PermissionPanelProps) {
+  const state = useCuaPermissions(value => value)
+  const form = useCuaInputPreference(value => value)
+  const { saving, error, save } = usePreferenceWrite(setPreviewBlocked, t)
+  const saveBlocked = useCallback((blocked: boolean) => { void save(blocked) }, [save])
+  if (!previewShown(state)) return null
+  return <div>
+    <div className={css.permission}>
+      <div><strong>{t('blockPreviewTitle')}</strong><p>{t('blockPreviewBody')}</p></div>
+      <Switch checked={form.value?.blockPreview === true} label={t('blockPreviewTitle')}
+        className={state.previewAvailable.value === null ? css.pendingHint : undefined}
+        disabled={form.status !== 'ready' || !form.writable || state.previewAvailable.value === null || state.changing || saving}
+        onChange={saveBlocked} />
+    </div>
+    {error !== null && <div className={css.notice} role="alert">
+      <span className={css.error}>{t('failed', { message: error })}</span>
+    </div>}
+  </div>
+}
+
+function PreferenceSettings(props: PermissionPanelProps) {
+  return <>
+    <SystemInputSetting {...props} />
+    <PreviewSetting {...props} />
+  </>
 }
 
 function ApplicationIcon({ app, icons, iconsBusy, iconsFailed }: {
@@ -261,10 +310,12 @@ export function PermissionPanel(props: PermissionPanelProps) {
                 granted={state.system.error !== null ? null : mac[permission]}
                 busy={busy} request={props.request} openSettings={props.openSettings} t={t} />
             </div>)}
-          <SystemInputSetting {...props} />
+          <PreferenceSettings {...props} />
         </div>
       </section>}
-    {windows && <SystemInputSetting {...props} className={`${css.panel} ${css.card}`} />}
+    {windows && (systemInputShown(state) || previewShown(state)) && <div className={css.panel}>
+      <div className={css.card}><PreferenceSettings {...props} /></div>
+    </div>}
     <section className={css.panel} aria-label={t('applicationsTitle')}>
       <h3>{t('applicationsTitle')}</h3>
       <div className={css.card}>

@@ -224,10 +224,22 @@ describe('session operations', () => {
     await vi.advanceTimersByTimeAsync(300)
     await first.done
     expect(() => panel.startSend({ text: 'ls', submit: true, signal: AbortSignal.abort() })).toThrow('aborted before write')
+    expect(panel.control).toBe('agent')
     terminal.update({ control: 'user' })
+    expect(panel.control).toBe('user')
     expect(() => panel.startSend({ text: 'ls', submit: true })).toThrow(TAKEN_OVER)
+    terminal.update({ control: 'agent' })
+    expect(panel.control).toBe('agent')
+    const afterHandBack = panel.startSend({ text: 'ls', submit: true })
+    await vi.advanceTimersByTimeAsync(300)
+    expect(await afterHandBack.done).toMatchObject({ waitReason: 'stdin_read' })
+    expect(terminal.write).toHaveBeenLastCalledWith('ls\r')
     terminal.update({ state: 'exited', exitCode: 0 })
     expect(() => panel.startSend({ text: 'ls', submit: true })).toThrow('has exited')
+  })
+
+  it('tells the model how a taken-over terminal becomes usable again', () => {
+    expect(TAKEN_OVER).toBe('The user has taken over this terminal; read it with terminal_read or open a new terminal. You can send to it again after the user hands it back, when terminal_list shows control=agent.')
   })
 
   it('refuses input once the Session sandbox policy changes and keeps reads, signals and closing', async () => {
@@ -296,7 +308,7 @@ describe('closing', () => {
     await expect(panel.signal('SIGINT')).rejects.toThrow('closing')
   })
 
-  it('releases a terminal the person took over without ending it', async () => {
+  it('gives up a terminal the person took over without ending it, so it cannot be handed back', async () => {
     const { terminal, session: panel } = session()
     terminal.foreground = { processGroupId: 200, inputWaiting: false }
     const send = panel.startSend({ text: 'npm run dev', submit: true })
@@ -304,19 +316,23 @@ describe('closing', () => {
     terminal.update({ control: 'user' })
     await panel.close('model request')
     expect(terminal.close).not.toHaveBeenCalled()
+    expect(terminal.release).toHaveBeenCalledOnce()
+    expect(terminal.info).toMatchObject({ state: 'running', agentReleased: true })
     expect(await send.done).toMatchObject({ waitReason: 'session_exit', sessionStatus: { kind: 'running' } })
   })
 
-  it('leaves a terminal taken over during closing to the person and reports other close failures', async () => {
+  it('gives up a terminal taken over during closing and reports other close failures', async () => {
     const raced = session()
     raced.terminal.close.mockRejectedValueOnce(new AgentTerminalError('user-control', 'The user has taken over this terminal'))
     await expect(raced.session.close('model request')).resolves.toBeUndefined()
+    expect(raced.terminal.release).toHaveBeenCalledOnce()
     const failed = session()
     failed.terminal.foreground = { processGroupId: 200, inputWaiting: false }
     const send = failed.session.startSend({ text: 'npm run dev', submit: true })
     await vi.advanceTimersByTimeAsync(10)
     failed.terminal.close.mockRejectedValueOnce(new Error('cleanup failed'))
     await expect(failed.session.close('model request')).rejects.toThrow('cleanup failed')
+    expect(failed.terminal.release).not.toHaveBeenCalled()
     expect(await settled(send.done)).toMatchObject({ waitReason: 'session_exit', sessionStatus: { kind: 'running' } })
   })
 })

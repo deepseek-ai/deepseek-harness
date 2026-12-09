@@ -57,6 +57,7 @@
     "packages/client/*/tests/**/*.host.ts"
   ],
   "references": [
+    { "path": "./packages/experimental/app-cast/tsconfig.client.json" },
     { "path": "./packages/client/ui-action-cards" },
     { "path": "./packages/client/ui-creation-recommendations" },
     { "path": "./packages/experimental/client-ui-connectors/tsconfig.client.json" },
@@ -105,6 +106,7 @@
     { "path": "./packages/experimental/liveshare/tsconfig.client.json" },
     { "path": "./packages/experimental/client-ui-sidechat/tsconfig.client.json" },
     { "path": "./packages/experimental/session-inspector" },
+    { "path": "./packages/experimental/client-ui-slot-inspector" },
     { "path": "./packages/experimental/client-ui-forge/tsconfig.client.json" },
     { "path": "./packages/experimental/client-ui-im-connector/tsconfig.client.json" },
     { "path": "./packages/client/config" },

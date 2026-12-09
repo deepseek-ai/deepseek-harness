@@ -13,26 +13,42 @@
 
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type { Context } from '@deepseek-ai/cordis'
+import * as nodePath from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
-import type { ExecHostRegistry } from '@deepseek-ai/dsh-exec-host'
-import { ExecHostFiles } from '@deepseek-ai/dsh-fs-exec-host'
+import type { ExecHostRegistry, ExecHostRunner } from '@deepseek-ai/dsh-exec-host'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session, UserMessage } from '@deepseek-ai/dsh-session'
 import type { ToolHostTarget, ToolExecution, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import { Config, resolveConfig, workspaceBaselineIdentity, type ResolvedConfig } from './config.ts'
-import { findProjectRoot, loadBaselineInstructionSet, type InstructionFileSystem } from './files.ts'
+import { loadBaselineInstructionSet } from './files.ts'
 import { trimmedInstructionDigest } from './digest.ts'
 import {
   applyInstructionVersionUpdates,
   baselineInstructionState,
   name,
   reconcileInstructionContext,
+  visibleInstructionChanges,
   agentInstructionsMessage,
+  type InstructionVersionState,
   type InstructionVersionCache,
   type AgentInstructionSource,
 } from './state.ts'
-import { instructionCandidateGroup, instructionScopeKey, scopeForDisplayPath, type AgentInstructionChange } from './render.ts'
+import {
+  decodeScopeKey,
+  instructionCandidateGroup,
+  instructionScopeKey,
+  isUserGlobalDirectory,
+  scopeForDisplayPath,
+  type AgentInstructionChange,
+} from './render.ts'
+import {
+  defineProjectSnapshot,
+  inspectProjectInstructions,
+  snapshotFileSystem,
+  type ProjectInstructionSnapshot,
+  type ProjectSnapshotRequest,
+} from './snapshot.ts'
 
 export { Config, name }
 /** Services required by workspace instruction projection. */
@@ -67,6 +83,75 @@ function visibleBaselineSource(
   return undefined
 }
 
+function expectedRelativeRoot(
+  identity: string | undefined,
+  preparedIdentity: string | undefined,
+  resolved: ResolvedConfig,
+  hostId: string | undefined,
+): string | undefined {
+  if (preparedIdentity === undefined) return undefined
+  if (identity !== undefined && identity !== preparedIdentity) return undefined
+  const prefix = '{"projectRoot":'
+  const suffix = workspaceBaselineIdentity(resolved, '', '', hostId).slice(prefix.length + 2)
+  if (!preparedIdentity.endsWith(suffix)) return undefined
+  return preparedIdentity.slice(prefix.length, -suffix.length)
+}
+
+function buildSnapshotRequest(
+  agent: Agent,
+  resolved: ResolvedConfig,
+  cwd: string,
+  hostId: string | undefined,
+  authorityMessages: readonly UserMessage[],
+  pending: readonly UserMessage[],
+  touchedPaths: readonly string[],
+  prepared: { readonly identity: string; readonly excludedScopes: ReadonlySet<string> } | undefined,
+  versions: ReadonlyMap<string, InstructionVersionState> | undefined,
+): ProjectSnapshotRequest {
+  const effective = visibleInstructionChanges(agent, authorityMessages)
+  const extraDirectories = new Set<string>()
+  const addScopeDir = (scope: string): void => {
+    const { directory } = decodeScopeKey(scope)
+    if (!isUserGlobalDirectory(directory)) extraDirectories.add(directory)
+  }
+  for (const scope of effective.keys()) addScopeDir(scope)
+  for (const message of pending) {
+    /* v8 ignore next -- pending holds only agent-instructions messages from inbox.nextStep. */
+    if (message.source.kind !== 'agent-instructions') continue
+    for (const change of message.source.changes) addScopeDir(change.scope)
+  }
+  const relativeRoot = expectedRelativeRoot(
+    visibleBaselineSource(agent, authorityMessages)?.baselineIdentity,
+    prepared?.identity,
+    resolved,
+    hostId,
+  )
+  const expectedVersions: Record<string, string> = {}
+  if (relativeRoot !== undefined && versions !== undefined) {
+    const reusable = touchedPaths.length === 0 && pending.length > 0
+      ? visibleInstructionChanges(agent, [...authorityMessages, ...pending])
+      : effective
+    for (const [scope, cached] of versions) {
+      const { directory, candidateName } = decodeScopeKey(scope)
+      if (isUserGlobalDirectory(directory)) continue
+      const previous = reusable.get(scope)
+      if (previous === undefined || previous.action === 'remove' || previous.digest !== cached.digest) continue
+      expectedVersions[nodePath.join(directory, candidateName)] = cached.version
+    }
+  }
+  return {
+    cwd,
+    projectRootMarkers: resolved.projectRootMarkers,
+    instructionFileCandidates: resolved.instructionFileCandidates,
+    localInstructionFileCandidates: resolved.localInstructionFileCandidates,
+    extraDirectories: [...extraDirectories],
+    touchedPaths,
+    expectedVersions,
+    ...relativeRoot === undefined ? {} : { expectedRelativeRoot: relativeRoot },
+    maxSourceBytes: resolved.maxSourceBytes,
+  }
+}
+
 function isAgentInstructionsMessage(message: UserMessage): boolean {
   return message.source.kind === 'agent-instructions'
 }
@@ -97,11 +182,14 @@ export function apply(ctx: Context, config: Config): void {
   const projectionLifecycle = new AbortController()
   /** A touched path and the target of the call that touched it; undefined for the local host. */
   type ProjectionTouch = { agent: Agent; path: string; host: ToolHostTarget | undefined }
-  let execHostFiles: { readonly execHosts: ExecHostRegistry; readonly files: ExecHostFiles } | undefined
+  let execHostSnapshot: {
+    readonly execHosts: ExecHostRegistry
+    readonly inspect: ExecHostRunner<ProjectSnapshotRequest, ProjectInstructionSnapshot>
+  } | undefined
   ctx.inject(['execHosts'], (scope) => {
-    execHostFiles = { execHosts: scope.execHosts, files: new ExecHostFiles(scope.execHosts) }
-    // One registry provides `execHosts` at a time, so its unload clears its own files.
-    scope.effect(() => () => { execHostFiles = undefined }, 'agent-instructions.execHostFiles')
+    execHostSnapshot = { execHosts: scope.execHosts, inspect: defineProjectSnapshot(scope.execHosts) }
+    // One registry provides `execHosts` at a time, so its unload clears its own runner.
+    scope.effect(() => () => { execHostSnapshot = undefined }, 'agent-instructions.execHostSnapshot')
   })
   const executionTouches = new Map<ToolExecutionToken, ProjectionTouch[]>()
   ctx.effect(
@@ -144,18 +232,25 @@ export function apply(ctx: Context, config: Config): void {
     // The project chain follows the checkout the Session's tool calls target; user-global files stay on ctx.fs.
     const host = ctx.workingDirectory.host(agent.session)
     const touchedPaths = touches.filter(touch => inCheckout(touch, host)).map(touch => touch.path)
-    let cwd: string
-    let projectFileSystem: InstructionFileSystem = fileSystem
-    let projectRoot: string
+    const cwd = host === undefined ? await ctx.workingDirectory.ensure(agent, signal) : host.cwd
+    const request = buildSnapshotRequest(
+      agent,
+      resolved,
+      cwd,
+      host?.id,
+      authorityMessages,
+      pending,
+      touchedPaths,
+      baselinePreparations.get(agent.session),
+      instructionVersions.get(agent.session),
+    )
+    let snapshot: ProjectInstructionSnapshot
     if (host === undefined) {
-      cwd = await ctx.workingDirectory.ensure(agent, signal)
-      projectRoot = await findProjectRoot(cwd, resolved.projectRootMarkers, fileSystem, signal)
+      snapshot = await inspectProjectInstructions(request, { files: fileSystem, path: nodePath, signal })
     } else {
-      cwd = host.cwd
       try {
-        if (execHostFiles === undefined) throw new Error('no execution host registry is loaded')
-        projectFileSystem = execHostFiles.files.files(execHostFiles.execHosts.handle(host.id))
-        projectRoot = await findProjectRoot(cwd, resolved.projectRootMarkers, projectFileSystem, signal)
+        if (execHostSnapshot === undefined) throw new Error('no execution host registry is loaded')
+        snapshot = await execHostSnapshot.inspect(execHostSnapshot.execHosts.handle(host.id), request, { signal })
       } catch (error: unknown) {
         signal.throwIfAborted()
         // An unreachable checkout keeps the visible instructions, so the agent can still select another host.
@@ -163,6 +258,9 @@ export function apply(ctx: Context, config: Config): void {
         return pending[0]
       }
     }
+    const projectRoot = snapshot.projectRoot
+    const projectFileSystem = snapshotFileSystem(snapshot)
+    const userGlobalFileSystem = host === undefined ? snapshotFileSystem(snapshot, fileSystem) : fileSystem
     const identity = workspaceBaselineIdentity(resolved, cwd, projectRoot, host?.id)
     if (touchedPaths.length === 0 && pending.length > 0
       && baselinePreparations.get(agent.session)?.identity === identity) return pending[0]
@@ -188,7 +286,7 @@ export function apply(ctx: Context, config: Config): void {
         projectRoot,
         replacePreviousBaseline,
         signal,
-      }, fileSystem, projectFileSystem)
+      }, userGlobalFileSystem, projectFileSystem)
       const baseline = baselineInstructionState(instructions?.included ?? [])
       const observedBaseline = baselineInstructionState(instructions?.observed ?? [])
       const includedDigestsByGroup = new Map<string, Set<string>>()
@@ -246,7 +344,7 @@ export function apply(ctx: Context, config: Config): void {
       agent,
       resolved,
       instructionVersions,
-      fileSystem,
+      userGlobalFileSystem,
       {
         cwd,
         projectFileSystem,

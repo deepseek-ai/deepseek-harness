@@ -32,7 +32,110 @@ env:
   DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
 
 jobs:
+  review_coverage:
+    # The review-area check is advisory and runs in a job without the PAT or the weighted-approval
+    # environment. Its result is data for the comment only; it never changes the weighted decision.
+    if: >-
+      (vars.DSH_APPROVAL_REVIEW_SCOPE == 'all' || (vars.DSH_APPROVAL_REVIEW_SCOPE != '' &&
+        (github.event_name == 'workflow_run' && github.event.workflow_run.display_title == format('weighted-approval-review-event:{0}', vars.DSH_APPROVAL_REVIEW_SCOPE) ||
+        vars.DSH_APPROVAL_REVIEW_SCOPE == format('{0}', inputs.pull_number || github.event.pull_request.number || github.event.issue.number)))) &&
+      (github.event_name != 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
+      (github.event_name != 'pull_request_target' || github.event.pull_request.state == 'open') &&
+      (github.event_name != 'pull_request_target' || github.event.action != 'edited' || github.event.changes.base.ref != null) &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') &&
+      (github.event_name != 'issue_comment' || (github.event.issue.pull_request && github.event.issue.state == 'open' &&
+        github.event.comment.user.id != 345756341 &&
+        (contains(github.event.comment.body, '/delegate') || contains(github.event.changes.body.from, '/delegate'))))
+    name: weighted approval review coverage
+    permissions: {}
+    concurrency:
+      group: >-
+        weighted-approval-review-coverage-${{ ((github.event_name == 'pull_request_target' && (github.event.pull_request.state != 'open' ||
+        (github.event.action == 'edited' && github.event.changes.base.ref == null))) ||
+        (github.event_name == 'workflow_dispatch' && github.ref != format('refs/heads/{0}', github.event.repository.default_branch)) ||
+        (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success') ||
+        (github.event_name == 'issue_comment' && (!github.event.issue.pull_request || github.event.issue.state != 'open' ||
+        github.event.comment.user.id == 345756341 ||
+        (!contains(github.event.comment.body, '/delegate') && !contains(github.event.changes.body.from, '/delegate'))))) &&
+        format('ignored:{0}', github.run_id) ||
+        ((inputs.pull_number || github.event.pull_request.number || github.event.issue.number) && format('weighted-approval-review-event:{0}', inputs.pull_number || github.event.pull_request.number || github.event.issue.number) ||
+        github.event.workflow_run.display_title) }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      review_result: ${{ steps.review.outputs.review_result }}
+      head_sha: ${{ steps.target.outputs.head_sha }}
+    steps:
+      - name: Create read token
+        id: read-token
+        continue-on-error: true
+        uses: actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1
+        with:
+          client-id: ${{ vars.DSH_APPROVAL_APP_CLIENT_ID }}
+          private-key: ${{ secrets.DSH_APPROVAL_APP_PRIVATE_KEY }}
+          owner: deepseek-harness
+          repositories: deepseek-harness
+          permission-contents: read
+          permission-pull-requests: read
+      - name: Require read token
+        env:
+          READ_TOKEN: ${{ steps.read-token.outputs.token }}
+        shell: bash
+        run: |
+          if [ -z "$READ_TOKEN" ]; then
+            echo "::error::The approval App read token is empty; refusing to check out or evaluate without it."
+            exit 1
+          fi
+      - name: Check out trusted approval policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          token: ${{ steps.read-token.outputs.token }}
+          path: .dsh-policy
+          'persist-credentials': false
+      - name: Resolve review target
+        id: target
+        env:
+          READ_TOKEN: ${{ steps.read-token.outputs.token }}
+        run: node .dsh-policy/.github/review-ownership/resolve-review-target.mjs
+      # The head checkout is only the Git repository the review check fetches into; it checks out
+      # README.md only and runs no pull-request code. The token stays available to git fetch.
+      - name: Check out pull request head
+        if: steps.target.outputs.found == 'true' && steps.target.outputs.draft == 'false'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ steps.target.outputs.head_sha }}
+          token: ${{ steps.read-token.outputs.token }}
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: README.md
+          sparse-checkout-cone-mode: false
+      - name: Set up Node.js
+        if: steps.target.outputs.found == 'true' && steps.target.outputs.draft == 'false'
+        uses: actions/setup-node@v7.0.0
+        with:
+          node-version: '^24.22.3'
+          package-manager-cache: false
+          token: ${{ steps.read-token.outputs.token }}
+      - name: Evaluate review coverage
+        id: review
+        if: steps.target.outputs.found == 'true' && steps.target.outputs.draft == 'false'
+        uses: deepseek-harness/deepseek-harness-check@master
+        env:
+          CHECK_MODE: report
+          MERGE_POLICY_LANGUAGE: en
+        with:
+          check: review
+          token: ${{ steps.read-token.outputs.token }}
+          base-branch: ${{ steps.target.outputs.base_branch }}
+          head-sha: ${{ steps.target.outputs.head_sha }}
+          pr-number: ${{ steps.target.outputs.pull_number }}
+          pr-author: ${{ steps.target.outputs.pr_author }}
+          publish-check-run: 'false'
+
   evaluate:
+    needs: review_coverage
     concurrency:
       # Events this job skips take a run-scoped group so they cannot replace queued evaluations;
       # a base-branch retarget is not skipped. Bot-authored issue_comment events start no
@@ -51,7 +154,7 @@ jobs:
         github.event.workflow_run.display_title) }}
       cancel-in-progress: false
     if: >-
-      (vars.DSH_APPROVAL_REVIEW_SCOPE == 'all' || (vars.DSH_APPROVAL_REVIEW_SCOPE != '' &&
+      !cancelled() && (vars.DSH_APPROVAL_REVIEW_SCOPE == 'all' || (vars.DSH_APPROVAL_REVIEW_SCOPE != '' &&
         (github.event_name == 'workflow_run' && github.event.workflow_run.display_title == format('weighted-approval-review-event:{0}', vars.DSH_APPROVAL_REVIEW_SCOPE) ||
         vars.DSH_APPROVAL_REVIEW_SCOPE == format('{0}', inputs.pull_number || github.event.pull_request.number || github.event.issue.number)))) &&
       (github.event_name != 'workflow_dispatch' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)) &&
@@ -126,5 +229,7 @@ jobs:
           APPROVAL_TOKEN: ${{ secrets.DSH_APPROVAL_BOT_TOKEN }}
           COMMENT_TOKEN: ${{ steps.comment-token.outputs.token }}
           COMMENT_APP_SLUG: ${{ steps.comment-token.outputs.app-slug }}
+          REVIEW_RESULT_JSON: ${{ needs.review_coverage.outputs.review_result }}
+          REVIEW_RESULT_HEAD_SHA: ${{ needs.review_coverage.outputs.head_sha }}
           DSH_APPROVAL_REVIEW_SCOPE: ${{ vars.DSH_APPROVAL_REVIEW_SCOPE }}
         run: node .github/review-ownership/publish-approval.mjs

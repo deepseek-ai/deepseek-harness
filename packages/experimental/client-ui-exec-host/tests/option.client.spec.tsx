@@ -40,23 +40,30 @@ const renderFactorySlot: RenderFactorySlot = (name, props) => {
 const STATE: ExecHostOptionState = {
   hosts: [{ handle: 'build', displayName: 'Build host' }, { handle: 'ci', displayName: 'CI host' }],
   selection: null,
-  startDirectory: '/srv/app',
 }
 
-/** The Session's directory on the host, and one directory below it. */
+/** The execution host's home directory, and one directory below it. */
 const APP: ExecHostOptionListing = {
-  path: '/srv/app',
+  path: '/home/build',
   root: '/',
-  crumbs: [{ name: '/', path: '/', hidden: false }, { name: 'app', path: '/srv/app', hidden: false }],
-  directories: [{ name: 'alpha', path: '/srv/app/alpha', hidden: false }],
+  home: '/home/build',
+  crumbs: [
+    { name: '/', path: '/', hidden: false },
+    { name: 'home', path: '/home', hidden: false },
+    { name: 'build', path: '/home/build', hidden: false },
+  ],
+  directories: [{ name: 'alpha', path: '/home/build/alpha', hidden: false }],
   truncated: false,
 }
 const ALPHA: ExecHostOptionListing = {
-  path: '/srv/app/alpha',
+  path: '/home/build/alpha',
   root: '/',
+  home: '/home/build',
   crumbs: [
-    { name: '/', path: '/', hidden: false }, { name: 'app', path: '/srv/app', hidden: false },
-    { name: 'alpha', path: '/srv/app/alpha', hidden: false },
+    { name: '/', path: '/', hidden: false },
+    { name: 'home', path: '/home', hidden: false },
+    { name: 'build', path: '/home/build', hidden: false },
+    { name: 'alpha', path: '/home/build/alpha', hidden: false },
   ],
   directories: [],
   truncated: false,
@@ -80,10 +87,11 @@ function renderOption(state: ExecHostSnapshot = { status: 'ready', state: STATE 
   readonly clear?: ExecHostFace['clear']
 } = {}) {
   const store = createSnapshotStore<ExecHostSnapshot>(state)
-  const listings = script.listings ?? { '/srv/app': APP, '/srv/app/alpha': ALPHA }
+  const listings = script.listings ?? { '/home/build': APP, '/home/build/alpha': ALPHA }
   const defaultList: ExecHostFace['listDirectories'] = async (_handle, path) => {
-    const listed = listings[path]
-    return listed === undefined ? { ok: false, error: missing(path, '/srv') } : { ok: true, value: listed }
+    const resolved = path ?? '/home/build'
+    const listed = listings[resolved]
+    return listed === undefined ? { ok: false, error: missing(resolved, '/home') } : { ok: true, value: listed }
   }
   const defaultSelect: ExecHostFace['select'] = async (handle, cwd) => ({ ok: true, value: { host: handle, cwd } })
   const defaultClear: ExecHostFace['clear'] = async () => ({ ok: true, value: undefined })
@@ -111,7 +119,7 @@ function item(name: string | RegExp): HTMLElement {
   return screen.getByRole('menuitem', { name })
 }
 
-/** Choose a host from the menu, which opens the browser on its Session directory. */
+/** Choose a host from the menu, which opens the browser on its home directory. */
 async function browse(name: string): Promise<void> {
   fireEvent.click(trigger())
   fireEvent.click(item(name))
@@ -159,12 +167,13 @@ it('closes the menu from its own button', () => {
   expect(screen.queryByRole('menuitem')).toBeNull()
 })
 
-it('opens the shared browser on the chosen host, listing its Session directory', async () => {
+it('opens the shared browser on the chosen host, starting at its home directory', async () => {
   const { listDirectories } = renderOption()
   await browse('Build host')
-  expect(listDirectories).toHaveBeenCalledWith('build', '/srv/app', expect.anything())
+  expect(listDirectories).toHaveBeenCalledWith('build', undefined, expect.anything())
   // The menu is gone, and the browser shows the level's child directory.
   expect(screen.queryByRole('menuitem')).toBeNull()
+  expect(await screen.findByRole('button', { name: copy('browser.home') })).toBeTruthy()
   expect(await screen.findByText('alpha')).toBeTruthy()
   // The option creates no folders, so the browser offers no New folder action.
   expect(screen.queryByRole('button', { name: 'New folder' })).toBeNull()
@@ -177,7 +186,7 @@ it('commits the confirmed directory to the chosen host and closes the browser', 
   await waitFor(() => { expect(dialogButton(copy('browser.open'))).toBeTruthy() })
   fireEvent.click(dialogButton(copy('browser.open')))
   await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
-  expect(select).toHaveBeenCalledWith('build', '/srv/app/alpha')
+  expect(select).toHaveBeenCalledWith('build', '/home/build/alpha')
 })
 
 it('keeps the previous selection when the browser is cancelled', async () => {
@@ -262,11 +271,11 @@ it('shows a selection whose host is gone, and can still return to the local mach
 
 it('shows the browser failure when the host cannot list the directory it asked for', async () => {
   const { listDirectories } = renderOption(undefined, {
-    listDirectories: async (_handle, path) => ({ ok: false, error: missing(path, '/srv') }),
+    listDirectories: async (_handle, path) => ({ ok: false, error: missing(path ?? '/home/build', '/home') }),
   })
   await browse('Build host')
-  expect(listDirectories).toHaveBeenCalledWith('build', '/srv/app', expect.anything())
-  expect((await screen.findByRole('alert')).textContent).toBe(fill(en.missingDirectory, { path: '/srv/app' }))
+  expect(listDirectories).toHaveBeenCalledWith('build', undefined, expect.anything())
+  expect((await screen.findByRole('alert')).textContent).toBe(fill(en.missingDirectory, { path: '/home/build' }))
 })
 
 it('shows the missing Node.js recovery instructions in Chinese when opening a remote directory', async () => {
@@ -278,11 +287,18 @@ it('shows the missing Node.js recovery instructions in Chinese when opening a re
   expect((await screen.findByRole('alert')).textContent).toBe(fill(zh.nodeNotFound, { host: 'Build host' }))
 })
 
-it('shows a localized fallback when the directory failure has no known cause', async () => {
+it('shows a localized fallback when the home or directory failure has no known cause', async () => {
   const failure = new RemoteError('gateway/internal', 'internal transport diagnostic', {})
   renderOption(undefined, { listDirectories: async () => ({ ok: false, error: failure }) })
   await browse('Build host')
-  expect((await screen.findByRole('alert')).textContent).toBe(fill(en.directoryReadFailed, { path: '/srv/app', host: 'Build host' }))
+  expect((await screen.findByRole('alert')).textContent).toBe(fill(en.hostReadFailed, { host: 'Build host' }))
+  cleanup()
+  renderOption(undefined, {
+    listDirectories: async (_handle, path) => path === undefined ? { ok: true, value: APP } : { ok: false, error: failure },
+  })
+  await browse('Build host')
+  fireEvent.click(await screen.findByText('alpha'))
+  expect((await screen.findByRole('alert')).textContent).toBe(fill(en.directoryReadFailed, { path: '/home/build/alpha', host: 'Build host' }))
 })
 
 it('reports a host that is no longer listed as an invalid selection', async () => {

@@ -25,6 +25,10 @@ class PublicationCases:
         self.binary = self.root / "native"
         self.binary.write_bytes(b"first executable")
         self.binary.chmod(0o755)
+        self.companion = self.root / "cast"
+        self.companion.write_bytes(b"capture executable")
+        self.companion.chmod(0o755)
+        self.companion.with_suffix(".LICENSE").write_text("frame-forwarding notice")
         self.plist = self.root / "Info.plist"
         self.plist.write_text("application identity")
         self.icon = self.root / "DSHComputerUse.icns"
@@ -37,7 +41,7 @@ class PublicationCases:
         self.addCleanup(self.sign.stop)
 
     def publish(self):
-        return builder.publish(self.binary, self.output, "-", self.plist)
+        return builder.publish(self.binary, self.output, "-", self.plist, self.companion)
 
     def test_unchanged_bundles_reuse_the_inode_and_changed_bundles_leave_old_clients_intact(self):
         first = self.publish()
@@ -52,6 +56,15 @@ class PublicationCases:
         self.assertEqual(second.read_bytes(), b"second executable")
         selected = json.loads((self.output / "current.json").read_text())["bundle"]
         self.assertEqual(second.parents[3].name, selected)
+
+    def test_companion_changes_select_a_new_signed_application(self):
+        first = self.publish()
+        self.companion.write_bytes(b"updated capture")
+        second = self.publish()
+        self.assertNotEqual(first, second)
+        self.assertEqual((second.parents[1] / "Helpers/dsh-app-cast-helper").read_bytes(), self.companion.read_bytes())
+        signed = [Path(call.args[0][-1]).name for call in self.commands.call_args_list if call.args[0][1] == "--force"]
+        self.assertEqual(signed[-2:], ["dsh-app-cast-helper", second.parents[2].name])
 
     def test_signing_failure_keeps_the_previous_selected_application(self):
         first = self.publish()
@@ -90,7 +103,7 @@ class PublicationCases:
 
 class ReleasePublicationTests(PublicationCases, unittest.TestCase):
     def test_release_identity_uses_a_secure_timestamp(self):
-        builder.publish(self.binary, self.output, "Developer ID Application: Example", self.plist)
+        builder.publish(self.binary, self.output, "Developer ID Application: Example", self.plist, self.companion)
         self.assertIn("--timestamp", self.commands.call_args_list[0].args[0])
         self.assertNotIn("--timestamp=none", self.commands.call_args_list[0].args[0])
 
@@ -108,17 +121,17 @@ class DevelopmentPublicationTests(PublicationCases, unittest.TestCase):
                                                "CFBundleDisplayName": "Helper", "CFBundleExecutable": "dsh-cua-native"}))
         # Certificate signatures embed a signing time, so each signing pass produces different bytes.
         def sign(command, check):
-            if command[1] == "--force":
+            if command[1] == "--force" and Path(command[-1]).suffix == ".app":
                 signature = Path(command[-1]) / "Contents/_CodeSignature/CodeResources"
                 signature.parent.mkdir(exist_ok=True)
                 signature.write_bytes(secrets.token_bytes(16))
         self.commands.side_effect = sign
 
     def publish(self, identity="0123456789ABCDEF0123456789ABCDEF01234567"):
-        return builder.publish(self.binary, self.output, identity, self.plist, "dev", Path("/keychains/dev.keychain-db"))
+        return builder.publish(self.binary, self.output, identity, self.plist, self.companion, "dev", Path("/keychains/dev.keychain-db"))
 
     def signings(self):
-        return [call.args[0] for call in self.commands.call_args_list if call.args[0][1] == "--force"]
+        return [call.args[0] for call in self.commands.call_args_list if call.args[0][1] == "--force" and Path(call.args[0][-1]).suffix == ".app"]
 
     def test_signing_failure_keeps_the_previous_selected_application(self):
         self.publish()
@@ -191,10 +204,10 @@ class SigningOptionsTests(unittest.TestCase):
                  patch.object(builder.subprocess, "run") as run, patch.object(builder, "publish", return_value="helper") as publish, \
                  contextlib.redirect_stdout(io.StringIO()):
                 builder.main()
-            self.assertEqual(len(run.call_args_list), 1)
-            self.assertEqual(run.call_args.args[0][:3], ["/usr/bin/xcrun", "swift", "build"])
+            self.assertEqual(len(run.call_args_list), 2)
+            self.assertEqual(run.call_args_list[0].args[0][:3], ["/usr/bin/xcrun", "swift", "build"])
             self.assertEqual(publish.call_args.args[2], "-")
-            self.assertEqual(publish.call_args.args[4:], (variant, None))
+            self.assertEqual(publish.call_args.args[5:], (variant, None))
 
     def test_custom_certificate_and_keychain_reach_the_signer(self):
         for flags, keychain in (([], None), (["--keychain", "/keychains/user.keychain-db"], Path("/keychains/user.keychain-db"))):
@@ -203,7 +216,7 @@ class SigningOptionsTests(unittest.TestCase):
                  contextlib.redirect_stdout(io.StringIO()):
                 builder.main()
             self.assertEqual(publish.call_args.args[2], "Example")
-            self.assertEqual(publish.call_args.args[4:], ("dev", keychain))
+            self.assertEqual(publish.call_args.args[5:], ("dev", keychain))
 
     def test_invalid_or_retired_signing_options_fail_before_building(self):
         for flags in (["--signing", "local-identity"], ["--dsh-home", "/home/example"],

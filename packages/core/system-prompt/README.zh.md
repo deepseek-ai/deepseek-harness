@@ -51,6 +51,8 @@ kind: "package-reference"
 | `personaSuffix` | `''` | 全局 `deployment:persona-suffix` 模板，顺序为 `10200`，位于第一方指导之后 |
 | `toolOrder` | — | 显式面向模型工具顺序，含一个 `'<unlisted-tools>'` 其余项标记 |
 
+`personaPrefix` 与 `personaSuffix` 在每次组装时读取。仅改动这两个字段的配置更新不会重新挂载插件，所有注册保持不变，Session 以普通的段更新收到新文本。改动其他字段会重新挂载插件，所有贡献方重新注册。
+
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-system-prompt)是每个受支持字段的穷尽式真源。没有恰好一个其余项或存在重复项的 `toolOrder` 列表会在加载时失败。执行 `assemble()` 时，列出的每个名称都必须由正在组装的作用域自身或继承的注册与引入提供，或由该作用域的根注册表声明；其他名称会使该次组装被拒绝，因此没有任何注册的名称会使每次组装都被拒绝。`run_code` 只由 PTC 根注册表声明，因此列出它会使原生根注册表下的组装被拒绝。作用域未声明的已知名称（因为限制隐藏了它，或 PTC 根注册表在程序中绑定它）不会出现在该作用域的顺序中。
 
 ### 贡献提示词段

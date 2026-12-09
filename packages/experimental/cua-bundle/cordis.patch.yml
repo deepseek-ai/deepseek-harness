@@ -15,3 +15,8 @@
         agentPreset: ptc
     - id: ui-cua
       name: '@deepseek-ai/dsh-cua'
+    - id: frame-forwarding
+      name: '@deepseek-ai/dsh-frame-forwarding'
+    - id: app-cast
+      name: '@deepseek-ai/dsh-app-cast'
+      inject: [cuaPreviewPreference]

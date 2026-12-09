@@ -19,7 +19,7 @@ import type { ForgeReviewThread } from '@deepseek-ai/dsh-experimental-forge/type
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type {
-  ForgeChangeRequestListState, ForgeChangeRequestStatesFrame, ForgeExtensionState, ForgePanelState,
+  ForgeChangeRequestListState, ForgeChangeRequestStatesFrame, ForgeExtensionState, ForgePanelState, ForgeProviderHostsFrame,
 } from '../types.ts'
 import { actionReporter } from './action-notices.ts'
 import { AnnotationView } from './annotations.ts'
@@ -54,6 +54,7 @@ import {
 } from './source.ts'
 import { numberOf, type ChangeRequestEntry } from './status.ts'
 import type { WorktreeRequestResult } from './WorktreeNameDialog.tsx'
+import { createWorktreePrefixChoice } from './worktree-prefix-store.ts'
 import { WorktreeProgress, type WorktreeProgressInjected } from './WorktreeProgress.tsx'
 import { WorktreeSettings } from './WorktreeSettings.tsx'
 import { WorktreeSettingsForm, type WorktreeSettings as WorktreeSettingsFields } from './worktree-settings-form.ts'
@@ -461,6 +462,7 @@ function registerUi(ctx: Context): void {
       report: notices.report,
     }
   }
+  const prefixChoice = createWorktreePrefixChoice()
   /** Request a worktree; a refused branch name goes back to the naming dialog, any other failure to a toast. */
   const requestWorktree = async (sessionId: SessionId, from: string | null, name: string | null): Promise<WorktreeRequestResult> => {
     const result = await ctx.remote.forgePanel.requestWorktree(sessionId, from, name)
@@ -481,6 +483,7 @@ function registerUi(ctx: Context): void {
         void ctx.remote.forgePanel.retryWorktree(sessionId, fetch).then(result => settled(result, 'toast.worktreeFailed'))
       },
       request: async (from, name) => await requestWorktree(sessionId, from, name),
+      prefixChoice,
       withdraw: () => {
         void ctx.remote.forgePanel.cancelWorktree(sessionId).then(result => settled(result, 'toast.worktreeFailed'))
       },
@@ -495,6 +498,7 @@ function registerUi(ctx: Context): void {
     return {
       hooks: { panel: store.panel.hooks.panel },
       request: async (from, name) => await requestWorktree(sessionId, from, name),
+      prefixChoice,
       cancel: async () => settled(await ctx.remote.forgePanel.cancelWorktree(sessionId), 'toast.worktreeFailed',
         { 'forgePanel/session-started': 'toast.worktreeStarted' }),
       bases: (query, signal) => ctx.remote.forgePanel.worktreeBases(sessionId, query, signal),
@@ -576,6 +580,12 @@ function registerUi(ctx: Context): void {
     name: 'plugins.row.config', key: WORKTREE_ROW_KEY, locale: NS, inject: () => worktreeSettings.inject(),
   }, WorktreeSettings))
   const hostRows = HOST_ROWS.map(row => ({ ...row, scope: ctx.configForms.get<HostSettingsFields>(row.row) }))
+  // The hosts every provider serves, streamed while a row page reads them.
+  const providerHosts = createStreamSource<ForgeProviderHostsFrame, ReadonlyMap<string, readonly string[]>>({
+    open: signal => ctx.remote.forgePanel.providerHosts(signal),
+    subscribeReset: listener => ctx.on('connection/reset', listener),
+  }, new Map(), (_previous, frame) => new Map(frame.providers.map(({ forge, hosts }) => [forge, hosts])))
+  ctx.effect(() => () => { providerHosts.close() }, 'forge-panel: provider host stream')
   for (const { forge, row, scope } of hostRows) {
     // A host has one provider, so a row refuses the hosts the other rows serve now.
     const taken = (): string[] => hostRows.flatMap(other => other.row === row ? [] : other.scope.getSnapshot().value?.hosts ?? [])
@@ -588,7 +598,7 @@ function registerUi(ctx: Context): void {
     const { hooks, ...actions } = form.inject()
     const face: HostSettingsInjected = {
       ...actions,
-      hooks: { ...hooks, signIn: signIn.states },
+      hooks: { ...hooks, signIn: signIn.states, providerHosts: providerHosts.observable },
       forge,
       checkSignIn: (hosts, visibly) => { signIn.check(hosts, visibly) },
       copyCommand: (command) => { copy(command, 'toast.commandCopied') },

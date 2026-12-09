@@ -37,7 +37,7 @@ The Web composition mounts the capability: `dsh-web-app` inserts the `deepseek-c
 5. On failure the dialog shows the localized explanation of the failure reason, or the message of an unexpected error.
 6. However the attempt ends, the browser refreshes the Session list, so Sessions written before a failure or cancellation appear.
 
-The user then opens any imported Session and sees the original questions, reasoning, search cards, and answers; a new message continues with the default model and the imported history as context.
+The user then opens any imported Session and sees the original questions, reasoning, search cards, and answers; a new message continues with the default model and the imported history as context. The import records no agent preset, so the composer offers the choice before that message and the continued turn fixes it ([decision](../architecture/2026-12-01-preset-choice-without-a-recorded-preset.md)).
 
 ### Package layout
 

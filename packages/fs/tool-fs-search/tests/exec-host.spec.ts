@@ -6,7 +6,7 @@
  */
 import { spawn } from 'node:child_process'
 import * as fsPromises from 'node:fs/promises'
-import { mkdir, mkdtemp, realpath, rm, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, realpath, rm, utimes, writeFile } from 'node:fs/promises'
 import * as path from 'node:path'
 import { tmpdir } from 'node:os'
 import { PassThrough } from 'node:stream'
@@ -85,7 +85,8 @@ function inProcess(settings: InProcess = {}): ExecHosts {
     async (_handle, args, { signal }) => {
       if (fail !== undefined) throw fail
       const host: ExecHostContext<H> = {
-        fs: fsPromises, path, cwd, platform: process.platform, signal: hostSignal ?? signal, limits: { maxMessageBytes },
+        fs: fsPromises, files: undefined as never, path, cwd, platform: process.platform,
+        signal: hostSignal ?? signal, limits: { maxMessageBytes },
         sandbox: unconfinedSandbox, ...ripgrep === undefined ? {} : { ripgrep },
         exec: (argv, options) => execHere(argv, options?.cwd, truncated), origin: {} as ExecHostContext<H>['origin'],
       }
@@ -293,6 +294,30 @@ describe.each(kinds)('exec-host search %s', (_label, execHosts) => {
     expect((await callOnExecHost(ctx, 'grep', args)).value).toEqual({ matches: [] })
     expect((await callOnExecHost(ctx, 'glob', args)).value).toEqual({ root: '.', paths: [] })
   })
+
+  // An unreadable file needs POSIX permissions and a non-root user.
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'keeps the matches it found when a file cannot be read, like the local search',
+    async () => {
+      const root = await realpath(await mkdtemp(path.join(tmpdir(), 'dsh-search-partial-')))
+      const locked = path.join(root, 'locked.txt')
+      await writeFile(path.join(root, 'open.txt'), 'needle\n')
+      await writeFile(locked, 'needle\n')
+      await chmod(locked, 0o000)
+      onTestFinished(async () => {
+        await chmod(locked, 0o644)
+        await rm(root, { recursive: true, force: true })
+      })
+      const args = { pattern: 'needle' }
+      const local = await callLocal(ctx, 'grep', args, root)
+      const execHostResult = await callOnExecHost(ctx, 'grep', args, { cwd: root })
+      const value = local.value as { matches: Match[]; incomplete?: string }
+      expect(value.matches).toEqual([{ path: 'open.txt', lineNumber: 1, line: 'needle' }])
+      expect(value.incomplete).toContain('locked.txt')
+      expect(execHostResult.value).toEqual(local.value)
+      expect(text(execHostResult)).toBe(text(local))
+    },
+  )
 })
 
 describe('exec-host search', () => {

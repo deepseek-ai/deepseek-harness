@@ -58,6 +58,15 @@ export const statusComment = (body = `${STATUS_MARKER}\nold status`, id = 90) =>
   id, body, created_at: '2026-09-15T00:00:00Z', user: { ...APPROVAL_BOT },
 })
 
+/**
+ * Build a parsed review coverage result.
+ * @param {{complete?: boolean, markdown?: string}} [options] Result overrides.
+ * @returns {{schemaVersion: 1, complete: boolean, markdown: string}} Review result.
+ */
+export const reviewResult = ({ complete = false, markdown = '### Review coverage\n\nReview needed: dev-a' } = {}) => ({
+  schemaVersion: 1, complete, markdown,
+})
+
 const accountIds = new Map()
 
 /**

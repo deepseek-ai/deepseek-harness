@@ -1,11 +1,13 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import type {} from '@deepseek-ai/dsh-skill'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-agent-preset-registry'
-import { launchWebScaffold, type WebScaffold } from './scaffold.ts'
+import { captureStableAria, launchWebScaffold, type WebScaffold } from './scaffold.ts'
+import { WEB_FIXTURE_TIME } from './support.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 async function writeSkill(root: string, name: string): Promise<void> {
@@ -71,5 +73,28 @@ it('isolates replay skill discovery from every ambient host root', async () => {
       else process.env.DSH_BUNDLED_SKILL_DIR = originalBundled
       await rm(ambient, { recursive: true, force: true })
     }
+  }
+})
+
+it('requires a fixed browser clock for snapshots of visible Forge review comments', async () => {
+  const browser = await chromium.launch()
+  try {
+    const page = await browser.newPage()
+    await page.setContent('<main>Written 2 h ago<article data-forge-thread-comment hidden>刚刚</article></main>')
+    await expect(captureStableAria(page, 'main', '/workspace')).resolves.toContain('Written 2 h ago')
+
+    await page.setContent('<main><article data-forge-thread-comment>刚刚</article></main>')
+    for (const selector of ['main', 'article']) {
+      await expect(captureStableAria(page, selector, '/workspace')).rejects.toThrow('visible Forge review comments')
+    }
+
+    const options = { fixedTime: WEB_FIXTURE_TIME }
+    await page.clock.setFixedTime(WEB_FIXTURE_TIME + 60_000)
+    await expect(captureStableAria(page, 'main', '/workspace', options)).rejects.toThrow('page.clock.setFixedTime')
+    await page.clock.setFixedTime(WEB_FIXTURE_TIME)
+    await page.setContent('<main><article data-forge-thread-comment>1 个月前</article></main>')
+    await expect(captureStableAria(page, 'main', '/workspace', options)).resolves.toContain('1 个月前')
+  } finally {
+    await browser.close()
   }
 })

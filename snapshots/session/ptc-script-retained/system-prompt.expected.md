@@ -472,6 +472,8 @@ interface ToolOutputMap {
   glob: {
     root: string;
     paths: string[];
+    /** Ripgrep's diagnostics for what it could not search, present only when part of the search failed; the paths are everything ripgrep found in the paths it could search. Empty when ripgrep printed no diagnostics. */
+    incomplete?: string;
   };
   grep: {
     matches: {
@@ -479,6 +481,8 @@ interface ToolOutputMap {
       lineNumber: number;
       line: string;
     }[];
+    /** Ripgrep's diagnostics for what it could not search, present only when part of the search failed; the matches are everything ripgrep found in the paths it could search. Empty when ripgrep printed no diagnostics. */
+    incomplete?: string;
   };
   job_kill: {
     outcome: "cancellation-requested" | "already-finished";

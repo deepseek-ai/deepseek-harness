@@ -12,7 +12,7 @@ The [single SSH](../../packages/experimental/exec-host-ssh/README.md), [SSH conf
 
 ## Definitions and runs
 
-`define(fn, options)` binds a self-contained function, its result validation and its origin handlers and returns an `ExecHostRunner`. Each call of the runner with an execution host handle, arguments and a signal runs the function at most once: it resolves the handle's current registration, sends the arguments with the hash of the definition's function source and origin method names, adding the definition itself until the connection's daemon holds it, and validates the returned value through the definition's `result`. Defining contacts no execution host. The registry and origin handlers run in dsh. Each run occupies a worker thread of the target execution process, so a function that blocks delays no other run. `ExecHostContext` belongs to that process and supplies its filesystem, paths, working directory, platform, process execution, signal, limits and typed `origin` methods, and the path of the ripgrep executable its provider installed, when there is one. Origin calls are restricted to the active run and its owning connection.
+`define(fn, options)` binds a self-contained function, its result validation and its origin handlers and returns an `ExecHostRunner`. Each call of the runner with an execution host handle, arguments and a signal runs the function at most once: it resolves the handle's current registration, sends the arguments with the hash of the definition's function source and origin method names, adding the definition itself until the connection's daemon holds it, and validates the returned value through the definition's `result`. Defining contacts no execution host. The registry and origin handlers run in dsh. Each run occupies a worker thread of the target execution process, so a function that blocks delays no other run. `ExecHostContext` belongs to that process and supplies its `fs`, `FileSystem`-aligned `files` (`ExecHostContextFiles`), paths, working directory, platform, process execution, signal, limits and typed `origin` methods, and the path of the ripgrep executable its provider installed, when there is one. Origin calls are restricted to the active run and its owning connection.
 
 Arguments, results and origin values are `ExecHostValue`s copied by structured clone, so they may carry binary data as `Uint8Array`, `undefined`, dates, maps and sets. `limits.maxMessageBytes`, on the registry and in `ExecHostContext`, bounds each encoded message; the registry splits messages larger than a frame automatically. A run whose function throws fails with `EXEC_HOST_RUN_FAILED`, and its `ExecHostError.remote` holds the thrown error's name, message and string code.
 
@@ -22,7 +22,7 @@ Every connection starts with an `auth` request the registry sends and the daemon
 
 ## Sandbox policy
 
-A run carries a `SandboxExecutionPolicy` from `@deepseek-ai/dsh-sandbox` as its `sandbox` option, with absolute paths on the target machine; absent means `danger-full-access`. `capabilities(handle, { signal })` reports `ExecHostCapabilities`, negotiated in the handshake and cached per connection: the daemon's `platform`, its `cwd`, and its `ExecHostSandboxCapability`, whose `runners` list the usable `bwrap` or `landlock` runners in preference order and whose `enforcement` is `full` exactly when one is usable and `none` otherwise. A daemon that reports `none` still runs a confined mode: its file guard fences the run's writes, and each command the run starts fails with `SANDBOX_UNAVAILABLE`, naming the mode and the platform, instead of running unconfined.
+A run carries a `SandboxExecutionPolicy` from `@deepseek-ai/dsh-sandbox` as its `sandbox` option, with absolute paths on the target machine; absent means `danger-full-access`. `capabilities(handle, { signal })` reports `ExecHostCapabilities`, negotiated in the handshake and cached per connection: the daemon's `platform`, its `cwd`, its canonical `home` directory, and its `ExecHostSandboxCapability`, whose `runners` list the usable `bwrap` or `landlock` runners in preference order and whose `enforcement` is `full` exactly when one is usable and `none` otherwise. A daemon that reports `none` still runs a confined mode: its file guard fences the run's writes, and each command the run starts fails with `SANDBOX_UNAVAILABLE`, naming the mode and the platform, instead of running unconfined.
 
 `ExecHostSandbox` reports the run's policy read-only — `mode`, `enforcement`, `workspaceRoot`, `additionalWritableRoots` and `canWrite(absolutePath)` — so a run cannot widen it. `host.fs` resolves the real path of every write-class operation and refuses a target outside the policy's writable roots with `SANDBOX_DENIED`, so a path that escapes through `..`, a symlink or a hard link is refused by where it really is; reads stay unrestricted, as locally. Each `exec` result carries `ExecHostExecSandbox`: the run's `mode`, the runner's `enforcement` when it wrapped the command, and `denied` when that command's own failure was a refused file effect. A runner that cannot start the command rejects the exec with `SANDBOX_UNAVAILABLE` rather than running it unconfined.
 
@@ -73,12 +73,12 @@ list(): readonly ExecHostInfo[]
 get(handle: ExecHostHandle): ExecHostInfo
 
 /**
- * Read what one execution host's daemon can enforce: its platform, its working directory and its sandbox capability.
- * Opens or reuses the execution host's connection, so the facts are those of the daemon serving this registration; a
- * daemon that goes idle and restarts reports the facts of its replacement.
+ * Read what one execution host's daemon reports about itself: its platform, its working directory, its canonical home
+ * directory, and its sandbox capability. Opens or reuses the execution host's connection, so the facts are those of
+ * the daemon serving this registration; a daemon that goes idle and restarts reports the facts of its replacement.
  * @param handle - provider-owned execution host identifier.
  * @param options - cancellation while the connection opens.
- * @returns the daemon's platform, working directory and sandbox capability.
+ * @returns the daemon's platform, working directory, canonical home directory, and sandbox capability.
  * @throws {ExecHostError} `EXEC_HOST_UNREACHABLE` when the daemon cannot be reached, `EXEC_HOST_DISPOSED`
  * after disposal, and a transport's own `HarnessError`.
  */

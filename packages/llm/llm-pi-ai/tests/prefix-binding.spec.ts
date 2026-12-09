@@ -1,8 +1,8 @@
 /** Replayed Anthropic thinking is bound to the request prefix it was generated under. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import LlmRuntime, { createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import type { Message, ToolCallId } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { createDeveloperMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
+import type { GenerateOptions, Message, ToolCallId } from '@deepseek-ai/dsh-llm'
 import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
 import { resolveProfiles } from '../src/config.ts'
@@ -18,6 +18,7 @@ afterEach(async () => {
 })
 
 const tool = { name: 'lookup', description: 'Look up a value.', parameters: { type: 'object', properties: { key: { type: 'number' } } } }
+const added = { name: 'search', description: 'Search values.', parameters: { type: 'object', properties: {} } }
 
 /** One Anthropic response: signed and redacted thinking, then a tool call or a reply. */
 function frames(signature: string, toolUse: boolean): ReturnType<typeof anthropicFrame>[] {
@@ -43,7 +44,10 @@ function response(signature: string, blocks: Record<string, unknown>[], toolUse 
   ]
 }
 
-async function setup(api: 'anthropic-messages' | 'openai-completions', script: Parameters<typeof mockServer>[0], adaptive = true, manual = false) {
+async function setup(
+  api: 'anthropic-messages' | 'openai-completions', script: Parameters<typeof mockServer>[0], adaptive = true, manual = false,
+  conversationUpdates: { supportsMidConvoSystemMessages?: boolean; supportsMidConvoToolChanges?: boolean } = {},
+) {
   vi.stubEnv('PREFIX_BINDING_KEY', 'test-key')
   const server = await mockServer(script)
   const ctx = new Context()
@@ -52,10 +56,10 @@ async function setup(api: 'anthropic-messages' | 'openai-completions', script: P
   await ctx.plugin(LlmPiAi, { providers: {
     route: { api, baseURL: server.url, apiKeyEnv: 'PREFIX_BINDING_KEY', cacheRetention: 'none', models: [{ id: 'model', ...manual ? { reasoningEfforts: { high: 'high' } } : {} }],
       ...manual ? { reasoning: 'high' as const } : {},
-      ...api === 'anthropic-messages' ? { compat: { forceAdaptiveThinking: adaptive } } : {} },
+      ...api === 'anthropic-messages' ? { compat: { forceAdaptiveThinking: adaptive, ...conversationUpdates } } : {} },
   } })
-  const run = async (messages: Message[]) => {
-    const result = await assemble(ctx, { provider: 'route', model: 'model', messages, tools: [tool], system: 'system' })
+  const run = async (messages: GenerateOptions['messages'], update: Pick<GenerateOptions, 'tools' | 'toolHistory'> = { tools: [tool] }) => {
+    const result = await assemble(ctx, { provider: 'route', model: 'model', messages, ...update, system: 'system' })
     return JSON.parse(JSON.stringify(result.message)) as Message
   }
   return { server, run }
@@ -159,6 +163,26 @@ describe('Anthropic thinking prefix binding', () => {
     const compacted = [user('<compacted-summary>'), first, result(callId(first), 'value'), second, result(callId(second), 'value')]
     await run([...compacted, user('Continue.')])
     expect(wire(server.requests[3])).not.toContain('"signature":"second"')
+  })
+
+  it.each([
+    {
+      declared: 'declares', compat: { supportsMidConvoSystemMessages: true, supportsMidConvoToolChanges: true },
+      before: ['lookup', '__pi_deferred_placeholder__'], after: ['lookup', '__pi_deferred_placeholder__'], addition: true,
+    },
+    { declared: 'does not declare', compat: {}, before: ['lookup'], after: ['lookup', 'search'], addition: false },
+  ])('keeps manual thinking of the open tool round when a tool is added on a route that $declared tool changes', async ({ compat, before, after, addition }) => {
+    const { server, run } = await setup('anthropic-messages', [{ events: frames('first', true) }, { events: frames('second', false) }], false, true, compat)
+    const first = await run([user('Look up the value.')])
+    const update = createDeveloperMessage({ source: { kind: 'tool-registry' }, content: [{ type: 'tool-addition', toolName: added.name }] })
+    await run([user('Look up the value.'), first, result(callId(first), 'value'), update], {
+      tools: [tool, added], toolHistory: { tools: [tool], updates: [{ messageId: update.id, additions: [added] }] },
+    })
+    const names = (request: unknown) => (request as { tools: { name: string }[] }).tools.map(declaration => declaration.name)
+    // Only the declaring route replays the signature under the tool list it was created with.
+    expect(server.requests.map(names)).toEqual([before, after])
+    expect(wire(server.requests[1])).toContain('"signature":"first"')
+    expect(wire(server.requests[1]).includes('"type":"tool_addition"')).toBe(addition)
   })
 
   it('sends an empty manual-thinking history unchanged', async () => {

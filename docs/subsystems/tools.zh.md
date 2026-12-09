@@ -740,27 +740,27 @@ Serves the New Session execution-host option. The execution hosts and the Sessio
 
 ```ts cordis-catalog
 /**
- * Read what the option shows for one Session: the execution hosts its tool calls can run on, its current
- * selection, and the directory its directory menu starts at. A Host without the tool-exec-host service answers no
- * execution hosts, which leaves the option hidden.
+ * Read what the option shows for one Session: the execution hosts its tool calls can run on and its current
+ * selection. A Host without the tool-exec-host service answers no execution hosts, which leaves the option hidden.
  * @param session - Session whose tool execution the option describes.
  * @param signal - request cancellation.
- * @returns the execution hosts, the selection, and the Session's local directory.
- * @throws RemoteError `execHostOption/unavailable` when the Host runs no working-directory service.
+ * @returns the execution hosts and the selection.
  */
 @Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async state(session: Session, signal: AbortSignal): Promise<ExecHostOptionState>
 
 /**
- * List one directory of an execution host, as the browser dialog lists it.
+ * List one directory of an execution host, as the browser dialog lists it. Omitting `path` lists the execution host's
+ * home directory.
  * @param handle - execution host handle from {@link ExecHostOptionState.hosts}.
- * @param path - absolute directory to list.
+ * @param path - absolute directory to list, or undefined for the execution host's home directory.
  * @param signal - aborts the read.
- * @returns the canonical directory, its breadcrumb ancestry, and its direct subdirectories in name order.
+ * @returns the canonical directory, the execution host's home anchor, its breadcrumb ancestry, and its
+ *   direct subdirectories in name order.
  * @throws RemoteError `execHostOption/unknown-host` when no execution host has the handle,
  *   `execHostOption/not-a-directory` when the path is missing or is not a directory, or
  *   `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no execution-host registry.
  */
-@Remote async listDirectories(handle: string, path: string, signal: AbortSignal): Promise<ExecHostOptionListing>
+@Remote async listDirectories(handle: string, path: string | undefined, signal: AbortSignal): Promise<ExecHostOptionListing>
 
 /**
  * Record the execution host and directory one Session's following tool calls run on. The Session's local

@@ -16,6 +16,9 @@
   - strong: Allow requests to use the system mouse and keyboard
   - paragraph: CUA can complete most tasks without using the system mouse or keyboard.
   - switch "Allow requests to use the system mouse and keyboard"
+  - strong: Block preview windows
+  - paragraph: When on, no live preview window appears while the agent operates an application window.
+  - switch "Block preview windows"
 - region "Manage applications computer use can access":
   - heading "Manage applications computer use can access" [level=3]
   - heading "Always-allowed applications" [level=4]

@@ -66,7 +66,7 @@ The projection computes only on each committed `system/message`, adding no synch
 
 **Move both values to runtime context without keeping earlier paragraphs.** The upgrade itself changes the prompt text, so every existing Claude Session rewrites its head and fails with 400 on its first turn after the upgrade.
 
-**Offer `supportsMidConvoSystemMessages` on hand-declared Anthropic routes.** The upstream accepts mid-conversation system messages in a live probe, but the pi-ai catalog already supplies that capability for named Anthropic routes and hand-declared routes withhold catalog fields by convention; in-history routes would still append a complete prompt on every value change.
+**Rely on `supportsMidConvoSystemMessages` declared on hand-declared Anthropic routes.** The upstream accepts mid-conversation system messages in a live probe, and a hand-declared route [can declare the capability](../architecture/2026-12-08-anthropic-conversation-updates-on-declared-routes.md). A route that does not declare it still rewrites the head node, and in-history routes would still append a complete prompt on every value change.
 
 **Ask the upstream to drop mismatched thinking blocks (`prefix_mismatch_behavior: "drop_block"`).** It silently loses historical reasoning and covers one vendor.
 

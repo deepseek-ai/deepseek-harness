@@ -386,7 +386,7 @@ describe('ReviewPage lists', () => {
 
   it('reads every list again once at a time, showing the refresh until it settles', async () => {
     const b = renderPage()
-    const button = b.view.getByRole('button', { name: 'Refresh status' })
+    const button = b.view.getByRole('button', { name: 'Refresh' })
     fireEvent.click(button)
     fireEvent.click(button)
     expect(b.props.refresh).toHaveBeenCalledOnce()
@@ -507,6 +507,36 @@ describe('ReviewPage detail', () => {
     expect(lifetime?.aborted).toBe(false)
     fireEvent.click(b.view.getByRole('button', { name: 'Code review Back to list' }))
     expect(lifetime?.aborted).toBe(true)
+  })
+
+  it('leaves the refresh out of the embedded changes view\'s toolbar, and reads its changes again from the header\'s refresh', async () => {
+    const b = renderPage()
+    await showChanges(b)
+    const panel = b.view.getByRole('tabpanel')
+    expect(within(panel).queryByRole('button', { name: en['diff.refresh'] })).toBeNull()
+    for (const name of [en['diff.collapseAll'], en['diff.splitAria'], en['diff.wrapAria']]) {
+      expect(within(panel).getByRole('button', { name })).toBeTruthy()
+    }
+    // Without layout the toolbar folds to its deepest level, whose More menu ends with the refresh where the toolbar has one.
+    fireEvent.click(within(panel).getByRole('button', { name: en['diff.moreOptions'] }))
+    expect(within(document.body).getAllByRole('menuitem').map(row => row.textContent))
+      .toEqual([en['diff.collapseAll'], en['diff.splitAria'], en['diff.wrapAria'], en['tests.hide']])
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    const reads = vi.mocked(b.changes.changeRequestDiff).mock.calls.length
+    const header = b.view.container.querySelector('[data-forge-review-detail] header')
+    if (!(header instanceof HTMLElement)) throw new Error('no detail header')
+    fireEvent.click(within(header).getByRole('button', { name: en['reviewPage.refresh'] }))
+    await settle()
+    expect(vi.mocked(b.changes.changeRequestDiff).mock.calls).toHaveLength(reads + 1)
+    const built = vi.mocked(b.props.actionsFor).mock.results.at(-1)?.value as ChangeRequestActions | undefined
+    expect(built?.retry).toHaveBeenCalledOnce()
+    // The view that left takes its refresh with it; the header's refresh then reads only the status.
+    fireEvent.click(b.view.getByRole('button', { name: 'Code review Back to list' }))
+    await select(b)
+    fireEvent.click(within(b.view.container.querySelector('[data-forge-review-detail] header') as HTMLElement)
+      .getByRole('button', { name: en['reviewPage.refresh'] }))
+    await settle()
+    expect(vi.mocked(b.changes.changeRequestDiff).mock.calls).toHaveLength(reads + 1)
   })
 
   it('folds the detail header once the file list of the embedded changes view scrolls', async () => {

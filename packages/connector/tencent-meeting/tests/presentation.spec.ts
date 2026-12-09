@@ -71,7 +71,8 @@ it('offers the next step while signing in', () => {
 it('names the signed-in user and asks before signing out', () => {
   let shown = presentAccount(CONNECTED)
   expect(shown).toMatchObject({ phase: 'connected', status: say('status.connected'), badge: say('badge.connected') })
-  expect(zhOf(shown.detail)).toBe(zh['detail.connected'].replace('{name}', '测试用户'))
+  expect(zhOf(shown.detail)).toBe(zh['detail.connectedAs'].replace('{name}', '测试用户'))
+  expect(presentAccount({ account: { state: 'connected' } }).detail).toMatchObject(say('detail.connected'))
   expect(shown.buttons).toMatchObject([{
     label: say('action.signOut'), command: SIGN_OUT,
     confirm: { title: say('signOut.title'), body: say('signOut.body'), label: say('action.signOut') },
@@ -92,15 +93,13 @@ it('reports a failed sign-in with its diagnostic items, and no failure for a can
   expect(presentAccount({ ...SIGNED_OUT, result: { id: OP, kind: 'sign-in', outcome: 'cancelled' } }).failure).toBeUndefined()
 })
 
-it('retries an unconfirmed or unreadable sign-in by checking again', () => {
-  for (const view of [
-    { account: { state: 'unverified' } },
-    { account: { state: 'unchecked' }, result: { id: OP, kind: 'check', outcome: 'failed', failure: { command: 'auth-status', exitCode: 2 } } },
-  ] as const satisfies readonly TencentMeetingState[]) {
-    const shown = presentAccount(view)
-    expect(shown).toMatchObject({ phase: 'unavailable', status: say('status.unavailable'), badge: say('badge.unavailable'), detail: say('detail.unavailable') })
-    expect(shown.buttons).toMatchObject([{ label: say('action.retry'), command: CHECK }])
-  }
+it('retries an unreadable sign-in by checking again', () => {
+  const shown = presentAccount({
+    account: { state: 'unchecked' },
+    result: { id: OP, kind: 'check', outcome: 'failed', failure: { command: 'auth-status', exitCode: 2 } },
+  })
+  expect(shown).toMatchObject({ phase: 'unavailable', status: say('status.unavailable'), badge: say('badge.unavailable'), detail: say('detail.unavailable') })
+  expect(shown.buttons).toMatchObject([{ label: say('action.retry'), command: CHECK }])
 })
 
 it('shows the guide\'s download with its cancel, and retries one that did not finish by checking again', () => {

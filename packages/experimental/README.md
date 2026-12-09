@@ -96,6 +96,7 @@ Promotion requires a named product role, documented public behavior and limitati
 | [`browser-use-runtime`](browser-use-runtime/README.md) | Session-owned browser resources shared by experimental providers | — |
 | [`inspector`](inspector/README.md) | Cross-realm CDP hub for Host debugging, Client Runtime inspection, network capture, and Cordis trees | `ctx.inspector` |
 | [`session-inspector`](session-inspector/README.md) | Sidebar tables for raw Session logs and Chat nodes | — |
+| [`client-ui-slot-inspector`](client-ui-slot-inspector/README.md) | Developer tools tab for the live Slot tree and page bound highlights | — |
 | [`inspector-profile`](inspector-profile/README.md) | Optional Web bundle for Session log and Chat node inspection | — |
 | [`im`](im/README.md) | IM message admission, hosted sessions, the shared default session, and `im_*` tools | `ctx.im` |
 | [`im-session-commands`](im-session-commands/README.md) | IM chat slash commands | — |

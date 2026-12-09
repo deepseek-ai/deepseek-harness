@@ -36,9 +36,6 @@
       "path": "../../fs/fs-local"
     },
     {
-      "path": "../../fs/fs-exec-host"
-    },
-    {
       "path": "../../experimental/exec-host"
     },
     {

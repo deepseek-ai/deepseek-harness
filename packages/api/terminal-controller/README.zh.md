@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-从 Web 侧栏在 Session 当前工作目录打开执行环境的默认 shell。重新连接已有进程，并关闭 provider 管理的完整进程范围。Agent 工具也能在这里打开终端：终端以侧栏标签出现，在 Session 沙箱策略下启动，人在其中第一次输入时即转由人控制。控制器本身不产生模型输入，Agent 能读到什么由工具包决定。保留终端会占用进程和有界屏幕缓存。
+从 Web 侧栏在 Session 当前工作目录打开执行环境的默认 shell。重新连接已有进程，并关闭 provider 管理的完整进程范围。Agent 工具也能在这里打开终端：终端以侧栏标签出现，在 Session 沙箱策略下启动，人在其中第一次输入时即转由人控制，直到人把终端交还。控制器本身不产生模型输入，Agent 能读到什么由工具包决定。保留终端会占用进程和有界屏幕缓存。
 
 ## 目录
 
@@ -50,7 +50,7 @@ Shell 探测结果首先列出执行环境声明的默认 shell。仅当 provide
 
 Host 代码通过 `openForAgent(agent, request, signal)` 为 Session 的 Agent 打开终端。调用方传入它为该 Session 解析出的沙箱策略：`danger-full-access` 直接启动 shell，受限模式通过执行环境的 `ctx.sandbox` provider 包裹 shell，缺少 provider 时在分配前失败。受限的 POSIX shell 不会读写人的历史文件，因为它不在可写目录内：`workspace-write` 下的 shell 把历史保存在 `/tmp/dsh-agent-history-<id>`，shell 结束后由控制器删除；`read-only` 下的 shell 得到空的 `HISTFILE`，不保存历史。`preferredShells` 列出在已探测 shell 中优先尝试的可执行文件，之后才用默认 shell；`env` 向 shell 环境添加变量，但不能替换 `DSH_SESSION_ID`，也不能替换受限 POSIX shell 的 `HISTFILE`；不受限的 shell 沿用继承的 `HISTFILE`，除非 `env` 另行设置。终端记录 `origin: 'agent'`、`control: 'agent'` 和 `sandboxMode`；它计入 `maxTerminals`，在 Agent 控制且仍在运行期间也计入 `maxAgentTerminals`。标题去掉首尾空白后必须为 1–120 个字符。
 
-返回的 `AgentTerminal` 提供顶层进程 id，可以写入输入、把屏幕渲染为文本、标记屏幕位置以便之后渲染新输出、等待输出或状态变化、查询并向前台进程组发信号，以及关闭终端。它的读屏和标记是同步的，只看到已处理的输出；`drain` 会等到调用前收到的输出处理完。Agent 输入既不需要也不抢占 Web 的输入控制权。浏览器第一次发出标记为 `typed` 的写入后，控制权转给人；此后写入、发信号和关闭都会以 `AgentTerminalError` 的 `user-control` 代码失败，读取不受影响。控制器的 `readScreen` 会先等输出处理完再渲染；它和 `inspectActivity` 可读取 Agent 所在 Session 的任意终端，包括人自己打开的终端。终端不存在或在读取屏幕前关闭时，`readScreen` 以 `RemoteError` 失败，错误码为 `terminal/unavailable`。
+返回的 `AgentTerminal` 提供顶层进程 id，可以写入输入、把屏幕渲染为文本、标记屏幕位置以便之后渲染新输出、等待输出或状态变化、查询并向前台进程组发信号，以及关闭终端。它的读屏和标记是同步的，只看到已处理的输出；`drain` 会等到调用前收到的输出处理完。Agent 输入既不需要也不抢占 Web 的输入控制权。浏览器第一次发出标记为 `typed` 的写入后，控制权转给人；在人交还终端之前，写入、发信号和关闭都会以 `AgentTerminalError` 的 `user-control` 代码失败，读取不受影响。Remote 方法 `handBack` 按人的请求交还控制权，并返回 `returned`。如果前台不属于 shell 自己的进程组，或者无法观察前台，而调用没有说明人已确认，它返回 `needs-confirmation` 且不做任何改动；否则 Agent 的输入会发给人启动的程序，例如一次远程登录。对人自己打开的终端、未在运行的终端和 Agent 已放弃的终端，它返回 `unavailable`。Agent 用 `release()` 放弃终端：进程继续运行并归人控制，同时设置 `agentReleased`。控制器的 `readScreen` 会先等输出处理完再渲染；它和 `inspectActivity` 可读取 Agent 所在 Session 的任意终端，包括人自己打开的终端。终端不存在或在读取屏幕前关闭时，`readScreen` 以 `RemoteError` 失败，错误码为 `terminal/unavailable`。
 
 <a id="understand-the-implementation"></a>
 ## 了解实现

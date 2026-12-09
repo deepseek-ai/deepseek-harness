@@ -139,7 +139,13 @@ function sameInstructionChange(a: AgentInstructionChange, b: AgentInstructionCha
     && a.digest === b.digest
 }
 
-function visibleInstructionChanges(
+/**
+ * Collect the latest visible instruction changes across session history and claimed authority messages.
+ * @param agent - agent owning the session history.
+ * @param authorityMessages - claimed pending user messages.
+ * @returns map of logical instruction scope to its latest visible change.
+ */
+export function visibleInstructionChanges(
   agent: Agent,
   authorityMessages: readonly UserMessage[],
 ): Map<string, AgentInstructionChange> {

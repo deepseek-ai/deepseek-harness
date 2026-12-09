@@ -4,7 +4,7 @@ import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { SubagentAddress } from '@deepseek-ai/dsh-subagent/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
-import { IconAgentPresetOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconAgentsOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { SubagentHeaderLineage } from './SubagentHeaderLineage.tsx'
 import { subagentActivities, type SubagentCatalogInjected } from './SubagentCatalog.tsx'
 import { SubagentsProgress, SubagentsSection } from './SubagentsSection.tsx'
@@ -55,7 +55,7 @@ function selectReadOnlySubagent(owner: ComposerChainProps): SubagentReadOnlyMatc
 
 /** 16px subagent glyph rendered in the Session island's keyed activity icon slot. */
 function SubagentActivityIcon(): ReactNode {
-  return createElement(IconAgentPresetOutlineRegular, { size: 16 })
+  return createElement(IconAgentsOutlineRegular, { size: 16 })
 }
 
 /**

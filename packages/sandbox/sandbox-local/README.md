@@ -50,6 +50,8 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 
 ### Confined execution and enforcement
 
+The provider's `describe()` method reports the selected built-in runner and its enforcement level without wrapping argv or starting a probe. Sole-candidate platform chains are known immediately; multi-rung chains stay undescribed until a confinement request selects a rung. An operator-supplied `runnerCommand` has no built-in runner identity and reports no description.
+
 With the provider mounted, a command runs under the mode you resolve per call. Enforcement is a reported fact, not a promise: `full` means the backend governs every promised file effect, while `partial` means it governs only a subset — the Windows ACL rung (hard-link, unconfined-read, and AppContainer-ACL boundaries) and older Landlock ABIs are the current partial cases, so a consumer that requires an absolute boundary can reject or surface them. Denied file effects surface through the backend's denial dialect, and a runner that fails before executing the command reports a structured runner-failure signature.
 
 ### Failures and recovery

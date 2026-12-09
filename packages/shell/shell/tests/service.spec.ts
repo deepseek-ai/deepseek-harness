@@ -74,10 +74,11 @@ describe('ShellExecutor service seam', () => {
     await proc.done
   })
 
-  it('reports no default sandbox mode from the task-free base seam', async () => {
+  it('reports no default sandbox mode or program from the task-free base seam', async () => {
     const ctx = new Context()
     await ctx.plugin(StubExecutor)
     expect(ctx.shell.sandboxMode).toBeUndefined()
+    expect(ctx.shell.program).toBeUndefined()
   })
 
   it('loading a second implementation throws (one bash service per context — cordis standard)', async () => {

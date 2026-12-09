@@ -1,0 +1,24 @@
+name: Desktop Linux x64 runner check
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER: ${{ vars.DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER }}
+
+jobs:
+  package:
+    concurrency:
+      group: ci4web-package
+      queue: max
+      cancel-in-progress: false
+    runs-on: [self-hosted, Linux, X64, dsh-linux-package]
+    timeout-minutes: 5
+    steps:
+      - name: Check runner and available memory
+        run: |
+          hostname
+          uname -m
+          free -h

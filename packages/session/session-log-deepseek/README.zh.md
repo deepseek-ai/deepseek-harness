@@ -43,7 +43,7 @@ Web **设置 → 通用 → 在使用官方模型 API 时上传 Session Log** �
 
 对于携带存活 `sessionId` 且发往[符合条件的模型端点](#configuration)的请求，插件会折叠该确切会话格式代的最大已接受水位，对 `Session.events` 取快照，并发送水位之后能放进 `maxBytes` 的最长连续事件段。进程内 fold 会让每条事件只被扫描一次并增量消费后续追加；重启与 HMR（热模块替换）会从持久日志重建它。版本 1 字段包含 `sessionFormatVersion`、原始会话 header（仅 seeded Session 携带 `seedLength`）、数值型 `afterSeq` 与 `throughSeq`，以及每个已转换为原始数值 envelope 字段的完整规范事件。只有记录的会话 id 与格式代均匹配请求来源时水位才生效，因此 fork 会话会忽略从父会话继承的水位。表层事件必须携带 `surfaceOp`，替换范围使用数值型 `startSeq` 与 `endSeq`；仅 system、user 与 tool 事件可以携带 `sourceEventSeqs`。assistant 的提供方元数据保留在内嵌流中，只出现在日志中的事件不携带这两个元数据字段。
 
-`maxBytes` 按 UTF-8 字节限制完整的序列化字段，包括 header 与数值型 envelope 字段。超过上限的积压会分多次已接受的请求补传，每次都从上一次的 `throughSeq` 之后继续。第一条待发事件本身就超过上限时，请求会省略 `dsh_session_log`，插件对每个阻塞事件只记录一次告警，水位停在该事件之前，直到 `maxBytes` 能容纳它。运行时根本无法序列化的超大事件也按同样方式处理，且任何 `maxBytes` 都无法容纳它。
+每个字段还携带 `environment` 块：包含宿主事实（`appVersion`、`osName`、`appArch`，以及宿主可提供时的 `osVersion`、`osVersionFull`、`osBuild`、`osArch`），以及可用时实际执行 shell 的实现与版本（`shellImpl`、`shellVersion`）和该 Session 解析出的沙箱事实（`sandboxMode`、`sandboxRunner`、`sandboxEnforcement`）。共享 OTel 服务提供这些可选执行事实；后台探测尚未完成时，首个符合条件的请求可能省略这些事实。成员不可用时会被省略；其来源、限制与示例值由[协议扩展参考](../../../docs/deepseek-llm-api-wire-extensions.zh.md)定义。超过上限的积压会分多次已接受的请求补传，每次都从上一次的 `throughSeq` 之后继续。第一条待发事件本身就超过上限时，请求会省略 `dsh_session_log`，插件对每个阻塞事件只记录一次告警，水位停在该事件之前，直到 `maxBytes` 能容纳它。运行时根本无法序列化的超大事件也按同样方式处理，且任何 `maxBytes` 都无法容纳它。
 
 <a id="upload-exclusions"></a>
 ## 上传排除条件
@@ -114,6 +114,7 @@ DeepSeek 适配器会在 HTTP 2xx 后、消费 SSE（Server-Sent Events）正文
 
 - **崩溃窗口重复**——2xx 后、接受水位持久化前进程终止，会在恢复时触发保守重放。
 - **缺少存活会话就没有字段**——直接调用或陈旧会话调用没有可供快照的规范日志；显式缺失语义仍暂缓处理。
+- **首个请求可能缺少执行事实**——共享 OTel 探测尚未完成时，首个符合条件的请求可能省略 shell 版本与已选沙箱运行器；后续请求复用已完成的缓存。
 - **超限事件会让上传停住**——字段单独就超过 `maxBytes` 的事件不会发送，后续事件也排在它后面，直到上限调高；根本无法序列化的事件会一直阻塞上传。
 - **提供方拒绝会让请求失败**——提供方因该字段拒绝请求时，模型请求失败，游标保持不变，而非截断日志。
 - **进程外 subagent 不携带 subagent 标头**——`dsh-subagent-dsh-sdk` 子级在独立进程中运行一个不带 `origin: subagent` 的新会话，因此其请求不发送这两个标头。

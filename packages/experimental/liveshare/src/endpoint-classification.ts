@@ -138,6 +138,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'terminal/close': 'owner-only', // owner terminals
   'terminal/create': 'owner-only', // owner terminals
   'terminal/environment': 'owner-only', // owner terminals
+  'terminal/handBack': 'owner-only', // owner terminals
   'terminal/list': 'owner-only', // owner terminals
   'terminal/rename': 'owner-only', // owner terminals
   'terminal/retain': 'owner-only', // owner terminals
@@ -188,8 +189,10 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'connectorAccounts/cancel': 'owner-only', // owner connector accounts on the Plugins page
   'connectorAccounts/start': 'owner-only', // owner connector accounts on the Plugins page
   'connectorAccounts/watch': 'owner-only', // owner connector accounts on the Plugins page
+  'connectors/importServers': 'owner-only', // owner custom MCP servers in the Connectors tab
   'connectors/removeServer': 'owner-only', // owner custom MCP servers in the Connectors tab
   'connectors/saveServer': 'owner-only', // owner custom MCP servers in the Connectors tab
+  'connectors/scanImports': 'owner-only', // owner custom MCP servers in the Connectors tab
   'connectors/setServerEnabled': 'owner-only', // owner custom MCP servers in the Connectors tab
   'connectors/watchServers': 'owner-only', // owner custom MCP servers in the Connectors tab
   'officeKit/generation': 'owner-only', // owner document export
@@ -208,6 +211,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'cuaAccess/applications': 'owner-only', // owner computer-use permissions
   'cuaAccess/enablePersistentPtc': 'owner-only', // owner computer-use permissions
   'cuaAccess/openSettings': 'owner-only', // owner computer-use permissions
+  'cuaAccess/previewAvailable': 'owner-only', // owner computer-use permissions
   'cuaAccess/ptcConfiguration': 'owner-only', // owner computer-use permissions
   'cuaAccess/requestPermission': 'owner-only', // owner computer-use permissions
   'cuaAccess/retryApproval': 'owner-only', // owner computer-use permissions
@@ -239,6 +243,7 @@ export const VIEWER_ENDPOINT_CLASSES = {
   'permissionPresets/set': 'owner-only', // owner switches the sandbox and approval preset; a viewer may not call it at any tier
   'llm/discoverModels': 'owner-only', // owner discovers models
   'web/listProviders': 'owner-only', // owner web search and fetch settings
+  'agentPresets/composed': 'owner-only', // owner agent presets
   'agentPresets/list': 'owner-only', // owner agent presets
   'agentPresets/read': 'owner-only', // owner agent presets
   'agentPresets/select': 'owner-only', // owner agent presets

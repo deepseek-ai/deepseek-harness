@@ -1255,12 +1255,13 @@ describe('remaining branches', () => {
     expect(eventSeqs(session)).toEqual([])
   })
 
-  it('deduplicates repeated running flips and records removal', async ({ mock, start }) => {
+  it('deduplicates repeated running and removal flips', async ({ mock, start }) => {
     const session = await sessionBench(mock, start, SID)
     const before = session.getSnapshot()
     session.handleRunning(false) // already false: dedup branch
+    session.handleRemoved(false)
     expect(session.getSnapshot()).toBe(before)
-    session.handleRemoved()
+    session.handleRemoved(true)
     expect(session.getSnapshot().removed).toBe(true)
   })
 

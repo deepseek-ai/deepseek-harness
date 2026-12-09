@@ -3248,6 +3248,36 @@
       "doc": "docs/subsystems/working-directory.md",
       "symbol": "WorkingDirectoryEnvProfile",
       "source": "packages/session/working-directory/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/shell.md",
+      "symbol": "ShellDialect",
+      "source": "packages/shell/shell/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/shell.md",
+      "symbol": "ShellProgram",
+      "source": "packages/shell/shell/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/sandbox.md",
+      "symbol": "SandboxRunner",
+      "source": "packages/sandbox/sandbox/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/sandbox.md",
+      "symbol": "SandboxBackendDescription",
+      "source": "packages/sandbox/sandbox/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/otel.md",
+      "symbol": "ShellImplementation",
+      "source": "packages/telemetry/otel/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/otel.md",
+      "symbol": "ExecutionEnvironmentSnapshot",
+      "source": "packages/telemetry/otel/src/types.ts"
     }
   ]
 }

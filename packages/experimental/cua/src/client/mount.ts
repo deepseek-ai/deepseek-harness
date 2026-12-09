@@ -12,7 +12,7 @@ import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation
 import { ApplicationApproval, selectApplicationApproval } from './ApplicationApproval.tsx'
 import { PermissionController } from './controller.ts'
 import { readNativePlatforms } from './native-provider.ts'
-import { PermissionPanel, PermissionSetup, PermissionToast } from './PermissionPanel.tsx'
+import { PermissionPanel, PermissionSetup, PermissionToast, type CuaPreferences } from './PermissionPanel.tsx'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type CuaPermissionLocaleKey } from './locales.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots/client' {
@@ -55,7 +55,7 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
         return () => { unsubscribe(); controller.setChanging(false) }
       })
     })
-    const inputForm = ctx.configForms.get<{ blockSystemInput: boolean }>('ui-cua')
+    const inputForm = ctx.configForms.get<CuaPreferences>('ui-cua')
     const settings = {
       ...face,
       hooks: { ...face.hooks, cuaInputPreference: inputForm },
@@ -64,6 +64,7 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
         face.refresh()
         return saved
       },
+      setPreviewBlocked: (blocked: boolean) => inputForm.set('blockPreview', blocked),
     }
     ctx.effect(() => () => controller.dispose())
     ctx.on('connection/reset', face.refresh)

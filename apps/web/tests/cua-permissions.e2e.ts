@@ -179,6 +179,25 @@ it.skipIf(process.platform !== 'darwin')('keeps system requests pending until fr
     expect(await accessibility.getByRole('button', { name: 'Request permission', exact: true }).count()).toBe(1)
     expect(await panel.getByRole('button', { name: 'Retry', exact: true }).count()).toBe(0)
   }
+  // The bundle loads Application cast by default; its row decides whether the page offers the preview preference.
+  const previewSwitch = panel.getByRole('switch', { name: 'Block preview windows', exact: true })
+  expect(scaffold.ctx.cuaAccess.previewAvailable()).toBe(true)
+  for (const blocked of [true, false]) {
+    await previewSwitch.click()
+    await expect.poll(() => previewSwitch.getAttribute('aria-checked')).toBe(String(blocked))
+    await expect.poll(() => scaffold.ctx.get('cuaPreviewPreference')?.blocked.get()).toBe(blocked)
+    expect(scaffold.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: true, writable: true })
+  }
+  const castRow = plugins.getByRole('switch', { name: 'Enable component Application cast', exact: true })
+  expect(await castRow.getAttribute('aria-checked')).toBe('true')
+  await castRow.click()
+  await expect.poll(() => castRow.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
+  await expect.poll(() => previewSwitch.count(), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe(0)
+  expect(scaffold.ctx.cuaAccess.previewAvailable()).toBe(false)
+  await castRow.click()
+  await expect.poll(() => castRow.getAttribute('aria-checked'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('true')
+  await previewSwitch.waitFor()
+  await expect.poll(() => panel.getAttribute('aria-busy'), { timeout: PLUGIN_TOGGLE_SETTLE_MS }).toBe('false')
   try {
     for (const width of [1680, 390]) {
       await page.setViewportSize({ width, height: 1000 })

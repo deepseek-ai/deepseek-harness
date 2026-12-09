@@ -3,6 +3,7 @@
 import type * as fs from 'node:fs/promises'
 import type * as path from 'node:path'
 import type { Readable, Writable } from 'node:stream'
+import type { FileSystem } from '@deepseek-ai/dsh-fs'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
 import type { ExecHostHandle } from './handle.ts'
 
@@ -65,12 +66,14 @@ export interface ExecHostSandboxCapability {
   readonly enforcement: ExecHostSandboxEnforcement
 }
 
-/** What a daemon reports about itself: the facts a caller needs before it can confine a run there. */
+/** What a daemon reports about itself: its platform, working directory, canonical home directory, and sandbox capability. */
 export interface ExecHostCapabilities {
   /** The daemon machine's `process.platform`. */
   readonly platform: string
   /** The daemon's working directory, as the workspace root of a call that names no directory. */
   readonly cwd: string
+  /** The daemon user's canonical home directory, falling back to the daemon's working directory when the platform reports none. */
+  readonly home: string
   /** The confinement the daemon can enforce. */
   readonly sandbox: ExecHostSandboxCapability
 }
@@ -148,6 +151,32 @@ type OriginParams<P> = unknown extends P ? ExecHostValue : P
 export type ExecHostHandlers = Readonly<Record<string, ExecHostHandler<never>>>
 
 /**
+ * `FileSystem`-aligned file operations exposed as `env.files` inside a run. Backed by
+ * `@deepseek-ai/dsh-util-file-operations` over the run's sandbox-fenced `env.fs`, `env.path`, `env.cwd`, `env.signal`,
+ * `env.limits`, and `env.sandbox`:
+ * - Mutations enforce the run's fixed `env.sandbox` policy and ignore any per-call `sandboxPolicy` argument.
+ * - `streamText` reads and yields the complete text as a single chunk bounded by `limits.maxMessageBytes`.
+ * - Filesystem failures reject with `name: 'FsError'` and their `FS_*` error code.
+ */
+export type ExecHostContextFiles = Pick<
+  FileSystem,
+  | 'resolve'
+  | 'processPath'
+  | 'stat'
+  | 'lstat'
+  | 'listDir'
+  | 'readText'
+  | 'streamText'
+  | 'readBytes'
+  | 'writeText'
+  | 'writeBytes'
+  | 'editText'
+  | 'patchText'
+  | 'deleteFile'
+  | 'moveFile'
+>
+
+/**
  * APIs available to a remote function inside the daemon. The function runs in
  * a fresh `node:vm` context on a daemon worker thread, without `require`, `import`,
  * `process` or host closures; this object is its only access to the daemon machine and the host.
@@ -166,6 +195,12 @@ export interface ExecHostContext<H extends ExecHostHandlers = Record<never, neve
    * that residue needs the mutation itself to use the resolved path.
    */
   readonly fs: typeof fs
+  /**
+   * `FileSystem`-aligned file operations on the daemon machine, sharing the same UTF-8 decoding, binary rejection,
+   * version-guarded atomic publication, and `FS_*` error codes (`name: 'FsError'`) as `ctx.fs`. Writes are fenced by
+   * the run's fixed `env.sandbox`, and `streamText` yields one chunk bounded by `limits.maxMessageBytes`.
+   */
+  readonly files: ExecHostContextFiles
   /** The daemon machine's `node:path`. */
   readonly path: typeof path
   /** The daemon process working directory. */

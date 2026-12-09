@@ -138,16 +138,18 @@ function DiffSize({ snapshot, locale }: { readonly snapshot: ChangeRequestSnapsh
 
 /**
  * Render the changed lines with the unresolved review thread count, as a row that opens the changes view when the
- * provider serves the change request.
- * @param props - the change request, its snapshot, how the row names it, the actions, the number locale, and copy.
+ * provider serves the change request. Without the lines, the row names the unresolved threads in words instead.
+ * @param props - the change request, its snapshot, how the row names it, the actions, the number locale, whether the
+ * changed lines show, which a surface that shows them beside the row leaves out, and copy.
  * @returns the row.
  */
-export function ChangesRow({ entry, snapshot, name, actions, locale, t }: {
+export function ChangesRow({ entry, snapshot, name, actions, locale, lines = true, t }: {
   readonly entry: ChangeRequestEntry
   readonly snapshot: ChangeRequestSnapshot
   readonly name: string
   readonly actions: Pick<ChangeRequestActions, 'viewChanges'>
   readonly locale: string
+  readonly lines?: boolean | undefined
   readonly t: Translate
 }): ReactNode {
   const { viewChanges } = actions
@@ -164,7 +166,8 @@ export function ChangesRow({ entry, snapshot, name, actions, locale, t }: {
   const parts = (
     <>
       <RowParts label={t('change.row.changes')} icon={<IconFilesDiffOutlineRegular size={16} />}
-        value={<DiffSize snapshot={snapshot} locale={locale} />} trailing={trailing} opens={opens} />
+        value={lines ? <DiffSize snapshot={snapshot} locale={locale} /> : threadsText} trailing={lines ? trailing : undefined}
+        opens={opens} />
       {threadsText !== undefined && <span id={described} className={css.visuallyHidden}>{threadsText}</span>}
     </>
   )

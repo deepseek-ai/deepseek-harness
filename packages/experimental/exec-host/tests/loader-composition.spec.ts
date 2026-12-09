@@ -19,6 +19,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
+import { daemonHome } from '../src/daemon.ts'
 import { ExecHostHandle } from '../src/handle.ts'
 import { daemonLaunchArgv } from '@deepseek-ai/dsh-exec-host-local/src/launch.ts'
 import ExecHostRegistry, {
@@ -1188,11 +1189,12 @@ describe('execution host capability negotiation and run policy', () => {
     return requests
   }
 
-  it('reports the daemon platform, working directory and sandbox capability', async () => {
+  it('reports the daemon platform, working directory, home directory and sandbox capability', async () => {
     const ctx = await boot(serve)
     await expect(ctx.execHosts.capabilities(target(ctx), { signal: new AbortController().signal })).resolves.toEqual({
       platform: process.platform,
       cwd: root,
+      home: daemonHome(),
       sandbox: daemonCapability(),
     })
   })
@@ -1318,7 +1320,16 @@ describe('execution host capability negotiation and run policy', () => {
     const handshakes = negotiation(ctx, 'negotiated', () => ({ ...authReply(), surprise: 'ignored' }), () => 'ran')
     const signal = new AbortController().signal
     const handle = ExecHostHandle('negotiated')
-    await expect(ctx.execHosts.capabilities(handle, { signal })).resolves.toMatchObject({ platform: process.platform })
+    const caps = await ctx.execHosts.capabilities(handle, { signal })
+    expect(caps).toMatchObject({ platform: process.platform, home: '/' })
+    // A missing or empty `home` fails handshake validation.
+    negotiation(ctx, 'missing-home', () => {
+      const { home: _home, ...missing } = authReply()
+      return missing
+    })
+    await expect(ctx.execHosts.capabilities(ExecHostHandle('missing-home'), { signal })).rejects.toThrow()
+    negotiation(ctx, 'empty-home', () => ({ ...authReply(), home: '' }))
+    await expect(ctx.execHosts.capabilities(ExecHostHandle('empty-home'), { signal })).rejects.toThrow()
     const call = ctx.execHosts.define(() => 'ran', { result: z.string() })
     await expect(call(handle, undefined, { signal })).resolves.toBe('ran')
     await expect(call(handle, undefined, { signal })).resolves.toBe('ran')
@@ -1450,6 +1461,34 @@ describe('protocol 1.0 between this host and its daemon', () => {
       signal: new AbortController().signal, sandbox: { mode: 'workspace-write', workspaceRoot: root! },
     })).resolves.toEqual({ mode: 'workspace-write', fenced: 'SANDBOX_DENIED' })
     expect(await readFile(inside, 'utf8')).toBe('kept')
+    await expect(access(outside)).rejects.toThrow('ENOENT')
+  })
+
+  it('exposes FileSystem-aligned env.files inside real daemon runs and enforces sandbox writes', async () => {
+    const ctx = await boot(serve)
+    const inside = join(root!, 'env-files.txt')
+    const outside = join('/', `${basename(root!)}-env-files-outside.txt`)
+    const runFiles = ctx.execHosts.define(async (paths: { inside: string; outside: string }, env) => {
+      const target = await env.files.resolve(paths.inside)
+      const created = await env.files.writeText(target, 'line1\nline2\n', { kind: 'createIfAbsent' })
+      const edited = await env.files.editText(target, { oldString: 'line2', newString: 'line2-edited', replaceAll: false }, { version: created.version })
+      const text = await env.files.readText(target)
+      const dir = await env.files.resolve(env.path.dirname(paths.inside))
+      const names = (await env.files.listDir(dir)).map(entry => entry.name)
+      const outsideTarget = await env.files.resolve(paths.outside)
+      const deniedCode = await env.files.writeText(outsideTarget, 'nope')
+        .then(() => null, (error: unknown) => (error as { code?: unknown }).code)
+      return { text, editedAfter: edited.after, hasFile: names.includes('env-files.txt'), deniedCode }
+    }, { result: z.object({ text: z.string(), editedAfter: z.string(), hasFile: z.boolean(), deniedCode: z.string().nullable() }) })
+    await expect(runFiles(target(ctx), { inside, outside }, {
+      signal: new AbortController().signal, sandbox: { mode: 'workspace-write', workspaceRoot: root! },
+    })).resolves.toEqual({
+      text: 'line1\nline2-edited\n',
+      editedAfter: 'line1\nline2-edited\n',
+      hasFile: true,
+      deniedCode: 'FS_SANDBOX_DENIED',
+    })
+    expect(await readFile(inside, 'utf8')).toBe('line1\nline2-edited\n')
     await expect(access(outside)).rejects.toThrow('ENOENT')
   })
 

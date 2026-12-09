@@ -74,6 +74,7 @@ export interface SessionSnapshot {
   readonly subagent: {
     readonly address: SubagentAddress
   } | null
+  /** Whether the Host Session list omits this Session: true after `api-session/removed`, false again once the Host adds or lists it. */
   readonly removed: boolean
   readonly openState: OpenState
   readonly openError: RemoteFailure | null

@@ -62,6 +62,8 @@ async function execHostRows(cwd: string): Promise<PatchOptions[]> {
 
 describe('web e2e: exec-host option alongside the adaptive directory picker', () => {
   let world: string | undefined
+  let workspace: string
+  let stagedHome: string
   let scaffold: WebScaffold
   let browser: Browser
   let page: Page
@@ -69,10 +71,12 @@ describe('web e2e: exec-host option alongside the adaptive directory picker', ()
   beforeAll(async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-web-e2e-exec-host-')))
     world = root
+    stagedHome = join(root, 'home')
+    await mkdir(join(stagedHome, 'home-project'), { recursive: true })
     const overlay = join(root, 'exec-host.overlay.yml')
     await writeFile(overlay, stringifyEntryYaml(await execHostRows(root)))
     scaffold = await launchWebScaffold({ extraOverlayPath: overlay, extraInstallAnchors: INSTALL_ANCHORS })
-    const workspace = join(scaffold.workspaceCwd, 'workspace')
+    workspace = join(scaffold.workspaceCwd, 'workspace')
     await mkdir(join(workspace, 'alpha'), { recursive: true })
     await scaffold.ctx.workspaceRegistry.create(workspace)
     browser = await chromium.launch()
@@ -117,16 +121,35 @@ describe('web e2e: exec-host option alongside the adaptive directory picker', ()
     expect(bootFailures).toEqual([])
     expect(await option.textContent()).toContain('Local machine')
 
-    // Choosing the execution host opens the directory browser on the Session's directory, listed by that host.
-    await option.click()
-    await page.getByRole('menuitem', { name: EXEC_HOST, exact: true }).click()
-    const dialog = page.getByRole('dialog', { name: 'Select Workspace Directory' })
-    await dialog.waitFor({ timeout: 15_000 })
-    await dialog.getByRole('button', { name: 'alpha' }).waitFor({ timeout: 15_000 })
-    // The option creates no folders, so the dialog offers no New folder action.
-    expect(await dialog.getByRole('button', { name: 'New folder' }).count()).toBe(0)
-    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
-    await dialog.waitFor({ state: 'detached' })
+    // Choosing the execution host opens the directory browser on that host's home directory.
+    // Stage HOME/USERPROFILE so the spawned local daemon reports a deterministic home instead of the ambient user's.
+    const realHome = process.env.HOME
+    const realUserProfile = process.env.USERPROFILE
+    process.env.HOME = stagedHome
+    process.env.USERPROFILE = stagedHome
+    try {
+      await option.click()
+      await page.getByRole('menuitem', { name: EXEC_HOST, exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: 'Select Workspace Directory' })
+      await dialog.waitFor({ timeout: 15_000 })
+      await dialog.getByRole('button', { name: 'Home', exact: true }).waitFor({ timeout: 15_000 })
+      await dialog.getByRole('button', { name: 'home-project' }).waitFor({ timeout: 15_000 })
+      // Navigating to a directory on the execution host lists its subdirectories.
+      await dialog.getByRole('button', { name: 'Edit path' }).click()
+      const pathInput = dialog.getByRole('textbox', { name: 'Edit path' })
+      await pathInput.fill(workspace)
+      await pathInput.press('Enter')
+      await dialog.getByRole('button', { name: 'alpha' }).waitFor({ timeout: 15_000 })
+      // The option creates no folders, so the dialog offers no New folder action.
+      expect(await dialog.getByRole('button', { name: 'New folder' }).count()).toBe(0)
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await dialog.waitFor({ state: 'detached' })
+    } finally {
+      if (realHome === undefined) delete process.env.HOME
+      else process.env.HOME = realHome
+      if (realUserProfile === undefined) delete process.env.USERPROFILE
+      else process.env.USERPROFILE = realUserProfile
+    }
     expect(await option.textContent()).toContain('Local machine')
 
     expect(bootFailures).toEqual([])

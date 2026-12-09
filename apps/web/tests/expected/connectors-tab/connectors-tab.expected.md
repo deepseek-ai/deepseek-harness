@@ -1,4 +1,5 @@
 - heading "官方连接器" [level=3]
+- button "导入 MCP 服务器"
 - button "添加 MCP 服务器"
 - list:
   - listitem:

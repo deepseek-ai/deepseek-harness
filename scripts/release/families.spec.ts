@@ -51,6 +51,7 @@ describe('release families', () => {
       .filter(member => member.directory.startsWith('packages/experimental/'))
       .map(member => member.name)).toEqual([
       '@deepseek-ai/dsh-experimental-api-speech-to-text',
+      '@deepseek-ai/dsh-app-cast',
       '@deepseek-ai/dsh-experimental-auto-review',
       '@deepseek-ai/dsh-experimental-badge-skill-bundle',
       '@deepseek-ai/dsh-experimental-browser-use-chrome-devtools-mcp',
@@ -68,6 +69,7 @@ describe('release families', () => {
       '@deepseek-ai/dsh-client-ui-read-aloud',
       '@deepseek-ai/dsh-client-ui-rewind',
       '@deepseek-ai/dsh-client-ui-sidechat',
+      '@deepseek-ai/dsh-client-ui-slot-inspector',
       '@deepseek-ai/dsh-experimental-client-ui-stats',
       '@deepseek-ai/dsh-experimental-client-ui-voice-input',
       '@deepseek-ai/dsh-experimental-computer-use-cua-driver-mcp',
