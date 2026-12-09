@@ -179,6 +179,13 @@ describe('RPC file data frames', () => {
     expect(decodeFrames(bytes).filter(written => written.type === 'stream').length).toBeLessThan(11)
   })
 
+  it('refuses stream data larger than a chunk', async () => {
+    const { peer, input } = raw({ ...limits, maxFrameBytes: 1024 * 1024, maxMessageBytes: 1024 * 1024 })
+    input.write(dataFrame(1, 0, Buffer.alloc(64 * 1024 + 1)))
+    await peer.closed
+    expect(peer.failed).toBe(true)
+  })
+
   it('refuses a peer that tries to increase the fixed stream window', async () => {
     const { peer, input } = raw()
     const held = Promise.withResolvers<undefined>()

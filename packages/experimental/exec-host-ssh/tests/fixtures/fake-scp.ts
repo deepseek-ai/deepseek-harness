@@ -10,6 +10,7 @@ const path = (value: string): string => value.startsWith('/') ? value : value.sl
 // With -vvv, print the SFTP records of a two-chunk transfer among debug output a parser does not know.
 if (args.includes('-vvv')) {
   process.stderr.write([
+    'Executing: program /usr/bin/ssh host box, user (unspecified), command sftp',
     'debug1: Connecting to host', 'debug3: an unrecognized record 7',
     ...source!.startsWith('/')
       ? ['debug3: In write loop, ack for 4 3 bytes at 0', 'debug3: In write loop, ack for 5 2 bytes at 3']

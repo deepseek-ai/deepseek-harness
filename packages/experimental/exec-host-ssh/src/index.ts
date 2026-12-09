@@ -195,6 +195,8 @@ export function apply(ctx: Context, config: Config): void {
       if (kibibits !== undefined) args.push('-l', String(Math.min(kibibits, 2_147_483_647)))
       // scp prints each acknowledged SFTP write and each received range only as debug output, whose wording can change
       // between OpenSSH versions; an unrecognized line reports nothing, and the exit status alone decides the copy.
+      // -vvv also prints these status lines without a debug prefix; they are not part of a failure.
+      const verbose = /^(debug\d: |Executing: program |Authenticated to |Transferred: |Bytes per second: )/
       const record = request.direction === 'upload' ? /ack for \d+ (\d+) bytes at \d+$/ : /Received data (\d+) -> (\d+)$/
       let bytes = 0
       const progress = onProgress === undefined ? {} : { stderrLine: (line: string): boolean => {
@@ -203,7 +205,7 @@ export function apply(ctx: Context, config: Config): void {
           bytes += last === undefined ? Number(first) : Number(last) - Number(first) + 1
           onProgress(bytes)
         }
-        return !/^debug\d: /.test(line)
+        return !verbose.test(line)
       } }
       if (onProgress !== undefined) args.push('-vvv')
       const result = await run([executable, ...prefix], [...args, '--', ...operands], { signal, ...progress })

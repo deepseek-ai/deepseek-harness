@@ -3,9 +3,9 @@
  * lookup and scanning, fingerprints, and POSIX quoting of the remote command.
  */
 
-import { once } from 'node:events'
 import { readFile, rm } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
+import { finished } from 'node:stream/promises'
 import type SubprocessRuntime from '@deepseek-ai/dsh-subprocess'
 import { expandHomePath } from '@deepseek-ai/dsh-home-paths'
 import { SshExecHostError } from './errors.ts'
@@ -73,7 +73,8 @@ export function commandRunner(subprocess: SubprocessRuntime, cwd: string, graceM
     let kept = ''
     const lines = handle.stderr === undefined ? undefined : createInterface({ input: handle.stderr })
     lines?.on('line', (line) => { if (stderrLine?.(line) === true) kept = `${kept}${line}\n`.slice(-maxBytes) })
-    const drained = lines === undefined ? undefined : once(lines, 'close')
+    // The exit status judges the command, so a failed read of its standard error only ends the line reports.
+    const drained = handle.stderr === undefined ? undefined : Promise.allSettled([finished(handle.stderr)])
     // The outcome judges a command that exits without reading its input, so a failed write is not reported.
     handle.stdin?.on('error', () => {})
     handle.stdin?.end(input)
@@ -81,7 +82,10 @@ export function commandRunner(subprocess: SubprocessRuntime, cwd: string, graceM
     try {
       outcome = await handle.done
     } finally {
-      if (signal.aborted) await handle.waitForExit()
+      if (signal.aborted) {
+        lines?.close()
+        await handle.waitForExit()
+      }
     }
     signal.throwIfAborted()
     const read = (stream: 'stdout' | 'stderr'): { text: string; truncated: boolean } => {

@@ -164,7 +164,10 @@ const frameSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('cancel'), id: positive }).strict(),
   z.object({ type: z.literal('credit'), id: positive, reply: z.boolean(), slots: positive.max(STREAM_WINDOW) }).strict(),
   // File bytes of request `id`; `reply` marks bytes the served peer sends back. Empty `data` ends that stream.
-  z.object({ type: z.literal('stream'), id: positive, reply: z.boolean(), data: z.instanceof(Uint8Array) }).strict(),
+  z.object({
+    type: z.literal('stream'), id: positive, reply: z.boolean(),
+    data: z.instanceof(Uint8Array).refine(data => data.length <= STREAM_CHUNK_BYTES),
+  }).strict(),
   // One slice of a message encoding of `size` bytes; `reply` marks an answer to the receiver's request `id`.
   z.object({ type: z.literal('part'), id: positive, reply: z.boolean(), size: positive, data: z.instanceof(Uint8Array) }).strict(),
 ])

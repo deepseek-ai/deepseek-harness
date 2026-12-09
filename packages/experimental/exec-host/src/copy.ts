@@ -83,7 +83,7 @@ async function receiveFile(
 
 /**
  * Run a copy without a worker on a connection with file streams enabled.
- * @param peer - the authenticated RPC peer on a dedicated channel.
+ * @param peer - the authenticated RPC peer of the execution host's copy connection.
  * @param request - copy direction and absolute paths.
  * @param options - cancellation and transfer settings.
  */
