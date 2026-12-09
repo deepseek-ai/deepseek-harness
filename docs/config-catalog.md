@@ -1715,7 +1715,7 @@ export interface Config {
 
 - `inject`: `approval` · `llm` · `permissionPresets` · `sessionProjections` · `sessions` · `tools`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/experimental/auto-review/src/index.ts:67`](../packages/experimental/auto-review/src/index.ts)
+- `source`: [`packages/experimental/auto-review/src/index.ts:76`](../packages/experimental/auto-review/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config. */
@@ -1726,7 +1726,8 @@ export interface Config {
   safeCalls: Volatile<boolean>
   /**
    * Leave tool results out of each review request, which the review policy then does not describe. While it is off, a
-   * request that does not fit the review model's context window is sent once more without tool results.
+   * request that exceeds the review model's context window records a `context-fallback` event purging earlier tool
+   * results for this retry and future requests.
    */
   omitToolResults: Volatile<boolean>
 }

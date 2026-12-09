@@ -25,10 +25,19 @@ import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type { PreToolDecision, ToolExecution } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import z from '@deepseek-ai/schemastery'
-import { factsProjection, PERSON_SPEAKERS, reviewProjection, type AutoReviewFacts } from './facts.ts'
+import { compactContext } from './compact.ts'
+import { neededSeqsOf, resolveCompactionSpan, resolveTranscriptNodes, SessionEventCache } from './context.ts'
+import {
+  compactionChainOf,
+  factsProjection,
+  hasClearableToolResults,
+  PERSON_SPEAKERS,
+  reviewProjection,
+  type AutoReviewFacts,
+} from './facts.ts'
 import { failurePrompt } from './locales.ts'
-import { judgingRulesFor } from './policy.ts'
-import { buildReviewRequest, toolCallsOf } from './request.ts'
+import { judgingRulesFor, type JudgingRules } from './policy.ts'
+import { buildCompactionRequest, buildReviewRequest, toolCallsOf } from './request.ts'
 import { noRouteFailure, resolveRoute, review } from './review.ts'
 import { allCallsSafe } from './safe-calls.ts'
 import { deniedDecision, failedDecision, STREAK_NOTE_AT, stoppedDecision, userRejectedDecision, type DeniedCall } from './texts.ts'
@@ -71,7 +80,8 @@ export interface Config {
   safeCalls: Volatile<boolean>
   /**
    * Leave tool results out of each review request, which the review policy then does not describe. While it is off, a
-   * request that does not fit the review model's context window is sent once more without tool results.
+   * request that exceeds the review model's context window records a `context-fallback` event purging earlier tool
+   * results for this retry and future requests.
    */
   omitToolResults: Volatile<boolean>
 }
@@ -168,6 +178,72 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const active = new Set<Promise<unknown>>()
   /** One decision per response, keyed by Session id and assistant message id; cleared when its step ends. */
   const responses = new Map<string, Promise<ResponseDecision>>()
+  /** Discardable in-memory event cache for live Auto Sessions; missing seqs backfill via `readEvents()`. */
+  const eventCache = new SessionEventCache()
+
+  /**
+   * Ensure every main compaction in the Session's blockchain has a matching
+   * durable `plugin:auto-review/compaction` summary, processing uncovered
+   * compactions sequentially in order. Spans without trusted messages carry the
+   * previous summary forward without a model call.
+   */
+  async function catchUpCompactions(
+    session: Session,
+    route: AutoReviewRoute,
+    judgingRules: JudgingRules,
+    omitToolResults: boolean,
+    signal: AbortSignal,
+  ): Promise<{ readonly kind: 'ok'; readonly summary: string | null } | { readonly kind: 'failed'; readonly failure: AutoReviewFailure }> {
+    let sessionFacts = facts.stateOf(session)
+    const chain = compactionChainOf(sessionFacts)
+    if (chain.pending.length === 0) return { kind: 'ok', summary: chain.summary }
+
+    let prevSummary = chain.summary ?? ''
+    let prevCompactionId = chain.lastCoveredId
+    try {
+      for (const block of chain.pending) {
+        signal.throwIfAborted()
+        if (!block.hasTrusted) {
+          appendPluginRecord(session, 'plugin:auto-review/compaction', {
+            compactionId: block.compactionId,
+            prevCompactionId,
+            summary: prevSummary,
+            attempts: 0,
+          })
+          prevCompactionId = block.compactionId
+          sessionFacts = facts.stateOf(session)
+          continue
+        }
+        const needed = neededSeqsOf(block.nodes, block.headerSeqs, block.systemSeq)
+        const events = await eventCache.resolve(session, needed)
+        signal.throwIfAborted()
+        const span = resolveCompactionSpan(block, events, sessionFacts.imageOffloads)
+        const request = buildCompactionRequest({
+          system: span.system,
+          tools: span.tools,
+          nodes: span.nodes,
+          facts: sessionFacts,
+          priorSummary: prevSummary === '' ? null : prevSummary,
+          omitToolResults,
+        })
+        const compacted = await compactContext({ ctx, sessionId: session.id, route, judgingRules, signal }, request)
+        if (compacted.kind === 'failed') return compacted
+        appendPluginRecord(session, 'plugin:auto-review/compaction', {
+          compactionId: block.compactionId,
+          prevCompactionId,
+          summary: compacted.summary,
+          route: compacted.route,
+          attempts: compacted.attempts,
+        })
+        prevSummary = compacted.summary
+        prevCompactionId = block.compactionId
+        sessionFacts = facts.stateOf(session)
+      }
+      return { kind: 'ok', summary: prevSummary }
+    } finally {
+      eventCache.prune(session.id, sessionFacts)
+    }
+  }
 
   /** Ask the user once for the whole response, or fail every call when nobody can be asked. */
   async function onFailure(
@@ -225,20 +301,41 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     }
     if (route === undefined) return { kind: 'failed', failure: noRouteFailure() }
     const judgingRules = judgingRulesFor(route.model)
-    const sessionFacts = facts.stateOf(session)
-    const history = session.deriveMessages()
-    const reviewWith = (omitToolResults: boolean) => review({ ctx, agent, route, judgingRules, signal }, buildReviewRequest({
-      history,
-      tools: session.toolHistory(),
-      facts: sessionFacts,
-      reviewed: message.id,
-      omitToolResults,
-    }))
     const omitToolResults = config.omitToolResults.get()
-    let result = await reviewWith(omitToolResults)
-    // Tool results are most of a review's input, so a conversation too long for the review model gets one more try without them.
-    if (result.kind === 'failed' && result.failure.code === CONTEXT_WINDOW_EXCEEDED_CODE && !omitToolResults) {
-      result = await reviewWith(true)
+    const caughtUp = await catchUpCompactions(session, route, judgingRules, omitToolResults, signal)
+    if (caughtUp.kind === 'failed') return caughtUp
+
+    const tools = session.toolHistory()
+    const reviewWith = async (currentFacts: AutoReviewFacts) => {
+      const needed = neededSeqsOf(currentFacts.activeNodes, [])
+      const events = await eventCache.resolve(session, needed)
+      signal.throwIfAborted()
+      const nodes = resolveTranscriptNodes(currentFacts.activeNodes, events, currentFacts.imageOffloads)
+      return review({ ctx, agent, route, judgingRules, signal }, buildReviewRequest({
+        nodes,
+        tools,
+        facts: currentFacts,
+        compactionSummary: caughtUp.summary,
+        reviewed: message.id,
+        omitToolResults,
+      }))
+    }
+
+    let sessionFacts = facts.stateOf(session)
+    let result = await reviewWith(sessionFacts)
+    // Tool results are most of a review's input: when the request exceeds the review model's
+    // context window, emit a durable `context-fallback` event purging earlier tool results so
+    // this retry and future requests omit them while later steps add their own new tool results.
+    if (
+      result.kind === 'failed'
+      && result.failure.code === CONTEXT_WINDOW_EXCEEDED_CODE
+      && !omitToolResults
+      && hasClearableToolResults(sessionFacts, message.id)
+    ) {
+      appendPluginRecord(session, 'plugin:auto-review/context-fallback', { route })
+      sessionFacts = facts.stateOf(session)
+      eventCache.prune(session.id, sessionFacts)
+      result = await reviewWith(sessionFacts)
     }
     if (result.kind === 'failed') return { kind: 'failed', failure: result.failure }
     record(session, { kind: 'reviewed', message: message.id, calls: result.calls, route: result.route, attempts: result.attempts })
@@ -246,7 +343,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     const positioned: DeniedCall[] = result.calls.map((verdict, offset) => ({ position: offset + 1, verdict }))
     const denied = positioned.filter(call => call.verdict.outcome === 'deny')
     if (denied.length === 0) return { kind: 'run' }
-    const note = priorRejections(history, sessionFacts, message) === STREAK_NOTE_AT - 1
+    const note = priorRejections(session.deriveMessages(), sessionFacts, message) === STREAK_NOTE_AT - 1
     const verdicts = new Map<string, DeniedCall>(positioned.map(call => [call.verdict.callId, call]))
     return {
       kind: 'reject',
@@ -309,9 +406,14 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
   ctx.effect(function* () {
     yield ctx.on('session/event', (session, event) => {
+      if (permissionPresets.current(session) === AUTO_PRESET) eventCache.observe(session.id, event)
       if (event.type !== 'step/end' && event.type !== 'turn/end') return
       const prefix = `${session.id}\0`
       for (const key of responses.keys()) if (key.startsWith(prefix)) responses.delete(key)
+    })
+
+    yield ctx.on('session/disposed', (session) => {
+      eventCache.delete(session.id)
     })
 
     yield ctx.on('tools/pre-execute', async (exec: ToolExecution, next): Promise<PreToolDecision> => {
@@ -367,6 +469,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
         lifecycle.abort(new Error('auto-review integration disposed'))
         await Promise.allSettled([...active])
         responses.clear()
+        eventCache.clear()
       }
     }
   }, 'auto-review lifecycle')

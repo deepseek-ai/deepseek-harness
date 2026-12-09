@@ -97,7 +97,8 @@ describe('reviewPolicy', () => {
   it('describes a transcript without tool results by leaving out their element, their tag, and the result that follows a call', () => {
     const withResults = reviewPolicy(STANDARD, false)
     const element = '- "tool result" (unsafe): The outputs of earlier calls, each as <tool-result name="TOOL" index="N"> with the index of its call; '
-      + 'a result whose call is no longer in the transcript has neither. The host adds a status when the call did not simply succeed: '
+      + 'a result whose call is no longer in the transcript has neither. Earlier calls before a host clearing notice may have no tool result '
+      + 'when outputs were cleared to fit the context window. The host adds a status when the call did not simply succeed: '
       + '"failed"; "denied", rejected by the auto-permission reviewer; "stopped", not run because the reviewer denied another call of the same step; '
       + '"review-failed", not run because the review failed; "user-rejected", rejected by the user.\n'
     const edits = [

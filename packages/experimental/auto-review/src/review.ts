@@ -17,6 +17,7 @@ import {
   type StreamChunk,
   type ToolCallBlock,
 } from '@deepseek-ai/dsh-llm'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import { estimateMessage } from '@deepseek-ai/dsh-token-meter/estimate'
 import { reviewPolicy, type JudgingRules } from './policy.ts'
 import { escapeText, type ReviewRequest } from './request.ts'
@@ -74,21 +75,24 @@ function causeText(route: string, code: string, message: string): string {
       return `the review model ${route} can't be used (${detail})`
     case 'INVALID_VERDICT':
       return `the review model ${route} did not give a valid verdict (${message})`
+    case 'INVALID_COMPACTION':
+      return `the review model ${route} did not give a valid compaction summary (${message})`
     default:
       return `the review request to ${route} failed (${detail})`
   }
 }
 
-/** Convert a thrown review error into a failure. */
+/** Convert a thrown review or compaction error into a user-facing failure. */
 function failureOf(route: string, error: unknown): AutoReviewFailure {
   if (error instanceof HarnessError) return { code: error.code, message: causeText(route, error.code, error.message) }
   const message = error instanceof Error ? error.message : String(error)
   return { code: 'UNKNOWN', message: causeText(route, 'UNKNOWN', message) }
 }
 
-/** A complete answer: its tool calls and the assistant message that replays it, reasoning included. */
-interface Answer {
+/** A complete answer: its tool calls, text blocks, and the assistant message that replays it, reasoning included. */
+export interface Answer {
   readonly toolCalls: readonly ToolCallBlock[]
+  readonly text: string
   readonly message: AssistantMessage
 }
 
@@ -99,12 +103,15 @@ interface Answer {
 const RETRIED_FAILURES: ReadonlySet<string> = new Set(['EMPTY_RESPONSE', 'INVALID_TOOL_ARGUMENTS'])
 
 /**
- * Read one review stream to its end.
- * @returns the answer's tool calls and its replayable assistant message.
- * @throws {InvalidVerdictError} when the answer is empty, stopped for another reason, or never finished.
- * @throws the request failure when the stream ends with an error.
+ * Read one review or compaction stream to its end.
+ * @throws the error from `invalid` when the answer is empty, stopped early, or unfinished.
+ * @throws {HarnessError} when the stream ends with a non-retried provider error.
  */
-async function readAnswer(stream: AsyncIterable<StreamChunk>, route: AutoReviewRoute): Promise<Answer> {
+async function readAnswer(
+  stream: AsyncIterable<StreamChunk>,
+  route: AutoReviewRoute,
+  invalid: (message: string) => Error,
+): Promise<Answer> {
   const assembler = new BlockAssembler()
   for await (const chunk of stream) {
     assembler.push(chunk)
@@ -115,27 +122,71 @@ async function readAnswer(stream: AsyncIterable<StreamChunk>, route: AutoReviewR
         const blocks = assembler.blocks()
         const toolCalls = blocks.filter((block): block is ToolCallBlock => block.type === 'tool-call')
         const text = blocks.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
-        if (toolCalls.length === 0 && text.trim() === '') throw new InvalidVerdictError('the answer is empty')
+        if (toolCalls.length === 0 && text.trim() === '') throw invalid('the answer is empty')
         const replayState = assembler.replayState
         const message = createAssistantMessage({
           content: blocks,
           source: { provider: route.provider, model: route.model, ...replayState === undefined ? {} : { replayState } },
         })
-        return { toolCalls, message }
+        return { toolCalls, text, message }
       }
       case 'error':
       case 'aborted': {
         // The adapters report these answer-format failures as an error finish; like every other
         // incomplete answer, they earn one more identical request instead of a technical failure.
         const { code, message } = chunk.reason.failure
-        if (RETRIED_FAILURES.has(code)) throw new InvalidVerdictError(message)
+        if (RETRIED_FAILURES.has(code)) throw invalid(message)
         throw new HarnessError(message, code)
       }
       default:
-        throw new InvalidVerdictError(`the answer stopped early (${chunk.reason.kind})`)
+        throw invalid(`the answer stopped early (${chunk.reason.kind})`)
     }
   }
-  throw new InvalidVerdictError('the answer ended without finishing')
+  throw invalid('the answer ended without finishing')
+}
+
+/** Estimate token count across a list of request messages. */
+function estimateMessages(messages: readonly RequestMessage[]): number {
+  let total = 0
+  for (const message of messages) {
+    const durable: Message = message.id === undefined
+      ? createUserMessage({ content: message.content, source: { kind: 'user' } })
+      : message
+    total += estimateMessage(durable)
+  }
+  return total
+}
+
+/**
+ * Prepare one review or compaction LLM call and check its estimated input plus
+ * output budget against the model's context window before sending.
+ */
+async function prepareReviewCall(
+  ctx: Context,
+  route: AutoReviewRoute,
+  estimate: number,
+  signal: AbortSignal,
+) {
+  // The output limit this call actually gets: the review limit, or a lower cap of the model.
+  let output = REVIEW_MAX_OUTPUT_TOKENS
+  const prepared = await ctx.llm.prepareCall({
+    provider: route.provider,
+    model: route.model,
+    ...route.reasoningEffort === undefined ? {} : { reasoningEffort: ReasoningEffortId(route.reasoningEffort) },
+    maxTokens: REVIEW_MAX_OUTPUT_TOKENS,
+  }, signal, (controls, model) => {
+    output = Math.min(REVIEW_MAX_OUTPUT_TOKENS, model.defaultMaxTokens ?? REVIEW_MAX_OUTPUT_TOKENS)
+    return { ...controls, maxTokens: output }
+  })
+  const window = prepared.context?.contextWindow
+  if (window !== undefined && estimate + output > window) {
+    throw new HarnessError(
+      `the request needs about ${estimate} input tokens plus ${output} output tokens, `
+      + `but the model's context window is ${window} tokens`,
+      CONTEXT_WINDOW_EXCEEDED_CODE,
+    )
+  }
+  return prepared
 }
 
 /** "tool call 7", "tool calls 7 and 8", "tool calls 7, 8 and 9". */
@@ -191,6 +242,74 @@ export interface ReviewCall {
   readonly signal: AbortSignal
 }
 
+/** Common parameters for one review or compaction exchange with the review model. */
+export interface ReviewExchangeCall<T, E extends HarnessError> {
+  readonly ctx: Context
+  readonly sessionId: SessionId
+  readonly route: AutoReviewRoute
+  readonly judgingRules: JudgingRules
+  readonly signal: AbortSignal
+  readonly omitToolResults: boolean
+  readonly messages: readonly RequestMessage[]
+  readonly createInvalidError: (message: string) => E
+  readonly isInvalidError: (error: unknown) => error is E
+  readonly parse: (answer: Answer) => T
+  readonly correction: (answer: Answer, error: E) => RequestMessage[]
+}
+
+/** Result of {@link runReviewExchange}. */
+export type ReviewExchangeResult<T> =
+  | { readonly kind: 'ok'; readonly value: T; readonly route: AutoReviewRoute; readonly attempts: number }
+  | { readonly kind: 'failed'; readonly failure: AutoReviewFailure }
+
+/**
+ * Execute one review or compaction exchange against the review model, retrying
+ * at most once on invalid answers.
+ * @param call - route, judging rules, request messages, parser, and correction builder.
+ * @returns parsed value on success, or a structured technical failure.
+ */
+export async function runReviewExchange<T, E extends HarnessError>(
+  call: ReviewExchangeCall<T, E>,
+): Promise<ReviewExchangeResult<T>> {
+  const { ctx, sessionId, route, judgingRules, signal, omitToolResults, messages } = call
+  const policy = reviewPolicy(judgingRules, omitToolResults)
+  const tool = verdictTool(judgingRules)
+  const routeText = `${route.provider}/${route.model}`
+  // The verdict tool's schema is priced as text, like the policy.
+  const baseEstimate = estimateMessage(createSystemMessage(policy))
+    + estimateMessage(createSystemMessage(JSON.stringify(tool)))
+    + estimateMessages(messages)
+  /** The invalid answer and what follows it, appended by a follow-up retry. */
+  let correction: RequestMessage[] = []
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const prepared = await prepareReviewCall(ctx, route, baseEstimate + estimateMessages(correction), signal)
+      const options: GenerateOptions = {
+        ...prepared.config,
+        system: policy,
+        tools: [tool],
+        messages: [...messages, ...correction],
+        sessionId,
+        purpose: 'auto-review',
+        signal,
+      }
+      const answer = await readAnswer(prepared.stream(options), route, call.createInvalidError)
+      try {
+        return { kind: 'ok', value: call.parse(answer), route, attempts: attempt }
+      } catch (error) {
+        /* v8 ignore next -- parse throws only its typed invalid-answer error. */
+        if (!call.isInvalidError(error)) throw error
+        correction = call.correction(answer, error)
+        throw error
+      }
+    } catch (error) {
+      if (signal.aborted) throw signal.reason
+      if (call.isInvalidError(error) && attempt === 1) continue
+      return { kind: 'failed', failure: failureOf(routeText, error) }
+    }
+  }
+}
+
 /**
  * Review one response, retrying at most once. Every request carries the
  * verdict tool. A complete answer that is not a valid verdict is followed by
@@ -204,68 +323,22 @@ export interface ReviewCall {
  * @returns the verdict, or the technical failure that prevented one.
  */
 export async function review(call: ReviewCall, request: ReviewRequest): Promise<ReviewResult> {
-  const { ctx, agent, route, judgingRules, signal } = call
-  const policy = reviewPolicy(judgingRules, request.omitToolResults)
-  const tool = verdictTool(judgingRules)
-  const routeText = `${route.provider}/${route.model}`
-  /** A request message as the durable message the estimator prices. */
-  const priced = (message: RequestMessage): Message => message.id === undefined
-    ? createUserMessage({ content: message.content, source: { kind: 'user' } })
-    : message
-  const estimateAll = (messages: readonly RequestMessage[]): number =>
-    messages.reduce((total, message) => total + estimateMessage(priced(message)), 0)
-  // The verdict tool's schema is priced as text, like the policy.
-  const baseEstimate = estimateMessage(createSystemMessage(policy))
-    + estimateMessage(createSystemMessage(JSON.stringify(tool)))
-    + estimateAll(request.messages)
-  /** The invalid answer and what follows it, appended by a follow-up retry. */
-  let correction: RequestMessage[] = []
-  for (let attempt = 1; ; attempt++) {
-    try {
-      const estimate = baseEstimate + estimateAll(correction)
-      // The output limit this call actually gets: the review limit, or a lower cap of the model.
-      let output = REVIEW_MAX_OUTPUT_TOKENS
-      const prepared = await ctx.llm.prepareCall({
-        provider: route.provider,
-        model: route.model,
-        ...route.reasoningEffort === undefined ? {} : { reasoningEffort: ReasoningEffortId(route.reasoningEffort) },
-        maxTokens: REVIEW_MAX_OUTPUT_TOKENS,
-      }, signal, (controls, model) => {
-        output = Math.min(REVIEW_MAX_OUTPUT_TOKENS, model.defaultMaxTokens ?? REVIEW_MAX_OUTPUT_TOKENS)
-        return { ...controls, maxTokens: output }
-      })
-      const window = prepared.context?.contextWindow
-      if (window !== undefined && estimate + output > window) {
-        throw new HarnessError(
-          `the request needs about ${estimate} input tokens plus ${output} output tokens, `
-          + `but the model's context window is ${window} tokens`,
-          CONTEXT_WINDOW_EXCEEDED_CODE,
-        )
-      }
-      const options: GenerateOptions = {
-        ...prepared.config,
-        system: policy,
-        tools: [tool],
-        messages: [...request.messages, ...correction],
-        sessionId: agent.session.id,
-        purpose: 'auto-review',
-        signal,
-      }
-      const answer = await readAnswer(prepared.stream(options), route)
-      try {
-        return { kind: 'verdict', calls: parseVerdict(answer.toolCalls, request.calls, judgingRules), route, attempts: attempt }
-      } catch (error) {
-        /* v8 ignore next -- parseVerdict throws only InvalidVerdictError. */
-        if (!(error instanceof InvalidVerdictError)) throw error
-        correction = correctionOf(answer, error, request)
-        throw error
-      }
-    } catch (error) {
-      if (signal.aborted) throw signal.reason
-      if (error instanceof InvalidVerdictError && attempt === 1) continue
-      return { kind: 'failed', failure: failureOf(routeText, error) }
-    }
-  }
+  const outcome = await runReviewExchange({
+    ctx: call.ctx,
+    sessionId: call.agent.session.id,
+    route: call.route,
+    judgingRules: call.judgingRules,
+    signal: call.signal,
+    omitToolResults: request.omitToolResults,
+    messages: request.messages,
+    createInvalidError: message => new InvalidVerdictError(message),
+    isInvalidError: (error): error is InvalidVerdictError => error instanceof InvalidVerdictError,
+    parse: answer => parseVerdict(answer.toolCalls, request.calls, call.judgingRules),
+    correction: (answer, error) => correctionOf(answer, error, request),
+  })
+  return outcome.kind === 'ok'
+    ? { kind: 'verdict', calls: outcome.value, route: outcome.route, attempts: outcome.attempts }
+    : outcome
 }
 
 /**

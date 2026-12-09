@@ -97,10 +97,39 @@ export interface AutoReviewView {
   readonly responses: readonly AutoReviewResponseView[]
 }
 
+/**
+ * One durable auto-review compaction summary chained onto the previous compaction.
+ * `compactionId` identifies the main compaction whose shadowed span was summarized;
+ * `prevCompactionId` links to the preceding compaction (or `null` for the first).
+ * When the compacted span held no trusted user or parent messages, `summary`
+ * carries forward the previous summary (or `''`) with `attempts: 0` and no `route`.
+ */
+export interface AutoReviewCompactionRecord {
+  readonly compactionId: string
+  readonly prevCompactionId: string | null
+  readonly summary: string
+  readonly route?: AutoReviewRoute | undefined
+  /** Model requests needed for the summary: 0 when carried forward without a model call, otherwise 1 or 2. */
+  readonly attempts: number
+}
+
+/**
+ * Durable context-fallback marker emitted when a review request exceeds the
+ * review model's context window: tool results before this event are purged from
+ * future review requests, while later steps add their own tool results.
+ */
+export interface AutoReviewContextFallbackRecord {
+  readonly route: AutoReviewRoute
+}
+
 declare module '@deepseek-ai/dsh-session/types' {
   interface PluginRecordMap {
     /** One Auto mode fact about a model response; never model-visible. */
     'plugin:auto-review/review': AutoReviewRecord
+    /** One durable Auto mode compaction summary of trusted user instructions; never model-visible. */
+    'plugin:auto-review/compaction': AutoReviewCompactionRecord
+    /** Context-overflow tool-result clearing marker for future Auto mode reviews; never model-visible. */
+    'plugin:auto-review/context-fallback': AutoReviewContextFallbackRecord
   }
 }
 

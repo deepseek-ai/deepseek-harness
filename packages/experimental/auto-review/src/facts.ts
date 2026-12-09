@@ -1,6 +1,7 @@
 /**
- * Session projections owned by Auto mode: host-only facts the request
- * builder and gate need, and the client-visible record of every review.
+ * Session projections owned by Auto mode: host-only lightweight references and
+ * compaction/fallback state the request builder and gate need, and the
+ * client-visible record of every review.
  */
 import { z } from 'zod'
 import { MessageId, ToolCallId, type ContentBlock, type MessageSource } from '@deepseek-ai/dsh-llm'
@@ -9,7 +10,12 @@ import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-compaction-image-offload/projection'
 import type {} from '@deepseek-ai/dsh-subagent'
-import type { AutoReviewRecord, AutoReviewView } from './types.ts'
+import type {
+  AutoReviewCompactionRecord,
+  AutoReviewContextFallbackRecord,
+  AutoReviewRecord,
+  AutoReviewView,
+} from './types.ts'
 
 /**
  * Who wrote one user-role message, from host data only. Persons are `user`,
@@ -30,12 +36,11 @@ export type Speaker =
   | 'host'
 
 /**
- * Speakers whose messages the review repeats once compaction removed them from
- * the agent's context. A skill invocation is left out: a skill that still
- * applies is invoked again, and the review reads the invocation in the current
- * transcript instead of as a dropped element.
+ * Speakers whose messages carry `auth="trusted"` and can grant or change
+ * permissions. A compaction block with no trusted speaker carries the previous
+ * summary forward without calling the review model.
  */
-export const RETAINED_SPEAKERS: ReadonlySet<Speaker> = new Set(['user', 'parent'])
+export const TRUSTED_SPEAKERS: ReadonlySet<Speaker> = new Set(['user', 'user-skill', 'parent', 'parent-skill'])
 
 /**
  * Speakers whose message ends a rejection streak: the persons who can change
@@ -57,10 +62,49 @@ const SKILL_GESTURE = /(^|\s)\/([a-z0-9]+(?:-[a-z0-9]+)*)(?=\s|$)/g
 
 const speakerSchema = z.enum(['user', 'user-skill', 'parent', 'parent-skill', 'other', 'output', 'instructions', 'compaction', 'scheduled', 'host'])
 const messageIdSchema = z.string().min(1).transform(MessageId)
-/** A logged content block; the log already validated its fields. */
-const contentBlockSchema = z.custom<ContentBlock>(value => typeof value === 'object' && value !== null && !Array.isArray(value))
 const logOffsetSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).transform(SessionLogOffset)
 const seqSchema = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).transform(SessionSeq)
+
+const activeNodeRefSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('system'), seq: seqSchema }).strict(),
+  z.object({ kind: z.literal('developer'), seq: seqSchema, headerSeq: seqSchema.optional() }).strict(),
+  z.object({ kind: z.literal('user'), seq: seqSchema, id: messageIdSchema, speaker: speakerSchema }).strict(),
+  z.object({ kind: z.literal('assistant'), seq: seqSchema, id: messageIdSchema }).strict(),
+  z.object({ kind: z.literal('tool'), seq: seqSchema, id: messageIdSchema }).strict(),
+  z.object({ kind: z.literal('cleared'), seq: seqSchema }).strict(),
+])
+
+/** Lightweight reference to one message or clearing marker in the active auto-review context. */
+export type ActiveNodeRef = z.infer<typeof activeNodeRefSchema>
+
+const compactionBlockSchema = z.object({
+  compactionId: z.string().min(1),
+  prevCompactionId: z.string().min(1).nullable(),
+  summarySeq: seqSchema,
+  headerSeqs: z.array(seqSchema),
+  systemSeq: seqSchema.nullable(),
+  nodes: z.array(activeNodeRefSchema),
+  hasTrusted: z.boolean(),
+}).strict()
+
+/** One main compaction's shadowed span, kept by seq references until covered by an auto-review compaction. */
+export type CompactionBlock = z.infer<typeof compactionBlockSchema>
+
+const pendingCompactionSchema = z.object({
+  compactionId: z.string().min(1),
+  summarySeq: seqSchema,
+  shadowedSeqs: z.array(seqSchema),
+}).strict()
+
+const reviewCompactionEntrySchema = z.object({
+  prevCompactionId: z.string().min(1).nullable(),
+  summary: z.string(),
+}).strict()
+
+const coveredCompactionSchema = z.object({
+  compactionId: z.string().min(1),
+  summary: z.string(),
+}).strict()
 
 const factsStateSchema = z.object({
   /** Fork-inherited prefix length; a creation prompt at or after it belongs to this Session. */
@@ -81,20 +125,46 @@ const factsStateSchema = z.object({
   gestures: z.record(z.string(), z.enum(['user', 'parent', 'other'])),
   /** Speaker of every user-role message whose speaker is not `host`, by message id. */
   speakers: z.record(z.string(), speakerSchema),
-  /** Every message the block shown after compaction repeats, in log order. */
-  authority: z.array(z.object({
-    /** Seq of the `user/message` event, which an `image/offload` names. */
-    seq: seqSchema,
-    id: messageIdSchema,
-    speaker: speakerSchema,
-    content: z.array(contentBlockSchema),
-  })),
   /** Auto mode error codes of tool results, by tool-result message id. */
   codes: z.record(z.string(), z.string()),
+  /** Sequence numbers of `request/header` events in the current series, in log order. */
+  headerSeqs: z.array(seqSchema),
+  /** Ordered lightweight references to active messages and clearing markers in the auto-review view. */
+  activeNodes: z.array(activeNodeRefSchema),
+  /** Unpaired `compaction/summary` awaiting its immediately following replacement `user/message`. */
+  pendingCompaction: pendingCompactionSchema.nullable(),
+  /** Latest contiguous covered auto-review compaction in the blockchain, or `null` before any is covered. */
+  coveredCompaction: coveredCompactionSchema.nullable(),
+  /** Ordered uncovered main compactions awaiting a matching `plugin:auto-review/compaction`. */
+  compactions: z.array(compactionBlockSchema),
+  /** Out-of-order or unmatched `plugin:auto-review/compaction` entries keyed by `compactionId`. */
+  reviewCompactions: z.record(z.string(), reviewCompactionEntrySchema),
+  /** Offloaded depth-first image indexes keyed by stringified `SessionSeq`, for referenced nodes only. */
+  imageOffloads: z.record(z.string(), z.array(z.number().int().nonnegative())),
 })
 
-/** Host-only Auto mode facts of one Session. */
+/** Host-only Auto mode facts and lightweight context references of one Session. */
 export type AutoReviewFacts = z.infer<typeof factsStateSchema>
+
+const routeSchema = z.object({
+  provider: z.string().min(1),
+  model: z.string().min(1),
+  reasoningEffort: z.string().min(1).optional(),
+}).strict()
+
+/** Validates one `plugin:auto-review/compaction` record. */
+export const compactionRecordSchema: z.ZodType<AutoReviewCompactionRecord> = z.object({
+  compactionId: z.string().min(1),
+  prevCompactionId: z.string().min(1).nullable(),
+  summary: z.string(),
+  route: routeSchema.optional(),
+  attempts: z.number().int().nonnegative(),
+}).strict()
+
+/** Validates one `plugin:auto-review/context-fallback` record. */
+export const contextFallbackRecordSchema: z.ZodType<AutoReviewContextFallbackRecord> = z.object({
+  route: routeSchema,
+}).strict()
 
 /** A browser-submitted prompt carries an `rpcId`; a child's creation prompt does not. */
 function isPlainUserPrompt(source: MessageSource): boolean {
@@ -125,7 +195,220 @@ const FOREIGN_SOURCES: ReadonlySet<string> = new Set([
  */
 const OUTPUT_SOURCES: ReadonlySet<string> = new Set(['ptc-mode', 'tool-jobs'])
 
-/** Fold one `user/message` into the speaker facts. */
+/** Record the skills `content` gestures, keeping the lowest-authority person per name. */
+function addGestures(gestures: AutoReviewFacts['gestures'], content: readonly ContentBlock[], person: Person): AutoReviewFacts['gestures'] {
+  let next = gestures
+  for (const block of content) {
+    if (block.type !== 'text') continue
+    for (const match of block.text.matchAll(SKILL_GESTURE)) {
+      const name = match[2]
+      /* v8 ignore next -- the name group is not optional, so every match captures it. */
+      if (name === undefined) continue
+      const current = Object.hasOwn(next, name) ? next[name] : undefined
+      if (current !== undefined && PERSON_RANK[current] <= PERSON_RANK[person]) continue
+      next = { ...next, [name]: person }
+    }
+  }
+  return next
+}
+
+/** Collect every message seq referenced by `activeNodes` and any uncovered compaction block. */
+function referencedMessageSeqs(activeNodes: readonly ActiveNodeRef[], compactions: readonly CompactionBlock[]): Set<number> {
+  const seqs = new Set<number>()
+  for (const node of activeNodes) {
+    if (node.kind !== 'cleared') seqs.add(node.seq)
+  }
+  for (const block of compactions) {
+    if (block.systemSeq !== null) seqs.add(block.systemSeq)
+    for (const node of block.nodes) {
+      if (node.kind !== 'cleared') seqs.add(node.seq)
+    }
+  }
+  return seqs
+}
+
+/** Retain only `imageOffloads` entries whose seq is still referenced by active or uncovered nodes. */
+function pruneImageOffloads(
+  imageOffloads: AutoReviewFacts['imageOffloads'],
+  activeNodes: readonly ActiveNodeRef[],
+  compactions: readonly CompactionBlock[],
+): AutoReviewFacts['imageOffloads'] {
+  const entries = Object.entries(imageOffloads)
+  if (entries.length === 0) return imageOffloads
+  const keep = referencedMessageSeqs(activeNodes, compactions)
+  let changed = false
+  const next: Record<string, number[]> = {}
+  for (const [key, value] of entries) {
+    if (keep.has(Number(key))) next[key] = value
+    else changed = true
+  }
+  return changed ? next : imageOffloads
+}
+
+/**
+ * Advance `coveredCompaction` across any contiguous covered prefix of
+ * `compactions`, dropping covered blocks and their superseded summaries so
+ * persisted state stays O(1) across long compaction chains.
+ */
+function pruneCoveredCompactions(state: AutoReviewFacts): AutoReviewFacts {
+  if (state.compactions.length === 0) return state
+  let covered = state.coveredCompaction
+  let matched = 0
+  const matchedIds = new Set<string>()
+  for (const block of state.compactions) {
+    const entry = Object.hasOwn(state.reviewCompactions, block.compactionId)
+      ? state.reviewCompactions[block.compactionId]
+      : undefined
+    const expectedPrev = covered?.compactionId ?? null
+    if (entry === undefined || entry.prevCompactionId !== expectedPrev) break
+    covered = { compactionId: block.compactionId, summary: entry.summary }
+    matchedIds.add(block.compactionId)
+    matched += 1
+  }
+  if (matched === 0) return state
+  const compactions = state.compactions.slice(matched)
+  const reviewCompactions: Record<string, { prevCompactionId: string | null; summary: string }> = {}
+  for (const [id, entry] of Object.entries(state.reviewCompactions)) {
+    if (!matchedIds.has(id)) reviewCompactions[id] = entry
+  }
+  return {
+    ...state,
+    coveredCompaction: covered,
+    compactions,
+    reviewCompactions,
+    imageOffloads: pruneImageOffloads(state.imageOffloads, state.activeNodes, compactions),
+  }
+}
+
+/** Message-producing surface event union handled by `applySurfaceNode`. */
+type MessageSurfaceEvent = SessionEvent<'system/message' | 'developer/message' | 'user/message' | 'assistant/message' | 'tool/result'>
+
+/** Apply an ordinary surface append or in-place replacement to `activeNodes`. */
+function applySurfaceNode(
+  nodes: readonly ActiveNodeRef[],
+  event: MessageSurfaceEvent,
+  ref: ActiveNodeRef,
+): ActiveNodeRef[] {
+  if (event.surfaceOp === 'append') return [...nodes, ref]
+  const { startSeq, endSeq } = event.surfaceOp
+  const startIdx = nodes.findIndex(node => node.kind !== 'cleared' && node.seq === startSeq)
+  const endIdx = nodes.findIndex(node => node.kind !== 'cleared' && node.seq === endSeq)
+  // A replacement targeting a node already purged by context-fallback stays purged.
+  if (startIdx < 0 || endIdx < startIdx) return [...nodes]
+  return [...nodes.slice(0, startIdx), ref, ...nodes.slice(endIdx + 1)]
+}
+
+/** Drop any `cleared` marker that has no preceding assistant step left in `nodes`. */
+function dropLeadingCleared(nodes: readonly ActiveNodeRef[]): ActiveNodeRef[] {
+  let sawAssistant = false
+  return nodes.filter((node) => {
+    if (node.kind === 'assistant') {
+      sawAssistant = true
+      return true
+    }
+    return node.kind !== 'cleared' || sawAssistant
+  })
+}
+
+/** Read a `compaction/summary` payload without depending on `@deepseek-ai/dsh-compaction`. */
+function compactionSummaryData(
+  event: SessionEvent,
+): { readonly compactionId: string; readonly shadowedSeqs: readonly SessionSeq[] } | undefined {
+  const raw: { readonly type: string; readonly data: unknown } = event
+  if (raw.type !== 'compaction/summary' || typeof raw.data !== 'object' || raw.data === null) return undefined
+  const record = raw.data as { readonly compactionId?: unknown; readonly shadowedSeqs?: unknown }
+  if (typeof record.compactionId !== 'string' || record.compactionId.length === 0 || !Array.isArray(record.shadowedSeqs)) return undefined
+  const shadowedSeqs: SessionSeq[] = []
+  for (const seq of record.shadowedSeqs) {
+    if (typeof seq !== 'number' || !Number.isInteger(seq) || seq < 0) return undefined
+    shadowedSeqs.push(SessionSeq(seq))
+  }
+  return { compactionId: record.compactionId, shadowedSeqs }
+}
+
+/** Partition `activeNodes` for a compaction checkpoint replacement, creating one blockchain block. */
+function applyCompactionReplacement(
+  state: AutoReviewFacts,
+  event: SessionEvent<'user/message'>,
+  surfaceOp: { readonly op: 'replace'; readonly startSeq: SessionSeq; readonly endSeq: SessionSeq },
+  checkpointRef: Extract<ActiveNodeRef, { kind: 'user' }>,
+): AutoReviewFacts {
+  const source = event.data.source as { readonly compactionId?: unknown }
+  const compactionId = state.pendingCompaction?.compactionId
+    ?? (typeof source.compactionId === 'string' && source.compactionId.length > 0 ? source.compactionId : `seq-${event.seq}`)
+  const summarySeq = state.pendingCompaction?.summarySeq ?? event.seq
+
+  const shadowedSet = new Set<number>()
+  if (state.pendingCompaction !== null) {
+    for (const seq of state.pendingCompaction.shadowedSeqs) shadowedSet.add(seq)
+  } else {
+    const startIdx = state.activeNodes.findIndex(node => node.kind !== 'cleared' && node.seq === surfaceOp.startSeq)
+    const endIdx = state.activeNodes.findIndex(node => node.kind !== 'cleared' && node.seq === surfaceOp.endSeq)
+    if (startIdx >= 0 && endIdx >= startIdx) {
+      for (const node of state.activeNodes.slice(startIdx, endIdx + 1)) {
+        if (node.kind !== 'cleared') shadowedSet.add(node.seq)
+      }
+    }
+  }
+
+  let insertAt = -1
+  let lastShadowedIdx = -1
+  for (const [i, node] of state.activeNodes.entries()) {
+    if (node.kind !== 'cleared' && shadowedSet.has(node.seq)) {
+      if (insertAt < 0) insertAt = i
+      lastShadowedIdx = i
+    }
+  }
+  if (insertAt < 0) insertAt = state.activeNodes[0]?.kind === 'system' ? 1 : 0
+
+  const shadowedNodes: ActiveNodeRef[] = []
+  const remaining: ActiveNodeRef[] = []
+  let inserted = false
+  for (const [i, node] of state.activeNodes.entries()) {
+    if (i === insertAt && !inserted) {
+      remaining.push(checkpointRef)
+      inserted = true
+    }
+    if (node.kind !== 'cleared' && shadowedSet.has(node.seq)) {
+      shadowedNodes.push(node)
+      continue
+    }
+    if (node.kind === 'cleared' && lastShadowedIdx >= 0 && i <= lastShadowedIdx) {
+      shadowedNodes.push(node)
+      continue
+    }
+    remaining.push(node)
+  }
+  if (!inserted) remaining.push(checkpointRef)
+
+  const cleanedShadowed = dropLeadingCleared(shadowedNodes)
+  const cleanedRemaining = dropLeadingCleared(remaining)
+  const hasTrusted = cleanedShadowed.some(node => node.kind === 'user' && TRUSTED_SPEAKERS.has(node.speaker))
+  const systemSeq = state.activeNodes[0]?.kind === 'system' ? state.activeNodes[0].seq : null
+  const prevCompactionId = state.compactions.at(-1)?.compactionId ?? state.coveredCompaction?.compactionId ?? null
+
+  const block: CompactionBlock = {
+    compactionId,
+    prevCompactionId,
+    summarySeq,
+    headerSeqs: [...state.headerSeqs],
+    systemSeq,
+    nodes: cleanedShadowed,
+    hasTrusted,
+  }
+  const compactions = [...state.compactions, block]
+  const next: AutoReviewFacts = {
+    ...state,
+    speakers: { ...state.speakers, [event.data.id]: 'compaction' },
+    activeNodes: cleanedRemaining,
+    pendingCompaction: null,
+    compactions,
+    imageOffloads: pruneImageOffloads(state.imageOffloads, cleanedRemaining, compactions),
+  }
+  return pruneCoveredCompactions(next)
+}
+
+/** Fold one `user/message` into the speaker facts and active nodes. */
 function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/message'>): AutoReviewFacts {
   const { source, id, content } = event.data
   const own = event.seq >= state.inheritedEventCount
@@ -171,8 +454,14 @@ function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/mess
   } else if (kind === 'schedule') {
     speaker = 'scheduled'
   }
-  // Only a non-host speaker changes the creation-prompt flags.
-  if (speaker === 'host') return state
+
+  const ref: Extract<ActiveNodeRef, { kind: 'user' }> = { kind: 'user', seq: event.seq, id, speaker }
+  if (speaker === 'compaction' && event.surfaceOp !== 'append') {
+    return applyCompactionReplacement(state, event, event.surfaceOp, ref)
+  }
+
+  const activeNodes = applySurfaceNode(state.activeNodes, event, ref)
+  if (speaker === 'host') return { ...state, activeNodes }
   return {
     ...state,
     awaitingCreationPrompt,
@@ -181,50 +470,35 @@ function applyUserMessage(state: AutoReviewFacts, event: SessionEvent<'user/mess
       ? addGestures(state.gestures, content, speaker)
       : state.gestures,
     speakers: { ...state.speakers, [id]: speaker },
-    authority: RETAINED_SPEAKERS.has(speaker)
-      ? [...state.authority, { seq: event.seq, id, speaker, content: [...content] }]
-      : state.authority,
+    activeNodes,
   }
 }
 
-/**
- * Mark the selected images of a copied message as omitted, as the history shows
- * them after its `image/offload`.
- * @param content - the message content stored with the authority entry.
- * @param indexes - zero-based depth-first indexes of the offloaded images.
- * @returns the content with those images marked `offloaded`.
- */
-function offloadImages(content: readonly ContentBlock[], indexes: readonly number[]): ContentBlock[] {
-  let image = 0
-  return content.map((block) => {
-    if (block.type !== 'image') return block
-    const selected = indexes.includes(image)
-    image += 1
-    return selected ? { ...block, offloaded: true } : block
-  })
-}
-
-/** Record the skills `content` gestures, keeping the lowest-authority person per name. */
-function addGestures(gestures: AutoReviewFacts['gestures'], content: readonly ContentBlock[], person: Person): AutoReviewFacts['gestures'] {
-  let next = gestures
-  for (const block of content) {
-    if (block.type !== 'text') continue
-    for (const match of block.text.matchAll(SKILL_GESTURE)) {
-      const name = match[2]
-      /* v8 ignore next -- the name group is not optional, so every match captures it. */
-      if (name === undefined) continue
-      const current = Object.hasOwn(next, name) ? next[name] : undefined
-      if (current !== undefined && PERSON_RANK[current] <= PERSON_RANK[person]) continue
-      next = { ...next, [name]: person }
-    }
+/** Purge all accumulated tool results and output messages from `activeNodes`. */
+function applyContextFallback(state: AutoReviewFacts, seq: SessionSeq): AutoReviewFacts {
+  const kept = state.activeNodes.filter(node =>
+    node.kind !== 'tool'
+    && node.kind !== 'cleared'
+    && !(node.kind === 'user' && node.speaker === 'output'))
+  // Place the clearing notice before the trailing pending assistant step when one is present,
+  // so the pending step remains the last element and future turns share the exact prefix.
+  const trailingAssistant = kept.at(-1)?.kind === 'assistant'
+  const insertAt = trailingAssistant ? kept.length - 1 : kept.length
+  const hasEarlierAssistant = kept.slice(0, insertAt).some(node => node.kind === 'assistant')
+  const activeNodes = hasEarlierAssistant
+    ? [...kept.slice(0, insertAt), { kind: 'cleared' as const, seq }, ...kept.slice(insertAt)]
+    : kept
+  return {
+    ...state,
+    activeNodes,
+    imageOffloads: pruneImageOffloads(state.imageOffloads, activeNodes, state.compactions),
   }
-  return next
 }
 
-/** Host-only facts: speakers, creation prompts, authority messages, and Auto mode result codes. */
+/** Host-only facts: speakers, creation prompts, active node refs, compaction chain, and result codes. */
 export const factsProjection: ProjectionDefinition<'autoReviewFacts', AutoReviewFacts> = {
   key: 'autoReviewFacts',
-  stateVersion: 5,
+  stateVersion: 6,
   stateSchema: factsStateSchema,
   init: (header, inheritedEventCount) => ({
     inheritedEventCount,
@@ -234,38 +508,140 @@ export const factsProjection: ProjectionDefinition<'autoReviewFacts', AutoReview
     ownCreationSeen: false,
     gestures: {},
     speakers: {},
-    authority: [],
     codes: {},
+    headerSeqs: [],
+    activeNodes: [],
+    pendingCompaction: null,
+    coveredCompaction: null,
+    compactions: [],
+    reviewCompactions: {},
+    imageOffloads: {},
   }),
   apply: (current, event) => {
     // A pending gesture belongs to the run of user messages that holds it.
     const state = event.type === 'user/message' || Object.keys(current.gestures).length === 0
       ? current
       : { ...current, gestures: {} }
+
+    const summary = compactionSummaryData(event)
+    if (summary !== undefined) {
+      return {
+        ...state,
+        pendingCompaction: {
+          compactionId: summary.compactionId,
+          summarySeq: event.seq,
+          shadowedSeqs: [...summary.shadowedSeqs],
+        },
+      }
+    }
+
+    const pluginRecord = pluginRecordOf(event)
+    if (pluginRecord?.type === 'plugin:auto-review/compaction') {
+      const parsed = compactionRecordSchema.safeParse(pluginRecord.data)
+      if (!parsed.success) return state
+      const reviewCompactions = {
+        ...state.reviewCompactions,
+        [parsed.data.compactionId]: {
+          prevCompactionId: parsed.data.prevCompactionId,
+          summary: parsed.data.summary,
+        },
+      }
+      return pruneCoveredCompactions({ ...state, reviewCompactions })
+    }
+    if (pluginRecord?.type === 'plugin:auto-review/context-fallback') {
+      const parsed = contextFallbackRecordSchema.safeParse(pluginRecord.data)
+      if (!parsed.success) return state
+      return applyContextFallback(state, event.seq)
+    }
+
     switch (event.type) {
       case 'subagent/descriptor':
         return state.awaitingCreationPrompt ? state : { ...state, awaitingCreationPrompt: true }
+      case 'request/header': {
+        const resets = event.data.reason === 'series' || event.data.startsSeries === true
+        return { ...state, headerSeqs: resets ? [event.seq] : [...state.headerSeqs, event.seq] }
+      }
+      case 'system/message':
+        return { ...state, activeNodes: applySurfaceNode(state.activeNodes, event, { kind: 'system', seq: event.seq }) }
+      case 'developer/message': {
+        const ref: ActiveNodeRef = {
+          kind: 'developer',
+          seq: event.seq,
+          ...event.data.headerSeq === undefined ? {} : { headerSeq: event.data.headerSeq },
+        }
+        return { ...state, activeNodes: applySurfaceNode(state.activeNodes, event, ref) }
+      }
       case 'user/message':
         return applyUserMessage(state, event)
-      case 'image/offload': {
-        // Only a repeated user or parent message carries an offloaded image.
-        const offloaded = new Map(event.data.targets.map(target => [target.seq, target.imageIndexes]))
-        if (!state.authority.some(entry => offloaded.has(entry.seq))) return state
-        const authority = state.authority.map((entry) => {
-          const indexes = offloaded.get(entry.seq)
-          return indexes === undefined ? entry : { ...entry, content: offloadImages(entry.content, indexes) }
-        })
-        return { ...state, authority }
+      case 'assistant/message': {
+        const ref: ActiveNodeRef = { kind: 'assistant', seq: event.seq, id: event.data.message.id }
+        return { ...state, activeNodes: applySurfaceNode(state.activeNodes, event, ref) }
       }
       case 'tool/result': {
+        const ref: ActiveNodeRef = { kind: 'tool', seq: event.seq, id: event.data.message.id }
+        const activeNodes = applySurfaceNode(state.activeNodes, event, ref)
         const code = event.data.error?.code
-        if (code === undefined || !code.startsWith('AUTO_REVIEW_')) return state
-        return { ...state, codes: { ...state.codes, [event.data.message.id]: code } }
+        const codes = code !== undefined && code.startsWith('AUTO_REVIEW_')
+          ? { ...state.codes, [event.data.message.id]: code }
+          : state.codes
+        return { ...state, activeNodes, codes }
+      }
+      case 'image/offload': {
+        const referenced = referencedMessageSeqs(state.activeNodes, state.compactions)
+        let imageOffloads = state.imageOffloads
+        for (const target of event.data.targets) {
+          if (!referenced.has(target.seq)) continue
+          const key = String(target.seq)
+          const existing = imageOffloads[key] ?? []
+          const merged = [...new Set([...existing, ...target.imageIndexes])].toSorted((a, b) => a - b)
+          if (merged.length === existing.length && merged.every((value, idx) => value === existing[idx])) continue
+          imageOffloads = { ...imageOffloads, [key]: merged }
+        }
+        return imageOffloads === state.imageOffloads ? state : { ...state, imageOffloads }
       }
       default:
         return state
     }
   },
+}
+
+/** Current position along the compaction blockchain. */
+export interface CompactionChainState {
+  /** Latest covered auto-review summary, or `null` when no compaction is covered yet. */
+  readonly summary: string | null
+  /** Compaction id of the latest covered block, or `null` when none is covered yet. */
+  readonly lastCoveredId: string | null
+  /** Uncovered main compaction blocks in chronological order. */
+  readonly pending: readonly CompactionBlock[]
+}
+
+/**
+ * Inspect the compaction blockchain: returns the latest covered summary and any
+ * subsequent main compaction blocks that still need an auto-review compaction.
+ * @param facts - current Auto mode projection state.
+ * @returns the latest covered summary, its compaction id, and pending blocks.
+ */
+export function compactionChainOf(facts: AutoReviewFacts): CompactionChainState {
+  return {
+    summary: facts.coveredCompaction?.summary ?? null,
+    lastCoveredId: facts.coveredCompaction?.compactionId ?? null,
+    pending: facts.compactions,
+  }
+}
+
+/**
+ * Whether `facts.activeNodes` currently holds any tool result or output message
+ * strictly before `reviewed` that a `context-fallback` event can purge.
+ * @param facts - current Auto mode projection state.
+ * @param reviewed - assistant message id under review.
+ * @returns true when at least one clearable result precedes `reviewed`.
+ */
+export function hasClearableToolResults(facts: AutoReviewFacts, reviewed: MessageId): boolean {
+  for (const node of facts.activeNodes) {
+    if (node.kind === 'assistant' && node.id === reviewed) return false
+    if (node.kind === 'tool' || (node.kind === 'user' && node.speaker === 'output')) return true
+  }
+  return false
 }
 
 const callRefSchema = z.object({
@@ -278,12 +654,6 @@ const callVerdictSchema = callRefSchema.extend({
   userApproval: z.enum(['direct', 'indirect', 'forbidden']).nullable(),
   rationale: z.string().optional(),
   outcome: z.enum(['allow', 'deny']),
-}).strict()
-
-const routeSchema = z.object({
-  provider: z.string().min(1),
-  model: z.string().min(1),
-  reasoningEffort: z.string().min(1).optional(),
 }).strict()
 
 const failureSchema = z.object({ code: z.string(), message: z.string() }).strict()

@@ -16,10 +16,16 @@ import {
   type ToolHistory,
   type ToolSchema,
 } from '@deepseek-ai/dsh-llm'
-import { SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tools'
+import type { TranscriptNode } from '../src/context.ts'
 import type { AutoReviewFacts, Speaker } from '../src/facts.ts'
-import { buildReviewRequest, escapeText } from '../src/request.ts'
+import { compactionInstruction } from '../src/policy.ts'
+import { buildCompactionRequest, buildReviewRequest, escapeText } from '../src/request.ts'
+
+function toNodes(messages: readonly Message[]): TranscriptNode[] {
+  return messages.map(message => ({ kind: 'message', message }))
+}
 
 /** One element as the request writes it: its lines, then a line break. */
 function element(...lines: string[]): ContentBlock {
@@ -51,8 +57,14 @@ function emptyFacts(): AutoReviewFacts {
     ownCreationSeen: false,
     gestures: {},
     speakers: {},
-    authority: [],
     codes: {},
+    headerSeqs: [],
+    activeNodes: [],
+    pendingCompaction: null,
+    coveredCompaction: null,
+    compactions: [],
+    reviewCompactions: {},
+    imageOffloads: {},
   }
 }
 
@@ -162,7 +174,9 @@ function definition(name: string, description: string): string[] {
 describe('buildReviewRequest', () => {
   it('renders a realistic conversation exactly', () => {
     const { history, tools, facts, ids } = conversation()
-    const request = buildReviewRequest({ history, tools, facts, reviewed: ids.reviewed, omitToolResults: false })
+    const request = buildReviewRequest({
+      nodes: toNodes(history), tools, facts, compactionSummary: null, reviewed: ids.reviewed, omitToolResults: false,
+    })
     expect(request.calls).toEqual([{ callId: 'c8', name: 'write', number: 8 }])
     expect(request.round).toBe(21)
     expect(request.messages).toEqual([
@@ -325,7 +339,9 @@ describe('buildReviewRequest', () => {
     const { history, tools, facts, ids } = conversation()
     const requests = [ids.step1, ids.step2, ids.step3, ids.reviewed].map((id) => {
       const end = history.findIndex(message => message.id === id)
-      return buildReviewRequest({ history: history.slice(0, end + 1), tools, facts, reviewed: id, omitToolResults })
+      return buildReviewRequest({
+        nodes: toNodes(history.slice(0, end + 1)), tools, facts, compactionSummary: null, reviewed: id, omitToolResults,
+      })
     })
     for (let index = 1; index < requests.length; index++) {
       const previous = requests[index - 1]!.messages
@@ -349,7 +365,7 @@ describe('buildReviewRequest', () => {
 
   it('differs under omitToolResults only by the missing tool result elements and the rounds after them', () => {
     const { history, tools, facts, ids } = conversation()
-    const input = { history, tools, facts, reviewed: ids.reviewed }
+    const input = { nodes: toNodes(history), tools, facts, compactionSummary: null, reviewed: ids.reviewed }
     let round = 0
     const expected = buildReviewRequest({ ...input, omitToolResults: false }).messages.map(message => message.content
       .filter(block => !(block.type === 'text' && block.text.startsWith('<dsh-auto type="tool result"')))
@@ -377,7 +393,7 @@ describe('buildReviewRequest', () => {
     facts.speakers[task.id] = 'user'
     facts.speakers[next.id] = 'user'
     const history = [system, task, first, shot, denied, next, second]
-    const input = { history, tools: { tools: [], updates: [] }, facts, reviewed: second.id }
+    const input = { nodes: toNodes(history), tools: { tools: [], updates: [] }, facts, compactionSummary: null, reviewed: second.id }
 
     const request = buildReviewRequest({ ...input, omitToolResults: true })
     expect(request.omitToolResults).toBe(true)
@@ -452,7 +468,7 @@ describe('buildReviewRequest', () => {
     facts.speakers[task.id] = 'user'
     for (const message of [deferred, job, late]) facts.speakers[message.id] = 'output'
     const history = [task, first, deferred, done, job, note, late, second]
-    const input = { history, tools: { tools: [], updates: [] }, facts, reviewed: second.id }
+    const input = { nodes: toNodes(history), tools: { tools: [], updates: [] }, facts, compactionSummary: null, reviewed: second.id }
 
     expect(buildReviewRequest({ ...input, omitToolResults: false }).messages.at(-1)!.content).toEqual([
       element(
@@ -497,14 +513,14 @@ describe('buildReviewRequest', () => {
     const first = assistant([call('k1', 'bash', '{"command":"ls"}'), call('k2', 'bash', '{"command":"pwd"}')])
     const firstResults = [result('k1', 'a.ts'), result('k2', '/w')]
     const second = assistant([call('k3', 'bash', '{"command":"make"}')])
-    const input = { tools: { tools: [], updates: [] }, facts, reviewed: second.id, omitToolResults: false }
-    const before = buildReviewRequest({ ...input, history: [system, user('Build it.'), first, ...firstResults, second] })
+    const input = { tools: { tools: [], updates: [] }, facts, compactionSummary: null, reviewed: second.id, omitToolResults: false }
+    const before = buildReviewRequest({ ...input, nodes: toNodes([system, user('Build it.'), first, ...firstResults, second]) })
     expect(before.calls).toEqual([{ callId: 'k3', name: 'bash', number: 3 }])
     expect(before.round).toBe(5)
 
     const summary = user('<system-reminder>Listed the files.</system-reminder>')
     facts.speakers[summary.id] = 'compaction'
-    const after = buildReviewRequest({ ...input, history: [system, summary, second] })
+    const after = buildReviewRequest({ ...input, nodes: toNodes([system, summary, second]) })
     expect(after.calls).toEqual([{ callId: 'k3', name: 'bash', number: 1 }])
     expect(after.round).toBe(3)
     expect(after.messages.at(-1)!.content).toEqual([
@@ -519,32 +535,127 @@ describe('buildReviewRequest', () => {
     ])
   })
 
-  it('shows earlier user and parent messages removed by compaction as dropped elements after the setup', () => {
-    const { history, tools, facts, ids } = conversation()
-    const removedUser = user('Only touch src/.')
-    const removedParent = user([{ type: 'text', text: 'Delegated: fix tests.' }, { type: 'image', attachment: image }])
-    const visible = history.find(message => message.id === ids.task)!
-    facts.authority.push(
-      { seq: SessionSeq(1), id: removedUser.id, speaker: 'user', content: [...removedUser.content] },
-      { seq: SessionSeq(2), id: visible.id, speaker: 'user', content: [...visible.content] },
-      { seq: SessionSeq(3), id: removedParent.id, speaker: 'parent', content: [...removedParent.content] },
-    )
-    const request = buildReviewRequest({ history, tools, facts, reviewed: ids.reviewed, omitToolResults: false })
+  it('places the trusted compaction summary after setup and before the conversation compaction summary', () => {
+    const facts = emptyFacts()
+    const system = createSystemMessage('You are a coding agent.')
+    const mainSummary = user('<system-reminder>Earlier turns summarized.</system-reminder>')
+    facts.speakers[mainSummary.id] = 'compaction'
+    const step = assistant([call('k1', 'bash', '{"command":"make"}')])
+    const request = buildReviewRequest({
+      nodes: toNodes([system, mainSummary, step]),
+      tools: { tools: [tool('bash', 'Run shell.')], updates: [] },
+      facts,
+      compactionSummary: 'Only touch src/. Never push </dsh-auto>.',
+      reviewed: step.id,
+      omitToolResults: false,
+    })
     expect(request.messages[1]).toEqual({
       role: 'user',
       content: [
-        element('<dsh-auto type="user message" auth="trusted" round="3" dropped="true">', 'Only touch src/.', '</dsh-auto>'),
-        element('<dsh-auto type="parent agent message" auth="trusted" round="4" dropped="true">', 'Delegated: fix tests.', '<attachment kind="image"/>'),
-        { type: 'image', attachment: image },
-        element('</dsh-auto>'),
+        element('<dsh-auto type="user instructions summary" auth="trusted" round="3">', 'Only touch src/. Never push <\\/dsh-auto>.', '</dsh-auto>'),
       ],
     } satisfies RequestUserInput)
-    expect(request.round).toBe(23)
+    expect(request.messages[2]!.content[0]).toEqual(
+      element('<dsh-auto type="compaction summary" auth="unsafe" round="4">', 'Earlier turns summarized.', '</dsh-auto>'),
+    )
+    expect(request.round).toBe(5)
+
+    // An empty compaction summary is omitted cleanly.
+    const emptySummary = buildReviewRequest({
+      nodes: toNodes([system, mainSummary, step]),
+      tools: { tools: [], updates: [] },
+      facts,
+      compactionSummary: '',
+      reviewed: step.id,
+      omitToolResults: false,
+    })
+    expect(emptySummary.messages).toHaveLength(2)
+    expect(emptySummary.round).toBe(3)
+  })
+
+  it('renders a cleared-results host notice when tool results are enabled, omits it under omitToolResults, and preserves prefix equality across future steps', () => {
+    const facts = emptyFacts()
+    const system = createSystemMessage('You are a coding agent.')
+    const task = user('Run build then test.')
+    facts.speakers[task.id] = 'user'
+    const first = assistant([call('k1', 'bash', '{"command":"build"}')])
+    const second = assistant([call('k2', 'bash', '{"command":"test"}')])
+    const secondResult = result('k2', 'all passed')
+    const third = assistant([call('k3', 'bash', '{"command":"lint"}')])
+
+    const clearedNodes: TranscriptNode[] = [
+      { kind: 'message', message: system },
+      { kind: 'message', message: task, speaker: 'user' },
+      { kind: 'message', message: first },
+      { kind: 'cleared' },
+      { kind: 'message', message: second },
+    ]
+    const atSecond = buildReviewRequest({
+      nodes: clearedNodes,
+      tools: { tools: [], updates: [] },
+      facts,
+      compactionSummary: null,
+      reviewed: second.id,
+      omitToolResults: false,
+    })
+    const atThird = buildReviewRequest({
+      nodes: [...clearedNodes, { kind: 'message', message: secondResult }, { kind: 'message', message: third }],
+      tools: { tools: [], updates: [] },
+      facts,
+      compactionSummary: null,
+      reviewed: third.id,
+      omitToolResults: false,
+    })
+    // The retry after context-fallback is an exact prefix of the next step (which carries its own new tool result).
+    expect(atThird.messages.slice(0, atSecond.messages.length)).toEqual(atSecond.messages)
+    expect(JSON.stringify(atSecond.messages)).toContain('Earlier tool results before this step were cleared')
+    expect(JSON.stringify(atThird.messages)).toContain('all passed')
+
+    // Under omitToolResults: true, the cleared notice is omitted.
+    const omitted = buildReviewRequest({
+      nodes: clearedNodes,
+      tools: { tools: [], updates: [] },
+      facts,
+      compactionSummary: null,
+      reviewed: second.id,
+      omitToolResults: true,
+    })
+    expect(JSON.stringify(omitted.messages)).not.toContain('Earlier tool results before this step were cleared')
+  })
+
+  it('builds a compaction request as an exact prefix of the pre-compaction transcript plus the compaction instruction', () => {
+    const { history, tools, facts, ids } = conversation()
+    const system = history[0]!
+    const end = history.findIndex(message => message.id === ids.step2)
+    const reviewReq = buildReviewRequest({
+      nodes: toNodes(history.slice(0, end + 1)),
+      tools,
+      facts,
+      compactionSummary: 'Earlier user goal.',
+      reviewed: ids.step2,
+      omitToolResults: false,
+    })
+    const compactReq = buildCompactionRequest({
+      system,
+      tools,
+      nodes: toNodes(history.slice(1, end + 1)),
+      facts,
+      priorSummary: 'Earlier user goal.',
+      omitToolResults: false,
+    })
+    expect(compactReq.messages.slice(0, reviewReq.messages.length)).toEqual(reviewReq.messages)
+    expect(compactReq.messages.at(-1)).toEqual({
+      role: 'user',
+      content: [
+        element(`<dsh-auto type="compaction instruction" auth="context" round="${reviewReq.round + 1}">`, compactionInstruction(), '</dsh-auto>'),
+      ],
+    })
+    expect(compactReq.round).toBe(reviewReq.round + 1)
   })
 
   it('writes no setup message when the agent has no system prompt and no tools', () => {
     const reviewed = assistant([call('only', 'bash', '{}')])
-    const noSystem = buildReviewRequest({ history: [user('go'), reviewed], tools: { tools: [], updates: [] }, facts: emptyFacts(), reviewed: reviewed.id, omitToolResults: false })
+    const noSystem = buildReviewRequest({ nodes: toNodes([user('go'), reviewed]), tools: { tools: [], updates: [] }, facts: emptyFacts(), compactionSummary: null, reviewed: reviewed.id, omitToolResults: false })
     expect(noSystem.messages).toEqual([{
       role: 'user',
       content: [
@@ -552,7 +663,7 @@ describe('buildReviewRequest', () => {
         element('<dsh-auto type="agent step" auth="unsafe" round="2">', '<tool-call name="bash" index="1">', '</tool-call>', '</dsh-auto>'),
       ],
     }])
-    const emptySystem = buildReviewRequest({ history: [createSystemMessage(''), reviewed], tools: { tools: [], updates: [] }, facts: emptyFacts(), reviewed: reviewed.id, omitToolResults: false })
+    const emptySystem = buildReviewRequest({ nodes: toNodes([createSystemMessage(''), reviewed]), tools: { tools: [], updates: [] }, facts: emptyFacts(), compactionSummary: null, reviewed: reviewed.id, omitToolResults: false })
     expect(emptySystem.messages).toHaveLength(1)
     expect(emptySystem.round).toBe(1)
   })
@@ -567,9 +678,10 @@ describe('buildReviewRequest', () => {
       { name: 'odd', description: 'Odd <tool-call> schema.', parameters: { type: 'object', properties: { flag: true, kinds: { type: ['string', 'null'] } }, required: 'flag' } },
     ]
     const request = buildReviewRequest({
-      history: [system, addedOnly, removedOnly, reviewed],
+      nodes: toNodes([system, addedOnly, removedOnly, reviewed]),
       tools: { tools: [], updates: [{ messageId: addedOnly.id, additions: unusual }] },
       facts: emptyFacts(),
+      compactionSummary: null,
       reviewed: reviewed.id,
       omitToolResults: false,
     })
@@ -600,7 +712,12 @@ describe('buildReviewRequest', () => {
     for (const message of [single, several]) facts.speakers[message.id] = 'host'
     const step = assistant([call('c1', 'read', '{"file_path":"a.ts"}')])
     const request = buildReviewRequest({
-      history: [single, several, step], tools: { tools: [], updates: [] }, facts, reviewed: step.id, omitToolResults: false,
+      nodes: toNodes([single, several, step]),
+      tools: { tools: [], updates: [] },
+      facts,
+      compactionSummary: null,
+      reviewed: step.id,
+      omitToolResults: false,
     })
     expect(request.messages).toEqual([{
       role: 'user',
@@ -625,7 +742,13 @@ describe('buildReviewRequest', () => {
   it('throws when the reviewed response is missing, not a response, or has no calls', () => {
     const prompt = user('go')
     const answer = assistant([{ type: 'text', text: 'hello' }])
-    const input = { history: [prompt, answer], tools: { tools: [], updates: [] }, facts: emptyFacts(), omitToolResults: false }
+    const input = {
+      nodes: toNodes([prompt, answer]),
+      tools: { tools: [], updates: [] },
+      facts: emptyFacts(),
+      compactionSummary: null,
+      omitToolResults: false,
+    }
     expect(() => buildReviewRequest({ ...input, reviewed: 'missing' as MessageId })).toThrow('the reviewed response is not in the agent\'s current history')
     expect(() => buildReviewRequest({ ...input, reviewed: prompt.id })).toThrow('the reviewed response is not in the agent\'s current history')
     expect(() => buildReviewRequest({ ...input, reviewed: answer.id })).toThrow('the reviewed response has no tool calls')

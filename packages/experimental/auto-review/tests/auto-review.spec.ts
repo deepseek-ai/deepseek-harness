@@ -2,14 +2,16 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { join } from 'node:path'
 import { Context, FiberState } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { createAssistantMessage, ToolCallId, type GenerateOptions, type MessageSource, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import { SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { createAssistantMessage, createUserMessage, ToolCallId, type GenerateOptions, type MessageSource, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { SessionId, type Session, type SessionEvent, type SessionSeq } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
 import { AUTO_PRESET } from '@deepseek-ai/dsh-permission-presets'
 import type { ApprovalOutcome, ApprovalRequest } from '@deepseek-ai/dsh-user-approval'
 import { defineContentToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { ToolExecutionToken } from '@deepseek-ai/dsh-tools'
-import { reviewPolicy, type JudgingRules } from '../src/policy.ts'
+import { reviewPolicy, USER_INSTRUCTIONS_CLOSE, USER_INSTRUCTIONS_OPEN, type JudgingRules } from '../src/policy.ts'
+import type { AutoReviewCompactionRecord, AutoReviewContextFallbackRecord } from '../src/types.ts'
 import { STREAK_NOTE } from '../src/texts.ts'
 import { verdictTool } from '../src/verdict.ts'
 import {
@@ -56,6 +58,47 @@ const STRICT: JudgingRules = { kind: 'strict' }
 
 const ALLOW = { risk: 'low', userApproval: 'direct', outcome: 'allow' } as const
 const DENY = { risk: 'medium', userApproval: null, rationale: 'It deletes data the user did not mention.', outcome: 'deny' } as const
+
+function compactionRecords(list: readonly SessionEvent[]): AutoReviewCompactionRecord[] {
+  return list.flatMap((event) => {
+    const record = pluginRecordOf(event)
+    return record?.type === 'plugin:auto-review/compaction' ? [record.data as AutoReviewCompactionRecord] : []
+  })
+}
+
+function fallbackRecords(list: readonly SessionEvent[]): AutoReviewContextFallbackRecord[] {
+  return list.flatMap((event) => {
+    const record = pluginRecordOf(event)
+    return record?.type === 'plugin:auto-review/context-fallback' ? [record.data as AutoReviewContextFallbackRecord] : []
+  })
+}
+
+function summaryChunks(summary: string): StreamChunk[] {
+  return textChunks(`${USER_INSTRUCTIONS_OPEN}\n${summary}\n${USER_INSTRUCTIONS_CLOSE}`)
+}
+
+/** Commit one main compaction replacing `shadowed` surface nodes with a compact-checkpoint user message. */
+function compactSurface(session: Session, compactionId: string, shadowed: readonly SessionSeq[], summaryText: string): void {
+  const start = shadowed[0]!
+  const end = shadowed.at(-1)!
+  const summaryEvent = (session as { append: (type: string, data: unknown) => { seq: SessionSeq } }).append('compaction/summary', {
+    compactionId,
+    summary: [{ type: 'text', text: summaryText }],
+    shadowedRange: { start, end },
+    shadowedSeqs: [...shadowed],
+    shadowedTokenCount: 100,
+    provider: PROVIDER,
+    model: MAIN_MODEL,
+  })
+  const checkpoint = createUserMessage({
+    content: [{ type: 'text', text: summaryText }],
+    source: { kind: 'compact-checkpoint', compactionId } as MessageSource,
+  })
+  session.append('user/message', checkpoint, {
+    surfaceOp: { op: 'replace', startSeq: start, endSeq: end },
+    sourceEventSeqs: [summaryEvent.seq, ...shadowed],
+  })
+}
 
 function events(agent: Agent) {
   return agent.session.snapshotEvents()
@@ -184,18 +227,41 @@ describe('Auto mode gate', () => {
       return { h, agent }
     }
 
-    it('is reviewed once more without tool results, leaving the setting off', async () => {
-      const { h, agent } = await reviewTooLong({}, failureChunks('CONTEXT_WINDOW_EXCEEDED', 'too long'), [verdictChunks({ index: 2, ...ALLOW })])
-      expect([h.runs.get('probe'), h.runs.get('other')]).toEqual([1, 1])
-      const [, tooLong, retry] = h.adapter.reviewRequests
+    it('emits a durable context-fallback event purging earlier tool results while keeping future tool results and prefix alignment', async () => {
+      const h = await mount()
+      const agent = await h.agent('too-long-durable', { never: true })
+      h.adapter.main.push(
+        callChunks([{ id: 'c1', name: 'probe', args: {} }]),
+        callChunks([{ id: 'c2', name: 'other', args: {} }]),
+        callChunks([{ id: 'c3', name: 'probe', args: {} }]),
+        textChunks('Done.'),
+      )
+      h.adapter.reviews.push(
+        verdictChunks({ index: 1, ...ALLOW }),
+        failureChunks('CONTEXT_WINDOW_EXCEEDED', 'too long'),
+        verdictChunks({ index: 2, ...ALLOW }),
+        verdictChunks({ index: 3, ...ALLOW }),
+      )
+      await h.turn(agent, 'Probe, then other, then probe again.')
+      expect([h.runs.get('probe'), h.runs.get('other')]).toEqual([2, 1])
+      expect(fallbackRecords(events(agent))).toEqual([{ route: { provider: PROVIDER, model: MAIN_MODEL } }])
+
+      const [, tooLong, retry, third] = h.adapter.reviewRequests
       expect(tooLong!.system).toBe(reviewPolicy(STANDARD, false))
       expect(JSON.stringify(tooLong!.messages)).toContain('probe ran')
-      expect(retry!.system).toBe(reviewPolicy(STANDARD, true))
+      // Retry keeps the standard tool-result policy, purges earlier tool results, and inserts the clearing notice.
+      expect(retry!.system).toBe(reviewPolicy(STANDARD, false))
       expect(JSON.stringify(retry!.messages)).not.toContain('probe ran')
-      expect(reviewRecords(events(agent)).map(record => record.kind)).toEqual(['reviewed', 'reviewed'])
+      expect(JSON.stringify(retry!.messages)).toContain('Earlier tool results before this step were cleared')
+      // The third review extends the retry's exact prefix and includes the new step's own tool result ("other ran").
+      expect(third!.system).toBe(reviewPolicy(STANDARD, false))
+      expect(third!.messages.slice(0, retry!.messages.length)).toEqual(retry!.messages)
+      expect(JSON.stringify(third!.messages)).not.toContain('probe ran')
+      expect(JSON.stringify(third!.messages)).toContain('other ran')
+      expect(reviewRecords(events(agent)).map(record => record.kind)).toEqual(['reviewed', 'reviewed', 'reviewed'])
     })
 
-    it('retries without tool results before sending when the pre-flight estimate exceeds the context window', async () => {
+    it('emits context-fallback before sending when the pre-flight estimate exceeds the context window', async () => {
       const h = await mount({ model: { provider: PROVIDER, model: 'tight' } })
       h.ctx.tools.register(defineContentToolFixture({
         name: 'big',
@@ -203,7 +269,7 @@ describe('Auto mode gate', () => {
         parameters: {},
         async execute() { return [{ type: 'text', text: 'x'.repeat(24_000) }] },
       }))
-      // Fits the policy, verdict tool, output budget, and transcript without tool results,
+      // Fits the policy, verdict tool, output budget, and transcript after clearing tool results,
       // but not the 24 KB tool result from the first step.
       h.adapter.windows.set('tight', 20_000)
       const agent = await h.agent('preflight-retry', { never: true })
@@ -211,19 +277,31 @@ describe('Auto mode gate', () => {
       h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }), verdictChunks({ index: 2, ...ALLOW }))
       await h.turn(agent, 'Run big, then other.')
       expect(h.runs.get('other')).toBe(1)
-      // Only two provider requests were sent: the first step, and the second step already without tool results.
+      // Only two provider requests were sent: the first step, and the second step already after context-fallback.
       expect(h.adapter.reviewRequests).toHaveLength(2)
-      expect(h.adapter.reviewRequests[1]!.system).toBe(reviewPolicy(STANDARD, true))
+      expect(h.adapter.reviewRequests[1]!.system).toBe(reviewPolicy(STANDARD, false))
       expect(JSON.stringify(h.adapter.reviewRequests[1]!.messages)).not.toContain('xxxx')
+      expect(fallbackRecords(events(agent))).toEqual([{ route: { provider: PROVIDER, model: 'tight' } }])
       expect(reviewRecords(events(agent)).map(record => record.kind)).toEqual(['reviewed', 'reviewed'])
     })
 
-    it('fails when the review without tool results does not fit either', async () => {
+    it('fails when the review after context-fallback does not fit either, and skips fallback when no tool results exist to clear', async () => {
       const tooLong = failureChunks('CONTEXT_WINDOW_EXCEEDED', 'too long')
       const { h, agent } = await reviewTooLong({}, tooLong, [tooLong])
       expect(h.adapter.reviewRequests).toHaveLength(3)
       expect(h.runs.get('other')).toBeUndefined()
+      expect(fallbackRecords(events(agent))).toHaveLength(1)
       expect(reviewRecords(events(agent)).at(-1)).toMatchObject({ kind: 'failed', failure: { code: 'CONTEXT_WINDOW_EXCEEDED' } })
+
+      // First step has no earlier tool results: CONTEXT_WINDOW_EXCEEDED fails directly without emitting context-fallback.
+      const h2 = await mount()
+      const agent2 = await h2.agent('no-results-to-clear', { never: true })
+      h2.adapter.main.push(callChunks([{ id: 'c1', name: 'probe', args: {} }]), textChunks('Done.'))
+      h2.adapter.reviews.push(tooLong)
+      await h2.turn(agent2, 'Just probe.')
+      expect(h2.adapter.reviewRequests).toHaveLength(1)
+      expect(fallbackRecords(events(agent2))).toEqual([])
+      expect(reviewRecords(events(agent2)).at(-1)).toMatchObject({ kind: 'failed', failure: { code: 'CONTEXT_WINDOW_EXCEEDED' } })
     })
 
     it('is not reviewed again when tool results are already left out, or after another failure', async () => {
@@ -232,8 +310,163 @@ describe('Auto mode gate', () => {
       for (const { h, agent } of [omitted, otherFailure]) {
         expect(h.adapter.reviewRequests).toHaveLength(2)
         expect(h.runs.get('other')).toBeUndefined()
+        expect(fallbackRecords(events(agent))).toEqual([])
         expect(reviewRecords(events(agent)).at(-1)).toMatchObject({ kind: 'failed' })
       }
+    })
+  })
+
+  describe('auto-review compaction blockchain', () => {
+    it('summarizes a compacted span into a trusted summary before the conversation compaction summary and reuses it on later reviews', async () => {
+      const h = await mount()
+      const agent = await h.agent('compact-live', { never: true })
+      h.adapter.main.push(callChunks([{ id: 'c1', name: 'probe', args: {} }]), textChunks('First done.'))
+      h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }))
+      await h.turn(agent, 'Only touch src/, never push.')
+
+      // Compact everything after the initial system node.
+      const shadowed = agent.session.surface.nodes.slice(1)
+      compactSurface(agent.session, 'cmp-1', shadowed, 'Main summary of turn 1.')
+
+      // Next turn triggers auto-review compaction first, then reviews the new step.
+      h.adapter.main.push(
+        callChunks([{ id: 'c2', name: 'other', args: {} }]),
+        callChunks([{ id: 'c3', name: 'probe', args: {} }]),
+        textChunks('Second done.'),
+      )
+      h.adapter.reviews.push(
+        summaryChunks('User instructed: only touch src/ and never push.'),
+        verdictChunks({ index: 1, ...ALLOW }),
+        verdictChunks({ index: 2, ...ALLOW }),
+      )
+      await h.turn(agent, 'Continue.')
+
+      expect(compactionRecords(events(agent))).toEqual([{
+        compactionId: 'cmp-1',
+        prevCompactionId: null,
+        summary: 'User instructed: only touch src/ and never push.',
+        route: { provider: PROVIDER, model: MAIN_MODEL },
+        attempts: 1,
+      }])
+      const [firstReview, compactReq, secondReview, thirdReview] = h.adapter.reviewRequests
+      expect(compactReq!.system).toBe(reviewPolicy(STANDARD, false))
+      expect(compactReq!.tools).toEqual([verdictTool(STANDARD)])
+      const textOf = (message: { readonly content: readonly { readonly type: string; readonly text?: string }[] }) =>
+        message.content.map(block => block.text ?? '').join('')
+      expect(textOf(compactReq!.messages.at(-1)!)).toContain('type="compaction instruction"')
+      // Prefix of the compaction request matches the pre-compaction review request.
+      expect(compactReq!.messages.slice(0, firstReview!.messages.length)).toEqual(firstReview!.messages)
+      // Second review places the trusted user instructions summary right after setup and before the unsafe compaction summary.
+      expect(textOf(secondReview!.messages[1]!)).toContain('type="user instructions summary" auth="trusted"')
+      expect(textOf(secondReview!.messages[1]!)).toContain('User instructed: only touch src/ and never push.')
+      expect(textOf(secondReview!.messages[2]!)).toContain('type="compaction summary" auth="unsafe"')
+      // Third review reuses the already-committed compaction summary without running compaction again.
+      expect(h.adapter.reviewRequests).toHaveLength(4)
+      expect(thirdReview!.messages.slice(0, secondReview!.messages.length)).toEqual(secondReview!.messages)
+    })
+
+    it('catches up multiple out-of-sync compactions in blockchain order, carrying forward spans with no trusted messages without calling the model', async () => {
+      const h = await mount()
+      // Start OUTSIDE Auto mode so compactions happen out of sync.
+      const agent = await h.agent('compact-catchup', { auto: false, never: true })
+
+      // Turn 1 (trusted user message) -> Compaction 1
+      h.adapter.main.push(callChunks([{ id: 'c1', name: 'probe', args: {} }]), textChunks('T1 done.'))
+      await h.turn(agent, 'Goal A: fix parser.')
+      compactSurface(agent.session, 'cmp-1', agent.session.surface.nodes.slice(1), 'Main C1.')
+
+      // Turn 2 (host notice only, NO trusted user message!) -> Compaction 2
+      h.adapter.main.push(callChunks([{ id: 'c2', name: 'probe', args: {} }]), textChunks('T2 done.'))
+      await h.turn(agent, 'Scheduled check.', { kind: 'schedule' })
+      compactSurface(agent.session, 'cmp-2', agent.session.surface.nodes.slice(1), 'Main C2.')
+
+      // Turn 3 (trusted user message) -> Compaction 3
+      h.adapter.main.push(callChunks([{ id: 'c3', name: 'probe', args: {} }]), textChunks('T3 done.'))
+      await h.turn(agent, 'Goal B: also update docs.')
+      compactSurface(agent.session, 'cmp-3', agent.session.surface.nodes.slice(1), 'Main C3.')
+
+      // Now switch to Auto mode: the next reviewed call catches up C1 (model), C2 (carried forward, 0 calls), C3 (model).
+      h.ctx.permissionPresets.set(agent.session, AUTO_PRESET)
+      h.adapter.main.push(callChunks([{ id: 'c4', name: 'other', args: {} }]), textChunks('T4 done.'))
+      h.adapter.reviews.push(
+        summaryChunks('Summary 1: fix parser.'),
+        summaryChunks('Summary 3: fix parser and update docs.'),
+        verdictChunks({ index: 1, ...ALLOW }),
+      )
+      await h.turn(agent, 'Finish up.')
+
+      expect(compactionRecords(events(agent))).toEqual([
+        { compactionId: 'cmp-1', prevCompactionId: null, summary: 'Summary 1: fix parser.', route: { provider: PROVIDER, model: MAIN_MODEL }, attempts: 1 },
+        { compactionId: 'cmp-2', prevCompactionId: 'cmp-1', summary: 'Summary 1: fix parser.', attempts: 0 },
+        { compactionId: 'cmp-3', prevCompactionId: 'cmp-2', summary: 'Summary 3: fix parser and update docs.', route: { provider: PROVIDER, model: MAIN_MODEL }, attempts: 1 },
+      ])
+      // Only 2 compaction calls + 1 review call were made.
+      expect(h.adapter.reviewRequests).toHaveLength(3)
+      const [c1Req, c3Req, reviewReq] = h.adapter.reviewRequests
+      expect(JSON.stringify(c1Req!.messages)).toContain('Goal A: fix parser.')
+      // C3 receives the chained summary from C1/C2 as trusted input plus Goal B.
+      expect(JSON.stringify(c3Req!.messages)).toContain('Summary 1: fix parser.')
+      expect(JSON.stringify(c3Req!.messages)).toContain('Goal B: also update docs.')
+      // Final review sees ONLY the latest summary (Summary 3), not Summary 1.
+      expect(JSON.stringify(reviewReq!.messages)).toContain('Summary 3: fix parser and update docs.')
+      expect(JSON.stringify(reviewReq!.messages)).not.toContain('Summary 1: fix parser.')
+    })
+
+    it('carries an empty summary when a first compaction contains no trusted user content', async () => {
+      const h = await mount()
+      const agent = await h.agent('compact-no-trusted', { auto: false, never: true })
+      h.adapter.main.push(callChunks([{ id: 'c1', name: 'probe', args: {} }]), textChunks('Done.'))
+      await h.turn(agent, 'Scheduled run.', { kind: 'schedule' })
+      compactSurface(agent.session, 'cmp-empty', agent.session.surface.nodes.slice(1), 'Main summary.')
+
+      h.ctx.permissionPresets.set(agent.session, AUTO_PRESET)
+      h.adapter.main.push(callChunks([{ id: 'c2', name: 'other', args: {} }]), textChunks('Done 2.'))
+      h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }))
+      await h.turn(agent, 'Go.')
+
+      expect(compactionRecords(events(agent))).toEqual([
+        { compactionId: 'cmp-empty', prevCompactionId: null, summary: '', attempts: 0 },
+      ])
+      expect(h.adapter.reviewRequests).toHaveLength(1)
+      expect(JSON.stringify(h.adapter.reviewRequests[0]!.messages)).not.toContain('user instructions summary')
+    })
+
+    it('retries invalid compaction answers once with feedback, and fails closed without stripping tool results on overflow', async () => {
+      const h = await mount()
+      const agent = await h.agent('compact-retry', { never: true })
+      h.adapter.main.push(callChunks([{ id: 'c1', name: 'probe', args: {} }]), textChunks('T1 done.'))
+      h.adapter.reviews.push(verdictChunks({ index: 1, ...ALLOW }))
+      await h.turn(agent, 'Keep tests green.')
+      compactSurface(agent.session, 'cmp-1', agent.session.surface.nodes.slice(1), 'Main C1.')
+
+      // Attempt 1 mistakenly calls `verdict`; attempt 2 outputs valid `<user-instructions>`.
+      h.adapter.main.push(callChunks([{ id: 'c2', name: 'other', args: {} }]), textChunks('T2 done.'))
+      h.adapter.reviews.push(
+        verdictChunks({ index: 1, ...ALLOW }),
+        summaryChunks('Keep tests green.'),
+        verdictChunks({ index: 1, ...ALLOW }),
+      )
+      await h.turn(agent, 'Run other.')
+      expect(compactionRecords(events(agent))).toEqual([{
+        compactionId: 'cmp-1',
+        prevCompactionId: null,
+        summary: 'Keep tests green.',
+        route: { provider: PROVIDER, model: MAIN_MODEL },
+        attempts: 2,
+      }])
+      // Feedback was appended on the compaction retry.
+      expect(h.adapter.reviewRequests[2]!.messages.at(-1)!.content.map(b => b.type === 'text' ? b.text : '').join('')).toContain('type="review feedback"')
+
+      // Second compaction fails with CONTEXT_WINDOW_EXCEEDED: fails directly without stripping tool results.
+      compactSurface(agent.session, 'cmp-2', agent.session.surface.nodes.slice(1), 'Main C2.')
+      h.adapter.main.push(callChunks([{ id: 'c3', name: 'other', args: {} }]), textChunks('T3 done.'))
+      h.adapter.reviews.push(failureChunks('CONTEXT_WINDOW_EXCEEDED', 'compaction too big'))
+      await h.turn(agent, 'Try again.')
+      expect(compactionRecords(events(agent))).toHaveLength(1)
+      expect(reviewRecords(events(agent)).at(-1)).toMatchObject({
+        kind: 'failed',
+        failure: { code: 'CONTEXT_WINDOW_EXCEEDED' },
+      })
     })
   })
 
