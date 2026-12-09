@@ -25,11 +25,10 @@ const CONNECTED: CliReply = {
     + '  RefreshToken: valid (expires at 2027-01-01 10:00:00, remaining 76d 0h 6m)\n',
 }
 const NOT_LOGGED_IN: CliReply = { stdout: 'Not logged in. Please use \'tmeet auth login\' to authenticate.\n' }
-const SESSION_EXPIRED: CliReply = { stdout: '  Session has expired. Please use \'tmeet auth login\' to re-authenticate.\n' }
 const REFRESH_EXPIRED: CliReply = {
   stdout: 'Logged in\n  OpenId:  ou_fixture\n  AccessToken:  expired (at 2026-09-01 10:00:00)\n  RefreshToken: expired (at 2026-10-01 10:00:00)\n',
 }
-const UNVERIFIED: CliReply = {
+const UNNAMED: CliReply = {
   stdout: 'Logged in\n  OpenId:  ou_fixture\n  AccessToken:  valid (expires at 2026-11-01 10:00:00, remaining 15d 0h 6m)\n'
     + '  RefreshToken: valid (expires at 2027-01-01 10:00:00, remaining 76d 0h 6m)\n',
 }
@@ -87,11 +86,10 @@ describe('Tencent Meeting account operations', () => {
   beforeEach(() => load())
 
   it.each<[string, CliReply, TencentMeetingState['account']]>([
-    ['a sign-in the server accepts', CONNECTED, { state: 'connected', userName: '测试 用户' }],
+    ['a stored sign-in that holds a user name', CONNECTED, { state: 'connected', userName: '测试 用户' }],
+    ['a stored sign-in without a user name', UNNAMED, { state: 'connected' }],
     ['no sign-in', NOT_LOGGED_IN, { state: 'signed-out' }],
-    ['a sign-in the CLI cleared after a failed refresh', SESSION_EXPIRED, { state: 'signed-out' }],
     ['a sign-in whose refresh token expired', REFRESH_EXPIRED, { state: 'signed-out' }],
-    ['a stored sign-in the server did not confirm', UNVERIFIED, { state: 'unverified' }],
   ])('checks %s', async (_name, reply, expected) => {
     script[STATUS] = [reply]
     const id = start('check')
@@ -136,7 +134,7 @@ describe('Tencent Meeting account operations', () => {
 
   it.each<[string, Record<string, CliReply[]>, NonNullable<TencentMeetingState['result']>['failure']]>([
     ['a failed sign-in', { [LOGIN]: [{ exitCode: 1, stdout: `authorize url: ${LOGIN_LINK}\n` }] }, { command: 'auth-login', exitCode: 1 }],
-    ['a sign-in the server did not confirm', { [LOGIN]: [{}], [STATUS]: [UNVERIFIED] }, { command: 'auth-status', exitCode: 0 }],
+    ['a sign-in that tmeet did not store', { [LOGIN]: [{}], [STATUS]: [NOT_LOGGED_IN] }, { command: 'auth-status', exitCode: 0 }],
   ])('fails on %s without exposing CLI output', async (_name, replies, failure) => {
     Object.assign(script, replies)
     const result = await settled(start('sign-in'))
@@ -159,8 +157,8 @@ describe('Tencent Meeting account operations', () => {
     expect(errors()).toEqual([])
   })
 
-  it('signs out without cancellation, then checks again', async () => {
-    script[STATUS] = [NOT_LOGGED_IN]
+  it('signs out a stored sign-in without cancellation, checking before and after', async () => {
+    script[STATUS] = [CONNECTED, NOT_LOGGED_IN]
     const logout = Promise.withResolvers<ScriptedProcess>()
     script[LOGOUT] = (process) => { logout.resolve(process) }
     const id = start('sign-out')
@@ -170,14 +168,26 @@ describe('Tencent Meeting account operations', () => {
     signingOut.reply({ stdout: 'Logout success, welcome to use it again.\n' })
 
     expect(await settled(id)).toEqual({ account: { state: 'signed-out' }, result: { id, kind: 'sign-out', outcome: 'succeeded' } })
-    expect(commands()).toEqual([LOGOUT, STATUS])
+    expect(commands()).toEqual([STATUS, LOGOUT, STATUS])
+  })
+
+  it('ends a sign-out without the logout command when tmeet already deleted the stored sign-in', async () => {
+    script[STATUS] = [CONNECTED, NOT_LOGGED_IN]
+    await settled(start('check'))
+    expect(account.snapshot().account).toEqual({ state: 'connected', userName: '测试 用户' })
+
+    const id = start('sign-out')
+    expect(await settled(id)).toEqual({ account: { state: 'signed-out' }, result: { id, kind: 'sign-out', outcome: 'succeeded' } })
+    expect(commands()).toEqual([STATUS, STATUS])
+    expect(errors()).toEqual([])
   })
 
   it('reports a failed sign-out without checking again', async () => {
+    script[STATUS] = [CONNECTED]
     script[LOGOUT] = [{ exitCode: 1, stderr: 'Error: logout failed' }]
     const result = await settled(start('sign-out'))
     expect(result.result).toMatchObject({ kind: 'sign-out', outcome: 'failed', failure: { command: 'auth-logout', exitCode: 1 } })
-    expect(commands()).toEqual([LOGOUT])
+    expect(commands()).toEqual([STATUS, LOGOUT])
   })
 })
 
@@ -271,8 +281,10 @@ describe('Tencent Meeting on the Plugins page', () => {
     expect(await finished(signingIn)).toMatchObject({ kind: 'sign-in', outcome: 'cancelled' })
     expect(subprocess.processes.at(-1)?.terminated).toBe(true)
 
+    script[STATUS] = [CONNECTED, NOT_LOGGED_IN]
     script[LOGOUT] = [{}]
     expect(await finished(start('sign-out'))).toMatchObject({ kind: 'sign-out', outcome: 'succeeded' })
+    expect(commands().slice(-3)).toEqual([STATUS, LOGOUT, STATUS])
   })
 
   it('stops account work on disposal', async () => {

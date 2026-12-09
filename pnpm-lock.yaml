@@ -9038,8 +9038,8 @@ importers:
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
       '@larksuite/cli':
-        specifier: 1.0.97
-        version: 1.0.97
+        specifier: 1.0.100
+        version: 1.0.100
       yaml:
         specifier: ^2.4.2
         version: 2.9.0
@@ -9201,8 +9201,8 @@ importers:
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
       '@tencentcloud/tmeet':
-        specifier: 1.0.18
-        version: 1.0.18
+        specifier: 1.1.3
+        version: 1.1.3
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~
@@ -26718,8 +26718,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@larksuite/cli@1.0.97':
-    resolution: {integrity: sha512-u6cAXLuxgfYHVAThoFA00G6lTLFPyTBxWW7KH7mP7u3cwQgLPHGjvDbU4xNm3tzoVT0jlk3Rshvxl+PAbnnFew==}
+  '@larksuite/cli@1.0.100':
+    resolution: {integrity: sha512-QsgCZoTL65zUwul/zkgTbPkaCXOGMJn2dqt7qPOB8TAGYbvMsaQinXwnJQXpW3pJR1qJnAFT8TFIoJjmD6EWXQ==}
     engines: {node: '>=16'}
     cpu: [x64, arm64, riscv64]
     os: [darwin, linux, win32]
@@ -27957,8 +27957,8 @@ packages:
   '@tanstack/virtual-core@3.17.8':
     resolution: {integrity: sha512-BfEvehNpOT75r5Ksc5xW6NZuXujTfb7nlSEyVu4XHG3gdxNg1KqXruWbDewXOUaUYIo4oRbSfkjIajz4MAT8tA==}
 
-  '@tencentcloud/tmeet@1.0.18':
-    resolution: {integrity: sha512-YFePEDfYhJp95mwOv8GEQ0Q5rqm2tdqHuuCKlgULI7kQicU59a2KkAYnQQgRWhHsxyxTsuWYfeQYG6qZJ6pObw==}
+  '@tencentcloud/tmeet@1.1.3':
+    resolution: {integrity: sha512-/Pv+sl1S4tJpZx5xQfck33TuJZX5XwRD+qnBXIBKTPfGBs+cG4qZBNXL91DnYPpsvveO1FGdssYSvKO26HVY3A==}
     engines: {node: '>=14'}
     hasBin: true
 
@@ -35001,7 +35001,7 @@ snapshots:
   '@koromix/koffi-win32-x64@3.1.1':
     optional: true
 
-  '@larksuite/cli@1.0.97':
+  '@larksuite/cli@1.0.100':
     dependencies:
       '@clack/prompts': 1.9.0
 
@@ -36036,7 +36036,7 @@ snapshots:
 
   '@tanstack/virtual-core@3.17.8': {}
 
-  '@tencentcloud/tmeet@1.0.18': {}
+  '@tencentcloud/tmeet@1.1.3': {}
 
   '@testing-library/dom@10.4.2':
     dependencies:
