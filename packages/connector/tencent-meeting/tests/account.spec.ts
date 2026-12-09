@@ -157,8 +157,8 @@ describe('Tencent Meeting account operations', () => {
     expect(errors()).toEqual([])
   })
 
-  it('signs out without cancellation, then checks again', async () => {
-    script[STATUS] = [NOT_LOGGED_IN]
+  it('signs out a stored sign-in without cancellation, checking before and after', async () => {
+    script[STATUS] = [CONNECTED, NOT_LOGGED_IN]
     const logout = Promise.withResolvers<ScriptedProcess>()
     script[LOGOUT] = (process) => { logout.resolve(process) }
     const id = start('sign-out')
@@ -168,14 +168,26 @@ describe('Tencent Meeting account operations', () => {
     signingOut.reply({ stdout: 'Logout success, welcome to use it again.\n' })
 
     expect(await settled(id)).toEqual({ account: { state: 'signed-out' }, result: { id, kind: 'sign-out', outcome: 'succeeded' } })
-    expect(commands()).toEqual([LOGOUT, STATUS])
+    expect(commands()).toEqual([STATUS, LOGOUT, STATUS])
+  })
+
+  it('ends a sign-out without the logout command when tmeet already deleted the stored sign-in', async () => {
+    script[STATUS] = [CONNECTED, NOT_LOGGED_IN]
+    await settled(start('check'))
+    expect(account.snapshot().account).toEqual({ state: 'connected', userName: '测试 用户' })
+
+    const id = start('sign-out')
+    expect(await settled(id)).toEqual({ account: { state: 'signed-out' }, result: { id, kind: 'sign-out', outcome: 'succeeded' } })
+    expect(commands()).toEqual([STATUS, STATUS])
+    expect(errors()).toEqual([])
   })
 
   it('reports a failed sign-out without checking again', async () => {
+    script[STATUS] = [CONNECTED]
     script[LOGOUT] = [{ exitCode: 1, stderr: 'Error: logout failed' }]
     const result = await settled(start('sign-out'))
     expect(result.result).toMatchObject({ kind: 'sign-out', outcome: 'failed', failure: { command: 'auth-logout', exitCode: 1 } })
-    expect(commands()).toEqual([LOGOUT])
+    expect(commands()).toEqual([STATUS, LOGOUT])
   })
 })
 
@@ -269,8 +281,10 @@ describe('Tencent Meeting on the Plugins page', () => {
     expect(await finished(signingIn)).toMatchObject({ kind: 'sign-in', outcome: 'cancelled' })
     expect(subprocess.processes.at(-1)?.terminated).toBe(true)
 
+    script[STATUS] = [CONNECTED, NOT_LOGGED_IN]
     script[LOGOUT] = [{}]
     expect(await finished(start('sign-out'))).toMatchObject({ kind: 'sign-out', outcome: 'succeeded' })
+    expect(commands().slice(-3)).toEqual([STATUS, LOGOUT, STATUS])
   })
 
   it('stops account work on disposal', async () => {

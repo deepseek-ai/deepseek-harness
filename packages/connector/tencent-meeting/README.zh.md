@@ -38,7 +38,7 @@ dsh plugin --profile web remove @deepseek-ai/dsh-tencent-meeting
 
 ### 你会得到
 
-插件加载后，技能目录中会多一个 `tencent-meeting` skill。Agent 用 `skill` 工具加载它，用文件工具打开 `tmeet-skill` 子指南及其参考文件，并在当前沙箱和审批策略下通过普通 Shell 工具按这个路径运行 `tmeet`。命令报告未登录或登录过期时，Agent 会请用户在插件页面连接腾讯会议；只有用户要求在对话中完成时，它才运行 `tmeet auth login --no-browser`，并且因为该命令会写入工作区之外，第一次尝试就带 `justification` 申请 `sandbox_permissions`。
+插件加载后，技能目录中会多一个 `tencent-meeting` skill。Agent 用 `skill` 工具加载它，用文件工具打开 `tmeet-skill` 子指南及其参考文件，并在当前沙箱和审批策略下通过普通 Shell 工具按这个路径运行 `tmeet`。命令报告未登录或登录过期时，Agent 会请用户在插件页面连接腾讯会议，页面仍显示已连接时先在那里退出登录；只有用户要求在对话中完成时，它才运行 `tmeet auth login --no-browser`，并且因为该命令会写入工作区之外，第一次尝试就带 `justification` 申请 `sandbox_permissions`。
 
 子指南来自 `TencentCloud/tencentmeeting-cli` 标签 `v1.1.3`（提交 `fae35f6`）中的 `skills/tmeet-skill/`，不含 `scripts/agent_init.py`。该行加载时下载这个提交的归档，并把校验后的文件保存在 `$DSH_HOME/cache/tencent-meeting/`；文件就位之前，skill 目录中没有 `tencent-meeting` skill，运行时上下文不给出 `tmeet` 路径，插件页显示的是下载而不是账号。插件页的检查会等待下载，并把它显示为一个带**取消**的步骤。没有完成的下载使账号处于 `not-installed`：页面提示没能下载技能并提供**重试**，下一次检查会重新下载。
 
@@ -53,7 +53,7 @@ dsh plugin --profile web remove @deepseek-ai/dsh-tencent-meeting
 |---|---|
 | `check` | 子指南缺失时先等待它下载完成（没有下载在运行时发起一次），然后重新检查账号；没有操作运行时，每个打开 Web 应用的浏览器会触发一次 |
 | `sign-in` | 运行 `auth login --no-browser`，等待用户在腾讯会议页面授权，然后检查 tmeet 是否保存了新的登录 |
-| `sign-out` | 用户确认后运行 `auth logout`，这也会退出用户自己终端里的登录，然后重新检查 |
+| `sign-out` | 用户确认后先检查账号；账号不是 `signed-out` 时运行 `auth logout`，这也会退出用户自己终端里的登录，然后重新检查 |
 | 取消 | 在登录等待授权期间取消登录，或在检查等待子指南下载期间取消检查，并等待命令或下载停止；其他步骤会被忽略 |
 
 检查运行 `auth status`。在 tmeet 1.1.3 中，它只输出纯文本，无论是否有用户登录，退出码都是 0，并且只读取这台电脑上保存的登录，不向服务端发请求。输出 `Not logged in.`，或 `Logged in` 伴随已过期的 refresh token 时，账号为 `signed-out`；其他 `Logged in` 为 `connected`，有 `UserName:` 行时带上用户名。tmeet 1.1.1 或更高版本登录或刷新过 token 之后，保存的登录里才有用户名。退出码非零或其他输出会使检查失败，并保留之前的账号状态，只是下载就位之后 `not-installed` 会换成 `unchecked`；没有完成的下载使状态成为 `not-installed`。`auth login` 在 stdout 的 `authorize url:` 行打印的链接，只有是 `meeting.tencent.com` 上的 HTTPS 地址时才会提供。结果分为成功、已取消和失败。失败时，页面和 Host 日志显示命令和观察到的退出码；CLI 的输出可能带有一次性授权码，因此会被省略。运行 DSH 的进程需要能访问 `~/.tmeet` 中的 CLI 配置、`~/Library/Application Support/tmeet` 中的加密凭据，以及保存其密钥的 macOS 钥匙串项；`DSH_HOME` 不会改变它们的位置。
@@ -158,7 +158,7 @@ Tencent Meeting CLI: run `tmeet` by its absolute path with the call operator, & 
 <a id="known-limitations-and-deferred-work"></a>
 
 - 仅支持 macOS 和 Windows x64；Linux 未经验证。`@tencentcloud/tmeet` 没有 Windows arm64 可执行文件。
-- 即使服务端已不再接受，账号区仍把保存的登录显示为已连接，因为 tmeet 的 `auth status` 不发请求。命令提示登录过期时，在插件页面退出登录后重新连接。
+- tmeet 的 `auth status` 不发请求，所以账号检查发现不了服务端已不再接受的登录，账号区仍把它显示为已连接。tmeet 的命令发现保存的登录被拒绝时会删除它。在此之前打开的页面在重新加载 Web 应用之前仍显示已连接；在这个页面上点击**退出登录**会重新读取账号并显示未连接，不运行 `auth logout`。
 - 命令必须在本 Host 上运行。组合把命令放到别处运行（例如通过 SSH）时，插件仍会加载，但每条运行 `tmeet` 的命令都会因为那里没有这个路径而失败。
 - 插件使用 CLI 的默认配置。在 DSH 中登录或退出登录会影响用户自己的终端，没有 DSH 专用的账号，也没有账号选择。
 - 账号状态来自 tmeet 1.1.3 `auth status` 的纯文本输出，登录链接来自它的 `authorize url:` 行；改变这些文本的 CLI 版本会使检查或登录失败，并给出可重试的结果。保存的登录里有用户名时，账号区才显示用户名。

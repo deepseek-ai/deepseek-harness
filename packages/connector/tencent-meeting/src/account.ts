@@ -61,9 +61,14 @@ async function signIn(control: Control, signal: AbortSignal): Promise<void> {
   if ((await check(control, signal)).state !== 'connected') throw new Error('tencent-meeting: auth login left no verified sign-in')
 }
 
-/** Clear the default sign-in, which also signs out the user's own terminal, then check again. */
+/**
+ * Clear the default sign-in, which also signs out the user's own terminal, then check again. `auth logout` is not run
+ * for an account that already reads signed out: tmeet deletes a stored sign-in that one of its commands found
+ * rejected, and `auth logout` exits 1 when none is stored.
+ */
 async function signOut(control: Control, signal: AbortSignal): Promise<void> {
   control.stage('signing-out')
+  if ((await check(control, signal)).state === 'signed-out') return
   const logout = await control.run('auth-logout', ['auth', 'logout'], signal)
   if (logout.exitCode !== 0) throw new Error(`tencent-meeting: auth logout exited with ${String(logout.exitCode)}`)
   await check(control, signal)
