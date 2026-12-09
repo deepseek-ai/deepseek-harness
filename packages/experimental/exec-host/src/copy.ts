@@ -2,7 +2,7 @@
 import { constants } from 'node:fs'
 import { open, rm } from 'node:fs/promises'
 import { isAbsolute } from 'node:path'
-import { Writable } from 'node:stream'
+import { Transform, Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { setTimeout } from 'node:timers/promises'
 import { createZstdCompress, createZstdDecompress } from 'node:zlib'
@@ -18,8 +18,21 @@ const copyRequest = z.object({
   compression: z.boolean().optional(),
 }).strict()
 type CopySettings = Pick<z.infer<typeof copyRequest>, 'compression' | 'maxBytesPerSecond'>
+type Progress = ExecHostCopyOptions['onProgress']
 
-async function sendFile(path: string, sender: StreamSender, settings: CopySettings): Promise<void> {
+/** Pass file bytes through while reporting how many have passed. */
+function counted(onProgress: Progress): Transform {
+  let bytes = 0
+  return new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      bytes += chunk.length
+      onProgress?.(bytes)
+      done(null, chunk)
+    },
+  })
+}
+
+async function sendFile(path: string, sender: StreamSender, settings: CopySettings, onProgress?: Progress): Promise<void> {
   const { signal } = sender
   const file = await open(path, constants.O_RDONLY | constants.O_NONBLOCK)
   try {
@@ -35,14 +48,16 @@ async function sendFile(path: string, sender: StreamSender, settings: CopySettin
     }
     const sink = new Writable({ write(chunk: Buffer, _encoding, done) { void send(chunk).then(() => { done() }, done) } })
     const source = file.createReadStream({ highWaterMark: STREAM_CHUNK_BYTES })
-    if (settings.compression === true) await pipeline(source, createZstdCompress(), sink, { signal })
-    else await pipeline(source, sink, { signal })
+    if (settings.compression === true) await pipeline(source, counted(onProgress), createZstdCompress(), sink, { signal })
+    else await pipeline(source, counted(onProgress), sink, { signal })
   } finally {
     await file.close()
   }
 }
 
-async function receiveFile(path: string, inbox: StreamInbox, settings: CopySettings, signal: AbortSignal): Promise<void> {
+async function receiveFile(
+  path: string, inbox: StreamInbox, settings: CopySettings, signal: AbortSignal, onProgress?: Progress,
+): Promise<void> {
   signal.throwIfAborted()
   const file = await open(path, 'wx', 0o600)
   const destination = file.createWriteStream()
@@ -53,8 +68,8 @@ async function receiveFile(path: string, inbox: StreamInbox, settings: CopySetti
   decompressor?.once('error', failed)
   try {
     try {
-      if (decompressor === undefined) await pipeline(inbox.bytes(), destination, { signal })
-      else await pipeline(inbox.bytes(), decompressor, destination, { signal })
+      if (decompressor === undefined) await pipeline(inbox.bytes(), counted(onProgress), destination, { signal })
+      else await pipeline(inbox.bytes(), decompressor, counted(onProgress), destination, { signal })
     } finally {
       destination.off('error', failed)
       decompressor?.off('error', failed)
@@ -74,11 +89,11 @@ async function receiveFile(path: string, inbox: StreamInbox, settings: CopySetti
  */
 export async function copyOnPeer(peer: RpcPeer, request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<void> {
   const { direction, localPath, remotePath } = request
-  const { signal, maxBytesPerSecond, compression } = options
+  const { signal, maxBytesPerSecond, compression, onProgress } = options
   const settings = { maxBytesPerSecond, compression }
   const fileStream: RpcFileStream = direction === 'upload'
-    ? { direction, transfer: sender => sendFile(localPath, sender, settings) }
-    : { direction, transfer: inbox => receiveFile(localPath, inbox, settings, signal) }
+    ? { direction, transfer: sender => sendFile(localPath, sender, settings, onProgress) }
+    : { direction, transfer: inbox => receiveFile(localPath, inbox, settings, signal, onProgress) }
   const result = await peer.request('copy', { direction, path: remotePath, ...settings }, signal, { awaitStop: true, fileStream })
   z.undefined().parse(result)
 }

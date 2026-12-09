@@ -1526,7 +1526,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'async copy(handle: ExecHostHandle, request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<void>',
         description: 'Copy one regular file without an execution run. The provider\'s native operation, if available, takes precedence over the execution host\'s reusable copy connection. A failed or cancelled copy is never retried and its destination must not be used. This is for trusted host callers; it does not apply a run\'s sandbox policy.',
-        parameters: [{ name: 'handle', description: 'provider-owned execution host identifier.' }, { name: 'request', description: 'absolute paths; the destination must be absent in a caller-owned directory.' }, { name: 'options', description: 'cancellation, optional transport trust confirmation, bandwidth limit and compression.' }],
+        parameters: [{ name: 'handle', description: 'provider-owned execution host identifier.' }, { name: 'request', description: 'absolute paths; the destination must be absent in a caller-owned directory.' }, { name: 'options', description: 'cancellation, optional transport trust confirmation, bandwidth limit, compression and progress.' }],
       },
       {
         signature: 'async capabilities(handle: ExecHostHandle, options: { readonly signal: AbortSignal }): Promise<ExecHostCapabilities>',
@@ -8687,7 +8687,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ExecHostCopyOptions',
-    declaration: 'export interface ExecHostCopyOptions {\n    readonly signal: AbortSignal;\n    readonly confirm?: NonNullable<ExecHostOpenContext[\'confirm\']>;\n    readonly maxBytesPerSecond?: number;\n    readonly compression?: boolean;\n}',
+    declaration: 'export interface ExecHostCopyOptions {\n    readonly signal: AbortSignal;\n    readonly confirm?: NonNullable<ExecHostOpenContext[\'confirm\']>;\n    readonly maxBytesPerSecond?: number;\n    readonly compression?: boolean;\n    readonly onProgress?: (bytesTransferred: number) => void;\n}',
   },
   {
     name: 'ExecHostCopyRequest',

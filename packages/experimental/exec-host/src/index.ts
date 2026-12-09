@@ -327,7 +327,7 @@ export class ExecHostRegistry extends Service {
    * This is for trusted host callers; it does not apply a run's sandbox policy.
    * @param handle - provider-owned execution host identifier.
    * @param request - absolute paths; the destination must be absent in a caller-owned directory.
-   * @param options - cancellation, optional transport trust confirmation, bandwidth limit and compression.
+   * @param options - cancellation, optional transport trust confirmation, bandwidth limit, compression and progress.
    */
   async copy(handle: ExecHostHandle, request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<void> {
     options.signal.throwIfAborted()

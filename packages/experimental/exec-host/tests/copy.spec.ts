@@ -126,6 +126,22 @@ describe('host file copy', () => {
     expect(await readFile(request.remotePath, 'utf8')).toBe('fallback bytes')
   })
 
+  it.each([
+    { direction: 'upload', compression: true }, { direction: 'download', compression: true },
+    { direction: 'upload', compression: false }, { direction: 'download', compression: false },
+  ] as const)('reports cumulative file bytes of a daemon $direction (compressed: $compression)', async ({ direction, compression }) => {
+    const { registry, handle, register, request } = await fixture()
+    register({ open: async () => daemonChannel() })
+    const bytes = Buffer.alloc(3 * 64 * 1024, 0x5a)
+    await writeFile(direction === 'upload' ? request.localPath : request.remotePath, bytes)
+    const reported: number[] = []
+    await registry.copy(handle, { ...request, direction }, {
+      signal: new AbortController().signal, compression, onProgress: (count) => { reported.push(count) },
+    })
+    expect(reported.at(-1)).toBe(bytes.length)
+    expect(reported).toEqual(reported.toSorted((a, b) => a - b))
+  })
+
   it('uses compressed payload bytes on the daemon channel and restores the original bytes', async () => {
     const { registry, handle, register, request } = await fixture()
     const downloaded = `${request.localPath}.download`

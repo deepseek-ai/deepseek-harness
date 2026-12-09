@@ -173,7 +173,7 @@ export function apply(ctx: Context, config: Config): void {
       return connect(ctx, remote, cwd, connection, context.signal)
     },
     async copy(request, options) {
-      const { signal, maxBytesPerSecond, compression } = options
+      const { signal, maxBytesPerSecond, compression, onProgress } = options
       signal.throwIfAborted()
       const [program, ...prefix] = resolved.scp
       const operands = scpOperands(resolved.host, request)
@@ -193,7 +193,20 @@ export function apply(ctx: Context, config: Config): void {
       const args = ['-s', '-S', sshExecutable, ...configArgs, ...connection, '-o', 'ControlPath=none',
         '-o', compression === true ? 'Compression=yes' : 'Compression=no']
       if (kibibits !== undefined) args.push('-l', String(Math.min(kibibits, 2_147_483_647)))
-      const result = await run([executable, ...prefix], [...args, '--', ...operands], { signal })
+      // scp prints each acknowledged SFTP write and each received range only as debug output, whose wording can change
+      // between OpenSSH versions; an unrecognized line reports nothing, and the exit status alone decides the copy.
+      const record = request.direction === 'upload' ? /ack for \d+ (\d+) bytes at \d+$/ : /Received data (\d+) -> (\d+)$/
+      let bytes = 0
+      const progress = onProgress === undefined ? {} : { stderrLine: (line: string): boolean => {
+        const [, first, last] = record.exec(line) ?? []
+        if (first !== undefined) {
+          bytes += last === undefined ? Number(first) : Number(last) - Number(first) + 1
+          onProgress(bytes)
+        }
+        return !/^debug\d: /.test(line)
+      } }
+      if (onProgress !== undefined) args.push('-vvv')
+      const result = await run([executable, ...prefix], [...args, '--', ...operands], { signal, ...progress })
       signal.throwIfAborted()
       if (result.exitCode === 0) return 'copied'
       const status = result.exitCode === null ? 'terminated' : `exit code ${result.exitCode}`

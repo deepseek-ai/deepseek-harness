@@ -347,6 +347,11 @@ export interface ExecHostCopyOptions {
   readonly maxBytesPerSecond?: number
   /** Allow transport compression. Omission or false transfers uncompressed. */
   readonly compression?: boolean
+  /**
+   * Receives the cumulative count of file bytes transferred so far, before compression. Reports are best effort and a
+   * provider may send none; only the copy's own success makes the destination usable. It must not throw.
+   */
+  readonly onProgress?: (bytesTransferred: number) => void
 }
 
 /**

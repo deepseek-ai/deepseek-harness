@@ -3,7 +3,9 @@
  * lookup and scanning, fingerprints, and POSIX quoting of the remote command.
  */
 
+import { once } from 'node:events'
 import { readFile, rm } from 'node:fs/promises'
+import { createInterface } from 'node:readline'
 import type SubprocessRuntime from '@deepseek-ai/dsh-subprocess'
 import { expandHomePath } from '@deepseek-ai/dsh-home-paths'
 import { SshExecHostError } from './errors.ts'
@@ -37,7 +39,12 @@ export type ToolArgv = readonly [string, ...string[]]
 
 /** Runs one OpenSSH helper command with collected output; `input`, text or bytes, is its complete standard input. */
 export type CommandRunner = (
-  tool: ToolArgv, args: readonly string[], options: { readonly input?: string | Uint8Array; readonly signal: AbortSignal },
+  tool: ToolArgv, args: readonly string[], options: {
+    readonly input?: string | Uint8Array
+    readonly signal: AbortSignal
+    /** Receives each standard error line as it arrives; a line it returns false for is left out of the result. */
+    readonly stderrLine?: (line: string) => boolean
+  },
 ) => Promise<SshCommandResult>
 
 /**
@@ -49,7 +56,7 @@ export type CommandRunner = (
  * @returns the runner.
  */
 export function commandRunner(subprocess: SubprocessRuntime, cwd: string, graceMs: number, maxBytes: number): CommandRunner {
-  return async ([program, ...prefix], args, { input, signal }) => {
+  return async ([program, ...prefix], args, { input, signal, stderrLine }) => {
     let executable: string
     try {
       executable = await subprocess.resolveExecutable(program, undefined, signal)
@@ -59,8 +66,14 @@ export function commandRunner(subprocess: SubprocessRuntime, cwd: string, graceM
     }
     const handle = subprocess.spawn({
       argv: [executable, ...prefix, ...args], cwd, graceMs, signal,
-      stdio: { stdin: input === undefined ? 'ignore' : 'pipe', stdout: { maxBytes }, stderr: { maxBytes } },
+      stdio: {
+        stdin: input === undefined ? 'ignore' : 'pipe', stdout: { maxBytes }, stderr: stderrLine === undefined ? { maxBytes } : 'pipe',
+      },
     })
+    let kept = ''
+    const lines = handle.stderr === undefined ? undefined : createInterface({ input: handle.stderr })
+    lines?.on('line', (line) => { if (stderrLine?.(line) === true) kept = `${kept}${line}\n`.slice(-maxBytes) })
+    const drained = lines === undefined ? undefined : once(lines, 'close')
     // The outcome judges a command that exits without reading its input, so a failed write is not reported.
     handle.stdin?.on('error', () => {})
     handle.stdin?.end(input)
@@ -79,7 +92,8 @@ export function commandRunner(subprocess: SubprocessRuntime, cwd: string, graceM
     }
     const stdout = read('stdout')
     if (stdout.truncated) throw new Error(`${program} printed more than ${maxBytes} bytes`)
-    return { exitCode: outcome.exitCode, stdout: stdout.text, stderr: read('stderr').text.trim() }
+    await drained
+    return { exitCode: outcome.exitCode, stdout: stdout.text, stderr: (lines === undefined ? read('stderr').text : kept).trim() }
   }
 }
 

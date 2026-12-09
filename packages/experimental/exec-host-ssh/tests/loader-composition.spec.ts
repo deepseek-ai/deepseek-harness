@@ -210,6 +210,27 @@ describe.skipIf(process.platform === 'win32')('native SSH file copies through Lo
     expect(existsSync(knownHosts)).toBe(false)
   })
 
+  it.each(['upload', 'download'] as const)('reports %s progress from SCP debug records and still judges the copy by its exit status', async (direction) => {
+    const { ctx, statePath } = await boot({ nativeCopy: true, config: { hostKeys: [fingerprint] } })
+    const request = { direction, localPath: join(root!, 'local'), remotePath: join(root!, 'remote') }
+    await writeFile(direction === 'upload' ? request.localPath : request.remotePath, 'exact')
+    const reported: number[] = []
+    await ctx.execHosts.copy(ctx.execHosts.handle('box'), request, {
+      signal: new AbortController().signal, onProgress: (bytes) => { reported.push(bytes) },
+    })
+    expect(reported).toEqual([3, 5])
+    expect(JSON.parse(await readFile(`${statePath}.scp`, 'utf8'))).toContain('-vvv')
+    expect(await readFile(direction === 'upload' ? request.remotePath : request.localPath, 'utf8')).toBe('exact')
+  })
+
+  it('keeps SCP debug output out of a failed copy that reported progress', async () => {
+    const { ctx } = await boot({ nativeCopy: true, config: { hostKeys: [fingerprint] }, state: { scpOutcome: 'partial' } })
+    const request = { direction: 'upload', localPath: join(root!, 'source'), remotePath: join(root!, 'destination') } as const
+    await writeFile(request.localPath, 'exact')
+    const copying = ctx.execHosts.copy(ctx.execHosts.handle('box'), request, { signal: new AbortController().signal, onProgress: () => {} })
+    await expect(copying).rejects.toThrow(/\(exit code 17\)\. The destination may be incomplete\. secure copy failed after writing$/)
+  })
+
   it.each([
     { ending: 'a nonzero exit', scpOutcome: 'partial', detail: '(exit code 17). The destination may be incomplete. secure copy failed after writing' },
     { ending: 'a signal', scpOutcome: 'signal', detail: '(terminated). The destination may be incomplete.' },
