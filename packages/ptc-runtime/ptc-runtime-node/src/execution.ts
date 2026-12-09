@@ -171,23 +171,34 @@ function resolveMode(config: ResolvedConfig): ExecutionMode {
         return stripped.slice(STRIP_PREFIX.length, stripped.length - STRIP_SUFFIX.length)
       },
     }
-    case 'persistent-in-memory': return config.replScoped ? scopedReplMode(outputInstructions, disableNodeApi) : {
-      format: 'repl',
-      retainsState: true,
-      executionInstructions: 'The program contains TypeScript REPL statements; only erasable syntax is accepted, with no enum or namespaces. Type annotations are advisory. Top-level declarations and await are supported; top-level return is not supported. ' + outputInstructions + ' Variables, functions, and imported modules remain in memory for this Agent across calls. ' + (disableNodeApi
+    case 'persistent-in-memory': {
+      if (config.replScoped) return scopedReplMode(outputInstructions, disableNodeApi)
+      const environmentGuidance = disableNodeApi
         ? 'Module loading (import, require, and module), Web/network APIs (including fetch), and Node APIs (including process and Buffer) are unavailable. '
-        : 'Use await import(...) for modules. Direct filesystem access follows the environment\'s launch-time sandbox policy; process.env starts empty. ') + RETAINED_STATE_INSTRUCTIONS,
-      stripTypes: stripTypeScript,
+        : 'Use await import(...) for modules. Direct filesystem access follows the environment\'s launch-time sandbox policy; process.env starts empty. '
+      return {
+        format: 'repl',
+        retainsState: true,
+        executionInstructions: 'The program contains TypeScript REPL statements; only erasable syntax is accepted, with no enum or namespaces. Type annotations are advisory. Top-level declarations and await are supported; top-level return is not supported. ' + outputInstructions + ' Variables, functions, and imported modules remain in memory for this Agent across calls. ' + environmentGuidance + RETAINED_STATE_INSTRUCTIONS,
+        stripTypes: stripTypeScript,
+      }
     }
     case 'vm-script': {
-      const lifetime = config.scriptPersistence
-        ? 'Variables, functions, and imported modules remain in memory for this Agent across calls.'
-        : disableNodeApi ? 'Each call runs in a fresh JavaScript environment.' : 'Each call runs in a fresh Node process.'
-      const environmentGuidance = disableNodeApi
-        ? 'Module loading (import, require, and module), eval, new Function, WebAssembly, Web/network APIs (including fetch), and Node APIs (including process and Buffer) are unavailable.'
-        : 'Use await import(...) for modules. Relative paths use the supplied working directory. ' + (config.scriptPersistence
+      let lifetime = 'Each call runs in a fresh Node process.'
+      if (config.scriptPersistence) {
+        lifetime = 'Variables, functions, and imported modules remain in memory for this Agent across calls.'
+      } else if (disableNodeApi) {
+        lifetime = 'Each call runs in a fresh JavaScript environment.'
+      }
+      let environmentGuidance: string
+      if (disableNodeApi) {
+        environmentGuidance = 'Module loading (import, require, and module), eval, new Function, WebAssembly, Web/network APIs (including fetch), and Node APIs (including process and Buffer) are unavailable.'
+      } else {
+        const sandboxScope = config.scriptPersistence
           ? 'Direct filesystem access follows the environment\'s launch-time sandbox policy; process.env starts empty.'
-          : 'Direct filesystem access follows this execution\'s sandbox policy; process.env starts empty.')
+          : 'Direct filesystem access follows this execution\'s sandbox policy; process.env starts empty.'
+        environmentGuidance = 'Use await import(...) for modules. Relative paths use the supplied working directory. ' + sandboxScope
+      }
       const asynchronousFailure = 'Await asynchronous work: uncaught async errors fail the call.'
       const recovery = config.scriptPersistence
         ? ' ' + RETAINED_STATE_INSTRUCTIONS + ' If a native top-level let, const, or class initializer throws, its name may remain permanently uninitialized; use a new name or restart the environment.'
