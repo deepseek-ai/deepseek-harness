@@ -235,8 +235,8 @@
 
 /* Solid leading head and radial-gradient tail beads that fade to transparent
    as their centers ride the rounded border via compositor-driven Web Animations
-   (`glow.ts`). Radii stay under half the entry's 28px height so no bead reaches
-   the opposite border, and overlapping tail discs spaced at half-radius form a
+   (`glow.ts`). Tail bead radii grow with lag behind the head while staying
+   under the entry's height so no bead reaches the opposite border, forming a
    smooth tail fading to transparent across 30% of the perimeter. */
 .beadHead,
 .beadTail {

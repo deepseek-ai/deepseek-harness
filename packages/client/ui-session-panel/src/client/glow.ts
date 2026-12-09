@@ -27,14 +27,23 @@ const GLOW_HEAD_SHARE = 0.2
 /** Minimum diameter of the solid leading head bead in CSS pixels. */
 const GLOW_MIN_HEAD_PX = 6
 
-/** Maximum diameter of the solid leading head bead in CSS pixels (radii stay under half the 28px toggle height). */
+/** Maximum diameter of the solid leading head bead in CSS pixels. */
 const GLOW_MAX_HEAD_PX = 12
 
-/** Ratio of fading tail bead radius to solid head diameter. */
-const GLOW_TAIL_RADIUS_RATIO = 0.92
+/** Ratio of the leading tail bead's radius to the solid head diameter, keeping it behind the leading tip. */
+const GLOW_TAIL_MIN_RADIUS_RATIO = 0.92
 
-/** Center-to-center spacing of overlapping tail beads as a fraction of tail radius. */
-const GLOW_TAIL_STEP_RATIO = 0.5
+/** Clearance kept between a trailing bead's radius and the shorter box side so it never reaches the opposite border. */
+const GLOW_TAIL_OPPOSITE_CLEARANCE_PX = 4
+
+/** Maximum trailing bead radius as a fraction of lag behind the leading tip, preventing corner-shortcut bleed ahead of the head. */
+const GLOW_TAIL_LAG_RADIUS_RATIO = 0.72
+
+/** Center-to-center spacing of overlapping tail beads as a fraction of the preceding bead's radius. */
+const GLOW_TAIL_STEP_RATIO = 0.82
+
+/** Minimum advance before appending a final cap bead instead of shifting the previous tail bead. */
+const GLOW_TAIL_FINAL_MERGE_RATIO = 0.35
 
 /** Tail opacity decay span along the normalized tail range. */
 const GLOW_TAIL_DECAY_SPAN = 0.92
@@ -42,8 +51,14 @@ const GLOW_TAIL_DECAY_SPAN = 0.92
 /** Tail opacity decay curve exponent. */
 const GLOW_TAIL_DECAY_EXPONENT = 1.5
 
-/** Tail opacity scale factor behind the leading overlap disc. */
-const GLOW_TAIL_DECAY_SCALE = 0.85
+/** Tail opacity target scale factor behind the leading overlap disc. */
+const GLOW_TAIL_DECAY_SCALE = 0.92
+
+/** Relaxation passes that fit overlapping tail opacities to the target decay curve under source-over compositing. */
+const GLOW_TAIL_OPACITY_FIT_STEPS = 8
+
+/** Minimum fitted opacity for a trailing tail bead. */
+const GLOW_TAIL_MIN_OPACITY = 0.02
 
 /** Chord count per quarter-circle corner arc (max radial deviation < 0.3px at 8px radius). */
 const CORNER_SEGMENTS = 3
@@ -119,30 +134,73 @@ function wrapDistance(distance: number, perimeter: number): number {
 }
 
 /**
- * Compute paint-ordered bead specifications for one border perimeter: trailing
- * radial-gradient tail beads that fade to transparent back-to-front followed by
- * the solid leading head bead on top, spanning
+ * Compute paint-ordered bead specifications for one border box: telescoping
+ * radial-gradient tail beads that grow with lag behind the leading tip (kept
+ * clear of both the leading tip and the opposite border) followed by the solid
+ * leading head bead on top, spanning
  * `max(GLOW_MIN_ARC_LENGTH_PX, perimeter * GLOW_ARC_SHARE)`.
  * @param perimeter - total border perimeter in CSS pixels.
+ * @param minSide - shorter box side in CSS pixels, bounding trailing bead radii clear of the opposite border.
  * @returns paint-ordered bead specifications ending with the solid leading head.
  */
-export function glowBeadSpecs(perimeter: number): readonly GlowBeadSpec[] {
+export function glowBeadSpecs(perimeter: number, minSide: number): readonly GlowBeadSpec[] {
   const totalLength = Math.max(GLOW_MIN_ARC_LENGTH_PX, perimeter * GLOW_ARC_SHARE)
   const headDiameter = clamp(totalLength * GLOW_HEAD_SHARE, GLOW_MIN_HEAD_PX, GLOW_MAX_HEAD_PX)
-  const tailRadius = headDiameter * GLOW_TAIL_RADIUS_RATIO
-  const tailEnd = Math.max(headDiameter, totalLength - tailRadius)
-  const steps = Math.max(1, Math.round((tailEnd - headDiameter) / (tailRadius * GLOW_TAIL_STEP_RATIO)))
-  const tailDiameter = tailRadius * 2
-  const specs: GlowBeadSpec[] = []
-  for (let i = steps; i >= 0; i -= 1) {
-    const t = i / steps
-    specs.push({
-      kind: 'tail',
-      lag: headDiameter + t * (tailEnd - headDiameter),
-      diameter: tailDiameter,
-      opacity: i === 0 ? 1 : ((1 - t * GLOW_TAIL_DECAY_SPAN) ** GLOW_TAIL_DECAY_EXPONENT) * GLOW_TAIL_DECAY_SCALE,
-    })
+  const minTailRadius = headDiameter * GLOW_TAIL_MIN_RADIUS_RATIO
+  const maxTailRadius = Math.max(minTailRadius, minSide - GLOW_TAIL_OPPOSITE_CLEARANCE_PX)
+  const tailSpan = totalLength - headDiameter
+  let previous = { lag: headDiameter, radius: minTailRadius, target: 1, opacity: 1 }
+  const tails = [previous]
+  const makeTail = (beadLag: number, beadRadius: number): typeof previous => {
+    const t = clamp((beadLag - headDiameter) / tailSpan, 0, 1)
+    const target = ((1 - t * GLOW_TAIL_DECAY_SPAN) ** GLOW_TAIL_DECAY_EXPONENT) * GLOW_TAIL_DECAY_SCALE
+    return { lag: beadLag, radius: beadRadius, target, opacity: target }
   }
+  let lag = headDiameter + minTailRadius * GLOW_TAIL_STEP_RATIO
+  while (true) {
+    const radius = Math.min(maxTailRadius, Math.max(minTailRadius, lag * GLOW_TAIL_LAG_RADIUS_RATIO))
+    if (lag + radius >= totalLength - 0.5) {
+      const finalRadius = clamp(
+        totalLength * (GLOW_TAIL_LAG_RADIUS_RATIO / (1 + GLOW_TAIL_LAG_RADIUS_RATIO)),
+        minTailRadius,
+        maxTailRadius,
+      )
+      const finalLag = totalLength - finalRadius
+      const cap = makeTail(finalLag, finalRadius)
+      if (finalLag - previous.lag > finalRadius * GLOW_TAIL_FINAL_MERGE_RATIO) {
+        tails.push(cap)
+      } else {
+        previous.lag = cap.lag
+        previous.radius = cap.radius
+        previous.target = cap.target
+        previous.opacity = cap.opacity
+      }
+      break
+    }
+    previous = makeTail(lag, radius)
+    tails.push(previous)
+    lag += radius * GLOW_TAIL_STEP_RATIO
+  }
+
+  const backToFront = tails.toReversed()
+  for (let iter = 0; iter < GLOW_TAIL_OPACITY_FIT_STEPS; iter += 1) {
+    for (const [index, bead] of tails.entries()) {
+      if (index === 0) continue
+      let alpha = 0
+      for (const other of backToFront) {
+        const weight = Math.max(0, 1 - Math.abs(bead.lag - other.lag) / other.radius)
+        if (weight > 0) alpha += other.opacity * weight * (1 - alpha)
+      }
+      bead.opacity = clamp(bead.opacity * (bead.target / alpha), GLOW_TAIL_MIN_OPACITY, 1)
+    }
+  }
+
+  const specs: GlowBeadSpec[] = backToFront.map(bead => ({
+    kind: 'tail',
+    lag: bead.lag,
+    diameter: bead.radius * 2,
+    opacity: bead.opacity,
+  }))
   specs.push({
     kind: 'head',
     lag: headDiameter / 2,
@@ -228,25 +286,20 @@ export function buildGlowTrack(width: number, height: number, radius: number): G
 
 /**
  * Map a clockwise perimeter distance from a previous box onto a resized box
- * without backward jumps or speed surges. Horizontal edges preserve screen X
- * using the clamped left-edge shift, while vertical edges and corner arcs keep
- * their relative progress along the edge or arc they ride.
+ * while preserving each edge and corner arc's normalized progress, so the
+ * beam's angular position on the border stays stable across width and height
+ * transitions without corner stalls or cross-segment jumps.
  * @param previous - track the animation was running on.
  * @param distance - current clockwise distance along `previous` (any real number, wrapped modulo perimeter).
  * @param next - track for the resized box.
- * @param deltaLeft - `nextRect.left - previousRect.left` in CSS pixels.
  * @returns the corresponding clockwise distance along `next`, in `[0, next.perimeter)`.
  */
-export function remapGlowDistance(previous: GlowTrack, distance: number, next: GlowTrack, deltaLeft: number): number {
+export function remapGlowDistance(previous: GlowTrack, distance: number, next: GlowTrack): number {
   const s = wrapDistance(distance, previous.perimeter)
-  const widthDelta = next.width - previous.width
-  // External layout shifts (such as a sidebar opening) move the whole button;
-  // clamp to the shift attributable to this width change alone.
-  const dx = clamp(deltaLeft, Math.min(0, -widthDelta), Math.max(0, -widthDelta))
 
   // Segment 0: top straight edge, moving right.
   if (s < previous.top) {
-    return clamp(previous.radius + s - dx - next.radius, 0, next.top)
+    return (s / previous.top) * next.top
   }
   let base = previous.top
   // Segment 1: top-right corner arc.
@@ -266,9 +319,7 @@ export function remapGlowDistance(previous: GlowTrack, distance: number, next: G
   base += previous.arc
   // Segment 4: bottom straight edge, moving left.
   if (s < base + previous.top) {
-    const xOld = previous.width - previous.radius - (s - base)
-    const xNew = clamp(xOld - dx, next.radius, next.width - next.radius)
-    return next.top + 2 * next.arc + next.side + (next.width - next.radius - xNew)
+    return next.top + 2 * next.arc + next.side + ((s - base) / previous.top) * next.top
   }
   base += previous.top
   // Segment 5: bottom-left corner arc.
@@ -322,7 +373,6 @@ export function createBorderGlowController(
   let entries: { readonly element: HTMLSpanElement; readonly animation: Animation }[] = []
   let currentTrack: GlowTrack | null = null
   let currentHeadLag = 0
-  let previousLeft = 0
   let observer: ResizeObserver | null = null
   let active = false
   let clearFadeWait: (() => void) | null = null
@@ -357,10 +407,9 @@ export function createBorderGlowController(
       && Math.abs(next.height - currentTrack.height) < RESIZE_EPSILON_PX
       && Math.abs(next.radius - currentTrack.radius) < RESIZE_EPSILON_PX
     ) {
-      previousLeft = rect.left
       return
     }
-    const specs = glowBeadSpecs(next.perimeter)
+    const specs = glowBeadSpecs(next.perimeter, Math.min(next.width, next.height))
     let tipDistance = 0
     const headEntry = entries.at(-1)
     if (headEntry === undefined || currentTrack === null) {
@@ -370,7 +419,7 @@ export function createBorderGlowController(
       const rawTime = typeof headEntry.animation.currentTime === 'number' ? headEntry.animation.currentTime : 0
       const oldHeadCenter = ((rawTime % currentTrack.duration) / currentTrack.duration) * currentTrack.perimeter
       const oldTip = wrapDistance(oldHeadCenter + currentHeadLag, currentTrack.perimeter)
-      tipDistance = remapGlowDistance(currentTrack, oldTip, next, rect.left - previousLeft)
+      tipDistance = remapGlowDistance(currentTrack, oldTip, next)
     }
     for (const removed of entries.splice(specs.length)) {
       removed.animation.cancel()
@@ -402,7 +451,6 @@ export function createBorderGlowController(
       currentHeadLag = spec.lag
     }
     currentTrack = next
-    previousLeft = rect.left
   }
 
   return {

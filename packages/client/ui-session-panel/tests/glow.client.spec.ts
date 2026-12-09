@@ -76,19 +76,15 @@ describe('remapGlowDistance', () => {
   const narrow = buildGlowTrack(28, 28, 8)!
   const wide = buildGlowTrack(111, 28, 8)!
 
-  it('preserves screen X on horizontal edges for right-aligned and left-aligned resizes', () => {
-    // Right-aligned expansion 28 -> 111: left edge shifts by -83px.
-    // Center of narrow top edge is at x = 8 + 6 = 14 -> screen offset from right is 14px -> on wide box x = 97 -> u = 89.
-    expect(remapGlowDistance(narrow, 6, wide, -83)).toBeCloseTo(89, 6)
-    // Left-aligned expansion 28 -> 111: left edge stays at 0 -> u stays 6.
-    expect(remapGlowDistance(narrow, 6, wide, 0)).toBeCloseTo(6, 6)
-    // Right-aligned bottom edge: uOld = 6 from bottom-right arc -> xOld = 28 - 8 - 6 = 14 -> xNew = 97 -> uNew = 6.
+  it('preserves normalized progress on horizontal edges across width changes', () => {
+    // Midpoint of the narrow top edge (u = 6 of 12) stays at the midpoint of the wide top edge (u = 47.5 of 95).
+    expect(remapGlowDistance(narrow, 6, wide)).toBeCloseTo(wide.top * 0.5, 6)
+    // Quarter-way across the wide top edge maps back to quarter-way across the narrow top edge.
+    expect(remapGlowDistance(wide, wide.top * 0.25, narrow)).toBeCloseTo(narrow.top * 0.25, 6)
+    // Midpoint of the bottom straight edge stays at the bottom midpoint as width changes.
     const narrowBottomBase = narrow.top + 2 * narrow.arc + narrow.side
     const wideBottomBase = wide.top + 2 * wide.arc + wide.side
-    expect(remapGlowDistance(narrow, narrowBottomBase + 6, wide, -83)).toBeCloseTo(wideBottomBase + 6, 6)
-    // External layout shift (e.g. sidebar opening by 300px) is clamped to the width delta.
-    expect(remapGlowDistance(narrow, 6, wide, -383)).toBeCloseTo(89, 6)
-    expect(remapGlowDistance(narrow, 6, wide, 300)).toBeCloseTo(6, 6)
+    expect(remapGlowDistance(narrow, narrowBottomBase + narrow.top * 0.5, wide)).toBeCloseTo(wideBottomBase + wide.top * 0.5, 6)
   })
 
   it('preserves relative progress on vertical edges and all four corner arcs, and wraps negative distances', () => {
@@ -109,22 +105,23 @@ describe('remapGlowDistance', () => {
       [-narrow.arc * 0.5, wide.perimeter - wide.arc * 0.5],
     ] as const
     for (const [oldS, expected] of cases) {
-      expect(remapGlowDistance(narrow, oldS, wide, -83)).toBeCloseTo(expected, 6)
+      expect(remapGlowDistance(narrow, oldS, wide)).toBeCloseTo(expected, 6)
     }
     // Sharp-corner boundary: distance equal to perimeter wraps to 0; corner fraction falls back to 0 when arc is 0.
     const sharp = buildGlowTrack(100, 28, 0)!
-    expect(remapGlowDistance(sharp, sharp.perimeter, sharp, 0)).toBe(0)
+    expect(remapGlowDistance(sharp, sharp.perimeter, sharp)).toBe(0)
     // Explicitly hit the zero-arc fallback branch when rounding pushes distance to the end of the left edge.
     const degenerate: typeof sharp = { ...sharp, side: sharp.side - 1 }
-    expect(remapGlowDistance(degenerate, sharp.perimeter - 0.5, sharp, 0)).toBeCloseTo(2 * sharp.top + 2 * sharp.side, 6)
+    expect(remapGlowDistance(degenerate, sharp.perimeter - 0.5, sharp)).toBeCloseTo(2 * sharp.top + 2 * sharp.side, 6)
   })
 })
 
 describe('glowBeadSpecs', () => {
-  it('builds a solid leading head and monotonically fading gradient tail spanning 30% of the perimeter', () => {
+  it('builds a solid leading head and telescoping fading tail spanning 30% of the perimeter without reaching the opposite border', () => {
     for (const width of [28, 111, 180, 260]) {
       const track = buildGlowTrack(width, 28, 8)!
-      const specs = glowBeadSpecs(track.perimeter)
+      const minSide = Math.min(track.width, track.height)
+      const specs = glowBeadSpecs(track.perimeter, minSide)
       const head = specs.at(-1)!
       const tails = specs.slice(0, -1)
 
@@ -134,9 +131,11 @@ describe('glowBeadSpecs', () => {
       expect(head.diameter).toBeLessThanOrEqual(12)
       expect(head.lag).toBeCloseTo(head.diameter / 2, 6)
 
-      // Every bead radius stays under half the 28px toggle height so it never bleeds across opposite borders.
+      // Every bead radius stays clear of the opposite border and never spills past the leading tip.
       for (const spec of specs) {
-        expect(spec.diameter / 2).toBeLessThan(14)
+        const radius = spec.diameter / 2
+        expect(radius).toBeLessThan(minSide)
+        if (spec.kind === 'tail') expect(radius).toBeLessThan(spec.lag)
       }
 
       // Tail beads are ordered back-to-front with monotonically increasing opacity and span the full bar length.
@@ -151,6 +150,10 @@ describe('glowBeadSpecs', () => {
         expect(tails[i]!.opacity).toBeGreaterThan(tails[i - 1]!.opacity)
       }
     }
+    // Telescoping beads keep layer counts compact across square, single-source, and wide pills.
+    expect(glowBeadSpecs(buildGlowTrack(28, 28, 8)!.perimeter, 28).length).toBeLessThanOrEqual(5)
+    expect(glowBeadSpecs(buildGlowTrack(111, 28, 8)!.perimeter, 28).length).toBeLessThanOrEqual(6)
+    expect(glowBeadSpecs(buildGlowTrack(260, 28, 8)!.perimeter, 28).length).toBeLessThanOrEqual(11)
   })
 })
 
@@ -261,7 +264,7 @@ describe('createBorderGlowController', () => {
     const env = setup({ left: 100, width: 28, height: 28 })
     env.controller.setActive(true, false)
     const square = buildGlowTrack(28, 28, 8)!
-    const squareSpecs = glowBeadSpecs(square.perimeter)
+    const squareSpecs = glowBeadSpecs(square.perimeter, 28)
     expect(env.animations).toHaveLength(squareSpecs.length)
     expect(env.track.children).toHaveLength(squareSpecs.length)
     expect(env.track.children[0]!.className).toBe('bead-tail')
@@ -274,12 +277,12 @@ describe('createBorderGlowController', () => {
     env.setRect({ left: 100, width: 28.01, height: 28 })
     expect(initialHead.effect.setKeyframes).not.toHaveBeenCalled()
 
-    // Right-aligned expansion from 28 -> 111px updates duration, preserves leading tip screen X, and appends beads.
+    // Expansion from 28 -> 111px updates duration, preserves top-edge midpoint progress, and appends beads.
     const tipAtSix = ((6 - initialHeadSpec.lag) % square.perimeter + square.perimeter) % square.perimeter
     initialHead.currentTime = (tipAtSix / square.perimeter) * square.duration
     env.setRect({ left: 17, width: 111, height: 28 })
     const wide = buildGlowTrack(111, 28, 8)!
-    const wideSpecs = glowBeadSpecs(wide.perimeter)
+    const wideSpecs = glowBeadSpecs(wide.perimeter, 28)
     expect(env.track.children).toHaveLength(wideSpecs.length)
     expect(env.animations).toHaveLength(wideSpecs.length)
     expect(env.track.children[wideSpecs.length - 1]!.className).toBe('bead-head')
@@ -287,8 +290,9 @@ describe('createBorderGlowController', () => {
     expect(initialHead.effect.setKeyframes).toHaveBeenCalledTimes(1)
     expect(initialHead.effect.updateTiming).toHaveBeenCalledTimes(1)
     expect(initialHead.effect.duration).toBeCloseTo(wide.duration, 4)
+    const expectedTip = wide.top * 0.5
     for (let i = 0; i < wideSpecs.length; i += 1) {
-      const expectedDistance = ((89 - wideSpecs[i]!.lag) % wide.perimeter + wide.perimeter) % wide.perimeter
+      const expectedDistance = ((expectedTip - wideSpecs[i]!.lag) % wide.perimeter + wide.perimeter) % wide.perimeter
       expect(env.animations[i]!.currentTime).toBeCloseTo((expectedDistance / wide.perimeter) * wide.duration, 3)
     }
 
