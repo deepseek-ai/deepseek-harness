@@ -5,6 +5,7 @@ import * as module from 'node:module'
 import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { ProgramImportHandler } from '../evaluators/types.ts'
+import { disabledImportError } from '../node-api-policy.ts'
 import { ImportEvaluationEndedError } from './evaluation-ended.ts'
 
 /* v8 ignore next 4 -- Typed decisions exhaust this union; the standalone child cannot depend on built workspace packages. */
@@ -26,12 +27,15 @@ export class ModuleHooksImportLoader {
   private modules = new WeakMap<Record<string, unknown>, string>()
   private sequence = 0
   private closed = false
+  private readonly disableNodeApi: boolean
 
   /**
    * Install synchronous hooks for this evaluator's programs only.
    * @param handler - Runner-local decisions; returning a Promise rejects the import.
+   * @param disableNodeApi - When true, reject all imports not satisfied by `handler` as a module.
    */
-  constructor(handler: ProgramImportHandler) {
+  constructor(handler: ProgramImportHandler = () => ({ type: 'default' }), disableNodeApi = false) {
+    this.disableNodeApi = disableNodeApi
     this.hooks = module.registerHooks({
       resolve: (specifier, context, nextResolve) => {
         const filename = this.programs.get(context.parentURL)
@@ -53,8 +57,13 @@ export class ModuleHooksImportLoader {
         }
         switch (result.type) {
           case 'module': return { url: this.moduleUrl(result.exports), importAttributes: {}, shortCircuit: true }
-          case 'redirect': specifier = result.specifier; break
-          case 'default': break
+          case 'redirect':
+            specifier = result.specifier
+            if (this.disableNodeApi) throw disabledImportError(specifier)
+            break
+          case 'default':
+            if (this.disableNodeApi) throw disabledImportError(specifier)
+            break
           /* v8 ignore next -- The runner supplies the closed ProgramImportResult union. */
           default: return assertNever(result)
         }

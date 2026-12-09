@@ -3895,6 +3895,15 @@ export interface Config {
    * omitted, it is `SCOPED_REPL_BY_DEFAULT` from configuration.ts, currently true, with persistent-in-memory and false otherwise.
    */
   replScoped?: boolean
+  /**
+   * Restrict the program-visible API surface in VM-backed modes (`scoped-repl`, `repl`, `vm-script`) by
+   * exposing only ECMAScript built-ins, standard timers, `console`, `inspect`, `Image`, and host bindings,
+   * rejecting `import`/`import()` (unless satisfied by a runner `ProgramImportHandler`), and disabling
+   * string/Wasm code generation in `scoped-repl` and `vm-script`. This is not a security isolation boundary
+   * (host functions share the process, and OS file/process access is enforced by `sandbox`).
+   * Unsupported with `executionMode: per-call` (rejects at load).
+   */
+  disableNodeApi?: boolean
   /** Default elapsed deadline, including nested tool and approval waits. */
   timeoutMs?: number
   /** Maximum numeric elapsed budget accepted by resolve. */

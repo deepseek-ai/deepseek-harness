@@ -52,6 +52,7 @@ kind: "package-reference"
 | `executionMode` | `persistent-in-memory` | `persistent-in-memory` 为每个所有者保留受限 REPL；`per-call` 在全新进程中运行异步函数体；`vm-script` 求值 Script |
 | `scriptPersistence` | `false` | 在 `executionMode: vm-script` 下，为每个所有者复用进程与 context；其他模式下设为 `true` 会在加载时拒绝 |
 | `replScoped` | `persistent-in-memory` 下为 `true`，其他模式下为 `false` | 在 `executionMode: persistent-in-memory` 下，按 scoped REPL 语句执行，每次调用拿到之前顶层绑定的拷贝；设为 `false` 时使用 Node 的 REPL 求值器，其他模式下设为 `true` 会在加载时拒绝 |
+| `disableNodeApi` | `false` | 将程序可见 API 面收敛为 ECMAScript 内建对象、标准定时器、`console`、`inspect`、`Image` 与宿主绑定，拒绝 `import`/`require`，并在 `scoped-repl` 与 `vm-script` 中禁用字符串/Wasm 代码生成（仅作接口面收敛而非安全隔离；OS 文件与进程约束仍由 `sandbox` 负责）；在 `executionMode: per-call` 下设为 `true` 会在加载时拒绝 |
 | `timeoutMs` | `120,000` | 默认经过时间截止，包括嵌套工具与审批等待 |
 | `maxTimeoutMs` | `600,000` | 解析器应用的经过时间截止上限 |
 | `maxOutputBytes` | `67,108,864` | 序列化日志与完成值或诊断的合计预算 |
@@ -164,7 +165,7 @@ Host 通过有序控制管道上的 birpc 调用子进程的 `run()`。同一时
 
 源代码执行加载仅含可擦除语法的 bootstrap 依赖，不依赖同级包的构建后导出；执行世界中必须提供求值器模块和已安装的 Acorn 与 birpc 依赖。构建后脚本对所有模式使用 `process.js`；`persistent-process.js` 委托同一个循环，并为未指定程序语法的宿主提供 REPL 默认值。内嵌载体通过 `launch.executable` 启动私有 worker，并在每次执行中携带程序格式和保留标志。远端脚本部署提供对应的 `launch.bootstrapPath`。`resolveLaunch()` 在构造时选择本地默认值；显式的远端调用不依赖客户端自身是否打包。不会假设 Host 路径对应同一个远程文件。
 
-自定义 `launch.bootstrapPath` 部署必须使用 bootstrap 协议 5。`HostMethods.invoke` 的回复包含 `{ value: flatWire, inspection?: string }`；可选文本与解码后的对象或数组关联，供直接展示使用。请与宿主一起部署匹配的 bootstrap；[展示指南](../../../docs/upgrade-guide/v0.2.2-rc.3/ptc-tool-result-inspection/guide.zh.md)说明绑定回复，[输出截断指南](../../../docs/upgrade-guide/v0.2.2-rc.3/ptc-output-limit/guide.zh.md)说明输出抑制。声明协议 3 或 4 的 bootstrap 会在程序分发前被拒绝。
+自定义 `launch.bootstrapPath` 部署必须使用 bootstrap 协议 6。`ProgramBootData` 新增可选字段 `disableNodeApi?: boolean`，`HostMethods.invoke` 的回复包含 `{ value: flatWire, inspection?: string }` 供直接展示使用。请与宿主一起部署匹配的 bootstrap；[协议 6 指南](../../../docs/upgrade-guide/v0.2.3-alpha.4/ptc-bootstrap-protocol/guide.zh.md)说明 bootstrap 升级，[展示指南](../../../docs/upgrade-guide/v0.2.2-rc.3/ptc-tool-result-inspection/guide.zh.md)说明绑定回复，[输出截断指南](../../../docs/upgrade-guide/v0.2.2-rc.3/ptc-output-limit/guide.zh.md)说明输出抑制。声明协议 3、4 或 5 的 bootstrap 会在程序分发前被拒绝。
 
 包含 `await` 的源码会在原生编译前检查顶层 await，否则原生编译可能将 `await` 当作标识符。Acorn 解析包住源码的异步函数，acorn-walk 沿用 Node REPL 的 visitor、声明提升和按字符位置修改源码的方式进行遍历。类方法的计算属性名参与遍历，方法体仍独立求值。转换包装末尾表达式，求值器解包并等待其值。无需转换的源码使用原生编译；不含 `await` 的提交保留原生语法诊断。语法错误保留解析器消息、可用的源码位置与光标，不包含编译器或转换器的调用帧。动态 `import()` 表达式保持原生形式，使用编译该 Script 时的 `importModuleDynamically` 选项。两个私有进程 bundle 都包含 Acorn、acorn-walk 和 birpc；源码执行导入已安装的包。
 

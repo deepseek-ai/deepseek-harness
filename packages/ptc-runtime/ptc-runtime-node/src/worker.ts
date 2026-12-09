@@ -140,6 +140,7 @@ export class ProgramWorker {
         ...this.pendingInitialization === undefined ? {} : { initialization: this.pendingInitialization },
         maxOutputBytes: this.config.maxOutputBytes,
         discardCompletion: spec.discardCompletion === true,
+        ...this.config.disableNodeApi ? { disableNodeApi: true } : {},
         namespaces: [...bindings.values()].map(binding => ({
           global: binding.global, names: Object.keys(binding.functions), ...binding.errorClass ? { errorClass: binding.errorClass } : {},
         })),
