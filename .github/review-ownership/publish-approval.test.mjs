@@ -377,6 +377,21 @@ test('submits the full approval when the matching review was dismissed or belong
   }
 })
 
+test('uses the latest machine decision across heads even when the later review is unmarked', async () => {
+  const body = fullApprovalBody('turtle2099')
+  const prior = { ...publisherReview('APPROVED', 77, OLD_SHA), body }
+  for (const [state, writes] of [
+    ['CHANGES_REQUESTED', [approvalPost(HEAD_SHA, body)]],
+    ['DISMISSED', [approvalPost(HEAD_SHA, body)]],
+    ['COMMENTED', []],
+    ['PENDING', []],
+  ]) {
+    const later = { ...publisherReview(state, 78, OLD_SHA), body: 'Manual machine review.' }
+    const result = await evaluateHead([prior, later, review('turtle2099', 'APPROVED')], HEAD_SHA)
+    assert.deepEqual(result, { state: 'success', writes }, state)
+  }
+})
+
 test('dismisses the retained approval on the older head when points are lost', async () => {
   const prior = { ...publisherReview('APPROVED', 77, OLD_SHA), body: fullApprovalBody('turtle2099') }
   assert.deepEqual(await evaluateHead([prior, review('turtle2099', 'APPROVED')], HEAD_SHA), { state: 'success', writes: [] })

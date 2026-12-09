@@ -114,8 +114,9 @@ export async function runApprovalCheck({ event, policySource, readApi, commentAp
     // A pushed head between evaluation and publication must not receive an approval for older code.
     await requireEvaluatedHead(readApi, pull)
     const body = approvalReviewBody(result)
-    const latest = approvalReviews.at(-1)
-    const alreadyApproved = latest?.state.toUpperCase() === 'APPROVED'
+    const latest = reviews.findLast(review => isPublisherAuthored(review) && typeof review.state === 'string'
+      && ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state.toUpperCase()))
+    const alreadyApproved = isPublisherReview(latest) && latest.state.toUpperCase() === 'APPROVED'
       && (latest.commit_id === pull.headSha || latest.body.trimEnd() === body.trimEnd())
     if (!alreadyApproved) {
       const submitted = await reviewWrite(`/repos/${pull.repository}/pulls/${pull.number}/reviews`, {
