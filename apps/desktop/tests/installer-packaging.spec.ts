@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process'
+import { join } from 'node:path'
 import { readInstallerLocales } from '../scripts/installer-locales.mjs'
 import { tmpdir } from 'node:os'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { Arch, Platform } from 'electron-builder'
 import { AppInfo, Packager } from 'app-builder-lib'
 import { expandMacro } from 'app-builder-lib/out/util/macroExpander.js'
@@ -22,14 +24,28 @@ describe('installer preparation preserves application dependencies', () => {
     const { createElectronBuilderConfig } = await import('../scripts/electron-builder-config.mjs')
     const config = createElectronBuilderConfig({ DSH_DESKTOP_APP_ID: 'com.deepseek.harness', DSH_DESKTOP_UNSIGNED: '1' }, 'linux', 'x64')
     expect(config).toMatchObject({ toolsets: { appimage: '1.0.3' }, linux: { target: ['AppImage'], executableName: 'deepseek-harness', executableArgs: [] }, publish: null })
-    const { generateAppRunScript } = await import('app-builder-lib/out/targets/appimage/appImageUtil.js')
-    const launcher = generateAppRunScript({ ExecutableName: 'deepseek-harness', DesktopFileName: 'deepseek-harness.desktop', ProductFilename: 'DeepSeek Harness', ProductName: 'DeepSeek Harness', ResourceName: 'deepseek-harness' })
-    expect(launcher).not.toContain('--no-sandbox')
     expect(config.extraResources).toContainEqual(expect.objectContaining({ to: 'dsh' }))
     expect(config.extraResources).toContainEqual(expect.objectContaining({ to: 'dsh/node_modules' }))
     expect(config.files).not.toContainEqual(expect.objectContaining({ to: 'dsh' }))
     expect(config.directories.output).toContain('linux-x64')
     expect(config.extraMetadata).not.toHaveProperty('dshMandatoryUpdatePolicy')
+  })
+
+  it.skipIf(process.platform === 'win32').each([0, 1])('passes Linux sandbox fallback flags only for a failed namespace probe (%i)', async (status) => {
+    const { generateAppRunScript } = await import('app-builder-lib/out/targets/appimage/appImageUtil.js')
+    const appDir = mkdtempSync(join(tmpdir(), 'dsh-apprun-'))
+    try {
+      const launcher = generateAppRunScript({ ExecutableName: 'deepseek-harness', DesktopFileName: 'deepseek-harness.desktop', ProductFilename: 'DeepSeek Harness', ProductName: 'DeepSeek Harness', ResourceName: 'deepseek-harness' })
+      writeFileSync(join(appDir, 'AppRun'), launcher)
+      writeFileSync(join(appDir, 'unshare'), `#!/bin/sh\nexit ${status}\n`, { mode: 0o755 })
+      writeFileSync(join(appDir, 'deepseek-harness'), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 })
+      const output = execFileSync('bash', [join(appDir, 'AppRun'), 'dsh://open'], {
+        env: { ...process.env, APPDIR: appDir, APPIMAGE_EXIT_AFTER_INSTALL: '' }, encoding: 'utf8',
+      })
+      expect(output.trim().split('\n')).toEqual(status === 0 ? ['dsh://open'] : ['--no-sandbox', 'dsh://open'])
+    } finally {
+      rmSync(appDir, { recursive: true, force: true })
+    }
   })
 
   it.each(['stable', 'develop', 'nightly'])('embeds the production %s feed in the Linux AppImage', async (channel) => {
