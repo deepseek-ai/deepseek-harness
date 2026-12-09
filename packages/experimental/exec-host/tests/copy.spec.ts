@@ -380,10 +380,10 @@ describe('host file copy', () => {
     expect(output.listenerCount('close')).toBe(0)
   })
 
-  it('refuses raw file bytes before authentication', async () => {
+  it('refuses file bytes before authentication', async () => {
     const channel = daemonChannel()
-    channel.output.write(lengthPrefix(0x8000_0005))
-    expect((await channel.ended).message).toContain('unexpected file stream frame')
+    channel.output.write(frame({ type: 'stream', id: 1, reply: false, data: Buffer.of(1) }))
+    expect((await channel.ended).message).toContain('Unexpected file stream')
   })
 
   it('rejects malformed authenticated copy parameters', async () => {

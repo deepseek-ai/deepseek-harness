@@ -163,17 +163,16 @@ const frameSchema = z.discriminatedUnion('type', [
   ...messages,
   z.object({ type: z.literal('cancel'), id: positive }).strict(),
   z.object({ type: z.literal('credit'), id: positive, reply: z.boolean(), slots: positive.max(STREAM_WINDOW) }).strict(),
+  // File bytes of request `id`; `reply` marks bytes the served peer sends back. Empty `data` ends that stream.
+  z.object({ type: z.literal('stream'), id: positive, reply: z.boolean(), data: z.instanceof(Uint8Array) }).strict(),
   // One slice of a message encoding of `size` bytes; `reply` marks an answer to the receiver's request `id`.
   z.object({ type: z.literal('part'), id: positive, reply: z.boolean(), size: positive, data: z.instanceof(Uint8Array) }).strict(),
 ])
 type Message = z.infer<typeof messageSchema>
 type Frame = z.infer<typeof frameSchema>
 
-// A raw frame carries a reply flag and a four-byte request ID before the payload. A zero-byte payload is EOF.
-const STREAM_FLAG = 0x8000_0000
-const STREAM_HEADER_BYTES = 5
-
 let partOverhead: number | undefined
+let streamOverhead: number | undefined
 
 /**
  * Bytes of a `part` frame besides its data, for the largest id and size and a five-byte data length. Measured on first
@@ -183,6 +182,15 @@ let partOverhead: number | undefined
 function partOverheadBytes(): number {
   partOverhead ??= serialize({ type: 'part', id: Number.MAX_SAFE_INTEGER, reply: false, size: Number.MAX_SAFE_INTEGER, data: new Uint8Array(0) }).length + 4
   return partOverhead
+}
+
+/**
+ * Bytes of a `stream` frame besides its data, for the largest id and a five-byte data length.
+ * @returns the byte count.
+ */
+function streamOverheadBytes(): number {
+  streamOverhead ??= serialize({ type: 'stream', id: Number.MAX_SAFE_INTEGER, reply: false, data: new Uint8Array(0) }).length + 4
+  return streamOverhead
 }
 
 /**
@@ -419,12 +427,12 @@ export class RpcPeer {
   /** Admit file data: a daemon once `auth` succeeds, a host on a connection it opened for a copy. */
   enableFileStreams(): void { this.fileStreamsEnabled = true }
 
-  private checkFileStream(id: number): void {
-    if (!this.fileStreamsEnabled || id > 0xFFFF_FFFF) throw streamFault('Unexpected file stream on this execution host connection')
+  private checkFileStream(): void {
+    if (!this.fileStreamsEnabled) throw streamFault('Unexpected file stream on this execution host connection')
   }
 
   private makeSender(id: number, reply: boolean): StreamSender {
-    return new StreamSender(bytes => this.writeStream(id, reply, bytes), this.chunkBytes())
+    return new StreamSender(data => this.writeFrame(serialize({ type: 'stream', id, reply, data })), this.chunkBytes())
   }
 
   private makeInbox(id: number, reply: boolean): StreamInbox {
@@ -432,7 +440,7 @@ export class RpcPeer {
   }
 
   private prepareTransfer(id: number, file: RpcFileStream): { lane: RpcFileLane; transfer: () => Promise<void> } {
-    this.checkFileStream(id)
+    this.checkFileStream()
     if (file.direction === 'download') {
       const inbox = this.makeInbox(id, true)
       return { lane: { inbox }, transfer: () => file.transfer(inbox) }
@@ -445,7 +453,8 @@ export class RpcPeer {
     } }
   }
 
-  private chunkBytes(): number { return Math.min(STREAM_CHUNK_BYTES, this.limits.maxFrameBytes - STREAM_HEADER_BYTES) }
+  /** Largest `data` of a `stream` frame, so that the whole encoded frame fits `maxFrameBytes`. */
+  private chunkBytes(): number { return Math.min(STREAM_CHUNK_BYTES, this.limits.maxFrameBytes - streamOverheadBytes()) }
 
   /**
    * Send one request. Parameters that structured clone cannot copy, or whose message exceeds `maxMessageBytes`,
@@ -682,21 +691,14 @@ export class RpcPeer {
    * @returns settles once the frame is written, dropped by a closed peer, or its failure has closed the peer.
    */
   private write(payload: Buffer): Promise<void> {
-    const header = Buffer.allocUnsafe(4)
-    header.writeUInt32BE(payload.length)
-    void this.writeFrame(header, payload)
+    void this.writeFrame(payload)
     return this.writeTail
   }
 
-  private writeStream(id: number, reply: boolean, data: Uint8Array): Promise<void> {
-    const header = Buffer.allocUnsafe(4 + STREAM_HEADER_BYTES)
-    header.writeUInt32BE(STREAM_FLAG + STREAM_HEADER_BYTES + data.length, 0)
-    header.writeUInt8(reply ? 1 : 0, 4)
-    header.writeUInt32BE(id, 5)
-    return this.writeFrame(header, data)
-  }
-
-  private writeFrame(header: Buffer, payload: Uint8Array): Promise<void> {
+  /** Queue one frame; unlike {@link write}, the returned promise rejects when the frame was not written. */
+  private writeFrame(payload: Buffer): Promise<void> {
+    const header = Buffer.allocUnsafe(4)
+    header.writeUInt32BE(payload.length)
     const written = this.writeTail.then(() => new Promise<void>((resolve, reject) => {
       if (this.failure !== undefined) {
         reject(this.failure)
@@ -712,10 +714,6 @@ export class RpcPeer {
       }
       this.output.once('close', outputClosed)
       this.lifetime.signal.addEventListener('abort', closed, { once: true })
-      if (payload.length === 0) {
-        this.output.write(header, done)
-        return
-      }
       this.output.cork()
       this.output.write(header)
       this.output.write(payload, done)
@@ -731,7 +729,6 @@ export class RpcPeer {
     let size = 0
     let pieces: Uint8Array[] = []
     let received = 0
-    let stream = false
     for await (const chunk of this.input as AsyncIterable<unknown>) {
       if (!(chunk instanceof Uint8Array)) throw new Error('Execution host channel delivered text; frames need a byte stream without an encoding')
       let offset = 0
@@ -741,22 +738,17 @@ export class RpcPeer {
           header.set(chunk.subarray(offset, offset + count), headerBytes)
           headerBytes += count
           offset += count
-          if (headerBytes === 4) ({ size, stream } = this.frameSize(header.readUInt32BE(0)))
+          if (headerBytes === 4) size = this.frameSize(header)
         } else {
           const count = Math.min(size - received, chunk.length - offset)
           pieces.push(chunk.subarray(offset, offset + count))
           received += count
           offset += count
           if (received === size) {
-            const bytes = join(pieces, size)
+            const frame = frameSchema.parse(decode(join(pieces, size)))
             pieces = []
             received = 0
             headerBytes = 0
-            if (stream) {
-              this.receiveStream(bytes)
-              continue
-            }
-            const frame = frameSchema.parse(decode(bytes))
             const { maxMessageBytes } = this.limits
             if (frame.type !== 'part' && size > maxMessageBytes) {
               throw new Error(`Execution host peer sent a message of ${size} bytes, over maxMessageBytes (${maxMessageBytes})`)
@@ -770,29 +762,15 @@ export class RpcPeer {
   }
 
   /**
-   * Refuse an invalid frame length before allocating or retaining its body.
+   * Read a frame's length.
+   * @param header - its 4-byte big-endian length prefix.
+   * @returns the payload length; throws for an empty or oversized frame.
    */
-  private frameSize(prefix: number): { size: number; stream: boolean } {
-    if (prefix >= STREAM_FLAG) {
-      const size = prefix - STREAM_FLAG
-      if (!this.fileStreamsEnabled || size < STREAM_HEADER_BYTES || size > this.chunkBytes() + STREAM_HEADER_BYTES) {
-        throw streamFault('Execution host peer sent an invalid or unexpected file stream frame')
-      }
-      return { size, stream: true }
-    }
+  private frameSize(header: Buffer): number {
+    const size = header.readUInt32BE(0)
     const { maxFrameBytes } = this.limits
-    if (prefix === 0 || prefix > maxFrameBytes) throw streamFault(`Execution host peer sent a frame of ${prefix} bytes; frames hold 1 to ${maxFrameBytes} bytes`)
-    return { size: prefix, stream: false }
-  }
-
-  private receiveStream(bytes: Buffer): void {
-    const reply = bytes.readUInt8(0)
-    const id = bytes.readUInt32BE(1)
-    if (reply > 1 || id === 0) throw streamFault('Execution host peer sent an invalid file stream header')
-    const lane = reply === 1 ? this.pending.get(id)?.stream : this.served.get(id)?.stream
-    // In-flight frames can arrive after their request was cancelled or answered.
-    if (lane?.sender !== undefined) throw streamFault('Execution host peer sent file bytes in the wrong direction')
-    lane?.inbox.push(bytes.subarray(STREAM_HEADER_BYTES))
+    if (size === 0 || size > maxFrameBytes) throw new Error(`Execution host peer sent a frame of ${size} bytes; frames hold 1 to ${maxFrameBytes} bytes`)
+    return size
   }
 
   private receive(frame: Frame): void {
@@ -825,9 +803,17 @@ export class RpcPeer {
         else this.served.get(frame.id)?.controller.abort(new Error(CANCELLED))
         return
       case 'credit': {
-        if (!this.fileStreamsEnabled) throw streamFault('Execution host peer sent unexpected file stream credit')
+        this.checkFileStream()
         const lane = frame.reply ? this.served.get(frame.id)?.stream : this.pending.get(frame.id)?.stream
         lane?.sender?.grant(frame.slots)
+        return
+      }
+      case 'stream': {
+        this.checkFileStream()
+        const lane = frame.reply ? this.pending.get(frame.id)?.stream : this.served.get(frame.id)?.stream
+        // In-flight frames can arrive after their request was cancelled or answered.
+        if (lane?.sender !== undefined) throw streamFault('Execution host peer sent file bytes in the wrong direction')
+        lane?.inbox.push(frame.data)
         return
       }
       case 'request':
@@ -930,7 +916,7 @@ export class RpcPeer {
     const controller = new AbortController()
     let stream: RpcFileLane | undefined
     if (fileStream !== undefined) {
-      this.checkFileStream(id)
+      this.checkFileStream()
       stream = fileStream === 'upload' ? { inbox: this.makeInbox(id, false) } : { sender: this.makeSender(id, true) }
     }
     if (stream !== undefined) {

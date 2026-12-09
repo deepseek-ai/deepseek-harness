@@ -3,7 +3,7 @@ import { setImmediate } from 'node:timers/promises'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { RpcPeer, type RpcFileStream, type RpcHandler, type RpcLimits } from '../src/protocol.ts'
 import { STREAM_WINDOW } from '../src/byte-stream.ts'
-import { frame } from './fixtures/frames.ts'
+import { decodeFrames, frame } from './fixtures/frames.ts'
 
 const limits: RpcLimits = { maxFrameBytes: 1024, maxMessageBytes: 1024, maxPending: 2, cancelGraceMs: 500 }
 
@@ -34,17 +34,8 @@ async function collect(source: AsyncIterable<Uint8Array>): Promise<Buffer> {
   return Buffer.concat(chunks)
 }
 
-function prefix(size: number): Buffer {
-  const bytes = Buffer.alloc(4)
-  bytes.writeUInt32BE(size)
-  return bytes
-}
-
 function dataFrame(id: number, reply: number, bytes = Buffer.of(1)): Buffer {
-  const header = Buffer.alloc(5)
-  header.writeUInt8(reply)
-  header.writeUInt32BE(id, 1)
-  return Buffer.concat([prefix(0x8000_0000 + header.length + bytes.length), header, bytes])
+  return frame({ type: 'stream', id, reply: reply === 1, data: bytes })
 }
 
 describe('RPC file data frames', () => {
@@ -130,8 +121,8 @@ describe('RPC file data frames', () => {
     const output = new Writable({
       emitClose,
       writev(chunks, callback) {
-        const header = chunks[0]!.chunk as Buffer
-        if (header.readUInt32BE(0) < 0x8000_0000) {
+        const [written] = decodeFrames(Buffer.concat(chunks.map(({ chunk }) => chunk as Buffer)))
+        if (written?.type !== 'stream') {
           callback()
           return
         }
@@ -167,10 +158,25 @@ describe('RPC file data frames', () => {
     await rejected
   })
 
-  it('refuses an oversized raw frame when its header arrives', async () => {
-    const { peer, input } = raw({ ...limits, maxFrameBytes: 1024 * 1024, maxMessageBytes: 1024 * 1024 })
-    input.write(prefix(0x8000_0000 + 5 + 64 * 1024 + 1))
-    expect((await peer.closed).message).toContain('invalid or unexpected file stream frame')
+  it('sizes each stream frame to fit maxFrameBytes with its metadata', async () => {
+    const data = Buffer.alloc(8 * limits.maxFrameBytes, 0x42)
+    const input = new PassThrough()
+    const output = new PassThrough()
+    const written: Buffer[] = []
+    output.on('data', (chunk: Buffer) => { written.push(chunk) })
+    const client = new RpcPeer(input, output, limits)
+    const server = new RpcPeer(output, input, limits, async (_method, _params, _signal, lane) => {
+      expect(await collect(lane!.inbox!.bytes())).toEqual(data)
+    })
+    client.enableFileStreams()
+    server.enableFileStreams()
+    onTestFinished(() => { client.close(new Error('test finished')); server.close(new Error('test finished')) })
+    await client.request('copy', {}, undefined, { fileStream: { direction: 'upload', transfer: sender => sender.send(data) } })
+    const bytes = Buffer.concat(written)
+    const sizes: number[] = []
+    for (let offset = 0; offset < bytes.length; offset += 4 + bytes.readUInt32BE(offset)) sizes.push(bytes.readUInt32BE(offset))
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(limits.maxFrameBytes)
+    expect(decodeFrames(bytes).filter(written => written.type === 'stream').length).toBeLessThan(11)
   })
 
   it('refuses a peer that tries to increase the fixed stream window', async () => {
@@ -187,19 +193,13 @@ describe('RPC file data frames', () => {
     await expect(peer.request('copy', {}, undefined, { fileStream: { direction: 'upload', transfer: async () => {} } }))
       .rejects.toThrow('Unexpected file stream')
     input.write(frame({ type: 'credit', id: 1, reply: false, slots: 1 }))
-    expect((await peer.closed).message).toContain('unexpected file stream credit')
-  })
-
-  it('refuses streamed requests with IDs outside the raw header range', async () => {
-    const { peer, input } = raw(limits, true, async () => undefined)
-    input.write(frame({ type: 'request', id: 0x1_0000_0000, method: 'copy', params: {}, fileStream: 'upload' }))
     expect((await peer.closed).message).toContain('Unexpected file stream')
   })
 
-  it.each([[1, 2], [0, 0]])('refuses an invalid raw stream header (%i, %i)', async (id, reply) => {
-    const { peer, input } = raw()
-    input.write(dataFrame(id, reply))
-    expect((await peer.closed).message).toContain('invalid file stream header')
+  it('refuses file bytes on a connection without file streams enabled', async () => {
+    const { peer, input } = raw(limits, false)
+    input.write(dataFrame(1, 0))
+    expect((await peer.closed).message).toContain('Unexpected file stream')
   })
 
   it('refuses file bytes sent in the wrong direction', async () => {
