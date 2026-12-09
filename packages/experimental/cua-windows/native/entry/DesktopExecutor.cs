@@ -123,10 +123,16 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
                 if (Flag(parameters, "useSystemInput"))
                 {
                     var before = Win32.GetForegroundWindow();
-                    Input.Press(recipient, target, String(parameters, "key"), Modifiers(parameters), context);
+                    Windows.RequireForeground(recipient, target, context);
+                    var resolved = Input.ResolveForegroundKey(String(parameters, "key"), Modifiers(parameters));
+                    Input.PressVk(recipient, target, resolved.Key, resolved.Extended, resolved.Modifiers, context);
                     return ActionResult(before);
                 }
-                await sta.Invoke(() => Input.PressWindowKey(target, String(parameters, "key"), Modifiers(parameters), context), cancellation);
+                await sta.Invoke(() =>
+                {
+                    var resolved = Input.ResolveWindowKey(target, String(parameters, "key"), Modifiers(parameters));
+                    Input.PressWindowVk(target, resolved.Key, resolved.Extended, resolved.Modifiers, context);
+                }, cancellation);
                 return ActionResult();
             }
             if (request.Method == "toggleMouse")
@@ -309,7 +315,7 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
                 case "paste":
                 {
                     var target = Selected(app, parameters, context);
-                    await clipboard.Paste(app, target, String(parameters, "text"), OptionalString(parameters, "format") ?? "text",
+                    await clipboard.Paste(target, String(parameters, "text"), OptionalString(parameters, "format") ?? "text",
                         parameters.GetProperty("maxClipboardBytes").GetInt32(), context);
                     return ActionResult(foreground);
                 }

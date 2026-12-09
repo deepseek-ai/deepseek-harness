@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using DeepSeek.Cua.Protocol;
+using Forms = System.Windows.Forms;
 
 namespace DeepSeek.Cua.Windows;
 
@@ -33,7 +34,7 @@ internal sealed class WindowState(ResolvedWindow window)
             throw new NativeFailure("PERMISSION_DENIED", "The window belongs to a process with higher privileges than the CUA helper; only screenshots are allowed");
     }
 
-    internal HashSet<ushort> PressedKeys { get; } = [];
+    internal HashSet<Forms.Keys> PressedKeys { get; } = [];
     internal Win32.Point? MousePosition { get; set; }
     internal WindowMouseCapture? MouseCapture { get; set; }
     internal WindowMouseDown? LastMouseDown { get; set; }
