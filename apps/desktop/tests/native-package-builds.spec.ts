@@ -76,6 +76,20 @@ async function runtime(options: { nested?: boolean; native?: unknown; failBuild?
   return { runtimeRoot, packageRoot }
 }
 
+it('requires a platform-specific helper only on its declared platforms', async () => {
+  const { runtimeRoot } = await runtime({ native: {
+    build: 'native/build.mjs', platforms: ['darwin', 'win32'], executables: ['native/helper{exe}'],
+  } })
+  for (const platform of ['darwin', 'win32']) {
+    expect(() => verifyNativePackages(runtimeRoot, { platform, arch: 'x64' })).toThrow('is missing')
+  }
+  const linux = { platform: 'linux', arch: 'x64' }
+  expect(nativeExecutablePatterns(runtimeRoot, linux)).toEqual([])
+  expect(() => verifyNativePackages(runtimeRoot, linux)).not.toThrow()
+  const unrestricted = await runtime()
+  expect(() => verifyNativePackages(unrestricted.runtimeRoot, linux)).toThrow('is missing')
+})
+
 async function writeAddon(packageRoot: string, name: string, binary = binaryFor(...Object.values(split(name)) as [string, string])) {
   const directory = join(packageRoot, 'native', 'out', name)
   await mkdir(directory, { recursive: true })

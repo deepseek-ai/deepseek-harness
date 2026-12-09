@@ -4,9 +4,9 @@ export interface NativePackageBuild { name: string; root: string; build: string;
 /** Check the object header against the requested platform and CPU. */
 export function matchingArchitecture(bytes: Buffer, target: { platform: string; arch: string }): boolean
 /** The validated `dsh.native` declaration of one package directory, or undefined when it declares none or is not a DeepSeek Harness package. */
-export function nativePackageBuildAt(root: string): NativePackageBuild | undefined
+export function nativePackageBuildAt(root: string, platform?: string): NativePackageBuild | undefined
 /** Every installed package under a runtime root that declares `dsh.native`, including nested `node_modules`. */
-export function nativePackageBuilds(runtimeRoot: string): NativePackageBuild[]
+export function nativePackageBuilds(runtimeRoot: string, platform?: string): NativePackageBuild[]
 /** The `vcvarsall.bat` argument that targets `arch` from a `host` build machine. */
 export function vcvarsallTarget(host: string, arch: string): string
 /** Read the environment `set` printed after the build environment marker; throws when the marker is missing. */

@@ -66,24 +66,34 @@ function nativeDeclaration(name, value) {
 
 /**
  * Read the `dsh.native` declaration of one package directory.
+ * @param {string} [platform] - Target platform; defaults to the host.
  * @param {string} root - Package directory containing `package.json`.
  * @returns {{ name: string, root: string, build: string, addons: string[], executables: string[] } | undefined} The declaration, or undefined when
  *   the package declares none or is not a DeepSeek Harness package.
  */
-export function nativePackageBuildAt(root) {
+export function nativePackageBuildAt(root, platform = process.platform) {
   const manifestPath = join(root, 'package.json')
   if (!existsSync(manifestPath)) return undefined
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
   if (manifest.dsh?.native === undefined || typeof manifest.name !== 'string' || !manifest.name.startsWith(NATIVE_PACKAGE_PREFIX)) return undefined
-  return { name: manifest.name, root, ...nativeDeclaration(manifest.name, manifest.dsh.native) }
+  const declaration = nativeDeclaration(manifest.name, manifest.dsh.native)
+  const platforms = manifest.dsh.native.platforms
+  if (platforms !== undefined) {
+    if (!Array.isArray(platforms) || platforms.length === 0 || !platforms.every(value => ['darwin', 'win32', 'linux'].includes(value))) {
+      throw new Error(`desktop runtime: ${manifest.name} declares invalid dsh.native.platforms`)
+    }
+    if (!platforms.includes(platform)) return undefined
+  }
+  return { name: manifest.name, root, ...declaration }
 }
 
 /**
  * Installed packages under a runtime root that declare `dsh.native`, including nested `node_modules`.
  * @param {string} runtimeRoot - Desktop runtime root containing `node_modules`.
+ * @param {string} [platform] - Target platform; defaults to the host.
  * @returns {{ name: string, root: string, build: string, addons: string[], executables: string[] }[]} Declarations in directory order.
  */
-export function nativePackageBuilds(runtimeRoot) {
+export function nativePackageBuilds(runtimeRoot, platform = process.platform) {
   const found = []
   /** @param {string} modules */
   const visit = (modules) => {
@@ -95,7 +105,7 @@ export function nativePackageBuilds(runtimeRoot) {
           .map(child => join(modules, entry.name, child.name))
         : [join(modules, entry.name)]
       for (const root of directories) {
-        const declaration = nativePackageBuildAt(root)
+        const declaration = nativePackageBuildAt(root, platform)
         if (declaration !== undefined) found.push(declaration)
         visit(join(root, 'node_modules'))
       }
@@ -229,7 +239,7 @@ export function buildNativePackages(runtimeRoot, arch) {
  * @returns {string[]} One pattern per executable, matching it at any depth of the packaged tree.
  */
 export function nativeExecutablePatterns(runtimeRoot, target) {
-  return nativePackageBuilds(runtimeRoot).flatMap(declaration => declaration.executables.map((executable) => {
+  return nativePackageBuilds(runtimeRoot, target.platform).flatMap(declaration => declaration.executables.map((executable) => {
     const path = relative(runtimeRoot, join(declaration.root, targetPath(executable, target))).split(sep).join('/')
     return `**/${path}`
   }))
@@ -243,7 +253,7 @@ export function nativeExecutablePatterns(runtimeRoot, target) {
  */
 export function verifyNativePackages(runtimeRoot, target) {
   const name = `${target.platform}-${target.arch}`
-  for (const declaration of nativePackageBuilds(runtimeRoot)) {
+  for (const declaration of nativePackageBuilds(runtimeRoot, target.platform)) {
     for (const declared of declaredBinaries(declaration, target)) {
       const binary = join(declaration.root, declared.binary)
       if (!existsSync(binary)) throw new Error(`desktop runtime: ${binary} is missing; prepare:dsh builds ${declaration.name} for the target`)
