@@ -373,7 +373,7 @@ test('keeps the status comment after approval while review coverage is incomplet
   assert.equal(stub.state.reviews.find(entry => entry.user.id === MACHINE.id)?.state, 'APPROVED')
   assert.equal(stub.state.comments.length, 1)
   assert.match(stub.state.comments[0].body, /### Review coverage\n\nReview needed: reviewer/u)
-  assert.match(stub.state.comments[0].body, /The machine approval is published/u)
+  assert.match(stub.state.comments[0].body, /The weighted approval policy is satisfied\./u)
   assert.ok(!stub.requestsFor('comment').some(request => request.method === 'DELETE'))
 })
 
