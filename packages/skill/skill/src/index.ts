@@ -113,15 +113,9 @@ export interface SkillLookupOptions {
   readonly cwd?: string | undefined
   /**
    * Handle of the non-local execution host whose filesystem holds `cwd`; undefined for the local host's own files.
-   * Providers read workspace-sensitive skills there and, unless `hostOnly` is set, keep reading host-installed skills on
-   * the local host.
+   * Providers read workspace-sensitive skills there and keep reading host-installed skills on the local host.
    */
   readonly host?: string | undefined
-  /**
-   * Whether `host` is the caller's only machine. The registry then keeps only the skills whose resources are in a
-   * directory on that host or at a URL, or that have no resource base, and a provider may skip its local skill roots.
-   */
-  readonly hostOnly?: boolean | undefined
   /** Abort discovery or loading work for the current caller. */
   readonly signal?: AbortSignal | undefined
 }
@@ -271,8 +265,7 @@ export interface SkillProvider {
    * plugins register synchronously during `apply()`; remote initialization,
    * authentication, and discovery are awaited inside this method. Implementations
    * should settle promptly when `options.signal` aborts.
-   * @param options - lookup options; `cwd` and `host` select workspace-sensitive skills, `hostOnly` lets the provider
-   *   skip its local skill roots, and `signal` cancels work.
+   * @param options - lookup options; `cwd` and `host` select workspace-sensitive skills and `signal` cancels work.
    * @returns provider candidates as a complete-array shorthand, or an explicit
    *   observation when usable candidates came from incomplete discovery.
    */
@@ -639,7 +632,7 @@ export class SkillRegistry extends Service {
         localOrder += 1
       }
     }
-    return { entries: candidates.filter(entry => keptByLookup(entry.candidate, options)), cacheable }
+    return { entries: candidates, cacheable }
   }
 
   private invalidateCache(): void {
@@ -710,27 +703,6 @@ const RUNTIME_SKILL_PROVIDER: SkillProvider = {
   get(candidate) {
     return Promise.resolve(candidate.locator as SkillDefinition)
   },
-}
-
-/**
- * Whether a lookup keeps a skill. A lookup that makes its execution host the caller's only machine keeps only the
- * skills whose resources are in a directory on that host or at a URL, or that have no resource base.
- */
-function keptByLookup(skill: SkillCandidate, options: SkillLookupOptions): boolean {
-  const base = skill.resourceBase
-  if (options.host === undefined || options.hostOnly !== true || base === undefined) return true
-  switch (base.kind) {
-    case 'directory':
-      return base.host === options.host
-    case 'url':
-      return true
-    case 'opaque':
-      return false
-    /* v8 ignore start -- SkillResourceBase is a closed union; a future kind must fail compilation here. */
-    default:
-      return assertNever(base, 'SkillResourceBase.kind')
-    /* v8 ignore stop */
-  }
 }
 
 function runtimeCandidate(skill: SkillDefinition): SkillCandidate {

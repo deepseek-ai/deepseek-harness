@@ -11,7 +11,6 @@ import SkillRegistry, {
   type SkillLookupOptions,
   type SkillProvider,
   type SkillProviderObservation,
-  type SkillResourceBase,
 } from '@deepseek-ai/dsh-skill'
 
 function memorySkill(name: string, description: string, rank: number, body = `${name} body.`): SkillCandidate {
@@ -59,35 +58,6 @@ function scopedSkills(ctx: Context): SkillRegistry {
 }
 
 describe('SkillRegistry registry', () => {
-  it('keeps only the skills on the lookup host or on no machine while that host is the only machine', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
-    const at = (name: string, resourceBase?: SkillResourceBase): SkillCandidate => ({
-      ...memorySkill(name, `${name} skill`, 10), ...resourceBase === undefined ? {} : { resourceBase },
-    })
-    registerProvider(ctx, new MemoryProvider([
-      at('on-host', { kind: 'directory', path: '/srv/skills/on-host', host: 'build' }),
-      at('on-other-host', { kind: 'directory', path: '/srv/skills/other', host: 'gpu' }),
-      at('local', { kind: 'directory', path: '/home/user/.agents/skills/local' }),
-      at('url', { kind: 'url', url: 'https://example.com/skills/url/' }),
-      at('opaque', { kind: 'opaque', description: 'Provider-managed guides' }),
-      at('no-base'),
-    ]))
-    ctx.skills.register({
-      name: 'runtime-local', description: 'Runtime skill', source: 'bundled',
-      resourceBase: { kind: 'directory', path: '/opt/dsh/skills/runtime' }, content: 'Runtime body.',
-    })
-    const names = async (options: SkillLookupOptions): Promise<string[]> => (await ctx.skills.list(options)).map(skill => skill.name)
-    const all = ['local', 'no-base', 'on-host', 'on-other-host', 'opaque', 'runtime-local', 'url']
-    expect(await names({ cwd: '/srv/app', host: 'build' })).toEqual(all)
-    expect(await names({ cwd: '/workspace', hostOnly: true })).toEqual(all)
-    const only = { cwd: '/srv/app', host: 'build', hostOnly: true }
-    expect(await names(only)).toEqual(['no-base', 'on-host', 'url'])
-    expect(await ctx.skills.get('local', only)).toBeUndefined()
-    expect(await ctx.skills.get('runtime-local', only)).toBeUndefined()
-    expect((await ctx.skills.get('on-host', only))?.content).toBe('on-host body.')
-  })
-
   it('registers providers, resolves duplicates first-wins, and disposes providers', async () => {
     const ctx = new Context()
     await ctx.plugin(SkillRegistry)
@@ -1170,25 +1140,6 @@ describe('renderSkillContent', () => {
 })
 
 describe('SkillRegistry scoped layers', () => {
-  it('lets a global skill on the lookup host win over a scoped skill on this machine while that host is the only machine', async () => {
-    const ctx = new Context()
-    await ctx.plugin(SkillRegistry)
-    registerProvider(ctx, new MemoryProvider([{
-      ...memorySkill('shared', 'On the build host', 100), resourceBase: { kind: 'directory', path: '/srv/skills/shared', host: 'build' },
-    }]))
-    const preset = createScope(ctx, { preset: 'local-override' })
-    scopedSkills(preset.ctx).register({
-      name: 'shared', description: 'On this machine', source: 'bundled',
-      resourceBase: { kind: 'directory', path: '/opt/skills/shared' }, content: 'Local body.',
-    })
-    const scope = scopeOf(preset.ctx)
-    expect((await ctx.skills.list({ cwd: '/srv/app', host: 'build', scope })).map(skill => skill.description)).toEqual(['On this machine'])
-    const only = { cwd: '/srv/app', host: 'build', hostOnly: true, scope }
-    expect((await ctx.skills.list(only)).map(skill => skill.description)).toEqual(['On the build host'])
-    expect((await ctx.skills.get('shared', only))?.content).toBe('shared body.')
-    await preset.dispose()
-  })
-
   it('files a scoped provider into its layer and merges it into that scope view only', async () => {
     const ctx = new Context()
     await ctx.plugin(SkillRegistry)

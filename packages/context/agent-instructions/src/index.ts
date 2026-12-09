@@ -6,9 +6,10 @@
  * Plugin lifecycle reads use the optional `ctx.fs` provider, so providerless products
  * mount it as a no-op. While the Session's tool calls target a non-local execution host,
  * the project chain comes from that execution host's checkout through the optional
- * `ctx.execHosts` service; user-global files stay on `ctx.fs`, unless the working-directory
- * service describes that execution host as the model's only machine, which leaves them out.
- * While it describes named hosts, instruction headings give the host of their file.
+ * `ctx.execHosts` service; user-global files stay on `ctx.fs`, unless the optional
+ * `ctx.toolExecHosts` service reports that the model cannot switch hosts, which makes that
+ * execution host the model's only machine and leaves them out. While the model can switch
+ * hosts, instruction headings give the host of their file.
  *
  * @module @deepseek-ai/dsh-agent-instructions
  */
@@ -22,6 +23,7 @@ import type { ExecHostRegistry, ExecHostRunner } from '@deepseek-ai/dsh-exec-hos
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session, UserMessage } from '@deepseek-ai/dsh-session'
 import type { ToolHostTarget, ToolExecution, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-tool-exec-host'
 import { Config, resolveConfig, workspaceBaselineIdentity, type ResolvedConfig } from './config.ts'
 import { loadBaselineInstructionSet, type InstructionFileSystem } from './files.ts'
 import { trimmedInstructionDigest } from './digest.ts'
@@ -246,8 +248,10 @@ export function apply(ctx: Context, config: Config): void {
     const authorityMessages = [...claimed]
     // The project chain follows the checkout the Session's tool calls target; user-global files come from ctx.fs.
     const host = ctx.workingDirectory.host(agent.session)
-    const view = ctx.workingDirectory.hostView(agent)
-    const hosts = view?.kind === 'named' ? { userGlobal: view.local, project: host?.id ?? view.local } : undefined
+    const execHosts = ctx.get('toolExecHosts')
+    const hosts = execHosts?.allowHostSwitch === true
+      ? { userGlobal: execHosts.localAlias, project: host?.id ?? execHosts.localAlias }
+      : undefined
     const touchedPaths = touches.filter(touch => inCheckout(touch, host)).map(touch => touch.path)
     const cwd = host === undefined ? await ctx.workingDirectory.ensure(agent, signal) : host.cwd
     const request = buildSnapshotRequest(
@@ -281,7 +285,7 @@ export function apply(ctx: Context, config: Config): void {
     let userGlobalFileSystem: InstructionFileSystem = fileSystem
     if (host === undefined) userGlobalFileSystem = snapshotFileSystem(snapshot, fileSystem)
     // A selected execution host that is the agent's only machine holds no user-global file.
-    else if (view?.kind === 'single') userGlobalFileSystem = NO_USER_GLOBAL_FILES
+    else if (execHosts?.allowHostSwitch === false) userGlobalFileSystem = NO_USER_GLOBAL_FILES
     const identity = workspaceBaselineIdentity(resolved, cwd, projectRoot, host?.id, hosts?.userGlobal)
     if (touchedPaths.length === 0 && pending.length > 0
       && baselinePreparations.get(agent.session)?.identity === identity) return pending[0]

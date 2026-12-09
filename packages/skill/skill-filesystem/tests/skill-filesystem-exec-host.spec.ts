@@ -278,9 +278,6 @@ describe('skill roots in a non-local execution host', () => {
       expect((await ctx.skills.get('installed-skill', lookup))?.resourceBase).toEqual({
         kind: 'directory', path: join(home, '.agents/skills/installed-skill'),
       })
-      // An execution host that is the caller's only machine leaves out the roots of the local host.
-      expect((await ctx.skills.list({ ...lookup, hostOnly: true })).map(skill => skill.name)).toEqual(['project-skill'])
-      expect((await ctx.skills.list({ cwd: local, hostOnly: true })).map(skill => skill.name)).toEqual(['installed-skill', 'project-skill'])
 
       // Nothing watches the execution host, so the next lookup discovers a change made there.
       await writeSkill(join(workspace, '.dsh/skills'), 'added-skill', 'Added in the execution host', 'Added body.')

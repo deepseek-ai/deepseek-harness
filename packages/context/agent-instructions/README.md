@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Changing the Session's working directory reloads the applicable project instruction chain before the next request, and so does selecting another execution host, such as with `change_host`: the project chain then comes from that execution host's checkout. The plugin that routes tool calls there, such as the [tool execution hosts plugin](../../experimental/tool-exec-host/README.md), can declare a host view to the working-directory service. Under the `named` view, which its `allowHostSwitch` setting selects, each instruction heading ends with `on host "<host>"`; under the `single` view, a selected execution host is the agent's only machine and the user-global chain is left out.
+Changing the Session's working directory reloads the applicable project instruction chain before the next request, and so does selecting another execution host, such as with `change_host`: the project chain then comes from that execution host's checkout. When the optional `ctx.toolExecHosts` service of the [tool execution hosts plugin](../../experimental/tool-exec-host/README.md) is present, its `allowHostSwitch` decides how instructions describe hosts: while the model can switch hosts, each instruction heading ends with `on host "<host>"`; otherwise a selected execution host is the agent's only machine and the user-global chain is left out.
 
 Mount this plugin when agents should work from the workspace's own instruction files. `dsh-base` already includes it with a 65,536-byte budget for each instruction chain, so base-backed profiles only need to replace the row when they want another `maxBytes`; providerless trees load nothing until a filesystem provider is present.
 
@@ -107,7 +107,7 @@ At the first eligible `agent/pre-step` of a session, the plugin composes the bas
 
 ### Invariants
 
-Every injected message carries a typed source with its change list; a complete baseline also carries an identity derived from normalized discovery, precedence, project-root, and budget configuration, and a matching durable message confirms a queued baseline. Model-visible text contains no hidden state markers, and literal `</system-reminder>` text anywhere in instruction content or model-visible metadata is escaped so repository-controlled text cannot close the plugin-owned frame.
+Every injected message carries a typed source with its change list; a complete baseline also carries an identity derived from normalized discovery, precedence, project-root, and budget configuration, the execution host of the checkout, and the local alias while the model can switch hosts, and a matching durable message confirms a queued baseline. Model-visible text contains no hidden state markers, and literal `</system-reminder>` text anywhere in instruction content or model-visible metadata is escaped so repository-controlled text cannot close the plugin-owned frame.
 
 </details>
 
@@ -132,7 +132,7 @@ Read these pages when the package-level contract is not enough. They move from t
 
 #### What the model sees
 
-At the first request, derived history contains one durable user-role message with the bounded user-global and project instruction chain in broad-to-specific order. Resume reuses that message when its visible baseline is compatible. Under the `named` host view, each `Instructions from:`, `Additional instructions from:`, and `Updated instructions from:` path ends with ` on host "<host>"`: the local host's name for user-global files and the name of the checkout's host for project files. Removal notices name no host. When the checkout's host or the host view changes, the replacement baseline and the nested instructions that stay visible render again under the current host names.
+At the first request, derived history contains one durable user-role message with the bounded user-global and project instruction chain in broad-to-specific order. Resume reuses that message when its visible baseline is compatible. While `ctx.toolExecHosts` reports that the model can switch hosts, each `Instructions from:`, `Additional instructions from:`, and `Updated instructions from:` path ends with ` on host "<host>"`: the local alias for user-global files and the name of the checkout's host for project files. Removal notices name no host. While the model can switch hosts, a change of the checkout's host or of the local alias renders the replacement baseline and the nested instructions that stay visible again under the current names.
 
 ##### Baseline instruction template
 

@@ -379,21 +379,6 @@ describe('catalog cache', () => {
     expect(payloads[2]).toEqual({ sessionId: 's1' })
   })
 
-  it('refetches a session that selected another execution host since its catalog was listed', async () => {
-    const { list, payloads } = countingList()
-    const { source, sessions } = await bench(list)
-    await source.candidates(proj('s1'), req(''))
-    await source.candidates(proj('s2'), req(''))
-    await source.candidates(proj('s1'), req('co'))
-    expect(payloads).toHaveLength(2)
-    // The Host lists the skills of the checkout of the execution host the Session's tool calls target.
-    await sessions.setProjection('s1', 'workingDirectoryHost', { id: 'build', cwd: '/srv/app' })
-    await source.candidates(proj('s1'), req(''))
-    await source.candidates(proj('s2'), req(''))
-    await source.candidates(proj('s1'), req('co'))
-    expect(payloads).toEqual([{ sessionId: 's1' }, { sessionId: 's2' }, { sessionId: 's1' }])
-  })
-
   it('connection/reset clears every cached session', async () => {
     const { list, payloads } = countingList()
     const { ctx, source } = await bench(list)

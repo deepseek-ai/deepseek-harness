@@ -2,9 +2,9 @@
  * Real Loader composition for checkout-scoped project context: after `change_host`, the next model request carries
  * the selected checkout's instruction chain and project skill catalog, the `skill` tool loads that checkout's body
  * and relative resources, user-global instructions and installed skills stay on the DSH host, and every path names
- * its host. Without `change_host`, a selected host is the agent's only machine: the working directory is its
- * directory, and user-global instructions and installed skills stay out. Both checkouts share relative paths, the
- * project skill name, and the resource name, and differ in every content.
+ * its host. Without `change_host`, a selected host is the agent's only machine: user-global instructions and installed
+ * skills stay out. Both checkouts share relative paths, the project skill name, and the resource name, and differ in
+ * every content.
  */
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -253,9 +253,7 @@ describe('checkout instructions and skills through real Loader composition', () 
     expect(names).not.toContain('change_host')
     expect(contextText(first!, 'agent-instructions')).toContain(`Instructions from: AGENTS.md\n\n${label} checkout instructions.`)
     expect(contextText(first!, 'skill-catalog')).toContain(`- \`shared-skill\`: ${label} project skill`)
-    // The selected host is the agent's only machine: its directory is the working directory, and the files only this
-    // machine holds stay out.
-    expect(contextText(first!, 'runtime-context')).toContain(`Current working directory: ${JSON.stringify(checkout === 'remote' ? remote : local)}.`)
+    // The selected host is the agent's only machine: the files only this machine holds stay out.
     for (const [kind, text] of [['agent-instructions', 'User-global instructions from the DSH host.'], ['skill-catalog', 'installed-skill']]) {
       if (checkout === 'remote') expect(contextText(first!, kind!)).not.toContain(text)
       else expect(contextText(first!, kind!)).toContain(text)
@@ -288,7 +286,6 @@ describe('checkout instructions and skills through real Loader composition', () 
     expect(catalog).toContain('- `shared-skill`: Remote project skill')
     expect(catalog).not.toContain('installed-skill')
     expect(messageText(loaded!)).toContain(`Base directory for this skill: ${join(remote, '.agents/skills/shared-skill')}\n`)
-    expect(contextTexts(loaded!, 'runtime-context').at(-1)).toContain(`Current working directory: ${JSON.stringify(remote)}.`)
   }, 120_000)
 
   it('follows change_host for project instructions and skills, and returns to this machine with change_host local', async () => {
@@ -311,9 +308,7 @@ describe('checkout instructions and skills through real Loader composition', () 
     const [first, switched] = adapter.requests
     expect(messageText(first!)).toContain('Tool calls run on the local machine, host "local".')
     expect(messageText(switched!)).toContain(`Tool calls run on host "build" (Build box) in directory ${JSON.stringify(remote)}`)
-    // Paths in context give their host, and the working directory stays on this machine.
-    expect(contextText(switched!, 'runtime-context')).toContain(`Current working directory: ${JSON.stringify(local)}.`)
-    expect(contextText(switched!, 'runtime-context')).not.toContain(`Current working directory: ${JSON.stringify(remote)}.`)
+    // Paths in context give their host.
     expect(contextText(first!, 'agent-instructions')).toContain('Instructions from: AGENTS.md on host "local"\n\nLocal checkout instructions.')
     expect(contextText(first!, 'agent-instructions')).toContain('Instructions from: $DSH_HOME/AGENTS.md on host "local"\n\nUser-global instructions from the DSH host.')
     expect(contextText(first!, 'skill-catalog')).toContain('- `shared-skill`: Local project skill')

@@ -794,7 +794,7 @@ Source: [`packages/experimental/client-ui-exec-host/src/index.ts`](../../package
 
 ### `ctx.toolExecHosts` — `ToolExecHostService`
 
-Reads and records the host a Session's tool calls run on.
+Reads and records the host a Session's tool calls run on, and reports whether the model switches hosts.
 
 ```ts cordis-catalog
 /**

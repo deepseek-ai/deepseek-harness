@@ -53,7 +53,7 @@ skill 可以是被扫描根目录顶层的目录 bundle `<name>/SKILL.md`，也�
 | 400 | `user-dsh` | `<dshHome>/skills` |
 | 500 | `user-agents` | `<agentsHome>/skills` |
 
-项目根目录是包含 `.git` 的最近祖先目录；如果不存在，则使用当前 cwd。指定非本地执行宿主的查找会在该执行宿主中通过 `ctx.execHosts` 读取这两个项目根、其正文及相对资源，其资源基底会标明该宿主；自定义根、用户根与 bundled 根仍留在本地宿主，设置了 `hostOnly` 的查找会省略它们。执行宿主中的根不会被监视，因此该处的查找每次都会重新发现。用户 DSH 根目录会跳过其 `.system` 子目录。`includeDefaultRoots: false` 会省略项目根、用户根以及 `$DSH_BUNDLED_SKILL_DIR` 默认值，使隔离提供方只看到自身配置的根；`bundledSkillDir` 会按 rank 600 添加一个随包提供的根目录。
+项目根目录是包含 `.git` 的最近祖先目录；如果不存在，则使用当前 cwd。指定非本地执行宿主的查找会在该执行宿主中通过 `ctx.execHosts` 读取这两个项目根、其正文及相对资源，其资源基底会标明该宿主，而自定义根、用户根与 bundled 根仍留在本地宿主；执行宿主中的根不会被监视，因此该处的查找每次都会重新发现。用户 DSH 根目录会跳过其 `.system` 子目录。`includeDefaultRoots: false` 会省略项目根、用户根以及 `$DSH_BUNDLED_SKILL_DIR` 默认值，使隔离提供方只看到自身配置的根；`bundledSkillDir` 会按 rank 600 添加一个随包提供的根目录。
 
 ### 挂载与配置
 

@@ -4672,7 +4672,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: '@Remote async list(request: SkillListRequest, signal: AbortSignal): Promise<SkillListValue>',
         description: 'List the user-invocable skills visible to one Session composition.',
-        parameters: [{ name: 'request', description: 'Session identity whose cwd or selected execution host, and preset, select the catalog view.' }, { name: 'signal', description: 'caller lifetime carried by the Remote transport; admitted catalog reads retain their existing completion semantics.' }],
+        parameters: [{ name: 'request', description: 'Session identity whose cwd and preset select the catalog view.' }, { name: 'signal', description: 'caller lifetime carried by the Remote transport; admitted catalog reads retain their existing completion semantics.' }],
         returns: 'user-invocable skill metadata without loading skill bodies.',
         throws: ['RemoteError when the Session cannot be inspected or no registry can serve it.'],
       },
@@ -5635,8 +5635,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'toolExecHosts',
-    summary: 'Reads and records the host a Session\'s tool calls run on.',
-    description: 'Reads and records the host a Session\'s tool calls run on.',
+    summary: 'Reads and records the host a Session\'s tool calls run on, and reports whether the model switches hosts.',
+    description: 'Reads and records the host a Session\'s tool calls run on, and reports whether the model switches hosts.',
     methods: [
       {
         signature: 'hosts(): readonly ToolExecHost[]',
@@ -6109,19 +6109,6 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read the execution host the Session\'s last `workspace-root/change` selected, without I/O. Project discovery that follows the Agent\'s tool calls reads its files there instead of in get.',
         parameters: [{ name: 'session', description: 'Session whose selection is requested.' }],
         returns: 'the execution host handle and its absolute directory, or undefined while the local host is selected.',
-      },
-      {
-        signature: 'describeHosts(view: HostView): () => void',
-        description: 'Declare how model context describes the execution host a Session selects, for the plugin that routes the Session\'s tool calls there. The declaration applies to the Agents of the calling scope and of the scopes below it without their own. Without one, only project context follows host, and the rest of model context describes the local host.',
-        parameters: [{ name: 'view', description: 'whether the selected host is the model\'s only machine or the model switches between named hosts.' }],
-        returns: 'the effect disposer that withdraws the declaration.',
-        throws: ['Error while the calling scope has a declaration in effect.'],
-      },
-      {
-        signature: 'hostView(scope?: ScopeKey): HostView | undefined',
-        description: 'Read how model context describes a selected execution host to the Agents of one scope.',
-        parameters: [{ name: 'scope', description: 'an Agent, which is its own scope key, or another scope; omitted reads only the unscoped declaration.' }],
-        returns: 'the view the nearest declaring scope declared, or undefined while none of them has a declaration.',
       },
       {
         signature: 'ensure(agent: Agent, signal?: AbortSignal): Promise<string>',
@@ -9362,10 +9349,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type HostResolver = (hostname: string) => Promise<readonly string[]>;',
   },
   {
-    name: 'HostView',
-    declaration: 'export type HostView = {\n    readonly kind: \'single\';\n} | {\n    readonly kind: \'named\';\n    readonly local: string;\n};',
-  },
-  {
     name: 'ImActivity',
     declaration: 'export interface ImActivity {\n    session: ImSessionRecord;\n    turn: number;\n    status: \'running\' | \'done\' | \'cancelled\' | \'error\';\n    segments: readonly ImSegment[];\n    trigger?: ImMessage;\n    error?: string;\n    startedAt: number;\n    updatedAt: number;\n}',
   },
@@ -12519,7 +12502,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SkillLookupOptions',
-    declaration: 'export interface SkillLookupOptions {\n    readonly cwd?: string | undefined;\n    readonly host?: string | undefined;\n    readonly hostOnly?: boolean | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
+    declaration: 'export interface SkillLookupOptions {\n    readonly cwd?: string | undefined;\n    readonly host?: string | undefined;\n    readonly signal?: AbortSignal | undefined;\n}',
   },
   {
     name: 'SkillProvider',

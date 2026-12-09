@@ -54,8 +54,9 @@ export interface Config {
   localAlias: string
   /**
    * Whether the switch style offers `list_host` and `change_host`, shows the selected host in the model's runtime context,
-   * and names the host of instruction and skill paths. Without it, a selected execution host is the model's only
-   * machine. False by default; a Host plugin can still select the host through `ctx.toolExecHosts`.
+   * and lets workspace instructions and skills name the host of their paths. Without it, they treat a selected execution
+   * host as the agent's only machine and leave out this machine's files. False by default; a Host plugin can still select
+   * the host through `ctx.toolExecHosts`.
    */
   allowHostSwitch: boolean
 }
@@ -73,9 +74,8 @@ export const Config: z<Partial<Config>, Config> = z.object({
 const CONTEXT_ORDER_OFFSET = 1
 
 /**
- * Select the execution-host registry of the mounting scope, with the selection projection. The switch style describes
- * the selected host to model context as the model's only machine, or, with `allowHostSwitch`, as one of named hosts,
- * and then also enables the host tools and the selected-host prompt context.
+ * Select the execution-host registry of the mounting scope, with the selection projection. In the switch style,
+ * `allowHostSwitch` enables the host tools and the selected-host prompt context.
  * @param ctx - context owning the root selection, registrations, and their lifetime.
  * @param config - style, host names, and whether the model can switch hosts.
  * @returns once the execution-host registry is selected.
@@ -96,8 +96,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (config.allowHostSwitch) ctx.tools.register(listHostTool(aliases))
       // The model switches hosts only when configured; a Host plugin records a selection through the service.
       const resolve = ctx.execHosts.define(resolveDirectory, { result: directorySchema })
-      new ToolExecHostService(ctx, ctx.execHosts, aliases, selection, ctx.workingDirectory, resolve)
-      ctx.workingDirectory.describeHosts(config.allowHostSwitch ? { kind: 'named', local: config.localAlias } : { kind: 'single' })
+      new ToolExecHostService(ctx, ctx.execHosts, aliases, selection, ctx.workingDirectory, resolve, config.allowHostSwitch)
       if (!config.allowHostSwitch) break
       ctx.tools.register(changeHostTool(ctx.execHosts, aliases, selection, ctx.workingDirectory))
       ctx.systemPrompt.context({

@@ -10,32 +10,13 @@ A Session's active directory is owned by [`dsh-working-directory`](../../package
 
 `get` is the one read of a Session's directory: relative paths resolve from it, and it is the workspace root for everything that follows the Session's checkout. Every change the service records is a `workspace-root/change`. A log written while the model could move the directory holds `working-directory/change` events, which have no writer now. The service ignores them: such a Session resumes in its original project, or in the directory of its last `workspace-root/change`, and the next request's context reports the directory.
 
-`host(session)` reads the execution host that the last `workspace-root/change` selected, or nothing while calls run on the local host; the record selects a checkout, not a directory. Plugins that must read the same files the Agent's tool calls touch, such as project instruction and skill discovery, take the checkout from it. The plugin that routes tool calls to execution hosts declares a host view with `describeHosts` for the Agents of its scope and of the scopes below it, and consumers read it with `hostView(agent)`. Under the `single` view, a selected execution host is the model's only machine, so those plugins leave host-wide files, such as the user-global instruction chain and installed skills, out. Under the `named` view, they keep the host-wide files on the local host and name the host of each instruction and skill path. Without a declaration, they keep the host-wide files and name no host.
-
-```ts type-equiv
-/**
- * How model context describes the execution host a Session selects, as the plugin that routes the Session's tool calls
- * there declares it with {@link WorkingDirectoryService.describeHosts}.
- */
-type HostView =
-  /**
-   * The model cannot switch hosts: a selected execution host is its only machine. The working-directory context gives
-   * that host's directory, and context from files only the local host holds, such as user-global instructions and
-   * installed skills, is left out.
-   */
-  | { readonly kind: 'single' }
-  /**
-   * The model switches hosts: context from the local host's files stays while another host is selected, and
-   * instruction and skill paths name their host, an execution host by its handle and the local host by `local`.
-   */
-  | { readonly kind: 'named'; readonly local: string }
-```
+`host(session)` reads the execution host that the last `workspace-root/change` selected, or nothing while calls run on the local host; the record selects a checkout, not a directory. Plugins that must read the same files the Agent's tool calls touch, such as project instruction and skill discovery, take the checkout from it and keep host-wide files, such as the user-global instruction chain and installed skills, on the local host.
 
 Changes are local to one Session. Relative filesystem operations, newly started processes, instruction discovery, skills, and file completion use the active directory. The sandbox `workspace-write` boundary, the Files tree and directory listings, and the change summaries follow it too. Existing terminals and persistent shells retain their own directories. Project membership remains anchored to the original project.
 
 ## Model context
 
-The initial value and subsequent current values reach the model as required user-context snapshots, even when optional runtime context is disabled. While an execution host is selected under the `single` host view, the value is that host's directory. Each committed change attempts to queue a notice through the ordinary Agent inbox; cancellation or disposal can discard notices before request admission. The directory event survives, and the next admitted request receives the current value. Directory context never enters the system prompt.
+The initial value and subsequent current values reach the model as required user-context snapshots, even when optional runtime context is disabled. Each committed change attempts to queue a notice through the ordinary Agent inbox; cancellation or disposal can discard notices before request admission. The directory event survives, and the next admitted request receives the current value. Directory context never enters the system prompt.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -73,24 +54,6 @@ get(session: Session): string
 host(session: Session): { readonly id: string; readonly cwd: string } | undefined
 
 /**
- * Declare how model context describes the execution host a Session selects, for the plugin that routes the Session's
- * tool calls there. The declaration applies to the Agents of the calling scope and of the scopes below it without
- * their own. Without one, only project context follows {@link host}, and the rest of model context describes the
- * local host.
- * @param view - whether the selected host is the model's only machine or the model switches between named hosts.
- * @returns the effect disposer that withdraws the declaration.
- * @throws Error while the calling scope has a declaration in effect.
- */
-describeHosts(view: HostView): () => void
-
-/**
- * Read how model context describes a selected execution host to the Agents of one scope.
- * @param scope - an Agent, which is its own scope key, or another scope; omitted reads only the unscoped declaration.
- * @returns the view the nearest declaring scope declared, or undefined while none of them has a declaration.
- */
-hostView(scope?: ScopeKey): HostView | undefined
-
-/**
  * Validate the current directory and restore the original project when it disappeared.
  * @param agent - live or unpublished Agent owning the Session.
  * @param signal - cancellation for filesystem inspection.
@@ -117,7 +80,7 @@ ensure(agent: Agent, signal?: AbortSignal): Promise<string>
 set(agent: Agent, path: string, signal?: AbortSignal): Promise<string>
 ```
 
-Types: [Agent](core.md) · [ScopeKey](scope.md) · [Session](session.md)
+Types: [Agent](core.md) · [Session](session.md)
 
 Source: [`packages/session/working-directory/src/index.ts`](../../packages/session/working-directory/src/index.ts)
 

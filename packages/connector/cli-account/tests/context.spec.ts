@@ -68,30 +68,6 @@ describe('registerCliPathContext', () => {
     expect((await rendered(ctx))[0]?.text).toContain('/opt/{{tools}}/fixture-cli')
   })
 
-  it.each([
-    ['single', { kind: 'single' }, false],
-    ['named', { kind: 'named', local: 'local' }, true],
-    ['undeclared', undefined, true],
-  ] as const)('names the executable to an Agent on a selected execution host only while this machine stays reachable (%s)', async (_name, view, shown) => {
-    const ctx = await requiredContextOnly()
-    const selected = new Set<object>()
-    ctx.provide('workingDirectory', {
-      host: (session: object) => selected.has(session) ? { id: 'build', cwd: '/srv/app' } : undefined,
-      hostView: () => view,
-    } as never)
-    await register(ctx, CLI)
-    const session = {}
-    // The context reads only the Agent's scope identity and Session.
-    const agent = { session } as never
-    const forAgent = async () => renderContextSections(await ctx.systemPrompt.assemble({ agent }))
-    const text = [{ name: 'fixture:cli', text: cliPathContextText(CLI, process.platform) }]
-
-    expect(await forAgent()).toEqual(text)
-    selected.add(session)
-    expect(await forAgent()).toEqual(shown ? text : [])
-    expect(await rendered(ctx)).toEqual(text)
-  })
-
   it('contributes nothing while the CLI is not ready', async () => {
     const ctx = await requiredContextOnly()
     let ready = false

@@ -6,8 +6,7 @@
  * user roots, parses YAML frontmatter, and loads bodies through `ctx.fs` when a
  * filesystem service is present. A lookup that names a non-local execution host
  * reads the project roots in that execution host through the optional
- * `ctx.execHosts` service; the other roots stay on the local host, and a lookup
- * whose execution host is its only machine (`hostOnly`) leaves them out.
+ * `ctx.execHosts` service; the other roots stay on the local host.
  *
  * @module @deepseek-ai/dsh-skill-filesystem
  */
@@ -217,8 +216,7 @@ export class FileSystemSkillProvider implements SkillProvider {
 
   /**
    * Discover local skill summaries for a cwd-sensitive workspace.
-   * @param options - lookup options; `cwd` selects the project roots to scan, in `host` when it names one, and
-   *   `hostOnly` leaves out every root on the local host.
+   * @param options - lookup options; `cwd` selects the project roots to scan, in `host` when it names one.
    * @returns candidates from readable roots with stable ranks. Failed roots are
    *   logged and omitted; root or watcher failures make the observation incomplete.
    *   Roots in a non-local execution host are not watched, and an execution host without a
@@ -227,11 +225,7 @@ export class FileSystemSkillProvider implements SkillProvider {
   async list(options: SkillLookupOptions): Promise<SkillCandidate[] | SkillProviderObservation> {
     const host = options.host
     const execHostProject = host !== undefined && this.includeDefaultRoots && options.cwd !== undefined
-    // The local roots hold nothing for a lookup whose execution host is its only machine.
-    let hostRoots: SkillRoot[] = []
-    if (host === undefined || options.hostOnly !== true) {
-      hostRoots = await this.roots(execHostProject ? undefined : options.cwd, options.signal)
-    }
+    const hostRoots = await this.roots(execHostProject ? undefined : options.cwd, options.signal)
     let complete = true
     try {
       await this.watchManager.observeRoots(hostRoots)

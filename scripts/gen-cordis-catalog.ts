@@ -873,7 +873,6 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   SessionStorageMetadata: 'persistence.md',
   ConfinedArgv: 'sandbox.md',
   SandboxExecutionPolicy: 'sandbox.md',
-  HostView: 'working-directory.md',
   SandboxMode: 'sandbox.md',
   SandboxPolicy: 'sandbox.md',
   TerminalBackend: 'terminal.md',

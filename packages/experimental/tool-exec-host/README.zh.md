@@ -49,13 +49,13 @@ kind: "package-reference"
 | `parameter` | `host` | `parameter` 风格的参数名 |
 | `separator` | `_` | `prefix` 风格中主机与工具名之间的分隔符 |
 | `localAlias` | `local` | dsh 所在机器的主机名 |
-| `allowHostSwitch` | `false` | 在 `switch` 风格下向模型提供 `list_host` 和 `change_host`，说明所选主机，并在模型上下文中标明每个路径所在的主机 |
+| `allowHostSwitch` | `false` | 在 `switch` 风格下向模型提供 `list_host` 和 `change_host`，说明所选主机，并标明指令路径和 skill（技能）路径所在的主机 |
 
 如果你限制模型可以调用的工具，请包含 `list_host`，以便模型在切换前查找主机名。
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-tool-exec-host)是完整的字段参考。`list_host` 列出本地主机别名和已注册的主机名，不连接或切换主机。仅在启用 `allowHostSwitch` 时提供的 `change_host` 接受已注册的执行主机标识或 `localAlias`。可选的 `cwd` 选择该主机上解析相对路径的目录；相对的 `cwd` 基于该主机上次的目录解析。省略 `cwd` 时，重新选择本 Session 在该主机上次使用的目录，否则使用守护进程的工作目录。每次调用都针对一台主机和一个目录：`switch` 风格下是所选的主机和目录；`parameter` 和 `prefix` 风格下是指定的主机及其上次选中的目录，否则是该主机的默认目录。本地主机始终使用 Session 的工作目录。执行主机标识与 `localAlias` 相同时，每次 `change_host` 调用都以 `EXEC_HOST_ALIAS_CONFLICT` 失败；`list_host` 和 `prefix` 风格都不包含该主机。一旦 Session 的日志记录了 worktree 插件创建或进入 checkout，每次 `change_host` 调用都会在联系任何主机或更改选择之前以 `HOST_SWITCH_AFTER_WORKTREE` 失败，Session 离开该 checkout 或恢复之后、以及从 `run_code` 程序中调用时同样如此；仅安装 worktree 插件不会阻止切换。
 
-switch 风格通过 `ctx.workingDirectory.describeHosts()` 声明模型上下文如何向其作用域中的 Agent 描述所选主机。未启用 `allowHostSwitch` 时，Host 插件选中的主机就是模型唯一的机器：模型上下文中的工作目录和 `workspace-write` 根目录都是该主机上的目录，工作区指令来自该主机上的 checkout，不包含本机的用户全局指令，skill 目录（包括 Web UI 的 skill 菜单）只包含资源位于该主机上的目录中、位于 URL，或没有资源基底的 skill，连接器插件也不会给出其 CLI 在本机上的路径。启用 `allowHostSwitch` 时，选中其他主机期间，本机的用户全局指令和 skill 仍然可用，指令标题和 skill 基础目录会标明其路径所在的主机。
+工作区指令和 skill 工具从 `ctx.toolExecHosts` 读取 `allowHostSwitch` 和本地主机别名。未启用 `allowHostSwitch` 时，Host 插件选中的主机就是模型唯一的机器：工作区指令来自该主机上的 checkout，不包含本机的用户全局指令；skill 目录只包含资源位于该主机上的目录中、位于 URL，或没有资源基底的 skill。启用 `allowHostSwitch` 时，选中其他主机期间，本机的用户全局指令和 skill 仍然可用，指令标题和 skill 基础目录会标明其路径所在的主机。
 
 -----
 
@@ -67,7 +67,7 @@ switch 风格通过 `ctx.workingDirectory.describeHosts()` 声明模型上下文
 
 `ExecHostToolRegistry` 是执行主机注册表：它本身没有工具，`ctx.tools` 在其中包含每个查看作用域所选根的视图，并在每次查询时解析。它按 `ExecHostStyle` 的改写结果提供该视图。`SwitchStyle` 复制每个既未声明 `host: 'explicit'` 也未声明 `'independent'` 的条目，保留其原型和属性描述符，并添加 `resolveHost`，返回调用方 Agent 的 Session 所选的目标：主机及其目录。每个副本在 `origin` 中指明来源，PTC 根的提示 section 沿该链查找。风格为每个根定义只保留一份副本，因为模型步骤只接受它声明过的条目对象。工具管线在准备根调用时调用一次 `resolveHost`，在策略之前拒绝不支持的组合，并让程序调用使用其 `run_code` 调用的目标。
 
-`ctx.toolExecHosts` 是 Host 插件使用的 Host 服务：`hosts()` 列出可选主机，`selectionOf(session)` 读取选择，`set(session, { host, cwd } | undefined)` 在校验目录（一次远程函数运行）后记录选择。两条路径都追加 `workspace-root/change` `{ cwd, host: { id, cwd } }`，其中 `cwd` 是 Session 当前的本地目录，`host` 给出执行主机及其目录；选择本地主机时只追加 `{ cwd }`。工作目录服务没有记录该事件的操作，因此插件直接追加，并在同一个同步步骤中读取本地目录。目录读取方只读取 `cwd`，因此不会把其他主机上的路径当作本地目录。当前选择由工作目录服务的 `workingDirectoryHost` projection 折叠；仅宿主可见的 `toolExecHost` projection 只保留每个执行主机上次的目录以及是否使用过 worktree 插件。
+`ctx.toolExecHosts` 是 Host 插件使用的 Host 服务：`hosts()` 列出可选主机，`selectionOf(session)` 读取选择，`set(session, { host, cwd } | undefined)` 在校验目录（一次远程函数运行）后记录选择。`allowHostSwitch` 和 `localAlias` 报告决定模型上下文如何描述主机的配置。两条路径都追加 `workspace-root/change` `{ cwd, host: { id, cwd } }`，其中 `cwd` 是 Session 当前的本地目录，`host` 给出执行主机及其目录；选择本地主机时只追加 `{ cwd }`。工作目录服务没有记录该事件的操作，因此插件直接追加，并在同一个同步步骤中读取本地目录。目录读取方只读取 `cwd`，因此不会把其他主机上的路径当作本地目录。仅宿主可见的 `toolExecHost` projection 把这些事件折叠为每个执行主机上次的目录以及 Session 是否使用过 worktree 插件。
 
 支持执行主机的工具从 `exec.host` 读取目标，并自行通过执行主机注册表运行。
 
@@ -80,7 +80,7 @@ switch 风格通过 `ctx.workingDirectory.describeHosts()` 声明模型上下文
 | [`src/aliases.ts`](src/aliases.ts) | 本地主机和已注册执行主机的主机名 |
 | [`src/selection.ts`](src/selection.ts) | 基于 `workspace-root/change` 的选择 projection |
 | [`src/list-host.ts`](src/list-host.ts)、[`src/change-host.ts`](src/change-host.ts) | 主机发现、选择和远程目录校验 |
-| [`src/service.ts`](src/service.ts) | `ctx.toolExecHosts`：主机、选择以及记录选择 |
+| [`src/service.ts`](src/service.ts) | `ctx.toolExecHosts`：主机、选择、记录选择，以及模型是否切换主机 |
 
 </details>
 
@@ -122,7 +122,7 @@ Select the host that your following tool calls run on; tool names and parameters
 
 #### 模型可见内容
 
-在启用 `allowHostSwitch` 的 switch 风格下，紧跟工作目录之后的运行时上下文会给出所选主机。选中本地主机时，上下文也会给出该主机名，因此模型能看到何时回到本地执行，例如变更本地工作目录后。关闭 `allowHostSwitch` 时，即使 Host 插件选中了远程主机，也不提供该条目；此时工作目录条目和沙箱策略条目给出所选主机上的目录，而不是 Session 的本地目录。
+在启用 `allowHostSwitch` 的 switch 风格下，紧跟工作目录之后的运行时上下文会给出所选主机。选中本地主机时，上下文也会给出该主机名，因此模型能看到何时回到本地执行，例如变更本地工作目录后。关闭 `allowHostSwitch` 时，即使 Host 插件选中了远程主机，也不提供该条目。单独的工作目录条目仍显示 Session 的本地目录。
 
 ##### 选中本地主机时的原文
 
@@ -152,7 +152,7 @@ Tool calls run on host "<host>" (<display name>) in directory "<cwd>"; relative 
 
 #### Token 影响
 
-启用 `allowHostSwitch` 时，每个路径约 5 个 token。未启用时，在首次请求之前选中的主机会使本机的用户全局指令以及 skill 目录中位于本机的 skill 条目不出现在任何请求中；之后的选择会追加一条替代的指令基线和一份替代的 skill 目录。
+启用 `allowHostSwitch` 时，每个路径约 5 个 token；每次切换主机还会以新的主机名再次发送仍然可见的嵌套指令。未启用时，在首次请求之前选中的主机会使本机的用户全局指令以及 skill 目录中位于本机的 skill 条目不出现在任何请求中；之后的选择会追加一条替代的指令基线和一份替代的 skill 目录。
 
 #### KV Cache 影响
 
@@ -208,7 +208,9 @@ Tool calls run on host "<host>" (<display name>) in directory "<cwd>"; relative 
 - **只有部署允许时模型才切换主机**——没有 profile 或 bundle 设置 `allowHostSwitch`；执行主机 bundle 的新建会话选项通过 `ctx.toolExecHosts.set()` 选择主机，需要由模型切换的组合自行设置该标志。
 - **使用过 worktree 插件的 Session 停留在本机**——checkout 记录描述的是本地目录，因此在这样的 Session 中 `change_host` 拒绝切换主机；要使用其他主机，请开启新的 Session。`parameter` 和 `prefix` 风格不做此检查，因为它们的调用不记录选择。
 - **本地目录移动会让工具调用回到本机**——工作目录服务把宿主移动（例如进入 worktree）记录为不带 `host` 的 `workspace-root/change`，这会选择本地主机；之后需要再次调用 `change_host`。
-- **卸载插件或在没有插件时恢复会让工具调用回到本机**——没有该插件时，没有风格绑定调用，即使 Session 最后一个 `workspace-root/change` 指向其他主机，调用也在本地运行；较旧的 dsh 只读取其 `cwd`。选中主机的上下文和主机视图随插件一起消失，而工作区指令和项目 skill 仍来自所记录主机上的 checkout。
+- **卸载插件或在没有插件时恢复会让工具调用回到本机**——没有该插件时，没有风格绑定调用，即使 Session 最后一个 `workspace-root/change` 指向其他主机，调用也在本地运行；较旧的 dsh 或不含该插件的组合只读取其 `cwd`。选中主机的上下文随插件一起消失。
+- **其他上下文仍然描述本机**——未启用 `allowHostSwitch` 时，工作目录条目和沙箱策略条目给出本机上的目录，连接器插件给出其 CLI（命令行界面）在本机上的路径，而工具调用在所选主机的目录中运行，模型不会得知该目录。
+- **skill 菜单列出本机的 skill**——Web UI 的 `/` 菜单读取 Session 在本机上的本地目录，因此选中其他主机期间，它可能提供 agent 的 skill 目录中没有的 skill，选择这样的 skill 会把其名称作为纯文本发送。
 - **子 Agent 从本机开始**——subagent 和 workflow 的子级拥有各自的 Session，其选择从本地主机开始。
 - **选择主机会通知目录观察方**——`workspace-root/change` 的读取方（例如变更请求面板）会把每次选择当作 `cwd` 不变的事件接收，并可能重新检查本地 checkout。
 - **结果路径不标明主机**——结果中的 `path` 值是所选主机上的路径，没有标明是哪台主机。

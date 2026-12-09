@@ -34,9 +34,6 @@
     },
     {
       "path": "../../util/error"
-    },
-    {
-      "path": "../../core/scope"
     }
   ]
 }

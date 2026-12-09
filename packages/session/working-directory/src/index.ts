@@ -10,7 +10,6 @@ import { z as zod } from 'zod'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-fs'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { scopeChainOf, scopeOf, type ScopeKey } from '@deepseek-ai/dsh-scope'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
@@ -86,23 +85,6 @@ declare module '@deepseek-ai/dsh-session/types' {
   }
 }
 
-/**
- * How model context describes the execution host a Session selects, as the plugin that routes the Session's tool calls
- * there declares it with {@link WorkingDirectoryService.describeHosts}.
- */
-export type HostView =
-  /**
-   * The model cannot switch hosts: a selected execution host is its only machine. The working-directory context gives
-   * that host's directory, and context from files only the local host holds, such as user-global instructions and
-   * installed skills, is left out.
-   */
-  | { readonly kind: 'single' }
-  /**
-   * The model switches hosts: context from the local host's files stays while another host is selected, and
-   * instruction and skill paths name their host, an execution host by its handle and the local host by `local`.
-   */
-  | { readonly kind: 'named'; readonly local: string }
-
 /** Deployment default for Sessions without an original project directory. */
 export interface Config {
   /** Absolute execution-world fallback directory; omitted values use the launch directory. */
@@ -132,10 +114,6 @@ export class WorkingDirectoryService extends Service {
 
   private workingDirectoryProjectionHandle!: ProjectionHandle<string | null>
   private hostProjectionHandle!: ProjectionHandle<{ readonly id: string; readonly cwd: string } | null>
-  /** The views {@link describeHosts} declared, by declaring scope, while their declarations are in effect. */
-  private readonly views = new Map<ScopeKey, HostView>()
-  /** Key of the view declared outside any scope. */
-  private readonly unscoped: ScopeKey = {}
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'workingDirectory')
@@ -175,14 +153,14 @@ export class WorkingDirectoryService extends Service {
       order: ctx.systemPrompt.getContextOrder('WORKING_DIRECTORY'),
       required: true,
       interpolate: false,
-      text: context => context.agent === undefined ? '' : this.contextText(context.agent),
+      text: context => context.agent === undefined ? '' : this.contextText(context.agent.session),
     })
     ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
       if (context.agent === undefined) return next()
       await this.ensure(context.agent, context.signal)
       const assembly = await next()
       this.lifecycle.signal.throwIfAborted()
-      const text = this.contextText(context.agent)
+      const text = this.contextText(context.agent.session)
       const contribution = assembly.contexts.find(entry => entry.name === 'working-directory:current')
       if (contribution === undefined) assembly.contexts.unshift({ name: 'working-directory:current', text, interpolate: false })
       else {
@@ -217,40 +195,6 @@ export class WorkingDirectoryService extends Service {
    */
   host(session: Session): { readonly id: string; readonly cwd: string } | undefined {
     return this.hostProjectionHandle.stateOf(session) ?? undefined
-  }
-
-  /**
-   * Declare how model context describes the execution host a Session selects, for the plugin that routes the Session's
-   * tool calls there. The declaration applies to the Agents of the calling scope and of the scopes below it without
-   * their own. Without one, only project context follows {@link host}, and the rest of model context describes the
-   * local host.
-   * @param view - whether the selected host is the model's only machine or the model switches between named hosts.
-   * @returns the effect disposer that withdraws the declaration.
-   * @throws Error while the calling scope has a declaration in effect.
-   */
-  describeHosts(view: HostView): () => void {
-    const key = scopeOf(this.ctx) ?? this.unscoped
-    if (this.views.has(key)) {
-      throw /* plain-error: composition misconfiguration at plugin load, like a duplicate service. */ new Error('working-directory: this scope already declares how model context describes execution hosts; mount one switch-style tool-exec-host in it')
-    }
-    // oxlint-disable-next-line typescript/no-misused-promises -- synchronous cleanup; preserve the Cordis disposer identity
-    return this.ctx.effect(() => {
-      this.views.set(key, view)
-      return () => { this.views.delete(key) }
-    }, 'workingDirectory.describeHosts()')
-  }
-
-  /**
-   * Read how model context describes a selected execution host to the Agents of one scope.
-   * @param scope - an Agent, which is its own scope key, or another scope; omitted reads only the unscoped declaration.
-   * @returns the view the nearest declaring scope declared, or undefined while none of them has a declaration.
-   */
-  hostView(scope?: ScopeKey): HostView | undefined {
-    for (const key of [...scopeChainOf(scope), this.unscoped]) {
-      const view = this.views.get(key)
-      if (view !== undefined) return view
-    }
-    return undefined
   }
 
   /**
@@ -307,9 +251,8 @@ export class WorkingDirectoryService extends Service {
     }))
   }
 
-  private contextText(agent: Agent): string {
-    const host = this.hostView(agent)?.kind === 'single' ? this.host(agent.session) : undefined
-    return `Current working directory: ${JSON.stringify(host?.cwd ?? this.get(agent.session))}.`
+  private contextText(session: Session): string {
+    return `Current working directory: ${JSON.stringify(this.get(session))}.`
   }
 
   private async directory(

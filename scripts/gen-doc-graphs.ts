@@ -333,7 +333,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Tool call host selection',
     mode: 'service',
     implementations: ['tool-exec-host'],
-    consumers: ['tool-fs', 'tool-bash', 'tool-fs-search'],
+    consumers: ['tool-fs', 'tool-bash', 'tool-fs-search', 'agent-instructions', 'tool-skill'],
     note: 'A Host plugin reads the selectable hosts and records the host a Session\'s tool calls run on; the same selection decides which entries the execution-host registry offers and where a bound call runs.',
   },
   {

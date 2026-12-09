@@ -15,12 +15,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 
 function observation(
   sessionId: SessionId,
-  options: {
-    readonly cwd?: string
-    readonly workingDirectory?: string | null
-    readonly workingDirectoryHost?: { readonly id: string; readonly cwd: string }
-    readonly agentPreset?: string
-  } = {},
+  options: { readonly cwd?: string; readonly workingDirectory?: string | null; readonly agentPreset?: string } = {},
 ): SessionObservation {
   const events = Object.freeze([])
   const header = {
@@ -43,8 +38,6 @@ function observation(
       values: {
         ...options.agentPreset === undefined ? {} : { agentPreset: options.agentPreset },
         ...options.workingDirectory === undefined ? {} : { workingDirectory: options.workingDirectory },
-        // The summary mark of this projection value is type-only.
-        ...options.workingDirectoryHost === undefined ? {} : { workingDirectoryHost: options.workingDirectoryHost as never },
       },
     },
     retain: lease,
@@ -131,68 +124,6 @@ describe('SessionSkillCatalog', () => {
       expect(list).toHaveBeenCalledWith({ cwd: expected, scope: undefined })
       expect(ensure).not.toHaveBeenCalled()
       expect(resume).not.toHaveBeenCalled()
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  })
-
-  it.each([
-    ['named', { kind: 'named', local: 'local' }, {}],
-    ['single', { kind: 'single' }, { hostOnly: true }],
-  ] as const)('reads a cold Session catalog in the checkout of its selected execution host (%s)', async (_name, view, hostOnly) => {
-    const ctx = await context()
-    try {
-      const sessionId = brandString<SessionId>('cold-exec-host')
-      ctx.provide('sessionQuery', {
-        observeSession: () => Promise.resolve(observation(sessionId, {
-          cwd: '/cold/project', workingDirectoryHost: { id: 'build', cwd: '/srv/app' },
-        })),
-      } as never)
-      vi.spyOn(ctx.workingDirectory, 'hostView').mockReturnValue(view)
-      const invocation = { modelInvocable: true, userInvocable: true }
-      const list = vi.fn(() => Promise.resolve([
-        {
-          name: 'remote', description: 'On the build host', invocation, path: '/srv/app/.agents/skills/remote/SKILL.md',
-          resourceBase: { kind: 'directory', path: '/srv/app/.agents/skills/remote', host: 'build' },
-        },
-        {
-          name: 'local', description: 'On this machine', invocation, path: '/home/user/.agents/skills/local/SKILL.md',
-          resourceBase: { kind: 'directory', path: '/home/user/.agents/skills/local' },
-        },
-      ]))
-      ctx.provide('skills', { list } as never)
-      // The preview reads this machine's files, so only the local skill carries a path.
-      await expect(new SessionSkillCatalog(ctx).list({ sessionId }, new AbortController().signal)).resolves.toEqual({
-        skills: [
-          { name: 'remote', description: 'On the build host', modelInvocable: true },
-          { name: 'local', description: 'On this machine', path: '/home/user/.agents/skills/local/SKILL.md', modelInvocable: true },
-        ],
-      })
-      expect(list).toHaveBeenCalledWith({ cwd: '/srv/app', host: 'build', ...hostOnly, scope: undefined })
-    } finally {
-      await ctx.fiber.dispose()
-    }
-  })
-
-  it('reads a live Agent catalog in the checkout of its selected execution host without checking the local directory', async () => {
-    const ctx = await context()
-    try {
-      const sessionId = brandString<SessionId>('live-exec-host')
-      const session = await createLiveSession(ctx, { id: sessionId, meta: { cwd: '/live/project' } })
-      const agent = { id: sessionId, session, status: 'idle', ctx } as Agent
-      await ctx.agents.register(agent)
-      ctx.provide('sessionQuery', {
-        observeSession: () => Promise.resolve(observation(sessionId, { cwd: '/live/project' })),
-      } as never)
-      vi.spyOn(ctx.workingDirectory, 'host').mockReturnValue({ id: 'build', cwd: '/srv/live' })
-      const hostView = vi.spyOn(ctx.workingDirectory, 'hostView').mockReturnValue({ kind: 'single' })
-      const ensure = vi.spyOn(ctx.workingDirectory, 'ensure')
-      const list = vi.fn(() => Promise.resolve([]))
-      ctx.provide('skills', { list } as never)
-      await new SessionSkillCatalog(ctx).list({ sessionId }, new AbortController().signal)
-      expect(list).toHaveBeenCalledWith({ cwd: '/srv/live', host: 'build', hostOnly: true, scope: agent })
-      expect(hostView).toHaveBeenCalledWith(agent)
-      expect(ensure).not.toHaveBeenCalled()
     } finally {
       await ctx.fiber.dispose()
     }
