@@ -3462,6 +3462,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'options', description: 'transport, scope, resource, queue, and diagnostic settings selected by the consumer.' }],
         returns: 'the caller-owned channel, preserving complete accepted events within the request byte ceiling.',
       },
+      {
+        signature: 'snapshotExecutionEnvironment(session?: Session): ExecutionEnvironmentSnapshot',
+        description: 'Read settled shell and sandbox facts without waiting for background probes.',
+        parameters: [{ name: 'session', description: 'Session whose sandbox policy and working directory apply; absent for agentless calls.' }],
+        returns: 'currently available facts; unsettled or unavailable members stay omitted.',
+      },
+      {
+        signature: 'settleExecutionEnvironment(session?: Session, signal?: AbortSignal): Promise<ExecutionEnvironmentSnapshot>',
+        description: 'Start missing probes and wait for their bounded settlement.',
+        parameters: [{ name: 'session', description: 'Session whose sandbox policy and working directory apply; absent for agentless calls.' }, { name: 'signal', description: 'optional cancellation that releases the waiter without rejecting.' }],
+        returns: 'facts available when probes settle or the caller aborts.',
+      },
     ],
   },
   {
@@ -3987,6 +3999,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Wrap `argv` so it executes confined under `policy` on this host; the caller spawns the returned argv in place of its own.',
         parameters: [{ name: 'argv', description: 'the exact argv the caller is about to spawn (program plus arguments), NOT a shell string — a shell-shaped consumer passes `[\'bash\', \'-c\', command]`.' }, { name: 'policy', description: 'the file-effect policy this execution runs under, carried per call (see {@link SandboxPolicy}).' }, { name: 'signal', description: 'cancellation while the provider resolves the policy and runner.' }],
         returns: 'the argv to spawn instead, plus the enforcement completeness the selected backend achieves for it.',
+      },
+      {
+        signature: 'describe(signal?: AbortSignal): Promise<SandboxBackendDescription | undefined>',
+        description: 'Report a backend already selected or deterministically known without probing. Reporting consumers use this fact; it wraps no argv, prepares no state, and starts no probe.',
+        parameters: [{ name: 'signal', description: 'checks cancellation before returning the current description.' }],
+        returns: 'the selected runner and enforcement, or `undefined` until selection is known.',
       },
     ],
   },
@@ -8749,6 +8767,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ExecHostValue = undefined | null | boolean | number | bigint | string | object;',
   },
   {
+    name: 'ExecutionEnvironmentSnapshot',
+    declaration: 'export interface ExecutionEnvironmentSnapshot {\n    readonly shellImpl?: ShellImplementation;\n    readonly shellVersion?: string;\n    readonly sandboxMode?: SandboxMode;\n    readonly sandboxRunner?: SandboxRunner;\n    readonly sandboxEnforcement?: SandboxEnforcement;\n}',
+  },
+  {
     name: 'FeedbackCategory',
     declaration: 'export type FeedbackCategory = \'task-result\' | \'instruction-following\' | \'product-interaction\' | \'service-stability\' | \'resource-cost\' | \'security-privacy-permission\' | \'other\';',
   },
@@ -11361,6 +11383,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SampleRequest {\n    readonly voice: string;\n    readonly language: string;\n}',
   },
   {
+    name: 'SandboxBackendDescription',
+    declaration: 'export interface SandboxBackendDescription {\n    readonly runner: SandboxRunner;\n    readonly enforcement: SandboxEnforcement;\n}',
+  },
+  {
     name: 'SandboxEnforcement',
     declaration: 'export type SandboxEnforcement = \'full\' | \'partial\';',
   },
@@ -11379,6 +11405,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SandboxPolicyRequest',
     declaration: 'export interface SandboxPolicyRequest {\n    session?: Session;\n    mode?: SandboxMode;\n}',
+  },
+  {
+    name: 'SandboxRunner',
+    declaration: 'export type SandboxRunner = typeof SANDBOX_RUNNERS[number];',
   },
   {
     name: 'SaveFileAttachment',
@@ -12427,6 +12457,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ShellExpiryPolicy',
     declaration: 'export type ShellExpiryPolicy = \'kill\' | \'none\';',
+  },
+  {
+    name: 'ShellImplementation',
+    declaration: 'export type ShellImplementation = \'gnu-bash\' | \'zsh\' | \'dash\' | \'busybox-ash\' | \'fish\' | \'mksh\' | \'pwsh-5\' | \'pwsh-6\' | \'pwsh-7\' | \'other\';',
   },
   {
     name: 'ShellObservedStreams',
