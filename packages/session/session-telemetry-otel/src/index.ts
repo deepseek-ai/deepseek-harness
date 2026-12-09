@@ -1,10 +1,10 @@
 /**
  * OpenTelemetry Service Provider for the DeepSeek Harness telemetry capability.
  *
- * Authorizes feedback-bounded capture and hands records to the Session-log
- * reporter, either one OTLP record per event or one per contiguous delivery
- * batch. This plugin owns resource identity, optional batch assembly, and an
- * outer shutdown deadline; the reporter owns byte-bounded SDK delivery.
+ * Authorizes feedback-bounded capture and assembles contiguous delivery
+ * batches for the Session-log reporter. This plugin owns resource identity,
+ * batch assembly, and an outer shutdown deadline; the reporter owns
+ * byte-bounded SDK delivery.
  *
  * @module @deepseek-ai/dsh-session-telemetry-otel
  */
@@ -29,7 +29,6 @@ import { collectEnvironment, environmentTelemetryFields } from '@deepseek-ai/dsh
 import { shellEnvironmentAttributes } from './environment.ts'
 import { getOrCreateAnonymousUserId } from '@deepseek-ai/dsh-anonymous-user-id'
 import type { LogExporterOptions, SessionLogProcessorOptions, SessionLogReporter } from '@deepseek-ai/dsh-otel'
-import { DEFAULT_RECORD_FORMAT, type SessionLogRecordFormat } from './record-format.ts'
 import { SeverityNumber } from '@opentelemetry/api-logs'
 import {
   DEFAULT_BATCH_DELAY_MILLIS,
@@ -81,9 +80,8 @@ function formatVersionOf(attributes: Record<string, string | number>): number {
 }
 
 /**
- * Session-level facts a batch reports once instead of per event. They are the
- * same identity attributes the per-event path carries, and the coordinator
- * derives them from the Session header.
+ * Session-level facts a batch reports once instead of per event. The coordinator
+ * derives them from the Session header into the captured record's attributes.
  * @param attributes - the captured record's identity attributes.
  * @returns the present Session facts, omitted when the header has none.
  */
@@ -130,18 +128,6 @@ function resolveMode(mode: SessionTelemetryMode | undefined): SessionTelemetryMo
       return resolved
     default:
       return assertNever(resolved, 'mode')
-  }
-}
-
-/** Resolve the default record granularity and reject unknown runtime values before transport setup. */
-function resolveRecordFormat(format: SessionLogRecordFormat | undefined): SessionLogRecordFormat {
-  const resolved = format ?? DEFAULT_RECORD_FORMAT
-  switch (resolved) {
-    case 'per-event':
-    case 'per-batch':
-      return resolved
-    default:
-      return assertNever(resolved, 'record format')
   }
 }
 
@@ -225,18 +211,11 @@ export interface Config {
   environmentQueryMaxOutputBytes?: number
   /** Uncompressed OTLP request byte limit, at most 4,000,000. */
   maxRequestBytes?: number
-  /**
-   * OTLP record granularity. `per-event` (default) reports one record per
-   * canonical Session event, preserving the existing collector format;
-   * `per-batch` reports one record per contiguous Session sequence range with
-   * a `delivery.*` attribute set and an `events` array body.
-   */
-  recordFormat?: SessionLogRecordFormat
-  /** `per-batch` only: maximum events per record. Defaults to 128. */
+  /** Maximum events per record. Defaults to 128. */
   maxBatchEvents?: number
-  /** `per-batch` only: maximum record body JSON bytes; a larger single event still travels as its own batch. Defaults to 1,048,576. */
+  /** Maximum record body JSON bytes; a larger single event still travels as its own batch. Defaults to 1,048,576. */
   maxBatchBytes?: number
-  /** `per-batch` only: maximum age of the oldest buffered event before a record is emitted. Defaults to 1,000. */
+  /** Maximum age of the oldest buffered event before a record is emitted. Defaults to 1,000. */
   batchDelayMillis?: number
 }
 
@@ -255,7 +234,6 @@ export const Config: z<Config> = z.object({
   environmentQueryTimeoutMillis: z.number().step(1).min(1).max(2_147_483_647),
   environmentQueryMaxOutputBytes: z.number().step(1).min(1).max(2_147_483_647),
   maxRequestBytes: z.number().step(1).min(1).max(4_000_000),
-  recordFormat: z.union(['per-event', 'per-batch'] as const).default(DEFAULT_RECORD_FORMAT),
   maxBatchEvents: z.number().step(1).min(1),
   maxBatchBytes: z.number().step(1).min(1),
   batchDelayMillis: z.number().step(1).min(1).max(2_147_483_647),
@@ -284,10 +262,9 @@ const SEVERITY: Record<SessionTelemetrySeverity, SeverityNumber> = {
 /**
  * The backend plugin — the only entry a deployment loads. It always registers
  * the `sessionTelemetry` service (duplicate load throws). `FEEDBACK_ONLY` wires the SDK
- * pipeline and on-demand {@link SessionTelemetryCoordinator}; `DISABLED` constructs no
- * SDK state and listens only to warn when recorded feedback stays local.
- * `recordFormat: 'per-batch'` assembles contiguous delivery batches before
- * the same byte-bounded channel.
+ * pipeline, assembles contiguous delivery batches, and wires the on-demand
+ * {@link SessionTelemetryCoordinator}; `DISABLED` constructs no SDK state and
+ * listens only to warn when recorded feedback stays local.
  * Host and execution-environment facts come from bounded shared snapshots;
  * the backend delivers each capture after both snapshots settle.
  */
@@ -305,7 +282,9 @@ export class OpenTelemetrySessionBackend extends SessionTelemetryBackend {
 
   constructor(ctx: Context, config: Config) {
     const mode = resolveMode(config.mode)
-    const recordFormat = resolveRecordFormat(config.recordFormat)
+    if ('recordFormat' in config) {
+      throw /* plain-error: plugin load-time config validation matching sibling checks. */ new Error('session-telemetry-otel: recordFormat is no longer supported; OTLP delivery always uses per-batch records')
+    }
     super(ctx)
     this.sharing = sharingStatusFor(mode)
     if (mode === SessionTelemetryMode.DISABLED) {
@@ -360,7 +339,7 @@ export class OpenTelemetrySessionBackend extends SessionTelemetryBackend {
         + ` got ${String(environmentQueryMaxOutputBytes)}`,
       )
     }
-    const batchOptions = recordFormat === 'per-batch' ? resolveBatchOptions(config) : undefined
+    const batchOptions = resolveBatchOptions(config)
     const { version } = createRequire(import.meta.url)('../package.json') as { version: string }
     const reporter = ctx.otel.createSessionLogReporter({
       scope: { name: '@deepseek-ai/dsh-session-telemetry-otel', version },
@@ -375,13 +354,11 @@ export class OpenTelemetrySessionBackend extends SessionTelemetryBackend {
       onFailure: (message, error) => { ctx.logger.warn(message, error) },
     })
     this.provider = reporter
-    const batcher = batchOptions === undefined
-      ? undefined
-      : new SessionLogBatcher(
-        batchOptions,
-        (batch) => { reporter.reportSessionLogBatch(batch) },
-        (message) => { ctx.logger.warn(message) },
-      )
+    const batcher = new SessionLogBatcher(
+      batchOptions,
+      (batch) => { reporter.reportSessionLogBatch(batch) },
+      (message) => { ctx.logger.warn(message) },
+    )
     this.batcher = batcher
     let captureExecutionEnvironment: Promise<Readonly<Record<string, string>>> = Promise.resolve({})
     const appendDelivery = (task: () => void | Promise<void>): void => {
@@ -411,22 +388,13 @@ export class OpenTelemetrySessionBackend extends SessionTelemetryBackend {
         const [snapshot, facts] = await Promise.all([hostFacts, executionFacts])
         const mergedEnvironment = { ...snapshot, ...facts }
         const event = { ...sourceEvent.envelope, data: record.body }
-        if (batcher !== undefined) {
-          batcher.push({
-            sessionId: sourceEvent.sessionId,
-            formatVersion: formatVersionOf(record.attributes),
-            ...sessionDimensionsOf(record.attributes),
-            environment: mergedEnvironment,
-            event,
-            severityNumber: SEVERITY[record.severity],
-          })
-          return
-        }
-        reporter.reportSessionLog({
+        batcher.push({
           sessionId: sourceEvent.sessionId,
+          formatVersion: formatVersionOf(record.attributes),
+          ...sessionDimensionsOf(record.attributes),
+          environment: mergedEnvironment,
           event,
           severityNumber: SEVERITY[record.severity],
-          attributes: { ...record.attributes, ...mergedEnvironment },
         })
       })
     }
@@ -458,16 +426,14 @@ export class OpenTelemetrySessionBackend extends SessionTelemetryBackend {
         captureExecutionEnvironment = Promise.resolve({})
       }
     })
-    if (batcher !== undefined) {
-      // A finished turn is the Session's idle boundary; a disposal closes it for good.
-      ctx.on('session/event', (session, event) => {
-        if (event.type !== 'turn/end') return
-        appendDelivery(() => { batcher.flushSession(session.id) })
-      })
-      ctx.on('session/disposed', (session) => {
-        appendDelivery(() => { batcher.closeSession(session.id) })
-      })
-    }
+    // A finished turn is the Session's idle boundary; a disposal closes it for good.
+    ctx.on('session/event', (session, event) => {
+      if (event.type !== 'turn/end') return
+      appendDelivery(() => { batcher.flushSession(session.id) })
+    })
+    ctx.on('session/disposed', (session) => {
+      appendDelivery(() => { batcher.closeSession(session.id) })
+    })
   }
 
   /**
