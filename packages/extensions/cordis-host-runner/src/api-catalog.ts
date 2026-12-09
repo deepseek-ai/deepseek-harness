@@ -1141,15 +1141,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote revoke(id: CuaApplicationId): Promise<void>',
-        description: 'Remove saved and session access and join affected operations.',
+        description: 'Remove saved always-allow consent so future sessions ask again without interrupting active sessions.',
         parameters: [{ name: 'id', description: 'Application identity displayed on the permission page.' }],
-        returns: 'Completion after persistence and cancellation; dispatched input cannot be undone.',
+        returns: 'Completion after the saved decision is removed.',
       },
       {
         signature: '@Remote async retryApproval(id: CuaApplicationId): Promise<void>',
-        description: 'Clear this application\'s refusals across sessions so each session may ask for access again.',
-        parameters: [{ name: 'id', description: 'Refused or revoked application displayed on the permission page.' }],
-        returns: 'Completion after clearing refusals; no permission is granted and no action is replayed.',
+        description: 'Remove saved always-deny decisions and legacy session refusals so future selections ask again without interrupting active sessions.',
+        parameters: [{ name: 'id', description: 'Refused application displayed on the permission page.' }],
+        returns: 'Completion after clearing saved denials; no permission is granted and no action is replayed.',
       },
     ],
   },
@@ -7586,7 +7586,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AskUserQuestionIntent',
-    declaration: 'export type AskUserQuestionIntent = {\n    kind: \'plan-review\';\n    approve: string;\n    callId?: ToolCallId;\n} | {\n    kind: \'approval\';\n    approve: string;\n    reject: string;\n    always?: string;\n    subject?: {\n        name: string;\n        icon?: string;\n    };\n    display?: {\n        question: {\n            en: string;\n            [locale: string]: string;\n        };\n        detail?: {\n            en: string;\n            [locale: string]: string;\n        };\n        approve?: {\n            en: string;\n            [locale: string]: string;\n        };\n    };\n};',
+    declaration: 'export type AskUserQuestionIntent = {\n    kind: \'plan-review\';\n    approve: string;\n    callId?: ToolCallId;\n} | {\n    kind: \'approval\';\n    approve: string;\n    reject: string;\n    remember?: {\n        approve: string;\n        reject: string;\n    };\n    subject?: {\n        name: string;\n        icon?: string;\n    };\n    display?: {\n        question: {\n            en: string;\n            [locale: string]: string;\n        };\n        detail?: {\n            en: string;\n            [locale: string]: string;\n        };\n        approve?: {\n            en: string;\n            [locale: string]: string;\n        };\n    };\n};',
   },
   {
     name: 'AskUserQuestionItem',

@@ -90,7 +90,7 @@ claude mcp add-json dsh_cua '{"type":"stdio","command":"/absolute/path/to/dsh","
     helperPath: 'C:\absolute\path\to\dsh-cua-windows.exe'
 ```
 
-在 `elicit` 模式下，为 Windows 应用选择 `Always allow` 后，同一 profile 的后续连接可以沿用授权。选择 `Allow for this session` 只允许当前连接访问该应用。
+在 `elicit` 模式下，为 Windows 应用选择 `Always allow` 或 `Always deny` 后，该决定会保存供同一 profile 的后续连接使用。选择 `Allow for this session` 只允许当前连接访问该应用，选择 `Deny` 仅拒绝本次请求。
 
 在其他 Host 上 profile 没有提供方也能启动：列表有 `cua_get_api_reference` 与 `cua_reset`，二者都返回指出缺少提供方的错误，调用 `cua_run_code` 以 `unknown tool` 失败。提供方行无法激活时（例如 Windows 行缺少 helper）列表相同，启动器会在 stderr 上指出失败原因。
 
@@ -100,9 +100,9 @@ claude mcp add-json dsh_cua '{"type":"stdio","command":"/absolute/path/to/dsh","
 
 `cua_run_code` 就是该 Agent 的 DSH 注册项以 MCP 工具的形式提供：每次 `tools/list` 都从工具注册表读取它的名称、描述和参数 schema，因此提供方的定义是唯一来源，`description` 按该定义必填，`timeoutMs` 限制单个程序。投影省略注册项中的沙箱提权字段 `sandbox_permissions` 与 `justification`，指定它们的调用在执行前被拒绝；其余参数经 `ctx.tools.execute()` 原样交给 DSH 工具执行，由它校验参数并回答未知名称，因此非法调用返回 DSH 的错误结果。程序作为 TypeScript REPL 语句在提供方保留的 Node 环境中对全局 `cua` 对象运行。结果携带程序传给 `inspect(...)` 的内容：文本成为文本块，每张被 inspect 的截图成为内联图片，且图片正是程序观察到的那一版，因此文本中的像素坐标与图片一致；没有 inspect 任何值的程序返回一条完成提示。执行规则在工具描述里。程序在工作区中启动，同一连接的程序按到达顺序逐个运行；取消调用会取消其程序。失败的调用返回 DSH 的失败信息并设置 `isError`，不带 DSH 的 `Error:` 前缀。
 
-`cua_reset` 只丢弃程序环境。程序进程结束，因此其中的变量、导入以及应用和窗口对象都不复存在；仍在运行的 `cua_run_code` 程序被取消，reset 在该程序返回之后才返回。连接的 Agent 连同其本机连接和授权决定都保留：本会话已放行的应用不会再次询问，已拒绝的应用保持拒绝，已保存的授权和 helper 的系统权限不受影响。下一个程序在新进程中启动，拥有新的 `cua` 对象，并通过 `cua.getApp` 重新选择应用；reset 期间到达的程序在它之后运行。进程清理失败的 reset 返回错误，此后程序会失败，直到后续的 `cua_reset` 成功。在环境不可用之后，或不希望保留的状态带入下一个任务时使用它。
+`cua_reset` 只丢弃程序环境。程序进程结束，因此其中的变量、导入以及应用和窗口对象都不复存在；仍在运行的 `cua_run_code` 程序被取消，reset 在该程序返回之后才返回。连接的 Agent 连同其本机连接和授权决定都保留：本会话已放行的应用不会再次询问，单次拒绝会在下次选择时重新询问，已保存的权限和 helper 的系统权限不受影响。下一个程序在新进程中启动，拥有新的 `cua` 对象，并通过 `cua.getApp` 重新选择应用；reset 期间到达的程序在它之后运行。进程清理失败的 reset 返回错误，此后程序会失败，直到后续的 `cua_reset` 成功。在环境不可用之后，或不希望保留的状态带入下一个任务时使用它。
 
-连接的 Agent 在 stdio 传输打开之前创建于工作区中，因此首次列表就带有它的注册项；客户端关闭 stdin 时销毁，进程随之退出。工作区是 `DSH_CUA_WORKSPACE`，变量未设置时为 Harness home 下的 `cua-mcp/workspace`；profile 会创建它，程序在其中启动，默认的 `workspace-write` 沙箱允许程序写入的也是这个目录，与客户端从哪个目录启动服务器无关。应用授权按该 Agent 遵循 [CUA 授权规则](../cua/README.zh.md)：`DSH_CUA_CONSENT=allow` 在无人值守下为本会话放行每个请求；默认的 `elicit` 把请求作为表单 elicitation 转发给客户端，答案即 CUA 的选项标签；被拒绝的表单为本会话记录一次拒绝，不支持 elicitation 的客户端会收到指明 `allow` 模式的错误。
+连接的 Agent 在 stdio 传输打开之前创建于工作区中，因此首次列表就带有它的注册项；客户端关闭 stdin 时销毁，进程随之退出。工作区是 `DSH_CUA_WORKSPACE`，变量未设置时为 Harness home 下的 `cua-mcp/workspace`；profile 会创建它，程序在其中启动，默认的 `workspace-write` 沙箱允许程序写入的也是这个目录，与客户端从哪个目录启动服务器无关。应用授权按该 Agent 遵循 [CUA 授权规则](../cua/README.zh.md)：`DSH_CUA_CONSENT=allow` 在无人值守下为本会话放行每个请求；默认的 `elicit` 把请求作为表单 elicitation 转发给客户端，答案即 CUA 的选项标签；被拒绝的表单仅拒绝本次请求，不支持 elicitation 的客户端会收到指明 `allow` 模式的错误。
 
 -----
 
