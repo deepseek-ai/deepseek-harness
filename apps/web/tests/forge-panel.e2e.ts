@@ -1123,7 +1123,7 @@ it.skipIf(MODE === 'record')('names the page where its list does not show and cl
   await show.click()
   expect((await box(heading)).y).toBeGreaterThanOrEqual(band.y + band.height)
   expect(await middle(hide)).toBe(await middle(seat))
-  const refresh = page.locator('[data-forge-review-list]').getByRole('button', { name: '刷新状态', exact: true })
+  const refresh = page.locator('[data-forge-review-list]').getByRole('button', { name: '刷新', exact: true })
   expect(await middle(refresh)).toBe(await middle(seat) + 48)
 
   // Once the sidebar shows again nothing covers the corner, and the list column starts at the top.
@@ -1152,7 +1152,7 @@ it.skipIf(MODE === 'record')('keeps the link actions in the detail header, folds
   const links = detail.locator('[data-forge-review-actions]')
   const more = detail.getByRole('button', { name: '更多操作', exact: true })
   expect(await links.getByRole('button').evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
-    .toEqual(['在 GitHub 中打开', '复制链接', '刷新状态'])
+    .toEqual(['在 GitHub 中打开', '复制链接', '刷新'])
   expect(await more.isVisible()).toBe(false)
 
   // The status column's two action lines span their blocks like a check's line, so each highlights across its block.
@@ -1186,7 +1186,7 @@ it.skipIf(MODE === 'record')('keeps the link actions in the detail header, folds
   // The sidebar leaves the page a frame after the window narrows; until then the detail is narrower and its bar has two rows.
   await expect.poll(async () => (await detail.locator('header > div').first().boundingBox())?.height).toBe(32)
   await more.click()
-  expect(await page.getByRole('menu').getByRole('menuitem').allTextContents()).toEqual(['在 GitHub 中打开', '复制变更请求链接', '刷新状态'])
+  expect(await page.getByRole('menu').getByRole('menuitem').allTextContents()).toEqual(['在 GitHub 中打开', '复制变更请求链接', '刷新'])
   expect(tripwire.pageErrors).toEqual([])
   expect(tripwire.warnings).toEqual([])
 })
@@ -1399,7 +1399,7 @@ it.skipIf(MODE === 'record')('docks the status beside a wide summary, opens it o
   await floating.waitFor({ state: 'detached' })
   // Without the conflict, the review that is still awaited keeps the mark from the checks' success.
   await writeFile(join(root, 'overview.json'), JSON.stringify(waiting))
-  await detail.getByRole('button', { name: '刷新状态', exact: true }).click()
+  await detail.getByRole('button', { name: '刷新', exact: true }).click()
   await expect.poll(mark).toBe('pending')
 
   // A pasted link opens its pull request and leaves the search box, so the lists show again.
