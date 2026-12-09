@@ -137,7 +137,7 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 
 ### 写入
 
-导入为每个会话创建一个短暂的 Agent，一次只处理一个会话。索引选出会话后，对暂存压缩包的第一遍扫描在任何会话被解析之前保存每个选中会话的图片，第二遍在读到会话时逐个转换并写入。会话扫描只查已保存的引用，因此压缩包条目顺序不影响结果，主路径也不再按名读取任何图片。缺失、超限、损坏、类型不支持或被附件服务拒绝的图片成为合成的文件卡片，并记一条 Host 警告。写入前检查工作区仍已登记且目录存在。随后 `validateSessionLog()` 做与 live 会话相同的种子校验；`sessionData.create(header, { seed })` 创建已存储会话的数据，`agents.createFromData(data, { mode: 'create' })` 把它交给 Agent factory：factory 经已挂载后端写入 header 与事件，进入并宣告会话，并在随后立即 dispose 句柄时关闭数据。然后 `attachSession()` 把会话加入工作区。header 的 `createdAt` 是第一个事件的时间，`cwd` 是工作区的规范路径。存储的日志以会话构造对非空数据追加的 `session/end-seed` 结尾。导入在会话之间让出事件循环。每个 Agent 的 `session/created` 写入投影检查点，因此冷列表行立刻带标题；浏览器仍在每次尝试后调用 `sessions.refresh()`。
+导入为每个会话创建一个短暂的 Agent，一次只处理一个会话。索引选出会话后，对暂存压缩包的第一遍扫描在任何会话被解析之前保存每个选中会话的图片，第二遍在读到会话时逐个转换并写入。会话扫描只查已保存的引用，因此压缩包条目顺序不影响结果，主路径也不再按名读取任何图片。缺失、超限、损坏、类型不支持或被附件服务拒绝的图片成为合成的文件卡片，并记一条 Host 警告。写入前检查工作区仍已登记且目录存在。随后 `validateSessionLog()` 做与 live 会话相同的种子校验；`sessionData.create(header, { seed })` 创建已存储会话的数据，`agents.createFromData(data, { mode: 'create' })` 把它交给 Agent factory：factory 经已挂载后端写入 header 与事件，进入并宣告会话，并在随后立即 dispose 句柄时关闭数据。导入在 dispose 句柄之前等待已挂载投影缓存为被宣告会话写入检查点，因此浏览器调用 `sessions.refresh()` 时取得的冷列表行即使缓存写入很慢也带标题。然后 `attachSession()` 把会话加入工作区。header 的 `createdAt` 是第一个事件的时间，`cwd` 是工作区的规范路径。存储的日志以会话构造对非空数据追加的 `session/end-seed` 结尾。导入在会话之间让出事件循环。检查点写入失败只记日志，导入与已存储会话仍然成功；没有缓存时会话照常存储，但冷列表行没有缓存标题。
 
 </details>
 
@@ -186,7 +186,7 @@ Host 挂载了 DeepSeek 账号服务、页面也有账号界面时，对话框�
 - **没有事件引用的图片**——第一遍图片扫描会在任何会话被解析之前保存每个选中会话的所有图片条目。被撤回轮次的图片、导入丢弃的分支的图片，以及转换或 `validateSessionLog` 种子校验后来失败的会话的图片，都会成为没有任何事件引用的附件。`SessionPersistence` 与附件存储都不提供删除接口，因此这些字节会保留。
 - **已存储但未附加**——把写入的会话加入工作区失败时，`SessionPersistence` 不提供删除，该会话留在存储中、不属于该工作区；结果在 `skipped` 中列出它及其 id。
 - **单独的标题上限**——session-title 服务不公开它的 `maxTitleBytes`，修改该值的组合需要把本包的 `maxTitleBytes` 设为相同的值。
-- **每个会话一个 Agent**——每个导入的会话短暂地作为 live Agent 运行，以便其创建写入投影检查点；`agent/created`、`session/created`、`session/disposed` 的监听者会观察到它，没有 Agent factory 的组合无法导入。
+- **每个会话一个 Agent**——每个导入的会话短暂地作为 live Agent 运行，以便后端存储并宣告会话，并让导入写入它的投影检查点；`agent/created`、`session/created`、`session/disposed` 的监听者会观察到它，没有 Agent factory 的组合无法导入。
 - **未导入的内容**——其他分支、被内容过滤的轮次、`CONTENT_RISK` 免责声明、`TIP`、`TOOL_FIND` 和 `PARTIAL_FILE_READ` 记录、`READ_LINK` 的加密正文（只显示导出的 url 与 title）、搜索结果的 `snippet` 与 `site_name`、`pinned` 标记、逐 token 时间和 `accumulated_token_usage`。
 - **英文诊断**——被排除回答和失败搜索的说明是写入日志与工具结果的固定英文文本；Host 报告的 `too-large` 失败在对话框中显示其英文说明。
 - **推断的工具记录**——导入的 `web_search` / `web_fetch` 调用没有对应的请求头工具记录，抓取卡片的 `statusCode: 200` 由“打开成功”推断。

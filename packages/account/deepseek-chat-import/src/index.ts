@@ -17,8 +17,10 @@ import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-attachment'
 import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-deepseek-account'
+import type { Session } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-data'
 import type {} from '@deepseek-ai/dsh-session-persistence'
+import type {} from '@deepseek-ai/dsh-session-projection-cache'
 import type {} from '@deepseek-ai/dsh-workspace'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { importDeepseekChatExport } from './importer.ts'
@@ -68,6 +70,27 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
+/**
+ * Wait for the projection checkpoint a cold Session list reads the imported title from. Without the optional cache the
+ * import still stores the Session; a failed checkpoint write leaves the stored Session readable and only costs the
+ * cold row its cached title, so the failure is logged and the import continues.
+ * @param ctx - Host context with the optional projection cache.
+ * @param session - announced imported Session, before its owning Agent is disposed.
+ * @returns resolution after the checkpoint is durable or its failure is logged.
+ */
+async function waitForProjectionCheckpoint(ctx: Context, session: Session): Promise<void> {
+  const cache = ctx.get('sessionProjectionCache')
+  if (cache === undefined) return
+  try {
+    await cache.write(session)
+  } catch (error) {
+    ctx.logger.warn(
+      `deepseek-chat-import: projection checkpoint for "${session.id}" failed; a cold list shows the Session without its title`,
+      error,
+    )
+  }
+}
+
 /** Serves the owner-only upload and account import routes and the limits the browser reads first. */
 export default class DeepseekChatImportService extends TypertRemoteService {
   static inject = ['typert', 'connection', 'agents', 'sessionData', 'sessionPersistence', 'workspaceRegistry']
@@ -105,7 +128,13 @@ export default class DeepseekChatImportService extends TypertRemoteService {
       workspace: id => ctx.workspaceRegistry.get(id as WorkspaceId),
       import: (archiveFd, workspace, onProgress, signal) => importDeepseekChatExport({
         sessionData: ctx.sessionData,
-        agents: ctx.agents,
+        agents: {
+          createFromData: async (data, options) => {
+            const handle = await ctx.agents.createFromData(data, options)
+            await waitForProjectionCheckpoint(ctx, handle.agent.session)
+            return handle
+          },
+        },
         attachments: ctx.get('attachments'),
         workspaceRegistered: id => ctx.workspaceRegistry.get(id as WorkspaceId) !== undefined,
         createId: () => randomUUID(),
