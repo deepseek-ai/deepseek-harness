@@ -101,8 +101,12 @@ export class GitLabProvider implements ForgeProvider {
    * @param glab - runner that executes `glab` on the host.
    * @param hosts - host names this provider serves, such as `gitlab.com` and self-managed hosts.
    * @param limits - read and cache bounds.
+   * @param probed - runs once a readiness probe has answered or failed.
    */
-  constructor(glab: GlabRunner, hosts: readonly string[], private readonly limits: GitLabLimits) {
+  constructor(
+    glab: GlabRunner, hosts: readonly string[], private readonly limits: GitLabLimits,
+    private readonly probed: () => void = () => {},
+  ) {
     this.api = new GitLabApi(glab)
     this.hosts = [...new Set(hosts.map(host => host.toLowerCase()))]
     this.served = new Set(this.hosts)
@@ -248,6 +252,14 @@ export class GitLabProvider implements ForgeProvider {
   }
 
   async readiness(host: string, signal: AbortSignal): Promise<ForgeReadiness> {
+    try {
+      return await this.probe(host, signal)
+    } finally {
+      this.probed()
+    }
+  }
+
+  private async probe(host: string, signal: AbortSignal): Promise<ForgeReadiness> {
     const failure = this.hostFailure(host)
     if (failure !== undefined) return { state: 'unavailable', message: failure.message, signIn: null }
     const read = await this.api.rest(host, 'user', signal)

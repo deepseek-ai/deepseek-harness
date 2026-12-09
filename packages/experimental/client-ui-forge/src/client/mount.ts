@@ -19,7 +19,7 @@ import type { ForgeReviewThread } from '@deepseek-ai/dsh-experimental-forge/type
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { RemoteResult, TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import type {
-  ForgeChangeRequestListState, ForgeChangeRequestStatesFrame, ForgeExtensionState, ForgePanelState,
+  ForgeChangeRequestListState, ForgeChangeRequestStatesFrame, ForgeExtensionState, ForgePanelState, ForgeProviderHostsFrame,
 } from '../types.ts'
 import { actionReporter } from './action-notices.ts'
 import { AnnotationView } from './annotations.ts'
@@ -580,6 +580,12 @@ function registerUi(ctx: Context): void {
     name: 'plugins.row.config', key: WORKTREE_ROW_KEY, locale: NS, inject: () => worktreeSettings.inject(),
   }, WorktreeSettings))
   const hostRows = HOST_ROWS.map(row => ({ ...row, scope: ctx.configForms.get<HostSettingsFields>(row.row) }))
+  // The hosts every provider serves, streamed while a row page reads them.
+  const providerHosts = createStreamSource<ForgeProviderHostsFrame, ReadonlyMap<string, readonly string[]>>({
+    open: signal => ctx.remote.forgePanel.providerHosts(signal),
+    subscribeReset: listener => ctx.on('connection/reset', listener),
+  }, new Map(), (_previous, frame) => new Map(frame.providers.map(({ forge, hosts }) => [forge, hosts])))
+  ctx.effect(() => () => { providerHosts.close() }, 'forge-panel: provider host stream')
   for (const { forge, row, scope } of hostRows) {
     // A host has one provider, so a row refuses the hosts the other rows serve now.
     const taken = (): string[] => hostRows.flatMap(other => other.row === row ? [] : other.scope.getSnapshot().value?.hosts ?? [])
@@ -592,7 +598,7 @@ function registerUi(ctx: Context): void {
     const { hooks, ...actions } = form.inject()
     const face: HostSettingsInjected = {
       ...actions,
-      hooks: { ...hooks, signIn: signIn.states },
+      hooks: { ...hooks, signIn: signIn.states, providerHosts: providerHosts.observable },
       forge,
       checkSignIn: (hosts, visibly) => { signIn.check(hosts, visibly) },
       copyCommand: (command) => { copy(command, 'toast.commandCopied') },

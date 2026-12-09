@@ -546,6 +546,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ForgeReviewQuery: 'forge.md',
   ForgeReviewRepository: 'forge.md',
   ForgeReviewCountFrame: 'forge.md',
+  ForgeProviderHostsFrame: 'forge.md',
   ForgeReviewChangeRequest: 'forge.md',
   ForgeFailure: 'forge.md',
   ForgeLocalCommits: 'forge.md',

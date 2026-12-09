@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 forge 注册表之后挂载提供方，并显式列出每个自建主机。Forge 插件包以 `gitlab.com` 挂载它。`hosts` 至少列出一个主机名，每个可带端口，并且可以在提供方运行期间修改：[forge 面板](../client-ui-forge/README.zh.md)在插件页上这一行的页面里绘制该列表，保存后的列表会替换已注册的提供方，无需重新挂载插件。列出 GitHub 提供方所服务主机的列表不会被注册：Loader 记录这次拒绝，之前的列表继续服务，直到重启；重启时后挂载的提供方加载失败。
+在 forge 注册表之后挂载提供方。它服务 `hosts` 中的主机和 GitLab CLI 已登录的主机，因此只有 CLI 不报告的自建主机才需要列入 `hosts`。Forge 插件包以 `gitlab.com` 挂载它。`hosts` 至少列出一个主机名，每个可带端口，并且可以在提供方运行期间修改：[forge 面板](../client-ui-forge/README.zh.md)在插件页上这一行的页面里绘制该列表，保存后的列表会替换已注册的提供方，无需重新挂载插件。列出 GitHub 提供方所服务主机的列表不会被注册：Loader 记录这次拒绝，之前的列表继续服务，直到重启；重启时后挂载的提供方加载失败。
 
 ```yaml
 - name: '@deepseek-ai/dsh-experimental-forge'
@@ -34,9 +34,9 @@ kind: "package-reference"
     hosts: [gitlab.com, gitlab.example.com]
 ```
 
-即使 Session 在其他执行环境中运行命令，提供方也以宿主进程的形式运行 `glab`。每个主机执行一次 `glab auth login --hostname <host>` 完成登录。子进程继承的宿主环境去掉了 `DSH_*` 变量、名称包含 `KEY`、`PASSWORD`、`SECRET` 或 `TOKEN` 的变量，以及让 `glab` 改选其他主机、仓库或远端的变量，例如 `GITLAB_HOST`、`GITLAB_REPO` 和 `GLAB_REMOTE_ALIAS`；它在临时目录中运行，因为在检出目录里 `glab` 会按该检出的远端解析项目路径。提示、更新检查、遥测、分页器和颜色都已关闭，每个请求都用 `--hostname` 指明主机。数值上限必须是正的安全整数；只有 `timeoutMs` 受运行时定时器上限约束。`glabCommand`、`hosts`、`timeoutMs`、`maxOutputBytes`、`maxReviewThreads`、`maxCommits`、`statusBatchSize`、`maxConcurrentRequests` 和 `maxCachedVersionBytes` 列在[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-forge-gitlab)中。
+即使 Session 在其他执行环境中运行命令，提供方也以宿主进程的形式运行 `glab`。每个主机执行一次 `glab auth login --hostname <host>` 完成登录。提供方在启动时以及每次就绪探测得到答复之后，通过 `glab auth status --all --output json` 读取 CLI 的登录情况；这份报告不含令牌，glab 从 1.122.0 版起才输出它。CLI 验证过登录的主机加入所服务的主机，CLI 不再为它保存令牌或不再列出它时才移出，因此已登录的主机暂时无法访问时仍被服务；安装在路径前缀下的 GitLab 不会加入。`glab` 不存在或版本更低时，所服务的主机保持不变；读取超过 `timeoutMs` 或因其他原因没有以退出码结束时同样保持不变，提供方会记录一条警告。所服务的主机变化时，已注册的提供方会被替换，它正在进行的调用随之结束。注册表因另一个提供方已服务某个已登录主机而拒绝时，提供方记录一条写明该主机的警告。发生在读取之后时，它继续服务之前服务的主机；发生在修改 `hosts` 之后时，它只服务配置的主机，不含已登录的主机。子进程继承的宿主环境去掉了 `DSH_*` 变量、名称包含 `KEY`、`PASSWORD`、`SECRET` 或 `TOKEN` 的变量，以及让 `glab` 改选其他主机、仓库或远端的变量，例如 `GITLAB_HOST`、`GITLAB_REPO` 和 `GLAB_REMOTE_ALIAS`；它在临时目录中运行，因为在检出目录里 `glab` 会按该检出的远端解析项目路径。提示、更新检查、遥测、分页器和颜色都已关闭，每个请求都用 `--hostname` 指明主机。数值上限必须是正的安全整数；只有 `timeoutMs` 受运行时定时器上限约束。`glabCommand`、`hosts`、`timeoutMs`、`maxOutputBytes`、`maxReviewThreads`、`maxCommits`、`statusBatchSize`、`maxConcurrentRequests` 和 `maxCachedVersionBytes` 列在[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-forge-gitlab)中。
 
-提供方以小写形式在 `hosts` 中列出配置的主机，自称 `GitLab`，并把变更请求称为合并请求。当主机在配置中时，它服务 `https`、`http`、`ssh`、`git` 形式的远端 URL，以及 `git@gitlab.com:group/sub/app.git` 这类 scp 形式；嵌套群组组成仓库的 owner，例如 `group/sub`。HTTP(S) 远端在主机标识中保留自定义端口；SSH 和 Git 传输端口不计入主机标识。它服务 `https://<host>/<namespace>/<project>/-/merge_requests/<number>` 形式的合并请求 URL，允许其后附带任意路径、查询或片段，并以去掉这些后缀的形式作为规范 URL；`fileUrl` 返回 `https://<host>/<namespace>/<project>/-/blob/<commit>/<path>`。就绪探测读取 REST 的 `user` 资源：成功时为 `ready`；凭据被拒绝时为 `unauthenticated`，并以 `glab auth login --hostname <host>` 作为登录命令；其他失败（包括 `glab` 无法启动）为 `unavailable`。按 head 分支查找时，最多返回 20 个源分支为该分支、且源项目就是目标项目的打开状态合并请求，按创建时间从新到旧排列；查找项目默认分支时返回空结果。
+提供方以小写形式在 `hosts` 中列出它服务的主机，配置的主机在前，自称 `GitLab`，并把变更请求称为合并请求。它服务某个主机时，就服务该主机上 `https`、`http`、`ssh`、`git` 形式的远端 URL，以及 `git@gitlab.com:group/sub/app.git` 这类 scp 形式；嵌套群组组成仓库的 owner，例如 `group/sub`。HTTP(S) 远端在主机标识中保留自定义端口；SSH 和 Git 传输端口不计入主机标识。它服务 `https://<host>/<namespace>/<project>/-/merge_requests/<number>` 形式的合并请求 URL，允许其后附带任意路径、查询或片段，并以去掉这些后缀的形式作为规范 URL；`fileUrl` 返回 `https://<host>/<namespace>/<project>/-/blob/<commit>/<path>`。就绪探测读取 REST 的 `user` 资源：成功时为 `ready`；凭据被拒绝时为 `unauthenticated`，并以 `glab auth login --hostname <host>` 作为登录命令；其他失败（包括 `glab` 无法启动）为 `unavailable`。按 head 分支查找时，最多返回 20 个源分支为该分支、且源项目就是目标项目的打开状态合并请求，按创建时间从新到旧排列；查找项目默认分支时返回空结果。
 
 [forge-session](../forge-session/README.zh.md) 运行期间，插件向其注册 `glab` 命令规则。`glab mr create` 与 `glab mr new` 绑定它们打印的 merge request。`glab mr view`、`glab mr update` 与 `glab mr checkout` 绑定 URL 选中的 merge request，或前后带有 `--repo`、`--repo=` 或 `-R` 的编号所选中的 merge request；完整的 `http` 或 `https` 项目 URL 可直接确定 URL，其他仓库形式（如 `group/app` 或 Git URL）则在调用所在的 shell 中通过 `glab mr view <number> --repo <repository> --output json --jq .web_url` 解析，沿用该 shell 的 `glab` 配置与 `GITLAB_HOST`。`glab api` 绑定其 REST 路径指向的 merge request，例如 `projects/group%2Fapp/merge_requests/7/changes`（可带前导 `/` 或 `api/v4/`，也可以是完整 API URL）：`--hostname` 或 URL 写明主机时直接绑定，否则通过 `glab mr view <number> --repo <path>` 解析，`:fullpath` 与 `:id` 占位符则不带 `--repo`；数字项目 id 不指向任何 merge request。
 
@@ -112,7 +112,7 @@ kind: "package-reference"
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **宿主上的 GitLab CLI**——必须安装 `glab`，并为每个配置的主机登录；环境变量中的令牌不会被转发。`glabCommand` 指向的可执行文件不存在时，每次读取都以 `tool-missing` 失败，就绪状态也是 `tool-missing`；其他启动失败为 `unavailable`，带原因，不带命令参数。不在 `hosts` 中的主机永远不会被读取；状态读取对它们的引用返回 `unavailable`，按 head 查找会在启动 `glab` 之前拒绝。SSH 远端使用其他主机名的主机，以及安装在路径前缀下的 GitLab，都无法识别。
+- **宿主上的 GitLab CLI**——必须安装 `glab`，并为每个主机登录；环境变量中的令牌不会被转发。只有 1.122.0 及以上版本的 glab 会报告已登录的主机，使用更低版本的 `glab` 时每个主机都要列入 `hosts`。另一个提供方列出的已登录主机不会被服务，即使该提供方之后不再列出它；要等到本提供方重启、再次保存 `hosts` 或 CLI 的登录情况变化。`glabCommand` 指向的可执行文件不存在时，每次读取都以 `tool-missing` 失败，就绪状态也是 `tool-missing`；其他启动失败为 `unavailable`，带原因，不带命令参数。既不在 `hosts` 中、CLI 也未登录的主机永远不会被读取；状态读取对它们的引用返回 `unavailable`，按 head 查找会在启动 `glab` 之前拒绝。SSH 远端使用其他主机名的主机，以及安装在路径前缀下的 GitLab，都无法识别。
 - **没有已审阅标记**——提供方不保存已审阅标记，所以变更视图把它们保存在浏览器中，与 GitLab 自己的页面一样。
 - **变基不校验 head**——在读取 head 与发出变基请求之间的推送也会被变基，GitLab 在后台变基失败时不会报告。
 - **自动合并**——只开启 GitLab 等待合并检查的那种策略，所以可用策略只有合并列车的合并请求不提供自动合并；在 GitLab 自己的页面上加入合并列车的合并请求读作已开启，关闭它会把合并请求移出列车，这是 GitLab 文档对 `cancel_auto_merge` 的说明。head 变化靠 GitLab 的英文错误句子识别，措辞改变后会报告为 `failed`。`cancel_auto_merge` 自 GitLab 19.5 起才有，更早的 GitLab 以 HTTP 404 答复，即 `failed`；状态查询读取 GitLab 17.11 引入的 `autoMergeEnabled`。两个请求都依据 GitLab 的 API 文档及其 19.5.1 源码实现，都没有向 GitLab 实例发送过。

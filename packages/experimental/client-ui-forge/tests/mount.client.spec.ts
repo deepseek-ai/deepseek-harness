@@ -59,7 +59,7 @@ import type {
   ForgeBaseBranches, ForgeChangeRequestDiff, ForgeChangeRequestStatesFrame, ForgeExtensionState, ForgeLensFrame,
   ForgeLensRequest,
   ForgeCommitRange, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalScope, ForgeLocalWrite, ForgeLocalWriteResult,
-  ForgePanelState, ForgeReviewChangeRequest, ForgeReviewCountFrame,
+  ForgePanelState, ForgeProviderHostsFrame, ForgeReviewChangeRequest, ForgeReviewCountFrame,
   ForgeReviewFrame, ForgeWorktreeBases,
 } from '../src/types.ts'
 import { entry, listState, ready, snapshot, unserved } from './client-fixtures.client.ts'
@@ -201,6 +201,7 @@ async function base() {
   const streams: ReturnType<typeof stream>[] = []
   const stateStreams: ReturnType<typeof stream<ForgeChangeRequestStatesFrame>>[] = []
   const extensionStreams: ReturnType<typeof stream<ForgeExtensionState>>[] = []
+  const hostStreams: ReturnType<typeof stream<ForgeProviderHostsFrame>>[] = []
   const countStreams: ReturnType<typeof stream<ForgeReviewCountFrame>>[] = []
   const forgePanel = {
     follow: vi.fn((_sessionId: SessionId, signal: AbortSignal) => {
@@ -216,6 +217,11 @@ async function base() {
     extensions: vi.fn((signal: AbortSignal) => {
       const handle = stream<ForgeExtensionState>(signal)
       extensionStreams.push(handle)
+      return handle
+    }),
+    providerHosts: vi.fn((signal: AbortSignal) => {
+      const handle = stream<ForgeProviderHostsFrame>(signal)
+      hostStreams.push(handle)
       return handle
     }),
     changesLens: vi.fn((_sessionId: SessionId, _request: ForgeLensRequest, signal: AbortSignal) => stream<ForgeLensFrame>(signal)),
@@ -390,7 +396,8 @@ async function base() {
   } as never, () => null)
   const registerFactory = vi.spyOn(ctx.slots, 'registerFactory')
   return {
-    ctx, remote, unmount, streams, stateStreams, extensionStreams, countStreams, forgePanel, sidebarRightTabs, unregisterTab, sidebarRight,
+    ctx, remote, unmount, streams, stateStreams, extensionStreams, hostStreams, countStreams, forgePanel,
+    sidebarRightTabs, unregisterTab, sidebarRight,
     sessions, scopes, worktreeForm, hostForms, remoteAccess, workspaces, uiWorkspace, registerFactory,
   }
 }
@@ -1513,6 +1520,23 @@ describe('provider row host settings', () => {
       pages.github.checkSignIn(['github.com'], false)
       expect(f.forgePanel.hostReadiness).toHaveBeenLastCalledWith('github', 'github.com', expect.any(AbortSignal))
     } finally { await f.ctx.fiber.dispose() }
+  })
+
+  it('streams the hosts every provider serves to both host pages while one reads them, and closes the stream with its fiber', async () => {
+    const f = await fixture()
+    const pages = hostPages(f)
+    expect(f.hostStreams).toHaveLength(0)
+    const stop = pages.gitlab.hooks.providerHosts.subscribe(() => {})
+    expect(pages.gitlab.hooks.providerHosts.getSnapshot().state.size).toBe(0)
+
+    f.hostStreams[0]?.push({ providers: [{ forge: 'github', hosts: ['github.com'] }, { forge: 'gitlab', hosts: ['gitlab.com', 'gitlab.example.com'] }] })
+    await settle()
+
+    expect([...pages.github.hooks.providerHosts.getSnapshot().state]).toEqual([['github', ['github.com']], ['gitlab', ['gitlab.com', 'gitlab.example.com']]])
+    expect(f.hostStreams).toHaveLength(1)
+    await f.ctx.fiber.dispose()
+    expect(f.hostStreams[0]?.disposed).toHaveBeenCalled()
+    stop()
   })
 
   it('copies a sign-in command and confirms it', async () => {

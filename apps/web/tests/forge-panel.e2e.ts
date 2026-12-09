@@ -598,11 +598,24 @@ type ReviewListName = 'review-requested' | 'authored' | 'involved'
 
 /**
  * A GitLab CLI double for the review page's lists on gitlab.com: user `lin` is asked to review merge request 12 of the
- * nested-group project `group/sub/app`, updated three minutes before each read, and has no other merge request.
+ * nested-group project `group/sub/app`, updated three minutes before each read, and has no other merge request. Its
+ * JSON status report is the file `sign-ins.json` beside it; without that file it refuses the report as a glab older
+ * than 1.122.0 does.
  */
 const GLAB = `#!/usr/bin/env node
 import { readFileSync } from 'node:fs'
 const args = process.argv.slice(2)
+if (args[0] === 'auth') {
+  let report
+  try {
+    report = readFileSync(new URL('./sign-ins.json', import.meta.url), 'utf8')
+  } catch {
+    process.stderr.write('Unknown flag: --output.\\n')
+    process.exit(1)
+  }
+  process.stdout.write(report)
+  process.exit(1)
+}
 if (args[0] === 'api' && args[1] === 'graphql') {
   const { query, variables } = JSON.parse(readFileSync(0, 'utf8'))
   const row = { iid: '12', title: 'Fix the gateway timeout', webUrl: 'https://gitlab.com/group/sub/app/-/merge_requests/12', draft: false,
@@ -633,8 +646,8 @@ process.exit(1)
  * @param failureShot - name of the screenshot saved when the test fails.
  * @param scenario - normal conversation, a restoration follow-up, or a numbered PR lookup through `bash` or a PTC program.
  * @param options - desktop transport, checkout branch, browser input, sandbox runner availability, diff output limit,
- * whether the extension fixture plugin loads, the pull requests each review page list of github.com holds, and whether
- * the GitLab provider runs {@link GLAB} instead of the machine's GitLab CLI.
+ * whether the extension fixture plugin loads, the pull requests each review page list of github.com holds, whether
+ * the GitLab provider runs {@link GLAB} instead of the machine's GitLab CLI, and the hosts that double is signed in to.
  * @returns the scaffold, page, and checkout.
  */
 async function launchPanel(failureShot: string, scenario: 'normal' | 'follow-up' | 'reference' | 'ptc-reference' = 'normal',
@@ -647,13 +660,24 @@ async function launchPanel(failureShot: string, scenario: 'normal' | 'follow-up'
     extension?: boolean
     /** The open pull requests of each review list, and the merged and closed ones of the lists that have any. */
     lists?: Readonly<Record<ReviewListName, readonly number[]>> & Readonly<Partial<Record<'merged' | 'closed', Readonly<Partial<Record<ReviewListName, readonly number[]>>>>>>
-    /** Serve gitlab.com from the GitLab CLI double; `missing` configures a command that does not exist. */
+    /**
+     * Serve gitlab.com from the GitLab CLI double; `missing` configures a command that does not exist. Without it the
+     * machine's GitLab CLI runs over an empty configuration directory, where it is signed in to no host.
+     */
     glab?: boolean | 'missing'
+    /** Hosts the GitLab CLI double reports as signed in; without it the double prints no status report. */
+    signedIn?: readonly string[]
   } = {}): Promise<PanelLaunch> {
   const { desktop } = options
   const resources: { scaffold?: WebScaffold; browser?: Browser } = {}
   const root = await mkdtemp(join(tmpdir(), 'dsh-forge-panel-'))
+  // The GitLab provider reads the sign-ins of its CLI when it starts; the machine's CLI gets an empty configuration
+  // directory, so a launch serves the same hosts on every machine.
+  const glabConfig = process.env.GLAB_CONFIG_DIR
+  process.env.GLAB_CONFIG_DIR = join(root, 'glab-config')
   onTestFinished(async () => {
+    if (glabConfig === undefined) Reflect.deleteProperty(process.env, 'GLAB_CONFIG_DIR')
+    else process.env.GLAB_CONFIG_DIR = glabConfig
     const failures: unknown[] = []
     await resources.browser?.close().catch((error: unknown) => failures.push(error))
     await resources.scaffold?.close().catch((error: unknown) => failures.push(error))
@@ -668,6 +692,12 @@ async function launchPanel(failureShot: string, scenario: 'normal' | 'follow-up'
   if (options.glab === true) {
     await writeFile(glab, GLAB)
     await chmod(glab, 0o755)
+  }
+  if (options.signedIn !== undefined) {
+    await writeFile(join(root, 'sign-ins.json'), JSON.stringify({ hosts: [
+      { host: 'gitlab.com', state: 'error', token_source: 'none' },
+      ...options.signedIn.map(host => ({ host, state: 'success', user: 'lin', token_source: 'keyring' })),
+    ] }))
   }
   await writeFile(join(root, 'pr-7.diff'), PR7_DIFF)
   await writeFile(join(root, 'pr-9.diff'), PR9_DIFF)
@@ -1502,7 +1532,7 @@ it.skipIf(MODE === 'record')('adds a host on the GitLab row of the Plugins page,
   await unsaved.waitFor()
   expect(scaffold.ctx.forge.changeRequestFromUrl(merge)).toBeUndefined()
   await page.getByRole('button', { name: '保存', exact: true }).click()
-  // The sign-in state that takes the mark's place depends on the GitLab CLI of the machine, so only the mark's removal is expected.
+  // The sign-in state that takes the mark's place depends on whether the machine has a GitLab CLI, so only the mark's removal is expected.
   await unsaved.waitFor({ state: 'detached' })
 
   expect(scaffold.ctx.forge.changeRequestFromUrl(merge)).toEqual({
@@ -1511,6 +1541,38 @@ it.skipIf(MODE === 'record')('adds a host on the GitLab row of the Plugins page,
   expect(scaffold.ctx.forge.changeRequestFromUrl('https://gitlab.com/group/app/-/merge_requests/3')).toBeDefined()
   expect(scaffold.ctx.forge.changeRequestFromUrl(PULL)).toBeDefined()
   expect(await readFile(scaffold.ctx.settings.documentPath, 'utf8')).toMatch(/- id: forge-gitlab\n(?: .*\n)* +hosts:\n +- gitlab\.com\n +- gitlab\.example\.test\n/)
+  expect(tripwire.pageErrors).toEqual([])
+  expect(tripwire.warnings).toEqual([])
+})
+
+it.skipIf(MODE === 'record')('lists a host the GitLab CLI is signed in to on the GitLab row of the Plugins page and serves it without a save', async () => {
+  const { scaffold, page, tripwire } = await launchPanel('web-e2e-forge-signed-in-hosts', 'normal', { glab: true, signedIn: ['gitlab.example.test'] })
+  // The scaffold expects its recorded model call to be consumed, so the borrowed conversation runs first.
+  const { settled } = await sendPrompt(page, scaffold)
+  await settled
+  const merge = 'https://gitlab.example.test/group/app/-/merge_requests/3'
+  await expect.poll(() => scaffold.ctx.forge.changeRequestFromUrl(merge)).toEqual({
+    repository: { forge: 'gitlab', host: 'gitlab.example.test', owner: 'group', name: 'app' }, number: 3,
+  })
+  await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
+  await page.locator('[data-plugin-panel]').getByText('变更请求与工作树', { exact: true }).first().click()
+  await page.getByRole('button', { name: '配置 GitLab 变更请求', exact: true }).click()
+  const hosts = page.getByRole('list', { name: '主机', exact: true })
+  const signedIn = hosts.locator('[data-forge-host="gitlab.example.test"]')
+
+  // The double answers the sign-in read of every host.
+  await signedIn.locator('[data-state="ready"]').waitFor()
+  expect(await hosts.getByRole('listitem').evaluateAll(rows => rows.map(row => row.getAttribute('data-forge-host')))).toEqual(['gitlab.com', 'gitlab.example.test'])
+  const remove = signedIn.getByRole('button', { name: '移除 gitlab.example.test', exact: true })
+  expect(await remove.getAttribute('aria-disabled')).toBe('true')
+  await remove.hover()
+  await page.getByRole('tooltip').filter({ hasText: '已用 glab 登录，自动加入。在终端退出登录后会从这里移除。' }).waitFor()
+  // The button refuses the click, which Playwright would otherwise wait out.
+  await remove.click({ force: true })
+  expect(await signedIn.count()).toBe(1)
+  expect(await page.getByRole('button', { name: '保存', exact: true }).isDisabled()).toBe(true)
+
+  expect(await readFile(scaffold.ctx.settings.documentPath, 'utf8').catch(() => '')).not.toContain('gitlab.example.test')
   expect(tripwire.pageErrors).toEqual([])
   expect(tripwire.warnings).toEqual([])
 })

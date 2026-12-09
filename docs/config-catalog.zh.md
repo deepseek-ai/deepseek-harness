@@ -1624,7 +1624,7 @@ export interface CotTranslationPreferences {
 ## `@deepseek-ai/dsh-experimental-client-ui-forge`
 
 - `inject`: `forge` · `forgeSession` · `sessionProjections` · `workingDirectory` · `fs` · `subprocess` · `sandbox` · `sandboxPolicy` · `agents`
-- `source`: [`packages/experimental/client-ui-forge/src/types.ts:694`](../packages/experimental/client-ui-forge/src/types.ts)
+- `source`: [`packages/experimental/client-ui-forge/src/types.ts:708`](../packages/experimental/client-ui-forge/src/types.ts)
 
 ```ts config-catalog
 /** Host settings of the forge panel Remote. */
@@ -2178,7 +2178,7 @@ export interface Config {
 
 - `inject`: `forge`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/experimental/forge-gitlab/src/index.ts:22`](../packages/experimental/forge-gitlab/src/index.ts)
+- `source`: [`packages/experimental/forge-gitlab/src/index.ts:23`](../packages/experimental/forge-gitlab/src/index.ts)
 
 ```ts config-catalog
 /** GitLab CLI executable, served hosts, and read limits. */
@@ -2186,8 +2186,9 @@ export interface Config {
   /** GitLab CLI executable name or absolute host path. */
   glabCommand?: string
   /**
-   * Host names this provider serves, at least one; list self-managed GitLab hosts explicitly. Editable live: the
-   * provider registers again with the new list.
+   * Host names this provider serves, at least one. The provider also serves the hosts the GitLab CLI is signed in to
+   * when the CLI reports them as JSON, which glab does from version 1.122.0; list every other self-managed GitLab host
+   * here. Editable live: the provider registers again with the new list.
    */
   hosts: Volatile<string[]>
   /** Deadline in milliseconds for one `glab` invocation. */

@@ -289,15 +289,23 @@ export class ForgeService extends Service {
   }
 
   /**
-   * Report whether a provider can reach one host with current credentials.
+   * Report whether a provider can reach one host with current credentials. A provider replaced while it is probed gives
+   * no answer; its successor is probed instead.
    * @param repository - forge family of a registered provider and the host to probe; a repository names both.
    * @param signal - cancellation for the probe.
    * @returns the provider's readiness for the host.
    * @throws when no provider serves the forge.
    */
   async readiness(repository: Pick<ForgeRepository, 'forge' | 'host'>, signal: AbortSignal): Promise<ForgeReadiness> {
-    return await this.invoke(this.registration(repository.forge), signal,
-      (provider, operation) => provider.readiness(repository.host, operation))
+    for (;;) {
+      const registration = this.registration(repository.forge)
+      try {
+        return await this.invoke(registration, signal, (provider, operation) => provider.readiness(repository.host, operation))
+      } catch (error) {
+        const successor = this.providers.get(repository.forge)
+        if (successor === undefined || successor === registration || signal.aborted) throw error
+      }
+    }
   }
 
   /**

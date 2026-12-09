@@ -275,6 +275,20 @@ export interface ForgeReviewCountFrame {
   readonly reviewRequested: number | null
 }
 
+/** The hosts one forge family's provider lists change requests on. */
+export interface ForgeProviderHosts {
+  /** Forge family of the provider. */
+  readonly forge: string
+  /** Lowercase host names, in the provider's order. */
+  readonly hosts: readonly string[]
+}
+
+/** The hosts of every provider that lists change requests, as one frame. */
+export interface ForgeProviderHostsFrame {
+  /** One entry per provider, in registration order. */
+  readonly providers: readonly ForgeProviderHosts[]
+}
+
 /** One change request the review page shows in full, with its latest polling result. */
 export interface ForgeReviewChangeRequest {
   /** Web URL the page asked for. */
