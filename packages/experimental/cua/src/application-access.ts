@@ -374,6 +374,7 @@ export class ApplicationAccess {
    * @returns the Session identity whose decision applies.
    */
   private consentSession(agent: Agent): Agent['id'] {
+    // Durable ancestry can contain a cycle; stop after visiting each Session once.
     const visited = new Set<Agent['id']>([agent.id])
     let header = agent.session.header
     while (header.origin === 'subagent' && header.parentSession !== undefined && !visited.has(header.parentSession)) {
