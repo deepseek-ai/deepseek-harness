@@ -58,7 +58,7 @@ kind: "package-reference"
 
 ### 以编程方式创建或恢复 agent
 
-插件与宿主通过 `ctx.agents.create()` 创建 agent，通过 `ctx.agents.resume()` 恢复持久化会话；两者都返回 `AgentHandle`，其 `dispose()`（资源释放）负责精确拆除对应的 agent。`ctx.agents.createFromData()` 在调用方从 `ctx.sessionData` 取得并移交给循环的 Session 数据上创建 agent。循环会把每个创建的 agent 运行到完成——只有调用方需要自行拆除 agent 时才需要句柄。循环的 `AgentFactory` 实现为私有方法；`ctx.agentLoop.create(id, options?, meta?)` 仍是便捷入口，返回经 `ctx.agents.create()` 创建的 `Agent`。
+插件与宿主通过 `ctx.agents.create()` 创建 agent，通过 `ctx.agents.resume()` 恢复持久化会话；两者都返回 `AgentHandle`，其 `dispose()`（资源释放）负责精确拆除对应的 agent。`ctx.agents.createFromData()` 在调用方从 `ctx.sessionData` 取得并移交给循环的 Session 数据上创建 agent。循环会把每个创建的 agent 运行到完成——只有调用方需要自行拆除 agent 时才需要句柄。循环的 `AgentFactory` 实现为私有方法；`ctx.agentLoop.create(id, options?, meta?)` 是便捷入口，返回经 `ctx.agents.create()` 创建的 `Agent`。
 
 ```text
 const handle = await ctx.agents.create({

@@ -58,7 +58,7 @@ A configured resume records the declared route as the Session selection before p
 
 ### Create or resume agents programmatically
 
-Plugins and hosts create agents through `ctx.agents.create()` and resume persisted sessions through `ctx.agents.resume()`; both return an `AgentHandle` whose `dispose()` owns exact teardown. `ctx.agents.createFromData()` creates an agent on Session data that the caller acquired from `ctx.sessionData` and hands over to the loop. The loop runs each created agent to completion — the handle is only needed when the caller must tear the agent down itself. The loop's `AgentFactory` implementation is private; `ctx.agentLoop.create(id, options?, meta?)` remains a convenience that returns the `Agent` created through `ctx.agents.create()`.
+Plugins and hosts create agents through `ctx.agents.create()` and resume persisted sessions through `ctx.agents.resume()`; both return an `AgentHandle` whose `dispose()` owns exact teardown. `ctx.agents.createFromData()` creates an agent on Session data that the caller acquired from `ctx.sessionData` and hands over to the loop. The loop runs each created agent to completion — the handle is only needed when the caller must tear the agent down itself. The loop's `AgentFactory` implementation is private; `ctx.agentLoop.create(id, options?, meta?)` is a convenience that returns the `Agent` created through `ctx.agents.create()`.
 
 ```text
 const handle = await ctx.agents.create({

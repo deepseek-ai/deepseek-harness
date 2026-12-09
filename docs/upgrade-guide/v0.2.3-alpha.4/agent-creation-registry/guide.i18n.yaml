@@ -4,13 +4,13 @@
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/agent-creation-registry/guide.md
 /:
   en: 21856aaafdab888a
-  zh: 298486c4d9c1503b
+  zh: 205fab144f7f8af7
 /agent-creation-and-configured-identities-move-to-ctx-agents-and-config:
   en: 0a716e1276d2eacc
   zh: b5c53054e6f9c734
 /agent-creation-and-configured-identities-move-to-ctx-agents-and-config/change:
-  en: ee326276bb8fc025
-  zh: 7351211ae571c2e4
+  en: cf0e0bf5301b52a7
+  zh: 27bfcdbaf6e96a0d
 /agent-creation-and-configured-identities-move-to-ctx-agents-and-config/migration:
-  en: 974e23dde42c3bff
-  zh: 075a3a3231550933
+  en: 560a6d154ea1b0e6
+  zh: af5bbb39c801bc50

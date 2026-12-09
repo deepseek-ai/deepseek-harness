@@ -606,10 +606,9 @@ export class AgentLoop extends Service {
 
   /**
    * Create an agent and session under one caller-supplied identity, owned by
-   * the accessing fiber. Delegates to `ctx.agents.create()`. Declarative
-   * config mints a fresh combined id before entering the registry factory.
-   * When a persistence backend is mounted, the session's durable identity and
-   * any seed are stored before publication.
+   * the accessing fiber. Delegates to `ctx.agents.create()`. When a persistence
+   * backend is mounted, the session's durable identity and any seed are stored
+   * before publication.
    * @param id - shared agent/session identity.
    * @param options - concrete loop options.
    * @param meta - optional fresh-session workspace metadata.
