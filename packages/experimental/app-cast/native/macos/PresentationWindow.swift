@@ -24,7 +24,7 @@ private func windowInfo(_ id: CGWindowID) -> [String: Any]? {
 ///   - id: Window that the operation accessed.
 ///   - timeoutMs: Deadline for the whole lookup.
 ///   - axTimeoutMs: Longest wait for one accessibility message.
-///   - minSize: Smallest width and height, in points, that a window needs to open a preview of its own.
+///   - minSize: Smallest width and height, in points, of a window that a preview presents.
 /// - Returns: The window whose preview presents the access, or nil when none qualifies.
 func presentationWindow(_ id: CGWindowID, timeoutMs: UInt32, axTimeoutMs: UInt32, minSize: Double) throws -> CGWindowID? {
     guard CGPreflightScreenCaptureAccess() else { throw HelperFailure.permission }
@@ -71,6 +71,7 @@ func presentationWindow(_ id: CGWindowID, timeoutMs: UInt32, axTimeoutMs: UInt32
         var budget = 64
         while let parent = parents.popLast(), budget > 0 {
             for child in try attribute(parent, "AXChildren") as? [AXUIElement] ?? [] where seen.insert(child).inserted {
+                guard budget > 0 else { return false }
                 budget -= 1
                 if try attribute(child, "AXTitle") as? String == sharingIndicatorButton { return true }
                 parents.append(child)
@@ -103,6 +104,14 @@ func presentationWindow(_ id: CGWindowID, timeoutMs: UInt32, axTimeoutMs: UInt32
         return false
     }
 
+    // A window below minSize presents no preview by any access; the default excludes system accessories.
+    func presentable(_ window: CGWindowID) -> CGWindowID? {
+        guard let representation = windowInfo(window)?[kCGWindowBounds as String] as? [String: Any],
+              let bounds = CGRect(dictionaryRepresentation: representation as CFDictionary),
+              bounds.width >= minSize, bounds.height >= minSize else { return nil }
+        return window
+    }
+
     let app = AXUIElementCreateApplication(pid)
     var roots: [(element: AXUIElement, id: CGWindowID)] = []
     for root in try attribute(app, "AXWindows") as? [AXUIElement] ?? [] {
@@ -129,7 +138,7 @@ func presentationWindow(_ id: CGWindowID, timeoutMs: UInt32, axTimeoutMs: UInt32
                   windowInfo(root.id)?[kCGWindowOwnerPID as String] as? pid_t == pid else { continue }
             containers.insert(root.id)
         }
-        return containers.count == 1 ? containers.first : nil
+        return containers.count == 1 ? containers.first.flatMap(presentable) : nil
     }
     var owners = Set<CGWindowID>()
     for root in roots where root.id != id {
@@ -146,14 +155,9 @@ func presentationWindow(_ id: CGWindowID, timeoutMs: UInt32, axTimeoutMs: UInt32
         }
     }
     if owners.count == 1, let owner = owners.first, windowInfo(owner)?[kCGWindowOwnerPID as String] as? pid_t == pid {
-        return owner
+        return presentable(owner)
     }
     guard owners.isEmpty && !isTransient else { return nil }
     guard independent || info[kCGWindowLayer as String] as? Int == 0 else { return nil }
-    // A window presents itself only when it has room for a preview; system accessories and virtual windows are
-    // smaller than any document a person would recognize.
-    guard let representation = info[kCGWindowBounds as String] as? [String: Any],
-          let bounds = CGRect(dictionaryRepresentation: representation as CFDictionary),
-          bounds.width >= minSize, bounds.height >= minSize else { return nil }
-    return id
+    return presentable(id)
 }

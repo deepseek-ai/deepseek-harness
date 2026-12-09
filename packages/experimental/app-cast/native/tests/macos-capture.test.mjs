@@ -69,6 +69,9 @@ test('the window-sharing indicator presents the window it marks and a window too
     // A window passes the same lookup when the bound is below its size, so size alone decides the answer.
     assert.equal(await resolve('tiny-unbounded', tiny, 10), tiny)
     assert.equal(await resolve('document', identity.windowId, 80), identity.windowId)
+    // The bound applies to the window a preview presents, whichever window the operation accessed.
+    assert.equal(await resolve('document-bounded', identity.windowId, 300), null)
+    assert.equal(await resolve('indicator-bounded', indicator, 300), null)
     source.child.stdin.write('c\n')
   } finally {
     await Promise.all([source?.stop(), helper?.stop()])
