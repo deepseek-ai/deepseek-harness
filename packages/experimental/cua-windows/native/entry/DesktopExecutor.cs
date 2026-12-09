@@ -60,7 +60,6 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, Desk
     internal async Task<object> Execute(NativeRequest request, ClientState state, NativeConfig config, CancellationToken cancellation,
         Action<NativeFailure> reportFailure)
     {
-        RequestContext Context(Action check) => new(config, cancellation, mta, sta, reportFailure, inputs, new InputAdmission(check));
         cancellation.ThrowIfCancellationRequested();
         if (request.Method == "takeWindowActivity")
         {
@@ -68,9 +67,9 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, Desk
             return activity.Take(state.Connection, key is null ? null : Guid.ParseExact(key, "D"))
                 .Select(row => new { appHandle = row.AppHandle, windowId = row.WindowId, source = row.Source }).ToArray();
         }
+        var context = new RequestContext(config, cancellation, mta, sta, reportFailure, inputs);
         if (request.Method == "screenshot")
         {
-            var context = Context(() => { });
             var target = await DesktopQueue.Run(queue, DesktopActivity.GetTickCount64, null, cancellation, () =>
             {
                 DesktopSession.RequireInteractive();
@@ -83,10 +82,9 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, Desk
         }
         var gap = new InputGap(DesktopActivity.GetTickCount64, desktop.IdleTime, Task.Delay);
         return await gap.FindGap(request.Method, config.InputGap.For(request.Method, request.Params),
-            (deadline, check) => DesktopQueue.Run(queue, DesktopActivity.GetTickCount64, deadline, cancellation, () =>
+            (deadline, checkInputGap) => DesktopQueue.Run(queue, DesktopActivity.GetTickCount64, deadline, cancellation, () =>
             {
-                var context = Context(check);
-                context.BeginDesktopEffect();
+                checkInputGap();
                 return ExecuteAdmitted(request, state, context);
             }), cancellation);
     }
@@ -305,7 +303,7 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, Desk
                 {
                     var before = Windows.Refresh(app, context)
                         .Select(window => window.Handle).ToHashSet();
-                    await sta.Invoke(() => { context.BeginDesktopEffect(); ShellBroker.Launch(app.LaunchTarget); }, cancellation);
+                    await sta.Invoke(() => { context.Check(); ShellBroker.Launch(app.LaunchTarget); }, cancellation);
                     var elapsed = Stopwatch.StartNew();
                     WindowState[] windows;
                     while (true)

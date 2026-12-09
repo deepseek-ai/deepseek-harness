@@ -20,7 +20,6 @@
     <Compile Include="../entry/NativeConfig.cs" Link="NativeConfig.cs" />
     <Compile Include="../entry/NotificationCleanup.cs" Link="NotificationCleanup.cs" />
     <Compile Include="../entry/NotificationBuffer.cs" Link="NotificationBuffer.cs" />
-    <Compile Include="../entry/InputAdmission.cs" Link="InputAdmission.cs" />
     <Compile Include="../entry/InputGap.cs" Link="InputGap.cs" />
     <Compile Include="../entry/WindowActivity.cs" Link="WindowActivity.cs" />
     <Compile Include="../entry/HeldInputs.cs" Link="HeldInputs.cs" />

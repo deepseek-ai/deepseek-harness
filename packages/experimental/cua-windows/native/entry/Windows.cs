@@ -230,7 +230,7 @@ internal static class Windows
         var before = Win32.GetForegroundWindow();
         target.Geometry(app, context);
         target.RequireControl();
-        context.BeginDesktopEffect();
+        context.Check();
         if (!Win32.ShowWindowAsync(target.Handle, 4)) throw new NativeFailure("UNSUPPORTED", "Windows refused background restoration; explicitly activate the application if needed");
         var after = Win32.GetForegroundWindow();
         return new { dispatched = true, windowId = target.Id.ToString(CultureInfo.InvariantCulture),
@@ -241,7 +241,7 @@ internal static class Windows
     {
         target.Geometry(app, context);
         target.RequireControl();
-        context.BeginDesktopEffect();
+        context.Check();
         var restored = Win32.IsIconic(target.Handle) && Win32.ShowWindowAsync(target.Handle, 9);
         if (Win32.GetForegroundWindow() == target.Handle) return restored;
         if (!Win32.SetForegroundWindow(target.Handle))

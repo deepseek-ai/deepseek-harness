@@ -27,8 +27,7 @@ internal static class ActivityChecks
             {
                 await gap.FindGap(method, policy, (_, admit) =>
                 {
-                    var admission = new InputAdmission(admit);
-                    admission.Begin(); admission.Begin();
+                    admit();
                     dispatched++;
                     return Task.FromResult(true);
                 }, CancellationToken.None);
@@ -78,10 +77,6 @@ internal static class ActivityChecks
             var gap = new InputGap(() => 0, _ => 0, (_, token) => { cancelled.Cancel(); token.ThrowIfCancellationRequested(); return Task.CompletedTask; });
             try { await gap.FindGap("show", policies.Show, (_, admit) => { admit(); dispatched = true; return Task.FromResult(true); }, cancelled.Token); }
             catch (OperationCanceledException) { check(!dispatched, "Cancellation during backoff prevents redispatch"); }
-            var samples = 0;
-            var admission = new InputAdmission(() => samples++);
-            admission.Begin(); admission.Begin();
-            check(samples == 1, "Input during a dispatched drag cannot restart its admission");
         }
         var empty = JsonSerializer.SerializeToElement(new { });
         check(policies.For("show", empty) == policies.Show && policies.For("launchApp", empty) == policies.Activate, "Launch uses the activation policy because Windows may bring the app forward");

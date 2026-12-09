@@ -43,7 +43,7 @@ internal sealed class ClipboardPaste
         Windows.RequireForeground(app, window, context);
         await context.Sta.Invoke(control =>
         {
-            context.BeginDesktopEffect();
+            context.Check();
             SetClipboard(control, text, format, maximumBytes);
             return true;
         }, context.Cancellation);

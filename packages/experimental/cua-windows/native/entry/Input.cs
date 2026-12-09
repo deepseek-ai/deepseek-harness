@@ -205,7 +205,7 @@ internal static class Input
         if (key.Modifiers.Length != 0)
             throw new NativeFailure("UNSUPPORTED", "This key requires modifiers in the target keyboard layout; send each modifier and the base key separately");
         var flags = key.Extended ? 1u : 0;
-        context.BeginDesktopEffect();
+        context.Check();
         return context.HeldInputs.Down(connection, new(app.Handle, window.Id),
             key.Key, name, Keyboard(key.Key, flags: flags), Keyboard(key.Key, flags: flags | 2), context.Cancellation);
     }
@@ -215,7 +215,7 @@ internal static class Input
         Windows.RequireForeground(app, window, context);
         var held = KeyChord.ModifiersForPress(key, modifiers);
         var resolved = ResolveKey(key, KeyboardLayout(Win32.GetForegroundWindow()));
-        context.BeginDesktopEffect();
+        context.Check();
         WithModifiers(held.Concat(resolved.Modifiers), context, () =>
         {
             Windows.RequireForeground(app, window, context);
@@ -240,7 +240,7 @@ internal static class Input
             }
             else
             {
-                context.BeginDesktopEffect();
+                context.Check();
                 SendSequence([Keyboard(0, character, 4), Keyboard(0, character, 6)],
                     accepted => { if (accepted == 1) Release(Keyboard(0, character, 6)); });
             }
@@ -531,7 +531,7 @@ internal static class Input
         var point = WindowState.Point(window.RequireObservation(app, context), x, y);
         Hit(app, window, point, context);
         if (!Win32.GetCursorPos(out var before)) throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
-        context.BeginDesktopEffect();
+        context.Check();
         Send(Move(point));
         return new { dispatched = true, hoverRoute = "system-pointer", systemPointerMoved = before.X != point.X || before.Y != point.Y };
     }
@@ -541,7 +541,7 @@ internal static class Input
         var flags = Button(button);
         if (!Win32.GetCursorPos(out var point)) throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
         Hit(app, window, point, context);
-        context.BeginDesktopEffect();
+        context.Check();
         return context.HeldInputs.Down(connection, new(app.Handle, window.Id),
             flags.Control, button, Mouse(flags.Down), Mouse(flags.Up), context.Cancellation);
     }
@@ -554,7 +554,7 @@ internal static class Input
         var flags = Button(button);
         context.HeldInputs.RequireAvailable(flags.Control);
         Hit(app, window, point, context);
-        context.BeginDesktopEffect();
+        context.Check();
         WithModifiers(modifiers, context, () =>
         {
             point = WindowState.Point(window.RequireObservation(app, context), x, y);
@@ -575,7 +575,7 @@ internal static class Input
         Hit(app, window, point, context);
         var attempted = new List<ushort>();
         var buttonAttempted = false;
-        context.BeginDesktopEffect();
+        context.Check();
         try
         {
             foreach (var key in keys)
@@ -618,7 +618,7 @@ internal static class Input
         var events = new List<Win32.Input> { Move(point) };
         if (deltaY != 0) events.Add(Mouse(0x0800, data: unchecked((uint)(int)Math.Round(deltaY * 120d / lines))));
         if (deltaX != 0) events.Add(Mouse(0x1000, data: unchecked((uint)(int)Math.Round(-deltaX * 120d / columns))));
-        context.BeginDesktopEffect();
+        context.Check();
         Send(events.ToArray());
     }
 
@@ -634,7 +634,7 @@ internal static class Input
         var keys = modifiers.Select(KeyChord.NormalizeModifier).Select(Modifier).Distinct().ToArray();
         var attempted = new List<ushort>();
         var buttonAttempted = false;
-        context.BeginDesktopEffect();
+        context.Check();
         try
         {
             foreach (var key in keys)
