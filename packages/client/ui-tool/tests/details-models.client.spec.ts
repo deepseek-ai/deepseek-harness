@@ -260,18 +260,31 @@ describe('inspection detail adapters', () => {
 
   it('uses the session-query producer presentation for searches, reads, and traces', () => {
     const session = sessionRecord('s1', true, true)
-    const hit = { ...session, bestMatch: { sessionId: 's1' as never, seq: 2, type: 'user/message', time: 2_000, surface: 'current', snippet: 'needle' } }
+    const hit = { sessionId: 's1', title: 'Session one', createdAt: 1_000, match: { field: 'response', seq: 2, time: 2_000, snippet: 'needle', highlights: [] } }
     const title = { text: 'Session one' }
     const titles = new Map([
       ['s1' as never, title], ['s2' as never, { text: 'Child' }], ['s3' as never, { text: 'Grandchild' }],
-    ]) as Parameters<typeof presentation.formatSessionSearch>[1]
-    const sessionSearch = presentation.formatSessionSearch({ items: [hit as never], capped: true }, titles, new Set())
+    ]) as Parameters<typeof presentation.formatSessionTrace>[4]
+    const sessionSearch = presentation.formatSessionSearch({ items: [hit as never], capped: true, complete: true }, new Set())
     expect(details('session_search', sessionSearch)?.items[0]).toMatchObject({ title: 'Session one', subtitle: 's1', description: 'needle' })
+    expect(details('session_search', sessionSearch)?.items[0]?.fields).toContainEqual({ label: 'Match', value: 'seq 2 | response | 1970-01-01T00:00:02.000Z' })
+    const recordedSession = sessionSearch.replace('   Match:', '   Best match:')
+    expect(details('session_search', recordedSession)?.items[0]?.fields).toContainEqual({ label: 'Best match', value: 'seq 2 | response | 1970-01-01T00:00:02.000Z' })
     const eventSearch = presentation.formatEventSearch(
       's1' as never, title,
-      { items: [{ sessionId: 's1' as never, seq: 2 as never, type: 'tool/call', time: 2_000, surface: 'current', snippet: 'needle' }], capped: false },
+      { items: [
+        { seq: 2 as never, field: 'tool-call', time: 2_000, snippet: 'needle', highlights: [] },
+        { seq: null, field: 'title', time: 1_000, snippet: 'Session one', highlights: [] },
+      ], capped: false, complete: true },
     )
-    expect(details('session_event_search', eventSearch)?.items[0]?.title).toBe('needle')
+    const eventItems = details('session_event_search', eventSearch)?.items
+    expect(eventItems?.[0]).toMatchObject({ title: 'needle', subtitle: 'tool-call · #2' })
+    expect(eventItems?.[0]?.fields).toHaveLength(1)
+    expect(eventItems?.[1]).toMatchObject({ title: 'Session one', subtitle: 'title' })
+    const recorded = 'Session s1 — Session one\n\n1. seq 2 | tool/call | current | 1970-01-01T00:00:02.000Z\n   Snippet: needle'
+    const legacy = details('session_event_search', recorded)?.items[0]
+    expect(legacy).toMatchObject({ title: 'needle', subtitle: 'tool/call · #2' })
+    expect(legacy?.fields).toHaveLength(2)
     const trace = presentation.formatSessionTrace(
       { target: session as never, ancestors: [], descendants: [], complete: true, root: session as never } as never,
       [], false, [{ record: sessionRecord('s2', true, true) as never, descendants: [{ record: sessionRecord('s3', true, true) as never, descendants: [] }] }], titles,
@@ -303,6 +316,30 @@ describe('inspection detail adapters', () => {
     expect(details('session_event_read', eventRead)?.items[0]?.title).toBe('tool/call')
     expect(details('session_search', 'No prior session matches found.')?.summary).toBe('0 matches')
     expect(details('session_event_search', 'Session s1 — Session one\n\nNo prior event matches found.')?.summary).toBe('0 matches')
+  })
+
+  it('keeps search notes out of excerpts and shows them as captions', () => {
+    const hit = { sessionId: 's1', title: 'Session one', createdAt: 1_000, match: { field: 'tool-call', seq: 2, time: 2_000, snippet: 'grep needle log | head', highlights: [] } }
+    // The coverage note follows the last result; it is a caption, not part of the excerpt.
+    const partial = details('session_search', presentation.formatSessionSearch({ items: [hit as never], capped: false, complete: false }, new Set()))
+    expect(partial?.items[0]?.description).toBe('grep needle log | head')
+    expect(partial?.caption).toBe('Some session history is not searchable')
+    const recorded = 'No prior session matches found.\n\nThe search index is still being built, so older sessions may be missing. Search again later for complete results.'
+    expect(details('session_search', recorded)).toMatchObject({ summary: '0 matches', caption: partial?.caption })
+    const both = details('session_search', presentation.formatSessionSearch({ items: [hit as never], capped: true, complete: false }, new Set()))
+    expect(both?.caption).toBe('Result limit reached; narrow the search for more · Some session history is not searchable')
+    expect(details('session_search', presentation.formatSessionSearch({ items: [], capped: false, complete: false }, new Set())))
+      .toMatchObject({ summary: '0 matches', caption: 'Some session history is not searchable' })
+    // An excerpt holding ` | ` stays one excerpt below its own result line.
+    const events = presentation.formatEventSearch('s1' as never, { text: 'Session one' }, {
+      items: [{ seq: 2 as never, field: 'tool-call', time: 2_000, snippet: 'grep needle log | head', highlights: [] }],
+      capped: false, complete: false,
+    })
+    const item = details('session_event_search', events)?.items[0]
+    expect(item).toMatchObject({ title: 'grep needle log | head', subtitle: 'tool-call · #2' })
+    expect(item?.fields).toHaveLength(1)
+    expect(details('session_event_search', presentation.formatEventSearch('s1' as never, { text: 'Session one' }, { items: [], capped: false, complete: false })))
+      .toMatchObject({ summary: '0 matches', caption: 'Some session history is not searchable' })
   })
 
   it('retains generic output for malformed or spilled inspection results', () => {

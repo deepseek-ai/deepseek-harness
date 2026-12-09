@@ -211,11 +211,13 @@ describe('Session Controller access', () => {
     const hits: SessionSearchValue = {
       items: [{ sessionId: PRIVATE, snippet: 'private hit' }, { sessionId: SHARED, snippet: 'shared hit' }],
       hasMore: true,
+      complete: true,
     }
     vi.spyOn(ApiSessionList.prototype, 'search').mockResolvedValue(hits)
     await expect(guestCall(ctx, 'search', { request: { query: 'hit' } })).resolves.toEqual({
       items: [{ sessionId: SHARED, snippet: 'shared hit' }],
       hasMore: true,
+      complete: true,
     })
     await expect(as(OWNER, 'search').sessionController.search({ query: 'hit' }, new AbortController().signal)).resolves.toEqual(hits)
   })

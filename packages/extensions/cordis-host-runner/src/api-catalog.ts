@@ -4381,8 +4381,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote(\'search\') async search(request: SessionSearchRequest, signal: AbortSignal): Promise<SessionSearchValue>',
-        description: 'Search visible Session content without resuming an Agent. A non-owner receives only the hits whose Session `allows()` admits; `hasMore` describes the bounded result before that filtering.',
-        parameters: [{ name: 'request', description: 'literal message-content query.' }, { name: 'signal', description: 'cancellation for list and search reads.' }],
+        description: 'Search Session titles, user prompts, assistant responses, thinking, and tool calls through `ctx.sessionSearch` without resuming an Agent. A non-owner receives only the hits whose Session `allows()` admits; `hasMore` describes the bounded result before that filtering.',
+        parameters: [{ name: 'request', description: 'search text; surrounding whitespace is ignored.' }, { name: 'signal', description: 'cancellation for the search.' }],
         returns: 'authorized bounded Session search results.',
       },
       {
@@ -4774,7 +4774,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async filterSessions( filters: readonly SessionResultFilter[], signal?: AbortSignal, ): Promise<SessionRecord[]>',
-        description: 'Filter the complete logical corpus with provider-independent predicates.',
+        description: 'Filter the logical corpus, reading only the specified session headers when an ID filter is present.',
         parameters: [{ name: 'filters', description: 'ANDed session metadata and availability clauses.' }, { name: 'signal', description: 'optional cancellation for persistence listing.' }],
         returns: 'matching cloned records in deterministic newest-first order.',
       },
@@ -12932,7 +12932,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionSearchValue',
-    declaration: 'export interface SessionSearchValue {\n    readonly items: readonly SessionSearchItem[];\n    readonly hasMore: boolean;\n}',
+    declaration: 'export interface SessionSearchValue {\n    readonly items: readonly SessionSearchItem[];\n    readonly hasMore: boolean;\n    readonly complete: boolean;\n}',
   },
   {
     name: 'SessionSearchWithinQuery',

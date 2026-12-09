@@ -100,6 +100,9 @@
       "path": "../../session-query/session-query"
     },
     {
+      "path": "../../session-search/session-search"
+    },
+    {
       "path": "../../skill/skill"
     },
     {

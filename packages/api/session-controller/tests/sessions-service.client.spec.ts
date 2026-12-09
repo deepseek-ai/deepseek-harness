@@ -275,6 +275,7 @@ describe('search', () => {
     b.mock.remote.session.search.mockResolvedValue(ok({
       items: [{ sessionId: sid('s1'), snippet: 'matching excerpt' }],
       hasMore: false,
+      complete: true,
     }))
     const signal = new AbortController().signal
     const call = vi.spyOn(b.mock.rpc, 'call')

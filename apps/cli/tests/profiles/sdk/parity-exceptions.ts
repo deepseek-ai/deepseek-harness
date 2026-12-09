@@ -9,6 +9,7 @@ const webSurface = 'Desktop tells the model about the Web GUI that serves it; th
 const harnessSource = 'Desktop composes harness-dev-context to name the Harness checkout that serves its GUI; SDK embedders do not run the GUI.'
 const primaryRuntime = 'Desktop always ships the primary runtime and selects it for the desktop profile; the SDK uses it only when the caller provides DSH_PRIMARY_RUNTIME or downloads it, and otherwise points the Office skills at the user Python.'
 const presetRegistry = 'Desktop mounts each Session agent from an agent preset selected through the registry; the SDK composes its agent rows directly, so its base row stays disabled.'
+const searchWarmup = 'The Web Host starts building the session search index in the background at startup; SDK processes start it at their first search, so short runs do no indexing work.'
 const sdkTransport = 'The SDK serves JSON-RPC over stdio instead of a Web server; the rows contribute no model context.'
 
 /** Every accepted difference; an entry that no longer matches an observed difference fails the comparison. */
@@ -39,6 +40,7 @@ export const parityExceptions: readonly ParityException[] = [
   { kind: 'config', key: 'sdk-jsonrpc-server', side: 'sdk', reason: sdkTransport },
   { kind: 'config', key: 'agent-preset-registry:/disabled', reason: presetRegistry },
   { kind: 'config', key: 'agent-preset-registry:/config', reason: presetRegistry },
+  { kind: 'config', key: 'session-search-sqlite:/config/warmup', reason: searchWarmup },
   { kind: 'config', key: 'connection:/config', reason: 'Desktop passes the trusted hosts of its Web server to the client connection; the SDK has no browser transport.' },
 ]
 
@@ -108,4 +110,5 @@ export const presetConfigParityExceptions: readonly ParityException[] = [
     'Computer use is a built-in Web and Desktop setting, off by default, whose rows load the native providers and window previews; the SDK reaches Computer use through the cua-mcp profile instead.',
     ['ui-cua', 'cua-runtime'],
   ),
+  { kind: 'config', key: 'session-search-sqlite:/config/warmup', reason: searchWarmup },
 ]

@@ -2355,9 +2355,6 @@
   "packages/experimental/timeline/tests/actions.client.spec.ts": {
     "b26aa03dc144d139cdc04dde7bc327da104f365411a464524a10c1e527dd77e1": 1
   },
-  "packages/experimental/tool-session-query/src/presentation.ts": {
-    "7f12e9043b0b47ee05eb4110c42c754ed8a7ce1533ad3bc878dfd2f9aab2a21d": 1
-  },
   "packages/experimental/translator/tests/storage-fixture.ts": {
     "8b3d05fbc4371a19d5bd51dd3db3b898a1a5898c4dd21a82a5a7012b4aed25d6": 1
   },

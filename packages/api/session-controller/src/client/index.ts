@@ -14,7 +14,6 @@ export {
   createSessionControlStream,
   SessionEventStream,
   SESSION_SEARCH_RESULT_LIMIT,
-  SESSION_SEARCH_SNIPPET_MAX_CODE_POINTS,
 } from './transport.ts'
 export type {
   ClientSessionPageRequest,

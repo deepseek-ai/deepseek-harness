@@ -16,6 +16,7 @@ import { presentation } from './presentation.ts'
 export const name = 'tool-session-query'
 
 /** Capability services required by the model-facing consumer. */
+// `ctx.sessionSearch` is optional: without a search index the two search tools report search unavailable.
 export const inject = ['tools', 'systemPrompt', 'sessionQuery', 'agents']
 
 /** Default maximum number of authorized search hits returned by one call. */
@@ -66,7 +67,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.tools.register(defineTool({
     name: 'session_search',
     host: 'independent',
-    description: 'Search prior sessions in the caller workspace and return the strongest matching event from each session.',
+    description: 'Search titles, prompts, responses, thinking, and tool activity of prior sessions in the caller workspace and return one representative match per session.',
     parameters: toolInput.sessionSearchParameters,
     output: TEXT_OUTPUT,
     timeoutMs: resolved.searchTimeoutMs,
@@ -77,7 +78,7 @@ export function apply(ctx: Context, config: Config): void {
   ctx.tools.register(defineTool({
     name: 'session_event_search',
     host: 'independent',
-    description: 'Search prior events in one authorized session; the current session excludes the step performing this call.',
+    description: 'Search titles, prompts, responses, thinking, and tool activity in one authorized session; the current session excludes the step performing this call.',
     parameters: toolInput.eventSearchParameters,
     output: TEXT_OUTPUT,
     timeoutMs: resolved.searchTimeoutMs,
