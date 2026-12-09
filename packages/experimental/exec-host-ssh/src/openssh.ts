@@ -4,7 +4,6 @@
  */
 
 import { readFile, rm } from 'node:fs/promises'
-import { createInterface } from 'node:readline'
 import { finished } from 'node:stream/promises'
 import type SubprocessRuntime from '@deepseek-ai/dsh-subprocess'
 import { expandHomePath } from '@deepseek-ai/dsh-home-paths'
@@ -71,8 +70,16 @@ export function commandRunner(subprocess: SubprocessRuntime, cwd: string, graceM
       },
     })
     let kept = ''
-    const lines = handle.stderr === undefined ? undefined : createInterface({ input: handle.stderr })
-    lines?.on('line', (line) => { if (stderrLine?.(line) === true) kept = `${kept}${line}\n`.slice(-maxBytes) })
+    let partial = ''
+    let reporting = true
+    handle.stderr?.setEncoding('utf8').on('data', (text: string) => {
+      const received = `${partial}${text}`
+      const end = received.lastIndexOf('\n') + 1
+      partial = received.slice(end)
+      for (const line of received.slice(0, end).split(/\r?\n/).slice(0, -1)) {
+        if (reporting && stderrLine?.(line) === true) kept = `${kept}${line}\n`.slice(-maxBytes)
+      }
+    })
     // The exit status judges the command, so a failed read of its standard error only ends the line reports.
     const drained = handle.stderr === undefined ? undefined : Promise.allSettled([finished(handle.stderr)])
     // The outcome judges a command that exits without reading its input, so a failed write is not reported.
@@ -83,7 +90,7 @@ export function commandRunner(subprocess: SubprocessRuntime, cwd: string, graceM
       outcome = await handle.done
     } finally {
       if (signal.aborted) {
-        lines?.close()
+        reporting = false
         await handle.waitForExit()
       }
     }
@@ -97,7 +104,7 @@ export function commandRunner(subprocess: SubprocessRuntime, cwd: string, graceM
     const stdout = read('stdout')
     if (stdout.truncated) throw new Error(`${program} printed more than ${maxBytes} bytes`)
     await drained
-    return { exitCode: outcome.exitCode, stdout: stdout.text, stderr: (lines === undefined ? read('stderr').text : kept).trim() }
+    return { exitCode: outcome.exitCode, stdout: stdout.text, stderr: (handle.stderr === undefined ? read('stderr').text : `${kept}${partial}`).trim() }
   }
 }
 
