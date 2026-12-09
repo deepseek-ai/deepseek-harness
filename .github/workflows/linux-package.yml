@@ -57,6 +57,13 @@ jobs:
       - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
+      - name: Configure persistent package caches
+        env:
+          CACHE_ROOT: ${{ runner.tool_cache }}/dsh-desktop-package-cache
+        run: |
+          echo "PNPM_CONFIG_STORE_DIR=$CACHE_ROOT/workspace-pnpm-store" >> "$GITHUB_ENV"
+          echo "DSH_DESKTOP_PACKAGE_CACHE_DIR=$CACHE_ROOT" >> "$GITHUB_ENV"
+          echo "ELECTRON_BUILDER_CACHE=$CACHE_ROOT/electron-builder" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v5.0.0
         with:
           dest: ${{ runner.temp }}/linux-pnpm-${{ github.run_id }}-${{ github.run_attempt }}
@@ -101,6 +108,11 @@ jobs:
         with:
           persist-credentials: false
           path: artifact-archiver
+      - name: Configure persistent package caches
+        env:
+          CACHE_ROOT: ${{ runner.tool_cache }}/dsh-desktop-package-cache
+        run: |
+          echo "PNPM_CONFIG_STORE_DIR=$CACHE_ROOT/workspace-pnpm-store" >> "$GITHUB_ENV"
       - uses: pnpm/action-setup@v5.0.0
         with:
           package_json_file: artifact-archiver/package.json
