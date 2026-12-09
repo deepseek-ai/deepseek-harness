@@ -118,6 +118,7 @@ export function savedEnvironments(): SavedEnvironments {
         require,
         mainDirectory: id => require(id).resources[0].path,
         setResources: () => Promise.reject(new Error('the plugin writes no environment')),
+        unavailable: () => Promise.reject(new Error('the plugin asks the registry about no directory')),
       },
       resolveBySession: (sessionId) => {
         const defaultEnvironmentId = owners.get(sessionId)

@@ -15,7 +15,7 @@ export interface DirectoryPickerInternals {
 }
 
 /** The prompt every native chooser shows. */
-const DIALOG_TITLE = 'Select Workspace Directory'
+const DIALOG_TITLE = 'Select folder'
 
 /**
  * Install an untargeted Edit menu so AppKit routes keyboard shortcuts to the panel's field editor.

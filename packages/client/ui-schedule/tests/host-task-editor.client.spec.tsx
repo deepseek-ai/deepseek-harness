@@ -5,7 +5,7 @@ import { allowAllAccess, bindSnapshotSelector, contextMenuHook, makeTranslate, r
 import type { ScheduleId, ScheduleCatalogEntry, ScheduleRecord } from '@deepseek-ai/dsh-schedule/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { EnvironmentId, WorkspaceId, WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { RRule } from '@deepseek-ai/dsh-util-time'
 import { TaskManagerPage, type TaskManagerPageProps } from '../src/client/TaskManagerPage.tsx'
 import type { HostTaskActions } from '../src/client/TaskDetail.tsx'
@@ -40,7 +40,7 @@ const workspaces: WorkspaceSnapshot = {
 }
 function workspace(path: string, title: string): WorkspaceSnapshot['items'][number] {
   return {
-    workspaceId: `workspace:${title}` as WorkspaceId, path, title, sessionIds: [], createdAt: task.createdAt ?? '', updatedAt: task.updatedAt ?? '',
+    workspaceId: `workspace:${title}` as WorkspaceId, defaultEnvironmentId: `env:${title}` as EnvironmentId, path, title, sessionIds: [], createdAt: task.createdAt ?? '', updatedAt: task.updatedAt ?? '',
   }
 }
 const registered: WorkspaceSnapshot = {

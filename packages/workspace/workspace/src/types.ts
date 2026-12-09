@@ -112,6 +112,18 @@ export interface EnvironmentStore {
    *   that is not an existing directory. Nothing is written.
    */
   setResources(id: EnvironmentId, resources: readonly EnvironmentResource[]): Promise<Environment>
+
+  /**
+   * Report which of the given resources are unavailable on this Host now: a
+   * directory whose path does not resolve to an existing directory, by the
+   * rule {@link setResources} applies to a new entry. The check reads the
+   * filesystem alone and no record, so it also answers for a list that is
+   * not stored. A stored directory can be among them, because a write does
+   * not check the directories a record already holds.
+   * @param resources - Resources to check.
+   * @returns the unavailable ones, in the given order.
+   */
+  unavailable(resources: readonly EnvironmentResource[]): Promise<EnvironmentResource[]>
 }
 
 declare module '@deepseek-ai/dsh-typert-protocol' {

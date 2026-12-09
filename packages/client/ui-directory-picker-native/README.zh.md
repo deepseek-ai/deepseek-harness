@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-本包以可复用的 Component Factory `directory.browser.native` 形式提供原生目录拾取表面。它的无渲染定义在每次工作区目录请求时打开本地机器上操作系统自带的选择器，并回报唯一结果：拾取的路径、取消或失败。web-app 名册在每个浏览器里注册它；当 Host 提供原生拾取时，[`dsh-host-directory-picker-auto`](../../host/directory-picker-auto/README.zh.md) 的浏览器半部选中它并填充 `ui-workspace` 声明的三个目录流程 slot。
+本包以可复用的 Component Factory `directory.browser.native` 形式提供原生目录拾取表面。它的无渲染定义在每次工作区目录请求时打开本地机器上操作系统自带的选择器，并回报唯一结果：拾取的路径、取消或失败。web-app 名册在每个浏览器里注册它；当 Host 提供原生拾取时，[`dsh-host-directory-picker-auto`](../../host/directory-picker-auto/README.zh.md) 的浏览器半部选中它并填充 `ui-workspace` 声明的四个目录流程 slot。
 
 ## 目录
 

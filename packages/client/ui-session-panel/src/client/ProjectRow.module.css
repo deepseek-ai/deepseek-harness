@@ -39,3 +39,54 @@
   padding: 0 4px;
   content: '·' / '';
 }
+
+/* [name] [badge]: a count of the other folders, or the state of an unavailable
+   folder, in the panel's badge. The name clips with an ellipsis before a badge
+   would wrap out of sight. */
+.counted {
+  flex-wrap: nowrap;
+}
+
+.badge {
+  flex: none;
+  margin-inline-start: 8px;
+}
+
+/* Another folder of the Workspace hangs off a trunk that runs under the centre
+   of the main folder's icon: the panel row's 6px inset plus half of the 16px
+   icon. A branch turns to each folder's icon and ends 3px before it. The
+   attribute raises the padding over the panel's own row padding. */
+.child[data-session-panel-row] {
+  padding-inline-start: 26px;
+}
+
+.child::before,
+.child:not(.last)::after {
+  position: absolute;
+  inset-inline-start: 14px;
+  border-inline-start: 1px solid var(--dsw-alias-border-l4);
+  pointer-events: none;
+  content: '';
+}
+
+/* The branch: down from the row above, then across at the row's middle. */
+.child::before {
+  top: -4px;
+  box-sizing: border-box;
+  width: 9px;
+  height: 18px;
+  border-block-end: 1px solid var(--dsw-alias-border-l4);
+  border-end-start-radius: var(--dsw-radius-xs);
+}
+
+/* The trunk goes on to the next folder. */
+.child:not(.last)::after {
+  top: 9px;
+  bottom: 0;
+}
+
+/* A folder the Host does not have now: its icon turns to the warning triangle
+   in the warning color of the section's unavailable worktree row. */
+.gone [data-row-part='icon'] {
+  color: var(--dsw-alias-state-warn-primary);
+}

@@ -1,0 +1,5 @@
+/* The environment row's Edit workspace button stays shown; the other rows reveal their menu on hover or focus.
+   The row attribute raises the rule above the panel's one-class rule that hides a row menu. */
+[data-session-panel-environment] > .action {
+  opacity: 1;
+}

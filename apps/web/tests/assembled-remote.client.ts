@@ -33,8 +33,16 @@ interface SessionSummary {
   }
 }
 
+interface EnvironmentView {
+  readonly environmentId: string
+  readonly resources: readonly { readonly path: string }[]
+  readonly createdAt: string
+  readonly updatedAt: string
+}
+
 interface WorkspaceView {
   readonly workspaceId: string
+  readonly defaultEnvironmentId: string
   readonly path: string
   readonly title: string
   sessionIds: string[]
@@ -94,6 +102,7 @@ interface CapturedFixture {
     readonly type: 'baseline'
     readonly value: {
       readonly items: readonly WorkspaceView[]
+      readonly environments: readonly EnvironmentView[]
       readonly archivedSessionIds: readonly string[]
       readonly pinnedSessionIds: readonly string[]
     }
@@ -207,6 +216,7 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
       type: 'baseline',
       value: {
         items: structuredClone(workspaces),
+        environments: structuredClone(fixture.workspace.value.environments),
         archivedSessionIds: structuredClone(fixture.workspace.value.archivedSessionIds),
         pinnedSessionIds: structuredClone(fixture.workspace.value.pinnedSessionIds),
       },
@@ -258,8 +268,13 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
     const existing = workspaces.find(workspace => workspace.path === path)
     if (existing !== undefined) return ok({ workspace: structuredClone(existing), created: false })
     const now = new Date().toISOString()
+    // The real Host stores a new Workspace's environment, whose only resource is the directory, and sends it first.
+    const environment: EnvironmentView = {
+      environmentId: `fx-env-${String(workspaces.length + 1)}`, resources: [{ path }], createdAt: now, updatedAt: now,
+    }
     const workspace = {
       workspaceId: `fx-ws-${String(workspaces.length + 1)}`,
+      defaultEnvironmentId: environment.environmentId,
       path,
       title: path.split('/').filter(Boolean).at(-1) ?? path,
       sessionIds: [],
@@ -267,6 +282,7 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
       updatedAt: now,
     }
     workspaces.unshift(workspace)
+    mock.streams.push('workspace/follow', { type: 'environment', environment })
     mock.streams.push('workspace/follow', { type: 'upsert', workspace: structuredClone(workspace) })
     return ok({ workspace: structuredClone(workspace), created: true })
   })

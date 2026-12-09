@@ -13,7 +13,7 @@ The `workspace` storage domain (`<DSH_HOME>/storages/workspace.json` by default)
 
 In `@deepseek-ai/dsh-workspace`, `Workspace.path` and `Workspace.status()` no longer exist. `Workspace.defaultEnvironmentId` names the environment the workspace owns, where its new Sessions start. On `ctx.workspaceRegistry.environments`, `mainDirectory(id)` reads its main directory and `setResources(id, resources)` replaces its resources. `registry.create(path)` and `registry.resolveByPath(path)` return the first workspace in registry order whose main directory it is; several workspaces may share one. `attachSession` no longer compares the Session header `cwd` with a directory: it accepts any existing Session and rejects one that another workspace accounts with `WorkspaceSessionOwnedError`.
 
-The wire value `WorkspaceView.path` and the `path` of the `list_workspace` tool keep their name and now carry the main directory of the workspace's default environment. The Web application looks unchanged. Plugins and scripts that read a `Workspace`, and anyone who returns to an earlier release, are affected.
+The wire value `WorkspaceView.path` and the `path` of the `list_workspace` tool keep their name and now carry the main directory of the workspace's default environment. Web application users need no action. Plugins and scripts that read a `Workspace`, and anyone who returns to an earlier release, are affected.
 
 ## Migration
 

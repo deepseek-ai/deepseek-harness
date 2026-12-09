@@ -5,7 +5,9 @@
  * geometry; this reads the declarations and evaluates the docking ones for
  * gutters around that boundary. The reserve maximum the probe mirrors is read
  * from ui-conversation's stylesheet as well, so changing either declaration
- * alone fails.
+ * alone fails. The environment row's own stylesheet is read for the rule
+ * that keeps its edit button shown, together with the panel rule it overrides
+ * and the order the package's stylesheets are installed in.
  */
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -16,6 +18,8 @@ const css = readFileSync(fileURLToPath(new URL('../src/client/SessionPanel.modul
 const conversationRootCss = readFileSync(
   fileURLToPath(new URL('../../ui-conversation/src/client/skeleton/ConversationRoot.module.css', import.meta.url)), 'utf8',
 ).replace(/\/\*[\s\S]*?\*\//g, ' ')
+const environmentRowCss = readFileSync(fileURLToPath(new URL('../src/client/ProjectEnvironmentRow.module.css', import.meta.url)), 'utf8')
+  .replace(/\/\*[\s\S]*?\*\//g, ' ')
 
 /** The selector as a pattern that accepts any whitespace around its commas. */
 const selectorPattern = (selector: string): string =>
@@ -467,5 +471,17 @@ describe('ActivitySection.module.css row geometry', () => {
     expect(activityRule('.foldIcon')).toMatch(/width:\s*16px/)
     expect(activityRule('.foldIcon')).toMatch(/height:\s*16px/)
     expect(activityRule('.content')).toMatch(/margin-top:\s*2px/)
+  })
+})
+
+describe('ProjectEnvironmentRow.module.css edit button', () => {
+  it('keeps the row\'s menu part shown with a rule above the panel rule that hides a row menu until hover or focus', () => {
+    const action = /(?:^|\*\/)\s*\[data-session-panel-environment\] > \.action\s*\{([^{}]*)\}/.exec(environmentRowCss)
+    if (action === null) throw new Error('ProjectEnvironmentRow.module.css has no rule for the environment row\'s `.action`')
+    expect(parseBlock(action[1] ?? '')).toEqual({ opacity: '1' })
+    // The panel hides a row's menu part on a hovering device. `:where` adds nothing to `.panel`, so that rule has
+    // the specificity of one class; the row attribute and the class outrank it whatever the stylesheet order.
+    const hover = [...css.matchAll(/@media \(hover: hover\) \{([\s\S]*?)\n\}/g)].map(block => block[1]).join('\n')
+    expect(hover).toMatch(/\n\s*\.panel :where\(\[data-session-panel-row\] > \[data-row-part='menu'\]\) \{\s*opacity: 0;\s*\}/)
   })
 })

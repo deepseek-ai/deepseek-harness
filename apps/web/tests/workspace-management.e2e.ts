@@ -2,8 +2,8 @@
 // composed directory dialog (its own New folder affordance is the product's
 // one creation route), the dialog's path editor walking the panes with the
 // typed draft, same-basename directory adoption, the rename round
-// trip over the real wire (workspace.rename RPC + durable registry), a rename
-// to a title that another workspace holds, the
+// trip through the Edit workspace dialog over the real wire (workspace.rename
+// RPC + durable registry), a rename to a title that another workspace holds, the
 // flat "In one list" and opt-in Workspace tree views with persisted grouping, the session
 // hover card and row action menu, and the session archive round trip (row
 // menu → workspace.archiveSession RPC → durable global set → row hidden
@@ -55,7 +55,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
    */
   async function browseTo(path: string): Promise<Locator> {
     await page.getByRole('button', { name: 'Add workspace' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Select Workspace Directory' })
+    const dialog = page.getByRole('dialog', { name: 'Select folder' })
     await dialog.waitFor({ timeout: 10_000 })
     await dialog.getByRole('button', { name: 'Edit path' }).click()
     const pathInput = dialog.locator('input[aria-label="Edit path"]')
@@ -189,20 +189,28 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
   it('renames a workspace over the wire to a title that another workspace holds, then to a title of its own', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-ws-rename'))
     const alphaRow = page.locator('[role="treeitem"]').filter({ hasText: 'alpha-ws' }).first()
+    const alpha = scaffold.ctx.workspaceRegistry.list().find(workspace => workspace.title === 'alpha-ws')
+    if (alpha === undefined) throw new Error('alpha-ws was not registered by the previous scenario')
+    const folders = (): string[] => scaffold.ctx.workspaceRegistry.environments.require(alpha.defaultEnvironmentId)
+      .resources.map(resource => resource.path)
+    const foldersBefore = folders()
     await clickHoverAction(alphaRow, 'Workspace actions for alpha-ws')
-    await page.getByRole('menuitem', { name: 'Rename' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Rename workspace' })
+    // The Workspace's name is edited in the Edit workspace dialog, beside its folders.
+    await page.getByRole('menuitem', { name: 'Edit workspace…', exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: 'Edit workspace', exact: true })
     await dialog.waitFor({ timeout: 10_000 })
-    const input = dialog.getByLabel('Workspace name')
+    const input = dialog.getByRole('textbox', { name: 'Workspace name', exact: true })
+    expect(await input.inputValue()).toBe('alpha-ws')
+    const save = dialog.getByRole('button', { name: 'Save', exact: true })
     // Workspaces are told apart by id: the title of another live workspace raises
     // no alert and leaves the primary button enabled.
     await input.fill('beta-ws')
-    await expect.poll(() => dialog.getByRole('button', { name: 'Rename' }).isDisabled(), { timeout: 5_000 }).toBe(false)
+    await expect.poll(() => save.isDisabled(), { timeout: 5_000 }).toBe(false)
     expect(await dialog.getByRole('alert').count()).toBe(0)
     const registry = scaffold.ctx.workspaceRegistry
-    const renamedId = registry.list().find(workspace => workspace.title === 'alpha-ws')!.id
-    await dialog.getByRole('button', { name: 'Rename' }).click()
-    await expect.poll(() => page.getByRole('dialog', { name: 'Rename workspace' }).count(), { timeout: 10_000 }).toBe(0)
+    const renamedId = alpha.id
+    await save.click()
+    await expect.poll(() => dialog.count(), { timeout: 10_000 }).toBe(0)
     // Two rows now carry the title, in the page and in the durable registry.
     const sameTitleActions = page.locator('button[aria-label="Workspace actions for beta-ws"]')
     await expect.poll(() => sameTitleActions.count(), { timeout: 10_000 }).toBe(2)
@@ -213,11 +221,13 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
     const renamedRow = page.locator('[role="treeitem"]').filter({ has: sameTitleActions })
       .nth(sameTitle.findIndex(workspace => workspace.id === renamedId))
     await clickHoverAction(renamedRow, 'Workspace actions for beta-ws')
-    await page.getByRole('menuitem', { name: 'Rename' }).click()
+    await page.getByRole('menuitem', { name: 'Edit workspace…', exact: true }).click()
     await dialog.waitFor({ timeout: 10_000 })
-    await dialog.getByLabel('Workspace name').fill('gamma-ws')
-    await dialog.getByRole('button', { name: 'Rename' }).click()
-    await expect.poll(() => page.getByRole('dialog', { name: 'Rename workspace' }).count(), { timeout: 10_000 }).toBe(0)
+    await input.fill('gamma-ws')
+    await save.click()
+    await expect.poll(() => dialog.count(), { timeout: 10_000 }).toBe(0)
+    // Only the names were written: the Workspace keeps its folders.
+    expect(folders()).toEqual(foldersBefore)
     await expect.poll(() => page.getByText('gamma-ws', { exact: true }).count(), { timeout: 10_000 }).toBeGreaterThanOrEqual(1)
     expect(await page.getByText('alpha-ws', { exact: true }).count()).toBe(0)
     // Host durability, then reload: the projection is rebuilt from the wire.
@@ -304,7 +314,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
     expect(copy).toContain('workspace list')
     expect(copy).toContain('folder and session logs will be kept')
     expect(copy).toContain('sessions will appear under Ungrouped')
-    await dialog.getByRole('button', { name: 'Delete workspace' }).click()
+    await dialog.getByRole('button', { name: 'Delete', exact: true }).click()
     await expect.poll(() => dialog.count(), { timeout: 10_000 }).toBe(0)
 
     expect(scaffold.ctx.workspaceRegistry.get(workspace.id)).toBeUndefined()
@@ -412,8 +422,8 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
     const oldRow = page.locator('[role="treeitem"]').filter({ hasText: title }).first()
     await clickHoverAction(oldRow, `Workspace actions for ${title}`)
     await page.getByRole('menuitem', { name: 'Delete workspace' }).click()
-    await page.getByRole('dialog', { name: 'Delete workspace' })
-      .getByRole('button', { name: 'Delete workspace' }).click()
+    await page.getByRole('dialog', { name: 'Delete workspace', exact: true })
+      .getByRole('button', { name: 'Delete', exact: true }).click()
     await expect.poll(() => scaffold.ctx.workspaceRegistry.get(oldWorkspace.id), { timeout: 10_000 }).toBeUndefined()
 
     await addNewFolderWorkspace(scaffold.workspaceCwd, title)

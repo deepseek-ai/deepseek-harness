@@ -735,6 +735,12 @@ export const IconQuoteOutlineRegular = productIcon('quote-outline', 'regular')
 /** Opening double quotation mark beside two short text lines above two full-width text lines in 1.3px strokes. */
 export const IconQuoteOutlineMedium = productIcon('quote-outline', 'medium')
 
+/** Isometric cube in one-pixel strokes, the mark of a Workspace's environment. */
+export const IconCubeOutlineRegular = productIcon('cube-outline', 'regular')
+
+/** Isometric cube in 1.3px strokes. */
+export const IconCubeOutlineMedium = productIcon('cube-outline', 'medium')
+
 /** Regular floppy-disk save action. */
 export const IconSaveOutlineRegular = productIcon('save-outline', 'regular')
 

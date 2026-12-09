@@ -544,6 +544,8 @@ type WorkspaceFollowFrame =
     readonly type: 'baseline'
     readonly value: {
       readonly items: readonly WorkspaceView[]
+      /** Saved environments the reader may see; this fixture delivers none. */
+      readonly environments: readonly []
       readonly archivedSessionIds: readonly SessionId[]
       readonly pinnedSessionIds: readonly SessionId[]
     }
@@ -2207,6 +2209,7 @@ function createFixtureWorld(options: FixtureOptions): FixtureWorld {
     type: 'baseline',
     value: {
       items: workspaces.map(workspaceSnapshot),
+      environments: [],
       archivedSessionIds: [...archivedSessionIds],
       pinnedSessionIds: [...pinnedSessionIds],
     },

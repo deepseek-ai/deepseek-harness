@@ -832,8 +832,7 @@
   },
   "packages/api/workspace-controller/src/client/service.ts": {
     "43da7c030dd74a2e0739574352fade86407992ad06aa4bb9f9219c58bd0686ef": 1,
-    "57fc61a41d6e02dceb464453404d30d02c4509991f7aa28d973ea257f41e0d54": 1,
-    "db2688089a33a2f842c28a235281d173e109e7fd7115d4394040d2c9ef868877": 1
+    "57fc61a41d6e02dceb464453404d30d02c4509991f7aa28d973ea257f41e0d54": 1
   },
   "packages/api/workspace-controller/src/default-directory.ts": {
     "451475801c4221d4d63edf6ea8ed3c16f8ed8970e551ca120d9dea6287d8e099": 1,

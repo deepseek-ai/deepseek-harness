@@ -129,6 +129,18 @@ interface EnvironmentStore {
    *   that is not an existing directory. Nothing is written.
    */
   setResources(id: EnvironmentId, resources: readonly EnvironmentResource[]): Promise<Environment>
+
+  /**
+   * Report which of the given resources are unavailable on this Host now: a
+   * directory whose path does not resolve to an existing directory, by the
+   * rule {@link setResources} applies to a new entry. The check reads the
+   * filesystem alone and no record, so it also answers for a list that is
+   * not stored. A stored directory can be among them, because a write does
+   * not check the directories a record already holds.
+   * @param resources - Resources to check.
+   * @returns the unavailable ones, in the given order.
+   */
+  unavailable(resources: readonly EnvironmentResource[]): Promise<EnvironmentResource[]>
 }
 ```
 
@@ -243,6 +255,14 @@ interface Workspace {
 
 控制器的 `initializeDefault` 不接受请求参数：它拥有固定目录名 `default-workspace`，解析 Documents 位置，并请求注册表执行一次初始化。注册表接收目录解析器，以所请求目录（而非规范路径）的最后一段作为初始标题，并将登记与持久化身份一起提交。语言不会传到 Host——浏览器消费方通过控制器的 `workspaceDisplayTitle` 为仍保留该自动标题的工作区加标签，因此只有屏幕上的名称跟随读者语言。[首次使用行为与配置](../../packages/api/workspace-controller/README.zh.md#first-use-workspace)说明复用和失败处理。
 
+## 经 Remote 访问环境
+
+控制器的[传输类型](../../packages/api/workspace-controller/src/types.ts)把环境作为独立的集合投影给 Client。`WorkspaceView.defaultEnvironmentId` 指明工作区拥有的环境，与 `path` 并列，`path` 是该环境的主目录。`EnvironmentView` 携带 `environmentId`、`resources`、`createdAt` 和 `updatedAt`；每个资源就是注册表存储的 `EnvironmentResource`，带有 `kind` 和物理路径 `path`，第一个资源是主目录。`WorkspaceBaseline.environments` 按 `items` 的顺序列出其中每个工作区的默认环境。follow 流有两种环境增量：`environment` 携带一个 `EnvironmentView`，`environmentRemoved` 携带被删除环境的 `environmentId`。
+
+`follow` 的调用方收到下发给它的那些工作区的默认环境：它的 baseline 和 `replace` 值只保留这些环境，`environment` 帧只在属于其中之一时放行。owner 收到每个工作区，因此收到每个环境。流的某一代第一次下发某个工作区时，该工作区的环境先于它的 `upsert` 到达。`environmentRemoved` 帧只携带 id，发给所有调用方。
+
+`updateEnvironment` 是环境唯一的 Remote 写入。`EnvironmentUpdateRequest`（`environmentId`、`resources`）经 `environments.setResources` 替换资源，返回 `EnvironmentValue`；写入携带的也是 `EnvironmentResource`，所以每项资源都写明 `kind`。控制器把 `EnvironmentUnknownError` 映射为 `workspace/environment-not-found`，把 `EnvironmentResourcesInvalidError` 映射为 `workspace/environment-resources-invalid`，后者的 details 原样带回请求的 `resources`。请求不指明工作区，所以 Host 在 `global` 资源上判定访问权限。在 Client 一侧，`ctx.workspaces.environments` 是已下发环境的可观察源，独立于 `WorkspaceSnapshot`，通过 `defaultEnvironmentId` 与工作区行关联；`ctx.workspaces.updateEnvironment(environmentId, resources)` 执行这次写入，失败时以携带 Host 失败信息的 `WorkspaceCommandError` 拒绝。`checkResources` 回答一份列表里哪些资源现在被 `environments.unavailable` 报告为不可用：`EnvironmentResourcesCheckRequest`（`resources`）返回 `EnvironmentResourcesCheckValue`（`unavailable`），列表是否已存储都可以，Host 同样在 `global` 资源上判定它。`ctx.workspaces.checkResources(resources)` 把每个被检查路径的答案记录到可观察源 `ctx.workspaces.unavailableDirectories`。帧的顺序和 Client 模型的合并规则见[控制器包](../../packages/api/workspace-controller/README.zh.md#environments)。
+
 ## 会话置顶
 
 控制器的[传输类型](../../packages/api/workspace-controller/src/types.ts)定义了 `WorkspacePinSessionRequest` 和 `WorkspaceUnpinSessionRequest`，两者都携带一个 `sessionId`。两个操作都返回 `WorkspacePinValue`：完整的会话 id 数组 `pinnedSessionIds`，最近置顶的会话排在前面。置顶要求会话已知且未归档；对未置顶的 id 取消置顶会成功，且不改变集合。归档在同一次持久化写入中移除该会话的置顶，取消归档不会恢复置顶。
@@ -284,7 +304,7 @@ interface SessionActivity {
 
 ## 消费方
 
-[`dsh-workspace-controller`](../../packages/api/workspace-controller) 经 `ctx.workspaceRegistry` 向 GUI 客户端提供工作区 CRUD，[`dsh-session-controller`](../../packages/api/session-controller) 执行上文「先建会话再 attach」的流程。[dsh-agent-instructions](../../packages/context/agent-instructions) 尽管名字如此，却**不是**消费方：它在 agent 自己的 cwd 下发现 AGENTS.md 风格的指令文件，从不触碰 `ctx.workspaceRegistry`——两者共用的这个词指的是用户的工作目录，而非本注册表的实体。
+[`dsh-workspace-controller`](../../packages/api/workspace-controller) 经 `ctx.workspaceRegistry` 向 GUI 客户端提供工作区 CRUD 和环境资源的写入，[`dsh-session-controller`](../../packages/api/session-controller) 执行上文「先建会话再 attach」的流程。[dsh-agent-instructions](../../packages/context/agent-instructions) 尽管名字如此，却**不是**消费方：它在 agent 自己的 cwd 下发现 AGENTS.md 风格的指令文件，从不触碰 `ctx.workspaceRegistry`——两者共用的这个词指的是用户的工作目录，而非本注册表的实体。
 
 ## 桌面文件操作
 
@@ -549,6 +569,30 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 @Remote('rename') rename(request: WorkspaceRenameRequest): Promise<WorkspaceValue>
 
 /**
+ * Replace the resources of one saved environment with a complete list, the
+ * main directory first. Each resource names its `kind`; a directory is the
+ * only kind. An unknown environment is refused as
+ * `workspace/environment-not-found`, and a list that is empty, repeats a
+ * directory, or names a new entry that is not an existing directory as
+ * `workspace/environment-resources-invalid`.
+ * @param request - environment identity and the complete new resource list.
+ * @returns the stored environment after the change.
+ */
+@Remote('updateEnvironment') updateEnvironment(request: EnvironmentUpdateRequest): Promise<EnvironmentValue>
+
+/**
+ * Report which of the given resources are unavailable on this Host now: a
+ * directory whose path does not resolve to an existing directory, by the
+ * rule a write applies to a new entry. The list need not be stored, so a
+ * caller can ask about the list a refused write named. The request names
+ * no Workspace, so the Host decides access on the `global` resource. The
+ * Host watches no directory: the answer describes the moment of the call.
+ * @param request - resources to check.
+ * @returns the unavailable ones, in the given order.
+ */
+@Remote('checkResources') checkResources(request: EnvironmentResourcesCheckRequest): Promise<EnvironmentResourcesCheckValue>
+
+/**
  * Remove one Workspace registration while retaining files and Sessions.
  * @param request - Workspace identity to remove.
  * @returns deletion confirmation.
@@ -609,11 +653,20 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 /**
  * Stream a complete Workspace baseline followed by ordered increments. A
  * non-owner receives only the Workspaces and Sessions `allows()` admits.
- * When a delivered Workspace is no longer admitted at its next change or
- * the next order change, the stream sends a `replace` frame with the
- * complete filtered state instead of a `remove`, because a Client never
- * resurrects a removed Workspace; a `remove` frame reports a deletion and
- * reaches only a Client that received that Workspace.
+ * When a delivered Workspace is no longer admitted at its next change, the
+ * next change of its default environment, or the next order change, the
+ * stream sends a `replace` frame with the complete filtered state instead
+ * of a `remove`, because a Client never resurrects a removed Workspace; a
+ * `remove` frame reports a deletion and reaches only a Client that received
+ * that Workspace. A caller receives the default environments of the
+ * Workspaces delivered to it, in the baseline and in `replace` values, and
+ * an `environment` frame only for those it may still follow, so an
+ * environment changed after its Workspace was withdrawn from the caller is
+ * not sent; the owner is delivered every Workspace. The default environment
+ * of a Workspace this generation delivers for the first time precedes that
+ * Workspace's `upsert`, as stored when the Workspace change was committed.
+ * An `environmentRemoved` frame carries the id alone and reaches every
+ * caller, also one that never received the environment.
  * @param signal - generation cancellation.
  * @returns baseline followed by ordered Workspace increments.
  */
