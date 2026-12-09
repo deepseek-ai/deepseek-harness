@@ -81,7 +81,7 @@ Typert 生成由 `./typert` 与 `./remote` 导出的 Host 和 Client Remote 产�
 
 - [Remote 组合](../../api/remotes/README.zh.md)——客户端如何在不导入 Host 实现的情况下消费 `pluginInventory/list`。
 - [Cordis 插件 loader](../../../vendor/loader/README.md)——本包所投影条目的那个 Loader。
-- [插件管理页](../../client/ui-plugin-manager/README.zh.md)——Web 插件页面，读取该清单以获取受管 profile 状态与启动诊断。
+- [插件管理页](../../client/ui-plugin-manager/README.zh.md)——Web 插件页面，在 `pluginManager` 读取失败后向该清单询问 Host 是否管理着 profile。
 
 -----
 
