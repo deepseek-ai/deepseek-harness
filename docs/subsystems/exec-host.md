@@ -83,8 +83,9 @@ get(handle: ExecHostHandle): ExecHostInfo
  * @param handle - provider-owned execution host identifier.
  * @param request - absolute paths; the destination must be absent in a caller-owned directory.
  * @param options - cancellation, optional transport trust confirmation, bandwidth limit, compression and progress.
+ * @returns the file's absolute path on the execution host, once the copy succeeds.
  */
-async copy(handle: ExecHostHandle, request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<void>
+async copy(handle: ExecHostHandle, request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<ExecHostCopyResult>
 
 /**
  * Read what one execution host's daemon reports about itself: its platform, its working directory, its canonical home

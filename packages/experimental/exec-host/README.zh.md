@@ -123,7 +123,7 @@ export function apply(ctx: Context): void {
 
 在 dsh 宿主进程中运行的受信任插件可以调用 `ctx.execHosts.copy(handle, { direction, localPath, remotePath }, { signal, confirm?, maxBytesPerSecond?, compression?, onProgress? })`。`direction: 'upload'` 从宿主向执行主机复制文件，`direction: 'download'` 则反向复制。两侧均须使用各自机器的原生绝对路径。请在你拥有的目录中选择目标路径。确认源文件是普通文件且目标路径不存在；提供方可能不检查这些前提。文件复制不使用 `define`，不应用运行的沙箱策略，也不改变现有文件系统工具的行为。
 
-复制失败或取消后，目标文件可能不存在、只写入了一部分或已完整写入。仅在复制成功后使用目标文件。注册表不会自动重试失败的复制。重试时请选择新的目标路径，或先移除失败复制留下的文件。注册表通过 `maxPending` 限制所有注册项并发复制的总数，与 RPC 请求限额分别计算。
+复制失败或取消后，目标文件可能不存在、只写入了一部分或已完整写入。仅在复制成功后使用目标文件；此时 `copy()` 返回 `{ remotePath }`，即文件在执行主机上的绝对路径。注册表不会自动重试失败的复制。重试时请选择新的目标路径，或先移除失败复制留下的文件。注册表通过 `maxPending` 限制所有注册项并发复制的总数，与 RPC 请求限额分别计算。
 
 通过 `signal` 取消传输或设置传输期限。复制可通过 `confirm` 询问传输信任问题。若设置 `maxBytesPerSecond`，它必须是以字节/秒计的正整数；省略时不要求限速。`compression: true` 允许提供方使用自己的压缩方式；回退到守护进程时使用 Zstandard。省略该选项或设为 `false` 时请求不压缩传输。`onProgress(bytesTransferred)` 接收到目前为止已传输的文件字节累计数，按压缩前的大小计。进度报告不保证送达，提供方可能一次也不发送，因此只应在 `copy()` 成功后使用目标文件。该回调不得抛出异常。
 

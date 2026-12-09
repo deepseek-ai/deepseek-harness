@@ -25,7 +25,7 @@ import {
 import { packageVersion } from './version.ts'
 import type {
   ExecHostAuthMechanism, ExecHostCapabilities, ExecHostChannel, ExecHostChannelSecurity, ExecHostConfirmation,
-  ExecHostCopyOptions, ExecHostCopyRequest, ExecHostFunction, ExecHostHandler, ExecHostHandlers,
+  ExecHostCopyOptions, ExecHostCopyRequest, ExecHostCopyResult, ExecHostFunction, ExecHostHandler, ExecHostHandlers,
   ExecHostInfo, ExecHostLimits, ExecHostTransport, ExecHostValue,
 } from './types.ts'
 
@@ -34,7 +34,7 @@ export { EXEC_HOST_DAEMON_UPGRADE_REQUIRED } from './protocol.ts'
 export type { ExecHostHandle } from './handle.ts'
 export type {
   ExecHostAuthMechanism, ExecHostCapabilities, ExecHostChannel, ExecHostChannelSecurity,
-  ExecHostConfirmation, ExecHostContext, ExecHostContextFiles, ExecHostCopyOptions, ExecHostCopyRequest,
+  ExecHostConfirmation, ExecHostContext, ExecHostContextFiles, ExecHostCopyOptions, ExecHostCopyRequest, ExecHostCopyResult,
   ExecHostExecResult, ExecHostExecSandbox, ExecHostFunction,
   ExecHostHandler, ExecHostHandlers, ExecHostInfo, ExecHostKey, ExecHostLimits, ExecHostOpenContext,
   ExecHostRemoteFailure, ExecHostSandbox, ExecHostSandboxCapability, ExecHostSandboxEnforcement,
@@ -328,8 +328,9 @@ export class ExecHostRegistry extends Service {
    * @param handle - provider-owned execution host identifier.
    * @param request - absolute paths; the destination must be absent in a caller-owned directory.
    * @param options - cancellation, optional transport trust confirmation, bandwidth limit, compression and progress.
+   * @returns the file's absolute path on the execution host, once the copy succeeds.
    */
-  async copy(handle: ExecHostHandle, request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<void> {
+  async copy(handle: ExecHostHandle, request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<ExecHostCopyResult> {
     options.signal.throwIfAborted()
     if (this.disposal !== undefined) throw this.disposal
     if (!isAbsolute(request.localPath) || request.localPath.includes('\0') || request.remotePath.includes('\0')) {
@@ -355,6 +356,7 @@ export class ExecHostRegistry extends Service {
     }).then(pending.resolve, pending.reject)
     try {
       await pending.promise
+      return { remotePath: request.remotePath }
     } catch (cause) {
       signal.throwIfAborted()
       if (cause instanceof HarnessError) throw cause
@@ -369,7 +371,7 @@ export class ExecHostRegistry extends Service {
   ): Promise<void> {
     if (transport.copy !== undefined && await transport.copy(request, options) === 'copied') return
     options.signal.throwIfAborted()
-    // As for a run, one reconnect covers a connection that closed before this copy was sent.
+    // One reconnect covers a connection that closed during its handshake; a copy that was sent is never sent again.
     for (let attempt = 0; ; attempt++) {
       const connection = await this.connected(handle, options, attempt === 0, this.copyConnections)
       if (connection === undefined) continue

@@ -477,6 +477,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ExecHostContext: 'exec-host.md',
   ExecHostCopyOptions: 'exec-host.md',
   ExecHostCopyRequest: 'exec-host.md',
+  ExecHostCopyResult: 'exec-host.md',
   ExecHostFunction: 'exec-host.md',
   ExecHostHandler: 'exec-host.md',
   ExecHostHandlers: 'exec-host.md',

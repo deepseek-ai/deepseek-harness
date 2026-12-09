@@ -337,6 +337,12 @@ export interface ExecHostCopyRequest {
   readonly remotePath: string
 }
 
+/** What a successful file copy reports. */
+export interface ExecHostCopyResult {
+  /** Absolute path of the file on the execution host: the request's `remotePath`. */
+  readonly remotePath: string
+}
+
 /** Controls for one file copy. */
 export interface ExecHostCopyOptions {
   /** Stops the transfer; the destination may contain incomplete data. */
