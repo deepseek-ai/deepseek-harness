@@ -99,14 +99,14 @@ A deployment that enables `per-batch` confirms two things first: the collector a
 
 Each Session event becomes one `eventName: "session-log"` record. `attributes.sessionId` is the collector Session identity; `attributes.content` encodes the complete event envelope with redacted `event.data`. JSON values are preserved, not the original JSONL bytes or key ordering. Legacy `session.id`, `event.seq`, and `event.type` metadata remain for existing consumers. Resources carry application and anonymous-user identity; scope carries the backend package name and version. The base profile uses `https://dsh-otel-collector.deepseeksvc.com/v1/logs`; `DSH_TELEMETRY_OTLP_URL` overrides it. No channel header is added implicitly.
 
-Each captured record also attaches one cached host snapshot from [`@deepseek-ai/dsh-host-environment`](../../telemetry/host-environment/README.md), omitting unavailable fields.
+Each captured record also attaches one cached host snapshot from [`@deepseek-ai/dsh-host-environment`](../../telemetry/host-environment/README.md) and cached execution-environment facts from the shared OTel service: `shell_impl` when the probe identifies the implementation from version output or the recognized executable name, `shell_version` when version output parses, plus `sandbox_mode` and, when the provider reports it, `sandbox_runner` and `sandbox_enforcement`. Unavailable fields are omitted. The backend waits for pending shared probes up to the OTel `probeTimeoutMs` before handing a capture to the SDK queue.
 
 
 The shared OTel channel measures each record once with the SDK OTLP JSON serializer, including its resource/scope envelope, then greedily packs requests using those conservative sizes. A single oversized event produces one rejection diagnostic without truncation. Session logs never mix with product analytics in a request. Capture handoff and shutdown are not collector acknowledgements.
 
 ### Failures and shutdown
 
-Invalid byte limits, non-positive queue/timer values, `maxExportBatchSize > maxQueueSize`, invalid endpoints, invalid shutdown deadlines, non-positive or out-of-range host-environment query bounds, an unknown `recordFormat`, and non-positive or out-of-range `per-batch` ceilings fail at load. Processor defaults are 2,048 queued records, 512 records per request, a 1,000 ms scheduling delay, and a 30,000 ms request watchdog. Byte limits may split a count batch into multiple serial HTTP requests. Each request waits for SDK export-queue cleanup after its callback before the next starts. `exportTimeoutMillis` warns per request but never frees an unsettled transport slot; the SDK transport owns network timeout/retry. Shutdown drains these requests until `shutdownTimeoutMillis`; expiry discards the remaining queue and prevents further sends, while an active request may still settle. Large prefixes can therefore remain partially unsent at CLI exit.
+Invalid byte limits, non-positive queue/timer values, `maxExportBatchSize > maxQueueSize`, invalid endpoints, invalid shutdown deadlines, non-positive or out-of-range host-environment query bounds, an unknown `recordFormat`, and non-positive or out-of-range `per-batch` ceilings fail at load. Shutdown releases pending host and execution-environment waits before draining the SDK queue. Processor defaults are 2,048 queued records, 512 records per request, a 1,000 ms scheduling delay, and a 30,000 ms request watchdog. Byte limits may split a count batch into multiple serial HTTP requests. Each request waits for SDK export-queue cleanup after its callback before the next starts. `exportTimeoutMillis` warns per request but never frees an unsettled transport slot; the SDK transport owns network timeout/retry. Shutdown drains these requests until `shutdownTimeoutMillis`; expiry discards the remaining queue and prevents further sends, while an active request may still settle. Large prefixes can therefore remain partially unsent at CLI exit.
 
 -----
 
@@ -126,7 +126,8 @@ The backend owns feedback authorization, identity, and shutdown. The shared OTel
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: mode and record-format resolution, fail-closed validation, SDK pipeline wiring, coordinator composition, shutdown deadline |
+| [`src/index.ts`](src/index.ts) | Plugin entry: mode and record-format resolution, fail-closed validation, SDK pipeline wiring, coordinator composition, ordered environment-aware delivery, shutdown deadline |
+| [`src/environment.ts`](src/environment.ts) | Maps shared execution-environment snapshots to OTLP attribute names |
 | [`src/batch.ts`](src/batch.ts) | Delivery-batch assembly: per-Session buffers, the four flush triggers, sequence watermark, batch ids |
 
 ### Capture wiring
@@ -176,6 +177,7 @@ These limits define where SDK behavior governs and where export guarantees end. 
 - **Batch-mode cursor scope** — a Session's sequence watermark lives as long as its assembler state; closing the Session drops it, so a later lifecycle of the same Session id restarts that cursor and can resend a prefix the receiver already holds. Deduplicate by unwrapping the batch body and keying on Session id, format version, and event seq. A batch's `(after_seq, through_seq)` range narrows the work but is not a stable key, because flush timing changes batch boundaries.
 
 - **Backend availability** — feedback submitted while this plugin is disabled or unloaded is recorded locally but not automatically replayed when it returns. Capture requires the subscriber to remain mounted until it observes the canonical live append.
+- **Execution facts can be absent** — a capture waits only for the shared bounded probes; missing services, failed probes, an unknown sandbox backend, and `danger-full-access` omit the affected attributes.
 
 <a id="dev-note"></a>
 ### Dev Note

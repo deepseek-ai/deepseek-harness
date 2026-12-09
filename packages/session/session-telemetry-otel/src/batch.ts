@@ -43,6 +43,17 @@ export const DEFAULT_MAX_BATCH_BYTES = 1_048_576
 /** Default maximum batch age in milliseconds. */
 export const DEFAULT_BATCH_DELAY_MILLIS = 1_000
 
+function sameEnvironment(
+  left: Readonly<Record<string, string | number>> | undefined,
+  right: Readonly<Record<string, string | number>> | undefined,
+): boolean {
+  if (left === right) return true
+  if (left === undefined || right === undefined) return false
+  const keys = Object.keys(left)
+  if (keys.length !== Object.keys(right).length) return false
+  return keys.every(key => Object.hasOwn(right, key) && left[key] === right[key])
+}
+
 /** Every batch this backend assembles is authorized conversation context. */
 const BATCH_PURPOSE = 'conversation'
 /** UTF-8 bytes of the empty body wrapper `{"events":[]}`. */
@@ -70,7 +81,7 @@ interface SessionBatchState {
   /** Reasoning effort in force at the first captured record of the buffered range. */
   readonly thinkingEffort: string | undefined
   /** Host facts from the first captured record; constant for the process. */
-  readonly environment: Readonly<Record<string, string | number>> | undefined
+  environment: Readonly<Record<string, string | number>> | undefined
   /** First buffered event's seq minus one; recomputed for every new batch. */
   afterSeq: number
   /** Highest sequence appended in this Session, flushed or still buffered. */
@@ -127,6 +138,10 @@ export class SessionLogBatcher {
         this.warn(`session telemetry ignored batch event ${String(seq)} for session "${String(item.sessionId)}"; it is already covered`)
       }
       return
+    }
+    if (state !== undefined && !sameEnvironment(state.environment, item.environment)) {
+      this.flushState(item.sessionId, state)
+      state.environment = item.environment
     }
     if (state === undefined) {
       state = {

@@ -1,5 +1,5 @@
 import { prepareStoredSession, createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
-import OTel from '@deepseek-ai/dsh-otel'
+import OTel, { type ExecutionEnvironmentSnapshot } from '@deepseek-ai/dsh-otel'
 /**
  * OTel backend unit tier: wire assertions against a scripted `node:http`
  * mock collector through the SDK's REAL pipeline (BatchLogRecordProcessor →
@@ -28,6 +28,7 @@ import MessageFeedbackService from '@deepseek-ai/dsh-message-feedback'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import OpenTelemetrySessionBackend, { Config, DEFAULT_TELEMETRY_MODE, SessionTelemetryMode } from '../src/index.ts'
+import { SessionLogBatcher } from '../src/batch.ts'
 import { DEFAULT_RECORD_FORMAT } from '../src/record-format.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -120,6 +121,32 @@ async function boot(url: string, overrides: Partial<Config> = {}) {
     ...overrides,
   })
   return { ctx, fiber }
+}
+
+async function bootWithShellSnapshot(
+  url: string,
+  snapshot: () => ExecutionEnvironmentSnapshot | Promise<ExecutionEnvironmentSnapshot>,
+  overrides: Partial<Config> = {},
+) {
+  const ctx = new Context()
+  await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
+  class StubOTel extends OTel {
+    override settleExecutionEnvironment(): Promise<ExecutionEnvironmentSnapshot> {
+      return Promise.resolve().then(() => snapshot())
+    }
+  }
+  new StubOTel(ctx)
+  const fiber = await ctx.plugin(OpenTelemetrySessionBackend, {
+    mode: SessionTelemetryMode.FEEDBACK_ONLY,
+    exporter: { url, headers: { authorization: 'Bearer test-token' } },
+    ...overrides,
+  })
+  return { ctx, fiber }
+}
+
+function recordAttributes(record: { attributes?: { key: string; value: Record<string, unknown> }[] }): Map<string, unknown> {
+  return new Map(record.attributes?.map(attribute => [attribute.key, attribute.value['stringValue']]) ?? [])
 }
 
 function allRecords(captures: Capture[]) {
@@ -1133,4 +1160,131 @@ it('does not upload a record whose redaction policy removes its canonical envelo
   } finally {
     await ctx.fiber.dispose()
   }
+})
+
+it('contains a delivery failure without breaking the ordered queue', async () => {
+  const { url, captures } = await mockCollector()
+  const push = vi.spyOn(SessionLogBatcher.prototype, 'push').mockImplementation(() => {
+    throw new Error('batch assembly failed')
+  })
+  const { ctx, fiber } = await boot(url, { recordFormat: 'per-batch' })
+  const warn = vi.spyOn(ctx.logger, 'warn')
+  try {
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('delivery-failure') })
+    session.append('turn/start', { turn: 1 })
+    recordFeedback(session, { text: 'failed delivery' })
+    await expect.poll(() => warn.mock.calls.filter(call => call[0] === 'Session log delivery failed').length).toBeGreaterThan(0)
+    expect(captures).toEqual([])
+  } finally {
+    await fiber.dispose()
+    await ctx.fiber.dispose()
+    push.mockRestore()
+  }
+})
+
+describe('OpenTelemetrySessionBackend shell environment attributes', () => {
+  const snapshot: ExecutionEnvironmentSnapshot = {
+    shellImpl: 'gnu-bash', shellVersion: '5.2.21',
+    sandboxMode: 'workspace-write', sandboxRunner: 'bwrap', sandboxEnforcement: 'full',
+  }
+
+  it('stamps host facts together with available shell and sandbox facts on captured records', async () => {
+    const { url, captures } = await mockCollector()
+    const { ctx, fiber } = await bootWithShellSnapshot(url, () => snapshot)
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('shell-facts') })
+    session.append('turn/start', { turn: 1 })
+    recordFeedback(session, { text: 'shell facts' })
+    await fiber.dispose()
+    const records = allRecords(captures)
+    expect(records.length).toBeGreaterThan(0)
+    const attributes = recordAttributes(records[0]!.record)
+    expect(attributes.get('os_name')).toBeTypeOf('string')
+    expect(Object.fromEntries(attributes)).toMatchObject({
+      shell_impl: 'gnu-bash', shell_version: '5.2.21',
+      sandbox_mode: 'workspace-write', sandbox_runner: 'bwrap', sandbox_enforcement: 'full',
+    })
+  })
+
+  it('holds records until the execution environment snapshot settles', async () => {
+    const pending = Promise.withResolvers<ExecutionEnvironmentSnapshot>()
+    const { url, captures } = await mockCollector()
+    const { ctx, fiber } = await bootWithShellSnapshot(url, () => pending.promise)
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('shell-deferred') })
+    session.append('turn/start', { turn: 1 })
+    recordFeedback(session, { text: 'deferred shell facts' })
+    await new Promise(resolve => setTimeout(resolve, 50))
+    expect(captures).toEqual([])
+    pending.resolve(snapshot)
+    await expect.poll(() => allRecords(captures).length).toBeGreaterThan(0)
+    const attributes = recordAttributes(allRecords(captures)[0]!.record)
+    expect(attributes.get('shell_impl')).toBe('gnu-bash')
+    await fiber.dispose()
+    await ctx.fiber.dispose()
+  })
+
+  it('keeps host facts and skips shell facts when the snapshot fails', async () => {
+    const { url, captures } = await mockCollector()
+    const { ctx, fiber } = await bootWithShellSnapshot(url, () => { throw new Error('snapshot failed') })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('shell-failure') })
+    session.append('turn/start', { turn: 1 })
+    recordFeedback(session, { text: 'shell failure' })
+    await fiber.dispose()
+    const record = allRecords(captures)[0]!.record
+    const attributes = recordAttributes(record)
+    expect(attributes.get('os_name')).toBeTypeOf('string')
+    expect(attributes.has('shell_impl')).toBe(false)
+  })
+
+  it('redacts synchronously before a redaction listener unloads after feedback', async () => {
+    const { url, captures } = await mockCollector()
+    const { ctx, fiber } = await bootWithShellSnapshot(url, () => snapshot)
+    const disposeRedactor = ctx.on('session-telemetry/record', (_record, next) => {
+      const record = next()
+      return {
+        ...record,
+        body: JSON.parse(JSON.stringify(record.body).replaceAll('TOP_SECRET', '[REDACTED]')),
+      }
+    })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('shell-redact-sync') })
+    session.append('turn/start', { turn: 1 })
+    recordFeedback(session, { text: 'contains TOP_SECRET' })
+    disposeRedactor()
+    await fiber.dispose()
+    const records = allRecords(captures)
+    expect(records.length).toBeGreaterThan(0)
+    const serialized = JSON.stringify(records)
+    expect(serialized).toContain('[REDACTED]')
+    expect(serialized).not.toContain('TOP_SECRET')
+    expect(recordAttributes(records[0]!.record).get('shell_impl')).toBe('gnu-bash')
+  })
+
+  it('releases per-batch session state when session is disposed after feedback', async () => {
+    const { url, captures } = await mockCollector()
+    const { ctx, fiber } = await bootWithShellSnapshot(
+      url,
+      () => snapshot,
+      { recordFormat: 'per-batch', batchDelayMillis: 3_600_000, processor: { scheduledDelayMillis: 50 } },
+    )
+    const warn = vi.spyOn(ctx.logger, 'warn')
+    const id = brandString<SessionId>('shell-batch-dispose')
+    const firstSession = await createUnpublishedSession(ctx, { id })
+    const detachFirst = ctx.sessions.enter(firstSession)
+    ctx.sessions.announce(firstSession)
+    firstSession.append('turn/start', { turn: 1 })
+    recordFeedback(firstSession, { text: 'before dispose' })
+    detachFirst()
+    await expect.poll(() => batchRecords(captures).length).toBe(1)
+    expect(recordAttributes(batchRecords(captures)[0]!.record).get('shell_impl')).toBe('gnu-bash')
+
+    const secondSession = await createUnpublishedSession(ctx, { id })
+    const detachSecond = ctx.sessions.enter(secondSession)
+    ctx.sessions.announce(secondSession)
+    secondSession.append('turn/start', { turn: 1 })
+    recordFeedback(secondSession, { text: 'after reopen' })
+    secondSession.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+    await expect.poll(() => batchRecords(captures).length).toBe(2)
+    detachSecond()
+    await fiber.dispose()
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('already covered'))
+  })
 })
