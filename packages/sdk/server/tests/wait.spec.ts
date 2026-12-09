@@ -53,7 +53,7 @@ describe('SDK session/wait with parked child input', () => {
       await parent.whenIdle()
       ctx.subagents.registerProvider({
         name: 'local-test', capabilities: NO_START_CAPABILITIES, inheritsParentContext: false,
-        prepareContinuable: () => Promise.resolve({}),
+        continuable: true,
       })
       ctx.on('agent/pre-step', async ({ agent }, next) => {
         if (agent.session.header.parentSession !== undefined) {
@@ -114,7 +114,7 @@ describe('SDK session/wait failures', () => {
       })
       ctx.subagents.registerProvider({
         name: 'local-test', capabilities: NO_START_CAPABILITIES, inheritsParentContext: false,
-        prepareContinuable: () => Promise.resolve({}),
+        continuable: true,
       })
       const warnings = vi.spyOn(ctx.logger, 'warn')
       const child = await ctx.subagents.startActivation({

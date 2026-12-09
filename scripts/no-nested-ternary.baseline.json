@@ -2922,8 +2922,7 @@
     "f091b395c80038338702aef28d4628be97072f23020cfdce591fd089c14b353b": 1
   },
   "packages/subagent/subagent/src/manager.ts": {
-    "66427e2e502879baa3f2d2cb715bd356ba9b344b8bd65e593e4c056a18cbb3b0": 1,
-    "cda435b922466d203a0353238470e55e711c655da341425c52f93e82d63a3969": 1
+    "66427e2e502879baa3f2d2cb715bd356ba9b344b8bd65e593e4c056a18cbb3b0": 1
   },
   "packages/subagent/subagent/src/projection.ts": {
     "ed4577727bdbce0b3055b9ef618119ac7bef58f0ed779db8a9ced721073d8352": 1

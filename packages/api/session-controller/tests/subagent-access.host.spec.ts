@@ -49,7 +49,7 @@ async function harness() {
   ctx.subagents.registerProvider({
     name: 'test', inheritsParentContext: false,
     capabilities: { agentOptions: true, agentPreset: false, outputSchema: false, depthLimit: false },
-    prepareContinuable: async () => ({}),
+    continuable: true,
   })
   const adapter = new MockAdapter(['hang'])
   // User model selection accepts only catalog models.

@@ -177,7 +177,7 @@ describe('SDK approval bridge', () => {
     const h = await setup(true, true)
     h.ctx.subagents.registerProvider({
       name: 'local-test', capabilities: NO_START_CAPABILITIES, inheritsParentContext: false,
-      prepareContinuable: () => Promise.resolve({}),
+      continuable: true,
     })
     const clientDecision = vi.fn(async (_method: string, _params: Record<string, unknown>) => ({ outcome: 'allowed-once' }))
     h.client.onRequest(clientDecision)

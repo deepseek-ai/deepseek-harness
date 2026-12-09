@@ -65,7 +65,7 @@ try {
     name: "built-local",
     capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
     inheritsParentContext: false,
-    prepareContinuable() { return Promise.resolve({}); },
+    continuable: true,
   });
   const run = await ctx.subagents.startActivation({
     provider: "built-local",
