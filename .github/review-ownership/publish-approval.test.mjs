@@ -327,6 +327,27 @@ test('creates the retained comment after approval when none exists', async () =>
   assert.match(comments[0].body, /The machine approval is published/u)
 })
 
+test('approves each new head but repeats the score breakdown only after it changes', async () => {
+  const reviews = [review('turtle2099', 'APPROVED')]
+  async function submit() {
+    const { readApi, commentApi, reviewApi, reviewCalls } = pilotApis({ reviews })
+    await runApprovalCheck({ event: pullRequestEvent(), policySource, getOwnership: noOwnership, readApi, commentApi, reviewApi, write: () => {} })
+    const payload = reviewCalls.find(call => call.method === 'POST')?.body
+    assert.equal(payload?.event, 'APPROVE')
+    assert.equal(payload.commit_id, HEAD_SHA)
+    reviews.push({ ...publisherReview('APPROVED', 200 + reviews.length, OLD_SHA), body: payload.body })
+    return payload.body
+  }
+  const first = await submit()
+  assert.match(first, /@turtle2099: 2 points/u)
+  assert.equal(await submit(), STATUS_MARKER)
+  assert.equal(await submit(), STATUS_MARKER)
+  reviews[0] = review('turtle1999', 'APPROVED')
+  assert.match(await submit(), /@turtle1999: 2 points/u)
+  reviews[0] = review('turtle2099', 'APPROVED')
+  assert.equal(await submit(), first)
+})
+
 test('keeps its approval out of the score and does not submit a second review', async () => {
   const { readApi, commentApi, readCalls, reviewCalls, commentCalls } = pilotApis({
     reviews: [publisherReview(), review('writer', 'APPROVED'), review('second', 'APPROVED')],

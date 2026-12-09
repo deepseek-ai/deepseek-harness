@@ -38,7 +38,7 @@ The same workflow runs reviewer-area coverage in a separate read-only job for ev
 
 | Evaluated state | What appears on the PR |
 | --- | --- |
-| Ready and policy met | `deepseek-ai-harness` approves the evaluated head unless its latest marked review already approves that commit. The publisher removes the status comment after confirming approval when review coverage is complete or unavailable; incomplete review coverage keeps the comment with the approval state and the advisory coverage block. |
+| Ready and policy met | `deepseek-ai-harness` approves the evaluated head unless its latest marked review already approves that commit. A new approval includes the score breakdown only if it differs from the last one published on that PR. The publisher removes the status comment after confirming approval when review coverage is complete or unavailable; incomplete review coverage keeps the comment with the approval state and the advisory coverage block. |
 | Ready but below threshold or blocked | The publisher dismisses its marked approvals. `dsh-weighted-approval[bot]` creates or updates a conversation comment with the score, missing points, blocking or outstanding reviews, and the current advisory review coverage. |
 | Draft | The publisher dismisses its marked approvals and removes the status comment. |
 
