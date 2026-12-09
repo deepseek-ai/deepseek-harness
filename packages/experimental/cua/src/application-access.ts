@@ -369,18 +369,15 @@ export class ApplicationAccess {
   /**
    * Resolve the Session whose application decision governs this Agent. A
    * delegated Agent uses its root Session; ordinary, forked, and side Sessions
-   * keep their own.
+   * keep their own. The walk stops at a parent that is no longer live.
    * @param agent Agent requesting the application.
    * @returns the Session identity whose decision applies.
    */
   private consentSession(agent: Agent): Agent['id'] {
-    // Durable ancestry can contain a cycle; stop after visiting each Session once.
-    const visited = new Set<Agent['id']>([agent.id])
     let header = agent.session.header
-    while (header.origin === 'subagent' && header.parentSession !== undefined && !visited.has(header.parentSession)) {
+    while (header.origin === 'subagent' && header.parentSession !== undefined) {
       const parent = this.ctx.agents.get(header.parentSession)
       if (parent === undefined) break
-      visited.add(parent.id)
       header = parent.session.header
     }
     return header.id
