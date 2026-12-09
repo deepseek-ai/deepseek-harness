@@ -306,10 +306,10 @@ describe('host file copy', () => {
     const channel = daemonChannel()
     const client = new RpcPeer(channel.input, channel.output, HANDSHAKE_LIMITS)
     onTestFinished(async () => { channel.close(); await channel.ended })
-    const params = { direction: 'upload', path: request.remotePath }
+    const params = { path: request.remotePath, options: {} }
     await expect(client.request('copy', params)).rejects.toThrow('not authenticated')
     await client.request('auth', authRequest({ ...HANDSHAKE_LIMITS, killGraceMs: 2000 }))
-    await expect(client.request('copy', params)).rejects.toThrow('did not open the required file stream')
+    await expect(client.request('copy', params)).rejects.toThrow('A file copy starts with a copy frame')
     await expect(stat(request.remotePath)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
@@ -351,8 +351,8 @@ describe('host file copy', () => {
     await client.request('auth', authRequest({ ...limits, killGraceMs: 2000 }))
     client.enableFileStreams()
     const paths = [request.remotePath, `${request.remotePath}-second`]
-    await Promise.all(paths.map(path => client.request('copy', { direction: 'upload', path }, undefined, {
-      fileStream: { direction: 'upload', transfer: sender => sender.send(Buffer.from(path)) },
+    await Promise.all(paths.map(path => client.copy(path, {}, {
+      direction: 'upload', transfer: sender => sender.send(Buffer.from(path)),
     })))
     for (const path of paths) expect(await readFile(path, 'utf8')).toBe(path)
   })

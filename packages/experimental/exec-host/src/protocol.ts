@@ -151,9 +151,10 @@ const failureSchema = z.object({ name: z.string(), message: z.string(), code: z.
 const fileStreamDirection = z.enum(['upload', 'download'])
 type FileStreamDirection = z.infer<typeof fileStreamDirection>
 const messages = [
-  z.object({
-    type: z.literal('request'), id: positive, method: z.string(), params: z.unknown(), fileStream: fileStreamDirection.optional(),
-  }).strict(),
+  z.object({ type: z.literal('request'), id: positive, method: z.string(), params: z.unknown() }).strict(),
+  // Starts a file copy as request `id`: `stream` frames then carry the file to the serving peer for an upload, or back
+  // from it for a download. The serving peer validates `path` and `options`.
+  z.object({ type: z.literal('copy'), id: positive, direction: fileStreamDirection, path: z.string(), options: z.unknown() }).strict(),
   z.object({ type: z.literal('result'), id: positive, value: z.unknown() }).strict(),
   z.object({ type: z.literal('error'), id: positive, error: failureSchema }).strict(),
 ] as const
@@ -163,7 +164,7 @@ const frameSchema = z.discriminatedUnion('type', [
   ...messages,
   z.object({ type: z.literal('cancel'), id: positive }).strict(),
   z.object({ type: z.literal('credit'), id: positive, reply: z.boolean(), slots: positive.max(STREAM_WINDOW) }).strict(),
-  // File bytes of request `id`; `reply` marks bytes the served peer sends back. Empty `data` ends that stream.
+  // File bytes of request `id`; `reply` marks bytes the serving peer sends back. Empty `data` ends that stream.
   z.object({
     type: z.literal('stream'), id: positive, reply: z.boolean(),
     data: z.instanceof(Uint8Array).refine(data => data.length <= STREAM_CHUNK_BYTES),
@@ -172,6 +173,11 @@ const frameSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('part'), id: positive, reply: z.boolean(), size: positive, data: z.instanceof(Uint8Array) }).strict(),
 ])
 type Message = z.infer<typeof messageSchema>
+
+/** Whether a message answers a request, rather than starting one. */
+function answers(message: Message): boolean {
+  return message.type === 'result' || message.type === 'error'
+}
 type Frame = z.infer<typeof frameSchema>
 
 let partOverhead: number | undefined
@@ -209,10 +215,10 @@ const CANCELLED = 'Execution host request cancelled by its caller'
 
 /**
  * Serve one request from the other peer.
- * @param method - requested operation name.
+ * @param method - requested operation name; a `copy` frame is served as `copy` with `{ path, options }` as its params.
  * @param params - unvalidated parameters, as structured clone delivers them.
  * @param signal - aborts when the requester cancels or the connection closes.
- * @param stream - the optional byte stream the requester opened.
+ * @param stream - the byte stream a `copy` frame opened; absent for every other request.
  * @returns a value structured clone supports; `undefined` is preserved.
  */
 export type RpcHandler = (method: string, params: unknown, signal: AbortSignal, stream?: RpcFileLane) => Promise<unknown>
@@ -470,19 +476,35 @@ export class RpcPeer {
    * @param signal - cancellation; a cancelled request is not rolled back on the other peer.
    * @param options - `awaitStop` settles a sent request that is cancelled with the other peer's answer instead of the
    * abort reason: a `result` resolves with its value and an `error` rejects with {@link RemoteRequestError}. Without it,
-   * such a request rejects at once with the abort reason and its answer is dropped. `fileStream` runs one transfer on a
-   * connection with file streams enabled; the caller waits for its local file I/O even after an answer or cancellation.
+   * such a request rejects at once with the abort reason and its answer is dropped.
    * @returns the unvalidated result.
    */
-  async request(method: string, params: unknown, signal?: AbortSignal, options?: {
-    readonly awaitStop?: boolean
-    readonly fileStream?: RpcFileStream
-  }): Promise<unknown> {
+  request(method: string, params: unknown, signal?: AbortSignal, options?: { readonly awaitStop?: boolean }): Promise<unknown> {
+    return this.start(id => ({ type: 'request', id, method, params }), signal, options?.awaitStop === true)
+  }
+
+  /**
+   * Send one `copy` request on a connection with file streams enabled and run its transfer. It is sent, cancelled and
+   * answered as {@link request} describes; the caller also waits for its local file I/O, even after an answer or a
+   * cancellation.
+   * @param path - the file's path on the other peer, which validates it.
+   * @param options - transfer options the other peer validates, copied by structured clone.
+   * @param fileStream - the direction, and the local file I/O for it.
+   * @param signal - cancellation; a cancelled copy is not rolled back on the other peer.
+   * @param awaitStop - as for {@link request}.
+   * @returns the unvalidated result.
+   */
+  copy(path: string, options: unknown, fileStream: RpcFileStream, signal?: AbortSignal, awaitStop = false): Promise<unknown> {
+    return this.start(id => ({ type: 'copy', id, direction: fileStream.direction, path, options }), signal, awaitStop, fileStream)
+  }
+
+  private async start(
+    build: (id: number) => Message, signal: AbortSignal | undefined, awaitStop: boolean, file?: RpcFileStream,
+  ): Promise<unknown> {
     signal?.throwIfAborted()
     if (this.failure !== undefined) throw new RpcNotSentError(this.failure.message, { cause: this.failure })
     if (this.pending.size >= this.limits.maxPending) throw new Error('Execution host pending request limit reached')
     const id = this.nextId++
-    const file = options?.fileStream
     const streaming = file === undefined ? undefined : this.prepareTransfer(id, file)
     const stream = streaming?.lane
     const localFailure = file === undefined ? undefined : new AbortController()
@@ -490,7 +512,7 @@ export class RpcPeer {
     if (localFailure !== undefined) {
       stop = signal === undefined ? localFailure.signal : AbortSignal.any([signal, localFailure.signal])
     }
-    const message: Message = { type: 'request', id, method, params, ...file === undefined ? {} : { fileStream: file.direction } }
+    const message = build(id)
     const payload = this.encode(message)
     const result: Outstanding = { ...Promise.withResolvers<unknown>(), abandoned: false, stream }
     this.pending.set(id, result)
@@ -513,7 +535,7 @@ export class RpcPeer {
         result.reject(reason)
         return
       }
-      if (options?.awaitStop !== true) {
+      if (!awaitStop) {
         result.reject(reason)
         // Parts of the answer received so far are dropped; its remaining parts are only counted.
         result.abandoned = true
@@ -616,7 +638,7 @@ export class RpcPeer {
     const waiting = this.reserve(payload.length, signal)
     if (waiting !== undefined) await waiting
     try {
-      const part = { type: 'part', id: message.id, reply: message.type !== 'request', size: payload.length } as const
+      const part = { type: 'part', id: message.id, reply: answers(message), size: payload.length } as const
       // Limits below MIN_LIMIT_BYTES yield parts the receiver refuses rather than an endless loop.
       const room = Math.max(1, maxFrameBytes - partOverheadBytes())
       for (let offset = 0; offset < payload.length; offset += room) {
@@ -819,8 +841,11 @@ export class RpcPeer {
         lane?.inbox.push(frame.data)
         return
       }
+      case 'copy':
+        this.serve(frame.id, 'copy', { path: frame.path, options: frame.options }, frame.direction)
+        return
       case 'request':
-        this.serve(frame.id, frame.method, frame.params, frame.fileStream)
+        this.serve(frame.id, frame.method, frame.params, undefined)
     }
   }
 
@@ -863,7 +888,7 @@ export class RpcPeer {
       return
     }
     const message = messageSchema.parse(decode(join(pieces, size)))
-    if (message.id !== id || (message.type !== 'request') !== reply) throw new Error('Execution host peer sent inconsistent message parts')
+    if (message.id !== id || answers(message) !== reply) throw new Error('Execution host peer sent inconsistent message parts')
     this.receive(message)
   }
 

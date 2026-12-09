@@ -45,9 +45,7 @@ describe('RPC file data frames', () => {
       expect(await collect(lane!.inbox!.bytes())).toEqual(data)
       return 'written'
     })
-    await expect(client.request('copy', {}, undefined, {
-      fileStream: { direction: 'upload', transfer: sender => sender.send(data) },
-    })).resolves.toBe('written')
+    await expect(client.copy('', undefined, { direction: 'upload', transfer: sender => sender.send(data) })).resolves.toBe('written')
   })
 
   it('does not expose success until the receiver has finished its file I/O', async () => {
@@ -58,11 +56,11 @@ describe('RPC file data frames', () => {
       return 'sent'
     })
     let settled = false
-    const copying = client.request('copy', {}, undefined, { fileStream: { direction: 'download', transfer: async (inbox) => {
+    const copying = client.copy('', undefined, { direction: 'download', transfer: async (inbox) => {
       expect((await collect(inbox.bytes())).toString()).toBe('bytes')
       read.resolve(undefined)
       await stored.promise
-    } } }).then((result) => { settled = true; return result })
+    } }).then((result) => { settled = true; return result })
     onTestFinished(() => { stored.resolve(undefined) })
     await read.promise
     await setImmediate()
@@ -77,12 +75,12 @@ describe('RPC file data frames', () => {
     const { client } = peers(async (_method, _params, _signal, lane) => { await lane!.sender!.send(Buffer.of(1)) })
     const stop = new AbortController()
     const reason = new Error('local file write cancelled')
-    const copying = client.request('copy', {}, stop.signal, { awaitStop: true, fileStream: { direction: 'download', transfer: async (inbox) => {
+    const copying = client.copy('', undefined, { direction: 'download', transfer: async (inbox) => {
       await collect(inbox.bytes())
       drained.resolve(undefined)
       await release.promise
       stop.signal.throwIfAborted()
-    } } })
+    } }, stop.signal, true)
     onTestFinished(() => { release.resolve(undefined) })
     const failed = expect(copying).rejects.toBe(reason)
     await drained.promise
@@ -100,9 +98,9 @@ describe('RPC file data frames', () => {
     peer.enableFileStreams()
     onTestFinished(() => { peer.close(new Error('test finished')) })
     const started = Promise.withResolvers<() => boolean>()
-    const copying = peer.request('copy', {}, undefined, { fileStream: { direction: 'upload', transfer: async (sender) => {
+    const copying = peer.copy('', undefined, { direction: 'upload', transfer: async (sender) => {
       started.resolve(() => sender.ended)
-    } } })
+    } })
     const reason = new Error('queued data could not be written')
     const failed = expect(copying).rejects.toBe(reason)
     const finishControlWrite = await held.promise
@@ -133,7 +131,7 @@ describe('RPC file data frames', () => {
     const peer = new RpcPeer(input, output, limits)
     onTestFinished(() => { peer.close(new Error('test finished')); release?.() })
     peer.enableFileStreams()
-    const copying = peer.request('copy', {}, undefined, { fileStream: { direction: 'upload', transfer: sender => sender.send(Buffer.of(1)) } })
+    const copying = peer.copy('', undefined, { direction: 'upload', transfer: sender => sender.send(Buffer.of(1)) })
     await held.promise
     if (emitClose) output.destroy()
     else peer.close(new Error('peer stopped'))
@@ -149,7 +147,7 @@ describe('RPC file data frames', () => {
     const stream: RpcFileStream = direction === 'upload'
       ? { direction, transfer: (sender) => { started.resolve(sender.signal); return held.promise } }
       : { direction, transfer: async (inbox) => { await collect(inbox.bytes()) } }
-    const copying = peer.request('copy', {}, undefined, { fileStream: stream })
+    const copying = peer.copy('', undefined, stream)
     const rejected = expect(copying).rejects.toThrow('answered before ending a file stream')
     const sending = direction === 'upload' ? await started.promise : undefined
     input.write(frame({ type: 'result', id: 1, value: 'premature' }))
@@ -171,12 +169,62 @@ describe('RPC file data frames', () => {
     client.enableFileStreams()
     server.enableFileStreams()
     onTestFinished(() => { client.close(new Error('test finished')); server.close(new Error('test finished')) })
-    await client.request('copy', {}, undefined, { fileStream: { direction: 'upload', transfer: sender => sender.send(data) } })
+    await client.copy('', undefined, { direction: 'upload', transfer: sender => sender.send(data) })
     const bytes = Buffer.concat(written)
     const sizes: number[] = []
     for (let offset = 0; offset < bytes.length; offset += 4 + bytes.readUInt32BE(offset)) sizes.push(bytes.readUInt32BE(offset))
     expect(Math.max(...sizes)).toBeLessThanOrEqual(limits.maxFrameBytes)
     expect(decodeFrames(bytes).filter(written => written.type === 'stream').length).toBeLessThan(11)
+  })
+
+  it('serves an upload whose copy frame and first stream frame arrive in the same read', async () => {
+    const served = Promise.withResolvers<{ method: string; params: unknown; data: Buffer }>()
+    const { input } = raw(limits, true, async (method, params, _signal, lane) => {
+      served.resolve({ method, params, data: await collect(lane!.inbox!.bytes()) })
+    })
+    input.write(Buffer.concat([
+      frame({ type: 'copy', id: 1, direction: 'upload', path: '/remote/file', options: { compression: true } }),
+      dataFrame(1, 0, Buffer.from('first')), dataFrame(1, 0, Buffer.alloc(0)),
+    ]))
+    await expect(served.promise).resolves.toEqual({
+      method: 'copy', params: { path: '/remote/file', options: { compression: true } }, data: Buffer.from('first'),
+    })
+  })
+
+  it('refuses a copy frame on a connection without file streams enabled', async () => {
+    const { peer, input } = raw(limits, false, async () => undefined)
+    input.write(frame({ type: 'copy', id: 1, direction: 'download', path: '/remote/file', options: {} }))
+    expect((await peer.closed).message).toContain('Unexpected file stream')
+  })
+
+  it('closes on a request frame that carries fileStream', async () => {
+    const handler = vi.fn<RpcHandler>(async () => undefined)
+    const { peer, input } = raw(limits, true, handler)
+    input.write(frame({ type: 'request', id: 1, method: 'copy', params: {}, fileStream: 'upload' }))
+    expect((await peer.closed).message).toMatch(/unrecognized key/i)
+    expect(handler).not.toHaveBeenCalled()
+  })
+
+  it('carries a copy frame larger than maxFrameBytes as parts', async () => {
+    const path = `/${'a'.repeat(3000)}`
+    const data = Buffer.from('file bytes')
+    const input = new PassThrough()
+    const output = new PassThrough()
+    const written: Buffer[] = []
+    output.on('data', (chunk: Buffer) => { written.push(chunk) })
+    const wide = { ...limits, maxMessageBytes: 64 * 1024 }
+    const client = new RpcPeer(input, output, wide)
+    const server = new RpcPeer(output, input, wide, async (method, params, _signal, lane) => {
+      expect([method, params]).toEqual(['copy', { path, options: {} }])
+      return await collect(lane!.inbox!.bytes())
+    })
+    client.enableFileStreams()
+    server.enableFileStreams()
+    onTestFinished(() => { client.close(new Error('test finished')); server.close(new Error('test finished')) })
+    await expect(client.copy(path, {}, { direction: 'upload', transfer: sender => sender.send(data) })).resolves.toEqual(data)
+    const parts = decodeFrames(Buffer.concat(written)).filter(sent => sent.type === 'part')
+    expect(parts.length).toBeGreaterThan(1)
+    expect(parts.every(part => part.reply === false)).toBe(true)
   })
 
   it('refuses stream data larger than a chunk', async () => {
@@ -189,7 +237,7 @@ describe('RPC file data frames', () => {
   it('refuses a peer that tries to increase the fixed stream window', async () => {
     const { peer, input } = raw()
     const held = Promise.withResolvers<undefined>()
-    const copying = peer.request('copy', {}, undefined, { fileStream: { direction: 'upload', transfer: () => held.promise } })
+    const copying = peer.copy('', undefined, { direction: 'upload', transfer: () => held.promise })
     input.write(frame({ type: 'credit', id: 1, reply: false, slots: STREAM_WINDOW }))
     held.resolve(undefined)
     await expect(copying).rejects.toThrow('excess stream credit')
@@ -197,7 +245,7 @@ describe('RPC file data frames', () => {
 
   it('refuses file requests and credits on a connection without file streams enabled', async () => {
     const { peer, input } = raw(limits, false)
-    await expect(peer.request('copy', {}, undefined, { fileStream: { direction: 'upload', transfer: async () => {} } }))
+    await expect(peer.copy('', undefined, { direction: 'upload', transfer: async () => {} }))
       .rejects.toThrow('Unexpected file stream')
     input.write(frame({ type: 'credit', id: 1, reply: false, slots: 1 }))
     expect((await peer.closed).message).toContain('Unexpected file stream')
@@ -212,7 +260,7 @@ describe('RPC file data frames', () => {
   it('refuses file bytes sent in the wrong direction', async () => {
     const { peer, input } = raw()
     const produce = Promise.withResolvers<undefined>()
-    const copying = peer.request('copy', {}, undefined, { fileStream: { direction: 'upload', transfer: () => produce.promise } })
+    const copying = peer.copy('', undefined, { direction: 'upload', transfer: () => produce.promise })
     input.write(dataFrame(1, 1))
     await peer.closed
     produce.resolve(undefined)
@@ -225,10 +273,10 @@ describe('RPC file data frames', () => {
   ])('refuses a frame $fault before a slow consumer takes it', async ({ frames }) => {
     const { peer, input } = raw()
     const read = Promise.withResolvers<undefined>()
-    const copying = peer.request('copy', {}, undefined, { fileStream: { direction: 'download', transfer: async (inbox) => {
+    const copying = peer.copy('', undefined, { direction: 'download', transfer: async (inbox) => {
       await read.promise
       await collect(inbox.bytes())
-    } } })
+    } })
     input.write(Buffer.concat(frames))
     await peer.closed
     read.resolve(undefined)
@@ -239,10 +287,10 @@ describe('RPC file data frames', () => {
     const { peer, input } = raw()
     const stop = new AbortController()
     const started = Promise.withResolvers<undefined>()
-    const copying = peer.request('copy', {}, stop.signal, { awaitStop: true, fileStream: { direction: 'download', transfer: async (inbox) => {
+    const copying = peer.copy('', undefined, { direction: 'download', transfer: async (inbox) => {
       started.resolve(undefined)
       await collect(inbox.bytes())
-    } } })
+    } }, stop.signal, true)
     await started.promise
     stop.abort(new Error('cancelled locally'))
     input.write(Buffer.concat([dataFrame(1, 1), frame({ type: 'error', id: 1, error: { name: 'Error', message: 'cancelled remotely' } })]))
@@ -256,7 +304,7 @@ describe('RPC file data frames', () => {
     const reason = new Error('cancelled during write')
     output.once('data', () => { stop.abort(reason) })
     const transfer = vi.fn(async () => {})
-    await expect(peer.request('copy', {}, stop.signal, { fileStream: { direction: 'upload', transfer } })).rejects.toBe(reason)
+    await expect(peer.copy('', undefined, { direction: 'upload', transfer }, stop.signal)).rejects.toBe(reason)
     expect(transfer).not.toHaveBeenCalled()
   })
 })

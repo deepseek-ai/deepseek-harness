@@ -11,13 +11,16 @@ import { STREAM_CHUNK_BYTES, streamFault, type StreamInbox, type StreamSender } 
 import type { RpcFileLane, RpcFileStream, RpcPeer } from './protocol.ts'
 import type { ExecHostCopyOptions, ExecHostCopyRequest } from './types.ts'
 
-const copyRequest = z.object({
-  direction: z.enum(['upload', 'download']),
-  path: z.string().refine(path => isAbsolute(path) && !path.includes('\0')),
+const copySettings = z.object({
   maxBytesPerSecond: z.number().int().positive().optional(),
   compression: z.boolean().optional(),
 }).strict()
-type CopySettings = Pick<z.infer<typeof copyRequest>, 'compression' | 'maxBytesPerSecond'>
+/** The path and options of a `copy` frame, as the RPC peer hands them to the serving peer. */
+const copyRequest = z.object({
+  path: z.string().refine(path => isAbsolute(path) && !path.includes('\0')),
+  options: copySettings,
+}).strict()
+type CopySettings = z.infer<typeof copySettings>
 type Progress = ExecHostCopyOptions['onProgress']
 
 /** Pass file bytes through while reporting how many have passed. */
@@ -94,19 +97,19 @@ export async function copyOnPeer(peer: RpcPeer, request: ExecHostCopyRequest, op
   const fileStream: RpcFileStream = direction === 'upload'
     ? { direction, transfer: sender => sendFile(localPath, sender, settings, onProgress) }
     : { direction, transfer: inbox => receiveFile(localPath, inbox, settings, signal, onProgress) }
-  const result = await peer.request('copy', { direction, path: remotePath, ...settings }, signal, { awaitStop: true, fileStream })
+  const result = await peer.copy(remotePath, settings, fileStream, signal, true)
   z.undefined().parse(result)
 }
 
 /**
  * Serve a file request on the daemon without invoking a worker or `define`.
- * @param params - the untrusted copy parameters from the peer.
- * @param stream - the request's direction, already admitted by the RPC peer.
+ * @param params - the untrusted path and options of the peer's `copy` frame.
+ * @param stream - the stream the RPC peer opened for that frame's direction; absent for any other request.
  * @param signal - aborts file I/O on cancellation or disconnect.
  */
 export async function serveCopy(params: unknown, stream: RpcFileLane | undefined, signal: AbortSignal): Promise<void> {
-  const request = copyRequest.parse(params)
-  if (request.direction === 'download' && stream?.sender !== undefined) await sendFile(request.path, stream.sender, request)
-  else if (request.direction === 'upload' && stream?.inbox !== undefined) await receiveFile(request.path, stream.inbox, request, signal)
-  else throw streamFault('Copy request did not open the required file stream')
+  if (stream === undefined) throw streamFault('A file copy starts with a copy frame')
+  const { path, options } = copyRequest.parse(params)
+  if (stream.sender !== undefined) await sendFile(path, stream.sender, options)
+  else await receiveFile(path, stream.inbox, options, signal)
 }
