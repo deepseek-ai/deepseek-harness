@@ -125,11 +125,11 @@ kind: "package-reference"
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 配置、注册表贡献、信任决策和 SSH 连接 |
-| [`src/bootstrap.ts`](src/bootstrap.ts) | 远程前置条件、守护进程协议与能力比对，以及守护进程与 ripgrep 的原子安装 |
-| [`src/ripgrep.ts`](src/ripgrep.ts) | 目标机器与本宿主共用的 ripgrep tarball 下载、校验与解包 |
+| [`src/bootstrap/daemon.ts`](src/bootstrap/daemon.ts) | 远程前置条件、守护进程协议与能力比对，以及守护进程与 ripgrep 的原子安装 |
+| [`src/bootstrap/ripgrep.ts`](src/bootstrap/ripgrep.ts) | 目标机器与本宿主共用的 ripgrep tarball 下载、校验与解包 |
 | [`src/openssh.ts`](src/openssh.ts) | 有效设置、主机密钥验证与命令启动 |
-| [`src/node-runtime.ts`](src/node-runtime.ts), [`src/runtime-target.ts`](src/runtime-target.ts), [`src/runtime-platform.ts`](src/runtime-platform.ts) | 选择发布版本和分发源，限制每次镜像尝试的时长，检测目标机器，并将每个操作以参数形式传给静态的 POSIX 或 PowerShell 安装程序 |
-| [`src/binary-install.ts`](src/binary-install.ts) | 在目标机器上安装，失败时改由本宿主下载并上传，以及两个安装程序共用的本地文件限量读取 |
+| [`src/bootstrap/node-runtime.ts`](src/bootstrap/node-runtime.ts), [`src/bootstrap/runtime-platform.ts`](src/bootstrap/runtime-platform.ts), [`src/bootstrap/node-installer-posix.ts`](src/bootstrap/node-installer-posix.ts), [`src/bootstrap/node-installer-windows.ts`](src/bootstrap/node-installer-windows.ts) | 选择发布版本和分发源，限制每次镜像尝试的时长，检测目标机器，并将每个操作以参数形式传给静态的 POSIX 或 PowerShell 安装程序 |
+| [`src/bootstrap/binary-install.ts`](src/bootstrap/binary-install.ts) | 在目标机器上安装，失败时改由本宿主下载并上传，以及两个安装程序共用的本地文件限量读取 |
 
 </details>
 

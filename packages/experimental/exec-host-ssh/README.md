@@ -125,11 +125,11 @@ The provider contributes metadata and a transport; it implements no function-exe
 | File | Owns |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Configuration, registry contribution, trust decisions and SSH connection |
-| [`src/bootstrap.ts`](src/bootstrap.ts) | Remote prerequisites, daemon protocol and capability reconciliation, and atomic installation of the daemon and ripgrep |
-| [`src/ripgrep.ts`](src/ripgrep.ts) | The ripgrep tarball download, verification and extraction the destination and this host share |
+| [`src/bootstrap/daemon.ts`](src/bootstrap/daemon.ts) | Remote prerequisites, daemon protocol and capability reconciliation, and atomic installation of the daemon and ripgrep |
+| [`src/bootstrap/ripgrep.ts`](src/bootstrap/ripgrep.ts) | The ripgrep tarball download, verification and extraction the destination and this host share |
 | [`src/openssh.ts`](src/openssh.ts) | Effective settings, host-key verification and command launch |
-| [`src/node-runtime.ts`](src/node-runtime.ts), [`src/runtime-target.ts`](src/runtime-target.ts), [`src/runtime-platform.ts`](src/runtime-platform.ts) | Select releases and sources, bound each mirror attempt, detect the destination, and pass each operation as arguments to a static POSIX or PowerShell installer |
-| [`src/binary-install.ts`](src/binary-install.ts) | Installation from the destination with a host download and upload fallback, and bounded local file reads shared by both installers |
+| [`src/bootstrap/node-runtime.ts`](src/bootstrap/node-runtime.ts), [`src/bootstrap/runtime-platform.ts`](src/bootstrap/runtime-platform.ts), [`src/bootstrap/node-installer-posix.ts`](src/bootstrap/node-installer-posix.ts), [`src/bootstrap/node-installer-windows.ts`](src/bootstrap/node-installer-windows.ts) | Select releases and sources, bound each mirror attempt, detect the destination, and pass each operation as arguments to a static POSIX or PowerShell installer |
+| [`src/bootstrap/binary-install.ts`](src/bootstrap/binary-install.ts) | Installation from the destination with a host download and upload fallback, and bounded local file reads shared by both installers |
 
 </details>
 

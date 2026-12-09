@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { bootstrapDaemon, type DaemonBundle } from '../src/bootstrap.ts'
+import { bootstrapDaemon, type DaemonBundle } from '../src/bootstrap/daemon.ts'
 import { powershellCommand, powershellLiteral, remoteCommand } from '../src/openssh.ts'
 import { gzipTar, integrityOf, ripgrepRelease } from './fixtures/tarball.ts'
 

@@ -15,14 +15,14 @@
   en: d152484eb41ac6b4
   zh: ce40cab8e7534137
 /deepseek-ai-dsh-exec-host-ssh/use-this-package:
-  en: 0f7250ffe3ec95b2
-  zh: 9d9c0ef6e208c336
+  en: 228e4253a13ca733
+  zh: ed3da52c49164bf3
 /deepseek-ai-dsh-exec-host-ssh/use-this-package/host-keys:
   en: 4159693c24efa160
   zh: 2aa09e10b57a5133
 /deepseek-ai-dsh-exec-host-ssh/use-this-package/file-copies-over-ssh:
-  en: 0404892e000ec391
-  zh: 1c6faf2d571b4fa4
+  en: e8614e8772dff510
+  zh: 35735494dd7e8181
 /deepseek-ai-dsh-exec-host-ssh/use-this-package/binary-bootstrap:
   en: ae693048d3fa44b8
   zh: 1ffa071077236a82
@@ -39,8 +39,8 @@
   en: 1d66d6ebd2ce18c7
   zh: e6381280093f9a64
 /deepseek-ai-dsh-exec-host-ssh/understand-the-implementation:
-  en: 86f1f931d62421cd
-  zh: de4962c2c90db79b
+  en: c3c8e308c2562d21
+  zh: 4712b8004204a376
 /deepseek-ai-dsh-exec-host-ssh/further-exploration:
   en: 5fdd853400dcb479
   zh: a010f191fd155b23

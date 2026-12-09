@@ -1556,11 +1556,11 @@
   "packages/client/ui-conversation/src/client/skeleton/TodoPanel.tsx": {
     "32bc9c03e362306d9f73e7de3b58ce5b5a5f17d5b8ff9cefecff64c9a5d28ff7": 1
   },
-  "packages/client/ui-deliverables/src/client/review-store.ts": {
-    "cca5fb0d9fd5e5decfe7f769ee5e58f29943552d57708793d8dd2da3bd0c8bca": 1
-  },
   "packages/client/ui-deliverables/src/client/ReviewTab.tsx": {
     "4962753176cbb43680d7ae7ba9366836e8f6624214e901c1c8aea6dd420cae47": 1
+  },
+  "packages/client/ui-deliverables/src/client/review-store.ts": {
+    "cca5fb0d9fd5e5decfe7f769ee5e58f29943552d57708793d8dd2da3bd0c8bca": 1
   },
   "packages/client/ui-deliverables/src/client/turn-deliverables.ts": {
     "877bac7077a7dd77a946659169d80b94a3f875f247751b97c65aba51768c2832": 1
@@ -2014,12 +2014,12 @@
     "4ff6d5076801c55e7e2123a4a042f6cda9fd5256dd47c9ad2db08a9a50c15a84": 1,
     "5f0274d7248f55a1e7e1301d6dadb54eb8d937f4c7c07783823d3c0b0bca0bd1": 1
   },
-  "packages/client/ui-workflow-run/src/client/workflow-definition.ts": {
-    "7fd53b70bb387ad88cf66d8842673c9360ac2d3d78821fb0d06c89c8d531c885": 1
-  },
   "packages/client/ui-workflow-run/src/client/WorkflowRunPanel.tsx": {
     "b1993ce33b87578f60df69c3983faa6544b40b008efc4f0242a406acae0796f4": 1,
     "e77c5ff0a8286f858f833f1b633304a8e8ef80999d4c6ef13d2ad816a804a76a": 1
+  },
+  "packages/client/ui-workflow-run/src/client/workflow-definition.ts": {
+    "7fd53b70bb387ad88cf66d8842673c9360ac2d3d78821fb0d06c89c8d531c885": 1
   },
   "packages/client/ui-workspace/src/client/index.ts": {
     "3a3c23fed6ad1ad5f7688a46388ca3220e7df54c63091049905335468af74b72": 2
@@ -2730,15 +2730,15 @@
   "packages/experimental/client-ui-exec-host/src/client/ExecHostOption.tsx": {
     "3dee2d2134f9671e0112195f81a274ec91e46e19274fa83a6e4df499eed1ffa2": 1
   },
+  "packages/experimental/client-ui-forge/src/client/ChangesTab.tsx": {
+    "83f0390a720350950df801349d369f57b09b063dee2ecf7d8c38ddad64cfaff1": 1
+  },
   "packages/experimental/client-ui-forge/src/client/changes-service.ts": {
     "2e264fdcadeb8f6e92ad31cd96708fe309a4e2dae63d307307a9ccc1d1f6dd7e": 1,
     "bd13d84f224018d5e62f052a2847f0620c02080ef0abca4b5f32e56ba53b664c": 1
   },
   "packages/experimental/client-ui-forge/src/client/changes-store.ts": {
     "762aa6b82a079d0fa3691fe7fda91506f5a40c4815e0ee79b0e3c8c803d8fdb3": 1
-  },
-  "packages/experimental/client-ui-forge/src/client/ChangesTab.tsx": {
-    "83f0390a720350950df801349d369f57b09b063dee2ecf7d8c38ddad64cfaff1": 1
   },
   "packages/experimental/client-ui-forge/src/client/mount.ts": {
     "04d737aca9d9a4fbf64444613bb9b8818c20985cf15da7e4daedfeb54bf00467": 1,
@@ -2824,6 +2824,14 @@
     "ba246ec9a944e2f6d0f99c5dc87e7d71eb6709ef5df8bf9920e8d7fcdb2a8836": 1,
     "e1160fce350d5fb78b8e82ca03683d842dc0b8b73b8b371ac34bdca21fbcd690": 1
   },
+  "packages/experimental/client-ui-office-frame-forwarding/src/client/DocumentSurface.tsx": {
+    "6a4368d2e08a5efacba76f0e20bbf64d8a7f2a282906fad500f80755f3bddda8": 1,
+    "b8b3315dc710c121f8a812e9b86e50524144e5483bba59519e6d93d2e74a798a": 4
+  },
+  "packages/experimental/client-ui-office-frame-forwarding/src/client/View.tsx": {
+    "1ffaf23c61f3f192e31383b93aef86e29c8b2535b9a9bd233bc98eb9b67dc2c9": 1,
+    "9dcb10de33b58fde442cb5eacab947a6eba913cd4060d6d1f9063b70f9f523b5": 1
+  },
   "packages/experimental/client-ui-office-frame-forwarding/src/client/connection.ts": {
     "78dafd4814367c7f078f862e49c4a1bb6d4ba5a2b6bc47c236f48f72a1fb92e0": 1,
     "94ab0533b18e5bbfe0152198600848cbd1c4810f5fc70e11b2cf9e459b143683": 1,
@@ -2832,10 +2840,6 @@
     "d74486757b23cc9e944aa31805948634c15796b4b70b2cf24300ac44f37d2283": 1,
     "ea689e9ade7ab61da435d48779690e47009cf92a025913f3a4a9e8136fc724f9": 1,
     "eb4a07b7a0f491f09caedff9e7d2713b7bcb02cf6a69e78bbb4ebe45f2a57003": 1
-  },
-  "packages/experimental/client-ui-office-frame-forwarding/src/client/DocumentSurface.tsx": {
-    "6a4368d2e08a5efacba76f0e20bbf64d8a7f2a282906fad500f80755f3bddda8": 1,
-    "b8b3315dc710c121f8a812e9b86e50524144e5483bba59519e6d93d2e74a798a": 4
   },
   "packages/experimental/client-ui-office-frame-forwarding/src/client/frame-forwarding.ts": {
     "2f12846da04fe72b07d0d028caee3ca1c29ac6ecb932059ef00ccee56c5e3751": 1,
@@ -2867,10 +2871,6 @@
     "10fcf041a62a3e3f3f3775176c2b04b6f61122982d4cf0613daf820ce80bcc4e": 1,
     "1418b0b57577fa79ce3c59b501f89cfda295742f7e3eff54f65ca6e55f875e73": 1,
     "55a4af67683803ca2d16724e2178296e0fb2f39b2aa2d3b2888c3c54c180de0d": 1
-  },
-  "packages/experimental/client-ui-office-frame-forwarding/src/client/View.tsx": {
-    "1ffaf23c61f3f192e31383b93aef86e29c8b2535b9a9bd233bc98eb9b67dc2c9": 1,
-    "9dcb10de33b58fde442cb5eacab947a6eba913cd4060d6d1f9063b70f9f523b5": 1
   },
   "packages/experimental/client-ui-office-frame-forwarding/src/index.ts": {
     "09aff10401e35f0efe3f52641f4617e504dab5520fb738a9314b114aa793bd13": 1,
@@ -3012,10 +3012,18 @@
     "73720af3ef1fb1fdcf1686a6b87d64cc16de8071bcf4717b627f552e960c19d7": 1,
     "9219a4f5505bc12159d0a66858857ea6fa8958c1c6f1a6d259e4617176950471": 1
   },
-  "packages/experimental/exec-host-ssh/src/bootstrap.ts": {
+  "packages/experimental/exec-host-ssh/src/bootstrap/daemon.ts": {
     "1e380aa83e88d682895cdf19aa00f3f58dc7d126b1334e373eb3421fdb7d434d": 1,
     "6004b14fb5cb15362662cdaa75c1be56f95ed94c8e443d0130f5586a9416e8cd": 1,
     "f81c39d64d882b25af637986d879767e1da3156e528f043a1bb9d65bce8dd78d": 1
+  },
+  "packages/experimental/exec-host-ssh/src/bootstrap/ripgrep.ts": {
+    "0e180f7a5c8f8cd0c9bc8027dfdf431dc092db76bd09f44eb111e4a5b6b5b8c6": 1,
+    "0f56d4dbeed75cbaa2d6ce883b2032f3db133e37e69a00921c67abfeee967b59": 1,
+    "1b0a3d72a4c3d082acccf61ce82bc3424950d6165550cb80e7683d02d579df31": 1,
+    "22b5901a4a98eb31c0d7ac03cde3e48df25e2e349314fac4beca2812d728c670": 1,
+    "39c5f5f5b19873be1e66807b09ede65ae3e8b4a30f3f853d9339be9d23aa0fb8": 1,
+    "4e6d05e7577403311f398bdf18d74e871abb03f0627e30a36b78a84545b8d280": 1
   },
   "packages/experimental/exec-host-ssh/src/index.ts": {
     "2c202f8171dfd9e2b2e21cc55ca78fe1e1d6e2f2bdfcd4c724b0d9a426c9b9a3": 1
@@ -3028,14 +3036,6 @@
     "c4c088891f27e272df2aac7984dd95b83683f84e380343296fbde688ad440499": 1,
     "c9a0573d0422317d6909626cf37708d01a5607ebe848c158e8f85ddc4d85cf1a": 1,
     "eded9e8f404af6570bca71b26006082aa76c5956c30f390dd4bd4a4ebf4ced1b": 1
-  },
-  "packages/experimental/exec-host-ssh/src/ripgrep.ts": {
-    "0e180f7a5c8f8cd0c9bc8027dfdf431dc092db76bd09f44eb111e4a5b6b5b8c6": 1,
-    "0f56d4dbeed75cbaa2d6ce883b2032f3db133e37e69a00921c67abfeee967b59": 1,
-    "1b0a3d72a4c3d082acccf61ce82bc3424950d6165550cb80e7683d02d579df31": 1,
-    "22b5901a4a98eb31c0d7ac03cde3e48df25e2e349314fac4beca2812d728c670": 1,
-    "39c5f5f5b19873be1e66807b09ede65ae3e8b4a30f3f853d9339be9d23aa0fb8": 1,
-    "4e6d05e7577403311f398bdf18d74e871abb03f0627e30a36b78a84545b8d280": 1
   },
   "packages/experimental/exec-host/src/daemon-entry.ts": {
     "20349b117902ea37cb58d3c832d88c3f4bb1aab6cf22859274c6e3cfca5416db": 1,
@@ -4000,6 +4000,9 @@
     "a7a49440d2802a771ae2d6366267464753f062623ca99051b6468201d23a10f6": 1,
     "d1c7af7ccc4f6d9a77ec412df958fe6348d025f52e7150cccd3d8e23c3edfe2b": 1
   },
+  "packages/experimental/timeline/src/client/TreeTransfer.tsx": {
+    "361965bdf3b3a927c27ec49ae2793070f345798a6c40c1e668779e3453eb1718": 1
+  },
   "packages/experimental/timeline/src/client/actions.ts": {
     "01cd347ec349664357698ccd703dea39ddf3a8c03a5059aaf6258f4772b09cc6": 1,
     "16df05cd86defdc955563748f05ef739a5ed677ba2e66db5a3e2b1571e38d146": 1,
@@ -4008,9 +4011,6 @@
     "72a0269f402b61e3bd257b004cfbcbce21996d000d70e61c1fc8b682194abc80": 1,
     "73c44e06e794106d98919922e06bbc45f6c7ba10e6f0396f8886f5cf9642435e": 1,
     "88e2d53eff8a92df72f5f2bfe1a2226191b37025bad85e8f3eace9ba9be88620": 1
-  },
-  "packages/experimental/timeline/src/client/TreeTransfer.tsx": {
-    "361965bdf3b3a927c27ec49ae2793070f345798a6c40c1e668779e3453eb1718": 1
   },
   "packages/experimental/timeline/src/command.ts": {
     "16df05cd86defdc955563748f05ef739a5ed677ba2e66db5a3e2b1571e38d146": 1

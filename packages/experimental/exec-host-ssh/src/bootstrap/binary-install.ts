@@ -2,7 +2,7 @@
 
 import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
-import { SshExecHostError, type SshExecHostErrorCode } from './errors.ts'
+import { SshExecHostError, type SshExecHostErrorCode } from '../errors.ts'
 
 /** A failure on both installation paths retains each cause for the installer to report. */
 type BinaryInstallResult<T> = { ok: true; value: T } | { ok: false; remoteError: unknown; hostError: unknown }

@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { inflateRawSync } from 'node:zlib'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
-import { runtimeCommand, type RuntimeOperation } from '../src/runtime-platform.ts'
-import { probeRuntimeTarget, type RuntimeCommandRunner, type RuntimeTarget } from '../src/runtime-target.ts'
+import {
+  probeRuntimeTarget, runtimeCommand, type RuntimeCommandRunner, type RuntimeOperation, type RuntimeTarget,
+} from '../src/bootstrap/runtime-platform.ts'
 import { installerArguments } from './fixtures/installer.ts'
 
 const linux: RuntimeTarget = { platform: 'linux', arch: 'x64', distribution: 'linux-x64' }

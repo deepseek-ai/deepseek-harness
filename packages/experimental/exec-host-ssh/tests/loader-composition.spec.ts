@@ -20,7 +20,7 @@ import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import * as SshTransport from '../src/index.ts'
 import { SshHostKeyUntrustedError } from '../src/index.ts'
 import { shellQuote } from '../src/openssh.ts'
-import * as Bootstrap from '../src/bootstrap.ts'
+import * as Bootstrap from '../src/bootstrap/daemon.ts'
 import type { BootstrapRelease } from '@deepseek-ai/dsh-exec-host/bootstrap-releases'
 import { gzipTar, integrityOf, ripgrepRelease, serve } from './fixtures/tarball.ts'
 
@@ -452,7 +452,7 @@ describe('SSH transport through real Loader composition', () => {
 
   it('stops connecting after a daemon it cannot upgrade, reporting that outcome on every later run', async () => {
     const { ctx } = await boot({ config: { hostKeys: [fingerprint] } })
-    const refusal = new Bootstrap.SshExecHostError(
+    const refusal = new SshTransport.SshExecHostError(
       'EXEC_HOST_DAEMON_UPGRADE_REQUIRED',
       'The execution daemon on box at /remote/daemon.mjs speaks version 1.0.0 protocol 1.0; this Harness speaks version 2.0.0 protocol 2.0.',
     )

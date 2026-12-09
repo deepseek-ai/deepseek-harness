@@ -3,9 +3,9 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
-import { provisionNode } from '../src/node-runtime.ts'
+import { provisionNode } from '../src/bootstrap/node-runtime.ts'
 import { BOOTSTRAP_RELEASES } from '@deepseek-ai/dsh-exec-host/bootstrap-releases'
-import type { RuntimeCommandRunner } from '../src/runtime-target.ts'
+import type { RuntimeCommandRunner } from '../src/bootstrap/runtime-platform.ts'
 import { installerRequest } from './fixtures/installer.ts'
 
 const [pinnedNode] = BOOTSTRAP_RELEASES

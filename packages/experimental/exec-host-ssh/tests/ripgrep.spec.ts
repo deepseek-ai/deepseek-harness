@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net'
 import { gzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
 import { BOOTSTRAP_RELEASES } from '@deepseek-ai/dsh-exec-host/bootstrap-releases'
-import { downloadRipgrep, RIPGREP_TARBALL_MAX_BYTES, type RipgrepDownload } from '../src/ripgrep.ts'
+import { downloadRipgrep, RIPGREP_TARBALL_MAX_BYTES, type RipgrepDownload } from '../src/bootstrap/ripgrep.ts'
 import { gzipTar, integrityOf, serve } from './fixtures/tarball.ts'
 
 const servers: Server[] = []

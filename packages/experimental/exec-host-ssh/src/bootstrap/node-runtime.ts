@@ -5,9 +5,8 @@ import { posix, win32 } from 'node:path'
 import { satisfies } from 'semver'
 import { BOOTSTRAP_RELEASES } from '@deepseek-ai/dsh-exec-host/bootstrap-releases'
 import { bootstrapBytes, installBinaryWithFallback, readBootstrapFile, tryBinarySources } from './binary-install.ts'
-import { SshExecHostError } from './errors.ts'
-import { runtimeCommand, type RuntimeOperation } from './runtime-platform.ts'
-import type { RuntimeCommandRunner, RuntimeTarget } from './runtime-target.ts'
+import { SshExecHostError } from '../errors.ts'
+import { runtimeCommand, type RuntimeCommandRunner, type RuntimeOperation, type RuntimeTarget } from './runtime-platform.ts'
 
 const maxBytes = 128 * 1024 * 1024
 const maxManifestBytes = 64 * 1024

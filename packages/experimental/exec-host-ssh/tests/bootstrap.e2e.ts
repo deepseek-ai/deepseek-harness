@@ -12,7 +12,7 @@ import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import * as SshExecHost from '../src/index.ts'
-import { loadDaemon } from '../src/bootstrap.ts'
+import { loadDaemon } from '../src/bootstrap/daemon.ts'
 
 const artifact = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-exec-host/daemon.js'))
 const fake = fileURLToPath(new URL('fixtures/fake-openssh.ts', import.meta.url))

@@ -8,11 +8,10 @@ import type { BootstrapRelease } from '@deepseek-ai/dsh-exec-host/bootstrap-rele
 import { gt, satisfies, valid } from 'semver'
 import { z } from 'zod'
 import { installBinaryWithFallback, readBootstrapFile, tryBinarySources } from './binary-install.ts'
-import { SshExecHostError } from './errors.ts'
-import { shellQuote, windowsNodeCommand, type SshCommandResult } from './openssh.ts'
+import { SshExecHostError } from '../errors.ts'
+import { shellQuote, windowsNodeCommand, type SshCommandResult } from '../openssh.ts'
 import { downloadRipgrep, RIPGREP_TARBALL_MAX_BYTES, type RipgrepDownload } from './ripgrep.ts'
 
-export { SshExecHostError } from './errors.ts'
 
 const metadataPrefix = '// dsh-exec-host-daemon '
 

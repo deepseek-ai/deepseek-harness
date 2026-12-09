@@ -19,14 +19,14 @@ import {
   commandRunner, describeEnd, fetchHostKeys, isKnownHost, remoteCommand, resolveDestination, sshOptionQuote,
   type CommandRunner, type RemoteDaemon, type ScannedKey, type SshDestination,
 } from './openssh.ts'
-import { bootstrapDaemon, loadDaemon, type Installation } from './bootstrap.ts'
+import { bootstrapDaemon, loadDaemon, type Installation } from './bootstrap/daemon.ts'
 import { SshExecHostError } from './errors.ts'
-import { provisionNode } from './node-runtime.ts'
-import { probeRuntimeTarget, type RuntimeCommandRunner } from './runtime-target.ts'
+import { provisionNode } from './bootstrap/node-runtime.ts'
+import { probeRuntimeTarget, type RuntimeCommandRunner } from './bootstrap/runtime-platform.ts'
 import { EXEC_HOST_DAEMON_UPGRADE_REQUIRED } from '@deepseek-ai/dsh-exec-host'
 import { BOOTSTRAP_RELEASES } from '@deepseek-ai/dsh-exec-host/bootstrap-releases'
 
-export { SshExecHostError } from './bootstrap.ts'
+export { SshExecHostError } from './errors.ts'
 
 /** Cordis plugin name. */
 export const name = 'exec-host-ssh'

@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { tryBinarySources } from '../src/binary-install.ts'
+import { tryBinarySources } from '../src/bootstrap/binary-install.ts'
 
 it.each([false, true])('propagates cancellation when a source settles after abort (rejects: %s)', async (rejects) => {
   const controller = new AbortController()
