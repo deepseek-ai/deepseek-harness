@@ -445,6 +445,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     occupants: [
       'client-ui-message-feedback MessageFeedbackActions id \'feedback\'',
       'client-ui-read-aloud ReadAloudAction id \'read-aloud\'',
+      'client-ui-sidechat SidechatInsertAction id \'sidechat.insert\'',
     ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'conversation.chat.assistant-actions\', () => ctx.slots.register(\n      { name: \'conversation.chat.assistant-actions\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
@@ -7854,7 +7855,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     ],
     replaceRisk: 'shadows-shipped-ui',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'sidechat.conversation\', () => ctx.slots.register(\n      { name: \'sidechat.conversation\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
-    source: 'packages/experimental/client-ui-sidechat/src/client/views.tsx:22',
+    source: 'packages/experimental/client-ui-sidechat/src/client/views.tsx:28',
   },
   {
     key: 'tool.call.images',

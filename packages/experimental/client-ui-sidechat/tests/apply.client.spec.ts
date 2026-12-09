@@ -17,7 +17,7 @@ import type { TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { SIDECHAT_SHORTCUT_ID, SidechatGuideArtwork, type SidechatGuideInjected } from '../src/client/guide.tsx'
 import { inject, mountSidechat } from '../src/client/mount.ts'
 import { sidechatAddress } from '../src/client/resource.ts'
-import type { SidechatNoticeInjected } from '../src/client/views.tsx'
+import type { SidechatInsertInjected, SidechatNoticeInjected } from '../src/client/views.tsx'
 import type { SidechatMenuTarget, SidechatSectionInjected } from '../src/client/section.tsx'
 
 const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-client-ui-sidechat', descriptors: [] }
@@ -73,7 +73,8 @@ it('mounts the Remote, registers contributions through effects, and removes all 
     held: { id: 'held', retainedBy: { mainView: 1 } },
     listed: { id: 'listed', retainedBy: {} },
     failing: { id: 'failing', retainedBy: { sidechat: 1 } },
-    child: { id: 'child', origin: 'side', retainedBy: {} },
+    main: { id: 'main', retainedBy: {} },
+    child: { id: 'child', origin: 'side', parentId: 'main', retainedBy: {} },
   }
   const list = createSnapshotStore({
     ids: Object.keys(byId),
@@ -83,8 +84,14 @@ it('mounts the Remote, registers contributions through effects, and removes all 
     },
   })
   const refreshProjections = vi.fn((id: string) => id === 'failing' ? Promise.reject(new Error('offline')) : Promise.resolve())
-  const binding = { sessionId: 'child' as SessionId }
-  ctx.provide('sessions', { retain: vi.fn(() => ({ release, binding })), list, refreshProjections } as never)
+  const binding = { sessionId: 'child' as SessionId, ctx }
+  const mainBinding = { sessionId: 'main' as SessionId, ctx }
+  ctx.provide('sessions', {
+    retain: vi.fn(() => ({ release, binding })),
+    binding: vi.fn((id: SessionId) => (id === 'main' ? mainBinding : undefined)),
+    list,
+    refreshProjections,
+  } as never)
   const workspaceList = createSnapshotStore<{ archivedSessionIds: readonly SessionId[] }>({ archivedSessionIds: [] })
   ctx.provide('workspaces', { list: workspaceList } as never)
   const archiveSession = vi.fn(() => Promise.resolve())
@@ -124,6 +131,8 @@ it('mounts the Remote, registers contributions through effects, and removes all 
     openResource,
     commandTarget,
     isTargetCurrent: () => true,
+    isFullscreen: () => false,
+    exitFullscreen: vi.fn(),
     tabsIn: () => [{ id: 'tab-guide' as TabId, kind: 'guide' }],
   } as never)
   const catalog = createSnapshotStore<readonly ShortcutCatalogEntry[]>([])
@@ -229,7 +238,10 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const signal = new AbortController().signal
   expect([...menus.keys()]).toEqual(['sidechat.rename', 'sidechat.id', 'sidechat.archive'])
   for (const entry of menus.values()) expect(entry.observe?.(target).length).toBeGreaterThan(0)
-  // Selection-action slot wires to `control.fork`.
+  // Assistant-action slot wires to `control.insertIntoMain`, and selection-action slot wires to `control.fork`.
+  const insertInjected = records.get('conversation.chat.assistant-actions')!.inject!('child' as SessionId) as SidechatInsertInjected
+  expect(insertInjected.insertIntoMain('child' as SessionId, 'Side answer')).toBe(true)
+  expect(insertQuote).toHaveBeenCalledWith('Side answer')
   const selectionInjected = records.get('conversation.chat.selection-actions')!.inject!('main' as SessionId) as {
     forkWithQuote: (id: SessionId, quoteText: string) => boolean
   }

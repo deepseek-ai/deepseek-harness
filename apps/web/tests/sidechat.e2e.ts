@@ -5,6 +5,7 @@
  */
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
+import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { chromium, type Browser, type Page } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { acknowledgeReloadConnectionLoss, launchWebScaffold, seedSession, watchConsole, type WebScaffold } from './scaffold.ts'
@@ -82,6 +83,44 @@ describe('web e2e: side conversations', () => {
     expect(await sideTab.count()).toBe(1)
     expect(await page.getByRole('tab', { name: `${SIDE_TITLE} (1)` }).count()).toBe(0)
     await expect.poll(() => sideInput.textContent()).toBe('')
+
+    // Adding a post-divider side reply while the right Sidebar is fullscreen quotes it and exits fullscreen.
+    const sideAgent = scaffold.ctx.agents.list().find(candidate => candidate.session.header.origin === 'side')!
+    const nextTurn = Math.max(
+      0,
+      ...sideAgent.session.snapshotEvents().flatMap(event => event.type === 'turn/start' ? [event.data.turn] : []),
+    ) + 1
+    sideAgent.session.append('turn/start', { turn: nextTurn })
+    sideAgent.session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'Check the release gate.' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
+    sideAgent.session.append('step/start', { turn: nextTurn, step: 1 })
+    sideAgent.session.append('assistant/message', {
+      stream: [],
+      turn: nextTurn,
+      step: 1,
+      message: createAssistantMessage({
+        content: [{ type: 'text', text: 'SIDE_CONCLUSION_READY' }],
+        source: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
+      }),
+    }, { surfaceOp: 'append' })
+    sideAgent.session.append('step/end', { turn: nextTurn, step: 1 })
+    sideAgent.session.append('turn/end', { turn: nextTurn, reason: { kind: 'completed' } })
+
+    await sideHistory.getByText('SIDE_CONCLUSION_READY').waitFor()
+    const rightPanel = page.locator('[data-sidebar-right-panel]')
+    await page.locator('[data-sidebar-right-mode="fullscreen"]').click()
+    await expect.poll(() => rightPanel.getAttribute('data-sidebar-right-panel')).toBe('fullscreen')
+    await sideHistory.getByText('SIDE_CONCLUSION_READY').hover()
+    const addToMain = sideHistory.getByRole('button', { name: 'Add to main conversation', exact: true })
+    await addToMain.waitFor()
+    expect(await addToMain.locator('svg').getAttribute('data-icon')).toBe('dsw-icon-quote-outline-regular')
+    await addToMain.click()
+    await expect.poll(() => rightPanel.getAttribute('data-sidebar-right-panel')).toBe('push')
+    await expect.poll(() => page.locator('[data-quote-preview-text]').textContent()).toBe('SIDE_CONCLUSION_READY')
+    await page.getByRole('button', { name: 'Remove quote' }).click()
+    await expect.poll(() => page.locator('[data-quote-preview]').count()).toBe(0)
 
     const warningStart = tripwire.warnings.length
     await page.reload({ waitUntil: 'load' })

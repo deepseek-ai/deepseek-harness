@@ -1,4 +1,5 @@
 /** Client ownership of side creation, row menu actions, confirmation dialogs and outcome notices. */
+import { flushSync } from 'react-dom'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionActivity, WorkspaceArchiveError } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -26,6 +27,7 @@ export type SidechatNoticeKey =
   | 'stoppedAndArchived'
   | 'archiveFailed'
   | 'unarchiveFailed'
+  | 'insertUnavailable'
 
 /** Transient outcome rendered by the root overlay; `serial` restarts the Toast for a repeated notice. */
 export interface SidechatNotice {
@@ -138,6 +140,46 @@ export class SidechatControl {
         ? { paneId: target.paneId }
         : {}
     })
+  }
+
+  /**
+   * Quote a side conversation's finalized assistant reply into its source main conversation's composer draft,
+   * exiting right-Sidebar fullscreen when active, after opening the source in the main area first when it is not
+   * currently displayed there.
+   * @param sideSessionId - side conversation supplying the reply.
+   * @param text - assistant prose to insert.
+   * @returns whether the source conversation's draft accepted the reply.
+   */
+  insertIntoMain(sideSessionId: SessionId, text: string): boolean {
+    const trimmed = text.trim()
+    if (this.closed || trimmed === '') return false
+    const list = this.ctx.sessions.list.getSnapshot()
+    const side = list.byId[sideSessionId]
+    const parentId = side?.origin === 'side' ? side.parentId : undefined
+    if (parentId === undefined
+      || list.byId[parentId] === undefined
+      || this.ctx.workspaces.list.getSnapshot().archivedSessionIds.includes(parentId)) {
+      this.publish({ key: 'insertUnavailable' })
+      return false
+    }
+    if (this.ctx.sidebarRight.mounted.getSnapshot() !== parentId || this.ctx.sessions.binding(parentId) === undefined) {
+      flushSync(() => { this.ctx.uiWorkspace.openSession(parentId) })
+    }
+    const binding = this.ctx.sessions.binding(parentId)
+    if (binding === undefined) {
+      this.publish({ key: 'insertUnavailable' })
+      return false
+    }
+    const input = this.ctx.conversation.input.for(binding.ctx)
+    // No summary: a sent message keeps only the quoted text, so the draft quote shows that text too.
+    if (!input.insertQuote(trimmed)) {
+      this.publish({ key: 'insertUnavailable' })
+      return false
+    }
+    if (this.ctx.sidebarRight.isFullscreen()) {
+      this.ctx.sidebarRight.exitFullscreen()
+    }
+    return true
   }
 
   /**

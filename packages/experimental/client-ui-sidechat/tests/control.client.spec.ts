@@ -29,7 +29,8 @@ function makeArchiveError(code: 'workspace/session-active' | 'workspace/not-foun
 const translate = (key: string, params?: Record<string, unknown>) =>
   params === undefined ? `msg:${key}` : `msg:${key}:${JSON.stringify(params)}`
 interface MockInput {
-  readonly insertQuote: ReturnType<typeof vi.fn<(text: string) => boolean>>
+  readonly insertQuote: ReturnType<typeof vi.fn<(text: string, summary?: unknown) => boolean>>
+  readonly focus: ReturnType<typeof vi.fn<() => void>>
 }
 
 function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side', listsChild = true) {
@@ -47,6 +48,9 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
   const rename = vi.fn((_request: { sessionId: SessionId; title: string }) => Promise.resolve(ok({ title: 'renamed', seq: 1 })))
   const archiveSession = vi.fn((_sessionId: SessionId, _options?: { readonly stopActivity?: boolean }) => Promise.resolve())
   const unarchiveSession = vi.fn((_sessionId: SessionId) => Promise.resolve())
+  const openedSessions: SessionId[] = []
+  let fullscreen = false
+  const exitFullscreen = vi.fn(() => { fullscreen = false })
   const bindings = new Map<SessionId, { sessionId: SessionId; ctx: Context }>()
   type RetainStore = ReturnType<typeof createSnapshotStore<{ referenceCount: number; retainedBy: Record<string, number> }>>
   const retainCounts = new Map<SessionId, RetainStore>()
@@ -64,7 +68,10 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
   const ensureInput = (sessionId: SessionId): MockInput => {
     let input = inputs.get(sessionId)
     if (input === undefined) {
-      input = { insertQuote: vi.fn(() => true) }
+      input = {
+        insertQuote: vi.fn(() => true),
+        focus: vi.fn(),
+      }
       inputs.set(sessionId, input)
     }
     return input
@@ -80,14 +87,22 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
     ensureInput(sessionId)
     return entry
   }
+  let retainOnOpen = true
+  const openSession = vi.fn((target: SessionId) => {
+    openedSessions.push(target)
+    if (retainOnOpen) retainBinding(target)
+  })
   ctx.provide('remote', { sidechat: { fork }, session: { rename } })
-  const rows: Record<string, { id: SessionId; origin?: string; displayTitle?: string }> = {
+  const rows: Record<string, { id: SessionId; origin?: string; parentId?: SessionId; displayTitle?: string }> = {
     [SOURCE]: { id: SOURCE, ...(origin === undefined ? {} : { origin }) },
     [MAIN]: { id: MAIN },
     [TAKEN]: { id: TAKEN },
   }
   // The Host's announcement of a child, listed without a title yet, arrives before or after the fork response.
-  const withChild = { ids: [SOURCE, MAIN, TAKEN, CHILD], byId: { ...rows, [CHILD]: { id: CHILD, displayTitle: 'Listed child' } } }
+  const withChild = {
+    ids: [SOURCE, MAIN, TAKEN, CHILD],
+    byId: { ...rows, [CHILD]: { id: CHILD, origin: 'side', parentId: MAIN, displayTitle: 'Listed child' } },
+  }
   const list = createSnapshotStore(listsChild ? withChild : { ids: [SOURCE, MAIN, TAKEN], byId: rows })
   const announce = (id: SessionId = CHILD): void => {
     const current = list.getSnapshot()
@@ -118,7 +133,7 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
     retainInfo: (sessionId: SessionId) => ensureRetainStore(sessionId),
   })
   ctx.provide('workspaces', { list: workspaceList })
-  ctx.provide('uiWorkspace', { archiveSession, unarchiveSession })
+  ctx.provide('uiWorkspace', { archiveSession, unarchiveSession, openSession })
   ctx.provide('conversation', {
     input: {
       for: (scoped: Context & { __sessionId?: SessionId }) => ensureInput(scoped.__sessionId ?? MAIN),
@@ -141,17 +156,20 @@ function harness(mounted: SessionId | null = MAIN, origin?: 'subagent' | 'side',
       }
     },
     isTargetCurrent: () => targetCurrent,
+    isFullscreen: () => fullscreen,
+    exitFullscreen,
     tabsIn: () => sessionTabs,
   })
   const error = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
   return {
-    control: new SidechatControl(ctx, translate), fork, rename, archiveSession, unarchiveSession,
+    control: new SidechatControl(ctx, translate), fork, rename, archiveSession, unarchiveSession, openSession,
+    openedSessions, list, bindings, inputs, ensureInput, retainBinding, setRetainOnOpen: (value: boolean) => { retainOnOpen = value },
+    setFullscreen: (value: boolean) => { fullscreen = value }, exitFullscreen,
     setTargetCurrent: (value: boolean) => { targetCurrent = value },
     setSessionTabs: (tabs: { id: TabId; kind: string }[]) => { sessionTabs = tabs },
     setRetainTabOnOpen: (value: boolean) => { retainTabOnOpen = value },
     getCountAtTabOpen: () => countAtTabOpen,
-    ensureInput,
     ensureRetainStore,
     announce, opened, closedTabs, openTabs, workspaceList, unclosableSessions, mountedStore, error, warn,
   }
@@ -606,5 +624,60 @@ describe('SidechatControl row actions', () => {
     lateUndo.control.undoArchive(CHILD)
     await Promise.resolve()
     expect(lateUndo.control.notice.getSnapshot()).toBeNull()
+  })
+
+  it('inserts an assistant reply into the source main conversation draft or reports unavailability', () => {
+    const h = harness()
+    // Blank text or disposed control returns false quietly.
+    expect(h.control.insertIntoMain(CHILD, '   ')).toBe(false)
+    expect(h.control.notice.getSnapshot()).toBeNull()
+
+    // Non-side Session, archived parent, or unretainable parent publishes `insertUnavailable`.
+    expect(h.control.insertIntoMain(MAIN, 'Answer')).toBe(false)
+    expect(h.control.notice.getSnapshot()?.key).toBe('insertUnavailable')
+    h.workspaceList.set({ archivedSessionIds: [MAIN] })
+    expect(h.control.insertIntoMain(CHILD, 'Answer')).toBe(false)
+    h.workspaceList.set({ archivedSessionIds: [] })
+    h.setRetainOnOpen(false)
+    expect(h.control.insertIntoMain(CHILD, 'Answer')).toBe(false)
+    expect(h.openedSessions).toEqual([MAIN])
+
+    // Unretained parent opens first, then accepts the trimmed reply as a quote without a summary or focus steal.
+    h.setRetainOnOpen(true)
+    expect(h.control.insertIntoMain(CHILD, '  Verified conclusion  ')).toBe(true)
+    expect(h.openedSessions).toEqual([MAIN, MAIN])
+    expect(h.ensureInput(MAIN).insertQuote).toHaveBeenCalledExactlyOnceWith('Verified conclusion')
+    expect(h.exitFullscreen).not.toHaveBeenCalled()
+    expect(h.ensureInput(MAIN).focus).not.toHaveBeenCalled()
+
+    // While the right Sidebar is fullscreen, a successful insertion exits fullscreen without moving keyboard focus.
+    h.setFullscreen(true)
+    expect(h.control.insertIntoMain(CHILD, 'Fullscreen reply')).toBe(true)
+    expect(h.exitFullscreen).toHaveBeenCalledOnce()
+    expect(h.ensureInput(MAIN).focus).not.toHaveBeenCalled()
+    h.setFullscreen(false)
+
+    // Once MAIN is both retained and currently displayed on screen, inserting skips `openSession`;
+    // if another conversation is on screen while MAIN stays retained, `openSession` navigates back to MAIN.
+    expect(h.control.insertIntoMain(CHILD, 'Already visible')).toBe(true)
+    expect(h.openedSessions).toEqual([MAIN, MAIN])
+    h.mountedStore.set(SOURCE)
+    expect(h.control.insertIntoMain(CHILD, 'Navigate back')).toBe(true)
+    expect(h.openedSessions).toEqual([MAIN, MAIN, MAIN])
+    h.mountedStore.set(MAIN)
+
+    // A composer that rejects `insertQuote` (such as a claimed command draft or sending turn) publishes
+    // `insertUnavailable` without exiting fullscreen.
+    h.setFullscreen(true)
+    h.exitFullscreen.mockClear()
+    h.ensureInput(MAIN).insertQuote.mockReturnValueOnce(false)
+    h.control.dismiss()
+    expect(h.control.insertIntoMain(CHILD, 'Claimed')).toBe(false)
+    expect(h.exitFullscreen).not.toHaveBeenCalled()
+    expect(h.control.notice.getSnapshot()?.key).toBe('insertUnavailable')
+    h.setFullscreen(false)
+
+    h.control.dispose()
+    expect(h.control.insertIntoMain(CHILD, 'After dispose')).toBe(false)
   })
 })

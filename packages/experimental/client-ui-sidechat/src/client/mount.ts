@@ -9,6 +9,7 @@ import type {} from '@deepseek-ai/dsh-client-resources/client'
 import type {} from '@deepseek-ai/dsh-client-shortcuts/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import { IconQueueOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -25,8 +26,8 @@ import {
   createSidechatSectionStore, observeSidechatActivities, SidechatActivityIcon, SidechatSection, type SidechatSectionInjected,
 } from './section.tsx'
 import {
-  SidechatConversation, SidechatSelectionAction, SidechatTab, SidechatTitle, SidechatToast,
-  type SidechatNoticeInjected, type SidechatSelectionInjected,
+  SidechatConversation, SidechatInsertAction, SidechatSelectionAction, SidechatTab, SidechatTitle, SidechatToast,
+  type SidechatInsertInjected, type SidechatNoticeInjected, type SidechatSelectionInjected,
 } from './views.tsx'
 
 /** Services used by the side conversation plugin; the UI also waits for the `sidechat` and `session` Remotes. */
@@ -134,6 +135,15 @@ function registerUi(ctx: Context): void {
   ctx.effect(() => ctx.slots.inject('sidechat.conversation', () => ctx.slots.register({
     name: 'sidechat.conversation',
   }, SidechatConversation)), 'sidechat: embedded Conversation')
+  ctx.effect(() => ctx.slots.inject('conversation.chat.assistant-actions', () => ctx.slots.register({
+    name: 'conversation.chat.assistant-actions',
+    id: 'sidechat.insert',
+    order: 30,
+    locale: NS,
+    inject: (): SidechatInsertInjected => ({
+      insertIntoMain: (sideSessionId, text) => control.insertIntoMain(sideSessionId, text),
+    }),
+  }, SidechatInsertAction)), 'sidechat: assistant reply insertion')
   ctx.effect(() => ctx.slots.inject('conversation.chat.selection-actions', () => ctx.slots.register({
     name: 'conversation.chat.selection-actions',
     id: 'sidechat.selection',

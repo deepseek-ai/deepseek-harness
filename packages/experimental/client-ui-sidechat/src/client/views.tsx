@@ -1,9 +1,15 @@
 /** The side tab: retained child reference, embedded Chat content, live title, notices and row dialogs. */
-import { IconQueueOutlineRegular, Toast } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  IconCheckOutlineRegular, IconQueueOutlineRegular, IconQuoteOutlineRegular, Toast, Tooltip,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
+import type { MessageId } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ChatNode, ChatSnapshot } from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ConversationViewsProps, WorkspaceSelectedHandler } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-message-quotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SidechatArchiveConfirm, SidechatNotice, SidechatRenameTarget } from './control.ts'
@@ -57,9 +63,30 @@ export function SidechatTab({ useResource, useTabInfo, SessionProvider, renderSl
 /** A side conversation never shows the Hero, so its Workspace picker is never offered; a pick resolves without adoption. */
 const ignoreWorkspacePick: WorkspaceSelectedHandler = () => Promise.resolve()
 
+/** Main-conversation draft insertion verb injected into {@link SidechatInsertAction}. */
+export interface SidechatInsertInjected {
+  readonly insertIntoMain: (sideSessionId: SessionId, text: string) => boolean
+}
+
 /** Side-conversation fork-with-quote verb injected into {@link SidechatSelectionAction}. */
 export interface SidechatSelectionInjected {
   readonly forkWithQuote: (sessionId: SessionId, quoteText: string) => boolean
+}
+
+function finalizedReplyText(snapshot: ChatSnapshot, messageId: MessageId): string {
+  let dividerSeq = -1
+  let closing: ChatNode<'turn-tail'>['data']['closing'] = null
+  for (const node of snapshot.nodes.values()) {
+    if (node.kind === 'inherited-history') {
+      dividerSeq = node.anchorSeq
+      continue
+    }
+    if (node.kind !== 'turn-tail') continue
+    const candidate = (node as ChatNode<'turn-tail'>).data.closing
+    if (candidate?.finalNode.messageId === messageId) closing = candidate
+  }
+  if (closing === null || closing.finalNode.seq <= dividerSeq) return ''
+  return closing.blocks.flatMap(block => block.kind === 'text' ? [block.text] : []).join('').trim()
 }
 
 /**
@@ -73,6 +100,46 @@ export function SidechatConversation({ renderFactorySlot }: PropsRuntime<'sidech
   return renderFactorySlot('conversation.content', { variant: 'embedded', phase: 'active', hero: false, onWorkspaceSelected: ignoreWorkspacePick }, {
     slots: { views: SidechatChatView },
   })
+}
+
+/**
+ * Assistant-message action offered only inside a side conversation whose source main conversation remains unarchived:
+ * quotes the finalized reply into the source conversation's composer draft and leaves right-Sidebar fullscreen when
+ * active.
+ * @param props - Session and message identities, Session/Workspace/Chat selectors, insertion callback, and translator.
+ * @returns the action button, or null outside an eligible side conversation reply.
+ */
+export function SidechatInsertAction({
+  sessionId, messageId, useSessions, useWorkspaces, useChat, insertIntoMain, t,
+}: PropsRuntime<'conversation.chat.assistant-actions'> & InjectFace<SidechatInsertInjected> & PropsLocale<typeof NS>) {
+  const parentId = useSessions((list) => {
+    const side = list.byId[sessionId]
+    const id = side?.origin === 'side' ? side.parentId : undefined
+    return id !== undefined && list.byId[id] !== undefined ? id : undefined
+  })
+  const eligible = useWorkspaces(workspaces => parentId !== undefined && !workspaces.archivedSessionIds.includes(parentId))
+  const text = useChat(snapshot => eligible ? finalizedReplyText(snapshot, messageId) : '')
+  const [inserted, setInserted] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  useEffect(() => () => { clearTimeout(timer.current) }, [])
+  const onInsert = useCallback((): void => {
+    if (!insertIntoMain(sessionId, text)) return
+    setInserted(true)
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => {
+      timer.current = undefined
+      setInserted(false)
+    }, 1500)
+  }, [insertIntoMain, sessionId, text])
+  if (!eligible || text === '') return null
+  const label = inserted ? t('action.insertedToMain') : t('action.insertToMain')
+  return (
+    <Tooltip label={label} side="bottom">
+      <button type="button" className={css.assistantAction} aria-label={label} onClick={onInsert}>
+        {inserted ? <IconCheckOutlineRegular /> : <IconQuoteOutlineRegular />}
+      </button>
+    </Tooltip>
+  )
 }
 
 /**

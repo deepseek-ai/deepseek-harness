@@ -39,6 +39,9 @@
       "path": "../../client/store"
     },
     {
+      "path": "../../client/ui-chat/tsconfig.client.json"
+    },
+    {
       "path": "../../client/ui-commands"
     },
     {
