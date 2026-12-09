@@ -52,7 +52,7 @@ export class ToolExecHostSelectionError extends HarnessError {
   }
 }
 
-/** Reads and records the host a Session's tool calls run on, and reports whether the model switches hosts. */
+/** Reads and records the host a Session's tool calls run on. */
 export class ToolExecHostService extends Service {
   private readonly lifetime = new AbortController()
 
@@ -63,7 +63,6 @@ export class ToolExecHostService extends Service {
    * @param store - the per-Session selection every switch-style call reads.
    * @param workingDirectory - the Session's local directory, which a selection keeps.
    * @param resolve - remote directory check of the host a selection names.
-   * @param allowHostSwitch - whether the model switches hosts with `change_host`.
    */
   constructor(
     ctx: Context,
@@ -72,19 +71,9 @@ export class ToolExecHostService extends Service {
     private readonly store: ExecHostSelection,
     private readonly workingDirectory: Pick<WorkingDirectoryService, 'get'>,
     private readonly resolve: DirectoryRunner,
-    /**
-     * Whether the model switches hosts with `change_host`, so workspace instructions and skills name the host of their
-     * paths. Otherwise they treat a selected execution host as the agent's only machine and leave out this machine's files.
-     */
-    readonly allowHostSwitch: boolean,
   ) {
     super(ctx, 'toolExecHosts')
     ctx.effect(() => () => { this.lifetime.abort(new Error('tool exec host service disposed')) })
-  }
-
-  /** Name the model uses for the local host. */
-  get localAlias(): string {
-    return this.aliases.localAlias
   }
 
   /**

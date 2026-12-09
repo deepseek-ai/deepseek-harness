@@ -1,7 +1,0 @@
-version: 1
-scenario: host-named-context
-profile: headless
-composition: default
-recording: authored
-header:
-  class: list-host
