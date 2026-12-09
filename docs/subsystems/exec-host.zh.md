@@ -8,13 +8,17 @@
 
 `ExecHostInfo` 包含由提供方管理的 `ExecHostHandle` 和面向用户的 `displayName`。句柄是非空的不透明字符串，在同一注册表中必须唯一；显示名称可以重复。提供方将元数据与 `ExecHostTransport` 一同注册，连接配置保留在提供方内部。`list()` 返回元数据快照；`get(handle)` 读取当前注册项。不带载荷的 `exec-hosts/change` 事件在每次注册和每次实际生效的注销之后触发，消费方据此重新读取 `list()`。移除提供方会撤销其执行宿主并关闭相应连接。
 
-[单目标 SSH](../../packages/experimental/exec-host-ssh/README.zh.md)、[SSH 配置](../../packages/experimental/exec-host-ssh-config/README.zh.md)和[本地](../../packages/experimental/exec-host-local/README.zh.md)提供方使用同一套协议。SSH 配置发现针对具体别名组合使用单目标 SSH 提供方，并在加载期间跟随配置文件的变化。SSH 和本地传输均为每个新连接启动全新的 `daemon.js serve --stdio` 进程；复用活跃通道时保留该进程。
+[单目标 SSH](../../packages/experimental/exec-host-ssh/README.zh.md)、[SSH 配置](../../packages/experimental/exec-host-ssh-config/README.zh.md)和[本地](../../packages/experimental/exec-host-local/README.zh.md)提供方使用同一套函数执行协议。SSH 配置发现针对具体别名组合使用单目标 SSH 提供方，并在加载期间跟随配置文件的变化。SSH 和本地传输均为每个新连接启动全新的 `daemon.js serve --stdio` 进程；复用活跃通道时保留该进程。
 
 ## 定义与运行
 
 `define(fn, options)` 绑定自包含函数、其结果校验和发起端处理函数，并返回 `ExecHostRunner`。每次使用执行宿主句柄、参数和信号调用该运行器，最多运行一次函数：该次调用会解析到该句柄当前的注册项，发送参数，以及根据该定义的函数源码和发起端方法名称计算的哈希（在该连接的守护进程持有该定义之前还会附带定义本身），并通过所属定义的 `result` 校验返回值。定义时不与任何执行宿主通信。注册表和发起端处理函数在 dsh 中运行。每次运行占用目标执行进程的一个 worker 线程，因此阻塞的函数不会延迟其他运行。`ExecHostContext` 属于该进程，提供该进程的 `fs`、与 `FileSystem` 对齐的 `files`（`ExecHostContextFiles`）、路径、工作目录、平台、进程执行、信号、上限和类型化 `origin` 方法，以及其提供方安装的 ripgrep 可执行文件的路径（如有）。发起端调用仅限于活跃的运行及其所属连接。
 
 参数、结果和发起端值都是通过结构化克隆复制的 `ExecHostValue`，因此可以携带以 `Uint8Array` 表示的二进制数据、`undefined`、日期、Map 和 Set。注册表和 `ExecHostContext` 上的 `limits.maxMessageBytes` 限制每条编码后的消息；注册表会自动拆分大于一帧的消息。函数抛出异常的运行以 `EXEC_HOST_RUN_FAILED` 失败，其 `ExecHostError.remote` 保存所抛出错误的名称、消息和字符串错误码。
+
+## 文件复制
+
+受信任的宿主插件可以调用 `ctx.execHosts.copy()` 上传或下载单个普通文件，无需定义或运行函数。提供方可以直接复制文件；否则，注册表为每个执行主机使用第二条经过认证的守护进程连接，之后的复制复用它，不使用执行 RPC 连接。路径要求、取消和失败处理见[文件复制要求](../../packages/experimental/exec-host/README.zh.md#copy-one-file)。
 
 ## 握手
 
@@ -26,7 +30,7 @@
 
 `ExecHostSandbox` 以只读方式报告本次运行的策略——`mode`、`enforcement`、`workspaceRoot`、`additionalWritableRoots` 和 `canWrite(absolutePath)`——因此运行无法放宽它。`host.fs` 对每个写入类操作解析真实路径，并以 `SANDBOX_DENIED` 拒绝策略可写根目录之外的目标，因此通过 `..`、符号链接或硬链接逃逸的路径会按它真正所在的位置被拒绝；读取不受限制，与本地一致。每个 `exec` 结果携带 `ExecHostExecSandbox`：运行的 `mode`、runner 包装该命令时的 `enforcement`，以及该命令自身的失败是被拒绝的文件效果时的 `denied`。无法启动该命令的 runner 会以 `SANDBOX_UNAVAILABLE` 拒绝该次 exec，而不是不加约束地运行它。
 
-注册表负责协议，并为每个注册项缓存一个独立连接；传输实现负责执行进程的启动和停止。工作尚未发送时可重连一次；已发送的运行不会重放。取消和连接失败不会回滚已完成的副作用。进行中的运行不会切换到使用同一句柄的替代注册项。执行限制、信任机制、取消和错误语义见[包参考](../../packages/experimental/exec-host/README.zh.md)。
+注册表负责执行协议，并为每个注册项缓存一个 RPC 连接；传输实现负责执行进程的启动和停止。工作尚未发送时可重连一次；已发送的运行不会重放。取消和连接失败不会回滚已完成的副作用。进行中的运行不会切换到使用同一句柄的替代注册项。执行限制、信任机制、取消和错误语义见[包参考](../../packages/experimental/exec-host/README.zh.md)。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -40,7 +44,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.execHosts` — `ExecHostRegistry`
 
-Owner of execution host registrations and of one daemon connection per execution host. A connection opens on the first call and reopens on the next call after it closes; runs in flight when it closes fail and are never replayed. Providers contribute metadata and transports; the registry uses one common execution protocol for all of them.
+Owner of execution host registrations and of each execution host's daemon connections: one for runs, and one for copies that need the daemon. A connection opens on the first call and reopens on the next call after it closes; runs in flight when it closes fail and are never replayed. Providers contribute metadata and transports; the registry uses one common execution protocol for all of them.
 
 ```ts cordis-catalog
 /**
@@ -71,6 +75,17 @@ list(): readonly ExecHostInfo[]
  * @returns its handle and display name; throws when the execution host is unavailable.
  */
 get(handle: ExecHostHandle): ExecHostInfo
+
+/**
+ * Copy one regular file without an execution run. The provider's native operation, if available, takes precedence
+ * over the execution host's reusable copy connection. A failed or cancelled copy is never retried and its destination must not be used.
+ * This is for trusted host callers; it does not apply a run's sandbox policy.
+ * @param handle - provider-owned execution host identifier.
+ * @param request - absolute paths; the destination must be absent in a caller-owned directory.
+ * @param options - cancellation, optional transport trust confirmation, bandwidth limit, compression and progress.
+ * @returns the file's absolute path on the execution host, once the copy succeeds.
+ */
+async copy(handle: ExecHostHandle, request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<ExecHostCopyResult>
 
 /**
  * Read what one execution host's daemon reports about itself: its platform, its working directory, its canonical home

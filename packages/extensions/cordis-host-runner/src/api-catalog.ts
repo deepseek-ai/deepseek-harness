@@ -1491,8 +1491,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'execHosts',
-    summary: 'Owner of execution host registrations and of one daemon connection per execution host.',
-    description: 'Owner of execution host registrations and of one daemon connection per execution host. A connection opens on the first call and reopens on the next call after it closes; runs in flight when it closes fail and are never replayed. Providers contribute metadata and transports; the registry uses one common execution protocol for all of them.',
+    summary: 'Owner of execution host registrations and of each execution host\'s daemon connections: one for runs, and one for copies that need the daemon.',
+    description: 'Owner of execution host registrations and of each execution host\'s daemon connections: one for runs, and one for copies that need the daemon. A connection opens on the first call and reopens on the next call after it closes; runs in flight when it closes fail and are never replayed. Providers contribute metadata and transports; the registry uses one common execution protocol for all of them.',
     methods: [
       {
         signature: 'readonly limits: ExecHostLimits',
@@ -1522,6 +1522,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read the current registration\'s public metadata.',
         parameters: [{ name: 'handle', description: 'provider-owned execution host identifier.' }],
         returns: 'its handle and display name; throws when the execution host is unavailable.',
+      },
+      {
+        signature: 'async copy(handle: ExecHostHandle, request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<ExecHostCopyResult>',
+        description: 'Copy one regular file without an execution run. The provider\'s native operation, if available, takes precedence over the execution host\'s reusable copy connection. A failed or cancelled copy is never retried and its destination must not be used. This is for trusted host callers; it does not apply a run\'s sandbox policy.',
+        parameters: [{ name: 'handle', description: 'provider-owned execution host identifier.' }, { name: 'request', description: 'absolute paths; the destination must be absent in a caller-owned directory.' }, { name: 'options', description: 'cancellation, optional transport trust confirmation, bandwidth limit, compression and progress.' }],
+        returns: 'the file\'s absolute path on the execution host, once the copy succeeds.',
       },
       {
         signature: 'async capabilities(handle: ExecHostHandle, options: { readonly signal: AbortSignal }): Promise<ExecHostCapabilities>',
@@ -8681,6 +8687,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ExecHostContextFiles = Pick<FileSystem, \'resolve\' | \'processPath\' | \'stat\' | \'lstat\' | \'listDir\' | \'readText\' | \'streamText\' | \'readBytes\' | \'writeText\' | \'writeBytes\' | \'editText\' | \'patchText\' | \'deleteFile\' | \'moveFile\'>;',
   },
   {
+    name: 'ExecHostCopyOptions',
+    declaration: 'export interface ExecHostCopyOptions {\n    readonly signal: AbortSignal;\n    readonly confirm?: NonNullable<ExecHostOpenContext[\'confirm\']>;\n    readonly maxBytesPerSecond?: number;\n    readonly compression?: boolean;\n    readonly onProgress?: (bytesTransferred: number) => void;\n}',
+  },
+  {
+    name: 'ExecHostCopyRequest',
+    declaration: 'export interface ExecHostCopyRequest {\n    readonly direction: \'upload\' | \'download\';\n    readonly localPath: string;\n    readonly remotePath: string;\n}',
+  },
+  {
+    name: 'ExecHostCopyResult',
+    declaration: 'export interface ExecHostCopyResult {\n    readonly remotePath: string;\n}',
+  },
+  {
     name: 'ExecHostDefineOptions',
     declaration: 'export type ExecHostDefineOptions<T, H extends ExecHostHandlers = Record<never, never>> = {\n    readonly result: z.ZodType<T>;\n    readonly handlers?: H;\n} & (keyof H extends never ? unknown : {\n    readonly handlers: H;\n});',
   },
@@ -8766,7 +8784,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ExecHostTransport',
-    declaration: 'export interface ExecHostTransport {\n    open(context: ExecHostOpenContext): Promise<ExecHostChannel>;\n}',
+    declaration: 'export interface ExecHostTransport {\n    open(context: ExecHostOpenContext): Promise<ExecHostChannel>;\n    copy?(request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<\'copied\' | \'unsupported\'>;\n}',
   },
   {
     name: 'ExecHostValue',

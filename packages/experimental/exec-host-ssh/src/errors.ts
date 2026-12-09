@@ -3,13 +3,14 @@
 import { EXEC_HOST_DAEMON_UPGRADE_REQUIRED } from '@deepseek-ai/dsh-exec-host'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 
-/** Stable failure categories for SSH prerequisites and daemon installation. */
+/** Stable failure categories for SSH prerequisites, daemon installation and file copies. */
 export type SshExecHostErrorCode =
   | 'EXEC_HOST_SSH_NODE_NOT_FOUND'
   | 'EXEC_HOST_SSH_DEPENDENCY_MISSING'
   | 'EXEC_HOST_SSH_NODE_UNSUPPORTED'
   | 'EXEC_HOST_SSH_DAEMON_INCOMPATIBLE'
   | 'EXEC_HOST_SSH_BOOTSTRAP_FAILED'
+  | 'EXEC_HOST_SSH_COPY_FAILED'
   /** No retry can succeed: a person must upgrade one side's protocol or choose another daemon path. */
   | typeof EXEC_HOST_DAEMON_UPGRADE_REQUIRED
 

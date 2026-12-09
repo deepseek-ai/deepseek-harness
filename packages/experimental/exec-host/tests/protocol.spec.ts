@@ -664,6 +664,44 @@ describe('RpcPeer', () => {
     expect((await client.closed).message).toBe('Execution host peer did not stop a cancelled request within 20 ms')
   })
 
+  it('closes on anything but the handshake request, its parts and its cancellation until the handshake ends', async () => {
+    const open = (): { peer: RpcPeer; input: PassThrough; frames: () => WireFrame[] } => {
+      const input = new PassThrough()
+      const output = new PassThrough()
+      const written: Buffer[] = []
+      output.on('data', (chunk: Buffer) => { written.push(chunk) })
+      const peer = new RpcPeer(input, output, limits, async method => method, { handshake: 'auth' })
+      return { peer, input, frames: () => decodeFrames(Buffer.concat(written)) }
+    }
+    const handshake = open()
+    const request = (id: number): Buffer[] => parts({ type: 'request', id, method: 'auth', params: 'x'.repeat(1200) }, id, false)
+    handshake.input.write(Buffer.concat([request(1)[0]!, frame({ type: 'cancel', id: 1 }), ...request(2)]))
+    await vi.waitFor(() => {
+      expect(handshake.frames()).toEqual([
+        { type: 'error', id: 1, error: { name: 'Error', message: 'Execution host request cancelled by its caller' } },
+        { type: 'result', id: 2, value: 'auth' },
+      ])
+    })
+    for (const refused of [
+      { type: 'request', id: 1, method: 'run', params: null },
+      { type: 'copy', id: 1, direction: 'upload', path: '/file', options: {} },
+      { type: 'stream', id: 1, reply: false, data: Buffer.of(1) },
+      { type: 'credit', id: 1, reply: true, slots: 1 },
+      { type: 'result', id: 1, value: null },
+      { type: 'part', id: 1, reply: true, size: 1, data: Buffer.of(1) },
+    ]) {
+      const { peer, input } = open()
+      input.write(frame(refused))
+      expect((await peer.closed).message).toBe(`Execution host peer sent a ${refused.type} frame before completing the auth handshake`)
+    }
+    const assembled = open()
+    for (const part of parts({ type: 'request', id: 1, method: 'run', params: 'x'.repeat(1200) }, 1, false)) assembled.input.write(part)
+    expect((await assembled.peer.closed).message).toContain('a request frame before completing the auth handshake')
+    handshake.peer.endHandshake(limits)
+    handshake.input.write(frame({ type: 'request', id: 3, method: 'run', params: null }))
+    await vi.waitFor(() => { expect(handshake.frames()).toContainEqual({ type: 'result', id: 3, value: 'run' }) })
+  })
+
   it('refuses text chunks from a stream with an encoding', async () => {
     const { peer, input } = raw()
     input.setEncoding('utf8')

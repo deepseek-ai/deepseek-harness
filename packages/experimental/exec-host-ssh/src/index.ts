@@ -9,7 +9,8 @@ import { appendFile, mkdir } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { dirname, isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import type { ExecHostChannel, ExecHostConfirmation, ExecHostOpenContext, ExecHostTransport } from '@deepseek-ai/dsh-exec-host'
+import type { ExecHostChannel, ExecHostConfirmation, ExecHostCopyRequest, ExecHostOpenContext, ExecHostTransport } from '@deepseek-ai/dsh-exec-host'
+import { SubprocessExecutableNotFoundError } from '@deepseek-ai/dsh-subprocess'
 import { dshPath, expandHomePath } from '@deepseek-ai/dsh-home-paths'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import schema from '@deepseek-ai/schemastery'
@@ -55,6 +56,11 @@ export interface Config {
   ssh: string[]
   /** `ssh-keygen` argv prefix. */
   sshKeygen: string[]
+  /**
+   * `scp` argv prefix without options, such as `['scp']`, which copies files with OpenSSH `scp`. The default, an empty
+   * prefix, copies through the daemon, as a missing executable does.
+   */
+  scp?: string[]
   /** Grace between termination and forced kill of OpenSSH processes. */
   killGraceMs: number
   /** Retained bytes of OpenSSH standard error and helper output. */
@@ -88,6 +94,7 @@ export const Config: schema<Partial<Config>, Config> = schema.object({
   knownHostsFile: schema.string().pattern(process.platform === 'win32' ? /^(?:[a-zA-Z]:[\\/]|\\\\|\/)/ : /^\//),
   ssh: schema.array(schema.string().min(1).pattern(/^[^-]/)).min(1).default(['ssh']),
   sshKeygen: schema.array(schema.string().min(1).pattern(/^[^-]/)).min(1).default(['ssh-keygen']),
+  scp: schema.array(schema.string().min(1).pattern(/^[^-]/)).default([]),
   killGraceMs: schema.natural().min(1).max(2_147_483_647).default(2000),
   maxOutputBytes: schema.natural().min(1).max(Number.MAX_SAFE_INTEGER).default(64 * 1024),
   npmRegistry: schema.string().pattern(/^https?:\/\//).default('https://registry.npmjs.org'),
@@ -102,7 +109,8 @@ const configSchema = z.object({
   handle: z.string().min(1).optional(), displayName: z.string().min(1).optional(), configFile: z.string().min(1).optional(), host: z.string().min(1).refine(host => !host.startsWith('-'), 'host must not start with a dash'),
   daemonPath: z.string().startsWith('/', 'daemonPath must be an absolute path on the destination').optional(), node: z.string().min(1),
   hostKeys: z.array(z.string().startsWith('SHA256:')),
-  knownHostsFile: z.string().refine(isAbsolute, 'knownHostsFile must be an absolute path').optional(), ssh: argv, sshKeygen: argv,
+  knownHostsFile: z.string().refine(isAbsolute, 'knownHostsFile must be an absolute path').optional(),
+  ssh: argv, sshKeygen: argv, scp: z.union([z.tuple([]), argv]).default([]),
   killGraceMs: z.number().int().positive().max(2_147_483_647), maxOutputBytes: z.number().int().positive(),
   npmRegistry: z.url({ protocol: /^https?$/, error: 'npmRegistry must be an http or https URL' }),
   downloadTimeoutMs: z.number().int().positive().max(2_147_483_647),
@@ -125,14 +133,19 @@ export class SshHostKeyUntrustedError extends HarnessError {
  */
 export function apply(ctx: Context, config: Config): void {
   const parsed = configSchema.parse(config)
-  const ssh: [string, ...string[]] = [
-    parsed.ssh[0], ...parsed.ssh.slice(1), ...parsed.configFile === undefined ? [] : ['-F', expandHomePath(parsed.configFile)],
-  ]
+  const configArgs = parsed.configFile === undefined ? [] : ['-F', expandHomePath(parsed.configFile)]
+  const ssh: [string, ...string[]] = [parsed.ssh[0], ...parsed.ssh.slice(1), ...configArgs]
   const info = { handle: ctx.execHosts.handle(parsed.handle ?? `ssh-${parsed.host}`), displayName: parsed.displayName ?? parsed.host }
   const resolved = { ...parsed, ssh }
   const knownHostsFile = resolved.knownHostsFile ?? dshPath('state', 'exec-host-ssh', 'known_hosts')
   const cwd = dirname(knownHostsFile)
   const run = commandRunner(ctx.subprocess, cwd, resolved.killGraceMs, resolved.maxOutputBytes)
+  const prepareConnection = async (context: Pick<ExecHostOpenContext, 'signal' | 'confirm'>): Promise<readonly string[]> => {
+    await mkdir(cwd, { recursive: true, mode: 0o700 })
+    const destination = await resolveDestination(run, ssh, resolved.host, context.signal)
+    await trust(run, resolved, knownHostsFile, destination, context)
+    return sshConnectionOptions([knownHostsFile, ...destination.userKnownHostsFiles])
+  }
   // A daemon this provider cannot reconcile is reported once: later opens fail with that report instead of repeating
   // the SSH round trips, and only a provider reload clears it, including after the file is replaced.
   let refused: SshExecHostError | undefined
@@ -142,16 +155,13 @@ export function apply(ctx: Context, config: Config): void {
   const transport: ExecHostTransport = {
     async open(context) {
       if (refused !== undefined) throw refused
-      await mkdir(cwd, { recursive: true, mode: 0o700 })
-      const destination = await resolveDestination(run, resolved.ssh, resolved.host, context.signal)
-      await trust(run, resolved, knownHostsFile, destination, context)
-      const knownHostsFiles = [knownHostsFile, ...destination.userKnownHostsFiles]
+      const connection = await prepareConnection(context)
       const bundle = await loadDaemon()
       let installed: Installation
       try {
         const release = ripgrepFailure === undefined ? RIPGREP_RELEASE : undefined
         installed = await bootstrapDaemon((command, input, signal) => run(resolved.ssh, [
-          ...connectionArgs(knownHostsFiles), '--', resolved.host, command,
+          '-T', ...connection, '--', resolved.host, command,
         ], { signal, ...input === undefined ? {} : { input } }), resolved, bundle, release, context.signal)
       } catch (error) {
         if (error instanceof SshExecHostError && error.code === EXEC_HOST_DAEMON_UPGRADE_REQUIRED) refused = error
@@ -163,7 +173,51 @@ export function apply(ctx: Context, config: Config): void {
         ctx.logger.warn('exec-host-ssh: %s, so glob and grep fail in execution host "%s" until this provider reloads', ripgrep.failure, info.handle)
       }
       const remote = { ...resolved, daemonPath, digest, ripgrep: ripgrep !== undefined && 'path' in ripgrep ? ripgrep.path : undefined }
-      return connect(ctx, remote, cwd, knownHostsFiles, context.signal)
+      return connect(ctx, remote, cwd, connection, context.signal)
+    },
+    async copy(request, options) {
+      const { signal, maxBytesPerSecond, compression, onProgress } = options
+      signal.throwIfAborted()
+      const [program, ...prefix] = resolved.scp
+      const operands = scpOperands(resolved.host, request)
+      const kibibits = maxBytesPerSecond === undefined ? undefined : Math.floor(maxBytesPerSecond / 128)
+      // scp's -S accepts one executable, not an argv prefix. Do not silently select another SSH client.
+      if (program === undefined || operands === undefined || parsed.ssh.length !== 1 || kibibits === 0) return 'unsupported'
+      let executable: string
+      try {
+        executable = await ctx.subprocess.resolveExecutable(program, undefined, signal)
+      } catch (error) {
+        signal.throwIfAborted()
+        if (error instanceof SubprocessExecutableNotFoundError) return 'unsupported'
+        throw error
+      }
+      const connection = await prepareConnection(options)
+      const sshExecutable = await ctx.subprocess.resolveExecutable(parsed.ssh[0], undefined, signal)
+      const args = ['-s', '-S', sshExecutable, ...configArgs, ...connection, '-o', 'ControlPath=none',
+        '-o', compression === true ? 'Compression=yes' : 'Compression=no']
+      if (kibibits !== undefined) args.push('-l', String(Math.min(kibibits, 2_147_483_647)))
+      // scp prints each acknowledged SFTP write and each received range only as debug output, whose wording can change
+      // between OpenSSH versions; an unrecognized line reports nothing, and the exit status alone decides the copy.
+      // -vvv also prints these status lines without a debug prefix; they are not part of a failure.
+      const verbose = /^(debug\d: |Executing: program |Authenticated to |Transferred: |Bytes per second: )/
+      const record = request.direction === 'upload' ? /ack for \d+ (\d+) bytes at \d+$/ : /Received data (\d+) -> (\d+)$/
+      let bytes = 0
+      const progress = onProgress === undefined ? {} : { stderrLine: (line: string): boolean => {
+        const [, first, last] = record.exec(line) ?? []
+        if (first !== undefined) {
+          bytes += last === undefined ? Number(first) : Number(last) - Number(first) + 1
+          onProgress(bytes)
+        }
+        return !verbose.test(line)
+      } }
+      if (onProgress !== undefined) args.push('-vvv')
+      const result = await run([executable, ...prefix], [...args, '--', ...operands], { signal, ...progress })
+      signal.throwIfAborted()
+      if (result.exitCode === 0) return 'copied'
+      const status = result.exitCode === null ? 'terminated' : `exit code ${result.exitCode}`
+      throw new SshExecHostError('EXEC_HOST_SSH_COPY_FAILED',
+        `Secure copy ${request.direction} for ${resolved.host} did not complete (${status}). `
+        + `The destination may be incomplete.${result.stderr === '' ? '' : ` ${result.stderr}`}`)
     },
   }
   ctx.effect(() => ctx.execHosts.register(info, transport), 'exec-host-ssh.exec-host')
@@ -171,7 +225,7 @@ export function apply(ctx: Context, config: Config): void {
 
 async function trust(
   run: CommandRunner, config: z.infer<typeof configSchema>,
-  knownHostsFile: string, destination: SshDestination, context: ExecHostOpenContext,
+  knownHostsFile: string, destination: SshDestination, context: Pick<ExecHostOpenContext, 'signal' | 'confirm'>,
 ): Promise<void> {
   const files = [knownHostsFile, ...destination.userKnownHostsFiles, ...destination.globalKnownHostsFiles]
   // A recorded key, matching or not, is left to ssh's strict check: a changed key must fail, never be re-trusted here.
@@ -190,7 +244,9 @@ async function trust(
     keys: keys.map(({ type, fingerprint }) => ({ type, fingerprint })),
     detail: `Trust the SSH host key of ${destination.knownHostsName}? Compare with \`ssh-keygen -lf\` of the host's /etc/ssh/ssh_host_*_key.pub:\n${listing}`,
   }
-  if (context.confirm !== undefined && await context.confirm(question)) {
+  const accepted = context.confirm !== undefined && await context.confirm(question)
+  context.signal.throwIfAborted()
+  if (accepted) {
     await record(knownHostsFile, keys)
     return
   }
@@ -203,21 +259,29 @@ async function record(file: string, keys: readonly ScannedKey[]): Promise<void> 
   await appendFile(file, keys.map(key => `${key.line}\n`).join(''), { mode: 0o600 })
 }
 
-function connectionArgs(knownHostsFiles: readonly string[]): string[] {
-  return ['-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+function sshConnectionOptions(knownHostsFiles: readonly string[]): string[] {
+  return ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
     '-o', `UserKnownHostsFile=${knownHostsFiles.map(sshOptionQuote).join(' ')}`]
+}
+
+function scpOperands(host: string, { localPath, remotePath, direction }: ExecHostCopyRequest): readonly [string, string] | undefined {
+  // Only use destinations that both ssh and scp interpret as the same user and host.
+  if (!/^(?:[\w.][\w.-]*@)?[\w][\w.-]*$/.test(host) || !localPath.startsWith('/') || !remotePath.startsWith('/')) return
+  // SFTP-mode scp globs remote sources but takes a file upload's destination literally.
+  if (direction === 'upload') return [localPath, `${host}:${remotePath}`]
+  return [`${host}:${remotePath.replaceAll(/[\\[*?]/g, '\\$&')}`, localPath]
 }
 
 async function connect(
   ctx: Context, config: z.infer<typeof configSchema> & RemoteDaemon,
-  cwd: string, knownHostsFiles: readonly string[], signal: AbortSignal,
+  cwd: string, connection: readonly string[], signal: AbortSignal,
 ): Promise<ExecHostChannel> {
   const [program, ...prefix] = config.ssh
   const executable = await ctx.subprocess.resolveExecutable(program, undefined, signal)
   const remote = remoteCommand(config)
   signal.throwIfAborted()
   const handle = ctx.subprocess.spawn({
-    argv: [executable, ...prefix, ...connectionArgs(knownHostsFiles), '--', config.host, remote],
+    argv: [executable, ...prefix, '-T', ...connection, '--', config.host, remote],
     cwd, graceMs: config.killGraceMs,
     stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: config.maxOutputBytes } },
   })

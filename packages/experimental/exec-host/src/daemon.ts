@@ -1,5 +1,5 @@
 /**
- * Execution host daemon connection: authenticates one host connection, then serves its `run` requests over a
+ * Execution host daemon connection: authenticates one host connection, then serves its `run` and `copy` requests over a
  * byte stream pair. Each run occupies one worker thread of the connection's pool, which evaluates the function source
  * in a fresh `node:vm` context; `exec` processes and origin calls stay on the main thread. The connection keeps the
  * definitions it receives, function sources with their origin method names, by hash until it closes; nothing survives
@@ -25,6 +25,7 @@ import {
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { ExecHostAuthMechanism, ExecHostExecResult, ExecHostSandboxCapability } from './types.ts'
 import type { FromWorker, ToWorker, WorkerError } from './worker-loop.ts'
+import { serveCopy } from './copy.ts'
 
 const positive = z.number().int().positive().max(2_147_483_647)
 const versionSchema = z.object({ major: z.number().int().nonnegative(), minor: z.number().int().nonnegative() })
@@ -218,7 +219,8 @@ interface PooledWorker {
 }
 
 /**
- * Serve one host connection until it closes. Every request before a successful `auth` other than `auth` is refused.
+ * Serve one host connection until it closes. Until an `auth` request succeeds, any frame other than that request, its
+ * parts or a cancellation closes the connection.
  * @param options - streams and accepted mechanisms.
  * @returns the close reason once the host disconnects or the protocol fails, after the connection's workers and
  * `exec` process groups have ended.
@@ -357,6 +359,7 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
     }
   }
 
+  const copies = new Set<Promise<void>>()
   const peer: RpcPeer = new RpcPeer(options.input, options.output, HANDSHAKE_LIMITS, async (method, params, signal) => {
     if (method === 'auth') {
       if (session !== undefined) throw new Error('Execution host connection is already authenticated')
@@ -368,14 +371,9 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
         throw new Error(`Execution host daemon accepts ${options.mechanisms.join(', ')}; the host offered ${request.mechanisms.join(', ')}`)
       }
       const { killGraceMs, ...limits } = request.limits
-      peer.setLimits(limits)
-      clearTimeout(deadline)
       // The probe runs once per connection, at the handshake that first needs its verdict.
       const capability = options.sandbox ?? daemonCapability()
-      session = {
-        maxMessageBytes: limits.maxMessageBytes, killGraceMs, cancelGraceMs: limits.cancelGraceMs, sandbox: capability,
-      }
-      return {
+      const reply = {
         mechanism,
         protocol: EXEC_HOST_PROTOCOL_VERSION,
         capabilities: EXEC_HOST_CAPABILITIES,
@@ -385,7 +383,15 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
         sandbox: capability,
         daemon: identity,
       }
+      // Nothing below throws, so the handshake ends only when `auth` succeeds.
+      session = {
+        maxMessageBytes: limits.maxMessageBytes, killGraceMs, cancelGraceMs: limits.cancelGraceMs, sandbox: capability,
+      }
+      peer.endHandshake(limits)
+      clearTimeout(deadline)
+      return reply
     }
+    /* v8 ignore next -- the peer closes on any other request until the handshake ends. */
     if (session === undefined) throw new Error('Execution host connection is not authenticated')
     switch (method) {
       case 'run': {
@@ -396,10 +402,15 @@ export function serveConnection(options: ConnectionOptions): Promise<Error> {
       }
       default: throw new Error(`Unknown execution host method: ${method}`)
     }
-  })
+  }, { handshake: 'auth', copyHandler: async (path, copyOptions, stream, signal) => {
+    const copy = serveCopy(path, copyOptions, stream, signal)
+    copies.add(copy)
+    try { await copy } finally { copies.delete(copy) }
+  } })
   const stop = (): void => { peer.close(asError(options.signal?.reason)) }
   options.signal?.addEventListener('abort', stop, { once: true })
   return peer.closed.then(async (reason) => {
+    await Promise.allSettled(copies)
     clearTimeout(deadline)
     options.signal?.removeEventListener('abort', stop)
     closed = true

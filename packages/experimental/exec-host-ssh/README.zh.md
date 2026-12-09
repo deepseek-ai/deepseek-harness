@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在可通过 OpenSSH 访问的机器上运行执行主机函数。本提供方向执行主机注册表贡献一个稳定的句柄和展示名称，并使用你的 SSH 配置确定用户、密钥、代理和跳板主机。执行守护进程缺失时提供方会安装，早于本版本所需能力时提供方会替换；每个新连接启动全新进程，活跃连接则复用该进程。未知主机密钥需要固定指纹或人工确认；密钥变化时连接失败。本包属于实验性能力，需要显式组合。
+在可通过 OpenSSH 访问的机器上运行执行主机函数，或向该机器上传、从该机器下载文件。用户、密钥、代理和跳板主机沿用你的 SSH 配置。提供方会安装缺失的执行守护进程，也会替换缺少所需能力的旧版守护进程。未知主机密钥需要固定指纹或人工确认；密钥变化时连接失败。本包属于实验性能力，需要显式组合。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在本地安装 `ssh` 和 `ssh-keygen`。目标机器需要 SSH 服务端、POSIX shell 和 Node `^24.22.3 || >=26.13.1`。与注册表一起挂载本提供方。首次执行时建立连接并准备守护进程。默认情况下，远程 Node 通过 `os.homedir()` 确定 SSH 用户的主目录，并将守护进程保存到 `~/.cache/dsh/daemon/daemon-<协议 major>.js`，因此协议 major 不同的发布可以共用一个目标机器；本版本使用协议 1.0，对应 `daemon-1.js`。可将 `daemonPath` 设为远程绝对路径以覆盖此位置。
+在本地安装 `ssh` 和 `ssh-keygen`，将本提供方与注册表一起挂载。目标机器需要 SSH 服务端。运行函数或经守护进程复制文件时，还需要 POSIX shell 和 Node `^24.22.3 || >=26.13.1`。提供方按需准备守护进程。默认情况下，远程 Node 通过 `os.homedir()` 确定 SSH 用户的主目录，并将守护进程保存到 `~/.cache/dsh/daemon/daemon-<协议 major>.js`，因此协议 major 不同的发布可以共用一个目标机器。本版本使用 `daemon-1.js`。可将 `daemonPath` 设为远程绝对路径以覆盖此位置。
 
 ```yaml
 - name: '@deepseek-ai/dsh-exec-host'
@@ -47,6 +47,7 @@ kind: "package-reference"
 | `hostKeys` | `[]` | 对未知主机接受的已核实 `SHA256:` 指纹 |
 | `knownHostsFile` | `$DSH_HOME/state/exec-host-ssh/known_hosts` | 写入显式信任密钥的文件 |
 | `ssh`, `sshKeygen` | `ssh`, `ssh-keygen` | 不含选项的可执行文件 argv 前缀 |
+| `scp` | `[]` | 不含选项的 `scp` argv 前缀，例如 `['scp']`，此时用 OpenSSH `scp` 复制文件；为空时通过守护进程复制 |
 | `killGraceMs` | 2000 | 强制终止 SSH 进程前的宽限时间 |
 | `maxOutputBytes` | 64 KiB | 保留的 helper 输出和 SSH stderr |
 | `npmRegistry` | `https://registry.npmjs.org` | 目标机器与本宿主下载 ripgrep tarball 所用的 npm 注册表基础 URL |
@@ -61,6 +62,12 @@ kind: "package-reference"
 每次打开连接时，都通过 `ssh -G` 读取目标的有效设置。配置的 known-hosts 文件中已有的密钥通过 `StrictHostKeyChecking=yes` 检查。变化的密钥不会被自动重新信任。
 
 对于未知主机，OpenSSH 通过用户配置的代理或跳板主机获取对端提供的密钥，在 `accept-new` 下将其记录到临时文件，并在认证前停止。只有当指纹固定在 `hostKeys` 中，或运行的 `confirm` 回调在用户于目标机器上核对指纹后取得同意时，提供方才接受该密钥。确认问题包含供客户端渲染的主机名、端口以及每个密钥的类型和指纹，还包含 `detail`，即相同信息的英文文本。接受的密钥追加到 `knownHostsFile`，用户自己的 known-hosts 文件保持不变。否则，`SshHostKeyUntrustedError` 会报告 `EXEC_HOST_SSH_HOST_KEY_UNTRUSTED` 和待核对的指纹。
+
+### 通过 SSH 复制文件
+
+默认情况下，[宿主文件复制 API](../exec-host/README.zh.md#copy-one-file) 通过执行守护进程复制，所用连接由注册表保留，供后续复制使用。设置 `scp: ['scp']` 后，改用 SFTP 模式的 OpenSSH `scp` 复制，无需启动守护进程。这要求本机的 `scp` 支持 SFTP 模式，且 SSH 服务端提供 SFTP。提供方沿用执行函数时的 SSH 目标和严格的主机密钥检查，并为每次复制打开新的 SSH 连接。对于未知主机，请固定其指纹，或在调用复制 API 时传入 `confirm` 回调。
+
+设置了 `scp` 时，如果找不到 `scp` 可执行文件、`ssh` 前缀包含额外参数、直接复制不支持所用的主机或路径语法，或请求的限速低于每秒 128 字节，复制仍通过守护进程进行。`scp` 尝试失败后不会通过守护进程重试。调用方传入 `onProgress` 时，提供方运行 `scp -vvv`，并根据其调试输出统计上传时的 SFTP 写入确认，或下载时已接收的字节范围。这些调试输出的措辞可能因 OpenSSH 版本而异：无法识别的行不产生进度报告，复制继续进行，其结果仅由 `scp` 的退出状态决定。直接复制在调用方请求时使用 SSH 压缩，限速向下取整到每秒 1024 比特的整数倍。守护进程和 ripgrep 的准备过程均不使用此复制 API。
 
 ### 守护进程准备
 

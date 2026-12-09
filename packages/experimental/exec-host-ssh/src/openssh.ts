@@ -4,6 +4,7 @@
  */
 
 import { readFile, rm } from 'node:fs/promises'
+import { finished } from 'node:stream/promises'
 import type SubprocessRuntime from '@deepseek-ai/dsh-subprocess'
 import { expandHomePath } from '@deepseek-ai/dsh-home-paths'
 import { SshExecHostError } from './errors.ts'
@@ -37,7 +38,12 @@ export type ToolArgv = readonly [string, ...string[]]
 
 /** Runs one OpenSSH helper command with collected output; `input`, text or bytes, is its complete standard input. */
 export type CommandRunner = (
-  tool: ToolArgv, args: readonly string[], options: { readonly input?: string | Uint8Array; readonly signal: AbortSignal },
+  tool: ToolArgv, args: readonly string[], options: {
+    readonly input?: string | Uint8Array
+    readonly signal: AbortSignal
+    /** Receives each standard error line as it arrives; a line it returns false for is left out of the result. */
+    readonly stderrLine?: (line: string) => boolean
+  },
 ) => Promise<SshCommandResult>
 
 /**
@@ -49,7 +55,7 @@ export type CommandRunner = (
  * @returns the runner.
  */
 export function commandRunner(subprocess: SubprocessRuntime, cwd: string, graceMs: number, maxBytes: number): CommandRunner {
-  return async ([program, ...prefix], args, { input, signal }) => {
+  return async ([program, ...prefix], args, { input, signal, stderrLine }) => {
     let executable: string
     try {
       executable = await subprocess.resolveExecutable(program, undefined, signal)
@@ -59,12 +65,36 @@ export function commandRunner(subprocess: SubprocessRuntime, cwd: string, graceM
     }
     const handle = subprocess.spawn({
       argv: [executable, ...prefix, ...args], cwd, graceMs, signal,
-      stdio: { stdin: input === undefined ? 'ignore' : 'pipe', stdout: { maxBytes }, stderr: { maxBytes } },
+      stdio: {
+        stdin: input === undefined ? 'ignore' : 'pipe', stdout: { maxBytes }, stderr: stderrLine === undefined ? { maxBytes } : 'pipe',
+      },
     })
+    let kept = ''
+    let partial = ''
+    let reporting = true
+    handle.stderr?.setEncoding('utf8').on('data', (text: string) => {
+      const received = `${partial}${text}`
+      const end = received.lastIndexOf('\n') + 1
+      partial = received.slice(end)
+      for (const line of received.slice(0, end).split(/\r?\n/).slice(0, -1)) {
+        if (reporting && stderrLine?.(line) === true) kept = `${kept}${line}\n`.slice(-maxBytes)
+      }
+    })
+    // The exit status judges the command, so a failed read of its standard error only ends the line reports.
+    const drained = handle.stderr === undefined ? undefined : Promise.allSettled([finished(handle.stderr)])
     // The outcome judges a command that exits without reading its input, so a failed write is not reported.
     handle.stdin?.on('error', () => {})
     handle.stdin?.end(input)
-    const outcome = await handle.done
+    let outcome: Awaited<typeof handle.done>
+    try {
+      outcome = await handle.done
+    } finally {
+      if (signal.aborted) {
+        reporting = false
+        await handle.waitForExit()
+      }
+    }
+    signal.throwIfAborted()
     const read = (stream: 'stdout' | 'stderr'): { text: string; truncated: boolean } => {
       /* v8 ignore next -- collect dispositions always expose their readers. */
       const reader = handle.collected[stream] ?? { readFrom: () => ({ text: '', lossy: false }) }
@@ -73,7 +103,8 @@ export function commandRunner(subprocess: SubprocessRuntime, cwd: string, graceM
     }
     const stdout = read('stdout')
     if (stdout.truncated) throw new Error(`${program} printed more than ${maxBytes} bytes`)
-    return { exitCode: outcome.exitCode, stdout: stdout.text, stderr: read('stderr').text.trim() }
+    await drained
+    return { exitCode: outcome.exitCode, stdout: stdout.text, stderr: (handle.stderr === undefined ? read('stderr').text : `${kept}${partial}`).trim() }
   }
 }
 
@@ -145,7 +176,7 @@ export async function fetchHostKeys(
     const probe = await run(tools.ssh, [
       '-T', '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', '-o', 'HashKnownHosts=no',
       '-o', `UserKnownHostsFile=${sshOptionQuote(scratch)}`, '-o', 'GlobalKnownHostsFile=/dev/null',
-      '-o', 'PreferredAuthentications=none', '--', host, 'true',
+      '-o', 'ControlPath=none', '-o', 'PreferredAuthentications=none', '--', host, 'true',
     ], { signal })
     stderr = probe.stderr
     lines = (await readFile(scratch, 'utf8').catch(() => '')).split('\n').map(line => line.trim()).filter(line => line !== '' && !line.startsWith('#'))

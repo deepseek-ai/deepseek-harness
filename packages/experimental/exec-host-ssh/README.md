@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Run execution-host functions on a machine reachable through OpenSSH. This provider contributes one stable handle and display name to the execution-host registry, using your SSH configuration for users, keys, proxies and jump hosts. It installs a missing execution daemon and replaces one that predates a capability this release requires; each new connection starts a fresh process, while a live connection reuses that process. Unknown host keys require a pinned fingerprint or human confirmation; changed keys fail. The package is experimental and is composed explicitly.
+Run execution-host functions and copy files to or from a machine reachable through OpenSSH. Use your SSH configuration for users, keys, proxies and jump hosts. The provider installs a missing execution daemon and replaces older daemons that lack required capabilities. Unknown host keys require a pinned fingerprint or human confirmation; changed keys fail. The package is experimental and is composed explicitly.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Run execution-host functions on a machine reachable through OpenSSH. This provid
 <a id="use-this-package"></a>
 ## Use this package
 
-Install `ssh` and `ssh-keygen` locally. The destination needs an SSH server, a POSIX shell and Node `^24.22.3 || >=26.13.1`. Mount this provider beside the registry. Connections and daemon bootstrap start on first execution. By default, remote Node resolves `os.homedir()` and stores the daemon at `~/.cache/dsh/daemon/daemon-<protocol major>.js` for the SSH user, so releases of different protocol majors share one destination; this release speaks protocol 1.0 and uses `daemon-1.js`. Set `daemonPath` to an absolute remote path to override this location.
+Install `ssh` and `ssh-keygen` locally and mount this provider beside the registry. The destination needs an SSH server. For function execution and daemon-backed copies, it also needs a POSIX shell and Node `^24.22.3 || >=26.13.1`. The provider prepares the daemon as needed. By default, remote Node resolves `os.homedir()` and stores the daemon at `~/.cache/dsh/daemon/daemon-<protocol major>.js` for the SSH user, so releases of different protocol majors share one destination. This release uses `daemon-1.js`. Set `daemonPath` to an absolute remote path to override this location.
 
 ```yaml
 - name: '@deepseek-ai/dsh-exec-host'
@@ -47,6 +47,7 @@ Install `ssh` and `ssh-keygen` locally. The destination needs an SSH server, a P
 | `hostKeys` | `[]` | Verified `SHA256:` fingerprints accepted for unknown hosts |
 | `knownHostsFile` | `$DSH_HOME/state/exec-host-ssh/known_hosts` | File receiving explicitly trusted keys |
 | `ssh`, `sshKeygen` | `ssh`, `ssh-keygen` | Executable argv prefixes without options |
+| `scp` | `[]` | `scp` argv prefix without options, such as `['scp']`, which copies files with OpenSSH `scp`; when empty, copies go through the daemon |
 | `killGraceMs` | 2000 | Grace before forcibly terminating SSH processes |
 | `maxOutputBytes` | 64 KiB | Retained helper output and SSH stderr |
 | `npmRegistry` | `https://registry.npmjs.org` | npm registry base URL of the ripgrep tarball, for the destination and this host |
@@ -61,6 +62,12 @@ The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-exec-
 Each open reads effective destination settings with `ssh -G`. Existing keys in the configured known-hosts files are checked with `StrictHostKeyChecking=yes`. A changed key is never re-trusted automatically.
 
 For an unknown host, OpenSSH fetches the offered key through the user's configured proxy or jump host, records it in a temporary file under `accept-new`, and stops before authenticating. The provider accepts it only when its fingerprint is pinned in `hostKeys`, or the run's `confirm` callback obtains agreement after the person verifies the fingerprints on the destination. The question carries the host name, the port and each key's type and fingerprint for a client to render, and `detail`, the same facts as English text. Accepted keys are appended to `knownHostsFile`; the user's own known-hosts files are unchanged. Otherwise `SshHostKeyUntrustedError` reports `EXEC_HOST_SSH_HOST_KEY_UNTRUSTED` and the fingerprints to verify.
+
+### File copies over SSH
+
+By default the [host file-copy API](../exec-host/README.md#copy-one-file) copies through the execution daemon, over a connection that the registry keeps for later copies. Set `scp: ['scp']` to copy with OpenSSH `scp` in SFTP mode instead, without starting a daemon. This requires a local `scp` that supports SFTP mode and an SSH server that offers SFTP. The provider uses the same SSH destination and strict host-key checks as it does for runs, and opens a new SSH connection for every copy. For an unknown host, pin its fingerprint or pass a `confirm` callback to the copy.
+
+With `scp` set, the copy still goes through the daemon when the `scp` executable is missing, `ssh` has extra prefix arguments, the host or path syntax is unsupported by the direct copy, or the requested limit is below 128 bytes per second. A failed `scp` attempt is not retried through the daemon. When the caller passes `onProgress`, the provider runs `scp -vvv` and counts the SFTP write acknowledgements of an upload, or the received byte ranges of a download, from its debug output. That wording can differ between OpenSSH versions: an unrecognized line reports nothing, the copy continues, and its result comes only from the exit status of `scp`. Direct copies use SSH compression when requested and round the limit down to whole kibibits per second. Neither daemon nor ripgrep bootstrap uses this copy API.
 
 ### Daemon bootstrap
 

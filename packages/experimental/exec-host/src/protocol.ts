@@ -10,6 +10,7 @@ import type { Readable, Writable } from 'node:stream'
 import { types } from 'node:util'
 import { deserialize, serialize } from 'node:v8'
 import { z } from 'zod'
+import { STREAM_CHUNK_BYTES, STREAM_WINDOW, StreamInbox, StreamSender, streamFault } from './byte-stream.ts'
 import type { ExecHostRemoteFailure } from './types.ts'
 
 /**
@@ -147,8 +148,14 @@ export function definitionHash(definition: RunDefinition): string {
 
 const positive = z.number().int().positive()
 const failureSchema = z.object({ name: z.string(), message: z.string(), code: z.string().optional() }).strict()
+/** A copy's direction as its requester sees it: an upload sends the requester's file to the serving peer. */
+const copyDirection = z.enum(['upload', 'download'])
+type CopyDirection = z.infer<typeof copyDirection>
 const messages = [
   z.object({ type: z.literal('request'), id: positive, method: z.string(), params: z.unknown() }).strict(),
+  // Starts a file copy as request `id`, the only frame that names its direction. The serving peer validates `path`
+  // and `options`.
+  z.object({ type: z.literal('copy'), id: positive, direction: copyDirection, path: z.string(), options: z.unknown() }).strict(),
   z.object({ type: z.literal('result'), id: positive, value: z.unknown() }).strict(),
   z.object({ type: z.literal('error'), id: positive, error: failureSchema }).strict(),
 ] as const
@@ -157,13 +164,27 @@ const messageSchema = z.discriminatedUnion('type', messages)
 const frameSchema = z.discriminatedUnion('type', [
   ...messages,
   z.object({ type: z.literal('cancel'), id: positive }).strict(),
+  // File bytes of copy `id`; `reply` marks the bytes of a download, which the serving peer sends back. Empty `data`
+  // ends the stream.
+  z.object({
+    type: z.literal('stream'), id: positive, reply: z.boolean(),
+    data: z.instanceof(Uint8Array).refine(data => data.length <= STREAM_CHUNK_BYTES),
+  }).strict(),
+  // Returns `slots` frames of credit to the sender of copy `id`'s stream; `reply` means what it means on `stream`.
+  z.object({ type: z.literal('credit'), id: positive, reply: z.boolean(), slots: positive.max(STREAM_WINDOW) }).strict(),
   // One slice of a message encoding of `size` bytes; `reply` marks an answer to the receiver's request `id`.
   z.object({ type: z.literal('part'), id: positive, reply: z.boolean(), size: positive, data: z.instanceof(Uint8Array) }).strict(),
 ])
 type Message = z.infer<typeof messageSchema>
 type Frame = z.infer<typeof frameSchema>
 
+/** Whether a message answers a request, rather than starting one. */
+function answers(message: Message): boolean {
+  return message.type === 'result' || message.type === 'error'
+}
+
 let partOverhead: number | undefined
+let streamOverhead: number | undefined
 
 /**
  * Bytes of a `part` frame besides its data, for the largest id and size and a five-byte data length. Measured on first
@@ -173,6 +194,15 @@ let partOverhead: number | undefined
 function partOverheadBytes(): number {
   partOverhead ??= serialize({ type: 'part', id: Number.MAX_SAFE_INTEGER, reply: false, size: Number.MAX_SAFE_INTEGER, data: new Uint8Array(0) }).length + 4
   return partOverhead
+}
+
+/**
+ * Bytes of a `stream` frame besides its data, for the largest id and a five-byte data length.
+ * @returns the byte count.
+ */
+function streamOverheadBytes(): number {
+  streamOverhead ??= serialize({ type: 'stream', id: Number.MAX_SAFE_INTEGER, reply: false, data: new Uint8Array(0) }).length + 4
+  return streamOverhead
 }
 
 /**
@@ -194,6 +224,21 @@ const CANCELLED = 'Execution host request cancelled by its caller'
  * @returns a value structured clone supports; `undefined` is preserved.
  */
 export type RpcHandler = (method: string, params: unknown, signal: AbortSignal) => Promise<unknown>
+
+/** One peer's end of a copy's byte stream: the peer either sends the file or receives it. */
+export type RpcFileStream =
+  | { readonly sender: StreamSender; readonly inbox?: never }
+  | { readonly sender?: never; readonly inbox: StreamInbox }
+
+/**
+ * Serve one copy from the other peer. Once this resolves, the peer ends a download's stream and answers the copy; a
+ * rejection fails the copy.
+ * @param path - the file's path on this peer, unvalidated.
+ * @param options - unvalidated transfer options, as structured clone delivers them.
+ * @param stream - this peer's end of the stream: the inbox of an upload, the sender of a download.
+ * @param signal - aborts when the requester cancels or the connection closes.
+ */
+export type RpcCopyHandler = (path: string, options: unknown, stream: RpcFileStream, signal: AbortSignal) => Promise<void>
 
 /** Bounds applied to every frame, every message and to concurrently served requests. */
 export interface RpcLimits {
@@ -322,6 +367,8 @@ interface Incoming {
 interface Outstanding extends PromiseWithResolvers<unknown> {
   /** Whether the request was cancelled without waiting for its answer, which is then dropped as it arrives. */
   abandoned: boolean
+  /** This peer's end of a copy's stream; absent for any other request. */
+  readonly stream: RpcFileStream | undefined
 }
 
 /** A message waiting until the messages its peer sends as parts leave room for it. */
@@ -339,10 +386,13 @@ export class RpcPeer {
   private readonly output: Writable
   private limits: RpcLimits
   private readonly handler: RpcHandler | undefined
+  private readonly copyHandler: RpcCopyHandler | undefined
+  /** The one method served until {@link endHandshake}; undefined once every frame is accepted. */
+  private handshake: string | undefined
   private readonly pending = new Map<number, Outstanding>()
   private readonly cancelDeadlines = new Map<number, NodeJS.Timeout>()
   /** Requests whose handler runs or whose answer is being queued; a cancellation aborts either. */
-  private readonly served = new Map<number, AbortController>()
+  private readonly served = new Map<number, { readonly controller: AbortController; readonly stream: RpcFileStream | undefined }>()
   /** The other peer's requests, and answers to this peer's requests, whose parts are still arriving. */
   private readonly partial = { request: new Map<number, Incoming>(), reply: new Map<number, Incoming>() }
   /** Total size of the partially received messages whose parts this peer keeps; at most `maxMessageBytes`. */
@@ -354,6 +404,7 @@ export class RpcPeer {
   private nextId = 1
   private writeTail = Promise.resolve()
   private failure: Error | undefined
+  private readonly lifetime = new AbortController()
   private readonly closedWith = Promise.withResolvers<Error>()
 
   /** Resolves with the close reason once the peer fails or is closed. */
@@ -365,12 +416,20 @@ export class RpcPeer {
    * @param output - frames to the other peer.
    * @param limits - frame, message and concurrency bounds.
    * @param handler - serves inbound requests; absent rejects every inbound request.
+   * @param options - `copyHandler` serves inbound copies; absent, an inbound copy closes the peer. `handshake` names a method
+   * such as `auth`: until {@link endHandshake}, the peer closes on any frame but a request for it, a part of a request
+   * or a cancellation. Absent, the peer accepts every frame from the start.
    */
-  constructor(input: Readable, output: Writable, limits: RpcLimits, handler?: RpcHandler) {
+  constructor(
+    input: Readable, output: Writable, limits: RpcLimits, handler?: RpcHandler,
+    options: { readonly copyHandler?: RpcCopyHandler; readonly handshake?: string } = {},
+  ) {
     this.input = input
     this.output = output
     this.limits = limits
     this.handler = handler
+    this.copyHandler = options.copyHandler
+    this.handshake = options.handshake
     input.on('error', (error) => { this.close(error) })
     output.on('error', (error) => { this.close(error) })
     void this.read().then(
@@ -385,12 +444,30 @@ export class RpcPeer {
   }
 
   /**
-   * Replace the bounds for later frames and requests, as a daemon does once `auth` has set the host's limits.
-   * @param limits - the new bounds.
+   * End the handshake and apply the bounds it agreed, as a daemon does once `auth` has succeeded.
+   * @param limits - the bounds for later frames and requests.
    */
-  setLimits(limits: RpcLimits): void {
+  endHandshake(limits: RpcLimits): void {
     this.limits = limits
+    this.handshake = undefined
   }
+
+  /**
+   * Open this peer's end of the byte stream of copy `id`.
+   * @param id - the copy's request id.
+   * @param direction - the copy's direction.
+   * @param requester - whether this peer requested the copy.
+   * @returns the sender or the inbox.
+   */
+  private openStream(id: number, direction: CopyDirection, requester: boolean): RpcFileStream {
+    const reply = direction === 'download'
+    // The requester of a download and the serving peer of an upload receive the file.
+    if (requester === reply) return { inbox: new StreamInbox((slots) => { this.post({ type: 'credit', id, reply, slots }) }) }
+    return { sender: new StreamSender(data => this.writeFrame(serialize({ type: 'stream', id, reply, data })), this.chunkBytes()) }
+  }
+
+  /** Largest `data` of a `stream` frame, so that the whole encoded frame fits `maxFrameBytes`. */
+  private chunkBytes(): number { return Math.min(STREAM_CHUNK_BYTES, this.limits.maxFrameBytes - streamOverheadBytes()) }
 
   /**
    * Send one request. Parameters that structured clone cannot copy, or whose message exceeds `maxMessageBytes`,
@@ -407,13 +484,54 @@ export class RpcPeer {
    * @returns the unvalidated result.
    */
   async request(method: string, params: unknown, signal?: AbortSignal, options?: { readonly awaitStop?: boolean }): Promise<unknown> {
+    const id = this.allocate(signal)
+    return await this.start({ type: 'request', id, method, params }, signal, options?.awaitStop === true)
+  }
+
+  /**
+   * Request one file copy and run this peer's end of it. The copy is sent and cancelled as {@link request} describes,
+   * and a sent copy settles with the other peer's answer. `transfer` starts once the copy is queued. If it fails while
+   * the copy is outstanding, the copy is cancelled and rejects with that failure; a failure after a `result` also rejects
+   * the copy. The copy settles only after `transfer` has, even when answered or cancelled.
+   * @param direction - `upload` sends this peer's file to the other peer; `download` receives the other peer's file.
+   * @param path - the file's path on the other peer, which validates it.
+   * @param options - transfer options the other peer validates, copied by structured clone.
+   * @param transfer - this peer's file I/O on its end of the stream: the sender of an upload, the inbox of a download.
+   * The peer ends an upload's stream once it resolves.
+   * @param signal - cancellation; a cancelled copy is not rolled back on the other peer.
+   */
+  async copy(
+    direction: CopyDirection, path: string, options: unknown, transfer: (stream: RpcFileStream) => Promise<void>, signal?: AbortSignal,
+  ): Promise<void> {
+    const id = this.allocate(signal)
+    const stream = this.openStream(id, direction, true)
+    await this.start({ type: 'copy', id, direction, path, options }, signal, true, { stream, transfer })
+  }
+
+  /**
+   * Take the id of a new request.
+   * @param signal - the request's cancellation.
+   * @returns the id; throws when the request is already cancelled, the peer has closed or its slots are full.
+   */
+  private allocate(signal: AbortSignal | undefined): number {
     signal?.throwIfAborted()
     if (this.failure !== undefined) throw new RpcNotSentError(this.failure.message, { cause: this.failure })
     if (this.pending.size >= this.limits.maxPending) throw new Error('Execution host pending request limit reached')
-    const id = this.nextId++
-    const message: Message = { type: 'request', id, method, params }
+    return this.nextId++
+  }
+
+  private async start(
+    message: Extract<Message, { type: 'request' | 'copy' }>, signal: AbortSignal | undefined, awaitStop: boolean,
+    copy?: { readonly stream: RpcFileStream; readonly transfer: (stream: RpcFileStream) => Promise<void> },
+  ): Promise<unknown> {
+    const { id } = message
+    const stream = copy?.stream
+    // A copy also stops when its own file I/O fails.
+    const ioFailure = copy === undefined ? undefined : new AbortController()
+    let stop = signal
+    if (ioFailure !== undefined) stop = signal === undefined ? ioFailure.signal : AbortSignal.any([signal, ioFailure.signal])
     const payload = this.encode(message)
-    const result: Outstanding = { ...Promise.withResolvers<unknown>(), abandoned: false }
+    const result: Outstanding = { ...Promise.withResolvers<unknown>(), abandoned: false, stream }
     this.pending.set(id, result)
     // Stops queueing the remaining parts of a cancelled request.
     const sending = new AbortController()
@@ -422,10 +540,11 @@ export class RpcPeer {
        framing, request classes and diagnostics; a shared peer package is deferred until a third consumer exists. */
     // A cancelled id keeps its slot until the other peer settles it, so both peers count the same requests.
     const abort = (event: Event): void => {
-      // A reply can arrive between settlement and listener removal; only an outstanding request is cancelled.
-      /* v8 ignore next -- needs an abort between reply delivery and the request's own continuation. */
-      if (this.pending.get(id) !== result) return
       const reason = asError((event.target as AbortSignal).reason)
+      stopStream(stream, reason)
+      // A copy's file I/O can outlast its answer, and a reply can arrive before this listener is removed; only an
+      // outstanding request is cancelled.
+      if (this.pending.get(id) !== result) return
       sending.abort()
       if (!sent) {
         // The other peer has received no frame of this request, so it holds no slot for it.
@@ -433,7 +552,7 @@ export class RpcPeer {
         result.reject(reason)
         return
       }
-      if (options?.awaitStop !== true) {
+      if (!awaitStop) {
         result.reject(reason)
         // Parts of the answer received so far are dropped; its remaining parts are only counted.
         result.abandoned = true
@@ -446,14 +565,33 @@ export class RpcPeer {
       }, this.limits.cancelGraceMs))
       this.post({ type: 'cancel', id })
     }
-    signal?.addEventListener('abort', abort, { once: true })
+    stop?.addEventListener('abort', abort, { once: true })
+    const queued = this.transmit(message, payload, sending.signal, () => { sent = true }).catch(() => {
+      // A cancelled request stops its own queue; a failed write closes the peer.
+    })
+    // Settles with the failure of this peer's file I/O, if any.
+    const io = copy === undefined ? undefined : queued.then(async () => {
+      stop?.throwIfAborted()
+      this.lifetime.signal.throwIfAborted()
+      await copy.transfer(copy.stream)
+      await copy.stream.sender?.end()
+    }).then(() => undefined, (cause: unknown) => {
+      const error = asError(cause)
+      // A failure of the file I/O cancels a copy that is outstanding and not yet cancelled.
+      if (this.pending.get(id) === result && stop?.aborted !== true) ioFailure?.abort(error)
+      return error
+    })
     try {
-      void this.transmit(message, payload, sending.signal, () => { sent = true }).catch(() => {
-        // The request was cancelled, which frees or keeps its slot as `abort` decided, or the peer closed and rejected it.
-      })
-      return await result.promise
+      const value = await result.promise
+      const error = await io
+      if (error !== undefined) throw error
+      return value
+    } catch (error) {
+      await io
+      ioFailure?.signal.throwIfAborted()
+      throw error
     } finally {
-      signal?.removeEventListener('abort', abort)
+      stop?.removeEventListener('abort', abort)
       /* jscpd:ignore-end */
     }
   }
@@ -465,11 +603,15 @@ export class RpcPeer {
   close(error: Error): void {
     if (this.failure !== undefined) return
     this.failure = error
-    for (const pending of this.pending.values()) pending.reject(error)
+    this.lifetime.abort(error)
+    for (const pending of this.pending.values()) {
+      stopStream(pending.stream, error)
+      pending.reject(error)
+    }
     this.pending.clear()
     for (const deadline of this.cancelDeadlines.values()) clearTimeout(deadline)
     this.cancelDeadlines.clear()
-    for (const controller of this.served.values()) controller.abort(error)
+    for (const { controller } of this.served.values()) controller.abort(error)
     this.served.clear()
     this.partial.request.clear()
     this.partial.reply.clear()
@@ -517,7 +659,7 @@ export class RpcPeer {
     const waiting = this.reserve(payload.length, signal)
     if (waiting !== undefined) await waiting
     try {
-      const part = { type: 'part', id: message.id, reply: message.type !== 'request', size: payload.length } as const
+      const part = { type: 'part', id: message.id, reply: answers(message), size: payload.length } as const
       // Limits below MIN_LIMIT_BYTES yield parts the receiver refuses rather than an endless loop.
       const room = Math.max(1, maxFrameBytes - partOverheadBytes())
       for (let offset = 0; offset < payload.length; offset += room) {
@@ -595,23 +737,40 @@ export class RpcPeer {
    * @returns settles once the frame is written, dropped by a closed peer, or its failure has closed the peer.
    */
   private write(payload: Buffer): Promise<void> {
+    void this.writeFrame(payload)
+    return this.writeTail
+  }
+
+  /**
+   * Queue one frame behind earlier frames.
+   * @param payload - the frame's encoding.
+   * @returns resolves once the frame is written; rejects when the write fails, or the peer or its output closes first.
+   */
+  private writeFrame(payload: Buffer): Promise<void> {
     const header = Buffer.allocUnsafe(4)
     header.writeUInt32BE(payload.length)
     const written = this.writeTail.then(() => new Promise<void>((resolve, reject) => {
       if (this.failure !== undefined) {
-        resolve()
+        reject(this.failure)
         return
       }
-      this.output.cork()
-      this.output.write(header)
-      this.output.write(payload, (error) => {
+      const closed = (): void => { done(this.lifetime.signal.reason as Error) }
+      const outputClosed = (): void => { done(streamFault('Execution host output closed during a write')) }
+      const done = (error: Error | null | undefined): void => {
+        this.output.off('close', outputClosed)
+        this.lifetime.signal.removeEventListener('abort', closed)
         if (error == null) resolve()
         else reject(error)
-      })
+      }
+      this.output.once('close', outputClosed)
+      this.lifetime.signal.addEventListener('abort', closed, { once: true })
+      this.output.cork()
+      this.output.write(header)
+      this.output.write(payload, done)
       this.output.uncork()
     }))
     this.writeTail = written.catch((error: unknown) => { this.close(asError(error)) })
-    return this.writeTail
+    return written
   }
 
   private async read(): Promise<void> {
@@ -665,6 +824,17 @@ export class RpcPeer {
   }
 
   private receive(frame: Frame): void {
+    const { handshake } = this
+    if (handshake !== undefined) {
+      // A part may carry the handshake request, which is checked here once assembled; a cancellation may stop it.
+      const expected = frame.type === 'cancel' || (frame.type === 'part' && !frame.reply)
+        || (frame.type === 'request' && frame.method === handshake)
+      if (!expected) {
+        throw /* plain-error: A protocol violation closes the peer, whose owner reports the close. */ new Error(
+          `Execution host peer sent a ${frame.type} frame before completing the ${handshake} handshake`,
+        )
+      }
+    }
     switch (frame.type) {
       case 'part':
         this.assemble(frame)
@@ -675,17 +845,48 @@ export class RpcPeer {
         this.drop(this.partial.reply, frame.id)
         const pending = this.settle(frame.id)
         if (pending === undefined) return
-        if (frame.type === 'result') pending.resolve(frame.value)
-        else pending.reject(new RemoteRequestError(frame.error))
+        const { stream } = pending
+        // A copy succeeds only once its stream has ended.
+        if (frame.type === 'result' && (stream === undefined || (stream.sender ?? stream.inbox).ended)) {
+          pending.resolve(frame.value)
+          return
+        }
+        const error = frame.type === 'error'
+          ? new RemoteRequestError(frame.error)
+          : streamFault('Execution host peer answered a copy before its stream ended')
+        stopStream(stream, error)
+        pending.reject(error)
         return
       }
       case 'cancel':
         // A requester that stops sending a request keeps its slot until the request is answered.
         if (this.drop(this.partial.request, frame.id)) this.post({ type: 'error', id: frame.id, error: { name: 'Error', message: CANCELLED } })
-        else this.served.get(frame.id)?.abort(new Error(CANCELLED))
+        else this.served.get(frame.id)?.controller.abort(new Error(CANCELLED))
         return
-      case 'request':
-        this.serve(frame.id, frame.method, frame.params)
+      // Frames of a stream can still arrive after its copy was cancelled or answered; those are ignored.
+      case 'stream': {
+        const stream = frame.reply ? this.pending.get(frame.id)?.stream : this.served.get(frame.id)?.stream
+        if (stream?.sender !== undefined) throw streamFault('Execution host peer sent file bytes in the wrong direction')
+        stream?.inbox.push(frame.data)
+        return
+      }
+      case 'credit': {
+        const stream = frame.reply ? this.served.get(frame.id)?.stream : this.pending.get(frame.id)?.stream
+        stream?.sender?.grant(frame.slots)
+        return
+      }
+      case 'copy': {
+        const { id, direction, path, options } = frame
+        const handler = this.admit(id, this.copyHandler)
+        const stream = this.openStream(id, direction, false)
+        this.serve(id, signal => handler(path, options, stream, signal), stream)
+        return
+      }
+      case 'request': {
+        const { id, method, params } = frame
+        const handler = this.admit(id, this.handler)
+        this.serve(id, signal => handler(method, params, signal))
+      }
     }
   }
 
@@ -709,7 +910,10 @@ export class RpcPeer {
         // Answers to no outstanding request are ignored, as their single frames are.
         if (outstanding === undefined) return
         kept = !outstanding.abandoned
-      } else this.admit(id)
+      } else {
+        // Only the assembled message tells a request from a copy, so its first part needs either handler.
+        this.admit(id, this.handler ?? this.copyHandler)
+      }
       if (kept && this.retained + size > maxMessageBytes) {
         throw new Error(`Execution host peer sent parts of messages totalling ${this.retained + size} bytes at once, over maxMessageBytes (${maxMessageBytes})`)
       }
@@ -728,7 +932,7 @@ export class RpcPeer {
       return
     }
     const message = messageSchema.parse(decode(join(pieces, size)))
-    if (message.id !== id || (message.type !== 'request') !== reply) throw new Error('Execution host peer sent inconsistent message parts')
+    if (message.id !== id || answers(message) !== reply) throw new Error('Execution host peer sent inconsistent message parts')
     this.receive(message)
   }
 
@@ -757,7 +961,7 @@ export class RpcPeer {
    * @param id - the request.
    * @returns its resolvers, or undefined when it is not outstanding.
    */
-  private settle(id: number): PromiseWithResolvers<unknown> | undefined {
+  private settle(id: number): Outstanding | undefined {
     const pending = this.pending.get(id)
     if (pending === undefined) return undefined
     this.pending.delete(id)
@@ -767,28 +971,39 @@ export class RpcPeer {
   }
 
   /**
-   * Admit a request the other peer starts, as one frame or by its first part.
+   * Admit a request or copy the other peer starts, as one frame or by its first part.
    * @param id - the request.
-   * @returns the handler serving it; throws when no handler serves requests, the id is in use or the slots are full.
+   * @param handler - what serves it.
+   * @returns the handler; throws when it is absent, the id is in use or the slots are full.
    */
-  private admit(id: number): RpcHandler {
-    const { handler, served, partial: { request } } = this
+  private admit<Handler>(id: number, handler: Handler | undefined): Handler {
+    const { served, partial: { request } } = this
     if (handler === undefined || served.has(id) || request.has(id) || served.size + request.size >= this.limits.maxPending) {
       throw new Error('Execution host peer sent an unexpected or excessive request')
     }
     return handler
   }
 
-  private serve(id: number, method: string, params: unknown): void {
-    const handler = this.admit(id)
+  /**
+   * Run the handler of an admitted request and answer it.
+   * @param id - the request.
+   * @param run - the handler call.
+   * @param stream - this peer's end of the stream, for a copy.
+   */
+  private serve(id: number, run: (signal: AbortSignal) => Promise<unknown>, stream?: RpcFileStream): void {
     const controller = new AbortController()
-    this.served.set(id, controller)
+    controller.signal.addEventListener('abort', () => { stopStream(stream, asError(controller.signal.reason)) }, { once: true })
+    this.served.set(id, { controller, stream })
     void (async () => {
       let answer: Message
       try {
-        answer = { type: 'result', id, value: await handler(method, params, controller.signal) }
+        const value = await run(controller.signal)
+        await stream?.sender?.end()
+        answer = { type: 'result', id, value }
       } catch (error) {
-        answer = { type: 'error', id, error: failureOf(error) }
+        const failure = failureOf(error)
+        stopStream(stream, streamFault(failure.message))
+        answer = { type: 'error', id, error: failure }
       }
       try {
         await this.transmit(answer, this.encode(answer), controller.signal)
@@ -800,4 +1015,14 @@ export class RpcPeer {
       }
     })()
   }
+}
+
+/**
+ * Stop a copy's stream when the copy fails or is cancelled, which releases file I/O waiting on it.
+ * @param stream - this peer's end; absent for a request that is not a copy.
+ * @param reason - what that file I/O fails with.
+ */
+function stopStream(stream: RpcFileStream | undefined, reason: Error): void {
+  stream?.sender?.stop(reason)
+  stream?.inbox?.fail(reason)
 }

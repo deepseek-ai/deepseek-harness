@@ -1,4 +1,4 @@
-import { access, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { access, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { PassThrough, Writable } from 'node:stream'
 import { basename, join } from 'node:path'
@@ -1097,6 +1097,94 @@ describe('execution host through real Loader composition', () => {
     // Every refusal kept the connection and its daemon.
     expect(answer.daemon).toBe(first.daemon)
     expect((await relay(target(ctx), { data, node, send: 1, answer: 0 }, { signal })).daemon).toBe(first.daemon)
+  })
+
+  it.each([
+    { description: 'a binary file larger than the RPC message limit', size: 320 * 1024 + 37, compression: false },
+    { description: 'an empty file', size: 0, compression: false },
+    { description: 'a compressed empty file', size: 0, compression: true },
+  ])('uploads and downloads $description byte for byte', async ({ size, compression }) => {
+    const ctx = await boot(serve, { maxFrameBytes: 1024, maxMessageBytes: 256 * 1024 })
+    const localPath = join(root!, 'source.bin')
+    const remotePath = join(root!, 'remote.bin')
+    const downloaded = join(root!, 'downloaded.bin')
+    const bytes = Buffer.alloc(size).map((_, i) => (i ^ (i >>> 8) ^ (i >>> 16)) & 0xff)
+    await writeFile(localPath, bytes)
+    const options = { signal: new AbortController().signal, compression }
+    await ctx.execHosts.copy(target(ctx), { direction: 'upload', localPath, remotePath }, options)
+    expect((await readFile(remotePath)).equals(bytes)).toBe(true)
+    await ctx.execHosts.copy(target(ctx), { direction: 'download', localPath: downloaded, remotePath }, options)
+    expect((await readFile(downloaded)).equals(bytes)).toBe(true)
+  })
+
+  it.each(['upload', 'download'] as const)('removes an incomplete %s without interrupting a warm RPC channel', async (direction) => {
+    const ctx = await boot(serve)
+    const localPath = join(root!, 'local.bin')
+    const remotePath = join(root!, 'remote.bin')
+    const source = direction === 'upload' ? localPath : remotePath
+    const destination = direction === 'upload' ? remotePath : localPath
+    const bytes = Buffer.alloc(160 * 1024, 0xa5)
+    await writeFile(source, bytes)
+    const daemon = ctx.execHosts.define(async (node: string, env) =>
+      (await env.exec([node, '-e', 'process.stdout.write(String(process.ppid))'])).stdout, { result: z.string() })
+    const rpc = { signal: new AbortController().signal }
+    const warm = await daemon(target(ctx), node, rpc)
+    const stop = new AbortController()
+    const reason = new Error('test cancelled the copy')
+    // A sender can burst by one chunk; the rate keeps the remaining bytes in flight until cancellation.
+    const pending = ctx.execHosts.copy(target(ctx), { direction, localPath, remotePath }, { signal: stop.signal, maxBytesPerSecond: 1 })
+    const settled = Promise.allSettled([pending])
+    try {
+      await expect.poll(async () => (await stat(destination)).size).toBeGreaterThan(0)
+      expect((await stat(destination)).size).toBeLessThan(bytes.length)
+      await expect(daemon(target(ctx), node, rpc)).resolves.toBe(warm)
+    } finally {
+      stop.abort(reason)
+      await settled
+    }
+    await expect(pending).rejects.toBe(reason)
+    await expect(stat(destination)).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(await readFile(source)).toEqual(bytes)
+    await expect(daemon(target(ctx), node, rpc)).resolves.toBe(warm)
+  })
+
+  it('rejects unregistered hosts, invalid paths, and missing remote files', async () => {
+    const ctx = await boot(serve)
+    const localPath = join(root!, 'downloaded.bin')
+    const remotePath = join(root!, 'absent.bin')
+    const request = { direction: 'download', localPath, remotePath } as const
+    const options = { signal: new AbortController().signal }
+    const unknown = ctx.execHosts.copy(ExecHostHandle('elsewhere'), request, options)
+    await expect(unknown).rejects.toMatchObject(withCode('EXEC_HOST_UNREACHABLE'))
+    await expect(unknown).rejects.toThrow('Execution host "elsewhere" is not registered')
+    for (const invalid of ['relative.bin', `${remotePath}\0suffix`]) {
+      await expect(ctx.execHosts.copy(target(ctx), { ...request, remotePath: invalid }, options))
+        .rejects.toMatchObject(withCode('EXEC_HOST_COPY_FAILED'))
+    }
+    const missing = ctx.execHosts.copy(target(ctx), request, options)
+    await expect(missing).rejects.toMatchObject(withCode('EXEC_HOST_COPY_FAILED'))
+    await expect(missing).rejects.toThrow(/ENOENT.*absent\.bin/)
+    await expect(stat(localPath)).rejects.toMatchObject({ code: 'ENOENT' })
+  })
+
+  it('does not overwrite a destination or retain a partial upload from an unreadable source', async () => {
+    const ctx = await boot(serve)
+    const localPath = join(root!, 'source.bin')
+    const remotePath = join(root!, 'remote.bin')
+    const request = { direction: 'upload', localPath, remotePath } as const
+    const options = { signal: new AbortController().signal }
+    await writeFile(localPath, 'new bytes')
+    await writeFile(remotePath, 'original bytes')
+    const existing = ctx.execHosts.copy(target(ctx), request, options)
+    await expect(existing).rejects.toMatchObject(withCode('EXEC_HOST_COPY_FAILED'))
+    await expect(existing).rejects.toThrow(/EEXIST.*remote\.bin/)
+    expect(await readFile(remotePath, 'utf8')).toBe('original bytes')
+
+    const partial = join(root!, 'partial.bin')
+    const directory = ctx.execHosts.copy(target(ctx), { ...request, localPath: root!, remotePath: partial }, options)
+    await expect(directory).rejects.toMatchObject(withCode('EXEC_HOST_COPY_FAILED'))
+    await expect(directory).rejects.toThrow('not a regular file')
+    await expect(stat(partial)).rejects.toMatchObject({ code: 'ENOENT' })
   })
 
   it('preserves the name, message and code of errors from the function and from host handlers', async () => {

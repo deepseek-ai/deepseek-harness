@@ -9,11 +9,13 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import schema from '@deepseek-ai/schemastery'
+import { isAbsolute } from 'node:path'
 import { z } from 'zod'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import { ExecHostError, SANDBOX_UNAVAILABLE } from './errors.ts'
 import { ExecHostHandle } from './handle.ts'
+import { copyOnPeer } from './copy.ts'
 import {
   asError, definitionHash, EXEC_HOST_PROTOCOL_UNSUPPORTED,
   EXEC_HOST_PROTOCOL_VERSION, EXEC_HOST_REQUIRED_CAPABILITIES, MIN_LIMIT_BYTES, RemoteRequestError, RpcNotSentError,
@@ -23,7 +25,7 @@ import {
 import { packageVersion } from './version.ts'
 import type {
   ExecHostAuthMechanism, ExecHostCapabilities, ExecHostChannel, ExecHostChannelSecurity, ExecHostConfirmation,
-  ExecHostFunction, ExecHostHandler, ExecHostHandlers,
+  ExecHostCopyOptions, ExecHostCopyRequest, ExecHostCopyResult, ExecHostFunction, ExecHostHandler, ExecHostHandlers,
   ExecHostInfo, ExecHostLimits, ExecHostTransport, ExecHostValue,
 } from './types.ts'
 
@@ -32,7 +34,8 @@ export { EXEC_HOST_DAEMON_UPGRADE_REQUIRED } from './protocol.ts'
 export type { ExecHostHandle } from './handle.ts'
 export type {
   ExecHostAuthMechanism, ExecHostCapabilities, ExecHostChannel, ExecHostChannelSecurity,
-  ExecHostConfirmation, ExecHostContext, ExecHostContextFiles, ExecHostExecResult, ExecHostExecSandbox, ExecHostFunction,
+  ExecHostConfirmation, ExecHostContext, ExecHostContextFiles, ExecHostCopyOptions, ExecHostCopyRequest, ExecHostCopyResult,
+  ExecHostExecResult, ExecHostExecSandbox, ExecHostFunction,
   ExecHostHandler, ExecHostHandlers, ExecHostInfo, ExecHostKey, ExecHostLimits, ExecHostOpenContext,
   ExecHostRemoteFailure, ExecHostSandbox, ExecHostSandboxCapability, ExecHostSandboxEnforcement,
   ExecHostSandboxRunner, ExecHostTransport, ExecHostValue,
@@ -180,6 +183,7 @@ interface Entry {
 
 interface Registration extends ExecHostInfo {
   readonly transport: ExecHostTransport
+  readonly lifetime: AbortController
 }
 
 interface ActiveRun {
@@ -206,8 +210,9 @@ declare module '@deepseek-ai/cordis' {
 }
 
 /**
- * Owner of execution host registrations and of one daemon connection per execution host. A connection opens on
- * the first call and reopens on the next call after it closes; runs in flight when it closes fail and are never replayed.
+ * Owner of execution host registrations and of each execution host's daemon connections: one for runs, and one for
+ * copies that need the daemon. A connection opens on the first call and reopens on the next call after it closes; runs
+ * in flight when it closes fail and are never replayed.
  * Providers contribute metadata and transports; the registry uses one common execution protocol for all of them.
  */
 export class ExecHostRegistry extends Service {
@@ -226,7 +231,10 @@ export class ExecHostRegistry extends Service {
   private readonly config: Config
   private readonly registrations = new Map<ExecHostHandle, Registration>()
   private readonly connections = new Map<ExecHostHandle, Entry>()
+  /** Each execution host's second connection, opened by its first copy that needs the daemon and reused by later ones. */
+  private readonly copyConnections = new Map<ExecHostHandle, Entry>()
   private readonly channels = new Set<ExecHostChannel>()
+  private readonly copies = new Set<Promise<void>>()
   private readonly runs = new Map<number, ActiveRun>()
   private readonly lifetime = new AbortController()
   private nextRun = 1
@@ -258,16 +266,18 @@ export class ExecHostRegistry extends Service {
   register(info: ExecHostInfo, transport: ExecHostTransport): () => void {
     const { handle, displayName } = info
     if (this.registrations.has(handle)) throw new Error(`Execution host "${handle}" is already registered`)
-    const registration: Registration = { handle, displayName, transport }
+    const registration: Registration = { handle, displayName, transport, lifetime: new AbortController() }
     this.registrations.set(handle, registration)
     this.changed()
     return () => {
       if (this.registrations.get(handle) !== registration) return
       this.registrations.delete(handle)
-      const entry = this.connections.get(handle)
-      if (entry !== undefined) {
-        this.connections.delete(handle)
-        const reason = new Error(`Execution host "${handle}" was unregistered`)
+      const reason = new ExecHostError(`Execution host "${handle}" was unregistered`, 'EXEC_HOST_UNREACHABLE')
+      registration.lifetime.abort(reason)
+      for (const connections of [this.connections, this.copyConnections]) {
+        const entry = connections.get(handle)
+        if (entry === undefined) continue
+        connections.delete(handle)
         entry.controller.abort(reason)
         void entry.connection.then(({ peer }) => { peer.close(reason) }, () => {
           // The aborted open is reported to the runs that waited for it.
@@ -309,6 +319,64 @@ export class ExecHostRegistry extends Service {
   get(handle: ExecHostHandle): ExecHostInfo {
     const { displayName } = this.registration(handle)
     return { handle, displayName }
+  }
+
+  /**
+   * Copy one regular file without an execution run. The provider's native operation, if available, takes precedence
+   * over the execution host's reusable copy connection. A failed or cancelled copy is never retried and its destination must not be used.
+   * This is for trusted host callers; it does not apply a run's sandbox policy.
+   * @param handle - provider-owned execution host identifier.
+   * @param request - absolute paths; the destination must be absent in a caller-owned directory.
+   * @param options - cancellation, optional transport trust confirmation, bandwidth limit, compression and progress.
+   * @returns the file's absolute path on the execution host, once the copy succeeds.
+   */
+  async copy(handle: ExecHostHandle, request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<ExecHostCopyResult> {
+    options.signal.throwIfAborted()
+    if (this.disposal !== undefined) throw this.disposal
+    if (!isAbsolute(request.localPath) || request.localPath.includes('\0') || request.remotePath.includes('\0')) {
+      throw new ExecHostError('File copy requires absolute paths without NUL bytes', 'EXEC_HOST_COPY_FAILED')
+    }
+    const rate = options.maxBytesPerSecond
+    if (rate !== undefined && (!Number.isSafeInteger(rate) || rate <= 0)) {
+      throw new ExecHostError('File-copy maxBytesPerSecond must be a positive integer', 'EXEC_HOST_COPY_FAILED')
+    }
+    const { transport, lifetime } = this.registration(handle)
+    if (this.copies.size >= this.config.maxPending) {
+      throw new ExecHostError('Execution host file-copy limit reached', 'EXEC_HOST_COPY_FAILED')
+    }
+    const signal = AbortSignal.any([options.signal, lifetime.signal, this.lifetime.signal])
+    const { confirm } = options
+    const copying = this.copyFile(handle, transport, request, {
+      ...options, signal, ...confirm === undefined ? {} : { confirm: (question) => {
+        signal.throwIfAborted()
+        return abortable(confirm(question), signal)
+      } },
+    })
+    this.copies.add(copying)
+    try {
+      await copying
+      return { remotePath: request.remotePath }
+    } catch (cause) {
+      signal.throwIfAborted()
+      if (cause instanceof HarnessError) throw cause
+      throw new ExecHostError(`File copy for execution host "${handle}" failed: ${asError(cause).message}`, 'EXEC_HOST_COPY_FAILED', { cause })
+    } finally {
+      this.copies.delete(copying)
+    }
+  }
+
+  private async copyFile(
+    handle: ExecHostHandle, transport: ExecHostTransport, request: ExecHostCopyRequest, options: ExecHostCopyOptions,
+  ): Promise<void> {
+    if (transport.copy !== undefined && await transport.copy(request, options) === 'copied') return
+    options.signal.throwIfAborted()
+    // One reconnect covers a connection that closed during its handshake; a copy that was sent is never sent again.
+    for (let attempt = 0; ; attempt++) {
+      const connection = await this.connected(handle, options, attempt === 0, this.copyConnections)
+      if (connection === undefined) continue
+      await copyOnPeer(connection.peer, request, options)
+      return
+    }
   }
 
   /**
@@ -392,9 +460,11 @@ export class ExecHostRegistry extends Service {
    * Wait for an open, authenticated connection. Failures here precede sending, so nothing ran remotely.
    * @returns the connection, or undefined when it closed before use and one retry remains.
    */
-  private async connected(id: ExecHostHandle, options: CallOptions, retry: boolean): Promise<Connection | undefined> {
+  private async connected(
+    id: ExecHostHandle, options: CallOptions, retry: boolean, connections = this.connections,
+  ): Promise<Connection | undefined> {
     const waiter: Waiter = { confirm: options.confirm, signal: options.signal }
-    const entry = this.connect(id, waiter)
+    const entry = this.connect(connections, id, waiter)
     let connection: Connection
     try {
       connection = await abortable(entry.connection, options.signal)
@@ -475,8 +545,8 @@ export class ExecHostRegistry extends Service {
     return new ExecHostError(reason.message, 'EXEC_HOST_OUTCOME_UNKNOWN', { cause: error })
   }
 
-  private connect(id: ExecHostHandle, waiter: Waiter): Entry {
-    const existing = this.connections.get(id)
+  private connect(connections: Map<ExecHostHandle, Entry>, id: ExecHostHandle, waiter: Waiter): Entry {
+    const existing = connections.get(id)
     if (existing !== undefined) {
       existing.waiters.add(waiter)
       return existing
@@ -485,12 +555,12 @@ export class ExecHostRegistry extends Service {
     const waiters = new Set([waiter])
     const pending = Promise.withResolvers<Connection>()
     const connection = pending.promise
-    const release = (): void => { if (this.connections.get(id) === entry) this.connections.delete(id) }
+    const release = (): void => { if (connections.get(id) === entry) connections.delete(id) }
     const entry: Entry = { connection, controller, waiters, settled: false, release }
     const settle = (): void => { entry.settled = true }
     void connection.then(settle, settle)
     connection.then(({ peer }) => peer.closed).then(release, release)
-    this.connections.set(id, entry)
+    connections.set(id, entry)
     void this.open(id, controller.signal, waiters).then(pending.resolve, pending.reject)
     return entry
   }
@@ -585,13 +655,14 @@ export class ExecHostRegistry extends Service {
     const disposal = new ExecHostError('Execution host is disposed', 'EXEC_HOST_DISPOSED')
     this.disposal = disposal
     this.lifetime.abort(disposal)
-    const entries = [...this.connections.values()]
+    const entries = [...this.connections.values(), ...this.copyConnections.values()]
     this.connections.clear()
+    this.copyConnections.clear()
     for (const entry of entries) entry.controller.abort(disposal)
     await Promise.allSettled(entries.map(entry => entry.connection.then(({ peer }) => { peer.close(disposal) })))
     const channels = [...this.channels]
     for (const channel of channels) channel.close()
-    await Promise.allSettled(channels.map(channel => channel.ended))
+    await Promise.allSettled([...channels.map(channel => channel.ended), ...this.copies])
   }
 }
 

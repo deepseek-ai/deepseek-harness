@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import type { Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,6 +19,7 @@ import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import * as SshTransport from '../src/index.ts'
 import { SshHostKeyUntrustedError } from '../src/index.ts'
+import { shellQuote } from '../src/openssh.ts'
 import * as Bootstrap from '../src/bootstrap.ts'
 import { gzipTar, integrityOf, serve } from './fixtures/tarball.ts'
 
@@ -28,6 +29,7 @@ vi.mock('../src/ripgrep.ts', async importOriginal => ({ ...await importOriginal<
 
 const node = process.execPath
 const fake = fileURLToPath(new URL('fixtures/fake-openssh.ts', import.meta.url))
+const fakeScp = fileURLToPath(new URL('fixtures/fake-scp.ts', import.meta.url))
 const sourceEntry = fileURLToPath(new URL('../../exec-host/src/daemon-entry.ts', import.meta.url))
 const metadata = { version: '1.0.0-test-source', protocol: { major: 1, minor: 0 }, capabilities: [], node: '^24.22.3 || >=26.13.1' }
 // A source daemon imports the tsx hook first, so its workspace imports resolve to `src/` without a built `lib/`.
@@ -60,9 +62,10 @@ interface Setup {
   readonly state?: Record<string, unknown>
   readonly config?: Record<string, unknown>
   readonly userKnownHosts?: string
+  readonly nativeCopy?: boolean
 }
 
-async function boot(setup: Setup = {}): Promise<{ ctx: Context; knownHosts: string }> {
+async function boot(setup: Setup = {}): Promise<{ ctx: Context; knownHosts: string; statePath: string }> {
   root ??= await realpath(await mkdtemp(join(tmpdir(), 'dsh-rx-ssh-')))
   const statePath = join(root, 'state.json')
   const userKnownHosts = join(root, 'user_known_hosts')
@@ -76,9 +79,16 @@ async function boot(setup: Setup = {}): Promise<{ ctx: Context; knownHosts: stri
     ['@deepseek-ai/dsh-exec-host', ExecHostRegistry],
     ['@deepseek-ai/dsh-exec-host-ssh', SshTransport],
   ])
+  let ssh = [node, fake, 'ssh', statePath]
+  if (setup.nativeCopy === true) {
+    const executable = join(root, 'fake ssh')
+    await writeFile(executable, `#!/bin/sh\nexec ${ssh.map(shellQuote).join(' ')} "$@"\n`)
+    await chmod(executable, 0o700)
+    ssh = [executable]
+  }
   const transport = {
     handle: 'box', host: 'box', daemonPath: join(root, "remote directory's", 'daemon.mjs'), node, knownHostsFile: knownHosts,
-    ssh: [node, fake, 'ssh', statePath], sshKeygen: [node, fake, 'keygen', statePath],
+    ssh, sshKeygen: [node, fake, 'keygen', statePath], scp: [node, fakeScp, statePath],
     ...setup.config,
   }
   const lines = [...modules.keys()].flatMap(name => [
@@ -95,13 +105,165 @@ async function boot(setup: Setup = {}): Promise<{ ctx: Context; knownHosts: stri
   for (const [specifier, plugin] of modules) context.loader.builtins[specifier] = plugin
   await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
   await context.loader.await()
-  return { ctx: context, knownHosts }
+  return { ctx: context, knownHosts, statePath }
 }
 
 const daemonPid = (ctx: Context, confirm?: () => Promise<boolean>) => ctx.execHosts.define(
   async (nodePath: string, env) => (await env.exec([nodePath, '-e', 'process.stdout.write(String(process.ppid))'])).stdout,
   { result: z.string() },
 )(ctx.execHosts.handle('box'), node, { signal: new AbortController().signal, ...confirm === undefined ? {} : { confirm } })
+
+describe.skipIf(process.platform === 'win32')('native SSH file copies through Loader', () => {
+  it('uploads and downloads literal paths through the alias and its strict SSH configuration without starting the daemon', async () => {
+    const directory = await realpath(await mkdtemp(join(tmpdir(), 'dsh-rx-ssh-')))
+    root = directory
+    const configFile = join(directory, 'ssh config')
+    const { ctx, knownHosts, statePath } = await boot({
+      nativeCopy: true, state: { alias: 'box-key', port: '2222' }, config: { host: 'login@box', hostKeys: [fingerprint], configFile },
+    })
+    const localPath = join(directory, '-source: with spaces')
+    const remotePath = join(directory, "'literal\\[a]?*.txt")
+    const bytes = Uint8Array.of(0, 255, 22, 128)
+    await writeFile(localPath, bytes)
+    const handle = ctx.execHosts.handle('box')
+    const signal = new AbortController().signal
+    await ctx.execHosts.copy(handle, { direction: 'upload', localPath, remotePath }, { signal, compression: true, maxBytesPerSecond: 1025 })
+    expect(await readFile(remotePath)).toEqual(Buffer.from(bytes))
+    expect(await readFile(knownHosts, 'utf8')).toBe(`box-key ssh-ed25519 ${keyBase64}\n`)
+    expect(JSON.parse(await readFile(`${statePath}.scp`, 'utf8'))).toEqual([
+      '-s', '-S', join(directory, 'fake ssh'), '-F', configFile, '-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes',
+      '-o', `UserKnownHostsFile="${knownHosts}" "${join(directory, 'user_known_hosts')}"`, '-o', 'ControlPath=none',
+      '-o', 'Compression=yes', '-l', '8', '--', localPath, `login@box:${remotePath}`,
+    ])
+    const received = join(directory, 'received')
+    await ctx.execHosts.copy(handle, { direction: 'download', localPath: received, remotePath }, { signal })
+    expect(await readFile(received)).toEqual(Buffer.from(bytes))
+    const argv = JSON.parse(await readFile(`${statePath}.scp`, 'utf8')) as string[]
+    expect(argv.slice(-3)).toEqual(['--', `login@box:${directory}/'literal\\\\\\[a]\\?\\*.txt`, received])
+    expect(argv).toContain('Compression=no')
+    expect(existsSync(join(directory, "remote directory's", 'daemon.mjs'))).toBe(false)
+  })
+
+  it('does not start a copy before the host key is trusted', async () => {
+    const { ctx, statePath } = await boot({ nativeCopy: true })
+    const request = { direction: 'upload', localPath: join(root!, 'source'), remotePath: join(root!, 'destination') } as const
+    await writeFile(request.localPath, 'exact')
+    await expect(ctx.execHosts.copy(ctx.execHosts.handle('box'), request, { signal: new AbortController().signal }))
+      .rejects.toBeInstanceOf(SshHostKeyUntrustedError)
+    expect(existsSync(`${statePath}.scp`)).toBe(false)
+    expect(existsSync(request.remotePath)).toBe(false)
+  })
+
+  it('stops waiting for confirmation on cancellation without recording a later answer', async () => {
+    const { ctx, knownHosts, statePath } = await boot({ nativeCopy: true })
+    const request = { direction: 'upload', localPath: join(root!, 'source'), remotePath: join(root!, 'destination') } as const
+    await writeFile(request.localPath, 'exact')
+    const controller = new AbortController()
+    const reason = new DOMException('Copy cancelled', 'AbortError')
+    const answer = Promise.withResolvers<boolean>()
+    let asked = false
+    let rejected: unknown
+    const operation = ctx.execHosts.copy(ctx.execHosts.handle('box'), request, {
+      signal: controller.signal,
+      confirm: () => { asked = true; return answer.promise },
+    }).catch((error: unknown) => { rejected = error })
+    try {
+      await vi.waitFor(() => { expect(asked).toBe(true) }, { timeout: 10_000 })
+      controller.abort(reason)
+      await vi.waitFor(() => { expect(rejected).toBe(reason) }, { timeout: 10_000 })
+    } finally {
+      controller.abort(reason)
+      answer.resolve(true)
+      await operation
+    }
+    expect(existsSync(knownHosts)).toBe(false)
+    expect(existsSync(`${statePath}.scp`)).toBe(false)
+  })
+
+  it.each([
+    { label: 'it is not configured', config: { scp: undefined }, nativeCopy: true },
+    { label: 'its executable is absent', config: { scp: ['/nonexistent/scp'] }, nativeCopy: true },
+    { label: 'the SSH prefix has multiple arguments', config: {}, nativeCopy: false },
+    { label: 'the destination is an SSH URI', config: { host: 'ssh://box' }, nativeCopy: true },
+    { label: 'the requested rate is below its minimum', config: {}, nativeCopy: true, maxBytesPerSecond: 127 },
+  ])('uses the daemon copy protocol when native SCP cannot run because $label', async (settings) => {
+    const { ctx, statePath } = await boot({ nativeCopy: settings.nativeCopy, config: { ...settings.config, hostKeys: [fingerprint] } })
+    const request = { direction: 'download', localPath: join(root!, 'downloaded'), remotePath: join(root!, 'source') } as const
+    await writeFile(request.remotePath, 'exact')
+    const { maxBytesPerSecond } = settings
+    await ctx.execHosts.copy(ctx.execHosts.handle('box'), request, {
+      signal: new AbortController().signal, ...maxBytesPerSecond === undefined ? {} : { maxBytesPerSecond },
+    })
+    expect(await readFile(request.localPath, 'utf8')).toBe('exact')
+    expect(existsSync(`${statePath}.scp`)).toBe(false)
+    expect(existsSync(join(root!, "remote directory's", 'daemon.mjs'))).toBe(true)
+  })
+
+  it('does not fall back when a configured SCP command is invalid rather than missing', async () => {
+    const { ctx, knownHosts } = await boot({ nativeCopy: true, config: { scp: ['./custom-scp'], hostKeys: [fingerprint] } })
+    const request = { direction: 'upload', localPath: join(root!, 'source'), remotePath: join(root!, 'destination') } as const
+    await writeFile(request.localPath, 'exact')
+    const copying = ctx.execHosts.copy(ctx.execHosts.handle('box'), request, { signal: new AbortController().signal })
+    await expect(copying).rejects.toMatchObject({ code: 'EXEC_HOST_COPY_FAILED' })
+    await expect(copying).rejects.toThrow('command "./custom-scp" is a relative path')
+    expect(existsSync(request.remotePath)).toBe(false)
+    expect(existsSync(knownHosts)).toBe(false)
+  })
+
+  it.each(['upload', 'download'] as const)('reports %s progress from SCP debug records and still judges the copy by its exit status', async (direction) => {
+    const { ctx, statePath } = await boot({ nativeCopy: true, config: { hostKeys: [fingerprint] } })
+    const request = { direction, localPath: join(root!, 'local'), remotePath: join(root!, 'remote') }
+    await writeFile(direction === 'upload' ? request.localPath : request.remotePath, 'exact')
+    const reported: number[] = []
+    await ctx.execHosts.copy(ctx.execHosts.handle('box'), request, {
+      signal: new AbortController().signal, onProgress: (bytes) => { reported.push(bytes) },
+    })
+    expect(reported).toEqual([3, 5])
+    expect(JSON.parse(await readFile(`${statePath}.scp`, 'utf8'))).toContain('-vvv')
+    expect(await readFile(direction === 'upload' ? request.remotePath : request.localPath, 'utf8')).toBe('exact')
+  })
+
+  it('keeps SCP debug output out of a failed copy that reported progress', async () => {
+    const { ctx } = await boot({ nativeCopy: true, config: { hostKeys: [fingerprint] }, state: { scpOutcome: 'partial' } })
+    const request = { direction: 'upload', localPath: join(root!, 'source'), remotePath: join(root!, 'destination') } as const
+    await writeFile(request.localPath, 'exact')
+    const copying = ctx.execHosts.copy(ctx.execHosts.handle('box'), request, { signal: new AbortController().signal, onProgress: () => {} })
+    await expect(copying).rejects.toThrow(/\(exit code 17\)\. The destination may be incomplete\. secure copy failed after writing$/)
+  })
+
+  it.each([
+    { ending: 'a nonzero exit', scpOutcome: 'partial', detail: '(exit code 17). The destination may be incomplete. secure copy failed after writing' },
+    { ending: 'a signal', scpOutcome: 'signal', detail: '(terminated). The destination may be incomplete.' },
+  ])('leaves partial data without using the protocol when SCP stops with $ending', async ({ scpOutcome, detail }) => {
+    const { ctx } = await boot({ nativeCopy: true, config: { hostKeys: [fingerprint] }, state: { scpOutcome } })
+    const request = { direction: 'upload', localPath: join(root!, 'source'), remotePath: join(root!, 'destination') } as const
+    await writeFile(request.localPath, 'exact')
+    const copying = ctx.execHosts.copy(ctx.execHosts.handle('box'), request, { signal: new AbortController().signal })
+    await expect(copying).rejects.toMatchObject({ code: 'EXEC_HOST_SSH_COPY_FAILED' })
+    await expect(copying).rejects.toThrow(detail)
+    expect(await readFile(request.remotePath, 'utf8')).toBe('partial data')
+    expect(existsSync(join(root!, "remote directory's", 'daemon.mjs'))).toBe(false)
+  })
+
+  it('releases the running SCP process before reporting caller cancellation', async () => {
+    const { ctx, statePath } = await boot({ nativeCopy: true, config: { hostKeys: [fingerprint] }, state: { scpOutcome: 'hold' } })
+    const request = { direction: 'upload', localPath: join(root!, 'source'), remotePath: join(root!, 'destination') } as const
+    await writeFile(request.localPath, 'exact')
+    const controller = new AbortController()
+    const reason = new DOMException('Copy cancelled', 'AbortError')
+    const done = expect(ctx.execHosts.copy(ctx.execHosts.handle('box'), request, { signal: controller.signal })).rejects.toBe(reason)
+    let pid: number
+    try {
+      pid = await vi.waitFor(async () => Number(await readFile(`${statePath}.started`, 'utf8')), { timeout: 10_000 })
+    } finally {
+      controller.abort(reason)
+      await done
+    }
+    expect(() => process.kill(pid, 0)).toThrow()
+    expect(await readFile(request.remotePath, 'utf8')).toBe('partial data')
+    expect(existsSync(join(root!, "remote directory's", 'daemon.mjs'))).toBe(false)
+  })
+})
 
 describe('SSH transport through real Loader composition', () => {
   it('reuses a direct SSH execution process and starts a fresh one after the host reconnects', async () => {
@@ -308,7 +470,7 @@ describe('SSH transport through real Loader composition', () => {
     const owner = new Context()
     const base = {
       handle: 'box', host: 'box', daemonPath: '/opt/daemon.js', node: 'node', hostKeys: [],
-      ssh: ['ssh'], sshKeygen: ['ssh-keygen'], killGraceMs: 1, maxOutputBytes: 1,
+      ssh: ['ssh'], sshKeygen: ['ssh-keygen'], scp: ['scp'], killGraceMs: 1, maxOutputBytes: 1,
       npmRegistry: 'https://registry.npmjs.org', downloadTimeoutMs: 1, downloadStallTimeoutMs: 1, ripgrepInstallTimeoutMs: 1,
     }
     expect(() => { SshTransport.apply(owner, { ...base, daemonPath: 'daemon.js' }) }).toThrow('daemonPath must be an absolute path on the destination')
