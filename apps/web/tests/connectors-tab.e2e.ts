@@ -1,12 +1,12 @@
 /**
- * The Connectors tab lists the official connectors, opens and switches an installed one, and installs a missing one in
- * the page's dialog.
+ * The Connectors tab lists the official connectors, opens and switches an installed one, shows a missing one on a page
+ * of its own, and installs it in the page's dialog.
  */
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { chromium, type Browser } from 'playwright'
+import { chromium, type Browser, type Locator } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { captureStableAria, compareOrRefreshGolden, launchWebScaffold, webSnapshotMode, type WebScaffold } from './scaffold.ts'
 import { connectFreshWorkspaceZh, ZH_BROWSER_LOCALE } from './support.ts'
@@ -15,6 +15,7 @@ const BUNDLE = '@deepseek-ai/dsh-client-ui-connectors'
 const FEISHU = '@deepseek-ai/dsh-feishu'
 const WECOM = '@deepseek-ai/dsh-wecom'
 const EXPECTED = fileURLToPath(new URL('./expected/connectors-tab/connectors-tab.expected.md', import.meta.url))
+const EXPECTED_PAGE = fileURLToPath(new URL('./expected/connectors-tab/connector-page.expected.md', import.meta.url))
 
 /**
  * A stand-in connector bundle: its patch inserts its own row, an empty plugin. The workspace's connector package of the
@@ -26,7 +27,7 @@ const connectorFiles = (name: string, id: string, version: string) => ({
   'index.js': 'export function apply() {}\n',
 })
 
-it('lists the official connectors, opens and switches an installed one, and installs a missing one at the running DSH version', async () => {
+it('lists the official connectors, opens and switches an installed one, shows a missing one on its own page, and installs it at the running DSH version', async () => {
   const root = await mkdtemp(join(tmpdir(), 'connectors-tab-web-'))
   const owned: { scaffold?: WebScaffold; browser?: Browser } = {}
   onTestFinished(async () => {
@@ -81,16 +82,28 @@ it('lists the official connectors, opens and switches an installed one, and inst
   await feishuSwitch(true).waitFor()
   expect(await panel.locator(`[data-plugin-detail="${FEISHU}"]`).count()).toBe(0)
   // The row opens the page as an Installed card does: a click on its description reaches the name button.
-  const description = (await feishu.getByText('在对话中使用飞书文档、消息及其他已授权的功能。').boundingBox())!
-  const rowBox = (await feishu.boundingBox())!
-  const position = { x: description.x - rowBox.x + description.width / 2, y: description.y - rowBox.y + description.height / 2 }
-  await feishu.click({ position })
+  const clickDescription = async (row: Locator, text: string): Promise<void> => {
+    const description = (await row.getByText(text).boundingBox())!
+    const rowBox = (await row.boundingBox())!
+    const position = { x: description.x - rowBox.x + description.width / 2, y: description.y - rowBox.y + description.height / 2 }
+    await row.click({ position })
+  }
+  await clickDescription(feishu, '在对话中使用飞书文档、消息及其他已授权的功能。')
   await panel.locator(`[data-plugin-detail="${FEISHU}"]`).waitFor()
   await panel.getByRole('button', { name: '返回插件', exact: true }).click()
   await feishu.waitFor()
 
-  // Install hands the page's dialog the connector at the running DSH version; the dialog names it by the tab's title.
+  // A connector the profile does not hold opens a page of the tab's own the same way. The page shows the feature
+  // preview packed with the tab, and the Plugins page's crumb leads back to the list.
   const wecomRow = panel.locator('[data-connector="wecom"]')
+  await clickDescription(wecomRow, '在对话中使用企业微信的文档、日程、会议、待办和消息。')
+  const wecomPage = panel.locator('[data-connector-page="wecom"]')
+  const preview = wecomPage.getByRole('img', { name: '企业微信 功能预览', exact: true })
+  await expect.poll(() => preview.evaluate((image: HTMLImageElement) => [image.naturalWidth, image.naturalHeight])).toEqual([640, 300])
+  await compareOrRefreshGolden(EXPECTED_PAGE, await captureStableAria(page, '[data-connectors]', scaffold.workspaceCwd), webSnapshotMode())
+  await panel.getByRole('button', { name: '返回 连接器', exact: true }).click()
+
+  // Install hands the page's dialog the connector at the running DSH version; the dialog names it by the tab's title.
   await wecomRow.getByRole('button', { name: '安装 企业微信', exact: true }).click()
   const dialog = page.getByRole('dialog')
   const enableNow = dialog.getByRole('button', { name: '立即启用', exact: true })
