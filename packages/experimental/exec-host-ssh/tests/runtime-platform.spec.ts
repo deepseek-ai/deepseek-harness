@@ -3,9 +3,11 @@ import { createHash } from 'node:crypto'
 import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { inflateRawSync } from 'node:zlib'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { runtimeCommand, type RuntimeOperation } from '../src/runtime-platform.ts'
 import { probeRuntimeTarget, type RuntimeCommandRunner, type RuntimeTarget } from '../src/runtime-target.ts'
+import { installerArguments } from './fixtures/installer.ts'
 
 const linux: RuntimeTarget = { platform: 'linux', arch: 'x64', distribution: 'linux-x64' }
 const win32: RuntimeTarget = { platform: 'win32', arch: 'x64', distribution: 'win-x64' }
@@ -218,46 +220,73 @@ exit 57
   })
 })
 
-describe('Windows pre-Node commands', () => {
-  it('encodes the PowerShell script, not the destination login shell syntax', () => {
-    const url = "https://example.test/node's.exe"
-    const encoded = runtimeCommand(win32, { kind: 'probeSource', timeoutSeconds: 3, url }).split(' ').at(-1)!
-    const script = Buffer.from(encoded, 'base64').toString('utf16le')
-    expect(script).toContain("--url 'https://example.test/node''s.exe'")
-    expect(script).toContain('--head --output NUL')
-    expect(script).toContain('--proto =https --proto-redir =https')
-    expect(script).not.toContain('--version')
+describe('installer commands', () => {
+  const download = { kind: 'download', url: 'https://npmmirror.com/mirrors/node/v24.22.3/win-x64/node.exe', timeoutSeconds: 20, idleMs: 5000 } as const
+  const operations: RuntimeOperation[] = [
+    { kind: 'probeSource', timeoutSeconds: 3, url: "https://example.test/node's.exe" },
+    { kind: 'manifest', url: 'https://nodejs.org/dist/v24.22.3/SHASUMS256.txt', timeoutSeconds: 3 },
+    { kind: 'cached', key }, { kind: 'cached', key, digest: hash(entry) },
+    { ...options, digest: hash(entry), acquisition: upload }, { ...options, digest: hash(entry), archiveMember: 'node/bin/node', acquisition: download },
+  ]
+  /** The PowerShell lines before the installer, and the installer the command carries. */
+  const windowsParts = (command: string) => {
+    const script = Buffer.from(command.split(' ').at(-1)!, 'base64').toString('utf16le')
+    const deflated = /FromBase64String\('([^']+)'\)/.exec(script)![1]!
+    return { prefix: script.slice(script.indexOf('\n')), installer: inflateRawSync(Buffer.from(deflated, 'base64')).toString('utf8') }
+  }
+
+  it('passes each operation to one static installer as arguments', () => {
+    const posix = operations.map(operation => runtimeCommand(linux, operation))
+    expect(new Set(posix.map(command => command.slice(0, command.indexOf("'dsh-node-installer'")))).size).toBe(1)
+    const windows = operations.map(operation => runtimeCommand(win32, operation))
+    expect(new Set(windows.map(command => JSON.stringify(windowsParts(command)))).size).toBe(1)
+    const expected = [
+      ['probe', "https://example.test/node's.exe", '3'],
+      ['manifest', 'https://nodejs.org/dist/v24.22.3/SHASUMS256.txt', '3', '65536'],
+      ['cached', key, ''], ['cached', key, hash(entry)],
+      ['install', key, version, hash(entry), '1024', '', 'linux/x64', '', '', ''],
+      ['install', key, version, hash(entry), '1024', 'node/bin/node', 'linux/x64', download.url, '20', '5'],
+    ]
+    expect(posix.map(installerArguments)).toEqual(expected)
+    expect(windows.map(installerArguments)).toEqual(expected.map(args => args.map(arg => arg.replace('linux/x64', 'win32/x64'))))
   })
 
-  it('generates bounded checksum and cache commands for Windows', () => {
-    const decode = (command: string) => Buffer.from(command.split(' ').at(-1)!, 'base64').toString('utf16le')
-    const manifest = decode(runtimeCommand(win32, { kind: 'manifest', url: 'https://nodejs.org/dist/v24.22.3/SHASUMS256.txt', timeoutSeconds: 3 }))
-    expect(manifest).toContain('Bounded Node runtime downloads require curl 8.4.0 or newer')
-    expect(manifest).toContain('--max-filesize 65536')
-    expect(manifest).toContain('[Console]::Write([IO.File]::ReadAllText($asset))')
-    const cache = decode(runtimeCommand(win32, { kind: 'cached', key }))
-    expect(cache).toContain("$receipt = $exe + '.sha256'")
-    expect(cache).toContain('$hash = Hash $exe')
-    expect(cache).toContain('[Security.Cryptography.SHA256]::Create()')
-    expect(cache).not.toContain('Get-FileHash')
-    const digest = hash(entry)
-    const pinned = decode(runtimeCommand(win32, { kind: 'cached', key, digest }))
-    expect(pinned).toContain(`-and $hash -eq '${digest}'`)
+  it('bounds Windows downloads with curl and hashes without optional modules', () => {
+    const { installer } = windowsParts(runtimeCommand(win32, operations[0]!))
+    expect(installer).toContain("Fetch $a[1] $a[2] @('--head', '--output', 'NUL')")
+    expect(installer).toContain('--proto =https --proto-redir =https')
+    expect(installer).toContain('Bounded Node runtime downloads require curl 8.4.0 or newer')
+    expect(installer).toContain("@('--connect-timeout', $idle, '--speed-limit', '1', '--speed-time', $idle)")
+    expect(installer).toContain('[Security.Cryptography.SHA256]::Create()')
+    expect(installer).not.toContain('Get-FileHash')
   })
 
   it('bounds Windows installer commands for cmd.exe', () => {
     const install = { ...options, key: `${version}-win-x64-${'0'.repeat(64)}`, digest: hash(entry) }
-    const request = {
-      kind: 'download', url: 'https://npmmirror.com/mirrors/node/v24.22.3/win-x64/node.exe', timeoutSeconds: 20, idleMs: 5000,
-    } as const
-    const command = runtimeCommand(win32, { ...install, acquisition: request })
-    expect(command.length).toBeLessThan(8000)
-    const script = Buffer.from(command.split(' ').at(-1)!, 'base64').toString('utf16le')
-    expect(script).toContain('8.4.0')
-    expect(script).toContain('--connect-timeout 5 --speed-limit 1 --speed-time 5')
+    expect(runtimeCommand(win32, { ...install, acquisition: download }).length).toBeLessThan(8000)
     expect(runtimeCommand(win32, { ...install, acquisition: upload }).length).toBeLessThan(8000)
-    expect(() => runtimeCommand(win32, { ...install, acquisition: { ...request, url: `${request.url}/${'0'.repeat(8000)}` } }))
+    expect(() => runtimeCommand(win32, { ...install, acquisition: { ...download, url: `${download.url}/${'0'.repeat(8000)}` } }))
       .toThrow('Configure a shorter Node runtime source URL')
+  })
+})
+
+describe('Windows pre-Node commands', () => {
+  it.skipIf(process.platform !== 'win32')('reports unreachable probe and manifest sources and removes the staging directory', async () => {
+    const temp = await temporaryProfile()
+    const env = { ...process.env, TEMP: temp, TMP: temp }
+    const run = (operation: RuntimeOperation) => {
+      const [bin, ...argv] = runtimeCommand(win32, operation).split(' ')
+      return spawnSync(bin!, argv, { env, encoding: 'utf8', timeout: 20_000 })
+    }
+    const request = { url: 'https://127.0.0.1:9/v24.22.3/SHASUMS256.txt', timeoutSeconds: 3 }
+    const probe = run({ ...request, kind: 'probeSource' })
+    expect(probe.error).toBeUndefined()
+    expect(probe.status).toBe(1)
+    const manifest = run({ ...request, kind: 'manifest' })
+    expect(manifest.error).toBeUndefined()
+    expect(manifest.status).not.toBe(0)
+    expect(manifest.stdout).toBe('')
+    expect(await readdir(temp)).toEqual([])
   })
 
   it.skipIf(process.platform !== 'win32')('uploads raw executable bytes and verifies the Windows cache receipt', async () => {

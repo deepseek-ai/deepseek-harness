@@ -1400,7 +1400,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-exec-host-ssh`
 
 - `inject`: `execHosts` · `subprocess`
-- `source`: [`packages/experimental/exec-host-ssh/src/index.ts:48`](../packages/experimental/exec-host-ssh/src/index.ts)
+- `source`: [`packages/experimental/exec-host-ssh/src/index.ts:47`](../packages/experimental/exec-host-ssh/src/index.ts)
 
 ```ts config-catalog
 /** One SSH execution host; no model argument selects these values. */
@@ -1430,10 +1430,10 @@ export interface Config {
     /** Ripgrep sources are HTTP(S) npm registry bases for the pinned `@vscode/ripgrep` tarball. */
     ripgrep?: BinaryBootstrapConfig & {
       /**
-       * Total ripgrep installation budget in milliseconds. Keep below the registry's `connectTimeoutMs`.
-       * When it expires, the daemon starts without ripgrep.
+       * Total ripgrep setup budget in milliseconds: every download attempt, verification, upload and installation.
+       * Keep below the registry's `connectTimeoutMs`. When it expires, the daemon starts without ripgrep.
        */
-      installTimeoutMs?: number
+      setupTimeoutMs?: number
     }
     /** Node source and checksum probe budget, and maximum time without data during a ripgrep download, in milliseconds. */
     downloadStallTimeoutMs?: number

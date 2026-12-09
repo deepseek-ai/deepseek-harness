@@ -38,7 +38,7 @@ kind: "package-reference"
     host: build-box
 ```
 
-无依赖的 `lib/daemon.js` 打包文件通过 `./daemon.js` 导出，需要 Node `^24.22.3 || >=26.13.1`。[单目标 SSH 提供方](../exec-host-ssh/README.zh.md)默认在远程 `~/.cache/dsh/daemon/daemon-<协议 major>.js` 安装缺失的守护进程，协议 major 为 1 时对应 `daemon-1.js`；可选的 `daemonPath` 可指定其他绝对路径。校验、复用和替换规则，以及它如何在守护进程旁安装固定版本的 ripgrep，见该提供方文档。[SSH 配置提供方](../exec-host-ssh-config/README.zh.md)和[本地提供方](../exec-host-local/README.zh.md)各自独立提供执行主机。在目标机器上安装 Node 的提供方共用 `@deepseek-ai/dsh-exec-host/node-runtime` 导出的 `NODE_RUNTIME_VERSION`、各发行包对应的 `NODE_RUNTIME_SHA256` 校验和，以及默认的 `NODE_RUNTIME_SOURCES`。
+无依赖的 `lib/daemon.js` 打包文件通过 `./daemon.js` 导出，需要 Node `^24.22.3 || >=26.13.1`。[单目标 SSH 提供方](../exec-host-ssh/README.zh.md)默认在远程 `~/.cache/dsh/daemon/daemon-<协议 major>.js` 安装缺失的守护进程，协议 major 为 1 时对应 `daemon-1.js`；可选的 `daemonPath` 可指定其他绝对路径。校验、复用和替换规则，以及它如何在守护进程旁安装固定版本的 ripgrep，见该提供方文档。[SSH 配置提供方](../exec-host-ssh-config/README.zh.md)和[本地提供方](../exec-host-local/README.zh.md)各自独立提供执行主机。在目标机器上安装二进制文件的提供方共用 `@deepseek-ai/dsh-exec-host/bootstrap-releases` 导出的 `BOOTSTRAP_RELEASES`，其中包含固定版本的 Node 和 ripgrep 发布，以及每个目标构建的产物和校验和。镜像和注册表的基础 URL 由各提供方的配置指定。
 
 | 注册表字段 | 默认值 | 含义 |
 |---|---|---|

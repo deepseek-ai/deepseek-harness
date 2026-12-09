@@ -4,10 +4,10 @@ import { constants } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { SshExecHostError, type SshExecHostErrorCode } from './errors.ts'
 
-/** A failure on both acquisition paths retains each cause for the installer to report. */
-type TransferResult<T> = { ok: true; value: T } | { ok: false; remoteError: unknown; hostError: unknown }
+/** A failure on both installation paths retains each cause for the installer to report. */
+type BinaryInstallResult<T> = { ok: true; value: T } | { ok: false; remoteError: unknown; hostError: unknown }
 
-interface BinaryTransfer<T> {
+interface BinaryInstaller<T> {
   remote(): Promise<T>
   download(): Promise<Uint8Array>
   upload(bytes: Uint8Array): Promise<T>
@@ -16,25 +16,26 @@ interface BinaryTransfer<T> {
 }
 
 /**
- * Install from the destination's network first, or acquire the payload locally and pass it to the SSH installer.
- * @param transfer - release-specific download, verification and installation operations.
+ * Install from the destination's network first; when that fails, download on this host and upload the payload to the
+ * SSH installer. A destination-side installation transfers no executable bytes over SSH.
+ * @param installer - release-specific download, verification and installation operations.
  * @param signal - caller cancellation; a phase's own timeout can still permit fallback.
  * @returns the installed value or the causes of both failed paths.
  * @throws the cancellation reason or a remote failure that does not permit fallback.
  */
-export async function transferBinary<T>(transfer: BinaryTransfer<T>, signal: AbortSignal): Promise<TransferResult<T>> {
+export async function installBinaryWithFallback<T>(installer: BinaryInstaller<T>, signal: AbortSignal): Promise<BinaryInstallResult<T>> {
   signal.throwIfAborted()
   try {
-    const value = await transfer.remote()
+    const value = await installer.remote()
     signal.throwIfAborted()
     return { ok: true, value }
   } catch (remoteError) {
     signal.throwIfAborted()
-    if (transfer.cannotFallback?.(remoteError) === true) throw remoteError
+    if (installer.cannotFallback?.(remoteError) === true) throw remoteError
     try {
-      const bytes = await transfer.download()
+      const bytes = await installer.download()
       signal.throwIfAborted()
-      const value = await transfer.upload(bytes)
+      const value = await installer.upload(bytes)
       signal.throwIfAborted()
       return { ok: true, value }
     } catch (hostError) {

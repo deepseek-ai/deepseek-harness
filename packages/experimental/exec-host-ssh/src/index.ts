@@ -21,11 +21,10 @@ import {
 } from './openssh.ts'
 import { bootstrapDaemon, loadDaemon, type Installation } from './bootstrap.ts'
 import { SshExecHostError } from './errors.ts'
-import { RIPGREP_RELEASE } from './ripgrep.ts'
 import { provisionNode } from './node-runtime.ts'
 import { probeRuntimeTarget, type RuntimeCommandRunner } from './runtime-target.ts'
 import { EXEC_HOST_DAEMON_UPGRADE_REQUIRED } from '@deepseek-ai/dsh-exec-host'
-import { NODE_RUNTIME_SOURCES, NODE_RUNTIME_VERSION } from '@deepseek-ai/dsh-exec-host/node-runtime'
+import { BOOTSTRAP_RELEASES } from '@deepseek-ai/dsh-exec-host/bootstrap-releases'
 
 export { SshExecHostError } from './bootstrap.ts'
 
@@ -71,10 +70,10 @@ export interface Config {
     /** Ripgrep sources are HTTP(S) npm registry bases for the pinned `@vscode/ripgrep` tarball. */
     ripgrep?: BinaryBootstrapConfig & {
       /**
-       * Total ripgrep installation budget in milliseconds. Keep below the registry's `connectTimeoutMs`.
-       * When it expires, the daemon starts without ripgrep.
+       * Total ripgrep setup budget in milliseconds: every download attempt, verification, upload and installation.
+       * Keep below the registry's `connectTimeoutMs`. When it expires, the daemon starts without ripgrep.
        */
-      installTimeoutMs?: number
+      setupTimeoutMs?: number
     }
     /** Node source and checksum probe budget, and maximum time without data during a ripgrep download, in milliseconds. */
     downloadStallTimeoutMs?: number
@@ -98,9 +97,15 @@ export interface Config {
   maxOutputBytes: number
 }
 
+const [nodeRelease, ripgrepRelease] = BOOTSTRAP_RELEASES
 const bootstrapDefaults = {
-  node: { version: NODE_RUNTIME_VERSION, sources: NODE_RUNTIME_SOURCES, downloadTimeoutMs: 12_000 },
-  ripgrep: { sources: ['https://registry.npmjs.org'] as [string, ...string[]], downloadTimeoutMs: 10_000, installTimeoutMs: 20_000 },
+  // The canonical distribution comes first because it supplies checksums for releases other than the pinned one.
+  node: {
+    version: nodeRelease.version,
+    sources: ['https://nodejs.org/dist', 'https://npmmirror.com/mirrors/node'] as [string, ...string[]],
+    downloadTimeoutMs: 12_000,
+  },
+  ripgrep: { sources: ['https://registry.npmjs.org'] as [string, ...string[]], downloadTimeoutMs: 10_000, setupTimeoutMs: 20_000 },
   downloadStallTimeoutMs: 5000,
 }
 const nodeVersionPattern = /^\d+\.\d+\.\d+$/
@@ -140,7 +145,7 @@ export const Config: schema<Partial<Config>, Config> = schema.object({
       file: bootstrapFile,
       downloadTimeoutMs: bootstrapTimeout.default(bootstrapDefaults.ripgrep.downloadTimeoutMs),
       sources: schema.array(sourceUrl(registrySourcePattern, registrySourceError)).min(1).default(bootstrapDefaults.ripgrep.sources),
-      installTimeoutMs: bootstrapTimeout.default(bootstrapDefaults.ripgrep.installTimeoutMs),
+      setupTimeoutMs: bootstrapTimeout.default(bootstrapDefaults.ripgrep.setupTimeoutMs),
     }),
     downloadStallTimeoutMs: bootstrapTimeout.default(bootstrapDefaults.downloadStallTimeoutMs),
   }),
@@ -176,7 +181,7 @@ const configSchema = z.object({
       file: bootstrapFileShape,
       downloadTimeoutMs: timeoutMs.default(bootstrapDefaults.ripgrep.downloadTimeoutMs),
       sources: z.tuple([registrySource], registrySource).default(bootstrapDefaults.ripgrep.sources),
-      installTimeoutMs: timeoutMs.default(bootstrapDefaults.ripgrep.installTimeoutMs),
+      setupTimeoutMs: timeoutMs.default(bootstrapDefaults.ripgrep.setupTimeoutMs),
     }).prefault({}),
     downloadStallTimeoutMs: timeoutMs.default(bootstrapDefaults.downloadStallTimeoutMs),
   }).prefault({}),
@@ -199,7 +204,7 @@ function resolveBootstrap(config: z.infer<typeof configSchema>) {
       ripgrepFile: ripgrep.file,
       downloadTimeoutMs: ripgrep.downloadTimeoutMs,
       downloadStallTimeoutMs,
-      ripgrepInstallTimeoutMs: ripgrep.installTimeoutMs,
+      ripgrepSetupTimeoutMs: ripgrep.setupTimeoutMs,
     },
   }
 }
@@ -256,7 +261,7 @@ export function apply(ctx: Context, config: Config): void {
       const node = resolved.node ?? await provisionNode(remoteRun, target, bootstrap.node, bundle.node, context.signal)
       let installed: Installation
       try {
-        const release = ripgrepFailure === undefined ? RIPGREP_RELEASE : undefined
+        const release = ripgrepFailure === undefined ? ripgrepRelease : undefined
         installed = await bootstrapDaemon(remoteRun, {
           host: resolved.host, daemonPath: resolved.daemonPath, node, shell, ...bootstrap.ripgrep,
         }, bundle, release, context.signal)

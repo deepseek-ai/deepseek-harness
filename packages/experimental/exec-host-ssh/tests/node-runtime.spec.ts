@@ -4,9 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import { provisionNode } from '../src/node-runtime.ts'
-import { NODE_RUNTIME_SOURCES, NODE_RUNTIME_VERSION } from '@deepseek-ai/dsh-exec-host/node-runtime'
+import { BOOTSTRAP_RELEASES } from '@deepseek-ai/dsh-exec-host/bootstrap-releases'
 import type { RuntimeCommandRunner } from '../src/runtime-target.ts'
+import { installerRequest } from './fixtures/installer.ts'
 
+const [pinnedNode] = BOOTSTRAP_RELEASES
 const target = { platform: 'linux', arch: 'x64', distribution: 'linux-x64' } as const
 const path = '/home/dsh/runtime/node'
 const success = (stdout = '') => ({ exitCode: 0, stdout, stderr: '' })
@@ -37,17 +39,18 @@ it('reuses a verified remote cache without probing a distribution', async () => 
 it('probes the remote networks and downloads the pinned build there first', async () => {
   const run = vi.fn<RuntimeCommandRunner>(async (command, input) => {
     expect(input).toBeUndefined()
-    if (command.includes('--head')) return command.includes('npmmirror.com') ? success() : failure
-    if (command.includes('curl')) {
-      expect(command).toContain('npmmirror.com')
-      expect(command).toContain('061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2')
+    const request = installerRequest(command)
+    if (request.operation === 'probe') return request.url.includes('npmmirror.com') ? success() : failure
+    if (request.operation === 'install') {
+      expect(request.url).toContain('npmmirror.com')
+      expect(request.digest).toBe('061ec3e3062115705b56b51fa9cc330ab50d34b6969387d4e4b1a50c6809acc2')
       return success(path)
     }
     return success()
   })
   const fetch = vi.fn()
   vi.stubGlobal('fetch', fetch)
-  const pinned = { ...config, version: NODE_RUNTIME_VERSION, sources: NODE_RUNTIME_SOURCES }
+  const pinned = { ...config, version: pinnedNode.version, sources: ['https://nodejs.org/dist', 'https://npmmirror.com/mirrors/node'] as const }
   await expect(provisionNode(run, target, pinned, engine, active())).resolves.toBe(path)
   expect(run).toHaveBeenCalledTimes(4)
   expect(fetch).not.toHaveBeenCalled()
@@ -62,12 +65,13 @@ it.each([
   const stall = (signal: AbortSignal): Promise<never> => new Promise((_resolve, reject) => {
     signal.addEventListener('abort', () => { reject(new DOMException('mirror stalled', 'AbortError')) }, { once: true })
   })
-  const run = vi.fn<RuntimeCommandRunner>(async (command, input, stop) => {
+  const run = vi.fn<RuntimeCommandRunner>(async (command, input) => {
     if (input !== undefined) return success(path)
-    if (command.includes('SHASUMS256.txt')) return success(manifest)
-    if (!command.includes(filename) || command.includes('--head')) return success()
+    const request = installerRequest(command)
+    if (request.operation === 'manifest') return success(manifest)
+    if (request.operation !== 'install') return success()
     if (phase === 'host') return failure
-    const first = command.includes(registry)
+    const first = request.url.startsWith(registry)
     attempts.push(first ? 'primary' : 'backup')
     if (!first) return outcome === 'stall' ? success(path) : failure
     if (outcome === 'progress') {
@@ -75,9 +79,7 @@ it.each([
       await delay(8000)
       return success(path)
     }
-    const idleSeconds = /--speed-time (\d+)/.exec(command)?.[1]
-    if (idleSeconds === undefined) return await stall(stop)
-    await delay(Number(idleSeconds) * 1000)
+    await delay(Number(request.idleSeconds) * 1000)
     return failure
   })
   const fetch = vi.fn<typeof globalThis.fetch>(async (url, init) => {
@@ -131,7 +133,7 @@ it('verifies a local download before sending the same archive over SSH stdin', a
   vi.stubGlobal('fetch', fetch)
   await expect(provisionNode(run, target, config, engine, active())).resolves.toBe(path)
   expect(fetch.mock.calls.map(call => call[0])).toEqual([`${registry}/v26.14.0/${filename}`, redirected])
-  expect(run.mock.lastCall?.[0]).toContain(digest)
+  expect(installerRequest(run.mock.lastCall![0]).digest).toBe(digest)
   expect(run.mock.lastCall?.[1]).toEqual(archive)
 })
 
@@ -157,7 +159,7 @@ it('uses the Host for a missing checksum without skipping reachable remote mirro
   vi.stubGlobal('fetch', fetch)
   await expect(provisionNode(run, target, { ...config, sources: [registry, mirror] }, engine, active())).resolves.toBe(path)
   expect(fetch.mock.calls.map(call => call[0])).toEqual([`${registry}/v26.14.0/SHASUMS256.txt`])
-  expect(run.mock.lastCall?.[0]).toContain(`${mirror}/v26.14.0/${filename}`)
+  expect(installerRequest(run.mock.lastCall![0]).url).toBe(`${mirror}/v26.14.0/${filename}`)
   expect(run.mock.lastCall?.[1]).toBeUndefined()
 })
 
@@ -171,7 +173,7 @@ it('streams a configured local executable without probing a distribution', async
   vi.stubGlobal('fetch', fetch)
   await expect(provisionNode(run, target, { ...config, file: file }, engine, active())).resolves.toBe(path)
   expect(fetch).not.toHaveBeenCalled()
-  expect(run.mock.lastCall?.[0]).toContain(digest)
+  expect(installerRequest(run.mock.lastCall![0]).digest).toBe(digest)
   expect(run.mock.lastCall?.[1]).toEqual(archive)
   await expect(provisionNode(run, target, { ...config, file: root }, engine, active())).rejects.toThrow('regular Node executable')
 })
@@ -191,7 +193,7 @@ it('cancels at the remote phase without starting a Host fallback', async () => {
 
 it('fails explicitly for a release without a target build or a compatible Node version', async () => {
   const run = vi.fn<RuntimeCommandRunner>()
-  await expect(provisionNode(run, { ...target, distribution: 'linux-riscv64' }, { ...config, version: NODE_RUNTIME_VERSION }, engine, active()))
+  await expect(provisionNode(run, { ...target, distribution: 'linux-riscv64' }, { ...config, version: pinnedNode.version }, engine, active()))
     .rejects.toThrow('does not publish linux-riscv64')
   await expect(provisionNode(run, target, { ...config, version: '24.0.0' }, engine, active())).rejects.toThrow('cannot run the execution host daemon')
   expect(run).not.toHaveBeenCalled()
@@ -200,8 +202,9 @@ it('fails explicitly for a release without a target build or a compatible Node v
 it('probes mirrors independently on the Host after both remote probes fail', async () => {
   const mirror = 'https://regional.example/dist'
   const run = vi.fn<RuntimeCommandRunner>(async (command, input) => {
-    if (command.includes('SHASUMS256.txt')) return success(manifest)
-    if (command.includes('curl')) return failure
+    const request = installerRequest(command)
+    if (request.operation === 'manifest') return success(manifest)
+    if (request.operation === 'probe' || request.url !== '') return failure
     return input === undefined ? success() : success(path)
   })
   const fetch = vi.fn(async (url: string, { method }: RequestInit) => {
@@ -212,7 +215,7 @@ it('probes mirrors independently on the Host after both remote probes fail', asy
   vi.stubGlobal('fetch', fetch)
   await expect(provisionNode(run, target, { ...config, sources: [registry, mirror] }, engine, active())).resolves.toBe(path)
   expect(fetch.mock.calls.map(call => call[1].method)).toEqual(['HEAD', 'HEAD', 'GET'])
-  expect(run.mock.calls.filter(call => call[0].includes('--head'))).toHaveLength(2)
+  expect(run.mock.calls.filter(call => installerRequest(call[0]).operation === 'probe')).toHaveLength(2)
   expect(run.mock.lastCall?.[1]).toEqual(archive)
 })
 
@@ -231,10 +234,9 @@ it.each([['cache lookup', []], ['checksum', [success()]], ['archive', [success()
 it('uses a pinned Windows executable and rejects a relative path reported by a destination', async () => {
   const windows = { platform: 'win32', arch: 'arm64', distribution: 'win-arm64' } as const
   const run = vi.fn<RuntimeCommandRunner>().mockResolvedValueOnce(success()).mockResolvedValueOnce(success('C:\\Users\\Example\\node.exe'))
-  await expect(provisionNode(run, windows, { ...config, version: NODE_RUNTIME_VERSION }, engine, active())).resolves.toBe('C:\\Users\\Example\\node.exe')
+  await expect(provisionNode(run, windows, { ...config, version: pinnedNode.version }, engine, active())).resolves.toBe('C:\\Users\\Example\\node.exe')
   for (const [command] of run.mock.calls) {
-    const script = Buffer.from(command.split(' ').at(-1)!, 'base64').toString('utf16le')
-    expect(script).toContain('172e320db179ce416fc012b96b9917dacfb442beb081de57c4deaed7b5a24644')
+    expect(installerRequest(command).digest).toBe('172e320db179ce416fc012b96b9917dacfb442beb081de57c4deaed7b5a24644')
   }
   run.mockResolvedValue(success('relative/node'))
   await expect(provisionNode(run, target, config, engine, active())).rejects.toThrow('Invalid Node executable path')

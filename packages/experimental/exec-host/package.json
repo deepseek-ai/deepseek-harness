@@ -19,9 +19,9 @@
       "default": "./lib/index.js"
     },
     "./daemon.js": "./lib/daemon.js",
-    "./node-runtime": {
-      "types": "./lib/types/node-runtime.d.ts",
-      "default": "./lib/types/node-runtime.js"
+    "./bootstrap-releases": {
+      "types": "./lib/types/bootstrap-releases.d.ts",
+      "default": "./lib/types/bootstrap-releases.js"
     },
     "./src/*": "./src/*",
     "./locale/*.json": "./locale/*.json",

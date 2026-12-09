@@ -15,7 +15,7 @@ English | [中文](guide.zh.md)
 |---|---|
 | `npmRegistry` | `bootstrap.ripgrep.sources`, a list of plain registry base URLs |
 | `downloadTimeoutMs` | `bootstrap.ripgrep.downloadTimeoutMs` |
-| `ripgrepInstallTimeoutMs` | `bootstrap.ripgrep.installTimeoutMs` |
+| `ripgrepInstallTimeoutMs` | `bootstrap.ripgrep.setupTimeoutMs`, which bounds every download attempt, verification, upload and installation |
 | `downloadStallTimeoutMs` | `bootstrap.downloadStallTimeoutMs`, which also bounds Node source and checksum probes |
 
 Defaults are unchanged. Affected: provider rows that set any old field, including the `ssh` settings of `@deepseek-ai/dsh-exec-host-ssh-config`.

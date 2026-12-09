@@ -15,7 +15,7 @@ description: "SSH 执行主机的顶层 ripgrep 下载设置移入 `bootstrap`�
 |---|---|
 | `npmRegistry` | `bootstrap.ripgrep.sources`，即不带附加部分的注册表基础 URL 列表 |
 | `downloadTimeoutMs` | `bootstrap.ripgrep.downloadTimeoutMs` |
-| `ripgrepInstallTimeoutMs` | `bootstrap.ripgrep.installTimeoutMs` |
+| `ripgrepInstallTimeoutMs` | `bootstrap.ripgrep.setupTimeoutMs`，它限制所有下载尝试以及校验、上传和安装的总时长 |
 | `downloadStallTimeoutMs` | `bootstrap.downloadStallTimeoutMs`，它也限制 Node 下载源和校验值的探测时间 |
 
 默认值不变。受影响的是设置了任一旧字段的提供方配置行，包括 `@deepseek-ai/dsh-exec-host-ssh-config` 的 `ssh` 设置。

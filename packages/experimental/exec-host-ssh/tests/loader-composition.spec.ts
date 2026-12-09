@@ -21,11 +21,19 @@ import * as SshTransport from '../src/index.ts'
 import { SshHostKeyUntrustedError } from '../src/index.ts'
 import { shellQuote } from '../src/openssh.ts'
 import * as Bootstrap from '../src/bootstrap.ts'
-import { gzipTar, integrityOf, serve } from './fixtures/tarball.ts'
+import type { BootstrapRelease } from '@deepseek-ai/dsh-exec-host/bootstrap-releases'
+import { gzipTar, integrityOf, ripgrepRelease, serve } from './fixtures/tarball.ts'
 
 /** The pinned release these tests install from; it has no build until a test adds one for this host. */
-const ripgrep = vi.hoisted(() => ({ version: '9.9.9-test', builds: {} as Record<string, { integrity: string; sha256: string }> }))
-vi.mock('../src/ripgrep.ts', async importOriginal => ({ ...await importOriginal<typeof import('../src/ripgrep.ts')>(), RIPGREP_RELEASE: ripgrep }))
+const ripgrep = vi.hoisted(() => ({ name: 'ripgrep' as const, version: '9.9.9-test', builds: [] as BootstrapRelease<'ripgrep'>['builds'] }))
+vi.mock('@deepseek-ai/dsh-exec-host/bootstrap-releases', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@deepseek-ai/dsh-exec-host/bootstrap-releases')>()
+  return { ...actual, BOOTSTRAP_RELEASES: [actual.BOOTSTRAP_RELEASES[0], ripgrep] }
+})
+/** Make `build` the pinned release's only build, for this host's target. */
+const pinRipgrep = (build: { integrity: string; sha256: string }): void => {
+  ripgrep.builds = ripgrepRelease(ripgrep.version, { [`${process.platform}-${process.arch}`]: build }).builds
+}
 
 const node = process.execPath
 const fake = fileURLToPath(new URL('fixtures/fake-openssh.ts', import.meta.url))
@@ -49,7 +57,7 @@ afterEach(async () => {
   await context?.fiber.dispose()
   context = undefined
   vi.restoreAllMocks()
-  ripgrep.builds = {}
+  ripgrep.builds = []
   for (const server of servers.splice(0)) {
     server.closeAllConnections()
     await new Promise(resolve => server.close(resolve))
@@ -149,14 +157,14 @@ it.skipIf(process.platform === 'win32')('bootstraps Node and pinned ripgrep offl
   await writeFile(nodeFile, `#!/bin/sh\nexec ${shellQuote(node)} "$@"\n`)
   await writeFile(rgFile, executable)
   const target = `${process.platform}-${process.arch}`
-  ripgrep.builds[target] = { integrity: 'unused', sha256: createHash('sha256').update(executable).digest('hex') }
+  pinRipgrep({ integrity: 'unused', sha256: createHash('sha256').update(executable).digest('hex') })
   let downloads = 0
   const registry = await serve(servers, () => { downloads++; return { status: 503, body: Buffer.alloc(0) } })
   const { ctx } = await boot({ state: { home: directory }, config: {
     node: undefined, hostKeys: [fingerprint], scp: [],
     bootstrap: {
       node: { version: process.versions.node, file: nodeFile, sources: ['https://node.example.invalid/dist'] },
-      ripgrep: { file: rgFile, sources: [registry], downloadTimeoutMs: 1000, installTimeoutMs: 10_000 },
+      ripgrep: { file: rgFile, sources: [registry], downloadTimeoutMs: 1000, setupTimeoutMs: 10_000 },
       downloadStallTimeoutMs: 500,
     },
   } })
@@ -459,7 +467,7 @@ describe('SSH transport through real Loader composition', () => {
     const executable = Buffer.from('#!/bin/sh\necho "rg $*"\n')
     const tarball = gzipTar([{ name: 'package/bin/rg', body: executable }])
     const target = `${process.platform}-${process.arch}`
-    ripgrep.builds[target] = { integrity: integrityOf(tarball), sha256: createHash('sha256').update(executable).digest('hex') }
+    pinRipgrep({ integrity: integrityOf(tarball), sha256: createHash('sha256').update(executable).digest('hex') })
     const npmRegistry = await serve(servers, () => ({ status: 200, body: tarball }))
     const { ctx } = await boot({ config: {
       hostKeys: [fingerprint], bootstrap: { ripgrep: { sources: [npmRegistry] } },
@@ -483,7 +491,7 @@ describe('SSH transport through real Loader composition', () => {
   )
 
   it('warns once and starts the daemon without ripgrep when it cannot be installed, and does not retry until reload', async () => {
-    ripgrep.builds[`${process.platform}-${process.arch}`] = { integrity: 'sha512-unreachable', sha256: 'unreachable' }
+    pinRipgrep({ integrity: 'sha512-unreachable', sha256: 'unreachable' })
     const bootstrap = vi.spyOn(Bootstrap, 'bootstrapDaemon')
     const { ctx } = await boot({ config: { hostKeys: [fingerprint], bootstrap: { ripgrep: { sources: ['http://127.0.0.1:9'] } } } })
     const warnings = providerWarnings(ctx)
@@ -506,7 +514,7 @@ describe('SSH transport through real Loader composition', () => {
 
   it('starts the daemon without ripgrep when the installation outlasts its budget', async () => {
     const tarball = gzipTar([{ name: 'package/bin/rg', body: Buffer.from('#!/bin/sh\n') }])
-    ripgrep.builds[`${process.platform}-${process.arch}`] = { integrity: integrityOf(tarball), sha256: 'unused' }
+    pinRipgrep({ integrity: integrityOf(tarball), sha256: 'unused' })
     // The destination is refused; this host's download starts and then receives nothing more.
     let requests = 0
     const npmRegistry = await serve(servers, () => ++requests === 1
@@ -514,13 +522,13 @@ describe('SSH transport through real Loader composition', () => {
       : { status: 200, body: Buffer.alloc(1), hold: true })
     const config = {
       hostKeys: [fingerprint],
-      bootstrap: { ripgrep: { sources: [npmRegistry], downloadTimeoutMs: 60_000, installTimeoutMs: 1500 }, downloadStallTimeoutMs: 60_000 },
+      bootstrap: { ripgrep: { sources: [npmRegistry], downloadTimeoutMs: 60_000, setupTimeoutMs: 1500 }, downloadStallTimeoutMs: 60_000 },
     }
     const { ctx } = await boot({ config })
     const warnings = providerWarnings(ctx)
     await expect(installed(ctx)).resolves.toBe(false)
     expect(warnings.filter(text => text.startsWith('exec-host-ssh:'))).toEqual([expect.stringMatching(
-      /uploading failed: the ripgrep installation did not finish within bootstrap\.ripgrep\.installTimeoutMs \(1500 ms\), /,
+      /uploading failed: the ripgrep setup did not finish within bootstrap\.ripgrep\.setupTimeoutMs \(1500 ms\), /,
     )])
   })
 
@@ -543,7 +551,7 @@ describe('SSH transport through real Loader composition', () => {
     }
     expect(() => { SshTransport.apply(owner, { ...base, bootstrap: { ripgrep: { sources: ['https://registry.example:not-a-port'] } } }) }).toThrow('Expected a plain HTTP or HTTPS npm registry base URL')
     expect(() => { SshTransport.apply(owner, { ...base, bootstrap: { ripgrep: { sources: [] } } }) }).toThrow()
-    expect(() => { SshTransport.apply(owner, { ...base, bootstrap: { ripgrep: { installTimeoutMs: 0 } } }) }).toThrow()
+    expect(() => { SshTransport.apply(owner, { ...base, bootstrap: { ripgrep: { setupTimeoutMs: 0 } } }) }).toThrow()
     await owner.fiber.dispose()
   })
 })

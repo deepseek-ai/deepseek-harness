@@ -57,7 +57,7 @@ Install `ssh` and `ssh-keygen` locally and mount this provider beside the regist
 | `bootstrap.ripgrep.sources` | `['https://registry.npmjs.org']` | HTTP(S) npm registry bases for the pinned ripgrep tarball, tried in order |
 | `bootstrap.ripgrep.file` | Omitted | Local path to the unpacked ripgrep executable that matches the pinned build for the destination |
 | `bootstrap.ripgrep.downloadTimeoutMs` | 10000 | Time one ripgrep tarball download may take |
-| `bootstrap.ripgrep.installTimeoutMs` | 20000 | Time the whole ripgrep installation may take, below the registry's `connectTimeoutMs` |
+| `bootstrap.ripgrep.setupTimeoutMs` | 20000 | Time the whole ripgrep setup may take, covering every download attempt, verification, upload and installation; keep it below the registry's `connectTimeoutMs` |
 | `bootstrap.downloadStallTimeoutMs` | 5000 | Bound on a Node source or checksum probe, and on time without data during a ripgrep download |
 
 The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-exec-host-ssh) owns the exhaustive field reference. Set a distinct handle when separate registrations would otherwise collide. Display names never select an execution host.
@@ -106,7 +106,7 @@ The `glob` and `grep` tools run ripgrep on the destination. Once the daemon is i
 
 On a cache miss, downloads try the configured npm registries in order and verify the tarball's `sha512` integrity and the extracted executable's SHA-256. Each tarball is limited to 64 MiB. An offline `bootstrap.ripgrep.file` must match the same pinned executable digest or installation fails without trying the network. The remote installer checks the digest before publishing, then renames a private `rg-*.upload-*` file into place with mode 0755. This replaces a symlink at the destination, never follows it, and can leave only the private temporary file if the installer is killed before publication.
 
-If ripgrep cannot be installed within `bootstrap.ripgrep.installTimeoutMs`, or installation fails for another reason, the daemon starts without `--ripgrep`. The provider logs the cause, and `glob` and `grep` fail there with `SEARCH_FAILED`. Later connections skip ripgrep installation until the provider reloads.
+If ripgrep cannot be set up within `bootstrap.ripgrep.setupTimeoutMs`, or installation fails for another reason, the daemon starts without `--ripgrep`. The provider logs the cause, and `glob` and `grep` fail there with `SEARCH_FAILED`. Later connections skip ripgrep installation until the provider reloads.
 
 ### Independent execution hosts
 
@@ -126,10 +126,10 @@ The provider contributes metadata and a transport; it implements no function-exe
 |---|---|
 | [`src/index.ts`](src/index.ts) | Configuration, registry contribution, trust decisions and SSH connection |
 | [`src/bootstrap.ts`](src/bootstrap.ts) | Remote prerequisites, daemon protocol and capability reconciliation, and atomic installation of the daemon and ripgrep |
-| [`src/ripgrep.ts`](src/ripgrep.ts) | Pinned ripgrep release, and the tarball download, verification and extraction the destination and this host share |
+| [`src/ripgrep.ts`](src/ripgrep.ts) | The ripgrep tarball download, verification and extraction the destination and this host share |
 | [`src/openssh.ts`](src/openssh.ts) | Effective settings, host-key verification and command launch |
-| [`src/node-runtime.ts`](src/node-runtime.ts), [`src/runtime-target.ts`](src/runtime-target.ts), [`src/runtime-platform.ts`](src/runtime-platform.ts) | Select releases and sources, bound each mirror attempt, detect the destination, and generate installer commands |
-| [`src/binary-transfer.ts`](src/binary-transfer.ts) | Download fallback and bounded local file reads shared by both installers |
+| [`src/node-runtime.ts`](src/node-runtime.ts), [`src/runtime-target.ts`](src/runtime-target.ts), [`src/runtime-platform.ts`](src/runtime-platform.ts) | Select releases and sources, bound each mirror attempt, detect the destination, and pass each operation as arguments to a static POSIX or PowerShell installer |
+| [`src/binary-install.ts`](src/binary-install.ts) | Installation from the destination with a host download and upload fallback, and bounded local file reads shared by both installers |
 
 </details>
 

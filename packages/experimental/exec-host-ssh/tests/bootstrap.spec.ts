@@ -7,8 +7,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bootstrapDaemon, loadDaemon, SshExecHostError, type DaemonBundle } from '../src/bootstrap.ts'
 import { remoteCommand, shellQuote, type SshCommandResult } from '../src/openssh.ts'
-import type { RipgrepRelease } from '../src/ripgrep.ts'
-import { gzipTar, integrityOf, serve, type Answer } from './fixtures/tarball.ts'
+import { gzipTar, integrityOf, ripgrepRelease, serve, type Answer } from './fixtures/tarball.ts'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:fs/promises')>()
@@ -38,11 +37,11 @@ const bundle = bundleOf(metadata)
 const laterBundle = bundleOf({ ...metadata, protocol: { major: 1, minor: 1 }, capabilities: ['later'] })
 const active = () => new AbortController().signal
 /** A release with no build for any target, so a test about the daemon downloads nothing. */
-const release: RipgrepRelease = { version: '0.0.0-test', builds: {} }
+const release = ripgrepRelease('0.0.0-test', {})
 /** Download settings of a registry nothing listens on. */
 const settings = {
   shell: 'posix' as const, ripgrepSources: ['http://127.0.0.1:9'] as const, downloadTimeoutMs: 10_000,
-  downloadStallTimeoutMs: 10_000, ripgrepInstallTimeoutMs: 10_000,
+  downloadStallTimeoutMs: 10_000, ripgrepSetupTimeoutMs: 10_000,
 }
 
 async function execute(command: string, input?: string | Uint8Array): Promise<SshCommandResult> {
@@ -68,7 +67,7 @@ const executable = Buffer.from('#!/bin/sh\necho "installed rg $*"\n')
 const tarball = gzipTar([{ name: 'package/bin/rg', body: executable }])
 /** A release whose only build, for this host's target, is `tarball`. */
 const build = { integrity: integrityOf(tarball), sha256: digestOf(executable) }
-const ripgrepRelease: RipgrepRelease = { version: '9.9.9-test', builds: { [target]: build } }
+const pinnedRipgrep = ripgrepRelease('9.9.9-test', { [target]: build })
 const tarballPath = `/@vscode/ripgrep-${target}/-/ripgrep-${target}-9.9.9-test.tgz`
 const servers: Server[] = []
 
@@ -528,14 +527,14 @@ fs.openSync = function(file, ...args) {
     const { url, requested } = await registry(served)
     // A trailing slash on the registry URL is not doubled.
     const settings = { ...config, ripgrepSources: [`${url}/`] as const }
-    await expect(bootstrapDaemon(run, settings, bundle, ripgrepRelease, active())).resolves
+    await expect(bootstrapDaemon(run, settings, bundle, pinnedRipgrep, active())).resolves
       .toEqual({ daemonPath: config.daemonPath, digest: bundle.digest, ripgrep: { path: ripgrepPath() } })
     expect(await fs.readFile(ripgrepPath())).toEqual(executable)
     expect((await fs.stat(ripgrepPath())).mode & 0o777).toBe(0o755)
     expect(requested).toEqual([tarballPath])
     expect(calls.map(call => call.input)).toEqual([undefined, bundle.source, undefined])
     expect((await execute(`${shellQuote(ripgrepPath())} --version`)).stdout).toBe('installed rg --version\n')
-    await expect(bootstrapDaemon(run, settings, bundle, ripgrepRelease, active())).resolves
+    await expect(bootstrapDaemon(run, settings, bundle, pinnedRipgrep, active())).resolves
       .toEqual({ daemonPath: config.daemonPath, digest: bundle.digest, ripgrep: { path: ripgrepPath() } })
     expect(calls).toHaveLength(4)
     expect(requested).toHaveLength(1)
@@ -543,7 +542,7 @@ fs.openSync = function(file, ...args) {
 
   it('downloads on this host and uploads ripgrep over standard input when the destination cannot download it', async () => {
     const { url, requested } = await registry({ status: 503, body: Buffer.from('unavailable') }, served)
-    await expect(bootstrapDaemon(run, { ...config, ripgrepSources: [url] }, bundle, ripgrepRelease, active())).resolves
+    await expect(bootstrapDaemon(run, { ...config, ripgrepSources: [url] }, bundle, pinnedRipgrep, active())).resolves
       .toEqual({ daemonPath: config.daemonPath, digest: bundle.digest, ripgrep: { path: ripgrepPath() } })
     expect(requested).toEqual([tarballPath, tarballPath])
     expect(calls.map(call => call.input)).toEqual([undefined, bundle.source, undefined, executable])
@@ -555,7 +554,7 @@ fs.openSync = function(file, ...args) {
     const first = await registry(missing)
     const second = await registry(served)
     const settings = { ...config, ripgrepSources: [first.url, second.url] as const }
-    await expect(bootstrapDaemon(run, settings, bundle, ripgrepRelease, active())).resolves.toMatchObject({
+    await expect(bootstrapDaemon(run, settings, bundle, pinnedRipgrep, active())).resolves.toMatchObject({
       ripgrep: { path: ripgrepPath() },
     })
     expect(first.requested).toEqual([tarballPath])
@@ -575,7 +574,7 @@ fs.openSync = function(file, ...args) {
       return { exitCode: result, stdout: '', stderr: 'SSH connection lost' }
     }
     const settings = { ...config, ripgrepSources: [first.url, second.url] as const }
-    const { ripgrep } = await bootstrapDaemon(unreachable, settings, bundle, ripgrepRelease, active())
+    const { ripgrep } = await bootstrapDaemon(unreachable, settings, bundle, pinnedRipgrep, active())
     expect(ripgrep).toHaveProperty('failure', expect.stringMatching(/^ripgrep could not be installed on test-box; SSH/))
     expect(attempts).toBe(1)
     expect([...first.requested, ...second.requested]).toEqual([])
@@ -591,7 +590,7 @@ fs.openSync = function(file, ...args) {
     if (bytes === undefined) await fs.mkdir(ripgrepFile)
     else await fs.writeFile(ripgrepFile, bytes)
     const settings = { ...config, ripgrepSources: [url] as const, ripgrepFile }
-    await expect(bootstrapDaemon(run, settings, bundle, ripgrepRelease, active())).resolves.toMatchObject({
+    await expect(bootstrapDaemon(run, settings, bundle, pinnedRipgrep, active())).resolves.toMatchObject({
       ripgrep: { failure: expect.stringContaining(error) as string },
     })
     expect(calls.map(call => call.input)).toEqual([undefined, bundle.source])
@@ -603,7 +602,7 @@ fs.openSync = function(file, ...args) {
     const { url, requested } = await registry(served)
     const ripgrepFile = join(root, 'offline rg')
     vi.spyOn(fs, 'open').mockRejectedValueOnce('file read refused')
-    await expect(bootstrapDaemon(run, { ...config, ripgrepSources: [url], ripgrepFile }, bundle, ripgrepRelease, active()))
+    await expect(bootstrapDaemon(run, { ...config, ripgrepSources: [url], ripgrepFile }, bundle, pinnedRipgrep, active()))
       .resolves.toMatchObject({ ripgrep: { failure: 'ripgrep could not be installed on test-box from bootstrap.ripgrep.file: file read refused' } })
     expect(requested).toEqual([])
     await expect(fs.lstat(ripgrepPath())).rejects.toMatchObject({ code: 'ENOENT' })
@@ -611,7 +610,7 @@ fs.openSync = function(file, ...args) {
 
   it('connects without ripgrep when both downloads fail, naming both failures', async () => {
     const { url } = await registry(missing)
-    const { daemonPath, ripgrep } = await bootstrapDaemon(run, { ...config, ripgrepSources: [url] }, bundle, ripgrepRelease, active())
+    const { daemonPath, ripgrep } = await bootstrapDaemon(run, { ...config, ripgrepSources: [url] }, bundle, pinnedRipgrep, active())
     expect(daemonPath).toBe(config.daemonPath)
     expect(ripgrep).toEqual({
       failure: 'ripgrep could not be installed on test-box; downloading on the destination failed: SSH daemon bootstrap on test-box: '
@@ -625,7 +624,7 @@ fs.openSync = function(file, ...args) {
     const { url } = await registry({ status: 503, body: Buffer.from('unavailable') }, served)
     const corrupting = (command: string, input?: string | Uint8Array) =>
       run(command, input instanceof Uint8Array ? Buffer.concat([input, Buffer.from('corrupt')]) : input)
-    const { ripgrep } = await bootstrapDaemon(corrupting, { ...config, ripgrepSources: [url] }, bundle, ripgrepRelease, active())
+    const { ripgrep } = await bootstrapDaemon(corrupting, { ...config, ripgrepSources: [url] }, bundle, pinnedRipgrep, active())
     const mismatch = /uploading failed: SSH daemon bootstrap on test-box: ripgrep SHA-256 mismatch: expected [0-9a-f]{64}/
     expect(ripgrep).toEqual({ failure: expect.stringMatching(mismatch) as string })
     await expect(fs.lstat(ripgrepPath())).rejects.toMatchObject({ code: 'ENOENT' })
@@ -633,7 +632,7 @@ fs.openSync = function(file, ...args) {
 
   it('names a destination whose platform and architecture the release has no build for, without downloading', async () => {
     const { url, requested } = await registry(served)
-    const elsewhere: RipgrepRelease = { version: '9.9.9-test', builds: { 'aix-ppc64': build } }
+    const elsewhere = ripgrepRelease('9.9.9-test', { 'aix-ppc64': build })
     await expect(bootstrapDaemon(run, { ...config, ripgrepSources: [url] }, bundle, elsewhere, active())).resolves.toEqual({
       daemonPath: config.daemonPath, digest: bundle.digest,
       ripgrep: { failure: `test-box runs ${target}, for which @vscode/ripgrep 9.9.9-test has no build` },
@@ -648,7 +647,7 @@ fs.openSync = function(file, ...args) {
     const linked = join(root, 'linked-target')
     await fs.writeFile(linked, 'kept')
     await fs.symlink(linked, ripgrepPath())
-    await bootstrapDaemon(run, { ...config, ripgrepSources: [url] }, bundle, ripgrepRelease, active())
+    await bootstrapDaemon(run, { ...config, ripgrepSources: [url] }, bundle, pinnedRipgrep, active())
     expect((await fs.lstat(ripgrepPath())).isFile()).toBe(true)
     expect(await fs.readFile(ripgrepPath())).toEqual(executable)
     expect(await fs.readFile(linked, 'utf8')).toBe('kept')
@@ -658,7 +657,7 @@ fs.openSync = function(file, ...args) {
     const { url, requested } = await registry(served)
     await fs.mkdir(join(root, "daemon folder's path"))
     await fs.writeFile(ripgrepPath(), 'a different executable', { mode: 0o755 })
-    await expect(bootstrapDaemon(run, { ...config, ripgrepSources: [url] }, bundle, ripgrepRelease, active())).resolves
+    await expect(bootstrapDaemon(run, { ...config, ripgrepSources: [url] }, bundle, pinnedRipgrep, active())).resolves
       .toEqual({ daemonPath: config.daemonPath, digest: bundle.digest, ripgrep: { path: ripgrepPath() } })
     expect(requested).toEqual([tarballPath])
     expect(await fs.readFile(ripgrepPath())).toEqual(executable)
@@ -667,7 +666,7 @@ fs.openSync = function(file, ...args) {
   it('reports a directory at the ripgrep path without replacing it', async () => {
     const { url } = await registry(served)
     await fs.mkdir(ripgrepPath(), { recursive: true })
-    const { daemonPath, ripgrep } = await bootstrapDaemon(run, { ...config, ripgrepSources: [url] }, bundle, ripgrepRelease, active())
+    const { daemonPath, ripgrep } = await bootstrapDaemon(run, { ...config, ripgrepSources: [url] }, bundle, pinnedRipgrep, active())
     expect(daemonPath).toBe(config.daemonPath)
     expect(ripgrep).toEqual({
       failure: expect.stringMatching(/^ripgrep could not be installed on test-box; downloading on the destination failed: /) as string,
@@ -681,7 +680,7 @@ fs.openSync = function(file, ...args) {
     const directory = join(root, "daemon folder's path")
     await fs.chmod(directory, 0o555)
     try {
-      await expect(bootstrapDaemon(run, { ...config, ripgrepSources: [url] }, bundle, ripgrepRelease, active())).resolves.toEqual({
+      await expect(bootstrapDaemon(run, { ...config, ripgrepSources: [url] }, bundle, pinnedRipgrep, active())).resolves.toEqual({
         daemonPath: config.daemonPath, digest: bundle.digest,
         ripgrep: { failure: `ripgrep cannot be installed on test-box, because ${directory} admits no new file` },
       })
@@ -702,11 +701,11 @@ fs.openSync = function(file, ...args) {
       })
     }
     const started = Date.now()
-    const budget = { ...config, ripgrepSources: [url] as const, ripgrepInstallTimeoutMs: 1000 }
-    const { daemonPath, ripgrep } = await bootstrapDaemon(stalling, budget, bundle, ripgrepRelease, active())
+    const budget = { ...config, ripgrepSources: [url] as const, ripgrepSetupTimeoutMs: 1000 }
+    const { daemonPath, ripgrep } = await bootstrapDaemon(stalling, budget, bundle, pinnedRipgrep, active())
     expect(Date.now() - started).toBeLessThan(10_000)
     expect(daemonPath).toBe(config.daemonPath)
-    const expired = /failed: the ripgrep installation did not finish within bootstrap\.ripgrep\.installTimeoutMs \(1000 ms\)$/
+    const expired = /failed: the ripgrep setup did not finish within bootstrap\.ripgrep\.setupTimeoutMs \(1000 ms\)$/
     expect(ripgrep).toEqual({ failure: expect.stringMatching(expired) as string })
     expect(calls.at(-1)?.input).toEqual(executable)
   })
@@ -721,7 +720,7 @@ fs.openSync = function(file, ...args) {
       }
       return await run(command, input)
     }
-    await expect(bootstrapDaemon(cancelling, { ...config, ripgrepSources: ['http://127.0.0.1:9'] as const }, bundle, ripgrepRelease, controller.signal))
+    await expect(bootstrapDaemon(cancelling, { ...config, ripgrepSources: ['http://127.0.0.1:9'] as const }, bundle, pinnedRipgrep, controller.signal))
       .rejects.toBe(reason)
   })
 

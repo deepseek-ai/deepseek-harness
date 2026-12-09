@@ -10,7 +10,8 @@ import { createRequire } from 'node:module'
 import type { AddressInfo } from 'node:net'
 import { gzipSync } from 'node:zlib'
 import { afterEach, describe, expect, it } from 'vitest'
-import { downloadRipgrep, RIPGREP_RELEASE, RIPGREP_TARBALL_MAX_BYTES, type RipgrepDownload } from '../src/ripgrep.ts'
+import { BOOTSTRAP_RELEASES } from '@deepseek-ai/dsh-exec-host/bootstrap-releases'
+import { downloadRipgrep, RIPGREP_TARBALL_MAX_BYTES, type RipgrepDownload } from '../src/ripgrep.ts'
 import { gzipTar, integrityOf, serve } from './fixtures/tarball.ts'
 
 const servers: Server[] = []
@@ -26,8 +27,11 @@ const executable = Buffer.from('#!/bin/sh\necho rg\n')
 
 /** Download settings for `url` that a test does not mean to exhaust. */
 const settings = (url: string, integrity: string, digest = sha256(executable)): RipgrepDownload => ({
-  url, integrity, sha256: digest, maxBytes: RIPGREP_TARBALL_MAX_BYTES, timeoutMs: 10_000, stallTimeoutMs: 10_000,
+  url, integrity, member: 'package/bin/rg', executableSha256: digest,
+  maxBytes: RIPGREP_TARBALL_MAX_BYTES, timeoutMs: 10_000, stallTimeoutMs: 10_000,
 })
+
+const [, pinned] = BOOTSTRAP_RELEASES
 
 describe('pinned ripgrep release', () => {
   it('pins every Linux and macOS package of the @vscode/ripgrep release local search runs, with its locked integrity', async () => {
@@ -37,7 +41,7 @@ describe('pinned ripgrep release', () => {
       "\\n {2}packages/util/ripgrep:\\n {4}dependencies:\\n {6}'@vscode/ripgrep':\\n {8}specifier: \\S+\\n {8}version: (\\S+)\\n",
     ).exec(lockfile)
     const version = importer?.[1]
-    expect(version).toBe(RIPGREP_RELEASE.version)
+    expect(version).toBe(pinned.version)
     const snapshot = new RegExp(`\\n {2}'@vscode/ripgrep@${version}':\\n {4}optionalDependencies:\\n((?: {6}.+\\n)+)`).exec(lockfile)
     const optional = [...snapshot![1]!.matchAll(/'@vscode\/ripgrep-(\S+)': (\S+)/g)]
       .map(([, target, pinned]) => [target!, pinned!] as const)
@@ -47,15 +51,17 @@ describe('pinned ripgrep release', () => {
       const entry = new RegExp(`\\n {2}'@vscode/ripgrep-${target}@${version}':\\n {4}resolution: \\{integrity: (\\S+)\\}`).exec(lockfile)
       return [target, entry?.[1]]
     }))
-    expect(Object.fromEntries(Object.entries(RIPGREP_RELEASE.builds).map(([target, build]) => [target, build.integrity]))).toEqual(locked)
+    expect(Object.fromEntries(pinned.builds.map(({ target, artifact }) => [target, artifact.integrity]))).toEqual(locked)
+    expect(pinned.builds.map(({ artifact }) => artifact.package)).toEqual(pinned.builds.map(({ target }) => `@vscode/ripgrep-${target}`))
   })
 
   const host = `${process.platform}-${process.arch}`
-  it.skipIf(RIPGREP_RELEASE.builds[host] === undefined)('pins the digest of the executable this host\'s platform package installed', async () => {
+  const hostBuild = pinned.builds.find(build => build.target === host)?.artifact
+  it.skipIf(hostBuild === undefined)('pins the digest of the executable this host\'s platform package installed', async () => {
     // `@vscode/ripgrep` resolves its platform package from its own directory, as the packaged search does.
     const local = createRequire(new URL('../../../util/ripgrep/package.json', import.meta.url))
     const binary = createRequire(local.resolve('@vscode/ripgrep')).resolve(`@vscode/ripgrep-${host}/bin/rg`)
-    expect(sha256(await readFile(binary))).toBe(RIPGREP_RELEASE.builds[host]?.sha256)
+    expect(sha256(await readFile(binary))).toBe(hostBuild?.executableSha256)
   })
 })
 

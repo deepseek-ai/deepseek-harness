@@ -3,8 +3,8 @@
 import { createHash } from 'node:crypto'
 import { posix, win32 } from 'node:path'
 import { satisfies } from 'semver'
-import { NODE_RUNTIME_SHA256, NODE_RUNTIME_VERSION } from '@deepseek-ai/dsh-exec-host/node-runtime'
-import { bootstrapBytes, readBootstrapFile, transferBinary, tryBinarySources } from './binary-transfer.ts'
+import { BOOTSTRAP_RELEASES } from '@deepseek-ai/dsh-exec-host/bootstrap-releases'
+import { bootstrapBytes, installBinaryWithFallback, readBootstrapFile, tryBinarySources } from './binary-install.ts'
 import { SshExecHostError } from './errors.ts'
 import { runtimeCommand, type RuntimeOperation } from './runtime-platform.ts'
 import type { RuntimeCommandRunner, RuntimeTarget } from './runtime-target.ts'
@@ -147,17 +147,23 @@ export async function provisionNode(
   try {
     let input: Buffer | undefined
     if (file !== undefined) input = await readBootstrapFile(file, { label: 'Node', maxBytes, code: nodeBootstrapFailed }, signal)
-    const filename = target.platform === 'win32' ? `${target.distribution}/node.exe` : `node-v${version}-${target.distribution}.tar.gz`
-    const archiveMember = target.platform === 'win32' || input !== undefined ? undefined : `${filename.slice(0, -7)}/bin/node`
-    const pinnedDigest = NODE_RUNTIME_SHA256[target.distribution]
-    if (input === undefined && version === NODE_RUNTIME_VERSION && pinnedDigest === undefined) {
+    const [pinned] = BOOTSTRAP_RELEASES
+    const pinnedBuild = version === pinned.version ? pinned.builds.find(build => build.target === target.distribution) : undefined
+    const pinnedArtifact = pinnedBuild?.artifact
+    if (input === undefined && version === pinned.version && pinnedArtifact === undefined) {
       throw failure(`Node ${version} does not publish ${target.distribution}; configure bootstrap.node.file for that destination.`)
     }
+    // Another release follows the distribution layout of the target's platform.
+    const platformLayout = target.platform === 'win32' ? { format: 'executable' } as const : { format: 'tar.gz', member: 'bin/node' } as const
+    const layout = pinnedArtifact ?? platformLayout
+    const directory = `node-v${version}-${target.distribution}`
+    const filename = layout.format === 'executable' ? `${target.distribution}/node.exe` : `${directory}.tar.gz`
+    const archiveMember = layout.format === 'executable' || input !== undefined ? undefined : `${directory}/${layout.member}`
     const localDigest = input === undefined ? undefined : sha256(input)
-    const pinnedRelease = version === NODE_RUNTIME_VERSION ? pinnedDigest : undefined
+    const pinnedRelease = pinnedArtifact?.sha256
     const cacheIdentity = localDigest === undefined ? ['release', pinnedRelease ?? sources] : ['executable', localDigest]
     const key = `${version}-${target.distribution}-${sha256(JSON.stringify(cacheIdentity))}`
-    const executableDigest = localDigest ?? (target.platform === 'win32' ? pinnedRelease : undefined)
+    const executableDigest = localDigest ?? (layout.format === 'executable' ? pinnedRelease : undefined)
     const cached = await remote({ kind: 'cached', key, ...(executableDigest === undefined ? {} : { digest: executableDigest }) }, signal)
     if (cached !== '') return checkedPath(cached)
     const common = { kind: 'install', key, version, maxBytes, ...(archiveMember === undefined ? {} : { archiveMember }) } as const
@@ -183,7 +189,7 @@ export async function provisionNode(
     }
     const digest = expected
     const newPhase = (): DownloadPhase => ({ deadline: performance.now() + downloadTimeoutMs, signal: budget() })
-    const acquired = await transferBinary({
+    const acquired = await installBinaryWithFallback({
       async remote() {
         const phase = newPhase()
         const favored = await prefer(sources, (source, probeStop) => remote({

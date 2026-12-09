@@ -57,7 +57,7 @@ kind: "package-reference"
 | `bootstrap.ripgrep.sources` | `['https://registry.npmjs.org']` | npm 注册表的 HTTP(S) 基础 URL，按顺序尝试从各地址下载固定版本的 ripgrep tarball |
 | `bootstrap.ripgrep.file` | 未设置 | 已解包的本地 ripgrep 可执行文件路径；文件须匹配目标机器对应的固定构建 |
 | `bootstrap.ripgrep.downloadTimeoutMs` | 10000 | 一次 ripgrep tarball 下载允许的总时长 |
-| `bootstrap.ripgrep.installTimeoutMs` | 20000 | 整个 ripgrep 安装允许的时长，须小于注册表的 `connectTimeoutMs` |
+| `bootstrap.ripgrep.setupTimeoutMs` | 20000 | 整个 ripgrep 准备过程允许的时长，涵盖每次下载尝试、校验、上传和安装；须小于注册表的 `connectTimeoutMs` |
 | `bootstrap.downloadStallTimeoutMs` | 5000 | 探测 Node 分发源或校验文件的时限，以及下载 ripgrep 时连续未收到数据的时限 |
 
 [配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-exec-host-ssh)提供完整字段参考。不同注册项可能冲突时，应设置不同的 handle。展示名称不用于选择执行主机。
@@ -106,7 +106,7 @@ kind: "package-reference"
 
 没有匹配的缓存时，提供方按配置顺序尝试从各 npm 注册表下载，并校验 tarball 的 `sha512` 完整性值和解包后可执行文件的 SHA-256 摘要。每个 tarball 的大小上限为 64 MiB。离线安装时，`bootstrap.ripgrep.file` 指向的可执行文件也必须与固定摘要相符，否则安装失败，且不会尝试联网。远程安装程序在发布前校验摘要，然后将权限为 0755 的私有 `rg-*.upload-*` 文件重命名到目标路径。这样会替换目标路径上的符号链接，而不会跟随链接。如果安装进程在发布前被强制终止，最多只会留下该私有临时文件。
 
-如果未能在 `bootstrap.ripgrep.installTimeoutMs` 内完成安装，或安装因其他原因失败，守护进程不带 `--ripgrep` 启动。提供方记录失败原因，`glob` 和 `grep` 在该执行主机上以 `SEARCH_FAILED` 失败。在提供方重新加载之前，后续连接会跳过 ripgrep 安装。
+如果未能在 `bootstrap.ripgrep.setupTimeoutMs` 内完成 ripgrep 准备，或安装因其他原因失败，守护进程不带 `--ripgrep` 启动。提供方记录失败原因，`glob` 和 `grep` 在该执行主机上以 `SEARCH_FAILED` 失败。在提供方重新加载之前，后续连接会跳过 ripgrep 安装。
 
 ### 独立执行主机
 
@@ -126,10 +126,10 @@ kind: "package-reference"
 |---|---|
 | [`src/index.ts`](src/index.ts) | 配置、注册表贡献、信任决策和 SSH 连接 |
 | [`src/bootstrap.ts`](src/bootstrap.ts) | 远程前置条件、守护进程协议与能力比对，以及守护进程与 ripgrep 的原子安装 |
-| [`src/ripgrep.ts`](src/ripgrep.ts) | 固定的 ripgrep 发布版本，以及目标机器与本宿主共用的 tarball 下载、校验与解包 |
+| [`src/ripgrep.ts`](src/ripgrep.ts) | 目标机器与本宿主共用的 ripgrep tarball 下载、校验与解包 |
 | [`src/openssh.ts`](src/openssh.ts) | 有效设置、主机密钥验证与命令启动 |
-| [`src/node-runtime.ts`](src/node-runtime.ts), [`src/runtime-target.ts`](src/runtime-target.ts), [`src/runtime-platform.ts`](src/runtime-platform.ts) | 选择运行时版本和分发源，限制每次镜像下载的时长，检测目标机器并生成安装命令 |
-| [`src/binary-transfer.ts`](src/binary-transfer.ts) | 两个安装程序共用的下载失败处理和本地文件限量读取 |
+| [`src/node-runtime.ts`](src/node-runtime.ts), [`src/runtime-target.ts`](src/runtime-target.ts), [`src/runtime-platform.ts`](src/runtime-platform.ts) | 选择发布版本和分发源，限制每次镜像尝试的时长，检测目标机器，并将每个操作以参数形式传给静态的 POSIX 或 PowerShell 安装程序 |
+| [`src/binary-install.ts`](src/binary-install.ts) | 在目标机器上安装，失败时改由本宿主下载并上传，以及两个安装程序共用的本地文件限量读取 |
 
 </details>
 

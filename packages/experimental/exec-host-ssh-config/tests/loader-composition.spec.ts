@@ -22,10 +22,10 @@ import * as SshConfigExecHost from '../src/index.ts'
 import { DirectoryWatch } from '../src/watch.ts'
 
 // No pinned ripgrep build matches this host, so a connection never downloads one.
-vi.mock('@deepseek-ai/dsh-exec-host-ssh/src/ripgrep.ts', async importOriginal => ({
-  ...await importOriginal<typeof import('@deepseek-ai/dsh-exec-host-ssh/src/ripgrep.ts')>(),
-  RIPGREP_RELEASE: { version: '0.0.0-test', builds: {} },
-}))
+vi.mock('@deepseek-ai/dsh-exec-host/bootstrap-releases', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@deepseek-ai/dsh-exec-host/bootstrap-releases')>()
+  return { ...actual, BOOTSTRAP_RELEASES: [actual.BOOTSTRAP_RELEASES[0], { name: 'ripgrep', version: '0.0.0-test', builds: [] }] }
+})
 
 const watching = vi.hoisted(() => ({ refusal: undefined as Error | undefined }))
 vi.mock('node:fs', async (importOriginal) => {

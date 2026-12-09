@@ -136,7 +136,7 @@
       "@deepseek-ai/dsh-client-ui-exec-host": ["./packages/experimental/client-ui-exec-host/src/index.ts"],
       "@deepseek-ai/dsh-client-ui-exec-host/types": ["./packages/experimental/client-ui-exec-host/src/types.ts"],
       "@deepseek-ai/dsh-client-ui-exec-host/client": ["./packages/experimental/client-ui-exec-host/src/client/index.ts"],
-      "@deepseek-ai/dsh-exec-host/node-runtime": ["./packages/experimental/exec-host/src/node-runtime.ts"],
+      "@deepseek-ai/dsh-exec-host/bootstrap-releases": ["./packages/experimental/exec-host/src/bootstrap-releases.ts"],
       "@deepseek-ai/dsh-experimental-speech-to-text-sensevoice": ["./packages/experimental/speech-to-text-sensevoice/src/index.ts"],
       "@deepseek-ai/dsh-speech-to-text-deepseek": ["./packages/experimental/speech-to-text-deepseek/src/index.ts"],
       "@deepseek-ai/dsh-experimental-api-speech-to-text": ["./packages/experimental/api-speech-to-text/src/index.ts"],

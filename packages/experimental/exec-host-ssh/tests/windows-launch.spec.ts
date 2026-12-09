@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { bootstrapDaemon, type DaemonBundle } from '../src/bootstrap.ts'
 import { powershellCommand, powershellLiteral, remoteCommand } from '../src/openssh.ts'
-import { gzipTar, integrityOf } from './fixtures/tarball.ts'
+import { gzipTar, integrityOf, ripgrepRelease } from './fixtures/tarball.ts'
 
 function invocation(command: string, native: boolean): [string, string[]] {
   // Match the default Windows OpenSSH command shell before PowerShell starts.
@@ -73,7 +73,7 @@ it.each(lanes)('installs a daemon and preserves binary stdin and stdout through 
   const bundle: DaemonBundle = { ...metadata, source, digest: createHash('sha256').update(source).digest('hex') }
   const config = {
     shell: 'windows' as const, host: 'test-box', node: process.execPath, daemonPath,
-    ripgrepSources: ['http://127.0.0.1:9'] as const, downloadTimeoutMs: 10_000, downloadStallTimeoutMs: 5000, ripgrepInstallTimeoutMs: 20_000,
+    ripgrepSources: ['http://127.0.0.1:9'] as const, downloadTimeoutMs: 10_000, downloadStallTimeoutMs: 5000, ripgrepSetupTimeoutMs: 20_000,
   }
   const phases: string[] = []
   const run = (command: string, input?: string | Uint8Array) => {
@@ -97,7 +97,7 @@ it.each(lanes)('installs a daemon and preserves binary stdin and stdout through 
   const build = { integrity: integrityOf(tarball), sha256: createHash('sha256').update(executable).digest('hex') }
   const registry = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(Uint8Array.from(tarball)))
   try {
-    const boot = await bootstrapDaemon(run, config, bundle, { version: metadata.version, builds: { [target]: build } }, signal)
+    const boot = await bootstrapDaemon(run, config, bundle, ripgrepRelease(metadata.version, { [target]: build }), signal)
     expect(boot.ripgrep).toEqual({ path: ripgrep })
     expect(registry).toHaveBeenCalledTimes(1)
   } finally {
