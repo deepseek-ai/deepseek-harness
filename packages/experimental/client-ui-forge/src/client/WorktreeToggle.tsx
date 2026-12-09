@@ -14,7 +14,7 @@ import type { ForgeBaseBranch, ForgePanelState, ForgeWorktreeBases, ForgeWorktre
 import { branchSearchStatus, useBranchSearch } from './branch-search.tsx'
 import type { NS } from './locales.ts'
 import type { PanelSnapshot } from './source.ts'
-import { WorktreeNameDialog, type WorktreeRequestResult } from './WorktreeNameDialog.tsx'
+import { WorktreeNameDialog, type WorktreePrefixChoice, type WorktreeRequestResult } from './WorktreeNameDialog.tsx'
 import css from './WorktreeToggle.module.css'
 
 /** Business face of the New Session option. */
@@ -28,6 +28,8 @@ export interface WorktreeToggleInjected {
    * @returns the outcome; a failure other than a refused name is already reported.
    */
   readonly request: (from: string | null, name: string | null) => Promise<WorktreeRequestResult>
+  /** Whether the naming dialog starts a new name with the prefix, as the browser last chose. */
+  readonly prefixChoice: WorktreePrefixChoice
   /**
    * Withdraw the open request.
    * @returns whether the Host accepted it.
@@ -254,11 +256,11 @@ function optionOf(state: ForgePanelState | null): {
  * without a menu; the checkbox only withdraws it. Branch details support
  * pointer, touch, and keyboard access. The request stays fixed while the
  * worktree is being created.
- * @param props - panel snapshot hook, request actions, the base listing, and copy.
+ * @param props - panel snapshot hook, request actions, the remembered prefix choice, the base listing, and copy.
  * @returns the option, or nothing outside a known Git checkout, once a turn started,
  * the request settled, or no worktree service is mounted.
  */
-export function WorktreeToggle({ usePanel, request, cancel, bases, t }: WorktreeToggleProps): ReactNode {
+export function WorktreeToggle({ usePanel, request, prefixChoice, cancel, bases, t }: WorktreeToggleProps): ReactNode {
   const state = usePanel(snapshot => snapshot.state)
   const [pending, setPending] = useState<boolean | null>(null)
   const [naming, setNaming] = useState(false)
@@ -304,7 +306,7 @@ export function WorktreeToggle({ usePanel, request, cancel, bases, t }: Worktree
         </label>
       </Tooltip>
       {naming && requested && (
-        <WorktreeNameDialog mode="name" initial={name ?? state.worktree.namePrefix} prefix={state.worktree.namePrefix} from={from}
+        <WorktreeNameDialog mode="name" initial={name} prefix={state.worktree.namePrefix} prefixChoice={prefixChoice} from={from}
           named={name !== null} submit={submitName} close={closeNaming} t={t} />
       )}
     </span>

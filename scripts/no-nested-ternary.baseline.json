@@ -1874,8 +1874,7 @@
     "d0444fe41fc2a6ac45f6a0c920f20a8ddf08770f9ffb92e89f5b3ea32e86f13b": 1
   },
   "packages/experimental/client-ui-forge/src/client/WorktreeNameDialog.tsx": {
-    "afda96c622b952b0333ded2406edab3ef9dcb0fdcdffc11277c9c9581c4adadf": 1,
-    "f9cf8c8305e1b64c71a5a69311a65bff7e7b2ed23edcab96a4c355b65c692bd0": 1
+    "afda96c622b952b0333ded2406edab3ef9dcb0fdcdffc11277c9c9581c4adadf": 1
   },
   "packages/experimental/client-ui-forge/src/client/WorktreeProgress.tsx": {
     "06f4966a7319b1f3ba120f439e67217118cc8f02940b07679139c98d616a2a99": 1,
