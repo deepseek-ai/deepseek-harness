@@ -113,10 +113,15 @@ export async function runApprovalCheck({ event, policySource, readApi, commentAp
   } else if (result.state === 'success') {
     // A pushed head between evaluation and publication must not receive an approval for older code.
     await requireEvaluatedHead(readApi, pull)
-    if (latestReviewState(approvalReviews, pull.headSha) !== 'APPROVED') {
+    const body = approvalReviewBody(result)
+    const latest = reviews.findLast(review => isPublisherAuthored(review) && typeof review.state === 'string'
+      && ['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED'].includes(review.state.toUpperCase()))
+    const alreadyApproved = isPublisherReview(latest) && latest.state.toUpperCase() === 'APPROVED'
+      && (latest.commit_id === pull.headSha || latest.body.trimEnd() === body.trimEnd())
+    if (!alreadyApproved) {
       const submitted = await reviewWrite(`/repos/${pull.repository}/pulls/${pull.number}/reviews`, {
         method: 'POST',
-        body: { event: 'APPROVE', commit_id: pull.headSha, body: approvalReviewBody(result) },
+        body: { event: 'APPROVE', commit_id: pull.headSha, body },
       })
       if (!isRecord(submitted) || submitted.commit_id !== pull.headSha
         || typeof submitted.state !== 'string' || submitted.state.toUpperCase() !== 'APPROVED'
@@ -203,12 +208,6 @@ function lazyCommentWrite(commentApi) {
 
 function isApprovalReview(review) {
   return isPublisherReview(review) && typeof review.state === 'string'
-}
-
-// An approval for an older commit does not publish the decision for the evaluated head.
-function latestReviewState(reviews, headSha) {
-  const latest = reviews.at(-1)
-  return typeof latest?.state === 'string' && latest.commit_id === headSha ? latest.state.toUpperCase() : undefined
 }
 
 async function requireEvaluatedHead(readApi, pull) {
@@ -298,7 +297,7 @@ function statusCommentBody(result, reviewResult) {
     : reviewResult.markdown.replace(/@/gu, '').trim())
   lines.push('', 'The review coverage is advisory; it does not block the weighted approval.')
   if (result.state === 'success') {
-    lines.push('', 'The machine approval is published for the evaluated head. This comment is updated on each evaluation and removed when the review coverage is complete or unavailable.')
+    lines.push('', 'The weighted approval policy is satisfied. This comment is updated on each evaluation and removed when the review coverage is complete or unavailable.')
   } else {
     lines.push('', 'This comment is updated on each evaluation and removed when the weighted policy holds and the review coverage is complete or unavailable.')
   }

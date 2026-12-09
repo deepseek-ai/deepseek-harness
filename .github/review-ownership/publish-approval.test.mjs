@@ -302,7 +302,7 @@ test('approves but keeps the comment while review coverage remains incomplete', 
   const update = commentCalls.find(call => call.method === 'PATCH')
   assert.equal(update?.path, '/repos/deepseek-harness/deepseek-harness/issues/comments/90')
   assert.match(update.body.body, /### Review coverage\n\nReview needed: dev-a/u)
-  assert.match(update.body.body, /The machine approval is published for the evaluated head\./u)
+  assert.match(update.body.body, /The weighted approval policy is satisfied\./u)
   assert.match(update.body.body, /This comment is updated on each evaluation and removed when the review coverage is complete or unavailable\./u)
   assert.equal(comments.length, 1)
 })
@@ -324,7 +324,82 @@ test('creates the retained comment after approval when none exists', async () =>
   assert.equal(result.state, 'success')
   assert.equal(commentCalls.filter(call => call.method === 'POST').length, 1)
   assert.equal(comments.length, 1)
-  assert.match(comments[0].body, /The machine approval is published/u)
+  assert.match(comments[0].body, /The weighted approval policy is satisfied\./u)
+})
+
+const fullApprovalBody = login => `${STATUS_MARKER}\nWeighted approval satisfied: 2/2 points.\n\nCounted approvals:\n- @${login}: 2 points\n`
+
+async function evaluateHead(reviews, currentHead) {
+  const event = pullRequestEvent()
+  event.pull_request.head.sha = currentHead
+  const { readApi, commentApi, reviewApi, reviewCalls } = pilotApis({
+    reviews, currentHead, submittedReview: publisherReview('APPROVED', 200 + reviews.length, currentHead),
+  })
+  const { state } = await runApprovalCheck({ event, policySource, getOwnership: noOwnership, readApi, commentApi, reviewApi, write: () => {} })
+  return { state, writes: reviewCalls.filter(call => call.method !== 'GET') }
+}
+
+const approvalPost = (head, body) => ({
+  path: '/repos/deepseek-harness/deepseek-harness/pulls/42/reviews', method: 'POST',
+  body: { event: 'APPROVE', commit_id: head, body },
+})
+
+test('skips consecutive identical approvals across heads, but publishes each change in A/B/A', async () => {
+  const history = []
+  for (const [index, [login, changed]] of [
+    ['turtle2099', true], ['turtle2099', false], ['turtle2099', false], ['turtle1999', true], ['turtle2099', true],
+  ].entries()) {
+    const head = String(index + 1).repeat(40)
+    const human = review(login, 'APPROVED', undefined, index + 1, head)
+    const { state, writes } = await evaluateHead([human, ...history], head)
+    assert.equal(state, 'success')
+    assert.deepEqual(writes, changed ? [approvalPost(head, fullApprovalBody(login))] : [])
+    for (const { body } of writes) {
+      history.push({ ...publisherReview('APPROVED', 200 + index, body.commit_id), body: body.body })
+    }
+  }
+})
+
+test('does not republish an approval on its head when the score breakdown changes', async () => {
+  const approval = { ...publisherReview(), body: fullApprovalBody('turtle1999') }
+  const result = await evaluateHead([approval, review('turtle2099', 'APPROVED')], HEAD_SHA)
+  assert.deepEqual(result, { state: 'success', writes: [] })
+})
+
+test('submits the full approval when the matching review was dismissed or belongs to another account', async () => {
+  const body = fullApprovalBody('turtle2099')
+  for (const prior of [
+    { ...publisherReview('DISMISSED', 77, OLD_SHA), body },
+    { ...publisherReview('APPROVED', 77, OLD_SHA), body, user: { ...APPROVAL_BOT } },
+  ]) {
+    const result = await evaluateHead([prior, review('turtle2099', 'APPROVED')], HEAD_SHA)
+    assert.deepEqual(result, { state: 'success', writes: [approvalPost(HEAD_SHA, body)] })
+  }
+})
+
+test('uses the latest machine decision across heads even when the later review is unmarked', async () => {
+  const body = fullApprovalBody('turtle2099')
+  const prior = { ...publisherReview('APPROVED', 77, OLD_SHA), body }
+  for (const [state, writes] of [
+    ['CHANGES_REQUESTED', [approvalPost(HEAD_SHA, body)]],
+    ['DISMISSED', [approvalPost(HEAD_SHA, body)]],
+    ['COMMENTED', []],
+    ['PENDING', []],
+  ]) {
+    const later = { ...publisherReview(state, 78, OLD_SHA), body: 'Manual machine review.' }
+    const result = await evaluateHead([prior, later, review('turtle2099', 'APPROVED')], HEAD_SHA)
+    assert.deepEqual(result, { state: 'success', writes }, state)
+  }
+})
+
+test('dismisses the retained approval on the older head when points are lost', async () => {
+  const prior = { ...publisherReview('APPROVED', 77, OLD_SHA), body: fullApprovalBody('turtle2099') }
+  assert.deepEqual(await evaluateHead([prior, review('turtle2099', 'APPROVED')], HEAD_SHA), { state: 'success', writes: [] })
+  const { state, writes } = await evaluateHead([prior], HEAD_SHA)
+  assert.equal(state, 'pending')
+  assert.deepEqual(writes.map(({ method, path }) => `${method} ${path}`), [
+    'PUT /repos/deepseek-harness/deepseek-harness/pulls/42/reviews/77/dismissals',
+  ])
 })
 
 test('keeps its approval out of the score and does not submit a second review', async () => {

@@ -20,7 +20,7 @@ Status: implemented
 
 ## Consequences
 
-既有提交状态和检查运行不会被删除，Actions 作业仍出现在 Checks 中。此改动不会修改规则集、团队成员或 App 安装权限。仍要求上述任一项的仓库必须先建立等效的强制审批机制并移除过时要求，再部署此改动。工作流作业成功不等于已经批准：应按[审批策略](../../../../.github/review-ownership/README.md#verification-and-recovery)核对机器评审是否针对 PR 当前提交。
+既有提交状态和检查运行不会被删除，Actions 作业仍出现在 Checks 中。此改动不会修改规则集、团队成员或 App 安装权限。仍要求上述任一项的仓库必须先建立等效的强制审批机制并移除过时要求，再部署此改动。工作流作业成功不等于已经批准：应按[审批策略的核验步骤](../../../../.github/review-ownership/README.md#verification-and-recovery)，分别核对 PR 当前提交的评估结果和机器账号最近一次具有决定效力的评审。
 
 ## Rollback
 

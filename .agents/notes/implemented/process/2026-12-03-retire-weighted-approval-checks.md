@@ -20,7 +20,7 @@ Ruleset `27532727` requires one approval from team `20755048`, whose only member
 
 ## Consequences
 
-Existing statuses and check runs are not deleted; Actions jobs still appear in Checks. This change does not modify rulesets, team membership or App installation grants. Repositories that still require either entry must establish equivalent enforcement and remove the obsolete requirement before deploying this change. A successful workflow job is not an approval: verify the machine review against the current head as described in the [approval policy](../../../../.github/review-ownership/README.md#verification-and-recovery).
+Existing statuses and check runs are not deleted; Actions jobs still appear in Checks. This change does not modify rulesets, team membership or App installation grants. Repositories that still require either entry must establish equivalent enforcement and remove the obsolete requirement before deploying this change. A successful workflow job is not an approval: follow the [approval policy’s verification steps](../../../../.github/review-ownership/README.md#verification-and-recovery) to check both the evaluation of the current head and the latest decisive machine review.
 
 ## Rollback
 
