@@ -25,13 +25,13 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Changing the Session's working directory reloads the applicable project instruction chain before the next request, and so does selecting another execution host with `change_host`: the project chain then comes from that execution host's checkout.
+Changing the Session's working directory reloads the applicable project instruction chain before the next request, and so does selecting another execution host, such as with `change_host`: the project chain then comes from that execution host's checkout. When the optional `ctx.toolExecHosts` service of the [tool execution hosts plugin](../../experimental/tool-exec-host/README.md) is present, its `allowHostSwitch` decides how instructions describe hosts: while the model can switch hosts, each instruction heading ends with `on host "<host>"`; otherwise a selected execution host is the agent's only machine and the user-global chain is left out.
 
 Mount this plugin when agents should work from the workspace's own instruction files. `dsh-base` already includes it with a 65,536-byte budget for each instruction chain, so base-backed profiles only need to replace the row when they want another `maxBytes`; providerless trees load nothing until a filesystem provider is present.
 
 ### What the agent gets
 
-The first request includes one durable baseline message with the user-global chain — `$DSH_HOME/AGENTS.md`, then `<agentsHome>/AGENTS.md` — followed by the project chain: every existing candidate file from the project root down to the session working directory, in broad-to-specific order. Within one candidate group, files whose content matches after trimming render once: a `CLAUDE.md` that duplicates its `AGENTS.md` is not repeated, and a shared-root `AGENTS.md` that duplicates the harness-home file collapses behind it. After a successful `read`, `write`, or `edit` call reaches a deeper directory, the next request includes the newly applicable instruction file; a changed file replaces its content, and a file that disappears or duplicates an earlier candidate produces a removal notice. A call runs in the execution host it targets, so it contributes a nested file only while the Session's calls target that execution host; the user-global chain always comes from the harness home on the DSH host.
+The first request includes one durable baseline message with the user-global chain — `$DSH_HOME/AGENTS.md`, then `<agentsHome>/AGENTS.md` — followed by the project chain: every existing candidate file from the project root down to the session working directory, in broad-to-specific order. Within one candidate group, files whose content matches after trimming render once: a `CLAUDE.md` that duplicates its `AGENTS.md` is not repeated, and a shared-root `AGENTS.md` that duplicates the harness-home file collapses behind it. After a successful `read`, `write`, or `edit` call reaches a deeper directory, the next request includes the newly applicable instruction file; a changed file replaces its content, and a file that disappears or duplicates an earlier candidate produces a removal notice. A call runs in the execution host it targets, so it contributes a nested file only while the Session's calls target that execution host; the user-global chain comes from the harness home on the DSH host, except while a selected execution host is the agent's only machine.
 
 ### Configuration
 
@@ -107,7 +107,7 @@ At the first eligible `agent/pre-step` of a session, the plugin composes the bas
 
 ### Invariants
 
-Every injected message carries a typed source with its change list; a complete baseline also carries an identity derived from normalized discovery, precedence, project-root, and budget configuration, and a matching durable message confirms a queued baseline. Model-visible text contains no hidden state markers, and literal `</system-reminder>` text anywhere in instruction content or model-visible metadata is escaped so repository-controlled text cannot close the plugin-owned frame.
+Every injected message carries a typed source with its change list; a complete baseline also carries an identity derived from normalized discovery, precedence, project-root, and budget configuration, the execution host of the checkout, and the local alias while the model can switch hosts, and a matching durable message confirms a queued baseline. Model-visible text contains no hidden state markers, and literal `</system-reminder>` text anywhere in instruction content or model-visible metadata is escaped so repository-controlled text cannot close the plugin-owned frame.
 
 </details>
 
@@ -132,7 +132,7 @@ Read these pages when the package-level contract is not enough. They move from t
 
 #### What the model sees
 
-At the first request, derived history contains one durable user-role message with the bounded user-global and project instruction chain in broad-to-specific order. Resume reuses that message when its visible baseline is compatible.
+At the first request, derived history contains one durable user-role message with the bounded user-global and project instruction chain in broad-to-specific order. Resume reuses that message when its visible baseline is compatible. While `ctx.toolExecHosts` reports that the model can switch hosts, each `Instructions from:`, `Additional instructions from:`, and `Updated instructions from:` path ends with ` on host "<host>"`: the local alias for user-global files and the name of the checkout's host for project files. Removal notices name no host. While the model can switch hosts, a change of the checkout's host or of the local alias renders the replacement baseline and the nested instructions that stay visible again under the current names.
 
 ##### Baseline instruction template
 

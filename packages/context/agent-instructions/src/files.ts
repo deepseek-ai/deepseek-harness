@@ -19,6 +19,7 @@ import {
   instructionCandidateGroup,
   renderAgentInstructionSet,
   scopeForDisplayPath,
+  type InstructionHosts,
   type RenderedAgentInstructions,
   USER_GLOBAL_DIRECTORY,
   USER_GLOBAL_DIRECTORIES,
@@ -477,13 +478,14 @@ export async function loadBaselineInstructions(
 
 /**
  * Load a baseline together with the files retained after rendering.
- * @param options - discovery, source-size, byte-budget, and cancellation configuration.
+ * @param options - discovery, source-size, byte-budget, and cancellation configuration, and the host names that
+ *   instruction headings give.
  * @param fileSystem - optional provider used instead of host filesystem reads.
  * @param projectFileSystem - provider of the project chain, `cwd`, and `projectRoot`; defaults to `fileSystem`.
  * @returns rendered context and retained files, an explicit empty replacement set, or undefined when empty or disabled.
  */
 export async function loadBaselineInstructionSet(
-  options: LoadOptions,
+  options: LoadOptions & { hosts?: InstructionHosts | undefined },
   fileSystem?: InstructionFileSystem,
   projectFileSystem = fileSystem,
 ): Promise<RenderedInstructionSet | undefined> {
@@ -523,6 +525,7 @@ export async function loadBaselineInstructionSet(
     ...options.replacePreviousBaseline === undefined
       ? {}
       : { replacePreviousBaseline: options.replacePreviousBaseline },
+    hosts: options.hosts,
   })
   return {
     rendered,

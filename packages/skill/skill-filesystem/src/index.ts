@@ -38,6 +38,7 @@ import {
   type SkillProvider,
   type SkillProviderControl,
   type SkillProviderObservation,
+  type SkillResourceBase,
 } from '@deepseek-ai/dsh-skill'
 import {
   scanSkillRoots,
@@ -270,7 +271,7 @@ export class FileSystemSkillProvider implements SkillProvider {
       invocation: parsed.invocation,
       source: candidate.source,
       provider: this.name,
-      resourceBase: { kind: 'directory', path: locator.directory },
+      resourceBase: directoryBase(locator),
       path: parsed.path,
       ...parsed.metadata !== undefined ? { metadata: parsed.metadata } : {},
       content: parsed.content,
@@ -934,10 +935,15 @@ function buildSkillCandidate(
     source: root.source,
     rank: root.rank,
     locator,
-    resourceBase: { kind: 'directory', path: locator.directory },
+    resourceBase: directoryBase(locator),
     path: parsed.path,
     ...parsed.metadata !== undefined ? { metadata: parsed.metadata } : {},
   }
+}
+
+/** The skill's directory as its resource base, naming the execution host that holds it. */
+function directoryBase(locator: LocalLocator): SkillResourceBase {
+  return { kind: 'directory', path: locator.directory, ...locator.host === undefined ? {} : { host: locator.host } }
 }
 
 async function parseSkillFile(

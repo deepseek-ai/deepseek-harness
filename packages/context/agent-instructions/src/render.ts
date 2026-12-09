@@ -72,6 +72,14 @@ export interface ChangeRenderItem {
   file: LoadedInstructionFile
 }
 
+/** Names of the hosts that hold instruction files, which instruction headings give while the model switches hosts. */
+export interface InstructionHosts {
+  /** Host of the user-global files. */
+  readonly userGlobal: string
+  /** Host of the project checkout. */
+  readonly project: string
+}
+
 interface RenderStyle {
   intro: string
   section(file: LoadedInstructionFile): string
@@ -97,8 +105,15 @@ function escapeInstructionFrameBody(body: string): string {
   return body.replaceAll(SYSTEM_REMINDER_CLOSE, '<\\/system-reminder>')
 }
 
-function sectionText(file: LoadedInstructionFile): string {
-  return `Instructions from: ${file.displayPath}\n\n${file.content}`
+function sectionText(file: LoadedInstructionFile, hosts: InstructionHosts | undefined): string {
+  return `Instructions from: ${hostPath(file.displayPath, hosts)}\n\n${file.content}`
+}
+
+/** A model-facing instruction path, followed while hosts are named by the host that holds the file. */
+function hostPath(displayPath: string, hosts: InstructionHosts | undefined): string {
+  if (hosts === undefined) return displayPath
+  const host = isUserGlobalDirectory(scopeForDisplayPath(displayPath)) ? hosts.userGlobal : hosts.project
+  return `${displayPath} on host ${JSON.stringify(host)}`
 }
 
 /** Directory component that identifies the harness-home user-global instruction scope. */
@@ -226,7 +241,7 @@ export function decodeScopeKey(scope: string): { directory: string; candidateNam
 const ADDITIONAL_INSTRUCTIONS_GUIDANCE = 'Use them as guidance when relevant; more specific instructions take precedence. '
   + 'They do not override system, developer, or direct user instructions.'
 
-function additionalSectionText(file: LoadedInstructionFile): string {
+function additionalSectionText(file: LoadedInstructionFile, hosts: InstructionHosts | undefined): string {
   const scope = scopeForDisplayPath(file.displayPath)
   // A user-global scope directory is an internal reconciliation key, so it must
   // never reach this model-visible sentence.
@@ -234,7 +249,7 @@ function additionalSectionText(file: LoadedInstructionFile): string {
     ? 'These user-global instructions apply to all work.'
     : `These instructions apply to work under \`${scope}\`.`
   return [
-    `Additional instructions from: ${file.displayPath}`,
+    `Additional instructions from: ${hostPath(file.displayPath, hosts)}`,
     '',
     `${applicability} ${ADDITIONAL_INSTRUCTIONS_GUIDANCE}`,
     '',
@@ -242,26 +257,30 @@ function additionalSectionText(file: LoadedInstructionFile): string {
   ].join('\n')
 }
 
-const BASELINE_RENDER_STYLE: RenderStyle = { intro: AGENT_INSTRUCTIONS_INTRO, section: sectionText }
-
-function baselineRenderStyle(files: LoadedInstructionFile[], replacePreviousBaseline: boolean | undefined): RenderStyle {
-  if (replacePreviousBaseline !== true) return BASELINE_RENDER_STYLE
+function baselineRenderStyle(
+  files: LoadedInstructionFile[],
+  replacePreviousBaseline: boolean | undefined,
+  hosts: InstructionHosts | undefined,
+): RenderStyle {
+  const section = (file: LoadedInstructionFile): string => sectionText(file, hosts)
+  if (replacePreviousBaseline !== true) return { intro: AGENT_INSTRUCTIONS_INTRO, section }
   return {
-    ...BASELINE_RENDER_STYLE,
     intro: files.length === 0
       ? EMPTY_REPLACEMENT_AGENT_INSTRUCTIONS_INTRO
       : REPLACEMENT_AGENT_INSTRUCTIONS_INTRO,
+    section,
   }
 }
 
-function changedSectionText(item: ChangeRenderItem): string {
+function changedSectionText(item: ChangeRenderItem, hosts: InstructionHosts | undefined): string {
   const { change, file } = item
-  if (change.action === 'set') return additionalSectionText(file)
+  if (change.action === 'set') return additionalSectionText(file, hosts)
+  // A removal names no host: the removed file may be on the host the project checkout left.
   if (change.action === 'remove') {
     return `Instructions removed: ${change.path}\n\nThe previously loaded instructions from this file no longer apply.`
   }
   return [
-    `Updated instructions from: ${change.path}`,
+    `Updated instructions from: ${hostPath(change.path, hosts)}`,
     '',
     'This file changed after it was loaded. Use the following content instead of the previously loaded instructions from this file.',
     '',
@@ -275,11 +294,13 @@ function changedSectionText(item: ChangeRenderItem): string {
  * batch holding both can exceed `maxBytes` and is at most twice that size.
  * @param items - ordered state transitions and current file contents.
  * @param maxBytes - maximum UTF-8 bytes for each instruction chain in the rendered batch.
+ * @param hosts - host names that instruction headings give; undefined gives none.
  * @returns bounded prompt text and the transitions actually represented by it.
  */
 export function renderInstructionChanges(
   items: ChangeRenderItem[],
   maxBytes: number,
+  hosts?: InstructionHosts,
 ): { text: string; changes: AgentInstructionChange[] } {
   const byAbsolutePath = new Map(items.map(item => [item.file.absolutePath, item]))
   const style: RenderStyle = {
@@ -287,7 +308,7 @@ export function renderInstructionChanges(
     section(file) {
       const item = byAbsolutePath.get(file.absolutePath)
       /* v8 ignore next -- the renderer receives exactly the files used to construct this map. */
-      return item === undefined ? '' : changedSectionText({ ...item, file })
+      return item === undefined ? '' : changedSectionText({ ...item, file }, hosts)
     },
   }
   const rendered = renderInstructionChains(items.map(item => item.file), maxBytes, style)
@@ -484,15 +505,16 @@ function renderInstructionChains(
 /**
  * Render a baseline together with the exact source files semantically represented in it.
  * @param files - loaded files ordered from broadest to most specific.
- * @param options - per-chain rendering byte budget and whether this baseline supersedes a visible predecessor.
+ * @param options - per-chain rendering byte budget, whether this baseline supersedes a visible predecessor, and the
+ *   host names that instruction headings give.
  * @returns bounded public rendering plus files with surviving content, including genuinely empty files.
  * @internal
  */
 export function renderAgentInstructionSet(
   files: LoadedInstructionFile[],
-  options: { maxBytes: number; replacePreviousBaseline?: boolean },
+  options: { maxBytes: number; replacePreviousBaseline?: boolean; hosts?: InstructionHosts | undefined },
 ): { rendered: RenderedAgentInstructions; included: LoadedInstructionFile[] } {
-  const style = baselineRenderStyle(files, options.replacePreviousBaseline)
+  const style = baselineRenderStyle(files, options.replacePreviousBaseline, options.hosts)
   const { text, omitted, truncated, represented } = renderInstructionChains(files, options.maxBytes, style)
   return { rendered: { text, omitted, truncated }, included: represented }
 }

@@ -1,7 +1,8 @@
 /**
  * While a Session's tool calls target a non-local execution host, its project instruction chain comes from that
- * execution host's checkout in one snapshot RPC through a real in-process daemon; user-global instructions stay on the
- * local host.
+ * execution host's checkout in one snapshot RPC through a real in-process daemon. User-global instructions stay on the
+ * local host while the working-directory service names hosts, which every rendered path then gives, and are left out
+ * while the execution host is the agent's only machine.
  */
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -13,6 +14,8 @@ import { Context } from '@deepseek-ai/cordis'
 import * as AgentInstructions from '@deepseek-ai/dsh-agent-instructions'
 import { inspectProjectInstructions, snapshotFileSystem } from '@deepseek-ai/dsh-agent-instructions/src/snapshot.ts'
 import type { InstructionFileSystem } from '@deepseek-ai/dsh-agent-instructions/src/files.ts'
+import { resolveConfig, workspaceBaselineIdentity } from '@deepseek-ai/dsh-agent-instructions/src/config.ts'
+import { instructionContentSha1 } from '@deepseek-ai/dsh-agent-instructions/src/digest.ts'
 import { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -65,15 +68,23 @@ const inProcess: ExecHostTransport = {
   },
 }
 
+/** Whether the model switches hosts, as `ctx.toolExecHosts` reports it to other plugins. */
+interface HostSwitch {
+  allowHostSwitch: boolean
+  readonly localAlias: string
+}
+
 async function setup(
   local: string,
   transport: ExecHostTransport | undefined,
-  options?: { maxBytes?: number; maxSourceBytes?: number; maxMessageBytes?: number; countRpcs?: boolean },
+  options?: { maxBytes?: number; maxSourceBytes?: number; maxMessageBytes?: number; countRpcs?: boolean; hostSwitch?: HostSwitch },
 ): Promise<{ ctx: Context; agent: Agent; rpcCalls: unknown[]; disposeHost?: () => void }> {
   const ctx = new Context()
   const rpcCalls: unknown[] = []
   let disposeHost: (() => void) | undefined
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
+  // The service reports what the instructions read; the switch-style plugin around it is not needed here.
+  if (options?.hostSwitch !== undefined) ctx.provide('toolExecHosts', options.hostSwitch as never)
   if (transport !== undefined) {
     await ctx.plugin(ExecHostRegistry, {
       maxFrameBytes: Math.min(64 * 1024, options?.maxMessageBytes ?? 1024 * 1024),
@@ -102,8 +113,17 @@ async function setup(
   })
   const harness = await mountAgentLoopTestHarness(ctx)
   const agent = await harness.create(brandString<SessionId>('instructions-exec-host'), {}, { cwd: local })
-  return { ctx, agent, rpcCalls, ...disposeHost === undefined ? {} : { disposeHost } }
+  return {
+    ctx, agent, rpcCalls,
+    ...disposeHost === undefined ? {} : { disposeHost },
+  }
 }
+
+/** Host switching on, with the local host named `local`. */
+const named = (): HostSwitch => ({ allowHostSwitch: true, localAlias: 'local' })
+
+/** Host switching off: a selected execution host is the agent's only machine. */
+const single = (): HostSwitch => ({ allowHostSwitch: false, localAlias: 'local' })
 
 /** Create a real LocalFileSystem rooted at `cwd` and a disposer for direct snapshot unit tests. */
 async function localFiles(cwd: string): Promise<{ files: LocalFileSystem; dispose: () => Promise<void> }> {
@@ -133,33 +153,146 @@ function text(messages: readonly UserMessage[]): string {
 }
 
 describe('workspace instructions of the selected checkout', () => {
-  it('replaces the baseline with the selected checkout\'s chain at each switch and keeps user-global instructions from the host', async () => {
+  it('replaces the baseline with the selected checkout\'s chain at each switch and keeps user-global instructions from the host while hosts are named', async () => {
     const { local, remote } = await checkouts()
-    const { ctx, agent } = await setup(local, inProcess)
+    const { ctx, agent } = await setup(local, inProcess, { hostSwitch: named() })
     try {
       const first = text(await step(ctx, agent))
-      expect(first).toContain('user-global rule')
-      expect(first).toContain('local checkout rule')
+      expect(first).toContain('Instructions from: $DSH_HOME/AGENTS.md on host "local"\n\nuser-global rule')
+      expect(first).toContain('Instructions from: AGENTS.md on host "local"\n\nlocal checkout rule')
 
       agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: join(remote, 'sub') } })
       const switched = await step(ctx, agent)
       const source = switched[0]?.source
       expect(source).toMatchObject({ baseline: true })
-      expect(source !== undefined && 'baselineIdentity' in source ? source.baselineIdentity : '').toContain('"host":"build"')
+      expect(source !== undefined && 'baselineIdentity' in source ? source.baselineIdentity : '').toContain('"host":"build","localHost":"local"')
       const remoteText = text(switched)
       expect(remoteText).toContain('This complete workspace instruction baseline replaces all earlier workspace instruction baselines.')
-      expect(remoteText).toContain('user-global rule')
-      expect(remoteText).toContain('Instructions from: AGENTS.md\n\nremote checkout rule')
-      expect(remoteText).toContain(`Instructions from: ${join('sub', 'AGENTS.md')}\n\nremote sub rule`)
+      expect(remoteText).toContain('Instructions from: $DSH_HOME/AGENTS.md on host "local"\n\nuser-global rule')
+      expect(remoteText).toContain('Instructions from: AGENTS.md on host "build"\n\nremote checkout rule')
+      expect(remoteText).toContain(`Instructions from: ${join('sub', 'AGENTS.md')} on host "build"\n\nremote sub rule`)
       expect(remoteText).not.toContain('local checkout rule')
       expect(await step(ctx, agent)).toEqual([])
+
+      // A later file gives its host too; a removal names none, since the file may have been on the host left behind.
+      await write(join(process.env.DSH_AGENTS_HOME!, 'AGENTS.md'), 'shared rule')
+      await rm(join(remote, 'sub/AGENTS.md'))
+      const changed = text(await step(ctx, agent))
+      expect(changed).toContain('Additional instructions from: $DSH_AGENTS_HOME/AGENTS.md on host "local"')
+      expect(changed).toContain(`Instructions removed: ${join('sub', 'AGENTS.md')}\n`)
 
       agent.session.append('workspace-root/change', { cwd: local })
       const back = text(await step(ctx, agent))
       expect(back).toContain('This complete workspace instruction baseline replaces all earlier workspace instruction baselines.')
       expect(back).toContain('user-global rule')
-      expect(back).toContain('local checkout rule')
+      expect(back).toContain('Instructions from: AGENTS.md on host "local"\n\nlocal checkout rule')
       expect(back).not.toContain('remote')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }, 30_000)
+
+  it('renders visible nested instructions again under the host of the new checkout', async () => {
+    const { local, remote } = await checkouts()
+    await write(join(local, 'sub/AGENTS.md'), 'remote sub rule')
+    const { ctx, agent } = await setup(local, inProcess, { hostSwitch: named() })
+    try {
+      await step(ctx, agent)
+      const execution: ToolExecution = {
+        token: Symbol('local-sub-read') as ToolExecutionToken,
+        callId: brandString<ToolCallId>('local-sub-read'),
+        rootCallId: brandString<ToolCallId>('local-sub-read'),
+        name: 'read',
+        arguments: { file_path: join('sub', 'file.txt') },
+        agent,
+        signal: new AbortController().signal,
+      }
+      ctx.emit('tools/result', execution, { content: [{ type: 'text', text: 'ok' }], isError: false, value: null })
+      await vi.waitFor(() => {
+        expect(agent.inbox.nextStep.some(message => message.source.kind === 'agent-instructions')).toBe(true)
+      }, { timeout: 10_000 })
+      expect(text(await step(ctx, agent))).toContain(`Additional instructions from: ${join('sub', 'AGENTS.md')} on host "local"`)
+
+      // The remote checkout holds the same nested file, which the next request names on the build host.
+      agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: remote } })
+      const switched = text(await step(ctx, agent))
+      expect(switched).toContain('Instructions from: AGENTS.md on host "build"\n\nremote checkout rule')
+      expect(switched).toContain(`Additional instructions from: ${join('sub', 'AGENTS.md')} on host "build"`)
+      expect(await step(ctx, agent)).toEqual([])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }, 30_000)
+
+  it('rebuilds the baseline when host switching is turned off in a Session', async () => {
+    const { local, remote } = await checkouts()
+    const hostSwitch = named()
+    const { ctx, agent } = await setup(local, inProcess, { hostSwitch })
+    try {
+      agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: remote } })
+      expect(text(await step(ctx, agent))).toContain('Instructions from: $DSH_HOME/AGENTS.md on host "local"\n\nuser-global rule')
+      hostSwitch.allowHostSwitch = false
+      const single = text(await step(ctx, agent))
+      expect(single).toContain('This complete workspace instruction baseline replaces all earlier workspace instruction baselines.')
+      expect(single).toContain('Instructions from: AGENTS.md\n\nremote checkout rule')
+      expect(single).not.toContain('user-global rule')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }, 30_000)
+
+  it('removes visible user-global instructions of a resumed baseline whose identity is unchanged', async () => {
+    const { local, remote } = await checkouts()
+    const { ctx, agent } = await setup(local, inProcess, { hostSwitch: single() })
+    try {
+      // A baseline recorded while the only machine still received the user-global chain has the same identity.
+      agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: remote } })
+      agent.session.append('user/message', createUserMessage({
+        content: [{ type: 'text', text: '<system-reminder>\nuser-global rule\n\nremote checkout rule\n</system-reminder>' }],
+        source: {
+          kind: 'agent-instructions',
+          form: 'instructions',
+          baseline: true,
+          baselineIdentity: workspaceBaselineIdentity(resolveConfig({ maxBytes: 65536 }), remote, remote, 'build'),
+          changes: [
+            { action: 'set', scope: 'user-global\u0000AGENTS.md', path: '$DSH_HOME/AGENTS.md', digest: instructionContentSha1('user-global rule') },
+            { action: 'set', scope: '.\u0000AGENTS.md', path: 'AGENTS.md', digest: instructionContentSha1('remote checkout rule') },
+          ],
+        },
+      }), { surfaceOp: 'append' })
+      const resumed = await step(ctx, agent)
+      expect(resumed[0]?.source).not.toMatchObject({ baseline: true })
+      expect(text(resumed)).toContain('Instructions removed: $DSH_HOME/AGENTS.md\n\nThe previously loaded instructions from this file no longer apply.')
+      expect(text(resumed)).not.toContain('AGENTS.md\n\nremote checkout rule')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }, 30_000)
+
+  it('leaves user-global instructions out while an execution host is the only machine', async () => {
+    const { local, remote } = await checkouts()
+    const { ctx, agent } = await setup(local, inProcess, { hostSwitch: single() })
+    try {
+      expect(text(await step(ctx, agent))).toContain('Instructions from: $DSH_HOME/AGENTS.md\n\nuser-global rule')
+
+      agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: remote } })
+      const switched = await step(ctx, agent)
+      const source = switched[0]?.source
+      expect(source?.kind === 'agent-instructions' ? source.changes : []).toContainEqual({
+        action: 'remove', scope: 'user-global\u0000AGENTS.md', path: '$DSH_HOME/AGENTS.md',
+      })
+      expect(text(switched)).toContain('Instructions from: AGENTS.md\n\nremote checkout rule')
+      expect(text(switched)).not.toContain('user-global rule')
+      // A user-global file added or edited on this machine stays out.
+      await write(join(process.env.DSH_AGENTS_HOME!, 'AGENTS.md'), 'shared rule')
+      await write(join(process.env.DSH_HOME!, 'AGENTS.md'), 'edited user-global rule')
+      expect(await step(ctx, agent)).toEqual([])
+
+      agent.session.append('workspace-root/change', { cwd: local })
+      const back = text(await step(ctx, agent))
+      expect(back).toContain('edited user-global rule')
+      expect(back).toContain('shared rule')
+      expect(back).toContain('local checkout rule')
     } finally {
       await ctx.fiber.dispose()
     }
@@ -344,7 +477,7 @@ describe('workspace instructions of the selected checkout', () => {
     const emptyCheckout = await realpath(await mkdtemp(join(tmpdir(), 'dsh-instructions-empty-')))
     tempDirs.push(emptyCheckout)
     await mkdir(join(emptyCheckout, '.git'), { recursive: true })
-    const { ctx, agent, rpcCalls, disposeHost } = await setup(local, inProcess, { countRpcs: true })
+    const { ctx, agent, rpcCalls, disposeHost } = await setup(local, inProcess, { countRpcs: true, hostSwitch: named() })
     try {
       agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: emptyCheckout } })
       expect(text(await step(ctx, agent))).toContain('user-global rule')
@@ -352,7 +485,7 @@ describe('workspace instructions of the selected checkout', () => {
 
       await write(join(process.env.DSH_HOME!, 'AGENTS.md'), 'updated host user-global rule')
       const updated = text(await step(ctx, agent))
-      expect(updated).toContain('Updated instructions from: $DSH_HOME/AGENTS.md')
+      expect(updated).toContain('Updated instructions from: $DSH_HOME/AGENTS.md on host "local"')
       expect(updated).toContain('updated host user-global rule')
       expect(rpcCalls).toHaveLength(2)
 
@@ -455,6 +588,7 @@ describe('workspace instructions of the selected checkout', () => {
       maxMessageBytes: 8192,
       maxSourceBytes: 10_000,
       countRpcs: true,
+      hostSwitch: named(),
     })
     try {
       agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: join(remote, 'sub') } })

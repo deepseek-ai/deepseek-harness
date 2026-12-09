@@ -43,9 +43,13 @@ export function isSkillName(name: string): boolean {
 /** Origin bucket for a skill contribution. The value is prompt-visible metadata, not precedence by itself. */
 export type SkillSource = 'project-dsh' | 'project-agents' | 'runtime' | 'user-dsh' | 'user-agents' | 'custom' | 'bundled' | (string & {})
 
-/** Optional provider-specific base used by loaded skill bodies to resolve relative resources. */
+/**
+ * Optional provider-specific base used by loaded skill bodies to resolve relative resources. A directory's `host` names
+ * the host that holds it. Providers set it only for a non-local execution host, as its handle, so a provider's directory
+ * without `host` is on the local host.
+ */
 export type SkillResourceBase =
-  | { readonly kind: 'directory'; readonly path: string }
+  | { readonly kind: 'directory'; readonly path: string; readonly host?: string }
   | { readonly kind: 'url'; readonly url: string }
   | { readonly kind: 'opaque'; readonly description: string }
 
@@ -202,7 +206,7 @@ function renderResourceHint(skill: Pick<SkillDefinition, 'provider' | 'resourceB
   switch (base.kind) {
     case 'directory':
       return [
-        `Base directory for this skill: ${escapeText(base.path)}`,
+        `Base directory for this skill: ${escapeText(base.path)}${base.host === undefined ? '' : ` on host ${escapeText(JSON.stringify(base.host))}`}`,
         'Resolve relative paths mentioned by this skill against the base directory before using them. Load referenced resources only as needed.',
       ]
     case 'url':

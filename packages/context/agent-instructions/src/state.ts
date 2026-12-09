@@ -34,6 +34,7 @@ import {
   USER_GLOBAL_FILE,
   type ChangeRenderItem,
   type AgentInstructionChange,
+  type InstructionHosts,
 } from './render.ts'
 
 export const name = 'agent-instructions'
@@ -253,8 +254,10 @@ function relativeScope(projectRoot: string, dir: string): string {
  * @param resolved - normalized plugin configuration.
  * @param versionCache - per-session scope metadata used to skip unchanged reads.
  * @param fileSystem - provider used for current file probes.
- * @param options - authoritative claimed context, pending scope hints, touched paths, baseline participation, and the
- *   provider of project scopes, `cwd`, and `projectRoot`, which defaults to `fileSystem`.
+ * @param options - authoritative claimed context, pending scope hints, touched paths, baseline participation, the
+ *   provider of project scopes, `cwd`, and `projectRoot`, which defaults to `fileSystem`, the host names that
+ *   instruction headings give, and whether visible project instructions render again because their headings name
+ *   another host; the provider then supplies their content.
  * @returns rendered context plus deferred cache updates, or undefined when unchanged/unavailable.
  */
 export async function reconcileInstructionContext(
@@ -271,6 +274,8 @@ export async function reconcileInstructionContext(
     includeBaselineScopes: boolean
     excludedBaselineScopes?: ReadonlySet<string>
     projectRoot?: string
+    hosts?: InstructionHosts | undefined
+    relabel?: boolean
     signal?: AbortSignal
   },
 ): Promise<ReconciledInstructionContext | undefined> {
@@ -349,6 +354,7 @@ export async function reconcileInstructionContext(
   }
   for (const [group, groupScopes] of scopesByGroup) {
     const groupFileSystem = group === USER_GLOBAL_DIRECTORY ? fileSystem : projectFileSystem
+    const relabel = options.relabel === true && group !== USER_GLOBAL_DIRECTORY
     const probedScopes: string[] = []
     for (const scope of groupScopes) {
       if (options.excludedBaselineScopes !== undefined
@@ -404,7 +410,7 @@ export async function reconcileInstructionContext(
           && previous.action !== 'remove'
           && previous.path === cached.path
           && previous.digest === cached.digest
-        if (rendered) {
+        if (rendered && !relabel) {
           // Unchanged and previously rendered: keep it, but an earlier group member
           // that now matches its trimmed content makes this the duplicate to remove.
           if (registerKeptTrimmed(group, cached.trimmedDigest)) pushRemoval(scope, previous.path, cached)
@@ -440,11 +446,14 @@ export async function reconcileInstructionContext(
         }
         continue
       }
-      if (previous !== undefined && previous.action !== 'remove' && previous.path === file.displayPath && previous.digest === currentDigest) {
+      const unchanged = previous !== undefined && previous.action !== 'remove'
+        && previous.path === file.displayPath && previous.digest === currentDigest
+      if (unchanged && !relabel) {
         versions.set(scope, nextVersion)
         continue
       }
-      const action = previous === undefined || previous.action === 'remove' ? 'set' : 'replace'
+      // An unchanged file that renders again under another host is set anew, not updated.
+      const action = previous === undefined || previous.action === 'remove' || unchanged ? 'set' : 'replace'
       const change: AgentInstructionChange = {
         action,
         scope,
@@ -456,7 +465,7 @@ export async function reconcileInstructionContext(
     }
   }
   if (items.length === 0) return undefined
-  const rendered = renderInstructionChanges(items, resolved.maxBytes)
+  const rendered = renderInstructionChanges(items, resolved.maxBytes, options.hosts)
   // When no transition survived rendering (tiny budgets render notice-only
   // text), emit nothing and commit nothing — the uncommitted versions make the
   // next pass retry instead of spamming notice-only contexts.
