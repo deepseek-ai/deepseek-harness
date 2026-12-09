@@ -132,13 +132,13 @@ export const WELCOME_NOTICE_COPY = {
 export type WebSnapshotMode = 'replay' | 'record' | 'refresh'
 
 /**
- * Read the directory new Sessions of a Workspace start in: the first resource of its default environment.
+ * Read the directory new Sessions of a Workspace start in: the main directory of its default environment.
  * @param scaffold - the launched Web scaffold.
  * @param workspace - a Workspace of the scaffold's registry.
  * @returns the physical absolute path.
  */
 export function workspaceMainDirectory(scaffold: Pick<WebScaffold, 'ctx'>, workspace: Workspace): string {
-  return scaffold.ctx.workspaceRegistry.envProfiles.require(workspace.defaultEnvId).resources[0].path
+  return scaffold.ctx.workspaceRegistry.envProfiles.mainDirectory(workspace.defaultEnvId)
 }
 
 /**

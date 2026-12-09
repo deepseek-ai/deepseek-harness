@@ -103,7 +103,7 @@ describe('Session creation failures', () => {
     failed.provide('workspaceRegistry', {
       get: () => workspace,
       list: () => [workspace],
-      envProfiles: { require: () => ({ resources: [{ path: '/workspace' }] }) },
+      envProfiles: { mainDirectory: () => '/workspace' },
     } as never)
     const failedController = new SessionCommandController(
       failed,
@@ -117,7 +117,7 @@ describe('Session creation failures', () => {
     await failed.fiber.dispose()
   })
 
-  it('creates a Workspace Session in the main folder of the default environment and attaches it', async () => {
+  it('creates a Workspace Session in the main directory of the default environment and attaches it', async () => {
     const ctx = await baseContext()
     const attachSession = vi.fn<Workspace['attachSession']>(() => Promise.resolve())
     const workspace = {
@@ -125,13 +125,14 @@ describe('Session creation failures', () => {
       defaultEnvId: 'environment-1',
       attachSession,
     }
-    const require = vi.fn(() => ({ resources: [{ path: '/environment/main' }, { path: '/environment/beside' }] }))
-    ctx.provide('workspaceRegistry', { get: () => workspace, envProfiles: { require } } as never)
+    const mainDirectory = vi.fn(() => '/environment/main')
+    ctx.provide('workspaceRegistry', { get: () => workspace, envProfiles: { mainDirectory } } as never)
     const createSession = vi.fn(publishedSession(ctx, brandString<SessionId>('placed-session')))
     const controller = new SessionCommandController(ctx, controllerAgents(ctx, { createSession }), '/default')
 
     await expect(controller.create({ workspaceId: workspace.id })).resolves.toEqual({ sessionId: 'placed-session' })
 
+    expect(mainDirectory).toHaveBeenCalledExactlyOnceWith('environment-1')
     expect(createSession.mock.calls[0]?.[0].cwd).toBe('/environment/main')
     expect(ctx.sessions.get(brandString<SessionId>('placed-session'))?.header.cwd).toBe('/environment/main')
     expect(attachSession).toHaveBeenCalledExactlyOnceWith('placed-session')

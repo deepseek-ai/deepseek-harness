@@ -59,17 +59,17 @@ kind: "package-reference"
 const project = await ctx.workspaceRegistry.create('/path/to/dir', 'My Project')
 await project.setTitle('Renamed')
 ctx.workspaceRegistry.list() // shows the project, newest first
-ctx.workspaceRegistry.envProfiles.require(project.defaultEnvId).resources[0].path // the directory its new sessions start in
+ctx.workspaceRegistry.envProfiles.mainDirectory(project.defaultEnvId) // the directory its new sessions start in
 ```
 
 ### 已保存环境
 
-每个项目恰好拥有一个已保存环境，即它的默认环境，由 `project.defaultEnvId` 指明。注册表随每个项目新建一个环境，也随项目一起删除它，并且没有让两个项目共用环境、让项目改为指向另一个环境，或者单独创建、删除、列出环境的操作，所以两个项目不会指向同一个环境。`ctx.workspaceRegistry.envProfiles` 按 id 读取环境（id 未知时 `get` 返回 `undefined`，`require` 抛出 `EnvProfileUnknownError`），并替换它的资源（`setResources`）。环境有自己的 id（生成的 uuid），并且至少有一个资源。资源是某台主机上的一个目录；资源都在本机，记录里不存主机。第一个资源是主目录，项目的新会话从这里开始。资源以物理路径（`fs.realpath`）存储，因为沙箱拒绝经由符号链接到达的可写根；资源之间可以互相包含。
+每个项目恰好拥有一个已保存环境，即它的默认环境，由 `project.defaultEnvId` 指明。注册表随每个项目新建一个环境，也随项目一起删除它，并且没有让两个项目共用环境、让项目改为指向另一个环境，或者单独创建、删除、列出环境的操作，所以两个项目不会指向同一个环境。`ctx.workspaceRegistry.envProfiles` 按 id 读取环境（id 未知时 `get` 返回 `undefined`，`require` 抛出 `EnvProfileUnknownError`），读取它的主目录（`mainDirectory`），并替换它的资源（`setResources`）。环境有自己的 id（生成的 uuid），并且至少有一个资源。资源是某台主机上的一个目录；资源都在本机，记录里不存主机。第一个资源是主目录，项目的新会话从这里开始；需要主目录的读取方调用 `mainDirectory`，资源的顺序由存储入口解释。资源以物理路径（`fs.realpath`）存储，因为沙箱拒绝经由符号链接到达的可写根；资源之间可以互相包含。
 
 ```text
 const { envProfiles } = ctx.workspaceRegistry
 await envProfiles.setResources(project.defaultEnvId, ['/code/shop-web', '/code/shop-api', '/docs/wiki'])
-envProfiles.require(project.defaultEnvId).resources[0].path // the main directory; later sessions start here
+envProfiles.mainDirectory(project.defaultEnvId) // the main directory; later sessions start here
 ```
 
 `setResources` 接收完整的新目录列表，路径用完全限定的写法，主目录在前。记录里已有的目录原样保留，不做文件系统检查，所以仍然列着已删除目录的列表依旧有效；新加入的条目必须是现存目录。列表为空、同一个目录出现两次，或者新条目不是现存目录时，以 `EnvProfileResourcesInvalidError` 拒绝；id 没有对应记录时，以 `EnvProfileUnknownError` 拒绝；被拒绝的调用不写入任何内容。替换资源不写任何会话：跟随该环境的会话在下一轮开始时通过[会话环境插件](../../session/session-env-profile/README.zh.md)抄入新的目录。更换主目录只影响之后的会话从哪里开始。

@@ -164,7 +164,7 @@ function record(path: string, sessionIds: string[], createdAt = '2026-07-24T00:0
 
 /** The directory new Sessions of a workspace start in. */
 const mainFolder = (registry: WorkspaceRegistry, workspace: Workspace): string =>
-  registry.envProfiles.require(workspace.defaultEnvId).resources[0].path
+  registry.envProfiles.mainDirectory(workspace.defaultEnvId)
 
 /**
  * Media written before archivedSessionIds and pinnedSessionIds existed omit
@@ -1824,9 +1824,11 @@ describe('environments of workspaces', () => {
     expect(storedRecord(pool, workspace.id)).toEqual({
       title: 'Titled', defaultEnvId, sessionIds: [], createdAt: workspace.createdAt, updatedAt: workspace.createdAt,
     })
+    expect(registry.envProfiles.mainDirectory(defaultEnvId)).toBe(dir)
     const unknown = brandString<EnvProfileId>('unknown')
     expect(registry.envProfiles.get(unknown)).toBeUndefined()
     expect(() => registry.envProfiles.require(unknown)).toThrow(EnvProfileUnknownError)
+    expect(() => registry.envProfiles.mainDirectory(unknown)).toThrow(EnvProfileUnknownError)
   })
 
   it('replaces the resources with physical directories and refuses lists it cannot store', async () => {

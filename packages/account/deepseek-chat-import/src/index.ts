@@ -72,7 +72,7 @@ function importTarget(envProfiles: EnvProfileStore, workspace: Workspace | undef
   if (workspace === undefined) return undefined
   return {
     id: workspace.id,
-    path: envProfiles.require(workspace.defaultEnvId).resources[0].path,
+    path: envProfiles.mainDirectory(workspace.defaultEnvId),
     attachSession: sessionId => workspace.attachSession(sessionId),
   }
 }

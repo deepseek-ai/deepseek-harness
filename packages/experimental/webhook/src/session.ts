@@ -110,7 +110,7 @@ export async function createWebhookSession(
   const handle = await ctx.agents.create({
     sessionId,
     signal,
-    meta: { cwd: ctx.workspaceRegistry.envProfiles.require(workspace.defaultEnvId).resources[0].path, agentPreset: preset.id },
+    meta: { cwd: ctx.workspaceRegistry.envProfiles.mainDirectory(workspace.defaultEnvId), agentPreset: preset.id },
     agentOptions: resolved.agentOptions,
     setup: async (agentCtx) => {
       await ctx.agentPresets.mount(agentCtx, preset.id)

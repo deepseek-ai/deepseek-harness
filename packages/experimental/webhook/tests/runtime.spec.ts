@@ -239,7 +239,7 @@ describe('WebhookRuntime', () => {
         attachSession,
         detachSession: async () => {},
       }),
-      envProfiles: { require: () => ({ resources: [{ path: '/workspace' }] }) },
+      envProfiles: { mainDirectory: () => '/workspace' },
     } as never)
     ctx.provide('sessionTitle', { rename: () => ({}) } as never)
     ctx.provide('agents', {

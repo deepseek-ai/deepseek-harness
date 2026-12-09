@@ -16,7 +16,7 @@ import type {} from '@deepseek-ai/dsh-session-persistence'
 import type { DomainGlobal, KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { currentWorkspaceRecord, WorkspaceEntity } from './entity.ts'
 import type { WorkspaceEntityHost } from './entity.ts'
-import { EnvProfiles, mainDirectory } from './env-profiles.ts'
+import { EnvProfiles, mainDirectoryOf } from './env-profiles.ts'
 
 export { WorkspaceMoveInvalidError, WorkspaceSessionOwnedError } from './entity.ts'
 export { EnvProfileResourcesInvalidError, EnvProfileUnknownError } from './env-profiles.ts'
@@ -683,7 +683,7 @@ export class WorkspaceRegistry extends Service {
   private startingIn(canonical: string): WorkspaceEntity | undefined {
     for (const id of this.requireState().workspaceIds) {
       const entity = this.entities.get(id)
-      if (entity !== undefined && mainDirectory(this.environments.require(entity.defaultEnvId)) === canonical) return entity
+      if (entity !== undefined && this.environments.mainDirectory(entity.defaultEnvId) === canonical) return entity
     }
     return undefined
   }
@@ -932,7 +932,7 @@ export class WorkspaceRegistry extends Service {
     const accounted = new Map<SessionId, WorkspaceId>()
     for (const [id, stored] of table.entries()) {
       const record = currentWorkspaceRecord(id, stored)
-      const path = mainDirectory(this.requireDefaultEnv(id, record))
+      const path = mainDirectoryOf(this.requireDefaultEnv(id, record))
       pathOf.set(id, path)
       if (!byPath.has(path)) byPath.set(path, id)
       for (const sessionId of record.sessionIds) accounted.set(sessionId, id)

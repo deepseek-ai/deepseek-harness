@@ -123,7 +123,7 @@ async function harness(options: HarnessOptions = {}) {
     get: (id: WorkspaceId) => id === WORKSPACE ? workspace : undefined,
     list: () => [workspace],
     archivedSessionIds: archived,
-    envProfiles: { require: () => ({ resources: [{ path: cwd }] }) },
+    envProfiles: { mainDirectory: () => cwd },
   } as never)
 
   /** Enter the Session for setup, then announce creation as the Agent factory does; disposal releases its data. */

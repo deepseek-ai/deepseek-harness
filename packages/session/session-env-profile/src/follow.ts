@@ -49,9 +49,9 @@ function refreshed(registry: EnvProfileSource, recorded: WorkingDirectoryEnvProf
 function adopted(registry: EnvProfileSource, session: Session, main: string | undefined): WorkingDirectoryEnvProfile | undefined {
   const workspace = registry.resolveBySession(session.id)
   if (workspace === undefined) return undefined
-  const profile = registry.envProfiles.require(workspace.defaultEnvId)
-  if (profile.resources[0].path !== main) return undefined
-  return { id: profile.id, additionalRoots: otherDirectories(profile, main) }
+  const { defaultEnvId } = workspace
+  if (registry.envProfiles.mainDirectory(defaultEnvId) !== main) return undefined
+  return { id: defaultEnvId, additionalRoots: otherDirectories(registry.envProfiles.require(defaultEnvId), main) }
 }
 
 /**

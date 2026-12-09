@@ -65,7 +65,7 @@ interface EnvProfile {
 }
 ```
 
-`ctx.workspaceRegistry.envProfiles` 是环境的存储入口：`get` 和 `require` 按 id 读取环境，`setResources` 替换它的资源，没有创建、删除或列出环境的操作。它的写入在注册表的操作队列中运行，所以写入前的检查和写入本身不会与工作区的创建或删除交错。
+`ctx.workspaceRegistry.envProfiles` 是环境的存储入口：`get` 和 `require` 按 id 读取环境，`mainDirectory` 读取它的会话起始的目录，`setResources` 替换它的资源，没有创建、删除或列出环境的操作。它的写入在注册表的操作队列中运行，所以写入前的检查和写入本身不会与工作区的创建或删除交错。
 
 ```ts type-equiv
 /**
@@ -90,6 +90,17 @@ interface EnvProfileStore {
   require(id: EnvProfileId): EnvProfile
 
   /**
+   * Read the main directory of an environment: the directory a new Session
+   * that follows it starts in. For where a workspace starts its Sessions,
+   * pass its `defaultEnvId`. Readers that need this directory call this
+   * method and do not interpret the order of `resources` themselves.
+   * @param id - Environment id.
+   * @returns the physical absolute path of the main directory.
+   * @throws `EnvProfileUnknownError` when no record has the id.
+   */
+  mainDirectory(id: EnvProfileId): string
+
+  /**
    * Replace the resource list of an environment. The write changes no
    * Session: one that follows the environment copies the new directories
    * when its next turn starts. A directory the record already stores keeps
@@ -108,7 +119,7 @@ interface EnvProfileStore {
 }
 ```
 
-资源以物理路径存储，因为沙箱拒绝经由符号链接到达的可写根。id 没有对应记录时，`get` 返回 `undefined`，`require` 抛出 `EnvProfileUnknownError`（错误码 `ENV_PROFILE_UNKNOWN`），`setResources` 以同一个错误拒绝。列表为空、目录重复，或者新条目不是现存目录时，`setResources` 以 `EnvProfileResourcesInvalidError`（错误码 `ENV_PROFILE_RESOURCES_INVALID`）拒绝；被拒绝的调用不写入任何内容。环境的改动不写任何会话：[会话环境插件](../../packages/session/session-env-profile/README.zh.md)在每个跟随它的会话下一轮开始时把新的目录抄进去，并且在给会话授权目录时去掉已经不存在的目录。
+资源以物理路径存储，因为沙箱拒绝经由符号链接到达的可写根。id 没有对应记录时，`get` 返回 `undefined`，`require` 和 `mainDirectory` 抛出 `EnvProfileUnknownError`（错误码 `ENV_PROFILE_UNKNOWN`），`setResources` 以同一个错误拒绝。列表为空、目录重复，或者新条目不是现存目录时，`setResources` 以 `EnvProfileResourcesInvalidError`（错误码 `ENV_PROFILE_RESOURCES_INVALID`）拒绝；被拒绝的调用不写入任何内容。环境的改动不写任何会话：[会话环境插件](../../packages/session/session-env-profile/README.zh.md)在每个跟随它的会话下一轮开始时把新的目录抄进去，并且在给会话授权目录时去掉已经不存在的目录。
 
 ## 工作区实体
 
@@ -129,8 +140,8 @@ interface Workspace {
   /**
    * Identity of the default environment: the one this workspace owns and its
    * new Sessions follow. It always names a stored environment, which
-   * `envProfiles.require` reads; the first resource of that environment is
-   * the directory a new Session of this workspace starts in.
+   * `envProfiles.require` reads; `envProfiles.mainDirectory` gives the
+   * directory a new Session of this workspace starts in.
    */
   readonly defaultEnvId: EnvProfileId
 

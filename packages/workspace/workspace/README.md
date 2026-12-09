@@ -59,17 +59,17 @@ Create a project from any fully qualified directory that exists: filesystem root
 const project = await ctx.workspaceRegistry.create('/path/to/dir', 'My Project')
 await project.setTitle('Renamed')
 ctx.workspaceRegistry.list() // shows the project, newest first
-ctx.workspaceRegistry.envProfiles.require(project.defaultEnvId).resources[0].path // the directory its new sessions start in
+ctx.workspaceRegistry.envProfiles.mainDirectory(project.defaultEnvId) // the directory its new sessions start in
 ```
 
 ### Saved environments
 
-Every project owns exactly one saved environment, its default environment, which `project.defaultEnvId` names. The registry creates a new environment with every project and deletes it with the project, and it has no operation that shares an environment, points a project at another one, or creates, deletes, or lists environments on their own, so two projects never name the same environment. `ctx.workspaceRegistry.envProfiles` reads an environment by id (`get` returns `undefined` for an unknown id, `require` throws `EnvProfileUnknownError`) and replaces its resources (`setResources`). An environment has an id of its own, a generated uuid, and at least one resource. A resource is a directory on a host; every resource is on this machine, and the record stores no host. The first resource is the main directory, where a new session of the project starts. Resources are stored as physical paths (`fs.realpath`), because the sandbox refuses a write root reached through a symlink, and they may contain each other.
+Every project owns exactly one saved environment, its default environment, which `project.defaultEnvId` names. The registry creates a new environment with every project and deletes it with the project, and it has no operation that shares an environment, points a project at another one, or creates, deletes, or lists environments on their own, so two projects never name the same environment. `ctx.workspaceRegistry.envProfiles` reads an environment by id (`get` returns `undefined` for an unknown id, `require` throws `EnvProfileUnknownError`), reads its main directory (`mainDirectory`), and replaces its resources (`setResources`). An environment has an id of its own, a generated uuid, and at least one resource. A resource is a directory on a host; every resource is on this machine, and the record stores no host. The first resource is the main directory, where a new session of the project starts; a reader that needs it calls `mainDirectory` and leaves the order of the resources to the store. Resources are stored as physical paths (`fs.realpath`), because the sandbox refuses a write root reached through a symlink, and they may contain each other.
 
 ```text
 const { envProfiles } = ctx.workspaceRegistry
 await envProfiles.setResources(project.defaultEnvId, ['/code/shop-web', '/code/shop-api', '/docs/wiki'])
-envProfiles.require(project.defaultEnvId).resources[0].path // the main directory; later sessions start here
+envProfiles.mainDirectory(project.defaultEnvId) // the main directory; later sessions start here
 ```
 
 `setResources` takes the complete new list of directories in fully qualified spellings, the main directory first. A directory the record already stores is kept without a filesystem check, so a list that still names a deleted directory stays valid; a new entry must be an existing directory. An empty list, the same directory twice, or a new entry that is not an existing directory is refused with `EnvProfileResourcesInvalidError`, and an id that has no record with `EnvProfileUnknownError`; a refused call writes nothing. Replacing the resources writes no Session: a Session that follows the environment copies the new directories when its next turn starts, through the [session environment plugin](../../session/session-env-profile/README.md). Changing the main directory only moves where later sessions start.

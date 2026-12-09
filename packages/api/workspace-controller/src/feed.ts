@@ -5,7 +5,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { Deque } from '@deepseek-ai/dsh-deque'
 import type { DomainChanged } from '@deepseek-ai/dsh-storage-domain'
-import type { EnvProfile, EnvProfileStore, Workspace, WorkspaceRecord } from '@deepseek-ai/dsh-workspace'
+import type { EnvProfileStore, Workspace, WorkspaceRecord } from '@deepseek-ai/dsh-workspace'
 import {
   workspaceDomainState,
   workspaceRecord,
@@ -28,7 +28,7 @@ type WorkspaceFeedFrame = Exclude<WorkspaceFollowFrame, { readonly type: 'replac
 export function workspaceView(workspace: Workspace, envProfiles: EnvProfileStore): WorkspaceView {
   return {
     workspaceId: workspace.id,
-    path: envProfiles.require(workspace.defaultEnvId).resources[0].path,
+    path: envProfiles.mainDirectory(workspace.defaultEnvId),
     title: workspace.title,
     sessionIds: [...workspace.sessionIds],
     createdAt: workspace.createdAt,
@@ -36,11 +36,11 @@ export function workspaceView(workspace: Workspace, envProfiles: EnvProfileStore
   }
 }
 
-/** Project a committed record that the registry entity does not hold yet, with its default environment. */
-function changedWorkspaceView(workspaceId: string, record: WorkspaceRecord, defaultEnv: EnvProfile): WorkspaceView {
+/** Project a committed record that the registry entity does not hold yet. */
+function changedWorkspaceView(workspaceId: string, record: WorkspaceRecord, envProfiles: EnvProfileStore): WorkspaceView {
   return {
     workspaceId: brandString<WorkspaceId>(workspaceId),
-    path: defaultEnv.resources[0].path,
+    path: envProfiles.mainDirectory(record.defaultEnvId),
     title: record.title,
     sessionIds: [...record.sessionIds],
     createdAt: record.createdAt,
@@ -149,13 +149,7 @@ export class WorkspaceFeed {
     }
     if (!this.knownIds.has(change.key)) return
     const record = workspaceRecord.parse(change.value)
-    const defaultEnv = this.ctx.workspaceRegistry.envProfiles.get(record.defaultEnvId)
-    if (defaultEnv === undefined) {
-      throw /* plain-error: a defect; the registry keeps every named environment stored */ new Error(
-        `committed Workspace "${change.key}" names missing environment "${record.defaultEnvId}"`,
-      )
-    }
-    this.publish({ type: 'upsert', workspace: changedWorkspaceView(change.key, record, defaultEnv) })
+    this.publish({ type: 'upsert', workspace: changedWorkspaceView(change.key, record, this.ctx.workspaceRegistry.envProfiles) })
   }
 
   private publish(frame: Exclude<WorkspaceFeedFrame, { readonly type: 'baseline' }>): void {

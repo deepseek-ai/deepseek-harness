@@ -75,6 +75,17 @@ export interface EnvProfileStore {
   require(id: EnvProfileId): EnvProfile
 
   /**
+   * Read the main directory of an environment: the directory a new Session
+   * that follows it starts in. For where a workspace starts its Sessions,
+   * pass its `defaultEnvId`. Readers that need this directory call this
+   * method and do not interpret the order of `resources` themselves.
+   * @param id - Environment id.
+   * @returns the physical absolute path of the main directory.
+   * @throws `EnvProfileUnknownError` when no record has the id.
+   */
+  mainDirectory(id: EnvProfileId): string
+
+  /**
    * Replace the resource list of an environment. The write changes no
    * Session: one that follows the environment copies the new directories
    * when its next turn starts. A directory the record already stores keeps
@@ -150,8 +161,8 @@ export interface Workspace {
   /**
    * Identity of the default environment: the one this workspace owns and its
    * new Sessions follow. It always names a stored environment, which
-   * `envProfiles.require` reads; the first resource of that environment is
-   * the directory a new Session of this workspace starts in.
+   * `envProfiles.require` reads; `envProfiles.mainDirectory` gives the
+   * directory a new Session of this workspace starts in.
    */
   readonly defaultEnvId: EnvProfileId
 

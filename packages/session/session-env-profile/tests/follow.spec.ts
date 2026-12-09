@@ -26,6 +26,7 @@ function registry(profiles: readonly EnvProfile[], owned: Readonly<Record<string
     envProfiles: {
       get,
       require: id => get(id) as EnvProfile,
+      mainDirectory: id => (get(id) as EnvProfile).resources[0].path,
       setResources: () => Promise.reject(new Error('the decision writes nothing')),
     },
     resolveBySession: (sessionId) => {

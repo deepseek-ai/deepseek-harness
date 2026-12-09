@@ -65,7 +65,7 @@ interface EnvProfile {
 }
 ```
 
-`ctx.workspaceRegistry.envProfiles` is the store: `get` and `require` read an environment by id, `setResources` replaces its resources, and no operation creates, deletes, or lists environments. Its write runs in the registry's operation queue, so its checks and its write cannot interleave with the creation or deletion of a workspace.
+`ctx.workspaceRegistry.envProfiles` is the store: `get` and `require` read an environment by id, `mainDirectory` reads the directory its Sessions start in, `setResources` replaces its resources, and no operation creates, deletes, or lists environments. Its write runs in the registry's operation queue, so its checks and its write cannot interleave with the creation or deletion of a workspace.
 
 ```ts type-equiv
 /**
@@ -90,6 +90,17 @@ interface EnvProfileStore {
   require(id: EnvProfileId): EnvProfile
 
   /**
+   * Read the main directory of an environment: the directory a new Session
+   * that follows it starts in. For where a workspace starts its Sessions,
+   * pass its `defaultEnvId`. Readers that need this directory call this
+   * method and do not interpret the order of `resources` themselves.
+   * @param id - Environment id.
+   * @returns the physical absolute path of the main directory.
+   * @throws `EnvProfileUnknownError` when no record has the id.
+   */
+  mainDirectory(id: EnvProfileId): string
+
+  /**
    * Replace the resource list of an environment. The write changes no
    * Session: one that follows the environment copies the new directories
    * when its next turn starts. A directory the record already stores keeps
@@ -108,7 +119,7 @@ interface EnvProfileStore {
 }
 ```
 
-Resources are stored as physical paths because the sandbox refuses a write root reached through a symlink. For an id that has no record, `get` returns `undefined`, `require` throws `EnvProfileUnknownError` (code `ENV_PROFILE_UNKNOWN`), and `setResources` rejects with the same error. `setResources` rejects an empty list, a repeated directory, or a new entry that is not an existing directory with `EnvProfileResourcesInvalidError` (code `ENV_PROFILE_RESOURCES_INVALID`); a rejected call writes nothing. A changed environment writes no session: the [session environment plugin](../../packages/session/session-env-profile/README.md) copies the new directories into each following session when its next turn starts, and leaves out a directory that no longer exists when it grants the session its directories.
+Resources are stored as physical paths because the sandbox refuses a write root reached through a symlink. For an id that has no record, `get` returns `undefined`, `require` and `mainDirectory` throw `EnvProfileUnknownError` (code `ENV_PROFILE_UNKNOWN`), and `setResources` rejects with the same error. `setResources` rejects an empty list, a repeated directory, or a new entry that is not an existing directory with `EnvProfileResourcesInvalidError` (code `ENV_PROFILE_RESOURCES_INVALID`); a rejected call writes nothing. A changed environment writes no session: the [session environment plugin](../../packages/session/session-env-profile/README.md) copies the new directories into each following session when its next turn starts, and leaves out a directory that no longer exists when it grants the session its directories.
 
 ## The workspace entity
 
@@ -129,8 +140,8 @@ interface Workspace {
   /**
    * Identity of the default environment: the one this workspace owns and its
    * new Sessions follow. It always names a stored environment, which
-   * `envProfiles.require` reads; the first resource of that environment is
-   * the directory a new Session of this workspace starts in.
+   * `envProfiles.require` reads; `envProfiles.mainDirectory` gives the
+   * directory a new Session of this workspace starts in.
    */
   readonly defaultEnvId: EnvProfileId
 

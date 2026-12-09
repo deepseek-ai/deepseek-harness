@@ -65,10 +65,11 @@ export function envProfileOf(id: EnvProfileId, record: EnvProfileRecord): EnvPro
 
 /**
  * Read the main directory of an environment: where a new Session of the workspace that owns it starts.
+ * This function is the one place that reads it from the order of the resources.
  * @param profile - The environment.
  * @returns the physical absolute path of its first resource.
  */
-export function mainDirectory(profile: EnvProfile): string {
+export function mainDirectoryOf(profile: EnvProfile): string {
   return profile.resources[0].path
 }
 
@@ -126,6 +127,10 @@ export class EnvProfiles implements EnvProfileStore {
     const profile = this.get(id)
     if (profile === undefined) throw new EnvProfileUnknownError(id)
     return profile
+  }
+
+  mainDirectory(id: EnvProfileId): string {
+    return mainDirectoryOf(this.require(id))
   }
 
   setResources(id: EnvProfileId, paths: readonly string[]): Promise<EnvProfile> {

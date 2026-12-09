@@ -416,9 +416,7 @@ describe('WorkspaceController follow', () => {
         },
       })
     }).toThrow(expect.objectContaining({
-      errors: [expect.objectContaining({
-        message: `committed Workspace "${existing.id}" names missing environment "missing-environment"`,
-      })],
+      errors: [expect.objectContaining({ code: 'ENV_PROFILE_UNKNOWN', envProfileId: 'missing-environment' })],
     }))
   })
 

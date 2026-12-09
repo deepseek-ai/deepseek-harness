@@ -116,7 +116,7 @@ function harness(options: HarnessOptions = {}): SessionHarness {
     },
     workspaceRegistry: {
       // The registry resolves the requested path to the physical main directory of the default environment.
-      envProfiles: { require: () => ({ resources: [{ path: '/physical/workspace' }, { path: '/physical/beside' }] }) },
+      envProfiles: { mainDirectory: () => '/physical/workspace' },
       async create(path: string) {
         calls.push(`workspace:${path}`)
         if (options.failAt === 'workspace') throw new Error('workspace failed')
