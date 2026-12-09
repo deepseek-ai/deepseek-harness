@@ -110,7 +110,7 @@ export function desktopUpdateMetadataFilename(version, platform, channel = 'stab
     throw new Error(`desktop auto-update: unsupported metadata platform ${platform}`)
   }
   resolveDesktopUpdateChannel({ DSH_DESKTOP_UPDATE_CHANNEL: channel })
-  return `${channel}${platform === 'darwin' ? '-mac' : platform === 'linux' ? '-linux' : ''}.yml`
+  return `${channel}${{ darwin: '-mac', linux: '-linux', win32: '' }[platform]}.yml`
 }
 
 /**

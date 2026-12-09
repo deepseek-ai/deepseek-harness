@@ -2,7 +2,7 @@
 import { validateDesktopUploadFiles } from './desktop-upload-plan.ts'
 import { appendFile, readFile } from 'node:fs/promises'
 import { join, resolve } from 'node:path'
-import { desktopTargetBuildPaths, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
+import { desktopTargetPlatform, desktopTargetBuildPaths, resolveDesktopBuildTarget } from './desktop-build-paths.mjs'
 import { desktopReleasesRoot } from '@deepseek-ai/dsh-desktop-publisher/desktop-releases-root.ts'
 import { desktopBuildRecordFilename, desktopUpdateMetadataFilename, resolveDesktopUpdateChannel } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import { loadDesktopPackageEnvironment } from './desktop-package-environment.mjs'
@@ -46,14 +46,16 @@ export async function retainDesktopCi(env: NodeJS.ProcessEnv, appRoot = resolve(
   const runnerLabel = resolveDesktopRetentionRunner(env)
   const windows = target === 'win-x64'
   const linux = target === 'linux-x64'
-  const platform = linux ? 'linux' : windows ? 'win32' : 'darwin'
+  const { platform } = desktopTargetPlatform(target)
   const settings = loadDesktopPackageEnvironment(platform, env, appRoot, { unsigned: true })
   const preset = settings.DSH_PACKAGING_PRESET
   if (preset !== 'test' && preset !== 'production') throw new Error('desktop retention: a machine preset is required')
   if (windows && !['signed', 'unsigned'].includes(env.PACKAGE_SIGNING ?? '')) throw new Error('desktop retention: invalid signing selection')
   if (!windows && !linux && !['true', 'false'].includes(env.PACKAGE_SKIP_NOTARIZATION ?? '')) throw new Error('desktop retention: invalid notarization selection')
-  const qualification = linux ? 'appimage' : windows ? (env.PACKAGE_SIGNING === 'signed' ? 'signed' : 'unsigned')
-    : (env.PACKAGE_SKIP_NOTARIZATION === 'true' ? 'unnotarized' : 'notarized')
+  let qualification: DesktopRetainedSource['qualification']
+  if (linux) qualification = 'appimage'
+  else if (windows) qualification = env.PACKAGE_SIGNING === 'signed' ? 'signed' : 'unsigned'
+  else qualification = env.PACKAGE_SKIP_NOTARIZATION === 'true' ? 'unnotarized' : 'notarized'
   const product: { version: string } = JSON.parse(await readFile(join(appRoot, 'package.json'), 'utf8'))
   const version = validateDesktopBuildVersion(required(env, 'PACKAGE_VERSION'), product.version)
   const source: DesktopRetainedSource = {

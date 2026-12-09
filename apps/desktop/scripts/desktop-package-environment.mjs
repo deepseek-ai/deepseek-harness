@@ -59,7 +59,7 @@ export function loadDesktopPackageEnvironment(platform, environment = process.en
     if (!['3', '7'].includes(zipCompression)) throw new Error('desktop package: workflow ZIP compression must be 3 or 7')
   }
   const preset = environment.DSH_PACKAGING_PRESET
-  let path = join(appRoot, platform === 'win32' ? '.env.windows' : platform === 'linux' ? '.env.linux' : '.env.macos')
+  let path = join(appRoot, { win32: '.env.windows', linux: '.env.linux', darwin: '.env.macos' }[platform] ?? '.env.macos')
   if (preset !== undefined) {
     if (preset !== 'test' && preset !== 'production') throw new Error('desktop package: preset must be test or production')
     const root = environment.DSH_PACKAGING_CONFIG_DIR
@@ -70,9 +70,11 @@ export function loadDesktopPackageEnvironment(platform, environment = process.en
   const publicPlatformSetting = platform === 'win32'
     ? /^DSH_DESKTOP_WINDOWS_(?:SIGNATURE_CACHE_(?:DIR|CONCURRENCY)|PACK_CONCURRENCY|COMPRESSION_LEVEL)$/u
     : /^DSH_DESKTOP_MACOS_(?:SIGNATURE_CACHE_DIR|PACK_CONCURRENCY|ZIP_COMPRESSION_LEVEL|DOWNLOAD_PROXY|NOTARIZATION_PROXY)$/u
-  const settings = readSettings(path, name => platform === 'linux' ? PUBLIC_SETTING.test(name) : preset === undefined
-    ? SHARED_SETTING.test(name) || platformSetting.test(name)
-    : PUBLIC_SETTING.test(name) || publicPlatformSetting.test(name))
+  const settings = readSettings(path, name => {
+    if (platform === 'linux') return PUBLIC_SETTING.test(name)
+    if (preset === undefined) return SHARED_SETTING.test(name) || platformSetting.test(name)
+    return PUBLIC_SETTING.test(name) || publicPlatformSetting.test(name)
+  })
   if (preset !== undefined) {
     if (settings.DSH_DESKTOP_AUTO_UPDATE_ENV !== preset) throw new Error('desktop package: preset deployment must match its name')
     if (platform !== 'linux' && !options.unsigned && (platform === 'darwin' || !options.prepareOnly)) {

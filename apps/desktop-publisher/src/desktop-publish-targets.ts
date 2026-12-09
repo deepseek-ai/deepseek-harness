@@ -19,7 +19,8 @@ export const desktopPublishTargetSchema = z.enum(['mac-arm64', 'mac-x64', 'win-x
  * @returns Versioned payload basename.
  */
 export function desktopUpdatePayloadFilename(version: string, target: keyof typeof desktopPackageWorkflows): string {
-  const suffix = target === 'linux-x64' ? 'linux-x86_64.AppImage' : `${target}.${target === 'win-x64' ? 'exe' : 'zip'}`
+  if (target === 'linux-x64') return `deepseek-harness-${version}-linux-x86_64.AppImage`
+  const suffix = `${target}.${target === 'win-x64' ? 'exe' : 'zip'}`
   return `deepseek-harness-${version}-${suffix}`
 }
 
@@ -29,7 +30,8 @@ export function desktopUpdatePayloadFilename(version: string, target: keyof type
  * @returns Qualification recorded by a publishable package job.
  */
 export function desktopReleaseQualification(target: keyof typeof desktopPackageWorkflows) {
-  return target === 'linux-x64' ? 'appimage' : target === 'win-x64' ? 'signed' : 'notarized'
+  if (target === 'linux-x64') return 'appimage'
+  return target === 'win-x64' ? 'signed' : 'notarized'
 }
 
 /** Machine labels are unique; a scalar target is shorthand for a one-element target list. */
