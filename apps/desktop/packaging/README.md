@@ -128,6 +128,8 @@ Installer uploads store the already-compressed release files without ZIP recompr
 
 ## Linux packaging VM recovery
 
+The Linux packaging VM uses Hyper-V dynamic memory with 8 GiB at startup, a 12 GiB maximum and an 8 GiB swap file in the guest.
+
 On a Hyper-V host, use an offline standalone Ubuntu Server 24.04 LTS amd64 Gen 2 cloud-image VHDX. To prepare one on a maintenance machine, verify Canonical's signed SHA256SUMS with a trusted Ubuntu Cloud Image signing key, check the dated noble-server-cloudimg-amd64.img against that manifest, then run `qemu-img convert -f qcow2 -O vhdx -o subformat=dynamic noble-server-cloudimg-amd64.img base.vhdx`. Record the converted image SHA-256 in the private recovery inventory; keep the immutable image available outside the Windows host. Also retain the approved runner version and its upstream SHA-256, the test preset, network prerequisites, repository route and access to the machine's administrative SSH key in the appropriate private stores.
 
 1. Use a Hyper-V-capable Windows edition with firmware virtualization enabled. In elevated PowerShell run `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All -NoRestart`, restart during a maintenance window and verify `Get-VMHost`. Provide Ubuntu package repository access on the uplink before first boot. On Windows, provision a DHCP uplink and an internal management switch. For a new management subnet run `New-VMSwitch -Name $ManagementSwitch -SwitchType Internal`, then `New-NetIPAddress -InterfaceAlias "vEthernet ($ManagementSwitch)" -IPAddress $HostAddress -PrefixLength $PrefixLength`. Allocate two unused unicast MAC addresses and a guest address in that subnet from the site inventory.

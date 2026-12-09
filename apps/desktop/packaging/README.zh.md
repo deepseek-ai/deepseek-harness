@@ -128,6 +128,8 @@ runner 的受监督启动和恢复见 [Windows runner 机器准备](../windows-s
 
 ## 恢复 Linux 打包 VM
 
+Linux 打包 VM 使用 Hyper-V 动态内存，启动内存为 8 GiB，上限为 12 GiB，客户机内配置 8 GiB swap 文件。
+
 Hyper-V 宿主使用离线、独立的 Ubuntu Server 24.04 LTS amd64 第二代云镜像 VHDX。在维护机上使用受信任的 Ubuntu Cloud Image 签名密钥验证 Canonical 的 SHA256SUMS 签名，用清单校验指定日期的 noble-server-cloudimg-amd64.img，再执行 `qemu-img convert -f qcow2 -O vhdx -o subformat=dynamic noble-server-cloudimg-amd64.img base.vhdx`。在私有恢复清单记录转换后镜像的 SHA-256，并在 Windows 宿主以外留存不可变镜像。另行保存已批准的 runner 版本及官方 SHA-256、测试 preset、网络前置条件、仓库路由和维护 SSH 私钥的访问方式。
 
 1. 使用支持 Hyper-V 的 Windows 版本，启用固件虚拟化。在管理员 PowerShell 执行 `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All -NoRestart`，在维护窗口重启，再执行 `Get-VMHost`。首次启动前确保上联网段可访问 Ubuntu 包仓库。在 Windows 上准备支持 DHCP 的上联网卡和内部管理交换机。新建管理网段时先执行 `New-VMSwitch -Name $ManagementSwitch -SwitchType Internal`，再执行 `New-NetIPAddress -InterfaceAlias "vEthernet ($ManagementSwitch)" -IPAddress $HostAddress -PrefixLength $PrefixLength`。从现场地址清单分配两个空闲单播 MAC 地址以及同网段的客户机地址。
