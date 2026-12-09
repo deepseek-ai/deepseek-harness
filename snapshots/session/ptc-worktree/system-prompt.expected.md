@@ -472,7 +472,6 @@ interface ToolOutputMap {
     resourceBase?: {
       kind: "directory";
       path: string;
-      host?: string;
     } | {
       kind: "url";
       url: string;

@@ -5659,8 +5659,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'toolExecHosts',
-    summary: 'Reads and records the host a Session\'s tool calls run on, and reports whether the model switches hosts.',
-    description: 'Reads and records the host a Session\'s tool calls run on, and reports whether the model switches hosts.',
+    summary: 'Reads and records the host a Session\'s tool calls run on.',
+    description: 'Reads and records the host a Session\'s tool calls run on.',
     methods: [
       {
         signature: 'hosts(): readonly ToolExecHost[]',
@@ -12570,7 +12570,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SkillResourceBase',
-    declaration: 'export type SkillResourceBase = {\n    readonly kind: \'directory\';\n    readonly path: string;\n    readonly host?: string;\n} | {\n    readonly kind: \'url\';\n    readonly url: string;\n} | {\n    readonly kind: \'opaque\';\n    readonly description: string;\n};',
+    declaration: 'export type SkillResourceBase = {\n    readonly kind: \'directory\';\n    readonly path: string;\n} | {\n    readonly kind: \'url\';\n    readonly url: string;\n} | {\n    readonly kind: \'opaque\';\n    readonly description: string;\n};',
   },
   {
     name: 'SkillSource',

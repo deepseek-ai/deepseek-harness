@@ -15,8 +15,8 @@
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-tool-skill/use-this-package:
-  en: 0bc1ac6cd70d4dfc
-  zh: 99c426daedd99f47
+  en: dfdcef808cd59283
+  zh: b2e261ea1fb23b54
 /deepseek-ai-dsh-tool-skill/use-this-package/when-to-choose-it:
   en: b7d33bd969826ee3
   zh: 4e155a0f14b41541
@@ -90,8 +90,8 @@
   en: f8ffc2b983f05ffc
   zh: 8573891441963be4
 /deepseek-ai-dsh-tool-skill/model-experience/tool-result/what-the-model-sees:
-  en: fc4c93f2f2e75f82
-  zh: 36ceb7eb1fce74c7
+  en: a1bc95abf3a7493c
+  zh: e3d200040493c0a7
 /deepseek-ai-dsh-tool-skill/model-experience/tool-result/what-the-model-sees/skill-result-template:
   en: 66220f8d7628e5cc
   zh: d8469e173485a5ca
@@ -101,9 +101,6 @@
 /deepseek-ai-dsh-tool-skill/model-experience/tool-result/what-the-model-sees/directory-resource-guidance:
   en: 9a060c44c0d00e06
   zh: 13ccf1d8b8e3d865
-/deepseek-ai-dsh-tool-skill/model-experience/tool-result/what-the-model-sees/directory-resource-guidance-while-the-model-can-switch-hosts:
-  en: c828949a2c760735
-  zh: 0d3854712a99fea1
 /deepseek-ai-dsh-tool-skill/model-experience/tool-result/what-the-model-sees/url-resource-guidance:
   en: 6f4bc625155f73e3
   zh: 4bc8641df028caed
@@ -141,8 +138,8 @@
   en: 127c0139472bfaab
   zh: 805dc2f730c47f40
 /deepseek-ai-dsh-tool-skill/known-limitations-and-deferred-work:
-  en: f7bc871760730d9a
-  zh: cc5b2e201250568e
+  en: 55ba63e09963a7d6
+  zh: 04b252406c4ba64a
 /deepseek-ai-dsh-tool-skill/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

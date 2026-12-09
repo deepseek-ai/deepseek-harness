@@ -87,7 +87,7 @@ The browser half contributes one entry to `conversation.hero.options` with the i
 <a id="model-experience"></a>
 ## Model Experience
 
-Indirectly, through the [`tool-exec-host` plugin](../tool-exec-host/README.md#model-experience), which runs supported tool calls on the chosen execution host and, under this bundle's default settings, does not name the selected host in the model's runtime context and leaves out this machine's user-global instructions and the skills whose resources are on this machine.
+Indirectly, through the [`tool-exec-host` plugin](../tool-exec-host/README.md#model-experience), which runs supported tool calls on the chosen execution host and, under this bundle's default settings, does not name the selected host in the model's runtime context.
 
 #### KV Cache effect
 
