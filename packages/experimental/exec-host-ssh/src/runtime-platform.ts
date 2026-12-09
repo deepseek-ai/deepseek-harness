@@ -228,9 +228,6 @@ try {
 } finally { [IO.Directory]::Delete($work, $true) }
 `
 
-// The command carries the installer deflated: in plain text it exceeds the cmd.exe line once encoded for -EncodedCommand.
-const deflatedPowershellInstaller = deflateRawSync(powershellInstaller, { level: 9 }).toString('base64')
-
 /**
  * Build a pre-Node command for the destination's shell. Cache files live in the trusted SSH user's home.
  * Cache reuse requires the supplied executable digest when available; a receipt alone, as for an archive-backed
@@ -243,8 +240,11 @@ const deflatedPowershellInstaller = deflateRawSync(powershellInstaller, { level:
 export function runtimeCommand(target: RuntimeTarget, operation: RuntimeOperation): string {
   const args = installerArguments(target, operation)
   if (target.platform !== 'win32') return ['sh', '-c', posixInstaller, 'dsh-node-installer', ...args].map(shellQuote).join(' ')
+  // The command carries the installer deflated: in plain text it exceeds the cmd.exe line once encoded for -EncodedCommand.
+  // Deflating per command keeps module evaluation free of zlib, which browser-worker deployments of this module lack.
+  const installer = deflateRawSync(powershellInstaller, { level: 9 }).toString('base64')
   const command = powershellCommand(`$a = @(${args.map(powershellLiteral).join(', ')})
-$z = [IO.Compression.DeflateStream]::new([IO.MemoryStream]::new([Convert]::FromBase64String('${deflatedPowershellInstaller}')), [IO.Compression.CompressionMode]::Decompress)
+$z = [IO.Compression.DeflateStream]::new([IO.MemoryStream]::new([Convert]::FromBase64String('${installer}')), [IO.Compression.CompressionMode]::Decompress)
 . ([ScriptBlock]::Create([IO.StreamReader]::new($z).ReadToEnd()))`)
   // Windows OpenSSH can route the command through cmd.exe, whose command line holds at most 8191 characters, with an
   // additional command prefix.
