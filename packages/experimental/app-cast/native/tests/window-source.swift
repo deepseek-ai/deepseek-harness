@@ -21,9 +21,10 @@ window.contentView?.addSubview(view)
 window.orderFrontRegardless()
 print("{\"windowId\":\"\(window.windowNumber)\",\"scale\":\(window.backingScaleFactor)}")
 fflush(stdout)
-// Keep both auxiliary windows alive for the process lifetime.
+// Keep the auxiliary windows alive for the process lifetime.
 var tinyWindow: NSWindow?
 var indicatorWindow: NSWindow?
+var nestedWindow: NSWindow?
 DispatchQueue.global().async {
     while let line = readLine() {
         DispatchQueue.main.async {
@@ -48,6 +49,20 @@ DispatchQueue.global().async {
                 indicator.orderFrontRegardless()
                 indicatorWindow = indicator
                 print("{\"indicator\":\"\(indicator.windowNumber)\"}"); fflush(stdout)
+            }
+            if line.hasPrefix("n") {
+                // A document whose own content holds a button with the indicator's title, one accessibility level down.
+                let nested = NSWindow(contentRect: NSRect(x: 420, y: 120, width: 200, height: 120), styleMask: [.titled],
+                                      backing: .buffered, defer: false)
+                nested.title = "DSH nested button window"
+                let box = NSBox(frame: NSRect(x: 10, y: 10, width: 180, height: 100))
+                let button = NSButton(title: "WindowSharingSessionButton", target: nil, action: nil)
+                button.frame = NSRect(x: 10, y: 10, width: 140, height: 30)
+                box.contentView?.addSubview(button)
+                nested.contentView?.addSubview(box)
+                nested.orderFrontRegardless()
+                nestedWindow = nested
+                print("{\"nested\":\"\(nested.windowNumber)\"}"); fflush(stdout)
             }
         }
     }

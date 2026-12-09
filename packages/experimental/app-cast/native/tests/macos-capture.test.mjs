@@ -37,10 +37,11 @@ test('the window-sharing indicator presents the window it marks and a window too
   let source, helper
   try {
     execFileSync('swiftc', ['-O', path('window-source.swift'), '-o', fixture], { cwd: dir, stdio: 'inherit' })
-    let identity, tiny, indicator
+    let identity, tiny, indicator, nested
     source = launch(fixture, message => {
       if (message.tiny) tiny = message.tiny
       else if (message.indicator) indicator = message.indicator
+      else if (message.nested) nested = message.nested
       else identity = message
     })
     await until(() => identity, 'test window opened')
@@ -48,6 +49,8 @@ test('the window-sharing indicator presents the window it marks and a window too
     await until(() => tiny, 'small window opened')
     source.child.stdin.write('m\n')
     await until(() => indicator, 'sharing indicator opened')
+    source.child.stdin.write('n\n')
+    await until(() => nested, 'document with a nested button opened')
     const messages = []
     helper = launch(path(`../bin/darwin-${process.arch}/dsh-app-cast-helper`), message => messages.push(message))
     let skipped = false
@@ -69,6 +72,8 @@ test('the window-sharing indicator presents the window it marks and a window too
     // A window passes the same lookup when the bound is below its size, so size alone decides the answer.
     assert.equal(await resolve('tiny-unbounded', tiny, 10), tiny)
     assert.equal(await resolve('document', identity.windowId, 80), identity.windowId)
+    // Only a direct child marks the indicator; a document holding a button of that title deeper presents itself.
+    assert.equal(await resolve('nested', nested, 80), nested)
     // The bound applies to the window a preview presents, whichever window the operation accessed.
     assert.equal(await resolve('document-bounded', identity.windowId, 300), null)
     assert.equal(await resolve('indicator-bounded', indicator, 300), null)

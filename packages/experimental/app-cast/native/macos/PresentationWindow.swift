@@ -63,21 +63,12 @@ func presentationWindow(_ id: CGWindowID, timeoutMs: UInt32, axTimeoutMs: UInt32
         }
     }
 
-    /// The indicator carries one button in place of window controls; a bounded walk keeps large application trees
-    /// from turning a lookup into a full accessibility traversal.
+    /// The indicator carries its button as a direct child, in place of window controls.
     func isSharingIndicator(_ root: AXUIElement) throws -> Bool {
-        var parents = [root]
-        var seen = Set<AXUIElement>([root])
-        var budget = 64
-        while let parent = parents.popLast(), budget > 0 {
-            for child in try attribute(parent, "AXChildren") as? [AXUIElement] ?? [] where seen.insert(child).inserted {
-                guard budget > 0 else { return false }
-                budget -= 1
-                if try attribute(child, "AXTitle") as? String == sharingIndicatorButton { return true }
-                parents.append(child)
-            }
+        try (attribute(root, "AXChildren") as? [AXUIElement] ?? []).contains { child in
+            try attribute(child, "AXRole") as? String == "AXButton"
+                && attribute(child, "AXTitle") as? String == sharingIndicatorButton
         }
-        return false
     }
 
     func frame(_ element: AXUIElement) throws -> CGRect? {
