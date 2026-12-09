@@ -45,7 +45,7 @@ export interface ViewerListTiming {
 
 /**
  * Most scopes whose lists stay while no reader streams them; the scope left longest ago goes first. It bounds what the
- * hub holds, and every count that covers the choices a person moves between in one sitting behaves the same.
+ * hub holds.
  */
 const KEPT_SCOPES = 8
 
@@ -193,8 +193,6 @@ class Scope {
   reading = false
   /** The poller, while some reader streams the scope. */
   poller: Poller | undefined
-  /** The round that started last under the current poller; a stopped poller's round that ends later is not it. */
-  round: object | undefined
 
   /**
    * @param query - what the scope lists, with its states each once and in list order.
@@ -221,7 +219,6 @@ class Scope {
   async stop(): Promise<void> {
     const poller = this.poller
     this.poller = undefined
-    this.round = undefined
     this.reading = false
     await poller?.stop()
   }
@@ -381,8 +378,6 @@ export class ViewerLists {
     // The navigation counts the open requests of every author in every repository, which only such a list also totals.
     const counted = repository === null && author === null && states.length === 1 && states[0] === 'open'
     const due = targets.filter(target => forced || scope.schedule.due(target.key, started))
-    const round = {}
-    scope.round = round
     // A reader that returns before any host is due keeps the lists it was given, and no read is announced.
     if (due.length > 0) {
       scope.reading = true
@@ -413,8 +408,8 @@ export class ViewerLists {
       }
       scope.schedule.settle(key, started, succeeded)
     }))
-    // A scope that stopped meanwhile holds another round or none, and this round tells its readers nothing.
-    if (scope.round === round && scope.reading) {
+    // A round whose poller stopped meanwhile tells the scope's readers nothing: another poller's round may be reading.
+    if (!signal.aborted && scope.reading) {
       scope.reading = false
       this.publish(scope)
     }
