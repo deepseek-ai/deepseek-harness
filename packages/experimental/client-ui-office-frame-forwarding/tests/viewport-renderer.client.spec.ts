@@ -110,6 +110,34 @@ test('a window over the editor output limit shrinks overscan and keeps device sc
   expect(request.height).toBeGreaterThan(1209 * 15)
 })
 
+// A 761x868 CSS panel at DPR 2 over a 12808-twip-wide Word page, as measured in Desktop: at fit width, then pinched to 400%.
+const fitWidthPage = { view: { x: 0, y: 0, scale: 761 / 12808 }, width: 761, height: 868, deviceScale: 2,
+  document: { width: 12808, height: 338880 }, part: 0, visible: true }
+const pinchedPage = { ...fitWidthPage, view: { x: 5023, y: 5711, scale: 4 / 15 } }
+
+test('zooming a fit-width page in shrinks overscan to the editor output limit and keeps device scale', async () => {
+  vi.useFakeTimers()
+  const f = fixture()
+  try {
+    f.renderer.update(fitWidthPage); await drain()
+    // The page width bounds the fit-width window, so its full overscan stays within the limit.
+    expect(vi.mocked(f.owner.paint).mock.calls[0]![0])
+      .toEqual({ x: 0, y: 0, width: 12808, height: 21914, part: 0, pixelWidth: 1522, pixelHeight: 2604 })
+    f.pending[0]!.resolve(undefined); await drain()
+    const unbounded = renderWindow(pinchedPage, settings.overscanViewports)
+    // Kit rejects this 3044x3473 frame as `Shared frame exceeds output limit`.
+    expect([unbounded.pixelWidth, unbounded.pixelHeight]).toEqual([3044, 3473])
+    f.renderer.update(pinchedPage); await vi.advanceTimersByTimeAsync(settings.zoomSettleMs)
+    const request = vi.mocked(f.owner.paint).mock.calls[1]![0]
+    expect(request.pixelWidth * request.pixelHeight * 4).toBeLessThanOrEqual(settings.maxPagePreviewBytes)
+    expect(request.pixelWidth / request.width).toBeCloseTo(2 * 4 / 15)
+    expect(request.x).toBeLessThan(5023)
+    expect(request.y).toBeLessThan(5711)
+    expect(request.x + request.width).toBeGreaterThan(5023 + 761 * 15 / 4)
+    expect(request.y + request.height).toBeGreaterThan(5711 + 868 * 15 / 4)
+  } finally { for (const task of f.pending) task.resolve(undefined); await f.renderer.stop() }
+})
+
 test('a visible area over the editor output limit lowers render DPR without margins', async () => {
   const maxPagePreviewBytes = 1024 * 1024
   expect(renderWindow(demand, 0).pixelWidth * renderWindow(demand, 0).pixelHeight * 4).toBeGreaterThan(maxPagePreviewBytes)
