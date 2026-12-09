@@ -747,9 +747,6 @@
   "packages/client/ui-conversation/src/client/input/submission-analytics.ts": {
     "6b2a189c90eff560e2c83199d556a20a0ab22fa35ae931ad0623db1752917885": 1
   },
-  "packages/client/ui-conversation/src/client/queue/QueueDock.tsx": {
-    "23671a342a92c8556eebbb9c96572e2cd95824eadd1485204c2a7a691ab3faf2": 1
-  },
   "packages/client/ui-conversation/src/client/service.ts": {
     "80cae0559b8c248cff369c6a0f3abfdcc67294a5a0632ce0330c84fcd24fd720": 1
   },
@@ -2023,7 +2020,6 @@
   },
   "packages/experimental/cua-macos/tests/provider-lifecycle.spec.ts": {
     "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1,
-    "810b43ef7d98f66d198d6e7f687d96733c01fe4feb3fc50bd97386bdf70e23df": 1,
     "f5c0f1fb24d4dcb21d82212f8df0345eae49e7a34837f88a3fad71314ca9eb04": 1
   },
   "packages/experimental/cua-mcp/tests/composition.spec.ts": {
@@ -2583,9 +2579,6 @@
   "packages/host/webserver/tests/webserver.spec.ts": {
     "0494bc59c06003f6d303f254de019fdc48b3cb9dd6da1fb55629bb330b44205b": 1,
     "6509bb6c9e0fd050d6a83fc00800483b1c96b2bfb13f7be303f8fdbf85a77afa": 1
-  },
-  "packages/interaction/user-questions/src/index.ts": {
-    "a63a3850704dd97ba64d6740d2e63d7367d3c75f207104e19987c5215051c614": 1
   },
   "packages/interaction/user-questions/tests/user-questions.spec.ts": {
     "69a4ae00fb8deadf5f36dccdb7feb4cad92fa33781ab28edba0c722c7811384b": 1

@@ -182,6 +182,8 @@
     "verify-client-domain-graph": "tsx scripts/verify-client-domain-graph.ts",
     "gen-tsconfig-paths": "tsx scripts/gen-tsconfig-paths.ts",
     "verify-tsconfig-paths": "tsx scripts/gen-tsconfig-paths.ts --check",
+    "gen-sdk-preset-patches": "tsx scripts/gen-sdk-preset-patches.ts",
+    "verify-sdk-preset-patches": "tsx scripts/gen-sdk-preset-patches.ts --check",
     "gen-cli-help": "tsx scripts/gen-cli-help.ts",
     "verify-cli-help": "tsx scripts/gen-cli-help.ts --check",
     "gen-cordis-catalog": "tsx scripts/gen-cordis-catalog.ts",

@@ -9,7 +9,7 @@ import type {
   SaveImageAttachment,
   StoredImageAttachment,
 } from '@deepseek-ai/dsh-attachment'
-import LlmRuntime, { createToolResultMessage, createUserMessage, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, type ReasoningEffortId, userAgent } from '@deepseek-ai/dsh-llm'
+import LlmRuntime, { createToolResultMessage, createUserMessage, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, offloadedImageText, type ReasoningEffortId, requestImageHandleText, textOnlyImageText, userAgent } from '@deepseek-ai/dsh-llm'
 import * as LlmPiAi from '@deepseek-ai/dsh-llm-pi-ai'
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
@@ -375,6 +375,15 @@ describe('PiAiAdapter provider routing', () => {
     })
     await ctx.plugin(LateAttachmentStore)
     await ctx.plugin(MappedFileSystem)
+
+    const pricing = ctx.llm.imageRequestPricing('openai', 'gpt-4.1')
+    const access = { readonlyPath: MODEL_IMAGE_PATH }
+    expect(pricing?.priceImages([{ type: 'image', attachment: ref }, { type: 'image', attachment: ref, offloaded: true }]))
+      .toEqual([
+        { visualTokens: 1372, text: requestImageHandleText(ref, ref, access) },
+        { visualTokens: 0, text: offloadedImageText(ref, access) },
+      ])
+    expect(readImageRequest).not.toHaveBeenCalled()
 
     const result = await assemble(ctx, {
       provider: 'openai',
@@ -1420,6 +1429,26 @@ it.each([
   } else await expect(adapter.listModels('deepseek')).rejects.toBe(error)
 })
 
+it('prices each occurrence for the selected gateway model without reading image bytes', () => {
+  const adapter = adapterOf({ gateway: {
+    api: 'openai-completions', baseURL: 'https://gateway.invalid', requestImageMaxDimension: 800,
+    models: [{ id: 'vision', input: ['text', 'image'] }, { id: 'text', input: ['text'] }],
+  } })
+  const ref = { ...IMAGE_REF, width: 1600, height: 1000 }
+  const image = { type: 'image', attachment: ref } as const
+  const images = [image, { ...image, offloaded: true }, image] as const
+  const handle = requestImageHandleText(ref, { width: 800, height: 500 })
+  expect(adapter.imageRequestPricing('gateway', 'vision')?.priceImages(images)).toEqual([
+    { visualTokens: 1372, text: handle },
+    { visualTokens: 0, text: offloadedImageText(ref) },
+    { visualTokens: 1372, text: handle },
+  ])
+  expect(adapter.imageRequestPricing('gateway', 'text')?.priceImages(images)).toEqual(
+    images.map(() => ({ visualTokens: 0, text: textOnlyImageText(ref) })),
+  )
+  expect(adapter.imageRequestPricing('gateway', 'missing')).toBeUndefined()
+})
+
 it('resolves the exact pi-ai image budget for screenshot coordinates', () => {
   const adapter = adapterOf({ deepseek: { apiKeyEnv: 'PI_TEST_KEY', requestImagePixelBudget: 10_000, requestImageMaxBytes: 50_000 } })
   expect(adapter.imageRequestTarget('deepseek', 'deepseek-flash', { ...IMAGE_REF, width: 1000, height: 1000 }))
@@ -1455,11 +1484,15 @@ it.each([
   })
   const ref = { ...IMAGE_REF, width: 1146, height: 3657 }
   expect(adapter.imageRequestTarget('anthropic', 'claude-sonnet-4-6', ref)).toEqual(expected)
+  const pricing = adapter.imageRequestPricing('anthropic', 'claude-sonnet-4-6')
   const prepared = await adapter.prepareCall('anthropic', 'claude-sonnet-4-6')
   providers = { anthropic: { ...providers['anthropic'], requestImageMaxDimension: 777, requestImageMaxBytes: 333 } }
   expect(adapter.imageRequestTarget('anthropic', 'claude-sonnet-4-6', ref)).toMatchObject({
     height: 777, maxImageBytes: 333, imageTargetBytes: 333,
   })
+  expect(pricing?.priceImages([{ type: 'image', attachment: ref }])).toEqual([
+    { visualTokens: 1372, text: requestImageHandleText(ref, expected) },
+  ])
   const messages = Array.from({ length: 22 }, () => createUserMessage({ content: [{ type: 'image', attachment: ref }], source: { kind: 'user' } }))
   const chunks: unknown[] = []
   for await (const chunk of prepared.stream({ provider: 'anthropic', model: 'claude-sonnet-4-6', messages })) chunks.push(chunk)

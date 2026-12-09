@@ -667,6 +667,7 @@
     { "path": "./packages/bundle/headless" },
     { "path": "./packages/bundle/sdk-app" },
     { "path": "./packages/bundle/sdk-minimal" },
+    { "path": "./packages/bundle/sdk-preset" },
     { "path": "./packages/bundle/web-app" },
     { "path": "./packages/util/official-bundles" },
     { "path": "./packages/boot/app-boot" },

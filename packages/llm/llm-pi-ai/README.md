@@ -262,7 +262,7 @@ The selected catalog model receives system-message text, conversation history, t
 
 #### Token effect
 
-Provider tokenization governs exact input. Retained images add the stable attachment and coordinate descriptor; the offload placeholder replaces an omitted image's visual tokens. Replay metadata may let a native API reuse provider-side state. A continued Anthropic message thread shortens the request body; the model's input is the same conversation.
+Provider tokenization governs exact input. For compaction and tool-result retention, each retained image contributes pi-ai’s fixed per-image token estimate plus its handle text at the target dimensions. Images omitted by offload or sent to a text-only model contribute only their placeholder text. Replay metadata may let a native API reuse provider-side state. A continued Anthropic message thread shortens the request body; the model's input is the same conversation.
 
 #### KV Cache effect
 

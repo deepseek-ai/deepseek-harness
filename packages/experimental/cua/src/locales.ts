@@ -77,6 +77,14 @@ export const applicationAccessDisplay = {
     pt: pt.question,
   },
   detail: { en: en.detail, zh: zh.detail, ja: ja.detail, es: es.detail, fr: fr.detail, de: de.detail, ru: ru.detail, pt: pt.detail },
+}
+/** Session-only application-access display translations when persistent decisions are unavailable. */
+export const sessionApplicationAccessDisplay = {
+  ...applicationAccessDisplay,
+  detail: {
+    en: en.sessionDetail, zh: zh.sessionDetail, ja: ja.sessionDetail, es: es.sessionDetail,
+    fr: fr.sessionDetail, de: de.sessionDetail, ru: ru.sessionDetail, pt: pt.sessionDetail,
+  },
   approve: {
     en: en.approve,
     zh: zh.approve,
@@ -86,14 +94,6 @@ export const applicationAccessDisplay = {
     de: de.approve,
     ru: ru.approve,
     pt: pt.approve,
-  },
-}
-/** Session-only application-access display translations when persistent grants are unavailable. */
-export const sessionApplicationAccessDisplay = {
-  ...applicationAccessDisplay,
-  detail: {
-    en: en.sessionDetail, zh: zh.sessionDetail, ja: ja.sessionDetail, es: es.sessionDetail,
-    fr: fr.sessionDetail, de: de.sessionDetail, ru: ru.sessionDetail, pt: pt.sessionDetail,
   },
 }
 

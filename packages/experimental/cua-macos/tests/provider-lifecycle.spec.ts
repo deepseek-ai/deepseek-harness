@@ -1076,8 +1076,6 @@ it.each([
   { owner: 'provider', stage: 'storage' },
   { owner: 'agent', stage: 'admission' },
   { owner: 'agent', stage: 'storage' },
-  { owner: 'revocation', stage: 'admission' },
-  { owner: 'revocation', stage: 'storage' },
 ])('waits for screenshot $stage and cancels its result during $owner disposal', async ({ owner, stage }) => {
   const f = await setup({ provider: 'image-fixture', model: 'vision' })
   await selectApplication(f)
@@ -1107,9 +1105,7 @@ it.each([
     const reached = await Promise.race([entered.promise.then(() => true), pending.then(() => false)])
     expect(reached).toBe(true)
     let closed = false
-    closing = (owner === 'provider' ? f.provider.dispose()
-      : owner === 'agent' ? f.handle.dispose()
-        : f.ctx.cuaAccess.revoke('a'.repeat(64) as import('@deepseek-ai/dsh-cua/types').CuaApplicationId)).then(() => { closed = true })
+    closing = (owner === 'provider' ? f.provider.dispose() : f.handle.dispose()).then(() => { closed = true })
     await setImmediate()
     expect(admissionSignal?.aborted).toBe(true)
     expect(closed).toBe(false)
@@ -1611,13 +1607,31 @@ it('keeps refusals and grants separate and forgets a closed session on reopen', 
 })
 
 it('rechecks the selection after a pending approval and does not dispatch revoked or stale input', async () => {
-  const f = await hoverFixture()
-  f.ask.mockImplementationOnce(async () => {
-    await f.ctx.cuaAccess.revoke('a'.repeat(64) as Parameters<typeof f.ctx.cuaAccess.revoke>[0])
-    return f.approved
+  const f = await permissionProfile([], undefined, false)
+  await thinkingTurn(f)
+  await f.ctx.plugin(UserQuestions)
+  let appChoice = 'Allow for this session'
+  const approved = { answers: [{ id: 'cua-system-input', selected: ['Allow for this session'] }] }
+  const ask = vi.fn(async () => approved)
+  f.ctx.on('user-questions/request', async ({ questions }) => questions[0]!.id === 'cua-system-input' ? ask()
+    : { answers: [{ id: 'cua-app-access', selected: [appChoice] }] })
+  const call = (agent: typeof f.handle.agent, method: string, params: Record<string, unknown>, id: string) => executeToolFixture(f.ctx, {
+    agent, signal: new AbortController().signal, callId: brandString<ToolCallId>(id), name: 'cua', arguments: { method, params },
+  })
+  native.request.mockResolvedValueOnce({ appHandle: 'app-one', name: 'Fixture', running: true,
+    authorization: { id: 'a'.repeat(64), name: 'Fixture' } })
+  expect((await call(f.handle.agent, 'getApp', { selector: 'Fixture' }, 'revoke-select-1')).isError).toBe(false)
+  native.request.mockClear()
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('always-deny-during-prepare') })
+  ask.mockImplementationOnce(async () => {
+    appChoice = 'Always deny'
+    native.request.mockResolvedValueOnce({ appHandle: 'app-two', name: 'Fixture', running: true,
+      authorization: { id: 'a'.repeat(64), name: 'Fixture' } })
+    expect((await call(other.agent, 'getApp', { selector: 'Fixture' }, 'revoke-select-2')).isError).toBe(true)
+    return approved
   })
   expect((await f.execute('mouseMove', physicalHover)).isError).toBe(true)
-  expect(native.request).not.toHaveBeenCalled()
+  expect(native.request.mock.calls.map(([method]) => method)).toEqual(['getApp'])
 })
 
 it('revalidates window coordinates after the user answers', async () => {
