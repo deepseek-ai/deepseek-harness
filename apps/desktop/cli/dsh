@@ -12,7 +12,7 @@ while [ -L "$launcher" ]; do
 done
 resources=$(CDPATH= cd -- "$(dirname -- "$launcher")/../../.." && pwd -P)
 case "$(uname -s)" in
-  Linux) exec "$resources/runtime/primary-runtime/dependencies/node/bin/node" --expose-internals "$resources/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js" "$@" ;;
+  Linux) executable="$resources/../deepseek-harness" ;;
   *) executable="$resources/../MacOS/DeepSeek Harness" ;;
 esac
 ELECTRON_RUN_AS_NODE=1 exec "$executable" --expose-internals "$resources/app.asar/dsh/node_modules/@deepseek-ai/dsh-desktop-host/lib/cli.js" "$@"

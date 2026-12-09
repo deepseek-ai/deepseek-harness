@@ -167,11 +167,10 @@ export function createElectronBuilderConfig(
       'package.json',
       '!node_modules/**/*.{js,cjs,mjs,ts,cts,mts,css}.map',
       '!node_modules/**/*.tsbuildinfo',
-      ...(resolvedPlatform === 'linux' ? [] : dshFiles),
+      ...dshFiles,
     ],
     asarUnpack: unpack,
     extraResources: [
-      ...(resolvedPlatform === 'linux' ? dshFiles : []),
       { from: buildPaths.runtime, to: 'runtime' },
       { from: fileURLToPath(new URL('../resources/icon-windows.png', import.meta.url)), to: 'icon.png' },
       // Windows tray bitmaps; macOS keeps the Dock and ships no menu bar icon.

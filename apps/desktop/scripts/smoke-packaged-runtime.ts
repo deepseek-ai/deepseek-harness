@@ -16,11 +16,4 @@ const { executable, resources } = unpackedDesktopPaths(artifacts, target)
 const descriptor = await verifyDesktopRuntime(paths.dsh, readDesktopRuntime(paths.dsh).release.version,
   resolveDesktopPackageTarget(target))
 if (windows && !values.unsigned) await verifyWindowsCode(dirname(executable))
-const linux = target === 'linux-x64'
-const root = linux ? join(resources, 'dsh') : join(resources, 'app.asar', 'dsh')
-if (linux) {
-  const packaged = await verifyDesktopRuntime(root, descriptor.release.version, resolveDesktopPackageTarget(target))
-  if (JSON.stringify(packaged) !== JSON.stringify(descriptor)) throw new Error('desktop runtime: packaged descriptor differs from preparation')
-}
-const node = linux ? join(resources, 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin', 'node') : executable
-await smokePreparedRuntime(root, node, join(resources, 'runtime'), descriptor)
+await smokePreparedRuntime(join(resources, 'app.asar', 'dsh'), executable, join(resources, 'runtime'), descriptor)
