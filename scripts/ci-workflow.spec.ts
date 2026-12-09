@@ -29,7 +29,7 @@ function expectCoverageShardTimingRestore(lanes: Record<string, unknown>[], pref
 }
 
 describe('CI workflow', () => {
-  it('checks for lockfile changes immediately after the required immutable install', () => {
+  it('re-resolves and checks the lockfile immediately after the required immutable install', () => {
     const ci = loadWorkflow('.github/workflows/ci.yml')
     const { steps } = workflowJob(ci, 'node-24')
     if (!Array.isArray(steps)) throw new TypeError('node-24 must define steps')
@@ -38,8 +38,11 @@ describe('CI workflow', () => {
     expect(install).toBeGreaterThanOrEqual(0)
     const check: unknown = steps[install + 1]
     if (!isRecord(check)) throw new TypeError('node-24 must check for lockfile changes after the install')
-    expect(check.name).toBe('Check install leaves the lockfile unchanged')
-    expect(check.run).toContain('git diff --exit-code HEAD -- pnpm-lock.yaml')
+    expect(check.name).toBe('Check the lockfile matches what pnpm install writes')
+    if (typeof check.run !== 'string') throw new TypeError('the lockfile check must run a script')
+    const resolve = check.run.indexOf('pnpm install --lockfile-only --config.optimistic-repeat-install=false')
+    expect(resolve).toBeGreaterThanOrEqual(0)
+    expect(check.run.indexOf('git diff --exit-code HEAD -- pnpm-lock.yaml')).toBeGreaterThan(resolve)
   })
 
   it('keeps at most twenty-one worker jobs active across PR workflows while Python runtime targets follow the SDK suite', () => {

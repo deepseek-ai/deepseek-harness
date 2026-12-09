@@ -154,10 +154,13 @@ jobs:
       - name: Install (immutable)
         run: pnpm install --frozen-lockfile
 
-      - name: Check install leaves the lockfile unchanged
+      # A frozen install accepts a lockfile that a plain `pnpm install` still rewrites, such as
+      # misordered entries; re-resolving without the repeat-install shortcut writes the canonical file.
+      - name: Check the lockfile matches what pnpm install writes
         run: |
+          pnpm install --lockfile-only --config.optimistic-repeat-install=false
           if ! git diff --exit-code HEAD -- pnpm-lock.yaml; then
-            echo '::error file=pnpm-lock.yaml::Installation changed the lockfile. Regenerate it with the pnpm version pinned in package.json and commit the result.'
+            echo '::error file=pnpm-lock.yaml::pnpm install changes the lockfile. Run pnpm install with the pnpm version pinned in package.json and commit pnpm-lock.yaml.'
             exit 1
           fi
 
