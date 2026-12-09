@@ -175,8 +175,7 @@ internal static class Input
         SendWindowKeyEvents(window, events, context);
     }
 
-    private static void SendWindowKeyEvents(WindowState window, IEnumerable<(Forms.Keys Key, bool Extended, bool Down)> events,
-        RequestContext context)
+    private static T WithWindowInputThread<T>(WindowState window, RequestContext context, Func<uint, nint, T> action)
     {
         var targetThread = Win32.GetWindowThreadProcessId(window.Handle, out _);
         if (targetThread == 0)
@@ -185,7 +184,6 @@ internal static class Input
         var thread = Win32.GetCurrentThreadId();
         if (!Win32.AttachThreadInput(thread, targetThread, true))
             throw new NativeFailure("UNSUPPORTED", $"Windows could not attach to the target UI thread (Win32 error {Marshal.GetLastWin32Error()}). Possible causes include UWP restrictions, an inactive or different desktop, or a missing input queue");
-
         try
         {
             // SetFocus will fail for minimized window. Send to top level window anyway.
@@ -193,7 +191,22 @@ internal static class Input
             var info = new Win32.GuiThreadInfo { Size = (uint)Marshal.SizeOf<Win32.GuiThreadInfo>() };
             var recipient = Win32.GetGUIThreadInfo(targetThread, ref info) && info.Focus != 0
                 ? info.Focus : window.Handle;
+            return action(targetThread, recipient);
+        }
+        finally
+        {
+            Win32.AttachThreadInput(thread, targetThread, false);
+        }
+    }
 
+    private static nint WindowInputRecipient(WindowState window, RequestContext context)
+        => WithWindowInputThread(window, context, (_, recipient) => recipient);
+
+    private static void SendWindowKeyEvents(WindowState window, IEnumerable<(Forms.Keys Key, bool Extended, bool Down)> events,
+        RequestContext context)
+    {
+        WithWindowInputThread(window, context, (targetThread, recipient) =>
+        {
             var layout = Win32.GetKeyboardLayout(targetThread);
             var state = new byte[256];
             if (!Win32.GetKeyboardState(state))
@@ -223,11 +236,8 @@ internal static class Input
                 if (key.Down) window.PressedKeys.Add(key.Key);
                 else window.PressedKeys.Remove(key.Key);
             }
-        }
-        finally
-        {
-            Win32.AttachThreadInput(thread, targetThread, false);
-        }
+            return true;
+        });
     }
 
     internal static bool KeyDown(Guid connection, AppState app, WindowState window, string name, RequestContext context)
@@ -257,21 +267,15 @@ internal static class Input
     internal static async Task Type(AppState app, WindowState window, string text, RequestContext context)
     {
         if (text.Contains('\0')) throw new NativeFailure("INVALID_ARGUMENT", "Text input cannot contain NUL");
+        window.RequireCurrent(app, context);
+        nint recipient = 0;
         for (var index = 0; index < text.Length; index++)
         {
-            Windows.RequireForeground(app, window, context);
             var character = text[index];
-            if (character is '\r' or '\n' or '\t')
-            {
-                if (character == '\r' && index + 1 < text.Length && text[index + 1] == '\n') index++;
-                var resolved = ResolveForegroundKey(character == '\t' ? "Tab" : "Enter", []);
-                PressVk(app, window, resolved.Key, resolved.Extended, resolved.Modifiers, context);
-            }
-            else
-            {
-                SendSequence([Keyboard(Forms.Keys.None, character, 4), Keyboard(Forms.Keys.None, character, 6)],
-                    accepted => { if (accepted == 1) Release(Keyboard(Forms.Keys.None, character, 6)); });
-            }
+            if (recipient == 0)
+                recipient = await context.Sta.Invoke(_ => WindowInputRecipient(window, context), context.Cancellation);
+            context.Check();
+            Win32.PostMessage(recipient, 0x0102u, (nuint)(ushort)character, (nint)1);
             if (context.Config.TextEventIntervalMs > 0)
                 await Task.Delay(TimeSpan.FromMilliseconds(context.Config.TextEventIntervalMs * 2), context.Cancellation);
         }
