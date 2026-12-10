@@ -74,7 +74,7 @@ import { DesktopQuitConfirmation } from './quit-confirmation.ts'
 import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 
-let focusPrimaryWindow = (): void => {}
+let focusPrimaryWindow = (_secondLaunch?: boolean): void => {}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
 let shuttingDown = false
 /**
@@ -1577,7 +1577,7 @@ async function main(): Promise<void> {
       await enterWorkspace()
     }
   }
-  focusPrimaryWindow = () => {
+  focusPrimaryWindow = (secondLaunch = false) => {
     if (quitting) return
     if (isMandatory()) { mandatoryUI?.focus(); return }
     const window = welcomeWindow ?? mainWindow
@@ -1589,6 +1589,11 @@ async function main(): Promise<void> {
     // Startup and sign-out select the visible window before activation may reveal the workspace.
     if (window === mainWindow && !enteredWorkspace) return
     if (window.isMinimized()) window.restore()
+    else if (secondLaunch && process.platform === 'linux' && app.commandLine.getSwitchValue('ozone-platform') === 'wayland'
+      && window.isVisible() && !window.isFocused()) {
+      // A compositor-minimized Wayland surface can still report isMinimized() === false.
+      window.hide()
+    }
     window.show()
     window.focus()
   }
@@ -1721,7 +1726,7 @@ async function main(): Promise<void> {
   publishUpdate(updateState)
 }
 
-const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
+const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow(true) })
 
 if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
   const message = error instanceof Error ? error.message : String(error)

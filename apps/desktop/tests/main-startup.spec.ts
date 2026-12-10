@@ -199,6 +199,7 @@ const harness = await vi.hoisted(async () => {
     setAboutPanelOptions: vi.fn<(options: Electron.AboutPanelOptionsOptions) => void>(),
     requestSingleInstanceLock: () => true,
     setAsDefaultProtocolClient: vi.fn(),
+    commandLine: { getSwitchValue: vi.fn((_name: string) => '') },
     exit: vi.fn(),
     relaunch: vi.fn(),
     focus: vi.fn(),
@@ -1830,6 +1831,22 @@ describe('desktop main startup', () => {
     await Promise.resolve(invoke(DESKTOP_IPC.boot))
     return host
   }
+
+  it('remaps an unfocused Wayland window on a second launch when Electron reports it visible', async () => {
+    await readyWorkspace()
+    vi.stubGlobal('process', { ...process, platform: 'linux' })
+    harness.app.commandLine.getSwitchValue.mockReturnValueOnce('wayland')
+    const window = harness.windows[0]!
+    window.focused = false
+    window.hide.mockClear()
+    window.show.mockClear()
+    window.focus.mockClear()
+    harness.app.emit('second-instance')
+    expect(window.hide).toHaveBeenCalledOnce()
+    expect(window.show).toHaveBeenCalledOnce()
+    expect(window.focus).toHaveBeenCalledOnce()
+    expect(harness.windows[0]).toBe(window)
+  })
 
   it('hides the workspace before intentional Host shutdown can look like reconnection', async () => {
     const host = await readyWorkspace()
