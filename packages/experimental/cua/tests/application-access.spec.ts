@@ -532,6 +532,24 @@ it('shares an allowed root decision with a delegated agent when an intermediate 
   await expect(f.access.run(client, 'nested-handle' as CuaAppHandle, signal, async () => 'allowed')).resolves.toBe('allowed')
 })
 
+it('shares one session grant when a root and delegated agent concurrently select an always-allowed application', async () => {
+  const f = await setup(undefined, { initial: [identity] })
+  const child = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-delegated-always'),
+    meta: { origin: 'subagent', parentSession: f.agent.id } })
+  bindSubagentActivation(f.ctx, child.agent, f.agent)
+  const childClient = new NativeClient(f.ctx, nativeConfig, unusedConnector)
+  await Promise.all([
+    f.access.select(f.agent, f.client, handle, identity, signal),
+    f.access.select(child.agent, childClient, handle, identity, signal),
+  ])
+  expect(f.answer).not.toHaveBeenCalled()
+  const sessions = await f.store.withState(signal, ({ state }) => state.applications[identity.id]!.sessions)
+  expect(sessions).toEqual({ [f.agent.id]: { decision: 'allow', identity, revision: 1 } })
+  for (const client of [f.client, childClient]) {
+    await expect(f.access.run(client, handle, signal, async () => 'read')).resolves.toBe('read')
+  }
+})
+
 it('rejects a delegated selection while the root approval is pending and shares it after approval', async () => {
   const f = await setup()
   const child = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-delegated-pending'),

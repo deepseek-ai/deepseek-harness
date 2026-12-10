@@ -161,7 +161,8 @@ export class ApplicationAccess {
    * @param signal Calling tool lifetime.
    * @param icon Native application icon for the permission card; never saved as an identity.
    * @param legacyPersistable Older helpers return false to exclude saved grants for this selection.
-   * @returns Completion after consent; refusals reject before launch, AX, screenshots, or input.
+   * @returns Completion after consent. Concurrent selections under a saved grant reuse one session revision.
+   * Refusals reject before launch, AX, screenshots, or input.
    */
   async select(agent: Agent, client: NativeClient, handle: CuaAppHandle,
     identity: z.infer<typeof ApplicationAuthorizationResult>, signal: AbortSignal, icon?: string,
@@ -185,38 +186,60 @@ export class ApplicationAccess {
         this.invalidate(identity.id, agent)
         throw new NativeError('APP_ACCESS_REVOKED', 'Application access changed; acquire a fresh application handle after consent')
       }
-      const observed = await this.options.store.withState(signal, ({ state }) => {
-        const matches = matchingApplications(state.applications, observation)
+      const requireOpenClient = () => {
+        if (client.disposed) throw new NativeError('NATIVE_CLOSED', 'Helper is closed; acquire fresh application handles')
+      }
+      const grantSession = async (transaction: PermissionTransaction, app: ApplicationPermission, remember: boolean) => {
+        const revision = (app.sessions[sessionId]?.revision ?? 0) + 1
+        const { attributes: _attributes, ...grant } = identity
+        await this.save(transaction, identity.id, { ...app,
+          ...(remember ? { always: grant } : {}),
+          sessions: { ...app.sessions, [sessionId]: { identity: grant, decision: 'allow', revision } },
+        }, observation)
+        return { revoked: app.revoked, revision }
+      }
+      const observed = await this.options.store.withState(signal, async (transaction) => {
+        signal.throwIfAborted()
+        const matches = matchingApplications(transaction.state.applications, observation)
         const resolved = matches.find(([, app]) => app.alwaysDeny)
           ?? matches.find(([, app]) => allowSavedGrants && app.always)
           ?? matches.find(([, app]) => app.sessions[sessionId]?.decision === 'deny')
           ?? matches.find(([, app]) => app.sessions[sessionId]?.decision === 'allow')
           ?? matches[0]
         if (resolved) identity.id = resolved[0]
-        const merged = matches.length > 0
-          ? applicationAttributes(observation, ...matches.map(([id, permission]) => ({ id, attributes: permission.attributes })))
-          : undefined
-        const syncDeny = resolved?.[1].alwaysDeny !== undefined && matches.some(([, permission]) =>
-          !isDeepStrictEqual(permission.attributes, merged)
-          || permission.always !== undefined
-          || Object.values(permission.sessions).some(session => session.decision === 'allow'))
-        return {
-          app: resolved?.[1] ?? this.empty(),
-          revoked: new Map(matches.map(([member, permission]) => [member, permission.revoked])),
-          syncDeny,
+        const app = resolved?.[1] ?? this.empty()
+        if (app.alwaysDeny !== undefined) {
+          const merged = applicationAttributes(observation,
+            ...matches.map(([id, permission]) => ({ id, attributes: permission.attributes })))
+          return { syncDeny: matches.some(([, permission]) => !isDeepStrictEqual(permission.attributes, merged)
+            || permission.always !== undefined
+            || Object.values(permission.sessions).some(session => session.decision === 'allow')) }
         }
+        const saved = allowSavedGrants && app.always !== undefined
+        const decision = app.sessions[sessionId]
+        if (!saved && decision?.decision === 'deny') throw this.denied(identity)
+        if (!saved && decision?.decision !== 'allow') {
+          return {
+            revision: decision?.revision,
+            revoked: new Map(matches.map(([member, permission]) => [member, permission.revoked])),
+          }
+        }
+        requireOpenClient()
+        if (decision?.decision === 'allow') {
+          await this.save(transaction, identity.id, app, observation)
+          return { authorized: { revoked: app.revoked, revision: decision.revision } }
+        }
+        return { authorized: await grantSession(transaction, app, true) }
       })
-      const savedDenied = observed.app.alwaysDeny !== undefined
-      const saved = allowSavedGrants && observed.app.always !== undefined
-      const decision = observed.app.sessions[sessionId]
-      let scope: 'session' | 'persistent' = saved ? 'persistent' : 'session'
-      if (savedDenied) {
+      if (observed.syncDeny !== undefined) {
         if (observed.syncDeny) await this.denyAlways(identity, observation, signal, op, false)
         throw this.deniedAlways(identity)
       }
-      if (!saved && decision?.decision === 'deny') throw this.denied(identity)
-      if (client.disposed) throw new NativeError('NATIVE_CLOSED', 'Helper is closed; acquire fresh application handles')
-      if (!saved && decision?.decision !== 'allow') {
+      let authorized: Pick<Selection, 'revoked' | 'revision'>
+      if (observed.authorized !== undefined) {
+        authorized = observed.authorized
+      } else {
+        requireOpenClient()
         const questions = this.ctx.get('userQuestions')
         if (!questions) throw new NativeError('APP_APPROVAL_UNAVAILABLE', 'No human answerer is available for application access')
         const options = [{ label: 'Allow for this session' }, { label: 'Deny' }]
@@ -246,6 +269,7 @@ export class ApplicationAccess {
         signal.throwIfAborted()
         const answer = result.answers.find(answer => answer.id === 'cua-app-access')
         const chosen = answer && !answer.custom?.trim() && answer.selected.length === 1 ? answer.selected[0] : undefined
+        let scope: 'session' | 'persistent'
         if (chosen === 'Allow for this session') scope = 'session'
         else if (chosen === 'Always allow' && offerRemember && this.options.store.persistent) scope = 'persistent'
         else if (chosen === 'Always deny' && offerRemember && this.options.store.persistent) {
@@ -254,37 +278,22 @@ export class ApplicationAccess {
         } else {
           throw this.denied(identity)
         }
+        requireOpenClient()
+        authorized = await this.options.store.withState(signal, (transaction) => {
+          signal.throwIfAborted()
+          const matches = matchingApplications(transaction.state.applications, { ...observation, id: identity.id })
+          const app = transaction.state.applications[identity.id] ?? this.empty()
+          if (matches.some(([member, permission]) =>
+            permission.alwaysDeny !== undefined || permission.revoked !== (observed.revoked.get(member) ?? 0))
+            || app.sessions[sessionId]?.revision !== observed.revision) {
+            throw new NativeError('APP_ACCESS_REVOKED', 'Application consent changed while awaiting approval; select the application again')
+          }
+          if (scope === 'persistent' && !this.options.store.persistent) throw this.denied(identity)
+          return grantSession(transaction, app, scope === 'persistent')
+        })
       }
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- Awaiting approval can close the native client.
-      if (client.disposed) throw new NativeError('NATIVE_CLOSED', 'Helper is closed; acquire fresh application handles')
-      const authorized = await this.options.store.withState(signal, async (transaction) => {
-        signal.throwIfAborted()
-        const matches = matchingApplications(transaction.state.applications, { ...observation, id: identity.id })
-        const app = transaction.state.applications[identity.id] ?? this.empty()
-        if (matches.some(([member, permission]) =>
-          permission.alwaysDeny !== undefined || permission.revoked !== (observed.revoked.get(member) ?? 0))
-          || app.sessions[sessionId]?.revision !== observed.app.sessions[sessionId]?.revision) {
-          throw new NativeError('APP_ACCESS_REVOKED', 'Application consent changed while awaiting approval; select the application again')
-        }
-        if (scope === 'persistent' && !saved && !this.options.store.persistent) throw this.denied(identity)
-        const { attributes: _attributes, ...grant } = identity
-        const previous = app.sessions[sessionId]
-        if (previous?.decision === 'allow' && (scope === 'session' || app.always)) {
-          await this.save(transaction, identity.id, app, observation)
-          return { revoked: app.revoked, revision: previous.revision }
-        }
-        const revision = (previous?.revision ?? 0) + 1
-        const next = { ...app,
-          ...(scope === 'persistent' ? { always: grant } : {}),
-          sessions: { ...app.sessions, [sessionId]: { identity: grant, decision: 'allow' as const,
-            revision } },
-        }
-        await this.save(transaction, identity.id, next, observation)
-        return { revoked: next.revoked, revision }
-      })
       signal.throwIfAborted()
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- Persisting consent can close the native client.
-      if (client.disposed) throw new NativeError('NATIVE_CLOSED', 'Helper is closed; acquire fresh application handles')
+      requireOpenClient()
       const state = this.clients.get(client) ?? { agent, handles: new Map<CuaAppHandle, Selection>() }
       const { attributes: _attributes, ...grant } = identity
       for (const [previous, previousState] of this.clients) if (previousState.agent === agent && previous !== client) {
