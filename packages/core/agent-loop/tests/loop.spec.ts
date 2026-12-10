@@ -15,7 +15,7 @@ import AgentRegistry, { type Agent, type AssistantStreamFrame } from '@deepseek-
 
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { MockAdapter, maxTokensResponse, textResponse, toolCallResponse } from './mock-adapter.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -81,6 +81,17 @@ function userTexts(agent: Agent): string[] {
 }
 
 describe('agent loop', () => {
+  it('rejects removed declarative agents config at plugin load', async () => {
+    const ctx = new Context()
+    try {
+      await mountAgentLoopTestDependencies(ctx)
+      // @ts-expect-error Removed fields can still arrive from untyped configuration files.
+      await expect(ctx.plugin(AgentLoop, { agents: [] })).rejects.toThrow('agents is no longer supported')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('publishes one dense live attempt and commits one v2 message with the exact embedded stream', async () => {
     const ctx = await harness(new MockAdapter([textResponse('live')]))
     const agent = await ctx.agentLoop.create(brandString<SessionId>('live-assistant-attempt'), {

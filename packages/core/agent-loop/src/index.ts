@@ -193,6 +193,9 @@ export class AgentLoop extends Service {
   constructor(ctx: Context, config: Config) {
     super(ctx, 'agentLoop')
 
+    if (Object.hasOwn(config, 'agents')) {
+      throw /* plain-error: plugin load-time config validation matching sibling checks. */ new Error('agent-loop: agents is no longer supported; create and resume Agents through ctx.agents in an application plugin')
+    }
     this.config = { maxParallelToolCalls: config.maxParallelToolCalls }
     this.ownership = new FactoryOwnership(ctx.fiber)
     this.runtime = { ctx }

@@ -29,6 +29,8 @@ kind: "package-reference"
 
 `maxParallelToolCalls` 是 volatile 正整数 Config 字段，默认值为 `10`；`1` 表示串行执行。循环在每个批次调用 `execute()` 时传入当前值，其优先级高于根注册表自身的上限。实时修改从下一个批次生效。生成的[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-agent-loop) 列出所有接受的字段。
 
+已移除的 `agents` 配置键会在插件加载时被拒绝；请通过 `ctx.agents` 创建和恢复 Agent。
+
 ### 创建或恢复 agent
 
 插件与宿主通过 `ctx.agents.create()` 创建 agent，通过 `ctx.agents.resume()` 恢复持久化会话；两者都返回 `AgentHandle`，其 `dispose()`（资源释放）负责精确拆除对应的 agent。`ctx.agents.createFromData()` 在调用方从 `ctx.sessionData` 取得并移交给循环的 Session 数据上创建 agent。循环会把每个创建的 agent 运行到完成——只有调用方需要自行拆除 agent 时才需要句柄。循环的 `AgentFactory` 实现为私有方法；`ctx.agentLoop.create(id, options?, meta?)` 是便捷入口，返回经 `ctx.agents.create()` 创建的 `Agent`。
