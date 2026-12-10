@@ -31,7 +31,7 @@ agent 的注册表 id 等于其会话 id。`CreateAgentOptions` 接受一个 `se
 - agent 创建/恢复和 subagent 创建只携带一个 identity，`Session` 也只在一个位置存储它。
 - 创建事务继续覆盖最终条目冲突、精确条目分离、回滚和完全停稳，无需 identity 特有的生命周期状态。
 - ACP、stdio、钩子、bash 归属、持久化和 lineage 直接使用共享 `SessionId`。ACP subagent 后端在父命名空间中铸造其生命周期 id，因为子服务器返回的会话 id 仅在服务器本地有效；ACP bridge 根据正向会话 map 验证精确的 `Agent` 归属；JSON-RPC 只转发生命周期事件中由服务快照保存的 `local` 标记为 true 的事件，从带范围的事件 carrier 取得委托父项，并且不保留子 identity 或 lineage cache。
-- 生产环境的 Agent identity 由 `ctx.agents.create()` / `ctx.agents.resume()` 的调用方提供；已移除的声明式启动路径在插件加载时被拒绝，并由插件加载回归测试覆盖。
+- Agent identity 由 `ctx.agents.create()` / `ctx.agents.resume()` 的调用方提供；已移除的声明式启动路径在插件加载时被拒绝，并由插件加载回归测试覆盖。
 - 生产监听器搜索确认保留 `agent/created`/`agent/disposed` 及其发布语义。
 
 ## 后果

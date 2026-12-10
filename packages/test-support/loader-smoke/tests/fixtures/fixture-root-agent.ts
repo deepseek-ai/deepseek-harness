@@ -10,24 +10,21 @@ export const name = 'fixture-root-agent'
 /** Services that must be active before fixture creation runs. */
 export const inject = ['agents', 'agentLoop']
 
-/** Model route, workspace, and optional identity prefix for the fixture Agent. */
+/** Model route and optional workspace for the fixture Agent. */
 export interface Config {
   provider: string
   model: string
   cwd?: string
-  /** Session-id prefix; defaults to `main`. */
-  id?: string
 }
 
 /**
  * Create the fixture root Agent and bind its handle to this plugin's lifetime.
  * @param ctx - Loader context whose Agent registry creates the Agent.
- * @param config - provider/model route, optional workspace, and id prefix.
+ * @param config - provider/model route and optional workspace.
  * @returns after the Agent is published.
  */
 export async function apply(ctx: Context, config: Config): Promise<void> {
-  const id = config.id ?? 'main'
-  const sessionId = brandString<SessionId>(`${id}-session-${randomUUID()}`)
+  const sessionId = brandString<SessionId>(`main-session-${randomUUID()}`)
   const handle = await ctx.agents.create({
     sessionId,
     meta: config.cwd === undefined ? {} : { cwd: config.cwd },
