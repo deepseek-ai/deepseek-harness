@@ -114,6 +114,12 @@ export const IconBranchOutlineRegular = productIcon('branch-outline', 'regular')
 /** Medium IconBranchOutline artwork with a 1.3px stroke. */
 export const IconBranchOutlineMedium = productIcon('branch-outline', 'medium')
 
+/** Git branch in one-pixel strokes: a trunk between two nodes, and a second line that curves from its own node down to the trunk. */
+export const IconGitBranchOutlineRegular = productIcon('git-branch-outline', 'regular')
+
+/** Git branch in 1.3px strokes. */
+export const IconGitBranchOutlineMedium = productIcon('git-branch-outline', 'medium')
+
 /** Regular one-pixel IconChevronDownOutline artwork. */
 export const IconChevronDownOutlineRegular = productIcon('chevron-down-outline', 'regular')
 
