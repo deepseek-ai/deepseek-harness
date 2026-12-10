@@ -111,7 +111,9 @@ export const subagentTimingProjectionDefinition = {
       ...(state.lastTurnEndedAt === undefined ? {} : { lastTurnEndedAt: state.lastTurnEndedAt }),
     }),
   },
-  stateVersion: 4,
+  // Keep stateVersion 3: `lastTurnEndedAt` is optional so pre-existing v3 cold
+  // caches keep serving `settledMs` and `lastTurnCompleted` without replay.
+  stateVersion: 3,
 } satisfies ProjectionDefinition<'subagentTiming', TimingState>
 
 /** Descriptor identity retained by the subagent projection. */
