@@ -492,8 +492,10 @@ def run_compaction_scenario(tmp_path: Path, *, capture_patch: Path | None = None
         following_texts = _request_texts(following)
         following_text = "\n".join(following_texts)
         assert _CHECKPOINT in following_text and _CONTINUE_PROMPT in following_text
-        assert _FIRST_REPLY in following_text
-        assert _HISTORY_MARKER not in following_text
+        # The checkpoint replaces both original messages and quotes them as recent dialogue.
+        assert prompt not in following_texts and _FIRST_REPLY not in following_texts
+        assert f"[User] {_HISTORY_MARKER}" in following_text
+        assert f"[Assistant] {_FIRST_REPLY}" in following_text
         assert "/compact" not in following_texts
         assert execution.result.text not in following_text
 

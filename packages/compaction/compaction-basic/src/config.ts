@@ -12,15 +12,17 @@ import type {
   ModelCompactPolicyConfig,
   ResolvedCompactSpec,
   ResolvedConfig,
-  ResolvedRetention,
   ResolvedTargetPolicy,
 } from './types.ts'
 
 /** Default request-pressure fraction for every routed model. */
 const DEFAULT_THRESHOLD_RATIO = 0.8
 
-/** Default verbatim-tail fraction for every routed model. */
+/** Default window fraction capping a checkpoint's recent dialogue for every routed model. */
 const DEFAULT_RETAIN_RATIO = 0.16
+
+/** Default absolute cap on that dialogue for every routed model. */
+const DEFAULT_RETAIN_TOKENS = 32_768
 
 /** Fields shared by top-level defaults and exact-target overrides. */
 const POLICY_CONFIG_KEYS = [
@@ -31,7 +33,6 @@ const POLICY_CONFIG_KEYS = [
   'summarizationProvider',
   'summarizationModel',
   'maxTokens',
-  'compactionRetries',
   'maxOverflowRetries',
 ] as const
 
@@ -76,8 +77,6 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
   const maxTokens = config.maxTokens ?? headroomTokens
   assertPositiveInteger('BasicCompactionConfig.maxTokens (explicit or from headroomTokens)', maxTokens)
   const thresholdRatio = config.thresholdRatio ?? DEFAULT_THRESHOLD_RATIO
-  const retention = resolveRetention(config, { retainRatio: DEFAULT_RETAIN_RATIO })
-  validateRatioRetention(thresholdRatio, retention, 'BasicCompactionConfig')
   const modelPolicies = resolveModelPolicies(config.modelPolicies)
   for (const [index, policy] of modelPolicies.entries()) {
     if (policy.maxTokens === undefined && config.maxTokens === undefined
@@ -88,21 +87,16 @@ export function resolveConfig(config: BasicCompactionConfig = {}): ResolvedConfi
       `BasicCompactionConfig: modelPolicies[${index}].maxTokens (explicit or from headroomTokens)`,
       policy.maxTokens ?? maxTokens,
     )
-    validateRatioRetention(
-      policy.thresholdRatio ?? thresholdRatio,
-      resolveRetention(policy, retention),
-      `BasicCompactionConfig: modelPolicies[${index}]`,
-    )
   }
 
   return deepFreeze({
     thresholdRatio,
     headroomTokens,
-    ...retention,
+    retainRatio: config.retainRatio ?? DEFAULT_RETAIN_RATIO,
+    retainTokens: config.retainTokens ?? DEFAULT_RETAIN_TOKENS,
     summarizationProvider: config.summarizationProvider ?? '',
     summarizationModel: config.summarizationModel ?? '',
     maxTokens,
-    compactionRetries: config.compactionRetries ?? 1,
     maxOverflowRetries: config.maxOverflowRetries ?? 1,
     modelPolicies,
     auto: config.auto ?? true,
@@ -122,18 +116,15 @@ export function resolveTargetPolicy(
   const override = config.modelPolicies.find(policy => (
     policy.provider === target.provider && policy.model === target.model
   ))
-  const inheritedRetention: ResolvedRetention = config.retainTokens === undefined
-    ? { retainRatio: config.retainRatio }
-    : { retainTokens: config.retainTokens }
   return deepFreeze({
     target: { provider: target.provider, model: target.model },
     thresholdRatio: override?.thresholdRatio ?? config.thresholdRatio,
     headroomTokens: override?.headroomTokens ?? config.headroomTokens,
-    ...resolveRetention(override ?? {}, inheritedRetention),
+    retainRatio: override?.retainRatio ?? config.retainRatio,
+    retainTokens: override?.retainTokens ?? config.retainTokens,
     summarizationProvider: override?.summarizationProvider ?? config.summarizationProvider,
     summarizationModel: override?.summarizationModel ?? config.summarizationModel,
     maxTokens: override?.maxTokens ?? config.maxTokens,
-    compactionRetries: override?.compactionRetries ?? config.compactionRetries,
     maxOverflowRetries: override?.maxOverflowRetries ?? config.maxOverflowRetries,
   })
 }
@@ -142,13 +133,13 @@ export function resolveTargetPolicy(
  * Scale one routed policy into concrete token budgets for its model capacity.
  *
  * Pressure is capped by both the window fraction and the capacity remaining
- * after the routed output reservation plus compaction headroom. Retention scales
- * the message budget before headroom is deducted.
+ * after the routed output reservation plus compaction headroom. The recent
+ * dialogue budget scales with the full window.
  *
  * @param policy - merged policy for the exact routed target.
  * @param contextWindow - positive adapter-owned capacity for that target.
  * @param reservedCompletionTokens - output tokens one routed request reserves.
- * @returns detached immutable pressure and retention budgets.
+ * @returns detached immutable pressure and recent-dialogue budgets.
  */
 export function resolveCompactSpec(
   policy: ResolvedTargetPolicy,
@@ -192,52 +183,31 @@ export function resolveCompactSpec(
     contextWindow * policy.thresholdRatio,
     pressureBudgetTokens,
   ))
-  const retainTokens = policy.retainTokens === undefined
-    ? Math.floor(messageBudgetTokens * policy.retainRatio)
-    : policy.retainTokens
-  if (retainTokens >= thresholdTokens) {
-    throw new TargetPressureConfigError(
-      targetKey,
-      `BasicCompactionConfig: ${policy.target.provider}/${policy.target.model} retainTokens `
-      + `(${retainTokens}) must be less than threshold tokens ${thresholdTokens}`,
-    )
-  }
   return deepFreeze({
     target: { ...policy.target },
     contextWindow,
     thresholdRatio: policy.thresholdRatio,
     thresholdTokens,
-    retainTokens,
+    retainTokens: resolveRetainTokens(policy, contextWindow),
     summarizationProvider: policy.summarizationProvider,
     summarizationModel: policy.summarizationModel,
     maxTokens: policy.maxTokens,
-    compactionRetries: policy.compactionRetries,
     maxOverflowRetries: policy.maxOverflowRetries,
   })
 }
 
-/** Choose an explicit retention form or inherit the already-resolved fallback. */
-function resolveRetention(
-  config: CompactionPolicyConfig,
-  fallback: ResolvedRetention,
-): ResolvedRetention {
-  if (config.retainTokens !== undefined) return { retainTokens: config.retainTokens }
-  if (config.retainRatio !== undefined) return { retainRatio: config.retainRatio }
-  return fallback
-}
-
-/** Reject a capacity-independent retention conflict at plugin load. */
-function validateRatioRetention(
-  thresholdRatio: number,
-  retention: ResolvedRetention,
-  name: string,
-): void {
-  if (retention.retainRatio !== undefined && retention.retainRatio >= thresholdRatio) {
-    throw new Error(
-      `${name}: retainRatio (${retention.retainRatio}) must be less than `
-      + `the resolved thresholdRatio (${thresholdRatio})`,
-    )
-  }
+/**
+ * Scale the recent-dialogue caps to one context window.
+ * @param policy - validated absolute and window-fraction caps.
+ * @param contextWindow - positive capacity of the route that continues the conversation; `undefined` when unknown.
+ * @returns the smaller cap in tokens; the absolute cap alone without a window.
+ */
+export function resolveRetainTokens(
+  policy: Pick<ResolvedConfig, 'retainRatio' | 'retainTokens'>,
+  contextWindow: number | undefined,
+): number {
+  if (contextWindow === undefined) return policy.retainTokens
+  return Math.min(policy.retainTokens, Math.floor(contextWindow * policy.retainRatio))
 }
 
 /** Validate, detach, and reject duplicate exact-target policies. */
@@ -283,19 +253,12 @@ function validatePolicy(
   const retainRatio = config.retainRatio
   const retainTokens = config.retainTokens
   const maxTokens = config.maxTokens
-  const compactionRetries = config.compactionRetries
   const maxOverflowRetries = config.maxOverflowRetries
   if (thresholdRatio !== undefined) assertRatio(`${name}.thresholdRatio`, thresholdRatio)
   if (headroomTokens !== undefined) assertNonNegativeInteger(`${name}.headroomTokens`, headroomTokens)
   if (retainRatio !== undefined) assertRatio(`${name}.retainRatio`, retainRatio)
   if (retainTokens !== undefined) assertNonNegativeInteger(`${name}.retainTokens`, retainTokens)
-  if (retainRatio !== undefined && retainTokens !== undefined) {
-    throw new Error(`${name}: retainRatio and retainTokens are mutually exclusive`)
-  }
   if (maxTokens !== undefined) assertPositiveInteger(`${name}.maxTokens`, maxTokens)
-  if (compactionRetries !== undefined) {
-    assertNonNegativeInteger(`${name}.compactionRetries`, compactionRetries)
-  }
   if (maxOverflowRetries !== undefined) {
     assertNonNegativeInteger(`${name}.maxOverflowRetries`, maxOverflowRetries)
   }

@@ -119,7 +119,7 @@ describe('real Loader composition', () => {
     } as never)).rejects.toThrow(/BasicCompactionConfig: unknown key "models"/)
   })
 
-  it('rejects a capacity-independent merged ratio conflict during plugin load', async () => {
+  it('rejects an out-of-range model-policy quote ratio during plugin load', async () => {
     context = new Context()
     await context.plugin(LlmRuntime)
     await context.plugin(SessionStore)
@@ -131,9 +131,9 @@ describe('real Loader composition', () => {
       modelPolicies: [{
         provider: 'test-provider',
         model: 'test-model',
-        thresholdRatio: 0.1,
+        retainRatio: 1.5,
       }],
-    })).rejects.toThrow(/modelPolicies\[0\]: retainRatio \(0.2\).*thresholdRatio \(0.1\)/)
+    })).rejects.toThrow(/modelPolicies\[0\]\.retainRatio \(1\.5\) must be a number in \(0, 1\]/)
   })
 
   it('rejects an incomplete model-policy summarization pair during plugin load', async () => {

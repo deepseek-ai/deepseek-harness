@@ -22,6 +22,7 @@ import type { AnsweredRoute } from './answered-route.ts'
 import {
   resolveCompactSpec,
   resolveConfig,
+  resolveRetainTokens,
   resolveTargetPolicy,
   TargetPressureConfigError,
 } from './config.ts'
@@ -44,7 +45,6 @@ export type {
   ModelCompactPolicyConfig,
   ResolvedCompactSpec,
   ResolvedConfig,
-  ResolvedRetention,
   ResolvedTargetPolicy,
 } from './types.ts'
 
@@ -109,7 +109,6 @@ const retainTokensSchema = z.number().step(1).min(0)
 const summarizationProviderSchema = z.string()
 const summarizationModelSchema = z.string()
 const maxTokensSchema = z.number().step(1).min(1)
-const compactionRetriesSchema = z.number().step(1).min(0)
 const maxOverflowRetriesSchema = z.number().step(1).min(0)
 
 const modelPolicy: z<ModelCompactPolicyConfig> = z.object({
@@ -122,13 +121,12 @@ const modelPolicy: z<ModelCompactPolicyConfig> = z.object({
   summarizationProvider: summarizationProviderSchema,
   summarizationModel: summarizationModelSchema,
   maxTokens: maxTokensSchema,
-  compactionRetries: compactionRetriesSchema,
   maxOverflowRetries: maxOverflowRetriesSchema,
 })
 
 /**
  * Dependency-light compaction backend using `ctx.tokenMeter` for pressure,
- * retention, cited source events, and summary-convergence pricing.
+ * recent-dialogue budgets, cited source events, and summary-convergence pricing.
  *
  * `summarize()` is the sole subclass customization hook; the replay and durable
  * mutation strategy stays fixed so every pricing decision uses the singleton
@@ -145,7 +143,6 @@ export class BasicCompactionEngine extends CompactionEngine {
     summarizationProvider: summarizationProviderSchema,
     summarizationModel: summarizationModelSchema,
     maxTokens: maxTokensSchema,
-    compactionRetries: compactionRetriesSchema,
     maxOverflowRetries: maxOverflowRetriesSchema,
     modelPolicies: z.array(modelPolicy),
     auto: z.boolean(),
@@ -314,8 +311,8 @@ export class BasicCompactionEngine extends CompactionEngine {
   /**
    * Compact for replayed step-boundary pressure or one provider-confirmed context
    * overflow. Both triggers price the latest durable routed request envelope;
-   * overflow bypasses the normal threshold and retained-tail policy so it can
-   * force one useful balanced reduction.
+   * overflow bypasses the normal threshold so it can force one useful balanced
+   * reduction. Either way the answered history becomes one checkpoint.
    * @param agent - agent whose latest durable routed request is measured.
    * @param trigger - normal step-boundary pressure or context-overflow recovery.
    * @param signal - live turn cancellation signal forwarded to summarization.
@@ -334,7 +331,7 @@ export class BasicCompactionEngine extends CompactionEngine {
       case 'context-overflow': {
         this.ctx.get('toolResultPruner')?.pruneSession(agent.session)
         const measurement = this.ctx.tokenMeter.measure(agent.session)
-        const range = selectCompactableRange(agent.session, measurement, 0)
+        const range = selectCompactableRange(agent.session, measurement)
         if (range === null) return null
         return this.compactRegion(range.start, range.end, agent, signal)
       }
@@ -381,23 +378,33 @@ export class BasicCompactionEngine extends CompactionEngine {
     }
     if (measurement.totalTokens < spec.thresholdTokens) return null
 
-    let result: CompactionResult | null = null
-    for (let attempt = 0; attempt <= spec.compactionRetries; attempt += 1) {
-      const range = selectCompactableRange(agent.session, measurement, spec.retainTokens)
-      if (range === null) {
-        if (result === null && !requireBelowThreshold) return null
-        throw new Error(
-          'no safe compaction range can reduce context below threshold '
-          + `(${measurement.totalTokens} estimated tokens >= threshold ${spec.thresholdTokens})`,
-        )
-      }
-      result = await this.compactRegion(range.start, range.end, agent, signal)
-      measurement = meter.measure(agent.session, header)
-      if (measurement.totalTokens < spec.thresholdTokens) return result
+    const range = selectCompactableRange(agent.session, measurement)
+    if (range === null) {
+      if (!requireBelowThreshold) return null
+      throw new Error(
+        'no safe compaction range can reduce context below threshold '
+        + `(${measurement.totalTokens} estimated tokens >= threshold ${spec.thresholdTokens})`,
+      )
     }
+    const result = await compactSurfaceRegion(
+      this.regionDependencies(),
+      agent.session,
+      range.start,
+      range.end,
+      agent,
+      {
+        owner: 'current-turn',
+        stability: 'whole-surface',
+        retainTokens: spec.retainTokens,
+        checkpointLimitTokens: spec.thresholdTokens - (measurement.totalTokens - range.tokens),
+      },
+      signal,
+    )
+    measurement = meter.measure(agent.session, header)
+    if (measurement.totalTokens < spec.thresholdTokens) return result
 
-    throw new Error(
-      `compaction still above threshold after ${spec.compactionRetries + 1} compaction attempts `
+    throw /* plain-error: Both callers report any failure by its message; the model-switch caller supplies the code. */ new Error(
+      'compaction still above threshold '
       + `(${measurement.totalTokens} estimated tokens >= threshold ${spec.thresholdTokens})`,
     )
   }
@@ -423,7 +430,11 @@ export class BasicCompactionEngine extends CompactionEngine {
       start,
       end,
       agent,
-      { owner: 'current-turn', stability: 'whole-surface' },
+      {
+        owner: 'current-turn',
+        stability: 'whole-surface',
+        retainTokens: this.routedRetainTokens(agent.session),
+      },
       signal,
     )
   }
@@ -450,7 +461,6 @@ export class BasicCompactionEngine extends CompactionEngine {
           const range = selectCompactableRange(
             agent.session,
             this.ctx.tokenMeter.measure(agent.session),
-            0,
           )
           if (range === null) return null
           return await compactSurfaceRegion(
@@ -462,6 +472,7 @@ export class BasicCompactionEngine extends CompactionEngine {
             {
               owner: null,
               stability: 'selected-span',
+              retainTokens: this.routedRetainTokens(agent.session),
               ...sourceCommandId === undefined ? {} : { sourceCommandId },
               flush: async () => {
                 await this.ctx.sessions.flush(agent.session)
@@ -490,10 +501,19 @@ export class BasicCompactionEngine extends CompactionEngine {
     }
   }
 
+  /** Recent-dialogue budget under the latest routed request's policy and context window. */
+  private routedRetainTokens(session: Session): number {
+    const contextWindow = session.requestContext()?.contextWindow
+    const target = routedTarget(session)
+    if (target === undefined) return resolveRetainTokens(this.config, contextWindow)
+    return resolveRetainTokens(resolveTargetPolicy(this.config, target), contextWindow)
+  }
+
   /** Bind the effective token meter and dynamically dispatched summarizer hook. */
   private regionDependencies(): Parameters<typeof compactSurfaceRegion>[0] {
     return {
       meter: this.ctx.tokenMeter,
+      fileText: ref => this.ctx.llm.fileRequestText(ref),
       summarize: (input, owner, abort) => this.summarize(input, owner, abort),
       recover: (error, agent, sourceEventSeqs, signal) => this.ctx.waterfall('compaction/summary-error', {
         session: agent.session,

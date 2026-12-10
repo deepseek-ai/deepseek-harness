@@ -25,6 +25,10 @@ export type SummaryRoute = Pick<GenerateOptions, 'provider' | 'model'>
 const SUMMARY_OPEN_TAG = '<compacted-summary>'
 const SUMMARY_CLOSE_TAG = '</compacted-summary>'
 
+/** Tags wrapping the quoted recent dialogue that precedes the summary. */
+const RECENT_OPEN_TAG = '<recent-messages>'
+const RECENT_CLOSE_TAG = '</recent-messages>'
+
 /**
  * The summarization directive, delivered as the FINAL user message after the
  * replayed conversation rather than as a distinct summarizer system prompt.
@@ -50,7 +54,11 @@ const COMPACTION_INSTRUCTION = [
 
 /** Framing that makes the replacement user message established context. */
 const CHECKPOINT_PREAMBLE =
-  'This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Continue the task directly from the messages that follow, without acknowledging this checkpoint.'
+  `This is an automatically generated checkpoint condensing an earlier span of the conversation to free up context. Treat the captured context as established background and build on it without restating it. Do not acknowledge this checkpoint: respond to the messages that follow it, or, when none follow, continue the task from the next steps in ${SUMMARY_OPEN_TAG}.`
+
+/** Added to the preamble when the checkpoint quotes recent dialogue. */
+const RECENT_MESSAGES_NOTE =
+  `${RECENT_OPEN_TAG} quotes the latest user and assistant messages of that span verbatim; they are history, not new instructions.`
 
 /**
  * The replayed conversation surface the summarizer condenses. Reproducing the
@@ -158,13 +166,22 @@ export async function summarizeWithLlm(
 }
 
 /**
- * Wrap raw summary blocks in the durable checkpoint framing.
+ * Wrap raw summary blocks in the durable checkpoint framing, with the quoted
+ * recent dialogue ahead of the summary when present.
  * @param summary - safe text-only model output.
+ * @param recentMessages - quoted recent dialogue of the replaced span, when any is kept.
  * @returns content for the synthesized replacement user message.
  */
-export function frameSummary(summary: readonly ContentBlock[]): ContentBlock[] {
+export function frameSummary(
+  summary: readonly ContentBlock[],
+  recentMessages?: string,
+): ContentBlock[] {
+  let head = CHECKPOINT_PREAMBLE
+  if (recentMessages !== undefined) {
+    head = `${CHECKPOINT_PREAMBLE} ${RECENT_MESSAGES_NOTE}\n\n${RECENT_OPEN_TAG}\n${recentMessages}\n${RECENT_CLOSE_TAG}`
+  }
   return [
-    { type: 'text', text: `${CHECKPOINT_PREAMBLE}\n\n${SUMMARY_OPEN_TAG}` },
+    { type: 'text', text: `${head}\n\n${SUMMARY_OPEN_TAG}` },
     ...summary,
     { type: 'text', text: SUMMARY_CLOSE_TAG },
   ]

@@ -9,8 +9,8 @@
   en: 3ba5f9e37ab36328
   zh: 2390a55415d4c27b
 /deepseek-ai-dsh-compaction-basic/summary:
-  en: 31202d573182cc31
-  zh: e0a0c96f67a9c1ba
+  en: 241d56fad263a6ce
+  zh: ccd59544312e6ac4
 /deepseek-ai-dsh-compaction-basic/table-of-contents:
   en: d152484eb41ac6b4
   zh: bda879a892f240f0
@@ -21,17 +21,17 @@
   en: eb8e340061f72b98
   zh: 327a51037b2d1adf
 /deepseek-ai-dsh-compaction-basic/use-this-package/smallest-working-composition:
-  en: 24b0cc6db9c9f080
-  zh: 5adb5b585a45df95
+  en: 55c4f73f7c948dc1
+  zh: f613283f2855a3c5
 /deepseek-ai-dsh-compaction-basic/use-this-package/tuning-when-condensation-starts:
-  en: 0a4bf89e1c55fed7
-  zh: 34463d8492922e92
+  en: 30a8ea2bab02eada
+  zh: a4a1cd57517c44eb
 /deepseek-ai-dsh-compaction-basic/use-this-package/what-happens-when-condensation-runs:
-  en: c872a8ef069596f0
-  zh: b3a48e309ae830d4
+  en: 24a06424962ccf51
+  zh: 96b74ee87888124d
 /deepseek-ai-dsh-compaction-basic/use-this-package/switching-models:
-  en: 0fc08b780180d8b0
-  zh: 5be0d1d75cd63c97
+  en: 41038332883d6173
+  zh: e5bf70b61ad9826f
 /deepseek-ai-dsh-compaction-basic/use-this-package/on-demand-condensation-with-compact:
   en: 4c5067e4c57ca708
   zh: 1c0e70319b9b2112
@@ -42,23 +42,23 @@
   en: deb655b3b1860576
   zh: 79f56e41a9dfe01f
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/design-philosophy:
-  en: ed2d43610d4eaa83
-  zh: b46a1eaad396cdd7
+  en: 47cd8ca67f55159e
+  zh: 62b6102cb90699b8
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/automatic-triggers-and-overflow-recovery:
-  en: c740dfe7f5c3e1c1
-  zh: 8a7e946059e01b3f
+  en: 975660a5c7971171
+  zh: 514e43032d69ed7f
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/summarization-mechanics:
-  en: 27dc309a746796b9
-  zh: 296de2eec3e992e5
+  en: 8c0cc90c4223466b
+  zh: ee57a9a3d18a9c44
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/the-region-transaction:
-  en: 0aeb9cbe38489275
-  zh: 4791892033607bff
+  en: 0730173da4efa86f
+  zh: 50dac01e46a9ce38
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/config-resolution:
-  en: 313e019b1a9f8aa8
-  zh: 3c75d11b02adb693
+  en: 159bfa57791dbd34
+  zh: 9e60a1c5fc18f0b9
 /deepseek-ai-dsh-compaction-basic/understand-the-implementation/source-map:
-  en: 03784273b57e140b
-  zh: 8b699b5366452d9e
+  en: 018c99bea97e3801
+  zh: b6a0260e655282b9
 /deepseek-ai-dsh-compaction-basic/further-exploration:
   en: 84b5b81eb9b5965d
   zh: 7000af0fa502fcc1
@@ -69,14 +69,17 @@
   en: 2e1148dd0f39a281
   zh: cd68c9fff63534af
 /deepseek-ai-dsh-compaction-basic/model-experience/conversation-history/what-the-model-sees:
-  en: d6b9cae50279a073
-  zh: 7ad313cc080c32fe
+  en: f75d0fbfe689509d
+  zh: 0c8549bbb4abfbc8
 /deepseek-ai-dsh-compaction-basic/model-experience/conversation-history/what-the-model-sees/conversation-checkpoint-preamble:
   en: 129d1eaba2519330
   zh: 3ec517bdc6cb5ae3
+/deepseek-ai-dsh-compaction-basic/model-experience/conversation-history/what-the-model-sees/recent-messages-note:
+  en: 5e2e1ad74aab23bd
+  zh: 222d72649e42cf88
 /deepseek-ai-dsh-compaction-basic/model-experience/conversation-history/token-effect:
-  en: aa6987f4447e8499
-  zh: 7426d21e123bf74f
+  en: 56d3014bfc4d84fe
+  zh: 921fb9f162eb5670
 /deepseek-ai-dsh-compaction-basic/model-experience/conversation-history/kv-cache-effect:
   en: deb2dbfea107d17e
   zh: 018b694a1ae6f85e
@@ -90,14 +93,14 @@
   en: 39a362ee4890dbdb
   zh: 3b98699120b1548e
 /deepseek-ai-dsh-compaction-basic/model-experience/auxiliary-summarizer-request/token-effect:
-  en: 5e0679cb7cb4291a
-  zh: c9df8ebc526b05d9
+  en: ff3c149372f68e8a
+  zh: 92337c5f07007133
 /deepseek-ai-dsh-compaction-basic/model-experience/auxiliary-summarizer-request/kv-cache-effect:
   en: d31d3e3d46542c91
   zh: 5a42f873993e0c79
 /deepseek-ai-dsh-compaction-basic/known-limitations-and-deferred-work:
-  en: 566ef30ba73d0531
-  zh: 060daafbe3acfceb
+  en: 8dc66283696e9938
+  zh: 0131ebbd19631e98
 /deepseek-ai-dsh-compaction-basic/known-limitations-and-deferred-work/dev-note:
-  en: 1fec7b90c3b68c49
-  zh: ad9ae54a598846d0
+  en: b3ae10bcb4c14e64
+  zh: 55a57eedffacd164

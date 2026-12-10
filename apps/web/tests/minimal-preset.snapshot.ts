@@ -298,8 +298,9 @@ describe('minimal manual compaction', () => {
     })
     expect(continuation.messages[0]?.id).not.toBe(initial.messages[0]?.id)
     expect(continuation.tools).toEqual(initial.tools)
+    // The checkpoint replaces the prompt and its reply; a quote would make it no smaller than that span.
     expect(continuation.messages.flatMap(message => message.content)
-      .some(block => block.type === 'text' && block.text === 'MINIMAL_COMPACT_READY')).toBe(true)
+      .some(block => block.type === 'text' && block.text.includes('MINIMAL_COMPACT_READY'))).toBe(false)
     expect(handle.agent.session.deriveMessages().at(-1)?.content)
       .toEqual([{ type: 'text', text: 'MINIMAL_COMPACT_OK' }])
   })

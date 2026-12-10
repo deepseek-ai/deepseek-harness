@@ -18,9 +18,9 @@ export interface CompactionPolicyConfig {
   thresholdRatio?: number
   /** Additional pressure headroom beyond the routed output reservation. Non-negative integer; defaults to `65536`. */
   headroomTokens?: number
-  /** Recent context retained as a fraction of context window minus reserved output tokens. Defaults to `0.16`. */
+  /** Window fraction capping the dialogue a checkpoint quotes; the smaller of this and `retainTokens` applies. Defaults to `0.16`. */
   retainRatio?: number
-  /** Absolute recent-context budget; mutually exclusive with `retainRatio`. */
+  /** Absolute cap on that dialogue. Non-negative integer; `0` omits the dialogue. Defaults to `32768`. */
   retainTokens?: number
   /** Summary provider; set together with `summarizationModel`, or inherit the conversation target. */
   summarizationProvider?: string
@@ -28,8 +28,6 @@ export interface CompactionPolicyConfig {
   summarizationModel?: string
   /** Provider generation cap for summarization. Defaults to the resolved `headroomTokens`; an explicit cap must be positive. */
   maxTokens?: number
-  /** Extra attempts after the first compaction when pressure remains above threshold. Defaults to `1`. */
-  compactionRetries?: number
   /** Maximum retries after canonical context overflow; `0` disables recovery. Defaults to `1`. */
   maxOverflowRetries?: number
 }
@@ -50,37 +48,35 @@ export interface BasicCompactionConfig extends CompactionPolicyConfig {
   auto?: boolean
 }
 
-/** Exactly one validated retention form. */
-export type ResolvedRetention =
-  | { readonly retainRatio: number; readonly retainTokens?: never }
-  | { readonly retainRatio?: never; readonly retainTokens: number }
-
 /** Validated policy fields shared before and after exact-target matching. */
 interface ResolvedPolicyFields {
   readonly thresholdRatio: number
   readonly headroomTokens: number
+  readonly retainRatio: number
+  readonly retainTokens: number
   readonly summarizationProvider: string
   readonly summarizationModel: string
   readonly maxTokens: number
-  readonly compactionRetries: number
   readonly maxOverflowRetries: number
 }
 
 /** Validated immutable config whose target-specific defaults remain unresolved. */
-export type ResolvedConfig = ResolvedPolicyFields & ResolvedRetention & {
+export type ResolvedConfig = ResolvedPolicyFields & {
   readonly modelPolicies: readonly Readonly<ModelCompactPolicyConfig>[]
   readonly auto: boolean
 }
 
 /** Fully merged policy for one routed conversation target, before capacity scaling. */
-export type ResolvedTargetPolicy = ResolvedPolicyFields & ResolvedRetention & {
+export type ResolvedTargetPolicy = ResolvedPolicyFields & {
   readonly target: Pick<LlmCallConfig, 'provider' | 'model'>
 }
 
 /** One routed model's concrete pressure and retention budget. */
 export type ResolvedCompactSpec = Omit<ResolvedTargetPolicy, 'retainRatio' | 'retainTokens' | 'headroomTokens'> & {
-  /** Adapter-declared full window; token budgets below exclude reserved output tokens. */
+  /** Adapter-declared full window. */
   readonly contextWindow: number
+  /** Pressure threshold; excludes reserved output tokens and headroom. */
   readonly thresholdTokens: number
+  /** Recent dialogue a checkpoint may quote for this window. */
   readonly retainTokens: number
 }
