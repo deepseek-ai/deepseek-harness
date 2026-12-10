@@ -28,7 +28,7 @@ import type {
 } from './types.ts'
 
 export type {
-  Environment, EnvironmentId, EnvironmentStore, EnvironmentResource,
+  DirectoryResource, Environment, EnvironmentId, EnvironmentStore, EnvironmentResource,
   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, Workspace,
 } from './types.ts'
 export { workspaceDomainState, workspaceRecord, workspaceDomainSpec } from './spec.ts'
@@ -733,7 +733,7 @@ export class WorkspaceRegistry extends Service {
     }
     try {
       // The environment is stored first: a listener of the workspace write reads it.
-      await environmentTable.put(environmentId, { resources: [{ path: canonical }], createdAt: now, updatedAt: now })
+      await environmentTable.put(environmentId, { resources: [{ kind: 'dir', path: canonical }], createdAt: now, updatedAt: now })
       await table.put(id, record)
     } catch (error) {
       this.entities.delete(id)
@@ -883,7 +883,7 @@ export class WorkspaceRegistry extends Service {
       if (!('path' in record)) continue
       const defaultEnvironmentId = brandString<EnvironmentId>(randomUUID())
       await environmentTable.put(defaultEnvironmentId, {
-        resources: [{ path: record.path }],
+        resources: [{ kind: 'dir', path: record.path }],
         createdAt: record.createdAt,
         updatedAt: record.createdAt,
       })
@@ -970,7 +970,7 @@ export class WorkspaceRegistry extends Service {
           updatedAt: createdAt,
         }
         await this.requireEnvironmentTable().put(defaultEnvironmentId, {
-          resources: [{ path: group.path }],
+          resources: [{ kind: 'dir', path: group.path }],
           createdAt,
           updatedAt: createdAt,
         })

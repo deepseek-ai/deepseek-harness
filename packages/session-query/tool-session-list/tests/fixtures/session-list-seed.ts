@@ -45,12 +45,12 @@ export async function apply(ctx: Context): Promise<void> {
     // Each Workspace starts its Sessions in the only resource of its own environment.
     const environments = domain.table('environments')
     await environments.put(environmentId, {
-      resources: [{ path: cwd }],
+      resources: [{ kind: 'dir', path: cwd }],
       createdAt: '2000-01-01T00:00:00.000Z',
       updatedAt: '2000-01-01T00:00:00.000Z',
     })
     await environments.put(emptyEnvironmentId, {
-      resources: [{ path: emptyPath }],
+      resources: [{ kind: 'dir', path: emptyPath }],
       createdAt: '2000-01-03T00:00:00.000Z',
       updatedAt: '2000-01-03T00:00:00.000Z',
     })

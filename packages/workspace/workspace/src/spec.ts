@@ -19,8 +19,11 @@ const environmentId = z.string().transform(value => value as EnvironmentId)
 
 const sessionId = z.string().transform(value => brandString<SessionId>(value))
 
-/** Stored form of one resource of an environment. */
-const environmentResource = z.object({ path: z.string() })
+/**
+ * Stored form of one resource of an environment. `kind` names what the
+ * resource is; a record that lacks it or names another kind is invalid.
+ */
+const environmentResource = z.object({ kind: z.literal('dir'), path: z.string() })
 
 /**
  * Stored form of one environment. `resources` holds at least one physical

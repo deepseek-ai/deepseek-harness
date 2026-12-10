@@ -10,7 +10,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { realpathNormalize } from './paths.ts'
 import type { EnvironmentRecord } from './spec.ts'
-import type { Environment, EnvironmentId, EnvironmentStore } from './types.ts'
+import type { DirectoryResource, Environment, EnvironmentId, EnvironmentStore } from './types.ts'
 
 /** An environment read or write named an id the registry holds no record for. Code `ENVIRONMENT_UNKNOWN`. */
 export class EnvironmentUnknownError extends HarnessError {
@@ -103,7 +103,8 @@ function resourceTuple(paths: readonly string[]): EnvironmentRecord['resources']
   if (main === undefined) throw new EnvironmentResourcesInvalidError('an environment needs at least one directory')
   const repeated = paths.find((path, index) => paths.indexOf(path) !== index)
   if (repeated !== undefined) throw new EnvironmentResourcesInvalidError(`environment directory '${repeated}' is listed twice`)
-  return [{ path: main }, ...rest.map(path => ({ path }))]
+  const directory = (path: string): DirectoryResource => ({ kind: 'dir', path })
+  return [directory(main), ...rest.map(directory)]
 }
 
 /**

@@ -8572,6 +8572,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DirectoryRegistrationHandle {\n    (): void;\n    replace(entries: readonly LlmConfigurableProvider[]): void;\n}',
   },
   {
+    name: 'DirectoryResource',
+    declaration: 'export interface DirectoryResource {\n    readonly kind: \'dir\';\n    readonly path: string;\n}',
+  },
+  {
     name: 'DocumentRenderer',
     declaration: 'export type DocumentRenderer = \'libreoffice\' | \'poppler\';',
   },
@@ -8689,7 +8693,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'EnvironmentResource',
-    declaration: 'export interface EnvironmentResource {\n    readonly path: string;\n}',
+    declaration: 'export type EnvironmentResource = DirectoryResource;',
   },
   {
     name: 'Environments',

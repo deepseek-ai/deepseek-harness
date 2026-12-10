@@ -20,13 +20,22 @@ export type WorkspaceId = Branded<'WorkspaceId'>
 export type EnvironmentId = Branded<'EnvironmentId'>
 
 /**
- * One resource of an environment: a directory on a host. Every resource is
- * on this machine, and the record stores no host.
+ * A directory of an environment. Every directory is on this machine, and
+ * the record stores no host.
  */
-export interface EnvironmentResource {
+export interface DirectoryResource {
+  /** Discriminant of a directory among the kinds of {@link EnvironmentResource}. */
+  readonly kind: 'dir'
   /** Physical absolute directory: the `fs.realpath` of the path given when the resource was added. */
   readonly path: string
 }
+
+/**
+ * One resource of an environment, a union discriminated by `kind`. The only
+ * kind is a directory; a further kind joins the union as a member with its
+ * own `kind` and members, and stored directory records keep their meaning.
+ */
+export type EnvironmentResource = DirectoryResource
 
 /**
  * One environment: an ordered list of resources. Exactly one workspace

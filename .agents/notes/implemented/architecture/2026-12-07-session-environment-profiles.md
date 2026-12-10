@@ -12,7 +12,7 @@ A workspace was one local directory: it owned the Sessions whose header `cwd` eq
 
 Three records replace the one, each with one owner.
 
-- A **saved environment** (`Environment`, in the `environments` table of the `workspace` storage domain) is an ordered list of resources. A resource is a directory on a host; every resource is on this machine, and the record stores no host. The first resource is the main directory.
+- A **saved environment** (`Environment`, in the `environments` table of the `workspace` storage domain) is an ordered list of resources. A resource carries a `kind`, and the only kind is `dir`, a directory on a host; every resource is on this machine, and the record stores no host. The discriminant is stored from the first release of the table, so a later kind or a host on a directory needs no guess about what an earlier record is. The first resource is the main directory.
 - A **workspace** is a title, an ordered account of Session ids, and a default environment that it owns and names by `defaultEnvironmentId`. It names no directory. A Session belongs to the workspace that accounts its id, so the account compares no directory and changes no permission or log.
 - A **Session** records in its own log which environment it follows and the other directories copied from it, in the optional `environment { id, additionalRoots }` of `workspace-root/change`. Its header `cwd` stays the directory it started in.
 

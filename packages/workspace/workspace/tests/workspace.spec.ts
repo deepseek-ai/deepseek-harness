@@ -1103,6 +1103,30 @@ describe('membership projection', () => {
     expect(workspace.sessionIds).toEqual(['restored'])
   })
 
+  it.each([
+    ['without a kind, as an unreleased build of this domain stored it', (path: string): unknown => ({ path })],
+    ['of a kind this release does not know', (path: string): unknown => ({ kind: 'device', path })],
+  ])('refuses to start over an environment whose resource is %s', async (_label, resource) => {
+    const dir = await makeDir('resource-kind')
+    const id = '00000000-0000-4000-8000-000000000004'
+    const stamp = '2026-07-24T00:00:00.000Z'
+    const pool = new MemoryMediaPool()
+    pool.media.set('workspace', {
+      tables: new Map([
+        ['workspaces', new Map<string, unknown>([
+          [id, { title: 'kinds', defaultEnvironmentId: 'environment-1', sessionIds: [], createdAt: stamp, updatedAt: stamp }],
+        ])],
+        ['environments', new Map<string, unknown>([
+          ['environment-1', { resources: [resource(dir)], createdAt: stamp, updatedAt: stamp }],
+        ])],
+      ]),
+      global: { initialized: true, workspaceIds: [id] },
+    })
+    pool.versions.set('workspace', 3)
+    // The record is refused when the domain opens: no reader guesses what a resource without a known kind is.
+    await expect(harness({ pool })).rejects.toMatchObject({ code: 'invalid-record' })
+  })
+
   it('rejects duplicate session ownership, a missing or shared default environment, and initialized order drift', async () => {
     const first = await makeDir('corrupt-first')
     const second = await makeDir('corrupt-second')
@@ -1136,7 +1160,7 @@ describe('membership projection', () => {
       tables: new Map([
         ['workspaces', new Map<string, unknown>([[firstId, sharing('corrupt-first')], [secondId, sharing('corrupt-second')]])],
         ['environments', new Map<string, unknown>([
-          ['shared-environment', { resources: [{ path: first }], createdAt: stamp, updatedAt: stamp }],
+          ['shared-environment', { resources: [{ kind: 'dir', path: first }], createdAt: stamp, updatedAt: stamp }],
         ])],
       ]),
       global: { initialized: true, workspaceIds: [firstId, secondId] },
@@ -1856,11 +1880,11 @@ describe('environments of workspaces', () => {
     const { defaultEnvironmentId } = workspace
     expect(defaultEnvironmentId).not.toBe(workspace.id)
     expect(registry.environments.require(defaultEnvironmentId)).toEqual({
-      id: defaultEnvironmentId, resources: [{ path: dir }], createdAt: workspace.createdAt, updatedAt: workspace.createdAt,
+      id: defaultEnvironmentId, resources: [{ kind: 'dir', path: dir }], createdAt: workspace.createdAt, updatedAt: workspace.createdAt,
     })
     expect(registry.environments.get(defaultEnvironmentId)).toEqual(registry.environments.require(defaultEnvironmentId))
     expect(storedEnvironments(pool).get(defaultEnvironmentId)).toEqual({
-      resources: [{ path: dir }], createdAt: workspace.createdAt, updatedAt: workspace.createdAt,
+      resources: [{ kind: 'dir', path: dir }], createdAt: workspace.createdAt, updatedAt: workspace.createdAt,
     })
     // The workspace record names its environment and no directory.
     expect(storedRecord(pool, workspace.id)).toEqual({
@@ -1886,12 +1910,12 @@ describe('environments of workspaces', () => {
     const created = registry.environments.require(environmentId)
 
     const stack = await registry.environments.setResources(environmentId, [web, alias])
-    expect(stack).toMatchObject({ id: environmentId, resources: [{ path: web }, { path: api }], createdAt: created.createdAt })
+    expect(stack).toMatchObject({ id: environmentId, resources: [{ kind: 'dir', path: web }, { kind: 'dir', path: api }], createdAt: created.createdAt })
     expect(registry.environments.require(environmentId)).toEqual(stack)
-    expect(storedEnvironments(pool).get(environmentId)).toMatchObject({ resources: [{ path: web }, { path: api }] })
+    expect(storedEnvironments(pool).get(environmentId)).toMatchObject({ resources: [{ kind: 'dir', path: web }, { kind: 'dir', path: api }] })
     // Directories may contain each other; only the same directory twice is refused.
     const nested = await registry.environments.setResources(environmentId, [web, base])
-    expect(nested.resources).toEqual([{ path: web }, { path: base }])
+    expect(nested.resources).toEqual([{ kind: 'dir', path: web }, { kind: 'dir', path: base }])
 
     await expect(registry.environments.setResources(environmentId, [])).rejects.toThrow(/at least one directory/)
     await expect(registry.environments.setResources(environmentId, [api, alias])).rejects.toThrow(/listed twice/)
@@ -1917,7 +1941,7 @@ describe('environments of workspaces', () => {
 
     // The stored resource stays although its directory is gone; the new entry must exist; the order is the new one.
     const changed = await result.registry.environments.setResources(environmentId, [api, docs, web])
-    expect(changed.resources).toEqual([{ path: api }, { path: docs }, { path: web }])
+    expect(changed.resources).toEqual([{ kind: 'dir', path: api }, { kind: 'dir', path: docs }, { kind: 'dir', path: web }])
     await expect(result.registry.environments.setResources(environmentId, [api, join(base, 'change-missing')]))
       .rejects.toBeInstanceOf(EnvironmentResourcesInvalidError)
     expect(result.registry.environments.get(environmentId)).toEqual(changed)
@@ -1971,7 +1995,7 @@ describe('records of domain version 2', () => {
     const firstEnvironmentId = workspace.defaultEnvironmentId
     expect(firstEnvironmentId).not.toBe(firstId)
     expect(result.registry.environments.require(firstEnvironmentId)).toEqual({
-      id: firstEnvironmentId, resources: [{ path: first }],
+      id: firstEnvironmentId, resources: [{ kind: 'dir', path: first }],
       createdAt: '2026-07-20T00:00:00.000Z', updatedAt: '2026-07-20T00:00:00.000Z',
     })
     expect(storedRecord(pool, firstId)).toEqual({

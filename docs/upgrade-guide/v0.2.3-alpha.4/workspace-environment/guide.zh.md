@@ -9,7 +9,7 @@ description: "`workspace` 存储域升到版本 3：工作区不再记一个目�
 
 ## 变更
 
-`workspace` 存储域（默认 JSON 后端下是 `<DSH_HOME>/storages/workspace.json`）现在是版本 3。工作区记录包含 `title`、`defaultEnvironmentId` 和 `sessionIds`；原来的 `path` 移进新增的 `environments` 表，`defaultEnvironmentId` 指向的那条记录就是该工作区的环境：一组有序的资源，每个资源是本机上的一个目录，第一个是主目录。注册表第一次启动时，为每条版本 2 记录生成一个只含一个资源的新环境，工作区的 id、标题、会话和顺序都不变，并把文件标记为版本 3。更早的版本读到这个文件会以 `version-mismatch` 拒绝，其 Web 应用无法启动工作区注册表。
+`workspace` 存储域（默认 JSON 后端下是 `<DSH_HOME>/storages/workspace.json`）现在是版本 3。工作区记录包含 `title`、`defaultEnvironmentId` 和 `sessionIds`；原来的 `path` 移进新增的 `environments` 表，`defaultEnvironmentId` 指向的那条记录就是该工作区的环境：一组有序的 `{ kind: 'dir', path }` 资源，每个资源是本机上的一个目录，第一个是主目录。注册表第一次启动时，为每条版本 2 记录生成一个只含一个资源的新环境，工作区的 id、标题、会话和顺序都不变，并把文件标记为版本 3。更早的版本读到这个文件会以 `version-mismatch` 拒绝，其 Web 应用无法启动工作区注册表。
 
 在 `@deepseek-ai/dsh-workspace` 中，`Workspace.path` 和 `Workspace.status()` 不再存在。`Workspace.defaultEnvironmentId` 指向工作区拥有的环境，它的新会话从这里起始；注册表随工作区创建它、随工作区删除它。在 `ctx.workspaceRegistry.environments` 上，`mainDirectory(id)` 读取它的主目录，`setResources(id, paths)` 替换它的资源。`registry.create(path)` 和 `registry.resolveByPath(path)` 返回注册表顺序中第一个「默认环境的主目录是该目录」的工作区；多个工作区的主目录可以相同。`attachSession` 不再把会话头的 `cwd` 与目录比对：任何已存在的会话都可以加入，已被另一个工作区记账的会话会以 `WorkspaceSessionOwnedError` 被拒绝。
 

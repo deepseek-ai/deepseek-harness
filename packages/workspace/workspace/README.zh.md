@@ -130,12 +130,12 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 | [`src/entity.ts`](src/entity.ts) | 包私有 `Workspace` 实现及其唯一的 `mutate` 写入路径 |
 | [`src/environments.ts`](src/environments.ts) | `environments` 背后的包私有环境存储及其资源校验 |
 | [`src/spec.ts`](src/spec.ts) | 领域声明：记录 schema、注册表状态、`defineDomain` 规范 |
-| [`src/types.ts`](src/types.ts) | 公开的 `Workspace`、`Environment`、`EnvironmentResource`、`EnvironmentStore` 接口与 id 品牌 |
+| [`src/types.ts`](src/types.ts) | 公开的 `Workspace`、`Environment`、`EnvironmentResource`、`DirectoryResource`、`EnvironmentStore` 类型与 id 品牌 |
 | [`src/paths.ts`](src/paths.ts) | `realpath` 规范 |
 
 ### 持久形态
 
-注册表打开 `workspace` 领域（版本 3，也能打开版本 2 的数据）：一张以 `WorkspaceId` 为键的 `workspaces` 表，记录包含 `title`、`defaultEnvironmentId`、`sessionIds` 和时间戳；一张以 `EnvironmentId`（生成的 uuid）为键的 `environments` 表，记录包含 `resources`（非空的 `{ path }` 列表）和时间戳，每个工作区对应一条，由该工作区的 `defaultEnvironmentId` 指明；加上一个持有 `workspaceIds`（权威显示顺序）、`archivedSessionIds`、`pinnedSessionIds`、可选的首次使用身份 `defaultWorkspaceId` 与可选 `pendingMutation` 标记的全局状态。归档与置顶集合存储会话 id 字符串，默认值为空，不包含逐项对象或时间戳；置顶数组把最近置顶的 id 放在前面。归档在同一次全局状态写入中清除置顶，但不改变 Workspace 成员关系。取消归档不做会话存在性探测，因为从集合中移除 id 不可能引入未知 id，而归档会在加入前校验会话。
+注册表打开 `workspace` 领域（版本 3，也能打开版本 2 的数据）：一张以 `WorkspaceId` 为键的 `workspaces` 表，记录包含 `title`、`defaultEnvironmentId`、`sessionIds` 和时间戳；一张以 `EnvironmentId`（生成的 uuid）为键的 `environments` 表，记录包含 `resources`（非空的 `{ kind: 'dir', path }` 列表；`kind` 说明资源是什么，目录是唯一的种类，领域打开时拒绝没有已知种类的记录）和时间戳，每个工作区对应一条，由该工作区的 `defaultEnvironmentId` 指明；加上一个持有 `workspaceIds`（权威显示顺序）、`archivedSessionIds`、`pinnedSessionIds`、可选的首次使用身份 `defaultWorkspaceId` 与可选 `pendingMutation` 标记的全局状态。归档与置顶集合存储会话 id 字符串，默认值为空，不包含逐项对象或时间戳；置顶数组把最近置顶的 id 放在前面。归档在同一次全局状态写入中清除置顶，但不改变 Workspace 成员关系。取消归档不做会话存在性探测，因为从集合中移除 id 不可能引入未知 id，而归档会在加入前校验会话。
 
 ### 生命周期
 
@@ -188,7 +188,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 这些限制说明项目列表何时不合适，或何时需要特别的运维注意。它们是当前包约束，不是任务积压。
 
 - **移除绝不删除数据**——移除项目会保留其文件夹、文件与会话历史；这些会话变成 Ungrouped，而会话删除与文件夹移除是彼此独立且尚未提供的功能。
-- **环境只在本机，没有 Remote API**——资源是某台主机上的一个目录，但记录里不存主机，资源都在本机；没有 Remote API 可以修改环境的资源，随产品发布的客户端也都不修改它们：Web 应用创建的每个项目都有一个只含一个资源的环境。
+- **环境只在本机，没有 Remote API**——资源是某台主机上的一个目录，但记录里不存主机，资源都在本机；`EnvironmentResource` 是按 `kind` 区分的联合类型，以便以后加入别的种类，目前只有一个成员；没有 Remote API 可以修改环境的资源，随产品发布的客户端也都不修改它们：Web 应用创建的每个项目都有一个只含一个资源的环境。
 - **在项目之间移动会话是两次写入**——先在一个项目上 `detachSession`，再在另一个项目上 `attachSession`；两者之间失败会让会话变成未分组。
 - **一个环境只属于一个项目**——两个项目不能共用一个环境，所以在同一组目录里工作的第二个项目要在自己的环境里再列一遍；移除项目会删除它的环境，资源列表也随之删除。
 - **不监视资源**——注册表从不检查已存的目录是否还存在；[会话环境插件](../../session/session-environment/README.zh.md)在给会话授权目录时会去掉不存在的目录。

@@ -119,7 +119,7 @@ async function mount(options: {
   const workspaceDomain = await ctx.storageDomain.open(workspaceDomainSpec)
   for (const { id, directories: [main, ...rest], record } of workspaces) {
     await workspaceDomain.table('environments').put(record.defaultEnvironmentId, {
-      resources: [{ path: main }, ...rest.map(path => ({ path }))],
+      resources: [{ kind: 'dir', path: main }, ...rest.map(path => ({ kind: 'dir' as const, path }))],
       createdAt: record.createdAt,
       updatedAt: record.createdAt,
     })

@@ -12,7 +12,7 @@ const WIKI = '/docs/wiki'
 
 function profile(id: string, [main, ...rest]: [string, ...string[]]): Environment {
   return {
-    id: brandString<EnvironmentId>(id), resources: [{ path: main }, ...rest.map(path => ({ path }))],
+    id: brandString<EnvironmentId>(id), resources: [{ kind: 'dir', path: main }, ...rest.map(path => ({ kind: 'dir' as const, path }))],
     createdAt: '2026-12-01T00:00:00.000Z', updatedAt: '2026-12-01T00:00:00.000Z',
   }
 }
