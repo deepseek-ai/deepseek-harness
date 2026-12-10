@@ -94,9 +94,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       if (config.allowHostSwitch) ctx.tools.register(listHostTool(aliases))
       // The model switches hosts only when configured; a Host plugin records a selection through the service.
       const resolve = ctx.execHosts.define(resolveDirectory, { result: directorySchema })
-      new ToolExecHostService(ctx, ctx.execHosts, aliases, selection, resolve)
+      new ToolExecHostService(ctx, ctx.execHosts, aliases, selection, ctx.workingDirectory, resolve)
       if (!config.allowHostSwitch) break
-      ctx.tools.register(changeHostTool(ctx.execHosts, aliases, selection))
+      ctx.tools.register(changeHostTool(ctx.execHosts, aliases, selection, ctx.workingDirectory))
       ctx.systemPrompt.context({
         name: 'tool-exec-host:current',
         order: ctx.systemPrompt.getContextOrder('WORKING_DIRECTORY') + CONTEXT_ORDER_OFFSET,

@@ -9,6 +9,7 @@ import { Service, type Context } from '@deepseek-ai/cordis'
 import type { ExecHostRegistry } from '@deepseek-ai/dsh-exec-host'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
+import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
 import type { ExecHostAliases } from './aliases.ts'
 import type { DirectoryRunner } from './change-host.ts'
 import type { ExecHostSelection } from './selection.ts'
@@ -60,6 +61,7 @@ export class ToolExecHostService extends Service {
    * @param execHosts - registry of the non-local hosts.
    * @param aliases - names of the hosts.
    * @param store - the per-Session selection every switch-style call reads.
+   * @param workingDirectory - the Session's local directory, which a selection keeps.
    * @param resolve - remote directory check of the host a selection names.
    */
   constructor(
@@ -67,6 +69,7 @@ export class ToolExecHostService extends Service {
     private readonly execHosts: Pick<ExecHostRegistry, 'handle'>,
     private readonly aliases: ExecHostAliases,
     private readonly store: ExecHostSelection,
+    private readonly workingDirectory: Pick<WorkingDirectoryService, 'get'>,
     private readonly resolve: DirectoryRunner,
   ) {
     super(ctx, 'toolExecHosts')
@@ -109,7 +112,7 @@ export class ToolExecHostService extends Service {
   async set(session: Session, target: ToolExecHostSelection | undefined): Promise<ToolExecHostSelection | undefined> {
     this.store.assertSelectable(session)
     if (target === undefined) {
-      if (this.store.selected(session) !== undefined) this.store.select(session, undefined)
+      if (this.store.selected(session) !== undefined) this.store.select(session, this.workingDirectory.get(session), undefined)
       return undefined
     }
     if (!isAbsolute(target.cwd)) {
@@ -128,7 +131,7 @@ export class ToolExecHostService extends Service {
     if (directory.kind !== 'directory') {
       throw new ToolExecHostSelectionError(`${JSON.stringify(directory.path)} ${directory.kind === 'missing' ? 'does not exist' : 'is not a directory'} on host ${JSON.stringify(target.host)}`)
     }
-    this.store.select(session, { host: found.alias, cwd: directory.path })
+    this.store.select(session, this.workingDirectory.get(session), { host: found.alias, cwd: directory.path })
     return { host: found.alias, cwd: directory.path }
   }
 }

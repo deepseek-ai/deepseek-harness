@@ -41,8 +41,9 @@ export type EnvironmentResource = DirectoryResource
  * One environment: an ordered list of resources. Exactly one workspace
  * names it as its default environment; the registry creates it with that
  * workspace and deletes it with that workspace. A Session that follows it
- * copies its directories. The value is an immutable snapshot; a write
- * returns the next one.
+ * names it by id in its own log and reads its directories from the
+ * registry. The value is an immutable snapshot; a write returns the next
+ * one.
  */
 export interface Environment {
   /** Stable record id (generated uuid). */
@@ -96,7 +97,7 @@ export interface EnvironmentStore {
 
   /**
    * Replace the resource list of an environment. The write changes no
-   * Session: one that follows the environment copies the new directories
+   * Session log: one that follows the environment takes the new directories
    * when its next turn starts. A directory the record already stores keeps
    * its stored path without a filesystem check, so a list that still names a
    * deleted directory stays valid; any other entry is resolved through

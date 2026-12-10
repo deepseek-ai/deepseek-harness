@@ -72,9 +72,9 @@ await environments.setResources(project.defaultEnvironmentId, ['/code/shop-web',
 environments.mainDirectory(project.defaultEnvironmentId) // the main directory; later sessions start here
 ```
 
-`setResources` takes the complete new list of directories in fully qualified spellings, the main directory first. A directory the record already stores is kept without a filesystem check, so a list that still names a deleted directory stays valid; a new entry must be an existing directory. An empty list, the same directory twice, or a new entry that is not an existing directory is refused with `EnvironmentResourcesInvalidError`, and an id that has no record with `EnvironmentUnknownError`; a refused call writes nothing. Replacing the resources writes no Session: a Session that follows the environment copies the new directories when its next turn starts, through the [session environment plugin](../../session/session-environment/README.md). Changing the main directory only moves where later sessions start.
+`setResources` takes the complete new list of directories in fully qualified spellings, the main directory first. A directory the record already stores is kept without a filesystem check, so a list that still names a deleted directory stays valid; a new entry must be an existing directory. An empty list, the same directory twice, or a new entry that is not an existing directory is refused with `EnvironmentResourcesInvalidError`, and an id that has no record with `EnvironmentUnknownError`; a refused call writes nothing. Replacing the resources writes no Session: a Session that follows the environment takes the new directories when its next turn starts, through the [session environment plugin](../../session/session-environment/README.md). Changing the main directory only moves where later sessions start.
 
-Removing a project deletes its environment and touches no directory and no Session: a Session that followed the environment keeps the directories its log records and stops copying changes.
+Removing a project deletes its environment and touches no directory and no Session: a Session that followed the environment keeps its own directory and the record in its log, and has no other directory from then on.
 
 <a id="first-use-workspace"></a>
 ### First-use Workspace

@@ -47,7 +47,7 @@ const INITIAL: SelectionState = { cwds: {}, worktreeUsed: false }
 export class ExecHostSelection {
   private constructor(
     private readonly handle: ProjectionHandle<SelectionState>,
-    private readonly workingDirectory: Pick<WorkingDirectoryService, 'host' | 'setHost'>,
+    private readonly workingDirectory: Pick<WorkingDirectoryService, 'host'>,
   ) {}
 
   /**
@@ -119,7 +119,7 @@ export class ExecHostSelection {
 
   /**
    * Refuse a selection when the Session has used the worktree plugin, whose checkouts are local directories. Every
-   * selection this plugin records passes this check; a caller that would contact a host reads it first.
+   * writer of the event refuses through this check; a caller that would contact a host reads it first.
    * @param session - Session whose selection would change.
    * @throws WorktreeSessionError when the Session's log records worktree use.
    */
@@ -128,15 +128,19 @@ export class ExecHostSelection {
   }
 
   /**
-   * Record a selection through the working-directory service, whose `workspace-root/change` keeps the
-   * Session's local directory and the saved environment it follows; calls prepared afterwards use it. A
-   * selection equal to the recorded one records nothing.
+   * Record a selection in a `workspace-root/change` that keeps the Session's local directory; calls prepared
+   * afterwards use it. The working-directory service has no operation for it: its moves change the local
+   * directory and select the local host. Read `localCwd` from the service in the same synchronous
+   * step as this call, so a directory move it commits meanwhile is never undone.
    * @param session - Session whose selection changes.
+   * @param localCwd - the Session's current local directory, which the event keeps.
    * @param target - execution host handle and absolute directory on it, or undefined for the local machine.
    * @throws WorktreeSessionError when the Session's log records worktree use.
    */
-  select(session: Session, target: { readonly host: string; readonly cwd: string } | undefined): void {
+  select(session: Session, localCwd: string, target: { readonly host: string; readonly cwd: string } | undefined): void {
     this.assertSelectable(session)
-    this.workingDirectory.setHost(session, target === undefined ? undefined : { id: target.host, cwd: target.cwd })
+    session.append('workspace-root/change', target === undefined
+      ? { cwd: localCwd }
+      : { cwd: localCwd, host: { id: target.host, cwd: target.cwd } })
   }
 }

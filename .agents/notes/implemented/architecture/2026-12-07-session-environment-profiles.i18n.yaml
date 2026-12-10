@@ -9,20 +9,20 @@
   en: ebfee10708731de7
   zh: 6b9b296c64c8cd40
 /agent-note-sessions-follow-a-saved-environment-and-workspaces-group-by-id/decision:
-  en: c1477c59345ab6f0
-  zh: 0f0617b44d49b91d
+  en: bbc20687d36b1bd8
+  zh: 7ebb8cc255e36b5c
 /agent-note-sessions-follow-a-saved-environment-and-workspaces-group-by-id/decision/a-workspace-owns-one-environment:
   en: fedb55d7301140fe
   zh: 0b2e314b9f4ab39c
-/agent-note-sessions-follow-a-saved-environment-and-workspaces-group-by-id/decision/the-session-log-states-facts-grants-are-registered-each-time:
-  en: a14d5eedf76b9f46
-  zh: 0a1ee339d27e18af
+/agent-note-sessions-follow-a-saved-environment-and-workspaces-group-by-id/decision/the-session-log-names-the-environment-grants-are-registered-each-time:
+  en: c3207fdc1c18f588
+  zh: 1ccdf2b421fed4b5
 /agent-note-sessions-follow-a-saved-environment-and-workspaces-group-by-id/decision/environments-reach-sessions-at-turn-start:
-  en: a6c57d2f1f04d402
-  zh: 74877ce37b10206c
+  en: b8b32cbbf1803ded
+  zh: b93abfcad2acc3ca
 /agent-note-sessions-follow-a-saved-environment-and-workspaces-group-by-id/alternatives-considered:
-  en: 5e0f54b3276f4cac
-  zh: e4f30ad2d094c380
+  en: 0c6118e882ed7aef
+  zh: 72fd3f9337f8c115
 /agent-note-sessions-follow-a-saved-environment-and-workspaces-group-by-id/consequences:
-  en: 177349ee996175b4
-  zh: 58621130aef56989
+  en: 906caf539a563cc7
+  zh: 84c17d36c1d7c4c0

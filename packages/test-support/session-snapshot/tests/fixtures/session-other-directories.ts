@@ -1,13 +1,14 @@
-/** Loader fixture recording the other directories of a Session before its first request. */
+/** Loader fixture that makes a Session follow a saved environment with other directories before its first request. */
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-working-directory'
+import type {} from '@deepseek-ai/dsh-workspace'
 
 /** Loader identity for the other-directories scene. */
 export const name = 'session-other-directories'
-/** The service that records the saved environment a Session follows. */
-export const inject = ['workingDirectory']
+/** The services that record the saved environment a Session follows and that store the environment. */
+export const inject = ['workingDirectory', 'workspaceRegistry']
 
 /**
  * A system directory that exists under its own physical path on macOS and Linux, so the recorded text needs
@@ -16,15 +17,16 @@ export const inject = ['workingDirectory']
 const SHARED = '/usr/share'
 
 /**
- * Record an environment with one usable other directory, one inside the main folder, and one that is missing.
+ * Store an environment with one usable other directory and one inside the main folder, and record it for the
+ * Session.
  * @param ctx - fixture context observing Agent creation.
  */
 export function apply(ctx: Context): void {
-  ctx.on('agent/created', ({ agent }) => {
-    ctx.workingDirectory.setEnvironment(agent.session, {
-      id: 'env-snapshot',
-      additionalRoots: [SHARED, join(process.cwd(), 'inside'), '/dsh-snapshot-missing-directory'],
-    })
+  ctx.on('agent/created', async ({ agent }) => {
+    const main = process.cwd()
+    const { defaultEnvironmentId } = await ctx.workspaceRegistry.create(main)
+    const environment = await ctx.workspaceRegistry.environments.setResources(defaultEnvironmentId, [main, SHARED, join(main, 'inside')])
+    ctx.workingDirectory.setEnvironment(agent.session, { id: environment.id })
     return undefined
   })
 }

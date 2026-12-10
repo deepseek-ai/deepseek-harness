@@ -10,11 +10,11 @@ import { z as zod } from 'zod'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-fs'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import type { Session, SessionEventMap } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import { WorkingDirectoryError } from './error.ts'
-import type { WorkingDirectoryEnvironment, WorkingDirectoryHost } from './types.ts'
+import type { WorkingDirectoryEnvironment } from './types.ts'
 
 export type * from './types.ts'
 export { WorkingDirectoryError, type WorkingDirectoryErrorCode } from './error.ts'
@@ -65,12 +65,9 @@ declare module '@deepseek-ai/dsh-session/types' {
       cwd: string
     }
     /**
-     * Where the Session works from this event on: a Host move of its directory, a selection of the
-     * execution host its Agent's following calls target, or a change of the saved environment it follows.
-     * Every event states all three, so the last one alone answers each question; the immutable Session
-     * header retains the directory the Session started in. An event without `host` selects the local
-     * host, so a Host move returns tool calls to it. An event without `environment` belongs to a Session
-     * whose log records no saved environment yet; no writer removes a recorded one.
+     * Host move of the Session's directory, or a selection of the execution host its Agent's following
+     * calls target; the immutable Session header retains the original project. An event without
+     * `host` selects the local host, so a Host move returns tool calls to it.
      */
     'workspace-root/change': {
       /** Absolute local directory the Session works in from this event on. */
@@ -85,25 +82,16 @@ declare module '@deepseek-ai/dsh-session/types' {
         /** Absolute directory on the host. */
         cwd: string
       }
-      /**
-       * Saved environment the Session follows, and the other directories copied from it. A reader that
-       * ignores it sees a Session with one directory, which never widens what the Session may write.
-       *
-       * Release 0.2.3-alpha.4 stored the selected execution host under this name, as `{ id, cwd }`, before
-       * that selection moved to `host`. No writer produces that value. A reader recognizes it by the absent
-       * `additionalRoots` and takes the event as recording neither a saved environment nor a host.
-       */
-      environment?: {
-        /** Identity of the saved environment. */
-        id: string
-        /** Absolute local directories of the environment besides the Session's own; the complete list. */
-        additionalRoots: string[]
-      } | {
-        /** Execution host handle that release 0.2.3-alpha.4 stored. */
-        id: string
-        /** Directory on that host. */
-        cwd: string
-      }
+    }
+    /**
+     * The saved environment the Session follows from this event on. The last event alone answers which
+     * one; a Session without the event follows none, and no writer removes a recorded environment. The
+     * event names the environment only: its resources stay in the registry that stores environments, so
+     * the event grants nothing, and it never enters the model transcript.
+     */
+    'environment/change': {
+      /** Identity of the saved environment. */
+      id: string
     }
   }
 }
@@ -114,47 +102,14 @@ export interface Config {
   defaultDirectory?: string
 }
 
-/** The complete state one `workspace-root/change` records. */
-interface DirectoryState {
-  readonly cwd: string
-  readonly host: WorkingDirectoryHost | undefined
-  readonly environment: WorkingDirectoryEnvironment | undefined
-}
-
-/** Whether two execution host selections name the same host and directory. */
-function sameHost(left: WorkingDirectoryHost | undefined, right: WorkingDirectoryHost | undefined): boolean {
-  if (left === undefined || right === undefined) return left === right
-  return left.id === right.id && left.cwd === right.cwd
-}
-
-/**
- * The saved environment one `workspace-root/change` records. A value without `additionalRoots` is the execution
- * host selection that release 0.2.3-alpha.4 stored under the same member, and records no saved environment.
- * @param data - payload of the event.
- * @returns the recorded environment, or undefined when the event records none.
- */
-function recordedEnvironment(data: SessionEventMap['workspace-root/change']): WorkingDirectoryEnvironment | undefined {
-  const { environment } = data
-  return environment !== undefined && 'additionalRoots' in environment ? environment : undefined
-}
-
-/** Whether two recorded environments name the same one with the same directories in the same order. */
-function sameEnvironment(left: WorkingDirectoryEnvironment | undefined, right: WorkingDirectoryEnvironment | undefined): boolean {
-  if (left === undefined || right === undefined) return left === right
-  return left.id === right.id
-    && left.additionalRoots.length === right.additionalRoots.length
-    && left.additionalRoots.every((root, index) => root === right.additionalRoots[index])
-}
-
 /**
  * One owner for each Session's directory and its model-visible changes.
  *
  * A Session works in one directory. Relative paths resolve from it, and it is the workspace root that
  * the write boundary, file views, and discovery follow. Only Host operations move it, through {@link set}
  * or the recovery of {@link ensure}. The `working-directory/change` events of a log written while the
- * model could move the directory do not move it. The service is the only writer of `workspace-root/change`:
- * each of its writes changes one of the directory, the execution host, and the followed saved environment,
- * and repeats the other two as the Session's log last recorded them.
+ * model could move the directory do not move it. The service also records, in `environment/change`, which
+ * saved environment a Session follows; that record moves no directory.
  */
 export class WorkingDirectoryService extends Service {
   static inject = ['fs', 'sessionProjections', 'systemPrompt']
@@ -171,7 +126,7 @@ export class WorkingDirectoryService extends Service {
 
   private workingDirectoryProjectionHandle!: ProjectionHandle<string | null>
   private hostProjectionHandle!: ProjectionHandle<{ readonly id: string; readonly cwd: string } | null>
-  private environmentProjectionHandle!: ProjectionHandle<{ readonly id: string; readonly additionalRoots: readonly string[] } | null>
+  private environmentProjectionHandle!: ProjectionHandle<WorkingDirectoryEnvironment | null>
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'workingDirectory')
@@ -206,18 +161,14 @@ export class WorkingDirectoryService extends Service {
       // `apply` keeps the state's reference while the selection is unchanged, so the view publishes only real changes.
       wire: { viewSchema: hostSchema, view: state => state, summary: false },
     })
-    const environmentSchema = zod.object({ id: zod.string().min(1), additionalRoots: zod.array(zod.string()) }).nullable()
     this.environmentProjectionHandle = await ctx.sessionProjections.register({
       key: 'environment',
       stateVersion: 1,
-      stateSchema: environmentSchema,
+      stateSchema: zod.object({ id: zod.string().min(1) }).nullable(),
       init: () => null,
       apply: (state, event) => {
-        if (event.type !== 'workspace-root/change') return state
-        const environment = recordedEnvironment(event.data)
-        if (environment === undefined) return null
-        if (state !== null && sameEnvironment(state, environment)) return state
-        return { id: environment.id, additionalRoots: [...environment.additionalRoots] }
+        if (event.type !== 'environment/change') return state
+        return state?.id === event.data.id ? state : { id: event.data.id }
       },
     })
     ctx.systemPrompt.context({
@@ -270,11 +221,11 @@ export class WorkingDirectoryService extends Service {
   }
 
   /**
-   * Read the saved environment the Session's last `workspace-root/change` follows, without I/O. The
-   * directories are the recorded ones; whether each exists is not checked here.
+   * Read the saved environment the Session's last `environment/change` names, without I/O. Whether the
+   * registry still stores that environment is not checked here.
    * @param session - Session whose record is requested.
-   * @returns the environment id and the other directories copied from it, or undefined while the Session's
-   *   log records no saved environment. The value keeps its identity until a later event records another.
+   * @returns the environment id, or undefined while the Session's log records no saved environment. The
+   *   value keeps its identity until a later event names another environment.
    */
   environment(session: Session): WorkingDirectoryEnvironment | undefined {
     return this.environmentProjectionHandle.stateOf(session) ?? undefined
@@ -298,8 +249,7 @@ export class WorkingDirectoryService extends Service {
       agent.ctx.fiber.assertActive()
       if (info?.type === 'directory') {
         if (this.workingDirectoryProjectionHandle.stateOf(agent.session) === null) {
-          const { session } = agent
-          this.record(session, { cwd: current, host: this.host(session), environment: this.environment(session) })
+          agent.session.append('workspace-root/change', { cwd: current })
         }
         return current
       }
@@ -336,45 +286,21 @@ export class WorkingDirectoryService extends Service {
   }
 
   /**
-   * Record the execution host one Session's following tool calls target. The event keeps the Session's
-   * directory and the saved environment it follows. A call that names the selection already recorded
-   * records nothing. The service checks neither the handle nor the directory: the caller that owns the
-   * execution hosts does.
-   * @param session - Session whose selection changes.
-   * @param host - execution host handle and absolute directory on it, or undefined for the local host.
-   */
-  setHost(session: Session, host: WorkingDirectoryHost | undefined): void {
-    if (sameHost(this.host(session), host)) return
-    this.record(session, { cwd: this.get(session), host, environment: this.environment(session) })
-  }
-
-  /**
-   * Record the saved environment one Session follows and the complete list of other directories copied
-   * from it. The event keeps the Session's directory and its selected execution host. A call that names
-   * the environment and the list already recorded, in the same order, records nothing. The record grants
-   * nothing by itself: a plugin that reads {@link environment} decides which directories become writable
-   * and names them to the model. A recorded environment is replaced, never removed: the service has no
+   * Record the saved environment one Session follows, in one `environment/change`. A call that names the
+   * environment already recorded records nothing. The record grants nothing by itself: a plugin that reads
+   * {@link environment} looks the environment up, decides which of its directories become writable, and
+   * names them to the model. A recorded environment is replaced, never removed: the service has no
    * operation that makes a Session follow none again.
    * @param session - Session whose record changes.
-   * @param environment - environment id and other directories.
+   * @param environment - the environment to follow.
    */
   setEnvironment(session: Session, environment: WorkingDirectoryEnvironment): void {
-    if (sameEnvironment(this.environment(session), environment)) return
-    this.record(session, { cwd: this.get(session), host: this.host(session), environment })
+    if (this.environment(session)?.id === environment.id) return
+    session.append('environment/change', { id: environment.id })
   }
 
   private contextText(session: Session): string {
     return `Current working directory: ${JSON.stringify(this.get(session))}.`
-  }
-
-  /** The single writer of `workspace-root/change`: one event that states the complete state. */
-  private record(session: Session, state: DirectoryState): void {
-    const { cwd, host, environment } = state
-    session.append('workspace-root/change', {
-      cwd,
-      ...host === undefined ? {} : { host: { id: host.id, cwd: host.cwd } },
-      ...environment === undefined ? {} : { environment: { id: environment.id, additionalRoots: [...environment.additionalRoots] } },
-    })
   }
 
   private async directory(
@@ -398,8 +324,7 @@ export class WorkingDirectoryService extends Service {
     agent.ctx.fiber.assertActive()
     const previous = this.get(agent.session)
     if (previous === directory) return
-    // A move selects the local host; the followed saved environment stays.
-    this.record(agent.session, { cwd: directory, host: undefined, environment: this.environment(agent.session) })
+    agent.session.append('workspace-root/change', { cwd: directory })
     const notice = createUserMessage({
       content: [{
         type: 'text',

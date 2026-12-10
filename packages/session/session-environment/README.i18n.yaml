@@ -9,29 +9,29 @@
   en: 8a31f14ddf3fdfc5
   zh: 238501823fbbb5eb
 /deepseek-ai-dsh-session-environment/summary:
-  en: 540cd0cf5df545cd
-  zh: 940ddeed9c527013
+  en: 52beb8e9298488fb
+  zh: ad484ca07538adbf
 /deepseek-ai-dsh-session-environment/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-session-environment/use-this-package:
-  en: 913fb0a2e19bfa2c
-  zh: 727c5b51aa5aa8a1
+  en: a823e7bca1aae384
+  zh: 9934779e1d43bfc3
 /deepseek-ai-dsh-session-environment/use-this-package/which-directories-a-session-may-use:
-  en: f6d8000f630be00d
-  zh: 73b716f0d45c9b95
-/deepseek-ai-dsh-session-environment/use-this-package/when-the-directories-are-read:
-  en: dd2338c3c0733753
-  zh: ddfdd88f980d3dcc
-/deepseek-ai-dsh-session-environment/use-this-package/when-the-environment-is-copied:
-  en: c252700ee78c7fe4
-  zh: 97d8751a2407bb02
+  en: 4d188592978f38bb
+  zh: b69a3d528594283e
+/deepseek-ai-dsh-session-environment/use-this-package/when-the-directories-are-listed-and-inspected:
+  en: bb66c4d3c1e2d3e2
+  zh: c13b3ef2cab70d14
+/deepseek-ai-dsh-session-environment/use-this-package/when-the-environment-is-recorded:
+  en: 5e885e5f4d7212a7
+  zh: f66364a3a21907c6
 /deepseek-ai-dsh-session-environment/understand-the-implementation:
-  en: 08f4b4cd847fa24b
-  zh: 2824c2c01cace957
+  en: 61398ebe1b167ed6
+  zh: f2462d84c1098a72
 /deepseek-ai-dsh-session-environment/further-exploration:
-  en: 6bff21b1eb409411
-  zh: bb2e2d24e3c8c131
+  en: 80f16a6e18942c1d
+  zh: ccbe1f51d8d5b330
 /deepseek-ai-dsh-session-environment/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -39,8 +39,8 @@
   en: 52438215eb16d123
   zh: e8aa76fce12054dc
 /deepseek-ai-dsh-session-environment/model-experience/other-directories-of-a-session/what-the-model-sees:
-  en: 2dee216abf1a5c75
-  zh: 41c225a07f0e8464
+  en: bed249b3fbe56690
+  zh: 65b2dc62255b17b3
 /deepseek-ai-dsh-session-environment/model-experience/other-directories-of-a-session/token-effect:
   en: e7087f3435fa3c1f
   zh: f3dead467c42cb31
@@ -48,8 +48,8 @@
   en: ddafa476135435ef
   zh: 06d4761d27d9b9a7
 /deepseek-ai-dsh-session-environment/known-limitations-and-deferred-work:
-  en: 9e8c45a63bb75c67
-  zh: a80bbb7b70450e72
+  en: fa73fa3f99323ec1
+  zh: ea07997a4652b488
 /deepseek-ai-dsh-session-environment/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

@@ -2,7 +2,7 @@
  * The `toolExecHosts` service a Host plugin uses to list hosts and select the host of a Session, and the
  * `allowHostSwitch` setting that decides whether the model also reaches `change_host`.
  */
-import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -141,39 +141,6 @@ describe('toolExecHosts service', () => {
     await callProbe(ctx, owner)
     expect(bound).toEqual([undefined])
     expect(selections(owner)).toEqual([{ host: 'build', cwd: directory }, { host: null }])
-  })
-
-  it('records one event when a Host plugin selects the same host and directory twice', async () => {
-    const ctx = await boot()
-    const owner = await agent(ctx)
-    await expect(ctx.toolExecHosts.set(owner.session, { host: 'build', cwd: directory! })).resolves.toEqual({ host: 'build', cwd: directory })
-    await expect(ctx.toolExecHosts.set(owner.session, { host: 'build', cwd: directory! })).resolves.toEqual({ host: 'build', cwd: directory })
-    expect(ctx.toolExecHosts.selectionOf(owner.session)).toEqual({ host: 'build', cwd: directory })
-    expect(selections(owner)).toEqual([{ host: 'build', cwd: directory }])
-  })
-
-  it('returns to the local host when the Host moves the Session directory, and keeps the saved environment the Session follows', async () => {
-    const ctx = await boot()
-    const owner = await agent(ctx)
-    const bound = probe(ctx)
-    const moved = join(directory!, 'moved')
-    await mkdir(moved)
-    const environment = { id: 'env-a', additionalRoots: ['/x', '/y'] }
-    ctx.workingDirectory.setEnvironment(owner.session, environment)
-    await ctx.toolExecHosts.set(owner.session, { host: 'build', cwd: directory! })
-    await callProbe(ctx, owner)
-    await ctx.workingDirectory.set(owner, moved)
-    expect(ctx.toolExecHosts.selectionOf(owner.session)).toBeUndefined()
-    await callProbe(ctx, owner)
-    expect(bound).toEqual([{ id: 'build', cwd: directory }, undefined])
-    // A selection after the move keeps the directory the Session moved to.
-    await ctx.toolExecHosts.set(owner.session, { host: 'build', cwd: directory! })
-    expect(owner.session.snapshotEvents().flatMap(event => event.type === 'workspace-root/change' ? [event.data] : [])).toEqual([
-      { cwd: LOCAL, environment },
-      { cwd: LOCAL, host: { id: 'build', cwd: directory }, environment },
-      { cwd: moved, environment },
-      { cwd: moved, host: { id: 'build', cwd: directory }, environment },
-    ])
   })
 
   it('refuses a relative directory, an unknown host, the local host, and a directory the host does not have', async () => {

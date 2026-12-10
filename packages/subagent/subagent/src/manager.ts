@@ -104,7 +104,7 @@ type MaterializeInputs = MaterializeBase & (
       inheritedEventCount: SessionLogOffset
       /** Policy captured at delegation: the parent's sandbox override plus the approval pin. */
       delegatedPolicies: DelegatedPolicyOverrides
-      /** Saved environment the parent followed at delegation, with its other directories; undefined when it followed none. */
+      /** Saved environment the parent followed at delegation; undefined when it followed none. */
       environment: WorkingDirectoryEnvironment | undefined
       /** Child-owned composition record appended after the inherited marker. */
       descriptor: SubagentDescriptorData

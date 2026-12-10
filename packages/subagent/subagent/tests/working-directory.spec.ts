@@ -49,12 +49,16 @@ async function fixture() {
   return { ctx, parent, origin, first, second, adapter }
 }
 
-/** A saved environment a parent Session follows, with its other directories. */
-const ENVIRONMENT = { id: 'env-a', additionalRoots: ['/x', '/y'] }
+/** A saved environment a parent Session follows. */
+const ENVIRONMENT = { id: 'env-a' }
 
 /** The `workspace-root/change` data a child appended itself, after the events it inherited. */
 const ownRootChanges = (child: Agent) => child.session.snapshotEvents().slice(child.session.inheritedEventCount)
   .flatMap(event => event.type === 'workspace-root/change' ? [event.data] : [])
+
+/** The `environment/change` data a child appended itself, after the events it inherited. */
+const ownEnvironments = (child: Agent) => child.session.snapshotEvents().slice(child.session.inheritedEventCount)
+  .flatMap(event => event.type === 'environment/change' ? [event.data] : [])
 
 /** Run one turn of `agent`, so a fork started afterwards inherits every event recorded before the call. */
 async function completeTurn(agent: Agent): Promise<void> {
@@ -91,16 +95,17 @@ describe('subagent working directories', () => {
   })
 
   it.each(['spawn', 'fork'])('%s gives the child the saved environment its parent follows at creation, in one event', async (provider) => {
-    const { ctx, parent, origin } = await fixture()
+    const { ctx, parent } = await fixture()
     // The parent starts following the environment after its last completed turn, so no inherited history records it.
     await completeTurn(parent)
     ctx.workingDirectory.setEnvironment(parent.session, ENVIRONMENT)
     const run = await runChild(ctx, provider, parent)
     const child = run.localAgent
     expect(ctx.workingDirectory.environment(child.session)).toEqual(ENVIRONMENT)
-    expect(ownRootChanges(child)).toEqual([{ cwd: origin, environment: ENVIRONMENT }])
+    expect(ownEnvironments(child)).toEqual([ENVIRONMENT])
+    expect(ownRootChanges(child)).toEqual([])
     // The child keeps what it copied when the parent's record changes afterwards.
-    ctx.workingDirectory.setEnvironment(parent.session, { id: ENVIRONMENT.id, additionalRoots: [] })
+    ctx.workingDirectory.setEnvironment(parent.session, { id: 'env-b' })
     expect(ctx.workingDirectory.environment(child.session)).toEqual(ENVIRONMENT)
     await run.dispose()
   })
@@ -113,51 +118,45 @@ describe('subagent working directories', () => {
     const child = run.localAgent
     expect(ctx.workingDirectory.get(child.session)).toBe(selected)
     expect(ctx.workingDirectory.environment(child.session)).toEqual(ENVIRONMENT)
-    expect(ownRootChanges(child)).toEqual([{ cwd: selected }, { cwd: selected, environment: ENVIRONMENT }])
+    expect(ownRootChanges(child)).toEqual([{ cwd: selected }])
+    expect(ownEnvironments(child)).toEqual([ENVIRONMENT])
     await run.dispose()
   })
 
-  it.each(['spawn', 'fork'])('%s child of a parent that follows no saved environment follows none and records no directory event', async (provider) => {
+  it.each(['spawn', 'fork'])('%s child of a parent that follows no saved environment follows none and records no event for it', async (provider) => {
     const { ctx, parent } = await fixture()
     await completeTurn(parent)
     const run = await runChild(ctx, provider, parent)
     const child = run.localAgent
     expect(ctx.workingDirectory.environment(child.session)).toBeUndefined()
     expect(ownRootChanges(child)).toEqual([])
+    expect(ownEnvironments(child)).toEqual([])
     await run.dispose()
   })
 
-  it('fork adds no directory event when the inherited history already records the saved environment the parent follows', async () => {
-    const { ctx, parent, origin } = await fixture()
+  it('fork adds no event when the inherited history already records the saved environment the parent follows', async () => {
+    const { ctx, parent } = await fixture()
     ctx.workingDirectory.setEnvironment(parent.session, ENVIRONMENT)
     await completeTurn(parent)
     const run = await runChild(ctx, 'fork', parent)
     const child = run.localAgent
     const inherited = child.session.snapshotEvents().slice(0, child.session.inheritedEventCount)
-    expect(inherited.flatMap(event => event.type === 'workspace-root/change' ? [event.data] : [])).toEqual([{ cwd: origin, environment: ENVIRONMENT }])
+    expect(inherited.flatMap(event => event.type === 'environment/change' ? [event.data] : [])).toEqual([ENVIRONMENT])
     expect(ctx.workingDirectory.environment(child.session)).toEqual(ENVIRONMENT)
-    expect(ownRootChanges(child)).toEqual([])
+    expect(ownEnvironments(child)).toEqual([])
     await run.dispose()
   })
 
-  it('fork records the directories the parent follows at creation when they changed after the inherited history', async () => {
-    const { ctx, parent, origin } = await fixture()
+  it('fork records the saved environment the parent follows at creation when it changed after the inherited history', async () => {
+    const { ctx, parent } = await fixture()
     ctx.workingDirectory.setEnvironment(parent.session, ENVIRONMENT)
     await completeTurn(parent)
-    const narrowed = { id: ENVIRONMENT.id, additionalRoots: [] }
-    ctx.workingDirectory.setEnvironment(parent.session, narrowed)
+    const later = { id: 'env-b' }
+    ctx.workingDirectory.setEnvironment(parent.session, later)
     const run = await runChild(ctx, 'fork', parent)
     const child = run.localAgent
-    expect(ctx.workingDirectory.environment(child.session)).toEqual(narrowed)
-    expect(ownRootChanges(child)).toEqual([{ cwd: origin, environment: narrowed }])
-    await run.dispose()
-  })
-
-  it.each(['spawn', 'fork'])('%s records no saved environment for the child of a parent that follows none', async (provider) => {
-    const { ctx, parent } = await fixture()
-    await completeTurn(parent)
-    const run = await runChild(ctx, provider, parent)
-    expect(ctx.workingDirectory.environment(run.localAgent.session)).toBeUndefined()
+    expect(ctx.workingDirectory.environment(child.session)).toEqual(later)
+    expect(ownEnvironments(child)).toEqual([later])
     await run.dispose()
   })
 

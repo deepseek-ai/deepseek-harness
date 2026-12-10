@@ -1,10 +1,10 @@
 /**
- * Applies the saved environment a Session follows. When a workspace registry is mounted, it records the
- * environment in the Session's log through `ctx.workingDirectory.setEnvironment` when a live Session joins a
- * workspace, and at the start of each turn it copies the environment's current directories into that record.
- * Before each model request it grants `workspace-write` under the recorded other
- * directories that can be used and names the same directories in the model context. Neither is stored; the
- * [README](../README.md) states when each directory is read.
+ * Applies the saved environment a Session follows. A Session's log names the environment; the workspace
+ * registry stores its directories. When a registry is mounted, the plugin records the environment through
+ * `ctx.workingDirectory.setEnvironment` when a live Session joins a workspace, and lists the environment's
+ * directories from the registry when a turn starts. Before each model request it grants `workspace-write`
+ * under the listed other directories that can be used and names the same directories in the model context.
+ * Neither is stored; the [README](../README.md) states when the directories are listed and inspected.
  * @module @deepseek-ai/dsh-session-environment
  */
 
@@ -17,28 +17,30 @@ import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { physicalDirectory, usableDirectories } from './directories.ts'
-import { followedEnvironment } from './follow.ts'
+import { adoptedEnvironment, otherDirectories } from './follow.ts'
 import type { EnvironmentSource } from './follow.ts'
 
 /** Cordis plugin name. */
 export const name = 'session-environment'
-/** Services that find live Agents, read the directories, hold the grants, carry the model context, and record a Session's directories. */
+/** Services that find live Agents, read the directories, hold the grants, carry the model context, and record a Session's environment. */
 export const inject = ['agents', 'fs', 'sandboxPolicy', 'systemPrompt', 'workingDirectory']
 
 /** What one live Session has registered. */
 interface Registered {
   /** The Agent whose lifetime bounds the registrations. */
   readonly agent: Agent
-  /** The granted directories, in recorded order; the model context names exactly these. */
+  /**
+   * The other directories of the followed environment, in the environment's order, as the registry listed
+   * them when the Agent was first read, when the current turn started, or after the log named another
+   * environment, whichever came last. A running turn keeps them.
+   */
+  listed: readonly string[]
+  /** Whether {@link listed} is read from the registry again before its next use. */
+  stale: boolean
+  /** The granted directories, in the environment's order; the model context names exactly these. */
   directories: readonly string[]
   /** Release every grant of {@link directories} and clear the list. */
   dispose: () => void
-}
-
-/** The physical main folder a step already resolved for a Session, which the read of that step uses again. */
-interface ResolvedMain {
-  /** The folder, or undefined when the Session's header records no directory. */
-  readonly folder: string | undefined
 }
 
 /** Whether two lists hold the same directories in the same order. */
@@ -77,7 +79,7 @@ export function apply(ctx: Context): void {
     const known = registered.get(agent.session)
     if (known?.agent === agent) return known
     known?.dispose()
-    const state: Registered = { agent, directories: [], dispose: () => {} }
+    const state: Registered = { agent, listed: [], stale: true, directories: [], dispose: () => {} }
     registered.set(agent.session, state)
     return state
   }
@@ -131,17 +133,27 @@ export function apply(ctx: Context): void {
     return await inspect(session, cwd, signal) ?? cwd
   }
 
-  /** Choose the usable recorded directories of a Session and register them. */
-  const read = async (agent: Agent, caller: AbortSignal | undefined, resolved?: ResolvedMain): Promise<void> => {
+  /**
+   * Choose the usable other directories of the environment a Session follows and register them. The
+   * directories are listed from the registry at the start of a turn and when the list is stale; later steps
+   * of the turn inspect the same list. A Session that follows none, whose environment the registry no longer
+   * stores, or that runs without a workspace registry has none, and no directory is inspected for it.
+   */
+  const read = async (agent: Agent, caller: AbortSignal | undefined, turnStart: boolean): Promise<void> => {
     const session = agent.session
     const state = stateOf(agent)
     if (state === undefined) return
     const signal = caller === undefined ? lifetime.signal : AbortSignal.any([lifetime.signal, caller])
     const recorded = ctx.workingDirectory.environment(session)
+    if (turnStart || state.stale) {
+      state.listed = recorded === undefined ? [] : otherDirectories(ctx.get('workspaceRegistry'), recorded.id, session.header.cwd)
+      state.stale = false
+    }
+    const { listed } = state
     let directories: readonly string[] = []
-    if (recorded !== undefined && recorded.additionalRoots.length > 0) {
-      const main = resolved === undefined ? await mainFolder(session, signal) : resolved.folder
-      directories = await usableDirectories(path => inspect(session, path, signal), main, recorded.additionalRoots)
+    if (listed.length > 0) {
+      const main = await mainFolder(session, signal)
+      directories = await usableDirectories(path => inspect(session, path, signal), main, listed)
     }
     // A cancelled read decides nothing, and a record written during the read is read at the next step.
     if (signal.aborted || registered.get(session) !== state || ctx.workingDirectory.environment(session) !== recorded) return
@@ -152,8 +164,8 @@ export function apply(ctx: Context): void {
    * Queue one read behind the Session's earlier ones; never rejects, and the plugin's unload waits for it. A
    * read that fails leaves the registrations as they are, and the next step reads again.
    */
-  const refresh = (agent: Agent, caller: AbortSignal | undefined, resolved?: ResolvedMain): Promise<void> => {
-    const queued = (pending.get(agent.session) ?? Promise.resolve()).then(() => read(agent, caller, resolved)).catch((error: unknown) => {
+  const refresh = (agent: Agent, caller: AbortSignal | undefined, turnStart = false): Promise<void> => {
+    const queued = (pending.get(agent.session) ?? Promise.resolve()).then(() => read(agent, caller, turnStart)).catch((error: unknown) => {
       ctx.logger.warn(`session-environment: could not read the directories of Session ${JSON.stringify(agent.session.id)}; its registrations stay as they are: ${String(error)}`)
     })
     const tracked = track(queued)
@@ -162,56 +174,34 @@ export function apply(ctx: Context): void {
   }
 
   /**
-   * Write what a Session's log should record about its environment when that differs from the log; a failure
-   * is reported and leaves the log as it is.
+   * Record the environment a Session whose log names none starts to follow; never rejects. A live Session
+   * records it when it joins its workspace, and the first step of a turn records it for a Session that was not
+   * live then. A Session that belongs to no workspace is left without a filesystem read.
+   * @param signal - cancels the read of the main folder: the plugin's unload, and the turn when a step asks.
    */
-  const record = (registry: EnvironmentSource, session: Session, main: string | undefined): void => {
+  const adopt = async (agent: Agent, signal: AbortSignal): Promise<void> => {
+    const registry: EnvironmentSource | undefined = ctx.get('workspaceRegistry')
+    const session = agent.session
+    if (registry === undefined || ctx.workingDirectory.environment(session) !== undefined) return
+    if (registry.resolveBySession(session.id) === undefined) return
+    const main = await mainFolder(session, signal)
+    // The Agent may have ended, the read may be cancelled, and a step or a join that overtook this one recorded the environment.
+    if (signal.aborted || disposed.has(agent) || ctx.workingDirectory.environment(session) !== undefined) return
     try {
-      const recorded = ctx.workingDirectory.environment(session)
-      const followed = followedEnvironment(registry, session, recorded, main)
-      if (followed !== undefined && followed !== recorded) ctx.workingDirectory.setEnvironment(session, followed)
+      const adopted = adoptedEnvironment(registry, session, main)
+      if (adopted !== undefined) ctx.workingDirectory.setEnvironment(session, adopted)
     } catch (error) {
-      ctx.logger.warn(`session-environment: could not record the environment of Session ${JSON.stringify(session.id)}; its recorded directories stay as they are: ${String(error)}`)
+      ctx.logger.warn(`session-environment: could not record the environment of Session ${JSON.stringify(session.id)}; it follows none until a later turn records it: ${String(error)}`)
     }
   }
 
   /**
-   * Copy the directories of the followed environment into the Session's log when they changed; never rejects.
-   * A Session whose log names no environment adopts one here when it was not live while it joined its
-   * workspace. A Session that follows no environment and belongs to no workspace is left without a filesystem
-   * read. The result is the main folder it resolved, or undefined when it resolved none or was cancelled by
-   * the turn or by the plugin's unload.
+   * What one step does before its model request: the first step of a turn records an environment that is not
+   * recorded yet and lists the environment's directories; every step then inspects the listed directories once.
    */
-  const follow = async (agent: Agent, caller: AbortSignal): Promise<ResolvedMain | undefined> => {
-    const registry = ctx.get('workspaceRegistry')
-    if (registry === undefined) return undefined
-    const session = agent.session
-    if (ctx.workingDirectory.environment(session) === undefined && registry.resolveBySession(session.id) === undefined) return undefined
-    const signal = AbortSignal.any([lifetime.signal, caller])
-    const main = await mainFolder(session, signal)
-    if (signal.aborted) return undefined
-    record(registry, session, main)
-    return { folder: main }
-  }
-
-  /** What one step does before its model request: copy the environment at the first step of a turn, then read the directories once. */
   const synchronize = async (agent: Agent, step: number, signal: AbortSignal): Promise<void> => {
-    const resolved = step === 1 ? await follow(agent, signal) : undefined
-    await refresh(agent, signal, resolved)
-  }
-
-  /**
-   * Record the environment of a live Session that joined a workspace and whose log names none, so that a later
-   * change of the workspace's environment reaches a Session that has not started a turn yet.
-   */
-  const join = async (agent: Agent): Promise<void> => {
-    const registry = ctx.get('workspaceRegistry')
-    const session = agent.session
-    if (registry === undefined || ctx.workingDirectory.environment(session) !== undefined) return
-    const main = await mainFolder(session, lifetime.signal)
-    // The Agent may have ended, the plugin may be unloading, and a turn that started meanwhile recorded the environment.
-    if (lifetime.signal.aborted || disposed.has(agent) || ctx.workingDirectory.environment(session) !== undefined) return
-    record(registry, session, main)
+    if (step === 1) await adopt(agent, AbortSignal.any([lifetime.signal, signal]))
+    await refresh(agent, signal, step === 1)
   }
 
   // Rendered at each request from what the Session has registered by then; empty text contributes nothing,
@@ -237,26 +227,25 @@ export function apply(ctx: Context): void {
   ctx.on('workspace/session-attached', async ({ sessionId }) => {
     const agent = ctx.agents.get(sessionId)
     if (agent === undefined) return
-    await track(join(agent))
+    await track(adopt(agent, lifetime.signal))
   })
-  // The first step of a turn copies the environment; every step then reads the recorded directories once,
-  // so one that disappeared stops being granted and one that returned is granted before the request.
-  // The unload waits for the whole of it: the copy, and the read that is queued only once the copy has ended.
+  // The first step of a turn lists the environment's directories; every step then inspects the listed ones
+  // once, so one that disappeared stops being granted and one that returned is granted before the request.
+  // The unload waits for the whole of it: the record of the first step, and the read that is queued only once
+  // that has ended.
   ctx.on('agent/pre-step', async ({ agent, step, signal }, next) => {
     await track(synchronize(agent, step, signal))
     return await next()
   })
-  // A directory that left the record loses its grant in the step that commits the record. The event starts
-  // no read: the read before the next model request grants a directory that joined the record.
+  // A record that names another environment ends the grants of the earlier one in the step that commits it.
+  // The event starts no read: the read before the next model request lists and grants the directories of the
+  // new one.
   ctx.on('session/event', (session, event) => {
-    if (event.type !== 'workspace-root/change') return
+    if (event.type !== 'environment/change') return
     const state = registered.get(session)
     if (state === undefined) return
-    // An execution host selection that release 0.2.3-alpha.4 stored under this member lists no directory.
-    const { environment } = event.data
-    const recorded = new Set(environment !== undefined && 'additionalRoots' in environment ? environment.additionalRoots : [])
-    const kept = state.directories.filter(directory => recorded.has(directory))
-    if (kept.length !== state.directories.length) register(state, kept)
+    state.dispose()
+    state.stale = true
   }, { prepend: true })
   ctx.on('agent/disposed', ({ agent }) => {
     disposed.add(agent)

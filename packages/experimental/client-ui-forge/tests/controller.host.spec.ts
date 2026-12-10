@@ -388,25 +388,6 @@ describe('forgePanel.follow', () => {
     expect(follower.states.every(state => state.checkout.state !== 'ready' || state.directory === linked)).toBe(true)
   })
 
-  it('keeps its state and inspects nothing after a directory event that keeps the directory', async () => {
-    const { repo } = await project()
-    const opened = await open(repo)
-    const follower = reader(opened)
-    await follower.until(ready)
-    await new Promise(resolve => setTimeout(resolve, 50))
-    const inspected = opened.sandbox.calls.length
-    const published = follower.states.length
-
-    // The event also records the environment a Session follows and its execution host, for the same directory.
-    opened.ctx.workingDirectory.setEnvironment(opened.session, { id: 'env', additionalRoots: [join(repo, '..', 'other')] })
-    opened.ctx.workingDirectory.setHost(opened.session, { id: 'remote', cwd: '/srv/demo' })
-    await new Promise(resolve => setTimeout(resolve, 50))
-
-    expect(opened.session.snapshotEvents().filter(event => event.type === 'workspace-root/change').length).toBeGreaterThanOrEqual(2)
-    expect(opened.sandbox.calls).toHaveLength(inspected)
-    expect(follower.states).toHaveLength(published)
-  })
-
   it('shares one panel among followers and starts the next one from the kept state after the last leaves', async () => {
     const { repo } = await project()
     const opened = await open(repo)

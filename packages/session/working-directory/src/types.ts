@@ -14,15 +14,10 @@ export interface WorkingDirectoryHost {
   readonly cwd: string
 }
 
-/** The saved environment a Session follows, with the other directories the Session copied from it. */
+/** The saved environment a Session follows. */
 export interface WorkingDirectoryEnvironment {
-  /** Identity of the saved environment; the registry that stores environments owns its meaning. */
+  /** Identity of the saved environment; the registry that stores environments owns its meaning and its resources. */
   readonly id: string
-  /**
-   * Absolute local directories of the environment besides the Session's own, as the environment listed them
-   * when the Session last copied them. The list is complete: a directory absent from it left the environment.
-   */
-  readonly additionalRoots: readonly string[]
 }
 
 declare module '@deepseek-ai/dsh-session-projection/types' {

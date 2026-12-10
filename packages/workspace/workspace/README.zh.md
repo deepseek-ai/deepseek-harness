@@ -72,9 +72,9 @@ await environments.setResources(project.defaultEnvironmentId, ['/code/shop-web',
 environments.mainDirectory(project.defaultEnvironmentId) // the main directory; later sessions start here
 ```
 
-`setResources` 接收完整的新目录列表，路径用完全限定的写法，主目录在前。记录里已有的目录原样保留，不做文件系统检查，所以仍然列着已删除目录的列表依旧有效；新加入的条目必须是现存目录。列表为空、同一个目录出现两次，或者新条目不是现存目录时，以 `EnvironmentResourcesInvalidError` 拒绝；id 没有对应记录时，以 `EnvironmentUnknownError` 拒绝；被拒绝的调用不写入任何内容。替换资源不写任何会话：跟随该环境的会话在下一轮开始时通过[会话环境插件](../../session/session-environment/README.zh.md)抄入新的目录。更换主目录只影响之后的会话从哪里开始。
+`setResources` 接收完整的新目录列表，路径用完全限定的写法，主目录在前。记录里已有的目录原样保留，不做文件系统检查，所以仍然列着已删除目录的列表依旧有效；新加入的条目必须是现存目录。列表为空、同一个目录出现两次，或者新条目不是现存目录时，以 `EnvironmentResourcesInvalidError` 拒绝；id 没有对应记录时，以 `EnvironmentUnknownError` 拒绝；被拒绝的调用不写入任何内容。替换资源不写任何会话：跟随该环境的会话在下一轮开始时通过[会话环境插件](../../session/session-environment/README.zh.md)取用新的目录。更换主目录只影响之后的会话从哪里开始。
 
-移除项目会删除它的环境，不动任何目录和会话：跟随过该环境的会话保留日志里记录的目录，并停止抄入改动。
+移除项目会删除它的环境，不动任何目录和会话：跟随过该环境的会话保留自己的目录和日志里的这条记录，此后没有其余目录。
 
 <a id="first-use-workspace"></a>
 ### 首次使用工作区

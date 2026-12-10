@@ -1,4 +1,7 @@
-/** Shared fixtures: a scratch directory tree, a composition with the policy and directory services, and announced Agents. */
+/**
+ * Shared fixtures: a scratch directory tree, a composition with the policy and directory services, saved
+ * environments, and announced Agents.
+ */
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,6 +22,8 @@ import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import SystemPrompt, { renderContextSnapshot } from '@deepseek-ai/dsh-system-prompt'
 import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
 import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
+import type { Environment, EnvironmentId, Workspace } from '@deepseek-ai/dsh-workspace'
+import type { EnvironmentSource } from '../src/follow.ts'
 import { MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 
 const cleanups: Array<() => Promise<unknown>> = []
@@ -72,20 +77,83 @@ export async function mountRegistry(ctx: Context): Promise<void> {
   await ctx.plugin(WorkspaceRegistry)
 }
 
-/** The environment id the fixtures record. */
-export const ENV = 'env-fixture'
+/** Saved environments that a test stores directly, with the reads the plugin makes of a workspace registry. */
+export interface SavedEnvironments {
+  /** What the plugin reads. */
+  readonly source: EnvironmentSource
+  /**
+   * Store or replace one environment. The real registry stores only existing physical directories; this one
+   * stores any path, as a record does whose directory changed after it was stored.
+   * @param paths - its directories; the first is its main directory.
+   */
+  store(id: string, paths: readonly string[]): Environment
+  /** Remove one environment, as the deletion of its workspace does. */
+  remove(id: string): void
+  /** Make a workspace whose default environment is `environmentId` account a Session. */
+  account(sessionId: string, environmentId: string): void
+}
+
+/** Saved environments held in memory. */
+export function savedEnvironments(): SavedEnvironments {
+  const stored = new Map<string, Environment>()
+  const owners = new Map<string, EnvironmentId>()
+  const get = (id: EnvironmentId): Environment | undefined => stored.get(id)
+  const require = (id: EnvironmentId): Environment => {
+    const environment = get(id)
+    if (environment === undefined) throw new Error(`environment ${JSON.stringify(id)} is not stored`)
+    return environment
+  }
+  return {
+    source: {
+      environments: {
+        get,
+        require,
+        mainDirectory: id => require(id).resources[0].path,
+        setResources: () => Promise.reject(new Error('the plugin writes no environment')),
+      },
+      resolveBySession: (sessionId) => {
+        const defaultEnvironmentId = owners.get(sessionId)
+        return defaultEnvironmentId === undefined ? undefined : { defaultEnvironmentId } as Workspace
+      },
+    },
+    store(id, paths) {
+      const [main, ...rest] = paths
+      if (main === undefined) throw new Error('an environment needs at least one directory')
+      const environment: Environment = {
+        id: brandString<EnvironmentId>(id),
+        resources: [{ kind: 'dir', path: main }, ...rest.map(path => ({ kind: 'dir' as const, path }))],
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      }
+      stored.set(id, environment)
+      return environment
+    },
+    remove: (id) => { stored.delete(id) },
+    account: (sessionId, environmentId) => { owners.set(sessionId, brandString<EnvironmentId>(environmentId)) },
+  }
+}
+
+/**
+ * Serve saved environments to a composition as its workspace registry.
+ * @param ctx - composition that receives `ctx.workspaceRegistry`.
+ */
+export function mountEnvironments(ctx: Context): SavedEnvironments {
+  const environments = savedEnvironments()
+  ctx.provide('workspaceRegistry', environments.source as never)
+  return environments
+}
 
 /**
  * An Agent whose Session started in `cwd`, announced through the Agent registry.
- * @param roots - other directories the Session's log records before the Agent exists; omitted records nothing.
+ * @param environment - the saved environment the Session's log names before the Agent exists; omitted records none.
  */
 export async function announced(
-  ctx: Context, cwd: string | undefined, name: string, roots?: readonly string[],
+  ctx: Context, cwd: string | undefined, name: string, environment?: string,
 ): Promise<{ agent: Agent; dispose: () => Promise<void> }> {
   const scope = ctx.plugin(() => {})
   const id = brandString<SessionId>(name)
   const session = await createLiveSession(ctx, { id, ...cwd === undefined ? {} : { meta: { cwd } } })
-  if (roots !== undefined) ctx.workingDirectory.setEnvironment(session, { id: ENV, additionalRoots: roots })
+  if (environment !== undefined) ctx.workingDirectory.setEnvironment(session, { id: environment })
   const agent: Agent = {
     id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(), inbox: unsupportedInbox(),
     send() {}, followup() {}, steer() {}, inject() {}, cancel() {},
@@ -121,7 +189,7 @@ export async function contextOf(ctx: Context, agent: Agent): Promise<string> {
   return renderContextSnapshot(await ctx.systemPrompt.assemble({ agent, scope: agent }))
 }
 
-/** Every `workspace-root/change` an Agent's Session holds, in order. */
-export function changesOf(agent: Agent): unknown[] {
-  return agent.session.snapshotEvents().flatMap(event => event.type === 'workspace-root/change' ? [event.data] : [])
+/** Every `environment/change` an Agent's Session holds, in order. */
+export function recordsOf(agent: Agent): unknown[] {
+  return agent.session.snapshotEvents().flatMap(event => event.type === 'environment/change' ? [event.data] : [])
 }

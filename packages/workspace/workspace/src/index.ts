@@ -418,10 +418,11 @@ export class WorkspaceRegistry extends Service {
   /**
    * Delete one workspace registration and its environment while retaining
    * every directory and every session log. A Session that followed the
-   * environment keeps the directories its log records and stops copying
-   * changes. The durable order is updated before the table deletion; a
-   * failed table write restores the prior order and keeps the entity
-   * published. Unknown ids are an idempotent no-op for domain callers.
+   * environment keeps its own directory and the record in its log, and has
+   * no other directory from then on. The durable order is updated before
+   * the table deletion; a failed table write restores the prior order and
+   * keeps the entity published. Unknown ids are an idempotent no-op for
+   * domain callers.
    * @param id - Workspace registration to remove.
    * @returns `true` when a record was deleted, `false` when it was unknown.
    */

@@ -6115,7 +6115,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'workingDirectory',
     summary: 'One owner for each Session\'s directory and its model-visible changes.',
-    description: 'One owner for each Session\'s directory and its model-visible changes.\n\nA Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it. The service is the only writer of `workspace-root/change`: each of its writes changes one of the directory, the execution host, and the followed saved environment, and repeats the other two as the Session\'s log last recorded them.',
+    description: 'One owner for each Session\'s directory and its model-visible changes.\n\nA Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it. The service also records, in `environment/change`, which saved environment a Session follows; that record moves no directory.',
     methods: [
       {
         signature: 'readonly defaultDirectory: string',
@@ -6136,9 +6136,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'environment(session: Session): WorkingDirectoryEnvironment | undefined',
-        description: 'Read the saved environment the Session\'s last `workspace-root/change` follows, without I/O. The directories are the recorded ones; whether each exists is not checked here.',
+        description: 'Read the saved environment the Session\'s last `environment/change` names, without I/O. Whether the registry still stores that environment is not checked here.',
         parameters: [{ name: 'session', description: 'Session whose record is requested.' }],
-        returns: 'the environment id and the other directories copied from it, or undefined while the Session\'s log records no saved environment. The value keeps its identity until a later event records another.',
+        returns: 'the environment id, or undefined while the Session\'s log records no saved environment. The value keeps its identity until a later event names another environment.',
       },
       {
         signature: 'ensure(agent: Agent, signal?: AbortSignal): Promise<string>',
@@ -6155,14 +6155,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a `working-directory/access` listener.'],
       },
       {
-        signature: 'setHost(session: Session, host: WorkingDirectoryHost | undefined): void',
-        description: 'Record the execution host one Session\'s following tool calls target. The event keeps the Session\'s directory and the saved environment it follows. A call that names the selection already recorded records nothing. The service checks neither the handle nor the directory: the caller that owns the execution hosts does.',
-        parameters: [{ name: 'session', description: 'Session whose selection changes.' }, { name: 'host', description: 'execution host handle and absolute directory on it, or undefined for the local host.' }],
-      },
-      {
         signature: 'setEnvironment(session: Session, environment: WorkingDirectoryEnvironment): void',
-        description: 'Record the saved environment one Session follows and the complete list of other directories copied from it. The event keeps the Session\'s directory and its selected execution host. A call that names the environment and the list already recorded, in the same order, records nothing. The record grants nothing by itself: a plugin that reads environment decides which directories become writable and names them to the model. A recorded environment is replaced, never removed: the service has no operation that makes a Session follow none again.',
-        parameters: [{ name: 'session', description: 'Session whose record changes.' }, { name: 'environment', description: 'environment id and other directories.' }],
+        description: 'Record the saved environment one Session follows, in one `environment/change`. A call that names the environment already recorded records nothing. The record grants nothing by itself: a plugin that reads environment looks the environment up, decides which of its directories become writable, and names them to the model. A recorded environment is replaced, never removed: the service has no operation that makes a Session follow none again.',
+        parameters: [{ name: 'session', description: 'Session whose record changes.' }, { name: 'environment', description: 'the environment to follow.' }],
       },
     ],
   },
@@ -6352,7 +6347,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'delete(id: WorkspaceId): Promise<boolean>',
-        description: 'Delete one workspace registration and its environment while retaining every directory and every session log. A Session that followed the environment keeps the directories its log records and stops copying changes. The durable order is updated before the table deletion; a failed table write restores the prior order and keeps the entity published. Unknown ids are an idempotent no-op for domain callers.',
+        description: 'Delete one workspace registration and its environment while retaining every directory and every session log. A Session that followed the environment keeps its own directory and the record in its log, and has no other directory from then on. The durable order is updated before the table deletion; a failed table write restores the prior order and keeps the entity published. Unknown ids are an idempotent no-op for domain callers.',
         parameters: [{ name: 'id', description: 'Workspace registration to remove.' }],
         returns: '`true` when a record was deleted, `false` when it was unknown.',
       },
@@ -13945,11 +13940,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkingDirectoryEnvironment',
-    declaration: 'export interface WorkingDirectoryEnvironment {\n    readonly id: string;\n    readonly additionalRoots: readonly string[];\n}',
-  },
-  {
-    name: 'WorkingDirectoryHost',
-    declaration: 'export interface WorkingDirectoryHost {\n    readonly id: string;\n    readonly cwd: string;\n}',
+    declaration: 'export interface WorkingDirectoryEnvironment {\n    readonly id: string;\n}',
   },
   {
     name: 'Workspace',

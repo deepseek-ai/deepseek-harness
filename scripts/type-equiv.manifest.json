@@ -3246,11 +3246,6 @@
     },
     {
       "doc": "docs/subsystems/working-directory.md",
-      "symbol": "WorkingDirectoryHost",
-      "source": "packages/session/working-directory/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/working-directory.md",
       "symbol": "WorkingDirectoryEnvironment",
       "source": "packages/session/working-directory/src/types.ts"
     },

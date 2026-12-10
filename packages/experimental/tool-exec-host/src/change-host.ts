@@ -1,6 +1,7 @@
 /** The `change_host` tool. @module */
 import type { ExecHostContext, ExecHostRegistry, ExecHostRunner } from '@deepseek-ai/dsh-exec-host'
 import { defineTool, RUN_CODE_NAME, ToolArgsError, ToolContextUnavailableError, type ToolDefinition } from '@deepseek-ai/dsh-tools'
+import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
 import { z } from 'zod'
 import type { ExecHostAliases } from './aliases.ts'
 import type { ExecHostSelection } from './selection.ts'
@@ -59,10 +60,12 @@ export async function resolveDirectory(
  * @param execHosts - registry that runs the directory check on the selected execution host.
  * @param aliases - names of the selectable execution hosts.
  * @param selection - per-Session selection the tool records.
+ * @param workingDirectory - the Session's local directory, which each selection keeps.
  * @returns the definition; it declares `host: 'explicit'` and no concurrency safety, so it orders the calls around it.
  */
 export function changeHostTool(
   execHosts: ExecHostRegistry, aliases: ExecHostAliases, selection: ExecHostSelection,
+  workingDirectory: Pick<WorkingDirectoryService, 'get'>,
 ): ToolDefinition {
   const resolve = execHosts.define(resolveDirectory, { result: directorySchema })
 
@@ -107,14 +110,14 @@ export function changeHostTool(
       if (agent === undefined) throw new ToolContextUnavailableError('change_host requires an owning agent session')
       const { session } = agent
       // Checkout records describe local directories, so such a Session stays on this machine: refused here, before any
-      // host is contacted, and again by `select()` for every selection this plugin records.
+      // host is contacted, and again by `select()` for every writer of the event.
       selection.assertSelectable(session)
       const target = aliases.resolve(args.host)
       // A program's calls keep the host of their run_code call; the selection binds later root calls.
       const deferred = exec.parent !== undefined
       if (target.host === undefined) {
         if (args.cwd !== undefined) throw new ToolArgsError(['cwd is not accepted for the local host; it keeps the working directory'])
-        if (selection.current(session) !== undefined) selection.select(session, undefined)
+        if (selection.current(session) !== undefined) selection.select(session, workingDirectory.get(session), undefined)
         return { host: target.alias, displayName: target.displayName, cwd: null, deferred }
       }
       const handle = execHosts.handle(target.host)
@@ -125,7 +128,7 @@ export function changeHostTool(
       }
       exec.signal.throwIfAborted()
       if (selection.current(session) !== target.host || selection.cwd(session, handle) !== directory.path) {
-        selection.select(session, { host: handle, cwd: directory.path })
+        selection.select(session, workingDirectory.get(session), { host: handle, cwd: directory.path })
       }
       return { host: target.alias, displayName: target.displayName, cwd: directory.path, deferred }
     },
