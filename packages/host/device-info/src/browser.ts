@@ -1,27 +1,13 @@
 /** Browser declarations with explicit UA fallbacks, available without a login or Cordis context. */
 import { readBrowserModel, readBrowserUserAgent } from './browser-ua.ts'
-import type { BrowserBrand, BrowserDeviceInfo, BrowserFormFactor, BrowserInfoField, BrowserRequestInfo, DeviceInfoMissingReason } from './types.ts'
+import type { BrowserBrand, BrowserDeviceInfo, BrowserInfoField, BrowserRequestInfo, BrowserRequestInfoField } from './types.ts'
 
-interface HighEntropyValues {
-  readonly model?: string
-  readonly platformVersion?: string
-  readonly fullVersionList?: readonly BrowserBrand[]
-  readonly formFactors?: readonly string[]
-}
-
-interface ClientHints {
-  readonly platform: string
-  readonly mobile: boolean
-  readonly brands: readonly BrowserBrand[]
-  getHighEntropyValues?(hints: string[]): Promise<HighEntropyValues>
-}
-
-type CollectedBrowserInfo = { -readonly [K in keyof BrowserDeviceInfo]: BrowserDeviceInfo[K] }
-type Evidence = NonNullable<BrowserDeviceInfo['evidence'][BrowserInfoField]>
+type RequestDescription = Omit<BrowserRequestInfo, 'hasBrowserUserAgent' | 'osBuild'>
+type ParsedBrowserRequest = { -readonly [K in keyof RequestDescription]: RequestDescription[K] }
+type RequestEvidence = NonNullable<BrowserRequestInfo['evidence'][BrowserRequestInfoField]>
 type UserAgentInfo = ReturnType<typeof readBrowserUserAgent>
-const detailedFields = ['model', 'platformVersion', 'fullVersionList', 'formFactor'] as const
-const derivedFields = ['browserName', 'browserVersion', 'osVersion'] as const
-const fields: readonly BrowserInfoField[] = ['platform', 'mobile', 'brands', ...detailedFields, ...derivedFields]
+const clientFields: readonly BrowserInfoField[] = ['platform', 'browserName', 'browserVersion', 'osVersion', 'formFactor', 'model']
+const requestFields: readonly BrowserRequestInfoField[] = [...clientFields, 'mobile', 'brands', 'platformVersion', 'fullVersionList']
 const brandNames: readonly (readonly [string, string])[] = [
   ['Microsoft Edge', 'Edge'], ['Opera', 'Opera'], ['Opera GX', 'Opera GX'],
   ['Samsung Internet', 'Samsung Internet'], ['DuckDuckGo', 'DuckDuckGo'], ['Brave', 'Brave'],
@@ -29,22 +15,15 @@ const brandNames: readonly (readonly [string, string])[] = [
 ]
 const platforms = new Set(['Windows', 'iOS', 'Android', 'Chrome OS', 'macOS', 'Linux'])
 const numericVersion = /^\d+(?:\.\d+)*$/u
-const formFactors: Readonly<Record<string, BrowserFormFactor>> = {
-  Desktop: 'desktop', Mobile: 'mobile', Tablet: 'tablet', TV: 'tv', XR: 'xr',
-  Automotive: 'automotive', Watch: 'watch', EInk: 'eink',
-}
-
 /** High-entropy Client Hints accepted by browser-request collection. */
 export const BROWSER_DEVICE_HINTS = 'Sec-CH-UA-Model, Sec-CH-UA-Platform-Version, Sec-CH-UA-Full-Version-List'
 
 /** Fetch or Node-style headers carrying one browser request. */
 export type BrowserRequestHeaders = Headers | Readonly<Record<string, string | readonly string[] | undefined>>
 
-function omit(result: CollectedBrowserInfo, names: readonly BrowserInfoField[], reason: DeviceInfoMissingReason): void {
-  for (const name of names) result.missing[name] = reason
-}
-
-function supply<K extends BrowserInfoField>(result: CollectedBrowserInfo, name: K, value: BrowserDeviceInfo[K], evidence: Evidence): void {
+function supply<K extends BrowserRequestInfoField>(
+  result: ParsedBrowserRequest, name: K, value: BrowserRequestInfo[K], evidence: RequestEvidence,
+): void {
   if (value === undefined) return
   result[name] = value
   result.evidence[name] = evidence
@@ -53,16 +32,15 @@ function supply<K extends BrowserInfoField>(result: CollectedBrowserInfo, name: 
 }
 
 function selectBrand(
-  result: BrowserDeviceInfo, identifiedName?: string,
-): { name: string; version: string | undefined; fullVersion: string | undefined } | undefined {
+  result: RequestDescription, identifiedName?: string,
+): { name: string; version: string; fullVersion: string | undefined } | undefined {
   for (const [brand, name] of brandNames) {
     if (identifiedName !== undefined && name !== identifiedName) continue
     const full = result.fullVersionList?.find(item => item.brand === brand)
     const basic = result.brands?.find(item => item.brand === brand)
     const item = full ?? basic
     if (!item) continue
-    const version = full?.version || basic?.version
-    return { name, version, fullVersion: full?.version }
+    return { name, version: item.version, fullVersion: full?.version }
   }
   return undefined
 }
@@ -84,45 +62,29 @@ function readPlatformVersion(platform: string, version: string): string | undefi
   return parts.join('.')
 }
 
-function completePlatformInfo(result: CollectedBrowserInfo, ua: UserAgentInfo, ipad: boolean): void {
-  if (result.platform === undefined) {
-    if (ipad) supply(result, 'platform', 'iOS', 'browser-feature')
-    else supply(result, 'platform', ua.platform, 'user-agent')
-  }
+function completePlatformInfo(result: ParsedBrowserRequest, ua: UserAgentInfo): void {
+  if (result.platform === undefined) supply(result, 'platform', ua.platform, 'user-agent')
   const matchingPlatform = result.platform === ua.platform
   if (result.model === undefined && matchingPlatform) supply(result, 'model', ua.model, 'user-agent')
-  if (result.formFactor === undefined) {
-    if (result.mobile === true) supply(result, 'formFactor', 'mobile', 'client-hints')
-    else if (ipad && result.platform === 'iOS') supply(result, 'formFactor', 'tablet', 'browser-feature')
-    else if (matchingPlatform || ua.platform === undefined) supply(result, 'formFactor', ua.formFactor, 'user-agent')
-  }
+  if (result.mobile === true) supply(result, 'formFactor', 'mobile', 'client-hints')
+  else if (matchingPlatform || ua.platform === undefined) supply(result, 'formFactor', ua.formFactor, 'user-agent')
   if (result.platformVersion && result.evidence.platform === 'client-hints' && result.platform) {
     supply(result, 'osVersion', readPlatformVersion(result.platform, result.platformVersion), 'client-hints')
   }
-  if (result.osVersion === undefined && matchingPlatform && !ipad) supply(result, 'osVersion', ua.osVersion, 'user-agent')
-  if (result.osVersion === undefined && result.missing.platformVersion) result.missing.osVersion = result.missing.platformVersion
+  if (result.osVersion === undefined && matchingPlatform) supply(result, 'osVersion', ua.osVersion, 'user-agent')
 }
 
-function completeBrowserProduct(result: CollectedBrowserInfo, ua: UserAgentInfo, brand: ReturnType<typeof selectBrand>): void {
+function completeBrowserProduct(result: ParsedBrowserRequest, ua: UserAgentInfo, brand: ReturnType<typeof selectBrand>): void {
   if (brand && (brand.name !== 'Chromium' || ua.browserName === undefined || ua.browserName === 'Chromium')) {
     supply(result, 'browserName', brand.name, 'client-hints')
-    if (brand.version) supply(result, 'browserVersion', brand.version, 'client-hints')
-    if (brand.name === ua.browserName && ua.browserVersion && (!brand.version || (brand.version === ua.browserVersion.split('.')[0] && ua.browserVersion.includes('.')))) {
+    supply(result, 'browserVersion', brand.version, 'client-hints')
+    if (brand.name === ua.browserName && ua.browserVersion && brand.version === ua.browserVersion.split('.')[0] && ua.browserVersion.includes('.')) {
       supply(result, 'browserVersion', ua.browserVersion, 'user-agent')
     }
   } else {
     supply(result, 'browserName', ua.browserName, 'user-agent')
     supply(result, 'browserVersion', ua.browserVersion, 'user-agent')
   }
-}
-
-function completeBrowserInfo(result: CollectedBrowserInfo, environment: Navigator | undefined): BrowserDeviceInfo {
-  const ua = readBrowserUserAgent(environment?.userAgent ?? '')
-  const ipad = environment?.platform === 'MacIntel' && environment.maxTouchPoints > 1 && ua.platform === 'macOS'
-    && 'standalone' in environment && typeof environment.standalone === 'boolean'
-  completePlatformInfo(result, ua, ipad)
-  completeBrowserProduct(result, ua, selectBrand(result))
-  return result
 }
 
 function requestHeader(headers: BrowserRequestHeaders, name: string): string | undefined {
@@ -153,8 +115,8 @@ function requestBrands(headers: BrowserRequestHeaders, name: string): BrowserBra
  * @returns available descriptions and their evidence; neither the raw User-Agent nor credentials are returned.
  */
 export function readBrowserRequestInfo(headers: BrowserRequestHeaders): BrowserRequestInfo {
-  const result: CollectedBrowserInfo = { source: 'browser', missing: {}, evidence: {} }
-  omit(result, fields, 'unavailable')
+  const result: ParsedBrowserRequest = { source: 'browser', missing: {}, evidence: {} }
+  for (const field of requestFields) result.missing[field] = 'unavailable'
   const userAgent = requestHeader(headers, 'user-agent') ?? ''
   const ua = { ...readBrowserUserAgent(userAgent) }
   // An iOS WebView request without a browser marker may carry a compatibility OS version.
@@ -170,7 +132,7 @@ export function readBrowserRequestInfo(headers: BrowserRequestHeaders): BrowserR
   }
   supply(result, 'brands', requestBrands(headers, 'sec-ch-ua'), 'client-hints')
   supply(result, 'fullVersionList', requestBrands(headers, 'sec-ch-ua-full-version-list'), 'client-hints')
-  completePlatformInfo(result, ua, false)
+  completePlatformInfo(result, ua)
   if (result.formFactor === undefined && !result.platform && /\bMobile\b/iu.test(userAgent)) {
     supply(result, 'formFactor', 'mobile', 'user-agent')
   }
@@ -189,51 +151,25 @@ export function readBrowserRequestInfo(headers: BrowserRequestHeaders): BrowserR
 }
 
 /**
- * Collect disclosed Client Hints and supplement missing details with explicit UA tokens and iPad detection.
- * @param signal - cancellation; an outstanding browser query cannot be stopped, but its result is discarded.
- * @returns available fields with their evidence and fixed reasons for unavailable fields; model codes are not product names.
- * @throws the signal reason when cancelled, without waiting for the browser's non-cancellable query.
+ * Read the current page's User-Agent and browser features synchronously.
+ * @returns available descriptions and their evidence, or an unavailable description outside a browser.
  */
-export async function collectBrowserInfo(signal: AbortSignal): Promise<BrowserDeviceInfo> {
-  signal.throwIfAborted()
-  const result: CollectedBrowserInfo = { source: 'browser', missing: {}, evidence: {} }
-  omit(result, fields, 'unsupported')
-  const environment: (Navigator & { readonly userAgentData?: ClientHints }) | undefined = typeof navigator === 'undefined' ? undefined : navigator
-  if (environment) omit(result, derivedFields, 'unavailable')
-  const hints = environment?.userAgentData
-  if (hints === undefined) return completeBrowserInfo(result, environment)
-  if (hints.platform) supply(result, 'platform', hints.platform, 'client-hints')
-  else result.missing.platform = 'unavailable'
-  supply(result, 'mobile', hints.mobile, 'client-hints')
-  supply(result, 'brands', hints.brands.map(({ brand, version }) => ({ brand, version })), 'client-hints')
-  if (hints.getHighEntropyValues === undefined) return completeBrowserInfo(result, environment)
-  const cancellation = Promise.withResolvers<never>()
-  const abort = (): void => { cancellation.reject(signal.reason) }
-  signal.addEventListener('abort', abort, { once: true })
-  let details: HighEntropyValues
-  try {
-    details = await Promise.race([hints.getHighEntropyValues(['model', 'platformVersion', 'fullVersionList', 'formFactors']), cancellation.promise])
-  } catch (error) {
-    signal.throwIfAborted()
-    let reason: DeviceInfoMissingReason = 'query-failed'
-    if (error instanceof DOMException && error.name === 'NotAllowedError') reason = 'permission-denied'
-    omit(result, detailedFields, reason)
-    return completeBrowserInfo(result, environment)
-  } finally {
-    signal.removeEventListener('abort', abort)
+export function getClientInfo(): BrowserDeviceInfo {
+  const environment = typeof navigator === 'undefined' ? undefined : navigator
+  const { osBuild: _osBuild, ...description } = readBrowserUserAgent(environment?.userAgent ?? '')
+  const ipad = environment?.platform === 'MacIntel' && environment.maxTouchPoints > 1 && description.platform === 'macOS'
+    && 'standalone' in environment && typeof environment.standalone === 'boolean'
+  if (ipad) {
+    description.platform = 'iOS'
+    description.formFactor = 'tablet'
+    delete description.osVersion
   }
-  signal.throwIfAborted()
-  omit(result, detailedFields, 'unavailable')
-  supply(result, 'model', readBrowserModel(details.model), 'client-hints')
-  if (details.platformVersion) supply(result, 'platformVersion', details.platformVersion, 'client-hints')
-  if (details.fullVersionList !== undefined) {
-    supply(result, 'fullVersionList', details.fullVersionList.map(({ brand, version }) => ({ brand, version })), 'client-hints')
+
+  const result: BrowserDeviceInfo = { source: 'browser', ...description, missing: {}, evidence: {} }
+  const missingReason = environment === undefined ? 'unsupported' : 'unavailable'
+  for (const field of clientFields) {
+    if (description[field] === undefined) result.missing[field] = missingReason
+    else result.evidence[field] = ipad && (field === 'platform' || field === 'formFactor') ? 'browser-feature' : 'user-agent'
   }
-  const factors = [...new Set(details.formFactors?.filter(value => Object.hasOwn(formFactors, value)))]
-  const specificFactors = factors.filter(value => value !== 'Mobile' && value !== 'Desktop')
-  const specific = specificFactors[0]
-  const broad = factors[0]
-  if (specificFactors.length === 1 && specific) supply(result, 'formFactor', formFactors[specific], 'client-hints')
-  else if (specificFactors.length === 0 && factors.length === 1 && broad) supply(result, 'formFactor', formFactors[broad], 'client-hints')
-  return completeBrowserInfo(result, environment)
+  return result
 }

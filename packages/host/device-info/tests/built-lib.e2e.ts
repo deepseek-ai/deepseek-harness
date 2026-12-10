@@ -7,14 +7,16 @@ import type { BrowserDeviceInfo } from '../src/types.ts'
 
 const browserEntry = new URL('../lib/types/browser.js', import.meta.url)
 
-it.skipIf(!existsSync(browserEntry)).each([true, false])('collects from a published browser entry with Client Hints enabled: %s', async (clientHints) => {
+it.skipIf(!existsSync(browserEntry))('reads from the published browser entry synchronously before authentication', async () => {
   const source = await readFile(browserEntry, 'utf8')
   const browser = await chromium.launch()
   onTestFinished(() => browser.close())
   const page = await browser.newPage()
-  if (!clientHints) {
-    await page.addInitScript(() => { Object.defineProperty(navigator, 'userAgentData', { value: undefined }) })
-  }
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgentData', {
+      get() { throw new Error('getClientInfo must not read Client Hints') },
+    })
+  })
   await page.route('https://device-info.test/**', async (route) => {
     const pathname = new URL(route.request().url()).pathname
     if (pathname === '/collector.js') {
@@ -29,11 +31,11 @@ it.skipIf(!existsSync(browserEntry)).each([true, false])('collects from a publis
   // A browser script string keeps its native import outside Vite's server transform.
   const observation = await page.evaluate<Pick<BrowserDeviceInfo, 'source' | 'platform' | 'browserName' | 'evidence'> & { processType: string }>(`(async () => {
     const collector = await import('/collector.js')
-    const result = await collector.collectBrowserInfo(new AbortController().signal)
+    const result = collector.getClientInfo()
     return { source: result.source, platform: result.platform, browserName: result.browserName, evidence: result.evidence, processType: typeof process }
   })()`)
   expect(observation).toMatchObject({ source: 'browser', processType: 'undefined' })
   expect(observation.platform).toBeTruthy()
   expect(observation.browserName).toBeTruthy()
-  expect(observation.evidence.platform).toBe(clientHints ? 'client-hints' : 'user-agent')
+  expect(observation.evidence.platform).toBe('user-agent')
 })

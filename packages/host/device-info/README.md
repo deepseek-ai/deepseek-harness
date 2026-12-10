@@ -1,5 +1,5 @@
 ---
-description: "Collect available browser device information without an authenticated connection."
+description: "Read available browser device information synchronously without an authenticated connection."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Collect available browser, operating-system and device-class descriptions before or after login. Collection runs on the client using browser APIs and User-Agent rules, or reads HTTP request headers sent by a browser; it never queries the Host machine's hardware or operating system. Each result identifies its source and explains missing fields. Collection is on demand and does not store or transmit the result.
+Read available browser, operating-system and device-class descriptions before or after login. The client reads the page's User-Agent and browser features on demand. The request parser reads headers from one browser request. Both return synchronously and leave storage and transmission to the caller.
 
 ## Table of Contents
 
@@ -23,41 +23,36 @@ Collect available browser, operating-system and device-class descriptions before
 <a id="best-effort-collection"></a>
 ## Best-effort collection
 
-The collector uses available browser signals to return the most complete description they support. Browser interpretation uses local User-Agent rules and standard browser APIs, without a User-Agent parsing library, device-model database or remote lookup. A supplied field and its `missing` entry are mutually exclusive; an unavailable source does not discard fields obtained elsewhere. Reported names and inferred device classes retain their meanings and do not establish a physical device's identity.
+Local User-Agent rules interpret the fields exposed by each source. The page reader checks browser features that distinguish iPads using a desktop Mac User-Agent. A supplied field and its `missing` entry are mutually exclusive.
 
 <a id="collect-information"></a>
 ## Collect information
 
-The direct entry works without a Cordis context. Import `collectBrowserInfo` from `@deepseek-ai/dsh-device-info/browser` in a browser. The shared result types are exported from `@deepseek-ai/dsh-device-info/types`.
+The direct entry works without a Cordis context. Import `getClientInfo` from `@deepseek-ai/dsh-device-info/browser` in a browser. The shared result types are exported from `@deepseek-ai/dsh-device-info/types`.
 
 ```ts
-import { collectBrowserInfo } from '@deepseek-ai/dsh-device-info/browser'
+import { getClientInfo } from '@deepseek-ai/dsh-device-info/browser'
 
-const controller = new AbortController()
-const description = await collectBrowserInfo(controller.signal)
+const description = getClientInfo()
 ```
 
 The `/browser` entry also exports `readBrowserRequestInfo(headers)` for synchronous collection from an HTTP request's User-Agent and Client Hints. It accepts Fetch `Headers` or lowercase Node request headers. Use `BROWSER_DEVICE_HINTS` for the `Accept-CH` response value when requesting more detailed hints. The result may include a Chrome OS build from the User-Agent and identifies which fields were advertised or inferred.
 
-Browser cancellation rejects promptly and discards a late Client Hints response; the browser API itself cannot be cancelled.
-
 <a id="use-the-plugin"></a>
 ## Use the plugin
 
-The package root registers the Client plugin for Cordis Loader without adding Host behavior or Host device queries; `/client` loads the browser plugin. The browser plugin exposes `ctx.deviceInfo.collect(signal)` with the `DeviceInfoCollector` interface. Disposing the plugin cancels its outstanding collections and waits for their settlement.
+The package root registers the Client plugin for Cordis Loader. The `/client` entry exposes `ctx.deviceInfo.getClientInfo()` through the `DeviceInfoService` interface. Each call reads the current page synchronously.
 
 The plugin is optional and has no default profile mount. Consumers decide when to collect and how to transmit or display the result.
 
 <a id="interpret-results"></a>
 ## Interpret results
 
-Every result has `source: 'browser'` and includes a `missing` map containing fixed reasons for unavailable fields, plus an `evidence` entry for each available field: `client-hints`, `user-agent` or `browser-feature`.
+Every result has `source: 'browser'`, a `missing` entry for each unavailable field and an `evidence` entry for each available field. Browser results mark fields as `user-agent` or `browser-feature`. Request results mark fields as `client-hints` or `user-agent`. In a request, Client Hints supplement the User-Agent and can override its platform. Hardware and OS details from the User-Agent are used only when the platform agrees. Neither result returns the raw User-Agent.
 
-Client Hints take priority. Limited User-Agent matching supplements missing browser, OS and Android model information; hardware and OS details are used only when the platform agrees. Browser features distinguish iPads that report a desktop Mac User-Agent. The raw User-Agent is used locally and is not returned. Unsupported or denied Client Hints do not prevent these fallbacks; fields filled by a fallback identify that source in `evidence`.
+The `browserName` and `browserVersion` fields describe the same recognized browser. The `formFactor` field describes a device class. Generic device names and reduced User-Agent placeholders are omitted from `model`. In a request, `platformVersion` retains the raw Client Hint, which on Windows is an API contract version. The request also retains both reported brand lists and the `mobile` flag. The brand lists can include fictitious entries.
 
-The `browserName` and `browserVersion` fields describe the same recognized browser; `formFactor` describes a device class, not a model. Generic device names and recognized reduced-UA placeholders are omitted from `model`. The `osVersion` field interprets supported version signals at their available precision, while `platformVersion` retains the raw Client Hint. In particular, a Windows platform hint is an API contract version, not a Windows release. The low-entropy `mobile` flag and both brand lists remain as reported; brand lists may contain fictitious GREASE entries, so their first entry is not a preferred browser name.
-
-See the [Client Hints API](https://developer.mozilla.org/en-US/docs/Web/API/NavigatorUAData/getHighEntropyValues) and [platform-version specification](https://wicg.github.io/ua-client-hints/#sec-ch-ua-platform-version) for the browser-defined field meanings.
+See the [platform-version specification](https://wicg.github.io/ua-client-hints/#sec-ch-ua-platform-version) for the meaning of the request hint.
 
 <a id="model-experience"></a>
 ## Model Experience
@@ -66,7 +61,7 @@ See the [Client Hints API](https://developer.mozilla.org/en-US/docs/Web/API/Navi
 
 #### What the model sees
 
-`ctx.deviceInfo.collect(signal)` returns a description to its caller without adding model messages, tools or prompt fields. A consumer owns any use of that description in a model request.
+`ctx.deviceInfo.getClientInfo()` returns a description to its caller without adding model messages, tools or prompt fields. A consumer owns any use of that description in a model request.
 
 #### Token effect
 

@@ -39,6 +39,36 @@ describe('browser request information', () => {
     expect(result).not.toHaveProperty('platformVersion')
   })
 
+  it.each([
+    ['Windows', '0.1.0', '7'],
+    ['Windows', '0.2.0', '8'],
+    ['Windows', '0.3.0', '8.1'],
+    ['Windows', '10.0.0', '10'],
+    ['Windows', '19.0.0', '11'],
+    ['Android', '15.1.0', '15.1'],
+    ['macOS', '15.2.0', '15.2'],
+    ['Chrome OS', '156.0.1', '156.0.1'],
+  ])('maps the %s platform hint %s to OS version %s', (platform, platformVersion, osVersion) => {
+    expect(readBrowserRequestInfo({
+      'sec-ch-ua-platform': `"${platform}"`,
+      'sec-ch-ua-platform-version': `"${platformVersion}"`,
+    })).toMatchObject({ platformVersion, osVersion, evidence: { osVersion: 'client-hints' } })
+  })
+
+  it.each([
+    ['Windows', '12.0.0'],
+    ['Android', '0.1.0'],
+    ['Android', '1.2.3.4.5'],
+    ['Linux', '6.11.0'],
+  ])('retains the %s platform hint %s without an OS version', (platform, platformVersion) => {
+    const result = readBrowserRequestInfo({
+      'sec-ch-ua-platform': `"${platform}"`,
+      'sec-ch-ua-platform-version': `"${platformVersion}"`,
+    })
+    expect(result.platformVersion).toBe(platformVersion)
+    expect(result.osVersion).toBeUndefined()
+  })
+
   it('omits an Android locale when no model is advertised', () => {
     const result = readBrowserRequestInfo({
       'user-agent': 'Mozilla/5.0 (Linux; Android 13; en-US) Chrome/145.0.1',
@@ -59,6 +89,20 @@ describe('browser request information', () => {
       'sec-ch-ua': '"Google Chrome";v="145", "Chromium";v="145"',
       'sec-ch-ua-full-version-list': '"Google Chrome";v="unknown", "";v="145", "Firefox";v="", "Chromium";v="145.0.7212.18"',
     })).toMatchObject({ browserName: 'Chrome', browserVersion: '145.0.7212.18' })
+  })
+
+  it.each([undefined, 'Chromium/145.0.0.0'])('uses the Chromium brand with User-Agent %s', (userAgent) => {
+    expect(readBrowserRequestInfo({
+      'user-agent': userAgent,
+      'sec-ch-ua': '"Chromium";v="145"',
+    })).toMatchObject({ browserName: 'Chromium', browserVersion: '145', evidence: { browserName: 'client-hints' } })
+  })
+
+  it('uses the version from User-Agent when the matching brand supplies only its major version', () => {
+    expect(readBrowserRequestInfo({
+      'user-agent': 'Mozilla/5.0 Firefox/146.0.2',
+      'sec-ch-ua': '"Firefox";v="146"',
+    })).toMatchObject({ browserName: 'Firefox', browserVersion: '146.0.2', evidence: { browserVersion: 'user-agent' } })
   })
 
   it.each([
