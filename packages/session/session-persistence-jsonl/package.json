@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-session-persistence-jsonl",
   "description": "JSONL durable session persistence backend for the DeepSeek Harness",
-  "version": "0.2.3-alpha.3",
+  "version": "0.2.3-alpha.4",
   "publishConfig": {
     "access": "public"
   },
@@ -34,6 +34,7 @@
   "license": "MIT",
   "peerDependencies": {
     "@deepseek-ai/dsh-session": "workspace:*",
+    "@deepseek-ai/dsh-session-store": "workspace:*",
     "@deepseek-ai/dsh-session-persistence": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~"
   },
@@ -50,8 +51,10 @@
   },
   "devDependencies": {
     "@deepseek-ai/dsh-session": "workspace:*",
+    "@deepseek-ai/dsh-session-store": "workspace:*",
     "@deepseek-ai/dsh-session-format-v0-to-v1": "workspace:*",
     "@deepseek-ai/dsh-session-persistence": "workspace:*",
-    "@deepseek-ai/cordis": "workspace:~"
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/dsh-agent-loop-testkit": "workspace:*"
   }
 }

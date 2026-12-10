@@ -72,7 +72,7 @@ async function setupWith(adapter: MockAdapter | GatedAdapter, park = true) {
   roots.push(root)
   await ctx.plugin(JsonlSessionPersistence, { root })
   await ctx.plugin(TestSessionQuery)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
@@ -121,6 +121,7 @@ describe('dsh-tool-subagent-control', () => {
     const { ctx } = await setup([])
     const schemas = ctx.tools.getAll().filter(schema => schema.name === 'send_message')
     expect(schemas).toHaveLength(1)
+    expect(ctx.tools.get('send_message')?.host).toBe('independent')
     const props = (schemas[0]!.parameters as { properties?: Record<string, unknown> }).properties ?? {}
     expect(Object.keys(props).sort()).toEqual(['agent', 'message'])
     // The continuable path has no Task, so the schema must not promise one.
@@ -494,7 +495,7 @@ describe('dsh-tool-subagent-control', () => {
     const ctx = new Context()
     contexts.push(ctx)
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     await mountWorkingDirectoryFixture(ctx)
     await ctx.plugin(SubagentRuntime)
     const fiber = await ctx.plugin(tool, config)
@@ -545,6 +546,7 @@ describe('dsh-tool-subagent-control interrupt_agent', () => {
     const { ctx } = await setup([])
     const schemas = ctx.tools.getAll().filter(schema => schema.name === 'interrupt_agent')
     expect(schemas).toHaveLength(1)
+    expect(ctx.tools.get('interrupt_agent')?.host).toBe('independent')
     const props = (schemas[0]!.parameters as { properties?: Record<string, unknown> }).properties ?? {}
     expect(Object.keys(props)).toEqual(['agent'])
     expect(schemas[0]!.description).toContain('stop its current work')

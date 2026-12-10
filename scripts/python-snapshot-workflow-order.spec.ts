@@ -3,11 +3,12 @@ import { Context } from '@deepseek-ai/cordis'
 import { agentEvents, type Agent, type PreStepDecision } from '@deepseek-ai/dsh-agent'
 import { createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { LlmAttemptId, ToolCallId } from '@deepseek-ai/dsh-llm/types'
-import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { WorkflowRunId } from '@deepseek-ai/dsh-workflow/types'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, MemorySessionDataService, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import * as spawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import { MockAdapter, textResponse } from '../packages/core/agent-loop/tests/mock-adapter.ts'
@@ -26,15 +27,16 @@ afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) awai
 
 async function harness(direct = false) {
   const ctx = new Context()
+  cleanups.push(() => ctx.fiber.dispose())
+  await ctx.plugin(MemorySessionDataService)
   const store = ctx.plugin(SessionStore)
   await store
-  cleanups.push(() => store.dispose())
   const fiber = ctx.plugin(fixture, { ...config, ...direct ? { direct: { prompt: config.prompt, callId: 'direct-child' } } : {} })
   await fiber
   cleanups.push(() => fiber.dispose())
-  const parent = ctx.sessions.create(brandString<SessionId>(config.parentSessionId))
-  const other = ctx.sessions.create(brandString<SessionId>('other-parent'))
-  const session = ctx.sessions.create(brandString<SessionId>('workflow-child'), { meta: { parentSession: parent.id } })
+  const parent = await createLiveSession(ctx, { id: brandString<SessionId>(config.parentSessionId) })
+  const other = await createLiveSession(ctx, { id: brandString<SessionId>('other-parent') })
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('workflow-child'), meta: { parentSession: parent.id } })
   // The dispatcher needs only the subject identity; the fixture reads its Session.
   const agent = { id: session.id, session } as Agent
   const controller = new AbortController()
@@ -61,7 +63,7 @@ describe('advanced Python snapshot workflow ordering', () => {
       name: 'workflow-order-driver-test',
       async apply(inner: Context) {
         await mountAgentLoopTestDependencies(inner, { workingDirectory: true })
-        await inner.plugin(AgentLoop, { agents: [] })
+        await inner.plugin(AgentLoop, {})
         await inner.plugin(SubagentRuntime)
         await inner.plugin(spawn, { providerName: 'spawn' })
         inner.on('agent/pre-step', ({ agent }, next) => {
@@ -147,7 +149,7 @@ describe('advanced Python snapshot workflow ordering', () => {
       : difference === 'turn' ? { turn: 2 }
         : difference === 'step' ? { step: 2 } : {}
     if (difference === 'parent') {
-      const session = h.ctx.sessions.create(brandString<SessionId>('unrelated-child'), { meta: { parentSession: h.other.id } })
+      const session = await createLiveSession(h.ctx, { id: brandString<SessionId>('unrelated-child'), meta: { parentSession: h.other.id } })
       Object.assign(h.agent, { session })
     }
     expect(await h.step(overrides)).toBe(h.decision)

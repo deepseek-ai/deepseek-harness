@@ -7,10 +7,10 @@ import { DatabaseSync } from 'node:sqlite'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { AgentRegistry } from '@deepseek-ai/dsh-agent'
-import { Session, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionId as SessionIdType } from '@deepseek-ai/dsh-session'
 import * as persistence from '@deepseek-ai/dsh-session-persistence-sqlite'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createUnpublishedSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { SqliteSessionHandle } from '../../../session/session-persistence-sqlite/src/sqlite.ts'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { createSessionTestRemote } from './test-remote.ts'
@@ -38,12 +38,13 @@ it('releases child storage when the creation setup fails', async () => {
   const failure = new Error('child setup failed')
   let childId: SessionIdType | undefined
   // oxlint-disable-next-line typescript/unbound-method -- Called with the consumer-traced registry below.
-  const create = AgentRegistry.prototype.create
-  const created = vi.spyOn(ctx.agents, 'create').mockImplementation(async function (this: AgentRegistry, options) {
-    childId = options.sessionId
-    expect(options.parentSource).toEqual({ sessionId: parent.id, endSeq: parent.session.seq })
-    expect(options.seed).toEqual([...parent.session.snapshotEvents(), expect.objectContaining({ type: 'session/end-seed', seq: parent.session.seq })])
-    return create.call(this, { ...options, setup: () => { throw failure } })
+  const createFromData = AgentRegistry.prototype.createFromData
+  const storedCreate = vi.spyOn(ctx.sessionPersistence, 'create')
+  const created = vi.spyOn(ctx.agents, 'createFromData').mockImplementation(async function (this: AgentRegistry, data, options) {
+    childId = data.header.id
+    expect(storedCreate.mock.calls.at(-1)?.[1]?.parentSource).toMatchObject({ sessionId: parent.id, endSeq: parent.session.seq })
+    expect(await data.readEvents()).toEqual([...parent.session.snapshotEvents(), expect.objectContaining({ type: 'session/end-seed', seq: parent.session.seq })])
+    return createFromData.call(this, data, { ...options, setup: () => { throw failure } })
   })
   onTestFinished(() => { created.mockRestore() })
   const result = await remote.fork({ sessionId: parent.id })
@@ -58,13 +59,13 @@ it('releases child storage when the creation setup fails', async () => {
   await stored.close()
 })
 
-it('publishes the identity requested from the creation factory', async () => {
+it('publishes the identity of the Session data handed to the creation factory', async () => {
   const { ctx, parent, remote } = await fixture()
-  const created = vi.spyOn(ctx.agents, 'create')
+  const created = vi.spyOn(ctx.agents, 'createFromData')
   onTestFinished(() => { created.mockRestore() })
   const result = await remote.fork({ sessionId: parent.id })
   if (!result.ok) throw result.error
-  expect(result.value.sessionId).toBe(created.mock.calls[0]?.[0].sessionId)
+  expect(result.value.sessionId).toBe(created.mock.calls[0]?.[0].header.id)
   expect(ctx.agents.get(result.value.sessionId)?.id).toBe(result.value.sessionId)
   expect(created).toHaveBeenCalledOnce()
 })
@@ -142,7 +143,10 @@ it('does not publish a child after a parent flush failure and allows a later for
 
 it('keeps cold read repairs in the child segment when the parent continues before creation', async () => {
   const { ctx, remote, root } = await fixture()
-  const parent = Session.create(SessionId('cold-parent'))
+  const memoryCtx = new Context()
+  onTestFinished(() => memoryCtx.fiber.dispose())
+  await memoryCtx.plugin(MemorySessionDataService)
+  const parent = await createUnpublishedSession(memoryCtx, { id: SessionId('cold-parent') })
   parent.append('turn/start', { turn: 1 })
   const writer = await ctx.sessionPersistence.create(parent.header)
   try { await writer.append(parent.snapshotEvents()) } finally { await writer.close() }

@@ -18,13 +18,13 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ReplayEntry } from '@deepseek-ai/dsh-llm-replay'
 import {
-  SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq, type SessionEvent, type SessionHeader,
+  SESSION_FORMAT_VERSION, type SessionId, SessionSeq, type SessionEvent, type SessionHeader,
 } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import { sessionFixtureName } from '@deepseek-ai/dsh-session-snapshot'
 import { snapshotSubagentDescriptor } from '@deepseek-ai/dsh-subagent'
 import { createChatScrollFixture, type ChatScrollFixture } from './chat-scroll-fixture.ts'
-import { launchWebScaffold, parseSeedFixture, seedSession, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
+import { foldStoredSession, launchWebScaffold, parseSeedFixture, seedSession, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
 import { newEnglishPage, openSettings, showSessionPanel } from './support.ts'
 
 declare global {
@@ -227,8 +227,8 @@ function paragraphs(marker: string, count: number, text: string): string {
 }
 
 /** Main-session log: settled Turns, then a long last Turn of expanded reasoning Steps and a final body. */
-function seededFixture(id: string, bodyParagraphs: number): ChatScrollFixture {
-  const base = createChatScrollFixture({ markerPrefix: 'FOLDMX', title: `FOLDMX ${id}`, turns: SEEDED_TURNS })
+async function seededFixture(id: string, bodyParagraphs: number): Promise<ChatScrollFixture> {
+  const base = await createChatScrollFixture({ markerPrefix: 'FOLDMX', title: `FOLDMX ${id}`, turns: SEEDED_TURNS })
   const parsed = parseSeedFixture(base.log)
   const boundary = parsed.events.findIndex(event => event.type === 'turn/start' && event.data.turn === SEEDED_TURNS)
   const drafts: (SessionEvent | { type: string; data: object; surfaceOp?: 'append' })[] = parsed.events.slice(0, boundary)
@@ -561,7 +561,7 @@ async function createChild(scaffold: WebScaffold, parentId: SessionId, scenario:
     version: SESSION_FORMAT_VERSION, id: childId, createdAt, isSeeded: false, cwd: scaffold.workspaceCwd,
     parentSession: parentId, origin: 'subagent', delegationDepth: 1,
   }
-  const parsed = parseSeedFixture(seededFixture(scenario.id, scenario.bodyParagraphs).log)
+  const parsed = parseSeedFixture((await seededFixture(scenario.id, scenario.bodyParagraphs)).log)
   const firstUser = parsed.events.findIndex(event => event.type === 'user/message')
   const ordered = [
     ...parsed.events.slice(0, firstUser + 1),
@@ -575,9 +575,9 @@ async function createChild(scaffold: WebScaffold, parentId: SessionId, scenario:
   const handle = await scaffold.ctx.sessionPersistence.create(header)
   await handle.append(events)
   await handle.close()
-  scaffold.ctx.sessionProjectionCache.coldSnapshot(header, SessionLogOffset(0), events)
+  await foldStoredSession(scaffold, childId)
   const deadline = Date.now() + 10_000
-  while (scaffold.ctx.sessionProjectionCache.cachedSnapshot(header) === undefined) {
+  while (scaffold.ctx.sessionProjections.getProjectionsFromCache(header) === undefined) {
     if (Date.now() >= deadline) throw new Error('child projection cache row did not land')
     await new Promise<void>(resolve => setTimeout(resolve, 10))
   }
@@ -608,7 +608,7 @@ async function openWorld(browser: Browser, scenario: Case, replayDir: string): P
  */
 async function launchScaffold(scenario: Case, replayDir: string): Promise<WebScaffold> {
   if (scenario.origin === 'error') {
-    const header = seededFixture(scenario.id, scenario.bodyParagraphs).log.split('\n')[0] ?? ''
+    const header = (await seededFixture(scenario.id, scenario.bodyParagraphs)).log.split('\n')[0] ?? ''
     const fixture = join(replayDir, sessionFixtureName(0, SESSION_FORMAT_VERSION))
     await writeFile(fixture, `${header}\n`)
     return launchWebScaffold({ replayFixture: fixture, replayProvidersOnly: true })
@@ -631,7 +631,7 @@ async function prepareWorld(browser: Browser, scenario: Case, scaffold: WebScaff
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   const sessionId = brandString<SessionId>(sessionKey(scenario))
   if (scenario.surface === 'main') {
-    const fixture = seededFixture(scenario.id, scenario.bodyParagraphs)
+    const fixture = await seededFixture(scenario.id, scenario.bodyParagraphs)
     await seedSession(scaffold, fixture.log, sessionId)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await openSessionBySearch(page, fixture.markers.user(1))
@@ -642,7 +642,7 @@ async function prepareWorld(browser: Browser, scenario: Case, scaffold: WebScaff
     await choosePreferences(page, scenario)
     return { browser, scaffold, page, root: MAIN_ROOT, target: sessionId, tripwire, searchQuery: fixture.markers.user(1) }
   }
-  const parentFixture = createChatScrollFixture({ markerPrefix: 'FOLDMXP', title: `FOLDMX parent ${scenario.id}`, turns: 2 })
+  const parentFixture = await createChatScrollFixture({ markerPrefix: 'FOLDMXP', title: `FOLDMX parent ${scenario.id}`, turns: 2 })
   await seedSession(scaffold, parentFixture.log, sessionId)
   const resolved = await scaffold.ctx.sessionController.resolveAgent(sessionId)
   if ('error' in resolved) throw resolved.error

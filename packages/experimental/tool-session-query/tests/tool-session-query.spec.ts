@@ -9,7 +9,7 @@ import { createUserMessage, type ToolCallId, HarnessError , createMessage } from
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import { MAX_TIMER_DELAY_MS, TimeoutReason } from '@deepseek-ai/dsh-timeout'
 import * as TimeoutPolicy from '@deepseek-ai/dsh-tool-call-timeout-policy'
-import SessionStore, {
+import {
   SESSION_FORMAT_VERSION,
   type SessionId,
   SessionSeq,
@@ -18,6 +18,8 @@ import SessionStore, {
   type SessionHeader,
   type SessionId as SessionIdValue,
 } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionQueryEngine, {
   SessionQueryError,
@@ -36,6 +38,7 @@ import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import type { Config as ToolSessionQueryConfig } from '@deepseek-ai/dsh-tool-session-query'
 import * as ToolSessionQuery from '@deepseek-ai/dsh-tool-session-query'
+import { checkpointRowsOf, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -63,14 +66,15 @@ function header(id: string, cwd: string | undefined, createdAt = 1, parentSessio
   }
 }
 
-function createSession(
+async function createSession(
   ctx: Context,
   id: string,
   cwd: string | undefined,
   createdAt = 1,
   parentSession?: SessionIdValue,
-): Session {
-  return ctx.sessions.create(brandString<SessionId>(id), {
+): Promise<Session> {
+  return await createLiveSession(ctx, {
+    id: brandString<SessionId>(id),
     meta: {
       createdAt,
       ...cwd === undefined ? {} : { cwd },
@@ -223,6 +227,7 @@ async function mount(
   const ctx = new Context()
   activeContexts.push(ctx)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await registerTurnBoundary(ctx)
   await ctx.plugin(SystemPrompt)
@@ -231,7 +236,7 @@ async function mount(
   if (enforceTimeout) await ctx.plugin(TimeoutPolicy)
   await ctx.plugin(FakeQuery)
   const fiber = await ctx.plugin(ToolSessionQuery, config)
-  const caller = createSession(ctx, 'caller', callerCwd ?? undefined, 10)
+  const caller = await createSession(ctx, 'caller', callerCwd ?? undefined, 10)
   openStep(caller)
   let calls = 0
   return {
@@ -273,6 +278,7 @@ describe('registration and schemas', () => {
     expect(sessionSchema?.parameters).not.toHaveProperty('properties.cwd')
     expect(mounted.ctx.tools.get('session_search')?.timeoutMs).toBe(1234)
     expect(mounted.ctx.tools.get('session_trace')?.timeoutMs).toBeUndefined()
+    for (const name of ['session_search', 'session_event_search', 'session_trace', 'session_event_trace', 'session_event_read']) expect(mounted.ctx.tools.get(name)?.host).toBe('independent')
     const parallelArgs: Record<string, unknown> = {
       session_trace: {},
       session_event_trace: { seq: 0 },
@@ -389,7 +395,7 @@ describe('input validation and translation', () => {
 
   it('normalizes the query and compiles inclusive session/event filters with one parent OR clause', async () => {
     const mounted = await mount()
-    createSession(mounted.ctx, 'parent', '/work')
+    await createSession(mounted.ctx, 'parent', '/work')
     await mounted.call('session_search', {
       query: '  alpha   beta ',
       session_ids: ['a', 'b'],
@@ -565,7 +571,7 @@ describe('input validation and translation', () => {
 
   it('compiles one-sided timestamps and independent root/parent clauses', async () => {
     const mounted = await mount()
-    createSession(mounted.ctx, 'parent', '/work')
+    await createSession(mounted.ctx, 'parent', '/work')
     await mounted.call('session_search', {
       query: 'q',
       created_at_from: '2024-02-29T00:00Z',
@@ -599,7 +605,7 @@ describe('input validation and translation', () => {
 describe('workspace authority and lineage redaction', () => {
   it('fails closed without an agent and for direct cross-workspace targets', async () => {
     const mounted = await mount()
-    createSession(mounted.ctx, 'outside', '/outside')
+    await createSession(mounted.ctx, 'outside', '/outside')
     const missing = await executeToolFixture(mounted.ctx, {
       name: 'session_trace',
       arguments: {},
@@ -619,15 +625,15 @@ describe('workspace authority and lineage redaction', () => {
     expect(text(own)).toContain('Session caller')
     expect(errorCode(await mounted.call('session_search', { query: 'q' })))
       .toBe('SESSION_QUERY_TOOL_UNAUTHORIZED')
-    createSession(mounted.ctx, 'other', undefined)
+    await createSession(mounted.ctx, 'other', undefined)
     expect(errorCode(await mounted.call('session_trace', { session_id: 'other' })))
       .toBe('SESSION_QUERY_TOOL_UNAUTHORIZED')
   })
 
   it('makes hidden and nonexistent parent guesses indistinguishable without calling search', async () => {
     const mounted = await mount()
-    const hiddenParent = createSession(mounted.ctx, 'guessed-hidden-parent-secret', '/outside')
-    const visibleChild = createSession(
+    const hiddenParent = await createSession(mounted.ctx, 'guessed-hidden-parent-secret', '/outside')
+    const visibleChild = await createSession(
       mounted.ctx,
       'visible-child-of-hidden-parent',
       '/work',
@@ -655,8 +661,8 @@ describe('workspace authority and lineage redaction', () => {
 
   it('deduplicates parent guesses and sends only authorized parents plus the root marker', async () => {
     const mounted = await mount()
-    const visible = createSession(mounted.ctx, 'visible-parent', '/work')
-    const hidden = createSession(mounted.ctx, 'hidden-parent-filter-secret', '/outside')
+    const visible = await createSession(mounted.ctx, 'visible-parent', '/work')
+    const hidden = await createSession(mounted.ctx, 'hidden-parent-filter-secret', '/outside')
 
     await mounted.call('session_search', {
       query: 'needle',
@@ -737,7 +743,7 @@ describe('workspace authority and lineage redaction', () => {
 
   it('sanitizes direct-target authorization failures before event search', async () => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'authorization-failure-target', '/work')
+    const target = await createSession(mounted.ctx, 'authorization-failure-target', '/work')
     const secret = 'conflict with hidden-authorization-session-secret'
     vi.spyOn(mounted.ctx.sessionQuery, 'filterSessions').mockRejectedValueOnce(
       new SessionQueryError(secret, 'SESSION_QUERY_SOURCE_CONFLICT'),
@@ -811,11 +817,11 @@ describe('workspace authority and lineage redaction', () => {
 
   it('redacts an unauthorized ancestor and prunes unauthorized descendant subtrees without hidden ids', async () => {
     const mounted = await mount()
-    const hiddenParent = createSession(mounted.ctx, 'hidden-parent-secret', '/outside')
-    const target = createSession(mounted.ctx, 'target', '/work', 20, hiddenParent.id)
-    const visible = createSession(mounted.ctx, 'visible-child', '/work', 30, target.id)
-    const hidden = createSession(mounted.ctx, 'hidden-child-secret', '/outside', 40, target.id)
-    createSession(mounted.ctx, 'hidden-grandchild-secret', '/work', 50, hidden.id)
+    const hiddenParent = await createSession(mounted.ctx, 'hidden-parent-secret', '/outside')
+    const target = await createSession(mounted.ctx, 'target', '/work', 20, hiddenParent.id)
+    const visible = await createSession(mounted.ctx, 'visible-child', '/work', 30, target.id)
+    const hidden = await createSession(mounted.ctx, 'hidden-child-secret', '/outside', 40, target.id)
+    await createSession(mounted.ctx, 'hidden-grandchild-secret', '/work', 50, hidden.id)
     FakeQuery.titles.set(target.id, 'Target title')
     FakeQuery.titles.set(visible.id, 'Visible title')
 
@@ -834,9 +840,9 @@ describe('workspace authority and lineage redaction', () => {
     const mounted = await mount()
     const hiddenA = brandString<SessionId>('hidden-cycle-a-secret')
     const hiddenB = brandString<SessionId>('hidden-cycle-b-secret')
-    createSession(mounted.ctx, hiddenA, '/outside', 2, hiddenB)
-    createSession(mounted.ctx, hiddenB, '/outside', 3, hiddenA)
-    const target = createSession(mounted.ctx, 'visible-cycle-target', '/work', 4, hiddenA)
+    await createSession(mounted.ctx, hiddenA, '/outside', 2, hiddenB)
+    await createSession(mounted.ctx, hiddenB, '/outside', 3, hiddenA)
+    const target = await createSession(mounted.ctx, 'visible-cycle-target', '/work', 4, hiddenA)
 
     const result = await mounted.call('session_trace', { session_id: target.id })
 
@@ -877,7 +883,7 @@ describe('workspace authority and lineage redaction', () => {
     },
   ])('sanitizes an unrelated $name from lineage tracing', async ({ makeError, code, message, secret }) => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'trace-failure-target', '/work')
+    const target = await createSession(mounted.ctx, 'trace-failure-target', '/work')
     const warn = vi.spyOn(mounted.ctx.logger, 'warn').mockImplementation(() => undefined)
     vi.spyOn(mounted.ctx.sessionQuery, 'traceSession').mockRejectedValueOnce(makeError())
 
@@ -894,7 +900,7 @@ describe('workspace authority and lineage redaction', () => {
     'session_event_read',
   ] as const)('sanitizes typed service diagnostics from %s', async (toolName) => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, `${toolName}-failure-target`, '/work')
+    const target = await createSession(mounted.ctx, `${toolName}-failure-target`, '/work')
     target.append(
       'user/message',
       createUserMessage({
@@ -925,7 +931,7 @@ describe('workspace authority and lineage redaction', () => {
     'session_event_read',
   ] as const)('forwards the exact signal to %s and waits for service cleanup', async (toolName) => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, `cancelled-${toolName}`, '/work')
+    const target = await createSession(mounted.ctx, `cancelled-${toolName}`, '/work')
     target.append(
       'user/message',
       createUserMessage({
@@ -997,7 +1003,7 @@ describe('workspace authority and lineage redaction', () => {
 
   it('preserves caller cancellation while a lineage trace is pending', async () => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'cancelled-trace-target', '/work')
+    const target = await createSession(mounted.ctx, 'cancelled-trace-target', '/work')
     const trace = await mounted.ctx.sessionQuery.traceSession(target.id)
     let started!: () => void
     const traceStarted = new Promise<void>((resolve) => { started = resolve })
@@ -1025,7 +1031,7 @@ describe('workspace authority and lineage redaction', () => {
 
   it('gives caller cancellation precedence when a pending trace rejects with invalid lineage', async () => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'cancelled-invalid-lineage-target', '/work')
+    const target = await createSession(mounted.ctx, 'cancelled-invalid-lineage-target', '/work')
     let started!: () => void
     const traceStarted = new Promise<void>((resolve) => { started = resolve })
     let fail!: (error: SessionQueryError) => void
@@ -1056,7 +1062,7 @@ describe('workspace authority and lineage redaction', () => {
 
   it('renders branching descendants in source preorder with one indented marker per pruned subtree', async () => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'branch-target', '/work', 20)
+    const target = await createSession(mounted.ctx, 'branch-target', '/work', 20)
     const [targetRecord] = await mounted.ctx.sessionQuery.filterSessions([{
       kind: 'id',
       values: [target.id],
@@ -1119,13 +1125,13 @@ describe('workspace authority and lineage redaction', () => {
 
   it('renders authorized ancestors and an unresolved lineage boundary without leaking it', async () => {
     const mounted = await mount()
-    const root = createSession(mounted.ctx, 'visible-root', '/work', 5)
-    const target = createSession(mounted.ctx, 'visible-target', '/work', 6, root.id)
+    const root = await createSession(mounted.ctx, 'visible-root', '/work', 5)
+    const target = await createSession(mounted.ctx, 'visible-target', '/work', 6, root.id)
     const complete = text(await mounted.call('session_trace', { session_id: target.id }))
     expect(complete).toContain('visible-root')
 
     const missingParent = brandString<SessionId>('missing-parent-secret')
-    const incomplete = createSession(mounted.ctx, 'incomplete-target', '/work', 7, missingParent)
+    const incomplete = await createSession(mounted.ctx, 'incomplete-target', '/work', 7, missingParent)
     const redacted = text(await mounted.call('session_trace', { session_id: incomplete.id }))
     expect(redacted).toContain('[outside workspace boundary]')
     expect(redacted).not.toContain(missingParent)
@@ -1133,7 +1139,7 @@ describe('workspace authority and lineage redaction', () => {
 
   it('renders unavailable trace records and keeps a self-id descendant authorized', async () => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'trace-unavailable', '/work')
+    const target = await createSession(mounted.ctx, 'trace-unavailable', '/work')
     const [record] = await mounted.ctx.sessionQuery.filterSessions([{ kind: 'id', values: [target.id] }])
     const [callerRecord] = await mounted.ctx.sessionQuery.filterSessions([{
       kind: 'id',
@@ -1157,7 +1163,7 @@ describe('workspace authority and lineage redaction', () => {
 
   it('rejects every payload observation whose target moved after pre-authorization', async () => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'moving-target', '/work')
+    const target = await createSession(mounted.ctx, 'moving-target', '/work')
     target.append(
       'user/message',
       createUserMessage({
@@ -1255,9 +1261,9 @@ describe('workspace authority and lineage redaction', () => {
 describe('search paging, prior-history bounds, titles, and cancellation', () => {
   it('drains hidden internal pages to the authorized non-self cap and masks an unauthorized parent id', async () => {
     const mounted = await mount({ maxSearchResults: 2 })
-    const outside = createSession(mounted.ctx, 'outside-parent-secret', '/outside')
-    const a = createSession(mounted.ctx, 'a', '/work')
-    const b = createSession(mounted.ctx, 'b', '/work')
+    const outside = await createSession(mounted.ctx, 'outside-parent-secret', '/outside')
+    const a = await createSession(mounted.ctx, 'a', '/work')
+    const b = await createSession(mounted.ctx, 'b', '/work')
     FakeQuery.titles.set(a.id, 'Alpha')
     FakeQuery.titles.set(b.id, 'Beta')
     const c1 = brandString<SessionSearchCursor>('c1')
@@ -1576,9 +1582,9 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 
   it('renders authorized parent ids and all availability states', async () => {
     const mounted = await mount({ maxSearchResults: 3 })
-    const parent = createSession(mounted.ctx, 'parent', '/work')
-    const child = createSession(mounted.ctx, 'child', '/work', 2, parent.id)
-    const callerChild = createSession(mounted.ctx, 'caller-child', '/work', 3, mounted.caller.id)
+    const parent = await createSession(mounted.ctx, 'parent', '/work')
+    const child = await createSession(mounted.ctx, 'child', '/work', 2, parent.id)
+    const callerChild = await createSession(mounted.ctx, 'caller-child', '/work', 3, mounted.caller.id)
     FakeQuery.sessionSearch = () => Promise.resolve({
       items: [
         { ...sessionHit(child.id, '/work', 'both', parent.id), live: true, persisted: true },
@@ -1607,7 +1613,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
     })
     expect(FakeQuery.eventRequests[0]?.filters).toContainEqual({ kind: 'seq', from: 0, to: 1 })
 
-    const other = createSession(mounted.ctx, 'other', '/work')
+    const other = await createSession(mounted.ctx, 'other', '/work')
     await mounted.call('session_event_search', {
       session_id: other.id,
       query: 'prior',
@@ -1630,7 +1636,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 
   it('requires a current step boundary and drains event pages to a capped result', async () => {
     const mounted = await mount({ maxSearchResults: 2 })
-    const noStep = createSession(mounted.ctx, 'no-step', '/work')
+    const noStep = await createSession(mounted.ctx, 'no-step', '/work')
     const missing = await mounted.call(
       'session_event_search',
       { query: 'q' },
@@ -1638,7 +1644,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
     )
     expect(errorCode(missing)).toBe('SESSION_QUERY_INVALID_FILTER')
 
-    const other = createSession(mounted.ctx, 'paged-events', '/work')
+    const other = await createSession(mounted.ctx, 'paged-events', '/work')
     const cursor = brandString<SessionSearchCursor>('events-next')
     FakeQuery.eventSearch = request => request.cursor === undefined
       ? Promise.resolve({
@@ -1662,6 +1668,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
     const ctx = new Context()
     activeContexts.push(ctx)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -1669,7 +1676,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
     await ctx.plugin(FakeQuery)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(ToolSessionQuery)
-    const session = createSession(ctx, 'no-boundary-caller', '/work')
+    const session = await createSession(ctx, 'no-boundary-caller', '/work')
     const result = await executeToolFixture(ctx, {
       name: 'session_event_search',
       arguments: { query: 'q' },
@@ -1677,13 +1684,13 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
       signal: new AbortController().signal,
       agent: fakeAgent(session),
     })
-    expect(ctx.sessionProjections.checkpoint(session).turnBoundary).toBeDefined()
+    expect(checkpointRowsOf(ctx, session).turnBoundary).toBeDefined()
     expect(errorCode(result)).toBe('SESSION_QUERY_INVALID_FILTER')
   })
 
   it('preserves base results when a title read fails, annotates the code, and logs the full error', async () => {
     const mounted = await mount()
-    const hit = createSession(mounted.ctx, 'hit', '/work')
+    const hit = await createSession(mounted.ctx, 'hit', '/work')
     const failure = new HarnessError('title backend failed', 'TITLE_BACKEND')
     FakeQuery.titles.set(hit.id, failure)
     FakeQuery.sessionSearch = () => Promise.resolve({ items: [sessionHit(hit.id, '/work')] })
@@ -1698,8 +1705,8 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 
   it('reports unknown title failures and preserves an Error without a stack', async () => {
     const mounted = await mount()
-    const first = createSession(mounted.ctx, 'unknown-title', '/work')
-    const second = createSession(mounted.ctx, 'second-title-failure', '/work')
+    const first = await createSession(mounted.ctx, 'unknown-title', '/work')
+    const second = await createSession(mounted.ctx, 'second-title-failure', '/work')
     const stackless = new Error('stackless')
     Object.defineProperty(stackless, 'stack', { value: undefined })
     const readTitles = vi.spyOn(mounted.ctx.sessionQuery, 'readTitleSnapshots')
@@ -1726,7 +1733,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 
   it('isolates an unprintable per-title failure behind the generic unavailable marker', async () => {
     const mounted = await mount()
-    const hit = createSession(mounted.ctx, 'hostile-title-failure', '/work')
+    const hit = await createSession(mounted.ctx, 'hostile-title-failure', '/work')
     const primary = 'per-title proxy payload secret'
     const secondary = 'per-title prototype secondary secret'
     const reason = new Proxy(
@@ -1756,7 +1763,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 
   it('sanitizes a thrown batch-title service failure instead of rendering its diagnostic', async () => {
     const mounted = await mount()
-    const hit = createSession(mounted.ctx, 'thrown-title-failure', '/work')
+    const hit = await createSession(mounted.ctx, 'thrown-title-failure', '/work')
     const secret = 'title batch failed beside hidden-title-session-secret'
     FakeQuery.sessionSearch = () => Promise.resolve({ items: [sessionHit(hit.id, '/work')] })
     vi.spyOn(mounted.ctx.sessionQuery, 'readTitleSnapshots')
@@ -1773,7 +1780,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 
   it('does not downgrade cancellation during title enrichment', async () => {
     const mounted = await mount()
-    const hit = createSession(mounted.ctx, 'abort-title', '/work')
+    const hit = await createSession(mounted.ctx, 'abort-title', '/work')
     const controller = new AbortController()
     const cancellation = new Error('cancelled title batch')
     FakeQuery.sessionSearch = () => Promise.resolve({ items: [sessionHit(hit.id, '/work')] })
@@ -1796,7 +1803,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 
   it('does not downgrade an authorization failure returned by title observation', async () => {
     const mounted = await mount()
-    const hit = createSession(mounted.ctx, 'unauthorized-title-error', '/work')
+    const hit = await createSession(mounted.ctx, 'unauthorized-title-error', '/work')
     const failure = new HarnessError(
       'title observation became unauthorized',
       'SESSION_QUERY_TOOL_UNAUTHORIZED',
@@ -1818,7 +1825,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 
   it('forwards caller cancellation into direct-target authorization and waits for cleanup', async () => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'stalled-direct-authorization', '/work')
+    const target = await createSession(mounted.ctx, 'stalled-direct-authorization', '/work')
     const controller = new AbortController()
     const cancellation = new SessionQueryError(
       'direct-target authorization cancelled',
@@ -1876,7 +1883,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
     vi.useFakeTimers()
     const timeoutMs = 1_234
     const mounted = await mount({ searchTimeoutMs: timeoutMs }, '/work', true)
-    const parent = createSession(mounted.ctx, 'stalled-parent-authorization', '/work')
+    const parent = await createSession(mounted.ctx, 'stalled-parent-authorization', '/work')
     FakeQuery.sessionSearch = () => Promise.resolve({
       items: [sessionHit('authorized-child', '/work', 'needle', parent.id)],
     })
@@ -1960,7 +1967,7 @@ describe('search paging, prior-history bounds, titles, and cancellation', () => 
 describe('trace and exact read rendering', () => {
   it('renders a deeply nested lineage without recursive consumer traversal', async () => {
     const mounted = await mount()
-    const target = createSession(mounted.ctx, 'deep-target', '/work')
+    const target = await createSession(mounted.ctx, 'deep-target', '/work')
     const [targetRecord] = await mounted.ctx.sessionQuery.filterSessions([{
       kind: 'id',
       values: [target.id],
@@ -1999,7 +2006,7 @@ describe('trace and exact read rendering', () => {
 
   it('renders every event relationship sequence and a UTC target timestamp', async () => {
     const mounted = await mount()
-    const session = createSession(mounted.ctx, 'relationships', '/work')
+    const session = await createSession(mounted.ctx, 'relationships', '/work')
     session.append(
       'user/message',
       createUserMessage({
@@ -2027,7 +2034,7 @@ describe('trace and exact read rendering', () => {
 
   it('renders unabridged fenced target JSON and readable semantic or log-only neighbor summaries', async () => {
     const mounted = await mount()
-    const session = createSession(mounted.ctx, 'read', '/work')
+    const session = await createSession(mounted.ctx, 'read', '/work')
     session.append(
       'user/message',
       createUserMessage({
@@ -2078,7 +2085,7 @@ describe('trace and exact read rendering', () => {
 
   it('renders empty event relationships and neighbors without semantic text', async () => {
     const mounted = await mount()
-    const session = createSession(mounted.ctx, 'empty-relations', '/work')
+    const session = await createSession(mounted.ctx, 'empty-relations', '/work')
     session.append('step/start', { turn: 1, step: 1 })
     session.append('step/end', { turn: 1, step: 1 })
 

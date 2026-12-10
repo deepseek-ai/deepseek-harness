@@ -24,9 +24,9 @@ helper 为授权提示和已授权应用列表提供 64 像素 PNG 图标。安�
 
 helper 通过 LaunchServices 作为独立应用运行，正式版为 `DSH Computer Use.app`，源码开发版为 `DSH Computer Use Dev.app`。辅助功能和屏幕录制权限属于此应用。授权引导使用启动时记录的责任应用 bundle URL、标识、文件名和系统图标；系统归属信息不可用时使用独立 helper 自身的 bundle。拖动和 Finder 选择通过应用发现模块读取磁盘上当前的 bundle 标识及可执行文件。页面和引导框统一显示应用的 `.app` 文件名。其他构建更新 `current.json` 后，已有连接仍指向正在运行的应用版本。 helper 嵌套在其他 `.app` 中时，会从经过校验的独立副本启动，存放与校验规则见[原生构建与服务](native/README.zh.md#build-and-service)。
 
-权限请求打开对应隐私设置页和原生悬浮引导框。引导框首次选择面积最大的设置窗口，随后按窗口 ID 跟随。它使用普通窗口层级，紧邻所选窗口上方排列，使认证弹窗保持在其上方。定位读取窗口边界，不申请辅助功能权限。引导框等到识别出设置窗口后才显示；打开设置失败时独立显示手动导航说明。材质的透明度遮罩为面板和阴影提供圆角。最新请求替换共享引导，连接清理只关闭自身创建的引导。应用不可用时仍尝试打开设置，并在页面报告失败原因。权限已授予时只打开设置；显式进入设置会关闭原有引导。系统拒绝打开设置时报告 `SETTINGS_UNAVAILABLE`；应用目标缺失或被替换时报告 `APPLICATION_UNAVAILABLE`。系统设置决定是否接收拖入的应用，以及是否要求重新启动。
+权限请求打开对应隐私设置页和原生悬浮引导框。引导框首次选择面积最大的设置窗口，随后按窗口 ID 跟随。它使用普通窗口层级，紧邻所选窗口上方排列，使认证弹窗保持在其上方。引导框优先显示在设置窗口外的下方，其次尝试上方和两侧。四周空间不足时，引导框靠上显示，留出列表底部的操作按钮。定位读取窗口边界，不申请辅助功能权限。引导框等到识别出设置窗口后才显示；打开设置失败时独立显示手动导航说明。圆角面板外侧带有渐淡的蓝色阴影。最新请求替换共享引导，连接清理只关闭自身创建的引导。应用不可用时仍尝试打开设置，并在页面报告失败原因。权限已授予时只打开设置；显式进入设置会关闭原有引导。系统拒绝打开设置时报告 `SETTINGS_UNAVAILABLE`；应用目标缺失或被替换时报告 `APPLICATION_UNAVAILABLE`。系统设置决定是否接收拖入的应用，以及是否要求重新启动。
 
-provider 按当前界面语言生成引导和恢复文案，不支持的语言使用英语。将引导框内的应用拖入权限列表并开启开关；已有此应用时直接开启现有条目。拖动时隐藏引导框，放置被接收后关闭，拖动取消或被拒绝后恢复。返回按钮关闭引导框并返回之前的应用。右键点击应用行，或点击它使引导框获得键盘焦点后按 Return、空格，可在 Finder 中选中同一应用。原生引导打开期间，每隔 `permissionPollIntervalMs` 检查权限和窗口位置，默认 1000 毫秒；在确认授权、用户关闭、系统设置窗口消失或所属连接清理时关闭。拖动应用不代表授权完成。若 macOS 提示退出并重新打开应用，请按提示操作；系统不会自动终止共享 helper。
+provider 按当前界面语言生成引导和恢复文案，不支持的语言使用英语。鼠标移入引导框的应用行时会高亮，按住即可拖入权限列表，再开启开关；已有此应用时直接开启现有条目。拖动时隐藏引导框，放置被接收后关闭，拖动取消或被拒绝后恢复。返回按钮关闭引导框并返回之前的应用。右键点击应用行，或点击它使引导框获得键盘焦点后按 Return、空格，可在 Finder 中选中同一应用。拖动设置窗口时，引导框在每个显示帧最多更新一次位置，松手时再对齐一次。停止拖动后逐帧更新暂停。引导框还会每隔 `permissionPollIntervalMs` 检查权限和窗口位置，默认 1000 毫秒；在确认授权、用户关闭、系统设置窗口消失或所属连接清理时关闭。拖动应用不代表授权完成。若 macOS 提示退出并重新打开应用，请按提示操作；系统不会自动终止共享 helper。
 
 -----
 
@@ -69,7 +69,10 @@ pnpm dsh headless --patch packages/experimental/cua-macos/examples/macos.cordis.
 | `sourceSigning` | `ad-hoc` | 源码签名：`ad-hoc` 临时签名，或 `{ identity, keychain }` 指定已有证书及钥匙串路径。安装版和 `helperPath` 忽略此项。 |
 | `buildTimeoutMs` | `300000` | 原生组件准备的最长时间。 |
 | `timeoutMs` | `30000` | 单次操作截止时间，取消后可能已发生部分输入。 |
-| `recentActivityWindowMs` | `60000` | 近期活动的回看时长，单位为毫秒。设置 `recentActivityWindowMs: "off"` 可关闭此连接的活动检测和提醒。 |
+| `recentActivityWindowMs` | `30000` | 每次使用窗口后监视该窗口的时长，单位为毫秒。设为 `"off"` 可关闭当前连接的监视。 |
+| `inputGap.show` | `{ quietForMs: 500, maxWaitMs: 2000, events: keyboard }` | 显示窗口前检查。 |
+| `inputGap.activate` | `{ quietForMs: 1000, maxWaitMs: 4000, events: keyboard }` | 激活应用前检查。 |
+| `inputGap.useSystemInput` | `{ quietForMs: 500, maxWaitMs: 1000, events: all }` | 派发系统键鼠输入前检查。 |
 | `connectTimeoutMs` | `5000` | 连接或启动共享 helper 的截止时间。 |
 | `permissionPollIntervalMs` | `1000` | 原生引导打开期间检查权限和窗口位置的间隔，单位为毫秒。 |
 | `screenshotTimeoutMs` | `5000` | 截图总期限，包含排队时间，且不超过 `timeoutMs`。 |
@@ -83,9 +86,21 @@ pnpm dsh headless --patch packages/experimental/cua-macos/examples/macos.cordis.
 | `dragDurationMs` / `dragSteps` | `400` / `20` | 拖动时长和移动分段数。 |
 | `textEventIntervalMs` | `0.25` | 每个 Unicode 按下或抬起事件后的间隔，范围为 0 至 1000 毫秒。击键节奏独立。 |
 
-模型读取窗口辅助功能树或截图后，其他输入可能已改变窗口。插件在下一次模型请求前提醒 Agent。检查范围从最近一次成功读取开始采样时算起，且限于配置的回看时长。每个窗口最多提醒一次，直到 Agent 再次使用该窗口。本轮结束或连接断开时停止关注。
+会话读取窗口辅助功能树或截图时，从采样开始监视。读取成功后保留这枚令牌。刷新失败时，之前的令牌依原到期时间继续生效。向可识别的窗口派发操作也会取得令牌。会话再次使用同一窗口时重新计时。有效期内，外部鼠标按下、滚动、键盘输入或其他 Agent 对该窗口的操作首次发生时，会消耗令牌。每次请求模型前，提供方把通过授权检查的命中合成一条提醒，同一窗口在每种来源下只列一次。只有一个窗口和一种来源时沿用单条提醒的文案。正在执行的程序继续运行。
 
-外部输入监听器只订阅鼠标按下和滚动事件。对于关注的窗口，helper 在内存中分别保留其他 Agent 和外部输入最近一次活动的时间。发给模型并写入 Session 日志的活动提醒只包含窗口 ID、来源和距今时间。监听器不记录按键、输入文本、鼠标坐标或滚动距离。
+各会话分别监视自己的窗口。令牌到期或连接关闭时自动失效。Agent 的键盘输入按派发时接收进程的焦点窗口归属。同一次文本输入期间换窗也会更新归属。应用无法报告焦点变化时，只核对首尾字符的收键窗口。外部键盘输入优先使用事件自带的窗口编号，缺少编号时查询接收进程的焦点窗口。无法确认窗口时跳过该次输入。最后一个令牌失效时停止监听。提醒只包含窗口 ID 和输入来源。
+
+每个 `inputGap` 动作都可以单独覆盖任一字段。`events` 选 `keyboard` 时检查按键按下、松开和修饰键变化，选 `all` 时检查全部桌面输入，包括鼠标移动和滚动。helper 立即检查，遇忙每隔 `quietForMs` 复查，到 `maxWaitMs` 做最后一次检查。首次查到足够长的空闲间隔就派发，审批后的第一次操作也按此处理。例如，要给用户多留一点时间在审批后挪动鼠标，在插件的 `config` 中只需设置下面这一项。
+
+```yaml
+inputGap:
+  useSystemInput:
+    maxWaitMs: 1500
+```
+
+以下三种错误都表示本次动作尚未派发。`USER_ACTIVE` 表示最后一次检查时仍检测到近期输入。`DESKTOP_QUEUE_TIMEOUT` 表示未能在期限内排到桌面执行队列的队首。`INPUT_GAP_TIMEOUT` 表示检查发生延迟，无法确认截止时已满足空闲时长。程序应停止依赖这次动作的后续步骤。
+
+拖动开始后的用户输入由下一次调用检查。拖动正常执行至终点后松开鼠标，任务取消或手势本身出错时仍会清理。显式松开和清理无需等待。关闭窗口活动提醒时仍会执行这些检查。
 
 [配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-cua-macos)列出全部字段。原生工具调用使用 `{method, params}`，模型可以看到每个方法的完整参数定义。`getApp` 返回每个面向应用的操作所需的 `appHandle`，`app.getWindow(windowId)` 返回负责截图和指针输入的对象。
 
@@ -160,6 +175,8 @@ AppKit 的 sheet 可以出现在文档窗口的树里，并有独立的窗口 ID
 
 共享 helper 的 `HeldInputs` 在派发前记录连接、进程代次、应用或窗口和实际输入方式。同一把锁维护派发、状态查询和释放。程序中间件在成功执行后查询原生状态，并把已记录的提醒附加到外层工具结果。失败和取消会关闭输入准入，通过独立且有超时限制的请求等待 `releaseHeldInputs`。原生连接关闭会先取消并等待在途操作，再做兜底释放。宿主被强杀时依赖断连清理，无法保证宿主回调执行。
 
+宿主通过 `cuaCompanionLauncher` 发送 `startCompanion` 请求，指定种类 `app-cast` 和已监听的 Unix socket。helper 应用校验已签名的内置程序 `Contents/Helpers/dsh-app-cast-helper`，以该 socket 为标准输入输出启动子进程，等子进程向该 socket 写入采集协议的握手消息后，返回 `{ ready: true }`。macOS 把采集归属于 helper 应用，因此预览沿用该应用的屏幕录制授权。关闭控制连接会停止子进程。provider 开始卸载时会拒绝新的伴随进程启动请求，并等待已有的控制连接关闭。
+
 <details>
 <summary>操作分派与资源归属</summary>
 
@@ -198,7 +215,7 @@ AppKit 的 sheet 可以出现在文档窗口的树里，并有独立的窗口 ID
 ##### PTC 操作指引（原文）
 
 ```markdown
-macOS: accessibility tree operations are available at app or window level. Simulated keyboard input is available at app level. Simulated mouse input is available at window level. pressKey, click, and drag accept command, control (or ctrl), option (or alt), shift, and fn. pressKey also accepts cmd for command. For pointer input on a sheet, select its window ID with app.getWindow(id). For menu items outside a window, use app.invoke(id). findApps searches /Applications, /System/Applications, and ~/Applications. Use the Computer Use permission page to grant the helper application Accessibility and Screen Recording permissions in System Settings. Native window and AX bounds use macOS points, while delivered screenshots carry their own pixel dimensions. show does not switch Spaces, and Stage Manager can present reduced window geometry; explain any required foreground step before calling app.activate() or performing an advertised AXRaise action.
+macOS: accessibility tree operations are available at app or window level. Simulated keyboard input is available at app level. Simulated mouse input is available at window level. pressKey, click, and drag accept command, control (or ctrl), option (or alt), shift, and fn. pressKey also accepts cmd for command. For pointer input on a sheet, select its window ID with app.getWindow(id). For menu items outside a window, use app.invoke(id). findApps searches /Applications, /System/Applications, and ~/Applications. Use the Computer Use permission page to grant the helper application Accessibility and Screen Recording permissions in System Settings. Native window and AX bounds use macOS points, while delivered screenshots carry their own pixel dimensions. show() restores a window on its own Space without taking focus; app.activate() may switch Spaces. Stage Manager can present reduced window geometry; explain any required foreground step before calling app.activate() or performing an advertised AXRaise action.
 
 Use cua to observe and operate native applications. Always use cua.getCapabilities() to confirm whether a specific API is available on the current platform; its reported capabilities take precedence over availability statements in these instructions. All methods are async. Actions report dispatch evidence, not verified completion. If sessionLocked is true or an operation reports SESSION_LOCKED, stop UI actions and ask the user to unlock the desktop session; null or unknown means verify a usable unlocked desktop session first. cua.getApp requests user consent; if access is denied or revoked, stop using that application until the user explicitly permits another request, and never bypass a refusal or switch tools to avoid it. Never replay uncertain input without a fresh observation.
 
@@ -228,8 +245,8 @@ Setup and discovery:
 - app.getWindows() -> { windowId: string, appName: string, title: string, bounds: { x: number, y: number, width: number, height: number }, isOnScreen: boolean, onCurrentSpace: boolean | null }[] — enumerate windows with global native bounds; null onCurrentSpace means unknown Space membership.
 - app.getWindow(windowId: string) -> Window — select a window by an ID from getWindows without reading the accessibility tree. Use IDs from the intended app; window validation follows platform rules.
 - app.launch() -> ActionResult — request launch of a new application instance.
-- app.activate() -> ActionResult — request explicit foreground activation; use only when foreground access is required.
-- app.show() -> { dispatched: boolean, windowId: string | null, foregroundChanged: boolean | null } — show an application window. Use the returned windowId to select it. If a window is already visible, no action is taken. Otherwise restore a minimized window or ask the running app to reopen once. The resulting window ID may be new. With Stage Manager, show can add a window from the strip to the active group. A thumbnail alone does not count as displayed.
+- app.activate() -> ActionResult — request explicit foreground activation; use only when foreground access is required. dispatched is false when the app was already in front.
+- app.show() -> { dispatched: boolean, windowId: string | null, foregroundChanged: boolean | null } — show an application window. Use the returned windowId to select it. If a window is already visible, no action is taken. Otherwise restore a window or ask the app to reopen one; the resulting window ID may be new.
 - window.show() -> { dispatched: boolean, windowId: string | null, foregroundChanged: boolean | null } — show the specified window. If the selected window was closed, call app.show() and use the returned windowId. Use app.activate() to keep the app in front.
 
 ## Accessibility tree
@@ -252,7 +269,7 @@ Use an explicit window for screenshots.
 Prefer selectText for a supported text range and ordinary window-directed drag for a draggable control. If the effect is unclear, inspect the window before choosing another action.
 
 Use an explicit window for pointer input. Before coordinate input, including relative coordinates, obtain a successful getAccessibilityTree observation covering that window or take its screenshot. Absolute pixel coordinates require a returned screenshot.
-- mouseMove(target: string | [number, number], options?: { relative?: boolean }) -> { dispatched: boolean, foregroundChanged?: boolean | null, hoverRoute: 'accessibility' | 'system-pointer' | 'window-message', systemPointerMoved: boolean } — request a mouse move to the target without pressing a button; inspect hoverRoute and systemPointerMoved, and expect no automatic pointer restoration. By default macOS uses accessibility hover. This requires both AXShowAlternateUI and AXShowDefaultUI on an enabled element or ancestor. Without that route, HOVER_UNAVAILABLE is returned before sending input.
+- mouseMove(target: string | [number, number], options?: { relative?: boolean }) -> { dispatched: boolean, foregroundChanged?: boolean | null, hoverRoute: 'accessibility' | 'system-pointer' | 'window-message', systemPointerMoved: boolean } — request a mouse move to the target without pressing a button; inspect hoverRoute and systemPointerMoved, and expect no automatic pointer restoration. By default macOS uses accessibility hover and returns HOVER_UNAVAILABLE without moving the pointer if hover is not supported at the target.
 - toggleMouse(mouseButton: 'left' | 'right' | 'middle', direction: 'down' | 'up') -> ActionResult — press or release the specified mouse button at the current pointer position without moving it. No coordinates are accepted. Send 'up' to release a held button immediately. Press over the selected foreground window. By default the window receives the events, even a release outside it, and the system button stays up.
 - click(target: string | [number, number], options?: { mouseButton?: 'left' | 'right' | 'middle', clickCount?: 1 | 2, modifiers?: Modifier[], holdMs?: number, relative?: boolean }) -> ActionResult — click an element id or point, or perform a left-button double-click; holdMs controls the press duration of each press. click is a Window method: select a window with const win = await app.getWindow(windowId), then call win.click(target). For a background control’s default action, use app.invoke(id). For a mouse click on a background app, call app.activate() first and re-read the target. Both target forms send mouse-down and mouse-up events. click(id) uses the center of the full element bounds. If that center is outside the window, take a fresh win.getScreenshot() and use click([x, y]) on a visible part of the control in screenshot pixels. A background app can ignore the events even when dispatched is true. Verify the expected effect before typing or retrying.
 - scroll(options: { x: number, y: number, deltaLinesX: number, deltaLinesY: number, relative?: boolean }) -> ActionResult — scroll at a point; deltas are integers from -10 to 10 with at least one nonzero, and positive values reveal content above or left.
@@ -271,7 +288,14 @@ Explicit downs from sendKeyEvent and toggleMouse remain held across programs and
 
 click, drag, and pressKey are convenience operations; sendKeyEvent, mouseMove, and toggleMouse are primitive operations. For complex action combinations, decompose convenience operations into sequences of primitive operations supported by the current platform.
 
-Recent activity notices identify when another agent or external input was last detected on a window you observed. You may continue using the window. Recheck its state if your next action depends on what you saw.
+Before dispatch, macOS checks for a quiet interval. If input is recent, it checks again at the interval shown below and once at the deadline.
+
+- `show()` requires 500 ms without keyboard input and waits up to 2000 ms.
+- `activate()` requires 1000 ms without keyboard input and waits up to 4000 ms.
+
+USER_ACTIVE means the helper exhausted the wait budget and the action was not dispatched. Continue with background work if possible, or wait for the user before retrying.
+
+After you read or act on a window, a notice identifies the first subsequent interaction by another agent or external input during its watch interval. Check the window before using an earlier observation.
 ```
 
 #### Token 影响
@@ -299,6 +323,7 @@ Recent activity notices identify when another agent or external input was last d
 - 元素 ID 只对应用当前的辅助功能快照有效；之后的读取会替换它们。截图和指针输入都要求显式的窗口对象。
 - 坐标使用包含标题栏的返回截图像素；`relative: true` 使用 0～999 的整数，由 Host 换算原生 point。窗口移动、应用变化及其他桌面使用者的操作可能与观察和输入交错。
 - macOS 台前调度可能将后台窗口的尺寸与截图变为缩略图，当前无法保证这种状态下的完整画面与坐标输入；模型指引要求说明前台需求并避免反复抢回焦点。
+- 对其他桌面上台前调度侧栏中的窗口，`show()` 通过私有 SkyLight 进程函数短暂把该窗口设为键盘焦点窗口并提到最前，程序坞随之把其显示器切到窗口所在桌面，台前调度展开窗口；随后用同样方式把原焦点窗口提回最前。只有原焦点窗口所在的显示器会切回原桌面，其他显示器停留在窗口所在桌面。辅助功能通常不暴露其他桌面的窗口，读取其树会返回 `WINDOW_ON_OTHER_SPACE`。
 - 系统鼠标拖动的每一步都必须命中所选窗口。同一应用中拦截鼠标的弹窗也会中断手势。检查窗口和投递事件的耗时会计入实际拖动时间。默认路径只在鼠标事件上记录修饰键，读取系统键盘状态的应用可能无法识别；`useSystemInput: true` 会发送系统键盘按下和松开事件。
 - 后台输入依赖私有 SkyLight 符号，macOS 升级可能使其不可用，需在目标系统版本验证。
 - 实测 Blender Unicode 输入曾出现分派成功但界面未显示文本，后台 AppKit 的 Command+A 曾未选中全文。输入后必须检查应用状态；工具返回成功只表示已分派。

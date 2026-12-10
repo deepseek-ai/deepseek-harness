@@ -23,9 +23,9 @@ import type { ReplayEntry, ReplayOverrideDoc } from '@deepseek-ai/dsh-llm-replay
 import type { SessionEvent, SessionSeq } from '@deepseek-ai/dsh-session'
 import {
   SESSION_FORMAT_VERSION,
-  Session,
   type SessionId,
 } from '@deepseek-ai/dsh-session'
+import { openSyntheticSession, type SyntheticHistorySession } from './synthetic-session.ts'
 // Carries the session/title event declaration into the fixture builder.
 import type {} from '@deepseek-ai/dsh-session-title'
 import {
@@ -190,7 +190,7 @@ function text(value: string): { type: 'text'; text: string }[] {
   return [{ type: 'text', text: value }]
 }
 
-function appendTitle(session: Session, title: string, messageSeq: SessionSeq): void {
+function appendTitle(session: SyntheticHistorySession, title: string, messageSeq: SessionSeq): void {
   session.append('session/title', {
     title,
     messageSeqs: [messageSeq],
@@ -198,7 +198,7 @@ function appendTitle(session: Session, title: string, messageSeq: SessionSeq): v
   })
 }
 
-function appendSystemPrompt(session: Session, turn: number, step: number): void {
+function appendSystemPrompt(session: SyntheticHistorySession, turn: number, step: number): void {
   session.append('system/message', {
     turn,
     step,
@@ -206,7 +206,7 @@ function appendSystemPrompt(session: Session, turn: number, step: number): void 
   }, { surfaceOp: 'append' })
 }
 
-function appendRequestHeader(session: Session, turn: number, step: number): void {
+function appendRequestHeader(session: SyntheticHistorySession, turn: number, step: number): void {
   session.append('request/header', {
     header: {
       config: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
@@ -216,7 +216,7 @@ function appendRequestHeader(session: Session, turn: number, step: number): void
 }
 
 function appendAssistant(
-  session: Session,
+  session: SyntheticHistorySession,
   turn: number,
   step: number,
   body: string,
@@ -238,7 +238,7 @@ function appendAssistant(
 }
 
 function appendToolStep(
-  session: Session,
+  session: SyntheticHistorySession,
   turn: number,
   step: number,
   toolCount: number,
@@ -315,7 +315,7 @@ function fencedCode(turn: number): string {
   return `\n\n\`\`\`ts\n${lines.join('\n')}\n\`\`\``
 }
 
-function fixtureLog(session: Session): string {
+function fixtureLog(session: SyntheticHistorySession): string {
   const header = {
     type: 'session',
     version: SESSION_FORMAT_VERSION,
@@ -332,8 +332,9 @@ function fixtureLog(session: Session): string {
   ].join('\n')
 }
 
-function smallSidebarFixture(): string {
-  const session = Session.create(brandString<SessionId>('perf-small-template'))
+async function smallSidebarFixture(): Promise<string> {
+  await using fixture = await openSyntheticSession('perf-small-template')
+  const { session } = fixture
   session.append('turn/start', {
     turn: 1,
   })
@@ -355,8 +356,9 @@ function smallSidebarFixture(): string {
   return fixtureLog(session)
 }
 
-function longHistoryFixture(): string {
-  const session = Session.create(brandString<SessionId>(LONG_SESSION_ID))
+async function longHistoryFixture(): Promise<string> {
+  await using fixture = await openSyntheticSession(LONG_SESSION_ID)
+  const { session } = fixture
   for (let turn = 1; turn <= LONG_HISTORY_TURNS; turn += 1) {
     session.append('turn/start', {
       turn,
@@ -861,13 +863,13 @@ async function launchPerformanceWorld(
       sessionEvents.push(event)
     })
     if ((options.sidebarSessions ?? 0) > 0) {
-      const small = smallSidebarFixture()
+      const small = await smallSidebarFixture()
       for (let index = 0; index < (options.sidebarSessions ?? 0); index += 1) {
         await seedSession(scaffold, small, `perf-sidebar-${String(index).padStart(4, '0')}`)
       }
     }
     if (options.seedLongHistory === true) {
-      await seedSession(scaffold, longHistoryFixture(), LONG_SESSION_ID)
+      await seedSession(scaffold, await longHistoryFixture(), LONG_SESSION_ID)
     }
     const setupMs = performance.now() - setupStarted
     page = await newEnglishPage(options.browser)

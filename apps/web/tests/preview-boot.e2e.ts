@@ -44,6 +44,7 @@ import {
 import {
   VFS_EXAMPLE_SESSION_IDS,
   VFS_EXAMPLE_REASONING,
+  VFS_EXAMPLE_QUOTES_TITLE,
   VFS_EXAMPLE_SPACING_TITLE,
   VFS_EXAMPLE_TABLES_TITLE,
   VFS_EXAMPLE_WRAPPED_COMMAND,
@@ -484,7 +485,7 @@ async function bootPreview(site: Site, manifest: ImageManifest, browser: Browser
     const showcase = sessions.getByRole('treeitem').filter({ hasText: SHOWCASE_TITLE })
     await expect.poll(() => showcase.count(), { timeout: 15_000 }).toBe(1)
     // The current-generation root samples ship beside the showcase and must be listed cold.
-    for (const title of [VFS_EXAMPLE_SPACING_TITLE, VFS_EXAMPLE_TABLES_TITLE]) {
+    for (const title of [VFS_EXAMPLE_SPACING_TITLE, VFS_EXAMPLE_TABLES_TITLE, VFS_EXAMPLE_QUOTES_TITLE]) {
       const sample = sessions.getByRole('treeitem').filter({ hasText: title })
       await expect.poll(() => sample.count(), { timeout: 15_000 }).toBe(1)
     }
@@ -515,7 +516,7 @@ async function bootPreview(site: Site, manifest: ImageManifest, browser: Browser
     }
 
     const wrappedCall = page.locator('[data-chat-call-id="preview-wrapped-bash"]')
-    await wrappedCall.locator('[data-sample="bash"]').click()
+    await wrappedCall.locator('[data-sample="bash"] [data-disclosure-row]').click()
     const terminal = wrappedCall.locator('[data-terminal]')
     const originalWidth = await terminal.evaluate(element => element.style.width)
     try {

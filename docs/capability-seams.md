@@ -7,6 +7,10 @@ A service can be a core spine service, a swappable capability seam, a bundle/com
 
 ```mermaid
 flowchart LR
+  pkg_device_hub["device-hub"]
+  svc_deviceHub["ctx.deviceHub<br/>Device directory"]
+  pkg_remote_config["remote-config"]
+  svc_remoteConfig["ctx.remoteConfig<br/>Remote configuration"]
   pkg_client_remote_connection["client-remote-connection"]
   svc_remoteConnection["ctx.remoteConnection<br/>Remote browser login"]
   pkg_action_cards["action-cards"]
@@ -18,11 +22,19 @@ flowchart LR
   pkg_client_ui_plugin_recommendations["client-ui-plugin-recommendations"]
   pkg_deepseek_chat_import["deepseek-chat-import"]
   svc_deepseekChatImport["ctx.deepseekChatImport<br/>DeepSeek chat export import"]
+  pkg_session_auto_resume["session-auto-resume"]
+  svc_sessionAutoResume["ctx.sessionAutoResume<br/>Startup Session resumption"]
   pkg_headless["headless"]
   svc_headlessStartup["ctx.headlessStartup<br/>Headless invocation options"]
   pkg_im["im"]
   svc_im["ctx.im<br/>Persistent IM automation"]
   pkg_im_session_commands["im-session-commands"]
+  pkg_im_connector["im-connector"]
+  pkg_client_ui_im_connector["client-ui-im-connector"]
+  svc_imConnector["ctx.imConnector<br/>Run-time IM bots"]
+  pkg_im_connector_lark["im-connector-lark"]
+  pkg_im_connector_qq["im-connector-qq"]
+  svc_imConnectorController["ctx.imConnectorController<br/>IM bot page Remote"]
   pkg_experimental_client_ui_cot_translation["experimental-client-ui-cot-translation"]
   svc_cotTranslation["ctx.cotTranslation<br/>Reasoning translation Remote"]
   pkg_experimental_translator["experimental-translator"]
@@ -40,6 +52,9 @@ flowchart LR
   svc_cliAccounts["ctx.cliAccounts<br/>Vendor CLIs and accounts of CLI app plugins"]
   pkg_client_ui_connectors["client-ui-connectors"]
   svc_connectors["ctx.connectors<br/>Custom MCP servers on the Connectors tab"]
+  pkg_client_ui_exec_host["client-ui-exec-host"]
+  svc_execHostOption["ctx.execHostOption<br/>Execution host a Session's tool calls run on"]
+  pkg_tool_exec_host["tool-exec-host"]
   pkg_plugin_market["plugin-market"]
   svc_pluginMarket["ctx.pluginMarket<br/>Plugin market index reader"]
   pkg_client_ui_plugin_market["client-ui-plugin-market"]
@@ -62,25 +77,30 @@ flowchart LR
   pkg_experimental_worktree["experimental-worktree"]
   svc_worktrees["ctx.worktrees<br/>Git worktree creation"]
   pkg_experimental_tool_worktree["experimental-tool-worktree"]
-  pkg_environment["environment"]
-  svc_environments["ctx.environments<br/>Execution environments"]
-  pkg_environment_ssh["environment-ssh"]
-  pkg_environment_ssh_config["environment-ssh-config"]
-  pkg_environment_local["environment-local"]
-  pkg_working_directory["working-directory"]
-  svc_workingDirectory["ctx.workingDirectory<br/>Session working directory"]
+  pkg_exec_host["exec-host"]
+  svc_execHosts["ctx.execHosts<br/>Execution hosts"]
+  pkg_exec_host_ssh["exec-host-ssh"]
+  pkg_exec_host_ssh_config["exec-host-ssh-config"]
+  pkg_exec_host_local["exec-host-local"]
+  svc_toolExecHosts["ctx.toolExecHosts<br/>Tool call host selection"]
   pkg_tool_fs["tool-fs"]
   pkg_tool_bash["tool-bash"]
+  pkg_tool_fs_search["tool-fs-search"]
+  pkg_agent_instructions["agent-instructions"]
+  pkg_tool_skill["tool-skill"]
+  pkg_skill_filesystem["skill-filesystem"]
+  pkg_sandbox_policy["sandbox-policy"]
+  pkg_harness_dev_context["harness-dev-context"]
+  pkg_working_directory_context["working-directory-context"]
+  pkg_working_directory["working-directory"]
+  svc_workingDirectory["ctx.workingDirectory<br/>Session working directory"]
   pkg_tool_pwsh["tool-pwsh"]
   pkg_subagent["subagent"]
   pkg_sdk_jsonrpc_server["sdk-jsonrpc-server"]
-  pkg_sandbox_policy["sandbox-policy"]
   pkg_api_workspace_files["api-workspace-files"]
   pkg_api_terminal_controller["api-terminal-controller"]
   pkg_workspace_changes["workspace-changes"]
   pkg_file_reference_local["file-reference-local"]
-  pkg_tool_skill["tool-skill"]
-  pkg_agent_instructions["agent-instructions"]
   pkg_tool_lsp["tool-lsp"]
   pkg_mcp_resources["mcp-resources"]
   svc_mcpResources["ctx.mcpResources<br/>Scoped MCP resource access"]
@@ -98,6 +118,9 @@ flowchart LR
   svc_cuaAccess["ctx.cuaAccess<br/>Computer Use permission controls"]
   svc_cuaPrograms["ctx.cuaPrograms<br/>Computer Use program environments"]
   pkg_cua_mcp["cua-mcp"]
+  svc_cuaCompanionLauncher["ctx.cuaCompanionLauncher<br/>Computer Use companion launch"]
+  pkg_cua_macos["cua-macos"]
+  pkg_app_cast["app-cast"]
   pkg_shared_texture["shared-texture"]
   svc_sharedTexture["ctx.sharedTexture<br/>Shared-texture presentation"]
   pkg_frame_forwarding["frame-forwarding"]
@@ -141,15 +164,18 @@ flowchart LR
   svc_readAloud["ctx.readAloud<br/>Experimental read-aloud Remote"]
   pkg_client_ui_sidechat["client-ui-sidechat"]
   svc_sidechat["ctx.sidechat<br/>Side conversation Remote and records"]
+  pkg_client_ui_rewind["client-ui-rewind"]
+  svc_rewind["ctx.rewind<br/>Conversation rewind Remote"]
   pkg_client_ui_session_status["client-ui-session-status"]
   svc_sessionStatus["ctx.sessionStatus<br/>Host Session reading records"]
+  svc_desktopFiles["ctx.desktopFiles<br/>Native desktop file actions"]
   svc_sessionController["ctx.sessionController<br/>Host Session Remote controller"]
-  svc_sessionFileReferences["ctx.sessionFileReferences<br/>Session-addressed file-reference Remote adapter"]
   svc_sessionSkillCatalog["ctx.sessionSkillCatalog<br/>Session-addressed skill Remote adapter"]
   pkg_api_job_controller["api-job-controller"]
   svc_jobController["ctx.jobController<br/>Host job Remote controller"]
   pkg_api_settings_controller["api-settings-controller"]
   svc_credentialsController["ctx.credentialsController<br/>Host credential-surface Remote controller"]
+  svc_modelController["ctx.modelController<br/>Host model catalog and default"]
   svc_settingsController["ctx.settingsController<br/>Host settings-surface Remote controller"]
   svc_workspaceFiles["ctx.workspaceFiles<br/>Host workspace file Remote service"]
   svc_workspaceChanges["ctx.workspaceChanges<br/>Host per-turn changed-file summaries"]
@@ -165,8 +191,14 @@ flowchart LR
   svc_remoteAccess["ctx.remoteAccess<br/>Remote method access control"]
   svc_sessionPersistence["ctx.sessionPersistence<br/>Durable session persistence seam"]
   pkg_session_persistence_jsonl["session-persistence-jsonl"]
+  pkg_session_data_persisted["session-data-persisted"]
   pkg_hooks_claude_code["hooks-claude-code"]
   pkg_hooks_codex["hooks-codex"]
+  pkg_session_data["session-data"]
+  svc_sessionData["ctx.sessionData<br/>Session data seam"]
+  pkg_session_projection["session-projection"]
+  pkg_session_projection_cache["session-projection-cache"]
+  pkg_session_store["session-store"]
   pkg_config_editor["config-editor"]
   svc_configEditor["ctx.configEditor<br/>Profile configuration edits"]
   pkg_settings["settings"]
@@ -234,15 +266,12 @@ flowchart LR
   svc_agentPresets["ctx.agentPresets<br/>Per-session agent composition"]
   pkg_commands["commands"]
   svc_commands["ctx.commands<br/>Human command registry"]
-  pkg_session_projection["session-projection"]
   svc_sessionProjections["ctx.sessionProjections<br/>Session projection units"]
-  pkg_session_projection_cache["session-projection-cache"]
   svc_sessionProjectionCache["ctx.sessionProjectionCache<br/>Persisted projection cache"]
   pkg_skill["skill"]
   svc_skills["ctx.skills<br/>Skill provider registry"]
   pkg_sandbox_windows_acl["sandbox-windows-acl"]
   pkg_skill_badge["skill-badge"]
-  pkg_skill_filesystem["skill-filesystem"]
   pkg_skill_office["skill-office"]
   pkg_upstream_skills["upstream-skills"]
   svc_upstreamSkills["ctx.upstreamSkills<br/>Upstream skills of CLI app plugins"]
@@ -344,7 +373,6 @@ flowchart LR
   pkg_client_hmr["client-hmr"]
   pkg_web_app["web-app"]
   svc_webApp["ctx.webApp<br/>Served Web GUI"]
-  pkg_harness_dev_context["harness-dev-context"]
   pkg_client_config["client-config"]
   svc_config["ctx.config<br/>Browser synced configuration lookup"]
   svc_clientModules["ctx.clientModules<br/>Client plugin graph host"]
@@ -371,13 +399,14 @@ flowchart LR
   pkg_api_job_controller --> svc_jobController
   pkg_api_remote_access --> svc_remoteAccess
   pkg_api_session_controller --> svc_sessionController
-  pkg_api_session_controller --> svc_sessionFileReferences
   pkg_api_session_controller --> svc_sessionSkillCatalog
   pkg_api_settings_controller --> svc_credentialsController
+  pkg_api_settings_controller --> svc_modelController
   pkg_api_settings_controller --> svc_settingsController
   pkg_api_terminal_controller --> svc_terminalController
   pkg_api_workspace_controller --> svc_directoryPickerController
   pkg_api_workspace_controller --> svc_workspaceController
+  pkg_api_workspace_files --> svc_desktopFiles
   pkg_api_workspace_files --> svc_workspaceFiles
   pkg_app_boot --> svc_profileContext
   pkg_attachment --> svc_attachments
@@ -397,7 +426,10 @@ flowchart LR
   pkg_client_remote_connection --> svc_remoteConnection
   pkg_client_ui_connector_account --> svc_connectorAccounts
   pkg_client_ui_connectors --> svc_connectors
+  pkg_client_ui_exec_host --> svc_execHostOption
+  pkg_client_ui_im_connector --> svc_imConnectorController
   pkg_client_ui_plugin_manager --> svc_pluginRegistryProbe
+  pkg_client_ui_rewind --> svc_rewind
   pkg_client_ui_session_status --> svc_sessionStatus
   pkg_client_ui_sidechat --> svc_sidechat
   pkg_command_feedback --> svc_sessionFeedback
@@ -412,15 +444,18 @@ flowchart LR
   pkg_credentials --> svc_credentials
   pkg_credentials_local --> svc_credentials
   pkg_cua --> svc_cuaAccess
+  pkg_cua --> svc_cuaCompanionLauncher
   pkg_cua --> svc_cuaPrograms
+  pkg_cua_macos --> svc_cuaCompanionLauncher
   pkg_deepseek_account --> svc_deepseekAccount
   pkg_deepseek_auth --> svc_deepseekAuth
   pkg_deepseek_chat_import --> svc_deepseekChatImport
   pkg_deepseek_llm_api_extensions --> svc_deepseekLlmApiExtensions
-  pkg_environment --> svc_environments
-  pkg_environment_local --> svc_environments
-  pkg_environment_ssh --> svc_environments
-  pkg_environment_ssh_config --> svc_environments
+  pkg_device_hub --> svc_deviceHub
+  pkg_exec_host --> svc_execHosts
+  pkg_exec_host_local --> svc_execHosts
+  pkg_exec_host_ssh --> svc_execHosts
+  pkg_exec_host_ssh_config --> svc_execHosts
   pkg_experimental_api_speech_to_text --> svc_speechController
   pkg_experimental_browser_use_chrome_devtools_mcp --> svc_browserUse
   pkg_experimental_browser_use_playwright_mcp --> svc_browserUse
@@ -456,6 +491,7 @@ flowchart LR
   pkg_host_product_telemetry_otel --> svc_productTelemetry
   pkg_host_webserver --> svc_webServer
   pkg_im --> svc_im
+  pkg_im_connector --> svc_imConnector
   pkg_inspector --> svc_inspector
   pkg_jobs --> svc_jobs
   pkg_jobs_local --> svc_jobs
@@ -484,6 +520,7 @@ flowchart LR
   pkg_ptc_runtime_node --> svc_ptcRuntime
   pkg_pwsh_local --> svc_shell
   pkg_read_aloud --> svc_readAloud
+  pkg_remote_config --> svc_remoteConfig
   pkg_sandbox --> svc_sandbox
   pkg_sandbox_local --> svc_sandbox
   pkg_sandbox_policy --> svc_sandboxPolicy
@@ -491,6 +528,9 @@ flowchart LR
   pkg_sandbox_windows_acl --> svc_skills
   pkg_schedule --> svc_schedule
   pkg_session --> svc_sessions
+  pkg_session_auto_resume --> svc_sessionAutoResume
+  pkg_session_data --> svc_sessionData
+  pkg_session_data_persisted --> svc_sessionData
   pkg_session_log_deepseek --> svc_deepseekLlmApiExtensions
   pkg_session_log_deepseek --> svc_sessionLogDeepSeek
   pkg_session_persistence --> svc_sessionPersistence
@@ -537,6 +577,7 @@ flowchart LR
   pkg_text_to_speech --> svc_textToSpeech
   pkg_text_to_speech_deepseek --> svc_textToSpeech
   pkg_token_meter --> svc_tokenMeter
+  pkg_tool_exec_host --> svc_toolExecHosts
   pkg_tool_subagent --> svc_subagentModelSelection
   pkg_tools --> svc_tools
   pkg_typert_registry --> svc_typert
@@ -589,6 +630,7 @@ flowchart LR
   svc_credentials --> pkg_deepseek_auth
   svc_credentials --> pkg_llm_pi_ai
   svc_cuaAccess --> pkg_cua
+  svc_cuaCompanionLauncher --> pkg_app_cast
   svc_cuaPrograms --> pkg_cua_mcp
   svc_deepseekAccount --> pkg_deepseek_auth
   svc_deepseekAccount --> pkg_llm_deepseek_account
@@ -599,7 +641,7 @@ flowchart LR
   svc_deepseekLlmApiExtensions --> pkg_llm_deepseek
   svc_directoryPicker --> pkg_api_workspace_controller
   svc_dynamicCordisRunner --> pkg_tool_cordis
-  svc_fileReferences --> pkg_api_session_controller
+  svc_execHostOption --> pkg_tool_exec_host
   svc_fileUploads --> pkg_api_session_controller
   svc_forge --> pkg_experimental_client_ui_forge
   svc_forge --> pkg_experimental_forge_session
@@ -607,7 +649,12 @@ flowchart LR
   svc_fs --> pkg_tool_fs
   svc_headlessStartup --> pkg_headless
   svc_hmr --> pkg_app_boot
+  svc_im --> pkg_client_ui_im_connector
+  svc_im --> pkg_im_connector
   svc_im --> pkg_im_session_commands
+  svc_imConnector --> pkg_client_ui_im_connector
+  svc_imConnector --> pkg_im_connector_lark
+  svc_imConnector --> pkg_im_connector_qq
   svc_jobs --> pkg_api_job_controller
   svc_jobs --> pkg_tool_bash
   svc_jobs --> pkg_tool_jobs
@@ -633,6 +680,7 @@ flowchart LR
   svc_remoteAccess --> pkg_api_gateway
   svc_remoteAccess --> pkg_api_session_controller
   svc_remoteAccess --> pkg_api_workspace_controller
+  svc_rewind --> pkg_client_ui_rewind
   svc_sandbox --> pkg_api_terminal_controller
   svc_sandbox --> pkg_bash_sandbox
   svc_sandbox --> pkg_terminal_bash
@@ -640,16 +688,20 @@ flowchart LR
   svc_sandboxPolicy --> pkg_fs_sandbox
   svc_sandboxPolicy --> pkg_terminal_bash
   svc_sandboxPolicy --> pkg_terminal_panel
+  svc_sessionData --> pkg_agent_loop
+  svc_sessionData --> pkg_session_projection
+  svc_sessionData --> pkg_session_projection_cache
+  svc_sessionData --> pkg_session_query
+  svc_sessionData --> pkg_session_store
   svc_sessionPersistence --> pkg_agent_loop
   svc_sessionPersistence --> pkg_hooks_claude_code
   svc_sessionPersistence --> pkg_hooks_codex
   svc_sessionPersistence --> pkg_message_feedback
+  svc_sessionPersistence --> pkg_session_data_persisted
   svc_sessionPersistence --> pkg_session_query
   svc_sessionPersistence --> pkg_session_query_sqlite
   svc_sessionPersistence --> pkg_tool_bash
-  svc_sessionProjectionCache --> pkg_api_session_controller
-  svc_sessionProjectionCache --> pkg_session_query
-  svc_sessionProjectionCache --> pkg_session_reference
+  svc_sessionProjectionCache --> pkg_session_data_persisted
   svc_sessionProjections --> pkg_api_session_controller
   svc_sessionProjections --> pkg_session_title
   svc_sessionProjections --> pkg_tool_todo
@@ -699,6 +751,16 @@ flowchart LR
   svc_terminals --> pkg_tool_terminal
   svc_textToSpeech --> pkg_read_aloud
   svc_tokenMeter --> pkg_compaction_basic
+  svc_toolExecHosts --> pkg_agent_instructions
+  svc_toolExecHosts --> pkg_cli_account
+  svc_toolExecHosts --> pkg_harness_dev_context
+  svc_toolExecHosts --> pkg_sandbox_policy
+  svc_toolExecHosts --> pkg_skill_filesystem
+  svc_toolExecHosts --> pkg_tool_bash
+  svc_toolExecHosts --> pkg_tool_fs
+  svc_toolExecHosts --> pkg_tool_fs_search
+  svc_toolExecHosts --> pkg_tool_skill
+  svc_toolExecHosts --> pkg_working_directory_context
   svc_toolResultPruner --> pkg_compaction_basic
   svc_tools --> pkg_agent_loop
   svc_tools --> pkg_tool_ask_user
@@ -725,7 +787,9 @@ flowchart LR
   svc_workingDirectory --> pkg_agent_instructions
   svc_workingDirectory --> pkg_api_terminal_controller
   svc_workingDirectory --> pkg_api_workspace_files
+  svc_workingDirectory --> pkg_cli_account
   svc_workingDirectory --> pkg_file_reference_local
+  svc_workingDirectory --> pkg_harness_dev_context
   svc_workingDirectory --> pkg_sandbox_policy
   svc_workingDirectory --> pkg_sdk_jsonrpc_server
   svc_workingDirectory --> pkg_subagent
@@ -734,6 +798,7 @@ flowchart LR
   svc_workingDirectory --> pkg_tool_lsp
   svc_workingDirectory --> pkg_tool_pwsh
   svc_workingDirectory --> pkg_tool_skill
+  svc_workingDirectory --> pkg_working_directory_context
   svc_workingDirectory --> pkg_workspace_changes
   svc_workspaceRegistry --> pkg_api_session_controller
   svc_workspaceRegistry --> pkg_api_workspace_controller
@@ -743,12 +808,17 @@ flowchart LR
 
 | ctx key | Role | Owner | Implementations | Direct consumers | Companion plugins | Note |
 | --- | --- | --- | --- | --- | --- | --- |
+| `ctx.deviceHub` | `service` | [`device-hub`](../packages/host/device-hub) | - | - | - | Associates authenticated Peers with device identities and counts live browser streams for the owner’s device list. |
+| `ctx.remoteConfig` | `core` | [`remote-config`](../packages/boot/remote-config) | - | - | - | Retrieves and persists validated configuration by default on Desktop; consumers own the resulting product behavior. |
 | `ctx.remoteConnection` | `service` | [`client-remote-connection`](../packages/client/remote-connection) | - | - | - | Owns QR invitations, approved pairing requests, Remote browser credentials and the anonymous login document; its Client provides approval controls and an independent Token-link shortcut. |
 | `ctx.actionCards` | `service` | [`action-cards`](../packages/interaction/action-cards) | - | [`creation-recommendations`](../packages/extensions/creation-recommendations), [`client-ui-action-cards`](../packages/client/ui-action-cards) | - | Owns card state, user actions and status notices; card kinds register their actions and handlers. |
 | `ctx.pluginRecommendations` | `service` | [`plugin-recommendations`](../packages/extensions/plugin-recommendations) | - | [`client-ui-plugin-recommendations`](../packages/client/ui-plugin-recommendations) | - | Reads the current catalog text of an official plugin card and enables the plugin through the profile plugin manager after a click. |
-| `ctx.deepseekChatImport` | `service` | [`deepseek-chat-import`](../packages/experimental/deepseek-chat-import) | - | - | - | Serves the owner-only upload route that imports each conversation of a DeepSeek chat export as a Session, and the upload limits the browser checks first. |
+| `ctx.deepseekChatImport` | `service` | [`deepseek-chat-import`](../packages/account/deepseek-chat-import) | - | - | - | Serves the owner-only routes that import each conversation of a DeepSeek chat export as a Session, from an upload or from the signed-in account, and the limits the browser reads first. |
+| `ctx.sessionAutoResume` | `service` | [`session-auto-resume`](../packages/experimental/session-auto-resume) | - | - | - | Resumes the Sessions the previous Host process interrupted and serves the recovery card view and decisions. |
 | `ctx.headlessStartup` | `core` | [`headless`](../packages/bundle/headless) | - | [`headless`](../packages/bundle/headless) | - | Supplies parsed task and run options to the headless runner and its sandbox-policy configuration. |
-| `ctx.im` | `service` | [`im`](../packages/experimental/im) | - | [`im-session-commands`](../packages/experimental/im-session-commands) | - | Owns durable intake, the hosted sessions of every admitted chat, and explicitly authorized reads and publications. |
+| `ctx.im` | `service` | [`im`](../packages/experimental/im) | - | [`im-session-commands`](../packages/experimental/im-session-commands), [`im-connector`](../packages/experimental/im-connector), [`client-ui-im-connector`](../packages/experimental/client-ui-im-connector) | - | Owns durable intake, the hosted sessions of every admitted chat, and explicitly authorized reads and publications. |
+| `ctx.imConnector` | `service` | [`im-connector`](../packages/experimental/im-connector) | - | [`im-connector-lark`](../packages/experimental/im-connector-lark), [`im-connector-qq`](../packages/experimental/im-connector-qq), [`client-ui-im-connector`](../packages/experimental/client-ui-im-connector) | - | Owns bot records and secrets, runs each enabled bot as an adapter under its platform plugin, and provides its admission rule. |
+| `ctx.imConnectorController` | `service` | [`client-ui-im-connector`](../packages/experimental/client-ui-im-connector) | - | - | - | Serves the IM bundle's bot page: bots without their secrets, mutations, readiness checks and QR-code provisioning streams. |
 | `ctx.cotTranslation` | `service` | [`experimental-client-ui-cot-translation`](../packages/experimental/client-ui-cot-translation) | - | - | - | Serves reasoning translations, reuses saved results, and joins ordinary Session activation for uncached inactive Sessions. |
 | `ctx.translator` | `service` | [`experimental-translator`](../packages/experimental/translator) | - | [`experimental-client-ui-cot-translation`](../packages/experimental/client-ui-cot-translation) | - | Resolves Google or Bing requests and retains shared experimental records through the active Session writer. |
 | `ctx.hmr` | `core` | [`hmr`](../packages/boot/hmr) | - | [`app-boot`](../packages/boot/app-boot) | - | Owns module and exact configuration watchers; application mutations share its queue and automatic reloads await the application file lock. |
@@ -757,6 +827,7 @@ flowchart LR
 | `ctx.connectorAccounts` | `service` | [`client-ui-connector-account`](../packages/client/ui-connector-account) | - | - | - | Holds the accounts CLI app plugins and MCP connectors register and serves their Host-computed displays to the Plugins page through one Remote; authorization pages and notices stay in the browser that started the operation. |
 | `ctx.cliAccounts` | `service` | [`cli-account`](../packages/connector/cli-account) | - | - | - | Holds what each CLI app plugin registers: adds the CLI's absolute path to required runtime context, runs the plugin's account operations one at a time through bounded commands, and registers the account with `ctx.connectorAccounts` while that registry is loaded. |
 | `ctx.connectors` | `service` | [`client-ui-connectors`](../packages/experimental/client-ui-connectors) | - | - | - | Streams the MCP server rows of the profile's composition to the Connectors tab and runs each save, removal, and switch as one Host operation over the configuration editor, the plugin manager, credentials, and the MCP manager; registers the account of each OAuth server row that is on with `ctx.mcpAccounts` while that service is loaded. |
+| `ctx.execHostOption` | `service` | [`client-ui-exec-host`](../packages/experimental/client-ui-exec-host) | - | [`tool-exec-host`](../packages/experimental/tool-exec-host) | - | Serves the New Session option that lists the registered execution hosts, browses one host's directories, and records the Session's execution host and directory through `ctx.toolExecHosts`, which owns the `workspace-root/change` record and the directory check on that host. |
 | `ctx.pluginMarket` | `core` | [`plugin-market`](../packages/boot/plugin-market) | - | [`client-ui-plugin-market`](../packages/client/ui-plugin-market), [`plugin-market`](../packages/boot/plugin-market) | - | Fetches and validates the index sources the user configures; installation goes through the plugin manager. |
 | `ctx.profileContext` | `core` | [`app-boot`](../packages/boot/app-boot) | - | [`plugin-manager`](../packages/boot/plugin-manager) | - | The dsh launcher supplies data-only profile locations and composition inputs; reload scheduling belongs to dsh-hmr. |
 | `ctx.connection` | `core` | [`client-connection`](../packages/client/connection) | - | [`api-gateway`](../packages/api/gateway), [`host-frontend-static`](../packages/host/frontend-static) | - | Applies source policy and shared HTTP request dispatch; credential verification belongs to ConnectionAuthentication, and API adapters register endpoints and streams. |
@@ -765,13 +836,15 @@ flowchart LR
 | `ctx.forgeSession` | `service` | [`experimental-forge-session`](../packages/experimental/forge-session) | - | [`experimental-client-ui-forge`](../packages/experimental/client-ui-forge) | - | A Session projection derives bindings from shell results and binding records and publishes their URLs without status to clients; push results trigger head-branch discovery, and Session watchers poll bound change requests through the forge registry. |
 | `ctx.forgePanel` | `service` | [`experimental-client-ui-forge`](../packages/experimental/client-ui-forge) | - | - | - | Streams one panel state per followed Session: Git inspection using Session permissions, the recognized code host and its sign-in, and the bound change requests with polled status. |
 | `ctx.worktrees` | `seam` | [`experimental-worktree`](../packages/experimental/worktree) | [`experimental-worktree`](../packages/experimental/worktree) | [`experimental-tool-worktree`](../packages/experimental/tool-worktree) | - | Explicit experimental creation from a pinned local commit. Existing write permissions govern checkout and shared Git metadata; the working-directory service owns the resulting Session directory. |
-| `ctx.environments` | `seam` | [`environment`](../packages/experimental/environment) | [`environment-ssh`](../packages/experimental/environment-ssh), [`environment-ssh-config`](../packages/experimental/environment-ssh-config), [`environment-local`](../packages/experimental/environment-local) | - | - | Providers contribute stable handles, display names and transports. The registry executes each run through the selected handle with one shared protocol. |
-| `ctx.workingDirectory` | `seam` | [`working-directory`](../packages/session/working-directory) | [`working-directory`](../packages/session/working-directory) | [`tool-fs`](../packages/fs/tool-fs), [`tool-bash`](../packages/shell/tool-bash), [`tool-pwsh`](../packages/shell/tool-pwsh), [`subagent`](../packages/subagent/subagent), [`sdk-jsonrpc-server`](../packages/sdk/server), [`sandbox-policy`](../packages/sandbox/sandbox-policy), [`api-workspace-files`](../packages/api/workspace-files), [`api-terminal-controller`](../packages/api/terminal-controller), [`workspace-changes`](../packages/deliverables/workspace-changes), [`file-reference-local`](../packages/context/file-reference-local), [`tool-skill`](../packages/skill/tool-skill), [`agent-instructions`](../packages/context/agent-instructions), [`tool-lsp`](../packages/lsp/tool-lsp) | - | One Session projection owns the effective execution directory, which only Host operations move. The filesystem validates changes and user context reports them; model tools resolve paths from the directory, the sandbox boundary, file views, and discovery follow it, and original metadata stays fixed. |
+| `ctx.execHosts` | `seam` | [`exec-host`](../packages/experimental/exec-host) | [`exec-host-ssh`](../packages/experimental/exec-host-ssh), [`exec-host-ssh-config`](../packages/experimental/exec-host-ssh-config), [`exec-host-local`](../packages/experimental/exec-host-local) | - | - | Providers contribute stable handles, display names and transports. The registry executes each run through the selected handle with one shared protocol. |
+| `ctx.toolExecHosts` | `service` | [`tool-exec-host`](../packages/experimental/tool-exec-host) | [`tool-exec-host`](../packages/experimental/tool-exec-host) | [`tool-fs`](../packages/fs/tool-fs), [`tool-bash`](../packages/shell/tool-bash), [`tool-fs-search`](../packages/fs/tool-fs-search), [`agent-instructions`](../packages/context/agent-instructions), [`tool-skill`](../packages/skill/tool-skill), [`skill-filesystem`](../packages/skill/skill-filesystem), [`sandbox-policy`](../packages/sandbox/sandbox-policy), [`harness-dev-context`](../packages/context/harness-dev-context), [`cli-account`](../packages/connector/cli-account), [`working-directory-context`](../packages/context/working-directory-context) | - | A Host plugin reads the selectable hosts and records the host a Session's tool calls run on; the same selection decides which entries the execution-host registry offers and where a bound call runs. Plugins that build model context read from it whether the model can switch hosts. |
+| `ctx.workingDirectory` | `seam` | [`working-directory`](../packages/session/working-directory) | [`working-directory`](../packages/session/working-directory) | [`tool-fs`](../packages/fs/tool-fs), [`tool-bash`](../packages/shell/tool-bash), [`tool-pwsh`](../packages/shell/tool-pwsh), [`subagent`](../packages/subagent/subagent), [`sdk-jsonrpc-server`](../packages/sdk/server), [`sandbox-policy`](../packages/sandbox/sandbox-policy), [`api-workspace-files`](../packages/api/workspace-files), [`api-terminal-controller`](../packages/api/terminal-controller), [`workspace-changes`](../packages/deliverables/workspace-changes), [`file-reference-local`](../packages/context/file-reference-local), [`tool-skill`](../packages/skill/tool-skill), [`agent-instructions`](../packages/context/agent-instructions), [`tool-lsp`](../packages/lsp/tool-lsp), [`working-directory-context`](../packages/context/working-directory-context), [`harness-dev-context`](../packages/context/harness-dev-context), [`cli-account`](../packages/connector/cli-account) | - | One Session projection owns the effective execution directory, which only Host operations move. The filesystem validates changes and user context reports them; model tools resolve paths from the directory, the sandbox boundary, file views, and discovery follow it, and original metadata stays fixed. |
 | `ctx.mcpResources` | `seam` | [`mcp-resources`](../packages/mcp/mcp-resources) | [`mcp-client`](../packages/mcp/mcp-client) | [`mcp-resources`](../packages/mcp/mcp-resources) | - | Connection-owned providers serve shared resource tools in the calling agent scope. |
 | `ctx.browserUse` | `seam` | [`browser-use`](../packages/browser-use/browser-use) | [`experimental-browser-use-playwright-mcp`](../packages/experimental/browser-use-playwright-mcp), [`experimental-browser-use-chrome-devtools-mcp`](../packages/experimental/browser-use-chrome-devtools-mcp), [`experimental-browser-use-stagehand-native`](../packages/experimental/browser-use-stagehand-native) | [`experimental-browser-use-playwright-mcp`](../packages/experimental/browser-use-playwright-mcp), [`experimental-browser-use-chrome-devtools-mcp`](../packages/experimental/browser-use-chrome-devtools-mcp), [`experimental-browser-use-stagehand-native`](../packages/experimental/browser-use-stagehand-native) | - | One provider-owned name per service instance. Providers own their tools and browser resources per live Session; the shared service has no browser operation API. |
 | `ctx.computerUse` | `seam` | [`computer-use`](../packages/computer-use/computer-use) | [`experimental-computer-use-cua-driver-mcp`](../packages/experimental/computer-use-cua-driver-mcp), [`experimental-computer-use-cua-driver-native`](../packages/experimental/computer-use-cua-driver-native) | [`experimental-computer-use-cua-driver-mcp`](../packages/experimental/computer-use-cua-driver-mcp), [`experimental-computer-use-cua-driver-native`](../packages/experimental/computer-use-cua-driver-native) | - | One provider-owned name per service instance. Each provider also owns its model tools; the service has no common action API, runtime selection, or Session workflow lock. |
 | `ctx.cuaAccess` | `core` | [`cua`](../packages/experimental/cua) | - | [`cua`](../packages/experimental/cua) | - | The native provider owns application consent and cancellation; the optional Client page queries and changes those decisions through its Remote. |
 | `ctx.cuaPrograms` | `core` | [`cua`](../packages/experimental/cua) | - | [`cua-mcp`](../packages/experimental/cua-mcp) | - | The provider owns the retained cua_run_code runtime; a host without a model releases one Agent's environment and reads the configured screenshot request target through it. |
+| `ctx.cuaCompanionLauncher` | `seam` | [`cua`](../packages/experimental/cua) | [`cua-macos`](../packages/experimental/cua-macos) | [`app-cast`](../packages/experimental/app-cast) | - | The macOS helper application starts its bundled app-cast companion so previews use its Screen Recording grant. |
 | `ctx.sharedTexture` | `seam` | [`shared-texture`](../packages/shared-texture/shared-texture) | - | [`frame-forwarding`](../packages/experimental/frame-forwarding) | - | Desktop Host implements the exclusive Host claim that submits GPU-backed frames to Desktop; the Client half of the package provides the Desktop preload bridge as the Client service. Consumers never touch Mach ports, Win32 handles, or Electron. |
 | `ctx.officeKit` | `core` | [`office-kit`](../packages/document/office-kit) | - | [`client-ui-sidebar-documentpreview`](../packages/client/ui-sidebar-documentpreview), [`tool-document`](../packages/document/tool-document) | - | Authorized Office bytes are rendered as PDFs or images, converted, or recalculated on the Host using the declared native target engine, or Node WASM when no native target is declared. |
 | `ctx.attachments` | `seam` | [`attachment`](../packages/attachment/attachment) | [`attachment-local`](../packages/attachment/attachment-local) | [`api-session-controller`](../packages/api/session-controller), [`tool-fs`](../packages/fs/tool-fs), [`llm-pi-ai`](../packages/llm/llm-pi-ai), [`llm-deepseek`](../packages/llm/llm-deepseek) | - | The host commits accepted images before session events; provider adapters resolve authorized durable references into provider-native content. |
@@ -786,12 +859,14 @@ flowchart LR
 | `ctx.speechController` | `core` | [`experimental-api-speech-to-text`](../packages/experimental/api-speech-to-text) | - | - | - | Validates bounded browser audio before provider dispatch. |
 | `ctx.readAloud` | `core` | [`read-aloud`](../packages/experimental/read-aloud) | - | - | - | Plans a stored reply as segments and synthesizes one segment per call, so the browser paces what is submitted. |
 | `ctx.sidechat` | `core` | [`client-ui-sidechat`](../packages/experimental/client-ui-sidechat) | - | [`client-ui-sidechat`](../packages/experimental/client-ui-sidechat) | - | Forks a side conversation at its source's latest event with the inherited queue canceled, records it on its source, and projects the source's list; its Client half calls the fork from `/side` and lists the records in the Session panel. |
+| `ctx.rewind` | `core` | [`client-ui-rewind`](../packages/experimental/client-ui-rewind) | - | [`client-ui-rewind`](../packages/experimental/client-ui-rewind) | - | Forks a conversation at the completed prefix before a retracted message's Turn with the inherited queue canceled, then archives the source with its running work stopped so the child takes its place. |
 | `ctx.sessionStatus` | `core` | [`client-ui-session-status`](../packages/client/ui-session-status) | - | [`client-ui-session-status`](../packages/client/ui-session-status) | - | Stores owner reading acknowledgements and manual unread marks outside Session history; its Client half follows committed changes over Remote, acknowledges loaded completions, and serves the Session status table. |
-| `ctx.sessionController` | `core` | [`api-session-controller`](../packages/api/session-controller) | - | - | - | Owns Session commands, cold reads, durable-event following, live control state, model catalogs, workspace opening, and Agent activation policy. |
-| `ctx.sessionFileReferences` | `core` | [`api-session-controller`](../packages/api/session-controller) | - | - | - | Delegates file-reference discovery through the Session Controller's established Agent lookup policy. |
+| `ctx.desktopFiles` | `service` | [`api-workspace-files`](../packages/api/workspace-files) | - | - | - | Verifies Host paths before invoking the native opener or listing available applications. |
+| `ctx.sessionController` | `core` | [`api-session-controller`](../packages/api/session-controller) | - | - | - | Owns Session commands, cold reads, durable-event following, live control state, and Agent activation policy. |
 | `ctx.sessionSkillCatalog` | `core` | [`api-session-controller`](../packages/api/session-controller) | - | - | - | Lists the Session composition's user-invocable skills without activating a cold Agent. |
 | `ctx.jobController` | `core` | [`api-job-controller`](../packages/api/job-controller) | - | - | - | Streams one background job's observation record over the generated Remote namespace; the roster stays on the session control stream. |
 | `ctx.credentialsController` | `core` | [`api-settings-controller`](../packages/api/settings-controller) | - | - | - | Projects the credential-reference seam onto the generated Remote namespace: batch fan-out, view projection, and refusal mapping live here, not on the seam Definition. |
+| `ctx.modelController` | `service` | [`api-settings-controller`](../packages/api/settings-controller) | - | - | - | Lists available models and initializes the account model selection. |
 | `ctx.settingsController` | `core` | [`api-settings-controller`](../packages/api/settings-controller) | - | - | - | Projects the user-settings seam onto the generated Remote namespace: the read is always redacted and every refusal is classified here, not on the seam Definition. |
 | `ctx.workspaceFiles` | `core` | [`api-workspace-files`](../packages/api/workspace-files) | - | - | - | Serves stat, paged text, byte windows, directory listings, and the change feed for files inside a Session's workspace root, confined by lstat, containment, and a stat re-check. |
 | `ctx.workspaceChanges` | `core` | [`workspace-changes`](../packages/deliverables/workspace-changes) | - | - | - | Serves the summary each workspace/changes event announced and each listed file's turn-start and turn-end comparison, by Session and event sequence, until that Session is disposed; the log carries only the turn. |
@@ -801,7 +876,8 @@ flowchart LR
 | `ctx.typert` | `core` | [`typert-registry`](../packages/typert/registry) | - | [`typert-loader`](../packages/typert/loader), [`api-gateway`](../packages/api/gateway) | - | Plugins register live zod contributions directly or through dsh-typert-loader; the API gateway consumes invocation descriptors and providers, while other runtime consumers query schemas and reflection metadata at their own edges. |
 | `ctx.typertGateway` | `core` | [`api-gateway`](../packages/api/gateway) | - | - | - | Associates generated Remote descriptors with live Cordis services, resolves registered identities, and exposes unary calls through the shared Connection RPC carrier. |
 | `ctx.remoteAccess` | `core` | [`api-remote-access`](../packages/api/remote-access) | - | [`api-gateway`](../packages/api/gateway), [`api-session-controller`](../packages/api/session-controller), [`api-workspace-controller`](../packages/api/workspace-controller) | - | Decides which Remote methods a non-owner Peer may call through business-registered role-based policies, filters list results, and streams each Peer access snapshot. |
-| `ctx.sessionPersistence` | `seam` | [`session-persistence`](../packages/session/session-persistence) | [`session-persistence-jsonl`](../packages/session/session-persistence-jsonl) | [`agent-loop`](../packages/core/agent-loop), [`tool-bash`](../packages/shell/tool-bash), [`hooks-claude-code`](../packages/experimental/hooks-claude-code), [`hooks-codex`](../packages/experimental/hooks-codex), [`session-query`](../packages/session-query/session-query), [`session-query-sqlite`](../packages/session-query/session-query-sqlite), [`message-feedback`](../packages/feedback/message-feedback) | - | The JSONL backend persists the SessionEvent vocabulary as one artifact per Session. |
+| `ctx.sessionPersistence` | `seam` | [`session-persistence`](../packages/session/session-persistence) | [`session-persistence-jsonl`](../packages/session/session-persistence-jsonl) | [`agent-loop`](../packages/core/agent-loop), [`session-data-persisted`](../packages/session/session-data-persisted), [`tool-bash`](../packages/shell/tool-bash), [`hooks-claude-code`](../packages/experimental/hooks-claude-code), [`hooks-codex`](../packages/experimental/hooks-codex), [`session-query`](../packages/session-query/session-query), [`session-query-sqlite`](../packages/session-query/session-query-sqlite), [`message-feedback`](../packages/feedback/message-feedback) | - | The JSONL backend persists the SessionEvent vocabulary as one artifact per Session. |
+| `ctx.sessionData` | `seam` | [`session-data`](../packages/core/session-data) | [`session-data-persisted`](../packages/session/session-data-persisted) | [`agent-loop`](../packages/core/agent-loop), [`session-projection`](../packages/session/session-projection), [`session-projection-cache`](../packages/session/session-projection-cache), [`session-query`](../packages/session-query/session-query), [`session-store`](../packages/core/session-store) | - | Creates, opens for writing or reading, and forks the event data that Sessions and cold observations are built on, and holds the State Map: registered states folded over each log, read by key, decoded from and restored through checkpoint rows. |
 | `ctx.configEditor` | `core` | [`config-editor`](../packages/boot/config-editor) | - | [`settings`](../packages/settings/settings), [`agent-default-model`](../packages/core/agent-default-model) | - | Persists profile config patches under the application file lock and HMR queue, then reconciles Loader entries. |
 | `ctx.settings` | `core` | [`settings`](../packages/settings/settings) | - | [`api-settings-controller`](../packages/api/settings-controller) | - | Forms project volatile Config fields from active profile entries and delegate validated edits to config-editor. Plugins consume their own Config references. |
 | `ctx.subagentModelSelection` | `core` | [`tool-subagent`](../packages/subagent/tool-subagent) | - | [`tool-subagent`](../packages/subagent/tool-subagent) | - | Owns the default-off settings namespace that Agent-scoped delegation tools sample when composing a new top-level Session. |
@@ -819,7 +895,7 @@ flowchart LR
 | `ctx.sessionFeedback` | `core` | [`command-feedback`](../packages/feedback/command-feedback) | - | - | - | Records one Session-level remark with its category as a log-only feedback/record event on a live Session through the Host unary Remote contract; the /feedback command shares the same producer. |
 | `ctx.workspaceRegistry` | `core` | [`workspace`](../packages/workspace/workspace) | - | [`api-workspace-controller`](../packages/api/workspace-controller), [`api-session-controller`](../packages/api/session-controller) | - | Owns WorkspaceId-branded records over the domain facility; stable sessionIds accounts drive Host RPC and GUI projections. |
 | `ctx.sessionQuery` | `seam` | [`session-query`](../packages/session-query/session-query) | [`session-query-sqlite`](../packages/session-query/session-query-sqlite) | [`session-reference`](../packages/context/session-reference), [`tool-session-query`](../packages/experimental/tool-session-query) | - | The interface supplies exact reads, filters, and traces; its concrete backend adds full-text reconciliation, ranking, snippets, and cursor generations, while the model consumer owns workspace authority and cursor-free rendering. |
-| `ctx.fileReferences` | `seam` | [`file-reference`](../packages/context/file-reference) | [`file-reference-local`](../packages/context/file-reference-local) | [`api-session-controller`](../packages/api/session-controller) | - | The interface returns path-only completion candidates within an Agent cwd; providers own namespace access and ranking without reading file contents. |
+| `ctx.fileReferences` | `seam` | [`file-reference`](../packages/context/file-reference) | [`file-reference-local`](../packages/context/file-reference-local) | - | - | The interface returns path-only completion candidates within an Agent cwd and owns the `fileReferences` Remote namespace, so providers own namespace access and ranking without reading file contents or adding a transport adapter. |
 | `ctx.sessionReferenceResolver` | `core` | [`session-reference`](../packages/context/session-reference) | - | - | - | Projects bounded current-surface conversation snapshots into durable untrusted message context; host adapters own mention syntax. |
 | `ctx.sessionTitle` | `seam` | [`session-title`](../packages/session/session-title) | [`session-title-first-prompt-llm`](../packages/session/session-title-first-prompt-llm), [`session-title-all-prompts-llm`](../packages/experimental/session-title-all-prompts-llm) | - | - | Owns the deterministic fallback, latest-title fold, and sole optional asynchronous provider registration. |
 | `ctx.systemPrompt` | `core` | [`system-prompt`](../packages/core/system-prompt) | - | [`agent-loop`](../packages/core/agent-loop), [`tools`](../packages/core/tools), [`tool-fs`](../packages/fs/tool-fs), [`tool-terminal`](../packages/experimental/tool-terminal), [`tool-web`](../packages/web/tool-web) | - | Collects prompt sections and model-facing tool schemas for each step. |
@@ -828,8 +904,8 @@ flowchart LR
 | `ctx.planMode` | `core` | [`plan-mode`](../packages/plan/plan-mode) | - | - | - | Folds logged plan/mode state, flushes user selections at turn boundaries, renders deployment-owned guidance, registers /plan, and keeps the plan-exit schema stable across transitions. |
 | `ctx.agentPresets` | `core` | [`agent-preset-registry`](../packages/preset/agent-preset-registry) | - | - | - | Eagerly mounts YAML-declared preset revisions, binds Agents and cold readers to scoped contributions, and retains retired revisions until their last user releases them. |
 | `ctx.commands` | `core` | [`commands`](../packages/interaction/commands) | - | - | - | Plugins register direct human commands without sending invocations to the model. |
-| `ctx.sessionProjections` | `core` | [`session-projection`](../packages/session/session-projection) | - | [`api-session-controller`](../packages/api/session-controller), [`tool-todo`](../packages/todo/tool-todo), [`session-title`](../packages/session/session-title) | - | Domains register state-driven fold units; the eager drive keeps per-session watermark states and the Session controller serves baselines and pushes changed values. |
-| `ctx.sessionProjectionCache` | `core` | [`session-projection-cache`](../packages/session/session-projection-cache) | - | [`api-session-controller`](../packages/api/session-controller), [`session-query`](../packages/session-query/session-query), [`session-reference`](../packages/context/session-reference) | - | Durably checkpoints projection unit states per session (throttled + turn/end/detach mandatory points), serves cached projection views, and accelerates prepared-Session projection hydration. |
+| `ctx.sessionProjections` | `core` | [`session-projection`](../packages/session/session-projection) | - | [`api-session-controller`](../packages/api/session-controller), [`tool-todo`](../packages/todo/tool-todo), [`session-title`](../packages/session/session-title) | - | Domains register state-driven fold units, whose state lives on sessionData; the view pass maps state to client views, and the Session controller serves baselines and pushes changed values. |
+| `ctx.sessionProjectionCache` | `core` | [`session-projection-cache`](../packages/session/session-projection-cache) | - | [`session-data-persisted`](../packages/session/session-data-persisted) | - | Durably checkpoints registered states per session (throttled + turn/end/detach mandatory points) and serves identity-checked rows that a read open restores and the zero-I/O read decodes. |
 | `ctx.skills` | `seam` | [`skill`](../packages/skill/skill) | [`sandbox-windows-acl`](../packages/sandbox/sandbox-windows-acl), [`skill-badge`](../packages/experimental/skill-badge), [`skill-filesystem`](../packages/skill/skill-filesystem), [`skill-office`](../packages/skill/skill-office) | [`tool-skill`](../packages/skill/tool-skill) | - | Merges provider skill catalogs; tool-skill renders the session-prefix catalog and loads complete skill bodies. |
 | `ctx.upstreamSkills` | `service` | [`upstream-skills`](../packages/connector/upstream-skills) | - | - | - | Holds what each CLI app plugin registers: downloads the pinned upstream files its entry skill indexes from the vendor's GitHub repository, verifies and caches them, and lists the entry skill through `ctx.skills` once they are in place. |
 | `ctx.agents` | `core` | [`agent`](../packages/core/agent) | - | [`agent-loop`](../packages/core/agent-loop), [`acp`](../packages/acp/acp), [`subagent`](../packages/subagent/subagent) | - | Owns live Agent handles, the create/resume factory seam, and process-local initiator propagation. |

@@ -16,9 +16,9 @@ internal static class Input
         _ => throw new NativeFailure("INVALID_ARGUMENT", "Unknown key modifier"),
     };
     private static Win32.Input Keyboard(Forms.Keys key, ushort scan = 0, uint flags = 0) => new()
-    { Type = 1, Data = new() { Keyboard = new() { Key = (ushort)key, Scan = scan, Flags = flags } } };
+    { Type = 1, Data = new() { Keyboard = new() { Key = (ushort)key, Scan = scan, Flags = flags, Extra = DesktopActivity.AgentInputTag } } };
     private static Win32.Input Mouse(uint flags, int x = 0, int y = 0, uint data = 0) => new()
-    { Type = 0, Data = new() { Mouse = new() { X = x, Y = y, Data = data, Flags = flags } } };
+    { Type = 0, Data = new() { Mouse = new() { X = x, Y = y, Data = data, Flags = flags, Extra = DesktopActivity.AgentInputTag } } };
 
     internal static void Send(params Win32.Input[] events) => SendSequence(events);
 
@@ -247,6 +247,7 @@ internal static class Input
         if (key.Modifiers.Length != 0)
             throw new NativeFailure("UNSUPPORTED", "This key requires modifiers in the target keyboard layout; send each modifier and the base key separately");
         var flags = key.Extended ? 1u : 0;
+        context.Check();
         return context.HeldInputs.Down(connection, new(app.Handle, window.Id),
             (ushort)key.Key, name, Keyboard(key.Key, flags: flags), Keyboard(key.Key, flags: flags | 2), context.Cancellation);
     }
@@ -254,6 +255,7 @@ internal static class Input
     internal static void PressVk(AppState app, WindowState window, Forms.Keys key, bool extended, Forms.Keys[] modifiers, RequestContext context)
     {
         Windows.RequireForeground(app, window, context);
+        context.Check();
         WithModifiers(modifiers, context, () =>
         {
             Windows.RequireForeground(app, window, context);
@@ -264,7 +266,7 @@ internal static class Input
         });
     }
 
-    internal static async Task Type(AppState app, WindowState window, string text, RequestContext context)
+    internal static async Task Type(AppState app, WindowState window, string text, RequestContext context, Action posted)
     {
         if (text.Contains('\0')) throw new NativeFailure("INVALID_ARGUMENT", "Text input cannot contain NUL");
         window.RequireCurrent(app, context);
@@ -276,6 +278,7 @@ internal static class Input
                 recipient = await context.Sta.Invoke(_ => WindowInputRecipient(window, context), context.Cancellation);
             context.Check();
             Win32.PostMessage(recipient, 0x0102u, (nuint)(ushort)character, (nint)1);
+            posted();
             if (context.Config.TextEventIntervalMs > 0)
                 await Task.Delay(TimeSpan.FromMilliseconds(context.Config.TextEventIntervalMs * 2), context.Cancellation);
         }
@@ -337,7 +340,7 @@ internal static class Input
     private const int WindowMessageHoldMs = 50;
 
     private static void PostWindowMouse(WindowState window, nint recipient, uint message, uint buttons,
-        Win32.Point screen, int delayMs, RequestContext context)
+        Win32.Point screen, int delayMs, RequestContext context, Action? pressedDown = null)
     {
         context.Check();
         if (!Win32.IsWindow(recipient) || recipient != window.Handle && !Win32.IsChild(window.Handle, recipient))
@@ -372,8 +375,8 @@ internal static class Input
                 Win32.SetKeyboardState(state);
             }
 
-            // Don't check the return value of PostMessage. It's the same in callers view whether PostMessage failed or the target program doesn't process it.
-            Win32.PostMessage(recipient, message, flags, parameter);
+            // Only a posted mouse-down can consume a peer's watch.
+            if (Win32.PostMessage(recipient, message, flags, parameter)) pressedDown?.Invoke();
             var settle = attachedThread != 0 ? Math.Max(delayMs, WindowMessageHoldMs) : delayMs;
 
             // Unlike system generated message or SendInput, application posted message doesn't carry a snapshot of keyboard state.
@@ -418,7 +421,7 @@ internal static class Input
         if (down) window.LastMouseDown = doubleClick ? null : new WindowMouseDown(recipient, button, screen, time);
     }
 
-    internal static object MoveWindowMouse(AppState app, WindowState window, double x, double y, RequestContext context)
+    internal static HoverResult MoveWindowMouse(AppState app, WindowState window, double x, double y, RequestContext context)
     {
         var geometry = window.RequireObservation(app, context);
         var screen = WindowState.Point(geometry, x, y);
@@ -426,7 +429,7 @@ internal static class Input
         var recipient = capture?.Recipient ?? MouseRecipient(window, screen, context);
         PostWindowMouse(window, recipient, Win32.WM_MOUSEMOVE, capture?.Buttons ?? 0, screen, 0, context);
         window.MousePosition = new Win32.Point { X = screen.X - geometry.Pixels.Left, Y = screen.Y - geometry.Pixels.Top };
-        return new { dispatched = true, hoverRoute = "window-message", systemPointerMoved = false };
+        return new HoverResult(true, HoverRoute.WindowMessage, false);
     }
 
     // Posted mouse messages take modifiers from PressedKeys, which also drives the attached keyboard state.
@@ -504,7 +507,7 @@ internal static class Input
     }
 
     internal static void ClickWindowMouse(AppState app, WindowState window, double x, double y, string button, int count,
-        string[] modifiers, int? holdMs, RequestContext context)
+        string[] modifiers, int? holdMs, RequestContext context, Action pressedDown)
     {
         var hold = holdMs ?? 0;
         if (hold < 0 || hold > context.Config.MaxClickHoldMs)
@@ -523,7 +526,7 @@ internal static class Input
             {
                 context.Check();
                 PostWindowMouse(window, recipient, supportDoubleClick && click % 2 == 1 ? messages.DoubleClick : messages.Down,
-                    messages.Mask, screen, hold, context);
+                    messages.Mask, screen, hold, context, pressedDown);
                 PostWindowMouse(window, recipient, messages.Up, 0, screen, click + 1 < count ? WindowMessageHoldMs : 0, context);
             }
         }
@@ -531,7 +534,7 @@ internal static class Input
     }
 
     internal static void DragWindowMouse(AppState app, WindowState window, double fromX, double fromY, double toX, double toY,
-        string button, string[] modifiers, int durationMs, int steps, RequestContext context)
+        string button, string[] modifiers, int durationMs, int steps, RequestContext context, Action pressedDown)
     {
         var messages = WindowMouseButton(button);
         var geometry = window.RequireObservation(app, context);
@@ -544,7 +547,7 @@ internal static class Input
         {
             PostWindowMouse(window, recipient, Win32.WM_MOUSEMOVE, 0, from, 0, context);
             window.MousePosition = new Win32.Point { X = from.X - geometry.Pixels.Left, Y = from.Y - geometry.Pixels.Top };
-            PostWindowMouse(window, recipient, messages.Down, messages.Mask, from, 0, context);
+            PostWindowMouse(window, recipient, messages.Down, messages.Mask, from, 0, context, pressedDown);
             for (var step = 1; step <= steps; step++)
             {
                 context.Check();
@@ -557,13 +560,14 @@ internal static class Input
         finally { ReleaseWindowModifiers(window, pressed); }
     }
 
-    internal static object MouseMove(AppState app, WindowState window, double x, double y, RequestContext context)
+    internal static HoverResult MouseMove(AppState app, WindowState window, double x, double y, RequestContext context)
     {
         var point = WindowState.Point(window.RequireObservation(app, context), x, y);
         Hit(app, window, point, context);
         if (!Win32.GetCursorPos(out var before)) throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
+        context.Check();
         Send(Move(point));
-        return new { dispatched = true, hoverRoute = "system-pointer", systemPointerMoved = before.X != point.X || before.Y != point.Y };
+        return new HoverResult(true, HoverRoute.SystemPointer, before.X != point.X || before.Y != point.Y);
     }
 
     internal static bool ButtonDown(Guid connection, AppState app, WindowState window, string button, RequestContext context)
@@ -571,6 +575,7 @@ internal static class Input
         var flags = Button(button);
         if (!Win32.GetCursorPos(out var point)) throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
         Hit(app, window, point, context);
+        context.Check();
         return context.HeldInputs.Down(connection, new(app.Handle, window.Id),
             flags.Control, button, Mouse(flags.Down), Mouse(flags.Up), context.Cancellation);
     }
@@ -583,6 +588,7 @@ internal static class Input
         var flags = Button(button);
         context.HeldInputs.RequireAvailable(flags.Control);
         Hit(app, window, point, context);
+        context.Check();
         WithModifiers(ModifierKeys(modifiers), context, () =>
         {
             point = WindowState.Point(window.RequireObservation(app, context), x, y);
@@ -593,7 +599,7 @@ internal static class Input
         });
     }
 
-    internal static async Task HoldClick(AppState app, WindowState window, double x, double y, string button, int count, string[] modifiers, int holdMs, RequestContext context)
+    internal static async Task HoldClick(AppState app, WindowState window, double x, double y, string button, int count, string[] modifiers, int holdMs, RequestContext context, Action pressedDown)
     {
         if (button != "left" && count != 1) throw new NativeFailure("UNSUPPORTED", "Only left clicks support double-click");
         var point = WindowState.Point(window.RequireObservation(app, context), x, y);
@@ -603,6 +609,7 @@ internal static class Input
         Hit(app, window, point, context);
         var attempted = new List<Forms.Keys>();
         var buttonAttempted = false;
+        context.Check();
         try
         {
             foreach (var key in keys)
@@ -620,6 +627,7 @@ internal static class Input
                 Hit(app, window, point, context);
                 Send(Mouse(flags.Down));
                 buttonAttempted = true;
+                pressedDown();
                 await Task.Delay(holdMs, context.Cancellation);
                 Windows.RequireForeground(app, window, context);
                 Send(Mouse(flags.Up));
@@ -644,11 +652,12 @@ internal static class Input
         var events = new List<Win32.Input> { Move(point) };
         if (deltaY != 0) events.Add(Mouse(0x0800, data: unchecked((uint)(int)Math.Round(deltaY * 120d / lines))));
         if (deltaX != 0) events.Add(Mouse(0x1000, data: unchecked((uint)(int)Math.Round(-deltaX * 120d / columns))));
+        context.Check();
         Send(events.ToArray());
     }
 
     internal static async Task Drag(AppState app, WindowState window, double fromX, double fromY, double toX, double toY,
-        string button, string[] modifiers, int durationMs, int steps, RequestContext context)
+        string button, string[] modifiers, int durationMs, int steps, RequestContext context, Action pressedDown)
     {
         var flags = Button(button);
         context.HeldInputs.RequireAvailable(flags.Control);
@@ -659,6 +668,7 @@ internal static class Input
         var keys = ModifierKeys(modifiers);
         var attempted = new List<Forms.Keys>();
         var buttonAttempted = false;
+        context.Check();
         try
         {
             foreach (var key in keys)
@@ -673,6 +683,7 @@ internal static class Input
             Hit(app, window, from, context);
             Send(Move(from), Mouse(flags.Down));
             buttonAttempted = true;
+            pressedDown();
             for (var step = 1; step <= steps; step++)
             {
                 await Task.Delay(TimeSpan.FromMilliseconds(durationMs / (double)steps), context.Cancellation);

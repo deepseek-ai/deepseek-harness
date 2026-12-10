@@ -1,17 +1,30 @@
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import LlmRuntime, { type RequestMessage, createUserMessage, type ToolCallId, LlmError, MessageSource, type ProviderRequestId, StreamChunk  } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import SessionStore, { Session, SessionEvent, type SessionId, TurnEndReason, type UserMessage } from '@deepseek-ai/dsh-session'
+import {
+  buildForkSeed, SessionEvent, type SessionId, SessionLogOffset, TurnEndReason, type UserMessage,
+} from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { type PostToolDecision } from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { MockAdapter, textResponse, toolCallResponse } from './mock-adapter.ts'
+
+/** A fresh Memory-backed provider owned by the calling test. */
+async function memoryFixtureContext(): Promise<Context> {
+  const fixtureCtx = new Context()
+  onTestFinished(() => fixtureCtx.fiber.dispose())
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
+}
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -29,12 +42,13 @@ async function harness(adapter: MockAdapter) {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
   return ctx
 }
@@ -577,12 +591,13 @@ describe('turn numbering continues across seeded sessions', () => {
     const ctx2 = new Context()
     await ctx2.plugin(LlmRuntime)
     await ctx2.plugin(SessionStore)
+    await ctx2.plugin(PersistedSessionDataService)
     await ctx2.plugin(SessionProjectionRegistry)
     await ctx2.plugin(SystemPrompt)
     await ctx2.plugin(ToolRuntime)
     await ctx2.plugin(NativeToolRegistry)
     await ctx2.plugin(AgentRegistry)
-    await ctx2.plugin(AgentLoop, { agents: [] })
+    await ctx2.plugin(AgentLoop, {})
     ctx2.llm.registerAdapter(['mock'], second)
 
     const { agent: forked } = await ctx2.agents.create({
@@ -608,7 +623,7 @@ describe('turn numbering continues across seeded sessions', () => {
     const ctx = await harness(adapter)
     // A source cut open mid-turn: turn 1 completed under a logged header, turn 2
     // claimed its prompt but never closed.
-    const source = ctx.sessions.create(brandString<SessionId>('mid-turn-source'))
+    const source = await createLiveSession(ctx, { id: brandString<SessionId>('mid-turn-source') })
     source.append('turn/start', { turn: 1 })
     source.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'first' }], source: { kind: 'user' },
@@ -622,9 +637,15 @@ describe('turn numbering continues across seeded sessions', () => {
     source.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'second' }], source: { kind: 'user' },
     }), { surfaceOp: 'append' })
-    const boundary = source.snapshotEvents().at(-1)!.seq
+    const events = source.snapshotEvents()
+    const boundary = events.at(-1)!.seq
 
-    const child = ctx.sessions.fork(source, boundary, brandString<SessionId>('mid-turn-child'))
+    const child = await createLiveSession(ctx, {
+      id: brandString<SessionId>('mid-turn-child'),
+      seed: buildForkSeed(events, boundary),
+      inheritedEventCount: SessionLogOffset(boundary + 1),
+      meta: { isSeeded: true },
+    })
     const closer = child.snapshotEvents().at(-1)
     expect(closer?.type === 'turn/end' && closer.data.reason).toEqual({ kind: 'forked' })
 
@@ -709,7 +730,12 @@ describe('forked tool history reaches the next model request', () => {
       expect(source.at(-1)).toMatchObject({ type: 'turn/end', data: { reason: { kind: 'completed' } } })
       expectPairedTools(adapter.requests[1]!.messages)
 
-      const child = ctx.sessions.fork(parent.session, boundary.seq, brandString<SessionId>('paired-child'))
+      const child = await createLiveSession(ctx, {
+        id: brandString<SessionId>('paired-child'),
+        seed: buildForkSeed(source, boundary.seq),
+        inheritedEventCount: SessionLogOffset(boundary.seq + 1),
+        meta: { isSeeded: true },
+      })
       expect(child.snapshotEvents().slice(0, boundary.seq + 1)).toEqual(source.slice(0, boundary.seq + 1))
       const closers = child.snapshotEvents().slice(boundary.seq + 1, child.firstLiveSeq)
       const results = closers.filter(event => event.type === 'tool/result')
@@ -750,8 +776,8 @@ describe('forked tool history reaches the next model request', () => {
 })
 
 describe('discriminated SessionEvent narrows without casts', () => {
-  it('narrows event.data from event.type', () => {
-    const session = Session.create(brandString<SessionId>('s'))
+  it('narrows event.data from event.type', async () => {
+    const session = await createUnpublishedSession(await memoryFixtureContext(), { id: brandString<SessionId>('s') })
     const appended: SessionEvent = session.append('tool/call', {
       turn: 1, step: 1, callId: brandString<ToolCallId>('c1'), name: 'echo', arguments: '{}',
     })
@@ -938,7 +964,10 @@ describe('turn and step boundary recovery', () => {
     expect(agent.session.snapshotEvents().some(event => event.type === 'turn/start'
       || event.type === 'user/message')).toBe(false)
     expect(agent.inbox.nextTurn).toHaveLength(1)
-    expect(errors.map(error => error.message)).toEqual(['reject turn-start before commit'])
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toBeInstanceOf(AggregateError)
+    expect((errors[0] as AggregateError).errors.map(error => (error as Error).message))
+      .toEqual(['reject turn-start before commit'])
     expect(adapter.requests).toHaveLength(0)
   })
 
@@ -967,7 +996,15 @@ describe('turn and step boundary recovery', () => {
       errors: 1,
     })
     expect(agent.session.snapshotEvents().findLast(event => event.type === 'turn/end')).toMatchObject({
-      data: { reason: { kind: 'error', error: { message: 'reject step-start before commit', code: 'UNKNOWN' } } },
+      data: {
+        reason: {
+          kind: 'error',
+          error: {
+            message: 'one or more listeners of event "internal/dispatch" failed [reject step-start before commit]',
+            code: 'UNKNOWN',
+          },
+        },
+      },
     })
   })
 
@@ -993,9 +1030,10 @@ describe('turn and step boundary recovery', () => {
     await waitForIdle(ctx, agent)
 
     expect(adapter.requests).toHaveLength(1)
-    expect(errors.map(error => error.message)).toEqual([
-      'reject first step-end',
-    ])
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toBeInstanceOf(AggregateError)
+    expect((errors[0] as AggregateError).errors.map(error => (error as Error).message))
+      .toEqual(['reject first step-end'])
     // The rejected step/end is not retried, so step 1 stays open in the
     // durable log while the turn closes with the rejection.
     expect(boundaryCounts(agent)).toMatchObject({
@@ -1006,7 +1044,15 @@ describe('turn and step boundary recovery', () => {
       errors: 1,
     })
     expect(agent.session.snapshotEvents().findLast(event => event.type === 'turn/end')).toMatchObject({
-      data: { reason: { kind: 'error', error: { message: 'reject first step-end', code: 'UNKNOWN' } } },
+      data: {
+        reason: {
+          kind: 'error',
+          error: {
+            message: 'one or more listeners of event "internal/dispatch" failed [reject first step-end]',
+            code: 'UNKNOWN',
+          },
+        },
+      },
     })
   })
 
@@ -1294,12 +1340,13 @@ describe('disposal and cancellation during pre-step assembly', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], adapter)
 
     // Parent-owned listener survives agent-fiber disposal.
@@ -1345,12 +1392,13 @@ describe('disposal and cancellation during pre-step assembly', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], adapter)
 
     const unlisten = ctx.on('system-prompt/assemble', async function (_assembly, _context, next) {
@@ -1396,12 +1444,13 @@ describe('disposal and cancellation during pre-step assembly', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], adapter)
 
     ctx.on('agent/pre-step', async (_payload, next) => {
@@ -1443,12 +1492,13 @@ describe('disposal and cancellation during pre-step assembly', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], adapter)
 
     ctx.on('agent/pre-step', async (_payload, next) => {
@@ -1492,12 +1542,13 @@ describe('disposal and cancellation during pre-step assembly', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], adapter)
 
     ctx.on('system-prompt/assemble', async function (_assembly, _context, next) {

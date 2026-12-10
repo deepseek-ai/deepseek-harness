@@ -4,7 +4,7 @@
  * share of shown files the reader marked viewed. The thread list shares the segmented radio group.
  */
 
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { IconChevronDownOutlineRegular, Menu, Switch, Tooltip, type MenuEntry } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ChangesLens } from './changes-store.ts'
@@ -175,6 +175,11 @@ export function LensControl({ lens, counts, hideTests, choose, t, need }: LensPr
  */
 export function LensMenu({ lens, counts, hideTests, choose, visible, t }: LensProps & { readonly visible: boolean }): ReactNode {
   const [open, setOpen] = useState(false)
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const select = useCallback((id: string): void => {
+    setOpen(false)
+    choose(id as ChangesLens)
+  }, [choose])
   const items: MenuEntry[] = LENSES.map((item) => {
     // Like the segment, a disabled lens shows no count, since hidden test files are not counted.
     const disabled = item === 'test' && hideTests
@@ -186,11 +191,8 @@ export function LensMenu({ lens, counts, hideTests, choose, visible, t }: LensPr
   })
   return (
     <Menu open={visible && open} portal dense align="start" autoFocus selectedId={lens} items={items}
-      onClose={() => { setOpen(false) }}
-      onSelect={(id) => {
-        setOpen(false)
-        choose(id as ChangesLens)
-      }}
+      onClose={close}
+      onSelect={select}
       anchor={(
         <button type="button" className={css.trigger} aria-haspopup="menu" aria-expanded={visible && open}
           aria-label={t('lens.menuAria', { lens: t(LENS_LABEL[lens]) })} data-forge-lens-menu={lens}

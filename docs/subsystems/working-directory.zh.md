@@ -10,11 +10,13 @@ Session 的当前目录由 [`dsh-working-directory`](../../packages/session/work
 
 `get` 是读取 Session 目录的唯一接口：相对路径从它解析，跟随 Session 检出的一切也以它为工作区根。服务记录的每次变更都是 `workspace-root/change`。写于模型还能移动目录时期的日志含有 `working-directory/change` 事件，现在没有写入方。服务忽略它们：这样的 Session 在原始项目中恢复，或在最近一条 `workspace-root/change` 的目录中恢复，下一次请求的上下文会报告该目录。
 
+`host(session)` 读取最近一条 `workspace-root/change` 选定的执行宿主，调用在本地宿主上运行时为空；该记录选择的是检出目录，而不是目录。需要与 Agent 的工具调用触及同一批文件的插件（例如项目指令与 skill 发现）由它取得该检出目录。宿主级文件（如用户全局指令链与已安装 skill）留在本地宿主上，但在 `ctx.toolExecHosts` 报告模型无法切换宿主期间，所选宿主家目录中的文件会加入或取代它们。
+
 变更仅影响一个 Session。相对路径文件系统操作、新启动的进程、指令发现、技能和文件补全使用当前目录。沙箱 `workspace-write` 边界、文件树与目录列举以及变更摘要也跟随它。已有终端和持久 shell 保留自己的目录。项目归属继续绑定原始项目。
 
 ## 模型上下文
 
-初始值与后续当前值通过必需的用户上下文快照到达模型，即使可选运行时上下文被禁用也不例外。每次已提交变更都会尝试通过普通 Agent 收件箱排入通知；取消或销毁可能丢弃尚未进入请求的通知。目录事件仍然保留，下一次获准进入的请求会收到当前值。目录上下文不进入系统提示词。
+[`dsh-working-directory-context`](../../packages/context/working-directory-context/README.zh.md) 把初始值与后续当前值作为必需的用户上下文快照交给模型，即使可选运行时上下文被禁用也不例外，并在每次组装提示词之前通过 `ensure` 验证该目录。当 `ctx.toolExecHosts` 报告模型无法切换宿主且 Session 已选定执行宿主时，快照改为给出该宿主的目录。每次已提交变更都会尝试通过普通 Agent 收件箱排入通知；取消或销毁可能丢弃尚未进入请求的通知。目录事件仍然保留，下一次获准进入的请求会收到当前值。目录上下文不进入系统提示词。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -43,6 +45,15 @@ A Session works in one directory. Relative paths resolve from it, and it is the 
 get(session: Session): string
 
 /**
+ * Read the execution host the Session's last `workspace-root/change` selected, without I/O. Project
+ * discovery that follows the Agent's tool calls reads its files there instead of in {@link get}.
+ * @param session - Session whose selection is requested.
+ * @returns the execution host handle and its absolute directory, or undefined while the local host is
+ *   selected.
+ */
+host(session: Session): { readonly id: string; readonly cwd: string } | undefined
+
+/**
  * Validate the current directory and restore the original project when it disappeared.
  * @param agent - live or unpublished Agent owning the Session.
  * @param signal - cancellation for filesystem inspection.
@@ -61,7 +72,8 @@ ensure(agent: Agent, signal?: AbortSignal): Promise<string>
  * @param path - absolute path or a path relative to its current directory.
  * @param signal - cancellation before the durable change.
  * @returns the canonical absolute directory, committed before fulfillment.
- * A notice failure is warned; the next request still receives the committed directory.
+ * A notice failure is warned and leaves the committed directory, which `dsh-working-directory-context` names in
+ * the next request.
  * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and
  *   `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a
  *   `working-directory/access` listener.

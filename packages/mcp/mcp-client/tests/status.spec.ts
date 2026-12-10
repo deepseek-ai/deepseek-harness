@@ -4,6 +4,7 @@
  * startup budget, and the per-Fiber lookup's registration lifecycle.
  * Isolated file so vi.mock of the MCP SDK doesn't pollute other test suites.
  */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, vi, beforeEach, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -74,6 +75,7 @@ import { McpStatusCell } from '@deepseek-ai/dsh-mcp-client/src/status.ts'
 async function mountRegistry(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

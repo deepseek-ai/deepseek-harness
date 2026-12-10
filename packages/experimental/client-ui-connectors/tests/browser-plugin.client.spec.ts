@@ -11,6 +11,8 @@ import { AddServerAction } from '../src/client/AddServerAction.tsx'
 import type { ConnectorsFace } from '../src/client/connectors-store.ts'
 import type { CustomServersFace } from '../src/client/custom-servers-store.ts'
 import { CustomServersSection } from '../src/client/CustomServersSection.tsx'
+import type { ImportServersFace } from '../src/client/import-store.ts'
+import { ImportServersAction } from '../src/client/ImportServersAction.tsx'
 import type { CustomServersList } from '../src/types.ts'
 
 const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-client-ui-connectors', descriptors: [] }
@@ -52,6 +54,7 @@ it('contributes the Connectors tab, follows Host changes, and withdraws the tab 
   const injected: object = entry!.inject!()
   const face = injected as ConnectorsFace
   expect(face.version).toBe(process.env.DSH_CLIENT_VERSION)
+  expect(face.hooks.locale).toBe(locale)
   face.ensure()
   await vi.waitFor(() => { expect(face.hooks.connectors.getSnapshot().status).toBe('ready') })
   remote.emit('plugin-manager/changed', [{ reason: 'install' }])
@@ -64,7 +67,7 @@ it('contributes the Connectors tab, follows Host changes, and withdraws the tab 
   expect(remote.unmounted).toHaveBeenCalledOnce()
 })
 
-it('adds the custom servers section and its add action once its Remote and the manager\'s exist, follows the server rows once the section asks, and closes their stream before its Remote goes', async () => {
+it('adds the custom servers section with its import and add actions once its Remote and the manager\'s exist, follows the server rows once the section asks, and closes their stream before its Remote goes', async () => {
   const { remote, slots, fiber } = await bench()
   expect(slots.entries('connectors.custom')).toEqual([])
   expect(slots.entries('connectors.actions')).toEqual([])
@@ -82,8 +85,11 @@ it('adds the custom servers section and its add action once its Remote and the m
     yield { available: true, revision: 'r1', servers: [] }
     await closed.promise
   }
+  const scanImports = vi.fn(() => Promise.resolve({ ok: true as const, value: [] }))
   remote.provideNamespaces({
-    connectors: { watchServers, saveServer: vi.fn(), removeServer: vi.fn(), setServerEnabled: vi.fn() },
+    connectors: {
+      watchServers, saveServer: vi.fn(), removeServer: vi.fn(), setServerEnabled: vi.fn(), scanImports, importServers: vi.fn(),
+    },
     mcpManager: { probe: vi.fn() },
   })
   await vi.waitFor(() => { expect(slots.entries('connectors.custom')).toHaveLength(1) })
@@ -91,20 +97,51 @@ it('adds the custom servers section and its add action once its Remote and the m
   expect(entry).toMatchObject({ locale: 'connectors', component: CustomServersSection })
   const injected: object = entry!.inject!()
   const face = injected as CustomServersFace
-  // The add action reads the state the section reads.
-  const [action] = slots.entries('connectors.actions')
+  // The import action stands before the add action, which reads the state the section reads.
+  const [importAction, action] = slots.entries('connectors.actions')
   expect(action).toMatchObject({ locale: 'connectors', component: AddServerAction })
   expect(action?.options.id).toBe('add-server')
   expect(action!.inject!()).toBe(injected)
+  expect(importAction).toMatchObject({ locale: 'connectors', component: ImportServersAction })
+  expect(importAction?.options.id).toBe('import-servers')
+  const importInjected: object = importAction!.inject!()
+  const importing = importInjected as ImportServersFace
+  expect(importing.hooks.customServers).toBe(face.hooks.customServers)
   expect(steps).toEqual([])
   face.ensure()
   await vi.waitFor(() => { expect(face.hooks.customServers.getSnapshot()).toMatchObject({ status: 'ready', revision: 'r1' }) })
   expect(steps).toEqual(['stream opened'])
+  // The import scans through the same Remote once its dialog opens.
+  expect(scanImports).not.toHaveBeenCalled()
+  importing.openImport()
+  await vi.waitFor(() => { expect(importing.hooks.imports.getSnapshot()).toMatchObject({ phase: 'preview', sources: [] }) })
 
   await fiber.dispose()
   expect(slots.entries('connectors.custom')).toEqual([])
   expect(slots.entries('connectors.actions')).toEqual([])
   expect(steps).toEqual(['stream opened', 'stream closed', 'remote unmounted'])
+})
+
+it('shows nothing of a scan that the Host answers after the plugin is gone', async () => {
+  const { remote, slots, fiber } = await bench()
+  const scan = Promise.withResolvers<{ ok: true; value: [] }>()
+  remote.provideNamespaces({
+    connectors: {
+      watchServers: vi.fn(), saveServer: vi.fn(), removeServer: vi.fn(), setServerEnabled: vi.fn(),
+      scanImports: vi.fn(() => scan.promise), importServers: vi.fn(),
+    },
+    mcpManager: { probe: vi.fn() },
+  })
+  await vi.waitFor(() => { expect(slots.entries('connectors.actions')).toHaveLength(2) })
+  const [importAction] = slots.entries('connectors.actions')
+  const injected: object = importAction!.inject!()
+  const importing = injected as ImportServersFace
+  importing.openImport()
+  expect(importing.hooks.imports.getSnapshot()).toEqual({ phase: 'scanning' })
+  await fiber.dispose()
+  scan.resolve({ ok: true, value: [] })
+  await new Promise((resolve) => { setImmediate(resolve) })
+  expect(importing.hooks.imports.getSnapshot()).toEqual({ phase: 'scanning' })
 })
 
 it('loads the browser entry through its generated Remote contribution', async () => {

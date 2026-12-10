@@ -5,6 +5,7 @@ import { mountWorkingDirectoryFixture } from './working-directory-fixture.ts'
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SubagentRuntime from '../src/index.ts'
 import { TestSessionQuery } from './test-session-query.ts'
@@ -12,6 +13,7 @@ import type { SubagentStartRequest, SubagentCapabilities, SubagentResult, Subage
 import { externalTestParent } from './external-activation-helpers.ts'
 import { subagentManager } from './manager-internals.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const capabilities: SubagentCapabilities = {
   agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false,
@@ -19,6 +21,7 @@ const capabilities: SubagentCapabilities = {
 
 async function setup(start: (request: SubagentStartRequest) => Promise<SubagentRun>) {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await mountWorkingDirectoryFixture(ctx)
   await ctx.plugin(SubagentRuntime)
@@ -33,7 +36,7 @@ async function setup(start: (request: SubagentStartRequest) => Promise<SubagentR
       ...name === undefined ? {} : { name },
       parent, prompt: [{ type: 'text', text: 'Work independently' }],
     }),
-    records: () => ctx.sessionProjections.snapshot(parent.session, ['subagentCatalog']).values.subagentCatalog,
+    records: () => ctx.sessionProjections.getProjections(parent.session, ['subagentCatalog']).values.subagentCatalog,
   }
 }
 
@@ -89,7 +92,7 @@ describe('external subagent activations', () => {
         signal.addEventListener('abort', () => { backend.result.resolve({ output: [], stopReason: 'aborted' }) }, { once: true })
         return backend.run
       })
-      const session = fixture.ctx.sessions.create(brandString<SessionId>('publication-parent'))
+      const session = await createLiveSession(fixture.ctx, { id: brandString<SessionId>('publication-parent') })
       const parent = { ...fixture.parent, id: session.id, session }
       const detachParent = fixture.ctx.agents.enter(parent)
       let detachReplacement: (() => void) | undefined
@@ -111,7 +114,7 @@ describe('external subagent activations', () => {
         })).rejects.toMatchObject({ code: change === 'drain' ? 'DRAINING' : 'UNAUTHORIZED' })
         await drain
         expect(backend.dispose).toHaveBeenCalledTimes(1)
-        expect(fixture.ctx.sessionProjections.snapshot(session, ['subagentCatalog']).values.subagentCatalog).toEqual([])
+        expect(fixture.ctx.sessionProjections.getProjections(session, ['subagentCatalog']).values.subagentCatalog).toEqual([])
         expect(parent.inbox.nextTurn).toEqual([])
       } finally {
         detachReplacement?.()
@@ -351,8 +354,10 @@ it('records external membership at creation without publishing settlement update
   const backend = execution()
   const fixture = await setup(async () => backend.run)
   const snapshots: unknown[] = []
-  fixture.ctx.sessionProjections.snapshot(fixture.parent.session)
-  const unsubscribe = fixture.ctx.sessionProjections.onChanged(() => { snapshots.push(fixture.records()) })
+  fixture.ctx.sessionProjections.getProjections(fixture.parent.session)
+  const unsubscribe = fixture.ctx.sessionProjections.onChanged((_s, key) => {
+    if (key === 'subagentCatalog') snapshots.push(fixture.records())
+  })
   try {
     const activation = await fixture.start('parent')
     const expected = { id: activation.childId, mode: 'external', label: 'External work' }

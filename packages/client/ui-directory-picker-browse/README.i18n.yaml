@@ -3,26 +3,26 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/client/ui-directory-picker-browse/README.md
 /:
-  en: 5f823b578f5be33d
-  zh: 5e12bb5290b0286b
+  en: 57fb7fb86cc5f759
+  zh: 99cb18c53691e04d
 /deepseek-ai-dsh-client-ui-directory-picker-browse:
   en: d866390164091176
   zh: a6272e2f828456ec
 /deepseek-ai-dsh-client-ui-directory-picker-browse/summary:
-  en: 58204bf8518dd318
-  zh: d1b5a7cdbf69770f
+  en: c9cadaeebe74dfce
+  zh: 105ff845f69240bd
 /deepseek-ai-dsh-client-ui-directory-picker-browse/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-client-ui-directory-picker-browse/use-this-package:
-  en: a01ffb4ce6031a21
-  zh: 7e2d5b70d4aa9b6c
+  en: 026fc31b65d5f797
+  zh: e630ca6f86d68f99
 /deepseek-ai-dsh-client-ui-directory-picker-browse/use-this-package/navigating-and-creating:
   en: 18e10884b02f288f
   zh: 06debd0a4a88bdac
 /deepseek-ai-dsh-client-ui-directory-picker-browse/understand-the-implementation:
-  en: 41e55122b7c432a5
-  zh: 631a91054544010e
+  en: 98324894f37ab897
+  zh: 8d307f7121c99fda
 /deepseek-ai-dsh-client-ui-directory-picker-browse/further-exploration:
   en: 1aa7d7ba154532ed
   zh: 5bda0ac2de26758c

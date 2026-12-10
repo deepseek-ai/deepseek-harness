@@ -6,7 +6,7 @@ The unified activation API manages local conversations and external executions. 
 
 ## Capabilities and activation requests
 
-Every backend uses startActivation. Capability flags validate request options; prepareContinuable selects local Agent creation, while start selects one external execution. The model-facing tool uses parent delivery. Workflow and code mode consumers can await caller results without injecting another parent message. Historical children with unavailable descriptors remain discoverable as `mode: 'unknown'` without granting continuation capabilities; the [package README](../../packages/subagent/subagent/README.md) defines catalog persistence.
+Every backend uses startActivation. Capability flags validate request options; the `continuable` declaration selects local Agent creation, while `start` selects one external execution. The model-facing tool uses parent delivery. Workflow and code mode consumers can await caller results without injecting another parent message. Historical children with unavailable descriptors remain discoverable as `mode: 'unknown'` without granting continuation capabilities; the [package README](../../packages/subagent/subagent/README.md) defines catalog persistence.
 
 Optional Host-chosen `cwd` selects the child's initial directory; a relative path resolves against the parent's current directory. Omitting it captures that directory at admission. The model-facing delegation tools pass no directory. Local child Sessions retain the parent's original project, and cold resume retains their logged directory state.
 
@@ -149,48 +149,7 @@ Spawn alone supports an independent `agentPreset`; omission and fork inherit the
 
 Local child models use the Agent's `modelSelection` projection. Creation records a complete initial choice after inherited history and before publication; later model changes never rewrite the descriptor. The descriptor records identity fields; historical composition fields remain readable. See the [child model rules](../../packages/subagent/subagent/README.md#child-model-choices).
 
-A local child has a durable Session and at most one live activation. The manager reserves identity and capacity, prepares the child through its backend, and owns input admission, cold resume, and child-first disposal. The activation result settles after resource release and completion notification. Disposal reports cleanup failure separately without replacing a captured result. Structured capture closes input for that activation; a later cold resume does not inherit the output schema.
-
-```ts type-equiv
-/**
- * What the continuation manager asks a provider for while materializing one
- * continuable child's FIRST activation. The manager has already reserved the
- * durable child identity and owns every later operation, so this request
- * carries only what distinguishes a fresh child from one seeded with parent
- * history.
- */
-interface ContinuableCreateRequest {
-  /** Absolute initial directory captured before provider preparation. */
-  readonly cwd: string
-  /** The reserved durable child session id, for provider diagnostics. */
-  readonly sessionId: SessionId
-  /** The delegating parent agent whose history a seeding provider reads. */
-  readonly parent: Agent
-  /**
-   * Caller cancellation, which owns preparation only until the manager accepts
-   * the initial prompt into the child's inbox.
-   */
-  readonly signal: AbortSignal
-}
-```
-
-```ts type-equiv
-/**
- * A provider's detached contribution to one continuable child's creation. This
- * is DATA, never a capability: it carries no Agent, `AgentHandle`, prompt
- * delivery, result, disposal, or resume operation, because the continuation
- * manager owns the child's whole lifecycle after preparation.
- */
-interface ContinuableCreateSpec {
-  /**
-   * Unmodified completed-turn prefix of the parent's log, contiguous from seq
-   * 0 with lossless JSON and balanced steps and turns; absent for a fresh child.
-   * The manager uses its length as the fork cut and stores the prefix as
-   * supplied, so a transformed prefix would diverge from the parent history.
-   */
-  readonly seed?: readonly SessionEvent[]
-}
-```
+A local child has a durable Session and at most one live activation. The manager reserves identity and capacity, forks the parent's conversation into the child when the provider inherits parent context, and owns input admission, cold resume, and child-first disposal. The activation result settles after resource release and completion notification. Disposal reports cleanup failure separately without replacing a captured result. Structured capture closes input for that activation; a later cold resume does not inherit the output schema.
 
 ## Agent names
 
@@ -311,10 +270,11 @@ interface SubagentResult {
    */
   readonly structured?: unknown
   /**
-   * Provider-authored, non-assistant failure detail for a non-`completed`
-   * result. Providers keep this text free of tool inputs, file contents,
-   * environment values, credentials, and raw protocol payloads, and limit it
-   * to 4096 UTF-8 bytes. Consumers present it separately from {@link output}.
+   * Provider-authored, non-assistant detail about why a non-`completed`
+   * result ended, such as a failure or a user stop. Providers keep this text
+   * free of tool inputs, file contents, environment values, credentials, and
+   * raw protocol payloads, and limit it to 4096 UTF-8 bytes. Consumers present
+   * it separately from {@link output}.
    */
   readonly diagnostic?: string
   /** Why the run ended. A non-`completed` reason means `output` may be partial. */
@@ -372,7 +332,7 @@ interface SubagentRun {
 
 ## The provider contract: SubagentProvider
 
-`SubagentManager` owns startup, message admission, and execution lifetimes. Spawn and Fork contribute detached creation inputs for local Agents. Codex, Claude Code, ACP, and DSH SDK contribute one execution handle; they do not gain multiple turns. Each activation is an execution record that directly retains its AgentHandle or SubagentRun. External completion follows the handle’s result promise; inbox and idle admission belong only to local execution. Both paths share admission, capacity, parent ownership, cancellation, and disposal. The [package reference](../../packages/subagent/subagent/README.md) describes composition and deployment requirements.
+`SubagentManager` owns startup, message admission, and execution lifetimes. Spawn and Fork declare continuable local Agents; only Fork's children inherit parent context. Codex, Claude Code, ACP, and DSH SDK contribute one execution handle; they do not gain multiple turns. Each activation is an execution record that directly retains its AgentHandle or SubagentRun. External completion follows the handle’s result promise; inbox and idle admission belong only to local execution. Both paths share admission, capacity, parent ownership, cancellation, and disposal. The [package reference](../../packages/subagent/subagent/README.md) describes composition and deployment requirements.
 
 ```ts type-equiv
 /**
@@ -389,9 +349,10 @@ interface SubagentProvider {
   /** The start-time features this provider supports (see {@link SubagentCapabilities}). */
   readonly capabilities: SubagentCapabilities
   /**
-   * Whether the child sees the parent's completed-turn prefix. This is descriptive, not a
-   * service-validated start capability: the model-facing tool derives truthful wording from it.
-   * It says nothing about tool registration, injected services, or authority inheritance.
+   * Whether the child starts with the parent's completed turns. The subagent manager forks a
+   * {@link SubagentProvider.continuable} provider's child there; a `start()` provider that sets
+   * it gives its child the same history. The model-facing tool derives its wording from it. It
+   * says nothing about tool registration, injected services, or authority inheritance.
    */
   readonly inheritsParentContext: boolean
   /**
@@ -402,6 +363,15 @@ interface SubagentProvider {
    */
   readonly agentRouteDefaults?: Readonly<{ provider: string; model: string }>
   /**
+   * Run children as local continuable Agents. The continuation manager owns identity
+   * reservation, history selection from {@link SubagentProvider.inheritsParentContext},
+   * composition, Agent creation, prompt delivery, cold resume, ownership, and disposal, so the
+   * provider never sees the child's Agent, handle, turns, or teardown, and its `start` is not
+   * called. Without this declaration the provider executes through `start` and its children do
+   * not accept subsequent messages.
+   */
+  readonly continuable?: true
+  /**
    * Establish one external execution and return its owned handle.
    * The service has already validated that every requested start-time
    * capability is supported. Before fulfillment, the provider owns setup and
@@ -411,21 +381,6 @@ interface SubagentProvider {
    * result settlement, and disposal remain independent for each run.
    */
   start?(request: ResolvedSubagentStartRequest): Promise<SubagentRun>
-  /**
-   * OPTIONAL (continuable-creation capability): contribute the detached
-   * creation inputs that distinguish this provider's continuable children —
-   * only whether the child session is seeded with parent history. Method
-   * presence selects local activation execution. Providers without it execute
-   * through start and do not accept subsequent messages.
-   *
-   * This is the provider's ONLY participation in a continuable child. The
-   * continuation manager owns identity reservation, composition, Agent
-   * creation, prompt delivery, cold resume, ownership, and disposal, so a
-   * provider never sees the child's Agent, handle, turns, or teardown.
-   * Distinct preparations may overlap; each follows its own signal and returns
-   * data belonging only to `request.sessionId`.
-   */
-  prepareContinuable?(request: ContinuableCreateRequest): Promise<ContinuableCreateSpec>
 }
 ```
 
@@ -628,8 +583,8 @@ async drainDescendants(parents: readonly Agent[]): Promise<void>
  * produce unsupported diagnostics. Unreadable child catalogs produce corrupt
  * or unavailable diagnostics and stop only that branch. Root read failures,
  * missing services or projections, and cancellation reject the whole listing.
- * Each catalog is observed once and released before the next read. No Agent
- * is loaded or resumed; Sessions absent from reachable catalogs are omitted.
+ * The traversal reads each parent's live or cached catalog and observes the Session on a cache miss.
+ * It leaves Agents unloaded and omits Sessions absent from reachable catalogs.
  * @param rootSessionId - session whose catalog starts descendant discovery.
  * @param signal - cancellation forwarded to and checked around each catalog read.
  * @returns children and branch diagnostics in parent-catalog pre-order.
@@ -686,8 +641,9 @@ listDescendants(rootSessionId: SessionId, signal?: AbortSignal): Promise<Subagen
 /**
  * Register a provider under its name. Registration is effect-scoped and HMR
  * safe; removing a provider blocks new starts but does not revoke runs that
- * were already returned to their holders. Providers without either execution
- * method are rejected with UNSUPPORTED_CAPABILITY before registration.
+ * were already returned to their holders. A provider that neither declares
+ * `continuable` nor implements `start` is rejected with UNSUPPORTED_CAPABILITY
+ * before registration.
  * @param provider - the trusted provider implementation.
  * @returns the exact Cordis effect disposer.
  */

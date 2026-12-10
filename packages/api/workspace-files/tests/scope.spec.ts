@@ -1,10 +1,13 @@
 import { resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { SESSION_FORMAT_VERSION, type SessionId, type SessionHeader } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId, type SessionHeader, SessionSeq } from '@deepseek-ai/dsh-session'
+import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { describe, expect, it, vi } from 'vitest'
 import WorkspaceFiles from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const CAPS = {
   maxBytes: 1024,
@@ -40,19 +43,22 @@ describe('Workspace Files Session scope lookup', () => {
       return undefined
     })
     const cachedSnapshot = vi.fn((meta: SessionHeader) =>
-      meta.id === coldId ? { asOfSeq: 4, values: { workingDirectory: coldWorktree } } : undefined)
+      meta.id === coldId ? { asOfSeq: SessionSeq(4), values: { workingDirectory: coldWorktree }, meta: {} } : undefined)
     const ctx = new Context()
     ctx.provide('fs', {} as never)
     // A live Session's root is the one the sandbox policy bounds it by.
     const resolvePolicy = vi.fn(() => ({ mode: 'workspace-write', workspaceRoot: liveWorktree }))
     ctx.provide('sandboxPolicy', { workspaceRoot: resolve('fallback-workspace'), resolve: resolvePolicy } as never)
     ctx.provide('sessionPersistence', { stat } as never)
-    ctx.provide('sessionProjectionCache', { cachedSnapshot } as never)
     const sessions = await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    // The stored root is read through the projection registry's zero-I/O face.
+    vi.spyOn(ctx.sessionProjections, 'getProjectionsFromCache').mockImplementation(cachedSnapshot)
     const typert = await ctx.plugin(TypertRegistry)
     const workspaceFiles = await ctx.plugin(WorkspaceFiles, CAPS)
     try {
-      const live = ctx.sessions.create(liveId, { meta: { cwd: liveRoot, origin: 'subagent' } })
+      const live = await createLiveSession(ctx, { id: liveId, meta: { cwd: liveRoot, origin: 'subagent' } })
       await expect(ctx.workspaceFiles.scopeOf(liveId)).resolves.toEqual({ sessionId: liveId, workspaceRoot: liveWorktree })
       expect(resolvePolicy).toHaveBeenCalledWith({ session: live })
       await expect(ctx.workspaceFiles.scopeOf(coldId)).resolves.toEqual({ sessionId: coldId, workspaceRoot: coldWorktree })
@@ -88,12 +94,13 @@ describe('Workspace Files Session scope lookup', () => {
     ctx.provide('sandboxPolicy', { workspaceRoot: fallbackRoot, resolve: resolvePolicy } as never)
     ctx.provide('sessionPersistence', { stat } as never)
     const sessions = await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     const typert = await ctx.plugin(TypertRegistry)
     const workspaceFiles = await ctx.plugin(WorkspaceFiles, CAPS)
 
     try {
-      ctx.sessions.create(liveId, { meta: { cwd: liveRoot, origin: 'subagent' } })
-      ctx.sessions.create(liveFallbackId, { meta: { origin: 'subagent' } })
+      await createLiveSession(ctx, { id: liveId, meta: { cwd: liveRoot, origin: 'subagent' } })
+      await createLiveSession(ctx, { id: liveFallbackId, meta: { origin: 'subagent' } })
       expect(ctx.get('agents')).toBeUndefined()
       const lookup = ctx.typert.lookups.get('workspaceFileScope')
       expect(lookup).toMatchObject({

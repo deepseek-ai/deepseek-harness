@@ -31,7 +31,6 @@ function FeedbackRatingButtons({
   messageId, ensure, current, retract, openDialog, useFeedback, t,
 }: MessageFeedbackActionProps) {
   const item = useFeedback(view => view.items.get(messageId))
-  const loadFailed = useFeedback(view => view.status === 'error')
   const rating = item?.rating
   const [pending, setPending] = useState(false)
   // A rating or load failure surfaces beside the rating buttons.
@@ -111,9 +110,6 @@ function FeedbackRatingButtons({
           {rating === 'negative' ? <IconDislikeFillRegular /> : <IconDislikeOutlineRegular />}
         </button>
       </Tooltip>
-      {failure === null && loadFailed && (
-        <span className={css.failure} role="status">{t('error.load')}</span>
-      )}
       {failure !== null && <span className={css.failure} role="status">{failure}</span>}
     </>
   )

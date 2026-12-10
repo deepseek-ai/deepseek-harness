@@ -18,3 +18,7 @@
           - id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
             name: Fixture
             executablePath: /fixture/app
+    - id: capture-window-target
+      name: './capture-window-target.mjs'
+      config:
+        path: !!js dshHomePath('window-target.json')

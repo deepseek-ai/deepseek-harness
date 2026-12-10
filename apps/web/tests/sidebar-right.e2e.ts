@@ -133,11 +133,11 @@ async function ensureExpanded(page: Page, column: Locator): Promise<void> {
   await column.locator('[data-sidebar-right-open]').waitFor({ timeout: 10_000 })
 }
 
-/** Clear only this fixture's saved layouts before an independent gesture case. */
+/** Clear only this fixture's saved layouts and the frame's saved column widths before an independent gesture case. */
 async function resetSidebar(page: Page): Promise<Locator> {
   await page.evaluate(() => {
     for (const key of Object.keys(localStorage)) {
-      if (key.startsWith('dsh.sidebar-right.v1.')) localStorage.removeItem(key)
+      if (key.startsWith('dsh.sidebar-right.v1.') || key === 'dsh.layout.widths') localStorage.removeItem(key)
     }
   })
   await page.reload({ waitUntil: 'load' })
@@ -267,6 +267,95 @@ async function dockAtRest(column: Locator): Promise<void> {
   await expect.poll(() => column.evaluate(node => node.getAnimations({ subtree: true }).filter(animation =>
     'transitionProperty' in animation && animation.transitionProperty === 'transform'
     && animation.playState === 'running').length)).toBe(0)
+}
+
+/** Where the chip box stands: its offset, the selected chip's clearance from either edge, and how deep each edge fades. */
+interface StripReading {
+  readonly activeTitle: string
+  readonly scrollLeft: number
+  readonly max: number
+  readonly clientWidth: number
+  readonly leftGap: number
+  readonly rightGap: number
+  readonly fadeStart: number
+  readonly fadeEnd: number
+  readonly mask: string
+}
+
+/** Measure the chip box and its selected chip from outside the product. */
+async function readStrip(root: Locator): Promise<StripReading> {
+  return await root.locator('[data-dockkit-strip-tabs]').evaluate((node) => {
+    const box = node as HTMLElement
+    const active = box.querySelector<HTMLElement>('[data-dockkit-tab][aria-selected="true"]')
+    if (active === null) throw new Error('the chip box has no selected chip')
+    const bounds = box.getBoundingClientRect()
+    const chip = active.getBoundingClientRect()
+    const style = getComputedStyle(box)
+    const depth = (name: string): number => Number.parseFloat(style.getPropertyValue(name))
+    return {
+      activeTitle: (active.querySelector('[data-dockkit-tab-title]')?.textContent ?? '').trim(),
+      scrollLeft: box.scrollLeft,
+      max: box.scrollWidth - box.clientWidth,
+      clientWidth: box.clientWidth,
+      leftGap: chip.left - bounds.left,
+      rightGap: bounds.right - chip.right,
+      fadeStart: depth('--dsh-dockkit-strip-fade-start'),
+      fadeEnd: depth('--dsh-dockkit-strip-fade-end'),
+      mask: style.maskImage,
+    }
+  })
+}
+
+/** Wait until a glide of the chip box is over. */
+async function stripAtRest(root: Locator): Promise<StripReading> {
+  let previous = Number.NaN
+  for (let attempt = 0; attempt < 80; attempt += 1) {
+    const current = await readStrip(root)
+    if (Math.abs(current.scrollLeft - previous) < 0.01) return current
+    previous = current.scrollLeft
+    await root.page().waitForTimeout(60)
+  }
+  throw new Error('the chip box never came to rest')
+}
+
+/**
+ * Wheel the chip box to a position where a chip stays under a fading edge of
+ * its 24px band once selected, then select that chip. For `end` the chip
+ * before the last overhangs the faded right line by 30px; for `start` the
+ * second chip begins 30px before the faded left one. Reports the chip's title
+ * and how many chip rectangles were read from the click through the commit
+ * that aligned it.
+ */
+async function selectChipInBand(column: Locator, side: 'start' | 'end'): Promise<{ title: string; chipReads: number }> {
+  return await column.locator('[data-dockkit-strip-tabs]').evaluate(async (node, side) => {
+    const box = node as HTMLElement
+    const chips = [...box.querySelectorAll<HTMLElement>('[data-dockkit-tab]')]
+    const bounds = box.getBoundingClientRect()
+    const chip = side === 'end' ? chips.at(-2) : chips[1]
+    if (chip === undefined) throw new Error('the chip box holds too few chips to straddle a fade line')
+    const rect = chip.getBoundingClientRect()
+    const left = side === 'end'
+      ? rect.right - bounds.left + box.scrollLeft - bounds.width - 6
+      : rect.left - bounds.left + box.scrollLeft + 6
+    box.scrollTo({ left, behavior: 'instant' })
+    await new Promise<void>((resolve) => { requestAnimationFrame(() => { requestAnimationFrame(() => { resolve() }) }) })
+    const title = (chip.querySelector('[data-dockkit-tab-title]')?.textContent ?? '').trim()
+    // Count chip rectangles read from the click through the frame that paints its commit;
+    // React runs a synthetic click's discrete update in a microtask after `click()` returns.
+    let chipReads = 0
+    const { value: rectangle } = Object.getOwnPropertyDescriptor(Element.prototype, 'getBoundingClientRect') as { value: (this: Element) => DOMRect }
+    Element.prototype.getBoundingClientRect = function (this: Element) {
+      if (this.hasAttribute('data-dockkit-tab')) chipReads += 1
+      return rectangle.call(this)
+    }
+    try {
+      chip.click()
+      await new Promise<void>((resolve) => { requestAnimationFrame(() => { requestAnimationFrame(() => { resolve() }) }) })
+    } finally {
+      Element.prototype.getBoundingClientRect = rectangle
+    }
+    return { title, chipReads }
+  }, side)
 }
 
 describe('web e2e: shipped right Sidebar', () => {
@@ -601,7 +690,9 @@ describe('web e2e: shipped right Sidebar', () => {
       await column.locator('[data-sidebar-right-toggle]').click()
       await Promise.all([
         panel.evaluate(async (node) => {
-          await Promise.allSettled(node.getAnimations({ subtree: true }).map(animation => animation.finished))
+          await Promise.allSettled(node.getAnimations({ subtree: true })
+            .filter(animation => animation.timeline instanceof DocumentTimeline)
+            .map(animation => animation.finished))
         }),
         frame.evaluate(async (node) => { await Promise.allSettled(node.getAnimations().map(animation => animation.finished)) }),
       ])
@@ -701,7 +792,9 @@ describe('web e2e: shipped right Sidebar', () => {
         await expect.poll(() => panel.getAttribute('data-sidebar-right-panel')).toBe('fullscreen')
         await column.locator('[data-sidebar-right-toggle]').tap()
         await panel.evaluate(async (node) => {
-          await Promise.allSettled(node.getAnimations({ subtree: true }).map(animation => animation.finished))
+          await Promise.allSettled(node.getAnimations({ subtree: true })
+            .filter(animation => animation.timeline instanceof DocumentTimeline)
+            .map(animation => animation.finished))
         })
         await expandOf(mobilePage).waitFor()
         const titleNode = await title.locator('[class*="crumbCurrent"]').elementHandle()
@@ -1414,6 +1507,171 @@ describe('web e2e: shipped right Sidebar', () => {
       expect(box.x).toBeGreaterThanOrEqual(0)
       expect(box.x + box.width).toBeLessThanOrEqual(viewport.width)
       await page.keyboard.press('Escape')
+
+      expect(tripwire.pageErrors).toEqual([])
+      expect(tripwire.warnings).toEqual([])
+    })
+
+    // The chip box keeps its end controls in place by letting the browser align the selected
+    // chip: `scroll-padding-inline` on the box is the stylesheet's 24px fade band, so nearest
+    // alignment stops a chip clear of a faded edge without a script measuring it. The fades are
+    // scroll-driven animations over the box's own scroll position, so no script observes the
+    // scroll either. Only a real browser lays either out; jsdom asserts neither.
+    it('aligns the selected chip clear of the fade band without measuring chips in the commit', async () => {
+      onTestFailed(() => saveFailureShot(page, 'web-e2e-sidebar-right-band'))
+      const files = [
+        'band-01-overview.md',
+        'band-02-a-considerably-longer-document-name.md',
+        'band-03-notes.txt',
+        'band-04-configuration-reference.md',
+        'band-05-short.txt',
+        'band-06-another-quite-long-document-name.md',
+        'band-07-omega.md',
+        'band-08-appendix-and-revision-history.txt',
+      ]
+      const root = join(scaffold.workspaceCwd, 'workspace')
+      for (const name of files) writeFileSync(join(root, name), `# ${name}\n`, 'utf8')
+      const column = await resetSidebar(page)
+      await dockAtRest(column)
+      const selectedTitle = async (): Promise<string> => (await column.locator(
+        '[data-dockkit-strip-tabs] [data-dockkit-tab][aria-selected="true"] [data-dockkit-tab-title]').innerText()).trim()
+
+      // One chip that fits draws the identity mask: no edge fades while nothing is hidden.
+      const alone = await stripAtRest(column)
+      expect(alone.max).toBe(0)
+      expect([alone.fadeStart, alone.fadeEnd]).toEqual([0, 0])
+      expect(alone.mask).toContain('linear-gradient')
+
+      // Each file opened from the Workspace files guide takes the selection; the guide is chosen again by its chip.
+      for (const [index, name] of files.entries()) {
+        if (index > 0) {
+          await column.locator('[data-dockkit-tab]').filter({ hasText: 'Files' }).click()
+          await expect.poll(selectedTitle).toBe('Files')
+        }
+        const row = column.locator(`[data-files-entry="file"][data-files-path$="/${name}"] button`)
+        await row.waitFor({ timeout: 15_000 })
+        await row.click()
+        await expect.poll(selectedTitle, { timeout: 10_000 }).toBe(name)
+      }
+      // The row outgrows the box. The last chip is selected at the far end, where only the start fades.
+      const crowded = await stripAtRest(column)
+      expect(crowded.max).toBeGreaterThan(0)
+      expect(crowded.fadeStart).toBe(24)
+      expect(crowded.fadeEnd).toBe(0)
+      expect(crowded.scrollLeft).toBeGreaterThanOrEqual(crowded.max - 0.5)
+
+      // Back to the first chip: the box returns to its start, where only the end fades.
+      await column.locator('[data-dockkit-tab]').filter({ hasText: 'Files' }).click()
+      await expect.poll(selectedTitle).toBe('Files')
+      const home = await stripAtRest(column)
+      expect(home.scrollLeft).toBeLessThan(1)
+      expect(home.fadeStart).toBe(0)
+      expect(home.fadeEnd).toBe(24)
+
+      // The stylesheet follows the box's scroll position by itself: 12px in, the start fade is 12px deep with no listener involved.
+      const ramp = await column.locator('[data-dockkit-strip-tabs]').evaluate(async (node) => {
+        const box = node as HTMLElement
+        box.scrollTo({ left: 12, behavior: 'instant' })
+        await new Promise<void>((resolve) => { requestAnimationFrame(() => { requestAnimationFrame(() => { resolve() }) }) })
+        const style = getComputedStyle(box)
+        return [box.scrollLeft, Number.parseFloat(style.getPropertyValue('--dsh-dockkit-strip-fade-start'))]
+      })
+      expect(ramp[0]).toBe(12)
+      expect(ramp[1]).toBeGreaterThanOrEqual(11)
+      expect(ramp[1]).toBeLessThanOrEqual(13)
+
+      // A chip under the fading right edge, selected there: the box moves it the last few pixels clear of the band.
+      const ending = await selectChipInBand(column, 'end')
+      expect(ending.chipReads).toBe(0)
+      await expect.poll(selectedTitle).toBe(ending.title)
+      const clearedEnd = await stripAtRest(column)
+      expect(clearedEnd.scrollLeft).toBeLessThan(clearedEnd.max - 1)
+      expect(clearedEnd.rightGap).toBeGreaterThanOrEqual(23.5)
+      expect(clearedEnd.rightGap).toBeLessThanOrEqual(24.5)
+      expect(clearedEnd.fadeEnd).toBe(24)
+
+      // A chip under the fading left edge: the same clearance from the other side.
+      const starting = await selectChipInBand(column, 'start')
+      expect(starting.chipReads).toBe(0)
+      await expect.poll(selectedTitle).toBe(starting.title)
+      const clearedStart = await stripAtRest(column)
+      expect(clearedStart.leftGap).toBeGreaterThanOrEqual(23.5)
+      expect(clearedStart.leftGap).toBeLessThanOrEqual(24.5)
+      expect(clearedStart.fadeStart).toBe(24)
+
+      // The reveal stayed inside the chip box: the overflow-hidden frame around the collapsed panel never moved sideways.
+      const frame = page.locator('[class*="frame"]').first()
+      expect(await frame.evaluate(node => node.scrollLeft)).toBe(0)
+
+      expect(tripwire.pageErrors).toEqual([])
+      expect(tripwire.warnings).toEqual([])
+    })
+
+    // Nearest alignment pins the start edge of a target wider than its scrollport, which would clip
+    // a chip's end. The chip box therefore shrinks `scroll-padding-inline` once two full fade bands
+    // no longer fit around a chip. The top-right pane of a narrow split is the tightest box the
+    // product draws: it also carries the embedder's chrome controls.
+    it('keeps a chip fully visible where a split pane is too narrow for the full fade clearance', async () => {
+      onTestFailed(() => saveFailureShot(page, 'web-e2e-sidebar-right-narrow'))
+      const files = ['narrow-01-alpha.md', 'narrow-02-beta.txt']
+      const root = join(scaffold.workspaceCwd, 'workspace')
+      for (const name of files) writeFileSync(join(root, name), `# ${name}\n`, 'utf8')
+      const column = await resetSidebar(page)
+      await dockAtRest(column)
+
+      // Two files, so the pane they leave keeps a tab. The second one takes the selection.
+      for (const [index, name] of files.entries()) {
+        if (index > 0) {
+          await column.locator('[data-dockkit-tab]').filter({ hasText: 'Files' }).click()
+          await expect.poll(async () => (await readStrip(column)).activeTitle).toBe('Files')
+        }
+        const row = column.locator(`[data-files-entry="file"][data-files-path$="/${name}"] button`)
+        await row.waitFor({ timeout: 15_000 })
+        await row.click()
+        await expect.poll(async () => (await readStrip(column)).activeTitle, { timeout: 10_000 }).toBe(name)
+      }
+      const panes = column.locator('[data-dockkit-pane]')
+      await paneAt(column, 0).locator('[data-dockkit-split-button]').click()
+      await expect.poll(() => panes.count()).toBe(2)
+      const rightPane = paneAt(column, 1)
+      const moved = files[1]!
+      // Moving the active file tab into the top-right pane selects it there.
+      await dragTo(page, paneAt(column, 0).locator('[data-dockkit-tab]').filter({ hasText: moved }),
+        await pointIn(rightPane, 0.5, 0.94))
+      await expect.poll(async () => await tabTitles(rightPane)).toEqual(['Start', moved])
+
+      await setPanelWidth(page, 460)
+      await dockAtRest(column)
+      const narrow = await readStrip(rightPane)
+      // Precondition: an overflowing chip box narrower than a 100px chip plus one 24px band, the
+      // width at which fixed 24px padding pins a right-aligned chip's start edge and clips its end.
+      expect(narrow.max).toBeGreaterThan(0)
+      expect(narrow.clientWidth).toBeGreaterThanOrEqual(100)
+      expect(narrow.clientWidth).toBeLessThan(124)
+
+      // Away from the last chip and back: the return is the right-alignment case that used to clip.
+      await rightPane.locator('[data-dockkit-tab]').filter({ hasText: 'Start' }).click()
+      await expect.poll(async () => (await readStrip(rightPane)).activeTitle).toBe('Start')
+      await stripAtRest(rightPane)
+      await rightPane.locator('[data-dockkit-tab]').filter({ hasText: moved })
+        .evaluate((node) => { (node as HTMLElement).click() })
+      await expect.poll(async () => (await readStrip(rightPane)).activeTitle).toBe(moved)
+      const settled = await stripAtRest(rightPane)
+      expect(settled.scrollLeft).toBeGreaterThanOrEqual(settled.max - 0.5)
+      expect(settled.leftGap).toBeGreaterThanOrEqual(-0.01)
+      expect(settled.rightGap).toBeGreaterThanOrEqual(-0.01)
+
+      // The end that used to be cut off, close control included, lies inside the chip box.
+      const end = await rightPane.locator('[data-dockkit-strip-tabs]').evaluate((node) => {
+        const bounds = node.getBoundingClientRect()
+        const close = node.querySelector('[data-dockkit-tab][aria-selected="true"] [data-dockkit-tab-close]')
+        if (close === null) return null
+        const rect = close.getBoundingClientRect()
+        return { left: rect.left - bounds.left, rightGap: bounds.right - rect.right }
+      })
+      expect(end).not.toBeNull()
+      expect(end!.left).toBeGreaterThanOrEqual(0)
+      expect(end!.rightGap).toBeGreaterThanOrEqual(-0.01)
 
       expect(tripwire.pageErrors).toEqual([])
       expect(tripwire.warnings).toEqual([])

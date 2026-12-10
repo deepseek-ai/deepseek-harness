@@ -1,8 +1,8 @@
-import { unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentCancelCause, AgentStatus, CancelOptions } from '@deepseek-ai/dsh-agent'
 import type { SessionActivity } from '@deepseek-ai/dsh-workspace'
@@ -20,7 +20,7 @@ async function liveAgent(ctx: Context, rawId: string, initial: AgentStatus): Pro
   const agent: LiveAgent = {
     id,
     options: {},
-    session: Session.create(id),
+    session: await createUnpublishedSession(ctx, { id }),
     model: unsupportedModel(),
     inbox: { nextTurn: [], nextStep: [] } as never,
     get status() { return status },
@@ -50,6 +50,7 @@ function stop(ctx: Context, sessionId: SessionId): Promise<void> {
 describe('Turn archive admission', () => {
   it('reports the turn family only while the session\'s Agent is running, ahead of later providers', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const agent = await liveAgent(ctx, 'busy', 'running')
@@ -66,6 +67,7 @@ describe('Turn archive admission', () => {
 
   it('cancels a running turn with the user cause and without keeping the inbox, and leaves the rest alone', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const running = await liveAgent(ctx, 'stop-me', 'running')
@@ -80,6 +82,7 @@ describe('Turn archive admission', () => {
 
   it('stops answering once the registry fiber is disposed', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const fiber = await ctx.plugin(AgentRegistry)
     const agent = await liveAgent(ctx, 'watched', 'running')

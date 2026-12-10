@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
 import {
@@ -94,6 +94,39 @@ export function PermissionSelect({
     setConfirmation(null)
   }, [catalog, confirmation, locked, selection])
 
+  const submit = useCallback((id: string): void => {
+    setPick(id)
+    void select(id)
+      .catch(() => false)
+      .then(() => { setPick(null) })
+  }, [select])
+
+  const closeConfirmation = useCallback((): void => {
+    setAcknowledged(false)
+    setConfirmation(null)
+  }, [])
+
+  // The dialog opens only for the two presets that need a risk acknowledgement.
+  const confirmationPreset = confirmation === AUTO_REVIEW ? AUTO_REVIEW : FULL_ACCESS
+  const confirmSelection = useCallback((): void => {
+    closeConfirmation()
+    submit(confirmationPreset)
+  }, [closeConfirmation, confirmationPreset, submit])
+
+  const closeMenu = useCallback((): void => { setOpen(false) }, [])
+
+  const choose = useCallback((id: string): void => {
+    /* v8 ignore next -- the menu renders only after the selection and catalog load */
+    if (selection === undefined) return
+    setOpen(false)
+    if (id === selection.currentValue) return
+    if (id === FULL_ACCESS || id === AUTO_REVIEW) {
+      setAcknowledged(false)
+      setConfirmation(id)
+      return
+    }
+    submit(id)
+  }, [selection, submit])
   if (selection === undefined || catalog === null) return null
 
   const currentValue = pick !== null && catalog.options.some(option => option.value === pick)
@@ -122,33 +155,6 @@ export function PermissionSelect({
     }
   })
 
-  const submit = (id: string): void => {
-    setPick(id)
-    void select(id)
-      .catch(() => false)
-      .then(() => { setPick(null) })
-  }
-
-  const choose = (id: string): void => {
-    setOpen(false)
-    if (id === selection.currentValue) return
-    if (id === FULL_ACCESS || id === AUTO_REVIEW) {
-      setAcknowledged(false)
-      setConfirmation(id)
-      return
-    }
-    submit(id)
-  }
-
-  const closeConfirmation = (): void => {
-    setAcknowledged(false)
-    setConfirmation(null)
-  }
-
-  const confirmSelection = (id: string): void => {
-    closeConfirmation()
-    submit(id)
-  }
 
   const confirmationTitle = confirmation === AUTO_REVIEW
     ? t('auto.confirm.title')
@@ -170,7 +176,7 @@ export function PermissionSelect({
         items={items}
         selectedId={currentValue}
         onSelect={choose}
-        onClose={() => { setOpen(false) }}
+        onClose={closeMenu}
         side="top"
         portal
         anchor={
@@ -205,7 +211,7 @@ export function PermissionSelect({
           disabled={locked}
           onAcknowledgedChange={setAcknowledged}
           onCancel={closeConfirmation}
-          onConfirm={() => { confirmSelection(confirmation) }}
+          onConfirm={confirmSelection}
         />
       )}
     </>

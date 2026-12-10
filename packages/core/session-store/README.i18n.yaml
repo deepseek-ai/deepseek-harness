@@ -1,0 +1,106 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/core/session-store/README.md
+/:
+  en: 54dedea99ec5492c
+  zh: 23b29cb5d738dadb
+/deepseek-ai-dsh-session-store:
+  en: 132cc3496f816988
+  zh: 4543500733af301b
+/deepseek-ai-dsh-session-store/summary:
+  en: 5f6d384bd5498705
+  zh: 3dc9178ad7bf8770
+/deepseek-ai-dsh-session-store/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-session-store/use-this-package:
+  en: 01da5c2585a5d238
+  zh: 3aca6dbb9c01ad62
+/deepseek-ai-dsh-session-store/use-this-package/when-to-choose-it:
+  en: 1e15a47d11892a76
+  zh: a8032c57ec0a5758
+/deepseek-ai-dsh-session-store/use-this-package/minimal-configuration:
+  en: cb34484323b15a8d
+  zh: 2c71471a656acebb
+/deepseek-ai-dsh-session-store/use-this-package/exports:
+  en: 4c412899436499df
+  zh: 29e60c5fcdb54062
+/deepseek-ai-dsh-session-store/use-this-package/create-and-inspect-sessions:
+  en: 3154d51706eea404
+  zh: f1f86c7f833cc021
+/deepseek-ai-dsh-session-store/use-this-package/interface-and-class-names:
+  en: 0916807c7bb58de0
+  zh: c888bc5ddc5a5492
+/deepseek-ai-dsh-session-store/use-this-package/validate-a-log:
+  en: 26016510ed0e75b4
+  zh: 76bd6be90a5f630f
+/deepseek-ai-dsh-session-store/use-this-package/append-and-derive:
+  en: e843ca72b4510b1a
+  zh: f520d4375cca7d1a
+/deepseek-ai-dsh-session-store/use-this-package/read-the-log:
+  en: c03fe1d97817a10f
+  zh: 5c4829fc1e625313
+/deepseek-ai-dsh-session-store/use-this-package/write-experimental-plugin-records:
+  en: 2f61f52f0e50bdca
+  zh: 2e6de2a84edb0c46
+/deepseek-ai-dsh-session-store/use-this-package/fork-a-session:
+  en: 6ba2134e5474192b
+  zh: 65092f8c639f7844
+/deepseek-ai-dsh-session-store/use-this-package/flush-durable-state:
+  en: 70a7673145c851ad
+  zh: 0dd1667d9518993d
+/deepseek-ai-dsh-session-store/understand-the-implementation:
+  en: ce7e776e9d516bdb
+  zh: 59d2751743db7795
+/deepseek-ai-dsh-session-store/understand-the-implementation/design-concept:
+  en: 45399e9efb4c51a7
+  zh: 1a9b2dc3497c1e39
+/deepseek-ai-dsh-session-store/understand-the-implementation/source-map:
+  en: e64abfa237027f1b
+  zh: 74dc367754faf0bc
+/deepseek-ai-dsh-session-store/understand-the-implementation/append-validation:
+  en: 6a3c112126fb8db7
+  zh: 995e299f87426ceb
+/deepseek-ai-dsh-session-store/understand-the-implementation/derived-history:
+  en: c455b76a468a00a2
+  zh: 2120fc3741924eec
+/deepseek-ai-dsh-session-store/understand-the-implementation/the-request-header:
+  en: 62056d72ff5c78be
+  zh: 2024bc62bc381bc1
+/deepseek-ai-dsh-session-store/further-exploration:
+  en: 86aadd261bc145d6
+  zh: 33547f0a45398038
+/deepseek-ai-dsh-session-store/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-session-store/model-experience/derived-message-history:
+  en: 3005f28ded3b28ea
+  zh: daaddc6df470b396
+/deepseek-ai-dsh-session-store/model-experience/derived-message-history/what-the-model-sees:
+  en: 30ccd8296306b132
+  zh: 19efa5a43745585c
+/deepseek-ai-dsh-session-store/model-experience/derived-message-history/token-effect:
+  en: 05e088199dac7f98
+  zh: 35868b5fb768e240
+/deepseek-ai-dsh-session-store/model-experience/derived-message-history/kv-cache-effect:
+  en: 6c8079c7de029ed4
+  zh: 634d6f93ce6373c4
+/deepseek-ai-dsh-session-store/model-experience/logged-request-header:
+  en: 5397f067293a55cd
+  zh: 1dcc30d0c214f175
+/deepseek-ai-dsh-session-store/model-experience/logged-request-header/what-the-model-sees:
+  en: c4395353afb35bbb
+  zh: 0f25dc34bcc9ba83
+/deepseek-ai-dsh-session-store/model-experience/logged-request-header/token-effect:
+  en: 310b8f36a86443e5
+  zh: 906c4da8d03c5966
+/deepseek-ai-dsh-session-store/model-experience/logged-request-header/kv-cache-effect:
+  en: 5eb30cfb410d52c0
+  zh: da56365b8ab896da
+/deepseek-ai-dsh-session-store/known-limitations-and-deferred-work:
+  en: b67ed986feddd0e9
+  zh: a8acef2b2f18b603
+/deepseek-ai-dsh-session-store/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98

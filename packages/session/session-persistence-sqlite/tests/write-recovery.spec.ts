@@ -4,7 +4,9 @@ import { mkdtemp, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { SessionId, SessionStore } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionStore } from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as plugin from '../src/index.ts'
 import { SessionWriteLease } from '../src/lease.ts'
 import { sessionDir } from '../../session-persistence-jsonl/src/format.ts'
@@ -17,13 +19,14 @@ async function fixture() {
     finally { await rm(root, { recursive: true, force: true }) }
   })
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(plugin, { root, compression: 'none' })
   return { ctx, root }
 }
 
 it('persists live events arriving while close drains an earlier batch', async () => {
   const { ctx } = await fixture()
-  const session = ctx.sessions.create(SessionId('close-live-events'))
+  const session = await createLiveSession(ctx, { id: SessionId('close-live-events') })
   const writer = await ctx.sessionPersistence.create(session.header)
   const entered = Promise.withResolvers<undefined>(), release = Promise.withResolvers<undefined>()
   const acquire = SessionWriteLease.acquire.bind(SessionWriteLease)
@@ -52,7 +55,7 @@ it('retains a published event when its first lease fails', async () => {
   const acquire = vi.spyOn(SessionWriteLease, 'acquire')
     .mockRejectedValueOnce(Object.assign(new Error('lease temporarily unavailable'), { code: 'EACCES' }))
   onTestFinished(() => { acquire.mockRestore(); error.mockRestore(); warn.mockRestore() })
-  const session = ctx.sessions.create(SessionId('lease-retry'))
+  const session = await createLiveSession(ctx, { id: SessionId('lease-retry') })
   const writer = await ctx.sessionPersistence.create(session.header)
   session.append('turn/start', { turn: 1 })
   await reported.promise
@@ -66,7 +69,7 @@ it('retains a published event when its first lease fails', async () => {
 
 it('does not acquire a first lease for a pre-cancelled flush', async () => {
   const { ctx, root } = await fixture()
-  const session = ctx.sessions.create(SessionId('cancelled-flush'))
+  const session = await createLiveSession(ctx, { id: SessionId('cancelled-flush') })
   const writer = await ctx.sessionPersistence.create(session.header)
   const controller = new AbortController(), reason = new Error('cancel before checkpoint')
   controller.abort(reason)

@@ -41,7 +41,7 @@ kind: "package-group"
 | [`frame-forwarding`](frame-forwarding/README.zh.md) | Host 插件经 Desktop 共享纹理的原生帧转发 | `ctx.frameForwarding` |
 | [`tool-session-query`](tool-session-query/README.zh.md) | 按工作区授权的模型会话搜索、追踪与事件读取 | — |
 | [`session-search`](session-search/README.zh.md) | 可选实验性全局会话搜索工具 | — |
-| [`deepseek-chat-import`](deepseek-chat-import/README.zh.md) | 可选上传 DeepSeek 官网会话导出，存为所选工作区中的会话 | `ctx.deepseekChatImport` |
+| [`session-auto-resume`](session-auto-resume/README.zh.md) | 可选继续被 Host 重启中断的会话，并提供 Web 恢复卡片 | `ctx.sessionAutoResume` |
 | [`ralph-bundle`](ralph-bundle/README.zh.md) | 带隔离 workflow 引擎的可选重复委派 | — |
 | [`terminal-bundle`](terminal-bundle/README.zh.md) | 可选全局持久终端工具 | — |
 | [`badge-skill-bundle`](badge-skill-bundle/README.zh.md) | 可选 powered-by-dsh 徽章技能 | — |
@@ -76,6 +76,7 @@ kind: "package-group"
 | [`read-aloud-bundle`](read-aloud-bundle/README.zh.md) | 默认禁用的可选朗读组合 | — |
 | [`client-ui-stats`](client-ui-stats/README.zh.md) | Web 端按轮次与步骤展示上下文、耗时、缓存与工具成本 | — |
 | [`client-ui-sidechat`](client-ui-sidechat/README.zh.md) | `/side` 把对话分出为右侧栏中的侧栏对话 | — |
+| [`client-ui-rewind`](client-ui-rewind/README.zh.md) | 撤回已发送的消息：从它之前起，在接替当前对话的新 Session 里继续 | `ctx.rewind` |
 | [`auto-review`](auto-review/README.zh.md) | 显式 Web 层，在每个原生或 PTC inner 工具调用前使用同一模型审查 | — |
 | [`subagent-oar`](subagent-oar/README.zh.md) | 通过 OAR 执行外部编程智能体的独立任务 | `ctx.subagents` |
 | [`tool-subagent-oar`](tool-subagent-oar/README.zh.md) | 为每项委派任务选择配置的外部代理 | `ctx.tools` |
@@ -95,19 +96,25 @@ kind: "package-group"
 | [`browser-use-runtime`](browser-use-runtime/README.zh.md) | 实验性提供方共享的 Session 浏览器资源 | — |
 | [`inspector`](inspector/README.zh.md) | 用于 Host 调试、Client Runtime 检查、网络采集与 Cordis 树的跨 realm CDP hub | `ctx.inspector` |
 | [`session-inspector`](session-inspector/README.zh.md) | 展示原始 Session 日志与 Chat 节点的 Sidebar 表格 | — |
+| [`client-ui-slot-inspector`](client-ui-slot-inspector/README.zh.md) | 开发者工具页签：实时 Slot 树与页面边界高亮 | — |
 | [`inspector-profile`](inspector-profile/README.zh.md) | 用于 Session 日志与 Chat 节点检查的可选 Web 组合包 | — |
 | [`im`](im/README.zh.md) | IM 消息接纳、托管会话、共享默认会话与 `im_*` 工具 | `ctx.im` |
 | [`im-session-commands`](im-session-commands/README.zh.md) | IM 聊天斜杠命令 | — |
-| [`im-bundle`](im-bundle/README.zh.md) | 需显式安装的飞书/Lark IM 自动化层 | — |
+| [`im-telegram-store`](im-telegram-store/README.zh.md) | Telegram IM 会话持久化 | — |
+| [`im-connector`](im-connector/README.zh.md) | 运行时创建的 IM 机器人：平台注册、机器人密钥、适配器与接纳规则 | `ctx.imConnector` |
+| [`im-connector-lark`](im-connector-lark/README.zh.md) | IM 接入的飞书/Lark 平台：扫码注册应用与就绪检查 | — |
+| [`im-connector-qq`](im-connector-qq/README.zh.md) | IM 接入的 QQ 平台：扫码绑定机器人与凭据检查 | — |
+| [`client-ui-im-connector`](client-ui-im-connector/README.zh.md) | IM Bundle 的机器人页面：扫码或凭据创建、编辑准入与调度会话、检查就绪 | `ctx.imConnectorController` |
+| [`im-bundle`](im-bundle/README.zh.md) | 需显式安装的飞书/Lark 与 QQ IM 自动化层，机器人在运行时创建 | — |
 | [`tool-worktree`](tool-worktree/README.zh.md) | 创建并进入工作树的可选 bundle 与模型工具 | `ctx.tools` |
 | [`webworker-packer`](webworker-packer/README.zh.md) | 构建浏览器 worker 预览所消费的 gzip 压缩虚拟文件系统（VFS）镜像 | 库与 CLI（命令行界面），不使用 ctx key |
 | [`webworker-runtime`](webworker-runtime/README.zh.md) | 在专用浏览器 worker 中运行 harness 插件树 | 库与 worker 入口，不使用 ctx key |
 | [`worktree`](worktree/README.zh.md) | 创建具名 Git 工作树并改变调用 Session 的当前目录 | `ctx.worktrees` |
 | [`sandbox-policy-git`](sandbox-policy-git/README.zh.md) | 为链接工作树中的 Session 授予仓库 Git 目录的写权限 | — |
-| [`environment-local`](environment-local/README.zh.md) | 通过托管的 Node 进程提供本地执行环境 | 注册到 `ctx.environments` |
-| [`environment-ssh-config`](environment-ssh-config/README.zh.md) | 根据 OpenSSH Host 别名提供执行环境 | 注册到 `ctx.environments` |
-| [`environment`](environment/README.zh.md) | 在另一台机器上的守护进程中运行工具自有的函数，并支持回调 host 端处理函数 | `ctx.environments` |
-| [`environment-ssh`](environment-ssh/README.zh.md) | 通过 OpenSSH 到达执行环境守护进程，并严格检查主机密钥 | 注册到 `ctx.environments` |
+| [`exec-host-local`](exec-host-local/README.zh.md) | 通过托管的 Node 进程提供本地执行宿主 | 注册到 `ctx.execHosts` |
+| [`exec-host-ssh-config`](exec-host-ssh-config/README.zh.md) | 根据 OpenSSH Host 别名提供执行宿主 | 注册到 `ctx.execHosts` |
+| [`exec-host`](exec-host/README.zh.md) | 在另一台机器上的守护进程中运行工具自有的函数，并支持回调 host 端处理函数 | `ctx.execHosts` |
+| [`exec-host-ssh`](exec-host-ssh/README.zh.md) | 通过 OpenSSH 到达执行宿主守护进程，并严格检查主机密钥 | 注册到 `ctx.execHosts` |
 | [`forge`](forge/README.zh.md) | 代码托管提供方注册表，共享变更请求轮询 | `ctx.forge` |
 | [`forge-github`](forge-github/README.zh.md) | 通过宿主 GitHub CLI 读取 pull request 的 GitHub 提供方 | 在 `ctx.forge` 上注册提供方 |
 | [`forge-gitlab`](forge-gitlab/README.zh.md) | 通过宿主 GitLab CLI 读写合并请求的 GitLab 提供方 | 在 `ctx.forge` 上注册提供方 |
@@ -127,7 +134,7 @@ kind: "package-group"
 - [浏览器操作](../../docs/subsystems/browser-use.zh.md)——浏览器提供方选择与 Session 所有权。
 - [Agent Teams 子系统](../../docs/subsystems/agent-team.zh.md)——持久 Team 类型与 `ctx.agentTeams` 服务 API。
 - [实验子树规则](AGENTS.md)——实验状态放宽了什么、不放宽什么。
-- [执行环境子系统](../../docs/subsystems/environment.zh.md)——在远程守护进程中运行工具函数，支持调用 host 端处理函数。
+- [执行宿主子系统](../../docs/subsystems/exec-host.zh.md)——在远程守护进程中运行工具函数，支持调用 host 端处理函数。
 
 -----
 

@@ -1,14 +1,13 @@
 /** Terminal registry backend whose sessions are Agent terminals in the Session's sidebar. */
 
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { AgentTerminalError } from '@deepseek-ai/dsh-api-terminal-controller'
 import type { AgentTerminalRequest } from '@deepseek-ai/dsh-api-terminal-controller'
 import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
 import type { Session } from '@deepseek-ai/dsh-session'
 import { TerminalBackendCleanupError } from '@deepseek-ai/dsh-terminal'
 import type { TerminalBackend, TerminalBackendSpawnSpec } from '@deepseek-ai/dsh-terminal'
 import type { Config } from './config.ts'
-import { changedWithin, inspect, now, PanelTerminalSession, waitsForInput } from './session.ts'
+import { changedWithin, closeOrRelease, inspect, now, PanelTerminalSession, waitsForInput } from './session.ts'
 import type { PanelTerminal } from './session.ts'
 
 /** Refusal for subagents, whose terminals would not appear where the user is looking. */
@@ -69,19 +68,6 @@ export async function startup(terminal: PanelTerminal, options: StartupOptions, 
   return terminal.read({ offset: 0, count: Number.MAX_SAFE_INTEGER, maxBytes: options.maxReadBytes }).text
 }
 
-/**
- * Close a terminal whose startup failed, unless the person already took it over.
- * @param terminal - unpublished Agent terminal.
- * @returns after the terminal is closed or left to the person.
- */
-async function closeUnpublished(terminal: PanelTerminal): Promise<void> {
-  try {
-    await terminal.close()
-  } catch (error: unknown) {
-    if (!(error instanceof AgentTerminalError && error.code === 'user-control')) throw error
-  }
-}
-
 /** Opens each registry session as a sidebar terminal under the Session's sandbox policy. */
 export class PanelTerminalBackend implements TerminalBackend {
   readonly type: string
@@ -114,7 +100,8 @@ export class PanelTerminalBackend implements TerminalBackend {
       return new PanelTerminalSession(terminal, await startup(terminal, config, signal), config, { launched: policy, current })
     } catch (error: unknown) {
       try {
-        await closeUnpublished(terminal)
+        // A terminal the person took over during a failed startup stays theirs.
+        await closeOrRelease(terminal)
       } catch (cleanupError: unknown) {
         throw new TerminalBackendCleanupError(error, cleanupError)
       }

@@ -5,7 +5,9 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-agent'
-import SessionStore, { type SessionId, type Session } from '@deepseek-ai/dsh-session'
+import { type SessionId, type Session } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import * as WorkspaceChanges from '../src/index.ts'
@@ -25,6 +27,7 @@ async function boot(config: Partial<WorkspaceChanges.Config> = {}) {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(LocalSubprocessRuntime)
   await ctx.plugin(LocalFileSystem)
   const fiber = await ctx.plugin(WorkspaceChanges, config as WorkspaceChanges.Config)
@@ -62,7 +65,7 @@ describe('workspace-changes in a repository', () => {
     await writeFile(join(cwd, 'u.txt'), 'user untracked\n')
     const { ctx } = await boot()
     const repositoryObjects = looseObjects(cwd)
-    const session = ctx.sessions.create(brandString<SessionId>('repo'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('repo'), meta: { cwd } })
     startTurn(session, 1)
     await settle(ctx, session)
 
@@ -110,6 +113,8 @@ describe('workspace-changes in a repository', () => {
     expect(ctx.workspaceChanges.summary(session.id, seq + 1)).toBeUndefined()
     expect(ctx.workspaceChanges.summary(brandString<SessionId>('elsewhere'), seq)).toBeUndefined()
     ctx.emit('session/disposed', session)
+    // A repeated teardown notification for an already-forgotten Session is harmless.
+    ctx.emit('session/disposed', session)
     expect(ctx.workspaceChanges.summary(session.id, seq)).toBeUndefined()
   })
 
@@ -118,7 +123,7 @@ describe('workspace-changes in a repository', () => {
     await writeFile(join(cwd, 'long.txt'), `${'0123456789'.repeat(10)}\n`)
     git(cwd, 'add', '-A'); git(cwd, 'commit', '-q', '-m', 'long')
     const { ctx } = await boot({ maxFileBytes: 64 })
-    const session = ctx.sessions.create(brandString<SessionId>('compare'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('compare'), meta: { cwd } })
     startTurn(session, 1)
     await settle(ctx, session)
     await writeFile(join(cwd, 'a.txt'), 'l1\nl2 model\nl3\n')
@@ -164,12 +169,32 @@ describe('workspace-changes in a repository', () => {
     expect(await diff(0)).toBeUndefined()
   })
 
+  it('ignores file-tool calls bound to a non-local host', async () => {
+    const cwd = await repository()
+    const { ctx } = await boot()
+    const processPath = vi.spyOn(ctx.fs, 'processPath')
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('remote'), meta: { cwd } })
+    startTurn(session, 1)
+    await settle(ctx, session)
+    // The remote target names a local path, so a capture would list it as an ignored file.
+    const target = await ctx.fs.resolve('.env', { cwd })
+    const actor = { agent: { session }, name: 'write', arguments: {}, host: 'build-host' }
+    await ctx.waterfall('tools/pre-execute', actor as never, () => Promise.resolve(undefined as never))
+    await ctx.waterfall('fs/write-intent', target, actor, () => undefined)
+    await writeFile(join(cwd, '.env'), 'A=1\n')
+    toolCall(session, 1, 'write', { file_path: '.env', content: 'A=1\n' })
+    endTurn(session, 1)
+    await settle(ctx, session)
+    expect(processPath).not.toHaveBeenCalled()
+    expect(changes(ctx, session)).toEqual([])
+  })
+
   it('records nothing and stays quiet about captures for a working directory that no longer exists', async () => {
     const root = await scratchDir('dsh-workspace-changes-gone-', cleanups)
     const cwd = join(root, 'gone')
     const { ctx } = await boot()
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
-    const session = ctx.sessions.create(brandString<SessionId>('gone'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('gone'), meta: { cwd } })
     startTurn(session, 1)
     await settle(ctx, session)
     await mutate(ctx, session, 1, 'write', { file_path: 'w.txt', content: 'w\n' }, 'w.txt', () => Promise.resolve())
@@ -186,7 +211,7 @@ describe('workspace-changes in a repository', () => {
     const outside = await mkdtemp(join(homedir(), '.dsh-workspace-changes-test-'))
     cleanups.push(() => rm(outside, { recursive: true, force: true }))
     const { ctx } = await boot()
-    const session = ctx.sessions.create(brandString<SessionId>('nested'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('nested'), meta: { cwd } })
     startTurn(session, 1)
     await settle(ctx, session)
     await writeFile(join(root, 'a.txt'), 'changed\n')
@@ -207,7 +232,7 @@ describe('workspace-changes in a repository', () => {
   it('records inside the turn when the agent stops, and again after turn/end only when tools settled later', async () => {
     const cwd = await repository()
     const { ctx } = await boot()
-    const session = ctx.sessions.create(brandString<SessionId>('stopping'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('stopping'), meta: { cwd } })
     const agent = { session } as never
     startTurn(session, 1)
     await ctx.serial('agent/turn-stopping', { agent, turn: 1, signal })
@@ -247,7 +272,7 @@ describe('workspace-changes in a repository', () => {
   it('keeps an interrupted turn’s record when the next turn starts before it settles', async () => {
     const cwd = await repository()
     const { ctx } = await boot()
-    const session = ctx.sessions.create(brandString<SessionId>('interleaved'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('interleaved'), meta: { cwd } })
     startTurn(session, 1)
     await settle(ctx, session)
     await writeFile(join(cwd, 'one.txt'), '1\n')
@@ -265,7 +290,7 @@ describe('workspace-changes in a repository', () => {
   it('caps the file list while reporting the complete count', async () => {
     const cwd = await repository()
     const { ctx } = await boot({ maxFiles: 2 })
-    const session = ctx.sessions.create(brandString<SessionId>('capped'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('capped'), meta: { cwd } })
     startTurn(session, 1)
     await settle(ctx, session)
     for (const name of ['c.txt', 'd.txt', 'e.txt']) await writeFile(join(cwd, name), `${name}\n`)
@@ -284,7 +309,7 @@ describe('workspace-changes in a repository', () => {
     const { ctx } = await boot()
     vi.spyOn(ctx.subprocess, 'resolveExecutable').mockResolvedValue(join(cwd, 'missing-git'))
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
-    const session = ctx.sessions.create(brandString<SessionId>('warn'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('warn'), meta: { cwd } })
     startTurn(session, 1)
     await settle(ctx, session)
     await writeFile(join(cwd, 'x.txt'), 'x\n')
@@ -308,7 +333,7 @@ describe('workspace-changes in a repository', () => {
     git(sub, 'add', '-A'); git(sub, 'commit', '-q', '-m', 'inner')
     git(cwd, 'add', 'sub'); git(cwd, 'commit', '-q', '-m', 'gitlink')
     const { ctx } = await boot()
-    const session = ctx.sessions.create(brandString<SessionId>('gitlink'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('gitlink'), meta: { cwd } })
     startTurn(session, 1)
     await settle(ctx, session)
     await mutate(ctx, session, 1, 'edit', { file_path: 'sub/inner.txt', old_string: 'inner', new_string: 'inner\nedited' },
@@ -340,7 +365,7 @@ describe('workspace-changes without a repository', () => {
     cleanups.push(() => rm(outside, { recursive: true, force: true }))
     const { ctx } = await boot()
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
-    const session = ctx.sessions.create(brandString<SessionId>('plain'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('plain'), meta: { cwd } })
     startTurn(session, 1)
     await settle(ctx, session)
     await mutate(ctx, session, 1, 'write', { file_path: 'existing.txt', content: 'after\nmore\n' }, 'existing.txt', () => writeFile(join(cwd, 'existing.txt'), 'after\nmore\n'))
@@ -393,7 +418,7 @@ describe('workspace-changes without a repository', () => {
     await writeFile(join(cwd, 'mixed.dat'), Uint8Array.of(65, 0, 66))
     await mkdir(join(cwd, 'already-dir'))
     const { ctx } = await boot({ maxFileBytes: 16 })
-    const session = ctx.sessions.create(brandString<SessionId>('bounds'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('bounds'), meta: { cwd } })
     startTurn(session, 1)
     await settle(ctx, session)
     await mutate(ctx, session, 1, 'write', { file_path: 'grows.txt', content: 'x' }, 'grows.txt', () => writeFile(join(cwd, 'grows.txt'), 'x'.repeat(17)))
@@ -434,7 +459,7 @@ describe('workspace-changes without a repository', () => {
   it('drops a disposed session’s recorder and starts afresh on its next turn', async () => {
     const cwd = await repository()
     const { ctx, fiber } = await boot()
-    const session = ctx.sessions.create(brandString<SessionId>('disposed'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('disposed'), meta: { cwd } })
     startTurn(session, 1)
     await settle(ctx, session)
     ctx.emit('session/disposed', session)
@@ -465,9 +490,9 @@ describe('workspace-changes without a repository', () => {
     const cwd = await repository()
     const { ctx } = await boot()
     const sessions = [
-      ctx.sessions.create(brandString<SessionId>('child'), { meta: { cwd, delegationDepth: 1 } }),
-      ctx.sessions.create(brandString<SessionId>('origin'), { meta: { cwd, origin: 'subagent' } }),
-      ctx.sessions.create(brandString<SessionId>('nowhere')),
+      await createLiveSession(ctx, { id: brandString<SessionId>('child'), meta: { cwd, delegationDepth: 1 } }),
+      await createLiveSession(ctx, { id: brandString<SessionId>('origin'), meta: { cwd, origin: 'subagent' } }),
+      await createLiveSession(ctx, { id: brandString<SessionId>('nowhere') }),
     ]
     for (const session of sessions) {
       startTurn(session, 1)
@@ -488,7 +513,7 @@ describe('workspace-changes without git', () => {
     const { ctx } = await boot()
     vi.spyOn(ctx.subprocess, 'resolveExecutable').mockRejectedValue(new Error('git: not found'))
     const info = vi.spyOn(ctx.logger, 'info').mockImplementation(() => undefined)
-    const session = ctx.sessions.create(brandString<SessionId>('nogit'), { meta: { cwd } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('nogit'), meta: { cwd } })
     for (const turn of [1, 2]) {
       startTurn(session, turn)
       await settle(ctx, session)
@@ -524,7 +549,7 @@ describe('workspace-changes without git', () => {
         spec.argv[0] === '/usr/bin/xcode-select' ? { done: probe.done } as never : real(spec))
       const info = vi.spyOn(ctx.logger, 'info').mockImplementation(() => undefined)
       vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
-      const session = ctx.sessions.create(brandString<SessionId>('stub'), { meta: { cwd } })
+      const session = await createLiveSession(ctx, { id: brandString<SessionId>('stub'), meta: { cwd } })
       startTurn(session, 1)
       await settle(ctx, session)
       expect(spawn.mock.calls.some(call => call[0].argv[0] === '/usr/bin/xcode-select')).toBe(probe.executable === undefined)

@@ -11,12 +11,15 @@ import type { DeepSeekAccount } from '@deepseek-ai/dsh-deepseek-account'
 import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
 import { accountStub } from '../../../account/deepseek-account/tests/account-stub.ts'
 import { DSH_LAUNCH_ENVIRONMENT_KEY, createLaunchEnvironmentSnapshot } from '@deepseek-ai/dsh-launch-environment'
-import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import WebRuntime from '@deepseek-ai/dsh-web'
 import * as webApiPlugin from '@deepseek-ai/dsh-web-deepseek-api'
 import { provideRoutes, type RouteRow } from './routes.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 type Operation = 'search' | 'fetch'
 
@@ -74,6 +77,7 @@ async function mount(setup: Setup): Promise<{ ctx: Context; sent: () => Sent[] }
   await ctx.plugin(DeepSeekAuth)
   if (setup.routes !== undefined) provideRoutes(ctx, setup.routes)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(WebRuntime, { searchProvider: 'deepseek-search-api', fetchProvider: 'deepseek-fetch-api' })
@@ -99,7 +103,7 @@ let sessions = 0
 async function operate(ctx: Context, operation: Operation, route?: string): Promise<unknown> {
   const run = () => operation === 'search' ? ctx.web.search({ query: 'q' }) : ctx.web.fetch({ url: 'https://example.test/' })
   if (route === undefined) return await run()
-  const session = ctx.sessions.create(brandString<SessionId>(`web-api-${String(sessions++)}`))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>(`web-api-${String(sessions++)}`) })
   session.append('turn/start', { turn: 1 })
   session.append('request/context', { provider: route, model: 'test-model' })
   return await ctx.agents.withInitiator({ session } as Agent, run)

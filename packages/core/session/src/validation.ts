@@ -9,8 +9,7 @@ import { deepFreeze, snapshotJsonValue } from '@deepseek-ai/dsh-util-values'
 import type { Message } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION, SessionLogOffset } from './types.ts'
 import type { SessionEvent, SessionHeader, SessionHeaderMeta, SessionId, SessionSeedEventState, SurfaceEventType } from './types.ts'
-import { SurfaceManager, validateSessionEventData } from './surface.ts'
-import type { SessionMessageProjection } from './surface.ts'
+import { validateSessionEventData } from './surface.ts'
 
 /** Validate and freeze one detached creation header in place. */
 function validateSessionHeader(id: SessionId, input: unknown): SessionHeader {
@@ -44,8 +43,10 @@ function validateSessionHeader(id: SessionId, input: unknown): SessionHeader {
   if (typeof record.isSeeded !== 'boolean') {
     throw new Error('session header isSeeded must be a boolean')
   }
-  if (record.origin !== undefined && record.origin !== 'subagent' && record.origin !== 'side') {
-    throw new Error('session header origin must be "subagent" or "side"')
+  if (record.origin !== undefined && record.origin !== 'subagent' && record.origin !== 'side' && record.origin !== 'rewind') {
+    throw /* plain-error: SessionHeader structural invariant check. */ new Error(
+      'session header origin must be "subagent", "side", or "rewind"',
+    )
   }
   if (record.delegationDepth !== undefined
     && (typeof record.delegationDepth !== 'number' || !Number.isSafeInteger(record.delegationDepth) || record.delegationDepth < 0)) {
@@ -346,7 +347,7 @@ function hasProviderModel(value: unknown): boolean {
     && typeof pair['model'] === 'string' && pair['model'].length > 0
 }
 
-/** Construction mode: `snapshot` borrows events like `Session.create`; an event state adopts them like `Session.fromRestore`. */
+/** Seed validation mode: `snapshot` copies borrowed events; an event state adopts independently owned or frozen events. */
 export type SessionSeedMode = 'snapshot' | SessionSeedEventState
 
 /**
@@ -372,41 +373,36 @@ export function validateSeedEvent(source: SessionEvent, index: number, mode: Ses
 }
 
 /**
- * Admit one validated seed event through the surface transition.
- * @param event - validated event at `index`, not yet in the log `surface` reads.
- * @param index - position in the seed.
- * @param surface - incremental surface validator carrying the message interpreters.
- * @throws `invalid seed event at index <index>: …` when the surface rejects the event.
+ * The incremental surface validator that surface replay drives. It is
+ * constructed over the log array the caller passes alongside it and reads each
+ * accepted event from that array before it validates the next candidate.
  */
-export function replaySurfaceEvent(event: SessionEvent, index: number, surface: SurfaceManager): void {
-  // A seed is accepted incrementally through the same transition as a
-  // live append and a full-log fold. The candidate is planned before it
-  // enters `log`, so a failure cannot partially mutate the surface.
-  try {
-    surface.validateNext(event)
-  } catch (error: unknown) {
-    throw new Error(`invalid seed event at index ${index}: ${error instanceof Error ? error.message : 'invalid surface metadata'}`)
-  }
+export interface SurfaceTransitionValidator {
+  /**
+   * Validate the next candidate against the events already in the log, without
+   * changing the accepted surface.
+   * @param event - candidate event that has not entered the log yet.
+   * @throws when the candidate is not the next event of that log or violates its
+   *   surface, developer-header, message-projection, or replacement rules.
+   */
+  validateNext(event: SessionEvent): void
 }
 
 /**
- * Validate seed events in order and push each accepted event into `log`, which `surface` reads.
- * Each event passes {@link validateSeedEvent} and then {@link replaySurfaceEvent} before it enters `log`.
+ * Validate seed events in order and push each accepted event into `log`.
+ * Each event passes {@link validateSeedEvent} before it enters `log`.
  * @param seed - borrowed or adopted events.
  * @param mode - `snapshot` pushes deeply frozen copies; an event state pushes the adopted events.
- * @param log - empty log that `surface` was constructed over.
- * @param surface - incremental surface validator carrying the message interpreters.
+ * @param log - empty log that receives the accepted events.
  * @throws on the first invalid event; `log` then holds the accepted prefix.
  */
 export function acceptSeedEvents(
   seed: readonly SessionEvent[],
   mode: SessionSeedMode,
   log: SessionEvent[],
-  surface: SurfaceManager,
 ): void {
   for (const [index, source] of seed.entries()) {
     const snapshot = validateSeedEvent(source, index, mode)
-    replaySurfaceEvent(snapshot, index, surface)
     log.push(mode === 'snapshot' ? deepFreeze(snapshot) : snapshot)
   }
 }
@@ -481,21 +477,23 @@ export interface CheckSessionLogResult {
   readonly header: SessionHeader
   /** Inherited event count validated against `header` and `events`. */
   readonly inheritedEventCount: SessionLogOffset
+  /** Accepted seed events, contiguous from seq 0, in a new array owned by the caller. */
+  readonly events: SessionEvent[]
 }
 
 /**
  * Validate a header, seed, and inherited cut in Session construction order.
  * An event-state `mode` validates the header first; `snapshot` validates the
- * events first. Each event passes the surface transition before the next is read.
+ * events first. Surface replay runs afterwards over the accepted events, so for
+ * a log with several invalid points the first reported error can differ from a
+ * per-event interleaved check.
  * @param id - Session identity the header must carry.
  * @param header - borrowed (`snapshot`) or adopted header; omitted synthesizes a minimal header in `snapshot` mode.
  * @param seed - borrowed or adopted events; omitted means no seed.
  * @param inheritedEventCount - exact fork-inherited prefix length; required when the header is seeded.
  * @param mode - construction mode.
- * @param events - empty log that `surface` was constructed over; receives the accepted events.
- * @param surface - incremental surface validator carrying the message interpreters.
- * @returns the validated header and inherited cut.
- * @throws on the first invalid header field, event envelope, sequence, surface transition, or inherited cut.
+ * @returns the validated header, inherited cut, and accepted events.
+ * @throws on the first invalid header field, event envelope, sequence, or inherited cut.
  */
 export function checkSessionLog(
   id: SessionId,
@@ -503,54 +501,33 @@ export function checkSessionLog(
   seed: readonly SessionEvent[] | undefined,
   inheritedEventCount: SessionLogOffset | undefined,
   mode: SessionSeedMode,
-  events: SessionEvent[],
-  surface: SurfaceManager,
 ): CheckSessionLogResult {
   const restoredHeader = mode === 'snapshot' ? undefined : validateRestoredSessionHeader(id, header)
   // Validate the seed to the SAME invariants `append` enforces, so a
-  // replay/fork (`ctx.sessions.create(id, { seed })`) cannot construct a
-  // live log that no persistence backend could store: each event's `data`
+  // Session construction cannot create a live log that no persistence backend
+  // could store: each event's `data`
   // must be JSON-serializable, and `seq` must be contiguous from 0 (the
   // `seq = log.length` contract the whole system relies on). Without this,
   // a bad seed would surface only later as a backend rejection or a silent
   // divergence between the live log and disk.
-  if (seed !== undefined) acceptSeedEvents(seed, mode, events, surface)
+  const events: SessionEvent[] = []
+  if (seed !== undefined) acceptSeedEvents(seed, mode, events)
   const checkedHeader = restoredHeader ?? snapshotSessionHeader(id, header)
   return {
     header: checkedHeader,
     inheritedEventCount: validateInheritedCut(checkedHeader, seed !== undefined, inheritedEventCount, events, mode),
+    events,
   }
-}
-
-/**
- * Validate a header and event log with every check that constructing a Session
- * performs, in the same order and with the same errors, without constructing one.
- * Without `eventState` the checks match `Session.create`: events and header are
- * copied before validation. With it they match `Session.fromRestore`, which
- * validates and deeply freezes `header` in place and leaves events uncopied.
- * Embedded Assistant streams are not replayed.
- * @param header - header whose `id` is the Session identity.
- * @param events - seed events; omitted means no seed.
- * @param inheritedEventCount - exact fork-inherited prefix length; required when `header.isSeeded`.
- * @param eventState - aliasing state of adopted events; omitted for borrowed events.
- * @param projections - message interpreters for plugin-owned events.
- * @throws on the first invalid header field, event envelope, sequence, surface transition, or inherited cut.
- */
-export function validateSessionLog(
-  header: SessionHeader,
-  events?: readonly SessionEvent[],
-  inheritedEventCount?: SessionLogOffset,
-  eventState?: SessionSeedEventState,
-  projections: readonly SessionMessageProjection[] = [],
-): void {
-  const log: SessionEvent[] = []
-  checkSessionLog(header.id, header, events, inheritedEventCount, eventState ?? 'snapshot', log, new SurfaceManager(log, SessionLogOffset(0), projections))
 }
 
 /**
  * Build the header of a new Session: the current format version, `createdAt`
  * (the current time when omitted), `isSeeded` (false when omitted), and the
- * other supplied fields. The result is not validated; Session construction validates it.
+ * other supplied fields. The result is not validated; the SessionData provider
+ * or persistence service that receives it validates it.
+ * `SessionDataService.create(id, meta)` builds its header through this helper;
+ * callers need it directly only for persistence writes, import, or an explicit
+ * complete header.
  * @param id - identity of the new Session.
  * @param meta - caller-supplied storage fields.
  * @returns a fresh, unfrozen header.

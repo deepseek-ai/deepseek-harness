@@ -454,9 +454,11 @@ describe('catalog routes with per-model configuration', () => {
     expect(catalogProvider('azure-openai-responses')).toBeUndefined()
   })
 
-  it('requires a protocol for an uncataloged model on the mixed Azure route', () => {
+  it('refuses an uncataloged model on the mixed Azure route and names a custom model API', () => {
     expect(() => resolveProfiles({ azure: { models: [{ id: 'private-deployment' }] } }))
-      .toThrow(/needs an api/)
+      .toThrow('llm-pi-ai: provider "azure" cannot serve model "private-deployment"; the installed catalog does not '
+        + 'list it, and this provider\'s models use more than one API protocol, so its protocol cannot be inferred; '
+        + 'add the model through a custom model API instead')
   })
 
   it.each(['azure-openai-responses', 'openai-completions'])(
@@ -695,7 +697,7 @@ describe('per-model reasoning efforts', () => {
     // defaulting, which is asymmetric: an absent key means "supported" for the
     // five base levels but "unsupported" for xhigh/max. A profile author
     // should not need to know that. Declared `off` with no value stays absent
-    // from the map — supported, send nothing.
+    // from the map — supported, dispatched the protocol's own way.
     expect(model.thinkingLevelMap).toEqual({
       minimal: null,
       medium: null,
@@ -899,7 +901,7 @@ describe('compat switches', () => {
   it('rejects a model-level switch on a protocol that has no such field, naming what it offers', () => {
     expect(() => resolveProfiles({
       anthropic: {
-        models: [{ id: 'claude-sonnet-4-5', compat: { thinkingFormat: 'openai' } }],
+        models: [{ id: 'claude-sonnet-4-6', compat: { thinkingFormat: 'openai' } }],
       },
     })).toThrow(/its api is "anthropic-messages", which does not take it.*exists on openai-completions/s)
   })

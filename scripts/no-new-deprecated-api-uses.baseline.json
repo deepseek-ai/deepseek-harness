@@ -1,0 +1,116 @@
+{
+  "benchmarks/agent-continuation/synthetic-history.bench.ts": {
+    "6091eac7ab52f8a82ca63dc6f1b7c81f782b8dd63ecd7a194a687cc231875c1e": 1,
+    "c69e95a5b5ce3b2f9339de0ca6ba94af894a50d1231ef49d30d3a2f73951add1": 3
+  },
+  "benchmarks/agent-continuation/workload.ts": {
+    "6091eac7ab52f8a82ca63dc6f1b7c81f782b8dd63ecd7a194a687cc231875c1e": 1
+  },
+  "benchmarks/long-session-browser/synthetic-history.ts": {
+    "6091eac7ab52f8a82ca63dc6f1b7c81f782b8dd63ecd7a194a687cc231875c1e": 1
+  },
+  "benchmarks/rightbar-drag-browser/synthetic-history.ts": {
+    "6091eac7ab52f8a82ca63dc6f1b7c81f782b8dd63ecd7a194a687cc231875c1e": 1
+  },
+  "benchmarks/session-open/session-open.worker.ts": {
+    "32689516fb2dbb4fd88effd84b3683a135049da45fd913a1e9eec3f0c93f40f7": 1
+  },
+  "benchmarks/tool-history-browser/synthetic-history.ts": {
+    "6091eac7ab52f8a82ca63dc6f1b7c81f782b8dd63ecd7a194a687cc231875c1e": 1
+  },
+  "packages/api/session-controller/src/agent.ts": {
+    "5011cc2b44d3bcab11ed2a23fcedf5bde65cff1bc99d22a17cf6ad9813b328fe": 1
+  },
+  "packages/api/session-controller/src/commands.ts": {
+    "03abe329fed926cc46f44abfff72d2f97e52b6fcb4017df2251b711201b654f5": 1,
+    "5011cc2b44d3bcab11ed2a23fcedf5bde65cff1bc99d22a17cf6ad9813b328fe": 3
+  },
+  "packages/api/session-controller/src/history/controller.ts": {
+    "5011cc2b44d3bcab11ed2a23fcedf5bde65cff1bc99d22a17cf6ad9813b328fe": 2
+  },
+  "packages/api/session-controller/src/history/listener.ts": {
+    "03abe329fed926cc46f44abfff72d2f97e52b6fcb4017df2251b711201b654f5": 1
+  },
+  "packages/compaction/compaction-basic/src/region.ts": {
+    "d06dd9cb489792ab3cd778598b7190b7b0e6d2d2a10e90c27245b064ac8acd5a": 3
+  },
+  "packages/compaction/compaction-image-offload/src/image-offload.ts": {
+    "d06dd9cb489792ab3cd778598b7190b7b0e6d2d2a10e90c27245b064ac8acd5a": 1
+  },
+  "packages/compaction/compaction-tool-result-pruner/src/index.ts": {
+    "d06dd9cb489792ab3cd778598b7190b7b0e6d2d2a10e90c27245b064ac8acd5a": 1
+  },
+  "packages/compaction/compaction/src/tool-pairing.ts": {
+    "d06dd9cb489792ab3cd778598b7190b7b0e6d2d2a10e90c27245b064ac8acd5a": 1
+  },
+  "packages/context/agent-instructions/src/index.ts": {
+    "d06dd9cb489792ab3cd778598b7190b7b0e6d2d2a10e90c27245b064ac8acd5a": 2
+  },
+  "packages/context/agent-instructions/src/state.ts": {
+    "d06dd9cb489792ab3cd778598b7190b7b0e6d2d2a10e90c27245b064ac8acd5a": 1
+  },
+  "packages/core/agent-loop/src/runtime-context.ts": {
+    "03abe329fed926cc46f44abfff72d2f97e52b6fcb4017df2251b711201b654f5": 1
+  },
+  "packages/core/agent-tool-presentation/src/index.ts": {
+    "98aef7a9407cfb1913aa91d606ef6f19eb51cf2f47e7668ee24cde52446d0d22": 2
+  },
+  "packages/core/session-data/src/data-array.ts": {
+    "396b1ca1bcc49f8f2704a576e482ff5d6073822c933eb79b977f128a7d8a1379": 2,
+    "d261db0612095122a1386a0c130eebea01b56a58122d5167f1c3ac0bb14652cc": 1
+  },
+  "packages/core/session-data/src/data.ts": {
+    "32689516fb2dbb4fd88effd84b3683a135049da45fd913a1e9eec3f0c93f40f7": 1
+  },
+  "packages/core/session-data/src/state.ts": {
+    "2e937efef044955d5982426f64bb0dc4b4da0b3887e17af1b3cf69a97f59cbb1": 1,
+    "32689516fb2dbb4fd88effd84b3683a135049da45fd913a1e9eec3f0c93f40f7": 2
+  },
+  "packages/core/session-store/src/index.ts": {
+    "2e937efef044955d5982426f64bb0dc4b4da0b3887e17af1b3cf69a97f59cbb1": 1,
+    "32689516fb2dbb4fd88effd84b3683a135049da45fd913a1e9eec3f0c93f40f7": 2,
+    "6091eac7ab52f8a82ca63dc6f1b7c81f782b8dd63ecd7a194a687cc231875c1e": 1
+  },
+  "packages/experimental/auto-review/src/index.ts": {
+    "03abe329fed926cc46f44abfff72d2f97e52b6fcb4017df2251b711201b654f5": 1
+  },
+  "packages/experimental/client-ui-rewind/src/fork.ts": {
+    "5011cc2b44d3bcab11ed2a23fcedf5bde65cff1bc99d22a17cf6ad9813b328fe": 1
+  },
+  "packages/llm/token-meter/src/index.ts": {
+    "d06dd9cb489792ab3cd778598b7190b7b0e6d2d2a10e90c27245b064ac8acd5a": 1
+  },
+  "packages/session-query/session-query-sqlite/src/index.ts": {
+    "03abe329fed926cc46f44abfff72d2f97e52b6fcb4017df2251b711201b654f5": 1
+  },
+  "packages/session-query/session-query/src/corpus.ts": {
+    "03abe329fed926cc46f44abfff72d2f97e52b6fcb4017df2251b711201b654f5": 2
+  },
+  "packages/session-query/session-query/src/observation.ts": {
+    "03abe329fed926cc46f44abfff72d2f97e52b6fcb4017df2251b711201b654f5": 1,
+    "32689516fb2dbb4fd88effd84b3683a135049da45fd913a1e9eec3f0c93f40f7": 1,
+    "5011cc2b44d3bcab11ed2a23fcedf5bde65cff1bc99d22a17cf6ad9813b328fe": 2
+  },
+  "packages/session/session-data-persisted/src/data.ts": {
+    "396b1ca1bcc49f8f2704a576e482ff5d6073822c933eb79b977f128a7d8a1379": 1
+  },
+  "packages/session/session-log-deepseek/src/index.ts": {
+    "03abe329fed926cc46f44abfff72d2f97e52b6fcb4017df2251b711201b654f5": 1,
+    "d06dd9cb489792ab3cd778598b7190b7b0e6d2d2a10e90c27245b064ac8acd5a": 1
+  },
+  "packages/session/session-telemetry-otel/src/index.ts": {
+    "d06dd9cb489792ab3cd778598b7190b7b0e6d2d2a10e90c27245b064ac8acd5a": 1
+  },
+  "packages/session/session-telemetry/src/coordinator.ts": {
+    "03abe329fed926cc46f44abfff72d2f97e52b6fcb4017df2251b711201b654f5": 1
+  },
+  "packages/session/session-title/src/index.ts": {
+    "03abe329fed926cc46f44abfff72d2f97e52b6fcb4017df2251b711201b654f5": 1
+  },
+  "packages/skill/tool-skill/src/index.ts": {
+    "d06dd9cb489792ab3cd778598b7190b7b0e6d2d2a10e90c27245b064ac8acd5a": 1
+  },
+  "packages/subagent/subagent/src/manager.ts": {
+    "5011cc2b44d3bcab11ed2a23fcedf5bde65cff1bc99d22a17cf6ad9813b328fe": 2
+  }
+}

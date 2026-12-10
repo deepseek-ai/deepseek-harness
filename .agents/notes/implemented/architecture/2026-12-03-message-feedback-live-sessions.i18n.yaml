@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-03-message-feedback-live-sessions.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-03-message-feedback-live-sessions.md
+/agent-note-message-feedback-is-recorded-and-read-only-through-live-sessions:
+  en: f139b159fa8f4c87
+  zh: 64174315f0c39f66
+/agent-note-message-feedback-is-recorded-and-read-only-through-live-sessions/problem:
+  en: 945d520d3f0efa13
+  zh: 7d08bde3aeb065ff
+/agent-note-message-feedback-is-recorded-and-read-only-through-live-sessions/decision:
+  en: 91dd1a22748b12d0
+  zh: f04fcd8b750a65dc
+/agent-note-message-feedback-is-recorded-and-read-only-through-live-sessions/alternatives-considered:
+  en: 7298b055716a1e64
+  zh: 9eadcd7cef385194
+/agent-note-message-feedback-is-recorded-and-read-only-through-live-sessions/consequences:
+  en: db7ebf2309e9844c
+  zh: 11955dada74aa8f6

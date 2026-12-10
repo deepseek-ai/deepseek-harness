@@ -59,21 +59,25 @@ declare module '@deepseek-ai/dsh-session/types' {
   }
 }
 
-/** Read all message feedback belonging to one persisted Session lifecycle. */
-export interface MessageFeedbackListRequest {
-  /** Session whose feedback events should be read. */
-  readonly sessionId: SessionId
-}
-
 /** Current feedback values for one Session, in first-creation order. */
 export interface MessageFeedbackListValue {
   /** Fresh immutable item snapshots. */
   readonly items: readonly MessageFeedbackItem[]
 }
 
-/** Create or replace feedback for one assistant message. */
+/** Read every current feedback value of one Session. */
+export interface MessageFeedbackListRequest {
+  /** Session whose feedback to read. */
+  readonly sessionId: SessionId
+}
+
+/**
+ * Create or replace feedback for one assistant message. The service resolves
+ * the owning Session from `sessionId` itself, so a subagent child whose Agent
+ * is live stays ratable.
+ */
 export interface MessageFeedbackPutRequest {
-  /** Persisted Session that owns the target message. */
+  /** Session that owns the target assistant message. */
   readonly sessionId: SessionId
   /** Target assistant-message identity. */
   readonly messageId: MessageId
@@ -87,9 +91,12 @@ export interface MessageFeedbackPutRequest {
   readonly ifVersion: MessageFeedbackVersion | null
 }
 
-/** Delete feedback for one message after observing its current version. */
+/**
+ * Delete feedback for one message after observing its current version. The
+ * Session is resolved from `sessionId`, as for {@link MessageFeedbackPutRequest}.
+ */
 export interface MessageFeedbackDeleteRequest {
-  /** Session that owns the feedback. */
+  /** Session that owns the target message. */
   readonly sessionId: SessionId
   /** Message whose feedback should be absent after this operation. */
   readonly messageId: MessageId
@@ -101,12 +108,6 @@ export interface MessageFeedbackDeleteRequest {
 export interface MessageFeedbackDeleteValue {
   /** Stable postcondition shared by the first deletion and every retry. */
   readonly absent: true
-}
-
-/** No persisted Session header exists for the requested id. */
-export interface MessageFeedbackSessionNotFound {
-  readonly code: 'session-not-found'
-  readonly sessionId: SessionId
 }
 
 /** The id does not name a derived, append-origin assistant message. */
@@ -137,7 +138,6 @@ export interface MessageFeedbackNoteTooLarge {
 
 /** Failures shared by the public message-feedback operations. */
 export type MessageFeedbackFailure =
-  | MessageFeedbackSessionNotFound
   | MessageFeedbackTargetNotFound
   | MessageFeedbackVersionConflict
   | MessageFeedbackNoteBlank
@@ -156,16 +156,13 @@ export interface MessageFeedbackRejected<E extends MessageFeedbackFailure> {
 }
 
 /** Result returned by the message-feedback `list` operation. */
-export type MessageFeedbackListResult =
-  | MessageFeedbackSuccess<MessageFeedbackListValue>
-  | MessageFeedbackRejected<MessageFeedbackSessionNotFound>
+export type MessageFeedbackListResult = MessageFeedbackSuccess<MessageFeedbackListValue>
 
 /** Result returned by the message-feedback `put` operation. */
 export type MessageFeedbackPutResult =
   | MessageFeedbackSuccess<MessageFeedbackItem>
   | MessageFeedbackRejected<
-    | MessageFeedbackSessionNotFound
-    | MessageFeedbackTargetNotFound
+      | MessageFeedbackTargetNotFound
     | MessageFeedbackVersionConflict
     | MessageFeedbackNoteBlank
     | MessageFeedbackNoteTooLarge
@@ -174,4 +171,4 @@ export type MessageFeedbackPutResult =
 /** Result returned by the message-feedback `delete` operation. */
 export type MessageFeedbackDeleteResult =
   | MessageFeedbackSuccess<MessageFeedbackDeleteValue>
-  | MessageFeedbackRejected<MessageFeedbackSessionNotFound | MessageFeedbackVersionConflict>
+  | MessageFeedbackRejected<MessageFeedbackVersionConflict>

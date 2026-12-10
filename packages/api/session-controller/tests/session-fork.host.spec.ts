@@ -1,23 +1,35 @@
 /** Session Controller fork boundaries, lineage, and inherited model routing. */
+import {
+  prepareStoredSession,
+  MemorySessionDataService,
+  createLiveSession,
+  createUnpublishedSession,
+  mountAgentLoopTestDependencies,
+  mountAgentLoopTestHarness,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import type { Agent, AgentHandle, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { Agent, AgentHandle, CreateAgentFromDataOptions, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { type ToolCallId, createMessage, createUserMessage, type ReasoningEffortId } from '@deepseek-ai/dsh-llm'
-import SessionStore, { TOOL_OUTCOME_UNKNOWN, SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { TOOL_OUTCOME_UNKNOWN, SESSION_FORMAT_VERSION, SessionLogOffset, SessionSeq, buildSessionHeader, checkSessionLog } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import { appendInheritedSeedMarker } from '@deepseek-ai/dsh-session-data'
+import type { SessionData, SessionDataCreateOptions } from '@deepseek-ai/dsh-session-data'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
+import { PersistedSessionData } from '@deepseek-ai/dsh-session-data-persisted/src/data.ts'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionPersistenceRevision, SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import type { Workspace } from '@deepseek-ai/dsh-workspace'
 import {
-  createSessionTestRemote, installSessionReadTestServices, testSessionPersistence,
+  createServiceBackedSession, createSessionTestRemote, installSessionReadTestServices, testSessionPersistence,
 } from './test-remote.ts'
 
 const sid = (id: string): SessionId => id as SessionId
@@ -29,9 +41,19 @@ function request<P>(payload: P): P {
   return payload
 }
 
+/** Reads stored sources like the persisted service but keeps created children in memory: the persistence doubles here only serve reads. */
+class InMemoryChildSessionData extends PersistedSessionDataService {
+  protected override async createData(header: SessionHeader, options: SessionDataCreateOptions): Promise<SessionData> {
+    const log = checkSessionLog(header.id, header, options.seed, options.inheritedEventCount, 'snapshot')
+    if (options.parentSource !== undefined) appendInheritedSeedMarker(log)
+    return new PersistedSessionData(log, this)
+  }
+}
+
 async function composed(workspaces: readonly Workspace[] = []): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(InMemoryChildSessionData)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, { personaPrefix: '' })
   await ctx.plugin(AgentRegistry)
@@ -39,7 +61,8 @@ async function composed(workspaces: readonly Workspace[] = []): Promise<Context>
   ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds: [] } as never)
   ctx.agents.setFactory({
     createAgent: async (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
-      const session = ctx.sessions.create(options.sessionId, {
+      const session = await createLiveSession(ctx, {
+        id: options.sessionId,
         ...options.seed === undefined ? {} : { seed: [...options.seed] },
         ...options.meta === undefined ? {} : { meta: options.meta },
         ...options.inheritedEventCount === undefined
@@ -54,6 +77,18 @@ async function composed(workspaces: readonly Workspace[] = []): Promise<Context>
       return { agent, dispose: () => Promise.resolve() }
     },
     resume: () => Promise.reject(new Error('fork test sources are live')),
+    createFromData: async (ownerCtx: Context, data: SessionData, options: CreateAgentFromDataOptions): Promise<AgentHandle> => {
+      const session = prepareStoredSession(ctx, data, { mode: options.mode })
+      ctx.effect(function* () {
+        yield ctx.sessions.enter(session)
+        ctx.sessions.announce(session)
+      }, 'fork-test.createFromData()')
+      const agent = {} as Agent
+      Object.assign(agent, { id: session.id, session, status: 'idle', ctx: ownerCtx })
+      await options.setup?.(ownerCtx, agent)
+      await ctx.agents.register(agent)
+      return { agent, dispose: () => data.close() }
+    },
   })
   return ctx
 }
@@ -68,7 +103,7 @@ async function liveAgent(
   tail: Tail = 'none',
   lineage: { parentSession?: SessionId; origin?: 'subagent' | 'side' } = {},
 ): Promise<Session> {
-  const session = ctx.sessions.create(sid(id), { meta: { cwd: '/proj', ...lineage } })
+  const session = await createServiceBackedSession(ctx, sid(id), { cwd: '/proj', ...lineage })
   for (let turn = 1; turn <= turns; turn++) {
     session.append('turn/start', { turn })
     session.append('user/message', createUserMessage({
@@ -107,7 +142,17 @@ describe('sessions.fork', () => {
   ] as const)('forks cold history with allowMigration=$allowMigration and format=$status', async ({ allowMigration, status }) => {
     const ctx = await composed()
     try {
-      const source = ctx.sessions.prepare(sid('current-cold'), { meta: { cwd: '/proj' } })
+      const data = await ctx.sessionData.create(buildSessionHeader(sid('current-cold'), { cwd: '/proj' }))
+      let source: Session
+      try {
+        source = prepareStoredSession(ctx, data, { mode: 'create' })
+        await data.flush()
+      } catch (error: unknown) {
+        await data.close().catch((_closeError: unknown) => {
+          // The preparation or flush failure stays primary when releasing the unreleased data also fails.
+        })
+        throw error
+      }
       const detach = ctx.effect(() => ctx.sessions.enter(source))
       ctx.sessions.announce(source)
       source.append('turn/start', { turn: 1 })
@@ -131,7 +176,7 @@ describe('sessions.fork', () => {
       })
 
       if (!response.ok) throw response.error
-      expect(open).toHaveBeenCalledWith(source.id, 'read', undefined)
+      expect(open).toHaveBeenCalledWith(source.id, 'read', {})
       expect(ctx.sessions.get(source.id)).toBeUndefined()
       expect(ctx.sessions.get(response.value.sessionId)?.inheritedEventCount).toBe(2)
     } finally {
@@ -143,7 +188,10 @@ describe('sessions.fork', () => {
     const ctx = await composed()
     try {
       const sourceId = sid('requires-migration')
-      const source = ctx.sessions.prepare(sourceId, { meta: { cwd: '/proj' } })
+      const memoryCtx = new Context()
+      onTestFinished(() => memoryCtx.fiber.dispose())
+      await memoryCtx.plugin(MemorySessionDataService)
+      const source = await createUnpublishedSession(memoryCtx, { id: sourceId, meta: { cwd: '/proj' } })
       const snapshot: SessionPersistenceSnapshot = {
         header: source.header,
         revision: brandString<SessionPersistenceRevision>('test:requires-migration'),
@@ -153,7 +201,7 @@ describe('sessions.fork', () => {
       ctx.provide('sessionPersistence', testSessionPersistence(ctx, { stat }) as never)
       const open = vi.spyOn(ctx.sessionPersistence, 'open')
       const observe = vi.spyOn(ctx.sessionQuery, 'observeSession')
-      const create = vi.spyOn(ctx.agents, 'create')
+      const create = vi.spyOn(ctx.agents, 'createFromData')
 
       await expect((await remote(ctx)).fork({ sessionId: sourceId, allowMigration: false })).resolves.toMatchObject({
         ok: false, error: { code: 'session/migration-required', details: { sessionId: sourceId } },
@@ -170,7 +218,7 @@ describe('sessions.fork', () => {
   it('shares the whole selected prefix of a live observation, which carries no persisted count', async () => {
     const ctx = await composed()
     try {
-      const source = ctx.sessions.create(sid('unreported-source'), { meta: { cwd: '/proj' } })
+      const source = await createServiceBackedSession(ctx, sid('unreported-source'), { cwd: '/proj' })
       source.append('turn/start', { turn: 1 })
       source.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
       const observe = ctx.sessionQuery.observeSession.bind(ctx.sessionQuery)
@@ -179,12 +227,12 @@ describe('sessions.fork', () => {
         expect(observation.persistedEventCount).toBeUndefined()
         return observation
       })
-      const create = vi.spyOn(ctx.agents, 'create')
+      const create = vi.spyOn(ctx.sessionData, 'create')
 
       const result = await (await remote(ctx)).fork({ sessionId: source.id, allowMigration: false })
 
       if (!result.ok) throw result.error
-      expect(create.mock.calls[0]?.[0].parentSource).toMatchObject({ sessionId: source.id, endSeq: 2 })
+      expect(create.mock.calls[0]?.[1]).toMatchObject({ parentSource: { sessionId: source.id, endSeq: 2 } })
       expect(ctx.sessions.get(result.value.sessionId)?.inheritedEventCount).toBe(2)
     } finally {
       await ctx.fiber.dispose()
@@ -194,7 +242,7 @@ describe('sessions.fork', () => {
   it('forks a resident Session without consulting disk metadata or requiring a live Agent', async () => {
     const ctx = await composed()
     try {
-      const source = ctx.sessions.create(sid('resident-source'), { meta: { cwd: '/proj' } })
+      const source = await createServiceBackedSession(ctx, sid('persisted-source'), { cwd: '/proj' })
       source.append('turn/start', { turn: 1 })
       source.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
       const stat = vi.fn(() => Promise.reject(new Error('unexpected metadata read')))
@@ -215,7 +263,10 @@ describe('sessions.fork', () => {
     const ctx = await composed()
     try {
       const sourceId = sid('attached-during-stat')
-      const source = ctx.sessions.prepare(sourceId, { meta: { cwd: '/proj' } })
+      const memoryCtx = new Context()
+      onTestFinished(() => memoryCtx.fiber.dispose())
+      await memoryCtx.plugin(MemorySessionDataService)
+      const source = await createUnpublishedSession(memoryCtx, { id: sourceId, meta: { cwd: '/proj' } })
       const snapshot: SessionPersistenceSnapshot = {
         header: source.header,
         revision: brandString<SessionPersistenceRevision>('test:attaching-source'),
@@ -231,7 +282,7 @@ describe('sessions.fork', () => {
       const operation = (await remote(ctx)).fork({ sessionId: sourceId, allowMigration: false })
       try {
         await entered.promise
-        const live = ctx.sessions.create(sourceId, { meta: source.header })
+        const live = await createServiceBackedSession(ctx, sourceId, source.header)
         live.append('turn/start', { turn: 1 })
         live.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
         finish.resolve(snapshot)
@@ -256,7 +307,7 @@ describe('sessions.fork', () => {
       const stat = vi.fn(() => Promise.reject(new Error('source metadata unavailable')))
       ctx.provide('sessionPersistence', testSessionPersistence(ctx, { stat }) as never)
       const observe = vi.spyOn(ctx.sessionQuery, 'observeSession')
-      const create = vi.spyOn(ctx.agents, 'create')
+      const create = vi.spyOn(ctx.agents, 'createFromData')
 
       await expect((await remote(ctx)).fork({ sessionId: sourceId, allowMigration: false })).resolves.toMatchObject({
         ok: false, error: { code: 'gateway/internal', message: 'source metadata unavailable' },

@@ -401,14 +401,16 @@ describe.skipIf(webSnapshotMode() === 'record').each([
   it.runIf(engine === chromium)('keeps reasoning efforts selectable after zooming with and without list overflow', async () => {
     const cdp = await page.context().newCDPSession(page)
     try {
-      for (const { height, scrolls } of [{ height: 500, scrolls: false }, { height: 350, scrolls: true }]) {
+      for (const { height, scrolls } of [{ height: 500, scrolls: false }, { height: 310, scrolls: true }]) {
         await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 })
         await page.setViewportSize({ width: 402, height })
         await page.getByRole('button', { name: /^选择模型/ }).click()
         await page.getByRole('menuitem', { name: /^推理等级/ }).click()
         const menu = page.getByRole('menu', { name: '模型与推理等级', exact: true })
+        // The model declares Off, so Off leads the levels and is its default: the
+        // first pass leaves the selection without an effort, the second replaces max.
         await menu.getByRole('menuitemradio').first().click()
-        await expect.poll(() => scaffold.ctx.agentDefaultModel.currentSelection().reasoningEffort).toBeUndefined()
+        await expect.poll(() => scaffold.ctx.agentDefaultModel.currentSelection().reasoningEffort ?? 'off').toBe('off')
         await page.getByRole('button', { name: /^选择模型/ }).click()
         await page.getByRole('menuitem', { name: /^推理等级/ }).click()
         const last = menu.getByRole('menuitemradio').last()

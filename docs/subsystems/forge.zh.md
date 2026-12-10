@@ -60,11 +60,11 @@ interface ForgeProvider {
    */
   readonly viewer?: ForgeViewerCapability
   /**
-   * Read one viewer list, most recently updated first. A query outside {@link ForgeProvider.viewer} resolves to an
-   * `unsupported` failure.
+   * Read the change requests of one viewer list that are in the query's state, in the query's order, of the query's
+   * author when it names one. A query outside {@link ForgeProvider.viewer} resolves to an `unsupported` failure.
    */
   listForViewer?(query: ForgeViewerQuery, signal: AbortSignal): Promise<ForgeViewerList | ForgeFailure>
-  /** Count the change requests in every list of {@link ForgeViewerCapability.filters} on one of its hosts. */
+  /** Count the open change requests in every list of {@link ForgeViewerCapability.filters} on one of its hosts. */
   countForViewer?(host: string, signal: AbortSignal): Promise<ReadonlyMap<ForgeViewerFilter, number> | ForgeFailure>
   /** Read the description and labels of a change request. Omission declares that this provider reads no descriptions. */
   readDescription?(ref: ChangeRequestRef, signal: AbortSignal): Promise<ChangeRequestDescription | ForgeFailure>
@@ -129,6 +129,12 @@ interface ForgeProvider {
   readiness(host: string, signal: AbortSignal): Promise<ForgeReadiness>
   /** Mark a draft change request ready for review, resolving to undefined once the host accepted it. */
   markReady(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
+  /**
+   * Change the state of a change request, resolving to undefined once the host accepted it; `ready` is the change of
+   * {@link ForgeProvider.markReady}. Omission declares that the provider makes no other change of state, and its
+   * snapshots then carry no `stateChanges`.
+   */
+  changeState?(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
   /** Merge a change request while its head is still `request.headSha`, resolving to undefined once merged. */
   merge(ref: ChangeRequestRef, request: MergeRequest, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
   /**
@@ -258,8 +264,11 @@ interface ForgeCommitList {
 ```ts type-equiv
 /** Whether a provider can reach one host with the current credentials. */
 interface ForgeReadiness {
-  /** `ready`, `unauthenticated` (sign-in needed), or `unavailable` (tool missing or host unreachable). */
-  readonly state: 'ready' | 'unauthenticated' | 'unavailable'
+  /**
+   * `ready`, `unauthenticated` (sign-in needed), `tool-missing` (the command-line tool the provider runs was not found
+   * on the host machine), or `unavailable` (the host is unreachable or the check failed in another way).
+   */
+  readonly state: 'ready' | 'unauthenticated' | 'tool-missing' | 'unavailable'
   /** Human-readable detail, or null when ready. */
   readonly message: string | null
   /** Shell command the user runs on the host to sign in, while `unauthenticated`; null otherwise or when the provider names none. */
@@ -293,6 +302,15 @@ interface ForgeDescription {
 ```ts type-equiv
 /** Lifecycle state of a change request. */
 type ChangeRequestState = 'open' | 'closed' | 'merged'
+```
+
+```ts type-equiv
+/**
+ * A change of state that a reader asks the code host to make to a change request: `ready` marks a draft ready for
+ * review, `draft` turns an open one back into a draft, `close` closes an open one without merging it, and `reopen`
+ * opens a closed one again.
+ */
+type ChangeRequestStateChange = 'ready' | 'draft' | 'close' | 'reopen'
 ```
 
 ```ts type-equiv
@@ -351,6 +369,11 @@ interface ChangeRequestSnapshot {
   readonly state: ChangeRequestState
   /** Whether the author marked the change request as a draft. */
   readonly draft: boolean
+  /**
+   * The changes of state the signed-in user can ask the host for now, which follow the state and the user's rights; a
+   * merged change request has none. Omitted by a provider without {@link ForgeProvider.changeState}.
+   */
+  readonly stateChanges?: readonly ChangeRequestStateChange[]
   /** Author login, or null when the host hides it. */
   readonly author: string | null
   /** Branch that carries the proposed commits. */
@@ -427,10 +450,11 @@ interface ForgeFailure {
    * `too-large`: the host or the provider refuses an answer over its size limit, so reading again fails
    * the same way; `stale`: the head is no longer the commit the read named, so reading again at the head of
    * a later status can succeed; `rate-limited`: the host refused the read under its rate limit, so reading again
-   * succeeds only after the limit resets; `unsupported`: the provider does not offer the read; `unavailable`: any other
-   * failure.
+   * succeeds only after the limit resets; `unsupported`: the provider does not offer the read; `tool-missing`: the
+   * command-line tool the provider runs was not found on the host machine, so every read fails until it is installed;
+   * `unavailable`: any other failure.
    */
-  readonly code: 'not-found' | 'unauthenticated' | 'too-large' | 'stale' | 'rate-limited' | 'unsupported' | 'unavailable'
+  readonly code: 'not-found' | 'unauthenticated' | 'too-large' | 'stale' | 'rate-limited' | 'unsupported' | 'tool-missing' | 'unavailable'
   /** Human-readable cause. */
   readonly message: string
 }
@@ -521,7 +545,7 @@ interface ChangeRequestKnownState extends Pick<ChangeRequestBrief, 'state' | 'me
 
 ## 变更请求操作
 
-`ctx.forge.markReady` 把草稿标记为可评审，`ctx.forge.merge` 只在 head 仍是用户确认的提交时合并变更请求。主机拒绝时，两者都 resolve 为 `ForgeActionFailure` 而不是抛错，并在结束后立即轮询被监听的变更请求。快照的 `mergeReady` 与 `mergeMethods` 告诉消费方何时提供合并、可用哪些合并方式；GitHub 如何给出这两项由 [GitHub 提供方 README](../../packages/experimental/forge-github/README.zh.md#use-this-package) 说明。
+`ctx.forge.markReady` 把草稿标记为可评审，`ctx.forge.changeState` 请具备该操作的提供方做一次状态变更（`ready`、`draft`、`close` 或 `reopen`），`ctx.forge.merge` 只在 head 仍是用户确认的提交时合并变更请求。主机拒绝时，它们都 resolve 为 `ForgeActionFailure` 而不是抛错，并在结束后立即轮询被监听的变更请求。快照的 `mergeReady` 与 `mergeMethods` 告诉消费方何时提供合并、可用哪些合并方式；GitHub 如何给出这两项由 [GitHub 提供方 README](../../packages/experimental/forge-github/README.zh.md#use-this-package) 说明。
 
 ```ts type-equiv
 /** A merge the user confirmed for the head commit they saw. */
@@ -920,13 +944,13 @@ interface ForgeViewedRequest {
 
 ## 登录用户的列表与描述
 
-声明了 `viewer` 的提供方在它的每个主机上读取与登录用户有关的三类打开的变更请求：`review-requested`、`authored` 与 `involved`，三者互不重叠。`ctx.forge.viewerSources()` 列出每个提供方的主机、列表与 `maxItems`；`ctx.forge.listForViewer` 按最近更新在前读取一个列表，每项是 `ChangeRequestSummary`，不含快照的检查、评审者与合并状态；`ctx.forge.countForViewer` 读取一个主机上每个列表的总数。两者都不进入状态轮询：调用方自行轮询列表，并对完整展示的变更请求单独 watch。提供方、主机或列表不提供查看者列表时返回 `unsupported`，主机按限流拒绝时返回 `rate-limited`。
+声明了 `viewer` 的提供方在它的每个主机上读取与登录用户有关的三类变更请求：`review-requested`、`authored` 与 `involved`，三者互不重叠。`ctx.forge.viewerSources()` 列出每个提供方的主机、列表与 `maxItems`；`ctx.forge.listForViewer` 读取一个列表里处于一种状态（`open`、`merged`，或不含已合并的 `closed`）的变更请求，按一种顺序（`updated`、`newest` 或 `oldest`），可以只读一位作者的，每项是 `ChangeRequestSummary`，不含快照的检查、评审者与合并状态；`ctx.forge.countForViewer` 读取一个主机上每个列表里打开的变更请求数。要显示多种状态的调用方对每种状态各读一次。两者都不进入状态轮询：调用方自行轮询列表，并对完整展示的变更请求单独 watch。提供方、主机或列表不提供查看者列表时返回 `unsupported`，主机按限流拒绝时返回 `rate-limited`。
 
 `ctx.forge.readDescription` 读取变更请求的 Markdown 描述与标签；`body` 中的原始 HTML 不得按 HTML 渲染。`images` 把浏览器在没有用户托管平台会话时无法加载的图片地址，映射为托管平台签发、无需会话即可加载该图片的地址；这些地址在 `imagesExpireAt` 之后失效，之后读者应重新读取描述。搜索与图片配对由 [GitHub 提供方 README](../../packages/experimental/forge-github/README.zh.md#use-this-package) 说明。
 
 ```ts type-equiv
 /**
- * A list of open change requests that involve the signed-in user: `review-requested` asks the user or one of the user's
+ * A list of change requests that involve the signed-in user: `review-requested` asks the user or one of the user's
  * teams for a review; `authored` names the user as author; `involved` names the user in any other way, as an assignee,
  * a commenter, a reviewer, or a mention, and holds none of the other two lists' change requests.
  */
@@ -954,7 +978,7 @@ interface ForgeViewerSource extends ForgeViewerCapability {
 ```
 
 ```ts type-equiv
-/** One read of a list of open change requests that involve the signed-in user on one host. */
+/** One read of a list of change requests in one state that involve the signed-in user on one host. */
 interface ForgeViewerQuery {
   /** Lowercase host name from the provider's {@link ForgeViewerCapability.hosts}. */
   readonly host: string
@@ -964,6 +988,12 @@ interface ForgeViewerQuery {
   readonly repository: Pick<ForgeRepository, 'owner' | 'name'> | null
   /** Most change requests returned, a positive integer no greater than {@link ForgeViewerCapability.maxItems}. */
   readonly limit: number
+  /** The state of the change requests to list; `closed` leaves out the merged ones. */
+  readonly state: ChangeRequestState
+  /** The order the host cuts the list to `limit` in and returns it in. */
+  readonly order: ForgeViewerOrder
+  /** Login of the one author whose change requests to list, as a list named it, or null for every author. */
+  readonly author: string | null
 }
 ```
 
@@ -982,6 +1012,8 @@ interface ChangeRequestViewerReview {
 interface ChangeRequestSummary {
   /** The change request. */
   readonly ref: ChangeRequestRef
+  /** The state the list was read for. */
+  readonly state: ChangeRequestState
   /** Web page of the change request. */
   readonly url: string
   /** Title as the author wrote it. */
@@ -1005,15 +1037,17 @@ interface ChangeRequestSummary {
   readonly viewerRequest: { readonly team: string | null } | null
   /** ISO 8601 time of the host's last update to the change request. */
   readonly updatedAt: string
+  /** ISO 8601 time the change request was created. */
+  readonly createdAt: string
 }
 ```
 
 ```ts type-equiv
-/** One page of a viewer list, most recently updated first. */
+/** One page of a viewer list, in the query's order. */
 interface ForgeViewerList {
   /** Login of the signed-in user the provider read as. */
   readonly viewer: string
-  /** Change requests most recently updated first, at most the query's limit. */
+  /** Change requests in the query's order, at most the query's limit. */
   readonly items: readonly ChangeRequestSummary[]
   /** Number of change requests the host reports in the whole list; more than `items` holds when the list was cut. */
   readonly total: number
@@ -1520,7 +1554,7 @@ type ForgeChangeRequestStatesFrame =
   | { readonly type: 'changed'; readonly states: readonly ForgeChangeRequestListState[] }
 ```
 
-变更视图经同一个 Remote 读取。`localDiff` 读取 Session 检出的某个 `ForgeLocalScope`，或该范围用 `head` 指定的分支；`changeRequestDiff` 经提供方的 `diff` 读取已绑定变更请求在其最新状态 head 处的变更（提供方只返回描述该 head 提交的补丁），或经提供方的 `compare` 读取它指定的 `ForgeCommitRange`；两者返回的文件都已在宿主上解析为 `ForgeDiffFile` 的 hunk，并带有分层与改动摘要。`localCommits` 与 `changeRequestCommits` 列出范围可以指定的提交，提供方不读取提交时后者返回 null。`localText` 与 `changeRequestText` 读取一个文件的新版本，用来补出 hunk 之间未变更的行。每次检查还会把 `branch` 范围的规模统计为 `ForgePanelState.local`，供会话面板的本地变更行使用，始终以自动分叉点为准。`base` 指定了引用的 `branch` 范围改为与 HEAD 和该分支的合并基准比较；`diffBases` 列出视图可选的分支以及自动分叉点。head 已越过最新状态时，提供方返回 `stale`，`ctx.forge.diff` 立即重新轮询该变更请求（每个 head 提交一次）；`changeRequestDiff` 以 `forgePanel/stale-head` 拒绝且不缓存任何内容，变更视图保持加载，直到更新的状态到达后按该状态的 head 重新读取。因此评审评论始终指向视图所显示行的那个提交。
+变更视图经同一个 Remote 读取。`localDiff` 读取 Session 检出的某个 `ForgeLocalScope`，或该范围用 `head` 指定的分支；`changeRequestDiff` 经提供方的 `diff` 读取已绑定变更请求在其最新状态 head 处的变更（提供方只返回描述该 head 提交的补丁），经提供方的 `compare` 读取它指定的 `ForgeCommitRange`，或读取到 `ForgeCommitsUpTo` 指定的提交为止的变更：从提供方对状态里的 `baseSha` 与该提交给出的 `mergeBase` 开始比较，提供方按名称读取该提交，无论变更请求是否还列出它；两者返回的文件都已在宿主上解析为 `ForgeDiffFile` 的 hunk，并带有分层与改动摘要。`localCommits` 与 `changeRequestCommits` 列出范围可以指定的提交，提供方不读取提交时后者返回 null。`localText` 与 `changeRequestText` 读取一个文件的新版本，用来补出 hunk 之间未变更的行。每次检查还会把 `branch` 范围的规模统计为 `ForgePanelState.local`，供会话面板的本地变更行使用，始终以自动分叉点为准。`base` 指定了引用的 `branch` 范围改为与 HEAD 和该分支的合并基准比较；`diffBases` 列出视图可选的分支以及自动分叉点。head 已越过最新状态时，提供方返回 `stale`，`ctx.forge.diff` 立即重新轮询该变更请求（每个 head 提交一次）；`changeRequestDiff` 以 `forgePanel/stale-head` 拒绝且不缓存任何内容，变更视图保持加载，直到更新的状态到达后按该状态的 head 重新读取。因此评审评论始终指向视图所显示行的那个提交。
 
 `changeRequestReview(session, url, headSha, fresh)` 在视图所显示 diff 的 head 处读取已绑定变更请求的讨论；head 不同时以 `forgePanel/stale-head` 拒绝，提供方不支持读取讨论时返回 `forgePanel/review-unsupported`，其他失败返回 `forgePanel/review-failed`。每个变更请求在内存里保留一次读取结果，以 head 提交和状态的更新时间为键、受 `maxCachedReviewBytes` 约束，保留时间达到 `reviewRefreshMs` 后，或 `fresh` 要求时（读者刷新视图后的第一次读取就是这样）重新读取：在 GitHub 上，新评论和回复会改变 PR 的更新时间，解决讨论则不会。变更视图可见时，每收到一次状态就重新请求一次，并按[面板 README](../../packages/experimental/client-ui-forge/README.zh.md#use-this-package) 所述把讨论叠加到文件上。
 
@@ -1541,6 +1575,25 @@ interface ForgeCommitRange {
 }
 ```
 
+变更视图的讨论列表会在“到写下讨论的那个提交为止”的变更里打开过期的讨论，讨论所在的行在那里仍然存在；透镜把这样的视图当作以该提交为 head 的整个变更请求来读取。
+
+```ts type-equiv
+/**
+ * The changes of a change request up to one commit, from the merge base of its base commit with that commit: what the
+ * whole change request showed while that commit was its head. The commit need not be among the change request's listed
+ * commits, as after its branch was rewritten.
+ */
+interface ForgeCommitsUpTo {
+  /** Full object name of the commit the changes end at. */
+  readonly upTo: string
+}
+```
+
+```ts type-equiv
+/** The commits a change request view shows instead of the whole change request. */
+type ForgeChangeCommits = ForgeCommitRange | ForgeCommitsUpTo
+```
+
 本地范围读取 Session 当前目录所在的检出，除非它用 `head` 指定一个分支：`refs/heads/` 或 `refs/remotes/` 下的完整引用名，并且 `show-ref --verify` 能在 Session 的仓库里找到它。Host 在检出该分支的地方读取它。`git worktree list` 给出仓库里检出该分支的 worktree、并且检查发现那里是同一个仓库的检出且确实检出了该分支时，Git 以读取方 Session 的沙箱策略在这个 worktree 里运行：每个范围都读取它的工作树，结果在 `worktree` 中给出这个目录。否则（所有远程跟踪分支都是）只有 `branch` 范围可用，它比较已提交的内容，以该引用代替 HEAD，不含未提交和未跟踪的文件；其他范围以 `forgePanel/no-working-tree` 拒绝。`head` 指向 Session 自己检出的分支时，读取的是 Session 的检出。带 `head` 的范围没有指定 `base` 时，分叉点是 `head` 与 Session 自己的 HEAD 所指提交的合并基准，所以范围覆盖的是该分支离开 Session 的工作之后的改动，没有远端的仓库也一样；结果的 `base` 是 Session 检出的分支名，分离 HEAD 时是缩写提交。
 
 `diffBases(session, head, query)` 与 `localCommits(session, head, base)` 接受同样的 `head`，null 表示 Session 自己的检出。`diffBases` 不列出范围正在查看的分支；带 `head` 时也不列出 Session 检出的分支，因为自动基准已经是它；并给每个本地分支写上检出它的 worktree 的目录，所以页面用同一个 Remote 方法、以 null 作为 `head` 列出可以查看的分支。`head` 指向的分支不存在时，读取以 `forgePanel/head-missing` 拒绝。`localWrite` 不接受 `head`，只写 Session 自己的检出。
@@ -1557,9 +1610,10 @@ type ForgeLocalScope =
   /**
    * The working tree and untracked files against a fork point: the merge base of HEAD with the `base` ref. While
    * `base` is null, a scope with a `head` uses the merge base with the commit the Session's own HEAD names; a scope
-   * without one uses the base commit of the worktree the Session created, else the merge base of HEAD with the
-   * default branch of the code host remote. With `commits`, only the changes of those commits between the fork
-   * point and HEAD, without uncommitted or untracked files.
+   * without one uses, in the worktree the Session created, the nearest commit HEAD shares with the worktree's base
+   * branch, with that branch's upstream, or with the commit the worktree started at, and elsewhere the merge base of
+   * HEAD with the default branch of the code host remote. With `commits`, only the changes of those commits between
+   * the fork point and HEAD, without uncommitted or untracked files.
    */
   | { readonly kind: 'branch'; readonly head?: string; readonly base: string | null; readonly commits: ForgeCommitRange | null }
   /** The working tree and untracked files against HEAD. */
@@ -1593,7 +1647,10 @@ interface ForgeAutomaticBase {
    * for a scope with a `head`, the Session's checked-out branch, or its abbreviated HEAD commit when detached.
    */
   readonly name: string
-  /** Whether the fork point is the base commit of the worktree the Session created rather than a merge base. */
+  /**
+   * Whether the fork point is the commit the worktree the Session created started at, which stands in while that
+   * worktree has no base branch to find a merge base with.
+   */
   readonly worktree: boolean
 }
 ```
@@ -1736,7 +1793,7 @@ interface ForgeLocalWriteResult {
 ```ts type-equiv
 /** Changes of a change request, or of consecutive commits of it, as its code host computes them. */
 interface ForgeChangeRequestDiff {
-  /** Commit whose new side the diff describes: the head, or the last chosen commit. */
+  /** Commit whose new side the diff describes: the head, the last chosen commit, or the commit the changes go up to. */
   readonly headSha: string
   /** Changed files in the host's order. */
   readonly files: readonly ForgeDiffFile[]
@@ -1788,7 +1845,7 @@ interface ForgeLocalChanges {
 
 ### 代码评审页
 
-[代码评审页](../../packages/experimental/client-ui-forge/README.zh.md#use-this-package)按 URL 读取变更请求，而不经过会话绑定。它的 `forgePanel` 方法（`reviewLists`、`reviewCount`、`reviewChangeRequest`、`reviewDescription`、`reviewActivity`、`reviewComment`、`reviewSetAutoMerge`，以及与会话绑定版本对应的各个 `review*` 读取与操作）用 `ForgeService.changeRequestFromUrl` 解析 URL，没有提供方能处理时以 `forgePanel/unrecognized-url` 失败；它们不指向任何会话资源，因此只有可以使用 Host 代码托管凭据的调用方能访问。一个列表中心只在列表流或计数流存在时读取[登录用户的列表](#viewer-lists-and-descriptions)：同一仓库范围的流共用一个读取器，它每隔 `reviewListIntervalMs` 读取每个主机的每个列表，各主机并行、同一主机的列表依次读取；某主机拒绝当前用户或触发限流时，本轮不再读取它的其余列表；读取失败的主机每次间隔更久再读，以 `reviewMaxBackoffMs` 为上限，其他主机保持原来的间隔。计数每隔 `reviewCountIntervalMs` 以同样的方式读取，全部仓库范围的列表读取也会更新它。范围是全部主机的全部仓库，或一个 `ForgeReviewRepository`；后者带有主机，只在该主机上读取。`reviewLists` 流式返回 `ForgeReviewFrame`，含每个主机的列表、最近一次成功读取的条目、最近一次读取的失败，以及主机拒绝当前用户时其提供方的 `readiness` 给出的登录命令；`reviewCount` 流式返回 `ForgeReviewCountFrame`；`reviewChangeRequest` 为显示中的变更请求流式返回 `ForgeReviewChangeRequest`，该变更请求在其流存在期间经 `ForgeService.watch` 轮询。
+[代码评审页](../../packages/experimental/client-ui-forge/README.zh.md#use-this-package)按 URL 读取变更请求，而不经过会话绑定。它的 `forgePanel` 方法（`reviewLists`、`reviewCount`、`reviewChangeRequest`、`reviewDescription`、`reviewActivity`、`reviewComment`、`reviewSetAutoMerge`，以及与会话绑定版本对应的各个 `review*` 读取与操作）用 `ForgeService.changeRequestFromUrl` 解析 URL，没有提供方能处理时以 `forgePanel/unrecognized-url` 失败；它们不指向任何会话资源，因此只有可以使用 Host 代码托管凭据的调用方能访问。一个列表中心只在列表流或计数流存在时读取[登录用户的列表](#viewer-lists-and-descriptions)：同一个 `ForgeReviewQuery`（仓库范围、状态、顺序和作者）的流共用一个读取器，它每隔 `reviewListIntervalMs` 读取每个主机的每个列表，各主机并行、同一主机的列表依次读取、同一列表的各状态同时读取；某主机拒绝当前用户或触发限流时，本轮不再读取它的其余列表；读取失败的主机每次间隔更久再读，以 `reviewMaxBackoffMs` 为上限，其他主机保持原来的间隔。计数每隔 `reviewCountIntervalMs` 以同样的方式读取，全部仓库、全部作者的打开列表读取也会更新它。范围是全部主机的全部仓库，或一个 `ForgeReviewRepository`；后者带有主机，只在该主机上读取。`reviewLists` 流式返回 `ForgeReviewFrame`，含每个主机的列表、最近一次成功读取时各状态依次相接的条目、最近一次读取的失败，以及主机拒绝当前用户时其提供方的 `readiness` 给出的登录命令；`reviewCount` 流式返回 `ForgeReviewCountFrame`；`reviewChangeRequest` 为显示中的变更请求流式返回 `ForgeReviewChangeRequest`，该变更请求在其流存在期间经 `ForgeService.watch` 轮询。
 
 对话标签在 `connectWorkspace` 解析出的空白会话中开始，并用 `reviewStage` 记录该变更请求；Host 只在内存中保存这个选择，等该会话的下一条消息进入收件箱时再绑定，因此未使用的空白会话保持未绑定。
 
@@ -1974,7 +2031,8 @@ changeRequestUrl(ref: ChangeRequestRef): string
 async findByHead(repository: ForgeRepository, branch: string, signal: AbortSignal): Promise<readonly ChangeRequestRef[]>
 
 /**
- * Report whether a provider can reach one host with current credentials.
+ * Report whether a provider can reach one host with current credentials. A provider replaced while it is probed gives
+ * no answer; its successor is probed instead.
  * @param repository - forge family of a registered provider and the host to probe; a repository names both.
  * @param signal - cancellation for the probe.
  * @returns the provider's readiness for the host.
@@ -1990,6 +2048,16 @@ async readiness(repository: Pick<ForgeRepository, 'forge' | 'host'>, signal: Abo
  * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
  */
 async markReady(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
+
+/**
+ * Change the state of a change request, then poll it at once when it is watched.
+ * @param ref - change request served by a registered provider.
+ * @param change - the change of state to ask the host for.
+ * @param signal - cancellation of the request.
+ * @returns undefined once the host accepted the change, or why it did not; a provider that changes no state fails.
+ * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+ */
+async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined>
 
 /**
  * Merge a change request while its head is still `request.headSha`, then
@@ -2169,9 +2237,9 @@ async mergeBase(ref: ChangeRequestRef, base: string, head: string, signal: Abort
 viewerSources(): ForgeViewerSource[]
 
 /**
- * Read one list of open change requests that involve the signed-in user.
+ * Read the change requests of one list, in one state, that involve the signed-in user.
  * @param forge - forge family of a registered provider.
- * @param query - host, list, repository, and limit of the read.
+ * @param query - host, list, state, order, repository, author, and limit of the read.
  * @param signal - cancellation of the read.
  * @returns the list, or why the host did not provide it; `unsupported` when the provider does not offer the host or list.
  * @throws when no provider serves `forge`, or with `signal.reason` when it aborts.
@@ -2335,26 +2403,40 @@ Serves the forge panel. Following a Session inspects the checkout of its current
 @Remote({ mode: 'stream' }) async *changeRequestStates(signal: AbortSignal): AsyncIterable<ForgeChangeRequestStatesFrame>
 
 /**
- * Stream the review page's lists of the signed-in user's open change requests on every host a provider lists them on:
- * the lists read so far first, then a frame after each read settles. Readers of one repository scope share one
- * reader, which reads each host every `reviewListIntervalMs` while some stream lasts and reads a host whose read failed
- * again later each time, up to `reviewMaxBackoffMs`, without delaying the other hosts; nothing is read while no stream
- * lasts. The stream ends when `signal` aborts or the Remote stops.
- * @param repository - one repository to list in, read on its host only, or null for every repository the user can
- * read on every host.
+ * Stream the review page's lists of the signed-in user's change requests on every host a provider lists them on:
+ * the lists read so far first, then a frame after each read settles. Streams of the same repository, states, order,
+ * and author share one reader, which reads each host every `reviewListIntervalMs` while some stream lasts, one state
+ * after the other, and reads a host whose read failed again later each time, up to `reviewMaxBackoffMs`, without
+ * delaying the other hosts; nothing is read while no stream lasts. The lists stay for the next stream of the same
+ * choice, which reads a host again only once it is due. The stream ends when `signal` aborts or the Remote stops.
+ * @param query - the repository to list in, or every repository the user can read on every host; the states, whose
+ * change requests each list holds up to `reviewPageSize` of; the order each host cuts a state to that size in; and
+ * the one author to list, or every author.
  * @param signal - ends the stream.
  * @returns frames, each complete.
  */
-@Remote({ mode: 'stream' }) async *reviewLists( repository: ForgeReviewRepository | null, signal: AbortSignal, ): AsyncIterable<ForgeReviewFrame>
+@Remote({ mode: 'stream' }) async *reviewLists(query: ForgeReviewQuery, signal: AbortSignal): AsyncIterable<ForgeReviewFrame>
 
 /**
  * Stream the number of open change requests that ask the signed-in user for a review, summed over the hosts read:
  * the latest count first, then each change. It is read every `reviewCountIntervalMs` while some stream lasts, and a
- * list stream of every repository updates it as well. The stream ends when `signal` aborts or the Remote stops.
+ * list stream of the open change requests of every author in every repository updates it as well. The stream ends
+ * when `signal` aborts or the Remote stops.
  * @param signal - ends the stream.
  * @returns frames, each complete.
  */
 @Remote({ mode: 'stream' }) async *reviewCount(signal: AbortSignal): AsyncIterable<ForgeReviewCountFrame>
+
+/**
+ * Stream the hosts on which each registered provider lists the signed-in user's change requests, for the host lists
+ * on the Plugins page: the current hosts first, then the hosts after each provider change. A provider lists them on
+ * the hosts of its configuration and on the hosts it adds itself, such as the ones its command-line tool is signed in
+ * to. The read names no Session, so, like the review page reads, only callers that may use the Host's code host
+ * credentials reach it. The stream ends when `signal` aborts or the Remote stops.
+ * @param signal - ends the stream.
+ * @returns frames, each complete; a provider that lists no change requests is absent.
+ */
+@Remote({ mode: 'stream' }) async *providerHosts(signal: AbortSignal): AsyncIterable<ForgeProviderHostsFrame>
 
 /**
  * Read every streamed review page list and the count again at once.
@@ -2469,15 +2551,15 @@ Serves the forge panel. Following a Session inspects the checkout of its current
 @Remote async reviewSubmit(url: string, request: ForgeReviewRequest, signal: AbortSignal): Promise<ForgeReviewResult>
 
 /**
- * Read the changes of a change request the review page shows, or of consecutive commits of it.
+ * Read the changes of a change request the review page shows, of consecutive commits of it, or of it up to one commit.
  * @param url - web URL of the change request.
- * @param commits - consecutive commits of the change request, or null for all of it.
+ * @param commits - consecutive commits of the change request, the commit its changes go up to, or null for all of it.
  * @param signal - request cancellation.
  * @returns the files and the commit they end at, without a local checkout count.
  * @throws as {@link ForgePanelController.changeRequestDiff} does, with `forgePanel/unrecognized-url` in place of
  * `forgePanel/not-bound`.
  */
-@Remote async reviewDiff(url: string, commits: ForgeCommitRange | null, signal: AbortSignal): Promise<ForgeChangeRequestDiff>
+@Remote async reviewDiff(url: string, commits: ForgeChangeCommits | null, signal: AbortSignal): Promise<ForgeChangeRequestDiff>
 
 /**
  * List the commits of a change request the review page shows.
@@ -2532,6 +2614,17 @@ Serves the forge panel. Following a Session inspects the checkout of its current
  * `forgePanel/action-unknown` with the host's reason.
  */
 @Remote async reviewMarkReady(url: string, signal: AbortSignal): Promise<void>
+
+/**
+ * Change the state of a change request the review page shows: mark a draft ready, turn it back into a draft, close
+ * it, or reopen it.
+ * @param url - web URL of the change request.
+ * @param change - the change of state.
+ * @param signal - request cancellation.
+ * @throws `forgePanel/unrecognized-url` when no provider serves the URL; `forgePanel/action-failed` or
+ * `forgePanel/action-unknown` with the host's reason.
+ */
+@Remote async reviewChangeState(url: string, change: ChangeRequestStateChange, signal: AbortSignal): Promise<void>
 
 /**
  * Merge a change request the review page shows while its head is still `headSha`.
@@ -2776,22 +2869,27 @@ Serves the forge panel. Following a Session inspects the checkout of its current
  * of the commit the diff ends at. Without `commits` the diff covers the change
  * request at the head commit of its latest status; a patch already read at the
  * same head commit and base branch is reused from memory with its attributes, for
- * any Session, until `maxCachedDiffBytes` evicts it. With `commits`, it covers those
- * commits, from the first one's first parent to the last, and is read every time.
+ * any Session, until `maxCachedDiffBytes` evicts it. With consecutive `commits`, it covers those
+ * commits, from the first one's first parent to the last; with `commits` up to one commit, it covers
+ * the change request as that commit ended it, from the merge base of the status's base commit with
+ * that commit, which the host reads by name whether or not the change request still lists it. Either
+ * is read every time.
  * @param session - Session the change request is bound to.
  * @param url - binding URL of the change request.
- * @param commits - consecutive commits of the change request, or null for all of it.
+ * @param commits - consecutive commits of the change request, the commit its changes go up to, or null for all of it.
  * @param signal - request cancellation.
  * @returns the files, the commit they end at, each file's web page, and the commits the checkout has beyond the head.
  * @throws `forgePanel/not-bound` unless the URL is a visible binding of the Session that a provider serves;
- * `forgePanel/commits-missing` when chosen commits are not among the change request's commits in order;
+ * `forgePanel/commits-missing` when chosen commits are not among the change request's commits in order, and for a
+ * commit to go up to that is not a full object name or that the host does not have;
  * `forgePanel/commits-not-linear` when a chosen commit's first parent is not the commit listed before it;
  * `forgePanel/stale-head` without `commits` when the head moved past the latest status, which is then polled again;
  * `forgePanel/diff-too-large` when the host or its provider refuses the diff over a size limit;
- * `forgePanel/diff-failed` before its status was read, for a first chosen commit without a parent, and when the host
- * does not provide the commits, the diff, or an existing `.gitattributes` otherwise.
+ * `forgePanel/diff-failed` before its status was read, for a first chosen commit without a parent, for changes up
+ * to a commit while the status names no base commit, and when the host does not provide the commits, the merge
+ * base, the diff, or an existing `.gitattributes` otherwise.
  */
-@Remote async changeRequestDiff( session: Session, url: string, commits: ForgeCommitRange | null, signal: AbortSignal, ): Promise<ForgeChangeRequestDiff>
+@Remote async changeRequestDiff( session: Session, url: string, commits: ForgeChangeCommits | null, signal: AbortSignal, ): Promise<ForgeChangeRequestDiff>
 
 /**
  * Read one file of a change request's repository at a commit, which

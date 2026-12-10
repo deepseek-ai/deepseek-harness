@@ -20,12 +20,13 @@ function fixture() {
     const application = join(directory, 'unsigned', CUA_APPLICATION)
     for (const [path, bytes] of Object.entries({
       'Contents/Info.plist': 'fixture identity', 'Contents/MacOS/dsh-cua-native': `executable ${architecture}`,
-      'Contents/Resources/DSHComputerUse.icns': 'icon', 'Contents/_CodeSignature/CodeResources': 'signature',
+      'Contents/Helpers/dsh-app-cast-helper': 'capture executable', 'Contents/Resources/DSHComputerUse.icns': 'icon', 'Contents/_CodeSignature/CodeResources': 'signature',
     })) {
       mkdirSync(join(application, path, '..'), { recursive: true })
       writeFileSync(join(application, path), bytes)
     }
     chmodSync(join(application, 'Contents/MacOS/dsh-cua-native'), 0o755)
+    chmodSync(join(application, 'Contents/Helpers/dsh-app-cast-helper'), 0o755)
     return { architecture, bundle: sealCuaApplication(directory, application) }
   })
   const manifest = { schemaVersion: 2, ...identity, version: '1.0.0', commit: 'a'.repeat(40), teamId: 'ABCDEFGHIJ', applications }
@@ -103,13 +104,14 @@ it.skipIf(process.platform === 'win32')('keeps npm tarball bytes when reusing a 
   expect(rebuilt.equals(first)).toBe(false)
 })
 
-it.skipIf(process.platform === 'win32').each(['source', 'configuration', 'architecture', 'missing', 'extra', 'permissions', 'symlink'] as const)('rejects %s damage before staging', (damage) => {
+it.skipIf(process.platform === 'win32').each(['source', 'configuration', 'architecture', 'missing', 'companion', 'extra', 'permissions', 'symlink'] as const)('rejects %s damage before staging', (damage) => {
   const f = fixture()
   const before = readCuaApplication(f.directory)
   if (damage === 'source') f.manifest.sourceDigest = 'c'.repeat(64)
   if (damage === 'configuration') f.manifest.buildKey = 'd'.repeat(64)
   if (damage === 'architecture') f.manifest.applications[1] = f.manifest.applications[0]!
   if (damage === 'missing') rmSync(join(before.application, 'Contents/Info.plist'))
+  if (damage === 'companion') rmSync(join(before.application, 'Contents/Helpers/dsh-app-cast-helper'))
   if (damage === 'extra') cpSync(before.application, join(f.directory, 'old-generation', CUA_APPLICATION), { recursive: true })
   if (damage === 'permissions') chmodSync(join(before.application, 'Contents/MacOS/dsh-cua-native'), 0o644)
   if (damage === 'symlink') symlinkSync(join(f.root, 'outside'), join(before.application, 'outside'))
@@ -124,8 +126,8 @@ it('keeps company signing outside pull-request release rehearsals', () => {
   expect(workflow).not.toContain('pull_request:')
   expect(workflow).toContain('dsh-mac-package-trial')
   const release = readFileSync(resolve('.github/workflows/release-publish.yml'), 'utf8')
-  expect(release).toContain('needs: cua-helper-macos')
-  expect(release).toContain('scripts/cua-helper/stage.ts')
+  expect(release).toContain('needs: [cua-helper-macos, cua-helper-windows]')
+  expect(release).toContain('scripts/cua-helper/stage.ts --from dist/cua-helper/extracted')
   expect(readFileSync(resolve('.github/workflows/release.yml'), 'utf8')).not.toContain('cua-helper-package-macos.yml')
 })
 

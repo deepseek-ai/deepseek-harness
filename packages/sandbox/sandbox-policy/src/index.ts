@@ -32,6 +32,7 @@ import type { SandboxExecutionPolicy, SandboxMode } from '@deepseek-ai/dsh-sandb
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-system-prompt'
+import type {} from '@deepseek-ai/dsh-tool-exec-host'
 import type {} from '@deepseek-ai/dsh-working-directory'
 
 export { SANDBOX_MODES, setSandboxMode } from './session-mode.ts'
@@ -115,7 +116,7 @@ export interface Config {
 
 /** Inputs that select the sandbox policy for one capability call. */
 export interface SandboxPolicyRequest {
-  /** Calling session; its immutable cwd becomes the workspace boundary. */
+  /** Calling Session whose current workspace root supplies the boundary. */
   session?: Session
   /** Explicit approved mode override, which outranks session policy. */
   mode?: SandboxMode
@@ -132,7 +133,7 @@ const sandboxModeStateSchema = zod.union([
  * The sandbox-policy service (`ctx.sandboxPolicy`). Owns the deployment
  * default mode, fallback workspace root, session-scoped directory grants, and
  * request-time policy section. Tool layers call {@link resolve} for each execution so a session's
- * mode log and immutable cwd travel together to every enforcing capability.
+ * mode and current workspace root travel together to every enforcing capability.
  */
 export class SandboxPolicyService extends Service {
   // Inline schema call: the config catalog walks `static Config` statically.
@@ -187,12 +188,23 @@ export class SandboxPolicyService extends Service {
         order: scope.systemPrompt.getContextOrder('SANDBOX_POLICY'),
         text: (context) => {
           const session = context.agent?.session
-          return session === undefined
-            ? ''
-            : renderPolicyContext(this.resolve({ session }))
+          return session === undefined ? '' : renderPolicyContext(this.contextPolicy(session))
         },
       })
     })
+  }
+
+  /**
+   * The policy the model reads: the resolved one or, while a selected execution host is the agent's only machine, the
+   * policy that host's calls carry as `remoteSandboxPolicy` derives it: rooted at the selected directory, without this
+   * machine's additional writable directories.
+   */
+  private contextPolicy(session: Session): SandboxExecutionPolicy {
+    const policy = this.resolve({ session })
+    if (this.ctx.get('toolExecHosts')?.allowHostSwitch !== false) return policy
+    const onlyHost = this.ctx.get('workingDirectory')?.host(session)
+    if (onlyHost === undefined) return policy
+    return { mode: policy.mode, workspaceRoot: onlyHost.cwd }
   }
 
   /**

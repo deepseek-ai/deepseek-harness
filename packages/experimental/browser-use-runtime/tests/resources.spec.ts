@@ -2,8 +2,8 @@ import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
-import { Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { type SessionId } from '@deepseek-ai/dsh-session'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { BrowserSessionError, SessionResources } from '../src/index.ts'
 import type { BrowserSessionErrorCode } from '../src/index.ts'
@@ -18,11 +18,12 @@ function browserError(code: BrowserSessionErrorCode, message: string) {
 async function fixture() {
   const ctx = new Context()
   contexts.push(ctx)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   async function owner(id: string) {
     const fiber = ctx.plugin(() => {})
-    const session = Session.create(brandString<SessionId>(id))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>(id) })
     const agent: Agent = {
       id: session.id, session, ctx: fiber.ctx, options: {}, status: 'idle',
       model: unsupportedModel(),

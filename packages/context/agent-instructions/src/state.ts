@@ -8,17 +8,20 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Message } from '@deepseek-ai/dsh-llm'
 import type { Session, UserMessage } from '@deepseek-ai/dsh-session'
-import type { FileSystem, FsVersion } from '@deepseek-ai/dsh-fs'
+import type { FsVersion } from '@deepseek-ai/dsh-fs'
 import type { ResolvedConfig } from './config.ts'
 import { instructionContentSha1, trimmedInstructionDigest } from './digest.ts'
 import {
   ancestorChain,
   descendantDirsBetween,
   findProjectRoot,
+  instructionFileKey,
   probeScopeInstruction,
   readScopeInstruction,
   relativeDisplay,
   scopeInstructionFile,
+  type ExecutionHostFiles,
+  type InstructionFileSystem,
   type LoadedInstructionFile,
 } from './files.ts'
 import {
@@ -26,12 +29,15 @@ import {
   decodeScopeKey,
   instructionCandidateGroup,
   instructionScopeKey,
+  inUserGlobalChain,
+  isExecutionHostHomeDirectory,
   isUserGlobalDirectory,
   renderInstructionChanges,
   USER_GLOBAL_DIRECTORIES,
   USER_GLOBAL_FILE,
   type ChangeRenderItem,
   type AgentInstructionChange,
+  type InstructionHosts,
 } from './render.ts'
 
 export const name = 'agent-instructions'
@@ -137,7 +143,13 @@ function sameInstructionChange(a: AgentInstructionChange, b: AgentInstructionCha
     && a.digest === b.digest
 }
 
-function visibleInstructionChanges(
+/**
+ * Collect the latest visible instruction changes across session history and claimed authority messages.
+ * @param agent - agent owning the session history.
+ * @param authorityMessages - claimed pending user messages.
+ * @returns map of logical instruction scope to its latest visible change.
+ */
+export function visibleInstructionChanges(
   agent: Agent,
   authorityMessages: readonly UserMessage[],
 ): Map<string, AgentInstructionChange> {
@@ -245,32 +257,39 @@ function relativeScope(projectRoot: string, dir: string): string {
  * @param resolved - normalized plugin configuration.
  * @param versionCache - per-session scope metadata used to skip unchanged reads.
  * @param fileSystem - provider used for current file probes.
- * @param options - authoritative claimed context, pending scope hints, touched paths, and baseline participation.
+ * @param options - authoritative claimed context, pending scope hints, touched paths, baseline participation, and the
+ *   provider of project scopes, `cwd`, and `projectRoot`, which defaults to `fileSystem`.
  * @returns rendered context plus deferred cache updates, or undefined when unchanged/unavailable.
  */
 export async function reconcileInstructionContext(
   agent: Agent,
   resolved: ResolvedConfig,
   versionCache: InstructionVersionCache,
-  fileSystem: FileSystem,
+  fileSystem: InstructionFileSystem,
   options: {
     cwd: string
+    projectFileSystem?: InstructionFileSystem
     authorityMessages: readonly UserMessage[]
     scopeMessages: readonly UserMessage[]
     touchedPaths: readonly string[]
     includeBaselineScopes: boolean
     excludedBaselineScopes?: ReadonlySet<string>
     projectRoot?: string
+    /** Host names that instruction headings give; undefined gives none. */
+    hosts?: InstructionHosts | undefined
+    /** The execution host whose files `projectFileSystem` reads; its home files join the baseline scopes. */
+    executionHost?: ExecutionHostFiles | undefined
     signal?: AbortSignal
   },
 ): Promise<ReconciledInstructionContext | undefined> {
   const session = agent.session
   const effective = visibleInstructionChanges(agent, options.authorityMessages)
   const cwd = options.cwd
+  const projectFileSystem = options.projectFileSystem ?? fileSystem
   // TODO(frozen-project-root): retain the baseline root for the loop instance;
   // recomputing it after marker edits reinterprets the existing relative scope keys.
   const projectRoot = options.projectRoot
-    ?? await findProjectRoot(cwd, resolved.projectRootMarkers, fileSystem, options.signal)
+    ?? await findProjectRoot(cwd, resolved.projectRootMarkers, projectFileSystem, options.signal)
   const scopes = new Set<string>()
   const baselineScopes = new Set<string>()
   const addDirScopes = (target: Set<string>, directory: string): void => {
@@ -281,6 +300,7 @@ export async function reconcileInstructionContext(
     addDirScopes(target, relativeScope(projectRoot, dir))
   }
   for (const directory of USER_GLOBAL_DIRECTORIES) baselineScopes.add(candidateScopeKey(directory, USER_GLOBAL_FILE))
+  for (const homeFile of options.executionHost?.homeFiles ?? []) baselineScopes.add(instructionScopeKey(homeFile))
   for (const dir of ancestorChain(projectRoot, cwd)) addProjectScopes(baselineScopes, dir)
   if (options.includeBaselineScopes) {
     for (const scope of baselineScopes) scopes.add(scope)
@@ -296,7 +316,7 @@ export async function reconcileInstructionContext(
   for (const scope of effective.keys()) {
     if (!options.includeBaselineScopes && baselineScopes.has(scope)) continue
     const { directory } = decodeScopeKey(scope)
-    if (isUserGlobalDirectory(directory)) scopes.add(candidateScopeKey(directory, USER_GLOBAL_FILE))
+    if (inUserGlobalChain(directory)) scopes.add(candidateScopeKey(directory, USER_GLOBAL_FILE))
     else addDirScopes(scopes, directory)
   }
   for (const touchedPath of options.touchedPaths) {
@@ -304,11 +324,22 @@ export async function reconcileInstructionContext(
   }
 
   const versions = versionStatesFor(session, versionCache)
-  const seenAbsolutePaths = new Set<string>()
+  // This machine's user-global files are read through `fileSystem`; every other file is on the host of the checkout,
+  // where a path names another file than on this machine while an execution host is selected.
+  const sourceOf = (scope: string): { fileSystem: InstructionFileSystem; host: string | undefined } => {
+    if (isUserGlobalDirectory(decodeScopeKey(scope).directory)) return { fileSystem, host: undefined }
+    return { fileSystem: projectFileSystem, host: options.executionHost?.id }
+  }
+  // A visible home file that this request does not read on an execution host stopped applying when that host stopped
+  // being the agent's only machine. It is removed without a probe: its path can name another file in this checkout.
+  const homeFiles = new Set(options.executionHost?.homeFiles)
+  const leftHomeFile = (scope: string): boolean => isExecutionHostHomeDirectory(decodeScopeKey(scope).directory)
+    && !homeFiles.has(scopeInstructionFile(scope, projectRoot, resolved).absolutePath)
+  const seenFiles = new Set<string>()
   // Per-group trimmed-content identities kept so far this pass, iterated in
-  // candidate order (base before local, harness home before shared agents root);
-  // a later candidate matching an earlier one is a duplicate and is dropped or
-  // removed rather than rendered twice.
+  // candidate order (base before local, harness home before shared agents root,
+  // this machine before an execution host); a later candidate matching an
+  // earlier one is a duplicate and is dropped or removed rather than rendered twice.
   const keptTrimmedByGroup = new Map<string, Set<string>>()
   const hasKeptTrimmed = (group: string, digest: string): boolean => keptTrimmedByGroup.get(group)?.has(digest) ?? false
   const registerKeptTrimmed = (group: string, digest: string): boolean => {
@@ -339,9 +370,10 @@ export async function reconcileInstructionContext(
   for (const [group, groupScopes] of scopesByGroup) {
     const probedScopes: string[] = []
     for (const scope of groupScopes) {
-      if (options.excludedBaselineScopes !== undefined
+      const excluded = options.excludedBaselineScopes !== undefined
         && baselineScopes.has(scope)
-        && options.excludedBaselineScopes.has(scope)) {
+        && options.excludedBaselineScopes.has(scope)
+      if (excluded || leftHomeFile(scope)) {
         const previous = effective.get(scope)
         if (previous === undefined || previous.action === 'remove') versions.delete(scope)
         else pushRemoval(scope, previous.path)
@@ -364,13 +396,14 @@ export async function reconcileInstructionContext(
       // Project aliases must not publish content withheld by a failed group,
       // including candidates whose paths were never reached before the failure.
       for (const scope of probedScopes) {
-        seenAbsolutePaths.add(scopeInstructionFile(scope, projectRoot, resolved).absolutePath)
+        seenFiles.add(instructionFileKey(scopeInstructionFile(scope, projectRoot, resolved).absolutePath, sourceOf(scope).host))
       }
       keptTrimmedByGroup.delete(group)
     }
     for (const scope of probedScopes) {
       const previous = effective.get(scope)
-      const probe = await probeScopeInstruction(scope, projectRoot, resolved, fileSystem, options.signal)
+      const source = sourceOf(scope)
+      const probe = await probeScopeInstruction(scope, projectRoot, resolved, source.fileSystem, options.signal)
       if (probe.kind === 'unavailable') {
         rollbackGroup()
         break
@@ -381,8 +414,9 @@ export async function reconcileInstructionContext(
         continue
       }
       const { file: probedFile } = probe
-      if (seenAbsolutePaths.has(probedFile.absolutePath)) continue
-      seenAbsolutePaths.add(probedFile.absolutePath)
+      const fileKey = instructionFileKey(probedFile.absolutePath, source.host)
+      if (seenFiles.has(fileKey)) continue
+      seenFiles.add(fileKey)
       const cached = versions.get(scope)
       const metadataUnchanged = cached !== undefined
         && cached.path === probedFile.displayPath
@@ -404,7 +438,7 @@ export async function reconcileInstructionContext(
           && hasKeptTrimmed(group, cached.trimmedDigest)) continue
       }
 
-      const file = await readScopeInstruction(probedFile, resolved.maxSourceBytes, fileSystem, options.signal)
+      const file = await readScopeInstruction(probedFile, resolved.maxSourceBytes, source.fileSystem, options.signal)
       if (file === undefined) {
         rollbackGroup()
         break
@@ -444,7 +478,7 @@ export async function reconcileInstructionContext(
     }
   }
   if (items.length === 0) return undefined
-  const rendered = renderInstructionChanges(items, resolved.maxBytes)
+  const rendered = renderInstructionChanges(items, resolved.maxBytes, options.hosts)
   // When no transition survived rendering (tiny budgets render notice-only
   // text), emit nothing and commit nothing — the uncommitted versions make the
   // next pass retry instead of spamming notice-only contexts.

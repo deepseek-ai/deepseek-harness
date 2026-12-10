@@ -82,7 +82,7 @@ describe.skipIf(MODE === 'record')('web e2e: dedicated Skill tool row', () => {
     const toggle = call.getByRole('button', { name: 'Skill editing-cordis-compositions' })
     if (await toggle.getAttribute('aria-expanded') === 'true') await toggle.click()
     await expect.poll(() => toggle.getAttribute('aria-expanded')).toBe('false')
-    const row = call.locator(':scope > div').first()
+    const row = call.locator('[data-disclosure-row]')
     const title = call.getByText('Skill', { exact: true })
     const summary = call.getByText('editing-cordis-compositions', { exact: true })
 

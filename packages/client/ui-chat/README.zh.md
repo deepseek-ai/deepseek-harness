@@ -50,7 +50,7 @@ Session 作用域的 `conversation.chat.user.content` Factory 只渲染用户内
 
 `UserStyleBubble` 和[各来源包装层](<src/client/chat/MessageItem.tsx#L164-L340>) 保留用户行、key、pending／echo 标记、时间、复制控件及其他消息操作。内容 Factory 不读取来源专属模型或私有 Context，也不是全局用户内容替换入口。
 
-官方 user 与 steering 共用的渲染器在 `user` 注册项上声明 session-scoped `conversation.chat.user.before` chain slot，并在气泡上方直接通过 `renderSlotChain` 渲染；`steering` 注册项复用该渲染器但不拥有该槽位。owner props 携带 Session 记录的持久化消息 `source` 与行 `kind`；各条目的 `select` 匹配自己负责的来源，首个非 null 结果作为 `matched` 交给获选组件。无匹配时不显示内容。条目自行拥有标记和文案；Chat 不解析消息来源。
+官方 user 与 steering 共用的渲染器在 `user` 注册项上声明 session-scoped `conversation.chat.user.before` chain slot，并在气泡上方直接通过 `renderSlotChain` 渲染；`steering` 注册项复用该渲染器但不拥有该槽位。owner props 携带 Session 记录的持久化消息 `source` 与行 `kind`；各条目的 `select` 匹配自己负责的来源，首个非 null 结果作为 `matched` 交给获选组件。无匹配时不显示内容。条目自行拥有标记和文案；Chat 不解析消息来源。同一个 `user` 注册项还声明 session-scoped 的 `conversation.chat.user-actions` list slot，并在消息操作行里、复制之后渲染它，对象是持久化的用户消息；steering 消息或没有 `messageId` 的合成投影不渲染。owner props 携带消息 id，因此条目按身份对该消息进行操作。
 
 独立的 Markdown 图片以内嵌预览显示，点击打开共享图片浮层；消息落定后，绝对本地路径按原样加载，相对路径与相对文件链接一样按 Session 的当前工作目录解析。图片文件链接保持点击打开侧栏，鼠标停留或键盘聚焦时显示缩略图，Esc 关闭缩略图。图片加载失败时保留本地化状态与图片说明；不执行重复图片过滤。
 
@@ -70,7 +70,7 @@ Assistant 尝试结束且没有可见消息时，Chat 隐藏已发布的 Node，
 <a id="command-and-failure-rows"></a>
 ## 指令与失败行
 
-子智能体结果通知使用 Users 图标，标题仅显示本地化的执行状态，不附加任务描述或子智能体 ID。完成表示执行正常结束，不表示输出已通过验证。历史通知没有可读取的结束状态时保留通用标题；未知状态显示“子智能体异常结束”。展开后的通知保留原始模型可见正文。
+子智能体结果通知使用 Agents 图标，标题仅显示本地化的执行状态，不附加任务描述或子智能体 ID。完成表示执行正常结束，不表示输出已通过验证。历史通知没有可读取的结束状态时保留通用标题；未知状态显示“子智能体异常结束”。展开后的通知保留原始模型可见正文。
 
 自动压缩从开始到生成 checkpoint 或结束期间显示进度行。自动和手动压缩完成后显示替换条目数与 token 数。Chat 在临时侧栏标签中打开 `compaction/summary` 记录的正文。文档预览或摘要序号不可用时按钮禁用，读取错误显示在压缩行中。
 
@@ -83,7 +83,7 @@ Chat 在 `MarkdownDelegateProvider.getTriggerProps` 接入处适配 Markdown 目
 <a id="inherited-history-divider"></a>
 ## 继承历史分隔线
 
-分叉产生的会话（例如 fork 子智能体或分支出的对话）在最后一个继承的 `session/end-seed` 标记处显示一条标注“以上为继承的历史消息”的分隔线，把复制来的历史与该会话自己的消息分开。标注以“在新对话中分支”操作所用的分支图标开头。切点位于某个 Turn 内部时，分隔线留在该 Turn 的过程折叠之外。分隔线在包含标记的历史页加载后才出现，因此继承历史较长时，可能要向上滚动才能看到。没有继承历史的会话不显示分隔线。当 Conversation [折叠继承历史](../ui-conversation/README.zh.md#inherited-history-fold)时，Chat 从分隔线开始显示，隐藏**加载更早**控件，不请求更早的页，轮次导航也不合并整段日志的大纲。
+分叉产生的会话（例如 fork 子智能体或分支出的对话）在最后一个继承的 `session/end-seed` 标记处显示一条标注“以上为继承的历史消息”的分隔线，把复制来的历史与该会话自己的消息分开。标注以“在新对话中分支”操作所用的分支图标开头。切点位于某个 Turn 内部时，分隔线留在该 Turn 的过程折叠之外。分隔线在包含标记的历史页加载后才出现，因此继承历史较长时，可能要向上滚动才能看到。没有继承历史的会话以及回退子会话（`origin: 'rewind'`，其继承前缀就是这段对话自己的历史）不显示分隔线。当 Conversation [折叠继承历史](../ui-conversation/README.zh.md#inherited-history-fold)时，Chat 从分隔线开始显示，隐藏**加载更早**控件，不请求更早的页，轮次导航也不合并整段日志的大纲。
 
 -----
 
@@ -164,11 +164,13 @@ Chat 等待初始历史就绪后，才允许自动内容、滚动或尺寸更新
 
 Chat 会在历史前插与 renderer 重新挂载时恢复语义锚点，并且只在跟随底部时禁用自己滚动区域的浏览器自动锚定。位于 Conversation 滚动区域内时，Chat 通过根元素上的[滚动区域标记](../ui-conversation/README.zh.md#scrollport-marks)请求这一点，并请求关闭该滚动区域的纵向过度滚动。没有读者移动的贴底滚动事件，以及到达底部（容许小于 1px 的取整误差）的读者输入，会立即更新跟随归属，避免后续布局变化使其底部位置失效。其他读者移动即使位于跟随阈值内，也保持待处理直到采样周期或 `scrollend`，防止布局增长抵消小幅滚动操作。采用完成时收起时，提交正文输入或 steering 会立即恢复跟随底部，并清除先前待处理的读者滚动采样。采用下次消息时收起时，没有折叠批次承载的正文输入用一次原生动画落到底部；steering 在两种时机下都立即落到底部，因为运行中的 Turn 仍在其回显上方持续输出。读者跟随底部时，`ResizeObserver` 追随新的底部，并且无需读取行几何就选中最后一个已加载轮次；读者离开底部后，高度变化会保持顶部位置，再由阅读线几何选择活跃轮次。轮次导航预览位于 Markdown 代码块粘性头栏上方，而导航外框始终处于 composer 上方的 transcript 区域内。
 
-轮次轨道与回到底部按钮位于正文裁剪层外。34px 的回到底部按钮居中容纳 16px 箭头，描边固定为 1px。它们相对共享会话滚动容器做 sticky 定位；Chat 自己持有滚动容器时，则相对 Chat 外框做 absolute 定位。轮次轨道贴在滚动容器的起始边，把末端留白让给[会话面板](../ui-session-panel/README.zh.md)，预览朝正文方向弹出。正文扣除水平内边距后的可用宽度不超过 900px 时，隐藏轮次轨道；判断依据不是浏览器视口宽度。
+轮次轨道与回到底部按钮位于正文裁剪层外。34px 的回到底部按钮居中容纳 16px 箭头，描边固定为 1px。它们相对共享会话滚动容器做 sticky 定位；Chat 自己持有滚动容器时，则相对 Chat 外框做 absolute 定位。轮次轨道贴在滚动容器的起始边，把末端留白让给[会话面板](../ui-session-panel/README.zh.md)，预览朝正文方向弹出。轮次轨道只在正文左侧有足够空间且不与正文或宽度手柄重叠时显示。拖动调整正文宽度或停靠会话面板都可能改变这段空间的大小。
 
-`conversation.chat.aside` slot 放一个位于正文旁边、面向整个会话的组件，例如[会话面板](../ui-session-panel/README.zh.md)。每个 Chat 视图实例（主正文区或嵌入的）都会渲染它：它位于 Chat 外框顶部的零高度图层中，定位方式与轮次轨道相同，因此不随正文滚动，并从共享滚动容器继承 `--dsh-composer-height` 与 `--dsh-conversation-viewport-height`。该图层叠在轮次轨道与回到底部按钮之上，自身不拦截指针事件。图层不做任何测量：它的样式表把末端留白（正文列到外框末端边缘之间的行向空间）发布为自定义属性 `--dsh-chat-aside-gutter`。正文居中时，它的值为 `max(0px, (100% - var(--dsh-chat-content-width)) / 2)`。Conversation 主体保留[末端预留](../ui-conversation/README.zh.md#end-reserve)时，外框比滚动容器窄 `--dsh-chat-end-inset`；图层越过这段内边距延伸到滚动容器的末端边缘，留白也把它计算在内。图层的外边距跟随主体的 `--dsh-chat-end-reserve-transition`，因此内边距过渡期间图层的末端边缘始终贴着滚动容器的末端边缘。其中的百分比在以该图层为包含块的元素的行向尺寸里按图层宽度解析，因此占位组件用 CSS 决定自身的尺寸与位置，Chat 视图既不为它重新渲染，也不为它观察尺寸。
+`conversation.chat.aside` slot 放一个位于正文旁边、面向整个会话的组件，例如[会话面板](../ui-session-panel/README.zh.md)。每个 Chat 视图实例（主正文区或嵌入的）都会渲染它：它位于 Chat 外框顶部的零高度图层中，定位方式与轮次轨道相同，因此不随正文滚动，并从共享滚动容器继承 `--dsh-composer-height` 与 `--dsh-conversation-viewport-height`。该图层叠在轮次轨道与回到底部按钮之上，自身不拦截指针事件。图层不做任何测量：它的样式表把末端留白（正文列到外框末端边缘之间的行向空间）发布为自定义属性 `--dsh-chat-aside-gutter`。正文居中时，它的值为 `max(0px, (100% - var(--dsh-chat-content-width)) / 2)`。Conversation 主体保留[末端预留](../ui-conversation/README.zh.md#end-reserve)时，外框比滚动容器窄 `--dsh-chat-end-inset`；图层越过这段内边距延伸到滚动容器的末端边缘，留白也把它计算在内。会话面板播放进入或退出期间，图层自己的样式表以与滚动容器内边距相同的时长和曲线声明外边距过渡，因此内边距变化期间图层的末端边缘始终贴着滚动容器的末端边缘。该图层也是其中停靠探针的 inline-size 查询容器：它的宽度是外框内容宽加上负末端外边距所伸过的内缩量，无论在静止时还是整个过渡期间，这都是滚动容器经 DOM 取整为整像素之前的 `clientWidth`（padding box 减去竖向滚动条），会话面板的探针以 `100cqw` 读取它。其中的百分比在以该图层为包含块的元素的行向尺寸里按图层宽度解析，因此占位组件用 CSS 决定自身的尺寸与位置，Chat 视图既不为它重新渲染，也不为它观察尺寸。
 
 正文根节点使用 `overflow-x: visible; overflow-y: clip`：裁剪纵向溢出，但不创建滚动容器。因此，在没有更近的滚动祖先时，Markdown 代码块的 sticky 头栏仍以实际会话滚动容器为参照。限高过程组和终端区域保留各自的滚动容器。
+
+在普通 Assistant 回复中，4 列及以上的 Markdown 表格在空间足够时按内容宽度显示。较长的单元格内容在回复可用宽度内换行，列表中的表格也保留列表缩进。如果可用空间无法容纳各单元格的最小宽度，只有表格可以横向滚动。引用块内的表格、少于 4 列的表格以及普通 Assistant 回复之外的表格均使用标准的 Markdown 表格布局。
 
 外层文本记录与每个已展开限高组的跟随状态彼此独立。原生动画的中间滚动保留跟随意图；只有该滚动容器自身的 `scrollend` 才结束其动画。不支持 `scrollend` 的浏览器可能保留原生跟随目标，直到后续贴底更新或读者手势将其结束。读者手势中断动画，是否继续跟随由实际位移决定。滚动传递可以带动外层，外层再按自身离底距离判断。回到底部按钮只恢复外层跟随。
 
@@ -210,9 +212,9 @@ Chat 会在历史前插与 renderer 重新挂载时恢复语义锚点，并且�
 
 -----
 
-Chat view 在标记了 `data-text-interaction-source` 的业务节点上检测选区和右键手势。选区两端必须定位到同一个来源容器。已展示的用户内容和已完成的 Assistant 文本或 reasoning 参与交互；Tool、注入上下文、流式或中断的 Assistant 文本以及 Markdown 控件不参与。
+Chat view 在标记了 `data-text-interaction-source` 的业务节点上检测选区和右键手势。选区两端必须定位到同一个来源容器。终点落在容器之后、且两者之间只有空白文本的选区（例如三击最后一段）按终点在容器末尾处理。已展示的用户内容和已完成的 Assistant 文本或 reasoning 参与交互；Tool、注入上下文、流式或中断的 Assistant 文本以及 Markdown 控件不参与。
 
-`ctx.uiConversation.interactions` 将有效手势分发给插件注册项，并把对应组件交给 Chat view。操作展示位置在已有 Chat 列内绝对定位，限制在 composer seat 及其 dock 上方。外层容器保留组件的外描边与阴影，内部滚动由组件负责。选区滚出该可见范围时暂时隐藏操作，滚回后恢复。Chat 负责视口可见性、定位、外部指针按下、Escape、新选区、来源失效与卸载清理；主动关闭保留浏览器选区，布局变化不会重新打开操作。[Message quotes](../../session/message-quotes/README.zh.md) 负责引用的接管条件和插入。
+`ctx.uiConversation.interactions` 将有效手势分发给插件注册项，并把对应组件交给 Chat view。操作展示位置在已有 Chat 列内绝对定位，限制在 composer seat 及其 dock 上方。同一行的选区被行内格式分成多段时，选区操作以该行已选中各段的整体中心为定位基准。外层容器保留组件的外描边与阴影，内部滚动由组件负责。选区滚出该可见范围时暂时隐藏操作，滚回后恢复。Chat 负责视口可见性、定位、外部指针按下、Escape、新选区、来源失效与卸载清理；主动关闭保留浏览器选区，布局变化不会重新打开操作。[Message quotes](../../session/message-quotes/README.zh.md) 负责引用的接管条件和插入。
 
 Markdown 文件、链接、图片、引用 chip 和工具文件控件将明确的右键目标转发给 [ui-context-menu](../ui-context-menu/README.zh.md)。文件目标保留工作目录和行号；普通链接点击仍遵循配置的打开偏好。
 

@@ -403,7 +403,6 @@ describe('SettingsPanel navigation', () => {
         { id: 'general', order: 0, label: 'General' },
         { id: 'models', order: 10, label: 'Models' },
         { id: 'agent-presets', order: 20, label: 'Agent presets' },
-        { id: 'plugins', order: 30, label: 'Plugins' },
         { id: 'archived-sessions', order: 40, label: 'Archived sessions' },
         { id: 'remote-connection', order: 50, label: 'Remote connection' },
         { id: 'contributed', order: 60, label: 'Contributed' },
@@ -411,15 +410,13 @@ describe('SettingsPanel navigation', () => {
     })
     openPanel()
     // Each product glyph names its sprite symbol id in data-icon.
-    const glyphs = ['General', 'Models', 'Agent presets', 'Plugins', 'Archived sessions', 'Remote connection', 'Contributed']
+    const glyphs = ['General', 'Models', 'Agent presets', 'Archived sessions', 'Remote connection', 'Contributed']
       .map(name => screen.getByRole('button', { name }).querySelector('svg')?.getAttribute('data-icon'))
 
     expect(glyphs.every(glyph => glyph !== undefined && glyph !== '')).toBe(true)
-    // The five ids the shell names get their own glyph; every other section —
-    // including one this package never heard of — shares the gear.
-    expect(new Set(glyphs.slice(0, 6)).size).toBe(6)
-    expect(glyphs[5]).toBe('dsw-icon-remote-connection-outline-medium')
-    expect(glyphs[6]).toBe(glyphs[0])
+    expect(new Set(glyphs.slice(0, 5)).size).toBe(5)
+    expect(glyphs[4]).toBe('dsw-icon-remote-connection-outline-medium')
+    expect(glyphs[5]).toBe(glyphs[0])
   })
 
   it('switches the rendered section on nav click', () => {
@@ -490,6 +487,39 @@ describe('SettingsPanel navigation', () => {
     expect(appRoot.inert).not.toBe(true)
     view.unmount()
     appRoot.remove()
+  })
+
+  it('keeps the section it opened on when a row registers ahead of it', () => {
+    const general = { id: 'general', order: 0, label: 'General' }
+    const account = { id: 'account', order: -10, label: 'Account' }
+    const { bump } = mount({ rows: [general] })
+    openPanel()
+    expect(screen.getByTestId('section-general')).toBeTruthy()
+    // A sign-in adds the account section in front of the list while the panel is open.
+    bump([account, general])
+    expect(screen.getByRole('button', { name: 'Account' }).getAttribute('aria-current')).toBeNull()
+    expect(screen.getByRole('button', { name: 'General' }).getAttribute('aria-current')).toBe('true')
+    expect(screen.getByTestId('section-general')).toBeTruthy()
+    expect(screen.queryByTestId('section-account')).toBeNull()
+    // The next opening starts from the first row again.
+    fireEvent.keyDown(document, { key: 'Escape' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    openPanel()
+    expect(screen.getByTestId('section-account')).toBeTruthy()
+    // The section it opened on leaves: the panel shows the first remaining row.
+    bump([general])
+    expect(screen.getByTestId('section-general')).toBeTruthy()
+  })
+
+  it('shows a requested section once it registers', () => {
+    const general = { id: 'general', order: 0, label: 'General' }
+    const { bump, renderSlot } = mount({ rows: [general] })
+    const launcher = renderSlot.mock.calls.find(call => call[0] === 'settings.launcher')
+    act(() => { (launcher?.[1] as { openSettings: (id: string) => void }).openSettings('account') })
+    // The requested section is not registered yet, so the first row stands in for it.
+    expect(screen.getByTestId('section-general')).toBeTruthy()
+    bump([{ id: 'account', order: -10, label: 'Account' }, general])
+    expect(screen.getByTestId('section-account')).toBeTruthy()
   })
 
   it('falls back to the first row when the active entry unregisters', () => {

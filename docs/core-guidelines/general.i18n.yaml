@@ -63,5 +63,113 @@
   en: eb3f42b5e9b91cb5
   zh: c8e994f5dfaba3d5
 /g-general/g-3-add-a-gate-with-every-new-rule-that-a-script-can-check/enforcement:
-  en: 043274c115537f0f
-  zh: 54c4958ab28a5743
+  en: c5cac5841b316c5d
+  zh: 4007a45f7e1172ae
+/g-general/g-4-store-only-state-and-compute-derived-values-with-a-function-or-method:
+  en: 1b1fce748eb94dda
+  zh: e03d01ea2fd00ebe
+/g-general/g-4-store-only-state-and-compute-derived-values-with-a-function-or-method/reason:
+  en: 36416985b831120e
+  zh: f5ec8e7813a3b41e
+/g-general/g-4-store-only-state-and-compute-derived-values-with-a-function-or-method/example-bad:
+  en: a7988c69b30e54e9
+  zh: b8193dfd9d7a96b1
+/g-general/g-4-store-only-state-and-compute-derived-values-with-a-function-or-method/example:
+  en: e076810ff5122d05
+  zh: d3e06fd396d36bd3
+/g-general/g-4-store-only-state-and-compute-derived-values-with-a-function-or-method/alternative:
+  en: dca861881536c0ac
+  zh: 39a3c6608cd82270
+/g-general/g-4-store-only-state-and-compute-derived-values-with-a-function-or-method/exception:
+  en: 397a2e3ed2d69eb2
+  zh: 40e7a35cbd3b5966
+/g-general/g-4-store-only-state-and-compute-derived-values-with-a-function-or-method/note:
+  en: 9ebc821e5b193f5c
+  zh: 88b654506d74e289
+/g-general/g-4-store-only-state-and-compute-derived-values-with-a-function-or-method/enforcement:
+  en: fcc36383a6b5e4d8
+  zh: 943540d7f3de7340
+/g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level:
+  en: ab1f76833b6bf9df
+  zh: b0b8da447323a0b3
+/g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/reason:
+  en: d7e34a602b73ab64
+  zh: c9f186c7e323bd09
+/g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/example-bad:
+  en: f7084b71d40d6607
+  zh: 01af418d67f7de54
+/g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/example:
+  en: d716bcca45e6a66e
+  zh: 88604d5e0c972dd1
+/g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/alternative:
+  en: 350bcc90cf3fab6b
+  zh: 06c442e27628fef9
+/g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/exception:
+  en: 1aad3520b35c129e
+  zh: c9a597e8f3aa96be
+/g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/note:
+  en: d28e269dc9e1b752
+  zh: 8f8d4200b7dbafdb
+/g-general/g-5-never-nest-a-conditional-expression-and-keep-its-operands-literal-level/enforcement:
+  en: 359f61e1caadb518
+  zh: e0cac54c6f4619fc
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure:
+  en: b0aca295b8d7c7ca
+  zh: a90c65e9d31b189f
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/reason:
+  en: 9ec44ea22ecdfcc0
+  zh: 00818ec55f72d524
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/example-bad:
+  en: 8370e39d45d8485f
+  zh: d73b626876f833a7
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/example:
+  en: 8066d9e23fadc132
+  zh: f9f4fa803ea1be42
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/alternative:
+  en: 70db763030780ed0
+  zh: 588825e38f1da8a8
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/exception:
+  en: 28c91179b0524b03
+  zh: a1d322970a251cf6
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/note:
+  en: f1e8b952663d5bf9
+  zh: 816817fc03e71aa2
+/g-general/g-6-do-not-implement-a-specific-business-need-inside-infrastructure/enforcement:
+  en: 9c39479a38de55e7
+  zh: 5b001f207c1dfcf7
+/g-general/g-7-translate-external-data-into-domain-types-at-the-integration-point:
+  en: 13d5204c4d8d4beb
+  zh: 29e9b6dc5ad9722c
+/g-general/g-7-translate-external-data-into-domain-types-at-the-integration-point/reason:
+  en: 0dcba0432cdbe38f
+  zh: 5d55ee953020d417
+/g-general/g-7-translate-external-data-into-domain-types-at-the-integration-point/example-bad:
+  en: c6d7caba23c24619
+  zh: 44b7601ee84de520
+/g-general/g-7-translate-external-data-into-domain-types-at-the-integration-point/example:
+  en: ba7e4c1debac1baf
+  zh: 8d48a07092b6fae9
+/g-general/g-7-translate-external-data-into-domain-types-at-the-integration-point/note:
+  en: ae758b493d8d5cb6
+  zh: 669bca18d402924c
+/g-general/g-7-translate-external-data-into-domain-types-at-the-integration-point/enforcement:
+  en: 4671d2a6188c1e41
+  zh: 87fd6d0cb375eab8
+/g-general/g-8-make-invalid-states-unrepresentable:
+  en: 881a478b24c8dc49
+  zh: bdd5346b7f292a4c
+/g-general/g-8-make-invalid-states-unrepresentable/reason:
+  en: c565119b35c42324
+  zh: d5b0a35f146af193
+/g-general/g-8-make-invalid-states-unrepresentable/example-bad:
+  en: 0edd3b9209e4845f
+  zh: 0752143bd7893566
+/g-general/g-8-make-invalid-states-unrepresentable/example:
+  en: 711dedd65be8d98f
+  zh: 875d60b65d9d74c8
+/g-general/g-8-make-invalid-states-unrepresentable/note:
+  en: b6a4c4188de31a3e
+  zh: 34cb9646d4b4edf0
+/g-general/g-8-make-invalid-states-unrepresentable/enforcement:
+  en: 69aa2ba917bcd898
+  zh: c08927e788428f68

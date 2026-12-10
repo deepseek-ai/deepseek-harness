@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Configuration distante",
+    "description": "Récupérer régulièrement la configuration et fournir les valeurs en cache aux autres extensions."
+  }
+}

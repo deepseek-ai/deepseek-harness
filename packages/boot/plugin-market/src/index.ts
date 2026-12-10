@@ -238,7 +238,7 @@ export default class PluginMarket extends TypertRemoteService {
     const document = await this.document(url, query.refresh === true, query.fetchedAt)
     const matching = await document.search.select(query)
     const page = matching.slice(query.offset, query.offset + query.limit)
-    const listing = await this.annotator()
+    const listing = await this.annotator(page.map(plugin => plugin.name))
     const next = query.offset + page.length
     const { index } = document
     return {
@@ -264,7 +264,7 @@ export default class PluginMarket extends TypertRemoteService {
    */
   async entry(url: string, name: string): Promise<MarketListingEntry | undefined> {
     const plugin = (await this.document(url, false)).index.plugins.find(candidate => candidate.name === name)
-    return plugin === undefined ? undefined : (await this.annotator())(plugin)
+    return plugin === undefined ? undefined : (await this.annotator([plugin.name]))(plugin)
   }
 
   /**
@@ -373,9 +373,10 @@ export default class PluginMarket extends TypertRemoteService {
     return !refresh && usable ? cached.document : await this.fetchShared(url)
   }
 
-  /** Annotate plugins with the profile's bundles and exemptions as they are now. */
-  private async annotator(): Promise<(plugin: MarketPlugin) => MarketListingEntry> {
-    const [bundles, { exemptions }] = [await this.ctx.pluginManager.listBundles(), this.ctx.pluginManager.listVersionExemptions()]
+  /** Annotate the named plugins with the profile's current bundle records and exemptions. */
+  private async annotator(names: readonly string[]): Promise<(plugin: MarketPlugin) => MarketListingEntry> {
+    const bundles = await this.ctx.pluginManager.listBundles({ names })
+    const { exemptions } = this.ctx.pluginManager.listVersionExemptions()
     const runtimeVersion = getDshRuntimeVersion()
     return plugin => listingOf(plugin, bundles, exemptions, runtimeVersion)
   }

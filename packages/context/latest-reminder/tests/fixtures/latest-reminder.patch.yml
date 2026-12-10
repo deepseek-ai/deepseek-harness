@@ -1,0 +1,34 @@
+# Test-only patch over the shipped headless profile. The production bundle
+# layers own the agent services, tools, persistence plugin, and defaults.
+- id: headless-startup
+  disabled: true
+
+- id: headless-runner
+  disabled: true
+
+- id: session-persistence-jsonl
+  config:
+    root: './.sessions'
+    compression: none
+
+- insert:
+    - id: latest-reminder-mock-llm
+      name: './mock-llm.ts'
+
+    - id: latest-reminder
+      name: '@deepseek-ai/dsh-latest-reminder'
+      config:
+        language: zh
+
+    - id: fixture-root-agent
+      name: '../../../../test-support/loader-smoke/tests/fixtures/fixture-root-agent.ts'
+      config:
+        provider: latest-reminder-mock
+        model: latest-reminder-mock
+        cwd: !!js process.cwd()
+
+- id: sandbox-policy
+  inject: []
+  config:
+    mode: !!js process.env.DSH_PERMISSION_MODE ?? 'workspace-write'
+    workspaceRoot: !!js process.cwd()

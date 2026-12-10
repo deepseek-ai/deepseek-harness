@@ -9,6 +9,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import TerminalSessionService from '@deepseek-ai/dsh-terminal'
@@ -32,6 +33,7 @@ function info(id: string, change: Partial<WebTerminalInfo> = {}): WebTerminalInf
 
 async function registries(): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -68,7 +70,7 @@ describe('user terminal tools', () => {
     ])
     fake.inspectActivity.mockResolvedValueOnce('busy').mockResolvedValueOnce('idle').mockResolvedValueOnce('unknown').mockRejectedValueOnce(new Error('closing'))
     await ctx.plugin({ inject: ['tools'], apply: (child: Context) => { registerUserTerminalTools(child, fake, 1000) } })
-    const agent = agentFor(ctx, 'session')
+    const agent = await agentFor(ctx, 'session')
     const listed = await call(ctx, agent, 'user_terminal_list', {})
     expect(fake.list).toHaveBeenCalledWith(agent.id)
     expect(listed).toMatchObject({
@@ -94,7 +96,7 @@ describe('user terminal tools', () => {
     const ctx = await registries()
     const fake = terminals([info('user-a'), info('agent-a', { origin: 'agent', control: 'agent' })])
     await ctx.plugin({ inject: ['tools'], apply: (child: Context) => { registerUserTerminalTools(child, fake, 1000) } })
-    const agent = agentFor(ctx, 'session')
+    const agent = await agentFor(ctx, 'session')
     const read = await call(ctx, agent, 'user_terminal_read', { id: 'user-a' })
     expect(fake.readScreen).toHaveBeenCalledWith(agent, 'user-a', { offset: 0, count: 500, maxBytes: 1000 })
     expect(text(read)).toBe('npm ERR! missing script: dev\n[lines: 0-1 of 3]')
@@ -104,7 +106,7 @@ describe('user terminal tools', () => {
     expect(text(await call(ctx, agent, 'user_terminal_read', { id: 'gone' }))).toContain('call user_terminal_list for current ids')
     expect(text(await call(ctx, agent, 'user_terminal_read', { id: 'user-a', lines: 0 }))).toContain('lines must be a positive integer')
     expect(text(await call(ctx, undefined, 'user_terminal_list', {}))).toContain('require an initiating agent')
-    const child = agentFor(ctx, 'child', { subagent: true })
+    const child = await agentFor(ctx, 'child', { subagent: true })
     expect(text(await call(ctx, child, 'user_terminal_list', {}))).toContain(SUBAGENT_USER_TERMINALS)
     expect(text(await call(ctx, child, 'user_terminal_read', { id: 'user-a' }))).toContain(SUBAGENT_USER_TERMINALS)
     expect(fake.list).not.toHaveBeenCalledWith(child.id)
@@ -149,7 +151,7 @@ describe('plugin', () => {
   it('opens registry sessions through the terminal controller under the Session sandbox policy', async () => {
     const { ctx, controller } = await composed({})
     const open = vi.spyOn(controller, 'openForAgent').mockRejectedValue(new Error('no shell in this test'))
-    const owner = agentFor(ctx, 'session')
+    const owner = await agentFor(ctx, 'session')
     await ctx.agents.register(owner)
     await expect(ctx.terminals.spawn(owner, { type: 'shell', name: 'watch' })).rejects.toThrow('no shell in this test')
     expect(open.mock.calls[0]?.[0]).toBe(owner)

@@ -8,6 +8,10 @@ export type AgentPresetSettingsKey =
   | 'builtInGroup'
   | 'customGroup'
   | 'seatHint'
+  | 'composerSeatHint'
+  | 'composerSeatLabel'
+  | 'composerNoticeTitle'
+  | 'composerNoticeBody'
   | 'headerHint'
   | 'nav'
   | 'sectionIntro'
@@ -15,6 +19,8 @@ export type AgentPresetSettingsKey =
   | 'view'
   | 'presetStandardName'
   | 'presetStandardDescription'
+  | 'presetChatName'
+  | 'presetChatDescription'
   | 'presetPtcName'
   | 'presetPtcDescription'
   | 'presetMinimalName'
@@ -41,6 +47,11 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   sectionIntro: 'Choose the agent’s tools and how it works. Use Standard mode for everyday tasks, or Creator mode to add capabilities to DSH.',
 
   seatHint: 'Choose the agent preset for your new task',
+  composerSeatHint: 'Choose the agent preset this task continues with',
+  composerSeatLabel: 'Agent preset: {name}',
+  composerNoticeTitle: 'You can switch modes before starting the conversation',
+  composerNoticeBody:
+    'The mode sets the agent’s tools and how it works. Use Standard mode to carry out tasks, or Chat mode for conversation and everyday search.',
   headerHint: 'The agent preset chosen when this task started',
   nav: 'Agent presets',
 
@@ -50,6 +61,9 @@ export const en: Record<AgentPresetSettingsKey, string> = {
   presetStandardName: 'Standard mode',
   presetStandardDescription:
     'Work with code, files, and information. Suitable for most tasks, with search, editing, terminal commands, and other tools available as needed.',
+  presetChatName: 'Chat mode',
+  presetChatDescription:
+    'A conversation close to DeepSeek Chat on the web. It searches the web and reads links as needed, and does not read or change files or run commands.',
   presetPtcName: 'PTC mode',
   presetPtcDescription:
     'Includes all Standard mode capabilities. Better suited to tasks that call tools in batches and then filter, organize, deduplicate, count, or summarize the results.',
@@ -86,6 +100,10 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
   sectionIntro: '选择 Agent 的工具和工作方式。日常任务用「标准模式」，扩展 DSH 的能力用「创造模式」。',
 
   seatHint: '选择新任务使用的 Agent 预设',
+  composerSeatHint: '选择继续本任务使用的 Agent 预设',
+  composerSeatLabel: 'Agent 预设：{name}',
+  composerNoticeTitle: '开始对话前可以切换模式',
+  composerNoticeBody: '会话模式会影响工具调用、工作方式等，执行任务可选用「标准模式」，聊天和日常搜索可用「聊天模式」。',
   headerHint: '本任务的 Agent 预设，在任务开始时确定',
   nav: 'Agent 预设',
 
@@ -94,6 +112,9 @@ export const zh: Record<AgentPresetSettingsKey, string> = {
 
   presetStandardName: '标准模式',
   presetStandardDescription: '处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。',
+  presetChatName: '聊天模式',
+  presetChatDescription:
+    '接近 DeepSeek 网页端的对话体验：按需联网搜索、阅读链接后作答。不读写文件，也不运行命令。',
   presetPtcName: 'PTC 模式',
   presetPtcDescription: '包含标准模式的所有能力，更适合批量调用工具，并对结果进行筛选、整理、去重、统计或汇总的任务。',
   presetMinimalName: '极简模式',
@@ -133,12 +154,20 @@ export const ja = {
   'customGroup': 'カスタム',
   'sectionIntro': 'エージェントのツールと動作を選択します。日々のタスクには標準モードを、DSH に機能を追加するにはクリエイターモードを使用してください。',
   'seatHint': '新しいタスクで使用するエージェントプリセットを選択',
+  'composerSeatHint': 'このタスクを続けるエージェントプリセットを選択',
+  'composerSeatLabel': 'エージェントプリセット: {name}',
+  'composerNoticeTitle': '会話を始める前にモードを切り替えられます',
+  'composerNoticeBody':
+    'モードによって、エージェントのツールと動作が変わります。タスクの実行には標準モードを、会話や日常の検索にはチャットモードを使用してください。',
   'headerHint': 'このタスクの開始時に選択されたエージェントプリセット',
   'nav': 'エージェントプリセット',
   'setDefault': '新しいタスクの既定に設定',
   'view': '設定を表示',
   'presetStandardName': '標準モード',
   'presetStandardDescription': 'コード、ファイル、情報を扱います。検索、編集、ターミナルコマンドなどのツールを必要に応じて利用でき、ほとんどのタスクに適しています。',
+  'presetChatName': 'チャットモード',
+  'presetChatDescription':
+    'DeepSeek ウェブ版に近い会話体験です。必要に応じてウェブ検索やリンクの読み取りを行って回答します。ファイルの読み書きやコマンドの実行は行いません。',
   'presetPtcName': 'PTC モード',
   'presetPtcDescription': '標準モードのすべての機能を含みます。ツールを一括で呼び出し、その結果を絞り込み、整理、重複排除、集計、要約するタスクに適しています。',
   'presetMinimalName': '最小モード',
@@ -166,6 +195,11 @@ export const es = {
   sectionIntro: 'Elija las herramientas del agente y cómo funciona. Utilice el modo Estándar para las tareas diarias o el modo Creador para agregar capacidades a DSH.',
 
   seatHint: 'Elija el agente preestablecido para su nueva tarea',
+  composerSeatHint: 'Elija el agente preestablecido con el que continúa esta tarea',
+  composerSeatLabel: 'Agente preestablecido: {name}',
+  composerNoticeTitle: 'Puede cambiar de modo antes de iniciar la conversación',
+  composerNoticeBody:
+    'El modo define las herramientas del agente y cómo funciona. Utilice el modo Estándar para realizar tareas o el modo Chat para conversar y hacer búsquedas cotidianas.',
   headerHint: 'El agente preestablecido elegido cuando comenzó esta tarea',
   nav: 'Ajustes preestablecidos del agente',
 
@@ -175,6 +209,9 @@ export const es = {
   presetStandardName: 'Modo estándar',
   presetStandardDescription:
     'Trabaje con código, archivos e información. Adecuado para la mayoría de las tareas, con búsqueda, edición, comandos de terminal y otras herramientas disponibles según sea necesario.',
+  presetChatName: 'Modo chat',
+  presetChatDescription:
+    'Una conversación parecida a la de DeepSeek en la web. El agente busca en la web y lee enlaces cuando hace falta; no lee ni modifica archivos ni ejecuta comandos.',
   presetPtcName: 'Modo PTC',
   presetPtcDescription:
     'Incluye todas las capacidades del modo Estándar. Más adecuado para tareas que llaman a herramientas en lotes y luego filtran, organizan, deduplican, cuentan o resumen los resultados.',
@@ -211,6 +248,11 @@ export const fr = {
   sectionIntro: 'Choisissez les outils de l’agent et son fonctionnement. Utilisez le mode Standard pour les tâches quotidiennes ou le mode Créateur pour ajouter des fonctionnalités à DSH.',
 
   seatHint: "Choisissez le préréglage d'agent pour votre nouvelle tâche",
+  composerSeatHint: "Choisissez le préréglage d'agent avec lequel cette tâche continue",
+  composerSeatLabel: "Préréglage d'agent : {name}",
+  composerNoticeTitle: 'Vous pouvez changer de mode avant de commencer la conversation',
+  composerNoticeBody:
+    'Le mode définit les outils de l’agent et son fonctionnement. Utilisez le mode Standard pour réaliser des tâches ou le mode Discussion pour converser et faire des recherches courantes.',
   headerHint: "Le préréglage d'agent choisi au démarrage de cette tâche",
   nav: "Préréglages d'agent",
 
@@ -220,6 +262,9 @@ export const fr = {
   presetStandardName: 'Mode standard',
   presetStandardDescription:
     'Travaillez avec du code, des fichiers et des informations. Convient à la plupart des tâches, avec recherche, édition, commandes de terminal et autres outils disponibles selon les besoins.',
+  presetChatName: 'Mode discussion',
+  presetChatDescription:
+    "Une conversation proche de celle de DeepSeek sur le web. L'agent recherche sur le web et lit des liens au besoin ; il ne lit ni ne modifie de fichiers et n'exécute aucune commande.",
   presetPtcName: 'Mode PTC',
   presetPtcDescription:
     'Inclut toutes les fonctionnalités du mode Standard. Mieux adapté aux tâches qui appellent des outils par lots, puis filtrent, organisent, dédupliquent, comptent ou résument les résultats.',
@@ -256,6 +301,11 @@ export const de = {
   sectionIntro: 'Wählen Sie die Tools des Agenten und deren Funktionsweise aus. Verwenden Sie den Standardmodus für alltägliche Aufgaben oder den Creator-Modus, um DSH Funktionen hinzuzufügen.',
 
   seatHint: 'Wählen Sie die Agentenvoreinstellung für Ihre neue Aufgabe',
+  composerSeatHint: 'Wählen Sie die Agentenvoreinstellung, mit der diese Aufgabe fortgesetzt wird',
+  composerSeatLabel: 'Agentenvoreinstellung: {name}',
+  composerNoticeTitle: 'Sie können den Modus wechseln, bevor Sie die Unterhaltung beginnen',
+  composerNoticeBody:
+    'Der Modus legt die Tools des Agenten und seine Arbeitsweise fest. Verwenden Sie den Standardmodus für Aufgaben oder den Chatmodus für Unterhaltungen und alltägliche Suchen.',
   headerHint: 'Die Agentenvoreinstellung, die beim Start dieser Aufgabe ausgewählt wurde',
   nav: 'Agentenvoreinstellungen',
 
@@ -265,6 +315,9 @@ export const de = {
   presetStandardName: 'Standardmodus',
   presetStandardDescription:
     'Arbeiten Sie mit Code, Dateien und Informationen. Geeignet für die meisten Aufgaben, da bei Bedarf Suche, Bearbeitung, Terminalbefehle und andere Tools verfügbar sind.',
+  presetChatName: 'Chatmodus',
+  presetChatDescription:
+    'Eine Unterhaltung ähnlich wie mit DeepSeek im Web. Der Agent sucht bei Bedarf im Web und liest Links; er liest und ändert keine Dateien und führt keine Befehle aus.',
   presetPtcName: 'PTC-Modus',
   presetPtcDescription:
     'Beinhaltet alle Funktionen des Standardmodus. Besser geeignet für Aufgaben, bei denen Tools stapelweise aufgerufen und die Ergebnisse dann gefiltert, organisiert, dedupliziert, gezählt oder zusammengefasst werden.',
@@ -301,6 +354,11 @@ export const ru = {
   sectionIntro: 'Выбирайте инструменты агента и то, как они работают. Используйте стандартный режим для повседневных задач или режим Creator, чтобы расширить возможности DSH.',
 
   seatHint: 'Выберите предустановку агента для вашей новой задачи',
+  composerSeatHint: 'Выберите предустановку агента, с которой продолжится эта задача',
+  composerSeatLabel: 'Предустановка агента: {name}',
+  composerNoticeTitle: 'Перед началом диалога можно сменить режим',
+  composerNoticeBody:
+    'Режим определяет инструменты агента и то, как он работает. Используйте стандартный режим для выполнения задач или режим чата для общения и повседневного поиска.',
   headerHint: 'Предварительная настройка агента, выбранная при запуске этой задачи',
   nav: 'Настройки агента',
 
@@ -310,6 +368,9 @@ export const ru = {
   presetStandardName: 'Стандартный режим',
   presetStandardDescription:
     'Работайте с кодом, файлами и информацией. Подходит для большинства задач, с поиском, редактированием, командами терминала и другими инструментами, доступными по мере необходимости.',
+  presetChatName: 'Режим чата',
+  presetChatDescription:
+    'Диалог, близкий к DeepSeek в веб-версии. Агент при необходимости ищет в интернете и читает ссылки; он не читает и не изменяет файлы и не выполняет команды.',
   presetPtcName: 'Режим PTC',
   presetPtcDescription:
     'Включает все возможности стандартного режима. Лучше подходит для задач, которые вызывают инструменты в пакетном режиме, а затем фильтруют, организуют, дедуплицируют, подсчитывают или суммируют результаты.',
@@ -346,6 +407,11 @@ export const pt = {
   sectionIntro: 'Escolha as ferramentas do agente e como funciona. Use o modo Padrão para tarefas diárias ou o modo Criador para adicionar recursos ao DSH.',
 
   seatHint: 'Escolha a predefinição de agente para sua nova tarefa',
+  composerSeatHint: 'Escolha a predefinição de agente com a qual esta tarefa continua',
+  composerSeatLabel: 'Predefinição de agente: {name}',
+  composerNoticeTitle: 'Você pode trocar de modo antes de começar a conversa',
+  composerNoticeBody:
+    'O modo define as ferramentas do agente e como ele funciona. Use o modo Padrão para executar tarefas ou o modo de conversa para conversar e fazer buscas do dia a dia.',
   headerHint: 'A predefinição do agente escolhida quando esta tarefa foi iniciada',
   nav: 'Predefinições de agente',
 
@@ -355,6 +421,9 @@ export const pt = {
   presetStandardName: 'Modo padrão',
   presetStandardDescription:
     'Trabalhe com código, arquivos e informações. Adequado para a maioria das tarefas, com pesquisa, edição, comandos de terminal e outras ferramentas disponíveis conforme necessário.',
+  presetChatName: 'Modo de conversa',
+  presetChatDescription:
+    'Uma conversa parecida com a do DeepSeek na web. O agente pesquisa na web e lê links quando necessário; ele não lê nem altera arquivos e não executa comandos.',
   presetPtcName: 'modo PTC',
   presetPtcDescription:
     'Inclui todos os recursos do modo Padrão. Mais adequado para tarefas que chamam ferramentas em lotes e depois filtram, organizam, desduplicam, contam ou resumem os resultados.',

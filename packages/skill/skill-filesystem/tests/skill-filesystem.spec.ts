@@ -715,7 +715,9 @@ describe('FileSystemSkillProvider', () => {
   it('marks an unexpected native skill-file read failure incomplete', async () => {
     const home = await tempDir('skill-native-read-failure')
     const root = join(home, '.agents/skills')
-    await mkdir(join(root, 'broken-skill/SKILL.md'), { recursive: true })
+    await mkdir(join(root, 'broken-skill'), { recursive: true })
+    const brokenSkillFile = join(root, 'broken-skill/SKILL.md')
+    await symlink(brokenSkillFile, brokenSkillFile)
     await writeSkill(join(home, '.dsh/skills'), 'healthy-skill', 'Healthy native root')
     const ctx = await setupLocal(home)
 
@@ -849,6 +851,7 @@ describe('FileSystemSkillProvider', () => {
     emitObserved(join(root, 'observed-skill/references/notes.md'), { name: 'write' })
     emitObserved(join(home, '.dsh/skills/.system/SKILL.md'), { name: 'write' })
     emitObserved(join(root, 'flat-skill.md'), { name: 'write' })
+    emitObserved(path, { name: 'write', host: 'build-host' })
     ctx.emit(
       'fs/observed',
       { targetKey: path as never, displayPath: path },
@@ -1037,5 +1040,66 @@ describe('FileSystemSkillProvider', () => {
         process.env.DSH_BUNDLED_SKILL_DIR = previousBundledSkillDir
       }
     }
+  })
+
+  it('handles filesystem-backed skill disappearance, non-file, non-text, and transient errors during get()', async () => {
+    const home = await tempDir('skill-get-fs-edge')
+    const root = join(home, '.dsh/skills')
+    await writeSkill(root, 'ephemeral-skill', 'Ephemeral skill')
+    const ctx = new Context()
+    const fsFiber = await ctx.plugin(TestFileSystem)
+    onTestFinished(() => fsFiber.dispose())
+    const fs = ctx.fs as TestFileSystem
+    const provider = new SkillFileSystem.FileSystemSkillProvider(
+      ctx,
+      { invalidate: () => {}, signal: new AbortController().signal },
+      { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false },
+    )
+    onTestFinished(() => provider.dispose())
+    const warn = vi.spyOn(ctx.logger, 'warn')
+    onTestFinished(() => { warn.mockRestore() })
+
+    const listed = await provider.list({})
+    const candidates = Array.isArray(listed) ? listed : listed.candidates
+    const candidate = candidates.find(s => s.name === 'ephemeral-skill')
+    expect(candidate).toBeDefined()
+
+    const skillPath = join(root, 'ephemeral-skill/SKILL.md')
+
+    // Transient resolve/stat/read errors propagate from get().
+    for (const failures of [fs.errorResolvePaths, fs.errorStatPaths, fs.errorReadPaths]) {
+      failures.add(skillPath)
+      await expect(provider.get(candidate!, {})).rejects.toThrow('temporarily failed')
+      failures.clear()
+    }
+
+    // Absent resolve/stat/read errors return undefined.
+    for (const absent of [fs.failResolvePaths, fs.failStatPaths, fs.missingReadPaths]) {
+      absent.add(skillPath)
+      expect(await provider.get(candidate!, {})).toBeUndefined()
+      absent.clear()
+    }
+
+    // Non-file stat returns undefined.
+    fs.statOverrides.set(skillPath, { version: brandString<FsVersion>('dir'), type: 'directory', size: 0 })
+    expect(await provider.get(candidate!, {})).toBeUndefined()
+    fs.statOverrides.delete(skillPath)
+
+    // Non-text content warns and returns undefined.
+    await writeFile(skillPath, 'bad\uFFFDtext')
+    expect(await provider.get(candidate!, {})).toBeUndefined()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('failed to read text file'))
+
+    // Disappeared file returns undefined.
+    await rm(skillPath)
+    expect(await provider.get(candidate!, {})).toBeUndefined()
+  })
+
+  it('forwards cancellation during providerless local host discovery', async () => {
+    const home = await tempDir('skill-local-abort')
+    await writeSkill(join(home, '.dsh/skills'), 'local-skill', 'Local skill')
+    const ctx = await setupLocal(home)
+    const controller = new AbortController()
+    expect((await ctx.skills.list({ signal: controller.signal })).map(skill => skill.name)).toEqual(['local-skill'])
   })
 })

@@ -8,6 +8,7 @@
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import { SessionSeq, type SessionEvent } from '@deepseek-ai/dsh-session/types'
 import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
+import type { LlmAttemptId } from '@deepseek-ai/dsh-llm/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-api-remotes/client'
 import { RemoteStreamCarrierError } from '@deepseek-ai/dsh-api-gateway/client'
@@ -1209,6 +1210,38 @@ describe('remaining branches', () => {
     expect(notified).toBe(seen)
   })
 
+  it('appends live Assistant chunks to the event feed without publishing a Session snapshot', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    mock.stream(FOLLOW, followScript(history([])))
+    await session.open()
+    const attemptId = brandString<LlmAttemptId>('live-attempt')
+    const snapshot = session.getSnapshot()
+    const published = vi.fn()
+    onTestFinished(session.subscribe(published))
+
+    mock.streams.push(FOLLOW, {
+      type: 'assistant-stream',
+      frame: { type: 'start', attemptId, revision: 1, startedAfterSeq: -1, turn: 1, step: 1 },
+    })
+    for (const index of [0, 1, 2]) {
+      mock.streams.push(FOLLOW, {
+        type: 'assistant-stream',
+        frame: {
+          type: 'chunk', attemptId, revision: index + 2, index, time: 1,
+          chunk: { type: 'text-delta', index: 0, text: 'live' },
+        },
+      })
+    }
+    await mock.streams.drained(FOLLOW)
+    await vi.waitFor(() => {
+      expect(windowEntries(session).map(entry => entry.event.type)).toEqual(Array(3).fill('assistant/live-chunk'))
+    })
+    await new Promise(resolve => setTimeout(resolve, 0))
+
+    expect(published).not.toHaveBeenCalled()
+    expect(session.getSnapshot()).toBe(snapshot)
+  })
+
   it('records an opening page that does not end at the opening cursor', async ({ mock, start }) => {
     const session = await sessionBench(mock, start, SID)
     mock.stream(FOLLOW, followScript(history(plainTurn(SessionSeq(0), 0, 'a', 'b')), { cursor: 11 }))
@@ -1222,12 +1255,13 @@ describe('remaining branches', () => {
     expect(eventSeqs(session)).toEqual([])
   })
 
-  it('deduplicates repeated running flips and records removal', async ({ mock, start }) => {
+  it('deduplicates repeated running and removal flips', async ({ mock, start }) => {
     const session = await sessionBench(mock, start, SID)
     const before = session.getSnapshot()
     session.handleRunning(false) // already false: dedup branch
+    session.handleRemoved(false)
     expect(session.getSnapshot()).toBe(before)
-    session.handleRemoved()
+    session.handleRemoved(true)
     expect(session.getSnapshot().removed).toBe(true)
   })
 

@@ -23,6 +23,7 @@ import { createChangesStore } from '../src/client/changes-store.ts'
 import { ChangesView, type ChangesTabProps, type ChangesViewProps, type ChangesViewTab } from '../src/client/ChangesTab.tsx'
 import { en } from '../src/client/locales.ts'
 import type { ReviewChatFace } from '../src/client/review-page/ReviewChat.tsx'
+import { ReviewDetailPane, type ForgeReviewDetailInput, type ReviewDetailPaneProps } from '../src/client/review-page/ReviewDetailPane.tsx'
 import { ReviewPage, type ReviewChangesFace, type ReviewPageProps } from '../src/client/review-page/ReviewPage.tsx'
 import { ReviewQueue } from '../src/client/review-queue.ts'
 import { changesTabOf, createReviewStore } from '../src/client/review-page/review-store.ts'
@@ -31,12 +32,15 @@ import type { StreamSnapshot } from '../src/client/source.ts'
 import { ViewedFiles } from '../src/client/viewed-files.ts'
 import css from '../src/client/review-page/ReviewPage.module.css'
 import type {
-  ForgeChangeRequestDiff, ForgeDiffFile, ForgeExtensionState, ForgeReviewChangeRequest, ForgeReviewFrame,
+  ForgeChangeRequestDiff, ForgeDiffFile, ForgeExtensionState, ForgeReviewChangeRequest, ForgeReviewFrame, ForgeReviewQuery,
 } from '../src/types.ts'
 import { entry, ready, ref, snapshot } from './client-fixtures.client.ts'
+import { stubPanelRoom } from './panel-room.client.ts'
 import { description, failedList, fed, frame, host, list, prUrl, reviewed, summary, type Fed } from './review-fixtures.client.ts'
-import type { ReviewRepository } from '../src/client/review-page/review-lists.ts'
 import { reviewThread } from './thread-fixtures.client.ts'
+
+/** The lists as the page first reads them: the open change requests of every author in every repository. */
+const EVERY: ForgeReviewQuery = { repository: null, states: ['open'], order: 'updated', author: null }
 
 const t = makeTranslate(en)
 const S1 = brandString<SessionId>('s1')
@@ -50,6 +54,8 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
   localStorage.clear()
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
 })
@@ -145,47 +151,60 @@ function renderPage(threads: readonly ForgeReviewThread[] = []) {
   const renderSlot = ((_key: string, owner: ForgeReviewConversationProps) => {
     conversations.push(owner)
     return <div data-review-conversation="" />
-  }) as ReviewPageProps['renderSlot']
+  }) as ReviewDetailPaneProps['renderSlot']
   function SessionProvider({ children }: SessionAreaProps): ReactNode {
     return <>{children}</>
+  }
+  const openChangeRequest = vi.fn((url: string, signal: AbortSignal) => {
+    const stream = fed<ForgeReviewChangeRequest>(url, signal)
+    details.push(stream)
+    return stream
+  })
+  const subscribeReset = () => () => {}
+  const openHostSettings = vi.fn()
+  const actionsFor = vi.fn((_url: string, showChanges: () => void): ChangeRequestActions => {
+    shown.push(showChanges)
+    return { openLink: vi.fn(), copyLink: vi.fn(), retry: vi.fn(), viewChanges: () => { showChanges() } }
+  })
+  const services = {
+    changes, chat,
+    quoteReview: vi.fn<ReviewDetailPaneProps['quoteReview']>(() => true),
+    quoteThread: vi.fn<ReviewDetailPaneProps['quoteThread']>(() => true),
+    readDescription: vi.fn<ReviewDetailPaneProps['readDescription']>(async () => ok(description('Body'))),
+    readActivity: vi.fn<ReviewDetailPaneProps['readActivity']>(async () => ok(null)),
+    addComment: vi.fn<ReviewDetailPaneProps['addComment']>(async () => ok(undefined)),
+    openHostSettings, openChangeRequest, subscribeReset, actionsFor,
   }
   const props: ReviewPageProps = {
     useLocale: bindSnapshotSelector(createSnapshotStore('en')),
     usePluginNavigation: bindSnapshotSelector(pluginNavigation),
-    openLists: vi.fn((repository: ReviewRepository | null, signal: AbortSignal) => {
+    openLists: vi.fn(({ repository }: ForgeReviewQuery, signal: AbortSignal) => {
       const stream = fed<ForgeReviewFrame>(repository === null ? '' : `${repository.host} ${repository.owner}/${repository.name}`, signal)
       lists.push(stream)
       return stream
     }),
-    openChangeRequest: vi.fn((url: string, signal: AbortSignal) => {
-      const stream = fed<ForgeReviewChangeRequest>(url, signal)
-      details.push(stream)
-      return stream
-    }),
-    subscribeReset: () => () => {},
+    openChangeRequest,
+    subscribeReset,
     refresh: vi.fn(() => {
       const refresh = deferred<undefined>()
       refreshes.push(refresh)
       return refresh.promise
     }),
-    readDescription: vi.fn(async () => ok(description('Body'))),
-    readActivity: vi.fn(async () => ok(null)),
-    addComment: vi.fn(async () => ok(undefined)),
-    openHostSettings: vi.fn(),
-    actionsFor: vi.fn((_url: string, showChanges: () => void): ChangeRequestActions => {
-      shown.push(showChanges)
-      return { openLink: vi.fn(), copyLink: vi.fn(), retry: vi.fn(), viewChanges: () => { showChanges() } }
-    }),
-    changes,
+    openHostSettings,
+    actionsFor,
     copyText: vi.fn(),
-    chat,
-    quoteReview: vi.fn<ReviewPageProps['quoteReview']>(() => true),
-    quoteThread: vi.fn<ReviewPageProps['quoteThread']>(() => true),
     useStore: bindSnapshotSelector(store),
     actions: store.actions,
-    renderSlot,
-    SessionProvider,
     useMediaQuery: responsiveHooks().useMediaQuery,
+    renderFactorySlot: ((name: string, input: ForgeReviewDetailInput) => {
+      if (name !== 'forge.review.detail') throw new Error(`unexpected factory ${name}`)
+      const detail = {
+        ...input, ...services, renderSlot, SessionProvider, t,
+        useLocale: props.useLocale, usePluginNavigation: props.usePluginNavigation, useMediaQuery: props.useMediaQuery,
+        useStore: props.useStore, actions: props.actions,
+      } as never as ReviewDetailPaneProps
+      return <ReviewDetailPane {...detail} />
+    }) as ReviewPageProps['renderFactorySlot'],
     t,
   }
   const view = render(<ReviewPage {...props} />)
@@ -200,7 +219,8 @@ function renderPage(threads: readonly ForgeReviewThread[] = []) {
     return element
   }
   return {
-    view, props, store, lists, details, refreshes, shown, changes, chat, conversations, page, pluginNavigation,
+    view, props, services, store, lists, details, refreshes, shown, changes, chat, conversations, page, pluginNavigation,
+    renderSlot, SessionProvider,
     list: () => last(lists), detail: () => last(details),
   }
 }
@@ -238,7 +258,7 @@ async function quoteComment(section: HTMLElement, body: string): Promise<void> {
 describe('ReviewPage lists', () => {
   it('lists the change requests of every repository beside a placeholder until one is chosen', async () => {
     const b = renderPage()
-    expect(b.props.openLists).toHaveBeenCalledWith(null, b.list().signal)
+    expect(b.props.openLists).toHaveBeenCalledWith(EVERY, b.list().signal)
     expect(b.props.openChangeRequest).not.toHaveBeenCalled()
     expect(b.view.getByText('Select a change request')).toBeTruthy()
     b.list().push(frame(host({ authored: list([summary(7)]) })))
@@ -255,7 +275,7 @@ describe('ReviewPage lists', () => {
     fireEvent.click(within(document.body).getByRole('menuitem', { name: 'octo/demo' }))
     expect(b.store.getSnapshot().scope).toEqual({ host: 'github.com', owner: 'octo', name: 'demo' })
     expect(b.lists[0]?.disposed).toHaveBeenCalledOnce()
-    expect(b.props.openLists).toHaveBeenLastCalledWith({ host: 'github.com', owner: 'octo', name: 'demo' }, b.list().signal)
+    expect(b.props.openLists).toHaveBeenLastCalledWith({ ...EVERY, repository: { host: 'github.com', owner: 'octo', name: 'demo' } }, b.list().signal)
     fireEvent.click(b.view.getByRole('button', { name: 'Filter' }))
     fireEvent.click(within(document.body).getByRole('menuitem', { name: 'Only requests made of me' }))
     expect(b.store.getSnapshot().directOnly).toBe(true)
@@ -272,6 +292,36 @@ describe('ReviewPage lists', () => {
     await settle()
     fireEvent.click(b.view.getByRole('button', { name: /Review requested/ }))
     expect(b.store.getSnapshot().folded).toEqual({ 'review-requested': true })
+  })
+
+  it('reads the lists again for the chosen states, order, and author, and remembers the authors of every author\'s lists', async () => {
+    const b = renderPage()
+    b.list().push(frame(host({ 'review-requested': list([summary(7)]) })))
+    await settle()
+    expect(b.store.getSnapshot().authors).toEqual(['octo'])
+    fireEvent.click(b.view.getByRole('button', { name: 'Filter' }))
+    // A state is shown at a click that keeps the menu open.
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: 'Merged' }))
+    expect(b.store.getSnapshot().states).toEqual(['open', 'merged'])
+    expect(b.props.openLists).toHaveBeenLastCalledWith({ ...EVERY, states: ['open', 'merged'] }, b.list().signal)
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: /^Sort by/ }))
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: 'Oldest' }))
+    expect(b.props.openLists).toHaveBeenLastCalledWith({ ...EVERY, states: ['open', 'merged'], order: 'oldest' }, b.list().signal)
+    b.list().push(frame(host({ 'review-requested': list([summary(7), summary(8, { author: { login: 'amy', avatarUrl: null, bot: false } })]) })))
+    await settle()
+    expect(b.store.getSnapshot().authors).toEqual(['amy', 'octo'])
+    fireEvent.click(b.view.getByRole('button', { name: 'Filter' }))
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: /^Author/ }))
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: 'amy' }))
+    expect(b.props.openLists).toHaveBeenLastCalledWith({ repository: null, states: ['open', 'merged'], order: 'oldest', author: 'amy' }, b.list().signal)
+    // Lists read for one author name only that author, so they leave the remembered authors as they are.
+    b.list().push(frame(host({ 'review-requested': list([summary(8, { author: { login: 'amy', avatarUrl: null, bot: false } })]) })))
+    await settle()
+    expect(b.store.getSnapshot().authors).toEqual(['amy', 'octo'])
+    fireEvent.click(b.view.getByRole('button', { name: 'Filter' }))
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: /^Author/ }))
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: 'All authors' }))
+    expect(b.store.getSnapshot().author).toBeNull()
   })
 
   it('keeps offering every repository after one is chosen, and refreshes the offer from the next complete read of all', async () => {
@@ -336,7 +386,7 @@ describe('ReviewPage lists', () => {
 
   it('reads every list again once at a time, showing the refresh until it settles', async () => {
     const b = renderPage()
-    const button = b.view.getByRole('button', { name: 'Refresh status' })
+    const button = b.view.getByRole('button', { name: 'Refresh' })
     fireEvent.click(button)
     fireEvent.click(button)
     expect(b.props.refresh).toHaveBeenCalledOnce()
@@ -395,13 +445,48 @@ describe('ReviewPage detail', () => {
 
     fireEvent.click(b.view.getByRole('button', { name: 'Hide list' }))
     expect(b.page().matches(`.${css.pageListHidden}`)).toBe(true)
-    fireEvent.click(b.view.getByRole('button', { name: 'Show list' }))
+    fireEvent.click(b.view.getByRole('button', { name: 'Code review Show list' }))
     expect(b.store.getSnapshot().listHidden).toBe(false)
 
-    fireEvent.click(b.view.getByRole('button', { name: 'Back to list' }))
+    fireEvent.click(b.view.getByRole('button', { name: 'Code review Back to list' }))
     expect(b.store.getSnapshot().selected).toBeNull()
     expect(b.detail().disposed).toHaveBeenCalledOnce()
     expect(b.view.getByText('Select a change request')).toBeTruthy()
+  })
+
+  it('keeps the folded status column in the page store, and empties the search box once a pasted link is opened', async () => {
+    stubPanelRoom()
+    const b = renderPage()
+    await select(b)
+    const column = (): HTMLElement | null => b.view.queryByRole('complementary', { name: 'Status' })
+    expect(column()).not.toBeNull()
+    fireEvent.click(b.view.getByRole('button', { name: 'Status' }))
+    expect(b.store.getSnapshot().statusHidden).toBe(true)
+    expect(column()).toBeNull()
+    fireEvent.click(b.view.getByRole('button', { name: 'Status' }))
+    expect(b.store.getSnapshot().statusHidden).toBe(false)
+    expect(column()).not.toBeNull()
+
+    const other = prUrl(9)
+    const search = b.view.getByRole('textbox')
+    fireEvent.change(search, { target: { value: other } })
+    expect(b.store.getSnapshot().query).toBe(other)
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(b.store.getSnapshot()).toMatchObject({ selected: other, query: '' })
+  })
+
+  it('hides the list only beside a shown change request, so the control that shows it is always there', async () => {
+    const b = renderPage()
+    await select(b)
+    fireEvent.click(b.view.getByRole('button', { name: 'Hide list' }))
+    expect(b.page().matches(`.${css.pageListHidden}`)).toBe(true)
+    // Going back leaves no detail, and with it no control that shows the list: the list shows, the choice stays.
+    fireEvent.click(b.view.getByRole('button', { name: 'Code review Back to list' }))
+    expect(b.store.getSnapshot().listHidden).toBe(true)
+    expect(b.page().matches(`.${css.pageListHidden}`)).toBe(false)
+    await select(b)
+    expect(b.page().matches(`.${css.pageListHidden}`)).toBe(true)
+    expect(b.view.getByRole('button', { name: 'Code review Show list' }).getAttribute('aria-pressed')).toBe('false')
   })
 
   it('embeds the changes view of the change request, opened from its card, and keeps its pending comments until it is left', async () => {
@@ -420,14 +505,59 @@ describe('ReviewPage detail', () => {
     fireEvent.click(b.view.getByRole('tab', { name: 'Summary' }))
     expect(pane()).not.toBeNull()
     expect(lifetime?.aborted).toBe(false)
-    fireEvent.click(b.view.getByRole('button', { name: 'Back to list' }))
+    fireEvent.click(b.view.getByRole('button', { name: 'Code review Back to list' }))
     expect(lifetime?.aborted).toBe(true)
+  })
+
+  it('leaves the refresh out of the embedded changes view\'s toolbar, and reads its changes again from the header\'s refresh', async () => {
+    const b = renderPage()
+    await showChanges(b)
+    const panel = b.view.getByRole('tabpanel')
+    expect(within(panel).queryByRole('button', { name: en['diff.refresh'] })).toBeNull()
+    for (const name of [en['diff.collapseAll'], en['diff.splitAria'], en['diff.wrapAria']]) {
+      expect(within(panel).getByRole('button', { name })).toBeTruthy()
+    }
+    // Without layout the toolbar folds to its deepest level, whose More menu ends with the refresh where the toolbar has one.
+    fireEvent.click(within(panel).getByRole('button', { name: en['diff.moreOptions'] }))
+    expect(within(document.body).getAllByRole('menuitem').map(row => row.textContent))
+      .toEqual([en['diff.collapseAll'], en['diff.splitAria'], en['diff.wrapAria'], en['tests.hide']])
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    const reads = vi.mocked(b.changes.changeRequestDiff).mock.calls.length
+    const header = b.view.container.querySelector('[data-forge-review-detail] header')
+    if (!(header instanceof HTMLElement)) throw new Error('no detail header')
+    fireEvent.click(within(header).getByRole('button', { name: en['reviewPage.refresh'] }))
+    await settle()
+    expect(vi.mocked(b.changes.changeRequestDiff).mock.calls).toHaveLength(reads + 1)
+    const built = vi.mocked(b.props.actionsFor).mock.results.at(-1)?.value as ChangeRequestActions | undefined
+    expect(built?.retry).toHaveBeenCalledOnce()
+    // The view that left takes its refresh with it; the header's refresh then reads only the status.
+    fireEvent.click(b.view.getByRole('button', { name: 'Code review Back to list' }))
+    await select(b)
+    fireEvent.click(within(b.view.container.querySelector('[data-forge-review-detail] header') as HTMLElement)
+      .getByRole('button', { name: en['reviewPage.refresh'] }))
+    await settle()
+    expect(vi.mocked(b.changes.changeRequestDiff).mock.calls).toHaveLength(reads + 1)
+  })
+
+  it('folds the detail header once the file list of the embedded changes view scrolls', async () => {
+    const b = renderPage()
+    await select(b)
+    act(() => { b.shown[0]?.() })
+    await settle()
+    // The list the changes view scrolls its files in is the element the detail follows.
+    const files = b.view.container.querySelector('[data-forge-diff-file="src/app.ts"]')?.closest('[data-forge-changes-scroll]')
+    if (files === null || files === undefined) throw new Error('the changes view draws no scrolling file list')
+    expect(b.view.getByRole('button', { name: 'Collapse title' }).getAttribute('aria-expanded')).toBe('true')
+    Object.defineProperty(files, 'scrollTop', { configurable: true, value: 120 })
+    Object.defineProperty(files, 'scrollHeight', { configurable: true, value: 4000 })
+    fireEvent.scroll(files)
+    expect(b.view.getByRole('button', { name: 'Expand title' }).getAttribute('aria-expanded')).toBe('false')
   })
 
   it('shows the changes of one commit from the commit\'s line in the activity', async () => {
     const b = renderPage()
     const sha = 'a'.repeat(40)
-    vi.mocked(b.props.readActivity).mockResolvedValue(ok({
+    vi.mocked(b.services.readActivity).mockResolvedValue(ok({
       items: [{ kind: 'commit', at: '2026-10-09T01:00:00Z', actor: null, sha, title: 'Fix the parser' }], truncated: false, viewerCanComment: false,
     }))
     await select(b)
@@ -447,7 +577,7 @@ describe('ReviewPage detail', () => {
       ({ sha, parent, title: 'Fix the parser', author: 'octo', authoredAt: '2026-10-08T00:00:00Z' })
     vi.mocked(b.changes.changeRequestCommits)
       .mockResolvedValue(ok({ headSha: HEAD, truncated: false, commits: [commit(first, null), commit(HEAD, first)] }))
-    vi.mocked(b.props.readActivity).mockResolvedValue(ok({
+    vi.mocked(b.services.readActivity).mockResolvedValue(ok({
       items: [{ kind: 'commit', at: '2026-10-09T01:00:00Z', actor: null, sha: first, title: 'Fix the parser' }], truncated: false, viewerCanComment: false,
     }))
     await select(b)
@@ -490,7 +620,7 @@ describe('ReviewPage detail', () => {
     expect(b.chat.stage).toHaveBeenCalledWith(S1, URL7)
     expect(b.chat.fill).toHaveBeenCalledOnce()
     expect(b.chat.fill).toHaveBeenCalledWith(expect.objectContaining({ sessionId: S1 }), { kind: 'reference', frame: reviewed(7) })
-    const [quotedIn, quoted] = vi.mocked(b.props.quoteReview).mock.calls[0] ?? []
+    const [quotedIn, quoted] = vi.mocked(b.services.quoteReview).mock.calls[0] ?? []
     expect(quotedIn).toBe(S1)
     expect(quoted?.source).toMatchObject({ kind: 'change', url: URL7 })
     expect(quoted?.comment).toMatchObject({ path: 'src/app.ts', side: 'R', startLine: 4, endLine: 4, body: 'Why y?' })
@@ -502,7 +632,7 @@ describe('ReviewPage detail', () => {
     // A second quote goes into the same conversation.
     await quoteComment(section, 'And x?')
     expect(b.chat.connect).toHaveBeenCalledOnce()
-    expect(b.props.quoteReview).toHaveBeenCalledTimes(2)
+    expect(b.services.quoteReview).toHaveBeenCalledTimes(2)
     expect(b.view.getByRole('tab', { name: /^Chat/ }).textContent).toBe('Chat2')
     fireEvent.click(b.view.getByRole('tab', { name: /^Chat/ }))
     expect(b.store.getSnapshot().unseenQuotes).toEqual({ [URL7]: 0 })
@@ -511,7 +641,7 @@ describe('ReviewPage detail', () => {
 
   it('keeps the comment open with the refusal when the draft refuses the quote or no conversation could start', async () => {
     const b = renderPage()
-    vi.mocked(b.props.quoteReview).mockReturnValue(false)
+    vi.mocked(b.services.quoteReview).mockReturnValue(false)
     const section = await showChanges(b)
     await quoteComment(section, 'Why y?')
     expect(within(section).getByRole('alert').textContent).toBe('Couldn\'t add to chat')
@@ -524,7 +654,7 @@ describe('ReviewPage detail', () => {
     const empty = await showChanges(none)
     await quoteComment(empty, 'Why y?')
     expect(within(empty).getByRole('alert').textContent).toBe('Couldn\'t add to chat')
-    expect(none.props.quoteReview).not.toHaveBeenCalled()
+    expect(none.services.quoteReview).not.toHaveBeenCalled()
     fireEvent.click(none.view.getByRole('tab', { name: 'Chat' }))
     expect(none.view.getByRole('status').textContent).toBe('Conversation unavailable')
   })
@@ -539,15 +669,64 @@ describe('ReviewPage detail', () => {
     }
     fireEvent.click(within(card()).getByRole('button', { name: 'Add to chat' }))
     await settle()
-    expect(b.props.quoteThread).toHaveBeenCalledWith(S1, THREAD, URL7, 'R4')
+    expect(b.services.quoteThread).toHaveBeenCalledWith(S1, THREAD, URL7, 'R4')
     expect(b.store.getSnapshot().unseenQuotes).toEqual({ [URL7]: 1 })
     expect(b.changes.report).not.toHaveBeenCalled()
-    vi.mocked(b.props.quoteThread).mockReturnValue(false)
+    vi.mocked(b.services.quoteThread).mockReturnValue(false)
     fireEvent.click(within(card()).getByRole('button', { name: 'Add to chat' }))
     await settle()
     expect(b.changes.report).toHaveBeenCalledWith('reviewPage.addToChatFailed')
     expect(b.store.getSnapshot().unseenQuotes).toEqual({ [URL7]: 1 })
   })
+})
+
+function renderResourceTab(visible = true) {
+  const b = renderPage()
+  const store = createReviewStore().create()
+  const props = {
+    ...b.props,
+    ...b.services,
+    useStore: bindSnapshotSelector(store),
+    actions: store.actions,
+    useMediaQuery: responsiveHooks().useMediaQuery,
+    useLocale: b.props.useLocale,
+    usePluginNavigation: b.props.usePluginNavigation,
+    renderSlot: b.renderSlot,
+    SessionProvider: b.SessionProvider,
+    url: URL7,
+    placement: 'tab',
+    visible,
+    tabId: 'tab-1',
+  } as never as ReviewDetailPaneProps
+  const view = render(<ReviewDetailPane {...props} />)
+  return { b, view, props, store }
+}
+
+describe('review resource tab detail', () => {
+  it('renders the detail without list controls, closes its review form when hidden, and keeps its own conversation', async () => {
+    const { b, view, props, store } = renderResourceTab()
+    b.details.at(-1)?.push(reviewed(7))
+    await settle()
+    expect(view.getByRole('heading', { level: 1 }).textContent).toBe('Change 7')
+    const queueRequest = vi.mocked(b.changes.reviewQueue).mock.calls.at(-1)?.[0]
+    if (queueRequest === undefined) throw new Error('review queue was not opened')
+    expect(queueRequest.id).toBe(`tab-1:${changesTabOf(URL7)}`)
+    expect(queueRequest.signal).toBeInstanceOf(AbortSignal)
+    expect(view.queryByRole('button', { name: /Back/i })).toBeNull()
+    expect(view.queryByRole('button', { name: 'Hide list' })).toBeNull()
+    fireEvent.click(view.getByRole('tab', { name: 'Chat' }))
+    await settle()
+    expect(store.getSnapshot().conversations).toEqual({ [URL7]: S1 })
+    act(() => { b.shown.at(-1)?.() })
+    expect(view.getByRole('tab', { name: /^Changes/ }).getAttribute('aria-selected')).toBe('true')
+    await settle()
+    fireEvent.click(view.getByRole('button', { name: /Submit review/i }))
+    expect(within(document.body).queryByRole('dialog', { name: 'Submit review' })).not.toBeNull()
+    const hidden = { ...props, visible: false } as never as ReviewDetailPaneProps
+    view.rerender(<ReviewDetailPane {...hidden} />)
+    expect(within(document.body).queryByRole('dialog', { name: 'Submit review' })).toBeNull()
+  })
+
 })
 
 describe('ChangesView without a target', () => {

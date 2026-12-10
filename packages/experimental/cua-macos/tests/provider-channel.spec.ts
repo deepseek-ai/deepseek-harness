@@ -17,7 +17,8 @@ vi.mock('../src/shared-native.ts', () => ({ createSharedNativeChannel: vi.fn() }
 it.each([1001, 'off'] as const)('forwards activity setting %s to each channel and its guidance', async (lookback) => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  const config = Config({ helperPath: resolve('fixture-helper'), recentActivityWindowMs: lookback })
+  const config = Config({ helperPath: resolve('fixture-helper'), recentActivityWindowMs: lookback,
+    inputGap: { show: { events: 'all' }, activate: { maxWaitMs: 1750 }, useSystemInput: { events: 'keyboard', quietForMs: 125 } } })
   const channel: NativeChannel = {
     stdin: new PassThrough(), stdout: new PassThrough(), done: Promise.resolve(),
     close() {}, waitForClose: async () => {},
@@ -29,14 +30,21 @@ it.each([1001, 'off'] as const)('forwards activity setting %s to each channel an
   await apply(ctx, config)
   expect(installCua).toHaveBeenCalledTimes(1)
   const backend = vi.mocked(installCua).mock.calls[0]![2]
+  expect(typeof backend.windowRead).toBe(lookback === 'off' ? 'undefined' : 'function')
   const owner = { subprocess: { spawn: vi.fn() } }
   const native = { ...config, helperPath: resolve('fixture-helper'), cwd: process.cwd() }
   expect(backend.createChannel(owner, native)).toBe(channel)
-  expect(createSharedNativeChannel).toHaveBeenCalledExactlyOnceWith(owner, native, lookback)
+  expect(createSharedNativeChannel).toHaveBeenCalledExactlyOnceWith(owner, native, config)
   for (const mode of ['raw', 'standalone'] as const) {
     const background = backend.getGuidance(mode, false)
-    expect(background.includes('Recent activity notices')).toBe(lookback !== 'off')
+    expect(background.includes('during its watch interval')).toBe(lookback !== 'off')
     expect(background).not.toContain('useSystemInput')
-    expect(backend.getGuidance(mode, true)).toContain('useSystemInput')
+    expect(background).toContain('`show()` requires 500 ms without desktop input and waits up to 2000 ms.')
+    expect(background).toContain('`activate()` requires 1000 ms without keyboard input and waits up to 1750 ms.')
+    const enabled = backend.getGuidance(mode, true)
+    expect(enabled).toContain('`useSystemInput: true` requires 125 ms without keyboard input and waits up to 1000 ms.')
+    for (const guidance of [background, enabled]) {
+      expect(guidance).toContain('USER_ACTIVE means the helper exhausted the wait budget and the action was not dispatched.')
+    }
   }
 })

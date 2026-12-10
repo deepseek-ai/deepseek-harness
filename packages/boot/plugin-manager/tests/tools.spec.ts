@@ -9,7 +9,9 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
-import { Session, type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjections from '@deepseek-ai/dsh-session-projection'
 import ApprovalService, { type ApprovalOutcome } from '@deepseek-ai/dsh-user-approval'
 import { expect, it, onTestFinished, vi } from 'vitest'
@@ -18,6 +20,14 @@ import type { BundleInfo } from '../src/types.ts'
 import * as tool from '../src/tools.ts'
 import { PluginManagerError } from '../src/error.ts'
 import { FileLockError } from '@deepseek-ai/dsh-atomic-write'
+
+/** A fresh Memory-backed provider owned by the calling test. */
+async function memoryFixtureContext(): Promise<Context> {
+  const fixtureCtx = new Context()
+  onTestFinished(() => fixtureCtx.fiber.dispose())
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
+}
 
 function resultText(result: ToolExecutionResult): string {
   if (typeof result.value !== 'string') throw new Error('Expected a serialized manager result')
@@ -38,6 +48,7 @@ async function fixture(mode: 'read-only' | 'workspace-write' | 'danger-full-acce
     setVersionExemption: vi.fn(async () => ({ changed: true, application: 'applied' })),
   }
   ctx.provide('pluginManager', manager as unknown as PluginManager)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjections)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -125,7 +136,9 @@ it('exposes an absent Official bundle installation target without display metada
 it('checks the calling session on each execution, including after permission is revoked', async () => {
   const { call, manager } = await fixture()
   const id = brandString<SessionId>('manager-permissions')
-  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false })
+  const session = await createUnpublishedSession(await memoryFixtureContext(), {
+    id, header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false },
+  })
   const agent = { session } as unknown as Agent
   setSandboxMode(session, 'workspace-write')
   expect((await call({ action: 'list_plugins' }, agent)).isError).toBe(true)
@@ -137,16 +150,18 @@ it('checks the calling session on each execution, including after permission is 
   expect(manager.listPlugins).toHaveBeenCalledTimes(1)
 })
 
-function activeAgent(): Agent {
+async function activeAgent(): Promise<Agent> {
   const id = brandString<SessionId>('manager-approval')
-  const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false })
+  const session = await createUnpublishedSession(await memoryFixtureContext(), {
+    id, header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false },
+  })
   session.append('turn/start', { turn: 1 })
   return { session } as unknown as Agent
 }
 
 it.each(['read-only', 'workspace-write'] as const)('approves each action once in %s without changing session permissions', async (mode) => {
   const { ctx, call, manager } = await fixture(mode, 'ask')
-  const agent = activeAgent()
+  const agent = await activeAgent()
   const prompted = vi.fn(async () => 'allowed-once' as const)
   const dispose = ctx.on('approval/request', prompted)
   for (const action of ['list_plugins', 'list_bundles', 'set_plugin', 'set_bundle', 'install_bundle', 'remove_bundle', 'list_version_exemptions', 'set_version_exemption']) {
@@ -172,7 +187,7 @@ it.each(['read-only', 'workspace-write'] as const)('approves each action once in
 it.each(['rejected', 'cancelled', 'unavailable'] as const)('does not mutate the profile when approval is %s', async (outcome) => {
   const { ctx, call, manager } = await fixture('workspace-write', 'ask')
   ctx.on('approval/request', async () => outcome)
-  const agent = activeAgent()
+  const agent = await activeAgent()
   expect((await call({ action: 'install_bundle', target: 'bundle' }, agent)).isError).toBe(true)
   expect(manager.installBundle).not.toHaveBeenCalled()
   expect(agent.session.snapshotEvents().filter(event => event.type === 'approval/decided')
@@ -183,7 +198,7 @@ it('rejects never policy without prompting and keeps full-access calls prompt-fr
   const { ctx, call, manager } = await fixture('workspace-write', 'never')
   const prompted = vi.fn(async () => 'allowed-once' as const)
   ctx.on('approval/request', prompted, { prepend: true })
-  const agent = activeAgent()
+  const agent = await activeAgent()
   expect((await call({ action: 'set_plugin', target: 'include:demo', enabled: true }, agent)).isError).toBe(true)
   expect(manager.setPluginEnabled).not.toHaveBeenCalled()
   setSandboxMode(agent.session, 'danger-full-access')
@@ -198,7 +213,7 @@ it('cancels an approval wait before any manager operation', async () => {
   const answer = Promise.withResolvers<ApprovalOutcome>()
   ctx.on('approval/request', () => { asked.resolve(undefined); return answer.promise })
   const controller = new AbortController()
-  const result = call({ action: 'install_bundle', target: 'bundle' }, activeAgent(), controller.signal)
+  const result = call({ action: 'install_bundle', target: 'bundle' }, await activeAgent(), controller.signal)
   await asked.promise
   expect(manager.installBundle).not.toHaveBeenCalled()
   controller.abort()
@@ -214,7 +229,7 @@ it('does not apply a grant when the call was cancelled before dispatch', async (
     controller.abort()
     return 'allowed-once'
   })
-  expect((await call({ action: 'install_bundle', target: 'bundle' }, activeAgent(), controller.signal)).isError).toBe(true)
+  expect((await call({ action: 'install_bundle', target: 'bundle' }, await activeAgent(), controller.signal)).isError).toBe(true)
   expect(manager.installBundle).not.toHaveBeenCalled()
 })
 

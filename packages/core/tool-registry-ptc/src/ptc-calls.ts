@@ -1,13 +1,19 @@
 /** Cancellation and settlement of complete PTC calls, including nested tools. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
-import { toolErrorMessage } from '@deepseek-ai/dsh-tools/pipeline'
+import type { SandboxExecutionPolicy } from '@deepseek-ai/dsh-sandbox'
+import type {} from '@deepseek-ai/dsh-sandbox-policy'
+import type {} from '@deepseek-ai/dsh-working-directory'
+import { errorMessage } from '@deepseek-ai/dsh-error'
 import { CodeRunFailedError } from './errors.ts'
 
+/** A committed workspace switch interrupts program preparation or execution. */
+export class WorkspaceRootChanged extends CodeRunFailedError {}
+
 interface Call {
-  mode: SandboxMode | undefined
+  policy: SandboxExecutionPolicy | undefined
   controller: AbortController
+  workspace: AbortController
   signal: AbortSignal
   done: Promise<void>
 }
@@ -29,9 +35,16 @@ export class PtcCalls {
    */
   constructor(ctx: Context) {
     ctx.on('session/event', (session, event) => {
-      if (event.type !== 'sandbox/mode') return
+      if (event.type !== 'sandbox/mode' && event.type !== 'workspace-root/change') return
       for (const call of this.calls.get(session.id) ?? []) {
-        if (call.mode !== undefined && call.mode !== event.data.mode) call.controller.abort(new Error('sandbox mode changed'))
+        if (call.policy === undefined) continue
+        if (event.type === 'sandbox/mode') {
+          if (call.policy.mode !== event.data.mode) call.controller.abort(new Error('sandbox mode changed'))
+        } else if (call.policy.workspaceRoot !== event.data.cwd) {
+          call.workspace.abort(new WorkspaceRootChanged(
+            `The workspace root changed to ${JSON.stringify(event.data.cwd)}. The current program was stopped.`,
+          ))
+        }
       }
     }, { global: true })
     ctx.effect(() => async () => {
@@ -47,18 +60,19 @@ export class PtcCalls {
    * Await canceled predecessors before resolving authority and admitting a call.
    * @param sessionId - Calling Session.
    * @param signal - Caller cancellation.
-   * @param mode - Current standing mode, if supported, read after preceding cleanup.
-   * @param run - Complete call, including nested-tool cleanup.
+   * @param policy - Current standing file policy, if supported, read after preceding cleanup.
+   * @param run - Receives the program signal, standing policy, and a tool signal that remains live across a workspace switch.
    * @returns The call result.
    */
   async run<T>(
-    sessionId: SessionId, signal: AbortSignal, mode: () => SandboxMode | undefined, run: (signal: AbortSignal) => Promise<T>,
+    sessionId: SessionId, signal: AbortSignal, policy: () => SandboxExecutionPolicy | undefined,
+    run: (signal: AbortSignal, standingPolicy: SandboxExecutionPolicy | undefined, toolSignal: AbortSignal) => Promise<T>,
   ): Promise<T> {
     for (;;) {
       const reset = this.resets.get(sessionId)
       if (reset !== undefined) {
         try { await reset.done } catch (error) {
-          throw new CodeRunFailedError(`Program environment unavailable: ${toolErrorMessage(error)}. Ask the host to reset it before running more code.`)
+          throw new CodeRunFailedError(`Program environment unavailable: ${errorMessage(error)}. Ask the host to reset it before running more code.`)
         }
         continue
       }
@@ -69,17 +83,28 @@ export class PtcCalls {
     signal.throwIfAborted()
     if (this.disposed) throw new CodeRunFailedError('PTC tool registry disposed', 'CODE_RUN_UNAVAILABLE')
     const controller = new AbortController()
+    const workspace = new AbortController()
     const done = Promise.withResolvers<undefined>()
-    const currentSignal = AbortSignal.any([signal, controller.signal])
-    const call = { mode: mode(), controller, signal: currentSignal, done: done.promise }
+    const toolSignal = AbortSignal.any([signal, controller.signal])
+    const currentSignal = AbortSignal.any([toolSignal, workspace.signal])
+    const call = { policy: policy(), controller, workspace, signal: currentSignal, done: done.promise }
     let calls = this.calls.get(sessionId)
     if (calls === undefined) this.calls.set(sessionId, calls = new Set())
     calls.add(call)
-    try { return await run(currentSignal) } finally {
+    try { return await run(currentSignal, call.policy, toolSignal) } finally {
       calls.delete(call)
       if (calls.size === 0) this.calls.delete(sessionId)
       done.resolve(undefined)
     }
+  }
+
+  /**
+   * Check whether a Session currently has an admitted or running call.
+   * @param sessionId - Session to inspect.
+   * @returns `true` when at least one call for `sessionId` is active.
+   */
+  isActive(sessionId: SessionId): boolean {
+    return (this.calls.get(sessionId)?.size ?? 0) > 0
   }
 
   /**

@@ -13,12 +13,17 @@
     # and screenshots) and the projections that approval, sandbox policy, and the
     # Agent registry derive from it.
     - id: session
-      name: '@deepseek-ai/dsh-session'
+      name: '@deepseek-ai/dsh-session-store'
 
     - id: session-persistence-jsonl
       name: '@deepseek-ai/dsh-session-persistence-jsonl'
       config:
         root: !!js dshHomePath('sessions')
+
+    # Session data for the Agent factory: in-memory Session logs stored through
+    # the persistence backend above.
+    - id: session-data-persisted
+      name: '@deepseek-ai/dsh-session-data-persisted'
 
     - id: session-projection
       name: '@deepseek-ai/dsh-session-projection'
@@ -92,8 +97,6 @@
 
     - id: agent-loop
       name: '@deepseek-ai/dsh-agent-loop'
-      config:
-        agents: []
 
     # A composed preset selects cua_run_code for the connection's Agent; the
     # empty preset keeps every model-facing row out of this profile.

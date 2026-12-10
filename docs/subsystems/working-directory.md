@@ -10,11 +10,13 @@ A Session's active directory is owned by [`dsh-working-directory`](../../package
 
 `get` is the one read of a Session's directory: relative paths resolve from it, and it is the workspace root for everything that follows the Session's checkout. Every change the service records is a `workspace-root/change`. A log written while the model could move the directory holds `working-directory/change` events, which have no writer now. The service ignores them: such a Session resumes in its original project, or in the directory of its last `workspace-root/change`, and the next request's context reports the directory.
 
+`host(session)` reads the execution host that the last `workspace-root/change` selected, or nothing while calls run on the local host; the record selects a checkout, not a directory. Plugins that must read the same files the Agent's tool calls touch, such as project instruction and skill discovery, take the checkout from it. Host-wide files, such as the user-global instruction chain and installed skills, stay on the local host, except that the files of the selected host's home join or replace them while `ctx.toolExecHosts` reports that the model cannot switch hosts.
+
 Changes are local to one Session. Relative filesystem operations, newly started processes, instruction discovery, skills, and file completion use the active directory. The sandbox `workspace-write` boundary, the Files tree and directory listings, and the change summaries follow it too. Existing terminals and persistent shells retain their own directories. Project membership remains anchored to the original project.
 
 ## Model context
 
-The initial value and subsequent current values reach the model as required user-context snapshots, even when optional runtime context is disabled. Each committed change attempts to queue a notice through the ordinary Agent inbox; cancellation or disposal can discard notices before request admission. The directory event survives, and the next admitted request receives the current value. Directory context never enters the system prompt.
+[`dsh-working-directory-context`](../../packages/context/working-directory-context/README.md) gives the initial value and subsequent current values to the model as required user-context snapshots, even when optional runtime context is disabled, and validates the directory through `ensure` before each prompt assembly. While `ctx.toolExecHosts` reports that the model cannot switch hosts and the Session selected an execution host, the snapshot names that host's directory instead. Each committed change attempts to queue a notice through the ordinary Agent inbox; cancellation or disposal can discard notices before request admission. The directory event survives, and the next admitted request receives the current value. Directory context never enters the system prompt.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -43,6 +45,15 @@ A Session works in one directory. Relative paths resolve from it, and it is the 
 get(session: Session): string
 
 /**
+ * Read the execution host the Session's last `workspace-root/change` selected, without I/O. Project
+ * discovery that follows the Agent's tool calls reads its files there instead of in {@link get}.
+ * @param session - Session whose selection is requested.
+ * @returns the execution host handle and its absolute directory, or undefined while the local host is
+ *   selected.
+ */
+host(session: Session): { readonly id: string; readonly cwd: string } | undefined
+
+/**
  * Validate the current directory and restore the original project when it disappeared.
  * @param agent - live or unpublished Agent owning the Session.
  * @param signal - cancellation for filesystem inspection.
@@ -61,7 +72,8 @@ ensure(agent: Agent, signal?: AbortSignal): Promise<string>
  * @param path - absolute path or a path relative to its current directory.
  * @param signal - cancellation before the durable change.
  * @returns the canonical absolute directory, committed before fulfillment.
- * A notice failure is warned; the next request still receives the committed directory.
+ * A notice failure is warned and leaves the committed directory, which `dsh-working-directory-context` names in
+ * the next request.
  * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and
  *   `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a
  *   `working-directory/access` listener.

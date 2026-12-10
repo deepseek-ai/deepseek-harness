@@ -9,6 +9,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import type { StreamChunk } from '@deepseek-ai/dsh-llm'
@@ -29,7 +30,7 @@ async function setup(script: Script) {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
   await mountLocalActivations(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(fork, { providerName: 'fork' })
@@ -61,8 +62,6 @@ describe('dsh-subagent-fork-in-process', () => {
   })
 
   it('forks an UNSEEDED (fresh) child when the parent has no completed turn', async () => {
-    // The parent has never completed a turn → empty prefix → the provider omits
-    // the seed → the child runs fresh. Exercises the `seed.length > 0` false arm.
     const { ctx, parent } = await setup([textResponse('fresh child')])
     const run = await start(ctx, 'fork', { prompt: [{ type: 'text', text: 'child q' }], parent })
     const result = await run.result
@@ -194,6 +193,7 @@ describe('dsh-subagent-fork-in-process', () => {
 
   it('unregisters the provider when its fiber is disposed (HMR safety)', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
 
     await mountWorkingDirectoryFixture(ctx)
@@ -205,35 +205,19 @@ describe('dsh-subagent-fork-in-process', () => {
     expect(ctx.subagents.getProvider('fork')).toBeUndefined()
   })
 
-  it('contributes the completed-turn prefix as a continuable child\'s seed', async () => {
+  it('keeps an idle parent\'s events after its last turn out of the seed', async () => {
     const { ctx, parent } = await setup([textResponse('parent turn'), textResponse('child answer')])
-    const provider = ctx.subagents.getProvider('fork')!
-    const signal = new AbortController().signal
-
-    // Before any completed parent turn there is nothing to inherit, so the
-    // child starts fresh rather than carrying an empty seed.
-    const fresh = await provider.prepareContinuable!({
-      cwd: process.cwd(),
-      sessionId: brandString<SessionId>('continuable-fresh'),
-      parent,
-      signal,
-    })
-    expect(fresh.seed).toBeUndefined()
-
-    // Complete one parent turn, then the prefix is captured once at creation.
     parent.followup(createUserMessage({ content: [{ type: 'text', text: 'hello' }], source: { kind: 'user' } }))
     await parent.whenIdle()
-    const seeded = await provider.prepareContinuable!({
-      cwd: process.cwd(),
-      sessionId: brandString<SessionId>('continuable-seeded'),
-      parent,
-      signal,
-    })
-    expect(seeded.seed).toBeDefined()
-    const lastSeeded = seeded.seed!.at(-1)
-    // The seed ends at a completed turn, so it replays as a valid child log.
-    expect(lastSeeded?.type).toBe('turn/end')
-    expect(seeded.seed!.map(event => event.seq)).toEqual(seeded.seed!.map((_event, index) => index))
+    const lastTurnEnd = parent.session.snapshotEvents().findLast(event => event.type === 'turn/end')!
+    parent.session.append('permission/preset', { preset: 'auto' })
+    const run = await start(ctx, 'fork', { prompt: [{ type: 'text', text: 'child q' }], parent })
+    try {
+      await run.result
+      expect(run.localAgent.session.inheritedEventCount).toBe(lastTurnEnd.seq + 1)
+    } finally {
+      await run.dispose()
+    }
   })
 
   it('has the namespace-plugin export shape (no stray default)', () => {

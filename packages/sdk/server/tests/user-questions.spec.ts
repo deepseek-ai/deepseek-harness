@@ -25,7 +25,7 @@ async function fixture(request: JsonRpcTransportPeer['request'], hostQuestions =
     }
   })
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(UserQuestions)
   ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('ready')]))
   const transport = { request: vi.fn(request), notify: vi.fn() }

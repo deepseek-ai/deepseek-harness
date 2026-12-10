@@ -61,6 +61,10 @@ kind: "package-reference"
 
 强制执行逐调用报告：`full` 表示后端管辖模式承诺的每个文件操作，`partial` 表示活动后端或较旧的内核 ABI 只管辖子集——Windows ACL 档与较旧的 Landlock ABI 是当前的部分强制执行情形，需要绝对边界的消费方可以拒绝或向上暴露它们。
 
+### 描述选中的后端
+
+`describe(signal?)` 报告提供方已经选中或无需功能探测即可确定的 `runner` 与 `enforcement`；它不包装 argv、不准备授权，也不启动探测，供需要宿主事实的上报消费方使用。尚无法识别 runner 的提供方返回 `undefined`；提供方失败或取消时会拒绝。可选 `signal` 在返回当前描述之前接受取消检查。
+
 ### 被拒绝的调用与升权
 
 受限调用被拒绝时，操作会报告指明模式的拒绝标记——`[sandbox: file access denied under <mode> mode]`——组合声明升权能力时还会给出升权提示。模型可以用 `sandbox_permissions`（足以放行的最窄更宽模式）加 `justification` 重试一次完全相同的调用；审批服务为操作取得同意。请求保留审计原因，同时从 `src/locales.ts` 提供英文、中文和日文展示文案，模型给出的理由保持原样。缺失的译文遵循语言服务的回退链，最终回退到英文；请求方负责自己的展示译文。更宽的模式需要审批，且只作用于该次调用。沙箱永远不会收窄一次调用：请求调用的生效模式或更弱的模式是空操作，调用无需审批即以生效模式运行。未取得授权的升权会在任何命令运行前抛出 `SandboxEscalationError`：字段未配对、理由为空，或目标或生效模式不是沙箱模式时为 `SANDBOX_ESCALATION_INVALID_ARGUMENT`；组合中没有审批服务、调用方 Agent 或审批通道时为 `SANDBOX_ESCALATION_UNAVAILABLE`；用户拒绝时为 `SANDBOX_ESCALATION_REJECTED`；审批请求未作决定即结束时为 `SANDBOX_ESCALATION_CANCELLED`。若调用本身已被取消，则改为传播该调用的取消。
@@ -93,6 +97,7 @@ kind: "package-reference"
 | [`src/index.ts`](src/index.ts) | 插件入口：`SandboxProvider` 服务、模式/强制执行/策略类型、故障关闭错误 |
 | [`src/escalation.ts`](src/escalation.ts) | 升权词汇：更宽模式阶梯、参数校验、拒绝与提示标记、审批编排 |
 | [`src/roots.ts`](src/roots.ts) | 共享的工作区和额外根目录验证，以及后端特定的临时区域推导 |
+| [`src/remote-policy.ts`](src/remote-policy.ts) | 另一台机器上运行策略的唯一推导 |
 
 ### 升权编排
 
@@ -101,6 +106,14 @@ kind: "package-reference"
 ### 可写根目录
 
 `workspaceWritableRoots` 为 bwrap 和 Landlock 推导工作区与显式额外目录。`writableRoots` 为 Seatbelt 和进程内文件系统围栏加入主机临时区域。两者都对根目录去重，并拒绝不存在、不是目录或经过符号链接解析的额外路径。路径比较接受 Windows 上的大小写和分隔符差异。每次执行都会重新检查这些路径。Windows 子进程忽略额外根目录；文件工具仍然执行这些授权。参见[模式定义](../../../docs/subsystems/sandbox.zh.md)。
+
+### 可从单个拷贝文件加载
+
+执行主机的守护进程是拷贝到另一台机器上的单个 JavaScript 文件。它为 `writableRoots` 与运行器失败诊断打包本包的入口，而它构建 bwrap argv 所用的 [`dsh-util-bwrap`](../../util/bwrap/README.zh.md) 也从同一入口导入 `workspaceWritableRoots`。因此该入口所到达的模块从无依赖的 `@deepseek-ai/dsh-error` 抛出 `HarnessError`，而不是从 `@deepseek-ai/dsh-llm`——后者的入口在导入时会读取自己的 `package.json`。
+
+### 另一台机器的运行策略
+
+`remoteSandboxPolicy(policy, directory, defaultDirectory)` 推导执行主机某次运行所携带的策略。模式原样传递，因为目标机器必须执行同样的文件效果，或拒绝它无法约束的命令。工作区根目录变成本次调用在该机器上的目录；调用未指名目录且模式受限时，则变成该机器的默认目录。`additionalWritableRoots` 和 `sessionId` 留在本机：目标机器没有对应的目录或会话状态，在那里授权其中任何一项都会把该次运行扩大到调用方从未指名的路径。未挂载策略的组合，以及在未指名目录的 `danger-full-access` 调用，完全不发送策略。
 
 </details>
 

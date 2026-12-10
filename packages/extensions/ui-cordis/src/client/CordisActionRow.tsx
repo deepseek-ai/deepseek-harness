@@ -1,12 +1,11 @@
 /** Localized cards for `cordis_stop` and `cordis_undefine`. */
 
-import {
-  IconInspectOutlineRegular, IconStopFillRegular, IconTrashOutlineRegular,
-} from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconStopFillRegular, IconTrashOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import { cordisActionCard } from './card-model.ts'
 import css from './CordisRunRow.module.css'
+import { CordisCallHeader } from './CordisCallHeader.tsx'
 import { CordisPreparingRow } from './CordisPreparingRow.tsx'
 
 /** Full action-card props composed by the keyed Tool slot. */
@@ -31,19 +30,14 @@ function StartedCordisActionRow({ callId, toolName, block, inspect, t }: Exclude
 
   return (
     <div className={css.card} data-tool={toolName} data-state={card.state}>
-      <div className={css.row}>
-        <span className={css.icon}>
-          {remove ? <IconTrashOutlineRegular size={14} /> : <IconStopFillRegular size={14} />}
-        </span>
-        <span className={css.title}>{t(remove ? 'row.removeTitle' : 'row.stopTitle')}</span>
-        <span className={css.separator} aria-hidden />
-        <span className={card.errorSummary === null ? css.summary : css.error}>{summary}</span>
-        {inspect !== undefined && (
-          <button type="button" className={css.inspect} aria-label={t('action.inspect')} onClick={inspect}>
-            <IconInspectOutlineRegular />
-          </button>
-        )}
-      </div>
+      <CordisCallHeader
+        icon={remove ? <IconTrashOutlineRegular size={14} /> : <IconStopFillRegular size={14} />}
+        title={t(remove ? 'row.removeTitle' : 'row.stopTitle')}
+        summary={summary}
+        failed={card.errorSummary !== null}
+        inspect={inspect}
+        inspectLabel={t('action.inspect')}
+      />
       {card.output !== null && <pre className={css.output}>{card.output}</pre>}
     </div>
   )

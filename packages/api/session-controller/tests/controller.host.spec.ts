@@ -1,18 +1,20 @@
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type LlmAttemptId, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type TypertGatewayService from '@deepseek-ai/dsh-api-gateway'
-import SessionStore, { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
-import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import type { SessionHeader } from '@deepseek-ai/dsh-session'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import SessionController from '../src/index.ts'
 import type { ApiSessionAgentController } from '../src/agent.ts'
-import { createSessionTestController, testSessionPersistence } from './test-remote.ts'
+import { createSessionTestController, mountTestPersistence, testSessionPersistence } from './test-remote.ts'
 
 const defaults = {
   defaultModelSelection: () => ({ provider: 'fixture', model: 'fixture-model' }),
@@ -31,7 +33,7 @@ describe('SessionController facade', () => {
     await mountAgentLoopTestHarness(ctx)
     const gateway: Partial<TypertGatewayService> = { getPendingRemoteEvents: () => [] }
     ctx.provide('typertGateway', gateway as TypertGatewayService)
-    const session = ctx.sessions.create(brandString<SessionId>('assistant-interleave'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('assistant-interleave'), meta: { cwd: '/workspace' } })
     const partial: Partial<Agent> = { id: session.id, session, status: 'running', ctx }
     const agent = partial as Agent
     const entered = Promise.withResolvers<undefined>()
@@ -73,7 +75,7 @@ describe('SessionController facade', () => {
     ctx.provide('typertGateway', gateway as TypertGatewayService)
     const controller = await createSessionTestController(ctx, defaults)
     const sessionId = brandString<SessionId>('passive-facade')
-    ctx.sessions.create(sessionId, { meta: { cwd: '/workspace' } })
+    await createLiveSession(ctx, { id: sessionId, meta: { cwd: '/workspace' } })
     const address = { kind: 'session' as const, sessionId }
     const signal = new AbortController().signal
 
@@ -106,16 +108,7 @@ describe('SessionController facade', () => {
       cwd: '/workspace',
       isSeeded: false,
     }
-    const events: SessionEvent[] = []
-    const inspect = vi.fn(() => Promise.resolve({
-      meta: header,
-      inheritedEventCount: SessionLogOffset(0),
-      events,
-    }))
-    ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
-      list: () => Promise.resolve([header]),
-      inspect,
-    }) as never)
+    await mountTestPersistence(ctx)
     let uploadResolver: ((sessionId: SessionId) => Promise<Agent>) | undefined
     ctx.provide('fileUploads', {
       registerAgentResolver: (resolve: (sessionId: SessionId) => Promise<Agent>) => {
@@ -134,7 +127,7 @@ describe('SessionController facade', () => {
     ctx.on('api-session/error', failure)
     ctx.on('api-session/activity', activity)
 
-    const session = ctx.sessions.create(sessionId, { meta: header })
+    const session = await createLiveSession(ctx, { id: sessionId, meta: header })
     const agent = {
       id: sessionId,
       session,
@@ -172,17 +165,18 @@ describe('SessionController facade', () => {
       header: { config: { provider: 'fixture', model: 'fixture-model' } },
       reason: 'initial',
     })
-    expect(ctx.sessionProjections.snapshot(session).values.modelSelection).toEqual({
+    expect(ctx.sessionProjections.getProjections(session).values.modelSelection).toEqual({
       lastUsed: { provider: 'fixture', model: 'fixture-model' }, next: { provider: 'fixture', model: 'fixture-model' },
     })
-    const unowned = ctx.sessions.create(brandString<SessionId>('controller-unowned'), {
+    const unowned = await createLiveSession(ctx, {
+      id: brandString<SessionId>('controller-unowned'),
       meta: { cwd: '/workspace' },
     })
     unowned.append('request/header', {
       header: { config: { provider: 'fixture', model: 'other-model' } },
       reason: 'initial',
     })
-    expect(ctx.sessionProjections.snapshot(unowned).values.modelSelection).toEqual({
+    expect(ctx.sessionProjections.getProjections(unowned).values.modelSelection).toEqual({
       lastUsed: { provider: 'fixture', model: 'other-model' }, next: { provider: 'fixture', model: 'other-model' },
     })
 
@@ -203,6 +197,7 @@ describe('SessionController facade', () => {
     async (outcome) => {
       const ctx = new Context()
       await ctx.plugin(SessionStore)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(AgentRegistry)
       const sessionId = brandString<SessionId>(`background-${outcome}`)
@@ -261,6 +256,7 @@ describe('SessionController facade', () => {
   it('waits for an admitted background promotion during teardown', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const sessionId = brandString<SessionId>('background-disposal')

@@ -1,7 +1,7 @@
 /**
  * Main admits frames from the native ingress, presents them to the product frame, and answers each admitted frame on
  * the ingress with one delivery reply followed by one settlement reply; a refused frame gets one reply that says Main
- * kept no reference.
+ * kept no reference. Main imports each texture once per ingress and keeps the import until it idles or a cleanup runs.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -14,10 +14,9 @@ const f = vi.hoisted(() => ({
   ownerAvailable: true, destroyed: false, rendererDestroyed: false,
   /** Electron's `gpu_compositing` feature status. */
   gpuCompositing: 'enabled',
-  /** Electron's callback for Main's own import reference. */
-  mainReleased: undefined as (() => void) | undefined,
+  /** Main's one import object for every texture; its calls count across textures. */
   imported: {
-    release: vi.fn((callback?: () => void) => { f.mainReleased = callback }),
+    release: vi.fn<(callback?: () => void) => void>(),
     setReleaseSyncToken: vi.fn<(token: Electron.SharedTextureSyncToken) => void>(),
     startTransferSharedTexture: vi.fn(() => ({ transfer: 'transfer-data' })),
   },
@@ -39,6 +38,7 @@ vi.mock('electron', () => ({
 vi.mock('../src/shared-texture/probe.ts', () => ({ probeSharedTexture: f.probe }))
 import { DESKTOP_IPC } from '../src/ipc.ts'
 import { loadSharedTextureIngressBindings } from '../src/shared-texture/ingress.ts'
+import { IMPORT_IDLE_MS } from '../src/shared-texture/import-cache.ts'
 import { DesktopSharedTexturePresenter } from '../src/shared-texture/presenter.ts'
 import { createDesktopSharedTextures } from '../src/shared-texture/main.ts'
 
@@ -54,6 +54,8 @@ let replies: [number, SharedTextureIngressReply][]
 const ingressClose = vi.fn(async () => {})
 const releaseHandle = vi.fn<(handle: Buffer) => void>()
 const adapterLuid = vi.fn<(handle: Buffer) => string | null>(() => '0:1234')
+/** Handles name a texture by their bytes, as the addon compares the objects behind real handles. */
+const sameTexture = vi.fn((first: Buffer, second: Buffer) => first.equals(second))
 const openIngress = vi.fn<SharedTextureIngressBindings['open']>((peerPid, onEvent) => {
   if (openFailure !== undefined) throw openFailure
   ingressPeer = peerPid
@@ -64,7 +66,7 @@ const openIngress = vi.fn<SharedTextureIngressBindings['open']>((peerPid, onEven
     close: ingressClose,
   }
 })
-const bindings: SharedTextureIngressBindings = { open: openIngress, release: releaseHandle, adapterLuid }
+const bindings: SharedTextureIngressBindings = { open: openIngress, release: releaseHandle, adapterLuid, sameTexture }
 const host = { pid: 4321 }
 const otherHost = { pid: 9999 }
 const surface = Buffer.from([1, 2, 3, 4, 5, 6, 7, 8])
@@ -73,7 +75,7 @@ const secondSurface = Buffer.from([8, 7, 6, 5, 4, 3, 2, 1])
 beforeEach(() => {
   vi.clearAllMocks()
   setPlatform('darwin')
-  f.ownerAvailable = true; f.destroyed = false; f.rendererDestroyed = false; f.mainReleased = undefined; f.gpuCompositing = 'enabled'
+  f.ownerAvailable = true; f.destroyed = false; f.rendererDestroyed = false; f.gpuCompositing = 'enabled'
   ingressEvents = undefined; ingressPeer = undefined; openFailure = undefined; loadFailure = undefined
   replies = []
   const mainFrame = { send: f.send } as Partial<Electron.WebFrameMain> as Electron.WebFrameMain
@@ -166,7 +168,7 @@ describe('frames', () => {
   it.each([
     ['darwin', { ioSurface: surface }],
     ['win32', { ntHandle: surface }],
-  ] as const)('presents a %s frame, replies delivered then released, and releases the handle once at settlement', async (value, handle) => {
+  ] as const)('presents a %s frame, replies delivered then released, and keeps the import with its handle', async (value, handle) => {
     setPlatform(value)
     await capabilities()
     frame(7)
@@ -175,18 +177,64 @@ describe('frames', () => {
       { id: receipt(), transfer: { transfer: 'transfer-data' }, metadata: '{"viewId":"view","requestId":"r"}' })
     presenter.rendererImported(receipt(), { syncToken: 'created' })
     expect(await repliesFor(1)).toEqual([[7, delivered]])
-    expect(f.imported.setReleaseSyncToken).toHaveBeenCalledExactlyOnceWith({ syncToken: 'created' })
-    f.mainReleased!()
     presenter.rendererReleased(-1)
     presenter.rendererReleased(receipt())
     presenter.rendererReleased(receipt())
     expect(await repliesFor(2)).toEqual([[7, delivered], [7, released]])
-    expect(releaseHandle).toHaveBeenCalledExactlyOnceWith(surface)
-    // A released frame is not invalidated by a later cleanup, and it no longer counts against the limit.
+    // The texture stays imported for its next frame.
+    expect(releaseHandle).not.toHaveBeenCalled()
+    expect(f.imported.release).not.toHaveBeenCalled()
+    // A released frame is not invalidated by a later cleanup, and it no longer counts against the limit; the cleanup
+    // drops the import behind the renderer's newest token.
     await presenter.reset()
+    expect(replies).toHaveLength(2)
+    expect(f.imported.setReleaseSyncToken).toHaveBeenCalledExactlyOnceWith({ syncToken: 'created' })
+    expect(f.imported.release).toHaveBeenCalledOnce()
+    expect(releaseHandle).toHaveBeenCalledExactlyOnceWith(surface)
     frame(8)
     expect(f.importTexture).toHaveBeenCalledTimes(2)
-    expect(replies).toHaveLength(2)
+  })
+  it('transfers one import for every frame of a texture and imports another texture separately', async () => {
+    await capabilities()
+    frame(1)
+    presenter.rendererImported(receipt(), { syncToken: 'first' })
+    presenter.rendererReleased(receipt())
+    await repliesFor(2)
+    const again = Buffer.from(surface)
+    frame(2, { handle: again })
+    expect(f.importTexture).toHaveBeenCalledOnce()
+    // The handle of a texture already imported goes back at once; the import keeps the first one.
+    expect(releaseHandle).toHaveBeenCalledExactlyOnceWith(again)
+    presenter.rendererImported(receipt(), { syncToken: 'second' })
+    presenter.rendererReleased(receipt())
+    await repliesFor(4)
+    frame(3, { handle: secondSurface })
+    expect(f.importTexture).toHaveBeenCalledTimes(2)
+    expect(f.imported.startTransferSharedTexture).toHaveBeenCalledTimes(3)
+    presenter.rendererImported(receipt(), { syncToken: 'third' })
+    presenter.rendererReleased(receipt())
+    expect(await repliesFor(6)).toEqual([[1, delivered], [1, released], [2, delivered], [2, released], [3, delivered], [3, released]])
+    expect(releaseHandle).toHaveBeenCalledOnce()
+    expect(f.imported.release).not.toHaveBeenCalled()
+  })
+  it('drops an import once its frames settled and it idled, releasing Main\'s reference behind the renderer\'s newest token', async () => {
+    vi.useFakeTimers()
+    await capabilities()
+    frame(1)
+    presenter.rendererImported(receipt(), { syncToken: 'created' })
+    presenter.rendererReleased(receipt())
+    await vi.advanceTimersByTimeAsync(IMPORT_IDLE_MS - 1)
+    expect(f.imported.release).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(f.imported.setReleaseSyncToken).toHaveBeenCalledExactlyOnceWith({ syncToken: 'created' })
+    expect(f.imported.release).toHaveBeenCalledOnce()
+    expect(releaseHandle).toHaveBeenCalledExactlyOnceWith(surface)
+    frame(2)
+    expect(f.importTexture).toHaveBeenCalledTimes(2)
+    presenter.rendererImported(receipt(), { syncToken: 'again' })
+    presenter.rendererReleased(receipt())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(replies).toEqual([[1, delivered], [1, released], [2, delivered], [2, released]])
   })
   it('forwards the metadata text unparsed, so the product preload decides what it means', async () => {
     await capabilities()
@@ -211,13 +259,12 @@ describe('frames', () => {
   })
   it('refuses the 129th unsettled frame and admits another once one settles', async () => {
     await capabilities()
-    for (let index = 1; index <= 128; index++) frame(index)
+    for (let index = 1; index <= 128; index++) frame(index, { handle: Buffer.alloc(8, index) })
     frame(129, { handle: secondSurface })
     expect(replies).toEqual([[129, failed('Shared-texture presentation limit reached', false)]])
     expect(releaseHandle).toHaveBeenCalledExactlyOnceWith(secondSurface)
     expect(f.importTexture).toHaveBeenCalledTimes(128)
     presenter.rendererImported(receipt(0), { error: 'GPU is not available' })
-    f.mainReleased!()
     await repliesFor(3)
     frame(130)
     expect(f.importTexture).toHaveBeenCalledTimes(129)
@@ -234,67 +281,64 @@ describe('frames', () => {
     frame(2)
     expect(f.importTexture).toHaveBeenCalledTimes(2)
   })
-  it.each([
-    ['later', false],
-    ['synchronously', true],
-  ] as const)('fails delivery on a send failure and settles once Electron releases Main\'s reference %s', async (_case, synchronous) => {
+  it('fails delivery on a send failure and settles released at once, keeping the import', async () => {
     await capabilities()
     f.send.mockImplementationOnce(() => { throw new Error('Render frame was disposed') })
-    if (synchronous) f.imported.release.mockImplementationOnce(callback => callback?.())
     frame(1)
-    expect(await repliesFor(synchronous ? 2 : 1)).toEqual([[1, failed('Render frame was disposed', true)], ...synchronous ? [[1, released]] : []])
-    if (!synchronous) f.mainReleased!()
     expect(await repliesFor(2)).toEqual([[1, failed('Render frame was disposed', true)], [1, released]])
-    expect(releaseHandle).toHaveBeenCalledExactlyOnceWith(surface)
+    expect(releaseHandle).not.toHaveBeenCalled()
+    expect(f.imported.release).not.toHaveBeenCalled()
+    frame(2)
+    expect(f.importTexture).toHaveBeenCalledOnce()
   })
-  it('fails delivery when the renderer cannot import, then releases once Main\'s reference is gone', async () => {
+  it('fails delivery when the renderer cannot import, settling released at once', async () => {
     setPlatform('win32')
     await capabilities()
     frame(1)
     presenter.rendererImported(receipt(), { error: 'GPU is not available' })
     presenter.rendererImported(receipt(), { syncToken: 'ignored' })
-    expect(await repliesFor(1)).toEqual([[1, failed('The product renderer could not import the shared texture: GPU is not available', true)]])
-    expect(f.imported.setReleaseSyncToken).not.toHaveBeenCalled()
-    f.mainReleased!()
     expect(await repliesFor(2)).toEqual([[1, failed('The product renderer could not import the shared texture: GPU is not available', true)], [1, released]])
     frame(2)
     presenter.rendererImported(receipt(), 42)
-    expect((await repliesFor(3))[2]).toEqual([2, failed('The product renderer could not import the shared texture: Invalid renderer import result', true)])
+    expect((await repliesFor(4)).slice(2)).toEqual([[2, failed('The product renderer could not import the shared texture: Invalid renderer import result', true)], [2, released]])
+    // Failed renderer imports leave no token to release behind.
+    await presenter.reset()
+    expect(f.imported.setReleaseSyncToken).not.toHaveBeenCalled()
+    expect(f.imported.release).toHaveBeenCalledOnce()
   })
   it('invalidates a frame the renderer imported without its GPU token', async () => {
     await capabilities()
     frame(1)
     presenter.rendererImported(receipt(), { error: 'GPU sync lost', invalidated: true })
     expect(await repliesFor(2)).toEqual([[1, failed('GPU sync lost', true)], [1, invalidated]])
-    expect(releaseHandle).toHaveBeenCalledExactlyOnceWith(surface)
+    expect(releaseHandle).not.toHaveBeenCalled()
   })
-  it('sends the delivery reply before the settlement when Electron settles the texture first', async () => {
+  it('sends the delivery reply before the settlement when the renderer releases before its import report arrives', async () => {
     await capabilities()
     frame(1)
-    // The renderer's release can arrive first, and Electron may release Main's reference synchronously on import.
     presenter.rendererReleased(receipt())
-    f.imported.release.mockImplementationOnce(callback => callback?.())
     presenter.rendererImported(receipt(), { syncToken: 'created' })
     expect(await repliesFor(2)).toEqual([[1, delivered], [1, released]])
   })
-  it('keeps Main\'s import for a busy renderer until it reports its own reference, however long that takes', async () => {
+  it('keeps the import for a busy renderer until it reports its own reference, however long that takes', async () => {
     vi.useFakeTimers()
     setPlatform('win32')
     await capabilities()
     frame(1)
-    await vi.advanceTimersByTimeAsync(5000)
+    await vi.advanceTimersByTimeAsync(IMPORT_IDLE_MS * 5)
     expect(replies).toEqual([])
     expect(f.imported.release).not.toHaveBeenCalled()
     presenter.rendererImported(receipt(), { syncToken: 'late' })
     await vi.advanceTimersByTimeAsync(0)
     expect(replies).toEqual([[1, delivered]])
+    presenter.rendererReleased(receipt())
+    await vi.advanceTimersByTimeAsync(IMPORT_IDLE_MS)
     expect(f.imported.release).toHaveBeenCalledOnce()
   })
-  it('reset invalidates frames sent to the document, whether or not the renderer imported them, and admits later frames', async () => {
+  it('reset invalidates frames sent to the document, whether or not the renderer imported them, drops every import, and admits later frames', async () => {
     await capabilities()
     frame(1)
     presenter.rendererImported(receipt(), { syncToken: 'created' })
-    f.mainReleased!()
     frame(2, { handle: secondSurface })
     await repliesFor(1)
     const resetting = presenter.reset()
@@ -305,16 +349,16 @@ describe('frames', () => {
       [2, failed('The product document closed before importing the shared texture', true)], [2, invalidated],
     ])
     expect(releaseHandle.mock.calls).toEqual([[surface], [secondSurface]])
-    // Main still drops its own reference to the texture the renderer never imported, and stale receipts change nothing.
     expect(f.imported.release).toHaveBeenCalledTimes(2)
+    expect(f.imported.setReleaseSyncToken).toHaveBeenCalledExactlyOnceWith({ syncToken: 'created' })
+    // Stale receipts change nothing.
     const stale = receipt()
-    f.mainReleased!()
     presenter.rendererImported(stale, { syncToken: 'late' })
     presenter.rendererReleased(receipt(0))
-    expect(f.imported.setReleaseSyncToken).toHaveBeenCalledOnce()
     expect(openIngress).toHaveBeenCalledOnce()
     expect(ingressClose).not.toHaveBeenCalled()
     frame(3)
+    expect(f.importTexture).toHaveBeenCalledTimes(3)
     presenter.rendererImported(receipt(), { syncToken: 'current' })
     expect((await repliesFor(5))[4]).toEqual([3, delivered])
   })
@@ -328,6 +372,7 @@ describe('frames', () => {
     await Promise.all([presenter.reset(), presenter.dispose()])
     expect(ingressClose).toHaveBeenCalledOnce()
     expect(releaseHandle).toHaveBeenCalledExactlyOnceWith(surface)
+    expect(f.imported.release).toHaveBeenCalledOnce()
     events({ type: 'frame', requestId: 2, handle: secondSurface, width: 4, height: 2, pixelFormat: 'bgra', metadata: '' })
     expect(releaseHandle).toHaveBeenLastCalledWith(secondSurface)
     // The reset reported the invalidation before the ingress closed.
@@ -335,19 +380,41 @@ describe('frames', () => {
     await capabilities()
     expect(openIngress).toHaveBeenCalledTimes(2)
   })
-  it('closes a failed ingress, drops replies for its frames, and reopens on the next capability query', async () => {
+  it('closes a failed ingress, drops replies for its frames, keeps the import of a frame in flight until the renderer releases it, and reopens on the next capability query', async () => {
     await capabilities()
     frame(1)
     ingressEvents!({ type: 'error', text: 'intruder' })
     await vi.waitFor(() => { expect(ingressClose).toHaveBeenCalledOnce() })
-    // Electron still settles the sent texture, and Main releases its handle.
-    presenter.rendererImported(receipt(), { error: 'GPU is not available' })
-    f.mainReleased!()
+    // The renderer may still be importing the transfer, so Main's reference stays until the renderer's is gone.
+    expect(f.imported.release).not.toHaveBeenCalled()
+    expect(releaseHandle).not.toHaveBeenCalled()
+    presenter.rendererImported(receipt(), { syncToken: 'created' })
+    presenter.rendererReleased(receipt())
+    expect(f.imported.setReleaseSyncToken).toHaveBeenCalledExactlyOnceWith({ syncToken: 'created' })
+    expect(f.imported.release).toHaveBeenCalledOnce()
     expect(releaseHandle).toHaveBeenCalledExactlyOnceWith(surface)
     await capabilities()
     expect(openIngress).toHaveBeenCalledTimes(2)
     expect(ingressClose).toHaveBeenCalledOnce()
     expect(replies).toEqual([])
+  })
+  it('replacing the ingress for another Host drops the idle imports of the first and keeps those of its frames in flight', async () => {
+    await capabilities()
+    frame(1)
+    presenter.rendererImported(receipt(), { syncToken: 'created' })
+    presenter.rendererReleased(receipt())
+    await repliesFor(2)
+    frame(2, { handle: secondSurface })
+    await capabilities(otherHost)
+    expect(releaseHandle).toHaveBeenCalledExactlyOnceWith(surface)
+    expect(f.imported.release).toHaveBeenCalledOnce()
+    presenter.rendererImported(receipt(), { syncToken: 'second' })
+    presenter.rendererReleased(receipt())
+    expect(f.imported.setReleaseSyncToken).toHaveBeenLastCalledWith({ syncToken: 'second' })
+    expect(f.imported.release).toHaveBeenCalledTimes(2)
+    expect(releaseHandle).toHaveBeenLastCalledWith(secondSurface)
+    // The second frame's replies went with its ingress.
+    expect(replies).toHaveLength(2)
   })
 })
 
@@ -483,6 +550,7 @@ describe('ingress binding', () => {
         release: (handle: Buffer) => { calls.push(['release', handle]) },
         close: (value: object) => { calls.push(['close', value]); return close },
         adapterLuid: (handle: Buffer) => { calls.push(['adapter', handle]); return '0:42' },
+        sameTexture: (first: Buffer, second: Buffer) => { calls.push(['same', first, second]); return true },
       }
       const key = '__dshSharedTextureIngressFixture'
       Object.assign(globalThis, { [key]: fake })
@@ -497,6 +565,7 @@ describe('ingress binding', () => {
       ingress.reply(2, { kind: 'invalidated' })
       ingress.reply(3, { kind: 'failed', error: 'dropped', referenceKept: false })
       expect(loaded.adapterLuid(surface)).toBe('0:42')
+      expect(loaded.sameTexture(surface, secondSurface)).toBe(true)
       loaded.release(surface)
       expect(ingress.close()).toBe(close)
       expect(ingress.close()).toBe(close)
@@ -505,7 +574,7 @@ describe('ingress binding', () => {
         ['reply', native, 1, 1, false, ''], ['reply', native, 1, 3, false, ''],
         ['reply', native, 2, 2, false, 'kept'], ['reply', native, 2, 4, false, ''],
         ['reply', native, 3, 2, true, 'dropped'],
-        ['adapter', surface], ['release', surface], ['close', native],
+        ['adapter', surface], ['same', surface, secondSurface], ['release', surface], ['close', native],
       ])
     } finally { rmSync(directory, { recursive: true, force: true }) }
   })

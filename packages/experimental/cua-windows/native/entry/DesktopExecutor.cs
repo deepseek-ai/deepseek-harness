@@ -16,18 +16,23 @@ internal sealed class ClientState
     internal void Clear() { foreach (var app in Apps.Values) app.Dispose(); Apps.Clear(); }
 }
 
-internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IAsyncDisposable
+internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta, DesktopActivity desktop, StaDispatcher inputThread,
+    WindowActivity activity) : IAsyncDisposable
 {
     private readonly HeldInputs inputs = new(input => Input.Send(input));
     private readonly WindowCapture capture = new();
     private readonly ClipboardPaste clipboard = new();
     private readonly SemaphoreSlim queue = new(1);
 
-    private static object ActionResult(nint before = 0, bool dispatched = true) => new
+    private static long InputClock() => DesktopActivity.GetTickCount64();
+    private long? IdleTime(InputEvents events) => desktop.IdleTime(events);
+    private static Task WaitForProbeAsync(int milliseconds, CancellationToken token) => Task.Delay(milliseconds, token);
+
+    private static ActionResult SampleActionResult(nint before = 0, bool dispatched = true)
     {
-        dispatched,
-        foregroundChanged = before == 0 || Win32.GetForegroundWindow() == 0 ? (bool?)null : before != Win32.GetForegroundWindow(),
-    };
+        var after = before == 0 ? 0 : Win32.GetForegroundWindow();
+        return new ActionResult(dispatched, after == 0 ? null : before != after);
+    }
     private static string String(JsonElement value, string key) => value.GetProperty(key).GetString()!;
     private static string? OptionalString(JsonElement value, string key) => value.TryGetProperty(key, out var item) ? item.GetString() : null;
     private static bool Flag(JsonElement value, string key) => value.TryGetProperty(key, out var item) && item.GetBoolean();
@@ -46,38 +51,72 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
         return window;
     }
 
-    private static (WindowState Window, double X, double Y) Coordinate(AppState app, JsonElement parameters, RequestContext context)
+    private static (WindowState Window, double X, double Y) Coordinate(AppState app, WindowState window, JsonElement parameters)
     {
-        var window = Selected(app, parameters, context);
         if (OptionalString(parameters, "snapshotId") is { } snapshot) Accessibility.RequireSnapshot(app, snapshot, window.Id);
         return (window, parameters.GetProperty("x").GetDouble(), parameters.GetProperty("y").GetDouble());
     }
 
+    internal void Connect(ClientState state, NativeConfig config) =>
+        activity.Connect(state.Connection, config.RecentActivityWindowMs, config.ActivityReadKey);
+
     internal async Task<object> Execute(NativeRequest request, ClientState state, NativeConfig config, CancellationToken cancellation,
         Action<NativeFailure> reportFailure)
     {
+        cancellation.ThrowIfCancellationRequested();
+        if (request.Method == "takeWindowActivity")
+        {
+            var key = OptionalString(request.Params, "readKey");
+            return activity.Take(state.Connection, key is null ? null : Guid.ParseExact(key, "D"))
+                .Select(row => new { appHandle = row.AppHandle, windowId = row.WindowId, source = row.Source }).ToArray();
+        }
         var context = new RequestContext(config, cancellation, mta, sta, reportFailure, inputs);
         if (request.Method == "screenshot")
         {
             AppState app;
             WindowState window;
-            await queue.WaitAsync(cancellation);
+            await EnterDesktopQueueAsync(null, cancellation);
             try
             {
-                context.Check();
+                cancellation.ThrowIfCancellationRequested();
                 DesktopSession.RequireInteractive();
-                // Screenshot is allowed for higher integrity windows. No check for access here.
                 app = state.App(String(request.Params, "appHandle"));
                 window = Windows.Resolve(app, ParseWindowId(request.Params.GetProperty("windowId")), context);
             }
             finally { queue.Release(); }
-            return await capture.Capture(app, window, context);
+            return await activity.Observe(state.Connection, app.Handle, window.Id, window.ProcessId,
+                () => capture.Capture(app, window, context));
         }
-        await queue.WaitAsync(cancellation);
-        try
+        return await ExecuteWithInputGapAsync(request, state, context, config.InputGap.For(request.Method, request.Params), cancellation);
+    }
+
+    private async Task<object> ExecuteAdmitted(NativeRequest request, ClientState state, RequestContext context)
+    {
+        var config = context.Config;
+        var cancellation = context.Cancellation;
+        void Record(WindowState? window)
         {
-            context.Check();
-            var parameters = request.Params;
+            if (window != null) activity.Dispatch(state.Connection, String(request.Params, "appHandle"), window.Id, window.ProcessId);
+        }
+        ActionResult ReleaseSystem(string handle, string name, bool keyboard)
+        {
+            var destination = WindowInputMonitor.ReleaseTarget(keyboard);
+            inputs.Up(state.Connection, handle, WindowId(request.Params), name, keyboard);
+            if (destination.Window != 0 && WindowInputMonitor.ReleaseTarget(keyboard) == destination)
+            {
+                var known = state.App(handle).Windows.GetValueOrDefault(destination.Window);
+                activity.Dispatch(state.Connection, known?.ProcessId == destination.Process ? handle : null,
+                    destination.Window, destination.Process);
+            }
+            return SampleActionResult();
+        }
+        ActionResult Completed(WindowState? window, nint before = 0, bool dispatched = true)
+        {
+            if (dispatched) Record(window);
+            return SampleActionResult(before, dispatched);
+        }
+        context.Check();
+        var parameters = request.Params;
             if (request.Method == "permissionStatus") return DesktopSession.Status(WindowCapture.IsSupported);
             if (request.Method == "applicationIcons") return await sta.Invoke(_ => Applications.Icons(parameters, context), cancellation);
             if (request.Method == "getCapabilities")
@@ -103,18 +142,15 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
                     var target = Selected(recipient, parameters, context);
                     await sta.Invoke(() => Input.SendWindowKeyEvent(target, String(parameters, "key"),
                         String(parameters, "direction") == "down", context), cancellation);
-                    return ActionResult();
+                    return Completed(target);
                 }
                 var name = Input.HoldKeyName(String(parameters, "key"));
                 if (String(parameters, "direction") == "up")
-                {
-                    inputs.Up(state.Connection, handle, WindowId(parameters), name, true);
-                    return ActionResult();
-                }
+                    return ReleaseSystem(handle, name, true);
                 var systemApp = state.App(handle);
                 var before = Win32.GetForegroundWindow();
                 var systemWindow = Selected(systemApp, parameters, context);
-                return ActionResult(before, Input.KeyDown(state.Connection, systemApp, systemWindow, name, context));
+                return Completed(systemWindow, before, Input.KeyDown(state.Connection, systemApp, systemWindow, name, context));
             }
             if (request.Method == "pressKey")
             {
@@ -126,14 +162,14 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
                     Windows.RequireForeground(recipient, target, context);
                     var resolved = Input.ResolveForegroundKey(String(parameters, "key"), Modifiers(parameters));
                     Input.PressVk(recipient, target, resolved.Key, resolved.Extended, resolved.Modifiers, context);
-                    return ActionResult(before);
+                    return Completed(target, before);
                 }
                 await sta.Invoke(() =>
                 {
                     var resolved = Input.ResolveWindowKey(target, String(parameters, "key"), Modifiers(parameters));
                     Input.PressWindowVk(target, resolved.Key, resolved.Extended, resolved.Modifiers, context);
                 }, cancellation);
-                return ActionResult();
+                return Completed(target);
             }
             if (request.Method == "toggleMouse")
             {
@@ -145,102 +181,18 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
                     var mouseWindow = Selected(mouseApp, parameters, context);
                     await sta.Invoke(() => Input.ToggleWindowMouse(mouseApp, mouseWindow, name,
                         String(parameters, "direction") == "down", context), cancellation);
-                    return ActionResult();
+                    return Completed(mouseWindow);
                 }
                 if (String(parameters, "direction") == "up")
-                {
-                    inputs.Up(state.Connection, handle, WindowId(parameters), name, false);
-                    return ActionResult();
-                }
+                    return ReleaseSystem(handle, name, false);
                 var recipient = state.App(handle);
                 var before = Win32.GetForegroundWindow();
                 var target = Selected(recipient, parameters, context);
-                return ActionResult(before, Input.ButtonDown(state.Connection, recipient, target, name, context));
+                return Completed(target, before, Input.ButtonDown(state.Connection, recipient, target, name, context));
             }
-            if (request.Method == "mouseMove")
-            {
-                var recipient = state.App(String(parameters, "appHandle"));
-                var target = Selected(recipient, parameters, context);
-                (WindowState Window, double X, double Y) pointer;
-                if (parameters.TryGetProperty("elementId", out _))
-                {
-                    pointer = await mta.Invoke(() =>
-                    {
-                        var element = Accessibility.Element(recipient, target, String(parameters, "snapshotId"), String(parameters, "elementId"), context);
-                        var bounds = context.Ax(() => element.Element.Current.BoundingRectangle);
-                        if (bounds.IsEmpty) throw new NativeFailure("UNSUPPORTED", "The element has no pointer bounds");
-                        var geometry = element.Window.RequireObservation(recipient, context);
-                        return (element.Window, bounds.X + bounds.Width / 2 - geometry.Pixels.Left,
-                            bounds.Y + bounds.Height / 2 - geometry.Pixels.Top);
-                    }, cancellation);
-                }
-                else pointer = Coordinate(recipient, parameters, context);
-                if (Flag(parameters, "useSystemInput"))
-                    return Input.MouseMove(recipient, pointer.Window, pointer.X, pointer.Y, context);
-                return await sta.Invoke(_ => Input.MoveWindowMouse(recipient, pointer.Window, pointer.X, pointer.Y, context), cancellation);
-            }
-            if (request.Method == "click")
-            {
-                var recipient = state.App(String(parameters, "appHandle"));
-                var target = Selected(recipient, parameters, context);
-                int? hold = null;
-                if (parameters.TryGetProperty("holdMs", out var duration))
-                {
-                    if (!duration.TryGetInt32(out var value) || value > config.MaxClickHoldMs)
-                        throw new NativeFailure("INVALID_ARGUMENT", "The requested click exceeds maxClickHoldMs");
-                    hold = value;
-                }
-                var name = OptionalString(parameters, "mouseButton") ?? "left";
-                var count = parameters.TryGetProperty("clickCount", out var clickCount) ? clickCount.GetInt32() : 1;
-                var modifiers = Modifiers(parameters);
-                (WindowState Window, double X, double Y) pointer;
-                if (parameters.TryGetProperty("elementId", out _))
-                {
-                    pointer = await mta.Invoke(() =>
-                    {
-                        var element = Accessibility.Element(recipient, target, String(parameters, "snapshotId"), String(parameters, "elementId"), context);
-                        var bounds = context.Ax(() => element.Element.Current.BoundingRectangle);
-                        if (bounds.IsEmpty) throw new NativeFailure("UNSUPPORTED", "The element has no pointer bounds");
-                        var geometry = element.Window.RequireObservation(recipient, context);
-                        return (element.Window, bounds.X + bounds.Width / 2 - geometry.Pixels.Left,
-                            bounds.Y + bounds.Height / 2 - geometry.Pixels.Top);
-                    }, cancellation);
-                }
-                else pointer = Coordinate(recipient, parameters, context);
-                if (Flag(parameters, "useSystemInput"))
-                {
-                    var before = Win32.GetForegroundWindow();
-                    DesktopSession.RequireInteractive();
-                    if (hold is { } held) await Input.HoldClick(recipient, pointer.Window, pointer.X, pointer.Y, name, count, modifiers, held, context);
-                    else Input.Click(recipient, pointer.Window, pointer.X, pointer.Y, name, count, modifiers, context);
-                    return ActionResult(before);
-                }
-                await sta.Invoke(() => Input.ClickWindowMouse(recipient, pointer.Window, pointer.X, pointer.Y, name, count, modifiers, hold, context), cancellation);
-                return ActionResult();
-            }
-            if (request.Method == "drag")
-            {
-                var recipient = state.App(String(parameters, "appHandle"));
-                var target = Selected(recipient, parameters, context);
-                if (OptionalString(parameters, "snapshotId") is { } snapshot) Accessibility.RequireSnapshot(recipient, snapshot, target.Id);
-                var name = OptionalString(parameters, "mouseButton") ?? "left";
-                var modifiers = Modifiers(parameters);
-                var fromX = parameters.GetProperty("fromX").GetDouble();
-                var fromY = parameters.GetProperty("fromY").GetDouble();
-                var toX = parameters.GetProperty("toX").GetDouble();
-                var toY = parameters.GetProperty("toY").GetDouble();
-                var durationMs = parameters.GetProperty("durationMs").GetInt32();
-                var steps = parameters.GetProperty("steps").GetInt32();
-                if (Flag(parameters, "useSystemInput"))
-                {
-                    var before = Win32.GetForegroundWindow();
-                    DesktopSession.RequireInteractive();
-                    await Input.Drag(recipient, target, fromX, fromY, toX, toY, name, modifiers, durationMs, steps, context);
-                    return ActionResult(before);
-                }
-                await sta.Invoke(() => Input.DragWindowMouse(recipient, target, fromX, fromY, toX, toY, name, modifiers, durationMs, steps, context), cancellation);
-                return ActionResult();
-            }
+            if (request.Method == "mouseMove") return await MouseMove(state, parameters, context);
+            if (request.Method == "click") return await Click(state, parameters, context);
+            if (request.Method == "drag") return await Drag(state, parameters, context);
             DesktopSession.RequireInteractive();
             if (request.Method == "listApps") return DesktopWindows.ListApps(context);
             if (request.Method == "findApps")
@@ -266,6 +218,7 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
                         .Select(window => window.Handle).ToHashSet();
                     await sta.Invoke(() =>
                     {
+                        context.Check();
                         var process = ShellLaunch.Launch(app.LaunchTarget);
                         if (process is null) return;
                         try
@@ -301,30 +254,44 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
                     var target = Selected(app, parameters, context);
                     var showDiff = Flag(parameters, "showDiff");
                     if (showDiff) state.Notifications ??= new WindowNotifications(config.MaxDiffNotifications);
-                    return await mta.Invoke(() => Accessibility.State(app, target.Id, parameters.GetProperty("maxElements").GetInt32(),
-                        parameters.GetProperty("maxDepth").GetInt32(), Flag(parameters, "includeMenus"), Flag(parameters, "details"), showDiff, state.Notifications, context), cancellation);
+                    return await activity.Observe(state.Connection, app.Handle, target.Id, target.ProcessId, () => mta.Invoke(() => Accessibility.State(app, target.Id, parameters.GetProperty("maxElements").GetInt32(),
+                        parameters.GetProperty("maxDepth").GetInt32(), Flag(parameters, "includeMenus"), Flag(parameters, "details"), showDiff, state.Notifications, context), cancellation));
                 }
-                case "activate": Windows.Activate(app, null, context); return ActionResult(foreground);
-                case "show": return Windows.Show(app, WindowId(parameters), context);
+                case "activate":
+                {
+                    var target = Windows.ShowTarget(app, null, context);
+                    if (Windows.Activate(app, target, context)) Record(target);
+                    return SampleActionResult(foreground);
+                }
+                case "show":
+                {
+                    var target = Windows.ShowTarget(app, WindowId(parameters), context);
+                    var result = Windows.Show(app, target, context);
+                    Record(target);
+                    return result;
+                }
                 case "typeText":
                 {
                     var target = Selected(app, parameters, context);
-                    await Input.Type(app, target, String(parameters, "text"), context);
-                    return ActionResult(foreground);
+                    var text = String(parameters, "text");
+                    var typing = new object();
+                    await Input.Type(app, target, text, context, () =>
+                        activity.Dispatch(state.Connection, app.Handle, target.Id, target.ProcessId, typing));
+                    return SampleActionResult(foreground);
                 }
                 case "paste":
                 {
                     var target = Selected(app, parameters, context);
                     await clipboard.Paste(target, String(parameters, "text"), OptionalString(parameters, "format") ?? "text",
                         parameters.GetProperty("maxClipboardBytes").GetInt32(), context);
-                    return ActionResult(foreground);
+                    return Completed(target, foreground);
                 }
                 case "scroll":
                 {
-                    var target = Coordinate(app, parameters, context);
+                    var target = Coordinate(app, Selected(app, parameters, context), parameters);
                     Input.Scroll(app, target.Window, target.X, target.Y, parameters.GetProperty("deltaLinesX").GetInt32(),
                         parameters.GetProperty("deltaLinesY").GetInt32(), context);
-                    return ActionResult(foreground);
+                    return Completed(target.Window, foreground);
                 }
                 case "listActions":
                 {
@@ -342,13 +309,14 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
                         AccessibilityActions.Perform(element, String(parameters, "action"), argument, context);
                         return true;
                     }, cancellation);
-                    return ActionResult(foreground);
+                    return Completed(target, foreground);
                 }
                 case "invoke":
                 {
                     var target = Selected(app, parameters, context);
                     var dispatched = await mta.Invoke(() => AccessibilityActions.Invoke(
                         Accessibility.Element(app, target, String(parameters, "snapshotId"), String(parameters, "elementId"), context), context), cancellation);
+                    if (dispatched) Record(target);
                     return new { dispatched };
                 }
                 case "setValue":
@@ -360,7 +328,7 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
                         AccessibilityActions.SetValue(element, parameters.GetProperty("value"), context);
                         return true;
                     }, cancellation);
-                    return ActionResult(foreground);
+                    return Completed(target, foreground);
                 }
                 case "selectText":
                 {
@@ -372,16 +340,15 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
                             OptionalString(parameters, "selectionType") ?? "text", context);
                         return true;
                     }, cancellation);
-                    return ActionResult(foreground);
+                    return Completed(target, foreground);
                 }
                 default: throw new NativeFailure("UNSUPPORTED", "Unknown native CUA operation");
             }
-        }
-        finally { queue.Release(); }
     }
 
     internal async Task ReleaseConnection(ClientState state, int graceMs)
     {
+        activity.Disconnect(state.Connection);
         await inputs.ReleaseOnDisconnect(state.Connection, queue, graceMs);
         var windows = state.Apps.Values.SelectMany(app => app.Windows.Values).ToArray();
         if (windows.Length != 0)
@@ -396,9 +363,9 @@ internal sealed class DesktopExecutor(MtaDispatcher mta, StaDispatcher sta) : IA
         }
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         queue.Dispose();
-        return ValueTask.CompletedTask;
+        await inputThread.Invoke(desktop.Dispose, CancellationToken.None);
     }
 }

@@ -1,5 +1,5 @@
 /** The Connectors tab action that opens the form of a new custom MCP server. */
-import type { ReactNode } from 'react'
+import { useCallback, type ReactNode } from 'react'
 import { Button, IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { CustomServersFace } from './custom-servers-store.ts'
@@ -16,10 +16,11 @@ export type AddServerActionProps = PropsRuntime<'connectors.actions'> & PropsLoc
 export function AddServerAction(props: AddServerActionProps): ReactNode {
   const { t, setView } = props
   const unavailable = props.useCustomServers(state => state.status === 'unavailable')
+  const openForm = useCallback((): void => { setView({ kind: 'new' }) }, [setView])
   if (unavailable) return null
   return (
     <Button variant="primary" size="sm" className={css.addServer} icon={<IconPlusOutlineRegular size={13} />}
-      onClick={() => { setView({ kind: 'new' }) }}>
+      onClick={openForm}>
       {t('custom.add')}
     </Button>
   )

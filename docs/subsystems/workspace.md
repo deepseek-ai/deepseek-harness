@@ -178,6 +178,10 @@ interface SessionActivity {
 
 [`dsh-workspace-controller`](../../packages/api/workspace-controller) serves workspace CRUD to GUI clients over `ctx.workspaceRegistry`, and [`dsh-session-controller`](../../packages/api/session-controller) performs the create-session-then-attach flow above. [dsh-agent-instructions](../../packages/context/agent-instructions) is **not** a consumer despite the name: it discovers AGENTS.md-style instruction files under an agent's own cwd and never touches `ctx.workspaceRegistry` — the shared word refers to the user's working directory, not to this registry's entities.
 
+## Desktop file actions
+
+A Session-aware Client resolves relative paths against its current working directory before sending the Host path to `desktopFiles`. The service verifies the path mapping before opening the file, revealing it in the file manager, or querying its registered applications. See the [workspace files service](../../packages/api/workspace-files/README.md).
+
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
 <a id="cordis-surface"></a>
@@ -185,6 +189,46 @@ interface SessionActivity {
 ## Cordis API
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
+
+<a id="ctxdesktopfiles--desktopfiles"></a>
+
+### `ctx.desktopFiles` — `DesktopFiles`
+
+Verified open, reveal, and file-association queries on the Host desktop.
+
+```ts cordis-catalog
+/**
+ * Report whether this deployment can hand a Host path to a native desktop.
+ * @returns true when the matching open operation is available.
+ */
+@Remote canOpen(): boolean
+
+/**
+ * Describe the serving desktop for authenticated file-action routes.
+ * @returns Host name, configured availability, and platform-specific file-manager behavior.
+ */
+hostDesktop(): { name: string; available: boolean; fileManager: 'finder' | 'explorer' | 'directory' | null }
+
+/**
+ * Verify one path through the composed filesystem and open it on the Host desktop.
+ * @param request - Host path, already resolved by a Session-aware caller, and the requested action.
+ * @param signal - caller lifetime; abort terminates the native command.
+ * @returns confirmation after the native opener accepts the path.
+ * @throws RemoteError when the request is invalid, has no verified Host mapping, is cancelled, or the opener fails.
+ */
+@Remote async open( request: DesktopFileOpenRequest, signal: AbortSignal, ): Promise<DesktopFileOpenValue>
+
+/**
+ * Query current file handlers on the serving desktop.
+ * @param request - file path in Host filesystem syntax.
+ * @param signal - caller lifetime, propagated to filesystem and desktop queries.
+ * @returns OS application names, icons, and default selection; empty when desktop opening is unavailable.
+ * @throws RemoteError when the path is invalid, the query is cancelled, or native discovery fails.
+ */
+@Remote async applications( request: { readonly path: string }, signal: AbortSignal, ): Promise<readonly NativeFileApplication[]>
+```
+
+Source: [`packages/api/workspace-files/src/desktop-files.ts`](../../packages/api/workspace-files/src/desktop-files.ts)
 
 <a id="ctxdirectorypicker--directorypicker-abstract-seam"></a>
 
@@ -277,7 +321,8 @@ Typed Remote control of transient Session-owned terminal processes.
 
 /**
  * Open a terminal for the Session's Agent under a caller-resolved sandbox policy; it appears in every
- * window that watches the Session and passes to the person on the person's first typed input.
+ * window that watches the Session, passes to the person on the person's first typed input and returns
+ * to the Agent when the person hands it back.
  * @param agent - Session owner whose Agent requests the terminal.
  * @param request - title, directory, dimensions, sandbox policy and shell preference.
  * @param signal - allocation cancellation; a committed terminal outlives it.
@@ -338,6 +383,18 @@ inspectActivity(agent: Agent, id: WebTerminalId): Promise<'idle' | 'busy' | 'unk
  * @param title - nonempty display title, at most 120 characters.
  */
 @Remote rename(agent: Agent, id: WebTerminalId, title: string): void
+
+/**
+ * Return input control of an Agent terminal to its Agent at the person's request.
+ * @param agent - Session owner supplied by the Gateway.
+ * @param id - terminal identity.
+ * @param confirmed - the person accepted that a program other than the shell may receive the Agent's input.
+ * @returns `returned` once the Agent controls input; `needs-confirmation` when the shell does not own the
+ *   foreground, or the foreground cannot be observed, and `confirmed` is false; `unavailable` for a terminal the
+ *   person opened, one its Agent released, or one that is not running.
+ * @throws RemoteError `terminal/unavailable` when the terminal is missing or closed.
+ */
+@Remote handBack(agent: Agent, id: WebTerminalId, confirmed: boolean): Promise<TerminalHandBackOutcome>
 
 /**
  * Close an identity to future creation and kill its process range; repeated closes succeed.

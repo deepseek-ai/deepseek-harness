@@ -632,8 +632,6 @@
   height: var(--bundle-progress-size);
 }
 
-.toggleProgress > svg { width: 100%; height: 100%; }
-
 .progressAnnouncement {
   position: absolute;
   width: 1px;
@@ -1171,7 +1169,8 @@ label.registryOption {
 }
 
 /* The installing, installed, and failed screens: a head row, the centred
-   state, the subject card, then the details toggle beside the screen's action. */
+   state, the subject card, then the details toggle beside the screen's foot
+   actions; the installed screen's primary button sits below the scrolling region. */
 .wizard {
   display: flex;
   flex: 1 1 auto;
@@ -1182,14 +1181,23 @@ label.registryOption {
   padding: 16px 20px 0;
 }
 
-/* Everything under the head: it scrolls when the runs' output makes the screen taller than the card. */
+/* Everything under the head: it scrolls when the runs' output makes the screen taller than the card.
+   The 4px gutter keeps focus rings at its edges, such as the details toggle's (2px offset, 2px width), inside its clip. */
 .wizardScroll {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   gap: 16px;
   min-height: 0;
+  margin: -4px;
+  padding: 4px;
   overflow-y: auto;
+}
+
+/* Only the scrolling region gives up height on a short card; its blocks and the pinned action keep theirs. */
+.wizardScroll > *,
+.wizard > .wide {
+  flex: none;
 }
 
 .wizardHead {
@@ -1335,6 +1343,13 @@ label.registryOption {
   font-size: 13px;
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
+}
+
+/* A solid ring: Chromium's `auto` ring keeps its contrast band even when pointer modality clears the ring color. */
+.detailsToggle:focus-visible {
+  border-radius: var(--dsw-radius-xs);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: 2px;
 }
 
 .detailsChevron {

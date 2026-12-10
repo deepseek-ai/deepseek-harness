@@ -2,6 +2,7 @@
  * Real profile composition: the `servers` dictionary through Settings, and server rows through the Loader, the
  * profile patch watcher, and ConfigEditor.
  */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Transport } from '@modelcontextprotocol/client'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -64,6 +65,7 @@ const stdio = { transport: 'stdio', command: 'echo' }
 
 async function registry(): Promise<Context> {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)

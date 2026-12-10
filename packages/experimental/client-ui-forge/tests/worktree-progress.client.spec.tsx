@@ -33,6 +33,7 @@ function card(state: ForgePanelState | null) {
       retry={retry}
       withdraw={withdraw}
       request={request}
+      prefixChoice={{ get: () => true, set: () => {} }}
       restore={restore}
       leave={leave}
       t={t}
@@ -47,7 +48,7 @@ function card(state: ForgePanelState | null) {
 
 /** Glyph a step shows for its state. */
 function glyph(step: Element): string {
-  if (step.querySelector('svg[data-state="ongoing"]') !== null) return 'spinner'
+  if (step.querySelector('[data-state="ongoing"]') !== null) return 'spinner'
   if (step.querySelector(`.${css.done}`) !== null) return 'check'
   if (step.querySelector(`.${css.failed}`) !== null) return 'cross'
   if (step.querySelector(`.${css.waiting}`) !== null) return 'ring'

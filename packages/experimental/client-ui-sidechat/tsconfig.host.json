@@ -8,6 +8,7 @@
   "files": [
     "src/fork.ts",
     "src/index.ts",
+    "src/policy.ts",
     "src/projection.ts",
     "src/types.ts"
   ],
@@ -28,6 +29,21 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../core/session-store"
+    },
+    {
+      "path": "../../core/system-prompt"
+    },
+    {
+      "path": "../../goal/goal"
+    },
+    {
+      "path": "../../llm/llm"
+    },
+    {
+      "path": "../../plan/plan-mode"
+    },
+    {
       "path": "../../preset/agent-preset-registry"
     },
     {
@@ -35,6 +51,12 @@
     },
     {
       "path": "../../session/session-projection"
+    },
+    {
+      "path": "../../session/session-title"
+    },
+    {
+      "path": "../../todo/tool-todo"
     },
     {
       "path": "../../typert/protocol"

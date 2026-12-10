@@ -6,7 +6,13 @@ import { z } from 'zod'
 import { SshSandboxProvider } from '../src/index.ts'
 
 const policy: SandboxPolicy = { mode: 'workspace-write', workspaceRoot: '/remote/link/..' }
+const description = { runner: 'bwrap', enforcement: 'full' } as const
 const completeFacts = {
+  argv: ['/usr/bin/bwrap', '--', 'true'], enforcement: 'full', denialSignatures: ['EROFS', 'EACCES'],
+  runnerFailureRules: [{ allowedExitCodes: [1], fatalSignatures: ['bwrap:'], informationalLines: ['notice'] }],
+  backend: description,
+}
+const confinedFacts = {
   argv: ['/usr/bin/bwrap', '--', 'true'], enforcement: 'full', denialSignatures: ['EROFS', 'EACCES'],
   runnerFailureRules: [{ allowedExitCodes: [1], fatalSignatures: ['bwrap:'], informationalLines: ['notice'] }],
 }
@@ -38,27 +44,47 @@ describe('SSH sandbox provider', () => {
     await Promise.resolve()
     expect(settled).toBe(false)
     expect(state.dispatch).toHaveBeenCalledWith('sandbox', { argv, policy }, controller.signal)
-    const response = { ...completeFacts, argv: ['/usr/bin/bwrap', '--', ...argv] }
-    result.resolve(response)
-    expect(await pending).toEqual(response)
+    result.resolve({ ...completeFacts, argv: ['/usr/bin/bwrap', '--', ...argv] })
+    expect(await pending).toEqual({ ...confinedFacts, argv: ['/usr/bin/bwrap', '--', ...argv] })
   })
 
-  it('obtains current backend facts for every execution policy', async () => {
+  it('caches the backend described with each successful confinement', async () => {
     const state = await setup()
+    expect(await state.ctx.sandbox.describe()).toBeUndefined()
     expect((await state.ctx.sandbox.confine(['true'], policy)).enforcement).toBe('full')
-    const partial = { ...completeFacts, argv: ['/opt/landlock', '--', 'true'], enforcement: 'partial', runnerFailureRules: [{ fatalSignatures: ['runner unavailable'] }] }
+    expect(await state.ctx.sandbox.describe()).toEqual(description)
+    expect(state.dispatch).toHaveBeenCalledTimes(1)
+    const partial = {
+      ...completeFacts, argv: ['/opt/landlock', '--', 'true'], enforcement: 'partial',
+      runnerFailureRules: [{ fatalSignatures: ['runner unavailable'] }],
+      backend: { runner: 'landlock', enforcement: 'partial' },
+    }
     state.dispatch.mockResolvedValueOnce(partial)
-    expect(await state.ctx.sandbox.confine(['true'], { ...policy, mode: 'read-only' })).toEqual(partial)
+    expect(await state.ctx.sandbox.confine(['true'], { ...policy, mode: 'read-only' })).toEqual({
+      argv: partial.argv, enforcement: 'partial', denialSignatures: partial.denialSignatures, runnerFailureRules: partial.runnerFailureRules,
+    })
+    expect(await state.ctx.sandbox.describe()).toEqual(partial.backend)
     expect(state.dispatch).toHaveBeenCalledTimes(2)
   })
 
-  it.each([null, { ...completeFacts, argv: [] }, { ...completeFacts, enforcement: 'unknown' }, { ...completeFacts, runnerFailureRules: [{ fatalSignatures: 1 }] }])(
-    'refuses malformed backend observations before exposing argv', async (raw) => {
-      const state = await setup(raw)
-      await expect(state.ctx.sandbox.confine(['true'], policy)).rejects.toBeInstanceOf(SandboxUnavailableError)
-      expect(state.dispatch).toHaveBeenCalledTimes(1)
-    },
-  )
+  it('keeps an absent backend description as undefined after confinement', async () => {
+    const state = await setup({ ...completeFacts, backend: null })
+    await state.ctx.sandbox.confine(['true'], policy)
+    expect(await state.ctx.sandbox.describe()).toBeUndefined()
+  })
+
+  it.each([
+    null,
+    { ...completeFacts, argv: [] },
+    { ...completeFacts, enforcement: 'unknown' },
+    { ...completeFacts, runnerFailureRules: [{ fatalSignatures: 1 }] },
+    { ...confinedFacts },
+    { ...completeFacts, backend: { runner: 'unknown', enforcement: 'full' } },
+  ])('refuses malformed backend observations before exposing argv from %j', async (raw) => {
+    const state = await setup(raw)
+    await expect(state.ctx.sandbox.confine(['true'], policy)).rejects.toBeInstanceOf(SandboxUnavailableError)
+    expect(state.dispatch).toHaveBeenCalledTimes(1)
+  })
 
   it.each([new Error('remote disconnected'), 'remote disconnected'])('reports unavailable confinement without fallback or replay', async (error) => {
     const state = await setup()
@@ -85,5 +111,12 @@ describe('SSH sandbox provider', () => {
     const rejected = expect(pending).rejects.toBe(reason)
     controller.abort(reason)
     await rejected
+  })
+
+  it('does not query the helper for a description and honors cancellation', async () => {
+    const state = await setup()
+    const reason = new Error('cancel description')
+    await expect(state.ctx.sandbox.describe(AbortSignal.abort(reason))).rejects.toBe(reason)
+    expect(state.dispatch).not.toHaveBeenCalled()
   })
 })

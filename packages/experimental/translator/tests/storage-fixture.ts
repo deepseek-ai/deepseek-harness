@@ -3,7 +3,8 @@ import type { Context, Fiber } from '@deepseek-ai/cordis'
 import type { ModuleLoaderV2 } from '@deepseek-ai/cordis-plugin-loader'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SESSION_FORMAT_VERSION, type SessionId, SessionSeq, type Session, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId, SessionSeq, type Session, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionHandle } from '@deepseek-ai/dsh-session-persistence'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { once } from 'node:events'
@@ -13,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Translator from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /** One external anonymous request, with only the relevant protocol facts. */
 export interface StorageWireCall { provider: 'bing' | 'google'; path: string; text: string; source: string; target: string }
@@ -96,7 +98,7 @@ export async function storageFixture(cleanups: Array<() => Promise<void>>, optio
   const origin = `http://127.0.0.1:${address.port}`, path = join(root, 'cordis.yml'), storedRoot = join(root, 'sessions')
   const config = { bingEndpoint: `${origin}/bing`, googleEndpoint: `${origin}/google`, timeoutMs: 60_000 }
   await writeFile(path, JSON.stringify([
-    ...options.withSessions === false ? [] : [{ id: 'sessions', name: '@deepseek-ai/dsh-session' }],
+    ...options.withSessions === false ? [] : [{ id: 'sessions', name: '@deepseek-ai/dsh-session-store' }],
     ...options.withPersistence === false ? [] : [
       { id: 'storage', name: '@deepseek-ai/dsh-session-persistence-jsonl', config: { root: storedRoot, compression: 'none' } },
     ],
@@ -104,7 +106,7 @@ export async function storageFixture(cleanups: Array<() => Promise<void>>, optio
   ]))
   const start = () => boot('translator-storage', path, [], (host) => {
     const modules = new Map<string, unknown>([
-      ['@deepseek-ai/dsh-session', SessionStore], ['@deepseek-ai/dsh-session-persistence-jsonl', JsonlPersistence],
+      ['@deepseek-ai/dsh-session-store', SessionStore], ['@deepseek-ai/dsh-session-persistence-jsonl', JsonlPersistence],
       ['@deepseek-ai/dsh-experimental-translator', Translator],
     ])
     const loader: ModuleLoaderV2 = {
@@ -121,6 +123,7 @@ export async function storageFixture(cleanups: Array<() => Promise<void>>, optio
     host.loader.internal = loader
   })
   let ctx = await start()
+  await ctx.plugin(MemorySessionDataService)
   cleanups.push(async () => { await ctx.fiber.dispose() })
   const readEvents = async (id: SessionId): Promise<readonly SessionEvent[]> => {
     await using handle = await ctx.sessionPersistence.open(id, 'read')
@@ -131,8 +134,8 @@ export async function storageFixture(cleanups: Array<() => Promise<void>>, optio
     const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id, createdAt: 1, cwd: root, isSeeded: false, delegationDepth: 0 }
     let session: Session | undefined, scope: Fiber | undefined, writer: SessionHandle | undefined
     if (live) {
-      scope = ctx.plugin({ inject: ['sessions'], apply(owner: Context) {
-        session = owner.sessions.create(id, { meta: { createdAt: 1, cwd: root, isSeeded: false, delegationDepth: 0 } })
+      scope = ctx.plugin({ inject: ['sessions'], async apply(owner: Context) {
+        session = await createLiveSession(owner, { id: id, meta: { createdAt: 1, cwd: root, isSeeded: false, delegationDepth: 0 } })
       } })
       await scope.await()
       if (session === undefined) throw new Error('Live Session was not published')
@@ -160,5 +163,5 @@ export async function storageFixture(cleanups: Array<() => Promise<void>>, optio
     return { id, session, scope, writer, events: await readEvents(id), file, bytes: await readFile(file) }
   }
   return { get ctx() { return ctx }, root, config, requests, errors, readEvents, createSession,
-    async restart() { await ctx.fiber.dispose(); ctx = await start() } }
+    async restart() { await ctx.fiber.dispose(); ctx = await start(); await ctx.plugin(MemorySessionDataService) } }
 }

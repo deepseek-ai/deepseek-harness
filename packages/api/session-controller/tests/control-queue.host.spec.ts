@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { SessionControlController } from '../src/control.ts'
 import type { SessionControlFrame } from '../src/types.ts'
 import {
+  createLiveSession,
   mountAgentLoopTestDependencies,
   mountAgentLoopTestHarness,
 } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -112,10 +113,15 @@ describe('Session control Inbox projection', () => {
 
     inbox.append('next-turn', pending)
 
+    // The first driven event publishes every client-visible unit once; the inbox entry carries the replacement.
     await expect(iterator.next()).resolves.toMatchObject({
       value: {
         type: 'projection',
-        changes: [{ key: 'inbox', val: { 'next-turn': [{ id: pending.id }], 'next-step': [] } }],
+        seq: 0,
+        changes: [
+          { key: 'modelSelection', val: { lastUsed: null, next: null } },
+          { key: 'inbox', val: { 'next-turn': [{ id: pending.id }], 'next-step': [] } },
+        ],
       },
     })
 
@@ -126,7 +132,7 @@ describe('Session control Inbox projection', () => {
   it('projects inbox state for live and cold sessions', async () => {
     const { ctx, control, inbox } = await harness()
     inbox.append('next-turn', message('queued'))
-    const cold = ctx.sessions.create(brandString<SessionId>('cold-session'))
+    const cold = await createLiveSession(ctx, { id: brandString<SessionId>('cold-session') })
 
     const abort = new AbortController()
     const iterator = control.control(abort.signal)[Symbol.asyncIterator]()
@@ -166,7 +172,7 @@ describe('Session control Inbox projection', () => {
     const abort = new AbortController()
     const iterator = control.control(abort.signal)[Symbol.asyncIterator]()
     await iterator.next()
-    const session = ctx.sessions.create(brandString<SessionId>('unattached-inbox'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('unattached-inbox') })
     const pending = message('unattached')
     session.append('agent/inbox/spliced', {
       target: 'next-turn', start: 0, inserted: [pending],

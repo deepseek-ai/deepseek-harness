@@ -87,9 +87,7 @@ async function bench(nodes: ToolResultNode[]) {
   const runtime = await SlotTestRuntime.create()
   runtime.ctx.provide('fileDrag', { actions: { prepare: async () => ({ start: () => true, release: () => {} }), reportFailure: () => {} }, read: () => undefined } satisfies import('@deepseek-ai/cordis').Context['fileDrag'])
   runtime.remote.provideNamespaces({
-    session: {
-      openWorkspacePath: vi.fn(async () => ({ ok: true, value: { opened: true } })),
-    },
+    session: {},
   })
   runtime.ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
   runtime.ctx.provide('connection', { state: createSnapshotStore('connected') } as never)
@@ -122,6 +120,30 @@ async function bench(nodes: ToolResultNode[]) {
   await runtime.mount({ inject: [...injectTool], apply: applyTool })
   return runtime
 }
+
+describe('Host home in Tool rows', () => {
+  it('abbreviates the home of every row after a connection reset without one Cordis listener per row', async () => {
+    const rows = Array.from({ length: 6 }, (_, index) => bashResult(3 + index, `c-read-${String(index)}`, {
+      call: { name: 'read', argsRaw: JSON.stringify({ file_path: `/home/u/notes-${String(index)}.md` }) },
+    }))
+    const runtime = await bench(rows)
+    const registered: (string | symbol)[] = []
+    runtime.ctx.on('internal/listener', (name) => { registered.push(name) })
+    const view = runtime.renderRoot()
+    const summaries = () => [...view.container.querySelectorAll('[data-tool="read"]')].map(row => row.textContent)
+
+    expect(summaries()).toHaveLength(rows.length)
+    for (const summary of summaries()) expect(summary).toContain('/home/u/notes-')
+    expect(registered.filter(name => name === 'connection/reset')).toEqual([])
+
+    runtime.remote.$host = { home: '/home/u', isLoopback: true }
+    runtime.ctx.emit('connection/reset')
+    await waitFor(() => {
+      for (const summary of summaries()) expect(summary).toMatch(/~\/notes-\d\.md/)
+    })
+    await runtime.dispose()
+  })
+})
 
 describe('todo_write assembly (product registrations, no outlet twins)', () => {
   it('reaches the keyed toolview row and the dock plan strip, and the strip follows projection retirement', async () => {
@@ -168,10 +190,9 @@ describe('terminal card assembly', () => {
     const view = runtime.renderRoot()
 
     // Keyed BashRow: collapsed by default, the whole summary row is the toggle.
-    const keyedRow = view.container.querySelector('[data-sample="bash"]')
-    const keyed = keyedRow?.parentElement
+    const keyed = view.container.querySelector('[data-sample="bash"]')
     expect(keyed?.querySelector('[data-terminal]')).toBeNull()
-    fireEvent.click(keyedRow!)
+    fireEvent.click(keyed!.querySelector('[data-expandable]')!)
     await waitFor(() => {
       expect(keyed!.querySelector('[data-terminal]')).not.toBeNull()
     })

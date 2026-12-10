@@ -3,20 +3,20 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/api/workspace-files/README.md
 /:
-  en: 5a7baec4d51cbd48
-  zh: 566721cbe52bf852
+  en: 88ffd65a9dc0a8ac
+  zh: 7997fdfe0a5dc992
 /deepseek-ai-dsh-api-workspace-files:
   en: d2885c72d12d9924
   zh: e111f03d02383229
 /deepseek-ai-dsh-api-workspace-files/summary:
-  en: 33bf28e9ff2f147c
-  zh: f9eefc00d338e66f
+  en: c2b4fa02e7a7834e
+  zh: e153c1c6e11a4074
 /deepseek-ai-dsh-api-workspace-files/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-api-workspace-files/use-this-package:
-  en: 742a72d5336e3d62
-  zh: 1bb66e5274ab2e96
+  en: b477aba91968b3b0
+  zh: 33682a82e0d780e5
 /deepseek-ai-dsh-api-workspace-files/use-this-package/addressing-and-paths:
   en: d18a14fcc7d294d8
   zh: ddfc2d198d994366
@@ -30,14 +30,14 @@
   en: ad31392bbb93729b
   zh: 2d109b34f29848b7
 /deepseek-ai-dsh-api-workspace-files/use-this-package/search:
-  en: f5d2244caef36e4b
-  zh: d6df79a18f4caf36
+  en: 0ebfcad30b5dcd5c
+  zh: 8f1057085664a2c4
 /deepseek-ai-dsh-api-workspace-files/use-this-package/the-change-feed:
   en: 8bd2d820a512d461
   zh: 0614ddd842ae7526
 /deepseek-ai-dsh-api-workspace-files/use-this-package/configuration:
-  en: 99ce72f0f731c570
-  zh: 3f4c9bbd62844f1d
+  en: ab681349d1d515fe
+  zh: a5b67732f5374921
 /deepseek-ai-dsh-api-workspace-files/use-this-package/failures:
   en: c53d597c8f255e69
   zh: 1e00318f9a34f3bb

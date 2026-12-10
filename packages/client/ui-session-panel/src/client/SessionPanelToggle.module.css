@@ -1,18 +1,22 @@
-/* Icon-only header entry: the shared compact Button owns the radius, height,
-   and interaction fills, as for the header's other utilities. Indicators sit
-   at the glyph's top-right corner. */
+/* Header entry: the shared compact Button owns the radius, height, and
+   interaction fills, as for the header's other utilities. Its contents set its
+   width: the glyph alone fills the header's icon square. */
 .trigger {
   position: relative;
   flex: none;
-  width: 28px;
+  /* One pace for every width, place, and fade the entry changes. */
+  --motion: 400ms cubic-bezier(0.2, 0, 0, 1);
+
+  gap: 0;
   padding: 0;
   color: var(--dsw-alias-label-secondary);
 }
 
-/* The panel shows; the expanded fill outranks the Button's hover fill. */
+/* The panel shows: the entry rests in the fill a hidden panel's entry takes
+   on hover, and takes the pressed fill on hover itself. */
 .trigger[aria-expanded='true'] {
   color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-interactive-bg-active);
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
 @media (hover: hover) {
@@ -32,7 +36,8 @@
   opacity: 0.4;
 }
 
-/* The name reaches assistive technology; the tooltip carries it visually. */
+/* Text for assistive technology only: the panel name, which the tooltip
+   carries visually, and the running work in words. */
 .name {
   position: absolute;
   width: 1px;
@@ -42,11 +47,226 @@
   white-space: nowrap;
 }
 
-/* All indicator contributions share this corner of the button. */
-.indicators {
+/* A stretch of the entry that collapses to no width. Its one track runs between
+   nothing and its content's width, so the entry's width, and the place of
+   everything beside the stretch, move with it. The stretch clips its content,
+   which keeps its own size, gives up its padding on the way, and fades. */
+.collapse {
+  display: grid;
+  grid-template-columns: 1fr;
+  overflow-x: clip;
+  transition: grid-template-columns var(--motion);
+}
+
+.collapse > * {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  white-space: nowrap;
+  transition: padding var(--motion), opacity var(--motion), visibility var(--motion);
+}
+
+.collapse > * > * {
+  flex: none;
+}
+
+.collapse[data-collapsed] {
+  grid-template-columns: 0fr;
+}
+
+.collapse[data-collapsed] > * {
+  padding-inline: 0;
+  opacity: 0;
+  visibility: hidden;
+}
+
+/* The panel's own glyph, centered in the icon square. */
+.glyph > * {
+  padding-inline: 6px;
+}
+
+/* One section's icon, its title while it runs alone, and its count. A part
+   opens from no width when its section first reports. */
+.part > * {
+  position: relative;
+  padding-inline: 8px;
+  font-size: 13px;
+}
+
+@starting-style {
+  .part {
+    grid-template-columns: 0fr;
+  }
+
+  .part > * {
+    padding-inline: 0;
+    opacity: 0;
+  }
+}
+
+/* A hairline leads a part that follows a showing part. */
+.part > *::before {
+  content: '';
   position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 6px;
-  height: 6px;
+  left: 0;
+  width: 0.5px;
+  height: 11px;
+  background: var(--dsw-alias-border-l3);
+  opacity: 0;
+  transition: opacity var(--motion);
+}
+
+.part:not([data-collapsed]) ~ .part > *::before {
+  opacity: 1;
+}
+
+/* Wraps the keyed activity icon slot so its display:contents outlet stays flex:none and vertically centered. */
+.icon {
+  display: inline-flex;
+  align-items: center;
+}
+
+.title > * {
+  padding-inline-start: 5px;
+}
+
+/* A narrow header keeps the icon and the count; the accessible name keeps the title. */
+@media (max-width: 767px) {
+  .title {
+    display: none;
+  }
+}
+
+/* Tabular digits are one `ch` wide each, so a count that gains or loses a
+   digit changes width in a transition as well. */
+.count {
+  width: calc(var(--digits) * 1ch);
+  margin-inline-start: 5px;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  transition: width var(--motion), margin var(--motion);
+}
+
+/* A section that reports no number ends its part with the title, or the icon. */
+.count:empty {
+  margin-inline-start: 0;
+}
+
+/* A title on show shares its count's baseline: centered apart, their two type
+   sizes round to baselines up to a pixel apart. Its line then carries no
+   leading, which places the pair above where the count's own line would put
+   it. Elsewhere a count stands centered on its own line: in a narrow header,
+   and beside a collapsed title. */
+@media not (max-width: 767px) {
+  .title:not([data-collapsed]) {
+    align-self: baseline;
+    line-height: 1;
+  }
+
+  .title:not([data-collapsed]) + .count {
+    align-self: baseline;
+  }
+}
+
+/* An empty count keeps its line, so a title without a number shares the same baseline. */
+.count::before {
+  content: '\200B';
+}
+
+/* A count that just changed lands large and settles past its size. */
+.count > * {
+  display: inline-block;
+  animation: dsh-session-panel-toggle-emphasize 520ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+@keyframes dsh-session-panel-toggle-emphasize {
+  from {
+    scale: 1.25;
+  }
+}
+
+/* A collapsed part changes its count unseen, so only a count on show draws the eye. */
+.collapse[data-collapsed] .count > * {
+  animation: none;
+}
+
+/* The border of an entry with running work: a resting hairline and a bar with
+   a solid head and a tail that fades to transparent circling it. The clip keeps
+   the moving beads out of every ancestor's scrollable overflow. */
+.glow {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  border-radius: inherit;
+  color: var(--dsw-alias-label-secondary);
+  box-shadow: inset 0 0 0 var(--dsh-hairline-width, 0.5px) var(--dsw-alias-border-l3);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--motion);
+}
+
+.trigger[data-running] .glow {
+  opacity: 1;
+}
+
+/* Masked 1px ring for the solid head and fading tail beads driven by `glow.ts`:
+   setting opacity here blends the group once at 40% without darkening overlaps,
+   while leaving the resting hairline on `.glow` at full contrast. Only an
+   active or fading glow carries `data-active`, so an idle entry mounts no
+   beads and holds no animations. */
+.track {
+  --ring: 1px;
+
+  display: none;
+  box-sizing: border-box;
+  position: absolute;
+  inset: 0;
+  padding: var(--ring);
+  overflow: clip;
+  border-radius: inherit;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  opacity: 0.4;
+}
+
+.track[data-active] {
+  display: block;
+}
+
+/* Solid leading head and radial-gradient tail beads that fade to transparent
+   as their centers ride the rounded border via compositor-driven Web Animations
+   (`glow.ts`). Tail bead radii grow with lag behind the head while staying
+   under the entry's height so no bead reaches the opposite border, forming a
+   smooth tail fading to transparent across 30% of the perimeter. */
+.beadHead,
+.beadTail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  corner-shape: round;
+}
+
+.beadHead {
+  background: currentColor;
+}
+
+.beadTail {
+  background: radial-gradient(closest-side, currentColor 0%, transparent 100%);
+}
+
+/* Every width and place changes at once, counts change plainly, and the border rests. */
+@media (prefers-reduced-motion: reduce) {
+  .trigger {
+    --motion: 0s;
+  }
+
+  .count > * {
+    animation: none;
+  }
+
+  .track[data-active] {
+    display: none;
+  }
 }

@@ -6,9 +6,10 @@ import { Context } from '@deepseek-ai/cordis'
 import FsLocal from '@deepseek-ai/dsh-fs-local'
 import { PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
+import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { renderContextSnapshot, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import {
+  checkpointRowsOf,
   createInboxStub,
   mountAgentLoopTestDependencies,
   mountAgentLoopTestHarness,
@@ -85,7 +86,7 @@ describe('dsh-agent-loop-testkit', () => {
     await ctx.fiber.dispose()
   })
 
-  it('keeps an existing filesystem when enabling working directories', async () => {
+  it('keeps an existing filesystem when enabling working directories and their runtime context', async () => {
     const root = await mkdtemp(join(tmpdir(), 'testkit-filesystem-'))
     const ctx = new Context()
     try {
@@ -96,6 +97,8 @@ describe('dsh-agent-loop-testkit', () => {
 
       expect(ctx.fs.processPath(await ctx.fs.resolve('.'))).toBe(await realpath(root))
       await expect(ctx.workingDirectory.ensure(agent)).resolves.toBe(root)
+      expect(renderContextSnapshot(await ctx.systemPrompt.assemble({ agent, scope: agent })))
+        .toContain(`Current working directory: ${JSON.stringify(root)}.`)
     } finally {
       await ctx.fiber.dispose()
       await rm(root, { recursive: true, force: true })
@@ -149,14 +152,24 @@ describe('dsh-agent-loop-testkit', () => {
 
     expect(inserted).toEqual([turn.id, step.id])
     expect(() => { agent.inbox.append('next-step', turn) }).toThrow(`message "${turn.id}" is already pending`)
-    const invalid = Session.create(brandString<SessionId>('invalid-persisted-inbox'), [{
-      type: 'agent/inbox/spliced',
-      seq: SessionSeq(0),
-      time: 1,
-      data: { target: 'next-turn', start: 99, inserted: [] },
-    }])
-    expect(() => ctx.sessionProjections.checkpoint(invalid).inbox?.val)
-      .toThrow(/invalid persisted inbox splice/)
+    // The mounted provider folds the inbox state of every data it created, so a bad stored splice fails the read loud.
+    const invalid = await ctx.sessionData.create(brandString<SessionId>('invalid-persisted-inbox'), {}, {
+      seed: [{
+        type: 'agent/inbox/spliced',
+        seq: SessionSeq(0),
+        time: 1,
+        data: { target: 'next-turn', start: 99, inserted: [] },
+      }],
+    })
+    try {
+      // The unit stops at the invalid splice: the read carries the rejection and the row stays at the empty prefix.
+      expect(ctx.sessionProjections.getProjections(invalid.readonlyView(), ['inbox']).error).toEqual(expect.objectContaining({
+        message: expect.stringMatching(/invalid persisted inbox splice/) as string,
+      }))
+      expect(checkpointRowsOf(ctx, invalid).inbox).toMatchObject({ seq: -1 })
+    } finally {
+      await invalid.close()
+    }
     expect(harness.claim(agent, 'next-turn', 3)).toEqual([step, turn])
     expect(claimed).toEqual([
       { id: step.id, turn: 3 },

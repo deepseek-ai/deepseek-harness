@@ -1,10 +1,10 @@
 /** Prompt assembly must not omit plan guidance during activation. */
 import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import PlanModeController from '@deepseek-ai/dsh-plan-mode'
-import { Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -12,17 +12,20 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 describe('plan-mode activation', () => {
   it.each([false, true])('rejects premature requests with restored active=%s, then includes the complete plan contribution', async (active) => {
     const ctx = new Context()
+    const memory = new Context()
+    onTestFinished(() => memory.fiber.dispose())
     const entered = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
     onTestFinished(async () => {
       release.resolve(undefined)
       await ctx.fiber.dispose()
     })
+    await memory.plugin(MemorySessionDataService)
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     const adapter = new MockAdapter([textResponse('ready')])
     ctx.llm.registerAdapter(['mock'], adapter)
-    const seed = Session.create(brandString<SessionId>('plan-seed'))
+    const seed = await createUnpublishedSession(memory, { id: brandString<SessionId>('plan-seed') })
     seed.append('plan/mode', { active })
     const { agent } = await ctx.agents.create({
       sessionId: brandString<SessionId>('initial-plan'), seed: seed.snapshotEvents(),

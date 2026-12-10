@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-03-retire-weighted-approval-checks.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/process/2026-12-03-retire-weighted-approval-checks.md
+/agent-note-retire-the-weighted-approval-status-and-check-run:
+  en: a2d89f8ebbef5b54
+  zh: 52ce9f75f68e4f00
+/agent-note-retire-the-weighted-approval-status-and-check-run/problem:
+  en: 1a4690f94295c803
+  zh: 85bfe8d32ccc099f
+/agent-note-retire-the-weighted-approval-status-and-check-run/decision:
+  en: 27418bbf18306da4
+  zh: 93e2f2c1f4af7243
+/agent-note-retire-the-weighted-approval-status-and-check-run/alternatives-considered:
+  en: 736ff8ee760d2c33
+  zh: 76e46dcddb26a886
+/agent-note-retire-the-weighted-approval-status-and-check-run/consequences:
+  en: fafac4260529bd27
+  zh: 79fb8e69beff0f6d
+/agent-note-retire-the-weighted-approval-status-and-check-run/rollback:
+  en: 5c9d68c1fc4d2295
+  zh: f6dbfa4d2d80e03d

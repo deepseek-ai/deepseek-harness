@@ -34,6 +34,53 @@ export function resolveWorkspacePath(cwd: string | undefined, path: string): str
 }
 
 /**
+ * Whether a path under a root keeps that root's spelling: a Windows drive or
+ * UNC root matches regardless of case, a POSIX root only exactly.
+ * @param root - the root, `/`-separated and without a trailing separator.
+ * @returns whether a comparison of the two prefixes ignores case.
+ */
+function caselessRoot(root: string): boolean {
+  return /^[A-Za-z]:\//.test(root) || root.startsWith('//')
+}
+
+/**
+ * The part of an absolute `/`-separated path below a root, as spelled after the
+ * root's separator. Segments are not inspected: a caller decides what a `.`,
+ * `..`, or empty segment means for it.
+ * @param root - the root, in either separator spelling.
+ * @param path - the `/`-separated absolute path.
+ * @returns the rest of the path, or `undefined` when it is not under the root.
+ */
+export function relativePathUnder(root: string, path: string): string | undefined {
+  const prefix = `${root.replace(/\\/g, '/').replace(/\/+$/, '')}/`
+  const head = path.slice(0, prefix.length)
+  const under = caselessRoot(prefix) ? head.toLowerCase() === prefix.toLowerCase() : head === prefix
+  return under ? path.slice(prefix.length) : undefined
+}
+
+/**
+ * The path of an absolute directory relative to a workspace root, as a tree
+ * keys one: separators normalized, trailing ones dropped, and `.` segments —
+ * which name the directory they sit in — removed.
+ *
+ * Everything a tree cannot look up by name is `undefined`: a relative spelling,
+ * a path outside the root, the root itself, and an empty or `..` segment, whose
+ * target is a directory the listing never names.
+ * @param root - the workspace root, in either separator spelling.
+ * @param path - the absolute directory path, or `undefined` for none.
+ * @returns the `/`-separated path under the root, or `undefined`.
+ */
+export function relativeDirectoryUnder(root: string, path: string | undefined): string | undefined {
+  if (path === undefined) return undefined
+  const normalized = path.replace(/\\/g, '/')
+  if (!isAbsoluteWorkspacePath(normalized)) return undefined
+  const relative = relativePathUnder(root, normalized.split('/').filter(part => part !== '.').join('/'))
+    ?.replace(/\/+$/, '')
+  if (relative === undefined || relative === '') return undefined
+  return relative.split('/').some(part => part === '' || part === '..') ? undefined : relative
+}
+
+/**
  * Abbreviate a POSIX home directory for display.
  * @param path - Absolute or already-short display path.
  * @param home - Host account home; absent skips abbreviation.

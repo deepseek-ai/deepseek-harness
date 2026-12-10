@@ -9,11 +9,14 @@
   en: 3e518b62c9bbcd6e
   zh: d59d4a3830ce7cf6
 /process-sandbox/per-call-policy:
-  en: 53850780ce70e3d8
-  zh: 60769c319d778e0e
+  en: c773721746a08849
+  zh: f38e0a97b35efa75
 /process-sandbox/wrapped-argv-and-classification-dialects:
   en: 2ba8930762e92e40
   zh: 220f64da1a9e5d57
 /process-sandbox/provider-and-fail-closed-errors:
   en: a1f9649b3cde0aca
   zh: 6708348a70eb2451
+/process-sandbox/describing-the-selected-backend:
+  en: ca6a659fa155a43f
+  zh: 511a10300f7b451d

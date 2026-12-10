@@ -1,0 +1,2 @@
+{"type":"session","version":4,"id":"{{session:2}}","createdAt":1000,"cwd":"{{cwd}}","isSeeded":false,"delegationDepth":0}
+{"type":"session/title","data":{"title":"Alpha","messageSeqs":[],"source":{"kind":"user"}}}

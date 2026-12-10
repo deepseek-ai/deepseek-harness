@@ -220,8 +220,9 @@ function useSectionReorder(moveSection: (id: string, target: string, placement: 
  * decision flips. While the docking preference is on, the probe carries the
  * mark that has the Conversation body keep the panel's room free. A press
  * that shows or hides the panel plays its entrance or exit, and the probe
- * then carries the mark that has the Conversation body move the transcript
- * over the same time; a leaving panel stays until its exit ends. A panel that
+ * then carries the mark that makes the Conversation scrollport's padding and
+ * the Chat aside layer's end margin move over the same time; a leaving panel
+ * stays until its exit ends. A panel that
  * shows or hides for its room, as on a switch to another Session or a resized
  * window, does so at once. The title row of every section but
  * Environment is draggable, which reorders the sections, and holds a drag

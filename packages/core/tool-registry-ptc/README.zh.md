@@ -46,7 +46,7 @@ kind: "package-reference"
 
 共享分派事件与 `ptc-mode` 消息来源声明位于 `@deepseek-ai/dsh-tool-registry-ptc/types`；Client 代码通过 `@deepseek-ai/dsh-tool-registry-ptc/client` 导入同一组声明。两个入口都不引入 Host 服务声明。Host 策略扩展通过包主入口的 `import type` 获取 `PtcDispatchLog` 与 `tools/ptc-dispatch-log`，无需挂载该插件。
 
-要在 Agent 直接调用的工具旁提供一个具名程序工具，构造 `new PtcToolRegistry(ctx, { name, description?, runtime?, config? })`，注册其程序调用的工具，再用 `ctx.tools.include()` 引入该注册表。它的唯一条目是名为 `name` 的程序工具。它的注册与引入就是其程序调用的绑定：即使 Agent 能调用其他工具，程序也只能调用这些绑定，而且这些绑定绝不会进入引入方作用域的工具。嵌套调用保留正常审批、guard、派发日志、截图、延后上下文和轮次结束行为。`config` 接受与本插件相同的调用额度与并发设置，由 `PtcToolRegistry.Config` 校验。
+要在 Agent 直接调用的工具旁提供一个具名程序工具，构造 `new PtcToolRegistry(ctx, { name, description?, runtime?, host?, config? })`，注册其程序调用的工具，再用 `ctx.tools.include()` 引入该注册表。它的唯一条目是名为 `name` 的程序工具。它的注册与引入就是其程序调用的绑定：即使 Agent 能调用其他工具，程序也只能调用这些绑定，而且这些绑定绝不会进入引入方作用域的工具。嵌套调用保留正常审批、guard、派发日志、截图、延后上下文和轮次结束行为。`config` 接受与本插件相同的调用额度与并发设置，由 `PtcToolRegistry.Config` 校验。`host` 是该条目的 `ToolDefinition.host`；本插件的 `run_code` 声明 `'bound'`，而绑定只作用于本主机的条目省略它。
 
 调用方拥有固定的 `runtime`，必须使其可用至注册表的上下文完成销毁；未提供 `runtime` 时，每个程序使用该上下文的 `ptcRuntime` 服务。对于保留状态或实施沙箱的运行时，销毁该上下文会取消活动的 Agent 程序并等待嵌套调用；Agent 销毁时释放其保留环境。环境初始化由传入[运行时的注册 API](../../ptc-runtime/ptc-runtime/README.zh.md#choose-a-backend)负责；应在引入程序工具前完成注册。`description` 替换运行时默认的条目描述，注册表再把运行时语法和执行说明追加到其后；其绑定的说明由调用方提供。
 
@@ -60,7 +60,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-插件的 `apply` 调用 `new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, config }).mountRoot()`。`mountRoot()` 通过 `ctx.tools.setRoot()` 选择该注册表，`setRoot()` 把该作用域中 Agent 的注册项作为绑定交给它；`mountRoot()` 还为声明该注册表条目的步骤注册 `tools:ptc-only` 与 `tools:sdk` 提示词段落。`ctx.tools.execute()` 运行原始调用批次，包括参数解析、调度、取消和可选的模型步骤日志，并把每个调用解析到该注册表的条目。每个程序的嵌套调用经由该注册表自有的共享调用流水线实例运行，以执行策略、工具主体和结果通知。销毁注册表的上下文（例如卸载插件）会中止 Agent 在支持沙箱或保留状态的运行时中执行的程序，并等待其嵌套调用结束。已接纳批次仍由该注册表结算，但可能返回取消错误。
+插件的 `apply` 调用 `new PtcToolRegistry(ctx, { name: RUN_CODE_NAME, config, host: 'bound' }).mountRoot()`。`mountRoot()` 通过 `ctx.tools.setRoot()` 选择该注册表，`setRoot()` 把该作用域中 Agent 的注册项作为绑定交给它；`mountRoot()` 还为声明该注册表条目的步骤注册 `tools:ptc-only` 与 `tools:sdk` 提示词段落。若步骤声明的条目经 `origin` 派生自本注册表的条目（例如主机风格在执行主机上提供的副本），提示词段落同样生效。`run_code` 声明 `host: 'bound'`，因此程序在其调用所指向的主机上运行，程序内的工具调用继承该主机。`ctx.tools.execute()` 运行原始调用批次，包括参数解析、调度、取消和可选的模型步骤日志，并把每个调用解析到该注册表的条目。每个程序的嵌套调用经由该注册表自有的共享调用流水线实例运行，以执行策略、工具主体和结果通知。销毁注册表的上下文（例如卸载插件）会中止 Agent 在支持沙箱或保留状态的运行时中执行的程序，并等待其嵌套调用结束。已接纳批次仍由该注册表结算，但可能返回取消错误。
 
 ### PTC mode
 
@@ -73,6 +73,8 @@ PTC 根注册表公开保留的 `run_code` 条目，以及确定性的 TypeScrip
 TypeScript 中的 `read_image` 与 CUA 截图操作返回 `Image`，其中包含可读取的 `path`、`width` 和 `height`。其他工具的返回值按全有或全无的方式替换：当 `{ type: 'image', attachment }` 条目引用了最终结果中的每张图片且程序能读取每张图片时，这些条目会变为 `Image`，与已接受的 MCP 图片块相同，结果的文本与图片仅通过 `inspect` 进入模型；否则返回值保持原样，完整的结果内容作为额外上下文进入模型。将其传给 `inspect` 后，持久附件会按顺序与文本一起进入 `run_code` 结果。数组和对象内嵌的图片会随所在值一起展示。程序失败时，已 inspect 的输出随原始诊断一起呈现；外层替换的结果保持生效。输出策略移除截图或 read_image 图片时，绑定以 ToolCallError 拒绝，并包含保留的文本提示。额外上下文保留生成工具的归属。
 
 每个 PTC 注册表的程序入口（包括 `run_code`）在捕获输出或诊断文本被截断时报告 `outputTruncated: true`。使用 Node 运行时时，展示输出超限会丢弃后续输出，执行仍受原有超时和取消规则约束。正常结束的程序仍是成功工具结果，并提示输出已截断，应读取当前状态而不重复已完成的动作。后续失败保留实际错误类型和截断提示。已保留的图片与已结算的子调用记录仍然可用。
+
+嵌套工具切换 Session 的工作区根目录时，程序停止，队列中尚未启动的工具被取消。发起切换的工具可以继续执行，并将结果直接交给模型。调用方取消、后续的沙箱模式变更、环境重置或注册表卸载仍可取消该工具。清理完成后，下一个程序在新工作区启动。如果准备程序时因目录恢复而切换工作区，本次调用会在执行前返回 `CODE_RUN_FAILED`，重试会使用恢复后的目录。
 
 调用方取消且运行时报告 `abort` 时，`run_code` 等待清理完成，并返回原生工具的取消结果：`AbortError` / `ABORTED`，内容为 `Error: tool call aborted`。保留状态的运行时会附加取消诊断，包括变量被保留还是清空。Agent 在 `turn/end` 中记录具体取消原因，包括 hook 的理由。运行时失败保留 `CODE_RUN_FAILED` 及其诊断，即使调用方同时取消。运行时拒绝保留 `PtcRuntimeError` 的 code，否则变为 `CODE_RUN_FAILED` 并以该拒绝为 `cause`。`description` 为空白、`timeoutMs` 无效，或运行时不支持却传入 `timeoutMs` 或 `sandbox_permissions` 时，以带 `INVALID_ARGS` 的 `ToolArgsError` 失败；注册表的上下文销毁后，调用以 `CODE_RUN_UNAVAILABLE` 失败；缺少运行时、`workingDirectory` 或 `sandboxPolicy` 时以 `ToolContextUnavailableError` 失败。取消可能丢弃保留的运行时状态，也不会撤销已完成的工具操作。
 

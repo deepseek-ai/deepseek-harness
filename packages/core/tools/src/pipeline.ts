@@ -4,15 +4,16 @@ import type { ScopeKey } from '@deepseek-ai/dsh-scope'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
+import { errorMessage } from '@deepseek-ai/dsh-error'
 import type { UserMessage } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import { assertNever, deepFreeze, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
-import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, ToolCompositionError, ToolNotFoundError, ToolOutputError } from './contracts.ts'
+import { HostUnsupportedError, TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, ToolCompositionError, ToolNotFoundError, ToolOutputError } from './contracts.ts'
 import { APPROVAL_CANCELLED, APPROVAL_ERROR_NAME, APPROVAL_REJECTED, APPROVAL_UNAVAILABLE, type ApprovalErrorCode } from './error-codes.ts'
 import { validateJsonSchemaValue } from './json-schema.ts'
 import type { ToolsService } from './index.ts'
 import type { ToolStep } from './step.ts'
-import type { ToolDefinition, ToolExecutionInput, ToolExecutionMode, ToolExecution, ToolRunContext, ToolExecutionResult, ToolExecutionSuccess, ToolErrorInfo, ToolExecutionToken, PreToolDecision, PostToolDecision } from './contracts.ts'
+import type { ToolDefinition, ToolHostTarget, ToolExecutionInput, ToolExecutionMode, ToolExecution, ToolRunContext, ToolExecutionResult, ToolExecutionSuccess, ToolErrorInfo, ToolExecutionToken, PreToolDecision, PostToolDecision } from './contracts.ts'
 
 /** Registry-owned lookup and refusals for the calls one pipeline runs. */
 export interface ToolExecutionSource {
@@ -200,8 +201,35 @@ export class ToolExecutionPipeline {
     } catch (error: unknown) {
       refusal = { error }
     }
-    // A refused call carries no definition, so none of its callbacks run.
+    // Capture callbacks before argument getters run; a refused call carries no definition, so none of its callbacks run.
     if (refusal !== undefined) visible = undefined
+    let capturedFinalizer = visible?.finalizeContent?.bind(visible)
+    const capturedProjector = visible?.projectContent?.bind(visible)
+    let args: { readonly value: unknown } | { readonly error: unknown }
+    try {
+      const detached = snapshotJsonValue(exec.arguments)
+      if (detached === undefined) {
+        throw new TypeError('tool execution arguments must be losslessly JSON-serializable')
+      }
+      args = { value: deepFreeze(detached) }
+    } catch (error: unknown) {
+      args = { error }
+    }
+    let host: ToolHostTarget | undefined
+    if (visible !== undefined && 'value' in args) {
+      try {
+        host = this.resolveCallHost({
+          callId, rootCallId, name, signal, arguments: args.value,
+          ...agent !== undefined ? { agent } : {},
+          ...exec.toolStep !== undefined ? { toolStep: exec.toolStep } : {},
+          ...parent !== undefined ? { parent } : {},
+        }, visible)
+      } catch (error: unknown) {
+        refusal = { error }
+        visible = undefined
+        capturedFinalizer = undefined
+      }
+    }
     const concludingExecutions = this.concludingExecutions
     const base = {
       token,
@@ -214,6 +242,7 @@ export class ToolExecutionPipeline {
       ...visible !== undefined ? { definition: visible } : {},
       ...parent !== undefined ? { parent } : {},
       ...exec.schema !== undefined ? { schema: exec.schema } : {},
+      ...host !== undefined ? { host } : {},
       deferContext(context: UserMessage): void {
         deferredContexts.push(context)
       },
@@ -221,32 +250,47 @@ export class ToolExecutionPipeline {
         concludingExecutions.add(this)
       },
     }
-    // Capture callbacks before argument getters run.
-    const capturedFinalizer = visible?.finalizeContent?.bind(visible)
-    const capturedProjector = visible?.projectContent?.bind(visible)
-    try {
-      const detached = snapshotJsonValue(exec.arguments)
-      if (detached === undefined) {
-        throw new TypeError('tool execution arguments must be losslessly JSON-serializable')
-      }
-      const execution: MutableToolRunContext = { ...base, arguments: deepFreeze(detached) }
-      this.deferredContexts.set(execution, deferredContexts)
-      this.contentFinalizers.set(execution, capturedFinalizer)
-      this.cancellationStates.set(execution, {
-        callerSignal: signal,
-        bodyInvoked: false,
-      })
-      if (refusal !== undefined) {
-        const result = signal.aborted ? toolAbortedBeforeDispatchResult() : toolErrorResult(refusal.error)
-        return { kind: 'final-result', exec: execution, result }
-      }
-      this.contentProjectors.set(execution, capturedProjector)
-      return { kind: 'ready', exec: execution }
-    } catch (error: unknown) {
+    if ('error' in args) {
       const execution: MutableToolRunContext = { ...base, arguments: undefined }
       this.contentFinalizers.set(execution, capturedFinalizer)
-      return { kind: 'final-result', exec: execution, result: toolErrorResult(error) }
+      return { kind: 'final-result', exec: execution, result: toolErrorResult(args.error) }
     }
+    const execution: MutableToolRunContext = { ...base, arguments: args.value }
+    this.deferredContexts.set(execution, deferredContexts)
+    this.contentFinalizers.set(execution, capturedFinalizer)
+    this.cancellationStates.set(execution, {
+      callerSignal: signal,
+      bodyInvoked: false,
+    })
+    if (refusal !== undefined) {
+      const result = signal.aborted ? toolAbortedBeforeDispatchResult() : toolErrorResult(refusal.error)
+      return { kind: 'final-result', exec: execution, result }
+    }
+    this.contentProjectors.set(execution, capturedProjector)
+    return { kind: 'ready', exec: execution }
+  }
+
+  /**
+   * The target one call runs on: none for an `'explicit'` or `'independent'`
+   * tool; otherwise a program call inherits the target its enclosing execution
+   * was prepared with, and a root call asks its definition. The definition must
+   * support it.
+   * @param exec - the call with its snapshotted arguments.
+   * @param definition - the definition the call resolved.
+   * @returns the target, or undefined for the local host.
+   * @throws HostUnsupportedError when the definition does not support the host.
+   */
+  private resolveCallHost(exec: ToolExecutionInput, definition: ToolDefinition): ToolHostTarget | undefined {
+    if (definition.host === 'explicit' || definition.host === 'independent') return undefined
+    // A program call runs where its enclosing execution runs; that target travels in the input, so a pipeline that
+    // never saw the enclosing execution still inherits it.
+    const host = exec.parent === undefined
+      ? definition.resolveHost?.(exec.arguments, exec)
+      : exec.parent.host
+    if (host !== undefined && definition.host !== 'bound') {
+      throw new HostUnsupportedError(definition.name, host.id)
+    }
+    return host
   }
 
   /**
@@ -326,8 +370,9 @@ export class ToolExecutionPipeline {
    * into any around-wrapper replacement. Cancellation never abandons the body:
    * a started promise reaches quiescence before its outcome becomes `ABORTED`.
    * After cancellation, a thrown signal reason or an `Error` named
-   * `AbortError` without `HarnessError` identity keeps its message and gains
-   * the `ABORTED` identity, whichever operation inside the body aborted; a
+   * `AbortError` without `HarnessError` identity keeps its message, or the
+   * canonical abort message for a messageless reason object, and gains the
+   * `ABORTED` identity, whichever operation inside the body aborted; a
    * thrown `HarnessError` and any other failure stay unchanged.
    */
   private async dispatchToolBody(exec: MutableToolRunContext): Promise<ToolExecutionResult> {
@@ -353,7 +398,7 @@ export class ToolExecutionPipeline {
         : result
     } catch (error: unknown) {
       return isAborted(signal) && isUnclassifiedCancellation(error, signal)
-        ? toolErrorResult(error, { name: 'AbortError', code: TOOL_ABORTED })
+        ? cancellationErrorResult(error, true)
         : toolErrorResult(error)
     } finally {
       fused.dispose()
@@ -366,9 +411,10 @@ export class ToolExecutionPipeline {
    * receive post-execute; pipeline failures are already final. Started bodies
    * drain on cancellation before a successful outcome becomes `ABORTED`. After
    * caller cancellation, a wrapper that throws the caller signal's reason or an
-   * `Error` named `AbortError` without `HarnessError` identity keeps its message
-   * and gains `ABORTED`, or `ABORTED_BEFORE_DISPATCH` when the body never
-   * started; a wrapper's `HarnessError` and other failures stay unchanged.
+   * `Error` named `AbortError` without `HarnessError` identity keeps its message,
+   * or the canonical abort message for a messageless reason object, and gains
+   * `ABORTED`, or `ABORTED_BEFORE_DISPATCH` when the body never started; a
+   * wrapper's `HarnessError` and other failures stay unchanged.
    * @param exec - the execution returned by this pipeline's prepare stage.
    * @returns whether the result still needs post-execute.
    */
@@ -410,7 +456,7 @@ export class ToolExecutionPipeline {
     /* v8 ignore next -- only registry-minted executions reach the staged scheduler methods */
     if (state === undefined) throw new Error('tool registry scheduler invariant violated: missing cancellation state')
     if (!isAborted(state.callerSignal) || !isUnclassifiedCancellation(error, state.callerSignal)) return toolErrorResult(error)
-    return toolErrorResult(error, { name: 'AbortError', code: state.bodyInvoked ? TOOL_ABORTED : TOOL_ABORTED_BEFORE_DISPATCH })
+    return cancellationErrorResult(error, state.bodyInvoked)
   }
 
   /**
@@ -492,7 +538,7 @@ export class ToolExecutionPipeline {
     Object.freeze(exec)
     const { name: toolName, callId } = exec
     const reportFailure = (error: unknown): void => {
-      this.ctx.logger.warn(`tool "${toolName}" (${callId}): tools/result observer failed: ${toolErrorMessage(error)}`)
+      this.ctx.logger.warn(`tool "${toolName}" (${callId}): tools/result observer failed: ${errorMessage(error)}`)
     }
     const callbacks = this.ctx.events.dispatch('emit', [
       scopeTarget(this.tools, exec.agent), 'tools/result', exec, result,
@@ -694,7 +740,7 @@ export class ToolExecutionPipeline {
 
 /** Convert one projector exception into the canonical invalid-output failure. */
 function projectionError(toolName: string, projector: 'render' | 'presentationMeta', error: unknown): ToolOutputError {
-  return new ToolOutputError(toolName, [`output.${projector} failed: ${toolErrorMessage(error)}`])
+  return new ToolOutputError(toolName, [`output.${projector} failed: ${errorMessage(error)}`])
 }
 
 /** Snapshot one projector result before later durable-result materialization. */
@@ -719,31 +765,7 @@ function snapshotToolValue(toolName: string, candidate: unknown): JsonValue {
     return detached as JsonValue
   } catch (error: unknown) {
     if (error instanceof ToolOutputError) throw error
-    throw new ToolOutputError(toolName, [`value snapshot failed: ${toolErrorMessage(error)}`])
-  }
-}
-
-/**
- * Best-effort human-readable message from an arbitrary thrown value: Error
- * instances use `.message`; non-Error objects with a string `message`
- * property (e.g. `throw { message: 'denied' }`) use it too; everything else
- * is stringified.
- * @param error - thrown value from a tool or policy callback.
- * @returns a printable failure message, including for hostile thrown values.
- */
-export function toolErrorMessage(error: unknown): string {
-  try {
-    if (error instanceof Error) return error.message
-    if (typeof error === 'object' && error !== null
-      && 'message' in error && typeof error.message === 'string') {
-      return error.message
-    }
-    return String(error)
-  } catch {
-    // A hostile thrown value can trap `instanceof`, property access, or string
-    // coercion. Error normalization is the outermost safety boundary, so its
-    // fallback must itself be total.
-    return '<unprintable thrown value>'
+    throw new ToolOutputError(toolName, [`value snapshot failed: ${errorMessage(error)}`])
   }
 }
 
@@ -789,13 +811,34 @@ function isUnclassifiedCancellation(error: unknown, signal: AbortSignal): boolea
   }
 }
 
+/**
+ * Result for a recognized cancellation: the thrown message, or the canonical
+ * abort message when the thrown value is an object without a string `message`,
+ * such as an `AgentCancelCause` signal reason.
+ */
+function cancellationErrorResult(error: unknown, bodyInvoked: boolean): ToolExecutionResult {
+  if (isMessagelessObject(error)) return bodyInvoked ? toolAbortedResult() : toolAbortedBeforeDispatchResult()
+  return toolErrorResult(error, { name: 'AbortError', code: bodyInvoked ? TOOL_ABORTED : TOOL_ABORTED_BEFORE_DISPATCH })
+}
+
+/** Whether a thrown value is a non-Error object without a string `message`; its own `toString` is not consulted. */
+function isMessagelessObject(error: unknown): boolean {
+  try {
+    return typeof error === 'object' && error !== null && !(error instanceof Error)
+      && !('message' in error && typeof error.message === 'string')
+  } catch {
+    // A value whose prototype or `message` cannot be read keeps the generic message path.
+    return false
+  }
+}
+
 /** Mint a same-process correlation token whose identity is its value. */
 function createExecutionToken(): ToolExecutionToken {
   return Symbol('dsh.tool.execution') as ToolExecutionToken
 }
 
 function toolErrorResult(error: unknown, info = errorInfo(error)): ToolExecutionResult {
-  const message = toolErrorMessage(error)
+  const message = errorMessage(error)
   return {
     content: [{ type: 'text', text: `Error: ${message}` }],
     isError: true,

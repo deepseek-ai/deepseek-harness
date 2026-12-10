@@ -45,10 +45,10 @@
       "path": "../../core/session"
     },
     {
-      "path": "../../session/session-projection"
+      "path": "../../core/session-store"
     },
     {
-      "path": "../../session/session-projection-cache"
+      "path": "../../session/session-projection"
     },
     {
       "path": "../../session-query/session-query"

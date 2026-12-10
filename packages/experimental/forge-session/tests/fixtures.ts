@@ -5,14 +5,15 @@ import type {
   ForgeRepository,
 } from '@deepseek-ai/dsh-experimental-forge'
 import { createAssistantMessage, createToolResultMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
-import SessionStore from '@deepseek-ai/dsh-session'
-import type { Session } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { GH_COMMANDS } from '@deepseek-ai/dsh-experimental-forge-github/src/commands.ts'
 import type {} from '@deepseek-ai/dsh-tool-registry-ptc/types'
 import ForgeSessionService from '../src/index.ts'
 import type { Config, ForgeCommandRule } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /**
  * A rule with reference commands only, no JSON URL members, and no options: `tea pulls checkout <url>` names the pull
@@ -161,7 +162,8 @@ export interface Bench {
 }
 
 /**
- * Mount the Session store, projections, `forge` with a {@link FakeProvider}, and `forgeSession` with command rules.
+ * Mount the Session store, Memory Session data, projections, `forge` with a {@link FakeProvider}, and `forgeSession`
+ * with command rules.
  * @param config - `forgeSession` configuration.
  * @param rules - command rules registered once the service is ready.
  * @returns the context, the provider, one live Session, and the service fiber.
@@ -169,6 +171,7 @@ export interface Bench {
 export async function bench(config: Config = {}, rules: readonly ForgeCommandRule[] = [GH_COMMANDS]): Promise<Bench> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(ForgeService, { activeIntervalMs: 1_000, idleIntervalMs: 60_000, maxBackoffMs: 60_000, fetchTimeoutMs: 1_000 })
   const provider = new FakeProvider()
@@ -183,7 +186,7 @@ export async function bench(config: Config = {}, rules: readonly ForgeCommandRul
   })
   await registered
   await settled()
-  return { ctx, provider, session: ctx.sessions.create(), service, rules: registered }
+  return { ctx, provider, session: await createLiveSession(ctx, { id: brandString<SessionId>('forge-bench-live') }), service, rules: registered }
 }
 
 /** One shell call and the text its result carries. */

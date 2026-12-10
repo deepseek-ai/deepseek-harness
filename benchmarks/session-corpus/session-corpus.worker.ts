@@ -11,7 +11,8 @@ import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-r
 import RemoteAccessService from '@deepseek-ai/dsh-api-remote-access'
 import type SessionController from '@deepseek-ai/dsh-api-session-controller'
 import { currentSessionMessageProjections } from '@deepseek-ai/dsh-session-format-catalog/message-projections'
-import { Session, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { Session, validateSessionLog } from '@deepseek-ai/dsh-session-store'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionCache, { checkpointRecord, projectionCacheDomainSpec } from '@deepseek-ai/dsh-session-projection-cache'
@@ -147,7 +148,7 @@ async function mountHost(root: string): Promise<{ readonly ctx: Context; readonl
   await ctx.plugin(SessionStatsPlugin)
   await ctx.plugin(SessionTurnOutlinePlugin)
   await ctx.plugin(TokenMeter)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   // Transport, upload, model-default, and Workspace services are outside every measured path.
   const dispose = (): void => {}
   ctx.provide('typert', {
@@ -159,7 +160,7 @@ async function mountHost(root: string): Promise<{ readonly ctx: Context; readonl
   ctx.provide('agentDefaultModel', { currentSelection: () => BENCH_MODEL } as never)
   ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
   new RemoteAccessService(ctx)
-  const controller = await createBenchmarkSessionController(ctx, { nativeOpen: false })
+  const controller = await createBenchmarkSessionController(ctx, {})
   return { ctx, controller }
 }
 
@@ -200,14 +201,18 @@ async function prepareAnchors(root: string, anchors: readonly number[]): Promise
       const header = anchorHeader(anchor)
       const log = await writer.author(anchor)
       // Replay validation, as in `sessionQuery.readSession`, rejects an invalid authored body before any write.
-      Session.create(header.id, log, header, SessionLogOffset(0), currentSessionMessageProjections)
-      // The production cold-read write-back folds each shared body once.
-      host.ctx.sessionProjectionCache.coldSnapshot(header, SessionLogOffset(0), log)
+      validateSessionLog(header, log, SessionLogOffset(0), undefined, currentSessionMessageProjections)
+      // Store each shared body through the fold directory's JSONL provider, then fold it once and write its checkpoint.
+      const data = await host.ctx.sessionData.create(header, { seed: log })
+      await data.flush()
+      const session = Session.fromData(data, { mode: 'restore' })
+      await host.ctx.sessionProjectionCache.write(session)
+      await data.close()
       facts.set(anchor, await writer.saveBody(join(root, 'bodies'), anchor))
     }
-    // Write-backs are fire-and-forget; the cache serves a record only after it is durable.
+    // The cache serves a record only after it is durable.
     const deadline = performance.now() + SEED_DRAIN_TIMEOUT_MS
-    while (anchors.some(anchor => host.ctx.sessionProjectionCache.cachedSnapshot(anchorHeader(anchor)) === undefined)) {
+    while (anchors.some(anchor => host.ctx.sessionProjections.getProjectionsFromCache(anchorHeader(anchor)) === undefined)) {
       if (performance.now() > deadline) throw new Error('projection-cache write-back did not become durable')
       await scheduler.wait(20)
     }

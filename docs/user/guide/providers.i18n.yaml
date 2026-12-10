@@ -21,8 +21,8 @@
   en: e92ca9bb46f87505
   zh: f392a3c5ad1fea89
 /configure-models/advanced-configuration:
-  en: 217be2655684ec9f
-  zh: 50bb9ce264c545f3
+  en: ad5b204874494aeb
+  zh: b8f589f76e6c00ec
 /configure-models/advanced-configuration/image-input:
   en: ba16bcbc9cbeb53e
   zh: 4d7e45b740d17a7b
@@ -30,14 +30,14 @@
   en: fc09d02a89b211a7
   zh: e0f23a8912a24178
 /configure-models/advanced-configuration/reasoning-effort:
-  en: 18ace0b68fd3207f
-  zh: 1650b814020d0ea5
+  en: 7b63c223a900e9b2
+  zh: d947e058f1c16876
 /configure-models/advanced-configuration/request-compatibility:
-  en: 6f52195d1502783e
-  zh: 34dbbeacb541afd4
+  en: cf531ba5fa83ecea
+  zh: 131cd734cfc06091
 /configure-models/advanced-configuration/providers-supplied-by-a-deployment:
   en: 0b73233f039e4818
   zh: d377cca36fdc812f
 /configure-models/troubleshooting:
-  en: 941e0027d0decaad
-  zh: 4233dbb97c08d348
+  en: bc2803e9b901127c
+  zh: d11fe7a1284045be

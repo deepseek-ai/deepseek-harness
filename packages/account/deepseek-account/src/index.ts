@@ -1,6 +1,7 @@
 /** DeepSeek account service; browser approval never bypasses local cancellation. */
 import { randomBytes, randomUUID, createHash, timingSafeEqual } from 'node:crypto'
 import type { ServerResponse } from 'node:http'
+import { createRequire } from 'node:module'
 import type {} from '@deepseek-ai/dsh-host-webserver'
 import { arch, platform, release } from 'node:os'
 import { promises as streamPromises } from 'node:stream'
@@ -8,11 +9,13 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import Schema from '@deepseek-ai/schemastery'
 import { z } from 'zod'
+import { clientIdentityHeaders } from './client-identity.ts'
 import { mergePlatformCookies, platformClientHeaders, platformWireLocale } from './client-metadata.ts'
-import { type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type AccountDetails, type AccountRequestCredential, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
+import { type AccountNotification, type AccountNotificationBatch, type AccountNotificationEvent, type AccountNotificationId, type AccountClientMetadata, type ChatHistoryExportAccess, type AccountDetails, type AccountRequestCredential, type AccountUserId, type AccountView, type AccountUpdate, type PlatformSession, type SignInAttemptId, type SignInAttemptView } from './types.ts'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { AuthorizationSession } from '@deepseek-ai/dsh-authorization'
 import { profile, readAccountDetail } from './details.ts'
+import { readExport, requestExport } from './chat-history.ts'
 import { readNotificationContent, readNotifications, sendNotificationEvent } from './notifications.ts'
 import { revokeAccount, type LogoutRetryPolicy } from './logout.ts'
 import { ACCOUNT_TOKEN_HEADER, AccountUnauthorizedError, PlatformAuthError, platformHeaders, platformOrigin, browserUrl, requestPlatform, initialization, exchange, loginOrigin } from './protocol.ts'
@@ -30,6 +33,7 @@ declare module '@deepseek-ai/cordis' {
 }
 
 
+const { version: HARNESS_VERSION } = createRequire(import.meta.url)('../package.json') as { version: string }
 const KEY = credentialKey('deepseek-account-platform', 'default')
 const DEVICE = credentialKey('deepseek-account-platform', 'device')
 const grant = z.object({ version: z.literal(1), token: z.string().min(1), issuer: z.url() })
@@ -39,10 +43,10 @@ const device = z.object({ id: z.uuid() })
 export interface Config {
   /** Platform origin serving auth-api and browser pages. */
   platformOrigin?: string
-  /** Harness API origin for account notifications. */
+  /** Harness API origin for account notifications and chat-history export. */
   harnessOrigin?: string
-  /** Native desktop identity for Host API and embedded Platform requests; null identifies the client as web. */
-  desktopPlatform?: 'darwin' | 'win32' | null
+  /** Native desktop identity for account and embedded Platform requests; null identifies the client as web. */
+  desktopPlatform?: 'darwin' | 'win32' | 'linux' | null
   /** Optional frontend deployment selector for embedded Usage and Top-up pages. */
   embeddedPageDist?: string
   /** Exact HTTP(S) origin allowed to receive account tokens for inference and files. */
@@ -72,7 +76,7 @@ export interface Config {
 const Config = Schema.object({
   platformOrigin: Schema.string().default('https://platform.deepseek.com'),
   harnessOrigin: Schema.string().default('https://harness.deepseek.com'),
-  desktopPlatform: Schema.union([Schema.const('darwin'), Schema.const('win32'), Schema.const(null)]).default(null),
+  desktopPlatform: Schema.union([Schema.const('darwin'), Schema.const('win32'), Schema.const('linux'), Schema.const(null)]).default(null),
   embeddedPageDist: Schema.string().default(''),
   inferenceOrigin: Schema.string().default('https://api.deepseek.com'),
   allowLoopbackHttp: Schema.boolean().default(false),
@@ -110,7 +114,8 @@ export class DeepSeekAccount extends TypertRemoteService {
   private readonly embeddedPageDist: string
   private readonly inferenceOrigin: string
   private readonly rewriteBrowserOrigin: boolean
-  private readonly platform: 'darwin' | 'win32' | null
+  private readonly allowLoopbackHttp: boolean
+  private readonly platform: 'darwin' | 'win32' | 'linux' | null
   private readonly requestHeaders: Record<string, string>
   private readonly accountRequestHeaders: Record<string, string>
   private readonly requestTimeout: number
@@ -140,6 +145,7 @@ export class DeepSeekAccount extends TypertRemoteService {
     this.embeddedPageDist = resolved.embeddedPageDist
     this.origin = platformOrigin(resolved.platformOrigin, resolved.allowLoopbackHttp, 'platformOrigin')
     this.harnessOrigin = platformOrigin(resolved.harnessOrigin, resolved.allowLoopbackHttp, 'harnessOrigin')
+    this.allowLoopbackHttp = resolved.allowLoopbackHttp
     const inference = new URL(resolved.inferenceOrigin)
     if (!['http:', 'https:'].includes(inference.protocol) || inference.username || inference.password
       || inference.pathname !== '/' || inference.search || inference.hash) {
@@ -147,7 +153,8 @@ export class DeepSeekAccount extends TypertRemoteService {
     }
     this.inferenceOrigin = inference.origin
     this.rewriteBrowserOrigin = resolved.rewriteBrowserOrigin
-    this.platform = resolved.desktopPlatform
+    // Schemastery leaves the field absent when its null default is omitted.
+    this.platform = resolved.desktopPlatform ?? null
     this.requestHeaders = platformHeaders(resolved.requestHeaders)
     const accountHeaders = platformHeaders(resolved.accountRequestHeaders)
     this.accountRequestHeaders = { ...this.requestHeaders, ...accountHeaders }
@@ -330,6 +337,45 @@ export class DeepSeekAccount extends TypertRemoteService {
   }
 
   /**
+   * Open the chat-history export requests of the account signed in now. Host-only: a consumer that imports the
+   * export requests it, then follows the task. Every request of one access is sent with the grant stored when the
+   * access was opened, so a sequence of requests never continues with another account.
+   * @param client - identity of the requesting UI, sent with each request.
+   * @returns the requests; each answers null once that grant is replaced or removed.
+   */
+  openChatHistoryExport(client: AccountClientMetadata): ChatHistoryExportAccess {
+    const lifetime = this.detailsLifetime
+    const headers = this.detailHeaders(client)
+    return {
+      request: signal => this.chatHistory(lifetime, headers, signal, requestExport),
+      read: signal => this.chatHistory(lifetime, headers, signal, (origin, token, requestSignal, requestHeaders) =>
+        readExport(origin, token, requestSignal, requestHeaders, this.allowLoopbackHttp)),
+    }
+  }
+
+  /**
+   * Send one chat-history request with the grant of `lifetime`; a rejected grant is removed like any account
+   * request's. A credential change ends `lifetime`, after which no request is sent.
+   */
+  private async chatHistory<T>(lifetime: AbortController, headers: Record<string, string>, signal: AbortSignal,
+    request: (origin: string, token: string, signal: AbortSignal, headers: Record<string, string>) => Promise<T>): Promise<T | null> {
+    const stored = await this.readCurrentGrant(lifetime)
+    if (stored === null) return null
+    try {
+      const value = await request(this.harnessOrigin, stored.token,
+        AbortSignal.any([lifetime.signal, signal, AbortSignal.timeout(this.requestTimeout)]), headers)
+      return this.detailsLifetime === lifetime ? value : null
+    } catch (error) {
+      if (this.detailsLifetime !== lifetime) return null
+      if (error instanceof AccountUnauthorizedError) {
+        await this.expireCredential(stored.token, lifetime)
+        return null
+      }
+      throw error
+    }
+  }
+
+  /**
    * Cache one ready profile against the grant token it was read with, so identity reuse cannot cross
    * a credential change. A stable ID that first appears or changes notifies identity-enabled watch consumers, so
    * identity consumers re-read getPlatformSession; repeated IDs stay silent.
@@ -486,8 +532,10 @@ export class DeepSeekAccount extends TypertRemoteService {
     // The destination answers after a reload may have replaced this instance, so the rejection runs on the account
     // service mounted at that time; without one, the grant stays for the next mounted service to reject.
     const { ctx } = this
+    const credentialHeaders = { [ACCOUNT_TOKEN_HEADER]: token }
     return {
-      headers: { [ACCOUNT_TOKEN_HEADER]: token },
+      headers: { ...clientIdentityHeaders(this.platform, HARNESS_VERSION), ...credentialHeaders },
+      credentialHeaders,
       revoked,
       reject: async () => {
         try { await ctx.get('deepseekAccount')?.rejectToken(token) }

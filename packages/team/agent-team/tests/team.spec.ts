@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionLogOffset, type SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
@@ -64,7 +64,7 @@ async function setup(
   roots.push(storageRoot)
   await ctx.plugin(JsonlSessionPersistence, { root: storageRoot })
   await ctx.plugin(TestSessionQuery)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(SubagentService)
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   await ctx.plugin(SubagentFork, { providerName: 'fork' })
@@ -263,7 +263,7 @@ describe('Tree-owned task boards', () => {
     await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
     await ctx.plugin(SubagentService)
     if (hasFlushObserver) ctx.on('session/flush', () => undefined)
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('team-flush-observer') })
     expect(await ctx.sessions.flush(session)).toBe(hasFlushObserver)
 
     await ctx.plugin(TeamService)

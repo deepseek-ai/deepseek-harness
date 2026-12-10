@@ -15,14 +15,17 @@
   en: 23386452a66b2fbd
   zh: 55b2121ae6059425
 /deepseek-ai-dsh-otel/use-this-package:
-  en: f0ab24e34299f01a
-  zh: 9d4986ea82e5f2f2
+  en: aa8e78d2455e6a65
+  zh: c51408f5bd0a4011
+/deepseek-ai-dsh-otel/use-this-package/minimal-configuration:
+  en: 903c62b7a7583842
+  zh: 3781fb8a0605d2ce
 /deepseek-ai-dsh-otel/understand-the-implementation:
-  en: 28f889f19d130181
-  zh: b963f0a1a41d780a
+  en: 4e8908b7c6a86d4d
+  zh: 92e4531a53ded572
 /deepseek-ai-dsh-otel/further-exploration:
-  en: ee17b991de098cc0
-  zh: f90257e411921f2b
+  en: 9bc0c9de1efc65c0
+  zh: eb6203d3a5a7f560
 /deepseek-ai-dsh-otel/model-experience:
   en: 5b364b9451ced69f
   zh: 025feb91ef96bdb8
@@ -30,8 +33,8 @@
   en: 8be9251f0d5256ed
   zh: d46143a02855c8bc
 /deepseek-ai-dsh-otel/known-limitations-and-deferred-work:
-  en: 5c3e29312d45ee52
-  zh: b148e3a6decc0f7d
+  en: cb71e0b1e8a1fc02
+  zh: a0f4eb85d990a29d
 /deepseek-ai-dsh-otel/known-limitations-and-deferred-work/dev-note:
   en: 0a1253c6f7b5e8b9
   zh: 9f56528562c7c914

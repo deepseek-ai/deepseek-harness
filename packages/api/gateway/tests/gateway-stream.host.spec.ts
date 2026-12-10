@@ -1340,7 +1340,10 @@ describe('Typert Remote streams', () => {
 
   it('retries a colliding Remote event Client id before opening the second generation', async () => {
     const { ctx } = await setup(true)
-    await browserCookie(ctx)
+    const host = `127.0.0.1:${String(ctx.webServer.port)}`
+    const cookie = await browserCookie(ctx)
+    // Allocate the authenticated Peer before controlling the event Client IDs.
+    expect(ctx.connection.admit({ headers: { host, cookie } })).toHaveProperty('peer')
     randomUuid.mockClear()
     const source = new RemoteEventSourceProbe()
     const unregister = ctx.effect(() => ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST))

@@ -3,9 +3,12 @@ import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import LlmRuntime, { createUserMessage, markAgentLoopRequest } from '@deepseek-ai/dsh-llm'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
-import SessionStore, { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { buildForkSeed, type Session, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionTitleProviderId } from '@deepseek-ai/dsh-session-title/types'
 import SessionTitleService, {
   type SessionTitleProvider,
@@ -38,14 +41,14 @@ async function settle(): Promise<void> {
   await new Promise(resolve => setTimeout(resolve, 0))
 }
 
-function appendHumanPrompt(session: ReturnType<Context['sessions']['create']>, text: string) {
+function appendHumanPrompt(session: Session, text: string) {
   return session.append('user/message', createUserMessage({
     content: [{ type: 'text', text }],
     source: { kind: 'user' },
   }), { surfaceOp: 'append' })
 }
 
-function appendRoute(session: ReturnType<Context['sessions']['create']>, reason: 'initial' | 'change' = 'initial'): void {
+function appendRoute(session: Session, reason: 'initial' | 'change' = 'initial'): void {
   session.append('request/header', {
     header: { config: { provider: 'main-route', model: 'chat-model' } },
     reason,
@@ -57,15 +60,31 @@ describe('SessionTitleService Provider lifecycle', () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SessionTitleService, CONFIG)
     const generate = vi.fn(async () => ({ title: 'Unexpected', messageSeqs: [] }))
     ctx.sessionTitle.register({ id: brandString<SessionTitleProviderId>('first'), automatic: 'first-prompt', generate })
-    const source = ctx.sessions.create(brandString<SessionId>('empty-source'))
-    const child = kind === 'fork' ? ctx.sessions.fork(source) : ctx.sessions.create(brandString<SessionId>('child'), {
-      meta: { origin: 'subagent', parentSession: source.id },
-    })
+    const source = await createLiveSession(ctx, { id: brandString<SessionId>('empty-source') })
+    const sourceEvents = source.snapshotEvents()
+    const sourceCut = sourceEvents.at(-1)?.seq
+    let child: Session
+    if (kind === 'fork') {
+      const seed = sourceCut === undefined ? [] : buildForkSeed(sourceEvents, sourceCut)
+      const inheritedEventCount = SessionLogOffset(sourceCut === undefined ? 0 : sourceCut + 1)
+      child = await createLiveSession(ctx, {
+        id: brandString<SessionId>('title-provider-seeded-child'),
+        seed,
+        inheritedEventCount,
+        meta: { isSeeded: true },
+      })
+    } else {
+      child = await createLiveSession(ctx, {
+        id: brandString<SessionId>('child'),
+        meta: { origin: 'subagent', parentSession: source.id },
+      })
+    }
     expect(child.header.parentSession).toBe(kind === 'fork' ? undefined : source.id)
     appendHumanPrompt(child, 'First own prompt')
     appendRoute(child)
@@ -76,10 +95,11 @@ describe('SessionTitleService Provider lifecycle', () => {
   it('inherits title events across forks, skips first-prompt retitling, and lets all-messages update later', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SessionTitleService, CONFIG)
-    const parent = ctx.sessions.create(brandString<SessionId>('title-parent'))
+    const parent = await createLiveSession(ctx, { id: brandString<SessionId>('title-parent') })
     parent.append('turn/start', {
       turn: 1,
     })
@@ -87,7 +107,14 @@ describe('SessionTitleService Provider lifecycle', () => {
     await settle()
     parent.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
 
-    const child = ctx.sessions.fork(parent, undefined, brandString<SessionId>('title-child'))
+    const parentEvents = parent.snapshotEvents()
+    const parentCut = parentEvents.at(-1)!.seq
+    const child = await createLiveSession(ctx, {
+      id: brandString<SessionId>('title-child'),
+      seed: buildForkSeed(parentEvents, parentCut),
+      inheritedEventCount: SessionLogOffset(parentCut + 1),
+      meta: { isSeeded: true },
+    })
     expect(ctx.sessionTitle.get(child)).toEqual(ctx.sessionTitle.get(parent))
     expect(child.snapshotEvents().find(event => event.type === 'session/title'))
       .toEqual(parent.snapshotEvents().find(event => event.type === 'session/title'))
@@ -142,6 +169,7 @@ describe('SessionTitleService Provider lifecycle', () => {
   it('runs a first-prompt provider once after the routed request and retries only through refresh', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SessionTitleService, CONFIG)
@@ -159,7 +187,7 @@ describe('SessionTitleService Provider lifecycle', () => {
       },
     }
     ctx.sessionTitle.register(provider)
-    const session = ctx.sessions.create(brandString<SessionId>('first-provider'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('first-provider') })
     session.append('turn/start', {
       turn: 1,
     })
@@ -207,6 +235,7 @@ describe('SessionTitleService Provider lifecycle', () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SessionTitleService, { fallbackMaxWords: 5, fallbackMaxBytes: 1, maxTitleBytes: 24 })
@@ -219,7 +248,7 @@ describe('SessionTitleService Provider lifecycle', () => {
         return { title: 'Provided title', messageSeqs: request.messages.map(message => message.seq) }
       },
     })
-    const session = ctx.sessions.create(brandString<SessionId>('underivable-fallback'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('underivable-fallback') })
     session.append('turn/start', { turn: 1 })
     appendHumanPrompt(session, '番')
     await settle()
@@ -237,6 +266,7 @@ describe('SessionTitleService Provider lifecycle', () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SessionTitleService, CONFIG)
@@ -252,7 +282,7 @@ describe('SessionTitleService Provider lifecycle', () => {
         }
       },
     })
-    const session = ctx.sessions.create(brandString<SessionId>('current-title-snapshot'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('current-title-snapshot') })
     session.append('turn/start', { turn: 1 })
     const first = appendHumanPrompt(session, 'First prompt')
     await settle()
@@ -279,10 +309,11 @@ describe('SessionTitleService Provider lifecycle', () => {
   it('preserves provider input order across bounded title-input chunks', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SessionTitleService, CONFIG)
-    const session = ctx.sessions.create(brandString<SessionId>('chunked-provider-input'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('chunked-provider-input') })
     session.append('turn/start', { turn: 1 })
     const messages = Array.from({ length: 70 }, (_, index) =>
       appendHumanPrompt(session, `Prompt ${String(index)}`))
@@ -309,6 +340,7 @@ describe('SessionTitleService Provider lifecycle', () => {
   it('cuts a first-message provider request at its scheduled watermark when a newer prompt lands first', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SessionTitleService, CONFIG)
@@ -324,7 +356,7 @@ describe('SessionTitleService Provider lifecycle', () => {
         }
       },
     })
-    const session = ctx.sessions.create(brandString<SessionId>('watermark-cut'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('watermark-cut') })
     session.append('turn/start', {
       turn: 1,
     })
@@ -346,6 +378,7 @@ describe('SessionTitleService Provider lifecycle', () => {
   it('rejects a second provider and drains stale work when the winner is disposed', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SessionTitleService, CONFIG)
@@ -366,7 +399,7 @@ describe('SessionTitleService Provider lifecycle', () => {
       generate: async () => ({ title: 'duplicate', messageSeqs: [SessionSeq(0)] }),
     })).toThrow(/already registered/)
 
-    const session = ctx.sessions.create(brandString<SessionId>('dispose-provider'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('dispose-provider') })
     session.append('turn/start', {
       turn: 1,
     })
@@ -399,6 +432,7 @@ describe('SessionTitleService Provider lifecycle', () => {
   it('accepts a replacement while the previous provider drains and discards its late result', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SessionTitleService, CONFIG)
@@ -408,7 +442,7 @@ describe('SessionTitleService Provider lifecycle', () => {
       automatic: 'all-prompts',
       generate: () => pending.promise,
     })
-    const session = ctx.sessions.create(brandString<SessionId>('replace-while-draining'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('replace-while-draining') })
     session.append('turn/start', { turn: 1 })
     const message = appendHumanPrompt(session, 'Generate this title')
     await settle()
@@ -435,6 +469,7 @@ describe('SessionTitleService Provider lifecycle', () => {
   it('supersedes an older all-messages revision and cannot commit an ignored abort', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SessionTitleService, CONFIG)
@@ -453,7 +488,7 @@ describe('SessionTitleService Provider lifecycle', () => {
       },
     }
     ctx.sessionTitle.register(provider)
-    const session = ctx.sessions.create(brandString<SessionId>('supersede'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('supersede') })
     session.append('turn/start', {
       turn: 1,
     })
@@ -481,6 +516,7 @@ describe('SessionTitleService Provider lifecycle', () => {
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SessionTitleService, CONFIG)
@@ -496,7 +532,7 @@ describe('SessionTitleService Provider lifecycle', () => {
         }
       },
     })
-    const session = ctx.sessions.create(brandString<SessionId>('unchanged-route'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('unchanged-route') })
     session.append('turn/start', {
       turn: 1,
     })
@@ -537,6 +573,7 @@ describe('SessionTitleService Provider lifecycle', () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SessionTitleService, CONFIG)
@@ -553,9 +590,9 @@ describe('SessionTitleService Provider lifecycle', () => {
 
     void ctx.llm.stream(deepFreeze(options))
     void ctx.llm.stream(markAgentLoopRequest(deepFreeze({ ...options, sessionId: brandString<SessionId>('missing') })))
-    const quiet = ctx.sessions.create(brandString<SessionId>('quiet'))
+    const quiet = await createLiveSession(ctx, { id: brandString<SessionId>('quiet') })
     void ctx.llm.stream(markAgentLoopRequest(deepFreeze({ ...options, sessionId: quiet.id })))
-    const pending = ctx.sessions.create(brandString<SessionId>('unmatched-boundary'))
+    const pending = await createLiveSession(ctx, { id: brandString<SessionId>('unmatched-boundary') })
     pending.append('turn/start', {
       turn: 1,
     })
@@ -570,6 +607,7 @@ describe('SessionTitleService Provider lifecycle', () => {
   it('contains automatic failures but lets explicit refresh reject', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SessionTitleService, CONFIG)
@@ -580,7 +618,7 @@ describe('SessionTitleService Provider lifecycle', () => {
       generate: async () => { throw new Error('title backend failed') },
     }
     ctx.sessionTitle.register(provider)
-    const session = ctx.sessions.create(brandString<SessionId>('failure'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('failure') })
     session.append('turn/start', {
       turn: 1,
     })

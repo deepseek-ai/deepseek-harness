@@ -2,9 +2,11 @@
 
 import { performance } from 'node:perf_hooks'
 import { Context } from '@deepseek-ai/cordis'
-import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import SessionStore, { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -34,7 +36,17 @@ class CatalogQuery extends SessionQueryEngine {
 }
 
 async function seed(ctx: Context): Promise<void> {
-  const inherited = syntheticHistory(WORKLOAD.childHistoryTurns)
+  const memory = new Context()
+  try {
+    await memory.plugin(MemorySessionDataService)
+    await seedFrom(ctx, memory)
+  } finally {
+    await memory.fiber.dispose()
+  }
+}
+
+async function seedFrom(ctx: Context, memory: Context): Promise<void> {
+  const inherited = await syntheticHistory(memory, WORKLOAD.childHistoryTurns)
   const catalog: SessionEvent[] = []
   for (let child = 0; child < WORKLOAD.children; child++) {
     const id = brandString<SessionId>('bench-child-' + String(child))
@@ -73,6 +85,7 @@ async function run(root: string, mode: string): Promise<CatalogReport | { seeded
   const ctx = new Context()
   try {
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
     await ctx.plugin(CatalogQuery)

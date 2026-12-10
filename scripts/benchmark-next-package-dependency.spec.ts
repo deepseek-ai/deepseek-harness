@@ -63,6 +63,7 @@ describe('next package benchmark graph', () => {
         ['@f/types', ['packages/g/probe/src/types.ts']],
       ]),
       hostRuntimeSourceUses: new Map([['@f/runtime', ['packages/g/probe/src/index.ts']]]),
+      bundledHostImports: new Set(),
       hostRuntimeExportUses: [{
         packageName: '@f/runtime',
         specifier: '@f/runtime',
@@ -75,6 +76,7 @@ describe('next package benchmark graph', () => {
       peerRequiredHostDependencies: new Set(),
       configurationOnlyDevDependencies: new Set(),
       clientInject: new Set(),
+      bundlePlugins: new Set(),
     }
     const index = new Map<string, Map<string, MutableRegistryManifest>>([
       ['@f/probe', new Map([['1.0.0', structuredClone(manifest) as MutableRegistryManifest]])],

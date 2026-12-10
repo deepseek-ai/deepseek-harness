@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/session-projection-stopped-units/guide.md
+/:
+  en: 7e8075e6f2365f58
+  zh: 61fe693ec97c7bac
+/projection-reads-report-a-stopped-unit-instead-of-throwing:
+  en: 99650126eafafa73
+  zh: 72733a282fd38236
+/projection-reads-report-a-stopped-unit-instead-of-throwing/change:
+  en: 60d48525066dc976
+  zh: ba28ba15ec0f51ea
+/projection-reads-report-a-stopped-unit-instead-of-throwing/migration:
+  en: 49abb67830c4baae
+  zh: 715fe80b56c136b6

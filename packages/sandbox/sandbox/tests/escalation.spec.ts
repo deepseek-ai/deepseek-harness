@@ -18,6 +18,10 @@ import {
   validateEscalationArgs,
 } from '@deepseek-ai/dsh-sandbox'
 import type { EscalationApprover, EscalationOutcome, SandboxEscalationErrorCode } from '@deepseek-ai/dsh-sandbox'
+import { escalationDisplayReason } from '../src/locales.ts'
+
+/** Every locale the approval prompt ships a translation for. */
+const LOCALES = ['de', 'en', 'es', 'fr', 'ja', 'pt', 'ru', 'zh']
 
 /** The structured identity a failed escalation records on `tool/result`. */
 const escalationError = (code: SandboxEscalationErrorCode): unknown => expect.objectContaining({ name: 'SandboxEscalationError', code })
@@ -113,6 +117,25 @@ describe('approveEscalation', () => {
     })
   })
 
+  it('names the execution host and its directory in the audit reason and the prompt', async () => {
+    const seen: unknown[] = []
+    const host = { name: 'Build host', directory: '/srv/build' }
+    const granted = await approveEscalation(
+      req({ requestedMode: 'danger-full-access', host }),
+      ingredients({ approver: approver('allowed-once', r => seen.push(r)) }),
+    )
+    expect(granted).toBe('danger-full-access')
+    expect(seen).toEqual([expect.objectContaining({
+      reason: 'escalate sandbox to danger-full-access on Build host in /srv/build: the user asked to write in the workspace',
+      displayReason: escalationDisplayReason('danger-full-access', 'the user asked to write in the workspace', host),
+    })])
+    expect(seen[0]).toMatchObject({
+      displayReason: {
+        en: 'Allow this operation on Build host in /srv/build with danger-full-access permissions: the user asked to write in the workspace',
+      },
+    })
+  })
+
   it.each(ESCALATION_TARGETS)('repeating %s succeeds without asking for approval', async (mode) => {
     const seen: unknown[] = []
     const request = req({ requestedMode: mode, effectiveMode: mode })
@@ -184,5 +207,34 @@ describe('approveEscalation', () => {
 
   it('an outcome outside the closed union trips the exhaustiveness guard (defensive)', async () => {
     await expect(approveEscalation(req(), ingredients({ approver: approver('bogus' as never) }))).rejects.toThrow()
+  })
+})
+
+describe('escalationDisplayReason', () => {
+  // Characters a template or a translation could mangle, which every locale must keep as the model and the provider wrote them.
+  const justification = 'rebuild `$TARGET` under ~/.cache — 缓存 & "quotes"'
+  const host = { name: 'GPU box (eu-1)', directory: '/srv/工作 dir' }
+
+  it('translates the prompt of a call on this host into every locale, keeping the justification verbatim', () => {
+    const texts = escalationDisplayReason('workspace-write', justification)
+    expect(Object.keys(texts).sort()).toEqual(LOCALES)
+    for (const [locale, text] of Object.entries(texts)) {
+      expect(text, locale).toContain('workspace-write')
+      expect(text.endsWith(justification), locale).toBe(true)
+    }
+    expect(texts.en).toBe(`Allow this operation with workspace-write permissions: ${justification}`)
+  })
+
+  it('names the execution host and its directory in every locale, keeping them and the justification verbatim', () => {
+    const texts = escalationDisplayReason('danger-full-access', justification, host)
+    const local = escalationDisplayReason('danger-full-access', justification)
+    expect(Object.keys(texts).sort()).toEqual(LOCALES)
+    for (const [locale, text] of Object.entries(texts)) {
+      for (const part of ['danger-full-access', host.name, host.directory]) expect(text, locale).toContain(part)
+      expect(text.endsWith(justification), locale).toBe(true)
+      expect(text, locale).not.toBe(local[locale as keyof typeof local])
+    }
+    expect(texts.en).toBe(`Allow this operation on GPU box (eu-1) in /srv/工作 dir with danger-full-access permissions: ${justification}`)
+    expect(texts.zh).toBe(`允许本次操作在 GPU box (eu-1) 的 /srv/工作 dir 中使用 danger-full-access 权限：${justification}`)
   })
 })

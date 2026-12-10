@@ -16,7 +16,7 @@ The [boot package group](../../packages/boot/README.md) owns launcher-provided p
 
 `BundleDetail` is a profile bundle's long description: `{ status: 'found' }` with its `origin` (`locale` or `readme`), its `path` inside the package, and its `markdown`, or `{ status: 'none' }`; [`readBundleDetail`](../../packages/boot/plugin-manager/README.md#bundle-detail-documents) documents the order and the image route. `NpmFileSource` names a public npm file CDN, `jsdelivr`, `unpkg`, or `npmmirror`; a read's `npmFileSources` lists the ones to ask first.
 
-`PluginRegistries` carries the configured first registry, `null` for the one pnpm's own configuration names, the fallbacks asked after it, and `resolved`, the URL pnpm's own configuration names or `null` while unread. `InspectOptions.registry` names the registry a lookup asks first.
+`PluginRegistries` carries the configured first registry, `null` for the one pnpm's own configuration names, the fallbacks asked after it, and `resolved`, the URL pnpm's own configuration names or `null` while unread. `InspectOptions.registry` names the registry a lookup asks first. `ListBundlesOptions.names` limits a bundle listing to those packages.
 
 `ChangeResult.changed` reports a disk edit independently of `application`: `applied`, `restart-required`, `overridden` or `failed`. Optional `error` carries a localizable code and external diagnostic. `packageResult` records the run's exit status, bounded output, truncation flag and complete diagnostic log path, plus `timedOut` when the manager terminated a run that stopped printing or the GitHub connection check hit its deadline; a terminated run records the coerced status 1 because its process returned none. A terminated run is classified `timeout` whatever exit status the signal left behind, so installation and removal report failure instead of success and no further registry is asked. `pendingBuilds` lists undecided packages across the profile; `approvedBuilds` records the names granted permission by this operation; `registries` lists the registries an installation asked, in order; `bundle` and `version` name the package a finished installation added and its manifest version; `failedAt` says whether the last failed run could not reach the registry it asked or the host a git or tarball spec is fetched from.
 
@@ -159,7 +159,7 @@ Persist complete raw configs and profile rows, and apply them through the normal
  */
 entries(): Entry[]
 
-/** Read inherited and explicit profile values for the active entries.
+/** Read inherited and explicit values of each entry's written layer.
  * @returns Detached layer values alongside their Loader entries. `inserted` marks a row that an `insert` item of
  * the profile patch lists directly; `remove()` accepts only such a row.
  */
@@ -255,7 +255,7 @@ Source: [`packages/client/ui-connector-account/src/index.ts`](../../packages/cli
 
 ### `ctx.connectors` — `Connectors`
 
-Streams and changes the MCP server rows of the profile's composition for the Connectors tab, and shows the account of each OAuth server row that is on.
+Streams and changes the MCP server rows of the profile's composition for the Connectors tab, imports servers from the Codex and Claude Code configuration files as new rows, and shows the account of each OAuth server row that is on.
 
 ```ts cordis-catalog
 /**
@@ -310,6 +310,30 @@ Streams and changes the MCP server rows of the profile's composition for the Con
  *   switch, or the composition applies it only after a restart.
  */
 @Remote setServerEnabled(id: string, enabled: boolean, revision: string): Promise<void>
+
+/**
+ * List the MCP servers that the user-level Codex `config.toml` and the Claude Code `.claude.json` hold, the latter in
+ * its user scope and in each project's local scope, with whether an import can write each. `CODEX_HOME` and
+ * `CLAUDE_CONFIG_DIR`, as the process inherited them, locate the files as the two tools do. The scan writes nothing
+ * and connects to no server.
+ * @returns the Codex file, then the Claude Code file, each absent, unreadable, or read with the servers it holds.
+ * @throws RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be
+ *   read.
+ */
+@Remote async scanImports(): Promise<readonly ImportSource[]>
+
+/**
+ * Import previewed servers, each as a new row that is switched on. The files are read again, and an item is written
+ * only while its digest is the one its preview gave it and no server row or manager server holds its name. Each item
+ * is written as the form saves a new server that has only a name and a URL, or a name and a command with its
+ * arguments and working directory: a remote server without headers and without authentication, and a command without
+ * environment variables. One item's refusal does not stop the others.
+ * @param picks - the items, each with the digest its preview gave it.
+ * @returns one outcome per pick, in the order of the picks.
+ * @throws RemoteError `connectors/refused` when the profile cannot keep custom servers, or the server rows cannot be
+ *   read.
+ */
+@Remote importServers(picks: readonly ImportPick[]): Promise<readonly ImportResult[]>
 ```
 
 Source: [`packages/experimental/client-ui-connectors/src/index.ts`](../../packages/experimental/client-ui-connectors/src/index.ts)
@@ -411,12 +435,13 @@ Manage profile files and apply their declared reload lifecycle.
 
 /** Read installed, installation-provided, and offline Official catalog bundles, plus selected non-bundle names.
  * A dependency without a bundle patch is listed, as a `not-bundle` problem, only while it is selected.
+ * @param options - `names` limits the listing to those packages; absent, every bundle.
  * @returns Package versions, manifest descriptions, the installable spec of profile dependencies, rows, optional
  * display metadata, activation selections, whether the installation offers the bundle, and removal availability.
  * @throws {PluginManagerError} `PLUGIN_MANAGER_PROFILE_READ_FAILED` to in-process callers when a profile or
  *   installation manifest cannot be read; Remote callers receive `gateway/internal`.
  */
-@Remote listBundles(): Promise<BundleInfo[]>
+@Remote listBundles(options?: ListBundlesOptions): Promise<BundleInfo[]>
 
 /** Read the registries this manager asks: the configured first one, its fallbacks in order, and what pnpm's own configuration names.
  * @returns The registries in pnpm's comparison form; null is the one pnpm's own configuration names, `resolved` as pnpm reads it now.
@@ -631,6 +656,31 @@ Source: [`packages/client/ui-plugin-manager/src/index.ts`](../../packages/client
 Current profile facts; scheduling and mutation belong to their callers.
 
 Source: [`packages/boot/app-boot/src/profile-context.ts`](../../packages/boot/app-boot/src/profile-context.ts)
+
+<a id="ctxremoteconfig--remoteconfig"></a>
+
+### `ctx.remoteConfig` — `RemoteConfig`
+
+Background retrieval backed by a versioned storage domain.
+
+```ts cordis-catalog
+/**
+ * Read without I/O. Later reads may return different values; existing snapshots remain immutable.
+ * @see [Reading and subscribing](https://github.com/deepseek-ai/deepseek-harness/blob/HEAD/packages/boot/remote-config/README.md#reading-and-subscribing)
+ * @returns Current immutable snapshot. For cached settings, the fetch time comes from the saved record.
+ */
+get(): RemoteConfigSnapshot
+
+/**
+ * Deliver the current snapshot immediately, then the first usable configuration and changes to known feature values.
+ * @param listener Receives an immutable snapshot. Delivery does not wait for asynchronous callbacks.
+ * @returns A disposer that stops delivery for this subscription.
+ * @see [Reading and subscribing](https://github.com/deepseek-ai/deepseek-harness/blob/HEAD/packages/boot/remote-config/README.md#reading-and-subscribing)
+ */
+subscribe(listener: (snapshot: RemoteConfigSnapshot) => void | Promise<void>): () => void
+```
+
+Source: [`packages/boot/remote-config/src/index.ts`](../../packages/boot/remote-config/src/index.ts)
 
 <a id="app-boot-events"></a>
 

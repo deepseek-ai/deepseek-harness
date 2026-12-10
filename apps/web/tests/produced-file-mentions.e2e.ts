@@ -6,7 +6,8 @@ import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, createAssistantMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SESSION_FORMAT_VERSION, Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { openSyntheticSession } from './synthetic-session.ts'
 import type {} from '@deepseek-ai/dsh-session-title'
 import {
   launchWebScaffold, seedSession, watchConsole, webSnapshotMode, type WebScaffold,
@@ -26,8 +27,9 @@ function text(value: string): { type: 'text'; text: string }[] {
 const WRITES = ['site/report.html', 'a/style.css', 'b/style.css', 'report.txt']
 
 /** Build a settled write turn whose closing prose mentions files in inline code. */
-function mentionFixture(): string {
-  const session = Session.create(brandString<SessionId>('produced-file-mentions-source'))
+async function mentionFixture(): Promise<string> {
+  await using fixture = await openSyntheticSession('produced-file-mentions-source')
+  const { session } = fixture
   const eventTimeOrigin = new Date().setHours(12, 0, 0, 0)
   session.append('turn/start', { turn: 1 })
   const user = session.append('user/message', createUserMessage({
@@ -131,7 +133,7 @@ describe('web e2e: inline-code mentions of produced files', () => {
     await mkdir(join(scaffold.workspaceCwd, 'child'))
     await writeFile(join(scaffold.workspaceCwd, 'report.txt'), 'ROOT FILE')
     await writeFile(join(scaffold.workspaceCwd, 'child/report.txt'), 'CHILD FILE')
-    await seedSession(scaffold, mentionFixture(), SEED_ID)
+    await seedSession(scaffold, await mentionFixture(), SEED_ID)
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
     tripwire = watchConsole(page)

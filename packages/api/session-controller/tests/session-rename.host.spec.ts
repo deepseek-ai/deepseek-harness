@@ -9,7 +9,9 @@
 
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore from '@deepseek-ai/dsh-session'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentHandle, CreateAgentOptions } from '@deepseek-ai/dsh-agent'
@@ -27,6 +29,7 @@ function request<P>(payload: P): P {
 async function composed(withTitles = true): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   if (withTitles) {
@@ -37,7 +40,8 @@ async function composed(withTitles = true): Promise<Context> {
   // registers an idle agent stub over it.
   ctx.agents.setFactory({
     createAgent: async (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
-      const session = ctx.sessions.create(options.sessionId, {
+      const session = await createLiveSession(ctx, {
+        id: options.sessionId,
         ...options.seed === undefined ? {} : { seed: [...options.seed] },
         ...options.meta === undefined ? {} : { meta: options.meta },
       })
@@ -46,13 +50,14 @@ async function composed(withTitles = true): Promise<Context> {
       return Promise.resolve({ agent, dispose: () => Promise.resolve() })
     },
     resume: () => Promise.reject(new Error('resume must not run: every source is attached')),
+    createFromData: () => Promise.reject(new Error('unexpected createFromData')),
   })
   return ctx
 }
 
 /** Register one live agent whose log holds `turns` completed turns. */
 async function liveAgent(ctx: Context, id: string, turns: number): Promise<Session> {
-  const session = ctx.sessions.create(sid(id), { meta: { cwd: '/proj' } })
+  const session = await createLiveSession(ctx, { id: sid(id), meta: { cwd: '/proj' } })
   for (let turn = 1; turn <= turns; turn++) {
     session.append('turn/start', { turn })
     session.append('user/message', createUserMessage({

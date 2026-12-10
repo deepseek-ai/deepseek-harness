@@ -11,27 +11,41 @@
  */
 
 import { z } from 'zod'
-import { isJsonValue } from '@deepseek-ai/dsh-util-values'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionId, SessionSeqCursor } from '@deepseek-ai/dsh-session'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 
 /**
  * One persisted checkpoint row (the RFC's `(sessionId, key, ver, seq, val)`
  * minus the two record keys). `val` is the unit's internal state — plain
- * JSON by the unit contract. Validation uses the same lossless JSON rules as
- * writes and preserves every state key without cloning. A row is never wrong,
- * only possibly stale: `seq` says exactly how stale, and a `ver` mismatch
- * against the live unit's `stateVersion`
- * discards it at read time (never a migration).
+ * JSON by the unit contract. A row is never wrong, only possibly stale: `seq`
+ * says exactly how stale, and a `ver` mismatch against the live unit's
+ * `stateVersion` discards it at read time (never a migration).
  */
-export const checkpointRow = z.object({
-  ver: z.number().int().nonnegative(),
-  seq: z.number().int().gte(-1).transform((value): SessionSeqCursor =>
-    value === -1 ? -1 : SessionSeq(value)),
-  val: z.custom<JsonValue>(isJsonValue, { message: 'checkpoint state must be losslessly JSON-serializable' }),
-})
+type CheckpointRow = { ver: number; seq: SessionSeqCursor; val: JsonValue }
+
+/** Whether a stored row has a non-negative integer `ver`, a `seq` cursor, and a `val`. */
+function isCheckpointRow(value: unknown): value is CheckpointRow {
+  if (typeof value !== 'object' || value === null) return false
+  const { ver, seq, val } = value as Record<string, unknown>
+  return Number.isSafeInteger(ver) && (ver as number) >= 0
+    && Number.isSafeInteger(seq) && (seq as number) >= -1 && !Object.is(seq, -0)
+    && val !== undefined
+}
+
+/**
+ * Whether a stored value is an object whose every own value is a checkpoint
+ * row. The check reads the decoded rows in place: it neither copies them nor
+ * walks `val`, so every state key, including `__proto__`, survives. `val`
+ * comes from the storage backend's JSON decoder; each projection validates
+ * it with its own `stateSchema` before use, and checkpoint writes reject
+ * state that is not lossless JSON.
+ */
+function isCheckpointRows(value: unknown): value is Record<string, CheckpointRow> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    && Object.values(value).every(isCheckpointRow)
+}
 
 /**
  * The stored-log identity a record is bound to: the immutable header fields
@@ -68,7 +82,7 @@ export type CheckpointIdentity = z.infer<typeof checkpointIdentity>
  */
 export const checkpointRecord = z.object({
   identity: checkpointIdentity,
-  rows: z.record(z.string(), checkpointRow),
+  rows: z.custom<Record<string, CheckpointRow>>(isCheckpointRows, { message: 'checkpoint rows must map keys to {ver, seq, val} rows' }),
 })
 
 /** One stored per-session checkpoint record, inferred from {@link checkpointRecord}. */
@@ -87,9 +101,10 @@ export type CheckpointRecord = z.infer<typeof checkpointRecord>
  * The per-row `ver` guard and the identity match still discard anything the
  * current fold semantics cannot vouch for.
  *
- * A lifecycle-matching predecessor may still expose its version-compatible
- * title through the cache service's listing-only hint; this never relaxes the
- * format requirement for hydration or another fold shortcut.
+ * A lifecycle-matching predecessor is still served by `checkpointRowsForHeader`
+ * with `acceptLowerFormatVersion: true`, whose rows the `sessionData` State Map
+ * decodes per key once they pass the version and schema checks; this never
+ * relaxes the format requirement for a read open's seeding or another fold shortcut.
  *
  * `invalidRecords: 'backup-and-skip'`: a stored record that fails the schema
  * anyway is disposable derived data, so it must never cost the boot — the

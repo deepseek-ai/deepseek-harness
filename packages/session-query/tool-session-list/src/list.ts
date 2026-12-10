@@ -2,8 +2,8 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-session-projection'
 import type {} from '@deepseek-ai/dsh-session-query'
-import type {} from '@deepseek-ai/dsh-session-projection-cache'
 import type {} from '@deepseek-ai/dsh-session-title'
 import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
@@ -130,14 +130,16 @@ function readListMetadata(
 ): { title: string | null; lastPromptAt: number | null } {
   const live = ctx.sessions.get(header.id)
   if (live !== undefined) {
+    const snapshot = ctx.sessionProjections.getProjections(live, ['title'])
+    // A stopped title unit fails the row as its own fold did.
+    if ('error' in snapshot) throw snapshot.error
     return {
-      title: ctx.sessionProjections.snapshot(live, ['title']).values.title ?? null,
+      title: snapshot.values.title ?? null,
       lastPromptAt: ctx.sessionQuery.getListMetadata(live).lastPromptAt,
     }
   }
-  const cache = ctx.get('sessionProjectionCache')
-  const snapshot = cache?.cachedSnapshot(header, ['title', 'sessionListMetadata'])
-    ?? cache?.cachedPredecessorTitle(header)
+  const snapshot = ctx.sessionProjections.getProjectionsFromCache(header, ['title', 'sessionListMetadata'])
+    ?? ctx.sessionProjections.getProjectionsFromCache(header, ['title'], { acceptLowerFormatVersion: true })
   return {
     title: snapshot?.values.title ?? null,
     lastPromptAt: snapshot?.values.sessionListMetadata?.lastPromptAt ?? null,

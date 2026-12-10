@@ -1,6 +1,8 @@
 /** IM attribution remains readable without the producer in released V4 and current readers. */
-import { describe, expect, it } from 'vitest'
-import { Session, SessionId, SessionLogOffset, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session'
+import { describe, expect, it, onTestFinished } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SessionId, SessionLogOffset, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session'
 import { SessionFormatEventCollector, type SessionFormatEvent } from '@deepseek-ai/dsh-session-format'
 import { releasedV4SessionFormatCodec as released, restoreReleasedV4Artifact } from '@deepseek-ai/dsh-session-format-v3-to-v4'
 import { sessionFormatCatalog } from '@deepseek-ai/dsh-session-format-catalog'
@@ -15,8 +17,17 @@ function messages(im: boolean): SessionFormatEvent[] {
     data: { id: `message-${index}`, role: 'user', source, content: [{ type: 'text', text: `input-${index}` }] } }))
 }
 
+/** A fresh Memory-backed provider owned by the calling test. */
+async function memoryFixtureContext(): Promise<Context> {
+  const fixtureCtx = new Context()
+  onTestFinished(() => fixtureCtx.fiber.dispose())
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
+}
+
 describe('IM source persistence compatibility', () => {
-  it.each([false, true])('preserves historical input and optional IM attribution (IM present: %s)', (im) => {
+  it.each([false, true])('preserves historical input and optional IM attribution (IM present: %s)', async (im) => {
+    const replayCtx = await memoryFixtureContext()
     const events = messages(im)
     const physical = released.encodeHeader(header, 0)
     const collector = new SessionFormatEventCollector()
@@ -33,7 +44,8 @@ describe('IM source persistence compatibility', () => {
     expect(oldRead.events).toEqual(events)
     expect(newRead.events).toEqual(events)
     for (const read of [oldRead, newRead]) {
-      const session = Session.fromRestore(header.id, read.events as SessionEvent[], header, SessionLogOffset(0), 'detached')
+      const session = replaySessionFixture(replayCtx, { id: header.id, events: read.events as SessionEvent[], header,
+        inheritedEventCount: SessionLogOffset(0), eventState: 'detached' })
       expect(session.deriveMessages()).toEqual(events.map(event => event['data']))
     }
   })

@@ -1,12 +1,12 @@
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import { createInboxStub, unsupportedModel, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createInboxStub, createUnpublishedSession, unsupportedModel, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH } from '@deepseek-ai/dsh-tools'
-import type { ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
+import type { ToolCallParent, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { WorkflowRunId } from '@deepseek-ai/dsh-workflow/types'
@@ -25,7 +25,8 @@ import PtcWorkflowEngine from '@deepseek-ai/dsh-workflow-ptc'
 import { mountWorkflowRuntime } from '../../workflow-ptc/tests/setup.ts'
 import * as toolWorkflow from '../src/index.ts'
 import type {} from '../src/types.ts'
-import { Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 
 const testToolSignal = new AbortController().signal
@@ -104,6 +105,7 @@ class StubEngine extends WorkflowEngine {
 
 async function setup(config?: { toolName?: string; maxResultChars?: number }) {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -111,7 +113,7 @@ async function setup(config?: { toolName?: string; maxResultChars?: number }) {
   await ctx.plugin(StubEngine)
   await ctx.plugin(toolWorkflow, config ?? {})
   const engine = ctx.workflowEngine as StubEngine
-  const session = Session.create(brandString<SessionId>('caller'))
+  const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('caller') })
   const parent = { id: session.id, options: {}, session } as unknown as Agent
   return { ctx, engine, parent, session }
 }
@@ -122,7 +124,7 @@ const META = { name: 'audit', description: 'd' }
 function execute(ctx: Context, args: unknown, extra?: {
   agent?: Agent
   signal?: AbortSignal
-  parent?: ToolExecutionToken
+  parent?: ToolCallParent
 }): Promise<ToolExecutionResult> {
   return executeToolFixture(ctx, {
     signal: testToolSignal,
@@ -232,7 +234,7 @@ describe('dsh-tool-workflow', () => {
     const { ctx, engine, parent, session } = await setup()
     const pending = execute(ctx, { script: SCRIPT, meta: META }, {
       agent: parent,
-      parent: Symbol('outer') as ToolExecutionToken,
+      parent: { token: Symbol('outer') as ToolExecutionToken, host: undefined },
     })
     await vi.waitFor(() => { expect(engine.requests).toHaveLength(1) })
     engine.settleRun(brandString<WorkflowRunId>('run-1'), { value: null, stopReason: 'completed', agentsStarted: 0 })
@@ -411,6 +413,7 @@ describe('dsh-tool-workflow', () => {
 
   it('registers under a configured toolName and unregisters on fiber dispose (HMR safety)', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -440,6 +443,7 @@ describe('dsh-tool-workflow', () => {
     const tool = ctx.tools.get('workflow')!
     const view = tool.presentCall!({ script: SCRIPT, meta: META })
     expect(view).toMatchObject({ card: 'generic', title: 'workflow: audit', rawInput: SCRIPT })
+    expect(tool.host).toBe('independent')
   })
 
   it('presentResult keeps the generic card; presentation is pure and replay-safe on malformed args', async () => {
@@ -468,6 +472,7 @@ describe('dsh-tool-workflow', () => {
     async function setupBackground(config?: { enableRunInBackground?: boolean }) {
       const ctx = new Context()
       onTestFinished(async () => { await ctx.fiber.dispose() })
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -478,7 +483,7 @@ describe('dsh-tool-workflow', () => {
       await ctx.plugin(StubEngine)
       await ctx.plugin(toolWorkflow, config ?? {})
       const engine = ctx.workflowEngine as StubEngine
-      const session = Session.create(brandString<SessionId>('caller'))
+      const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('caller') })
       const parent: Agent = {
         id: session.id, options: {}, session, model: unsupportedModel(),
         inbox: createInboxStub(), status: 'idle', ctx,
@@ -604,7 +609,7 @@ describe('dsh-tool-workflow', () => {
       const result = await execute(
         ctx,
         { script: SCRIPT, meta: META, run_in_background: true },
-        { agent: parent, parent: {} as ToolExecutionToken },
+        { agent: parent, parent: { token: {} as ToolExecutionToken, host: undefined } },
       )
       if (result.isError) throw new Error('expected background acceptance')
       const jobId = (result.value as { jobId: string }).jobId as JobId
@@ -657,6 +662,7 @@ describe('dsh-tool-workflow', () => {
     it('an abort releases the tool even when the script parks on a promise no hook owns', async () => {
       const ctx = new Context()
       onTestFinished(async () => { await ctx.fiber.dispose() })
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -672,7 +678,7 @@ describe('dsh-tool-workflow', () => {
       await mountWorkflowRuntime(ctx)
       await ctx.plugin(PtcWorkflowEngine, {})
       await ctx.plugin(toolWorkflow, {})
-      const session = Session.create(brandString<SessionId>('caller'))
+      const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('caller') })
       const parent = { id: session.id, options: {}, session } as unknown as Agent
       const controller = new AbortController()
       const ready = Promise.withResolvers<undefined>()
@@ -691,6 +697,7 @@ describe('dsh-tool-workflow', () => {
     it('a background run over the sandboxed PTC engine settles its job with the rendered return value', async () => {
       const ctx = new Context()
       onTestFinished(async () => { await ctx.fiber.dispose() })
+      await ctx.plugin(MemorySessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       await ctx.plugin(ToolRuntime)
@@ -709,7 +716,7 @@ describe('dsh-tool-workflow', () => {
       await mountWorkflowRuntime(ctx)
       await ctx.plugin(PtcWorkflowEngine, {})
       await ctx.plugin(toolWorkflow, {})
-      const session = Session.create(brandString<SessionId>('caller'))
+      const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('caller') })
       const parent: Agent = {
         id: session.id, options: {}, session, model: unsupportedModel(),
         inbox: createInboxStub(), status: 'idle', ctx,

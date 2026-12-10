@@ -562,8 +562,38 @@
     {
       "doc": "docs/subsystems/session.md",
       "symbol": "Session",
-      "source": "packages/core/session/src/index.ts",
+      "source": "packages/core/session/src/session.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "Session",
+      "source": "packages/core/session-store/src/index.ts",
       "projection": "public-api"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "CheckSessionLogResult",
+      "source": "packages/core/session/src/validation.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "ReadonlySessionData",
+      "source": "packages/core/session-data/src/data.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "SessionData",
+      "source": "packages/core/session-data/src/data.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "SessionDataCreateOptions",
+      "source": "packages/core/session-data/src/data.ts"
+    },
+    {
+      "doc": "docs/subsystems/session.md",
+      "symbol": "SessionStateDefinition",
+      "source": "packages/core/session-data/src/data.ts"
     },
     {
       "doc": "docs/subsystems/persistence.md",
@@ -582,7 +612,7 @@
     },
     {
       "doc": "docs/subsystems/persistence.md",
-      "symbol": "CreateSessionOptions",
+      "symbol": "SessionConstructionOptions",
       "source": "packages/core/session/src/types.ts"
     },
     {
@@ -597,23 +627,13 @@
     },
     {
       "doc": "docs/subsystems/persistence.md",
-      "symbol": "RestoredSessionOptions",
-      "source": "packages/core/session/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/persistence.md",
-      "symbol": "PrepareSessionOptions",
-      "source": "packages/core/session/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/persistence.md",
       "symbol": "SessionPreparationOptions",
-      "source": "packages/core/session/src/preparation.ts"
+      "source": "packages/core/session-store/src/preparation.ts"
     },
     {
       "doc": "docs/subsystems/persistence.md",
       "symbol": "SessionPreparation",
-      "source": "packages/core/session/src/preparation.ts",
+      "source": "packages/core/session-store/src/preparation.ts",
       "projection": "public-api"
     },
     {
@@ -798,6 +818,11 @@
     },
     {
       "doc": "docs/subsystems/tools.md",
+      "symbol": "ToolHostMode",
+      "source": "packages/core/tools/src/contracts.ts"
+    },
+    {
+      "doc": "docs/subsystems/tools.md",
       "symbol": "ToolGuidance",
       "source": "packages/core/tools/src/contracts.ts"
     },
@@ -834,6 +859,11 @@
     {
       "doc": "docs/subsystems/tools.md",
       "symbol": "ToolExecutionInput",
+      "source": "packages/core/tools/src/contracts.ts"
+    },
+    {
+      "doc": "docs/subsystems/tools.md",
+      "symbol": "ToolCallParent",
       "source": "packages/core/tools/src/contracts.ts"
     },
     {
@@ -1570,16 +1600,6 @@
     },
     {
       "doc": "docs/subsystems/subagent.md",
-      "symbol": "ContinuableCreateRequest",
-      "source": "packages/subagent/subagent/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/subagent.md",
-      "symbol": "ContinuableCreateSpec",
-      "source": "packages/subagent/subagent/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/subagent.md",
       "symbol": "SubagentResult",
       "source": "packages/subagent/subagent/src/types.ts"
     },
@@ -2165,8 +2185,18 @@
     },
     {
       "doc": "docs/subsystems/session-projection.md",
+      "symbol": "ProjectionStateMeta",
+      "source": "packages/session/session-projection/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-projection.md",
       "symbol": "ProjectionSnapshot",
       "source": "packages/session/session-projection/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/session-projection.md",
+      "symbol": "CachedSnapshotOptions",
+      "source": "packages/session/session-projection-cache/src/index.ts"
     },
     {
       "doc": "docs/subsystems/session-projection.md",
@@ -2225,11 +2255,6 @@
     },
     {
       "doc": "docs/subsystems/feedback.md",
-      "symbol": "MessageFeedbackListRequest",
-      "source": "packages/feedback/message-feedback/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/feedback.md",
       "symbol": "MessageFeedbackListValue",
       "source": "packages/feedback/message-feedback/src/types.ts"
     },
@@ -2246,11 +2271,6 @@
     {
       "doc": "docs/subsystems/feedback.md",
       "symbol": "MessageFeedbackDeleteValue",
-      "source": "packages/feedback/message-feedback/src/types.ts"
-    },
-    {
-      "doc": "docs/subsystems/feedback.md",
-      "symbol": "MessageFeedbackSessionNotFound",
       "source": "packages/feedback/message-feedback/src/types.ts"
     },
     {
@@ -2502,6 +2522,11 @@
     {
       "doc": "docs/subsystems/forge.md",
       "symbol": "ChangeRequestState",
+      "source": "packages/experimental/forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "ChangeRequestStateChange",
       "source": "packages/experimental/forge/src/types.ts"
     },
     {
@@ -2881,6 +2906,16 @@
     },
     {
       "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeCommitsUpTo",
+      "source": "packages/experimental/client-ui-forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
+      "symbol": "ForgeChangeCommits",
+      "source": "packages/experimental/client-ui-forge/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/forge.md",
       "symbol": "ForgeLocalScope",
       "source": "packages/experimental/client-ui-forge/src/types.ts"
     },
@@ -3173,6 +3208,36 @@
       "doc": "docs/subsystems/forge.md",
       "symbol": "ForgeAnnotationSource",
       "source": "packages/experimental/client-ui-forge/src/client/changes-service.ts"
+    },
+    {
+      "doc": "docs/subsystems/shell.md",
+      "symbol": "ShellDialect",
+      "source": "packages/shell/shell/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/shell.md",
+      "symbol": "ShellProgram",
+      "source": "packages/shell/shell/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/sandbox.md",
+      "symbol": "SandboxRunner",
+      "source": "packages/sandbox/sandbox/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/sandbox.md",
+      "symbol": "SandboxBackendDescription",
+      "source": "packages/sandbox/sandbox/src/index.ts"
+    },
+    {
+      "doc": "docs/subsystems/otel.md",
+      "symbol": "ShellImplementation",
+      "source": "packages/telemetry/otel/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/otel.md",
+      "symbol": "ExecutionEnvironmentSnapshot",
+      "source": "packages/telemetry/otel/src/types.ts"
     }
   ]
 }

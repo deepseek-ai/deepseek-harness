@@ -338,6 +338,17 @@ describe('ChangeRequestsSection', () => {
     expect(reason.getAttribute('aria-describedby')).toBe(screen.getByRole('tooltip').id)
   })
 
+  it('names the command-line tool to install when the provider did not find its own', () => {
+    const b = section(ready({
+      repository: { forge: 'gitlab', host: 'gitlab.com', owner: 'octo', name: 'demo' },
+      readiness: { state: 'tool-missing', message: 'glab was not found: glab', signIn: null },
+    }))
+    const row = b.view.getByRole('status')
+    expect([row.textContent, row.getAttribute('data-forge-signin')]).toEqual(["Can't read change requests on gitlab.com", 'tool-missing'])
+    fireEvent.click(within(row).getByRole('button', { name: en['reason.show'] }))
+    expect(screen.getByRole('tooltip').textContent).toBe('The glab command was not found. Install GitLab CLI and sign in first.')
+  })
+
   it.each([
     ['a provider that names no sign-in command', { forge: 'github', state: 'unauthenticated' }],
     ['an unreachable host', { forge: 'github', state: 'unavailable' }],
@@ -540,7 +551,7 @@ describe('CheckoutRow', () => {
     const b = row(removed(true, false, { restoration: { phase: 'prepare' } }))
     const restore = within(b.element() as HTMLElement).getByRole('button', { name: en['checkout.restore'] })
     expect(restore instanceof HTMLButtonElement && restore.disabled).toBe(true)
-    expect(restore.querySelector('svg[data-state="ongoing"]')).not.toBeNull()
+    expect(restore.querySelector('[data-state="ongoing"]')).not.toBeNull()
   })
 })
 

@@ -24,7 +24,9 @@
  *
  * Outside the passive window (`target.referrer` absent, window closed, or budget spent) the body simply carries no
  * passive field: that is a 主动 message, which the platform accepts under its own frequency quota and refuses with
- * `22009` / `40034100` / `40054002`, classified by `errors.ts`.
+ * `22009` / `40034100` / `40054002`, classified by `errors.ts`. A chat without the 主动消息 permission refuses it
+ * with `40034105`, and that failure names which case the reply was in (`PassiveManager.explain`): nothing answered, a
+ * spent window or a spent budget — the platform's own answer says only "no permission".
  *
  * The reuse above needs `SendOptions.idempotencyKey`: without one, nothing correlates two attempts of the same part,
  * so every attempt books a fresh sequence and a transport failure whose request did reach the platform could publish
@@ -55,6 +57,9 @@ export const DELETE_WINDOW_MS = 2 * 60 * 1000
 
 /** Platform code of the `(msg_id, msg_seq)` dedupe rejection . */
 export const DEDUPE_CODE = 40054005
+
+/** Platform code of an active message the chat does not allow: the reply answered no event inside a passive window. */
+export const ACTIVE_MESSAGE_REFUSED_CODE = 40034105
 
 /**
  * Prefix the message body's `event_id` carries. The gateway reports the interaction as `d.id` (a bare uuid) and
@@ -198,6 +203,11 @@ function isInvalidEventId(error: unknown) {
   return QqApiError.is(error) && error.code === INVALID_EVENT_ID_CODE
 }
 
+/** Whether a failure is the platform refusing an active message on this chat ({@link ACTIVE_MESSAGE_REFUSED_CODE}). */
+function isActiveMessageRefused(error: unknown) {
+  return QqApiError.is(error) && error.code === ACTIVE_MESSAGE_REFUSED_CODE
+}
+
 /**
  * The failure of a retried part whose sequence the platform already accepted: the message exists, its id does not.
  *
@@ -250,12 +260,21 @@ export async function sendMessagePayload(
         raw: answer,
       }
     } catch (error) {
- // A click whose event id the platform refuses falls back to one active send: the refusal published nothing, so the
- // reply without the passive field cannot duplicate it.
+      // A click whose event id the platform refuses falls back to one active send: the refusal published nothing, so the
+      // reply without the passive field cannot duplicate it.
       if (isInvalidEventId(error) && ticket?.field === 'event_id' && !eventIdFellBack) {
         eventIdFellBack = true
         ticket = undefined
         continue
+      }
+      // An active send the platform refuses names why it had to be active: the platform's own answer only says "no
+      // permission", which reads like a permission the chat was thought to grant.
+      if (ticket === undefined && isActiveMessageRefused(error)) {
+        throw new PlatformError(
+          'permission',
+          `${bot.id}: ${bot.passive.explain(referrer)}, and this chat does not allow active messages`,
+          { code: ACTIVE_MESSAGE_REFUSED_CODE, published: 'no', cause: error },
+        )
       }
       if (!isDedupe(error) || dedupeRetried) throw error
       if (ticket?.reused) throw alreadyPublished(bot, ticket, error)

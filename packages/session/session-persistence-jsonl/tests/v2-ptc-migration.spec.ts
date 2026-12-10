@@ -1,7 +1,8 @@
 /** Real JSONL publication and provider-neutral message preservation across the V2 PTC rename. */
 
 import { Context } from '@deepseek-ai/cordis'
-import { SESSION_FORMAT_VERSION, Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionFormatEvent } from '@deepseek-ai/dsh-session-format'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { createHash } from 'node:crypto'
@@ -191,11 +192,15 @@ describe('JSONL V2 PTC publication and restore', () => {
     await ctx.fiber.dispose()
     ctx = new Context()
     await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
+    await ctx.plugin(MemorySessionDataService)
     const reloaded = await ctx.sessionPersistence.open(id, 'read')
     try {
       const restored = await reloaded.read()
       expect(restored.events).toEqual(expectedEvents)
-      const session = Session.fromRestore(id, restored.events, reloaded.header, reloaded.inheritedEventCount, restored.eventState)
+      const session = replaySessionFixture(ctx, {
+        id, events: restored.events, header: reloaded.header,
+        inheritedEventCount: reloaded.inheritedEventCount, eventState: restored.eventState,
+      })
       const messages = session.deriveMessages()
       expect(messages).toEqual([userMessage, assistantMessage, currentToolMessage, currentImageMessage])
       // Provider-neutral input evidence: no provider converter is a declared dependency here.

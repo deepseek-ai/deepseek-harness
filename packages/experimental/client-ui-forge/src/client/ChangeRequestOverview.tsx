@@ -5,7 +5,7 @@
  * and the branch update.
  */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ChangeEvent, type KeyboardEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconChevronRightOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, IconSearchOutlineRegular,
@@ -14,7 +14,7 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
-  BranchUpdateMethod, BranchUpdateRequest, ChangeRequestCheck, ChangeRequestIssue, ChangeRequestReviewer, ChangeRequestSnapshot,
+  BranchUpdateRequest, ChangeRequestCheck, ChangeRequestIssue, ChangeRequestReviewer, ChangeRequestSnapshot,
   ForgeRerunRequest, ForgeReviewerCandidate, ReviewVerdict,
 } from '@deepseek-ai/dsh-experimental-forge/types'
 import { formatDuration } from './format.ts'
@@ -61,6 +61,32 @@ export function useBusy(): readonly [boolean, (action: () => Promise<void>) => v
     setBusy(true)
     void action().finally(() => { setBusy(false) })
   }]
+}
+
+/**
+ * A head-sensitive action menu: the head it confirms is the one that was open when the menu opened, and the
+ * method it runs is one the repository still offers after a poll may have dropped the chosen one.
+ * @param options - methods the repository currently offers, the chosen one being one of them when it still is.
+ * @param chosen - the method the user picked, which a poll may have dropped.
+ * @param usual - the method to fall back to.
+ * @param headSha - the head the confirmed choice applies to.
+ * @returns the effective method, the open and confirmed-head state, and the menu's close and toggle callbacks.
+ */
+export function useHeadChoiceMenu<Method extends string>(
+  options: readonly Method[],
+  chosen: string,
+  usual: Method,
+  headSha: string,
+): { method: Method; open: boolean; confirmedHead: string; close: () => void; toggle: () => void } {
+  const [open, setOpen] = useState(false)
+  const [confirmedHead, setConfirmedHead] = useState(headSha)
+  const method = options.find(entry => entry === chosen) ?? usual
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const toggle = useCallback((): void => {
+    if (!open) setConfirmedHead(headSha)
+    setOpen(!open)
+  }, [open, headSha])
+  return { method, open, confirmedHead, close, toggle }
 }
 
 /**
@@ -264,6 +290,50 @@ export function rerunOf(displayed: ChangeRequestSnapshot, rerunChecks: OverviewA
   return displayed.state === 'open' && displayed.canRerunChecks && rerunnable(displayed.checks) ? rerunChecks : undefined
 }
 
+/** One check of a group row: its glyph, name and time, opening its link when the host gives it one. */
+function CheckItem({ check, close, openLink, t }: {
+  readonly check: ChangeRequestCheck
+  readonly close: () => void
+  readonly openLink: (url: string) => void
+  readonly t: Translate
+}) {
+  const { url } = check
+  const select = useCallback((): void => {
+    close()
+    /* v8 ignore next -- the item is disabled while the check has no link */
+    if (url !== null) openLink(url)
+  }, [close, openLink, url])
+  return (
+    <MenuItemButton icon={<CheckGlyph state={check.state} size={14} />} disabled={url === null} onSelect={select}>
+      <span className={overview.check} data-forge-check-item={check.state}>
+        <span className={css.ellipsis}>{check.name}</span>
+        <span className={overview.checkTime}>{checkTime(check, t)}</span>
+      </span>
+    </MenuItemButton>
+  )
+}
+
+/** The item that reruns the failed checks of the head commit whose checks the user saw. */
+function RerunItem({ entry, rerun, headSha, busy, close, run, t }: {
+  readonly entry: ChangeRequestEntry
+  readonly rerun: NonNullable<OverviewActions['rerunChecks']>
+  readonly headSha: string
+  readonly busy: boolean
+  readonly close: () => void
+  readonly run: (action: () => Promise<void>) => void
+  readonly t: Translate
+}) {
+  const select = useCallback((): void => {
+    close()
+    run(() => rerun(entry, { headSha }))
+  }, [close, entry, headSha, rerun, run])
+  return (
+    <MenuItemButton icon={<IconRefreshOutlineRegular size={14} />} disabled={busy} onSelect={select}>
+      {t('checks.rerunFailed')}
+    </MenuItemButton>
+  )
+}
+
 /**
  * Render the checks outcome as a row whose menu lists the failed, running, and cancelled checks by group, offers to
  * rerun the failed ones, and lists the passed and skipped ones on request. A list the poll read only in part is
@@ -277,38 +347,26 @@ export function ChecksRow({ entry, snapshot, openLink, readChecks, rerunChecks, 
   const [busy, run] = useBusy()
   const { headSha } = snapshot
   const { displayed, read, retry } = useCompleteChecks(snapshot, open, readChecks)
-  if (displayed.checks.length === 0 && !displayed.checksTruncated) {
-    return <div className={css.row}><RowParts label={t('change.row.checks')} icon={<CheckGlyph state="neutral" />} value={t('change.ci.none')} opens={false} /></div>
-  }
   const counts = checkCounts(displayed.checks)
   const rerun = rerunOf(displayed, rerunChecks)
   const quietCount = counts.passed + counts.other
-  const close = (): void => {
+  const close = useCallback((): void => {
     setOpen(false)
     setQuiet(false)
+  }, [])
+  const showQuiet = useCallback((): void => { setQuiet(true) }, [])
+  if (displayed.checks.length === 0 && !displayed.checksTruncated) {
+    return <div className={css.row}><RowParts label={t('change.row.checks')} icon={<CheckGlyph state="neutral" />} value={t('change.ci.none')} opens={false} /></div>
   }
   const rows = (kind: 'attention' | 'quiet'): ReactNode => checkGroups(displayed.checks, kind).map(({ group, label, checks }) => (
     <div key={group} role="group" aria-label={t(label)} data-forge-check-group={group}>
       <div className={overview.menuLabel} role="presentation">{`${t(label)} · ${checks.length}`}</div>
-      {checks.map((check, index) => {
-        const link = check.url
-        return (
-          // The list is replaced as a whole with each snapshot, and check names can repeat.
-          <MenuItemButton key={index} icon={<CheckGlyph state={check.state} size={14} />} disabled={link === null}
-            onSelect={link === null ? close : () => {
-              close()
-              openLink(link)
-            }}>
-            <span className={overview.check} data-forge-check-item={check.state}>
-              <span className={css.ellipsis}>{check.name}</span>
-              <span className={overview.checkTime}>{checkTime(check, t)}</span>
-            </span>
-          </MenuItemButton>
-        )
-      })}
+      {/* The list is replaced as a whole with each snapshot, and check names can repeat. */}
+      {checks.map((check, index) => <CheckItem key={index} check={check} close={close} openLink={openLink} t={t} />)}
     </div>
   ))
   const rollup = displayed.checksRollup === 'none' ? 'neutral' : displayed.checksRollup
+  const quietGlyph = counts.passed > 0 ? 'success' : 'skipped'
   return (
     <Menu open={open} onClose={close} portal dense align="end" className={overview.rowAnchor} listClassName={overview.menu}
       anchor={(
@@ -318,19 +376,12 @@ export function ChecksRow({ entry, snapshot, openLink, readChecks, rerunChecks, 
             tone={!displayed.checksTruncated && counts.failed > 0 ? 'error' : undefined} />
         </button>
       )}>
-      {rerun !== undefined && (
-        <MenuItemButton icon={<IconRefreshOutlineRegular size={14} />} disabled={busy} onSelect={() => {
-          close()
-          run(() => rerun(entry, { headSha }))
-        }}>
-          {t('checks.rerunFailed')}
-        </MenuItemButton>
-      )}
+      {rerun !== undefined && <RerunItem entry={entry} rerun={rerun} headSha={headSha} busy={busy} close={close} run={run} t={t} />}
       {rows('attention')}
       {quiet ? rows('quiet') : quietCount > 0 && (
         <MenuItemButton separatorBefore={counts.failed + counts.running + counts.cancelled > 0}
-          icon={<CheckGlyph state={counts.passed > 0 ? 'success' : 'skipped'} size={14} />}
-          onSelect={() => { setQuiet(true) }}>
+          icon={<CheckGlyph state={quietGlyph} size={14} />}
+          onSelect={showQuiet}>
           {t('checks.showQuiet', { count: quietCount })}
         </MenuItemButton>
       )}
@@ -406,15 +457,27 @@ export function ReviewRow({
     <RowParts label={t('change.row.review')} icon={<IconUserOutlineRegular size={16} />} value={value} tone={tone} trailing={avatars}
       opens={opens} />
   )
-  if (!opens) return <div className={css.row}>{parts}</div>
-  const close = (): void => {
+  const close = useCallback((): void => {
     setOpen(false)
     setSearching(false)
-  }
-  const request = ask === undefined ? undefined : (reviewer: Pick<ChangeRequestReviewer, 'kind' | 'login'>): void => {
+  }, [])
+  const requestReview = useCallback((reviewer: Pick<ChangeRequestReviewer, 'kind' | 'login'>): void => {
+    /* v8 ignore next -- the search renders only when the caller supplies the request channel */
+    if (ask === undefined) return
     close()
     run(() => ask(entry, [reviewer]))
-  }
+  }, [ask, close, entry, run])
+  const request = ask === undefined ? undefined : requestReview
+  const chooseLogin = useCallback((login: string): void => {
+    /* v8 ignore next -- the candidate menu renders only with a request channel */
+    if (request !== undefined) request({ kind: 'user', login })
+  }, [request])
+  const startSearch = useCallback((): void => { setSearching(true) }, [])
+  const askTruncated = useCallback((): void => {
+    close()
+    openLink(snapshot.url)
+  }, [close, openLink, snapshot.url])
+  if (!opens) return <div className={css.row}>{parts}</div>
   const again = reviewersToAskAgain(reviewers)
   return (
     <Menu open={open} onClose={close} portal dense align="end" className={overview.rowAnchor} listClassName={overview.menu}
@@ -426,7 +489,7 @@ export function ReviewRow({
       )}>
       {searching && request !== undefined && reviewerCandidates !== undefined
         ? (
-          <ReviewerSearch url={snapshot.url} list={reviewerCandidates} choose={(login) => { request({ kind: 'user', login }) }}
+          <ReviewerSearch url={snapshot.url} list={reviewerCandidates} choose={chooseLogin}
             coarsePointer={coarsePointer} t={t} />
         )
         : (
@@ -436,15 +499,12 @@ export function ReviewRow({
               <ReviewerLine key={`${reviewer.kind}:${reviewer.login}`} reviewer={reviewer} headSha={snapshot.headSha} t={t} />
             ))}
             {snapshot.reviewersTruncated && (
-              <MenuItemButton onSelect={() => {
-                close()
-                openLink(snapshot.url)
-              }}>
+              <MenuItemButton onSelect={askTruncated}>
                 {t('reviewers.truncated')}
               </MenuItemButton>
             )}
             {request !== undefined && (
-              <ReviewRequestItems again={again} separated onRequest={request} onSearch={() => { setSearching(true) }} t={t} />
+              <ReviewRequestItems again={again} separated onRequest={request} onSearch={startSearch} t={t} />
             )}
           </>
         )}
@@ -460,6 +520,21 @@ export function ReviewRow({
  */
 export function reviewersToAskAgain(reviewers: readonly ChangeRequestReviewer[]): readonly ChangeRequestReviewer[] {
   return reviewers.filter(reviewer => reviewer.kind !== 'bot' && !reviewer.requested && reviewer.verdict !== null)
+}
+
+/** One reviewer a review can be asked of again. */
+function RequestAgainItem({ reviewer, separated, onRequest, t }: {
+  readonly reviewer: ChangeRequestReviewer
+  readonly separated: boolean
+  readonly onRequest: (reviewer: Pick<ChangeRequestReviewer, 'kind' | 'login'>) => void
+  readonly t: Translate
+}) {
+  const ask = useCallback((): void => { onRequest(reviewer) }, [onRequest, reviewer])
+  return (
+    <MenuItemButton separatorBefore={separated} icon={<IconRefreshOutlineRegular size={14} />} onSelect={ask}>
+      {t('reviewers.rerequestAria', { login: reviewer.login })}
+    </MenuItemButton>
+  )
 }
 
 /**
@@ -478,10 +553,8 @@ export function ReviewRequestItems({ again, separated, onRequest, onSearch, t }:
   return (
     <>
       {again.map((reviewer, index) => (
-        <MenuItemButton key={`${reviewer.kind}:${reviewer.login}`} separatorBefore={separated && index === 0}
-          icon={<IconRefreshOutlineRegular size={14} />} onSelect={() => { onRequest(reviewer) }}>
-          {t('reviewers.rerequestAria', { login: reviewer.login })}
-        </MenuItemButton>
+        <RequestAgainItem key={`${reviewer.kind}:${reviewer.login}`} reviewer={reviewer} separated={separated && index === 0}
+          onRequest={onRequest} t={t} />
       ))}
       <MenuItemButton separatorBefore={separated && again.length === 0} icon={<IconPlusOutlineRegular size={14} />} onSelect={onSearch}>
         {t('reviewers.requestMore')}
@@ -527,6 +600,24 @@ export function ReviewerLine({ reviewer, headSha, t }: {
 type Listing = { readonly query: string } & (
   { readonly ok: true; readonly value: readonly ForgeReviewerCandidate[] } | { readonly ok: false })
 
+/** One account a review can be requested from, chosen by its login. */
+function CandidateItem({ candidate, choose, t }: {
+  readonly candidate: ForgeReviewerCandidate
+  readonly choose: (login: string) => void
+  readonly t: Translate
+}) {
+  const select = useCallback((): void => { choose(candidate.login) }, [candidate.login, choose])
+  return (
+    <MenuItemButton icon={<Avatar url={candidate.avatarUrl} login={candidate.login} size={16} />} onSelect={select}>
+      <span className={overview.candidate}>
+        <span className={css.ellipsis}>{candidate.login}</span>
+        {candidate.name !== null && candidate.name !== candidate.login && <span className={overview.kind}>{candidate.name}</span>}
+        {candidate.suggested && <span className={overview.badge}>{t('reviewers.suggested')}</span>}
+      </span>
+    </MenuItemButton>
+  )
+}
+
 /**
  * Render the searchable account list of a review request: the host's suggestions first, then accounts matching the
  * search. The search field takes focus when the list opens, unless the primary pointer is coarse, where focus would
@@ -569,6 +660,7 @@ export function ReviewerSearch({ url, list, choose, coarsePointer, t }: {
   // current query no longer names.
   const current = listing !== null && listing.query === query ? listing : null
   const candidates = current !== null && current.ok ? current.value : []
+  const retryListing = useCallback((): void => { setAttempt(value => value + 1) }, [])
   let body: ReactNode
   if (current === null) {
     body = <div className={overview.menuStatus} role="status"><StateDot state="ongoing" />{t('reviewers.loading')}</div>
@@ -576,30 +668,25 @@ export function ReviewerSearch({ url, list, choose, coarsePointer, t }: {
     body = (
       <div className={overview.menuStatus} role="status">
         <span>{t('reviewers.loadFailed')}</span>
-        <Button size="sm" variant="outline" onClick={() => { setAttempt(value => value + 1) }}>{t('retry')}</Button>
+        <Button size="sm" variant="outline" onClick={retryListing}>{t('retry')}</Button>
       </div>
     )
   } else if (candidates.length === 0) {
     body = <div className={overview.menuStatus}>{t('reviewers.empty')}</div>
   } else {
-    body = candidates.map(candidate => (
-      <MenuItemButton key={candidate.login} icon={<Avatar url={candidate.avatarUrl} login={candidate.login} size={16} />}
-        onSelect={() => { choose(candidate.login) }}>
-        <span className={overview.candidate}>
-          <span className={css.ellipsis}>{candidate.login}</span>
-          {candidate.name !== null && candidate.name !== candidate.login && <span className={overview.kind}>{candidate.name}</span>}
-          {candidate.suggested && <span className={overview.badge}>{t('reviewers.suggested')}</span>}
-        </span>
-      </MenuItemButton>
-    ))
+    body = candidates.map(candidate => <CandidateItem key={candidate.login} candidate={candidate} choose={choose} t={t} />)
   }
   const first = candidates[0]
+  const changeQuery = useCallback((event: ChangeEvent<HTMLInputElement>): void => { setQuery(event.target.value) }, [setQuery])
+  const pressKey = useCallback((event: KeyboardEvent<HTMLInputElement>): void => {
+    searchFieldKeyDown(event, first === undefined ? undefined : () => { choose(first.login) })
+  }, [choose, first])
   return (
     <>
       <div className={overview.menuSearch}>
         <Input ref={search} icon={<IconSearchOutlineRegular size={14} />} value={query} aria-label={t('reviewers.search')}
-          placeholder={t('reviewers.search')} onChange={(event) => { setQuery(event.target.value) }}
-          onKeyDown={(event) => { searchFieldKeyDown(event, first === undefined ? undefined : () => { choose(first.login) }) }} />
+          placeholder={t('reviewers.search')} onChange={changeQuery}
+          onKeyDown={pressKey} />
       </div>
       <div className={overview.menuRows}>{body}</div>
     </>
@@ -620,6 +707,28 @@ export interface MergeRowProps {
   readonly t: Translate
 }
 
+/** The item that confirms the chosen branch update at the head the menu opened on. */
+function ConfirmUpdate({ entry, updateBranch, method, headSha, stale, close, run, t }: {
+  readonly entry: ChangeRequestEntry
+  readonly updateBranch: NonNullable<OverviewActions['updateBranch']>
+  readonly method: BranchUpdateRequest['method']
+  readonly headSha: string
+  readonly stale: boolean
+  readonly close: () => void
+  readonly run: (action: () => Promise<void>) => void
+  readonly t: Translate
+}) {
+  const confirm = useCallback((): void => {
+    close()
+    run(() => updateBranch(entry, { method, headSha }))
+  }, [close, entry, headSha, method, run, updateBranch])
+  return (
+    <MenuItemButton separatorBefore disabled={stale} onSelect={confirm}>
+      {t(stale ? 'branch.changed' : 'branch.confirm')}
+    </MenuItemButton>
+  )
+}
+
 /**
  * Render the merge state as a row: the conflict status and whether the head is behind its base. While the signed-in
  * user can update the head branch, the row opens the update menu: a title, one row per method, and the confirmation,
@@ -628,18 +737,16 @@ export interface MergeRowProps {
  * @returns the row, with its menu when the branch can be updated.
  */
 export function MergeRow({ entry, snapshot, icon, value, tone, updateBranch, t }: MergeRowProps): ReactNode {
-  const [open, setOpen] = useState(false)
-  const [confirmedHead, setConfirmedHead] = useState(snapshot.headSha)
   const [usual = 'merge'] = snapshot.branchUpdates
   const [chosen, setChosen] = useState<string>(usual)
   const [busy, run] = useBusy()
   const behind = snapshot.branchUpdates.length > 0
   const text = behind ? `${value} · ${t('branch.behind', { base: snapshot.baseBranch })}` : value
+  const { method, open, confirmedHead, close, toggle } = useHeadChoiceMenu(snapshot.branchUpdates, chosen, usual, snapshot.headSha)
   if (!behind || updateBranch === undefined) {
     return <div className={css.row}><RowParts label={t('change.row.merge')} icon={icon} value={text} tone={tone} opens={false} /></div>
   }
   const stale = confirmedHead !== snapshot.headSha
-  const method: BranchUpdateMethod = snapshot.branchUpdates.find(entry => entry === chosen) ?? usual
   const base = snapshot.baseBranch
   const items: MenuEntry[] = [
     { type: 'label', id: 'title', text: t('branch.updateTitle', { head: snapshot.headBranch, base }) },
@@ -654,24 +761,17 @@ export function MergeRow({ entry, snapshot, icon, value, tone, updateBranch, t }
     })),
   ]
   return (
-    <Menu open={open} onClose={() => { setOpen(false) }} portal align="end" className={overview.rowAnchor} items={items}
+    <Menu open={open} onClose={close} portal align="end" className={overview.rowAnchor} items={items}
       selectedId={method} onSelect={setChosen}
       anchor={(
         <button type="button" className={clsx(css.row, css.rowButton)} aria-haspopup="menu" aria-expanded={open} disabled={busy}
-          data-forge-update-branch="" onClick={() => {
-            if (!open) setConfirmedHead(snapshot.headSha)
-            setOpen(!open)
-          }}>
+          data-forge-update-branch="" onClick={toggle}>
           <RowParts label={t('change.row.merge')} icon={icon} value={text} tone={tone} opens
             trailing={<span className={overview.action}>{t('branch.update')}</span>} />
         </button>
       )}>
-      <MenuItemButton separatorBefore disabled={stale} onSelect={() => {
-        setOpen(false)
-        run(() => updateBranch(entry, { method, headSha: confirmedHead }))
-      }}>
-        {t(stale ? 'branch.changed' : 'branch.confirm')}
-      </MenuItemButton>
+      <ConfirmUpdate entry={entry} updateBranch={updateBranch} method={method} headSha={confirmedHead} stale={stale}
+        close={close} run={run} t={t} />
     </Menu>
   )
 }

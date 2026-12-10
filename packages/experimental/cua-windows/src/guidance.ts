@@ -1,5 +1,7 @@
 /** Platform setup guidance prefixed to the shared application and window instructions. */
 import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '@deepseek-ai/dsh-cua/guidance'
+import { InputGapConfig } from './input-gap.ts'
+import type { Config } from './index.ts'
 
 /** Windows operation levels, application selectors, and input availability. */
 export const PLATFORM_GUIDANCE = 'Windows: accessibility tree operations are available only at window level. Simulated mouse and keyboard input are available at window level. Supported modifiers: ctrl, alt, shift, win. control is an alias for ctrl.'
@@ -39,11 +41,30 @@ ${COMMON_GUIDANCE.replace(/^CuaAppInfo = .*$/m,
 /**
  * Describes the Windows input routes available to the model.
  * @param systemInput Whether the profile allows explicit system input.
+ * @param inputGap Per-action quiet interval, wait budget and input events for this connection.
+ * @param activityEnabled Whether this connection reports activity on observed windows.
  * @returns Windows operation instructions for the available input routes.
  */
-export function windowsGuidance(systemInput: boolean): string {
+export function windowsGuidance(systemInput: boolean, inputGap: Config['inputGap'] = InputGapConfig({}), activityEnabled = true): string {
   const notes = systemInput ? `${backgroundInputNotes}\n${systemInputNotes}` : backgroundInputNotes
-  return catalog.replace(PLATFORM_INPUT_NOTES, `${notes}\n\n`)
+  function requirement(action: string, gap: Config['inputGap']['activate']): string {
+    const input = gap.events === 'keyboard' ? 'keyboard' : 'desktop'
+    return `- ${action} requires ${gap.quietForMs} ms without ${input} input and waits up to ${gap.maxWaitMs} ms.`
+  }
+  const waiting = [
+    'Before dispatch, Windows checks for a quiet interval. If input is recent, it checks again at the interval shown below and once at the deadline.',
+    '',
+  ]
+  if (inputGap.show === 'off') waiting.push('- `show()` does not wait for an input gap.')
+  else waiting.push(requirement('`show()`', inputGap.show))
+  waiting.push(requirement('`activate()`', inputGap.activate),
+    requirement('A Windows `typeText()`, `paste()` or `scroll()` call', inputGap.useSystemInput))
+  if (systemInput) waiting.push(`${requirement('An action using `useSystemInput: true`', inputGap.useSystemInput)} Explicit releases skip this check.`)
+  waiting.push('', 'Application launch uses the activate() policy because Windows may bring the application to the foreground.',
+    'USER_ACTIVE means the helper exhausted the wait budget and the action was not dispatched. Continue with background work if possible, or wait for the user before retrying.')
+  const paragraphs = [catalog.replace(PLATFORM_INPUT_NOTES, `${notes}\n\n`), waiting.join('\n')]
+  if (activityEnabled) paragraphs.push('After you read or act on a window, a notice identifies the first subsequent interaction by another agent or external input during its watch interval. Check the window before using an earlier observation.')
+  return paragraphs.join('\n\n')
 }
 
 /** Windows instructions for the default profile. */

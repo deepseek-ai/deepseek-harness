@@ -6,7 +6,7 @@
       name: '@deepseek-ai/dsh-agent-preset'
       config:
         id: cordis
-        order: 4
+        order: 5
         plugins:
           # The dsh-doc skill owns plugin implementation and authorization guidance.
           - id: persona

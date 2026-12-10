@@ -1,7 +1,9 @@
 /** Each official connector's installation state for the Connectors tab, read and switched through the Host plugin manager. */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { BundleInfo } from '@deepseek-ai/dsh-api-remotes/client'
+import type { LocaleSnapshot } from '@deepseek-ai/dsh-client-locale/client'
 import { createSnapshotStore, type SnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { CONNECTORS } from './connectors.ts'
 
 /** Whether the profile holds a connector's bundle, and whether it is switched on. */
@@ -19,8 +21,8 @@ export interface ConnectorsState {
 
 /** The face the tab's slot entry injects. */
 export interface ConnectorsFace {
-  /** Tab state, bound by the renderer as useConnectors. */
-  hooks: { connectors: SnapshotStore<ConnectorsState> }
+  /** Tab state and the interface language, bound by the renderer as useConnectors and useLocale. */
+  hooks: { connectors: SnapshotStore<ConnectorsState>; locale: HostObservable<LocaleSnapshot> }
   /** DSH release the install buttons ask for; undefined in a build that carries none. */
   version: string | undefined
   /** Read the states unless a read already ran. */
@@ -58,7 +60,7 @@ export class ConnectorsController {
    */
   face(version: string | undefined): ConnectorsFace {
     return {
-      hooks: { connectors: this.store },
+      hooks: { connectors: this.store, locale: this.ctx.locale },
       version,
       ensure: () => { if (this.store.getSnapshot().status === 'idle') void this.load() },
       retry: () => { void this.load() },
@@ -75,7 +77,8 @@ export class ConnectorsController {
     const read = ++this.read
     // A ready list stays visible while a later read runs.
     if (this.store.getSnapshot().status !== 'ready') this.patch({ status: 'loading' })
-    const answer = await this.ctx.remote.pluginManager.listBundles()
+    const names = CONNECTORS.map(connector => connector.packageName)
+    const answer = await this.ctx.remote.pluginManager.listBundles({ names })
     if (this.disposed || read !== this.read) return
     if (!answer.ok) {
       this.patch({ status: 'error' })

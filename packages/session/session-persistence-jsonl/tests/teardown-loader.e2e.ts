@@ -2,7 +2,8 @@
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
-import * as SessionPlugin from '@deepseek-ai/dsh-session'
+import * as SessionPlugin from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionId, Session } from '@deepseek-ai/dsh-session'
 import * as JsonlPlugin from '@deepseek-ai/dsh-session-persistence-jsonl'
 import { SessionHandleClosedError } from '@deepseek-ai/dsh-session-persistence'
@@ -29,7 +30,7 @@ it('waits for injected consumer teardown, persists its final event, and releases
     inject: ['sessionPersistence', 'sessions'],
     async apply(consumerCtx: Context) {
       // Keep the Session alive while its persistence consumer unloads.
-      session = ctx.sessions.create(brandString<SessionId>('async-teardown'))
+      session = await createLiveSession(ctx, { id: brandString<SessionId>('async-teardown') })
       await consumerCtx.sessionPersistence.create(session.header)
       const live = session
       live.append('turn/start', { turn: 1 })
@@ -49,7 +50,7 @@ it('waits for injected consumer teardown, persists its final event, and releases
     const configPath = join(root, 'cordis.yml')
     await writeFile(configPath, [
       '- id: sessions',
-      "  name: '@deepseek-ai/dsh-session'",
+      "  name: '@deepseek-ai/dsh-session-store'",
       '- id: persistence',
       "  name: '@deepseek-ai/dsh-session-persistence-jsonl'",
       '  config:',
@@ -67,7 +68,7 @@ it('waits for injected consumer teardown, persists its final event, and releases
       loadCache: new Map(),
       async import(specifier: string) {
         switch (specifier) {
-          case '@deepseek-ai/dsh-session': return SessionPlugin
+          case '@deepseek-ai/dsh-session-store': return SessionPlugin
           case '@deepseek-ai/dsh-session-persistence-jsonl': return JsonlPlugin
           case 'async-persistence-consumer': return consumer
           default: throw new Error(`Unexpected plugin: ${specifier}`)
@@ -78,6 +79,7 @@ it('waits for injected consumer teardown, persists its final event, and releases
       resolveSync(): never { throw new Error('Unexpected synchronous module resolution') },
       load(): never { throw new Error('Unexpected module load') },
     }
+    await ctx.plugin(MemorySessionDataService)
     await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
     await ctx.loader.await()
     const entries = [...ctx.loader.entries()]
@@ -93,7 +95,10 @@ it('waits for injected consumer teardown, persists its final event, and releases
     expect(before).toContain('turn/start')
     expect(before).not.toContain('turn/end')
     const routedEvents = ['session/event', 'session/flush', 'session/disposed'] as const
-    for (const event of routedEvents) expect(ctx.events.dispatch('emit', [event])).toHaveLength(1)
+    // The persistence provider owns one listener per routed event; `session/event` also carries the
+    // Memory provider's State Map drive, which outlives the persistence provider.
+    const listeners = (event: typeof routedEvents[number], provider: 0 | 1) => (event === 'session/event' ? 1 : 0) + provider
+    for (const event of routedEvents) expect(ctx.events.dispatch('emit', [event])).toHaveLength(listeners(event, 1))
 
     unload = provider.fiber!.dispose().then(() => { unloadFinished = true })
     await Promise.race([
@@ -102,13 +107,13 @@ it('waits for injected consumer teardown, persists its final event, and releases
     ])
     await scheduler.yield()
     expect(unloadFinished).toBe(false)
-    for (const event of routedEvents) expect(ctx.events.dispatch('emit', [event])).toHaveLength(1)
+    for (const event of routedEvents) expect(ctx.events.dispatch('emit', [event])).toHaveLength(listeners(event, 1))
     release.resolve(undefined)
     await consumerFinished.promise
     await unload
 
     expect(ctx.get('sessionPersistence')).toBeUndefined()
-    for (const event of routedEvents) expect(ctx.events.dispatch('emit', [event])).toHaveLength(0)
+    for (const event of routedEvents) expect(ctx.events.dispatch('emit', [event])).toHaveLength(listeners(event, 0))
     await expect(oldReader.read()).rejects.toBeInstanceOf(SessionHandleClosedError)
     const persisted = (await readFile(path, 'utf8')).trimEnd().split('\n').map((line): unknown => JSON.parse(line))
     expect(persisted.slice(1)).toEqual(live.snapshotEvents())
@@ -127,7 +132,7 @@ it('waits for injected consumer teardown, persists its final event, and releases
     } finally {
       await reopened.close()
     }
-    for (const event of routedEvents) expect(ctx.events.dispatch('emit', [event])).toHaveLength(1)
+    for (const event of routedEvents) expect(ctx.events.dispatch('emit', [event])).toHaveLength(listeners(event, 1))
   } finally {
     release.resolve(undefined)
     try {

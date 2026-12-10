@@ -8,12 +8,12 @@
 
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
-import type { SessionLogBatch } from '@deepseek-ai/dsh-otel'
+import type { SessionEvent, SessionId, SessionOrigin } from '@deepseek-ai/dsh-session'
+import type { SessionLogBatch, SessionLogBatchSessionFacts } from '@deepseek-ai/dsh-otel'
 import { SeverityNumber } from '@opentelemetry/api-logs'
 
 /** Captured ledger event handed to the assembler. */
-export interface SessionLogBatchItem {
+export interface SessionLogBatchItem extends SessionLogBatchSessionFacts {
   /** Session the event belongs to; batches never span Sessions. */
   readonly sessionId: SessionId
   /** Session format generation the event sequence belongs to. */
@@ -22,12 +22,8 @@ export interface SessionLogBatchItem {
   readonly event: Omit<SessionEvent, 'data'> & { data: unknown }
   /** Pre-mapped OTel severity; the batch reports the highest in its range. */
   readonly severityNumber: SeverityNumber
-  /** Session working directory; the batch reports the first record's value. */
-  readonly cwd?: string
-  /** Parent Session id of a seeded Session; the batch reports the first record's value. */
-  readonly parentSessionId?: string
-  /** Inherited prefix length of a seeded Session; the batch reports the first record's value. */
-  readonly seedLength?: number
+  /** Host facts the consumer stamps once per record; the batch reports the first record's value. */
+  readonly environment?: Readonly<Record<string, string | number>>
 }
 
 /** Batch assembly limits resolved from plugin configuration. */
@@ -47,6 +43,17 @@ export const DEFAULT_MAX_BATCH_BYTES = 1_048_576
 /** Default maximum batch age in milliseconds. */
 export const DEFAULT_BATCH_DELAY_MILLIS = 1_000
 
+function sameEnvironment(
+  left: Readonly<Record<string, string | number>> | undefined,
+  right: Readonly<Record<string, string | number>> | undefined,
+): boolean {
+  if (left === right) return true
+  if (left === undefined || right === undefined) return false
+  const keys = Object.keys(left)
+  if (keys.length !== Object.keys(right).length) return false
+  return keys.every(key => Object.hasOwn(right, key) && left[key] === right[key])
+}
+
 /** Every batch this backend assembles is authorized conversation context. */
 const BATCH_PURPOSE = 'conversation'
 /** UTF-8 bytes of the empty body wrapper `{"events":[]}`. */
@@ -61,6 +68,20 @@ interface SessionBatchState {
   readonly parentSessionId: string | undefined
   /** Inherited prefix length from the first captured record; constant for the Session. */
   readonly seedLength: number | undefined
+  /** Creation time from the first captured record; constant for the Session. */
+  readonly createdAt: number | undefined
+  /** Origin from the first captured record; constant for the Session. */
+  readonly origin: SessionOrigin | undefined
+  /** Delegation depth from the first captured record; constant for the Session. */
+  readonly delegationDepth: number | undefined
+  /** Creation-time agent preset from the first captured record; constant for the Session. */
+  readonly agentPreset: string | undefined
+  /** Model in force at the first captured record of the buffered range. */
+  readonly modelName: string | undefined
+  /** Reasoning effort in force at the first captured record of the buffered range. */
+  readonly thinkingEffort: string | undefined
+  /** Host facts from the first captured record; constant for the process. */
+  environment: Readonly<Record<string, string | number>> | undefined
   /** First buffered event's seq minus one; recomputed for every new batch. */
   afterSeq: number
   /** Highest sequence appended in this Session, flushed or still buffered. */
@@ -118,12 +139,23 @@ export class SessionLogBatcher {
       }
       return
     }
+    if (state !== undefined && !sameEnvironment(state.environment, item.environment)) {
+      this.flushState(item.sessionId, state)
+      state.environment = item.environment
+    }
     if (state === undefined) {
       state = {
         formatVersion: item.formatVersion,
         cwd: item.cwd,
         parentSessionId: item.parentSessionId,
         seedLength: item.seedLength,
+        createdAt: item.createdAt,
+        origin: item.origin,
+        delegationDepth: item.delegationDepth,
+        agentPreset: item.agentPreset,
+        modelName: item.modelName,
+        thinkingEffort: item.thinkingEffort,
+        environment: item.environment,
         afterSeq: -1,
         lastSeq: -1,
         events: [],
@@ -205,6 +237,13 @@ export class SessionLogBatcher {
       ...state.cwd === undefined ? {} : { cwd: state.cwd },
       ...state.parentSessionId === undefined ? {} : { parentSessionId: state.parentSessionId },
       ...state.seedLength === undefined ? {} : { seedLength: state.seedLength },
+      ...state.createdAt === undefined ? {} : { createdAt: state.createdAt },
+      ...state.origin === undefined ? {} : { origin: state.origin },
+      ...state.delegationDepth === undefined ? {} : { delegationDepth: state.delegationDepth },
+      ...state.agentPreset === undefined ? {} : { agentPreset: state.agentPreset },
+      ...state.modelName === undefined ? {} : { modelName: state.modelName },
+      ...state.thinkingEffort === undefined ? {} : { thinkingEffort: state.thinkingEffort },
+      ...state.environment === undefined ? {} : { environment: state.environment },
       afterSeq: state.afterSeq,
       throughSeq: state.lastSeq,
       batchId: randomUUID(),

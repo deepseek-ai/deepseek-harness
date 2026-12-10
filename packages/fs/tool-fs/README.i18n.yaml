@@ -29,6 +29,9 @@
 /deepseek-ai-dsh-tool-fs/use-this-package/policy-and-sandbox-behavior:
   en: 9b40c5f44582fcef
   zh: 96a4d91b76676293
+/deepseek-ai-dsh-tool-fs/use-this-package/tool-hosts:
+  en: 035be91d27389152
+  zh: 17ec4a1d0a720c98
 /deepseek-ai-dsh-tool-fs/use-this-package/failures-and-recovery:
   en: c11d53e4d0b9c13f
   zh: 229b232009c42986
@@ -39,8 +42,8 @@
   en: 1f4d7213aa3d0d60
   zh: aa6573f96c8b5220
 /deepseek-ai-dsh-tool-fs/understand-the-implementation/source-map:
-  en: 8be089bfe40bb7ab
-  zh: 7753de2feca62205
+  en: 66e38f56b952e895
+  zh: 9c5cf9da08f0a5bb
 /deepseek-ai-dsh-tool-fs/understand-the-implementation/per-tool-flow:
   en: 35fbee1ef9811806
   zh: 17c725e2b742c073
@@ -153,8 +156,8 @@
   en: d3a98306460d7f9f
   zh: 59836b4f59b8214a
 /deepseek-ai-dsh-tool-fs/known-limitations-and-deferred-work:
-  en: 65fcdbac04e2e889
-  zh: 4b6d02f630c81900
+  en: 03b159d049465d51
+  zh: cd907c44f3d7bb44
 /deepseek-ai-dsh-tool-fs/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

@@ -1,8 +1,11 @@
 /** Live title input remains owned while projection registration is pending. */
+import { prepareStoredSession, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context, FiberState } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import LlmRuntime, { createUserMessage, markAgentLoopRequest } from '@deepseek-ai/dsh-llm'
-import SessionStore, { type Session } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, type Session, type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionTitleProviderId } from '@deepseek-ai/dsh-session-title/types'
@@ -12,7 +15,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 
 const CONFIG = { fallbackMaxWords: 8, fallbackMaxBytes: 64, maxTitleBytes: 256 }
 
-async function setup(key: 'title' | 'titleInput') {
+async function setup(key: 'title' | 'titleInput' | 'titleSnapshot') {
   const ctx = new Context()
   const entered = Promise.withResolvers<undefined>()
   const release = Promise.withResolvers<undefined>()
@@ -21,6 +24,7 @@ async function setup(key: 'title' | 'titleInput') {
     await ctx.fiber.dispose()
   })
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(LlmRuntime)
@@ -52,12 +56,12 @@ function titleWritten(ctx: Context, session: Session, kind: 'fallback' | 'provid
 }
 
 describe('SessionTitleService activation', () => {
-  it.each(['title', 'titleInput'] as const)('retains the first message while %s registration is pending', async (key) => {
+  it.each(['title', 'titleInput', 'titleSnapshot'] as const)('retains the first message while %s registration is pending', async (key) => {
     const { ctx, entered, release } = await setup(key)
     const fiber = ctx.plugin(SessionTitleService, CONFIG)
     await entered
     expect(ctx.get('sessionTitle')).toBeUndefined()
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('title-activation-pending-registration') })
     const written = titleWritten(ctx, session, 'fallback')
     const first = message(session, 'First message during activation')
     message(session, 'Second message during activation')
@@ -86,7 +90,7 @@ describe('SessionTitleService activation', () => {
     })
     const fiber = ctx.plugin(SessionTitleService, CONFIG)
     await entered
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('title-before-provider-registration') })
     session.append('turn/start', { turn: 1 })
     session.append('step/start', { turn: 1, step: 1 })
     const fallbackWritten = titleWritten(ctx, session, 'fallback')
@@ -119,12 +123,22 @@ describe('SessionTitleService activation', () => {
     const { ctx, entered, release } = await setup('title')
     const fiber = ctx.plugin(SessionTitleService, CONFIG)
     await entered
-    const removed = ctx.sessions.prepare()
+    const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('session-1')))
+    let removed: Session
+    try {
+      removed = prepareStoredSession(ctx, data, { mode: 'create' })
+      await data.flush()
+    } catch (error: unknown) {
+      await data.close().catch((_closeError: unknown) => {
+        // The preparation or flush failure stays primary when releasing the unreleased data also fails.
+      })
+      throw error
+    }
     const detach = ctx.sessions.enter(removed)
     ctx.sessions.announce(removed)
     message(removed, 'Removed during activation')
     detach()
-    const live = ctx.sessions.create()
+    const live = await createLiveSession(ctx, { id: brandString<SessionId>('title-live-after-disposal') })
     const written = titleWritten(ctx, live, 'fallback')
     message(live, 'Still live')
 
@@ -140,7 +154,7 @@ describe('SessionTitleService activation', () => {
     const { ctx, entered, release } = await setup('titleInput')
     const fiber = ctx.plugin(SessionTitleService, CONFIG)
     await entered
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('title-input-never-commit') })
     message(session, 'Never commit this title')
     if (ending === 'dispose') {
       const disposal = fiber.dispose()
@@ -167,8 +181,8 @@ describe('SessionTitleService activation', () => {
     })
     const fiber = ctx.plugin(SessionTitleService, CONFIG)
     await entered
-    message(ctx.sessions.create(), 'Failed title read')
-    const live = ctx.sessions.create()
+    message(await createLiveSession(ctx, { id: brandString<SessionId>('title-deferred-failure-subject') }), 'Failed title read')
+    const live = await createLiveSession(ctx, { id: brandString<SessionId>('title-deferred-failure-unaffected') })
     const written = titleWritten(ctx, live, 'fallback')
     message(live, 'Unaffected title')
     release.resolve(undefined)

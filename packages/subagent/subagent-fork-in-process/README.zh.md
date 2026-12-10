@@ -69,17 +69,17 @@ kind: "package-reference"
 
 ### 设计理念
 
-本后端把父级日志中已配平的已完成轮次前缀作为子会话初始内容。subagent 服务记录继承范围，因此结果只包含子级自己的输出。
+本后端声明子级继承父级对话。subagent 管理器选取父日志中截至最后一条 `turn/end` 的前缀并记录继承范围。
 
 ### 源码地图
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 提供方注册：前缀计算、`Config` schema、能力声明 |
+| [`src/index.ts`](src/index.ts) | 提供方注册：`Config` schema、能力与上下文声明 |
 
 ### 运行流程
 
-`prepareContinuable()` 在创建时捕获一次父级已完成轮次前缀。`startActivation()` 以此创建子 agent，由 subagent 服务组装继承的 preset 和可选的结构化输出。提供方声明 agent 选项、输出及深度能力；不支持独立选择 preset。
+subagent 管理器在创建时捕获一次父级已完成轮次的前缀。`startActivation()` 以此创建子 agent，由 subagent 服务组装继承的 preset 和可选的结构化输出。提供方声明 agent 选项、输出及深度能力；不支持独立选择 preset。
 
 ### 生命周期绑定
 

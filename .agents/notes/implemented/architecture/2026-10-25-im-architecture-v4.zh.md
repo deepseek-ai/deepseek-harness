@@ -14,17 +14,17 @@ IM 集成需要解决三个相互独立的问题：平台投递了什么以及�
 
 ### The host
 
-[`ImService`](../../../../packages/experimental/im/src/index.ts) 按照 [`api.ts`](../../../../packages/experimental/im/src/api.ts) 中的定义提供 `ctx.im`（`sessions`、`history`、`outputs`、`send`、`stream`、`format`、`bot`、`chat` 与 `status()`）。接收模块（[`intake.ts`](../../../../packages/experimental/im/src/intake.ts)）在消息记录与事件去重摘要均持久化写入 `im_messages` 后才完成 `satori/receive`，随后适配器才向平台返回 ACK。已被接收层记录的 `(bot, eventId)` 再次投递就是同一次投递：首次投递写入的记录为准，载荷与它不同时只记录一次告警；不匹配任何 `sources` 规则的聊天既不入库也不发出事件。派发循环随后对每条被接纳消息触发 `im/message` 事件链——不同聊天并行派发，同一聊天内按 `seq` 顺序串行派发——并记录处理结果。过期清理仅删除已完成的旧记录；处于待处理状态的消息与回执会一直保留，直到处理完成。
+[`ImService`](../../../../packages/experimental/im/src/index.ts) 按照 [`api.ts`](../../../../packages/experimental/im/src/api.ts) 中的定义提供 `ctx.im`（`sources`、`sessions`、`history`、`outputs`、`send`、`stream`、`format`、`bot`、`chat` 与 `status()`）。接收模块（[`intake.ts`](../../../../packages/experimental/im/src/intake.ts)）在消息记录与事件去重摘要均持久化写入 `im_messages` 后才完成 `satori/receive`，随后适配器才向平台返回 ACK。已被接收层记录的 `(bot, eventId)` 再次投递就是同一次投递：首次投递写入的记录为准，载荷与它不同时只记录一次告警；不匹配任何经 `ctx.im.sources` 提供的接纳规则的聊天既不入库也不发出事件。派发循环随后对每条被接纳消息触发 `im/message` 事件链——不同聊天并行派发，同一聊天内按 `seq` 顺序串行派发——并记录处理结果。过期清理仅删除已完成的旧记录；处于待处理状态的消息与回执会一直保留，直到处理完成。
 
 托管会话（[`sessions.ts`](../../../../packages/experimental/im/src/sessions.ts)）以插件定义的键寻址（默认分派器使用 `im:dispatcher`，其它插件可使用任意键），每个键对应一个活动会话，组合配置、聊天绑定、输出渲染器与自定义元数据直接保存在会话记录中。`ensure` 创建或更新会话记录，`deliver` 在写入 agent 收件箱前先持久化投递意图（`steer`、`followup` 或 `inject`）并通过核对会话日志去重，`reset` 释放当前 agent 并递增 `generation` 以生成新的 `sessionId`，`stop` 取消正在运行的轮次。出站发送统一经过 [`send.ts`](../../../../packages/experimental/im/src/send.ts)，传入可选的 `operationId` 时会将发送结果记录为持久化回执（`confirmed`、`failed`、`uncertain` 或 `partial`）。
 
 ### Message routing and the default dispatcher
 
-`im/message` 是在 [`api.ts`](../../../../packages/experimental/im/src/api.ts) 中声明的事件链。使用 `{ prepend: true }` 注册的监听器先于路由策略运行——[`session-commands`](../../../../packages/experimental/im-session-commands/src/index.ts) 位于该位置，使 `/stop`、`/clear`、`/new`、`/status`、`/help` 与透传命令在任何策略将文本转为模型输入前直接执行。路由插件按普通顺序注册，遇到不属于自己的消息时调用 `next()` 向后传递。当在 `@deepseek-ai/dsh-experimental-im` 上配置了 `defaultDispatch` 时，最内层的兜底处理器（[`dispatcher.ts`](../../../../packages/experimental/im/src/dispatcher.ts)）会将未被认领且提及了机器人的消息投递给一个全局共享会话（`key: 'im:dispatcher'`，`owner: 'dispatcher'`），随消息到达自动累积聊天绑定，并在每条消息前添加 `<im-chat key="…" source="…" type="…" />` 头部；未配置 `defaultDispatch` 时则返回 `ignored`。如果监听器抛出异常，消息会保持 `pending` 等待重试，因此监听器必须使用确定性的投递 id 和 `operationId`。
+`im/message` 是在 [`api.ts`](../../../../packages/experimental/im/src/api.ts) 中声明的事件链。使用 `{ prepend: true }` 注册的监听器先于路由策略运行——[`session-commands`](../../../../packages/experimental/im-session-commands/src/index.ts) 位于该位置，使 `/stop`、`/clear`、`/new`、`/status`、`/help` 与透传命令在任何策略将文本转为模型输入前直接执行。路由插件按普通顺序注册，遇到不属于自己的消息时调用 `next()` 向后传递。当接纳该消息的规则配置了 `dispatch` 时，最内层的兜底处理器（[`dispatcher.ts`](../../../../packages/experimental/im/src/dispatcher.ts)）会将未被认领且提及了机器人的消息投递给该规则的会话（`key: 'im:dispatcher:<source id>'`，`owner: 'dispatcher'`），随消息到达自动累积聊天绑定，并在每条消息前添加 `<im-chat key="…" source="…" type="…" />` 头部；规则未配置 `dispatch` 时则返回 `ignored`。如果监听器抛出异常，消息会保持 `pending` 等待重试，因此监听器必须使用确定性的投递 id 和 `operationId`。
 
 ### Session strategies
 
-路由由监听器决定：希望按聊天、按命令或按话题划分会话的插件自行注册到 `im/message`，并通过 `ctx.im.sessions` 托管所需会话。随附的组合包只挂载 `session-commands`，并在配置了 `defaultDispatch` 时挂载宿主自带的默认分派器；其余消息没有监听器认领。
+路由由监听器决定：希望按聊天、按命令或按话题划分会话的插件自行注册到 `im/message`，并通过 `ctx.im.sessions` 托管所需会话。随附的组合包挂载 `session-commands`，宿主自带的分派器服务每条配置了 `dispatch` 的规则；其余消息没有监听器认领。
 
 ### Output renderers
 
@@ -46,7 +46,7 @@ IM 集成需要解决三个相互独立的问题：平台投递了什么以及�
 
 ## Consequences
 
-部署按需挂载 `@deepseek-ai/dsh-experimental-im`、路由插件与输出渲染器。若没有任何路由插件认领消息且未配置 `defaultDispatch`，被接纳的消息仍会完成 ACK、入库并在 `ctx.im.status()` 中记录为 `ignored`。
+部署按需挂载 `@deepseek-ai/dsh-experimental-im`、路由插件与输出渲染器。若没有任何路由插件认领消息且其接纳规则未配置 `dispatch`，被接纳的消息仍会完成 ACK、入库并在 `ctx.im.status()` 中记录为 `ignored`。
 
 事件链监听器需自行保证幂等性：监听器抛错会让消息保持 `pending` 并在后续重试，因此插件必须提供确定性的投递 id 和 `operationId`，避免重试时重复写入收件箱或重复发送消息。
 

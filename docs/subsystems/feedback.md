@@ -59,14 +59,6 @@ interface MessageFeedbackDelete {
 ```
 
 ```ts type-equiv
-/** Read all message feedback belonging to one persisted Session lifecycle. */
-interface MessageFeedbackListRequest {
-  /** Session whose feedback events should be read. */
-  readonly sessionId: SessionId
-}
-```
-
-```ts type-equiv
 /** Current feedback values for one Session, in first-creation order. */
 interface MessageFeedbackListValue {
   /** Fresh immutable item snapshots. */
@@ -75,9 +67,13 @@ interface MessageFeedbackListValue {
 ```
 
 ```ts type-equiv
-/** Create or replace feedback for one assistant message. */
+/**
+ * Create or replace feedback for one assistant message. The service resolves
+ * the owning Session from `sessionId` itself, so a subagent child whose Agent
+ * is live stays ratable.
+ */
 interface MessageFeedbackPutRequest {
-  /** Persisted Session that owns the target message. */
+  /** Session that owns the target assistant message. */
   readonly sessionId: SessionId
   /** Target assistant-message identity. */
   readonly messageId: MessageId
@@ -93,9 +89,12 @@ interface MessageFeedbackPutRequest {
 ```
 
 ```ts type-equiv
-/** Delete feedback for one message after observing its current version. */
+/**
+ * Delete feedback for one message after observing its current version. The
+ * Session is resolved from `sessionId`, as for {@link MessageFeedbackPutRequest}.
+ */
 interface MessageFeedbackDeleteRequest {
-  /** Session that owns the feedback. */
+  /** Session that owns the target message. */
   readonly sessionId: SessionId
   /** Message whose feedback should be absent after this operation. */
   readonly messageId: MessageId
@@ -109,14 +108,6 @@ interface MessageFeedbackDeleteRequest {
 interface MessageFeedbackDeleteValue {
   /** Stable postcondition shared by the first deletion and every retry. */
   readonly absent: true
-}
-```
-
-```ts type-equiv
-/** No persisted Session header exists for the requested id. */
-interface MessageFeedbackSessionNotFound {
-  readonly code: 'session-not-found'
-  readonly sessionId: SessionId
 }
 ```
 
@@ -157,7 +148,6 @@ interface MessageFeedbackNoteTooLarge {
 ```ts type-equiv
 /** Failures shared by the public message-feedback operations. */
 type MessageFeedbackFailure =
-  | MessageFeedbackSessionNotFound
   | MessageFeedbackTargetNotFound
   | MessageFeedbackVersionConflict
   | MessageFeedbackNoteBlank
@@ -182,9 +172,7 @@ interface MessageFeedbackRejected<E extends MessageFeedbackFailure> {
 
 ```ts type-equiv
 /** Result returned by the message-feedback `list` operation. */
-type MessageFeedbackListResult =
-  | MessageFeedbackSuccess<MessageFeedbackListValue>
-  | MessageFeedbackRejected<MessageFeedbackSessionNotFound>
+type MessageFeedbackListResult = MessageFeedbackSuccess<MessageFeedbackListValue>
 ```
 
 ```ts type-equiv
@@ -192,8 +180,7 @@ type MessageFeedbackListResult =
 type MessageFeedbackPutResult =
   | MessageFeedbackSuccess<MessageFeedbackItem>
   | MessageFeedbackRejected<
-    | MessageFeedbackSessionNotFound
-    | MessageFeedbackTargetNotFound
+      | MessageFeedbackTargetNotFound
     | MessageFeedbackVersionConflict
     | MessageFeedbackNoteBlank
     | MessageFeedbackNoteTooLarge
@@ -204,7 +191,7 @@ type MessageFeedbackPutResult =
 /** Result returned by the message-feedback `delete` operation. */
 type MessageFeedbackDeleteResult =
   | MessageFeedbackSuccess<MessageFeedbackDeleteValue>
-  | MessageFeedbackRejected<MessageFeedbackSessionNotFound | MessageFeedbackVersionConflict>
+  | MessageFeedbackRejected<MessageFeedbackVersionConflict>
 ```
 
 ## Session feedback types
@@ -274,19 +261,19 @@ type SessionFeedbackRecordResult =
 
 ## Data and concurrency
 
-Current items are folded from canonical feedback events whose payload `sessionId` matches the owning Session. Each item carries a positive or negative rating, an optional note, an optional category, Host-assigned `createdAt`/`updatedAt` timestamps, and its own opaque version. Versions are compared only for equality and only against the addressed message; callers do not order or synthesize them.
+The package-internal `messageFeedback` Session projection folds current items from canonical feedback events whose payload `sessionId` matches the owning Session. Each item carries a positive or negative rating, an optional note, an optional category, Host-assigned `createdAt`/`updatedAt` timestamps, and its own opaque version. Versions are compared only for equality and only against the addressed message; callers do not order or synthesize them.
 
-`put` uses strict optimistic concurrency: every request for an existing item must match its current `ifVersion`, including a no-op (a put repeating the stored rating, note, and category). A conflict returns the authoritative current item (or `null`), so a caller can reconcile a lost response or a concurrent edit without another read. Deleting an already absent item succeeds. A per-Session queue serializes reads and mutations; cold mutations hold a persistence write handle across read, comparison, append, and flush. Matching no-ops append no event.
+`put` uses strict optimistic concurrency: every request for an existing item must match its current `ifVersion`, including a no-op (a put repeating the stored rating, note, and category). A conflict returns the authoritative current item (or `null`), so a caller can reconcile a lost response or a concurrent edit without another read. Deleting an already absent item succeeds. A per-Session queue serializes operations admitted to one service instance; all material writes run on the resolved live Session. Matching no-ops append no event.
 
 ## Target and lifecycle authority
 
-A live owner's in-memory log supplies the target Session observation directly; cold reads use a `SessionPersistence.open(id, 'read')` handle, while mutations use a write handle. Neither path constructs a Session or Agent. A `stat(id)` preflight classifies definite absence; a read failure for a Session `stat` confirmed propagates as infrastructure failure. `put` accepts only a non-empty, append-origin `assistant/message` with the requested `MessageId`; replacement-origin, usage-only empty, and non-assistant records are not feedback targets.
+`put`, `delete`, and `list` each carry the wire `sessionId` and resolve it to a live Session themselves: an attached Session answers directly, so a running or parked continuable subagent child is readable and ratable, and any other id goes through the optional `sessionController` service, which resumes an ordinary stored Session. A Session that cannot be resolved rejects the call with the Session controller's error code rather than a message-feedback business result. The same projection records every accepted, non-empty append-origin `assistant/message`; `put` accepts only such a message with the requested `MessageId`, and replacement-origin, usage-only empty, and non-assistant records are not feedback targets.
 
 Fork seeds can contain parent feedback events, but their payload retains the parent `sessionId`, so they do not become current feedback for the child. Deleting an item appends a tombstone; earlier ratings and notes remain in the log.
 
 ## Persistence and Remote contract
 
-Successful message-feedback mutations await canonical persistence: live operations append through the owning Session and require a participating `ctx.sessions.flush` listener; cold operations append and flush through their write handle. Persistence failures propagate rather than reporting success. `maxNoteBytes` is required and bounds note text by UTF-8 bytes; the Web Host composition sets `8192`. The package publishes the Host `messageFeedback.list`, `messageFeedback.put`, and `messageFeedback.delete` unary Remote contract through `TypertRemoteService` and `@Remote`; `command-feedback` publishes `sessionFeedback.record` the same way for Session-level remarks on live Sessions. The generated Cordis API below is the method-level authority.
+`put` and `delete` mutate only the resolved live Session: they append through the owning Session and await `sessions.flush`. A flush with no participating listener fails the call, and listener failures propagate. Durability is the registered `session/flush` listeners' contract; the service neither opens a persistence handle nor reads stored events back to verify the write, so a listener that resolves without persisting is accepted without detection. A failed flush can leave the appended in-memory item observable for retry. No feedback operation reads stored events. `maxNoteBytes` is required and bounds note text by UTF-8 bytes; the Web Host composition sets `8192`. The package publishes the Host `messageFeedback.list`, `messageFeedback.put`, and `messageFeedback.delete` unary Remote contract through `TypertRemoteService` and `@Remote`; `command-feedback` publishes `sessionFeedback.record` the same way for Session-level remarks on live Sessions. The generated Cordis API below is the method-level authority.
 
 Plugin disposal closes operation admission and drains accepted per-Session queue work.
 
@@ -294,20 +281,20 @@ By default, [`session-log-deepseek`](../../packages/session/session-log-deepseek
 
 ## Web surface
 
-[`@deepseek-ai/dsh-client-ui-message-feedback`](../../packages/client/ui-message-feedback) is the browser consumer. `@deepseek-ai/dsh-api-remotes` mounts the generated `messageFeedback` and `sessionFeedback` contributions, so the plugin calls `ctx.remote.messageFeedback` and `ctx.remote.sessionFeedback` and never touches the transport.
+[`@deepseek-ai/dsh-client-ui-message-feedback`](../../packages/client/ui-message-feedback) is the browser consumer. `@deepseek-ai/dsh-api-remotes` mounts the generated `messageFeedback` and `sessionFeedback` contributions, so the plugin calls `ctx.remote.messageFeedback` and `ctx.remote.sessionFeedback` and never touches the transport. Calls run under a retained Client reference that waits for the shared opening; the Remote resolves the wire id itself, so a stored ordinary Session is resumed by the Session controller rather than by a Typert lookup.
 
 The controls are the `feedback` entry (order 10) of the `conversation.chat.assistant-actions` list slot, which `ui-conversation` declares and renders inside the finalized assistant message's IconActions row. `AssistantMessageNode` carries the optional `messageId` from the `assistant/message` event. The field is absent on interruption-frozen partials, and the render site skips the slot when it is absent. The strip renders once per turn, on the closing assistant message: the Host accepts every append-origin step message as a target, but earlier steps of a multi-step turn render tool rows rather than a rateable body, so the UI exposes a narrower set than the Host contract allows.
 
-One `MessageFeedbackController` per Session backs every message control in that Session: a single `list` read seeds the whole transcript, deferred to first hover or focus rather than fired on mount. Each mutation sends the version that controller last observed as `ifVersion`; a `version-conflict` reply carries the authoritative item, so the controller reconciles from the reply instead of refetching. Mutations serialize per Session so a queued operation compares against the committed version. The injected `retract` operation rechecks the committed rating inside that queue and becomes a no-op after a concurrent change, so stale UI cannot bypass the dialog by recording a bare rating. A `connection/reset` refreshes only Sessions already read.
+One `MessageFeedbackController` per Session backs every message control in that Session: a single `list` read seeds the whole transcript, deferred to first hover or focus rather than fired on mount. Each mutation sends the version that controller last observed as `ifVersion`; a `version-conflict` reply carries the authoritative item, so the controller reconciles from the reply instead of refetching. Mutations serialize per Session so a queued operation compares against the committed version. The injected `retract` operation rechecks the committed rating inside that queue and becomes a no-op after a concurrent change, so stale UI cannot bypass the dialog by recording a bare rating. A `connection/reset` refreshes only Sessions already read. A failed list read renders nothing beside the controls.
 
 Either unrecorded rating opens the Session's feedback dialog, the `feedback-dialog` entry of `conversation.input.overlay`: the shared Modal card with seven category chips and a detail box. Submit puts the selected judgment carrying the chosen category and the trimmed description, or neither; success closes the dialog and shows the acknowledgement toast, while failure keeps the dialog and draft open and shows a warning toast. The same dialog opens for the Session from a bare `/feedback` — a decoration `ui-commands` routes as an `action` — and then records through `sessionFeedback.record`; `/feedback <text>` keeps the Host command path. Clicking a recorded rating retracts it without opening the dialog.
 
 ## Boundaries and limitations
 
-- The operation queue is process-local; cold writer exclusion relies on the selected persistence provider.
+- The operation queue is process-local; exclusion of concurrent writers across processes belongs to Session ownership.
 - Deletion removes the current item, not earlier note text from the append-only log or an already delivered suffix.
-- A request in the narrow interval after live detach but before the persistence catalog materializes the header can receive `session-not-found`; callers retry after retirement materialization.
-- Cold requests read the complete log; the service has no item-count or aggregate-byte cap. `maxNoteBytes` bounds only each note.
+- A Session id the service cannot resolve rejects `list`, `put`, and `delete` instead of returning a business result; `list` has no message-feedback business failure code.
+- The projection retains every ratable assistant message id and every current item; there is no item-count or aggregate-byte cap. `maxNoteBytes` bounds only each note.
 - The Host contract records no authenticated actor or audit identity and therefore assumes a trusted caller boundary.
 - The Web controls appear in the chat view only. The trajectory and waterfall views render no feedback entry even though their assistant nodes carry the same `messageId`.
 - The Web controller does not consume feedback log events, so a second tab's rating becomes visible on reconnect or on the next conflict reply rather than immediately.
@@ -344,20 +331,20 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.messageFeedback` — `MessageFeedbackService`
 
-Session-log service; cold operations never construct a Session or Agent.
+Canonical message-feedback service. Every operation resolves the wire `sessionId` to a live Session before touching the log. It does so itself rather than through Typert's `session` lookup, because that lookup is Agent-bound and refuses a subagent child by design, while feedback needs only the Session behind the id: a live child's log is readable and ratable like any other. Mutations append to the live log; `list` reads the final state of the Session's feedback projection.
 
 ```ts cordis-catalog
 /**
- * Read current feedback from the canonical log.
- * @param request - Session to inspect.
- * @returns immutable items or a definite persistence miss.
+ * Read current feedback from the resolved live Session's projection state.
+ * @param request - Session to read, by wire id.
+ * @returns immutable current items in log order.
  */
 @Remote('list') list(request: MessageFeedbackListRequest): Promise<MessageFeedbackListResult>
 
 /**
  * Create or replace feedback after checking its current version.
  * Matching no-ops retain the version and append no event.
- * @param request - Target, desired value, and observed item version.
+ * @param request - Session, desired value, and observed item version.
  * @returns the durable item or an explicit business failure.
  */
 @Remote('put') put(request: MessageFeedbackPutRequest): Promise<MessageFeedbackPutResult>
@@ -389,30 +376,4 @@ Host Remote through which a product surface records a Session-level remark.
 ```
 
 Source: [`packages/feedback/command-feedback/src/index.ts`](../../packages/feedback/command-feedback/src/index.ts)
-
-<a id="feedback-events"></a>
-
-### `feedback/*` events
-
-<a id="feedbackcommitted--parallel"></a>
-
-#### `feedback/committed` — parallel
-
-Observe a durable cold feedback mutation without publishing a live Session. Observers run before write ownership is released and must not await another message-feedback operation for this Session. The payload is borrowed read-only; deep-clone it before transferring ownership (for example, to Session.fromRestore).
-
-```ts cordis-catalog
-/**
- * Observe a durable cold feedback mutation without publishing a live Session.
- * Observers run before write ownership is released and must not await
- * another message-feedback operation for this Session. The payload is borrowed
- * read-only; deep-clone it before transferring ownership (for example, to Session.fromRestore).
- * @param inspection - committed canonical prefix, including the feedback as its last event.
- * @mode parallel
- */
-'feedback/committed'(inspection: SessionInspection): void
-```
-
-Types: [SessionInspection](persistence.md)
-
-Source: [`packages/feedback/message-feedback/src/index.ts`](../../packages/feedback/message-feedback/src/index.ts)
 <!-- END GENERATED cordis-surface -->

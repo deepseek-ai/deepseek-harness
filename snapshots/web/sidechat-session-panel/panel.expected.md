@@ -1,2 +1,4 @@
-- button "Release checklist (2), not running, open in the right sidebar": Release checklist (2)
-- button "Release checklist (1), not running, open in the right sidebar": Release checklist (1)
+- button "Side conversation (1), not running, open in the right sidebar": Side conversation (1)
+- button "Side conversation actions for Side conversation (1)"
+- button "Side conversation, not running, open in the right sidebar": Side conversation
+- button "Side conversation actions for Side conversation"

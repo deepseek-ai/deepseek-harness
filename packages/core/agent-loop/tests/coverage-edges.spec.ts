@@ -4,7 +4,9 @@ import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import LlmRuntime, { createUserMessage, type ToolCallId, LlmError, StreamChunk, errorChain  } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import SessionStore, { type SessionId, TurnEndReason } from '@deepseek-ai/dsh-session'
+import { type SessionId, TurnEndReason } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
@@ -29,12 +31,13 @@ async function harness(adapter: MockAdapter) {
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
   return ctx
 }
@@ -139,7 +142,8 @@ describe('thrown-value propagation', () => {
     send(agent, 'survives as the next item')
     await waitForIdle(ctx, agent)
     expect(errors).toHaveLength(1)
-    expect(errors[0]).toBe('naked string error')
+    expect(errors[0]).toBeInstanceOf(AggregateError)
+    expect((errors[0] as AggregateError).errors).toEqual(['naked string error'])
     expect(adapter.requests).toHaveLength(0)
     const starts = agent.session.snapshotEvents().filter(event => event.type === 'turn/start')
     const ends = agent.session.snapshotEvents().filter(event => event.type === 'turn/end')
@@ -425,7 +429,8 @@ describe('turn close failure containment', () => {
     await agent.whenIdle()
 
     // The close failure is reported live; the machine still reaches idle.
-    expect(errors.map(e => e instanceof Error && e.message)).toContain('reject turn end')
+    expect(errors.some(e => e instanceof AggregateError
+      && e.errors.some(member => member instanceof Error && member.message === 'reject turn end'))).toBe(true)
     expect(agent.status).toBe('idle')
     expect(adapter.requests).toHaveLength(1)
   })

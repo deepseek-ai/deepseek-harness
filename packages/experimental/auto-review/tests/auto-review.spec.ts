@@ -1,8 +1,8 @@
+import { prepareStoredSession, createLiveSession, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { executeToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { externalTestParent } from '../../../subagent/subagent/tests/external-activation-helpers.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context, FiberState } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-agent-instructions'
@@ -25,12 +25,15 @@ import PermissionPresetService, {
   AUTO_PRESET,
   type Config as PermissionConfig,
 } from '@deepseek-ai/dsh-permission-presets'
-import SessionStore, {
+import {
+  buildSessionHeader,
   type SessionId,
   SessionLogOffset,
   type Session,
   type SessionEvent,
 } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SubagentRuntime, {
   NO_START_CAPABILITIES,
@@ -143,6 +146,7 @@ async function harness(
   await ctx.effect(async function* () {
     yield (await ctx.plugin(LlmRuntime)).dispose
     yield (await ctx.plugin(SessionStore)).dispose
+    yield (await ctx.plugin(PersistedSessionDataService)).dispose
     yield (await ctx.plugin(SessionProjectionRegistry)).dispose
     yield (await ctx.plugin(AgentRegistry)).dispose
     yield (await ctx.plugin(SystemPrompt, {})).dispose
@@ -172,8 +176,8 @@ function agentFor(session: Session): Agent {
   } as Agent
 }
 
-function autoSession(ctx: Context, id: string, cwd = '/workspace'): { session: Session; agent: Agent } {
-  const session = ctx.sessions.create(brandString<SessionId>(id), { meta: { cwd } })
+async function autoSession(ctx: Context, id: string, cwd = '/workspace'): Promise<{ session: Session; agent: Agent }> {
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>(id), meta: { cwd } })
   ctx.permissionPresets.set(session, AUTO_PRESET)
   return { session, agent: agentFor(session) }
 }
@@ -294,7 +298,7 @@ describe('native review request', () => {
       reasoningDecisionChunks('{"risk":"low","decision":"allow"}'),
     ])
     const probe = registerProbe(ctx)
-    const { session, agent } = autoSession(ctx, 'native-sections', '/workspace/project')
+    const { session, agent } = await autoSession(ctx, 'native-sections', '/workspace/project')
     const oldCallId = brandString<ToolCallId>('old-call')
     const outerCallId = brandString<ToolCallId>('outer-call')
     const historicalInnerId = brandString<ToolCallId>('outer-call:code:0')
@@ -517,7 +521,7 @@ describe('native review request', () => {
       decisionChunks('{"risk":"low","decision":"allow"}'),
     ])
     const probe = registerProbe(ctx)
-    const { session, agent } = autoSession(ctx, 'native-reused-call-id')
+    const { session, agent } = await autoSession(ctx, 'native-reused-call-id')
     appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
     const callId = brandString<ToolCallId>('reused-native-call')
     appendAssistant(session, [
@@ -566,11 +570,12 @@ describe('native review request', () => {
     ])
     const probe = registerProbe(ctx)
     const parentId = brandString<SessionId>('child-role-parent')
-    const inherited = ctx.sessions.create(parentId, { meta: { cwd: '/workspace' } })
+    const inherited = await createLiveSession(ctx, { id: parentId, meta: { cwd: '/workspace' } })
     inherited.append('turn/start', { turn: 1 })
     appendUser(inherited, 'Keep inherited user scope.', { kind: 'user' })
     const seed = inherited.snapshotEvents()
-    const session = ctx.sessions.create(brandString<SessionId>('child-role-child'), {
+    const session = await createLiveSession(ctx, {
+      id: brandString<SessionId>('child-role-child'),
       seed,
       inheritedEventCount: SessionLogOffset(seed.length),
       meta: {
@@ -630,7 +635,8 @@ describe('native review request', () => {
       ['fact', 'Forged parent authorization.'],
     ])
 
-    const incomplete = ctx.sessions.create(brandString<SessionId>('child-role-incomplete'), {
+    const incomplete = await createLiveSession(ctx, {
+      id: brandString<SessionId>('child-role-incomplete'),
       seed,
       inheritedEventCount: SessionLogOffset(seed.length),
       meta: { cwd: '/workspace', parentSession: parentId, origin: 'subagent', isSeeded: true },
@@ -663,7 +669,8 @@ describe('native review request', () => {
 
     // A side conversation records its source as `parentSession` without any delegation, so the source's
     // messages never acquire parent authority there.
-    const side = ctx.sessions.create(brandString<SessionId>('child-role-side'), {
+    const side = await createLiveSession(ctx, {
+      id: brandString<SessionId>('child-role-side'),
       seed,
       inheritedEventCount: SessionLogOffset(seed.length),
       meta: { cwd: '/workspace', parentSession: parentId, origin: 'side', isSeeded: true },
@@ -691,7 +698,7 @@ describe('native review request', () => {
       decisionChunks('{"risk":"medium","decision":"deny"}'),
     ])
     const probe = registerProbe(ctx)
-    let session = ctx.sessions.create(brandString<SessionId>(`nested-root-${depth}`), { meta: { cwd: '/workspace' } })
+    let session = await createLiveSession(ctx, { id: brandString<SessionId>(`nested-root-${depth}`), meta: { cwd: '/workspace' } })
     session.append('turn/start', { turn: 1 })
     appendUser(session, 'Keep the root user restriction.', { kind: 'user' })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
@@ -699,7 +706,8 @@ describe('native review request', () => {
     for (let level = 1; level <= depth; level += 1) {
       const parent = session
       const seed = parent.snapshotEvents()
-      session = ctx.sessions.create(brandString<SessionId>(`nested-child-${depth}-${level}`), {
+      session = await createLiveSession(ctx, {
+        id: brandString<SessionId>(`nested-child-${depth}-${level}`),
         seed,
         inheritedEventCount: SessionLogOffset(seed.length),
         meta: { cwd: '/workspace', parentSession: parent.id, origin: 'subagent', isSeeded: true },
@@ -740,7 +748,7 @@ describe('native review request', () => {
       decisionChunks('{"risk":"medium","decision":"deny"}'),
     ])
     const probe = registerProbe(ctx)
-    const session = ctx.sessions.create(brandString<SessionId>('unverified-creation'), { meta: { cwd: '/workspace', ...meta } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('unverified-creation'), meta: { cwd: '/workspace', ...meta } })
     ctx.permissionPresets.set(session, AUTO_PRESET)
     setApprovalPolicy(session, 'never')
     appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
@@ -766,7 +774,7 @@ describe('native review request', () => {
       decisionChunks('{"risk":"medium","decision":"deny"}'),
     ])
     const probe = registerProbe(ctx)
-    const { session, agent } = autoSession(ctx, 'compacted-authorization')
+    const { session, agent } = await autoSession(ctx, 'compacted-authorization')
     setApprovalPolicy(session, 'never')
     appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
     const authorization = session.append('user/message', createUserMessage({
@@ -812,7 +820,7 @@ describe('native review request', () => {
       decisionChunks('{"risk":"low","decision":"allow"}'),
     ])
     registerProbe(ctx)
-    const { session, agent } = autoSession(ctx, 'append-only-review')
+    const { session, agent } = await autoSession(ctx, 'append-only-review')
     appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
     appendUser(session, 'root instructions', { kind: 'agent-instructions', form: 'instructions', changes: [] })
     appendUser(session, 'edit the project', { kind: 'user', rpcId: 'append-only-rpc' } as never)
@@ -869,7 +877,7 @@ describe('native review request', () => {
     const probe = registerProbe(ctx)
 
     for (const item of cases) {
-      const { session, agent } = autoSession(ctx, `directive-${item.id}`)
+      const { session, agent } = await autoSession(ctx, `directive-${item.id}`)
       appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
       for (const [index, message] of item.messages.entries()) {
         appendUser(session, message, { kind: 'user', rpcId: `${item.id}-${String(index)}` } as never)
@@ -903,7 +911,7 @@ describe('native review request', () => {
       decisionChunks('{"risk":"medium","decision":"allow"}'),
     ])
     registerProbe(ctx)
-    const { session, agent } = autoSession(ctx, 'native-raw-arguments')
+    const { session, agent } = await autoSession(ctx, 'native-raw-arguments')
     appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
 
     const emptyId = brandString<ToolCallId>('empty-arguments')
@@ -971,7 +979,7 @@ describe('native review request', () => {
     })
 
     for (const item of cases) {
-      const { session, agent } = autoSession(ctx, `legal-${item.id}`)
+      const { session, agent } = await autoSession(ctx, `legal-${item.id}`)
       appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
       session.append('turn/start', { turn: 1 })
       const callId = brandString<ToolCallId>(`legal-${item.id}-call`)
@@ -1018,7 +1026,7 @@ describe('native review request', () => {
     const { ctx } = await harness([decisionChunks('{"risk":"medium","decision":"deny","reason":"not authorized"}')])
     const probe = registerProbe(ctx)
     ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>(outcome))
-    const { session, agent } = autoSession(ctx, `ask-${outcome}`)
+    const { session, agent } = await autoSession(ctx, `ask-${outcome}`)
     appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
     session.append('turn/start', { turn: 1 })
     const callId = brandString<ToolCallId>(`ask-${outcome}-call`)
@@ -1045,7 +1053,7 @@ describe('native review request', () => {
       return Promise.resolve<ApprovalOutcome>('allowed-once')
     })
     ctx.on('tools/pre-execute', () => Promise.resolve<PreToolDecision>({ kind: 'deny', reason: 'downstream guard' }))
-    const { session, agent } = autoSession(ctx, 'ask-downstream-deny')
+    const { session, agent } = await autoSession(ctx, 'ask-downstream-deny')
     appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
     session.append('turn/start', { turn: 1 })
     const callId = brandString<ToolCallId>('ask-downstream-deny-call')
@@ -1140,7 +1148,7 @@ describe('native review request', () => {
     const messages: string[] = []
 
     for (const id of cases) {
-      const { session, agent } = autoSession(ctx, id)
+      const { session, agent } = await autoSession(ctx, id)
       const schema: ToolSchema = {
         name: 'probe', description: 'probe', parameters: { type: 'object' },
       }
@@ -1175,7 +1183,7 @@ describe('native review request', () => {
     ctx.on('llm/stream', () => {
       throw 'middleware refused'
     })
-    const { session, agent } = autoSession(ctx, 'non-error-failure')
+    const { session, agent } = await autoSession(ctx, 'non-error-failure')
     appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
     const callId = brandString<ToolCallId>('non-error-failure-call')
     appendAssistant(session, [{ type: 'tool-call', id: callId, name: 'probe', arguments: '{}' }])
@@ -1200,7 +1208,7 @@ describe('PTC and bypass semantics', () => {
       decisionChunks(JSON.stringify({ risk: 'medium', decision: 'deny', reason: rawReason })),
     ])
     const probe = registerProbe(ctx)
-    const { session, agent } = autoSession(ctx, 'ptc-inner')
+    const { session, agent } = await autoSession(ctx, 'ptc-inner')
     setApprovalPolicy(session, 'never')
     appendHeader(session)
     appendUser(session, 'inspect only', { kind: 'user' })
@@ -1226,7 +1234,7 @@ describe('PTC and bypass semantics', () => {
     const result = await executeToolFixture(ctx, {
       signal: new AbortController().signal,
       rootCallId: outerCallId,
-      parent: Symbol('outer execution') as ToolExecutionToken,
+      parent: { token: Symbol('outer execution') as ToolExecutionToken, host: undefined },
       callId: subCallId,
       name: 'probe',
       schema: { name: 'probe', description: 'logged inner description', parameters },
@@ -1271,7 +1279,7 @@ describe('PTC and bypass semantics', () => {
       decisionChunks('{"risk":"low","decision":"allow"}'),
     ])
     const probe = registerProbe(ctx)
-    const { session, agent } = autoSession(ctx, 'ptc-reused-call-id')
+    const { session, agent } = await autoSession(ctx, 'ptc-reused-call-id')
     const outerCallId = brandString<ToolCallId>('reused-outer')
     const subCallId = brandString<ToolCallId>('reused-outer:code:0')
     session.append('turn/start', { turn: 1 })
@@ -1321,7 +1329,7 @@ describe('PTC and bypass semantics', () => {
     const result = await executeToolFixture(ctx, {
       signal: new AbortController().signal,
       rootCallId: outerCallId,
-      parent: Symbol('outer execution') as ToolExecutionToken,
+      parent: { token: Symbol('outer execution') as ToolExecutionToken, host: undefined },
       callId: subCallId,
       name: 'probe',
       schema: { name: 'probe', description: 'current inner description', parameters: { type: 'object' } },
@@ -1353,9 +1361,9 @@ describe('PTC and bypass semantics', () => {
   it('does not review unscoped, non-Auto, or outer run_code executions', async () => {
     const { ctx, adapter } = await harness([])
     const probe = registerProbe(ctx)
-    const ordinary = ctx.sessions.create(brandString<SessionId>('ordinary'), { meta: { cwd: '/workspace' } })
+    const ordinary = await createLiveSession(ctx, { id: brandString<SessionId>('ordinary'), meta: { cwd: '/workspace' } })
     const ordinaryAgent = agentFor(ordinary)
-    const auto = autoSession(ctx, 'outer-run-code')
+    const auto = await autoSession(ctx, 'outer-run-code')
 
     await expect(executeToolFixture(ctx, {
       signal: new AbortController().signal,
@@ -1491,7 +1499,7 @@ describe('out-of-process delegation boundary', () => {
 describe('cancellation and integration teardown', () => {
   it('migrates live Auto Sessions when the integration restarts under an active root', async () => {
     const { ctx, auto } = await harness([])
-    const { session } = autoSession(ctx, 'restart-auto')
+    const { session } = await autoSession(ctx, 'restart-auto')
 
     await auto.restart()
 
@@ -1521,7 +1529,19 @@ describe('cancellation and integration teardown', () => {
       const sessions = ctx.sessions
       const permissionPresets = ctx.permissionPresets
       const probe = registerProbe(ctx)
-      const session = sessions.prepare(brandString<SessionId>(`shutdown-${outcome}`), { meta: { cwd: '/workspace' } })
+      const data = await ctx.sessionData.create(
+        buildSessionHeader(brandString<SessionId>(`shutdown-${outcome}`), { cwd: '/workspace' }),
+      )
+      let session: Session
+      try {
+        session = prepareStoredSession(ctx, data, { mode: 'create' })
+        await data.flush()
+      } catch (error: unknown) {
+        await data.close().catch((_closeError: unknown) => {
+          // The preparation or flush failure stays primary when releasing the unreleased data also fails.
+        })
+        throw error
+      }
       const events: SessionEvent[] = []
       // A dependent of a root-provided service unloads with Auto, before the root's own effects.
       await ctx.plugin({
@@ -1597,7 +1617,7 @@ describe('cancellation and integration teardown', () => {
     }
     const { ctx, adapter } = await harness([controlled])
     const probe = registerProbe(ctx)
-    const { session, agent } = autoSession(ctx, `caller-cancel-${outcome}`)
+    const { session, agent } = await autoSession(ctx, `caller-cancel-${outcome}`)
     appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
     session.append('turn/start', { turn: 1 })
     const callId = brandString<ToolCallId>(`caller-cancel-${outcome}-call`)
@@ -1629,7 +1649,7 @@ describe('cancellation and integration teardown', () => {
       }
       const { ctx, adapter, auto } = await harness([controlled])
       const probe = registerProbe(ctx)
-      const { session, agent } = autoSession(ctx, `dispose-live-${outcome}`)
+      const { session, agent } = await autoSession(ctx, `dispose-live-${outcome}`)
       appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
       const callId = brandString<ToolCallId>(`dispose-${outcome}-call`)
       appendAssistant(session, [{ type: 'tool-call', id: callId, name: 'probe', arguments: '{}' }])
@@ -1671,8 +1691,8 @@ describe('cancellation and integration teardown', () => {
       decisionChunks('{"risk":"low","decision":"allow"}'),
     ])
     const probe = registerProbe(ctx)
-    const first = autoSession(ctx, 'dispose-migration-first')
-    const second = autoSession(ctx, 'dispose-migration-second')
+    const first = await autoSession(ctx, 'dispose-migration-first')
+    const second = await autoSession(ctx, 'dispose-migration-second')
     appendHeader(second.session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
     const callId = brandString<ToolCallId>('dispose-migration-call')
     appendAssistant(second.session, [{ type: 'tool-call', id: callId, name: 'probe', arguments: '{}' }])
@@ -1726,7 +1746,7 @@ describe('cancellation and integration teardown', () => {
       await releaseDownstream.promise
       return next()
     })
-    const { session, agent } = autoSession(ctx, 'dispose-downstream')
+    const { session, agent } = await autoSession(ctx, 'dispose-downstream')
     appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
     const callId = brandString<ToolCallId>('dispose-downstream-call')
     appendAssistant(session, [{ type: 'tool-call', id: callId, name: 'probe', arguments: '{}' }])
@@ -1760,7 +1780,7 @@ describe('cancellation and integration teardown', () => {
       if (exec.name === 'probe') controller.abort(new Error('caller stopped before dispatch'))
       return decision
     })
-    const { session, agent } = autoSession(ctx, 'caller-cancel-no-dispatch')
+    const { session, agent } = await autoSession(ctx, 'caller-cancel-no-dispatch')
     appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
     const callId = brandString<ToolCallId>('caller-cancel-no-dispatch-call')
     appendAssistant(session, [{ type: 'tool-call', id: callId, name: 'probe', arguments: '{}' }])
@@ -1778,7 +1798,7 @@ describe('cancellation and integration teardown', () => {
 
   it('reinstall restores Auto availability without re-enabling a migrated session', async () => {
     const { ctx, auto } = await harness([])
-    const { session } = autoSession(ctx, 'reinstall-after-dispose')
+    const { session } = await autoSession(ctx, 'reinstall-after-dispose')
 
     await auto.dispose()
     expect(ctx.permissionPresets.current(session)).toBe('danger-full-access')
@@ -1796,6 +1816,7 @@ describe('cancellation and integration teardown', () => {
     contexts.push(invalid)
     await invalid.plugin(LlmRuntime)
     await invalid.plugin(SessionStore)
+    await invalid.plugin(PersistedSessionDataService)
     await invalid.plugin(SessionProjectionRegistry)
     await invalid.plugin(AgentRegistry)
     await invalid.plugin(SystemPrompt, {})
@@ -1955,7 +1976,7 @@ describe('logged-fact failures', () => {
     const probe = registerProbe(ctx)
 
     for (const { id, prepare } of cases) {
-      const { session, agent } = autoSession(ctx, id)
+      const { session, agent } = await autoSession(ctx, id)
       const callId = brandString<ToolCallId>(`${id}-call`)
       prepare(session, callId)
       const result = await executeToolFixture(ctx, {
@@ -1975,7 +1996,7 @@ describe('logged-fact failures', () => {
   it('reviews a Session without a header directory using the deployment fallback', async () => {
     const { ctx, adapter } = await harness([decisionChunks('{"risk":"low","decision":"allow"}')])
     const probe = registerProbe(ctx)
-    const session = ctx.sessions.create(brandString<SessionId>('missing-cwd'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('missing-cwd') })
     ctx.permissionPresets.set(session, AUTO_PRESET)
     appendHeader(session, [{ name: 'probe', description: 'probe', parameters: { type: 'object' } }])
     const callId = brandString<ToolCallId>('missing-cwd-call')
@@ -2075,7 +2096,7 @@ describe('logged-fact failures', () => {
     ]
 
     for (const item of cases) {
-      const { session, agent } = autoSession(ctx, `ptc-${item.id}`)
+      const { session, agent } = await autoSession(ctx, `ptc-${item.id}`)
       appendHeader(session)
       const outer = brandString<ToolCallId>(`${item.id}-outer`)
       const inner = brandString<ToolCallId>(`${item.id}-inner`)
@@ -2093,7 +2114,7 @@ describe('logged-fact failures', () => {
       const result = await executeToolFixture(ctx, {
         signal: new AbortController().signal,
         rootCallId: item.execute?.root ?? outer,
-        parent: Symbol('parent') as ToolExecutionToken,
+        parent: { token: Symbol('parent') as ToolExecutionToken, host: undefined },
         callId: inner,
         name: item.execute?.name ?? 'probe',
         ...item.schema === null ? {} : { schema: item.schema ?? { name: 'probe', description: 'probe', parameters: { type: 'object' } } },

@@ -36,6 +36,15 @@ it('routes a Windows package through its own configured machine target', () => {
   expect(() => selectDesktopPackage('owner/repo', { package_run_id: '42' }, f.routes, f.api)).toThrow(/no configured/u)
 })
 
+it('selects the Linux packaging attempt only on its configured machine', () => {
+  const f = fixture()
+  f.run.path = '.github/workflows/linux-package.yml'
+  const routes = { ubuntu: { target: 'linux-x64', label: 'dsh-ubuntu' } }
+  f.jobs[0]!.runner_name = 'ubuntu'
+  expect(selectDesktopPackage('owner/repo', { package_run_id: '42' }, routes, f.api)).toMatchObject({ runnerLabel: 'dsh-ubuntu' })
+  expect(() => selectDesktopPackage('owner/repo', { package_run_id: '42' }, f.routes, f.api)).toThrow('no configured')
+})
+
 it('selects an explicit old attempt without consulting the latest attempt', () => {
   const f = fixture()
   f.run.run_attempt = 1
@@ -100,6 +109,28 @@ it('resolves an old locally retained package with publishRequested=false without
     const manifestPath = join(root, 'releases/42/2/manifest.json')
     const original = await readFile(manifestPath, 'utf8')
     const tagged = await verifyRetainedDesktopRelease(join(root, 'releases'), '42', '2')
+    const nightlyInputs = { DESKTOP_PUBLISH_NIGHTLY: 'true', DESKTOP_PUBLISH_STABLE: 'false',
+      DESKTOP_PUBLISH_DEVELOP: 'false', DESKTOP_UPLOAD_WEBSITE: 'false' }
+    const noReviewers = (path: string) => path.includes('/environments/') ? { protection_rules: [] } : api(path)
+    await expect(resolveRetainedDesktopPublication(env, noReviewers, undefined, nightlyInputs)).rejects.toThrow('desktop-test requires')
+    tagged.source.preset = 'production'
+    tagged.source.testReleaseId = null
+    await writeFile(manifestPath, JSON.stringify(tagged))
+    expect(await resolveRetainedDesktopPublication(env, noReviewers, undefined, nightlyInputs))
+      .toMatchObject({ deploymentEnvironment: 'desktop-production-nightly' })
+    expect(await resolveRetainedDesktopPublication(env, api, undefined, { ...nightlyInputs, DESKTOP_UPLOAD_WEBSITE: undefined }))
+      .toMatchObject({ deploymentEnvironment: 'desktop-production' })
+    for (const flag of ['DESKTOP_PUBLISH_STABLE', 'DESKTOP_PUBLISH_DEVELOP', 'DESKTOP_UPLOAD_WEBSITE']) {
+      await expect(resolveRetainedDesktopPublication(env, noReviewers, undefined, { ...nightlyInputs, [flag]: 'true' }))
+        .rejects.toThrow('desktop-production requires')
+    }
+    await expect(resolveRetainedDesktopPublication(env, noReviewers)).rejects.toThrow('desktop-production requires')
+    for (const channel of ['stable', 'develop'] as const) {
+      tagged.source.channel = channel
+      await writeFile(manifestPath, JSON.stringify(tagged))
+      await expect(resolveRetainedDesktopPublication(env, noReviewers, undefined, nightlyInputs)).rejects.toThrow('desktop-production requires')
+    }
+    Object.assign(tagged.source, source)
     tagged.source.sourceRef = 'feature/desktop-update'
     await writeFile(manifestPath, JSON.stringify(tagged))
     expect(await resolveRetainedDesktopPublication(env, api)).toMatchObject({ sourceRef: 'feature/desktop-update', commit: source.commit })
@@ -132,7 +163,7 @@ it('routes both Mac architectures to one machine without authorizing an unlisted
       .toMatchObject({ runnerName: 'mini', runnerLabel: 'dsh-mini' })
   }
   expect(() => selectDesktopPackage('owner/repo', { package_run_id: '42' }, f.routes, f.api)).toThrow(/no configured/u)
-  for (const target of [[], ['mac-x64', 'linux-x64']]) {
+  for (const target of [[], ['mac-x64', 'linux-arm64']]) {
     expect(() => selectDesktopPackage('owner/repo', { package_run_id: '42' }, { mini: { label: 'dsh-mini', target } }, f.api)).toThrow()
   }
 })

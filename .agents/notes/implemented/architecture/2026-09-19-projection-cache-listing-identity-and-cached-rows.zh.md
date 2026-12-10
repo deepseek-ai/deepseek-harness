@@ -49,10 +49,10 @@ spec.ts 与 README 描述身份检查的目的时用的都是同一个动词：�
 
 | 面 | 身份 | 谁能提供 | 方法 |
 |---|---|---|---|
-| 只读面 | lifecycle 身份：`formatVersion + createdAt + cwd + isSeeded`，全部来自 header | 任何 header-only 调用方 | `cachedSnapshot(header, keys?)`、`cachedPredecessorTitle(header)` |
-| fold 面 | lifecycle 身份加 `inheritedEventCount` | 握有 Session 或正文的调用方 | `recordFor` 所服务的 `hydratePrepared`、`write`、`coldSnapshot` |
+| 只读面 | lifecycle 身份：`formatVersion + createdAt + cwd + isSeeded`，全部来自 header | 任何 header-only 调用方 | `checkpointRowsForHeader(header, options?)`，由 `sessionProjections.getProjectionsFromCache(header, keys?, options?)` 解码并映射为视图；`acceptLowerFormatVersion: true` 还接受更低 Session 格式版本写下的记录 |
+| fold 面 | lifecycle 身份加 `inheritedEventCount` | 握有 Session 或其数据的调用方 | `recordFor` 所服务的 `checkpointRowsFor(data)`（供读模式打开时恢复）与 `write` |
 
-只读面的两个方法不再接受 cut 参数。`inheritedEventCount` 继续写入记录，fold 面继续全等比对它；"不同 fork cut 的记录不能互相当种子"这条原始设计预期不变。
+只读面不再接受 cut 参数。`inheritedEventCount` 继续写入记录，fold 面继续全等比对它；"不同 fork cut 的记录不能互相当种子"这条原始设计预期不变。
 
 只读面返回的 block 里，`asOfSeq` 是所服务各行中最低的水位，也就是存储记录自己的位置。header 既作证不了 cut，也作证不了这个水位与当前日志的可比性，所以可比性不由这个数字表达：Session list 给每条摘要的 `projections` block（`SessionProjectionHints`）加独立字段 `kind`，冷会话从 projcache 看出来的 block 标 `cached`，活会话由 Host live registry 算出的 block 标 `sequenced`。两个字段各管各的：`kind` 说明 `asOfSeq` 属于哪个序列空间，`asOfSeq` 是那个空间里的水位。
 
@@ -107,7 +107,7 @@ seq 比较只在同一条 Host 连接内发生：`handleConnected` 先整表 `cl
 
 - Session 格式、物理 header 行、`fromHeaderLine`、persistence、`SessionPersistenceSnapshot`。
 - hydration 与 checkpoint 写路径，`recordFor` 的五字段全等。
-- `coldSnapshot` 保留，不因没有生产调用方而删除。
+- `coldSnapshot` 当时保留，不因没有生产调用方而删除。[Session 状态归属](2026-12-07-session-state-ownership.zh.md)把它与其它缓存门面一起删除。
 - 老记录（domain v4/v5，缺 `isSeeded` 与 `inheritedEventCount`）对 seeded 会话继续 miss，等会话打开后被 v7 记录改写。
 - 列表下发全部带 wire 视图的行（`contextBreakdown`、`turnOutline` 等）这一点不在本次范围。
 
@@ -153,8 +153,8 @@ seq 比较只在同一条 Host 连接内发生：`handleConnected` 先整表 `cl
 
 ## Testing
 
-- `session-projection-cache/tests/cache.spec.ts`：seeded 冷 header 通过 `cachedSnapshot(header)` 取到全部版本匹配的行，`asOfSeq` 为行水位；unseeded header 对同一 id 的 seeded 记录被拒；`coldSnapshot` 对 cut 一致的记录从行续算、对 cut 不一致的记录整段重新 fold，对 unseeded 且 cut 非 0 的调用抛错；`cachedPredecessorTitle(header)` 对 seeded 的更旧 `formatVersion` 记录只给 `title`；不同 watermark 的多行合成一个 block，`asOfSeq` 取最低行。
-- `session-projection-cache/tests/fixtures.spec.ts`：归档的 v3 到 v6 记录继续只透出 predecessor title；无 lineage 字段的归档对 seeded 调用方继续 miss。
+- `session-projection-cache/tests/cache.spec.ts`：seeded 冷 header 通过 `getProjectionsFromCache(header)` 取到全部版本匹配的行，`asOfSeq` 为行水位；unseeded header 对同一 id 的 seeded 记录被拒；`checkpointRowsFor` 对 cut 一致的数据给出行、对 cut 不一致的数据不给，对 unseeded 且 cut 非 0 的数据抛错；`getProjectionsFromCache(header, ['title'], { acceptLowerFormatVersion: true })` 对 seeded 的更旧 `formatVersion` 记录给出 `title`；不同 watermark 的多行合成一个 block，`asOfSeq` 取最低行。
+- `session-projection-cache/tests/fixtures.spec.ts`：归档的 v3 到 v6 记录继续经 `acceptLowerFormatVersion: true` 的 `getProjectionsFromCache` 透出 predecessor title；无 lineage 字段的归档对 seeded 调用方继续 miss。
 - `api/session-controller/tests/session-cold.host.spec.ts`：seeded 冷会话摘要携带 `kind: 'cached'`、`title` 与 `sessionListMetadata`，`updatedAt` 取 `lastPromptAt`，缓存确实被查询，正文没有被读。
 - `api/session-controller/tests/session-projections.host.spec.ts`：用 `sessions.fork` 造一个真实 fork 并写入 projcache，销毁整个 Context 后在同一存储根上重启 Host，只凭 header 通过 `session.list` 读到 `kind: 'cached'` 的 `title` 与 `sessionListMetadata`，`inspect` / `open` 一次都没被调用。
 - `api/session-controller/tests/projection-store.client.spec.ts`：`applyCached` 只填空位、不覆盖 sequenced 行；任何 sequenced 写入（包括 cursor `-1` 的 frame 和 cut 更低的基线）替换 cached 行；基线先丢弃全部 cached 行再清理没带的键；面订阅在 cached 填充与丢弃时都收到通知。manager 路径：`cached` 列表 block 的水位再高，也被 cut 更低的 control 基线替换，之后的列表刷新拿不回来；`sequenced` 列表 block 按 higher-seq-wins，cut 更低的延迟基线既不覆盖也不清掉它，更高 seq 的 frame 仍能推进它。

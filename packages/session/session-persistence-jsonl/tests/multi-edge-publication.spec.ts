@@ -1,7 +1,8 @@
 /** Durable composition of historical chunk collapse and V3 system/reference migration. */
 
 import { Context } from '@deepseek-ai/cordis'
-import { SESSION_FORMAT_VERSION, Session, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import { createSessionFormatCatalog } from '@deepseek-ai/dsh-session-format'
 import { releasedV0SessionFormatCodec, releasedV1SessionFormatCodec, sessionFormatV0ToV1 } from '@deepseek-ai/dsh-session-format-v0-to-v1'
@@ -93,6 +94,7 @@ function historicalRows() {
 async function mount(root: string, compression: JsonlCompression) {
   const ctx = new Context()
   contexts.push(ctx)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(JsonlSessionPersistence, { root, compression })
   return ctx
 }
@@ -125,9 +127,11 @@ async function readSession(ctx: Context, access: 'read' | 'write') {
   const handle = await ctx.sessionPersistence.open(id, access)
   try {
     const result = await handle.read()
-    const session = Session.fromRestore(id, result.events, handle.header, handle.inheritedEventCount, result.eventState)
+    const session = replaySessionFixture(ctx, {
+      id, events: result.events, header: handle.header, inheritedEventCount: handle.inheritedEventCount, eventState: result.eventState,
+    })
     if (access === 'write') await handle.flush()
-    return { header: handle.header, events: result.events, cut: handle.inheritedEventCount, session }
+    return { ctx, header: handle.header, events: result.events, cut: handle.inheritedEventCount, session }
   } finally {
     await handle.close()
   }
@@ -137,12 +141,12 @@ function visible(role: 'system' | 'user' | 'assistant', text: string) {
   return { role, content: [{ type: 'text', text }] }
 }
 
-function assertRequests(events: readonly SessionEvent[], header: SessionHeader) {
+function assertRequests(ctx: Context, events: readonly SessionEvent[], header: SessionHeader) {
   const requests = events.filter(event => event.type === 'request/header')
   expect(requests.map(event => event.data.header)).toEqual([{ config }, { config }, { config }])
-  expect(requests.map(event => Session.fromRestore(
-    id, events.slice(0, event.seq + 1), header, SessionLogOffset(0), 'shared-frozen',
-  ).deriveMessages().map(({ role, content }) => ({ role, content })))).toEqual([
+  expect(requests.map(event => replaySessionFixture(ctx, {
+    id, events: events.slice(0, event.seq + 1), header, inheritedEventCount: SessionLogOffset(0), eventState: 'shared-frozen',
+  }).deriveMessages().map(({ role, content }) => ({ role, content })))).toEqual([
     [visible('system', 'seed prompt'), visible('user', 'question')],
     [visible('system', 'changed prompt'), visible('user', 'question'), visible('assistant', 'hello'), visible('user', 'follow-up')],
     [visible('system', 'changed prompt'), visible('user', 'summary'), visible('user', 'follow-up')],
@@ -150,7 +154,7 @@ function assertRequests(events: readonly SessionEvent[], header: SessionHeader) 
 }
 
 function assertMigrated(result: Awaited<ReturnType<typeof readSession>>) {
-  const { events, header, cut, session } = result
+  const { ctx, events, header, cut, session } = result
   expect(header).toEqual({ version: SESSION_FORMAT_VERSION, id, createdAt: 1, parentSession: 'parent', delegationDepth: 0, isSeeded: true })
   expect(events.map(event => event.seq)).toEqual(Array.from({ length: 23 }, (_, seq) => seq))
   expect(events.filter(event => event.type.startsWith('assistant/'))).toEqual([{
@@ -185,7 +189,7 @@ function assertMigrated(result: Awaited<ReturnType<typeof readSession>>) {
   expect(session.deriveMessages().map(({ role, content }) => ({ role, content }))).toEqual([
     visible('system', 'changed prompt'), visible('user', 'summary'), visible('user', 'follow-up'),
   ])
-  assertRequests(events, header)
+  assertRequests(ctx, events, header)
 }
 
 async function publishedRows(path: string, compression: JsonlCompression) {
@@ -263,7 +267,7 @@ describe.each([0, 1] as const)('V%s multi-edge durable publication', (version) =
     const expected = [...prepared.events, { ...tail, seq: 23 }]
     expect(retried.events).toEqual(expected)
     expect(retried.cut).toBe(prepared.cut)
-    assertRequests(retried.events, retried.header)
+    assertRequests(ctx, retried.events, retried.header)
     const successor = generationLogPath(root, undefined, id, SESSION_FORMAT_VERSION, compression)
     expect(await publishedRows(successor, compression)).toEqual([{ type: 'session', ...prepared.header }, ...expected])
     expect((await readdir(dirname(path))).filter(name => name !== 'session.lock').sort())
@@ -274,7 +278,7 @@ describe.each([0, 1] as const)('V%s multi-edge durable publication', (version) =
     const native = await readSession(reopened, 'read')
     expect(native.events).toEqual(expected)
     expect(native.cut).toBe(prepared.cut)
-    assertRequests(native.events, native.header)
+    assertRequests(reopened, native.events, native.header)
     expect(await observe(path)).toEqual(changed)
   })
 

@@ -239,6 +239,12 @@ std::unique_ptr<Transport> open_transport(uint32_t peer_pid, std::string& error)
 
 void release_handle(uint64_t handle) { CFRelease(reinterpret_cast<IOSurfaceRef>(static_cast<uintptr_t>(handle))); }
 
+bool same_texture(uint64_t first, uint64_t second) {
+  // Two lookups of one surface can return two objects; the surface identifier is the same for both.
+  return IOSurfaceGetID(reinterpret_cast<IOSurfaceRef>(static_cast<uintptr_t>(first)))
+    == IOSurfaceGetID(reinterpret_cast<IOSurfaceRef>(static_cast<uintptr_t>(second)));
+}
+
 bool adapter_luid(uint64_t, std::string&) { return false; }
 
 }  // namespace ingress

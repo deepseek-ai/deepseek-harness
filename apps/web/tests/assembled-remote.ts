@@ -12,6 +12,12 @@ import { join } from 'node:path'
 import { ok, RemoteMock } from '@deepseek-ai/dsh-remote-mock'
 import { remoteDefaultResponses } from '@deepseek-ai/dsh-client-test-runtime/src/assembly/remote-default-responses.ts'
 
+// Mirrored from packages/client/ui-settings-models/src/onboarding-copy.ts, which this app does not depend on.
+// Drift makes `welcomeAcknowledged` stop suppressing the Preview Notice, and the cases that set it fail.
+const WELCOME_NOTICE_SETTINGS_NAMESPACE = 'ui-settings-general'
+const WELCOME_NOTICE_ACK_FIELD = 'welcomeNoticeVersion'
+const WELCOME_NOTICE_VERSION = '2026-09-28.1'
+
 interface SessionSummary {
   readonly sessionId: string
   updatedAt: number
@@ -103,6 +109,11 @@ export interface AssembledRemoteOptions {
   readonly developerTools?: boolean
   /** Return the fixture's image-dimension admission error from Session prompt. */
   readonly rejectPrompt?: boolean
+  /**
+   * Start with the first-run Preview Notice acknowledged. The notice is a modal dialog, and an open modal
+   * keeps file drags from the composer behind it, so a case that drops files on the page sets this.
+   */
+  readonly welcomeAcknowledged?: boolean
 }
 
 export interface AssembledRemote {
@@ -151,17 +162,24 @@ export function createAssembledRemote(options: AssembledRemoteOptions = {}): Ass
           ns: 'ui-settings',
           schema: { type: 'object', dict: { enabled: { type: 'boolean' } } },
           value: { enabled: options.developerTools ?? true }, autoGenerate: false, applies: 'live', secrets: [], revision: 0,
-        }],
+        }, ...options.welcomeAcknowledged === true
+          ? [{
+            ns: WELCOME_NOTICE_SETTINGS_NAMESPACE,
+            schema: { type: 'object', dict: { [WELCOME_NOTICE_ACK_FIELD]: { type: 'string' } } },
+            value: { [WELCOME_NOTICE_ACK_FIELD]: WELCOME_NOTICE_VERSION },
+            autoGenerate: false, applies: 'live', secrets: [], revision: 0,
+          }]
+          : []],
       }),
       'credentials/describe': structuredClone(fixture.credentialsDescribe),
-      'session/modelCatalog': structuredClone(fixture.modelCatalog),
+      'models/catalog': structuredClone(fixture.modelCatalog),
       'agentPresets/list': structuredClone(fixture.agentPresets),
       'commands/list': structuredClone(fixture.commands),
       'settings/openSettingsDocument': ok({ opened: true }),
       'terminal/list': ok([]),
       'skills/list': ok({ skills: [] }),
-      'session/canOpenWorkspacePath': ok(true),
-      'session/openWorkspacePath': ok({ opened: true }),
+      'desktopFiles/canOpen': ok(true),
+      'desktopFiles/open': ok({ opened: true }),
       'session/updateQueue': {
         ok: false,
         error: {

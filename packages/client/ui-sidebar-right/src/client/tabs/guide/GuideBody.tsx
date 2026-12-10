@@ -19,7 +19,7 @@
  * in this tab's place, so the guide is a doorway rather than a page that stays
  * open.
  */
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { Menu, ShortcutKeys } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { ReactNode } from 'react'
@@ -100,7 +100,7 @@ type GuideMoreMenuProps =
 /** The guide's More card; its menu rows come from `sidebar.right.tab.guide.actions` and span at least the card width. */
 function GuideMoreMenu({ label, entries, onOpen, onPinnedChange, renderSlot }: GuideMoreMenuProps): ReactNode {
   const [open, setOpen] = useState(false)
-  const onDismiss = (): void => { setOpen(false) }
+  const onDismiss = useCallback((): void => { setOpen(false) }, [])
   return (
     <Menu open={open} onClose={onDismiss} portal autoFocus minWidthFromAnchor align="end"
       className={css.moreAnchor} listClassName={css.moreMenu}
@@ -136,10 +136,15 @@ export function GuideBody({
   const unpinned = useEntryPins(ids => ids)
   const hasEntryActions = useEntryActions(registered => registered)
   // A new page replaces the guide; a page already in its pane is revealed, and the guide then closes itself.
-  const open = (kind: string): void => {
+  const open = useCallback((kind: string): void => {
     tab.actions.openTab(kind, { replaceTab: true })
     tab.actions.close()
-  }
+  }, [tab.actions])
+  const pickEntry = useCallback((selected: SidebarRightGuideBox) => { open(selected.kind) }, [open])
+  const openEntry = useCallback((id: string) => {
+    const entry = entries.find(candidate => guideEntryId(candidate) === id)
+    if (entry !== undefined) open(entry.kind)
+  }, [entries, open])
   const visibleEntries = entries.filter(entry => entry.kind === FIXED_GUIDE_KIND || !unpinned.includes(guideEntryId(entry)))
   const options = {
     hookContext: useTabInfo,
@@ -154,7 +159,7 @@ export function GuideBody({
           }, {
             entryKey: entry.providerId, hookContext: useTabInfo,
             fallback: <EntryBox entry={entry} described={described} shortcut={shortcuts.find(shortcut => shortcut.id === entry.commandId)}
-              onPick={(selected) => { open(selected.kind) }} />,
+              onPick={pickEntry} />,
           })}
         </div>
       })}
@@ -163,10 +168,7 @@ export function GuideBody({
           label={t('tab.guide.more')}
           entries={entries.filter(entry => entry.kind !== FIXED_GUIDE_KIND)
             .map(entry => ({ id: guideEntryId(entry), label: entry.title(), pinned: !unpinned.includes(guideEntryId(entry)) }))}
-          onOpen={(id) => {
-            const entry = entries.find(candidate => guideEntryId(candidate) === id)
-            if (entry !== undefined) open(entry.kind)
-          }}
+          onOpen={openEntry}
           onPinnedChange={setPinned}
           renderSlot={renderSlot}
         />

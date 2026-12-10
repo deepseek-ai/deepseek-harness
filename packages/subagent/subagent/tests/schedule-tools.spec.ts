@@ -65,7 +65,7 @@ async function setupScheduleHost(): Promise<{ ctx: Context; parent: Agent; dispa
   const dispatched = vi.fn(async () => { throw new Error('a subagent Session must never be dispatched') })
   ctx.provide('sessionController', { resolveAgent: dispatched } as never)
   await ctx.plugin(ScheduleService)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(Spawn, { providerName: 'spawn' })

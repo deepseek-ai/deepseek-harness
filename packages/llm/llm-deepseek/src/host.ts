@@ -9,7 +9,7 @@ import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 import { DeepSeekAdapter } from './adapter.ts'
 import type { DeepSeekAdapterOptions, DeepSeekConnectionOptions } from './types.ts'
 import { requestModelListing } from './listing.ts'
-import { ModelListingCache, type ListingCacheDependencies } from './listing-cache.ts'
+import { ModelListingCache, type ListingCacheDependencies, type ListingCredentialInput } from './listing-cache.ts'
 
 /**
  * Own a route's listing refreshes, stderr diagnostics, and catalog-change notifications.
@@ -19,9 +19,9 @@ import { ModelListingCache, type ListingCacheDependencies } from './listing-cach
  * @param dependencies - current configuration and credential headers; `load` defaults to the official `/models` request.
  * @returns the cache, disposed with the provider after its active work settles.
  */
-export function createModelListingCache(
+export function createModelListingCache<C extends ListingCredentialInput>(
   ctx: Context, owner: string, provider: string,
-  dependencies: Pick<ListingCacheDependencies, 'settings' | 'credential'> & Partial<Pick<ListingCacheDependencies, 'load'>>,
+  dependencies: Pick<ListingCacheDependencies<C>, 'settings' | 'credential'> & Partial<Pick<ListingCacheDependencies, 'load'>>,
 ): ModelListingCache {
   const tag = `[${owner}]`
   const cache = new ModelListingCache({

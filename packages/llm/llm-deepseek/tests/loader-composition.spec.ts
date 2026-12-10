@@ -10,9 +10,11 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import LocalCredentialProvider from '@deepseek-ai/dsh-credentials-local'
 import { profileComposition } from '../../../settings/settings/tests/profile-composition.ts'
@@ -26,6 +28,7 @@ import { assemble } from './assemble.ts'
 import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
 import { sourceModuleLoader } from './helpers.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 declare module '@deepseek-ai/dsh-llm/types' {
   interface LlmRequestPurposeMap {
@@ -76,7 +79,9 @@ async function loadComposition(
     '- id: llm',
     "  name: '@deepseek-ai/dsh-llm'",
     '- id: session',
-    "  name: '@deepseek-ai/dsh-session'",
+    "  name: '@deepseek-ai/dsh-session-store'",
+    '- id: session-data-persisted',
+    "  name: '@deepseek-ai/dsh-session-data-persisted'",
     '- id: session-projection',
     "  name: '@deepseek-ai/dsh-session-projection'",
     '- id: agents',
@@ -118,7 +123,8 @@ async function loadComposition(
   const modules = new Map<string, unknown>([
     ['@test/upload-exclusion', uploadExclusion],
     ['@deepseek-ai/dsh-llm', LlmRuntime],
-    ['@deepseek-ai/dsh-session', SessionStore],
+    ['@deepseek-ai/dsh-session-store', SessionStore],
+    ['@deepseek-ai/dsh-session-data-persisted', PersistedSessionDataService],
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
     ['@deepseek-ai/dsh-agent', AgentRegistry],
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
@@ -228,7 +234,7 @@ describe('llm-deepseek real dynamic composition', () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'entry-key')
     const server = await mockServer([{ kind: 'sse', events: textEvents }])
     const { ctx } = await loadComposition({ withDynamic: false, baseURL: mockDeepSeekDomain(server.url), enableSessionLog: false })
-    const session = ctx.sessions.create(brandString<SessionId>('extension-composition'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('extension-composition') })
     session.append('turn/start', { turn: 1 })
 
     await assemble(ctx, { model: 'deepseek-v4-flash', messages: [], sessionId: session.id })
@@ -247,10 +253,11 @@ describe('llm-deepseek real dynamic composition', () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'entry-key')
     const server = await mockServer([{ kind: 'sse', events: textEvents }, { kind: 'sse', events: textEvents }])
     const { ctx } = await loadComposition({ withDynamic: false, baseURL: mockDeepSeekDomain(server.url), enableSessionLog: false })
-    const parent = ctx.sessions.create(brandString<SessionId>('parent'), {
+    const parent = await createLiveSession(ctx, {
+      id: brandString<SessionId>('parent'),
       meta: { origin: 'subagent', parentSession: brandString<SessionId>('root') },
     })
-    const child = ctx.sessions.create(brandString<SessionId>('child'), { meta: { origin: 'subagent', parentSession: parent.id } })
+    const child = await createLiveSession(ctx, { id: brandString<SessionId>('child'), meta: { origin: 'subagent', parentSession: parent.id } })
     const options = { model: 'deepseek-v4-flash', messages: [], sessionId: child.id }
     await assemble(ctx, options)
     await assemble(ctx, { ...options, purpose: 'compaction' })
@@ -273,7 +280,7 @@ describe('llm-deepseek real dynamic composition', () => {
     vi.stubEnv('DSH_SESSION_LOG_ALLOW_CUSTOM_ENDPOINTS', undefined)
     const server = await mockServer([{ kind: 'sse', events: textEvents }, { kind: 'sse', events: textEvents }])
     const { ctx } = await loadComposition({ withDynamic: true, baseURL: server.url })
-    const session = ctx.sessions.create(brandString<SessionId>('extension-composition-enabled'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('extension-composition-enabled') })
     session.append('turn/start', { turn: 1 })
     const options = { model: 'deepseek-v4-flash', messages: [], sessionId: session.id }
 
@@ -302,7 +309,7 @@ describe('llm-deepseek real dynamic composition', () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'gateway-test-key')
     const server = await mockServer([{ kind: 'sse', events: textEvents }])
     const { ctx } = await loadComposition({ withDynamic: false, baseURL: server.url, enableSessionLog: enabled, exclusionFirst: true })
-    const session = ctx.sessions.create()
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('gateway-pending-upload') })
     const event = session.append('turn/start', { turn: 1 })
     await assemble(ctx, {
       model: 'deepseek-v4-flash', messages: [], sessionId: session.id,
@@ -319,7 +326,7 @@ describe('llm-deepseek real dynamic composition', () => {
     vi.stubEnv('DEEPSEEK_API_KEY', 'entry-key')
     const server = await mockServer([{ kind: 'sse', events: textEvents }, { kind: 'sse', events: textEvents }])
     const { ctx } = await loadComposition({ withDynamic: false, baseURL: mockDeepSeekDomain(server.url), exclusionFirst })
-    const session = ctx.sessions.create(brandString<SessionId>('excluded-composition'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('excluded-composition') })
     session.append('turn/start', { turn: 1 })
 
     await assemble(ctx, { model: 'deepseek-v4-flash', messages: [], sessionId: session.id, purpose: 'test-upload-exclusion' })

@@ -15,12 +15,13 @@ export function prUrl(number: number): string {
 }
 
 /**
- * Open pull request `number` in `octo/demo` by `octo` with passed checks and no review, updated `2026-10-09T00:00:00Z`,
- * that asks nothing of the signed-in user.
+ * Open pull request `number` in `octo/demo` by `octo` with passed checks and no review, created `2026-10-01T00:00:00Z`
+ * and updated `2026-10-09T00:00:00Z`, that asks nothing of the signed-in user.
  */
 export function summary(number: number, overrides: Partial<ChangeRequestSummary> = {}): ChangeRequestSummary {
   return {
     ref: ref(number),
+    state: 'open',
     url: prUrl(number),
     title: `Change ${number}`,
     draft: false,
@@ -31,6 +32,7 @@ export function summary(number: number, overrides: Partial<ChangeRequestSummary>
     viewerReview: null,
     viewerRequest: null,
     updatedAt: '2026-10-09T00:00:00Z',
+    createdAt: '2026-10-01T00:00:00Z',
     ...overrides,
   }
 }

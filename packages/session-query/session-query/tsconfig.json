@@ -24,6 +24,12 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../core/session-data"
+    },
+    {
+      "path": "../../core/session-store"
+    },
+    {
       "path": "../../session/session-title"
     },
     {
@@ -34,9 +40,6 @@
     },
     {
       "path": "../../session/session-projection"
-    },
-    {
-      "path": "../../session/session-projection-cache"
     },
     {
       "path": "../../session/session-format-catalog"

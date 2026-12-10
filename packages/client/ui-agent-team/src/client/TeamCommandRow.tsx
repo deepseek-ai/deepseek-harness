@@ -1,6 +1,6 @@
 /** Read-only historical /team failures and fallback output. */
-import { useState } from 'react'
-import { DisclosureRow, IconUsersOutlineRegular, TextShimmer } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { useCallback, useState } from 'react'
+import { DisclosureRow, IconAgentsOutlineRegular, TextShimmer } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -10,7 +10,7 @@ import css from './TeamCommandRow.module.css'
 /** Framework command data and the owning Team dictionary. */
 export type TeamCommandRowProps = PropsRuntime<'conversation.chat.commandview'> & PropsLocale<typeof NS>
 
-const TEAM_ICON = <IconUsersOutlineRegular size={14} />
+const TEAM_ICON = <IconAgentsOutlineRegular size={14} />
 
 function commandSummary(node: TeamCommandRowProps['node'], t: TeamCommandRowProps['t']): string {
   const outcome = node.outcome
@@ -39,6 +39,7 @@ export function TeamCommandRow({ node, t }: Pick<TeamCommandRowProps, 'node' | '
   const summary = commandSummary(node, t)
   const body = node.outcome?.text
   const expandable = body !== undefined && body !== '' && (failed || body.includes('\n'))
+  const toggleExpanded = useCallback(() => { setExpanded(value => !value) }, [])
   return (
     <div className={css.root} data-team-command data-state={running ? 'running' : failed ? 'error' : 'ok'} aria-busy={running || undefined}>
       <DisclosureRow
@@ -50,7 +51,7 @@ export function TeamCommandRow({ node, t }: Pick<TeamCommandRowProps, 'node' | '
         expandable={expandable}
         expandOnRowClick
         keepContentWhenOpen
-        onToggle={() => { setExpanded(value => !value) }}
+        onToggle={toggleExpanded}
         collapsedContent={(
           <>
             <span className={css.separator} data-shimmer-decoration aria-hidden />

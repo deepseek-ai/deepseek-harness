@@ -8,7 +8,9 @@ import Timer from '@deepseek-ai/cordis-plugin-timer'
 import { boot, initProfile, loadProfileDirectory, readProfilePatches, readProfileManifest, type ProfileContext } from '@deepseek-ai/dsh-app-boot'
 import Hmr from '@deepseek-ai/dsh-hmr'
 import PluginManager from '@deepseek-ai/dsh-plugin-manager'
-import Sessions, { type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import Sessions from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import Projections from '@deepseek-ai/dsh-session-projection'
 import Agents from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
@@ -85,7 +87,7 @@ async function bootProfile(connector?: string) {
     ctx.provide('profileContext', profile)
     ctx.provide('appReady', { onReady: (listener) => { listener(); return () => {} } })
     Object.assign(ctx.loader.builtins, {
-      sessions: Sessions, projections: Projections, llm: Llm, prompt: SystemPrompt, tools: Tools,
+      sessions: Sessions, sessionData: PersistedSessionDataService, projections: Projections, llm: Llm, prompt: SystemPrompt, tools: Tools,
       executor: NativeToolRegistry, skills: Skills, agents: Agents, loop: AgentLoop, access: Access, manager: PluginManager,
       actionCards: ActionCards, recommendations: Recommendations,
     })

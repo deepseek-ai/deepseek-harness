@@ -9,11 +9,12 @@
  */
 
 import { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Peer } from '@deepseek-ai/dsh-client-connection'
 import RemoteAccessService from '@deepseek-ai/dsh-api-remote-access'
 import { randomUUID } from 'node:crypto'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import { Session, type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { type Session, type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -86,15 +87,24 @@ async function host(options: HostOptions = {}) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(RemoteAccessService)
-  const sessionOf = (id: string) => Session.create(brandString<SessionId>(id), [], {
-    version: SESSION_FORMAT_VERSION, id: brandString<SessionId>(id), cwd: root, createdAt: 0, isSeeded: false,
-  })
-  const sessions = new Map<string, Session>()
+  await ctx.plugin(MemorySessionDataService)
+  const fixtureSession = (rawId: string) => {
+    const id = brandString<SessionId>(rawId)
+    return createUnpublishedSession(ctx, {
+      id, header: { version: SESSION_FORMAT_VERSION, id, cwd: root, createdAt: 0, isSeeded: false },
+    })
+  }
+  /** The shared source, the recorded cold child, and the child id the scripted Gateway answers a fork with. */
+  const sessions = new Map<string, Session>([
+    ['source', await fixtureSession('source')],
+    ['child-1', await fixtureSession('child-1')],
+    ['fork-child', await fixtureSession('fork-child')],
+  ])
   const scopes = new Map<string, Context>()
   const scopeListeners = new Map<string, Map<string, (...args: never[]) => unknown>>()
   const live = (id: string) => {
-    let session = sessions.get(id)
-    if (session === undefined) { session = sessionOf(id); sessions.set(id, session) }
+    const session = sessions.get(id)
+    if (session === undefined) throw new Error(`No fixture Session was declared for "${id}"`)
     let scope = scopes.get(id)
     if (scope === undefined) {
       scope = createScope(ctx, {}).ctx

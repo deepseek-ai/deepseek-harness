@@ -203,7 +203,7 @@ export function installSourceSessionAccess(target: SourceSessionAccess): SourceS
    */
   const register = (name: string, deployment: ToolDefinition, execute: ToolDefinition['execute']): boolean => {
     try {
-      disposers.push(context.tools.register({ ...deployment, execute }))
+      disposers.push(context.tools.register(localReplacement(deployment, execute)))
       installed.add(name)
       return true
     } catch (error: unknown) {
@@ -727,7 +727,7 @@ export function installForkEnforcement(
     execute: ToolDefinition['execute'],
   ): (() => void) | undefined => {
     try {
-      const dispose = childContext.tools.register({ ...deployment, execute })
+      const dispose = childContext.tools.register(localReplacement(deployment, execute))
       vouchedNames.add(name)
       const release = (): void => {
         vouchedNames.delete(name)
@@ -971,4 +971,17 @@ export function installForkEnforcement(
     for (const dispose of [...installedDisposers].reverse()) dispose()
     disposeEnforcement()
   }
+}
+
+/**
+ * Copy a definition with a confined body. The body checks the source
+ * Session's grants and resolves paths through this host's filesystem, so the
+ * copy runs only on this host and declares no host mode.
+ * @param deployment - The definition being replaced.
+ * @param execute - The confined body.
+ * @returns The replacement definition.
+ */
+function localReplacement(deployment: ToolDefinition, execute: ToolDefinition['execute']): ToolDefinition {
+  const { host: _host, ...rest } = deployment
+  return { ...rest, execute }
 }

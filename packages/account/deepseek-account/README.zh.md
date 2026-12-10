@@ -11,9 +11,11 @@ kind: "package-reference"
 
 getPlatformSession 仅在已存授权的 issuer 与 platformOrigin 一致时导出该授权。这个仅限 Host 的操作支持原生 Platform 内嵌，不扩大 `resolveRequestCredential` 限定的推理来源。其 userId 复制最近一次成功 getProfile 得到的稳定账号 ID；尚无一次成功读取或资料不含 ID 时为 null。快照不自行发起资料请求，因此资料请求缓慢或失败都不会延迟它；ID 未知时 userId 为 null，使用方将其视为临时存储模式。读取授权期间凭证变化时丢弃快照。
 
-`desktopPlatform` 默认为 `null`，此时携带 `x-client-platform: web`；Desktop profile 提供 `darwin` 或 `win32`，改为 `desktop-mac` 或 `desktop-win`。五个请求头均由 provider 拥有，部署配置无法覆盖；`x-client-bundle-id` 有意保持为空，`x-client-locale` 将调用方语言归约为 `zh_CN` 或 `en_US`。PlatformSession 只携带部署请求头，内嵌客户端为自行打开的 Platform 文档和 API 请求组装同样的五个请求头，且仅在配置来源发送。
+`desktopPlatform` 默认为 `null`，此时携带 `x-client-platform: web`；Desktop profile 提供 `darwin`、`win32` 或 `linux`，分别对应 `desktop-mac`、`desktop-win` 或 `desktop-linux`。五个请求头均由 provider 拥有，部署配置无法覆盖；`x-client-bundle-id` 有意保持为空，`x-client-locale` 将调用方语言归约为 `zh_CN` 或 `en_US`。PlatformSession 只携带部署请求头，内嵌客户端为自行打开的 Platform 文档和 API 请求组装同样的五个请求头，且仅在配置来源发送。
 
 资料和余额接口返回 HTTP 401 或顶层响应码 `40003`（鉴权失效）时清除被拒绝的本地凭据，并发送实时 `deepseek-account/session-expired` 通知。并发响应共用一次清除操作；已失效凭据代次的响应不能清除替换后的凭据。其他 HTTP 错误保留凭据。`resolveRequestCredential(url)` 把一个允许目标的凭据以请求头、`reject()` 和 `revoked` 信号的形式释放；`reject()` 在 HTTP 401 后、且存储的授权仍匹配该 token 时清除它并隔离存储失败；清除在 `reject()` 被调用时挂载的账号服务上执行，因此请求与目的地应答之间发生的重载仍会清除授权。[`ctx.deepseekAuth`](../deepseek-auth/README.zh.md) 代账号模型路由和 DeepSeek Web 提供方调用它，后两者在 `revoked` 中止时结束携带该 token 的请求。
+
+对于使用 DSH 账号 token 的请求，`resolveRequestCredential()` 返回可直接发送的 `headers`（含 `x-dsh-auth-token`、`x-client-platform` 和 `x-client-version`），以及仅含 `x-dsh-auth-token` 的 `credentialHeaders`。平台值由 `desktopPlatform` 决定。账号 token 请求不依赖 UI，因此使用 Host 上安装的 `@deepseek-ai/dsh-deepseek-account` 包版本；Platform HTTP 请求则使用 UI 提供的 `client.version`。使用 API 密钥的请求不使用此凭据。
 
 ## 概述
 
@@ -48,9 +50,11 @@ getProfile / getBalance 将保存的授权 token 通过 x-dsh-auth-token 请求�
 
 getNotifications 读取 `GET /api/v0/users/notifications/list`；getNotificationContent 读取 `GET /api/v0/users/notifications/content?id=<id>`，支持已消费通知。列表还会校验必填的正数 `next_poll_after` 不超出浏览器计时范围，并投影为 `nextPollAfterSeconds`。二者都通过 x-client-locale 指定语言。列表外层要求有效的轮询间隔和通知数组。每条通知单独解码；字段格式错误或操作不受支持时，记录诊断并跳过该条，保留其他有效通知及服务端顺序。被跳过的通知不会展示或上报。单条内容响应格式错误时仍拒绝请求，让客户端保留当前内容。reportNotificationEvent 向 `POST /api/v0/users/notifications/events` 发送 notification_id 和 type displayed、cta_clicked 或 dismissed。有效的 acked 响应表示服务端消费决策，不会关闭本地卡片。每项操作都捕获当前授权和取消生命周期，不前置查询当前用户；凭据变化会取消旧生命周期并丢弃迟到的响应，token 始终只留在 Host。其他 HTTP、业务和响应校验失败均拒绝；HTTP 401 或响应码 40003 仅使当前授权失效，并返回未登录结果。
 
+openChatHistoryExport 仅供 Host 使用：它不是 Remote 操作，浏览器无法调用。它返回 `request` 和 `read` 两个请求，分别把保存的授权 token 发往 harnessOrigin 上的 `GET /api/v0/chat_history/export` 和 `GET /api/v0/chat_history/download`，请求头与通知请求相同。两者都属于打开时保存的那份授权：未登录时返回 null；该授权被替换或移除之后也返回 null，并且不再发送请求，因此先请求导出、再跟进任务的使用方不会中途换到另一个账号。导出请求的结果为 `created`、`exists`（服务端因已有进行中或不久前完成的导出而拒绝）或 `no-chat-user`。任务读取的结果为 `none`、`expired`、`no-chat-user`、`queued`、`running`、`failed`，或带有签名下载链接和导出时间（Unix 毫秒）的 `finished`。这两个接口用非 0 业务码表达上述结果，因此这两个请求把业务码交给调用方，而不是按失败处理；未在文档中列出的业务码、格式不符的任务，以及既不是 HTTPS、也不是 allowLoopbackHttp 下回环 HTTP 的链接，按协议失败拒绝。HTTP 401 和 code 40003 与其他账号请求一样会删除授权。使用方是 [DeepSeek 会话导入](../deepseek-chat-import/README.zh.md)。
+
 余额请求使用 balanceTimeoutMs（默认 30,000ms）；超时返回失败结果，不清除账号，也不制造零余额。在插件行配置 platformOrigin、allowLoopbackHttp、requestTimeoutMs、balanceTimeoutMs 和 attemptTimeoutMs。HTTP 仅用于显式启用的本机开发。服务先在现有 Host webServer 注册 /oauth/callback，再调用 auth_init；校验 state、使用 S256 PKCE 授权码兑换一次，并在跳转 auth_exchange.biz_data.authorized_url 前提交授权记录。浏览器地址默认要求匹配配置的平台来源，并始终要求固定的 /dsh/authorize 或 /dsh/authorized 路径。完成页地址将 `login_source` 设为发起登录的客户端类型（`web` 或 `desktop`），并保留平台返回的其他查询参数。设备标识是独立的随机 UUID 记录，由使用同一凭证存储的进程共享；device_model 报告操作系统和架构。
 
-platformOrigin 默认为 `https://platform.deepseek.com`，用于登录、资料、余额、退出登录、外部导航和原生内嵌页面。harnessOrigin 默认为 `https://harness.deepseek.com`，仅用于通知 list、content 和 events 接口。私有部署需显式设置 harnessOrigin。二者均接受 HTTPS；启用 allowLoopbackHttp 后也接受回环 HTTP。模型和文件 token 目标使用 inferenceOrigin。
+platformOrigin 默认为 `https://platform.deepseek.com`，用于登录、资料、余额、退出登录、外部导航和原生内嵌页面。harnessOrigin 默认为 `https://harness.deepseek.com`，用于通知 list、content 和 events 接口，以及聊天记录导出请求。私有部署需显式设置 harnessOrigin。二者均接受 HTTPS；启用 allowLoopbackHttp 后也接受回环 HTTP。模型和文件 token 目标使用 inferenceOrigin。
 
 `requestHeaders` 为 Platform 和通知 API 请求添加仅 Host 使用的请求头。`accountRequestHeaders` 为资料、余额、通知和原生内嵌页面覆盖这些请求头；Cookie 按名称合并。请求头值属于敏感配置，不包含在账号 UI 状态中。Authorization、X-DSH-Auth-Token、Host、Content-Type 及连接和消息分帧请求头由服务保留。客户端身份请求头覆盖部署配置中的同名请求头。重定向会失败，不会转发请求头。开发环境 Cookie 应保存在私有配置或环境变量中；不会自动收集浏览器 Cookie。
 

@@ -54,8 +54,8 @@ function paragraphs(marker: string, count: number, text: string): string {
 }
 
 /** Settled history whose latest Turn is one Step: long reasoning, then an answer of `answerParagraphs`. */
-function seededLog(id: string, answerParagraphs: number): { log: string; search: string } {
-  const base = createChatScrollFixture({ markerPrefix: `OPENFOLD${id.toUpperCase()}`, title: `OPENFOLD ${id}`, turns: TURNS })
+async function seededLog(id: string, answerParagraphs: number): Promise<{ log: string; search: string }> {
+  const base = await createChatScrollFixture({ markerPrefix: `OPENFOLD${id.toUpperCase()}`, title: `OPENFOLD ${id}`, turns: TURNS })
   const parsed = parseSeedFixture(base.log)
   const boundary = parsed.events.findIndex(event => event.type === 'turn/start' && event.data.turn === TURNS)
   const drafts: (SessionEvent | { type: string; data: object; surfaceOp?: 'append' })[] = parsed.events.slice(0, boundary)
@@ -250,7 +250,7 @@ async function sendFromOpenedGroup(browser: Browser, id: string, answerParagraph
     await page.setViewportSize({ width: 1170, height: 826 })
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     const session = brandString<SessionId>(`open-fold-${id}`)
-    const { log, search } = seededLog(id, answerParagraphs)
+    const { log, search } = await seededLog(id, answerParagraphs)
     await seedSession(scaffold, log, session)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await openSessionBySearch(page, search)

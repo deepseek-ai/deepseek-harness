@@ -17,6 +17,8 @@ import type {
 import type { TypertResource } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 
+export * from './surface.ts'
+
 /** Identifies one session in the store (and its persistence artifacts). */
 export type SessionId = Branded<'SessionId'>
 
@@ -109,8 +111,8 @@ export interface SessionHeader {
    */
   readonly cwd?: string
   /**
-   * Direct creator of a subagent Session, or the source of a side conversation. Ordinary forks omit this field;
-   * historical ordinary forks may retain their source id here. Presence alone
+   * Direct creator of a subagent Session, or the source of a side conversation or of a rewind child. Ordinary
+   * forks omit this field; historical ordinary forks may retain their source id here. Presence alone
    * does not classify a Session as a subagent; use `origin` for that distinction.
    */
   readonly parentSession?: SessionId
@@ -121,8 +123,12 @@ export interface SessionHeader {
   readonly isSeeded: boolean
   /**
    * Coarse product classification: `subagent` for a subagent child, `side` for
-   * a side conversation forked from another Session. Absence means an ordinary
-   * Session. This is presentation metadata, not proof that the Session is continuable.
+   * a side conversation forked from another Session, `rewind` for a child that
+   * takes its source's place after a retracted message. Absence means an
+   * ordinary Session. A `rewind` child is listed and used like an ordinary
+   * Session; it names its archived source as `parentSession`, so a reader
+   * follows the lineage back through archived sources. This is presentation
+   * metadata, not proof that the Session is continuable.
    */
   readonly origin?: SessionOrigin
   /**
@@ -140,16 +146,21 @@ export interface SessionHeader {
   readonly agentPreset?: string
 }
 
-/** Durable product classification of a Session that is not an ordinary top-level Session. */
-export type SessionOrigin = 'subagent' | 'side'
+/**
+ * Durable product classification of a Session created from another one: a
+ * subagent child, a side conversation, or a rewind child that takes its
+ * source's place.
+ */
+export type SessionOrigin = 'subagent' | 'side' | 'rewind'
 
 /**
- * Caller-supplied storage fields that `buildSessionHeader` folds into a new {@link SessionHeader}.
+ * Caller-supplied storage fields that `SessionDataService.create(id, meta)` and
+ * `buildSessionHeader` fold into a new {@link SessionHeader}.
  * `isSeeded` marks fork lineage; supplying replay history alone does not make it inherited.
  */
 export interface SessionHeaderMeta {
   readonly cwd?: string
-  /** Direct creator of a subagent Session or source of a side conversation; see {@link SessionHeader.parentSession}. */
+  /** Direct creator of a subagent Session or source of a side conversation or rewind child; see {@link SessionHeader.parentSession}. */
   readonly parentSession?: SessionId
   readonly createdAt?: number
   readonly isSeeded?: boolean
@@ -159,24 +170,13 @@ export interface SessionHeaderMeta {
 }
 
 /**
- * Options for creating a {@link Session} via the store. `seed` replays/forks
- * an existing event log; `meta` carries the caller-supplied storage fields the
- * store folds into a {@link SessionHeader}.
+ * Shared construction semantics for a Session built from writable Session data.
+ * `create` marks a fresh log, including fork lineage; `restore` adopts an opened
+ * stored log and applies its resume marker rules.
  */
-export interface CreateSessionOptions {
-  /** Initial replay or fork history supplied at construction. */
-  readonly seed?: readonly SessionEvent[]
-  /**
-   * Exact fork-inherited prefix length when `meta.isSeeded` is true. The
-   * constructor appends the child-owned tagged marker at the cut unless
-   * the seed already includes it followed by child-owned fork closers.
-   */
-  readonly inheritedEventCount?: SessionLogOffset
-  /**
-   * Storage metadata read once before publication. `isSeeded` marks fork
-   * lineage; supplying replay history alone does not make it inherited.
-   */
-  readonly meta?: SessionHeaderMeta
+export interface SessionConstructionOptions {
+  /** Whether the data was newly created (`create`) or restored from storage (`restore`). */
+  readonly mode: 'create' | 'restore'
 }
 
 /**
@@ -184,26 +184,6 @@ export interface CreateSessionOptions {
  * frozen aliases plus independently owned unfrozen values in the same seed.
  */
 export type SessionSeedEventState = 'detached' | 'shared-frozen'
-
-/**
- * Adoptable storage values transferred to {@link SessionStore.prepare}
- * without another copy or freeze pass.
- */
-export interface RestoredSessionOptions {
-  /** Events that are independently owned or already deeply frozen. */
-  readonly seed: SessionEvent[]
-  /** Independently owned storage metadata to validate and freeze in place. */
-  readonly meta: SessionHeader
-  /** Exact number of fork-inherited leading events decoded from storage. */
-  readonly inheritedEventCount: SessionLogOffset
-  /** Aliasing state carried from the operation that produced the seed. */
-  readonly eventState: SessionSeedEventState
-}
-
-/** Inputs accepted while constructing an unpublished Session. */
-export type PrepareSessionOptions =
-  | (CreateSessionOptions & { readonly eventState?: undefined })
-  | RestoredSessionOptions
 
 /** Why an active agent driver was cancelled. */
 export type AgentCancelCause =

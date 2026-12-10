@@ -6,10 +6,10 @@ import { platformClientHeaders } from '@deepseek-ai/dsh-deepseek-account/client-
 
 /** Installed release identity; no field is supplied by a renderer. */
 export interface DesktopPolicyIdentity {
-  readonly platform: 'win32' | 'darwin'
+  readonly platform: 'win32' | 'darwin' | 'linux'
   readonly bundledDshVersion: string
   readonly arch: 'x64' | 'arm64'
-  readonly channel: 'nightly' | 'stable'
+  readonly channel: 'nightly' | 'stable' | 'develop'
 }
 
 /** Validated deployment choices; test authentication is explicitly enabled, never inferred from a redirect. */
@@ -154,7 +154,7 @@ export class DesktopMandatoryUpdatePolicy {
     private readonly random: () => number = Math.random,
   ) {
     if (valid(this.client().version) === null || valid(identity.bundledDshVersion) === null
-      || (identity.platform === 'win32' && identity.arch !== 'x64')) throw new Error('desktop policy: invalid installed client identity')
+      || (identity.platform !== 'darwin' && identity.arch !== 'x64')) throw new Error('desktop policy: invalid installed client identity')
   }
 
   /** Platform headers for one check; the calling UI's language and UTC offset are read now. */

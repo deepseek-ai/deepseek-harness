@@ -81,7 +81,7 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0], enabl
   roots.push(storageRoot)
   await ctx.plugin(JsonlSessionPersistence, { root: storageRoot })
   await ctx.plugin(TestSessionQuery)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(SubagentService)
   await ctx.plugin(ToolSubagentControl)
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
@@ -254,6 +254,7 @@ describe('dsh-tool-team', () => {
     const leadAssembly = await assembly(ctx, lead)
     expect(teamTools(leadAssembly)).toEqual(TEAM_TOOLS)
     const teamTool = (name: string) => ctx.tools.get(name, scopeOf(lead.ctx))
+    expect(TEAM_TOOLS.map(name => teamTool(name)?.host)).toEqual(TEAM_TOOLS.map(() => 'independent'))
     expect(teamTool('team_task_get')?.isConcurrencySafe?.({ task_id: '1' })).toBe(true)
     expect(teamTool('team_task_list')?.isConcurrencySafe?.({})).toBe(true)
     for (const name of ['team_task_create', 'team_task_update']) {

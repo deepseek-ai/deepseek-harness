@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/exec-host-ssh-config/README.md
+/:
+  en: add8c8147cd521ba
+  zh: 3bb46aeec5e8276d
+/deepseek-ai-dsh-exec-host-ssh-config:
+  en: 9c8d8519d747a950
+  zh: 128061f7dc6ca9ed
+/deepseek-ai-dsh-exec-host-ssh-config/summary:
+  en: ecf1e087957766c1
+  zh: d717acf3cc0fd976
+/deepseek-ai-dsh-exec-host-ssh-config/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 48ba698e3bec8c5a
+/deepseek-ai-dsh-exec-host-ssh-config/use-this-package:
+  en: 4d101cb5df8c8bec
+  zh: cd2c53978c0099a4
+/deepseek-ai-dsh-exec-host-ssh-config/use-this-package/configuration-changes:
+  en: 77dbfe3ef3705b88
+  zh: eb893768fbaf6eee
+/deepseek-ai-dsh-exec-host-ssh-config/understand-the-implementation:
+  en: 7054f6f1d90a52b0
+  zh: 28d60a87506e737f
+/deepseek-ai-dsh-exec-host-ssh-config/further-exploration:
+  en: 2c22a3c5d44f24ce
+  zh: 89dd06f3dfdf84ac
+/deepseek-ai-dsh-exec-host-ssh-config/model-experience:
+  en: ea5e211e8f220bfd
+  zh: a17e6daff0d4ed2f
+/deepseek-ai-dsh-exec-host-ssh-config/model-experience/kv-cache-effect:
+  en: 4f912e6f343086de
+  zh: 9ddc299362df3aba
+/deepseek-ai-dsh-exec-host-ssh-config/known-limitations-and-deferred-work:
+  en: 6302d75eac8d1498
+  zh: 4b75c91b2d791652
+/deepseek-ai-dsh-exec-host-ssh-config/known-limitations-and-deferred-work/dev-note:
+  en: 3f1aeac35aee7b42
+  zh: b7f53528e9c3a9bd

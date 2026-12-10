@@ -3,7 +3,6 @@
   - navigation:
     - button "General"
     - button "Models"
-    - button "Plugins"
     - button "Agent presets"
   - button "Open configuration file"
   - button "Close"
@@ -35,6 +34,8 @@
     - switch "Show coding view" [checked]
     - text: Performance & usage Choose how much performance and usage information to show
     - button "Detailed"
+    - text: Enable new file preview
+    - switch "Enable new file preview"
   - region "Interaction and shortcuts":
     - heading "Interaction and shortcuts" [level=3]
     - text: Send behavior while busy What Enter and the Send button do while the agent is running; Cmd/Ctrl+Enter uses the other behavior
@@ -46,6 +47,8 @@
     - heading "Data management" [level=3]
     - text: Upload session log when using the official model API Help improve DeepSeek models and products.
     - switch "Upload session log when using the official model API"
+    - text: Import DeepSeek chats Import your chats from your DeepSeek account or from a ZIP export of the DeepSeek website, and continue them in DeepSeek Harness.
+    - button "Import"
   - region "Version and updates":
     - heading "Version and updates" [level=3]
     - text: "Current version: {{version}}"

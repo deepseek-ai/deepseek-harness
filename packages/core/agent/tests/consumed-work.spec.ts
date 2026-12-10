@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import { Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session-store'
 import type { TurnEndReason } from '@deepseek-ai/dsh-session'
 import { foldConsumedWork, foldConsumedWorkForEvent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /** One pending message, as the inbox records it. */
 function message(text: string) {
@@ -37,15 +40,22 @@ function steppedTurn(session: Session, turn: number, reason: TurnEndReason): voi
 }
 
 describe('foldConsumedWork', () => {
-  it('reports nothing for a log that consumed no work', () => {
-    const session = Session.create(brandString<SessionId>('empty'))
+  let ctx: Context
+  beforeEach(async () => {
+    ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
+  })
+  afterEach(() => ctx.fiber.dispose())
+
+  it('reports nothing for a log that consumed no work', async () => {
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('empty') })
     accept(session, 'queued')
 
     expect(foldConsumedWork(session.snapshotEvents())).toEqual({ droppedUnrun: false })
   })
 
-  it('reports the latest turn that entered a model step', () => {
-    const session = Session.create(brandString<SessionId>('stepped'))
+  it('reports the latest turn that entered a model step', async () => {
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('stepped') })
     steppedTurn(session, 1, { kind: 'completed' })
     steppedTurn(session, 2, { kind: 'max-tokens' })
 
@@ -53,8 +63,8 @@ describe('foldConsumedWork', () => {
       .toEqual({ turn: 2, reason: { kind: 'max-tokens' } })
   })
 
-  it('reports a turn that claimed its input and then failed before any step', () => {
-    const session = Session.create(brandString<SessionId>('failed-claim'))
+  it('reports a turn that claimed its input and then failed before any step', async () => {
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('failed-claim') })
     steppedTurn(session, 1, { kind: 'completed' })
     // The step boundary runs the durability checkpoint and prompt assembly, so a
     // turn can take its input and then fail without entering a step.
@@ -65,8 +75,8 @@ describe('foldConsumedWork', () => {
     expect(foldConsumedWork(session.snapshotEvents()).end?.data.turn).toBe(2)
   })
 
-  it('reports a turn that claimed its input and was then stopped before any step', () => {
-    const session = Session.create(brandString<SessionId>('stopped-claim'))
+  it('reports a turn that claimed its input and was then stopped before any step', async () => {
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('stopped-claim') })
     steppedTurn(session, 1, { kind: 'completed' })
     session.append('turn/start', { turn: 2 })
     claim(session)
@@ -75,8 +85,8 @@ describe('foldConsumedWork', () => {
     expect(foldConsumedWork(session.snapshotEvents()).end?.data.turn).toBe(2)
   })
 
-  it('ignores a turn stopped, failed, or rejected without taking any input', () => {
-    const session = Session.create(brandString<SessionId>('no-claim'))
+  it('ignores a turn stopped, failed, or rejected without taking any input', async () => {
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('no-claim') })
     steppedTurn(session, 1, { kind: 'completed' })
     session.append('turn/start', { turn: 2 })
     session.append('turn/end', { turn: 2, reason: { kind: 'aborted', reason: { kind: 'parent' } } })
@@ -89,8 +99,8 @@ describe('foldConsumedWork', () => {
     expect(foldConsumedWork(session.snapshotEvents()).end?.data.turn).toBe(1)
   })
 
-  it('reports a turn whose claimed input a pre-step rejection discarded', () => {
-    const session = Session.create(brandString<SessionId>('rejected-claim'))
+  it('reports a turn whose claimed input a pre-step rejection discarded', async () => {
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('rejected-claim') })
     steppedTurn(session, 1, { kind: 'completed' })
     session.append('turn/start', { turn: 2 })
     claim(session)
@@ -101,8 +111,8 @@ describe('foldConsumedWork', () => {
     expect(foldConsumedWork(session.snapshotEvents()).end?.data.turn).toBe(2)
   })
 
-  it('ignores a claim its own turn emptied', () => {
-    const session = Session.create(brandString<SessionId>('emptied-claim'))
+  it('ignores a claim its own turn emptied', async () => {
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('emptied-claim') })
     steppedTurn(session, 1, { kind: 'completed' })
     session.append('turn/start', { turn: 2 })
     claim(session)
@@ -113,8 +123,8 @@ describe('foldConsumedWork', () => {
     expect(foldConsumedWork(session.snapshotEvents()).end?.data.turn).toBe(1)
   })
 
-  it('credits a claim with no open turn to no turn at all', () => {
-    const session = Session.create(brandString<SessionId>('mid-turn-suffix'))
+  it('credits a claim with no open turn to no turn at all', async () => {
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('mid-turn-suffix') })
     steppedTurn(session, 1, { kind: 'completed' })
     // An owned suffix can begin inside a turn whose start it does not contain,
     // so a claim may appear with no turn to attribute it to.
@@ -124,8 +134,8 @@ describe('foldConsumedWork', () => {
     expect(foldConsumedWork(session.snapshotEvents()).end?.data.turn).toBe(1)
   })
 
-  it('reports work cancelled out of the inbox after the last accounting turn', () => {
-    const session = Session.create(brandString<SessionId>('dropped'))
+  it('reports work cancelled out of the inbox after the last accounting turn', async () => {
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('dropped') })
     steppedTurn(session, 1, { kind: 'completed' })
     accept(session, 'never runs')
     cancelPending(session)
@@ -137,8 +147,8 @@ describe('foldConsumedWork', () => {
     })
   })
 
-  it('keeps a replacement pending rather than counting it as dropped', () => {
-    const session = Session.create(brandString<SessionId>('replaced'))
+  it('keeps a replacement pending rather than counting it as dropped', async () => {
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('replaced') })
     steppedTurn(session, 1, { kind: 'completed' })
     session.append('agent/inbox/spliced', {
       target: 'next-turn', start: 0, removedCount: 1, inserted: [message('rewritten')], outcome: 'canceled',
@@ -147,8 +157,8 @@ describe('foldConsumedWork', () => {
     expect(foldConsumedWork(session.snapshotEvents()).droppedUnrun).toBe(false)
   })
 
-  it('lets a later accounting turn absorb an earlier drop', () => {
-    const session = Session.create(brandString<SessionId>('absorbed'))
+  it('lets a later accounting turn absorb an earlier drop', async () => {
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('absorbed') })
     steppedTurn(session, 1, { kind: 'completed' })
     cancelPending(session)
     steppedTurn(session, 2, { kind: 'completed' })
@@ -159,8 +169,8 @@ describe('foldConsumedWork', () => {
     })
   })
 
-  it('advances a fold one event at a time, starting from no state', () => {
-    const session = Session.create(brandString<SessionId>('stepwise'))
+  it('advances a fold one event at a time, starting from no state', async () => {
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('stepwise') })
     steppedTurn(session, 1, { kind: 'completed' })
     session.append('turn/start', { turn: 2 })
     cancelPending(session)

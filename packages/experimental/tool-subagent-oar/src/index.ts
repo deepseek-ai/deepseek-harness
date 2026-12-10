@@ -84,7 +84,7 @@ export function apply(ctx: Context, config: Config): void {
       // The parameter enum admits only keys from this immutable configuration.
       const providerName = providers.get(args.runtime) as string
       const provider = ctx.subagents.getProvider(providerName)
-      if (provider !== undefined && (provider.prepareContinuable !== undefined || provider.inheritsParentContext)) {
+      if (provider !== undefined && (provider.continuable === true || provider.inheritsParentContext)) {
         throw new SubagentError('subagent_oar requires a one-shot provider with independent conversation context', 'UNSUPPORTED_CAPABILITY')
       }
       const activation = await ctx.subagents.startActivation({

@@ -8,10 +8,12 @@ import type { GenerateOptions, LlmImageRequestPricing, Message, StreamChunk, Tok
 import type { AttachmentId } from '@deepseek-ai/dsh-attachment/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { FileAttachmentRef, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
-import { Session, type SessionId, canonicalHeader } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import { type Session, canonicalHeader } from '@deepseek-ai/dsh-session-store'
 import type { EpochHeader } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { estimateContent, estimateMessage } from '../src/estimate.ts'
 
 /** Adapter double declaring fixed per-occurrence image prices for one route. */
@@ -78,6 +80,7 @@ interface Harness {
 async function harness(pricing: (model: string) => LlmImageRequestPricing | undefined): Promise<Harness> {
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
+  await ctx.plugin(MemorySessionDataService)
   new SessionProjectionRegistry(ctx)
   ctx.provide('attachments', {
     fileHostPath: (ref: FileAttachmentRef) => `/host/${ref.name}`,
@@ -89,7 +92,11 @@ async function harness(pricing: (model: string) => LlmImageRequestPricing | unde
   llm.registerAdapter(['mock'], new PricingAdapter(pricing))
   await ctx.plugin(TokenMeter)
   const meter = ctx.tokenMeter
-  return { ctx, meter, session: Session.create(brandString<SessionId>('route-priced'), undefined, undefined, undefined, [imageOffloadProjection]) }
+  return {
+    ctx,
+    meter,
+    session: await createUnpublishedSession(ctx, { id: brandString<SessionId>('route-priced'), projections: [imageOffloadProjection] }),
+  }
 }
 
 /** Route price of one image-bearing message under the fixed pricing double. */
@@ -151,7 +158,7 @@ describe('request projection pricing', () => {
     expect(measurement.baseline.kind).toBe('estimated')
     expect(measurement.surfaceTokens).toBe(expectedNode)
     expect(measurement.totalTokens).toBe(expectedNode)
-    const breakdown = ctx.sessionProjections.snapshot(session).values.contextBreakdown
+    const breakdown = ctx.sessionProjections.getProjections(session).values.contextBreakdown
     expect(breakdown).toEqual({ systemTokens: 0, toolsTokens: 0, messageTokens: estimateMessage(message) })
     expect(breakdown?.messageTokens).not.toBe(measurement.surfaceTokens)
   })
@@ -231,9 +238,13 @@ describe('request projection pricing', () => {
     expect(after.totalTokens).toBeLessThan(before.totalTokens)
     expect(after.nodes.map(node => node.seq)).toEqual(before.nodes.map(node => node.seq))
     expect(after.nodes.map(node => node.heuristicTokens)).toEqual(before.nodes.map(node => node.heuristicTokens))
-    const breakdown = ctx.sessionProjections.snapshot(session).values.contextBreakdown
+    const breakdown = ctx.sessionProjections.getProjections(session).values.contextBreakdown
     expect(breakdown?.messageTokens).toBe(after.nodes.reduce((total, node) => total + node.heuristicTokens, 0))
-    const restored = Session.create(brandString<SessionId>('offloaded-restored'), session.snapshotEvents(), undefined, undefined, [imageOffloadProjection])
+    const restored = await createUnpublishedSession(ctx, {
+      id: brandString<SessionId>('offloaded-restored'),
+      seed: session.snapshotEvents(),
+      projections: [imageOffloadProjection],
+    })
     expect(meter.measure(restored).surfaceTokens).toBe(after.surfaceTokens)
   })
 

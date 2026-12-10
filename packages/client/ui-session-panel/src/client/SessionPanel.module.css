@@ -18,28 +18,35 @@
 }
 
 /* Whether the Conversation body's largest end reserve covers the docked
-   panel's gutter: 1px when it does, otherwise 0. The body's maximum is not
-   inherited and changes on every resize, so this step derives on the body
-   itself, and as a registered length it reaches the dock probe only when the
-   decision flips. */
+   panel's gutter: 1px when it does, otherwise 0. The dock probe is its only
+   reader, so the step is derived on the probe itself. */
 @property --dsh-session-panel-reserve-room {
   syntax: '<length>';
-  inherits: true;
+  inherits: false;
   initial-value: 0px;
 }
 
-:global([data-conversation-content]) {
+/* The body's reserve maximum (ui-conversation ConversationRoot.module.css) is
+   the viewport width it publishes less the content width, the composer side
+   clearance, and 16px. That width counts the scrollport's end padding. The
+   probe sits in the Chat aside layer, its nearest inline-size query
+   container: at rest the layer is as wide as the scrollport's clientWidth
+   before DOM rounding, and during the entrance and exit its negative end
+   margin grows exactly as the frame's end padding shrinks, so the layer keeps
+   that width. 100cqw is therefore the scrollport's clientWidth before DOM
+   rounding; rounding it to the nearest whole pixel matches the value the
+   body publishes as scroller.clientWidth, including at a halfway fraction.
+   Mirroring the maximum here keeps each flip of the step off the transcript:
+   published as an inherited registered value on the Conversation body, a
+   flip from 1px to 0px made Chromium recalculate that whole subtree. Only a
+   main Conversation occurrence can make room; an embedded one, and a Chat
+   View outside a Conversation, keep the registered initial 0px. */
+:global([data-conversation-content]:not([data-conversation-variant='embedded'])) .dockProbe {
   --dsh-session-panel-reserve-room: clamp(
     0px,
-    calc((var(--dsh-chat-end-reserve-max, 0px) - var(--panel-clear) - var(--panel-edge) - var(--panel-min-width)) * 10000000 + 1px),
+    calc((round(nearest, 100cqw, 1px) - var(--dsh-chat-content-width, 0px) - var(--dsh-composer-side-clearance, 16px) - 16px - var(--panel-clear) - var(--panel-edge) - var(--panel-min-width)) * 10000000 + 1px),
     1px
   );
-}
-
-/* The dock probe lives in the aside, not the message flow. Crossing its
-   threshold must not change the inherited style of every message. */
-:global([data-slot='conversation.chat.flow']) {
-  --dsh-session-panel-reserve-room: initial;
 }
 
 /* While the docking preference is on, the dock probe carries a mark, and
@@ -85,6 +92,15 @@
   pointer-events: auto;
 }
 
+/* The panel box reads the scrollport's published heights in its own
+   max-height. Its sections read none of the lengths the Conversation
+   publishes, so they reset the heights and the end inset. */
+.panel > .section {
+  --dsh-composer-height: initial;
+  --dsh-conversation-viewport-height: initial;
+  --dsh-chat-end-inset: initial;
+}
+
 /* A press that shows or hides the panel plays its entrance or exit: it
    slides from or to the scrollport's end edge, across its own edge inset,
    and fades. A longer slide would put the panel past that edge and give the
@@ -99,12 +115,6 @@
 .panel[data-session-panel-motion='exit'] {
   animation: dsh-session-panel-exit 160ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
   pointer-events: none;
-}
-
-/* While the entrance or exit plays, the Conversation body moves the
-   transcript into or out of the panel's room over the same time and curve. */
-:global([data-conversation-content]):has(.dockProbe[data-session-panel-moving]) {
-  --dsh-chat-end-reserve-transition: 160ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 /* Over the transcript the panel is narrower than docked, so it covers less of

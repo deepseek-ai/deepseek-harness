@@ -6,7 +6,9 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { SESSION_FORMAT_VERSION, SessionId, SessionSeq, SessionStore } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionStore } from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionHeader } from '@deepseek-ai/dsh-session'
 import * as persistence from '../src/index.ts'
 import { SqliteSessionHandle } from '../src/sqlite.ts'
@@ -19,11 +21,12 @@ it.each(['commit', 'rollback'] as const)('isolates every SQLite handle after an 
   const ctx = new Context()
   onTestFinished(async () => { try { await ctx.fiber.dispose() } finally { await rm(root, { recursive: true, force: true }) } })
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(persistence, { root, compression: 'none' })
-  const session = ctx.sessions.create(SessionId('unknown'))
+  const session = await createLiveSession(ctx, { id: SessionId('unknown') })
   const source = await ctx.sessionPersistence.create(session.header)
   await source.flush()
-  const cached = ctx.sessions.create(SessionId('cached'))
+  const cached = await createLiveSession(ctx, { id: SessionId('cached') })
   const first = await ctx.sessionPersistence.create(cached.header)
   cached.append('turn/start', { turn: 1 })
   await ctx.sessions.flush(cached)

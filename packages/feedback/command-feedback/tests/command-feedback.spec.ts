@@ -1,3 +1,4 @@
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -5,11 +6,12 @@ import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import type { Agent, AgentStatus } from '@deepseek-ai/dsh-agent'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
-import SessionStore, { foldSurface, Session, type SessionId } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore, { foldSurface } from '@deepseek-ai/dsh-session-store'
 import * as commandFeedback from '@deepseek-ai/dsh-command-feedback'
 import type { FeedbackRecord } from '@deepseek-ai/dsh-command-feedback/types'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
-import { unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const { USER_ID, getOrCreateAnonymousUserId } = vi.hoisted(() => {
@@ -31,8 +33,8 @@ interface Harness {
 }
 
 /** Build a live idle agent over a store-owned session, as an app's spine does. */
-function stubAgent(ctx: Context, id: string): { agent: Agent; session: Session } {
-  const session = ctx.sessions.create(brandString<SessionId>(id))
+async function stubAgent(ctx: Context, id: string): Promise<{ agent: Agent; session: Session }> {
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>(id) })
   let status: AgentStatus = 'idle'
   const agent: Agent = {
     id: session.id,
@@ -56,11 +58,12 @@ function stubAgent(ctx: Context, id: string): { agent: Agent; session: Session }
 async function harness(): Promise<Harness> {
   const ctx = new Context()
   await ctx.plugin(CommandRuntime)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SessionStore)
   const plugin = await ctx.plugin(commandFeedback)
-  const { agent, session } = stubAgent(ctx, `command-feedback-${Math.random()}`)
+  const { agent, session } = await stubAgent(ctx, `command-feedback-${Math.random()}`)
   await ctx.agents.register(agent)
   return { ctx, agent, session, plugin }
 }

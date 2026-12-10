@@ -1,11 +1,14 @@
 import { Context } from '@deepseek-ai/cordis'
 import { AgentModel, modelSelectionProjectionDefinition } from '@deepseek-ai/dsh-agent'
 import AgentRegistry, { type ModelSelection } from '@deepseek-ai/dsh-agent'
-import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ReasoningEffortId, LlmRuntime } from '@deepseek-ai/dsh-llm'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { AcpModelControl } from '../src/model-control.ts'
 
 /** Minimal LLM catalog/runtime double for pure standard-option tests. */
@@ -40,9 +43,10 @@ async function createControl(runtime: LlmRuntime, initial?: ModelSelection) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
-  const session = ctx.sessions.create(brandString<SessionId>('model-control'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('model-control') })
   const options = initial ?? {}
   const projection = await ctx.sessionProjections.register(modelSelectionProjectionDefinition)
   const model = new AgentModel(() => projection.stateOf(session), session, options)

@@ -116,6 +116,35 @@ const pairs: { a: Api; b: Api | 'deepseek-messages' }[] = [
   ...apis.map(a => ({ a, b: 'deepseek-messages' as const })),
 ]
 
+it('replays indexed reasoning details after a signature-only Chat Completions delta', async () => {
+  vi.stubEnv('PROTOCOL_ROUNDTRIP_KEY', 'fixture-key')
+  const detail = { type: 'reasoning.text', format: 'anthropic-claude-v1' }
+  const signed = [
+    { ...detail, index: 0, signature: 'signature-zero' },
+    { ...detail, index: 1, text: 'Checking.', signature: 'signature-one' },
+  ]
+  const source = await mockServer([{ events: [
+    ...signed.map(entry => JSON.stringify({ choices: [{ index: 0, delta: { reasoning_details: [entry] } }] })),
+    ...frames('openai-completions'),
+  ] }, { events: frames('openai-completions') }])
+  const ctx = new Context()
+  contexts.push(ctx)
+  await ctx.plugin(LlmRuntime)
+  await ctx.plugin(LlmPiAi, { providers: {
+    gateway: { api: 'openai-completions', baseURL: source.url, apiKeyEnv: 'PROTOCOL_ROUNDTRIP_KEY', models: [{ id: 'model' }] },
+  } })
+  const prompt = createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Check.' }] })
+  const options = { provider: 'gateway', model: 'model' }
+  const first = await assemble(ctx, { ...options, messages: [prompt] })
+  expect(first.finish).toEqual({ kind: 'stop' })
+  const history = JSON.parse(JSON.stringify([prompt, first.message])) as Message[]
+  const second = await assemble(ctx, { ...options, messages: [...history, prompt] })
+  expect(second.finish).toEqual({ kind: 'stop' })
+  expect(wireHistory(source.requests[1], 'openai-completions')).toContainEqual(expect.objectContaining({
+    role: 'assistant', reasoning_details: [{ ...signed[0], text: '' }, signed[1]],
+  }))
+})
+
 describe('protocol history round trips', () => {
   it.each(pairs)('$a → $b → $a preserves saved content and restores native replay', async ({ a, b }) => {
     vi.stubEnv('PROTOCOL_ROUNDTRIP_KEY', 'test-key')

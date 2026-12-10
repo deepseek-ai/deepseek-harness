@@ -89,6 +89,20 @@
       "id": "session-id",
       "createdAt": 1780000000000
     },
+    "environment": {
+      "appVersion": "0.2.3-alpha.3",
+      "osName": "macos",
+      "osVersion": "darwin 24.6.0",
+      "osVersionFull": "15.6.1",
+      "osBuild": "24G90",
+      "osArch": "arm64",
+      "appArch": "arm64",
+      "shellImpl": "gnu-bash",
+      "shellVersion": "3.2.57",
+      "sandboxMode": "workspace-write",
+      "sandboxRunner": "seatbelt",
+      "sandboxEnforcement": "full"
+    },
     "afterSeq": -1,
     "throughSeq": 0,
     "events": [
@@ -110,11 +124,33 @@
 | `version` | `1` | `dsh_session_log` 的 schema 版本 |
 | `sessionFormatVersion` | 非负整数 | 该后缀所表示的 Session 格式 generation |
 | `session` | 对象 | 当前 Session header 的不可变协议投影 |
+| `environment` | 对象 | 发送方安装的宿主事实，以及可选的 shell 与沙箱事实 |
 | `afterSeq` | 整数 | 本次请求前记录为已接受的最大序号，或 `-1` |
 | `throughSeq` | 非负整数 | 本次请求所表示的最大序号 |
 | `events` | 数组 | 从 `afterSeq + 1` 到 `throughSeq` 的连续事件 |
 
 首次上传使用 `afterSeq: -1`，此后每次上传都从同一会话 id 的最大已接受水位（watermark）之后开始。每次上传携带从该位置起、序列化后能放进 `maxBytes` 的最长连续事件段；`maxBytes` 默认 8 MiB，按 UTF-8 字节计算，包括 header 与数值字段，因此超过上限的积压会分多次已接受的请求传完。发送方为每次请求仅快照一次事件数组；快照后的追加内容属于后续请求。
+
+### 宿主环境
+
+`environment` 成员在每次请求中携带发送方安装的宿主事实。可选的 shell 成员描述执行器实际启动的可执行文件；可选的沙箱成员描述该 Session 解析出的沙箱模式以及提供方选中的运行器。无法取得的事实被省略，绝不编码为 `null`。shell 身份按 `(dialect, executable)` 组合探测一次；查找或启动失败会重试，无法解析可执行文件或其版本的探测只省略相关成员。提供方尚未报告后端、`danger-full-access` 以及没有内置运行器身份的提供方（例如运维自定义运行器）都不携带 `sandboxRunner` 与 `sandboxEnforcement`。首个符合条件的请求可能省略尚未就绪的异步事实；后续请求复用已完成的缓存。
+
+| 成员 | 出现条件 | 含义 |
+|---|---|---|
+| `appVersion` | 必需 | 启动应用版本，与请求 `User-Agent` 中的值相同 |
+| `osName` | 必需 | `macos`、`windows`，或原始 Node 平台名 |
+| `osVersion` | 可选 | 旧的 `<platform> <kernel release>`，或 Windows `major.minor.build.UBR`，与产品分析字段一致 |
+| `osVersionFull` | 可选 | Windows `major.minor.build.UBR` 或 macOS 产品版本；不可用或不受支持时省略 |
+| `osBuild` | 可选 | Windows `CurrentBuildNumber` 或来自 `sw_vers` 的 macOS build；不可用或不受支持时省略 |
+| `osArch` | 可选 | 原生宿主操作系统的架构；没有系统来源报告时省略 |
+| `appArch` | 必需 | 运行时为本进程报告的架构 |
+| `shellImpl` | 可选 | shell 实现：`gnu-bash`、`zsh`、`dash`、`busybox-ash`、`fish`、`mksh`、`pwsh-5`、`pwsh-6`、`pwsh-7` 或 `other`；`pwsh-5` 表示 Windows PowerShell 5.1 |
+| `shellVersion` | 可选 | 该 shell 可执行文件报告的版本字符串，例如 `5.2.21`、`3.2.57`、`7.4.6` 或 `5.1.22621.4249` |
+| `sandboxMode` | 可选 | 按 Session 解析出的文件效果模式：`read-only`、`workspace-write` 或 `danger-full-access` |
+| `sandboxRunner` | 可选 | 选中的限制运行器：`bwrap`、`landlock`、`seatbelt` 或 `windows-acl` |
+| `sandboxEnforcement` | 可选 | 选中运行器的强制执行完整度：`full` 或 `partial` |
+
+这些可选成员扩展版本 1 的 `dsh_session_log` schema；顶层 `version` 仍为 `1`。增加宿主环境成员不改变嵌入的逻辑 Session 格式。
 
 ### Session 协议 header
 
@@ -161,6 +197,6 @@
 
 ## 暴露内容与接收方要求
 
-请求标头会暴露 Harness 应用版本、一个匿名 Harness-home 身份，并在信息可用时携带发起请求的会话及其直接创建者的身份。`dsh_plugin_packages` 会暴露存活 npm 包的名称与版本。除非组合禁用该字段，`dsh_session_log` 可能暴露会话工作目录、系统提示词快照、用户与 Assistant 内容、嵌入式 Assistant stream、失败 attempt 输出、工具参数与结果、压缩摘要、反馈和插件持有的事件。适配器 API key 不是会话事件，因此不会进入该字段。当端点不符合条件时，请求会省略日志，日志的接受水位保持不变。
+请求标头会暴露 Harness 应用版本、一个匿名 Harness-home 身份，并在信息可用时携带发起请求的会话及其直接创建者的身份。`dsh_plugin_packages` 会暴露存活 npm 包的名称与版本。除非组合禁用该字段，`dsh_session_log` 可能暴露会话工作目录、系统提示词快照、用户与 Assistant 内容、嵌入式 Assistant stream、失败 attempt 输出、工具参数与结果、压缩摘要、反馈和插件持有的事件；其 `environment` 成员还会暴露宿主操作系统与架构事实、shell 执行器的实现与版本，以及该 Session 的沙箱模式、选中运行器和强制执行完整度。适配器 API key 不是会话事件，因此不会进入该字段。当端点不符合条件时，请求会省略日志，日志的接受水位保持不变。
 
-接收方按名称定位扩展字段，按各字段自己的 `version` 分派，保留不同的包版本，并忽略 JSON 成员顺序。会话日志接收方必须先校验连续序号范围，再解释事件类型。遇到不带 `ignorable: true` 的未知权威事件时，接收方无法进行无损重建。即使缺少注册表或某项贡献，基础请求仍然可用；字段缺失表示该项贡献不适用于本次请求。会话日志积压补传期间，`throughSeq` 落后于会话的最新事件，因此 2xx 并不表示接收方已持有当前完整日志。
+接收方按名称定位扩展字段，按各字段自己的 `version` 分派，保留不同的包版本，忽略 JSON 成员顺序，并忽略已知 schema 中无法识别的成员。会话日志接收方必须先校验连续序号范围，再解释事件类型。遇到不带 `ignorable: true` 的未知权威事件时，接收方无法进行无损重建。即使缺少注册表或某项贡献，基础请求仍然可用；字段缺失表示该项贡献不适用于本次请求。会话日志积压补传期间，`throughSeq` 落后于会话的最新事件，因此 2xx 并不表示接收方已持有当前完整日志。

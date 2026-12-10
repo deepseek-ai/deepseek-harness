@@ -53,7 +53,7 @@ skill 可以是被扫描根目录顶层的目录 bundle `<name>/SKILL.md`，也�
 | 400 | `user-dsh` | `<dshHome>/skills` |
 | 500 | `user-agents` | `<agentsHome>/skills` |
 
-项目根目录是包含 `.git` 的最近祖先目录；如果不存在，则使用当前 cwd。用户 DSH 根目录会跳过其 `.system` 子目录。`includeDefaultRoots: false` 会省略项目根、用户根以及 `$DSH_BUNDLED_SKILL_DIR` 默认值，使隔离提供方只看到自身配置的根；`bundledSkillDir` 会按 rank 600 添加一个随包提供的根目录。
+项目根目录是包含 `.git` 的最近祖先目录；如果不存在，则使用当前 cwd。指定非本地执行宿主的查找会在该执行宿主中通过 `ctx.execHosts` 读取这两个项目根、其正文及相对资源，其资源基底会标明该宿主，而自定义根、用户根与 bundled 根仍留在本地宿主；执行宿主中的根不会被监视，因此该处的查找每次都会重新发现。可选的 `ctx.toolExecHosts` 服务报告模型无法切换宿主时，该执行宿主就是 agent 唯一的机器：同一次发现运行还会以用户根的 rank 读取其家目录根 `~/.dsh/skills`（不含 `.system` 子目录）与 `~/.agents/skills`，且该查找不读取本地宿主的任何根。用户 DSH 根目录会跳过其 `.system` 子目录。`includeDefaultRoots: false` 会省略项目根、用户根以及 `$DSH_BUNDLED_SKILL_DIR` 默认值，使隔离提供方只看到自身配置的根；`bundledSkillDir` 会按 rank 600 添加一个随包提供的根目录。
 
 ### 挂载与配置
 
@@ -78,7 +78,7 @@ skill 可以是被扫描根目录顶层的目录 bundle `<name>/SKILL.md`，也�
 
 ### 变更检测
 
-现有根目录会被监视，因此新增、改名或删除 skill（或编辑其 frontmatter）会在下一个模型步骤触发目录刷新；`references`、`scripts`、`assets` 等 bundle 资源下的编辑不会触发。当第一方 `write` 与 `edit` 工具的目标可能影响受监视的 skill 时，它们会直接使提供方失效，因此模型无需等待宿主 watcher 即可观察到自身的文件系统变更。外部 IDE、Git 与 shell 变更由宿主 watcher 捕获；尚不存在的根目录会被探测，直至其出现。
+现有根目录会被监视，因此新增、改名或删除 skill（或编辑其 frontmatter）会在下一个模型步骤触发目录刷新；`references`、`scripts`、`assets` 等 bundle 资源下的编辑不会触发。当第一方 `write` 与 `edit` 工具的目标可能影响受监视的 skill 时，它们会直接使提供方失效，因此模型无需等待宿主 watcher 即可观察到自身的文件系统变更；绑定到非本地执行宿主的调用不会使其失效，因为其目标是该执行宿主中的文件。外部 IDE、Git 与 shell 变更由宿主 watcher 捕获；尚不存在的根目录会被探测，直至其出现。
 
 ### 可观察的成功与失败
 
@@ -103,6 +103,7 @@ skill 可以是被扫描根目录顶层的目录 bundle `<name>/SKILL.md`，也�
 | 文件 | 职责 |
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件入口、提供方、根解析、frontmatter 解析、监视管理器 |
+| [`src/discover.ts`](src/discover.ts) | 本地宿主与 `ctx.execHosts.define()` 共用的自包含 skill 根发现函数与结果校验 schema |
 
 ### 发现流程
 
@@ -150,6 +151,7 @@ watcher 触发的失效可促使上述消费方在现有请求历史中追加替
 - **I/O 失败会省略整个根目录**——一个不可读 skill 会使该次观测同时隐藏同根下的可读 skill。其他根仍可用，因此较低优先级的同名 skill 可能提供描述与加载的正文。每次查询都会重试发现，根目录恢复后重新按正常优先级选择。
 - **缺失根观察每次轮询一个路径段**——启动时不存在的根会使用 `fs.watchFile` 按 `watchPollIntervalMs` 轮询，直至 Chokidar 可以附加；这以有界检测延迟换取跨 IDE、Git 与 shell 工作流的可靠创建检测。
 - **无正文修订协议**——已加载正文是普通的已保留工具历史；后续文件编辑会影响后续调用，但既不会改写旧结果，也不会通知正文已变化。
+- **非本地执行宿主每次查找都会读取**——注册表不为执行宿主缓存目录，因此每次查找所选宿主都会执行一次批量发现 RPC 来定位项目根并读取两个项目 skill 根，该宿主是 agent 唯一的机器时还会读取其两个家目录根。每个读取 skill 的模型步骤都会通过该宿主的连接传输这些根中的每个 skill 文件；超出执行宿主剩余消息上限的根会在该次查找中失败，与任何不可读的根一样。
 
 <a id="dev-note"></a>
 ### 开发备注

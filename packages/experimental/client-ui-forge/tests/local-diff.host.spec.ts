@@ -13,7 +13,7 @@ import {
 import type { DiffConfig, ForkPoint } from '../src/local-diff.ts'
 import { FileLayers } from '../src/layers.ts'
 import type { ForgeLocalScope, ForgeSessionWorktree } from '../src/types.ts'
-import { git, gitContext, plainSession, repository, sandboxRecord, scratch } from './harness.ts'
+import { commitAt, git, gitContext, plainSession, repository, sandboxRecord, scratch } from './harness.ts'
 
 const CONFIG: DiffConfig = {
   gitCommand: 'git', gitTimeoutMs: 10_000, graceMs: 500, maxOutputBytes: 1_048_576, maxDiffBytes: 1_048_576, maxUntrackedFiles: 100,
@@ -49,6 +49,17 @@ async function configure(repo: string): Promise<void> {
   }
 }
 
+/** A clone of a bare `origin` whose `origin/HEAD` names `main`, on `main`, which tracks `origin/main`. */
+async function cloned(root: string): Promise<string> {
+  const seed = await repository(root, 'seed')
+  await git(root, 'init', '--quiet', '--bare', '-b', 'main', 'origin.git')
+  await git(seed, 'push', '--quiet', join(root, 'origin.git'), 'main')
+  await git(root, 'clone', '--quiet', join(root, 'origin.git'), 'repo')
+  const repo = join(root, 'repo')
+  await configure(repo)
+  return repo
+}
+
 /**
  * A clone of a bare `origin` whose `origin/HEAD` names `main`, on branch `feat`
  * with `committed.txt` committed, `staged.txt` staged, `tracked.txt` changed in
@@ -56,12 +67,7 @@ async function configure(repo: string): Promise<void> {
  * untracked nested repository.
  */
 async function forked(root: string): Promise<{ readonly repo: string; readonly fork: string }> {
-  const seed = await repository(root, 'seed')
-  await git(root, 'init', '--quiet', '--bare', '-b', 'main', 'origin.git')
-  await git(seed, 'push', '--quiet', join(root, 'origin.git'), 'main')
-  await git(root, 'clone', '--quiet', join(root, 'origin.git'), 'repo')
-  const repo = join(root, 'repo')
-  await configure(repo)
+  const repo = await cloned(root)
   await git(repo, 'checkout', '--quiet', '-b', 'feat')
   const fork = await git(repo, 'rev-parse', 'HEAD')
   await writeFile(join(repo, 'committed.txt'), 'one\n')
@@ -78,16 +84,48 @@ async function forked(root: string): Promise<{ readonly repo: string; readonly f
 }
 
 async function inspected(ctx: Context, repo: string): Promise<Inspection> {
-  const inspection = await inspectCheckout(ctx, CONFIG, plainSession(repo), repo, signal)
+  const inspection = await inspectCheckout(ctx, CONFIG, await plainSession(repo), repo, signal)
   if (inspection === undefined) throw new Error('not a checkout')
   return inspection
+}
+
+const DATE = '2026-01-01T00:00:00Z'
+
+/**
+ * A clone on branch `work`, cut from `main` with one commit of its own, recorded as the worktree a Session created
+ * from `from`. The local `main` and its upstream `origin/main` are both at the returned starting commit.
+ */
+async function createdWorktree(root: string, from: string | null = 'refs/heads/main'): Promise<{
+  readonly repo: string
+  readonly start: string
+  readonly created: ForgeSessionWorktree
+}> {
+  const repo = await cloned(root)
+  const start = await git(repo, 'rev-parse', 'HEAD')
+  await git(repo, 'checkout', '--quiet', '-b', 'work')
+  await commitAt(repo, 'work.txt', DATE)
+  return { repo, start, created: { path: repo, branch: 'work', from, baseCommit: start, repositoryRoot: repo } }
+}
+
+/** Commit one new file on another branch and check `work` out again. */
+async function commitOn(repo: string, branch: string, file: string): Promise<string> {
+  await git(repo, 'checkout', '--quiet', branch)
+  const commit = await commitAt(repo, file, DATE)
+  await git(repo, 'checkout', '--quiet', 'work')
+  return commit
+}
+
+/** The fork point of the created worktree at `repo` while no base branch is chosen. */
+async function worktreeFork(repo: string, created: ForgeSessionWorktree): Promise<ForkPoint | null> {
+  const ctx = await context(repo)
+  return await forkPoint(gitIn(ctx, CONFIG, await plainSession(repo), repo, signal), await inspected(ctx, repo), created)
 }
 
 describe('forkPoint', () => {
   it('forks the branch scope at the merge base with the default branch of the remote', async () => {
     const { repo, fork } = await forked(await directory())
     const ctx = await context(repo)
-    const git = gitIn(ctx, CONFIG, plainSession(repo), repo, signal)
+    const git = gitIn(ctx, CONFIG, await plainSession(repo), repo, signal)
 
     await expect(forkPoint(git, await inspected(ctx, repo), null)).resolves.toEqual({ commit: fork, label: 'origin/main', worktree: false })
   })
@@ -102,19 +140,105 @@ describe('forkPoint', () => {
     const inspection = await inspected(ctx, repo)
 
     expect(inspection.upstream).toBe('mirror/feat')
-    await expect(forkPoint(gitIn(ctx, CONFIG, plainSession(repo), repo, signal), inspection, null)).resolves.toEqual({ commit: fork, label: 'origin/main', worktree: false })
+    await expect(forkPoint(gitIn(ctx, CONFIG, await plainSession(repo), repo, signal), inspection, null)).resolves.toEqual({ commit: fork, label: 'origin/main', worktree: false })
   })
 
   it.each([
-    ['its base branch', 'release', 'release'],
-    ['the commit it started from', null, 'cccccc0'],
-  ])('forks a worktree the Session created at its recorded base, named by %s', async (_label, from, label) => {
-    const { repo } = await forked(await directory())
-    const ctx = await context(repo)
-    const created: ForgeSessionWorktree = { path: repo, branch: 'feat', from, baseCommit: `cccccc0${'1'.repeat(33)}`, repositoryRoot: repo }
+    ['its full name', 'refs/heads/main', 'main'],
+    ['the short name earlier panels recorded', 'main', 'main'],
+    ['a remote-tracking branch', 'refs/remotes/origin/main', 'origin/main'],
+  ])('forks a created worktree at its starting commit while it has not taken its base branch in, named by %s', async (_label, from, label) => {
+    const { repo, start, created } = await createdWorktree(await directory(), from)
+    await commitOn(repo, 'main', 'other.txt')
+    await git(repo, 'update-ref', 'refs/remotes/origin/main', 'refs/heads/main')
 
-    await expect(forkPoint(gitIn(ctx, CONFIG, plainSession(repo), repo, signal), await inspected(ctx, repo), created))
-      .resolves.toEqual({ commit: created.baseCommit, label, worktree: true })
+    await expect(worktreeFork(repo, created)).resolves.toEqual({ commit: start, label, worktree: false })
+  })
+
+  it.each([
+    ['merged', ['merge', '--quiet', '--no-edit', 'main']],
+    ['was rebased onto', ['rebase', '--quiet', 'main']],
+  ])('moves the fork point of a created worktree to the tip of the base branch it %s', async (_label, take) => {
+    const { repo, created } = await createdWorktree(await directory())
+    const tip = await commitOn(repo, 'main', 'other.txt')
+    await git(repo, ...take)
+
+    await expect(worktreeFork(repo, created)).resolves.toEqual({ commit: tip, label: 'main', worktree: false })
+  })
+
+  it('moves the fork point to the upstream of the base branch when the created worktree merged that', async () => {
+    const { repo, start, created } = await createdWorktree(await directory())
+    // The remote-tracking branch is ahead of the local branch, as after a fetch without a pull.
+    await git(repo, 'branch', '--quiet', 'fetched', 'main')
+    const tip = await commitOn(repo, 'fetched', 'other.txt')
+    await git(repo, 'update-ref', 'refs/remotes/origin/main', tip)
+    await git(repo, 'merge', '--quiet', '--no-edit', 'origin/main')
+
+    expect(await git(repo, 'rev-parse', 'main')).toBe(start)
+    await expect(worktreeFork(repo, created)).resolves.toEqual({ commit: tip, label: 'main', worktree: false })
+  })
+
+  it('measures against the base branch alone when a pruning fetch removed its upstream ref', async () => {
+    const { repo, created } = await createdWorktree(await directory())
+    const tip = await commitOn(repo, 'main', 'other.txt')
+    await git(repo, 'merge', '--quiet', '--no-edit', 'main')
+    await git(repo, 'update-ref', '-d', 'refs/remotes/origin/main')
+
+    expect(await git(repo, 'for-each-ref', '--format=%(upstream)', 'refs/heads/main')).toBe('refs/remotes/origin/main')
+    await expect(worktreeFork(repo, created)).resolves.toEqual({ commit: tip, label: 'main', worktree: false })
+  })
+
+  it('leaves out an upstream that is not a branch', async () => {
+    const { repo, start, created } = await createdWorktree(await directory())
+    // A branch whose remote is the repository itself tracks whatever ref its configuration names.
+    await git(repo, 'branch', '--quiet', 'tagged', 'main')
+    await git(repo, 'tag', 'v1', await commitOn(repo, 'tagged', 'other.txt'))
+    await git(repo, 'config', 'branch.main.remote', '.')
+    await git(repo, 'config', 'branch.main.merge', 'refs/tags/v1')
+    await git(repo, 'merge', '--quiet', '--no-edit', 'v1')
+
+    expect(await git(repo, 'for-each-ref', '--format=%(upstream)', 'refs/heads/main')).toBe('refs/tags/v1')
+    await expect(worktreeFork(repo, created)).resolves.toEqual({ commit: start, label: 'main', worktree: false })
+  })
+
+  it('keeps the fork point at the starting commit when the base branch is replaced by an unrelated history', async () => {
+    const { repo, start, created } = await createdWorktree(await directory())
+    await git(repo, 'branch', '--quiet', '--unset-upstream', 'main')
+    await git(repo, 'checkout', '--quiet', '--orphan', 'rewritten')
+    await commitAt(repo, 'other.txt', DATE)
+    await git(repo, 'checkout', '--quiet', 'work')
+    await git(repo, 'branch', '--quiet', '--force', 'main', 'rewritten')
+
+    await expect(worktreeFork(repo, created)).resolves.toEqual({ commit: start, label: 'main', worktree: false })
+  })
+
+  it('forks a created worktree at HEAD once its base branch took the worktree in', async () => {
+    const { repo, created } = await createdWorktree(await directory())
+    await git(repo, 'branch', '--quiet', '--force', 'main', 'work')
+
+    await expect(worktreeFork(repo, created)).resolves.toEqual({ commit: await git(repo, 'rev-parse', 'HEAD'), label: 'main', worktree: false })
+  })
+
+  it.each([
+    ['started from a detached HEAD', null, null],
+    ['names a branch that does not exist', 'release', 'release'],
+    ['names a namespace of branches', 'refs/heads/topic', 'topic'],
+    ['names a ref that is not a branch', 'refs/tags/v1', 'refs/tags/v1'],
+  ])('forks a created worktree at its starting commit when it %s', async (_label, from, label) => {
+    const { repo, start, created } = await createdWorktree(await directory(), from)
+    await git(repo, 'branch', '--quiet', 'topic/a', 'main')
+    await git(repo, 'tag', 'v1', 'main')
+    await commitOn(repo, 'main', 'other.txt')
+    await git(repo, 'merge', '--quiet', '--no-edit', 'main')
+
+    await expect(worktreeFork(repo, created)).resolves.toEqual({ commit: start, label: label ?? start.slice(0, 7), worktree: true })
+  })
+
+  it('forks a created worktree at its recorded starting commit when Git cannot read that commit', async () => {
+    const { repo, created } = await createdWorktree(await directory())
+    const lost: ForgeSessionWorktree = { ...created, baseCommit: 'c'.repeat(40) }
+
+    await expect(worktreeFork(repo, lost)).resolves.toEqual({ commit: lost.baseCommit, label: 'main', worktree: true })
   })
 
   it('has no fork point without a remote default branch or a shared history', async () => {
@@ -122,7 +246,7 @@ describe('forkPoint', () => {
     const plain = await repository(root, 'plain')
     const ctx = await context(plain)
     const created: ForgeSessionWorktree = { path: join(root, 'elsewhere'), branch: 'x', from: null, baseCommit: 'a'.repeat(40), repositoryRoot: plain }
-    const confined = gitIn(ctx, CONFIG, plainSession(plain), plain, signal)
+    const confined = gitIn(ctx, CONFIG, await plainSession(plain), plain, signal)
     await expect(forkPoint(confined, await inspected(ctx, plain), created)).resolves.toBeNull()
 
     const { repo } = await forked(await directory())
@@ -130,7 +254,7 @@ describe('forkPoint', () => {
     await git(repo, 'checkout', '--quiet', '--orphan', 'solo')
     await git(repo, 'commit', '--quiet', '-m', 'solo')
     const orphan = await context(repo)
-    const unrelated = gitIn(orphan, CONFIG, plainSession(repo), repo, signal)
+    const unrelated = gitIn(orphan, CONFIG, await plainSession(repo), repo, signal)
     await expect(forkPoint(unrelated, await inspected(orphan, repo), null)).resolves.toBeNull()
   })
 })
@@ -140,7 +264,7 @@ describe('chosenForkPoint', () => {
     const { repo, fork } = await forked(await directory())
     await git(repo, 'branch', 'topic')
     const head = await git(repo, 'rev-parse', 'HEAD')
-    const confined = gitIn(await context(repo), CONFIG, plainSession(repo), repo, signal)
+    const confined = gitIn(await context(repo), CONFIG, await plainSession(repo), repo, signal)
 
     await expect(chosenForkPoint(confined, 'refs/remotes/origin/main')).resolves.toEqual({ commit: fork, label: 'origin/main', worktree: false })
     await expect(chosenForkPoint(confined, 'refs/heads/topic')).resolves.toEqual({ commit: head, label: 'topic', worktree: false })
@@ -148,7 +272,7 @@ describe('chosenForkPoint', () => {
 
   it.each(['refs/heads/gone', 'refs/heads/feat@{1}', 'refs/remotes/origin/a..b'])('reports the missing base branch %s', async (ref) => {
     const { repo } = await forked(await directory())
-    const confined = gitIn(await context(repo), CONFIG, plainSession(repo), repo, signal)
+    const confined = gitIn(await context(repo), CONFIG, await plainSession(repo), repo, signal)
 
     await expect(chosenForkPoint(confined, ref)).rejects.toBeInstanceOf(BaseMissing)
   })
@@ -158,14 +282,14 @@ describe('chosenForkPoint', () => {
     await git(repo, 'stash', '--quiet', '--include-untracked')
     await git(repo, 'checkout', '--quiet', '--orphan', 'solo')
     await git(repo, 'commit', '--quiet', '-m', 'solo')
-    const confined = gitIn(await context(repo), CONFIG, plainSession(repo), repo, signal)
+    const confined = gitIn(await context(repo), CONFIG, await plainSession(repo), repo, signal)
 
     await expect(chosenForkPoint(confined, 'refs/heads/feat')).resolves.toBeNull()
   })
 
   it.each(['HEAD', 'main', 'refs/tags/v1', 'refs/heads/', '--output=x'])('refuses %j, which names no branch', async (ref) => {
     const { repo } = await forked(await directory())
-    const confined = gitIn(await context(repo), CONFIG, plainSession(repo), repo, signal)
+    const confined = gitIn(await context(repo), CONFIG, await plainSession(repo), repo, signal)
 
     await expect(chosenForkPoint(confined, ref)).rejects.toThrow('is not a branch ref')
   })
@@ -178,7 +302,7 @@ describe('baseBranches', () => {
     await git(repo, 'update-ref', 'refs/remotes/origin/release/2.4', 'HEAD')
     await git(repo, 'tag', 'v1')
     const ctx = await context(repo)
-    const confined = gitIn(ctx, CONFIG, plainSession(repo), repo, signal)
+    const confined = gitIn(ctx, CONFIG, await plainSession(repo), repo, signal)
     const listed = await baseBranches(confined, await inspected(ctx, repo), null, '', 50)
     const names = (branches: readonly { readonly name: string }[]): string[] => branches.map(branch => branch.name).sort()
 
@@ -192,16 +316,17 @@ describe('baseBranches', () => {
     expect([searched.remote, searched.local].map(names)).toEqual([['origin/release/2.4'], ['Release-2']])
   })
 
-  it('names the start of the worktree the Session created, or no automatic fork point without one', async () => {
-    const { repo } = await forked(await directory())
+  it('names the base branch of the worktree the Session created, its start without one, or no automatic fork point', async () => {
+    const { repo, start, created } = await createdWorktree(await directory())
     const ctx = await context(repo)
-    const created: ForgeSessionWorktree = { path: repo, branch: 'feat', from: 'main', baseCommit: 'a'.repeat(40), repositoryRoot: repo }
-    const confined = gitIn(ctx, CONFIG, plainSession(repo), repo, signal)
-    await expect(baseBranches(confined, await inspected(ctx, repo), created, '', 50)).resolves.toMatchObject({ automatic: { name: 'main', worktree: true } })
+    const confined = gitIn(ctx, CONFIG, await plainSession(repo), repo, signal)
+    await expect(baseBranches(confined, await inspected(ctx, repo), created, '', 50)).resolves.toMatchObject({ automatic: { name: 'main', worktree: false } })
+    await expect(baseBranches(confined, await inspected(ctx, repo), { ...created, from: null }, '', 50))
+      .resolves.toMatchObject({ automatic: { name: start.slice(0, 7), worktree: true } })
 
     const plain = await repository(await directory(), 'plain')
     const bare = await context(plain)
-    await expect(baseBranches(gitIn(bare, CONFIG, plainSession(plain), plain, signal), await inspected(bare, plain), null, '', 50))
+    await expect(baseBranches(gitIn(bare, CONFIG, await plainSession(plain), plain, signal), await inspected(bare, plain), null, '', 50))
       .resolves.toEqual({ automatic: null, remote: [], local: [] })
   })
 })
@@ -215,7 +340,7 @@ describe('localDiff', () => {
   ] as const)('reads the %o scope with untracked files last, leaving out ignored files and nested repositories', async (scope, base, files) => {
     const { repo, fork } = await forked(await directory())
     const ctx = await context(repo)
-    const diff = await localDiff(ctx, CONFIG, plainSession(repo), repo, { commit: fork, label: 'origin/main', worktree: false }, scope, LAYERS, signal)
+    const diff = await localDiff(ctx, CONFIG, await plainSession(repo), repo, { commit: fork, label: 'origin/main', worktree: false }, scope, LAYERS, signal)
 
     expect(diff.base).toBe(base)
     expect(diff.omitted).toBe(0)
@@ -224,7 +349,7 @@ describe('localDiff', () => {
 
   it('carries the hunks of tracked and untracked files', async () => {
     const { repo, fork } = await forked(await directory())
-    const diff = await localDiff(await context(repo), CONFIG, plainSession(repo), repo, { commit: fork, label: 'origin/main', worktree: false }, { kind: 'unstaged' }, LAYERS, signal)
+    const diff = await localDiff(await context(repo), CONFIG, await plainSession(repo), repo, { commit: fork, label: 'origin/main', worktree: false }, { kind: 'unstaged' }, LAYERS, signal)
 
     expect(diff.files.map(file => [file.additions, file.deletions, file.hunks.flatMap(hunk => hunk.lines)])).toEqual([
       [1, 0, [' initial', '+changed']],
@@ -235,7 +360,7 @@ describe('localDiff', () => {
   it('refuses the branch scope without a fork point', async () => {
     const { repo } = await forked(await directory())
 
-    await expect(localDiff(await context(repo), CONFIG, plainSession(repo), repo, null, { kind: 'branch', base: null, commits: null }, LAYERS, signal)).rejects.toBeInstanceOf(NoForkPoint)
+    await expect(localDiff(await context(repo), CONFIG, await plainSession(repo), repo, null, { kind: 'branch', base: null, commits: null }, LAYERS, signal)).rejects.toBeInstanceOf(NoForkPoint)
   })
 
   it('compares a branch without commits with the empty tree', async () => {
@@ -247,7 +372,7 @@ describe('localDiff', () => {
     const ctx = await context(repo)
 
     for (const kind of ['staged', 'uncommitted'] as const) {
-      const diff = await localDiff(ctx, CONFIG, plainSession(repo), repo, null, { kind }, LAYERS, signal)
+      const diff = await localDiff(ctx, CONFIG, await plainSession(repo), repo, null, { kind }, LAYERS, signal)
       expect(diff.files.map(file => [file.path, file.status])).toEqual([['first.txt', 'added']])
     }
   })
@@ -256,7 +381,7 @@ describe('localDiff', () => {
     const { repo, fork } = await forked(await directory())
     await writeFile(join(repo, 'tracked.txt'), 'line\n'.repeat(400))
 
-    await expect(localDiff(await context(repo), { ...CONFIG, maxDiffBytes: 512 }, plainSession(repo), repo, { commit: fork, label: 'x', worktree: false }, { kind: 'unstaged' }, LAYERS, signal))
+    await expect(localDiff(await context(repo), { ...CONFIG, maxDiffBytes: 512 }, await plainSession(repo), repo, { commit: fork, label: 'x', worktree: false }, { kind: 'unstaged' }, LAYERS, signal))
       .rejects.toBeInstanceOf(DiffTooLarge)
   })
 
@@ -274,7 +399,7 @@ describe('localDiff', () => {
       return await read(target, readSignal, maxBytes)
     })
     const config = { ...CONFIG, maxDiffBytes: 2048, maxUntrackedFiles: 4 }
-    const diff = await localDiff(ctx, config, plainSession(repo), repo, { commit: fork, label: 'x', worktree: false }, { kind: 'unstaged' }, LAYERS, signal)
+    const diff = await localDiff(ctx, config, await plainSession(repo), repo, { commit: fork, label: 'x', worktree: false }, { kind: 'unstaged' }, LAYERS, signal)
 
     expect(diff.files.filter(file => file.untracked).map(file => [file.path, file.binary, file.oversized, file.additions])).toEqual([
       ['more/big.txt', false, true, 0],
@@ -289,7 +414,7 @@ describe('localDiff', () => {
     const ctx = await context(repo)
     vi.spyOn(ctx.fs, 'readBytes').mockRejectedValue(new Error('disk on fire'))
 
-    await expect(localDiff(ctx, CONFIG, plainSession(repo), repo, { commit: fork, label: 'x', worktree: false }, { kind: 'unstaged' }, LAYERS, signal))
+    await expect(localDiff(ctx, CONFIG, await plainSession(repo), repo, { commit: fork, label: 'x', worktree: false }, { kind: 'unstaged' }, LAYERS, signal))
       .rejects.toThrow('disk on fire')
   })
 })
@@ -302,7 +427,7 @@ describe('review layers', () => {
     await writeFile(join(repo, '.gitattributes'), 'tracked.txt linguist-generated\n')
     const ctx = await context(repo)
     const layers = async (scope: ForgeLocalScope): Promise<string[]> =>
-      (await localDiff(ctx, CONFIG, plainSession(repo), repo, point, scope, LAYERS, signal)).files.map(file => `${file.path} ${file.layer}`)
+      (await localDiff(ctx, CONFIG, await plainSession(repo), repo, point, scope, LAYERS, signal)).files.map(file => `${file.path} ${file.layer}`)
 
     expect(await layers({ kind: 'unstaged' })).toEqual([
       'tracked.txt test', '.gitattributes implementation', 'config.json interface', 'untracked.txt test',
@@ -321,17 +446,17 @@ describe('review layers', () => {
     const ctx = await context(repo)
     const point = { commit: fork, label: 'origin/main', worktree: false }
 
-    await expect(localDiff(ctx, CONFIG, plainSession(repo), repo, point, { kind: 'staged' }, LAYERS, signal))
+    await expect(localDiff(ctx, CONFIG, await plainSession(repo), repo, point, { kind: 'staged' }, LAYERS, signal))
       .resolves.toMatchObject({ files: [{ path: 'staged.txt', layer: 'implementation' }] })
     await writeFile(join(repo, '.gitattributes'), Uint8Array.from([0x74, 0, 0x74]))
-    await expect(localDiff(ctx, CONFIG, plainSession(repo), repo, point, { kind: 'unstaged' }, LAYERS, signal))
+    await expect(localDiff(ctx, CONFIG, await plainSession(repo), repo, point, { kind: 'unstaged' }, LAYERS, signal))
       .resolves.toMatchObject({ files: [{ path: 'tracked.txt', layer: 'implementation' }, { path: '.gitattributes' }, { path: 'untracked.txt' }] })
     const read = ctx.fs.readBytes.bind(ctx.fs)
     vi.spyOn(ctx.fs, 'readBytes').mockImplementation(async (target, readSignal, maxBytes) => {
       if (ctx.fs.processPath(target).endsWith('.gitattributes')) throw new FsError('denied', 'FS_PERMISSION_DENIED')
       return await read(target, readSignal, maxBytes)
     })
-    await expect(localDiff(ctx, CONFIG, plainSession(repo), repo, point, { kind: 'unstaged' }, LAYERS, signal)).rejects.toThrow('denied')
+    await expect(localDiff(ctx, CONFIG, await plainSession(repo), repo, point, { kind: 'unstaged' }, LAYERS, signal)).rejects.toThrow('denied')
   })
 })
 
@@ -354,7 +479,7 @@ describe('commits of the branch scope', () => {
   it('lists the commits between the fork point and HEAD oldest first, keeping the newest ones over the limit', async () => {
     const { repo, point, shas } = await committed()
     const ctx = await context(repo)
-    const runner = gitIn(ctx, CONFIG, plainSession(repo), repo, signal)
+    const runner = gitIn(ctx, CONFIG, await plainSession(repo), repo, signal)
 
     const listed = await localCommits(runner, point, 10)
     expect(listed).toMatchObject({ headSha: shas.at(-1), truncated: false })
@@ -385,7 +510,7 @@ describe('commits of the branch scope', () => {
     await git(repo, 'config', 'gpg.ssh.program', join(repo, 'missing-ssh-keygen'))
     const ctx = await context(repo)
 
-    const listed = await localCommits(gitIn(ctx, CONFIG, plainSession(repo), repo, signal), point, 10)
+    const listed = await localCommits(gitIn(ctx, CONFIG, await plainSession(repo), repo, signal), point, 10)
     expect(listed.commits.map(commit => [commit.sha, commit.title])).toEqual([
       ...shas.map((commit, index) => [commit, ['committed', 'staged', 'second', 'third'][index]]), [sha, 'signed'],
     ])
@@ -395,7 +520,7 @@ describe('commits of the branch scope', () => {
     const { repo, point, shas } = await committed()
     const ctx = await context(repo)
     const range = async (from: number, to: number): Promise<string[]> => {
-      const diff = await localDiff(ctx, CONFIG, plainSession(repo), repo, point,
+      const diff = await localDiff(ctx, CONFIG, await plainSession(repo), repo, point,
         { kind: 'branch', base: null, commits: { from: shas[from] ?? '', to: shas[to] ?? '' } }, LAYERS, signal)
       expect(diff).toMatchObject({ base: 'origin/main', omitted: 0 })
       return diff.files.map(file => `${file.path} ${file.layer}`)
@@ -403,7 +528,7 @@ describe('commits of the branch scope', () => {
 
     expect(await range(2, 2)).toEqual(['second.txt implementation'])
     expect(await range(1, 3)).toEqual(['.gitattributes implementation', 'second.txt implementation', 'staged.txt implementation', 'third.json test'])
-    await expect(localText(ctx, CONFIG, plainSession(repo), repo,
+    await expect(localText(ctx, CONFIG, await plainSession(repo), repo,
       { kind: 'branch', base: null, commits: { from: shas[2] ?? '', to: shas[2] ?? '' } }, 'second.txt', signal)).resolves.toBe('two\n')
   })
 
@@ -419,9 +544,9 @@ describe('commits of the branch scope', () => {
     await git(repo, 'merge', '--quiet', '--allow-unrelated-histories', '--no-edit', 'other')
     const ctx = await context(repo)
 
-    const listed = await localCommits(gitIn(ctx, CONFIG, plainSession(repo), repo, signal), point, 10)
+    const listed = await localCommits(gitIn(ctx, CONFIG, await plainSession(repo), repo, signal), point, 10)
     expect(listed.commits.find(commit => commit.sha === orphan)?.parent).toBeNull()
-    const diff = await localDiff(ctx, CONFIG, plainSession(repo), repo, point,
+    const diff = await localDiff(ctx, CONFIG, await plainSession(repo), repo, point,
       { kind: 'branch', base: null, commits: { from: orphan, to: orphan } }, LAYERS, signal)
     expect(diff.files.map(file => [file.path, file.status])).toEqual([['orphan.txt', 'added']])
   })
@@ -439,9 +564,9 @@ describe('commits of the branch scope', () => {
     await git(repo, 'merge', '--quiet', '--no-ff', '--no-edit', 'side')
     const point: ForkPoint = { commit: fork, label: 'origin/main', worktree: false }
     const ctx = await context(repo)
-    const listed = (await localCommits(gitIn(ctx, CONFIG, plainSession(repo), repo, signal), point, 10)).commits
-    const read = (from: string, to: string): Promise<{ readonly files: readonly { readonly path: string }[] }> =>
-      localDiff(ctx, CONFIG, plainSession(repo), repo, point, { kind: 'branch', base: null, commits: { from, to } }, LAYERS, signal)
+    const listed = (await localCommits(gitIn(ctx, CONFIG, await plainSession(repo), repo, signal), point, 10)).commits
+    const read = async (from: string, to: string): Promise<{ readonly files: readonly { readonly path: string }[] }> =>
+      localDiff(ctx, CONFIG, await plainSession(repo), repo, point, { kind: 'branch', base: null, commits: { from, to } }, LAYERS, signal)
     // Two branches from the fork point list their commits one after the other, so one pair of neighbours is unrelated.
     const leaving = listed.findIndex((commit, index) => index > 0 && commit.parent !== listed[index - 1]?.sha)
     const before = listed[leaving - 1]?.sha ?? ''
@@ -456,15 +581,15 @@ describe('commits of the branch scope', () => {
   it('refuses commits that are not full object names, not on the branch, or out of order', async () => {
     const { repo, point, shas } = await committed()
     const ctx = await context(repo)
-    const read = (from: string, to: string): Promise<unknown> =>
-      localDiff(ctx, CONFIG, plainSession(repo), repo, point, { kind: 'branch', base: null, commits: { from, to } }, LAYERS, signal)
+    const read = async (from: string, to: string): Promise<unknown> =>
+      localDiff(ctx, CONFIG, await plainSession(repo), repo, point, { kind: 'branch', base: null, commits: { from, to } }, LAYERS, signal)
     const [first = '', second = ''] = shas
 
     await expect(read('HEAD', second)).rejects.toBeInstanceOf(CommitsMissing)
     await expect(read(first, '--output=x')).rejects.toBeInstanceOf(CommitsMissing)
     await expect(read(point.commit, second)).rejects.toThrow('The chosen commits are no longer on the branch')
     await expect(read(second, first)).rejects.toThrow('The chosen commits are no longer on the branch')
-    await expect(localText(ctx, CONFIG, plainSession(repo), repo,
+    await expect(localText(ctx, CONFIG, await plainSession(repo), repo,
       { kind: 'branch', base: null, commits: { from: first, to: 'HEAD' } }, 'second.txt', signal)).rejects.toBeInstanceOf(CommitsMissing)
   })
 })
@@ -476,8 +601,8 @@ describe('localOldText', () => {
     const ctx = await context(repo)
     const point: ForkPoint = { commit: fork, label: 'origin/main', worktree: false }
     const committed = await git(repo, 'rev-parse', 'HEAD')
-    const read = (scope: ForgeLocalScope, path: string, at: ForkPoint | null = null): Promise<string | null> =>
-      localOldText(ctx, CONFIG, plainSession(repo), repo, scope, at, path, signal)
+    const read = async (scope: ForgeLocalScope, path: string, at: ForkPoint | null = null): Promise<string | null> =>
+      localOldText(ctx, CONFIG, await plainSession(repo), repo, scope, at, path, signal)
 
     await expect(read({ kind: 'branch', base: null, commits: null }, 'tracked.txt', point)).resolves.toBe('initial\n')
     await expect(read({ kind: 'branch', base: null, commits: null }, 'committed.txt', point)).resolves.toBeNull()
@@ -495,8 +620,8 @@ describe('localOldText', () => {
     const ctx = await context(repo)
     const root = await git(repo, 'rev-list', '--max-parents=0', 'HEAD')
 
-    await expect(localOldText(ctx, CONFIG, plainSession(repo), repo, { kind: 'unstaged' }, null, 'blob.bin', signal)).resolves.toBeNull()
-    await expect(localOldText(ctx, CONFIG, plainSession(repo), repo, { kind: 'branch', base: null, commits: { from: root, to: root } },
+    await expect(localOldText(ctx, CONFIG, await plainSession(repo), repo, { kind: 'unstaged' }, null, 'blob.bin', signal)).resolves.toBeNull()
+    await expect(localOldText(ctx, CONFIG, await plainSession(repo), repo, { kind: 'branch', base: null, commits: { from: root, to: root } },
       { commit: root, label: 'root', worktree: false }, 'tracked.txt', signal)).resolves.toBeNull()
   })
 
@@ -505,11 +630,11 @@ describe('localOldText', () => {
     const ctx = await context(repo)
     const point: ForkPoint = { commit: fork, label: 'origin/main', worktree: false }
 
-    await expect(localOldText(ctx, CONFIG, plainSession(repo), repo, { kind: 'unstaged' }, null, '../outside.txt', signal))
+    await expect(localOldText(ctx, CONFIG, await plainSession(repo), repo, { kind: 'unstaged' }, null, '../outside.txt', signal))
       .rejects.toThrow('is not a path inside the checkout')
-    await expect(localOldText(ctx, CONFIG, plainSession(repo), repo, { kind: 'branch', base: null, commits: null }, null, 'tracked.txt', signal))
+    await expect(localOldText(ctx, CONFIG, await plainSession(repo), repo, { kind: 'branch', base: null, commits: null }, null, 'tracked.txt', signal))
       .rejects.toBeInstanceOf(NoForkPoint)
-    await expect(localOldText(ctx, CONFIG, plainSession(repo), repo, { kind: 'branch', base: null, commits: { from: 'HEAD', to: 'HEAD' } }, point,
+    await expect(localOldText(ctx, CONFIG, await plainSession(repo), repo, { kind: 'branch', base: null, commits: { from: 'HEAD', to: 'HEAD' } }, point,
       'tracked.txt', signal)).rejects.toBeInstanceOf(CommitsMissing)
   })
 })
@@ -522,16 +647,16 @@ describe('localText', () => {
     await writeFile(join(repo, 'staged.txt'), 'edited after staging\n')
     const ctx = await context(repo)
 
-    await expect(localText(ctx, CONFIG, plainSession(repo), repo, branch, 'tracked.txt', signal)).resolves.toBe('initial\nchanged\n')
-    await expect(localText(ctx, CONFIG, plainSession(repo), repo, { kind: 'staged' }, 'staged.txt', signal)).resolves.toBe('staged\n')
-    await expect(localText(ctx, CONFIG, plainSession(repo), repo, { kind: 'unstaged' }, 'staged.txt', signal)).resolves.toBe('edited after staging\n')
+    await expect(localText(ctx, CONFIG, await plainSession(repo), repo, branch, 'tracked.txt', signal)).resolves.toBe('initial\nchanged\n')
+    await expect(localText(ctx, CONFIG, await plainSession(repo), repo, { kind: 'staged' }, 'staged.txt', signal)).resolves.toBe('staged\n')
+    await expect(localText(ctx, CONFIG, await plainSession(repo), repo, { kind: 'unstaged' }, 'staged.txt', signal)).resolves.toBe('edited after staging\n')
   })
 
   it.each(['', '/etc/passwd', 'C:\\Windows\\win.ini', '../outside.txt', 'a/../../b', 'a\\..\\b', 'nul\0name'])(
     'refuses the path %j outside the checkout', async (path) => {
       const { repo } = await forked(await directory())
 
-      await expect(localText(await context(repo), CONFIG, plainSession(repo), repo, branch, path, signal)).rejects.toThrow('is not a path inside the checkout')
+      await expect(localText(await context(repo), CONFIG, await plainSession(repo), repo, branch, path, signal)).rejects.toThrow('is not a path inside the checkout')
     },
   )
 
@@ -541,8 +666,8 @@ describe('localText', () => {
     await git(repo, 'add', 'blob.bin')
     const ctx = await context(repo)
 
-    await expect(localText(ctx, CONFIG, plainSession(repo), repo, branch, 'blob.bin', signal)).rejects.toThrow('blob.bin is binary')
-    await expect(localText(ctx, CONFIG, plainSession(repo), repo, { kind: 'staged' }, 'blob.bin', signal)).rejects.toThrow('blob.bin is binary')
+    await expect(localText(ctx, CONFIG, await plainSession(repo), repo, branch, 'blob.bin', signal)).rejects.toThrow('blob.bin is binary')
+    await expect(localText(ctx, CONFIG, await plainSession(repo), repo, { kind: 'staged' }, 'blob.bin', signal)).rejects.toThrow('blob.bin is binary')
   })
 
   it('reports a file over maxDiffBytes from either side, and passes other read failures on', async () => {
@@ -552,17 +677,17 @@ describe('localText', () => {
     const ctx = await context(repo)
     const config = { ...CONFIG, maxDiffBytes: 1024 }
 
-    await expect(localText(ctx, config, plainSession(repo), repo, branch, 'staged.txt', signal)).rejects.toBeInstanceOf(DiffTooLarge)
-    await expect(localText(ctx, config, plainSession(repo), repo, { kind: 'staged' }, 'staged.txt', signal)).rejects.toBeInstanceOf(DiffTooLarge)
-    await expect(localText(ctx, config, plainSession(repo), repo, branch, 'missing.txt', signal)).rejects.toBeInstanceOf(FsError)
-    await expect(localText(ctx, config, plainSession(repo), repo, { kind: 'staged' }, 'missing.txt', signal)).rejects.toThrow(/^git show failed/)
+    await expect(localText(ctx, config, await plainSession(repo), repo, branch, 'staged.txt', signal)).rejects.toBeInstanceOf(DiffTooLarge)
+    await expect(localText(ctx, config, await plainSession(repo), repo, { kind: 'staged' }, 'staged.txt', signal)).rejects.toBeInstanceOf(DiffTooLarge)
+    await expect(localText(ctx, config, await plainSession(repo), repo, branch, 'missing.txt', signal)).rejects.toBeInstanceOf(FsError)
+    await expect(localText(ctx, config, await plainSession(repo), repo, { kind: 'staged' }, 'missing.txt', signal)).rejects.toThrow(/^git show failed/)
   })
 })
 
 describe('aheadOf', () => {
   it('counts the commits the checkout has beyond a head on the same branch, if that head is present', async () => {
     const { repo, fork } = await forked(await directory())
-    const runner = gitIn(await context(repo), CONFIG, plainSession(repo), repo, signal)
+    const runner = gitIn(await context(repo), CONFIG, await plainSession(repo), repo, signal)
 
     await expect(aheadOf(runner, 'feat', fork)).resolves.toBe(1)
     await expect(aheadOf(runner, 'main', fork)).resolves.toBeNull()
@@ -572,7 +697,7 @@ describe('aheadOf', () => {
   it('counts nothing outside a checkout', async () => {
     const outside = await directory()
 
-    await expect(aheadOf(gitIn(await context(outside), CONFIG, plainSession(outside), outside, signal), 'feat', 'e'.repeat(40))).resolves.toBeNull()
+    await expect(aheadOf(gitIn(await context(outside), CONFIG, await plainSession(outside), outside, signal), 'feat', 'e'.repeat(40))).resolves.toBeNull()
   })
 })
 
@@ -581,7 +706,7 @@ describe('localChanges', () => {
     const { repo } = await forked(await directory())
     const ctx = await context(repo)
 
-    await expect(localChanges(ctx, CONFIG, plainSession(repo), await inspected(ctx, repo), null, signal)).resolves.toEqual({
+    await expect(localChanges(ctx, CONFIG, await plainSession(repo), await inspected(ctx, repo), null, signal)).resolves.toEqual({
       base: 'origin/main',
       files: [
         { path: 'committed.txt', additions: 1, deletions: 0, binary: false },
@@ -593,6 +718,6 @@ describe('localChanges', () => {
 
     const plain = await repository(await directory(), 'plain')
     const other = await context(plain)
-    await expect(localChanges(other, CONFIG, plainSession(plain), await inspected(other, plain), null, signal)).resolves.toBeNull()
+    await expect(localChanges(other, CONFIG, await plainSession(plain), await inspected(other, plain), null, signal)).resolves.toBeNull()
   })
 })

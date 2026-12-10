@@ -1,18 +1,18 @@
 /**
- * The status column of the review page's summary: the merge state, the checks that need attention, each reviewer with
- * their outcome, and the changed lines with the linked issues, each in a block of its own. A finished change request
- * shows how it ended, its changed lines, and its reviewers. The blocks read the facts and run the actions of the
- * Session panel's change request card.
+ * The status blocks of a change request, which the review page's summary shows as a column and a change request's
+ * changes view in the Session's right sidebar opens from its header: the merge state, the checks that need attention,
+ * each reviewer with their outcome, and the unresolved review threads with the linked issues, each in a block of its
+ * own. A finished change request shows how it ended, its unresolved review threads, and its reviewers. The blocks
+ * read the facts and run the actions of the Session panel's change request card.
  */
 
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconPlusOutlineRegular, IconRefreshOutlineRegular, Menu,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ChangeRequestCheck, ChangeRequestReviewer, ChangeRequestSnapshot } from '@deepseek-ai/dsh-experimental-forge/types'
-import type { ForgeReviewChangeRequest } from '../../types.ts'
 import {
   ChangesRow, FinishedRow, MergeStateRow, reviewOutcome, type ChangeRequestActions,
 } from '../ChangeRequestCard.tsx'
@@ -22,7 +22,7 @@ import {
 } from '../ChangeRequestOverview.tsx'
 import { CheckGlyph } from '../glyphs.tsx'
 import type { NS } from '../locales.ts'
-import { checkCounts } from '../status.ts'
+import { checkCounts, type ChangeRequestEntry } from '../status.ts'
 import overview from '../ChangeRequestOverview.module.css'
 import forge from '../Forge.module.css'
 import css from './ReviewPage.module.css'
@@ -93,6 +93,7 @@ function Checks({ frame, snapshot, actions, t }: StatusProps): ReactNode {
   // The list is replaced as a whole with each snapshot, and check names can repeat, so lines are keyed by position.
   const lines = (checks: readonly ChangeRequestCheck[]): ReactNode =>
     checks.map((check, index) => <CheckLine key={index} check={check} openLink={actions.openLink} t={t} />)
+  const toggleAll = useCallback((): void => { setAll(!all) }, [all])
   return (
     <section className={css.statusSection} aria-label={label} data-forge-review-checks="">
       <h3 className={css.statusHead}>
@@ -113,7 +114,7 @@ function Checks({ frame, snapshot, actions, t }: StatusProps): ReactNode {
             : lines(listed)}
           <ChecksReadStatus read={read} retry={retry} t={t} />
           {displayed.checks.length > listed.length && (
-            <Fold expanded={all} total={displayed.checks.length} onToggle={() => { setAll(!all) }} t={t} />
+            <Fold expanded={all} total={displayed.checks.length} onToggle={toggleAll} t={t} />
           )}
           {rerun !== undefined && (
             <button type="button" className={clsx(css.statusLine, css.statusLineButton, css.statusAction)} disabled={busy}
@@ -126,6 +127,33 @@ function Checks({ frame, snapshot, actions, t }: StatusProps): ReactNode {
       )}
     </section>
   )
+}
+
+/** The rows of the reviewers menu: a search for someone to ask, or the reviewers to ask again beside the wider search. */
+function RequestReviewRows({ url, list, again, searching, coarsePointer, ask, frame, close, run, onSearch, t }: {
+  readonly url: string
+  readonly list: NonNullable<ChangeRequestActions['reviewerCandidates']>
+  readonly again: readonly ChangeRequestReviewer[]
+  readonly searching: boolean
+  readonly coarsePointer: boolean
+  readonly ask: NonNullable<ChangeRequestActions['requestReviews']>
+  readonly frame: ChangeRequestEntry
+  readonly close: () => void
+  readonly run: (action: () => Promise<void>) => void
+  readonly onSearch: () => void
+  readonly t: Translate
+}) {
+  const choose = useCallback((login: string): void => {
+    close()
+    run(() => ask(frame, [{ kind: 'user', login }]))
+  }, [ask, close, frame, run])
+  const request = useCallback((reviewer: Pick<ChangeRequestReviewer, 'kind' | 'login'>): void => {
+    close()
+    run(() => ask(frame, [reviewer]))
+  }, [ask, close, frame, run])
+  return searching || again.length === 0
+    ? <ReviewerSearch url={url} list={list} coarsePointer={coarsePointer} t={t} choose={choose} />
+    : <ReviewRequestItems again={again} separated={false} onSearch={onSearch} t={t} onRequest={request} />
 }
 
 /**
@@ -147,10 +175,12 @@ function Reviewers({ frame, snapshot, actions, coarsePointer, t }: StatusProps &
     ? { ask: requestReviews, list: reviewerCandidates }
     : undefined
   const again = reviewersToAskAgain(reviewers)
-  const close = (): void => {
+  const close = useCallback((): void => {
     setOpen(false)
     setSearching(false)
-  }
+  }, [])
+  const toggleAll = useCallback((): void => { setAll(!all) }, [all])
+  const startSearch = useCallback((): void => { setSearching(true) }, [])
   const lined = reviewers.length > 0 || snapshot.reviewersTruncated || requesting !== undefined
   return (
     <section className={css.statusSection} aria-label={label} data-forge-review-reviewers="">
@@ -163,7 +193,7 @@ function Reviewers({ frame, snapshot, actions, coarsePointer, t }: StatusProps &
           {(all ? reviewers : reviewers.slice(0, LISTED)).map(reviewer => (
             <ReviewerLine key={`${reviewer.kind}:${reviewer.login}`} reviewer={reviewer} headSha={snapshot.headSha} t={t} />
           ))}
-          {reviewers.length > LISTED && <Fold expanded={all} total={reviewers.length} onToggle={() => { setAll(!all) }} t={t} />}
+          {reviewers.length > LISTED && <Fold expanded={all} total={reviewers.length} onToggle={toggleAll} t={t} />}
           {snapshot.reviewersTruncated && (
             <button type="button" className={clsx(css.statusLine, css.statusLineButton, css.statusFold)}
               onClick={() => { actions.openLink(snapshot.url) }}>
@@ -179,20 +209,8 @@ function Reviewers({ frame, snapshot, actions, coarsePointer, t }: StatusProps &
                   {t('reviewPage.requestReview')}
                 </button>
               )}>
-              {searching || again.length === 0
-                ? (
-                  <ReviewerSearch url={snapshot.url} list={requesting.list} coarsePointer={coarsePointer} t={t} choose={(login) => {
-                    close()
-                    run(() => requesting.ask(frame, [{ kind: 'user', login }]))
-                  }} />
-                )
-                : (
-                  <ReviewRequestItems again={again} separated={false} onSearch={() => { setSearching(true) }} t={t}
-                    onRequest={(reviewer: Pick<ChangeRequestReviewer, 'kind' | 'login'>) => {
-                      close()
-                      run(() => requesting.ask(frame, [reviewer]))
-                    }} />
-                )}
+              <RequestReviewRows url={snapshot.url} list={requesting.list} again={again} searching={searching}
+                coarsePointer={coarsePointer} ask={requesting.ask} frame={frame} close={close} run={run} onSearch={startSearch} t={t} />
             </Menu>
           )}
         </div>
@@ -201,32 +219,41 @@ function Reviewers({ frame, snapshot, actions, coarsePointer, t }: StatusProps &
   )
 }
 
-/** Props of the status column and of its blocks. */
+/** The actions the status blocks run. */
+export type StatusActions = Pick<ChangeRequestActions,
+  'openLink' | 'readChecks' | 'rerunChecks' | 'requestReviews' | 'reviewerCandidates' | 'updateBranch' | 'viewChanges'>
+
+/** Props of the status blocks. */
 export interface StatusProps {
   /** The change request. */
-  readonly frame: ForgeReviewChangeRequest
+  readonly frame: ChangeRequestEntry
   /** Its latest snapshot. */
   readonly snapshot: ChangeRequestSnapshot
-  /** The actions the page offers on it. */
-  readonly actions: ChangeRequestActions
+  /** The actions the surface offers on it. */
+  readonly actions: StatusActions
   /** Forge panel copy. */
   readonly t: Translate
 }
 
 /**
- * Render the status column.
+ * Render the status blocks.
  * @param props - the change request, its snapshot, how rows name it, the current time, the actions, the number
- * locale, whether the page's primary pointer is coarse, which keeps the reviewer search from focusing its field, and
- * copy.
+ * locale, whether the page's primary pointer is coarse, which keeps the reviewer search from focusing its field,
+ * whether unresolved review threads show as a row that opens the changes, which the changes view itself leaves out,
+ * and copy.
  * @returns the blocks.
  */
-export function ReviewStatus({ frame, snapshot, name, now, actions, locale, coarsePointer, t }: StatusProps & {
+export function ReviewStatus({ frame, snapshot, name, now, actions, locale, coarsePointer, threads = true, t }: StatusProps & {
   readonly name: string
   readonly now: number
   readonly locale: string
   readonly coarsePointer: boolean
+  readonly threads?: boolean | undefined
 }): ReactNode {
-  const changes = <ChangesRow entry={frame} snapshot={snapshot} name={name} actions={actions} locale={locale} t={t} />
+  // The surface that shows the row states the changed lines itself, on its changes tab, so the row names only the threads.
+  const changes = threads && (snapshot.unresolvedThreads > 0 || snapshot.threadsTruncated)
+    ? <ChangesRow entry={frame} snapshot={snapshot} name={name} actions={actions} locale={locale} lines={false} t={t} />
+    : null
   if (snapshot.state !== 'open') {
     return (
       <>
@@ -253,12 +280,14 @@ export function ReviewStatus({ frame, snapshot, name, now, actions, locale, coar
       <Checks key={`checks:${snapshot.headSha}`} frame={frame} snapshot={snapshot} actions={actions} t={t} />
       <Reviewers key={`reviewers:${snapshot.headSha}`} frame={frame} snapshot={snapshot} actions={actions}
         coarsePointer={coarsePointer} t={t} />
-      <div className={css.statusCard} data-forge-review-changes="">
-        <div className={css.statusRows}>
-          {changes}
-          <IssuesRow snapshot={snapshot} openLink={actions.openLink} t={t} />
+      {(changes !== null || snapshot.closingIssues.length > 0) && (
+        <div className={css.statusCard} data-forge-review-changes="">
+          <div className={css.statusRows}>
+            {changes}
+            <IssuesRow snapshot={snapshot} openLink={actions.openLink} t={t} />
+          </div>
         </div>
-      </div>
+      )}
     </>
   )
 }

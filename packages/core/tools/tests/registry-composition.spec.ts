@@ -1,4 +1,6 @@
 /** Root selection, live inclusion, per-Agent tools, and model-step admission. */
+/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { executeModelToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
@@ -24,6 +26,7 @@ afterEach(async () => {
 async function mount(options: { root?: boolean; toolOrder?: string[] } = {}): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt, options.toolOrder === undefined ? {} : { toolOrder: options.toolOrder })
   await ctx.plugin(ToolRuntime)
@@ -239,7 +242,9 @@ describe('root registries', () => {
       if (!threw) { threw = true; throw new Error('boom change listener') }
     })
     const root = new NativeToolRegistry()
-    expect(() => ctx.tools.setRoot(root)).toThrow('boom change listener')
+    expect(() => ctx.tools.setRoot(root)).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('boom change listener') })]),
+    }))
     expect(() => ctx.tools.getAll()).toThrow(ToolRegistryUnavailableError)
     expect(names(root.getAll())).toEqual([])
     ctx.tools.setRoot(root)
@@ -247,12 +252,16 @@ describe('root registries', () => {
     // A scope keeps its earlier selection, or none, when a later selection fails.
     const preset = await presetScope(ctx)
     threw = false
-    expect(() => preset.scope.ctx.tools.setRoot(new NativeToolRegistry())).toThrow('boom change listener')
+    expect(() => preset.scope.ctx.tools.setRoot(new NativeToolRegistry())).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('boom change listener') })]),
+    }))
     expect(names(ctx.tools.getAll(preset.key))).toEqual(['a'])
     const unset = preset.scope.ctx.tools.setRoot(new NativeToolRegistry())
     unset()
     threw = false
-    expect(() => preset.scope.ctx.tools.setRoot(new NativeToolRegistry())).toThrow('boom change listener')
+    expect(() => preset.scope.ctx.tools.setRoot(new NativeToolRegistry())).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('boom change listener') })]),
+    }))
     expect(() => ctx.tools.getAll(preset.key)).toThrow(ToolRegistryUnavailableError)
   })
 
@@ -276,9 +285,12 @@ describe('root registries', () => {
       const remove = include(source)
       return () => { inclusions--; remove() }
     }
-    expect(() => preset.scope.ctx.tools.setRoot(failing)).toThrow('boom change listener')
-    // Observers after the failing one never saw the failed selection; the second notification shows the restored one.
-    expect(seen).toEqual([['a']])
+    expect(() => preset.scope.ctx.tools.setRoot(failing)).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('boom change listener') })]),
+    }))
+    // Every observer sees the failed selection before the restoring notification, because
+    // listener errors are isolated and the remaining listeners still run.
+    expect(seen).toEqual([['b', 'a'], ['a']])
     // The failed selection removed its inclusion, so the root offers only its own entry.
     expect(inclusions).toBe(0)
     expect(names(failing.getAll())).toEqual(['b'])

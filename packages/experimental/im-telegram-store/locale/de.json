@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Telegram-Sitzungsspeicher",
+    "description": "Speichert die Autorisierungsschlüssel von Telegram-IM-Konten als Anmeldedaten und ihre Update-Cursor und Caches lokal, damit ein Neustart keine erneute Anmeldung erfordert."
+  }
+}

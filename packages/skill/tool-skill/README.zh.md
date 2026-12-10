@@ -25,7 +25,7 @@ agent 可以在会话期间发现并加载 skill。对于注册了 `skill` 工�
 <a id="use-this-package"></a>
 ## 使用本包
 
-技能发现、目录更新与显式技能调用均使用 Session 的当前工作目录。
+skill 发现、目录更新与显式 skill 调用均使用 Session 的当前工作目录，或其调用所针对的执行宿主中的检出目录（例如用 `change_host` 切换后）：查找会带上该执行宿主，使提供方在该处读取项目 skill，而已安装的 skill 仍留在本地宿主。当[工具执行宿主插件](../../experimental/tool-exec-host/README.zh.md)的可选 `ctx.toolExecHosts` 服务报告模型可以切换宿主时，已加载 skill 的基础目录会标明其所在宿主。当它报告模型无法切换宿主时，选中的执行宿主就是 agent 唯一的机器：skill 目录、`skill` 工具和 `/name` 调用只保留资源位于该宿主上的目录中、位于 URL，或没有资源基底的 skill；文件系统提供方读取该宿主家目录下的 skill 根目录，而不是本机的。
 
 与 skill 注册表一起挂载该插件，即可让 agent 拥有会话 skill 目录和 `skill` 加载工具。它需要 `ctx.agents`、`ctx.tools` 与 `ctx.skills`。
 
@@ -174,7 +174,7 @@ A user may also invoke a skill directly; its <skill_content> block then appears 
 
 #### 模型看到什么
 
-成功调用使用下方结果模板，以及提供方管理的资源指引、目录资源指引、URL 资源指引或不透明资源指引。
+成功调用使用下方结果模板，以及提供方管理的资源指引、目录资源指引、URL 资源指引或不透明资源指引。模型可以切换宿主时，目录资源指引的第一行以 `on host "<host>"` 结尾，结果值的 `resourceBase.host` 保存该宿主名称。
 
 ##### Skill 结果模板
 
@@ -267,6 +267,7 @@ Load referenced resources only as needed.
 - **加载是一次性文本**——远程提供方缓慢或 skill 正文很大时，不提供部分内容、流式输出或缓存内容句柄。
 - **目录替换采用全量列表**——一个名称或描述发生变化，就会追加所有可见摘要；这样能显式停用陈旧名称，但 token 成本与目录大小成正比。
 - **目录跟随注册项，而不是模型能调用的工具**——作用域限制了 `skill` 或注册了另一个 `skill` 的 Agent 仍会收到本插件的目录，因此目录中的摘要可能指向该 Agent 无法调用的工具，或指向由另一个插件响应的工具。
+- **本机的 skill 可能隐藏所选宿主上的 skill**——按宿主过滤发生在注册表裁决重名之后，因此当选中的执行宿主是 agent 唯一的机器时，本机上胜出的同名 skill（例如在 preset 作用域中注册的 skill）会把两者都隐藏。在单层内，项目 skill 的优先级高于其他 skill 来源。
 - **正文不做版本化**——仅修改正文不会改变目录 digest，也不会通知模型；后续工具调用会读取提供方的当前内容，而先前工具结果仍是历史事实。
 
 <a id="dev-note"></a>

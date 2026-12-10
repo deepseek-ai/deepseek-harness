@@ -63,8 +63,8 @@ describe('message feedback Host Remote protocol', () => {
 
   it('snapshots strict list, put, conflict, and delete calls through the shipped Web Host', async () => {
     const exchanges: ProtocolExchange[] = []
-    const invoke = async (rpcId: string, endpoint: string, request: unknown): Promise<unknown> => {
-      const payload = { args: { request } }
+    const invoke = async (rpcId: string, endpoint: string, args: unknown): Promise<unknown> => {
+      const payload = { args }
       const response = await scaffold.hostFetch(`/api/${endpoint}`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -81,34 +81,22 @@ describe('message feedback Host Remote protocol', () => {
     }
 
     await invoke('feedback-invalid', 'messageFeedback/put', {
-      sessionId: SESSION_ID,
-      messageId: MESSAGE_ID,
-      rating: 'invalid-rating',
-      ifVersion: null,
+      request: { sessionId: SESSION_ID, messageId: MESSAGE_ID, rating: 'invalid-rating', ifVersion: null },
     })
-    await invoke('feedback-list-empty', 'messageFeedback/list', { sessionId: SESSION_ID })
+    await invoke('feedback-list-empty', 'messageFeedback/list', { request: { sessionId: SESSION_ID } })
     const created = await invoke('feedback-put', 'messageFeedback/put', {
-      sessionId: SESSION_ID,
-      messageId: MESSAGE_ID,
-      rating: 'positive',
-      note: 'Useful answer',
-      ifVersion: null,
+      request: { sessionId: SESSION_ID, messageId: MESSAGE_ID, rating: 'positive', note: 'Useful answer', ifVersion: null },
     })
     const version = createdVersion(created)
     expect(version).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
-    await invoke('feedback-list-created', 'messageFeedback/list', { sessionId: SESSION_ID })
+    await invoke('feedback-list-created', 'messageFeedback/list', { request: { sessionId: SESSION_ID } })
     await invoke('feedback-conflict', 'messageFeedback/put', {
-      sessionId: SESSION_ID,
-      messageId: MESSAGE_ID,
-      rating: 'negative',
-      ifVersion: null,
+      request: { sessionId: SESSION_ID, messageId: MESSAGE_ID, rating: 'negative', ifVersion: null },
     })
     await invoke('feedback-delete', 'messageFeedback/delete', {
-      sessionId: SESSION_ID,
-      messageId: MESSAGE_ID,
-      ifVersion: version,
+      request: { sessionId: SESSION_ID, messageId: MESSAGE_ID, ifVersion: version },
     })
-    await invoke('feedback-list-deleted', 'messageFeedback/list', { sessionId: SESSION_ID })
+    await invoke('feedback-list-deleted', 'messageFeedback/list', { request: { sessionId: SESSION_ID } })
 
     expect(exchanges.every(exchange => exchange.status === 200)).toBe(true)
     await compareOrRefreshGolden(PROTOCOL_EXPECTED, normalizeProtocol(exchanges, version), scaffold.mode)

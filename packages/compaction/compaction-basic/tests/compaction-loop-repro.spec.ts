@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { toolPairingBalancedAfter, toolPairingBalancedBefore } from '@deepseek-ai/dsh-compaction'
 import { createUserMessage, createSystemMessage, CONTEXT_WINDOW_EXCEEDED_CODE, LlmError, resolveRetryPolicy , createMessage } from '@deepseek-ai/dsh-llm'
@@ -8,11 +8,11 @@ import { type ToolCallId, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import { type Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { BasicCompactionEngine } from '@deepseek-ai/dsh-compaction-basic'
 import TokenMeter from '@deepseek-ai/dsh-token-meter'
 import * as LlmRetry from '@deepseek-ai/dsh-llm-retry'
-import { Session, type SessionId, type SessionEvent, type SurfaceEvent } from '@deepseek-ai/dsh-session'
+import { type SessionId, type SessionEvent, type SurfaceEvent } from '@deepseek-ai/dsh-session'
 
 /**
  * CBR-001 regression through the real loop. A replacement checkpoint has a high
@@ -139,7 +139,7 @@ class OverflowRecoveryAdapter extends LlmAdapter {
 async function harness(toolSteps: number): Promise<{ ctx: Context; compact: ReproCompactionEngine }> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(TokenMeter)
   ctx.llm.registerAdapter(['mock'], new StepwiseToolAdapter(toolSteps))
   ctx.tools.register(defineContentToolFixture({
@@ -174,8 +174,8 @@ function waitForIdle(ctx: Context, agent: Agent): Promise<void> {
   })
 }
 
-function overflowHistorySeed(): readonly SessionEvent[] {
-  const session = Session.create(brandString<SessionId>('overflow-history-seed'))
+async function overflowHistorySeed(ctx: Context): Promise<readonly SessionEvent[]> {
+  const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('overflow-history-seed') })
   for (let turn = 1; turn <= 2; turn += 1) {
     const sentinel = turn === 1 ? 'OLD HISTORY SENTINEL' : 'RECENT HISTORY'
     session.append('turn/start', {
@@ -299,6 +299,15 @@ describe('CBR-001: a real-loop checkpoint is a valid boundary on both sides', ()
 })
 
 describe('token pressure after loop-admitted system prompts', () => {
+  let fixtureCtx!: Context
+  beforeEach(async () => {
+    fixtureCtx = new Context()
+    await fixtureCtx.plugin(MemorySessionDataService)
+  })
+  afterEach(async () => {
+    await fixtureCtx.fiber.dispose()
+  })
+
   it.each([false, true])('counts accumulated prompt updates once with retry=%s', async (retry) => {
     const ctx = new Context()
     const requests: GenerateOptions[] = []
@@ -316,7 +325,7 @@ describe('token pressure after loop-admitted system prompts', () => {
     }(0)
     try {
       await mountAgentLoopTestDependencies(ctx)
-      await ctx.plugin(AgentLoop, { agents: [] })
+      await ctx.plugin(AgentLoop, {})
       await ctx.plugin(TokenMeter)
       ctx.llm.registerAdapter(['mock'], adapter)
       let prompt = 'initial guidance '.repeat(8)
@@ -348,7 +357,7 @@ describe('token pressure after loop-admitted system prompts', () => {
         expect(measured.baseline).toEqual({ kind: 'usage', tokens: 1110, usage })
         expect(measured.surfaceDeltaTokens).toBe(0)
         expect(measured.totalTokens).toBe(1110)
-        const replay = Session.create(brandString<SessionId>('prompt-pressure-replay'), agent.session.snapshotEvents())
+        const replay = await createUnpublishedSession(fixtureCtx, { id: brandString<SessionId>('prompt-pressure-replay'), seed: agent.session.snapshotEvents() })
         expect(ctx.tokenMeter.measure(replay)).toMatchObject({
           baseline: measured.baseline, surfaceDeltaTokens: 0, totalTokens: 1110, nodes: measured.nodes,
         })
@@ -383,13 +392,22 @@ describe('token pressure after loop-admitted system prompts', () => {
 })
 
 describe('context-overflow recovery across the real loop and compaction-basic', () => {
+  let fixtureCtx!: Context
+  beforeEach(async () => {
+    fixtureCtx = new Context()
+    await fixtureCtx.plugin(MemorySessionDataService)
+  })
+  afterEach(async () => {
+    await fixtureCtx.fiber.dispose()
+  })
+
   it.each(['thrown', 'in-band'] as const)(
     'force-compacts a %s overflow within the retried step',
     async (delivery) => {
       const ctx = new Context()
       const adapter = new OverflowRecoveryAdapter(delivery)
       await mountAgentLoopTestDependencies(ctx)
-      await ctx.plugin(AgentLoop, { agents: [] })
+      await ctx.plugin(AgentLoop, {})
       await ctx.plugin(TokenMeter)
       ctx.llm.registerAdapter(['mock'], adapter)
       await ctx.plugin(BasicCompactionEngine, {
@@ -402,9 +420,9 @@ describe('context-overflow recovery across the real loop and compaction-basic', 
       })
 
       try {
-        const { agent } = await ctx.agentLoop.createAgent(ctx, {
+        const { agent } = await ctx.agents.create({
           sessionId: brandString<SessionId>(`overflow-${delivery}`),
-          seed: overflowHistorySeed(),
+          seed: await overflowHistorySeed(fixtureCtx),
           agentOptions: {
             provider: 'unconfigured-agent-fallback',
             model: 'unconfigured-agent-fallback',
@@ -466,7 +484,7 @@ describe('context-overflow recovery across the real loop and compaction-basic', 
     const adapter = new OverflowRecoveryAdapter('thrown', true)
     await mountAgentLoopTestDependencies(ctx)
     await ctx.plugin(LlmRetry)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     await ctx.plugin(TokenMeter)
     ctx.llm.registerAdapter(['mock'], adapter)
     await ctx.plugin(BasicCompactionEngine, {
@@ -479,9 +497,9 @@ describe('context-overflow recovery across the real loop and compaction-basic', 
     })
 
     try {
-      const { agent } = await ctx.agentLoop.createAgent(ctx, {
+      const { agent } = await ctx.agents.create({
         sessionId: brandString<SessionId>('alternating-recovery'),
-        seed: overflowHistorySeed(),
+        seed: await overflowHistorySeed(fixtureCtx),
         agentOptions: { provider: 'mock', model: 'mock' },
       })
       agent.followup(createUserMessage({ content: [{ type: 'text', text: 'continue from history' }], source: { kind: 'user' } }))
@@ -555,7 +573,7 @@ describe('summary route after a switch to a model that undercounts in the estima
   }> {
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     await ctx.plugin(TokenMeter)
     const adapter = new TwoWindowAdapter()
     ctx.llm.registerAdapter(['big', 'small', 'other'], adapter)
@@ -642,7 +660,7 @@ describe('model-switch pressure before the step opens', () => {
     }()
     try {
       await mountAgentLoopTestDependencies(ctx)
-      await ctx.plugin(AgentLoop, { agents: [] })
+      await ctx.plugin(AgentLoop, {})
       await ctx.plugin(TokenMeter)
       ctx.llm.registerAdapter(['mock', 'small'], adapter)
       void new StoppableEngine(ctx, { auto: true, headroomTokens: 0, maxTokens: 32, thresholdRatio: 0.5, retainTokens: 0 })

@@ -1,8 +1,13 @@
-- name: '@deepseek-ai/dsh-session'
+- name: '@deepseek-ai/dsh-session-store'
 - name: '@deepseek-ai/dsh-system-prompt'
 - name: '@deepseek-ai/dsh-tools'
 - name: '@deepseek-ai/dsh-tool-registry-native'
 - name: '@deepseek-ai/dsh-fs-local'
+- name: '@deepseek-ai/dsh-session-persistence-jsonl'
+  config:
+    root: '{{sessionsRoot}}'
+    compression: none
+- name: '@deepseek-ai/dsh-session-data-persisted'
 - name: '@deepseek-ai/dsh-session-projection'
 - name: '@deepseek-ai/dsh-working-directory'
 - name: '@deepseek-ai/dsh-tool-fs'

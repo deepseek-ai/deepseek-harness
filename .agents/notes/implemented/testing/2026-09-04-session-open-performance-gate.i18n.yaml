@@ -9,17 +9,20 @@
   en: 00ba1f66195351e2
   zh: a738b81adceda351
 /agent-note-required-ci-performance-gate-for-opening-large-sessions/decision:
-  en: 70b42dc07ef01b87
-  zh: 3a04fd4225ac5d34
+  en: ffc74013d85dc8c4
+  zh: d1fb8ec0ba8ab79f
 /agent-note-required-ci-performance-gate-for-opening-large-sessions/calibration-evidence:
-  en: f1001a139470f6b7
-  zh: b7b46f96b84b1271
+  en: ce74a6869d2e694a
+  zh: c33274e41a2de4a9
 /agent-note-required-ci-performance-gate-for-opening-large-sessions/calibration-evidence/indexed-traversal-of-stored-json-arrays:
   en: 4ff4df8437e978a8
   zh: 642ac8ab685c7a11
+/agent-note-required-ci-performance-gate-for-opening-large-sessions/calibration-evidence/indexed-retry-relationship-validation:
+  en: 0701807973a2d3e2
+  zh: af83f1ca523971bc
 /agent-note-required-ci-performance-gate-for-opening-large-sessions/alternatives-considered:
-  en: 5debbc2a0382ed13
-  zh: 415d11776f73f871
+  en: 9228fee17aff2626
+  zh: f3b026b01f2bd70e
 /agent-note-required-ci-performance-gate-for-opening-large-sessions/consequences:
   en: 845730942e93aa38
-  zh: f8d6cd2a8e5e6859
+  zh: 15f9aeb89d625d2b

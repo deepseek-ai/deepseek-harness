@@ -14,8 +14,13 @@ on:
         type: boolean
         default: false
         required: true
+      publish_develop:
+        description: '发布到 develop（开发版）自动更新渠道'
+        type: boolean
+        default: false
+        required: true
       publish_nightly:
-        description: '发布到 nightly（开发版）自动更新渠道'
+        description: '发布到 nightly（每日构建）自动更新渠道'
         type: boolean
         default: false
         required: true
@@ -80,6 +85,7 @@ jobs:
     outputs:
       route: ${{ steps.local.outputs.route }}
       preset: ${{ steps.local.outputs.preset }}
+      deployment-environment: ${{ steps.local.outputs.deployment-environment }}
       channels-requested: ${{ steps.check.outputs.channels-requested }}
       approval: ${{ steps.check.outputs.approval }}
       website-approval: ${{ steps.check.outputs.website-approval }}
@@ -87,6 +93,7 @@ jobs:
       label: ${{ steps.check.outputs.label }}
     env:
       DESKTOP_PUBLISH_STABLE: ${{ inputs.publish_stable }}
+      DESKTOP_PUBLISH_DEVELOP: ${{ inputs.publish_develop }}
       DESKTOP_PUBLISH_NIGHTLY: ${{ inputs.publish_nightly }}
       DESKTOP_STAGING_PERCENTAGE: ${{ inputs.staging_percentage }}
       DESKTOP_PACKAGE_SELECTION: ${{ needs.route.outputs.selection }}
@@ -124,17 +131,18 @@ jobs:
         run: node --import tsx apps/desktop/scripts/publish-desktop-ci.ts --check
 
   publish:
-    name: Approve ${{ needs.prepare.outputs.label }}
+    name: Publish ${{ needs.prepare.outputs.label }}
     needs: [route, prepare]
     if: needs.prepare.outputs.channels-requested == 'true'
     runs-on: [self-hosted, '${{ needs.route.outputs.runner }}']
-    environment: ${{ needs.prepare.outputs.preset == 'production' && 'desktop-production' || 'desktop-test' }}
+    environment: ${{ needs.prepare.outputs.deployment-environment }}
     concurrency:
       group: desktop-publish-${{ needs.route.outputs.runner }}-${{ needs.prepare.outputs.preset }}
       cancel-in-progress: false
     timeout-minutes: 90
     env:
       DESKTOP_PUBLISH_STABLE: ${{ inputs.publish_stable }}
+      DESKTOP_PUBLISH_DEVELOP: ${{ inputs.publish_develop }}
       DESKTOP_PUBLISH_NIGHTLY: ${{ inputs.publish_nightly }}
       DESKTOP_STAGING_PERCENTAGE: ${{ inputs.staging_percentage }}
       DESKTOP_UPLOAD_WEBSITE: ${{ inputs.upload_website }}

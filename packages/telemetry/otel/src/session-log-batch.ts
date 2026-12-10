@@ -1,9 +1,31 @@
 /** Batched Session-log records: one OTLP record per contiguous per-Session delivery batch. */
-import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionId, SessionOrigin } from '@deepseek-ai/dsh-session'
 import type { SeverityNumber } from '@opentelemetry/api-logs'
 
 /** One canonical event envelope with its separately redacted payload. */
 export type SessionLogBatchEvent = Omit<SessionEvent, 'data'> & { data: unknown }
+
+/** Session facts a batch carries once, reported from its first event. */
+export interface SessionLogBatchSessionFacts {
+  /** Session working directory at capture time; omitted when the Session header carries none. */
+  readonly cwd?: string
+  /** Parent Session id of a seeded (forked) Session; omitted for unseeded Sessions. */
+  readonly parentSessionId?: string
+  /** Exact inherited prefix length of a seeded Session; omitted for unseeded Sessions. */
+  readonly seedLength?: number
+  /** Session creation time in Unix epoch milliseconds. */
+  readonly createdAt?: number
+  /** Why the Session exists: a subagent or a side conversation; omitted for ordinary Sessions. */
+  readonly origin?: SessionOrigin
+  /** Subagent delegation depth; omitted when the header records none. */
+  readonly delegationDepth?: number
+  /** Agent preset in force at the first event; omitted without a preset roster. */
+  readonly agentPreset?: string
+  /** Model the batch's first event was requested with; omitted before the first request header. */
+  readonly modelName?: string
+  /** Reasoning effort in force at the batch's first event; omitted when the route declares none. */
+  readonly thinkingEffort?: string
+}
 
 /**
  * One delivery batch reported as one OTLP log record. A batch covers a single
@@ -11,7 +33,7 @@ export type SessionLogBatchEvent = Omit<SessionEvent, 'data'> & { data: unknown 
  * {@link afterSeq} + 1 .. {@link throughSeq} with no hole. Batches never mix
  * Sessions or purposes, and {@link batchId} is unique per formed batch.
  */
-export interface SessionLogBatch {
+export interface SessionLogBatch extends SessionLogBatchSessionFacts {
   /** Session the whole range belongs to. */
   readonly sessionId: SessionId
   /** Session format generation the sequence numbers belong to. */
@@ -20,12 +42,8 @@ export interface SessionLogBatch {
   readonly afterSeq: number
   /** Highest sequence represented by {@link events}. */
   readonly throughSeq: number
-  /** Session working directory at capture time; omitted when the Session header carries none. */
-  readonly cwd?: string
-  /** Parent Session id of a seeded (forked) Session; omitted for unseeded Sessions. */
-  readonly parentSessionId?: string
-  /** Exact inherited prefix length of a seeded Session; omitted for unseeded Sessions. */
-  readonly seedLength?: number
+  /** Host facts stamped on the record as produced by their owner; omitted when the consumer supplies none. */
+  readonly environment?: Readonly<Record<string, string | number>>
   /** Idempotency key; a UUID unique to this formed batch. */
   readonly batchId: string
   /**

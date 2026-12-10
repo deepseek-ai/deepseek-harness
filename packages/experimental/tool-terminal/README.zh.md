@@ -38,7 +38,7 @@ kind: "package-reference"
 | `terminal_read` | 不发送输入，读取一页有界保留输出 | 带行分页元数据的文本 |
 | `terminal_signal` | 向前台进程组投递一个允许的信号 | `delivered` 加目标进程组 id |
 | `terminal_close` | 关闭会话并等待其进程树结束 | 已关闭或正在关闭的结果 |
-| `terminal_list` | 列出调用方的活跃会话 | 限定所有者范围的会话摘要 |
+| `terminal_list` | 列出调用方的活跃会话 | 限定所有者范围的会话摘要；后端报告会话由谁控制时，行尾带 `control=agent` 或 `control=user` |
 
 ### 组合方式
 

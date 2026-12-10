@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { appendFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
+import { desktopPublishTargetSchema, desktopReleaseQualification } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-targets.ts'
 import { z } from 'zod'
 import { readDesktopPublishConfig, readDesktopUploadCredentials, requireDesktopEdgeOneZoneId } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-config.ts'
 import { desktopReleasesRoot } from './retain-desktop-ci.ts'
@@ -17,9 +18,10 @@ import { publishDesktopTag } from './desktop-publish-tag.ts'
 import { websiteApproval } from '@deepseek-ai/dsh-desktop-publisher/publish-website-ci.ts'
 import { desktopPublishQualificationError } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-qualification.mjs'
 
+const deploymentEnvironmentSchema = z.enum(['desktop-test', 'desktop-production', 'desktop-production-nightly'])
 const routeSchema = z.object({ runId: z.string(), attempt: z.string(), commit: z.string(), runnerName: z.string(),
-  sourceRef: z.string(), channel: z.enum(['nightly', 'stable']),
-  target: z.enum(['mac-arm64', 'mac-x64', 'win-x64']), preset: z.enum(['test', 'production']) })
+  deploymentEnvironment: deploymentEnvironmentSchema.optional(), sourceRef: z.string(), channel: z.enum(['nightly', 'stable', 'develop']),
+  target: desktopPublishTargetSchema, preset: z.enum(['test', 'production']) })
 
 function booleanEnv(env: NodeJS.ProcessEnv, name: string): boolean {
   const value = env[name]
@@ -31,15 +33,16 @@ function booleanEnv(env: NodeJS.ProcessEnv, name: string): boolean {
 function selectedPublishChannels(
   env: NodeJS.ProcessEnv,
   uploadWebsite: boolean,
-  rollbackChannel: 'nightly' | 'stable' | undefined,
-): readonly ('nightly' | 'stable')[] {
+  rollbackChannel: 'nightly' | 'stable' | 'develop' | undefined,
+): readonly ('nightly' | 'stable' | 'develop')[] {
   if (rollbackChannel !== undefined) return [rollbackChannel]
   const channels = [
     ...(booleanEnv(env, 'DESKTOP_PUBLISH_STABLE') ? ['stable' as const] : []),
+    ...(booleanEnv(env, 'DESKTOP_PUBLISH_DEVELOP') ? ['develop' as const] : []),
     ...(booleanEnv(env, 'DESKTOP_PUBLISH_NIGHTLY') ? ['nightly' as const] : []),
   ]
   if (channels.length === 0 && !uploadWebsite) {
-    throw new Error('desktop publish: select publish_stable, publish_nightly, or upload_website')
+    throw new Error('desktop publish: select publish_stable, publish_develop, publish_nightly, or upload_website')
   }
   return channels
 }
@@ -54,7 +57,7 @@ function selectedPublishChannels(
 export async function prepareDesktopPublication(
   env: NodeJS.ProcessEnv,
   verifySignatures = verifyRetainedDesktopSignatures,
-  options: { readonly rollbackChannel?: 'nightly' | 'stable' } = {},
+  options: { readonly rollbackChannel?: 'nightly' | 'stable' | 'develop' } = {},
 ) {
   const percentage = env.DESKTOP_STAGING_PERCENTAGE?.trim() || ''
   if (percentage !== '' && (!/^\d+$/u.test(percentage) || Number(percentage) > 100)) {
@@ -65,12 +68,17 @@ export async function prepareDesktopPublication(
   const route = routeSchema.parse(JSON.parse(env.DESKTOP_PUBLISH_ROUTE || '{}'))
   if (route.runnerName !== env.RUNNER_NAME) throw new Error('desktop publish: task was dispatched to a different machine')
   const channels = selectedPublishChannels(env, uploadWebsite, options.rollbackChannel)
+  if (route.target === 'linux-x64' && (route.preset !== 'test' || route.channel !== 'nightly' || uploadWebsite
+    || booleanEnv(env, 'DESKTOP_PUBLISH_STABLE') || booleanEnv(env, 'DESKTOP_PUBLISH_DEVELOP') || channels.some(channel => channel !== 'nightly'))) {
+    throw new Error('desktop publish: Linux supports only the test nightly feed')
+  }
   if (channels.length === 0 && uploadWebsite && route.preset !== 'production') {
     throw new Error('desktop publish: website publication requires production')
   }
   const root = desktopReleasesRoot(env)
   const manifest = await verifyRetainedDesktopRelease(root, route.runId, route.attempt)
   const source = manifest.source
+  if (uploadWebsite && source.channel !== 'stable') throw new Error('desktop website: installer must be built for stable')
   if (source.repository !== env.GITHUB_REPOSITORY || source.runnerName !== route.runnerName || source.target !== route.target
     || (options.rollbackChannel === undefined && source.channel !== route.channel)
     || source.sourceRef !== route.sourceRef || source.commit !== route.commit
@@ -79,7 +87,7 @@ export async function prepareDesktopPublication(
   }
   const diagnostic = desktopPublishQualificationError(source.qualification)
   if (diagnostic) throw new Error(diagnostic)
-  if (source.qualification !== (source.target === 'win-x64' ? 'signed' : 'notarized')) throw new Error('desktop publish: package qualification does not match its platform')
+  if (source.qualification !== desktopReleaseQualification(source.target)) throw new Error('desktop publish: package qualification does not match its platform')
   const config = await readDesktopPublishConfig(env.DSH_PACKAGING_CONFIG_DIR!, source.preset)
   const directory = retainedDesktopPath(root, route.runId, route.attempt)
   const environment = source.preset === 'test'
@@ -213,7 +221,8 @@ if (process.argv[1] !== undefined && resolve(process.argv[1]) === import.meta.fi
         ].join('\n'))
       }
       if (env.GITHUB_STEP_SUMMARY && !env.DESKTOP_APPROVED_PACKAGE) await appendFile(env.GITHUB_STEP_SUMMARY,
-        await desktopPublicationSummary(manifest.source, plans, approval, uploadWebsite, config.bucket))
+        await desktopPublicationSummary(manifest.source, plans, approval, uploadWebsite,
+          deploymentEnvironmentSchema.parse(route.deploymentEnvironment), config.bucket))
       if (env.GITHUB_OUTPUT && config.githubApp) await appendFile(env.GITHUB_OUTPUT,
         `app-client-id=${config.githubApp.clientId}\napp-key-file=${config.githubApp.privateKeyFile}\n`)
       process.stdout.write(`desktop publish: verified ${route.target} ${manifest.source.version}; no credentials read or COS requests made\n`)

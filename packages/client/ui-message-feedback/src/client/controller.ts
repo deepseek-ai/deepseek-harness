@@ -9,12 +9,10 @@
 
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { ClientRemote, MessageId } from '@deepseek-ai/dsh-api-remotes/client'
+import type { ISessions } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { FeedbackRecord } from '@deepseek-ai/dsh-command-feedback/types'
-import type {
-  MessageFeedbackItem,
-  MessageFeedbackRating,
-} from '@deepseek-ai/dsh-message-feedback/types'
+import type { MessageFeedbackItem, MessageFeedbackRating } from '@deepseek-ai/dsh-message-feedback/types'
 
 /** Load state of the one list read that seeds every per-message control. */
 export type MessageFeedbackStatus = 'cold' | 'loading' | 'ready' | 'error'
@@ -68,6 +66,7 @@ export function describe(code: string): string {
     case 'version-conflict': return 'feedback changed elsewhere'
     case 'note-blank': return 'a note must contain a non-whitespace character'
     case 'note-too-large': return 'the note is too long'
+    case 'session-unavailable': return 'this session could not be opened'
     default: return code
   }
 }
@@ -92,15 +91,39 @@ export class MessageFeedbackController implements HostObservable<MessageFeedback
   private loadPromise: Promise<MessageFeedbackActionResult> | null = null
   private operationTail: Promise<void> = Promise.resolve()
   private disposed = false
+  private readonly lifecycle = new AbortController()
 
   /**
-   * @param remote - the messageFeedback Remote namespace.
+   * @param sessions - the client sessions service, used only to retain this Session while a call is in flight;
+   *   `ctx.sessions` in the product.
+   * @param remote - the generated messageFeedback Remote namespace.
    * @param sessionId - Session owning every addressed assistant message.
    */
   constructor(
+    private readonly sessions: Pick<ISessions, 'using'>,
     private readonly remote: ClientRemote['messageFeedback'],
     private readonly sessionId: SessionId,
   ) {}
+
+  /**
+   * Issue one Remote call under a retained reference to this Session: the
+   * shared opening settles first, then the call runs on the injected generated
+   * Remote. The reference is client-local; releasing it never owns or disposes
+   * a Host Agent.
+   */
+  private async underReference<T>(
+    call: (remote: ClientRemote['messageFeedback']) => Promise<T>,
+  ): Promise<T | { ok: false; error: { code: string; message: string } }> {
+    try {
+      return await this.sessions.using(
+        this.sessionId,
+        { source: 'messageFeedback', signal: this.lifecycle.signal },
+        async () => await call(this.remote),
+      )
+    } catch (error: unknown) {
+      return { ok: false, error: { code: 'session-unavailable', message: error instanceof Error ? error.message : String(error) } }
+    }
+  }
 
   /** Return the cached immutable view. */
   getSnapshot = (): MessageFeedbackView => this.view
@@ -193,14 +216,14 @@ export class MessageFeedbackController implements HostObservable<MessageFeedback
     entry: FeedbackRecord,
     observed: MessageFeedbackItem | undefined,
   ): Promise<MessageFeedbackActionResult> {
-    const carried = await this.remote.put({
+    const carried = await this.underReference(remote => remote.put({
       sessionId: this.sessionId,
       messageId,
       rating,
       ...(entry.text === undefined ? {} : { note: entry.text }),
       ...(entry.category === undefined ? {} : { category: entry.category }),
       ifVersion: observed?.version ?? null,
-    })
+    }))
     if (!carried.ok) return carrierFailure(carried.error)
     const result = carried.value
     if (result.ok) {
@@ -216,42 +239,38 @@ export class MessageFeedbackController implements HostObservable<MessageFeedback
     messageId: MessageId,
     observed: MessageFeedbackItem,
   ): Promise<MessageFeedbackActionResult> {
-    const carried = await this.remote.delete({
+    const carried = await this.underReference(remote => remote.delete({
       sessionId: this.sessionId,
       messageId,
       ifVersion: observed.version,
-    })
+    }))
     if (!carried.ok) return carrierFailure(carried.error)
     const result = carried.value
     if (result.ok) {
       this.commit(messageId, null)
       return OK
     }
-    if (result.error.code === 'version-conflict') this.commit(messageId, result.error.current)
+    this.commit(messageId, result.error.current)
     return fail(result.error.code)
   }
 
   /** Drop subscribers and refuse further work when the owning fiber unloads. */
   dispose(): void {
     this.disposed = true
+    this.lifecycle.abort()
     this.listeners.clear()
   }
 
   /** Fetch the whole sidecar and publish it as the seeded view. */
   private async load(): Promise<MessageFeedbackActionResult> {
-    const carried = await this.remote.list({ sessionId: this.sessionId })
+    const carried = await this.underReference(remote => remote.list({ sessionId: this.sessionId }))
     if (this.disposed) return OK
     if (!carried.ok) {
       this.publish({ status: 'error', items: this.view.items, error: carried.error.message })
       return carrierFailure(carried.error)
     }
-    const result = carried.value
-    if (!result.ok) {
-      this.publish({ status: 'error', items: this.view.items, error: describe(result.error.code) })
-      return fail(result.error.code)
-    }
     const items = new Map<MessageId, MessageFeedbackItem>()
-    for (const item of result.value.items) items.set(item.messageId, item)
+    for (const item of carried.value.value.items) items.set(item.messageId, item)
     this.publish({ status: 'ready', items, error: null })
     return OK
   }

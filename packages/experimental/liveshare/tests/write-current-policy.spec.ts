@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createUnpublishedSession, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import * as FsObservationPolicy from '@deepseek-ai/dsh-fs-observation-policy'
 import SandboxedFileSystem from '@deepseek-ai/dsh-fs-sandbox'
@@ -11,7 +11,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SandboxPolicyService, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
-import { SESSION_FORMAT_VERSION, Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as ToolFs from '@deepseek-ai/dsh-tool-fs'
@@ -46,9 +46,9 @@ function describeTool(execution: ForkToolExecution) {
     : { paths: undefined, noFileEffect: false }
 }
 
-function standInAgent(id: SessionId, cwd: string): Omit<Agent, 'ctx'> {
-  const session = Session.create(id, [], {
-    version: SESSION_FORMAT_VERSION, id, createdAt: 0, cwd, isSeeded: false,
+async function standInAgent(id: SessionId, cwd: string): Promise<Omit<Agent, 'ctx'>> {
+  const session = await createUnpublishedSession(ctx, {
+    id, seed: [], header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, cwd, isSeeded: false },
   })
   const unsupported = (): never => { throw new Error('this fixture does not drive an Inbox') }
   return {
@@ -85,6 +85,7 @@ beforeEach(async ({ onTestFinished }) => {
   mkdirSync(deploymentRoot)
   writeFileSync(join(root, 'file.txt'), 'original\n')
   provideWorkingDirectoryFixture(ctx, root)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -95,7 +96,7 @@ beforeEach(async ({ onTestFinished }) => {
   await ctx.plugin(ToolFs)
   if (!(ctx.fs instanceof SandboxedFileSystem)) throw new Error('the fixture requires the sandboxed filesystem')
   backend = ctx.fs
-  const key = standInAgent(brandString<SessionId>('liveshare-policy-session'), root)
+  const key = await standInAgent(brandString<SessionId>('liveshare-policy-session'), root)
   let minted: Scope | undefined
   await ctx.plugin(Object.assign(
     (inner: Context) => { minted = createScope(inner, key) },

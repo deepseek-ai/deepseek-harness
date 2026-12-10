@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-04-windows-cua-window-input-gaps.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/feature/2026-12-04-windows-cua-window-input-gaps.md
+/agent-note-windows-window-activity-and-per-action-input-gaps:
+  en: 72e4e8d14c927367
+  zh: 241f024cdb252683
+/agent-note-windows-window-activity-and-per-action-input-gaps/problem:
+  en: aafcf1df46c68222
+  zh: c7fb4391d9da4f57
+/agent-note-windows-window-activity-and-per-action-input-gaps/decision:
+  en: e30dae2915913010
+  zh: 0d95adfeb8e83df6
+/agent-note-windows-window-activity-and-per-action-input-gaps/alternatives-considered:
+  en: 31ef6e5c2896a623
+  zh: ee0dad62f5e740be
+/agent-note-windows-window-activity-and-per-action-input-gaps/consequences:
+  en: 5980afc81242038e
+  zh: 738f8981cf55cdbd

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Telegram session storage",
+    "description": "Keep the authorization keys of Telegram IM accounts as credential records and their update cursors and caches in local storage, so a restart does not log in again."
+  }
+}

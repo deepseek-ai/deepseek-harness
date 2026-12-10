@@ -1,4 +1,5 @@
 /** Native application objects independent of evaluator ownership and persistence. */
+import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
@@ -10,6 +11,41 @@ declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
     'cua-held-inputs': { kind: 'cua-held-inputs' } & Extract<ContextFormed, { form: 'notice' }>
     'cua-inputs-released': { kind: 'cua-inputs-released' } & Extract<ContextFormed, { form: 'notice' }>
+  }
+}
+
+/** One CUA operation submitted to the native client. */
+export interface CuaOperationDispatchedEvent {
+  /** Session whose Agent dispatched the operation. */
+  readonly sessionId: Agent['id']
+  /** Operation named by the native request. */
+  readonly method: CuaOperation['method']
+  /** Application selected by the operation's application handle; omitted when the arguments carry no handle. */
+  readonly target?: {
+    /** Application name from the authorization that admitted the operation; the name its consent decision shows. */
+    readonly appName: string
+    /** Provider-issued window identifier from the operation's arguments; omitted when they name no window. */
+    readonly windowId?: string
+  }
+  /**
+   * Input route sent with `mouseMove`, `toggleMouse`, `click`, `drag`, `pressKey` and `sendKeyEvent`: true for system
+   * keyboard or mouse input, false for the provider default. Omitted for every other method, and for a mouse-button
+   * release, which follows the route of its press.
+   */
+  readonly useSystemInput?: boolean
+  /** Resolves when this native request settles, whether it succeeded, failed or was cancelled; never rejects. */
+  readonly finished: Promise<void>
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * An Agent's CUA operation is submitted to the native client, inside or outside a turn. Emitted once for each
+     * native request, after application consent admits an operation that names an application handle.
+     * @param event - Session, operation, target, input route and request completion.
+     * @mode emit
+     */
+    'cua/operation-dispatched'(event: CuaOperationDispatchedEvent): void
   }
 }
 
@@ -270,7 +306,7 @@ export interface CuaApp extends CuaSurface {
   launch(): Promise<CuaActionResult>
   /**
    * Level 2: activate this application only when the operation requires foreground focus. This may change the user's focused app and Space.
-   * @returns Dispatch evidence; read fresh state before further interaction.
+   * @returns Dispatch evidence, false when the application was already in front; read fresh state before further interaction.
    */
   activate(): Promise<CuaActionResult>
   /**
@@ -317,4 +353,16 @@ export interface CuaApi {
    * @returns An application handle tied to this process lifetime; call getAccessibilityTree explicitly before element operations.
    */
   getApp(selector: string): Promise<CuaApp>
+}
+
+/** Starts the bundled capture companion as a child of the application holding the Screen Recording grant. */
+export interface CuaCompanionLauncher {
+  /**
+   * Start one companion under the platform helper and hold it for the signal lifetime.
+   * @param kind - Bundled companion to start.
+   * @param socket - Listening Host socket for the companion's standard input and output.
+   * @param signal - Abandons startup or stops the running companion and releases the helper connection.
+   * @returns Completion after the child writes its startup handshake to the socket. A failed start rejects with the helper error.
+   */
+  startCompanion(kind: 'app-cast', socket: string, signal: AbortSignal): Promise<void>
 }

@@ -20,8 +20,10 @@ export const remoteDefaultResponses: RemoteTable = {
     // remote-connection reads the advertised address when its settings section registers.
     'remoteConnection/status': ok({ url: 'http://localhost:3000/', availability: 'unreachable-host', loginUrlAllowed: true, ticket: 'none', pollIntervalMs: 1000 }),
     'remoteConnection/loginUrl': { ok: false, error: { code: 'remote-connection/token-unavailable', message: 'Token login is not enabled for this Host.', details: {} } },
+    // Device Hub reports the available page details after browser presence opens.
+    'deviceHub/reportBrowserDetails': ok(undefined),
     // ui-model-selection `ModelDirectoryResolver` constructor.
-    'session/modelCatalog': ok({
+    'models/catalog': ok({
       default: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
       routableProviders: [],
       groups: [],
@@ -53,6 +55,8 @@ export const remoteDefaultResponses: RemoteTable = {
     'session/follow',
   ],
   stream: {
+    // Device Hub keeps each authenticated page present until its transport closes.
+    'deviceHub/presence': openStream([{ hostId: '5964e2cf-4718-499e-ba65-ca4bfba61c33', recognition: null }]),
     'sessionStatus/follow': openStream([{ type: 'baseline', items: [] }]),
     // api-session-controller client `apply`: the control stream's opening baseline, then open.
     'session/control': openStream([{ type: 'baseline', value: { projections: {} } }]),

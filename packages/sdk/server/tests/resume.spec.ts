@@ -1,10 +1,10 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createUnpublishedSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import GoalService, { GoalId } from '@deepseek-ai/dsh-goal'
 import * as GoalRoundDriver from '@deepseek-ai/dsh-goal-round-driver'
@@ -35,7 +35,7 @@ async function runtime(root: string, persistence = true, reasoning?: LlmModelRea
   cleanups.push(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
   if (persistence) await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   const adapter = new MockAdapter([textResponse('remembered')], reasoning)
   ctx.llm.registerAdapter(['mock'], adapter)
   const events: SessionEventNotification[] = []
@@ -351,7 +351,11 @@ describe('SDK persisted session resume', () => {
       content: [{ type: 'text', text: 'Continue the saved goal' }],
       source: { kind: 'goal', goalId: goal.id, revision: goal.revision, round: 1 },
     })
-    const stored = await ctx.sessionPersistence.create(ctx.sessions.prepare(sessionId, { meta: { cwd: root } }).header)
+    const memoryCtx = new Context()
+    onTestFinished(() => memoryCtx.fiber.dispose())
+    await memoryCtx.plugin(MemorySessionDataService)
+    const prepared = await createUnpublishedSession(memoryCtx, { id: sessionId, meta: { cwd: root } })
+    const stored = await ctx.sessionPersistence.create(prepared.header)
     try {
       await stored.append([
         { type: 'goal/change', seq: SessionSeq(0), time: 1,

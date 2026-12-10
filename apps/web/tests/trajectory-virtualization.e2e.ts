@@ -30,7 +30,7 @@ const LOAD_MORE_EXPECTED = fileURLToPath(new URL(
   import.meta.url,
 ))
 const SESSION_ID = 'trajectory-virtualization-e2e'
-const FIXTURE = createChatScrollFixture({
+const FIXTURE = await createChatScrollFixture({
   markerPrefix: 'TRAJECTORY_VIRTUAL',
   title: 'TRAJECTORY_VIRTUAL long ledger',
   turns: 88,

@@ -1,10 +1,10 @@
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { Context } from '@deepseek-ai/cordis'
-import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { remoteMethods } from '@deepseek-ai/dsh-typert-protocol'
 import type { InvocationDescriptor } from '@deepseek-ai/dsh-typert-protocol'
 import { AUTO_PRESET, type PermissionPresetSetRequest } from '@deepseek-ai/dsh-permission-presets'
-import { Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { callResources } from '../../../api/gateway/src/access.ts'
@@ -78,7 +78,7 @@ describe('permissionPresets/set Session resource', () => {
   it('resolves the call to the Session it names through the Session Controller resolver', async () => {
     const ctx = await mounted()
     installSessionResolver(ctx)
-    const session = Session.create(brandString<SessionId>('sess-resource'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('sess-resource') })
     expect(setResources(ctx, setRequest(session.id))).toEqual([{ kind: 'session', id: session.id }])
   })
 
@@ -86,7 +86,7 @@ describe('permissionPresets/set Session resource', () => {
     // The counterpart above: `set` declares no reader, so without the Session
     // Controller's resolver the Gateway has nothing that names the Session.
     const ctx = await mounted()
-    const session = Session.create(brandString<SessionId>('sess-resource'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('sess-resource') })
     expect(setResources(ctx, setRequest(session.id))).toEqual([{ kind: 'global' }])
   })
 })

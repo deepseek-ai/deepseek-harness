@@ -230,6 +230,8 @@ export interface QqSelf {
   username?: string
   /** Cross-application openid; the form `<@…>` takes inside a message body. */
   union_openid?: string
+  /** URL of the bot's avatar on `thirdqq.qlogo.cn`. */
+  avatar?: string
 }
 
 /** Request initializer the client hands to its transport. */

@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record for 2026-12-01-session-data-service.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-01-session-data-service.md
+/agent-note-session-data-is-a-service-and-request-state-is-defined-over-it:
+  en: c57837ad0a3404b2
+  zh: 8d5baff3773859db
+/agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/problem:
+  en: 2f4f0812d68694e7
+  zh: e48eba6e179cd1b9
+/agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/decision:
+  en: eb6af3945a7ce985
+  zh: 1e5c2e7b7d7f5e88
+/agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/decision/session-data-objects:
+  en: 2a0f74411e96d2a0
+  zh: d2fe3684302501e4
+/agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/decision/the-persisted-provider:
+  en: c67eaa4ac4b4d7a4
+  zh: eba4b8996302a73f
+/agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/decision/agent-sessions-start-from-data:
+  en: 62a0931b15fff80c
+  zh: 0dabd1f8ff1dd006
+/agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/decision/members-contributed-by-module-augmentation:
+  en: 3bc89f341f3587fc
+  zh: ab5cf9993014973a
+/agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/decision/request-state-as-definitions:
+  en: 65d656eabc5b7dd8
+  zh: c9003bae650b6167
+/agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/what-this-change-deliberately-leaves-out:
+  en: 7d3ad25af84987f9
+  zh: ecd29179bacf8aa3
+/agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/alternatives-considered:
+  en: 9195258a3e361721
+  zh: 66f30f7378590de5
+/agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/consequences:
+  en: 897eff04403b62ea
+  zh: 423f4e06bdad39b9
+/agent-note-session-data-is-a-service-and-request-state-is-defined-over-it/related:
+  en: cc87632e0c657199
+  zh: 348e6f26cfeca9dd

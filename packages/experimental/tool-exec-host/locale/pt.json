@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Hosts de execução de ferramentas",
+    "description": "Permite que o modelo execute ferramentas de arquivos em outro host de execução registrado."
+  }
+}

@@ -1,14 +1,37 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createAssistantMessage, createToolResultMessage, createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, ImageBlock } from '@deepseek-ai/dsh-llm'
-import { deriveEventMessage, foldSurface, Session, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { SessionEvent, SessionEventMap } from '@deepseek-ai/dsh-session'
+import { deriveEventMessage, type Session, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { foldSurface } from '@deepseek-ai/dsh-session-store'
+import { createUnpublishedSession, MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { SessionEvent, SessionEventMap, SessionHeader } from '@deepseek-ai/dsh-session'
 import { imageOffloadProjection } from '../src/projection.ts'
 
-function createSession(...args: Parameters<typeof Session.create>): Session {
-  args[4] = [imageOffloadProjection]
-  return Session.create(...args)
+let ctx: Context
+
+beforeEach(async () => {
+  ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+})
+
+afterEach(async () => { await ctx.fiber.dispose() })
+
+async function createSession(
+  ctx: Context,
+  id: SessionId,
+  seed?: readonly SessionEvent[],
+  header?: SessionHeader,
+  inheritedEventCount?: SessionLogOffset,
+): Promise<Session> {
+  return createUnpublishedSession(ctx, {
+    id,
+    ...seed === undefined ? {} : { seed },
+    ...header === undefined ? {} : { header },
+    ...inheritedEventCount === undefined ? {} : { inheritedEventCount },
+    projections: [imageOffloadProjection],
+  })
 }
 
 const image: ImageBlock = {
@@ -31,8 +54,8 @@ function marked(session: Session): boolean[] {
 }
 
 describe('durable image selections', () => {
-  it('preserves message identity, original data, and previously derived snapshots', () => {
-    const session = createSession(brandString<SessionId>('images'))
+  it('preserves message identity, original data, and previously derived snapshots', async () => {
+    const session = await createSession(ctx, brandString<SessionId>('images'))
     const source = input(session, [
       { type: 'text', text: 'before' }, image,
       image, { type: 'text', text: 'after' },
@@ -61,20 +84,23 @@ describe('durable image selections', () => {
     expect(after[0]).not.toBe(session.deriveMessages()[0])
   })
 
-  it('reconstructs the same selections through pure folding, resume, restore, and fork', () => {
-    const session = createSession(brandString<SessionId>('source'))
+  it('reconstructs the same selections through pure folding, resume, restore, and fork', async () => {
+    const session = await createSession(ctx, brandString<SessionId>('source'))
     const source = input(session)
     const before = session.snapshotEvents()
     session.append('image/offload', { targets: [{ seq: source.seq, imageIndexes: [0] }] })
     const events = session.snapshotEvents()
     const fold = foldSurface(events, [imageOffloadProjection])
     expect(deriveEventMessage(source, fold.projectedMessages)).toEqual(session.deriveMessages()[0])
-    expect(marked(createSession(brandString<SessionId>('before'), before))).toEqual([false, false])
-    expect(marked(createSession(brandString<SessionId>('resume'), events))).toEqual([true, false])
-    const restored = Session.fromRestore(session.id, events, session.header, SessionLogOffset(0), 'shared-frozen', [imageOffloadProjection])
+    expect(marked(await createSession(ctx, brandString<SessionId>('before'), before))).toEqual([false, false])
+    expect(marked(await createSession(ctx, brandString<SessionId>('resume'), events))).toEqual([true, false])
+    const restored = replaySessionFixture(ctx, {
+      id: session.id, events, header: session.header,
+      inheritedEventCount: SessionLogOffset(0), eventState: 'shared-frozen', projections: [imageOffloadProjection],
+    })
     expect(marked(restored)).toEqual([true, false])
     const childId = brandString<SessionId>('child')
-    const child = createSession(childId, events, {
+    const child = await createSession(ctx, childId, events, {
       ...session.header, id: childId, parentSession: session.id, isSeeded: true,
     }, SessionLogOffset(events.length))
     expect(marked(child)).toEqual([true, false])
@@ -83,8 +109,8 @@ describe('durable image selections', () => {
     expect(marked(session)).toEqual([true, false])
   })
 
-  it('counts all images in a tool result without changing its call identity', () => {
-    const session = createSession(brandString<SessionId>('tool'))
+  it('counts all images in a tool result without changing its call identity', async () => {
+    const session = await createSession(ctx, brandString<SessionId>('tool'))
     const source = session.append('tool/result', {
       turn: 1, step: 1,
       message: createToolResultMessage({ callId: brandString<ToolCallId>('shot'), isError: false, content: [image, image] }),
@@ -108,13 +134,13 @@ describe('durable image selections', () => {
     { targets: [{ seq: 0, imageIndexes: [2] }] },
     { targets: [{ seq: 1, imageIndexes: [0] }] },
     { targets: [{ seq: 0, imageIndexes: [0] }, { seq: 0, imageIndexes: [1] }] },
-  ])('rejects malformed selections at append and replay without partial application: %j', (data) => {
-    const session = createSession(brandString<SessionId>('invalid'))
+  ])('rejects malformed selections at append and replay without partial application: %j', async (data) => {
+    const session = await createSession(ctx, brandString<SessionId>('invalid'))
     input(session)
     const events = session.snapshotEvents()
     const candidate = { type: 'image/offload', seq: SessionSeq(1), time: 0, data } as SessionEvent
     expect(() => session.append('image/offload', data as SessionEventMap['image/offload'])).toThrow(/image\/offload/)
-    expect(() => createSession(brandString<SessionId>('seed'), [...events, candidate])).toThrow(/image\/offload/)
+    await expect(createSession(ctx, brandString<SessionId>('seed'), [...events, candidate])).rejects.toThrow(/image\/offload/)
     expect(() => foldSurface([...events, candidate], [imageOffloadProjection])).toThrow(/image\/offload/)
     expect(session.snapshotEvents()).toEqual(events)
     expect(marked(session)).toEqual([false, false])
@@ -123,8 +149,8 @@ describe('durable image selections', () => {
     expect(marked(session)).toEqual([false, true])
   })
 
-  it('rejects repeated offloads and shadowed or assistant targets', () => {
-    const session = createSession(brandString<SessionId>('invalid-targets'))
+  it('rejects repeated offloads and shadowed or assistant targets', async () => {
+    const session = await createSession(ctx, brandString<SessionId>('invalid-targets'))
     const source = input(session)
     session.append('image/offload', { targets: [{ seq: source.seq, imageIndexes: [0] }] })
     expect(() => session.append('image/offload', { targets: [{ seq: source.seq, imageIndexes: [0] }] })).toThrow(/already offloaded/)

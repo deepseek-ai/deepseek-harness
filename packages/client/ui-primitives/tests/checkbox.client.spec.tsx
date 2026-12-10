@@ -42,3 +42,10 @@ it('preserves caller hover text', () => {
   fireEvent.click(input)
   expect(onChange).toHaveBeenLastCalledWith(true)
 })
+
+it('shows the mixed state of a partly checked group until the owner clears it', () => {
+  const view = render(<Checkbox label="Select all" checked={false} indeterminate onChange={() => {}} />)
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select all' }).indeterminate).toBe(true)
+  view.rerender(<Checkbox label="Select all" checked onChange={() => {}} />)
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: 'Select all' }).indeterminate).toBe(false)
+})

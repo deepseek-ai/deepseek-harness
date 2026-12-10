@@ -63,7 +63,7 @@ interface MigrationPreparation {
 
 完成结果进入既有 bounded `coldLogMemo`。`StoredLog` 判别字段把已发布 current state 与 `PreparedStoredLog` 分开，后者的 `publication` 字段把 current logical events 与匹配的 publication operation 绑定，使 query 后紧接的 Agent resume 复用同一次 Decode 与 migration。In-flight map 只拥有运行中的工作，不是第二个 completed-result cache。
 
-`SessionHandle.read()` 会报告 event value 是 detached 还是 shared-frozen。JSONL backend 在 memo 化前只对每个已解码 event graph 深度冻结一次，并在该处构造 `shared-frozen` 结果；后续读取和 slice 即使为空也会保留生产者建立的状态。`readColdSessionLog()` 将这些 event 与本地独占的 interrupted-turn closer 组合，并通过 `SessionObservationReader` 继续传递 `eventState`；`Session.fromRestore()` 只校验和接管 seed，不再复制或冻结。普通 create 与 fork seed 继续使用 defensive snapshot 路径。
+`SessionHandle.read()` 会报告 event value 是 detached 还是 shared-frozen。JSONL backend 在 memo 化前只对每个解码事件图深度冻结一次，并在此处产生 `shared-frozen` 结果；后续读取与 slice 即使为空也保留生产方建立的状态。`readColdSessionLog()` 把这些值与本地拥有的中断轮次 closers 组合，并通过 `SessionObservationReader` 传递 `eventState`；Session 数据 provider 在构造可写数据时校验或接纳该状态，`SessionStore.prepare` 消费得到的数据时不再复制或冻结。`create` mode 数据保持防御性快照路径。
 
 Read-only restoration 会校验 Session runtime 直接依赖的 event 与 settlement 字段，但不会展开每一段嵌入式 Assistant stream。Publication Worker 继续执行完整 stream replay，并在提交 migrated successor 前校验 content、usage 与 replay state 一致性。已有当前格式文件信任其 writer；需要展开 compact stream 的 consumer 会在读取时校验 record。
 
@@ -168,3 +168,4 @@ Backend 仍存在一个更广泛的既有 lifecycle 缺口：dispose 不拥有�
 - **让第一个 caller signal 取消共享工作**——使后续 caller 依赖无关的 cancellation timing。
 - **Source drift 后重跑 migration**——可能替换已经展示给 reader 的历史，也会让一次逻辑 operation 重复处理同一大文件。
 - **Read handle 永远停留在 primed memory**——无法观察后续 append，并偏离普通 persistence refresh 行为。
+- [Session 构造消费 Session 数据](2026-12-04-session-construction-over-data.zh.md)拥有消费该 event state 的数据到 Session 边界。

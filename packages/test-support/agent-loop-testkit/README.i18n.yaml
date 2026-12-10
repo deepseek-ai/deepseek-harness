@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/test-support/agent-loop-testkit/README.md
 /:
-  en: 4ec754be137aecb6
-  zh: 4e26deb963e89c68
+  en: 0433807042677957
+  zh: 1a39a34feb029a26
 /deepseek-ai-dsh-agent-loop-testkit:
   en: 52b308fffde03f7e
   zh: e7b7ae2c1fdc2ed4
 /deepseek-ai-dsh-agent-loop-testkit/summary:
-  en: 75e381f4663191cb
-  zh: ec2aa78d37d3459f
+  en: 0201cbc42ff485bf
+  zh: 5707aaa89c5f60a8
 /deepseek-ai-dsh-agent-loop-testkit/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,8 +18,11 @@
   en: 6286160c69aaf1d2
   zh: 79571cbf96335b02
 /deepseek-ai-dsh-agent-loop-testkit/use-this-package/drive-a-production-agent:
-  en: 55af6e8dcc16bf46
-  zh: 9e1a6a7f70fde817
+  en: e6014cd510c09922
+  zh: 40293d929d3df076
+/deepseek-ai-dsh-agent-loop-testkit/use-this-package/prepare-session-fixtures:
+  en: 7418f9c27c45eb53
+  zh: 4f33aaced47219de
 /deepseek-ai-dsh-agent-loop-testkit/use-this-package/build-a-structural-agent-stub:
   en: 84a12ebbcfe2ea7d
   zh: 9ef2bc1e2389cde1
@@ -33,8 +36,8 @@
   en: b2297e57abf5258a
   zh: 4595256c059896ce
 /deepseek-ai-dsh-agent-loop-testkit/understand-the-implementation/design:
-  en: 88506ae955e07c17
-  zh: 9d09a35a9286105d
+  en: 194ed13bd5419724
+  zh: 8d7b0032ad2cfac4
 /deepseek-ai-dsh-agent-loop-testkit/further-exploration:
   en: 60f39b14b0ccbcf6
   zh: f193710189d3cc10
@@ -45,8 +48,8 @@
   en: be3fa044c8f27bf0
   zh: bf187c9c93627193
 /deepseek-ai-dsh-agent-loop-testkit/known-limitations-and-deferred-work:
-  en: f5d4afb4bb94709c
-  zh: 9a1a57a5efebec82
+  en: 9abdd375f3078459
+  zh: f28f477946081584
 /deepseek-ai-dsh-agent-loop-testkit/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

@@ -4,7 +4,7 @@ import { bundleCatalogEntry } from '@deepseek-ai/dsh-plugin-manager/catalog'
 import type { Context } from '@deepseek-ai/cordis'
 import { BUNDLED_SKILL_RANK, type SkillCandidate } from '@deepseek-ai/dsh-skill'
 import type { BundleInfo } from '@deepseek-ai/dsh-plugin-manager/types'
-import { OFFICIAL_CONNECTOR_CATALOG, type OfficialBundleCatalogEntry } from '@deepseek-ai/dsh-official-bundles'
+import { HIDDEN_BUNDLES, OFFICIAL_CONNECTOR_CATALOG, type OfficialBundleCatalogEntry } from '@deepseek-ai/dsh-official-bundles'
 
 /** Fixed opening of the skill's catalog entry: the product questions the shipped optional plugins answer. */
 const DESCRIPTION_OPENING = 'Check DSH’s plugins when the user asks how to do something in this app, whether it can, or says a capability is missing or should change: input, thinking or title display, session search, terminals, worktrees, desktop control, automation, access, approvals, badges or signatures, plugin sources'
@@ -19,12 +19,13 @@ function usable(bundle: BundleInfo): boolean {
   return bundle.availability !== 'missing' && bundle.readOnlyReason === undefined && bundle.error === undefined
 }
 
-/** Shipped optional plugins only; no arbitrary install target is accepted.
+/** Shipped optional plugins only; no arbitrary install target is accepted, and none that Plugins hides, which a
+ * person could not switch off again there.
  * @param bundle - a profile bundle as the plugin manager reports it.
  * @returns whether a card may offer and enable it.
  */
 export function eligible(bundle: BundleInfo): boolean {
-  return bundle.official && bundle.optional && usable(bundle)
+  return bundle.official && bundle.optional && !HIDDEN_BUNDLES.has(bundle.name) && usable(bundle)
 }
 
 /**
@@ -69,11 +70,14 @@ function skillDescription(bundles: readonly BundleInfo[]): string {
   return `${DESCRIPTION_OPENING}${needs}${DESCRIPTION_CLOSING}`
 }
 
+/** The official connectors' package names: the only records {@link skillDescription} reads from a listing. */
+const CONNECTOR_NAMES = OFFICIAL_CONNECTOR_CATALOG.map(({ packageName }) => packageName)
+
 /**
  * Register the official-plugins skill behind the card switch, without adding a model tool or a system-prompt section.
- * The first catalog lookup composes the skill's entry from the plugin manager's listing, and every later lookup, from
- * any working directory or scope, reuses it until a Plugin Manager change; a listing that fails leaves the skill out of
- * that lookup's catalog, and the next lookup reads it again.
+ * The first catalog lookup composes the skill's entry from the plugin manager's listing of the connectors, and every
+ * later lookup, from any working directory or scope, reuses it until a Plugin Manager change; a listing that fails
+ * leaves the skill out of that lookup's catalog, and the next lookup reads it again.
  * @param ctx - Owning plugin context with skill, plugin and card registries.
  */
 export function registerOfficialPluginsSkill(ctx: Context): void {
@@ -105,7 +109,7 @@ export function registerOfficialPluginsSkill(ctx: Context): void {
     // One composed entry serves every lookup until a Plugin Manager change, since it does not depend on the cwd or scope.
     let composed: Promise<string> | undefined
     const compose = (): Promise<string> => {
-      const read = ctx.pluginManager.listBundles().then(skillDescription)
+      const read = ctx.pluginManager.listBundles({ names: CONNECTOR_NAMES }).then(skillDescription)
       // A rejected listing is not kept, so the next lookup reads again; a newer entry a change started stays.
       void read.catch(() => { if (composed === read) composed = undefined })
       return read

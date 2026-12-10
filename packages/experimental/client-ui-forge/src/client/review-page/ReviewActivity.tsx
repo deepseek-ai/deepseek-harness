@@ -3,7 +3,7 @@
  * oldest first, and the field that adds a comment.
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button, IconBranchOutlineRegular, IconCheckCircleOutlineRegular, IconChevronDownOutlineRegular, IconClockOutlineRegular,
@@ -319,7 +319,7 @@ function Composer({ url, forge, comment, onPosted, t }: {
     element?.style.setProperty('height', `${element.scrollHeight}px`)
   }, [text])
   // One comment is sent at a time; the field stays focused and read-only meanwhile.
-  const post = async (): Promise<void> => {
+  const post = useCallback(async (): Promise<void> => {
     if (busy || text.trim() === '') return
     setBusy(true)
     setError(null)
@@ -333,7 +333,8 @@ function Composer({ url, forge, comment, onPosted, t }: {
     } else {
       setError(t('reviewPage.activity.commentFailed', { message: result.error.message }))
     }
-  }
+  }, [busy, comment, forge, onPosted, t, text, url])
+  const send = useCallback((): void => { void post() }, [post])
   return (
     <div className={css.activityCompose}>
       <div className={css.activityComposer} aria-busy={busy}>
@@ -351,7 +352,7 @@ function Composer({ url, forge, comment, onPosted, t }: {
           </span>
           <span className={css.activityComposerKeys} aria-hidden="true"><ShortcutKeys keys={keys} /></span>
           <Button size="sm" variant="primary" className={css.activitySend} disabled={busy || text.trim() === ''}
-            onClick={() => { void post() }}>
+            onClick={send}>
             {t(busy ? 'reviewPage.activity.commenting' : 'reviewPage.activity.comment')}
           </Button>
         </div>
@@ -374,7 +375,6 @@ export function ReviewActivity({
   if (activity === null) return null
   return (
     <section className={css.activity} aria-label={t('reviewPage.activity')} data-forge-review-activity="">
-      <h3 className={css.caption}>{t('reviewPage.activity')}</h3>
       {failure !== null && (
         <div className={css.notice} role="status">
           <span>{t('reviewPage.activity.failed', { message: failure })}</span>

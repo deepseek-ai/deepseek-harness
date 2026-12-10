@@ -10,8 +10,8 @@ const root = resolve(import.meta.dirname, '..')
 const workflow = yaml.load(readFileSync(resolve(root, '.github/workflows/windows-package.yml'), 'utf8')) as {
   on: Record<string, { inputs: Record<string, { type?: string; required?: boolean; default?: string; description?: string }> }>
   permissions: Record<string, string>
-  concurrency: { group: string; 'cancel-in-progress': boolean }
   jobs: Record<string, {
+    concurrency?: Record<string, unknown>
     defaults?: { run: { shell: string } }
     'runs-on': string | string[]
     env: Record<string, string>
@@ -28,6 +28,14 @@ const workflow = yaml.load(readFileSync(resolve(root, '.github/workflows/windows
   }>
 }
 const job = workflow.jobs.package!
+
+it('serializes Linux and Windows packaging jobs on the same host', () => {
+  const linux = yaml.load(readFileSync(resolve(root, '.github/workflows/linux-package.yml'), 'utf8')) as typeof workflow
+  expect(linux.jobs.package!.concurrency).toEqual(job.concurrency)
+  expect(linux.jobs.package!['runs-on']).toEqual(['self-hosted', 'Linux', 'X64', 'dsh-linux-package'])
+  expect(Object.keys(linux.on)).toEqual(['workflow_dispatch'])
+  expect(linux.permissions).toEqual({})
+})
 
 it.skipIf(process.platform !== 'win32')('resets only the allocated checkout without following dependency junctions', () => {
   const directory = mkdtempSync(resolve(tmpdir(), 'windows-checkout-'))
@@ -68,7 +76,7 @@ it('routes manual packaging to the dedicated runner with explicit preset and sig
   expect(JSON.stringify(job.env)).not.toContain('runner.')
   expect(job.steps.find(step => step.name === 'Configure persistent pnpm store')?.env?.DSH_DESKTOP_PACKAGE_CACHE_DIR)
     .toBe('${{ runner.tool_cache }}/dsh-desktop-package-cache')
-  expect(workflow.concurrency).toEqual({ group: 'windows-desktop-package', 'cancel-in-progress': false })
+  expect(job.concurrency).toEqual({ group: 'ci4web-package', queue: 'max', 'cancel-in-progress': false })
   expect(workflow.permissions).toEqual({ contents: 'read' })
   expect(Object.keys(workflow.on.workflow_dispatch!.inputs).sort()).toEqual([
     'build_version', 'cache_namespace', 'compression_level', 'preset', 'signing', 'source_ref', 'test_release_id', 'update_channel', 'version_mode',
@@ -79,7 +87,7 @@ it('routes manual packaging to the dedicated runner with explicit preset and sig
   expect(workflow.on.workflow_dispatch!.inputs.build_version!.required).toBe(false)
   expect(workflow.on.workflow_dispatch!.inputs.version_mode!.default).toBe('default')
   expect(workflow.on.workflow_dispatch!.inputs.source_ref!.default).toBe('master')
-  expect(workflow.on.workflow_dispatch!.inputs.update_channel).toMatchObject({ options: ['stable', 'nightly'], default: 'stable' })
+  expect(workflow.on.workflow_dispatch!.inputs.update_channel).toMatchObject({ options: ['stable', 'develop', 'nightly'], default: 'stable' })
   expect(job.env.PACKAGE_VERSION_MODE).toBe("${{ inputs.version_mode == 'follow-dsh' && 'product' || inputs.version_mode == 'build-number' && 'auto' || inputs.version_mode }}")
   expect(job.env.PACKAGE_SOURCE_REF).toBe('${{ inputs.source_ref }}')
   expect(job.env.DSH_DESKTOP_UPDATE_CHANNEL).toBe('${{ inputs.update_channel }}')

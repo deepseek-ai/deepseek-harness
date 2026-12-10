@@ -30,11 +30,13 @@ describe.skipIf(!built)('built workflow PTC runtime', () => {
       await writeFile(driver, `
 import { Context } from '@deepseek-ai/cordis'
 import PtcWorkflowEngine from '@deepseek-ai/dsh-workflow-ptc'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 const ctx = new Context()
 try {
-  for (const name of ['session', 'session-projection', 'agent', 'system-prompt', 'fs-local', 'working-directory', 'subprocess-local', 'sandbox-local']) {
+  for (const name of ['session-store', 'session-projection', 'agent', 'system-prompt', 'fs-local', 'working-directory', 'subprocess-local', 'sandbox-local']) {
     await ctx.plugin((await import('@deepseek-ai/dsh-' + name)).default, {})
   }
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin((await import('@deepseek-ai/dsh-sandbox-policy')).default, { mode: 'read-only', workspaceRoot: process.argv[2] })
   await ctx.plugin((await import('@deepseek-ai/dsh-ptc-runtime-node')).default, {})
   await ctx.plugin((await import('@deepseek-ai/dsh-subagent')).default, {})
@@ -53,7 +55,7 @@ try {
     },
   })
   await ctx.plugin(PtcWorkflowEngine, { provider: 'must-not-be-used' })
-  const session = ctx.sessions.create(undefined, { meta: { cwd: process.argv[2] } })
+  const session = await createLiveSession(ctx, { id: 'built-workflow-parent', meta: { cwd: process.argv[2] } })
   const parent = { id: session.id, ctx, session, options: {}, status: 'idle' }
   ctx.agents.register(parent)
   const run = ctx.workflowEngine.start({

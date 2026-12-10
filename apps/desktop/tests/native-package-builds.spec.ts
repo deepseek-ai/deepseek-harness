@@ -6,12 +6,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  buildNativePackage, buildNativePackages, matchingArchitecture, nativeBuildEnvironment, nativePackageBuildAt, nativePackageBuilds,
-  parseDeveloperEnvironment, vcvarsallTarget, verifyNativePackages,
+  buildNativePackage, buildNativePackages, matchingArchitecture, nativeBuildEnvironment, nativeExecutablePatterns, nativePackageBuildAt,
+  nativePackageBuilds, parseDeveloperEnvironment, vcvarsallTarget, verifyNativePackages,
 } from '../scripts/native-package-builds.mjs'
 
 const roots: string[] = []
-const targets = ['darwin-arm64', 'darwin-x64', 'win32-arm64', 'win32-x64'] as const
+const targets = ['darwin-arm64', 'darwin-x64', 'win32-arm64', 'win32-x64', 'linux-x64', 'linux-arm64'] as const
 afterEach(async () => {
   vi.unstubAllEnvs()
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
@@ -29,6 +29,11 @@ function binaryFor(platform: string, arch: string): Buffer {
   if (platform === 'darwin') {
     binary.writeUInt32LE(0xfeedfacf, 0)
     binary.writeUInt32LE(arch === 'arm64' ? 0x100000c : 0x1000007, 4)
+  } else if (platform === 'linux') {
+    binary.writeUInt32BE(0x7f454c46, 0)
+    binary[4] = 2
+    binary[5] = 1
+    binary.writeUInt16LE(arch === 'x64' ? 62 : 183, 18)
   } else {
     binary.writeUInt16LE(0x5a4d, 0)
     binary.writeUInt32LE(64, 0x3c)
@@ -76,6 +81,20 @@ async function runtime(options: { nested?: boolean; native?: unknown; failBuild?
   return { runtimeRoot, packageRoot }
 }
 
+it('requires a platform-specific helper only on its declared platforms', async () => {
+  const { runtimeRoot } = await runtime({ native: {
+    build: 'native/build.mjs', platforms: ['darwin', 'win32'], executables: ['native/helper{exe}'],
+  } })
+  for (const platform of ['darwin', 'win32']) {
+    expect(() => { verifyNativePackages(runtimeRoot, { platform, arch: 'x64' }) }).toThrow('is missing')
+  }
+  const linux = { platform: 'linux', arch: 'x64' }
+  expect(nativeExecutablePatterns(runtimeRoot, linux)).toEqual([])
+  expect(() => { verifyNativePackages(runtimeRoot, linux) }).not.toThrow()
+  const unrestricted = await runtime()
+  expect(() => { verifyNativePackages(unrestricted.runtimeRoot, linux) }).toThrow('is missing')
+})
+
 async function writeAddon(packageRoot: string, name: string, binary = binaryFor(...Object.values(split(name)) as [string, string])) {
   const directory = join(packageRoot, 'native', 'out', name)
   await mkdir(directory, { recursive: true })
@@ -90,6 +109,7 @@ describe('discovery', () => {
     const top = await runtime()
     expect(nativePackageBuilds(top.runtimeRoot)).toEqual([{
       name: '@deepseek-ai/dsh-addon-package', root: top.packageRoot, build: 'native/build.mjs', addons: ['native/out/{platform}-{arch}/addon.node'],
+      executables: [],
     }])
     const nested = await runtime({ nested: true })
     expect(nativePackageBuilds(nested.runtimeRoot).map(declaration => declaration.root)).toEqual([nested.packageRoot])
@@ -116,7 +136,11 @@ describe('discovery', () => {
     ['an absolute build', { build: '/tmp/build.mjs', addons: ['a.node'] }],
     ['an escaping build', { build: '../build.mjs', addons: ['a.node'] }],
     ['no addons', { build: 'native/build.mjs', addons: [] }],
+    ['no binaries at all', { build: 'native/build.mjs' }],
     ['an addon that is not .node', { build: 'native/build.mjs', addons: ['native/a.dll'] }],
+    ['an executable without {exe}', { build: 'native/build.mjs', executables: ['native/bin/helper'] }],
+    ['an escaping executable', { build: 'native/build.mjs', executables: ['../bin/helper{exe}'] }],
+    ['executables that are not a list', { build: 'native/build.mjs', executables: 'native/bin/helper{exe}' }],
   ])('rejects a declaration with %s', async (_name, native) => {
     const f = await runtime({ native })
     expect(() => nativePackageBuilds(f.runtimeRoot)).toThrow('@deepseek-ai/dsh-addon-package declares an invalid dsh.native')
@@ -197,6 +221,17 @@ describe('build environment', () => {
 })
 
 describe('verification', () => {
+  it('rejects mismatched CPU, truncated, 32-bit and big-endian Linux headers', () => {
+    const target = split('linux-x64')
+    const elf = binaryFor('linux', 'x64')
+    expect(matchingArchitecture(binaryFor('linux', 'arm64'), target)).toBe(false)
+    expect(matchingArchitecture(elf.subarray(0, 20), target)).toBe(false)
+    elf[4] = 1
+    expect(matchingArchitecture(elf, target)).toBe(false)
+    elf[4] = 2
+    elf[5] = 2
+    expect(matchingArchitecture(elf, target)).toBe(false)
+  })
   it.each(targets)('accepts the built %s addon', async (name) => {
     const f = await runtime()
     await writeAddon(f.packageRoot, name)
@@ -232,5 +267,42 @@ describe('verification', () => {
     expect(matchingArchitecture(binaryFor('win32', 'x64'), { platform: 'darwin', arch: 'x64' })).toBe(false)
     expect(matchingArchitecture(Buffer.alloc(4), { platform: 'darwin', arch: 'arm64' })).toBe(false)
     expect(matchingArchitecture(binaryFor('win32', 'x64'), { platform: 'linux', arch: 'x64' })).toBe(false)
+  })
+})
+
+describe('executables', () => {
+  /** A declaring package with one executable, its build record written by the test the way a build script would. */
+  async function executablePackage(name: string, binary = binaryFor(...Object.values(split(name)) as [string, string])) {
+    const f = await runtime({ native: { build: 'native/build.mjs', executables: ['native/bin/{platform}-{arch}/helper{exe}'] } })
+    const directory = join(f.packageRoot, 'native', 'bin', name)
+    await mkdir(directory, { recursive: true })
+    const file = join(directory, name.startsWith('win32') ? 'helper.exe' : 'helper')
+    await writeFile(file, binary)
+    await writeFile(join(directory, 'helper.json'), JSON.stringify({ platform: name, sha256: createHash('sha256').update(binary).digest('hex') }))
+    return { ...f, file }
+  }
+  it.each(targets)('accepts the built %s executable and its record beside it', async (name) => {
+    const f = await executablePackage(name)
+    expect(nativePackageBuilds(f.runtimeRoot)[0]?.executables).toEqual(['native/bin/{platform}-{arch}/helper{exe}'])
+    expect(() => { verifyNativePackages(f.runtimeRoot, split(name)) }).not.toThrow()
+  })
+  it('names each declared executable of the target for asar unpacking, at its depth in the runtime', async () => {
+    const top = await runtime({ native: { build: 'native/build.mjs', executables: ['native/bin/{platform}-{arch}/helper{exe}'] } })
+    expect(nativeExecutablePatterns(top.runtimeRoot, split('win32-arm64')))
+      .toEqual(['**/node_modules/@deepseek-ai/dsh-addon-package/native/bin/win32-arm64/helper.exe'])
+    const nested = await runtime({ nested: true, native: { build: 'native/build.mjs', executables: ['native/bin/{platform}-{arch}/helper{exe}'] } })
+    expect(nativeExecutablePatterns(nested.runtimeRoot, split('darwin-x64')))
+      .toEqual(['**/node_modules/host/node_modules/@deepseek-ai/dsh-addon-package/native/bin/darwin-x64/helper'])
+    const addonsOnly = await runtime()
+    expect(nativeExecutablePatterns(addonsOnly.runtimeRoot, split('darwin-arm64'))).toEqual([])
+  })
+  it('rejects a missing executable, one that differs from its record, and one built for another target', async () => {
+    const missing = await runtime({ native: { build: 'native/build.mjs', executables: ['native/bin/{platform}-{arch}/helper{exe}'] } })
+    expect(() => { verifyNativePackages(missing.runtimeRoot, split('win32-x64')) }).toThrow(/helper\.exe is missing/u)
+    const changed = await executablePackage('darwin-arm64')
+    await writeFile(changed.file, binaryFor('darwin', 'x64'))
+    expect(() => { verifyNativePackages(changed.runtimeRoot, split('darwin-arm64')) }).toThrow('differs from its build record')
+    const foreign = await executablePackage('win32-arm64', binaryFor('win32', 'x64'))
+    expect(() => { verifyNativePackages(foreign.runtimeRoot, split('win32-arm64')) }).toThrow('is not win32-arm64')
   })
 })

@@ -24,7 +24,6 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { RemoteError, type RemoteResult, type TypertRemoteContribution } from '@deepseek-ai/dsh-typert-protocol'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ActionToast } from '../src/client/ActionToast.tsx'
-import { AttentionIndicator, type AttentionIndicatorInjected } from '../src/client/AttentionIndicator.tsx'
 import { CHANGES_ID, CHANGES_KIND, changesAddress } from '../src/client/changes-address.ts'
 import {
   ChangeRequestsActions, ChangeRequestsSection, type ChangeRequestsActionsInjected, type ChangeRequestsSectionInjected,
@@ -43,10 +42,13 @@ import { SessionHoverForge } from '../src/client/SessionHoverForge.tsx'
 import { SessionRowForge } from '../src/client/SessionRowForge.tsx'
 import type { NoticeSource } from '../src/client/source.ts'
 import type { ReviewSelection } from '../src/client/review.ts'
+import { REVIEW_ID, REVIEW_KIND } from '../src/client/review-address.ts'
+import { ReviewTabBody, ReviewTabTitle } from '../src/client/ReviewTab.tsx'
 import { REVIEW_PANEL } from '../src/client/review-page/review-mount.ts'
 import { ReviewConversation } from '../src/client/review-page/ReviewChat.tsx'
 import { ReviewNavCount, ReviewNavIcon, type ReviewNavCountInjected } from '../src/client/review-page/ReviewNav.tsx'
 import { ReviewPage, type ReviewPageInjected } from '../src/client/review-page/ReviewPage.tsx'
+import type { ForgeReviewDetailInjected } from '../src/client/review-page/ReviewDetailPane.tsx'
 import { reviewThread } from './thread-fixtures.client.ts'
 import { WorktreeProgress, type WorktreeProgressInjected } from '../src/client/WorktreeProgress.tsx'
 import { WorktreeSettings } from '../src/client/WorktreeSettings.tsx'
@@ -57,7 +59,7 @@ import type {
   ForgeBaseBranches, ForgeChangeRequestDiff, ForgeChangeRequestStatesFrame, ForgeExtensionState, ForgeLensFrame,
   ForgeLensRequest,
   ForgeCommitRange, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalScope, ForgeLocalWrite, ForgeLocalWriteResult,
-  ForgePanelState, ForgeReviewChangeRequest, ForgeReviewCountFrame,
+  ForgePanelState, ForgeProviderHostsFrame, ForgeReviewChangeRequest, ForgeReviewCountFrame,
   ForgeReviewFrame, ForgeWorktreeBases,
 } from '../src/types.ts'
 import { entry, listState, ready, snapshot, unserved } from './client-fixtures.client.ts'
@@ -141,17 +143,13 @@ function isConnectionFace(value: Record<string, unknown>): value is Record<strin
   return Object.keys(value).length === 2 && typeof value.reconnect === 'function' && typeof value.hooks === 'object'
 }
 
-function isAttentionFace(value: Record<string, unknown>): value is Record<string, unknown> & AttentionIndicatorInjected {
-  return typeof value.hooks === 'object' && value.hooks !== null && 'panel' in value.hooks
-}
-
 function isWorktreeFace(value: Record<string, unknown>): value is Record<string, unknown> & WorktreeToggleInjected {
-  return typeof value.request === 'function' && typeof value.bases === 'function'
+  return typeof value.request === 'function' && typeof value.bases === 'function' && typeof value.prefixChoice === 'object'
 }
 
 function isProgressFace(value: Record<string, unknown>): value is Record<string, unknown> & WorktreeProgressInjected {
   return typeof value.stop === 'function' && typeof value.retry === 'function' && typeof value.withdraw === 'function'
-    && typeof value.restore === 'function' && typeof value.leave === 'function'
+    && typeof value.restore === 'function' && typeof value.leave === 'function' && typeof value.prefixChoice === 'object'
 }
 
 function isChangesFace(value: Record<string, unknown>): value is Record<string, unknown> & ChangesTabInjected {
@@ -203,6 +201,7 @@ async function base() {
   const streams: ReturnType<typeof stream>[] = []
   const stateStreams: ReturnType<typeof stream<ForgeChangeRequestStatesFrame>>[] = []
   const extensionStreams: ReturnType<typeof stream<ForgeExtensionState>>[] = []
+  const hostStreams: ReturnType<typeof stream<ForgeProviderHostsFrame>>[] = []
   const countStreams: ReturnType<typeof stream<ForgeReviewCountFrame>>[] = []
   const forgePanel = {
     follow: vi.fn((_sessionId: SessionId, signal: AbortSignal) => {
@@ -218,6 +217,11 @@ async function base() {
     extensions: vi.fn((signal: AbortSignal) => {
       const handle = stream<ForgeExtensionState>(signal)
       extensionStreams.push(handle)
+      return handle
+    }),
+    providerHosts: vi.fn((signal: AbortSignal) => {
+      const handle = stream<ForgeProviderHostsFrame>(signal)
+      hostStreams.push(handle)
       return handle
     }),
     changesLens: vi.fn((_sessionId: SessionId, _request: ForgeLensRequest, signal: AbortSignal) => stream<ForgeLensFrame>(signal)),
@@ -293,6 +297,7 @@ async function base() {
     reviewComment: vi.fn(async (_url: string, _body: string): Promise<RemoteResult<void>> => OK),
     reviewPoll: vi.fn(async (_url: string): Promise<RemoteResult<void>> => OK),
     reviewMarkReady: vi.fn(async (_url: string): Promise<RemoteResult<void>> => OK),
+    reviewChangeState: vi.fn(async (_url: string, _change: string): Promise<RemoteResult<void>> => OK),
     reviewMerge: vi.fn(async (_url: string, _method: string, _headSha: string): Promise<RemoteResult<void>> => OK),
     reviewSetAutoMerge: vi.fn(async (_url: string, _request: AutoMergeRequest): Promise<RemoteResult<void>> => OK),
     reviewChecks: vi.fn(async (_url: string, _headSha: string, _signal: AbortSignal): Read<ChangeRequestSnapshot> =>
@@ -340,6 +345,8 @@ async function base() {
     // A reference to a retained Session whose opening has settled; only its identity, readiness, open state, and release are supplied.
     retain: vi.fn((sessionId: SessionId, _options: { readonly source: string; readonly signal?: AbortSignal }) =>
       ({ sessionId, ready: Promise.resolve(opened()), release: vi.fn() })),
+    // The retained binding of a Session, of which the input's draft request reads only the identity here.
+    binding: vi.fn<(id: SessionId) => { readonly sessionId: SessionId } | undefined>(sessionId => ({ sessionId })),
   }
   ctx.provide('sessions', sessions)
   const worktreeForm = stubConfigForm<WorktreeSettingsFields>()
@@ -375,7 +382,6 @@ async function base() {
       'conversation.session.panel.section': { kind: 'list', scope: 'session' },
       'conversation.session.panel.section.actions': { kind: 'keyed', scope: 'session' },
       'conversation.session.panel.environment.row': { kind: 'list', scope: 'session' },
-      'conversation.session.panel.indicator': { kind: 'list', scope: 'session', inline: true },
       'conversation.hero.options': { kind: 'list', scope: 'session' },
       'conversation.input.dock': { kind: 'list', scope: 'session' },
       'conversation.input.left': { kind: 'list', scope: 'session' },
@@ -388,10 +394,21 @@ async function base() {
       'sidebar.panellist.trailing': { kind: 'list', scope: 'root' },
     },
   } as never, () => null)
+  const registerFactory = vi.spyOn(ctx.slots, 'registerFactory')
   return {
-    ctx, remote, unmount, streams, stateStreams, extensionStreams, countStreams, forgePanel, sidebarRightTabs, unregisterTab, sidebarRight,
-    sessions, scopes, worktreeForm, hostForms, remoteAccess, workspaces, uiWorkspace,
+    ctx, remote, unmount, streams, stateStreams, extensionStreams, hostStreams, countStreams, forgePanel,
+    sidebarRightTabs, unregisterTab, sidebarRight,
+    sessions, scopes, worktreeForm, hostForms, remoteAccess, workspaces, uiWorkspace, registerFactory,
   }
+}
+
+/** The detail Factory's injected business face. */
+function detailFace(f: Awaited<ReturnType<typeof fixture>>): ForgeReviewDetailInjected {
+  const options = f.registerFactory.mock.calls
+    .map(([options]) => options as { name?: string; inject?: () => ForgeReviewDetailInjected })
+    .find(options => options.name === 'forge.review.detail')
+  assert(options !== undefined && options.inject !== undefined)
+  return options.inject()
 }
 
 async function fixture() {
@@ -406,7 +423,6 @@ async function fixture() {
   const checkoutInject = entry('conversation.session.panel.environment.row', CheckoutRow)?.inject
   const localInject = entry('conversation.session.panel.environment.row', LocalChangesRow)?.inject
   const connectionInject = entry('conversation.session.panel.environment.row', ConnectionRow)?.inject
-  const attentionInject = entry('conversation.session.panel.indicator', AttentionIndicator)?.inject
   const changesInject = entry('sidebar.right.pane.tab', ChangesTab)?.inject
   const worktreeInject = entry('conversation.hero.options', WorktreeToggle)?.inject
   const progressInject = entry('conversation.input.dock', WorktreeProgress)?.inject
@@ -415,7 +431,6 @@ async function fixture() {
   const hoverInject = entry('sidebar.session.row.hover', SessionHoverForge)?.inject
   assert(sectionInject !== undefined && actionsInject !== undefined && checkoutInject !== undefined && localInject !== undefined)
   assert(connectionInject !== undefined)
-  assert(attentionInject !== undefined)
   assert(worktreeInject !== undefined && toastInject !== undefined)
   assert(progressInject !== undefined && changesInject !== undefined && rowInject !== undefined && hoverInject !== undefined)
   const section = (sessionId: SessionId): ChangeRequestsSectionInjected => {
@@ -441,11 +456,6 @@ async function fixture() {
   const local = (sessionId: SessionId): LocalChangesRowInjected => {
     const value = localInject(sessionId as never)
     assert(isLocalFace(value))
-    return value
-  }
-  const attention = (sessionId: SessionId): AttentionIndicatorInjected => {
-    const value = attentionInject(sessionId as never)
-    assert(isAttentionFace(value))
     return value
   }
   const changes = (sessionId: SessionId): ChangesTabInjected => {
@@ -475,7 +485,7 @@ async function fixture() {
     return value
   }
   return {
-    ...b, dispose, entry, section, actions, checkout, local, connection, attention, changes, worktree, progress,
+    ...b, dispose, entry, section, actions, checkout, local, connection, changes, worktree, progress,
     toast, notice, list,
   }
 }
@@ -500,8 +510,21 @@ describe('mountForgePanel registration', () => {
 
   it('registers the Session panel entries, the changes tab, the worktree option and card, and the toast', async () => {
     const f = await fixture()
-    expect(f.sidebarRightTabs.register).toHaveBeenCalledOnce()
-    expect(f.sidebarRightTabs.register.mock.calls[0]?.[0]).toMatchObject({ id: CHANGES_ID, kind: CHANGES_KIND })
+    expect(f.sidebarRightTabs.register).toHaveBeenCalledTimes(2)
+    expect(f.sidebarRightTabs.register.mock.calls.map(([definition]) => definition)).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: CHANGES_ID, kind: CHANGES_KIND }),
+      expect.objectContaining({ id: REVIEW_ID, kind: REVIEW_KIND, patterns: ['dsh-resource://forge-review/**'] }),
+    ]))
+    expect(f.ctx.slots.snapshot('factory:forge.review.detail')).toMatchObject([{
+      type: 'factory', name: 'forge.review.detail', scope: 'root',
+    }])
+    const factory = f.registerFactory.mock.calls
+      .map(([options]) => options as { name?: string; inject?: () => ForgeReviewDetailInjected })
+      .find(options => options.name === 'forge.review.detail')
+    assert(factory !== undefined)
+    const inject = factory.inject
+    assert(inject !== undefined)
+    expect(inject()).toBeDefined()
     const section = f.entry('conversation.session.panel.section', ChangeRequestsSection)
     expect(section).toMatchObject({ options: { id: 'change-requests', order: 100 }, locale: NS })
     const label = section?.options.label
@@ -513,10 +536,11 @@ describe('mountForgePanel registration', () => {
     expect(f.entry('conversation.session.panel.environment.row', LocalChangesRow)).toMatchObject({ options: { id: 'forge.local', order: 30 }, locale: NS })
     expect(f.entry('conversation.session.panel.environment.row', ConnectionRow))
       .toMatchObject({ options: { id: 'forge.connection', order: 40 }, locale: NS })
-    expect(f.entry('conversation.session.panel.indicator', AttentionIndicator)).toMatchObject({ options: { id: 'forge.attention' }, locale: NS })
     expect(f.entry('sidebar.right.pane.tab', ChangesTab)).toMatchObject({ options: { key: CHANGES_ID }, locale: NS })
     expect(f.entry('sidebar.right.pane.tab', ChangesTab)?.store).toBeDefined()
     expect(f.entry('sidebar.right.pane.tab.title', ChangesTabTitle)).toMatchObject({ options: { key: CHANGES_ID }, locale: NS })
+    expect(f.entry('sidebar.right.pane.tab', ReviewTabBody)).toMatchObject({ options: { key: REVIEW_ID } })
+    expect(f.entry('sidebar.right.pane.tab.title', ReviewTabTitle)).toMatchObject({ options: { key: REVIEW_ID }, locale: NS })
     // The Session panel replaces the header button, and the branch is named in the panel and the Session list.
     expect(f.ctx.slots.entries('conversation.session.header.utilities')).toEqual([])
     expect(f.ctx.slots.entries('conversation.session.header.actions')).toEqual([])
@@ -533,7 +557,7 @@ describe('mountForgePanel registration', () => {
   it('withdraws every entry, closes the streams, and unmounts the Remote on unload', async () => {
     const f = await fixture()
     f.section(S1).hooks.panel.subscribe(() => {})
-    f.attention(S2)
+    f.connection(S2)
     f.list('row').hooks.states.subscribe(() => {})
     await settle()
     expect(f.streams).toHaveLength(1)
@@ -553,7 +577,6 @@ describe('mountForgePanel registration', () => {
       ['conversation.session.panel.environment.row', CheckoutRow],
       ['conversation.session.panel.environment.row', LocalChangesRow],
       ['conversation.session.panel.environment.row', ConnectionRow],
-      ['conversation.session.panel.indicator', AttentionIndicator],
       ['sidebar.right.pane.tab', ChangesTab],
       ['sidebar.right.pane.tab.title', ChangesTabTitle],
       ['conversation.hero.options', WorktreeToggle],
@@ -661,7 +684,7 @@ describe('mountForgePanel Session stores', () => {
   it('shares one panel stream per Session between the Session panel entries, the worktree option, and the worktree card', async () => {
     const f = await fixture()
     const tab = f.section(S1)
-    const faces = [f.actions(S1), f.checkout(S1), f.local(S1), f.connection(S1), f.attention(S1), f.worktree(S1), f.progress(S1)]
+    const faces = [f.actions(S1), f.checkout(S1), f.local(S1), f.connection(S1), f.worktree(S1), f.progress(S1)]
     for (const face of faces) {
       expect(face.hooks.panel).toBe(tab.hooks.panel)
     }
@@ -764,7 +787,7 @@ describe('mountForgePanel Session stores', () => {
     const first = f.section(S1)
     first.hooks.panel.subscribe(() => {})
     await settle()
-    expect(f.attention(S1).hooks.panel).toBe(first.hooks.panel)
+    expect(f.connection(S1).hooks.panel).toBe(first.hooks.panel)
     f.streams[0]!.push(ready({ changeRequests: [entry(1, snapshot(1))] }))
     await settle()
     await f.scopes.get(S1)!.dispose()
@@ -773,7 +796,7 @@ describe('mountForgePanel Session stores', () => {
     const next = f.section(S1)
     expect(next.hooks.panel).not.toBe(first.hooks.panel)
     expect(next.hooks.panel.getSnapshot().state).toBeNull()
-    expect(f.attention(S1).hooks.panel).toBe(next.hooks.panel)
+    expect(f.connection(S1).hooks.panel).toBe(next.hooks.panel)
     next.hooks.panel.subscribe(() => {})
     await vi.waitFor(() => { expect(f.streams).toHaveLength(2) })
     await f.dispose()
@@ -1152,6 +1175,24 @@ describe('mountForgePanel worktree actions', () => {
     await f.dispose()
   })
 
+  it('keeps one prefix choice for the option and the card, starting with the prefix, across mounts', async () => {
+    const f = await fixture()
+    expect(f.worktree(S1).prefixChoice.get()).toBe(true)
+    f.progress(S1).prefixChoice.set(false)
+    expect(f.worktree(S2).prefixChoice.get()).toBe(false)
+    await f.dispose()
+    const again = await fixture()
+    expect(again.progress(S1).prefixChoice.get()).toBe(false)
+    await again.dispose()
+  })
+
+  it('starts with the prefix when browser storage holds anything but false', async () => {
+    localStorage.setItem('dsh.forge.worktreeNamePrefixed', '"false"')
+    const f = await fixture()
+    expect(f.worktree(S1).prefixChoice.get()).toBe(true)
+    await f.dispose()
+  })
+
   it('lists the bases of a new worktree through the Remote', async () => {
     const f = await fixture()
     const signal = new AbortController().signal
@@ -1349,29 +1390,39 @@ describe('mountForgePanel changes view', () => {
     await f.dispose()
   })
 
-  it('sends the request for a change request to the Session as a message and confirms it', async () => {
+  it('puts the request for a change request into the Session input after its draft, without sending it, and hands the input the keyboard', async () => {
     const f = await fixture()
-    const send = vi.fn(async (_text: string) => {})
+    const focus = vi.fn()
+    const requestDraftInitialization = vi.fn<(binding: unknown, options: { prompt: string; whenDraftExists: string }) => string>(() => 'applied')
+    const send = vi.fn()
     const scope = f.sessions.scope(S1)!
-    vi.spyOn(scope, 'get').mockImplementation(name => name === 'conversation' ? { send } as never : undefined)
+    const conversation = { send, input: { requestDraftInitialization, for: vi.fn(() => ({ focus })) } }
+    vi.spyOn(scope, 'get').mockImplementation(name => name === 'conversation' ? conversation as never : undefined)
     f.changes(S1).createChangeRequest()
-    await settle()
-    const text = send.mock.calls[0]?.[0]
-    expect([en['changes.local.prompt'], zh['changes.local.prompt']]).toContain(text)
-    expect(f.notice()).toMatchObject({ key: 'toast.prompted', tone: 'success', params: { text } })
+    const [binding, options] = requestDraftInitialization.mock.calls[0]!
+    expect(binding).toEqual({ sessionId: S1 })
+    expect([en['changes.local.prompt'], zh['changes.local.prompt']]).toContain(options.prompt)
+    expect(options.whenDraftExists).toBe('append')
+    expect(conversation.input.for).toHaveBeenCalledWith(scope)
+    expect(focus).toHaveBeenCalledOnce()
+    expect(send).not.toHaveBeenCalled()
+    // The text in the input is the feedback: no notice repeats it.
+    expect(f.notice()).toBeNull()
 
-    send.mockRejectedValueOnce(new Error('rejected'))
+    // An input that a pending submission locks takes nothing, and the keyboard stays where it is.
+    requestDraftInitialization.mockReturnValueOnce('blocked')
     f.local(S1).createChangeRequest()
-    await settle()
-    expect(send).toHaveBeenCalledTimes(2)
+    expect(requestDraftInitialization).toHaveBeenCalledTimes(2)
+    expect(focus).toHaveBeenCalledOnce()
     expect(f.notice()).toMatchObject({ key: 'toast.promptFailed', tone: 'failure' })
     await f.dispose()
   })
 
-  it.each(['no scope', 'no conversation'] as const)('reports a prompt failure with %s', async (missing) => {
+  it.each(['no scope', 'no binding', 'no conversation'] as const)('reports that the input took no request with %s', async (missing) => {
     const f = await fixture()
     const view = f.changes(S1)
     if (missing === 'no scope') f.sessions.scope.mockReturnValue(undefined)
+    else if (missing === 'no binding') f.sessions.binding.mockReturnValue(undefined)
     else vi.spyOn(f.sessions.scope(S1)!, 'get').mockReturnValue(undefined)
     view.createChangeRequest()
     expect(f.notice()).toMatchObject({ key: 'toast.promptFailed', tone: 'failure' })
@@ -1469,6 +1520,23 @@ describe('provider row host settings', () => {
       pages.github.checkSignIn(['github.com'], false)
       expect(f.forgePanel.hostReadiness).toHaveBeenLastCalledWith('github', 'github.com', expect.any(AbortSignal))
     } finally { await f.ctx.fiber.dispose() }
+  })
+
+  it('streams the hosts every provider serves to both host pages while one reads them, and closes the stream with its fiber', async () => {
+    const f = await fixture()
+    const pages = hostPages(f)
+    expect(f.hostStreams).toHaveLength(0)
+    const stop = pages.gitlab.hooks.providerHosts.subscribe(() => {})
+    expect(pages.gitlab.hooks.providerHosts.getSnapshot().state.size).toBe(0)
+
+    f.hostStreams[0]?.push({ providers: [{ forge: 'github', hosts: ['github.com'] }, { forge: 'gitlab', hosts: ['gitlab.com', 'gitlab.example.com'] }] })
+    await settle()
+
+    expect([...pages.github.hooks.providerHosts.getSnapshot().state]).toEqual([['github', ['github.com']], ['gitlab', ['gitlab.com', 'gitlab.example.com']]])
+    expect(f.hostStreams).toHaveLength(1)
+    await f.ctx.fiber.dispose()
+    expect(f.hostStreams[0]?.disposed).toHaveBeenCalled()
+    stop()
   })
 
   it('copies a sign-in command and confirms it', async () => {
@@ -1665,12 +1733,11 @@ describe('mountForgePanel review page', () => {
     return value
   }
 
-  it('registers the page, its navigation row and count, and its conversation while the Peer may read the review lists', async () => {
+  it('registers the page, its navigation row and count, and the detail surfaces while the Peer may read the review lists', async () => {
     const f = await fixture()
     expect(f.remoteAccess.whenAccess).toHaveBeenCalledWith('forgePanel/reviewLists', expect.any(Function))
     expect(f.entry('main', ReviewPage)).toMatchObject({ options: { key: REVIEW_PANEL }, locale: NS })
     expect(f.entry('main', ReviewPage)?.store).toBeDefined()
-    expect(f.entry('main', ReviewPage)?.children).toEqual({ 'forge.review.conversation': { kind: 'single', scope: 'session' } })
     const row = f.entry('sidebar.panellist', ReviewNavIcon)
     expect(row).toMatchObject({ options: { id: REVIEW_PANEL, order: 20 }, locale: NS })
     expect([en['reviewPage.panel'], zh['reviewPage.panel']]).toContain(resolveSlotLabel(row?.options.label))
@@ -1684,12 +1751,15 @@ describe('mountForgePanel review page', () => {
     const fiber = b.ctx.plugin({ inject: [...inject], apply: (plugin: Context) => mountForgePanel(plugin, REMOTE) })
     await fiber
     const registered = (): boolean[] => [
+      b.ctx.slots.snapshot('factory:forge.review.detail').length === 1,
       b.ctx.slots.entries('main').some(item => item.component === ReviewPage),
       b.ctx.slots.entries('sidebar.panellist').some(item => item.component === ReviewNavIcon),
       b.ctx.slots.entries('sidebar.panellist.trailing').some(item => item.component === ReviewNavCount),
       b.ctx.slots.entries('forge.review.conversation').some(item => item.component === ReviewConversation),
+      b.ctx.slots.entries('sidebar.right.pane.tab').some(item => item.component === ReviewTabBody),
+      b.ctx.slots.entries('sidebar.right.pane.tab.title').some(item => item.component === ReviewTabTitle),
     ]
-    expect(registered()).toEqual([true, true, true, true])
+    expect(registered()).toEqual([true, true, true, true, true, true, true])
     const count = b.ctx.slots.entries('sidebar.panellist.trailing').find(item => item.component === ReviewNavCount)?.inject?.()
     assert(count !== undefined && isReviewCountFace(count))
     count.hooks.count.subscribe(() => {})
@@ -1697,7 +1767,7 @@ describe('mountForgePanel review page', () => {
 
     await fiber.dispose()
 
-    expect(registered()).toEqual([false, false, false, false])
+    expect(registered()).toEqual([false, false, false, false, false, false, false])
     expect(b.countStreams[0]?.disposed).toHaveBeenCalled()
     expect(b.countStreams[0]?.signal.aborted).toBe(true)
   })
@@ -1724,17 +1794,20 @@ describe('mountForgePanel review page', () => {
     const f = await fixture()
     const page = reviewPage(f)
     const signal = new AbortController().signal
-    page.openLists(null, signal)
-    expect(f.forgePanel.reviewLists).toHaveBeenLastCalledWith(null, signal)
-    page.openLists({ host: 'gitlab.example', owner: 'group/sub', name: 'app' }, signal)
-    expect(f.forgePanel.reviewLists).toHaveBeenLastCalledWith({ host: 'gitlab.example', owner: 'group/sub', name: 'app' }, signal)
+    const every = { repository: null, states: ['open' as const], order: 'updated' as const, author: null }
+    page.openLists(every, signal)
+    expect(f.forgePanel.reviewLists).toHaveBeenLastCalledWith(every, signal)
+    const scoped = { ...every, repository: { host: 'gitlab.example', owner: 'group/sub', name: 'app' }, states: ['merged' as const], author: 'lin' }
+    page.openLists(scoped, signal)
+    expect(f.forgePanel.reviewLists).toHaveBeenLastCalledWith(scoped, signal)
     page.openChangeRequest(url, signal)
     expect(f.forgePanel.reviewChangeRequest).toHaveBeenCalledWith(url, signal)
-    expect(await page.readDescription(url, signal)).toEqual({ ok: true, value: description('Body') })
+    const detail = detailFace(f)
+    expect(await detail.readDescription(url, signal)).toEqual({ ok: true, value: description('Body') })
     expect(f.forgePanel.reviewDescription).toHaveBeenCalledWith(url, signal)
-    expect(await page.readActivity(url, signal)).toEqual({ ok: true, value: null })
+    expect(await detail.readActivity(url, signal)).toEqual({ ok: true, value: null })
     expect(f.forgePanel.reviewActivity).toHaveBeenCalledWith(url, signal)
-    expect(await page.addComment(url, 'Thanks')).toEqual({ ok: true, value: undefined })
+    expect(await detail.addComment(url, 'Thanks')).toEqual({ ok: true, value: undefined })
     expect(f.forgePanel.reviewComment).toHaveBeenCalledWith(url, 'Thanks')
     expect(page.hooks.locale.getSnapshot()).toBe(f.ctx.locale.getLocale().active)
     const reset = vi.fn()
@@ -1823,6 +1896,23 @@ describe('mountForgePanel review page card actions', () => {
     f.forgePanel.reviewMarkReady.mockResolvedValueOnce(result)
     await f.actions.markReady?.(entry(7, snapshot(7, { draft: true })))
     expect(f.forgePanel.reviewMarkReady).toHaveBeenCalledWith(url)
+    expect(f.notice()).toMatchObject(notice)
+    await f.dispose()
+  })
+
+  it.each([
+    ['ready', OK, { key: 'toast.markedReady', tone: 'success', params: { name: '#7' } }],
+    ['draft', OK, { key: 'toast.convertedToDraft', tone: 'success', params: { name: '#7' } }],
+    ['close', OK, { key: 'toast.closed', tone: 'success', params: { name: '#7' } }],
+    ['reopen', OK, { key: 'toast.reopened', tone: 'success', params: { name: '#7' } }],
+    ['ready', REFUSED.refused, { key: 'toast.markReadyFailed', tone: 'failure', params: { message: 'Pull Request is not mergeable' } }],
+    ['close', REFUSED.refused, { key: 'toast.stateChangeFailed', tone: 'failure', params: { message: 'Pull Request is not mergeable' } }],
+    ['reopen', REFUSED.unknown, { key: 'toast.actionUnknown', tone: 'failure', params: { name: '#7' } }],
+  ] as const)('asks for the change of state %s by its URL and reports the outcome', async (change, result, notice) => {
+    const f = await card()
+    f.forgePanel.reviewChangeState.mockResolvedValueOnce(result)
+    await f.actions.changeState?.(entry(7, snapshot(7)), change)
+    expect(f.forgePanel.reviewChangeState).toHaveBeenCalledWith(url, change)
     expect(f.notice()).toMatchObject(notice)
     await f.dispose()
   })
@@ -1933,9 +2023,7 @@ describe('mountForgePanel review page changes view', () => {
 
   async function changesView() {
     const f = await fixture()
-    const value = f.entry('main', ReviewPage)?.inject?.()
-    assert(value !== undefined && isReviewPageFace(value))
-    return { ...f, view: value.changes }
+    return { ...f, view: detailFace(f).changes }
   }
 
   it('refuses the local reads, which the review page never shows', async () => {
@@ -1957,8 +2045,7 @@ describe('mountForgePanel review page changes view', () => {
   it('quotes comments and threads in the draft of the Session the page names, numbered after the quotes already there', async () => {
     const f = await fixture()
     try {
-      const value = f.entry('main', ReviewPage)?.inject?.()
-      assert(value !== undefined && isReviewPageFace(value))
+      const value = detailFace(f)
       const scope = f.sessions.scope(S1)
       assert(scope !== undefined)
       let draft = ''
@@ -2000,9 +2087,7 @@ describe('mountForgePanel review page changes view', () => {
     const request: ForgeReviewRequest = { kind: 'review', headSha: head, event: 'comment', body: 'Summary', comments: [] }
     expect(await f.view.submitReview(url, request)).toEqual({ ok: true, value: { ok: true, url: 'https://github.com/review/2' } })
     expect(f.forgePanel.reviewSubmit).toHaveBeenCalledWith(url, request)
-    const again = f.entry('main', ReviewPage)?.inject?.()
-    assert(again !== undefined && isReviewPageFace(again))
-    expect(again.changes.viewedFiles).toBe(f.view.viewedFiles)
+    expect(detailFace(f).changes.viewedFiles).toBe(f.view.viewedFiles)
     await f.dispose()
   })
 
@@ -2067,9 +2152,7 @@ describe('mountForgePanel review page chat', () => {
 
   async function chatFace() {
     const f = await fixture()
-    const value = f.entry('main', ReviewPage)?.inject?.()
-    assert(value !== undefined && isReviewPageFace(value))
-    return { ...f, chat: value.chat }
+    return { ...f, chat: detailFace(f).chat }
   }
 
   /** A conversation input of `S1` holding `draft`, with each write recorded. */

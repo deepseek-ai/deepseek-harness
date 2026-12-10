@@ -198,6 +198,7 @@ describe('Session message tool', () => {
   it('keeps the pure Host presentation and removes the tool on unload', async () => {
     const { ctx, fiber } = await setup()
     const tool = ctx.tools.get('session_send_message')!
+    expect(tool.host).toBe('independent')
     expect(tool.presentCall?.({ session_id: 'recipient', message: 'Review this' })).toEqual({
       card: 'generic', kind: 'other', title: 'Send message', rawInput: 'recipient',
       content: [{ type: 'text', text: 'Review this' }],

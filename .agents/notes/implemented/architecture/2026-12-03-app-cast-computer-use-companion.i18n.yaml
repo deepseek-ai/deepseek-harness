@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for 2026-12-03-app-cast-computer-use-companion.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-03-app-cast-computer-use-companion.md
+/agent-note-application-previews-capture-as-a-companion-of-the-computer-use-helper-application:
+  en: 13510f75bb76f2af
+  zh: 530995201b96b947
+/agent-note-application-previews-capture-as-a-companion-of-the-computer-use-helper-application/problem:
+  en: 59d571801f6c086a
+  zh: d3fe43f299f05eef
+/agent-note-application-previews-capture-as-a-companion-of-the-computer-use-helper-application/decision:
+  en: 98e30e72b0de0871
+  zh: 00fcbef9be1ecfbd
+/agent-note-application-previews-capture-as-a-companion-of-the-computer-use-helper-application/alternatives-considered:
+  en: 64592778563fd7d1
+  zh: 3144269f9e5a5bb7
+/agent-note-application-previews-capture-as-a-companion-of-the-computer-use-helper-application/consequences:
+  en: 61921e97af51856a
+  zh: eb1d665c03016286

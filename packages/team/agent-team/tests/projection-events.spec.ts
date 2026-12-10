@@ -1,17 +1,41 @@
 import { describe, expect, it, onTestFinished } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent, SessionEventMap, SessionEventType, SessionHeader } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { teamProjectionDefinition, teamProjectionView } from '../src/projection.ts'
 import type { TeamProjectionState, TeamState } from '../src/projection.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession, MemorySessionDataService, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { DecodedSessionLog } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { TeamId, TeamMessageId, TeamTaskId } from '../src/types.ts'
 import type { TeamMemberSnapshot, TeamMessageSnapshot, TeamTaskSnapshot } from '../src/types.ts'
 
 const ROOT = brandString<SessionId>('team-root')
 const TEAM = brandString<TeamId>(ROOT)
 const CHILD = brandString<SessionId>('child-a')
+const ROOT_HEADER: SessionHeader = { version: SESSION_FORMAT_VERSION, id: ROOT, createdAt: 0, isSeeded: false }
+
+/** A complete decoded log for a checkpoint replay, under the root header unless a fork header is given. */
+function restoreLog(
+  events: readonly SessionEvent[],
+  header: SessionHeader = ROOT_HEADER,
+  inheritedEventCount = SessionLogOffset(0),
+): DecodedSessionLog {
+  return { header, events, inheritedEventCount, eventState: 'detached' }
+}
+
+/** A test context whose Memory provider and projection registry serve the team unit for checkpoint replays. */
+async function replayContext(): Promise<Context> {
+  const ctx = new Context()
+  onTestFinished(() => ctx.fiber.dispose())
+  await ctx.plugin(MemorySessionDataService)
+  await ctx.plugin(SessionProjectionRegistry)
+  await ctx.sessionProjections.register(teamProjectionDefinition)
+  return ctx
+}
 
 function event<T extends Extract<SessionEventType, `team/${string}`>>(type: T, data: SessionEventMap[T], seq: SessionSeq): SessionEvent<T> {
   return { type, data, seq, time: seq } as unknown as SessionEvent<T>
@@ -118,19 +142,14 @@ describe('Agent Teams projection events', () => {
   })
 
   it('rebuilds version-4 checkpoints with the saved mode and historical tasks', async () => {
-    const ctx = new Context()
-    onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.sessionProjections.register(teamProjectionDefinition)
+    const ctx = await replayContext()
     const savedTask = event('team/task', { version: 2, teamId: TEAM, task: task() }, SessionSeq(0))
     const oldState = { ...project(ROOT, []), tasks: [task()], nextTaskNumber: 2 }
     for (const records of [[savedTask], [savedTask, event('team/mode', { enabled: false }, SessionSeq(1))]]) {
-      const restored = ctx.sessionProjections.restore(
+      const restored = restoreCheckpoint(
+        ctx,
         { agentTeam: { ver: 4, seq: records.at(-1)!.seq, val: oldState } },
-        records,
-        SessionLogOffset(0),
-        { version: SESSION_FORMAT_VERSION, id: ROOT, createdAt: 0, isSeeded: false },
-        SessionLogOffset(0),
+        restoreLog(records),
       )
       const state = teamProjectionDefinition.stateSchema.parse(restored.checkpoint['agentTeam']!.val)
       expect(teamProjectionView(state)).toMatchObject({ enabled: records.length === 1, tasks: [{ id: 'task-1' }] })
@@ -138,35 +157,27 @@ describe('Agent Teams projection events', () => {
   })
 
   it('rebuilds a version-5 fork checkpoint without inheriting its mode', async () => {
-    const ctx = new Context()
-    onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.sessionProjections.register(teamProjectionDefinition)
+    const ctx = await replayContext()
     const forkId = brandString<SessionId>('fork')
     const records = [event('team/mode', { enabled: true }, SessionSeq(0))]
-    const restored = ctx.sessionProjections.restore(
+    const restored = restoreCheckpoint(
+      ctx,
       { agentTeam: { ver: 5, seq: SessionSeq(0), val: {
         enabled: true, id: brandString<TeamId>(forkId), members: [], tasks: [], messages: [], delivered: [], nextTaskNumber: 1,
       } } },
-      records, SessionLogOffset(0),
-      { version: SESSION_FORMAT_VERSION, id: forkId, createdAt: 0, isSeeded: true },
-      SessionLogOffset(1),
+      restoreLog(records, { version: SESSION_FORMAT_VERSION, id: forkId, createdAt: 0, isSeeded: true }, SessionLogOffset(1)),
     )
     const state = teamProjectionDefinition.stateSchema.parse(restored.checkpoint['agentTeam']!.val)
     expect(teamProjectionView(state)).toEqual({ enabled: false, tasks: [] })
   })
 
   it('restores a malformed mode record as a visible failure without aborting Session recovery', async () => {
-    const ctx = new Context()
-    onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.sessionProjections.register(teamProjectionDefinition)
+    const ctx = await replayContext()
     const records = [
       event('team/mode', { enabled: true }, SessionSeq(0)),
       JSON.parse('{"type":"team/mode","seq":1,"time":1,"data":{"enabled":"yes"}}') as SessionEvent,
     ]
-    const restored = ctx.sessionProjections.restore({}, records, SessionLogOffset(0),
-      { version: SESSION_FORMAT_VERSION, id: ROOT, createdAt: 0, isSeeded: false }, SessionLogOffset(0))
+    const restored = restoreCheckpoint(ctx, {}, restoreLog(records))
     const state = teamProjectionDefinition.stateSchema.parse(restored.checkpoint['agentTeam']!.val)
     expect(teamProjectionView(state)).toEqual({ enabled: true, tasks: [], failure: 'persisted Agent Teams team/mode payload is invalid' })
     const disabled = teamProjectionDefinition.apply(state, event('team/mode', { enabled: false }, SessionSeq(2)))
@@ -302,11 +313,7 @@ describe('Agent Teams projection events', () => {
   })
 
   it('rebuilds version-6 state and restores saved owner names through current checkpoint suffixes', async () => {
-    const ctx = new Context()
-    onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.sessionProjections.register(teamProjectionDefinition)
-    const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id: ROOT, createdAt: 0, isSeeded: false }
+    const ctx = await replayContext()
     const records = [
       event('team/member', { version: 2, teamId: TEAM, member: member({ phase: 'active' }) }, SessionSeq(0)),
       event('team/message/delivered', { version: 2, teamId: TEAM, messageId: brandString<TeamMessageId>('message-1'), targetId: CHILD }, SessionSeq(1)),
@@ -319,14 +326,12 @@ describe('Agent Teams projection events', () => {
       ...project(ROOT, []), members: [member()], messages: [message()], delivered: [],
       failure: 'teammate "worker-a" must begin provisioning',
     }
-    const full = ctx.sessionProjections.restore({}, records, SessionLogOffset(0), header, SessionLogOffset(0))
-    const rebuilt = ctx.sessionProjections.restore(
-      { agentTeam: { ver: 6, seq: SessionSeq(3), val: oldState } },
-      records, SessionLogOffset(0), header, SessionLogOffset(0),
-    )
+    const full = restoreCheckpoint(ctx, {}, restoreLog(records))
+    const rebuilt = restoreCheckpoint(ctx, { agentTeam: { ver: 6, seq: SessionSeq(3), val: oldState } }, restoreLog(records))
     expect(rebuilt).toEqual(full)
-    const prefix = ctx.sessionProjections.restore({}, records.slice(0, 4), SessionLogOffset(0), header, SessionLogOffset(0))
-    const suffix = ctx.sessionProjections.restore(prefix.checkpoint, records.slice(4), SessionLogOffset(4), header, SessionLogOffset(0))
+    const prefix = restoreCheckpoint(ctx, {}, restoreLog(records.slice(0, 4)))
+    // The prefix rows resume the fold: only the records after them apply.
+    const suffix = restoreCheckpoint(ctx, prefix.checkpoint, restoreLog(records))
     expect(suffix).toEqual(full)
     const state = teamProjectionDefinition.stateSchema.parse(full.checkpoint['agentTeam']!.val)
     expect(state).toEqual({
@@ -338,11 +343,7 @@ describe('Agent Teams projection events', () => {
   })
 
   it('reuses version-7 checkpoints without owner names and applies named task suffixes', async () => {
-    const ctx = new Context()
-    onTestFinished(() => ctx.fiber.dispose())
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.sessionProjections.register(teamProjectionDefinition)
-    const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id: ROOT, createdAt: 0, isSeeded: false }
+    const ctx = await replayContext()
     const historicalTask = task({ ownerId: CHILD, status: 'in_progress' })
     const records = [
       event('team/mode', { enabled: true }, SessionSeq(0)),
@@ -355,22 +356,21 @@ describe('Agent Teams projection events', () => {
     const checkpoint = { agentTeam: { ver: 7, seq: SessionSeq(1), val: {
       id: TEAM, inheritedEventCount: 0, enabled: true, nextTaskNumber: 2, tasks: [historicalTask],
     } } }
-    expect(ctx.sessionProjections.restoreFloor(checkpoint)).toBe(1)
-    const cached = ctx.sessionProjections.viewCheckpoint(checkpoint)
+    // The row sits at the end of the historical prefix: its state is viewed as stored.
+    const cached = restoreCheckpoint(ctx, checkpoint, restoreLog(records.slice(0, 2))).snapshot.values
     expect(cached.agentTeam).toMatchObject({ tasks: [{ ownerId: CHILD }] })
     expect(cached.agentTeam?.tasks[0]).not.toHaveProperty('ownerName')
-    const restored = ctx.sessionProjections.restore(checkpoint, records.slice(1), SessionLogOffset(1), header, SessionLogOffset(0))
-    const full = ctx.sessionProjections.restore({}, records, SessionLogOffset(0), header, SessionLogOffset(0))
+    // The version-7 row resumes the fold: only the named task suffix applies.
+    const restored = restoreCheckpoint(ctx, checkpoint, restoreLog(records))
+    const full = restoreCheckpoint(ctx, {}, restoreLog(records))
     expect(restored).toEqual(full)
     expect(restored.checkpoint['agentTeam']!.ver).toBe(7)
     expect(restored.snapshot.values.agentTeam).toMatchObject({ tasks: [{ ownerName: 'reviewer/checker' }] })
     const invalid = { agentTeam: { ...checkpoint.agentTeam, val: {
       ...checkpoint.agentTeam.val, tasks: [task({ ownerName: 'reviewer' })],
     } } }
-    expect(ctx.sessionProjections.viewCheckpoint(invalid)).not.toHaveProperty('agentTeam')
-    expect(() => ctx.sessionProjections.restore(
-      invalid, records.slice(1), SessionLogOffset(1), header, SessionLogOffset(0),
-    )).toThrow(/ownerName requires ownerId/)
+    // A rejected row is discarded: the key refolds from init over the whole log, matching the full replay.
+    expect(restoreCheckpoint(ctx, invalid, restoreLog(records))).toEqual(full)
   })
 
   it('records unsupported event versions without applying them', () => {
@@ -506,15 +506,16 @@ describe('Agent Teams projection events', () => {
       const ctx = new Context()
       onTestFinished(() => ctx.fiber.dispose())
       await ctx.plugin(SessionStore)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.sessionProjections.register(teamProjectionDefinition)
       const published: Array<{ session: SessionId; key: string; value: unknown }> = []
       ctx.sessionProjections.onChanged((session, key, value) => {
         published.push({ session: session.id, key, value })
       })
-      const lead = ctx.sessions.create(ROOT)
-      const other = ctx.sessions.create(brandString<SessionId>('other-root'))
-      expect(ctx.sessionProjections.snapshot(lead).values['agentTeam']).toEqual({
+      const lead = await createLiveSession(ctx, { id: ROOT })
+      const other = await createLiveSession(ctx, { id: brandString<SessionId>('other-root') })
+      expect(ctx.sessionProjections.getProjections(lead).values['agentTeam']).toEqual({
         enabled: false,
         tasks: [],
       })
@@ -537,7 +538,7 @@ describe('Agent Teams projection events', () => {
         session: other.id,
         value: { tasks: [{ id: 'task-1' }] },
       })
-      expect(ctx.sessionProjections.snapshot(lead).values['agentTeam']).toMatchObject({
+      expect(ctx.sessionProjections.getProjections(lead).values['agentTeam']).toMatchObject({
         tasks: [{ id: 'task-1' }],
       })
     })

@@ -11,6 +11,7 @@ import type { ChangeResult } from '@deepseek-ai/dsh-plugin-manager/types'
 import * as CreationRecommendations from '../src/index.ts'
 import { ACTION, fixture, cardId, proposal, installedBundle, recordCard, writeBundle } from './fixture.ts'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
+import { HIDDEN_BUNDLES } from '@deepseek-ai/dsh-official-bundles'
 
 /** The Remote result for a recorded page decision. */
 function settled(phase: string, data: object) {
@@ -62,6 +63,17 @@ describe('interface creation', () => {
     await f.fiber.dispose()
     expect(await f.ctx.skills.list()).toEqual([])
     expect(await f.act('create')).toEqual({ status: 'refused', reason: 'unavailable' })
+  })
+
+  it('leaves official bundles that Plugins hides out of the duplicate-check catalog', async () => {
+    const f = await fixture()
+    f.bundles.push(
+      { ...installedBundle('listed'), official: true },
+      ...[...HIDDEN_BUNDLES].map(name => ({ ...installedBundle(name), official: true })),
+    )
+    const content = (await f.ctx.skills.get('personalized-pages'))?.content
+    expect(content).toContain('"name":"listed"')
+    for (const name of HIDDEN_BUNDLES) expect(content).not.toContain(JSON.stringify(name))
   })
 
   it('requires a logged proposal and explicit user creation, then reuses Creator with the chosen location', async () => {
@@ -304,6 +316,16 @@ describe('interface creation', () => {
     expect(f.current()?.phase).toBe('installed')
   })
 
+  it('requires a readable profile to recover a receipt without a bundle name', async () => {
+    const f = await fixture({ cardId, phase: 'creating', slot: 'page' })
+    expect(f.manager.listBundles).toHaveBeenCalledExactlyOnceWith({ names: [] })
+    expect(f.current()).toEqual({ cardId, phase: 'interrupted', slot: 'page' })
+    await f.propose()
+    f.manager.listBundles.mockRejectedValueOnce(new Error('profile read failed'))
+    expect(await f.act('create')).toEqual({ status: 'refused', reason: 'unavailable' })
+    expect(f.startActivation).not.toHaveBeenCalled()
+  })
+
   it('keeps unsuccessful uninstall outcomes visible and permits retry only for the owned bundle', async () => {
     const f = await fixture()
     await f.propose()
@@ -335,6 +357,7 @@ describe('interface creation', () => {
     f.bundles.push(installedBundle('@dsh-local/view-kept'))
     expect(await f.act('create')).toEqual(settled('kept', { slot: 'page', bundleName: '@dsh-local/view-kept' }))
     expect(await f.act('undo')).toEqual(settled('removed', { slot: 'page', bundleName: '@dsh-local/view-kept', application: 'applied' }))
+    expect(f.manager.listBundles).toHaveBeenCalledExactlyOnceWith({ names: ['@dsh-local/view-kept'] })
     expect(f.manager.removeBundle).toHaveBeenCalledExactlyOnceWith('@dsh-local/view-kept')
   })
 
@@ -393,6 +416,7 @@ describe('interface creation', () => {
     recordCard(f.agent.session, { cardId, phase: 'interrupted', slot: 'page', bundleName: '@dsh-local/recovered' })
     f.bundles.push(installedBundle('@dsh-local/recovered'))
     expect((await f.act('create')).status).toBe('settled')
+    expect(f.manager.listBundles).toHaveBeenCalledExactlyOnceWith({ names: ['@dsh-local/recovered'] })
     expect(f.current()?.phase).toBe('installed')
     expect(f.current()?.application).toBeUndefined()
     expect(f.startActivation).not.toHaveBeenCalled()
@@ -554,10 +578,12 @@ describe('interface creation', () => {
       const spec = await f.entered.promise
       const name = f.current()!.bundleName!
       await writeBundle(spec.cwd!, name)
-      if (collision) f.bundles.push(installedBundle(name))
+      if (collision) f.bundles.push({ ...installedBundle(name), installed: false, availability: 'missing', error: { code: 'not-bundle' } })
       else f.manager.installBundle.mockResolvedValueOnce({ application: 'failed', changed: false, stage: 'install', target: name })
       f.result.resolve({ output: [], stopReason: 'completed', structured: { ready: true } })
       await vi.waitFor(() => { expect(f.current()?.phase).toBe('failed') })
+      expect(f.manager.listBundles).toHaveBeenCalledTimes(collision ? 1 : 2)
+      for (const call of f.manager.listBundles.mock.calls) expect(call).toEqual([{ names: [name] }])
       expect(f.manager.installBundle).toHaveBeenCalledTimes(collision ? 0 : 1)
     }
   })
@@ -666,6 +692,7 @@ describe('interface creation', () => {
     const access = vi.spyOn(f.ctx.remoteAccess, 'allows').mockReturnValue(false)
     expect(await f.act('restore')).toEqual({ status: 'refused', reason: 'access-denied' })
     access.mockRestore()
+    f.manager.listBundles.mockClear()
     let installing: unknown
     f.manager.installBundle.mockImplementationOnce(async (path: string) => {
       installing = f.current()
@@ -673,6 +700,7 @@ describe('interface creation', () => {
       return { application: 'applied', changed: true, stage: 'install', target: path }
     })
     expect(await f.act('restore')).toEqual(settled('installed', { slot: 'page', bundleName, application: 'applied' }))
+    expect(f.manager.listBundles.mock.calls).toEqual([[{ names: [bundleName] }], [{ names: [bundleName] }]])
     expect(installing).toEqual({ cardId, phase: 'installing', slot: 'page', bundleName })
     expect(f.manager.installBundle).toHaveBeenLastCalledWith(directory)
     expect(f.current()).toEqual({ cardId, phase: 'installed', slot: 'page', bundleName, application: 'applied' })

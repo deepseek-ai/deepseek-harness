@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Arbeitsverzeichniskontext",
+    "description": "Teilt dem Modell das aktuelle Arbeitsverzeichnis der Sitzung mit."
+  }
+}

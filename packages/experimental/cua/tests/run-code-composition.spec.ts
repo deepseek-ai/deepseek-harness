@@ -17,7 +17,9 @@ import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepse
 import NodeRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
-import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -34,6 +36,7 @@ import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '../src/guidance.ts'
 import { Request } from '../src/protocol.ts'
 import { NativeClient } from '../src/native-client.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const programs = [
   'globalThis.visits = 1; var initialCua = cua; var app = await cua.getApp("test.fixture"); var win = await app.getWindow("7"); await win.getAccessibilityTree(); await win.click("0"); var screenshot = await win.getScreenshot(); inspect(JSON.stringify({ visits, bindings: Object.keys(tools), app: app.appHandle, window: win.windowId, pid: process.pid })); inspect(screenshot)',
@@ -79,7 +82,8 @@ async function setup(programs: readonly string[], platform = 'macos', selectorPi
   const native = createNativeFixture(selectorPid)
   const guarded: string[] = []
   const modules = {
-    llm: LlmRuntime, sessions: SessionStore, projections: SessionProjectionRegistry, systemPrompt: SystemPrompt,
+    llm: LlmRuntime, sessions: SessionStore, sessionData: PersistedSessionDataService, projections: SessionProjectionRegistry,
+    systemPrompt: SystemPrompt,
     tools: ToolRuntime, agents: AgentRegistry, agentLoop: AgentLoop, agentPresets: AgentPresets,
     fs: FileSystem, workingDirectory: WorkingDirectory, subprocess: Subprocess,
     sandbox: Sandbox, sandboxPolicy: SandboxPolicy, sharedRuntime: NodeRuntime,
@@ -901,7 +905,7 @@ it('emits only the final outer reminder for a nested CUA program', async () => {
 it('ignores turn endings from Sessions without an Agent', async () => {
   const f = await setup([holdProgram], 'macos', undefined, true, true)
   await f.run()
-  const session = f.ctx.sessions.create(brandString<SessionId>('unattached-input-session'))
+  const session = await createLiveSession(f.ctx, { id: brandString<SessionId>('unattached-input-session') })
   session.append('turn/start', { turn: 1 })
   session.append('turn/end', { turn: 1, reason: { kind: 'error', error: { code: 'UNKNOWN', message: 'Unrelated failure' } } })
   expect(f.native.held.map(press => press.key)).toEqual(['w'])

@@ -158,33 +158,50 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
-/* Read failure or unsupported host below the card's line, from where the title starts, with its one action. */
+/* Read failure or unsupported host below the card's line, from where the title starts, with its one action. The
+   sentence wraps beside the action, which keeps one line and moves under the sentence where the two do not fit. */
 .notice {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 8px;
   padding: 0 8px 8px 30px;
   color: var(--dsw-alias-label-secondary);
   font-size: 12px;
   line-height: 18px;
 }
 
+.notice > span {
+  flex: 1 1 10em;
+  min-width: 0;
+}
+
+.notice > button {
+  flex: none;
+  margin-inline-start: auto;
+  white-space: nowrap;
+}
+
 /* Expanded facts inside the card's block, one sentence per row: an icon under the title's start, the value, an
    optional trailing part, and a chevron in the card's end column on a row that opens something. */
 .rows {
+  /* The width of a row's first and last track, each with the row's 8px side padding inside it. */
+  --forge-row-lead: 24px;
+  --forge-row-end: 12px;
+
   /* Contains the visually hidden row labels, so they never extend a scroll area outside the panel. */
   position: relative;
   display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto 12px;
-  gap: 0 8px;
+  grid-template-columns: minmax(0, 1fr);
   padding: 0 8px 4px 22px;
 }
 
+/* A row lays out its own tracks: its trailing part takes that part's width at the row's end, and its value the rest.
+   Tracks shared by the rows would give every row the widest trailing part and cut the values beside the narrow ones. */
 .row {
   display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
+  grid-template-columns: calc(var(--forge-row-lead) - 8px) minmax(0, 1fr) auto calc(var(--forge-row-end) - 8px);
   align-items: center;
   column-gap: 8px;
   box-sizing: border-box;
@@ -198,10 +215,6 @@
   color: var(--dsw-alias-label-primary);
   font: inherit;
   text-align: left;
-}
-
-.rowWide {
-  grid-column: 2 / 4;
 }
 
 .row:disabled {
@@ -267,13 +280,6 @@
 
 .rowValue[data-tone='closed'] {
   color: var(--dsw-alias-label-secondary);
-}
-
-/* The checks menu anchors to the whole row. */
-.checksAnchor {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
 }
 
 .checksList {
@@ -483,15 +489,6 @@
   }
 }
 
-.attention {
-  position: absolute;
-  inset: 0;
-  border-radius: 50%;
-  corner-shape: round;
-  background: var(--dsw-alias-state-warn-primary);
-  box-shadow: 0 0 0 1.5px var(--dsw-alias-bg-base);
-}
-
 /* The unresolved review thread count at the end of the changes row. */
 .threads {
   display: inline-flex;
@@ -500,7 +497,7 @@
   color: var(--dsw-alias-label-secondary);
 }
 
-/* Text read only by assistive technology: a fact row's name and the attention mark's description. */
+/* Text read only by assistive technology: a fact row's name. */
 .visuallyHidden {
   position: absolute;
   width: 1px;

@@ -16,7 +16,7 @@ root 作用域的 list `sidebar.panellist.actions`、`conversation.session.heade
 
 [ui-settings](../../packages/client/ui-settings/README.zh.md#filling-the-settings-slots) 记录设置页面与导航图标扩展点。
 
-[ui-session-panel](../../packages/client/ui-session-panel/README.zh.md#contribute-a-section) 记录会话面板的分栏、标题控件、行与开关角标扩展位置。
+[ui-session-panel](../../packages/client/ui-session-panel/README.zh.md#contribute-a-section) 记录会话面板的活动图标、分栏、标题控件与行扩展位置。
 
 通用设置声明 root 作用域的列表 `settings.general.group`；每个分组条目拥有其设置行子列表的声明。设置底座声明六个内置分组设置行 key，并以 `SettingsGeneralGroupItemSlot` 导出它们的联合类型；自定义分组通过声明合并把确切的 `settings.general.group.<id>.item` key 加入 `SlotMap`。默认「常规」分组拥有兼容的 `settings.general.item` 名称。[ui-settings-general](../../packages/client/ui-settings-general/README.zh.md#the-general-section) 记录分组标题、排序、共享卡片及注册示例。
 
@@ -204,7 +204,7 @@ root [AppFrame]
       │     ├─ conversation.session.header.actions
       │     ├─ conversation.session.header.utilities
       │     │  └─ id=session-panel [SessionPanelToggle]
-      │     │     └─ conversation.session.panel.indicator [list, inline]
+      │     │     └─ conversation.session.panel.activity.icon [keyed, inline]
       │     ├─ conversation.session.header.views.actions
       │     └─ conversation.session.header.corner
       └─ calls Factory: conversation.content
@@ -213,7 +213,9 @@ Factory: conversation.content [ConversationContent]
 ├─ conversation.session [ConversationSession / DefaultConversationViews]
 │  └─ conversation.view
 │     ├─ id=chat [ChatView]
-│     │  ├─ conversation.chat.text-interaction [list]
+│     │  ├─ conversation.chat.text-interaction [keyed]
+│     │  │  └─ key=quote [QuoteSelectionAction]
+│     │  │     └─ conversation.chat.selection-actions [list]
 │     │  ├─ conversation.chat.markdown.fence [hoc, keyed by fence language]
 │     │  ├─ conversation.chat.aside [SessionPanel]
 │     │  │  ├─ conversation.session.panel.section [list]
@@ -224,6 +226,7 @@ Factory: conversation.content [ConversationContent]
 │     │     └─ conversation.chat.node [ChatNodeSeat dispatch]
 │     │        ├─ key=user [UserMessageNodeView]
 │     │        │  ├─ conversation.chat.user.before [chain]
+│     │        │  ├─ conversation.chat.user-actions [list]
 │     │        │  └─ calls Factory: conversation.chat.user.content
 │     │        ├─ key=steering [UserMessageNodeView]
 │     │        │  └─ calls Factory: conversation.chat.user.content

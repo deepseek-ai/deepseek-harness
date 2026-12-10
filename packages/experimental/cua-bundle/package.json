@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-cua-bundle",
   "description": "Optional Computer Use for macOS and Windows",
-  "version": "0.2.3-alpha.3",
+  "version": "0.2.3-alpha.4",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
@@ -46,8 +46,10 @@
     }
   },
   "dependencies": {
+    "@deepseek-ai/dsh-app-cast": "workspace:*",
     "@deepseek-ai/dsh-computer-use": "workspace:*",
-    "@deepseek-ai/dsh-cua": "workspace:*"
+    "@deepseek-ai/dsh-cua": "workspace:*",
+    "@deepseek-ai/dsh-frame-forwarding": "workspace:*"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~"

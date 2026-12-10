@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SubagentService from '@deepseek-ai/dsh-subagent'
@@ -78,7 +78,7 @@ async function stack(
   await mountWorkingDirectoryFixture(ctx)
   await backend.mount(ctx, root)
   await ctx.plugin(TestSessionQuery)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(SubagentService)
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   await ctx.plugin(TeamService, config)
@@ -130,7 +130,7 @@ for (const backend of backends) {
       const second = await stack(backend, storageRoot, [])
       const resumed = await second.ctx.agents.resume({ resumeSessionId: id, agentOptions: { provider: 'mock', model: 'mock' } })
       expect(second.ctx.agentTeams.isEnabled(resumed.agent)).toBe(false)
-      expect(second.ctx.sessionProjections.snapshot(resumed.agent.session).values.agentTeam)
+      expect(second.ctx.sessionProjections.getProjections(resumed.agent.session).values.agentTeam)
         .toMatchObject({ enabled: false, tasks: [claimed] })
       await second.ctx.agentTeams.setEnabled(resumed.agent, true)
       expect(second.ctx.agentTeams.listTasks(resumed.agent)).toEqual([claimed])
@@ -163,7 +163,7 @@ for (const backend of backends) {
         resumeSessionId: rootId,
         agentOptions: { provider: 'mock', model: 'mock' },
       })
-      const projections = second.ctx.sessionProjections.snapshot(rootHandle.agent.session).values
+      const projections = second.ctx.sessionProjections.getProjections(rootHandle.agent.session).values
       expect(projections.agentTeam).toMatchObject({
         tasks: [{ id: created.id, subject: 'carry over' }],
       })
@@ -217,13 +217,13 @@ for (const backend of backends) {
       const history = rootHandle.agent.session.snapshotEvents()
       expect(history.filter(event => event.type === 'team/member')).toHaveLength(1)
       expect(history.find(event => event.type === 'team/message/queued')).toMatchObject({ data: { message } })
-      const checkpoint = second.ctx.sessionProjections.checkpoint(rootHandle.agent.session)
+      const checkpoint = checkpointRowsOf(second.ctx, rootHandle.agent.session)
       const state = teamProjectionDefinition.stateSchema.parse(checkpoint['agentTeam']!.val)
       expect(Object.keys(state).sort()).toEqual(['enabled', 'id', 'inheritedEventCount', 'nextTaskNumber', 'tasks'])
       await expect(second.ctx.agentTeams.updateTask(rootHandle.agent, {
         taskId: task.id, expectedRevision: 1, action: 'claim',
       })).resolves.toMatchObject({ revision: 2, status: 'in_progress' })
-      const projections = second.ctx.sessionProjections.snapshot(rootHandle.agent.session).values
+      const projections = second.ctx.sessionProjections.getProjections(rootHandle.agent.session).values
       expect(projections.agentTeam).toMatchObject({ enabled: true, tasks: [{ id: task.id, revision: 2 }] })
       expect(second.ctx.agents.get(childId)).toBeUndefined()
       expect(second.adapter.requests).toEqual([])

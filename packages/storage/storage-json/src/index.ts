@@ -1,6 +1,6 @@
 /**
- * JSON storage backend: one human-readable document per unit under a
- * configured root — a whole-unit file (`single` layout) or one document per
+ * JSON storage backend: JSON documents under a configured root — one
+ * pretty-printed whole-unit file (`single` layout) or one compact document per
  * record (`per-record` layout), published by atomic rewrite. Registers as
  * backend `json` on the storage hub.
  * @module @deepseek-ai/dsh-storage-json

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-agent-loop` creates fresh agents or resumes persisted sessions, then drives each turn through model requests, streamed responses, tool execution, and durable session history. Mount it for standard agent compositions; declarative entries start agents at boot, while the public `ctx.agents` API supports programmatic creation and resume. The Agent's selected root tool registry owns dispatch, concurrency, cancellation, and tool logging. Cancellation preserves streamed text already delivered to the user. Choose a custom `Agent` implementation only when the standard "call model, run tools, repeat" lifecycle is insufficient.
+`dsh-agent-loop` creates fresh agents or resumes persisted sessions through `ctx.agents`, then drives each turn through model requests, streamed responses, tool execution, and durable session history. Mount it for standard agent compositions. The Agent's selected root tool registry owns dispatch, concurrency, cancellation, and tool logging. Cancellation preserves streamed text already delivered to the user. Choose a custom `Agent` implementation only when the standard "call model, run tools, repeat" lifecycle is insufficient.
 
 ## Table of Contents
 
@@ -25,40 +25,15 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount `dsh-agent-loop` in any composition that should run agents. It supplies the driver behind `ctx.agents` and starts any agents you declare in its config; both [`dsh-base`](../../bundle/base/README.md) and [`dsh-sdk-minimal`](../../bundle/sdk-minimal/README.md) mount it as an explicit row.
+Mount `dsh-agent-loop` in any composition that should run agents. It registers the creation factory behind `ctx.agents`; both [`dsh-base`](../../bundle/base/README.md) and [`dsh-sdk-minimal`](../../bundle/sdk-minimal/README.md) mount it as an explicit row. The loop also requires a `ctx.sessionData` provider; both bundles mount `dsh-session-data-persisted` for it.
 
-### Configure declarative agents
+`maxParallelToolCalls` is a volatile positive-integer Config field with default `10`; `1` selects serial execution. The loop passes its current value to each batch's `execute()` call, taking precedence over the root registry's own limit. Live edits apply to the next batch. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-agent-loop) lists every accepted field.
 
-Agents declared in config start automatically when the plugin loads. Each entry needs an `id` label; a model step also needs both `provider` and `model` in the Session selection or initial options before prompt assembly.
+The removed `agents` config key fails config validation; create and resume Agents through `ctx.agents`.
 
-```yaml
-- name: '@deepseek-ai/dsh-agent-loop'
-  config:
-    agents:
-      - id: 'main'
-        provider: deepseek
-        model: deepseek-chat
-        reasoningEffort: high
-        cwd: /workspace
-```
+### Create or resume agents
 
-| Field | Default | Meaning |
-|---|---|---|
-| `agents[].id` | required | Stable label; a fresh session mints `${id}-session-<uuid>` unless `sessionId` is set |
-| `agents[].provider` / `agents[].model` | — | Model route; both required before step preparation |
-| `agents[].reasoningEffort` | — | Non-empty initial reasoning effort; later choices are recorded in the Session |
-| `agents[].maxTokens` | — | Positive per-request output-token cap |
-| `agents[].cwd` | — | Workspace directory for a fresh session |
-| `agents[].sessionId` | — | Exact identity: first use creates, a remount resumes materialized history |
-| `agents[].resumeSessionId` | — | Load this persisted session instead of creating one; mutually exclusive with `sessionId` |
-
-The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-agent-loop) lists every accepted field. `maxParallelToolCalls` remains a volatile positive-integer Config field with default `10`; `1` selects serial execution. The loop passes its current value to each batch's `execute()` call, taking precedence over the root registry's own limit. Live edits apply to the next batch; `agents` remains startup configuration.
-
-A configured resume records the declared route as the Session selection before publication. Programmatic resume preserves the Session choice unless its setup explicitly records another route; initial `agentOptions` alone do not override saved history.
-
-### Create or resume agents programmatically
-
-Plugins and hosts create agents through `ctx.agents.create()` and resume persisted sessions through `ctx.agents.resume()`; both return an `AgentHandle` whose `dispose()` owns exact teardown. The loop runs each created agent to completion — the handle is only needed when the caller must tear the agent down itself.
+Plugins and hosts create agents through `ctx.agents.create()` and resume persisted sessions through `ctx.agents.resume()`; both return an `AgentHandle` whose `dispose()` owns exact teardown. `ctx.agents.createFromData()` creates an agent on Session data that the caller acquired from `ctx.sessionData` and hands over to the loop. The loop runs each created agent to completion — the handle is only needed when the caller must tear the agent down itself. The loop's `AgentFactory` implementation is private; `ctx.agentLoop.create(id, options?, meta?)` is a convenience that returns the `Agent` created through `ctx.agents.create()`.
 
 ```text
 const handle = await ctx.agents.create({
@@ -67,6 +42,8 @@ const handle = await ctx.agents.create({
   setup: (agentCtx, agent) => { /* scoped registrations plus explicit unpublished Agent */ },
 })
 ```
+
+Resume preserves the Session's recorded model choice unless its `setup` explicitly records another route; initial `agentOptions` alone do not override saved history.
 
 Every inbox mutation commits one normalized `agent/inbox/spliced` event. The projection registry folds that event synchronously, so the live projection reflects the splice when `Session.append()` returns. Insertions, edits, removals, claiming, and cancellation replay through the same standard splice coordinates. Ordinary removals carry `outcome: 'canceled'` and emit `agent/inbox/discarded { message }`; claiming uses pure deletions with no outcome and emits `agent/inbox/claimed`. Every insertion emits `agent/inbox/inserted { message }`. `MessageId` stays unique across both pending lists. Consumers that need a removed message use the claimed or discarded notification instead of depending on a pre-splice `session/event` view.
 
@@ -86,7 +63,7 @@ This section explains how the package realizes the behavior above; the observabl
 
 ### Design concept
 
-The package is the one concrete implementation of the public `Agent` contract. It registers itself as the `AgentFactory` on `ctx.agents`, so consumers never import this package; ownership of each created agent lives with the caller fiber and the loop provider, converging on one memoized quiescence boundary. Every observable effect happens through session events and the `agent/*` taxonomy — package internals are never part of the public surface.
+The package is the one concrete implementation of the public `Agent` contract. It registers a plain `AgentFactory` on `ctx.agents` whose methods delegate to its private creation paths, so consumers never import this package; ownership of each created agent lives with the caller fiber and the loop provider, converging on one memoized quiescence boundary. Every observable effect happens through session events and the `agent/*` taxonomy — package internals are never part of the public surface.
 
 ### Request headers and adapter defaults
 
@@ -100,7 +77,7 @@ The loop deep-freezes each derived message identity on its first request and reu
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `AgentLoop` service, config schema, declarative agent startup, factory registration |
+| [`src/index.ts`](src/index.ts) | Plugin entry: `AgentLoop` service, config schema, and factory registration |
 | [`src/agent.ts`](src/agent.ts) | The concrete `ReactLoopAgent` driver: inbox, turn/step machine, cancellation |
 | [`src/inbox.ts`](src/inbox.ts) | `ReactLoopInbox` and the shared projection for queues and claim settlement |
 | [`src/runtime-context.ts`](src/runtime-context.ts) | Per-step runtime-context snapshot handling |
@@ -109,13 +86,15 @@ The loop deep-freezes each derived message identity on its first request and reu
 
 Fork creation prepares the caller's `seed` exactly like direct replay and does not open or flush the parent; `parentSource` only names the parent and the cut. A backend that shares the stored prefix drains the parent writer itself before referencing it.
 
-Fresh creation and resume share one rollback-covered initialization: construct the concrete agent and scoped context around the acquired Session; store constructor history, enter the SessionStore, and complete `session/created`; await optional setup and its commit; enter the AgentRegistry; await serial `agent/created` listeners; then release queued input. The caller Context owns the transaction and live handle; delegation services bind their runtime relationships during setup. Setup, commit, or listener failure and owner disposal roll back the prepared resources. The Session is writable during setup, and every removal emits `session/disposed`, including setup failure before Agent creation is announced. Failed initialization preserves restored inbox input and any events already stored; it rejects only after releasing its scope and acquired write handle. Cancellation while persistence is still creating a write handle can reject earlier; that handle closes when creation settles. Announcements already delivered remain observable and receive matching disposal notifications. Teardown stops and drains the driver, unwinds the scope, closes the session's write path, detaches the agent, then detaches the session. Every detach binds the exact entered object, so a stale disposer cannot remove a later same-id replacement.
+Fresh creation and resume share one rollback-covered initialization: construct the concrete agent and scoped context around the acquired Session; store constructor history, enter the SessionStore, and complete `session/created`; await optional setup and its commit; enter the AgentRegistry; await serial `agent/created` listeners; then release queued input. The caller Context owns the transaction and live handle; delegation services bind their runtime relationships during setup. Setup, commit, or listener failure and owner disposal roll back the prepared resources. The Session is writable during setup, and every removal emits `session/disposed`, including setup failure before Agent creation is announced. Failed initialization preserves restored inbox input and any events already stored; it rejects only after releasing its scope and closing the acquired Session data. Cancellation while `ctx.sessionData` is still creating data can reject earlier; that data closes when creation settles. Announcements already delivered remain observable and receive matching disposal notifications. Teardown stops and drains the driver, unwinds the scope, closes the session's write path, detaches the agent, then detaches the session. Every detach binds the exact entered object, so a stale disposer cannot remove a later same-id replacement.
 
 The loop awaits its required registrations before publishing its factory. It calls `readerFor(session)` on its model-selection and inbox handles and passes the callbacks to the driver in one typed object; the model and inbox collaborators receive their respective callbacks. During factory unload, global registrations may disappear before teardown finishes; retained handles remain readable through scope cleanup, including cancellation from scoped abort listeners. Caller unload, factory unload, and handle disposal await the same teardown. Queue-clear errors do not skip cancellation or the wait for admitted work, and resources remain available until that work settles.
 
 ### Persistence integration
 
-The loop is the production acquisition point for Session write handles. Fresh creation stores constructor history through the acquired handle; fork creation passes the parent reference, the cut, and the constructed log to `persistence.create()`, which stores that history before returning. SQLite owns prefix sharing, parent draining, and Segment creation; JSONL copies the log. Setup then appends through the live event feed. Resume acquires a write handle before reading history and appends interrupted-tail repair as ordinary events. The backend routes published Session events, flush barriers, and retirement into the active handle. Teardown closes the handle after the driver commits its closing events; close drains the routed buffer and releases ownership. Without a backend, Sessions are memory-only.
+The loop acquires writable Session data through `ctx.sessionData` and constructs each Session from it; with a backend, the data owns the Session's write handle. Fresh creation passes the id, metadata, seed, and fork `parentSource` to `sessionData.create()`, which builds the header internally; the persisted provider passes a fork's complete constructed log to `persistence.create()`, which stores that history before returning. SQLite owns prefix sharing, parent draining, and Segment creation; JSONL copies the log. Other constructor history is stored through the data immediately before publication, and setup appends through the live event feed. Resume calls `sessionData.open(id, { mode: 'write' })`, which acquires a write handle before reading history and stores interrupted-tail repair as ordinary events before it returns the data; a `SessionPersistenceNotFoundError` lets a configured exact `sessionId` fall back to first creation. The backend routes published Session events, flush barriers, and retirement into the active handle. Teardown closes the data after the driver commits its closing events; close drains the routed buffer and releases ownership. Without a backend, Sessions are memory-only.
+
+Normal resume constructs the Session and flushes its resume marker before checking owner and factory liveness. `ctx.agents.createFromData(data, { mode: 'restore' })` also constructs the Session first, but skips that flush when the caller's signal is already aborted: the marker remains in memory, storage is unchanged by the handover, and initialization closes the data before rejecting cancellation. A construction or marker-write failure closes the acquired data and preserves the original error.
 
 ### Turn and step flow
 
@@ -165,7 +144,7 @@ The package-level contract is enough for most consumers; read these when you nee
 
 #### What the model sees
 
-The model receives derived messages, including initial system instructions and additive section updates, plus visible tool schemas. The loop supplies `provider` and `model` variables; working-directory contributes required user context. Request headers record active tools, and name changes emit a `developer/message` independently of model capability. Requests carry `Session.toolHistory()` for adapter-owned declarations.
+The model receives derived messages, including initial system instructions and additive section updates, plus visible tool schemas. The loop supplies `provider` and `model` variables; working-directory-context contributes required user context. Request headers record active tools, and name changes emit a `developer/message` independently of model capability. Requests carry `Session.toolHistory()` for adapter-owned declarations.
 
 #### Token effect
 

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
+import { readFileSync } from 'node:fs'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
@@ -8,19 +9,27 @@ import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 
-import { comment } from './review-fixtures.mjs'
+import { assertNoApprovalCheckRequests, comment, credentialProbe } from './review-fixtures.mjs'
 
 const exec = promisify(execFile)
 const cli = fileURLToPath(new URL('publish-approval.mjs', import.meta.url))
 
-const READ_TOKEN = 'actions-app-test-token'
+const READ_TOKEN = 'app-read-test-token'
+const COMMENT_TOKEN = 'approval-app-test-token'
 const REVIEW_TOKEN = 'machine-user-test-token'
+const TOKEN_ROLES = new Map([[READ_TOKEN, 'read'], [COMMENT_TOKEN, 'comment'], [REVIEW_TOKEN, 'review']])
+const APPROVAL_BOT = { id: 345_756_341, login: 'dsh-weighted-approval[bot]' }
 const ACTIONS_BOT = { id: 41_898_282, login: 'github-actions[bot]' }
 const MACHINE = { id: 359_032_549, login: 'deepseek-ai-harness' }
 const HUMAN = { id: 4, login: 'turtle1999' }
 const REPO = 'example/test'
 const SHA = '1'.repeat(40)
 const MARKER = '<!-- weighted-approval -->'
+const REVIEW_RESULT = JSON.stringify({
+  schemaVersion: 1,
+  complete: true,
+  markdown: '### Review coverage\n\nAll review areas are covered.',
+})
 
 const humanReview = (state = 'APPROVED', id = 10) => ({
   id,
@@ -44,9 +53,10 @@ const pageOf = (url, records) => {
   return records.slice((page - 1) * perPage, page * perPage)
 }
 
-// The stub owns two credentials with disjoint route permissions: the workflow token reads the
-// repository and maintains the status comment, and the machine PAT identifies itself and writes
-// reviews. A request on the other role's route, or with no recognized token, is rejected.
+// The stub owns three credentials with disjoint route permissions: the read token reads the
+// repository, the approval App installation token maintains the status comment, and the machine PAT
+// identifies itself and writes reviews. A request on another credential's route, or with no
+// recognized token, is rejected.
 async function startStub(t, initialState = {}) {
   const state = {
     pull: {
@@ -60,6 +70,7 @@ async function startStub(t, initialState = {}) {
     comments: [],
     permissions: {},
     identity: { ...MACHINE },
+    createdBy: { ...APPROVAL_BOT },
     denyCommentWrite: false,
     denyDismissal: false,
     ...initialState,
@@ -77,7 +88,7 @@ async function startStub(t, initialState = {}) {
     const method = req.method
     const authorization = req.headers.authorization
     const token = authorization?.startsWith('Bearer ') ? authorization.slice('Bearer '.length) : undefined
-    const role = token === READ_TOKEN ? 'read' : token === REVIEW_TOKEN ? 'review' : 'anonymous'
+    const role = TOKEN_ROLES.get(token) ?? 'anonymous'
     const raw = await readBody(req)
     const body = raw ? JSON.parse(raw) : undefined
     requests.push({ role, method, path, body })
@@ -111,10 +122,14 @@ async function startStub(t, initialState = {}) {
           data: { repository: { pullRequests: { nodes: [], pageInfo: { hasNextPage: false, endCursor: null } } } },
         })
       }
+      return forbidden()
+    }
+
+    if (role === 'comment') {
+      if (state.denyCommentWrite) return forbidden()
       if (method === 'POST' && path === '/issues/7/comments') {
-        if (state.denyCommentWrite) return forbidden()
         const record = {
-          id: nextId++, user: { ...ACTIONS_BOT }, body: body.body, created_at: '2026-12-01T00:00:00Z',
+          id: nextId++, user: { ...state.createdBy }, body: body.body, created_at: '2026-12-01T00:00:00Z',
         }
         state.comments.push(record)
         return send(201, record)
@@ -212,18 +227,22 @@ function runCli(stub, eventPath, overrides = {}) {
     PATH: process.env.PATH,
     GITHUB_API_URL: stub.url,
     GITHUB_EVENT_PATH: eventPath,
-    GITHUB_TOKEN: READ_TOKEN,
+    READ_TOKEN,
+    COMMENT_TOKEN,
+    COMMENT_APP_SLUG: 'dsh-weighted-approval',
     APPROVAL_TOKEN: REVIEW_TOKEN,
+    REVIEW_RESULT_JSON: REVIEW_RESULT,
+    REVIEW_RESULT_HEAD_SHA: SHA,
     DSH_APPROVAL_REVIEW_SCOPE: '7',
     ...overrides,
   }
   for (const [key, value] of Object.entries(env)) {
     if (value === undefined) delete env[key]
   }
-  return exec(process.execPath, [cli], { env })
+  return exec(process.execPath, [cli], { env }).finally(() => assertNoApprovalCheckRequests(stub.requests))
 }
 
-test('publishes the pending comment with the workflow token on every event route', async t => {
+test('publishes the pending comment with the approval App token on every event route', async t => {
   const directory = await eventDirectory(t)
   for (const route of ['pull_request_target', 'issue_comment', 'workflow_run', 'workflow_dispatch']) {
     const stub = await startStub(t)
@@ -234,22 +253,23 @@ test('publishes the pending comment with the workflow token on every event route
     assert.match(stdout, /0\.2\/2/u, route)
     assert.equal(stub.state.comments.length, 1, route)
     const created = stub.state.comments[0]
-    assert.equal(created.user.id, ACTIONS_BOT.id, route)
-    assert.equal(created.user.login, ACTIONS_BOT.login, route)
+    assert.equal(created.user.id, APPROVAL_BOT.id, route)
+    assert.equal(created.user.login, APPROVAL_BOT.login, route)
     assert.equal(created.body.split('\n', 1)[0], MARKER, route)
     assert.match(created.body, /0\.2\/2 points/u, route)
     assert.match(created.body, /1\.8 more approval points are required/u, route)
+    assert.match(created.body, /### Review coverage\n\nAll review areas are covered\./u, route)
     assert.deepEqual(stub.requestsFor('review'), [], route)
     assert.ok(!stub.requests.some(request => request.path === '/user'), route)
-    assert.ok(stub.requests.every(request => request.role === 'read'), route)
-    assert.ok(stub.requests.every(request => request.method === 'GET'
-      || (request.method === 'POST' && request.path === '/issues/7/comments')
-      || request.path === '/graphql'), route)
-    assert.ok(stub.requests.some(request => request.method === 'POST' && request.path === '/issues/7/comments'), route)
+    assert.ok(stub.requestsFor('read').every(request => request.method === 'GET'
+      || (request.method === 'POST' && request.path === '/graphql')), route)
+    assert.deepEqual(stub.requestsFor('comment').map(request => `${request.method} ${request.path}`), [
+      'POST /issues/7/comments',
+    ], route)
   }
 })
 
-test('keeps the machine PAT for review writes and the workflow token for the comment lifecycle', async t => {
+test('keeps the machine PAT for review writes and the approval App token for the comment lifecycle', async t => {
   const directory = await eventDirectory(t)
   const stub = await startStub(t)
   const eventPath = join(directory, 'dispatch.json')
@@ -257,21 +277,21 @@ test('keeps the machine PAT for review writes and the workflow token for the com
 
   await runCli(stub, eventPath)
   assert.equal(stub.state.comments.length, 1)
-  assert.equal(stub.state.comments[0].user.id, ACTIONS_BOT.id)
-  assert.equal(stub.state.comments[0].user.login, ACTIONS_BOT.login)
+  assert.equal(stub.state.comments[0].user.id, APPROVAL_BOT.id)
+  assert.equal(stub.state.comments[0].user.login, APPROVAL_BOT.login)
   assert.equal(stub.state.comments[0].body.split('\n', 1)[0], MARKER)
   assert.deepEqual(stub.requestsFor('review'), [])
-  assert.deepEqual(stub.requestsFor('read').filter(request => request.path.includes('/comments') && request.method !== 'GET')
-    .map(request => `${request.method} ${request.path}`), ['POST /issues/7/comments'])
+  assert.deepEqual(stub.requestsFor('comment').map(request => `${request.method} ${request.path}`), [
+    'POST /issues/7/comments',
+  ])
 
   stub.requests.length = 0
   stub.state.reviews.push({ ...humanReview('CHANGES_REQUESTED'), id: 11, user: { id: 12, login: 'blocker' } })
   await runCli(stub, eventPath)
   assert.equal(stub.state.comments.length, 1)
   assert.match(stub.state.comments[0].body, /Blocking change requests:\n- @blocker/u)
-  assert.deepEqual(stub.requests.filter(request => request.path.includes('/comments') && request.method !== 'GET')
-    .map(request => `${request.role} ${request.method} ${request.path}`), [
-    'read PATCH /issues/comments/1000',
+  assert.deepEqual(stub.requestsFor('comment').map(request => `${request.method} ${request.path}`), [
+    'PATCH /issues/comments/1000',
   ])
   assert.deepEqual(stub.requestsFor('review'), [])
   stub.state.reviews = stub.state.reviews.filter(entry => entry.id !== 11)
@@ -288,9 +308,8 @@ test('keeps the machine PAT for review writes and the workflow token for the com
     'GET /user',
     'POST /pulls/7/reviews',
   ])
-  assert.deepEqual(stub.requests.filter(request => request.path.includes('/comments') && request.method !== 'GET')
-    .map(request => `${request.role} ${request.method} ${request.path}`), [
-    'read DELETE /issues/comments/1000',
+  assert.deepEqual(stub.requestsFor('comment').map(request => `${request.method} ${request.path}`), [
+    'DELETE /issues/comments/1000',
   ])
 
   stub.requests.length = 0
@@ -298,58 +317,125 @@ test('keeps the machine PAT for review writes and the workflow token for the com
   await runCli(stub, eventPath)
   assert.equal(approval.state, 'DISMISSED')
   assert.equal(stub.state.comments.length, 1)
-  assert.equal(stub.state.comments[0].user.id, ACTIONS_BOT.id)
+  assert.equal(stub.state.comments[0].user.id, APPROVAL_BOT.id)
   assert.deepEqual(stub.requestsFor('review').map(request => `${request.method} ${request.path}`), [
     'GET /user',
     'PUT /pulls/7/reviews/1001/dismissals',
   ])
-  assert.deepEqual(stub.requests.filter(request => request.path.includes('/comments') && request.method !== 'GET')
-    .map(request => `${request.role} ${request.method} ${request.path}`), [
-    'read POST /issues/7/comments',
+  assert.deepEqual(stub.requestsFor('comment').map(request => `${request.method} ${request.path}`), [
+    'POST /issues/7/comments',
   ])
   assert.ok(stub.requestsFor('read').every(request => request.path !== '/user'))
+  assert.ok(stub.requestsFor('read').every(request => request.method === 'GET' || request.path === '/graphql'))
   assert.ok(stub.requestsFor('review').every(request => request.path === '/user'
     || (request.method === 'POST' && request.path === '/pulls/7/reviews')
     || (request.method === 'PUT' && request.path.endsWith('/dismissals'))))
 })
 
-test('ignores Actions bot comments whose marker is not on the first line', async t => {
+test('ignores marked comments from other accounts and updates only its own', async t => {
   const directory = await eventDirectory(t)
+  const at = '2026-11-30T00:00:00Z'
   const stub = await startStub(t, {
     comments: [
-      {
-        id: 80,
-        user: { ...ACTIONS_BOT },
-        body: `A maintainer posted this status earlier:\n\n${MARKER}\n## Weighted approval: 1/2 points`,
-        created_at: '2026-11-30T00:00:00Z',
-      },
-      {
-        id: 81,
-        user: { ...ACTIONS_BOT },
-        body: `The marker ${MARKER} appears only in quoted prose.`,
-        created_at: '2026-11-30T00:00:00Z',
-      },
+      { id: 80, user: { ...APPROVAL_BOT }, body: `A maintainer quoted this status:\n\n${MARKER}\n## Weighted approval: 1/2 points`, created_at: at },
+      { id: 81, user: { ...ACTIONS_BOT }, body: `${MARKER}\n## Weighted approval: 0/2 points`, created_at: at },
+      { id: 82, user: { ...MACHINE }, body: `${MARKER}\n## Weighted approval: 0/2 points`, created_at: at },
+      { id: 83, user: { id: 77, login: 'reviewer' }, body: `${MARKER}\n## Weighted approval: 0/2 points`, created_at: at },
+      { id: 84, user: { ...APPROVAL_BOT }, body: `${MARKER}\nold status`, created_at: at },
     ],
   })
   const eventPath = join(directory, 'dispatch.json')
   await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
   await runCli(stub, eventPath)
 
-  const commentWrites = stub.requests.filter(request => request.path.includes('/comments') && request.method !== 'GET')
-  assert.deepEqual(commentWrites.map(request => `${request.method} ${request.path}`), ['POST /issues/7/comments'])
-  assert.ok(!stub.requests.some(request => request.path === '/issues/comments/80'))
-  assert.ok(!stub.requests.some(request => request.path === '/issues/comments/81'))
-  assert.equal(stub.state.comments.length, 3)
-  assert.equal(stub.state.comments[2].body.split('\n', 1)[0], MARKER)
+  assert.deepEqual(stub.requestsFor('comment').map(request => `${request.method} ${request.path}`), [
+    'PATCH /issues/comments/84',
+  ])
+  for (const id of [80, 81, 82, 83]) {
+    assert.ok(!stub.requests.some(request => request.path === `/issues/comments/${id}`), id)
+  }
+  assert.equal(stub.state.comments.length, 5)
+  assert.match(stub.state.comments[4].body, /0\.2\/2 points/u)
 })
 
-test('fails before any request when GITHUB_TOKEN is missing', async t => {
+test('keeps the status comment after approval while review coverage is incomplete', async t => {
+  const directory = await eventDirectory(t)
+  const stub = await startStub(t, { reviews: [humanReview()] })
+  const eventPath = join(directory, 'dispatch.json')
+  await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
+  await runCli(stub, eventPath, {
+    REVIEW_RESULT_JSON: JSON.stringify({
+      schemaVersion: 1,
+      complete: false,
+      markdown: '### Review coverage\n\nReview needed: reviewer',
+    }),
+  })
+  assert.equal(stub.state.reviews.find(entry => entry.user.id === MACHINE.id)?.state, 'APPROVED')
+  assert.equal(stub.state.comments.length, 1)
+  assert.match(stub.state.comments[0].body, /### Review coverage\n\nReview needed: reviewer/u)
+  assert.match(stub.state.comments[0].body, /The weighted approval policy is satisfied\./u)
+  assert.ok(!stub.requestsFor('comment').some(request => request.method === 'DELETE'))
+})
+
+test('ignores a review result computed for another head', async t => {
   const directory = await eventDirectory(t)
   const stub = await startStub(t)
   const eventPath = join(directory, 'dispatch.json')
   await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
-  await assert.rejects(runCli(stub, eventPath, { GITHUB_TOKEN: undefined }), /GITHUB_TOKEN is not set/u)
+  await runCli(stub, eventPath, { REVIEW_RESULT_HEAD_SHA: '2'.repeat(40) })
+  assert.equal(stub.state.comments.length, 1)
+  assert.match(stub.state.comments[0].body, /### Review coverage\n\nUnavailable: this evaluation did not produce a review result\./u)
+  assert.doesNotMatch(stub.state.comments[0].body, /All review areas are covered/u)
+})
+
+test('removes every write credential from the environment before evaluation', async t => {
+  const directory = await eventDirectory(t)
+  const { nodeOptions, output } = await credentialProbe(directory)
+  const stub = await startStub(t)
+  const eventPath = join(directory, 'dispatch.json')
+  await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
+  await runCli(stub, eventPath, {
+    NODE_OPTIONS: nodeOptions,
+    DSH_CREDENTIAL_PROBE: output,
+    DELEGATION_TOKEN: 'delegation-test-token',
+    LEGACY_WRITE_TOKEN: 'legacy-write-test-token',
+    DECISION_TOKEN: 'decision-check-test-token',
+  })
+  assert.equal(stub.state.comments.length, 1)
+  assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')), {
+    READ_TOKEN,
+    APPROVAL_TOKEN: null,
+    COMMENT_TOKEN: null,
+    DECISION_TOKEN: null,
+    DELEGATION_TOKEN: null,
+    LEGACY_WRITE_TOKEN: null,
+  })
+})
+
+test('fails before any request when READ_TOKEN is missing even if a job token is supplied', async t => {
+  const directory = await eventDirectory(t)
+  const stub = await startStub(t)
+  const eventPath = join(directory, 'dispatch.json')
+  await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
+  await assert.rejects(
+    runCli(stub, eventPath, { READ_TOKEN: undefined, GITHUB_TOKEN: 'unrelated-job-token' }),
+    /READ_TOKEN is not set/u,
+  )
   assert.deepEqual(stub.requests, [])
+})
+
+test('reads repository state with the App installation token while a job token is present', async t => {
+  const directory = await eventDirectory(t)
+  const stub = await startStub(t)
+  const eventPath = join(directory, 'dispatch.json')
+  await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
+  await runCli(stub, eventPath, { GITHUB_TOKEN: 'unrelated-job-token' })
+  assert.equal(stub.state.comments.length, 1)
+  assert.equal(stub.state.comments[0].user.id, APPROVAL_BOT.id)
+  assert.ok(stub.requests.length > 0)
+  assert.ok(stub.requests.every(request => request.role !== 'anonymous'))
+  assert.ok(stub.requestsFor('read').length > 0)
+  assert.deepEqual(stub.requestsFor('review'), [])
 })
 
 test('fails before dismissing when the machine PAT is missing', async t => {
@@ -361,6 +447,7 @@ test('fails before dismissing when the machine PAT is missing', async t => {
   assert.equal(stub.state.reviews[0].state, 'APPROVED')
   assert.equal(stub.state.comments.length, 0)
   assert.deepEqual(stub.requestsFor('review'), [])
+  assert.deepEqual(stub.requestsFor('comment'), [])
   assert.ok(stub.requests.every(request => request.method === 'GET'))
 })
 
@@ -368,7 +455,7 @@ test('leaves the status comment untouched when the approval dismissal fails', as
   const directory = await eventDirectory(t)
   const stub = await startStub(t, {
     reviews: [machineReview()],
-    comments: [{ id: 90, user: { ...ACTIONS_BOT }, body: `${MARKER}\nold status`, created_at: '2026-11-30T00:00:00Z' }],
+    comments: [{ id: 90, user: { ...APPROVAL_BOT }, body: `${MARKER}\nold status`, created_at: '2026-11-30T00:00:00Z' }],
     denyDismissal: true,
   })
   const eventPath = join(directory, 'dispatch.json')
@@ -377,7 +464,7 @@ test('leaves the status comment untouched when the approval dismissal fails', as
   assert.equal(stub.state.reviews[0].state, 'APPROVED')
   assert.equal(stub.state.comments.length, 1)
   assert.equal(stub.state.comments[0].body, `${MARKER}\nold status`)
-  assert.ok(!stub.requests.some(request => request.path.includes('/comments') && request.method !== 'GET'))
+  assert.deepEqual(stub.requestsFor('comment'), [])
   assert.deepEqual(stub.requestsFor('review').map(request => `${request.method} ${request.path}`), [
     'GET /user',
     'PUT /pulls/7/reviews/200/dismissals',
@@ -394,7 +481,7 @@ test('fails before a review write when the PAT identity is wrong', async t => {
   ]) {
     const stub = await startStub(t, {
       reviews: [humanReview()],
-      comments: [{ id: 90, user: { ...ACTIONS_BOT }, body: `${MARKER}\nold status`, created_at: '2026-11-30T00:00:00Z' }],
+      comments: [{ id: 90, user: { ...APPROVAL_BOT }, body: `${MARKER}\nold status`, created_at: '2026-11-30T00:00:00Z' }],
       identity,
     })
     const eventPath = join(directory, `dispatch-${identity?.id ?? 'null'}-${identity?.login ?? 'null'}.json`)
@@ -403,12 +490,13 @@ test('fails before a review write when the PAT identity is wrong', async t => {
     assert.deepEqual(stub.requestsFor('review').map(request => `${request.method} ${request.path}`), ['GET /user'])
     assert.ok(!stub.requests.some(request => request.method === 'POST' && request.path === '/pulls/7/reviews'))
     assert.ok(!stub.requests.some(request => request.method === 'DELETE' && request.path === '/issues/comments/90'))
+    assert.deepEqual(stub.requestsFor('comment'), [])
     assert.equal(stub.state.comments.length, 1)
     assert.equal(stub.state.reviews.length, 1)
   }
 })
 
-test('fails loudly when the workflow token cannot write the status comment', async t => {
+test('fails loudly when the approval App token cannot write the status comment', async t => {
   const directory = await eventDirectory(t)
   const stub = await startStub(t, { denyCommentWrite: true })
   const eventPath = join(directory, 'dispatch.json')
@@ -418,7 +506,99 @@ test('fails loudly when the workflow token cannot write the status comment', asy
   assert.deepEqual(stub.requestsFor('review'), [])
 })
 
-test('reads pull request, reviews, comments, permissions, and delegation with the workflow token', async t => {
+test('rejects a missing or foreign mint identity before creating, editing, or deleting a comment', async t => {
+  const directory = await eventDirectory(t)
+  for (const [slug, existing, draft] of [[undefined, false, false], ['different-app', true, false], ['different-app', true, true]]) {
+    const comments = existing ? [{ id: 90, user: APPROVAL_BOT, body: `${MARKER}\nold status` }] : []
+    const stub = await startStub(t, { reviews: [machineReview()], comments })
+    stub.state.pull.draft = draft
+    const eventPath = join(directory, 'dispatch.json')
+    await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
+    await assert.rejects(runCli(stub, eventPath, { COMMENT_APP_SLUG: slug }), /COMMENT_APP_SLUG/u)
+    assert.deepEqual(stub.requestsFor('comment'), [])
+    assert.equal(stub.state.reviews[0].state, 'DISMISSED')
+  }
+})
+
+test('fails when the comment token creates the comment under another account', async t => {
+  const directory = await eventDirectory(t)
+  const stub = await startStub(t, { createdBy: { ...ACTIONS_BOT } })
+  const eventPath = join(directory, 'dispatch.json')
+  await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
+  await assert.rejects(runCli(stub, eventPath), /was not created by the @dsh-weighted-approval\[bot\] App account/u)
+  assert.equal(stub.state.comments.length, 1)
+  assert.equal(stub.state.comments[0].user.id, ACTIONS_BOT.id)
+  assert.deepEqual(stub.requestsFor('review'), [])
+  assert.deepEqual(stub.requestsFor('comment').map(request => `${request.method} ${request.path}`), [
+    'POST /issues/7/comments',
+  ])
+})
+
+test('dismisses a stale approval before failing without the comment token', async t => {
+  const directory = await eventDirectory(t)
+
+  const pending = await startStub(t, { reviews: [machineReview()] })
+  const pendingEvent = join(directory, 'pending.json')
+  await writeFile(pendingEvent, JSON.stringify(eventFor(pending, 'workflow_dispatch')))
+  await assert.rejects(runCli(pending, pendingEvent, { COMMENT_TOKEN: undefined }), /COMMENT_TOKEN is not set/u)
+  assert.equal(pending.state.reviews[0].state, 'DISMISSED')
+  assert.equal(pending.state.comments.length, 0)
+  assert.deepEqual(pending.requestsFor('comment'), [])
+  assert.deepEqual(pending.requestsFor('review').map(request => `${request.method} ${request.path}`), [
+    'GET /user',
+    'PUT /pulls/7/reviews/200/dismissals',
+  ])
+
+  const draft = await startStub(t, {
+    pull: {
+      number: 7,
+      state: 'open',
+      draft: true,
+      head: { sha: SHA },
+      user: { login: 'turtle2099', node_id: 'author-node' },
+    },
+    reviews: [machineReview()],
+    comments: [{ id: 91, user: { ...APPROVAL_BOT }, body: `${MARKER}\nold status`, created_at: '2026-11-30T00:00:00Z' }],
+  })
+  const draftEvent = join(directory, 'draft.json')
+  await writeFile(draftEvent, JSON.stringify(eventFor(draft, 'workflow_dispatch')))
+  await assert.rejects(runCli(draft, draftEvent, { COMMENT_TOKEN: undefined }), /COMMENT_TOKEN is not set/u)
+  assert.equal(draft.state.reviews[0].state, 'DISMISSED')
+  assert.equal(draft.state.comments.length, 1)
+  assert.deepEqual(draft.requestsFor('comment'), [])
+  assert.deepEqual(draft.requestsFor('review').map(request => `${request.method} ${request.path}`), [
+    'GET /user',
+    'PUT /pulls/7/reviews/200/dismissals',
+  ])
+})
+
+test('does not require the comment token when no comment mutation is needed', async t => {
+  const directory = await eventDirectory(t)
+  const stub = await startStub(t)
+  const eventPath = join(directory, 'dispatch.json')
+  await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
+  await runCli(stub, eventPath)
+  assert.equal(stub.state.comments.length, 1)
+  const body = stub.state.comments[0].body
+  stub.requests.length = 0
+
+  const { stderr } = await runCli(stub, eventPath, { COMMENT_TOKEN: undefined })
+  assert.equal(stderr, '')
+  assert.equal(stub.state.comments.length, 1)
+  assert.equal(stub.state.comments[0].body, body)
+  assert.deepEqual(stub.requestsFor('comment'), [])
+
+  const holding = await startStub(t, { reviews: [humanReview()] })
+  const holdingEvent = join(directory, 'holding.json')
+  await writeFile(holdingEvent, JSON.stringify(eventFor(holding, 'workflow_dispatch')))
+  const success = await runCli(holding, holdingEvent, { COMMENT_TOKEN: undefined })
+  assert.equal(success.stderr, '')
+  assert.equal(holding.state.comments.length, 0)
+  assert.deepEqual(holding.requestsFor('comment'), [])
+  assert.ok(holding.state.reviews.some(entry => entry.user.id === MACHINE.id && entry.state === 'APPROVED'))
+})
+
+test('reads pull request, reviews, comments, permissions, and delegation with the read token', async t => {
   const directory = await eventDirectory(t)
   const delegation = comment('turtle1999', '/delegate @writer')
   const stub = await startStub(t, {
@@ -440,10 +620,10 @@ test('reads pull request, reviews, comments, permissions, and delegation with th
   assert.ok(stub.requests.some(request => request.role === 'read' && request.path === '/collaborators/writer/permission'))
   assert.deepEqual(stub.requestsFor('review'), [])
   assert.equal(stub.state.comments.length, 2)
-  assert.equal(stub.state.comments[1].user.id, ACTIONS_BOT.id)
+  assert.equal(stub.state.comments[1].user.id, APPROVAL_BOT.id)
 })
 
-test('reads merged author history with the workflow token when author credit is not fixed', async t => {
+test('reads merged author history with the read token when author credit is not fixed', async t => {
   const directory = await eventDirectory(t)
   const stub = await startStub(t, {
     pull: {
@@ -464,7 +644,7 @@ test('reads merged author history with the workflow token when author credit is 
   assert.match(graphql[0].body.query, /pullRequests\(states: MERGED/u)
   assert.deepEqual(graphql[0].body.variables, { owner: 'example', name: 'test', after: null })
   assert.equal(stub.state.comments.length, 1)
-  assert.equal(stub.state.comments[0].user.id, ACTIONS_BOT.id)
+  assert.equal(stub.state.comments[0].user.id, APPROVAL_BOT.id)
   assert.match(stub.state.comments[0].body, /0\/2 points/u)
   assert.deepEqual(stub.requestsFor('review'), [])
 })
@@ -478,8 +658,13 @@ test('the stub rejects each credential on the other credentials routes', async t
   })
   assert.equal((await call(READ_TOKEN, 'GET', '/pulls/7')).status, 200)
   assert.equal((await call(READ_TOKEN, 'GET', '/user')).status, 403)
+  assert.equal((await call(READ_TOKEN, 'POST', '/issues/7/comments', { body: MARKER })).status, 403)
+  assert.equal((await call(COMMENT_TOKEN, 'GET', '/pulls/7')).status, 403)
+  assert.equal((await call(COMMENT_TOKEN, 'GET', '/user')).status, 403)
+  assert.equal((await call(COMMENT_TOKEN, 'POST', '/pulls/7/reviews', { event: 'APPROVE', commit_id: SHA, body: MARKER })).status, 403)
+  assert.equal((await call(COMMENT_TOKEN, 'PUT', '/pulls/7/reviews/1/dismissals', { event: 'DISMISS' })).status, 403)
   assert.equal((await call(REVIEW_TOKEN, 'GET', '/pulls/7')).status, 403)
-  assert.equal((await call(READ_TOKEN, 'POST', '/pulls/7/reviews', { event: 'APPROVE', commit_id: SHA, body: MARKER })).status, 403)
+  assert.equal((await call(REVIEW_TOKEN, 'GET', '/issues/7/comments')).status, 403)
   assert.equal((await call(REVIEW_TOKEN, 'POST', '/issues/7/comments', { body: MARKER })).status, 403)
   assert.equal((await call(REVIEW_TOKEN, 'GET', '/user')).status, 200)
   assert.equal((await fetch(`${stub.url}/repos/${REPO}/pulls/7`)).status, 401)
@@ -503,6 +688,7 @@ test('rejects a review scope that is unset, another pull request, or malformed b
     await assert.rejects(runCli(stub, eventPath, { DSH_APPROVAL_REVIEW_SCOPE: scope }), message, label)
     assert.equal(stub.state.comments.length, 0, label)
     assert.equal(stub.state.reviews.length, 0, label)
+    assert.deepEqual(stub.requestsFor('comment'), [], label)
     assert.ok(stub.requests.every(request => request.method === 'GET'), label)
   }
 
@@ -511,7 +697,7 @@ test('rejects a review scope that is unset, another pull request, or malformed b
     const eventPath = join(directory, `scope-${scope}.json`)
     await writeFile(eventPath, JSON.stringify(eventFor(stub, 'workflow_dispatch')))
     await runCli(stub, eventPath, { DSH_APPROVAL_REVIEW_SCOPE: scope })
-    assert.deepEqual(stub.state.comments.map(entry => entry.user.id), [ACTIONS_BOT.id], scope)
+    assert.deepEqual(stub.state.comments.map(entry => entry.user.id), [APPROVAL_BOT.id], scope)
     assert.deepEqual(stub.requestsFor('review'), [], scope)
   }
 })

@@ -16,14 +16,17 @@ import type {
 import AgentDefaultModelConfig from '@deepseek-ai/dsh-agent-default-model'
 import AgentPresets, { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import { type LlmAttemptId, type ReasoningEffortId, type ToolCallId, createAssistantMessage, createToolResultMessage, createUserMessage, type MessageId, type StreamChunk } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { SessionLogOffset } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
 import ApprovalService, { setApprovalPolicy, type ApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
 import type { Session, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
 import { AgentModel, modelSelectionProjectionDefinition } from '@deepseek-ai/dsh-agent'
-import { createInboxStub, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import {
+  MemorySessionDataService, createInboxStub, createLiveSession, provideWorkingDirectoryFixture,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
 import { apply, Config } from '../src/index.ts'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import { internals } from '../src/runner-internals.ts'
@@ -211,6 +214,7 @@ async function bench(script: Script, options: BenchOptions = {}): Promise<{
     return agent
   }
 
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionStore)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
@@ -221,7 +225,8 @@ async function bench(script: Script, options: BenchOptions = {}): Promise<{
   }
   ctx.agents.setFactory({
     async createAgent(ownerCtx: Context, createOptions: CreateAgentOptions): Promise<AgentHandle> {
-      const session = ctx.sessions.create(createOptions.sessionId, {
+      const session = await createLiveSession(ctx, {
+        id: createOptions.sessionId,
         ...createOptions.meta === undefined ? {} : { meta: createOptions.meta },
       })
       script.before?.(session)
@@ -234,6 +239,7 @@ async function bench(script: Script, options: BenchOptions = {}): Promise<{
       const agent = await mount(ownerCtx, session, resumeOptions)
       return { agent, dispose: () => Promise.resolve() }
     },
+    createFromData: () => Promise.reject(new Error('unexpected createFromData')),
   })
   if (options.omitSessionQuery !== true && (options.sessionId !== undefined || options.observe !== undefined)) {
     const observe = options.observe ?? (() => Promise.reject(new SessionQueryError('missing', 'SESSION_QUERY_SESSION_NOT_FOUND')))
@@ -359,7 +365,7 @@ describe('headless runner', () => {
       } : { permissionMode: 'auto' },
     })
     await test.ctx.plugin(ApprovalService, { policy: 'ask' })
-    if (resume) test.ctx.sessions.create(brandString<SessionId>('session-exact'), { meta: { cwd: process.cwd() } })
+    if (resume) await createLiveSession(test.ctx, { id: brandString<SessionId>('session-exact'), meta: { cwd: process.cwd() } })
     test.ctx.provide('permissionPresets', {
       resolve() {},
       set(session: Session, preset: string) {
@@ -531,7 +537,7 @@ describe('headless runner', () => {
       filesystemCwd: cwd, sessionId: 'session-exact',
       observe: async () => ({ header: { cwd, origin: 'user' }, events: [], [Symbol.dispose]() {} }),
     })
-    test.ctx.sessions.create(brandString<SessionId>('session-exact'), { meta: { cwd } })
+    await createLiveSession(test.ctx, { id: brandString<SessionId>('session-exact'), meta: { cwd } })
     try { expect(await test.run()).toMatchObject({ code: 0, out: 'remote resumed\n' }) }
     finally { await test.ctx.fiber.dispose() }
   })
@@ -627,7 +633,7 @@ describe('headless runner', () => {
     })
     const running = test.run()
     await reasoningAppended.promise
-    const other = test.ctx.sessions.create()
+    const other = await createLiveSession(test.ctx, { id: brandString<SessionId>('headless-reasoning-other-session') })
     other.append('turn/start', { turn: 1 })
     other.append('step/start', { turn: 1, step: 1 })
     test.ctx.emit('agent/assistant-stream', {
@@ -897,7 +903,7 @@ describe('headless runner', () => {
         [Symbol.dispose]() {},
       }),
     })
-    const session = test.ctx.sessions.create(brandString<SessionId>('session-exact'), { meta: { cwd: process.cwd() } })
+    const session = await createLiveSession(test.ctx, { id: brandString<SessionId>('session-exact'), meta: { cwd: process.cwd() } })
     const history = {
       role: 'user', content: [{ type: 'text', text: 'earlier' }], source: { kind: 'user' }, id: brandString<MessageId>('history'),
     } satisfies UserMessage
@@ -926,7 +932,7 @@ describe('headless runner', () => {
       }),
     })
     try {
-      const session = test.ctx.sessions.create(brandString<SessionId>('session-effort'), { meta: { cwd: process.cwd() } })
+      const session = await createLiveSession(test.ctx, { id: brandString<SessionId>('session-effort'), meta: { cwd: process.cwd() } })
       session.append('model/selection', { provider: 'test-provider', model: savedModel, reasoningEffort: brandString<ReasoningEffortId>('high') })
       expect(await test.run()).toMatchObject({ code: 0, out: 'resumed answer\n', err: '' })
     } finally {
@@ -1141,7 +1147,7 @@ describe('headless runner', () => {
         [Symbol.dispose]() {},
       }),
     })
-    const session = test.ctx.sessions.create(brandString<SessionId>('session-exact'), { meta: { cwd: process.cwd() } })
+    const session = await createLiveSession(test.ctx, { id: brandString<SessionId>('session-exact'), meta: { cwd: process.cwd() } })
     selectPreset(session, 'minimal')
     const result = await test.run()
     expect(result.code).toBe(1)
@@ -1159,7 +1165,7 @@ describe('headless runner', () => {
       }),
       onWhenIdle: (agent) => { selectPreset(agent.session, 'minimal') },
     })
-    test.ctx.sessions.create(brandString<SessionId>('session-exact'), { meta: { cwd: process.cwd() } })
+    await createLiveSession(test.ctx, { id: brandString<SessionId>('session-exact'), meta: { cwd: process.cwd() } })
     const result = await test.run()
     expect(result.code).toBe(1)
     expect(result.err).toContain('runs under agent preset "minimal"')
@@ -1189,7 +1195,8 @@ describe('headless runner', () => {
       observe: () => Promise.resolve({ header, events: [], [Symbol.dispose]() {} }),
     })
     try {
-      const session = test.ctx.sessions.create(brandString<SessionId>('session-exact'), {
+      const session = await createLiveSession(test.ctx, {
+        id: brandString<SessionId>('session-exact'),
         seed: [], inheritedEventCount: SessionLogOffset(0), meta: { ...header, isSeeded: true },
       })
       expect(await test.run()).toMatchObject({ code: 0, out: 'fork resumed\n', err: '' })

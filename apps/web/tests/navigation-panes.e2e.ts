@@ -9,7 +9,7 @@
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
-import type { Browser, Page, Response } from 'playwright'
+import type { Browser, Locator, Page, Response } from 'playwright'
 import { chromium } from 'playwright'
 import { strFromU8, unzipSync } from 'fflate'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFailed, onTestFinished } from 'vitest'
@@ -20,7 +20,7 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import { parseSessionLog } from '@deepseek-ai/dsh-llm-replay'
 import { SESSION_FORMAT_VERSION, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
 import {
-  assertFixtureInventory, captureStableAria, compareOrRefreshGolden, fixtureUserPrompts,
+  acknowledgeReloadConnectionLoss, assertFixtureInventory, captureStableAria, compareOrRefreshGolden, fixtureUserPrompts,
   launchWebScaffold, recordFixture, seedSession, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
 import { expandOwningTurnProcess, newEnglishPage, saveFailureShot } from './support.ts'
@@ -241,6 +241,58 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
     await expect.poll(() => page.getByText('FIRST_DONE', { exact: true }).count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(1)
     await expect.poll(() => page.getByRole('heading', { name: 'Navigation Summary' }).count(), { timeout: 15_000 }).toBe(1)
   }, 90_000)
+
+  // Opening the Session derives its title, so keep this after the cold-search snapshot.
+  it.skipIf(MODE === 'record')('shows the turn rail when the saved transcript width leaves room', async () => {
+    await ensureSeedOpen(page)
+    const frame = page.locator('[data-chat-aside]')
+    const transcript = page.locator('[data-chat-flow]').first()
+    const rail = page.getByRole('navigation', { name: 'Turn navigation' })
+    const width = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().width)
+    const chrome = await page.evaluate(() => innerWidth) - await width(frame)
+    const setFrame = async (size: number): Promise<void> => {
+      await page.setViewportSize({ width: Math.round(chrome + size), height: 1000 })
+      await expect.poll(() => width(frame)).toBeCloseTo(size, 0)
+    }
+
+    await setFrame(800)
+    await expect.poll(() => width(transcript)).toBe(680)
+    await rail.waitFor({ state: 'hidden' })
+
+    await setFrame(920)
+    const handle = page.locator('[data-width-handle="right"]')
+    const box = await handle.boundingBox()
+    if (box === null || box.width === 0) throw new Error('Transcript resize handle is not visible')
+    const x = box.x + box.width / 2
+    const y = box.y + 40
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x - 20, y)
+    await page.mouse.up()
+    await expect.poll(() => width(transcript)).toBe(640)
+
+    // A narrower transcript leaves room for the rail at the same viewport width.
+    await setFrame(800)
+    await rail.getByRole('button').first().waitFor({ state: 'visible' })
+    const warningStart = tripwire.warnings.length
+    await page.reload({ waitUntil: 'load' })
+    await rail.getByRole('button').first().waitFor({ state: 'visible' })
+    acknowledgeReloadConnectionLoss(tripwire, warningStart)
+    await expect.poll(() => width(transcript)).toBe(640)
+
+    await page.keyboard.press('Tab')
+    const mark = rail.getByRole('button').first()
+    await mark.focus()
+    expect(await mark.evaluate(element => element.matches(':focus-visible'))).toBe(true)
+    await setFrame(760)
+    await rail.waitFor({ state: 'hidden' })
+    await expect.poll(() => transcript.locator('..').evaluate(element => ({
+      focused: element === document.activeElement,
+      outline: getComputedStyle(element).outlineStyle,
+    }))).toEqual({ focused: true, outline: 'none' })
+    await setFrame(800)
+    await rail.getByRole('button').first().waitFor({ state: 'visible' })
+  })
 
   it.skipIf(MODE === 'record')('renders recorded Markdown with icon tooltips and switchable wrapping', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-navigation-code-card'))
@@ -554,7 +606,7 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
   it.skipIf(MODE === 'record')('bash rows leave the right column at its rail; a file link opens the Sidebar', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-navigation-rightbar'))
     await ensureSeedOpen(page)
-    const bashRow = page.locator('[data-sample="bash"]').first()
+    const bashRow = page.locator('[data-sample="bash"] [data-disclosure-row]').first()
     await expandOwningTurnProcess(page, bashRow)
     await bashRow.waitFor({ timeout: 15_000 })
     const frame = page.locator('[style*="grid-template-columns"]').first()
@@ -565,7 +617,7 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
     await expect.poll(() => frame.getAttribute('data-rightbar-collapsed'), { timeout: 5_000 }).toBe('true')
     // The card's own controls are outside the summary row and must not expand
     // the right column either — the expanded terminal card is read in place.
-    await page.locator('[data-sample="bash"] ~ div [data-terminal]').first().getByRole('button', { name: 'Copy', exact: true }).click()
+    await page.locator('[data-sample="bash"] [data-terminal]').first().getByRole('button', { name: 'Copy', exact: true }).click()
     await expect.poll(() => frame.getAttribute('data-rightbar-collapsed'), { timeout: 5_000 }).toBe('true')
     // Opening a file into the empty column creates only its preview tab.
     const fileLink = page.locator('[data-variant="read"] button').first()
@@ -586,11 +638,11 @@ describe('web e2e: navigation & panes over a rich seeded session', () => {
     // tool-row interaction): open it if this fresh view leaves it collapsed.
     // Expanded, the recorded command's own output sits in the message flow,
     // derived from the logged call/result presentations alone.
-    const bashRow = page.locator('[data-sample="bash"]').first()
+    const bashRow = page.locator('[data-sample="bash"] [data-disclosure-row]').first()
     await expandOwningTurnProcess(page, bashRow)
     await bashRow.waitFor({ timeout: 15_000 })
     if (await bashRow.getAttribute('aria-expanded') !== 'true') await bashRow.click()
-    const card = page.locator('[data-sample="bash"] ~ div [data-terminal]').first()
+    const card = page.locator('[data-sample="bash"] [data-terminal]').first()
     await card.waitFor({ timeout: 15_000 })
     const commandWrap = await expectWrappedTerminalCommand(page, card, 'echo NAVIGATION_OK', 300)
     await compareOrRefreshGolden(COMMAND_WRAP_EXPECTED, JSON.stringify(commandWrap, null, 2), MODE)

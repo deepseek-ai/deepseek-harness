@@ -10,7 +10,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import SessionStore, { buildForkSeed, interruptedTurnClosers, SessionLogOffset, SessionSeq, Session, type SessionId, TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
+import { buildForkSeed, buildSessionHeader, interruptedTurnClosers, SessionLogOffset, SessionSeq, type SessionId, TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
+import SessionStore, { Session } from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { ToolsService } from '@deepseek-ai/dsh-tools'
@@ -21,6 +23,7 @@ import { SessionAlreadyExistsError, type SessionHandle } from '@deepseek-ai/dsh-
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { createDetachedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { MockAdapter, textResponse } from './mock-adapter.ts'
 
 declare module '@deepseek-ai/dsh-llm' {
@@ -47,6 +50,7 @@ async function mountPersistentHarness(root: string, adapter: MockAdapter, compre
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -55,7 +59,7 @@ async function mountPersistentHarness(root: string, adapter: MockAdapter, compre
   // The backend mounts BEFORE the loop so root teardown unwinds the loop
   // first: live agents drain their writers into still-open handles.
   await ctx.plugin(JsonlSessionPersistence, { root, ...compression === undefined ? {} : { compression } })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
   return ctx
 }
@@ -69,10 +73,9 @@ async function removeSessionLocks(dir: string): Promise<void> {
   }
 }
 
-/** Seed one stored session through the persistence seam (header minted by the store). */
+/** Seed one stored session through the persistence seam (header minted by `createUnpublishedSession` on a fixture Context). */
 async function seedStoredSession(ctx: Context, sessionId: SessionId, events: readonly SessionEvent[]): Promise<void> {
-  const detached = ctx.sessions.prepare(sessionId)
-  const handle = await ctx.sessionPersistence.create(detached.header)
+  const handle = await ctx.sessionPersistence.create(buildSessionHeader(sessionId))
   await handle.append(events)
   await handle.close()
 }
@@ -613,10 +616,11 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
 
     // Lifecycle 2: a stored fork that never ran a turn resumes without reviving the claim either.
     const storedForkId = brandString<SessionId>('stored-fork')
-    const detached = ctx1.sessions.prepare(storedForkId, { seed, inheritedEventCount, meta: { isSeeded: true } })
-    const forkHandle = await ctx1.sessionPersistence.create(detached.header, { inheritedEventCount })
-    await forkHandle.append(detached.snapshotEvents())
-    await forkHandle.close()
+    // The mounted provider stores the fork at creation; flushing writes the inherited marker its construction appended.
+    const forkData = await ctx1.sessionData.create(buildSessionHeader(storedForkId, { isSeeded: true }), { seed, inheritedEventCount })
+    Session.fromData(forkData, { mode: 'create' })
+    await forkData.flush()
+    await forkData.close()
     await ctx1.fiber.dispose()
 
     const ctx2 = await mountPersistentHarness(root, new MockAdapter([]))
@@ -1026,12 +1030,13 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(AgentRegistry)
-    const loopFiber = await ctx.plugin(AgentLoop, { agents: [] })
+    const loopFiber = await ctx.plugin(AgentLoop, {})
     await ctx.plugin(JsonlSessionPersistence, { root })
     ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('next')]))
 
@@ -1232,7 +1237,7 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     expect(a2.session.snapshotEvents().length).toBe(events1.length + 1)
     expect(a2.session.firstLiveSeq).toBe(events1.length)
     expect(a2.session.snapshotEvents().at(-1)?.type).toBe('session/end-seed')
-    const replay = Session.create(brandString<SessionId>('replay'), events1)
+    const replay = await createDetachedSession(ctx2, { id: brandString<SessionId>('replay'), seed: events1 })
     expect(a2.session.deriveMessages()).toEqual(replay.deriveMessages())
 
     // …and a new turn continues numbering (turn 2) with contiguous seqs.
@@ -1315,12 +1320,13 @@ describe('the session-persistence Agent Note: AgentLoop factory create/resume', 
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], adapter)
     await expect(ctx.agents.resume({ resumeSessionId: brandString<SessionId>('nope') }))
       .rejects.toThrow(/session persistence is not configured/)
@@ -1447,9 +1453,13 @@ describe('creation and resume cancellation edges', () => {
       const ctx = await mountPersistentHarness(root, new MockAdapter([]))
       const controller = new AbortController()
       const originalOpen = ctx.sessionPersistence.open.bind(ctx.sessionPersistence)
+      let handleClose: ReturnType<typeof vi.fn> | undefined
       ctx.sessionPersistence.open = async (id, access, options) => {
         const handle = await originalOpen(id, access, options)
         const realAppend = handle.append.bind(handle)
+        const realClose = handle.close.bind(handle)
+        handleClose = vi.fn(realClose)
+        Object.defineProperty(handle, 'close', { value: handleClose })
         Object.defineProperty(handle, 'append', {
           value: (events: readonly SessionEvent[]) => {
             controller.abort(reason)
@@ -1464,6 +1474,8 @@ describe('creation and resume cancellation edges', () => {
         signal: controller.signal,
       }).then(() => undefined, (error: unknown) => error)
       expect(ctx.agents.get(sessionId)).toBeUndefined()
+      // The abandoned open still settles with data on the live context; the loop releases its handle.
+      await expect.poll(() => handleClose?.mock.calls.length).toBe(1)
       await ctx.fiber.dispose()
       return rejection
     }
@@ -1512,6 +1524,9 @@ describe('creation and resume cancellation edges', () => {
       agentOptions: { provider: 'mock', model: 'mock' },
     })).rejects.toThrow('agent loop is not active')
     expect(ctx.agents.get(sessionId)).toBeUndefined()
+    expect((await readStoredEvents(ctx, sessionId)).at(-1)).toMatchObject({
+      type: 'session/end-seed', seq: 2, data: {},
+    })
 
     // The already-open handle was closed on the inactive path: a retry can
     // claim write ownership again.
@@ -1551,7 +1566,7 @@ describe('creation and resume cancellation edges', () => {
   })
 })
 
-describe('configured-start failure edges', () => {
+describe('resume failure edges', () => {
   it('a non-Error mid-open abort reason is wrapped for the resume caller', async () => {
     const sessionId = brandString<SessionId>('resume-string-mid-abort')
     const root = await persistSession(sessionId)
@@ -1578,74 +1593,4 @@ describe('configured-start failure edges', () => {
     await ctx.fiber.dispose()
   })
 
-  it('a failing exact-id restore over an existing artifact stays loud', async () => {
-    const sessionId = brandString<SessionId>('config-existing-corrupt')
-    const root = await persistSession(sessionId)
-    const configured = new Context()
-    await configured.plugin(LlmRuntime)
-    await configured.plugin(SessionStore)
-    await configured.plugin(SessionProjectionRegistry)
-    await configured.plugin(SystemPrompt)
-    await configured.plugin(ToolRuntime)
-    await configured.plugin(NativeToolRegistry)
-    await configured.plugin(AgentRegistry)
-    await configured.plugin(JsonlSessionPersistence, { root })
-    configured.llm.registerAdapter(['mock'], new MockAdapter([]))
-    // The artifact exists but its open fails with a NON-NotFound error: this is
-    // corruption, not first creation — the failure must be reported, and no
-    // fresh same-id session may shadow the broken one.
-    configured.sessionPersistence.open = () => Promise.reject(new Error('artifact corrupt'))
-    const configFailures: unknown[] = []
-    configured.on('agent-loop/config-start-failed', ({ error }) => { configFailures.push(error) })
-    const warn = vi.spyOn(configured.logger, 'warn').mockImplementation(() => undefined)
-
-    const loop = await configured.plugin(AgentLoop, {
-      agents: [{ id: 'main', sessionId, provider: 'mock', model: 'mock' }],
-    })
-    await expect.poll(() => configFailures.length).toBe(1)
-    expect(configFailures[0]).toBeInstanceOf(Error)
-    expect((configFailures[0] as Error).message).toBe('artifact corrupt')
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('config-driven restore'))
-    expect(configured.agents.get(sessionId)).toBeUndefined()
-    warn.mockRestore()
-
-    await loop.dispose()
-    await configured.fiber.dispose()
-  })
-
-  it('suppresses a configured-resume failure that lands after teardown', async () => {
-    const sessionId = brandString<SessionId>('config-late-resume-failure')
-    const root = await persistSession(sessionId)
-    const configured = new Context()
-    await configured.plugin(LlmRuntime)
-    await configured.plugin(SessionStore)
-    await configured.plugin(SessionProjectionRegistry)
-    await configured.plugin(SystemPrompt)
-    await configured.plugin(ToolRuntime)
-    await configured.plugin(NativeToolRegistry)
-    await configured.plugin(AgentRegistry)
-    await configured.plugin(JsonlSessionPersistence, { root })
-    configured.llm.registerAdapter(['mock'], new MockAdapter([]))
-    const gate = Promise.withResolvers<never>()
-    gate.promise.catch(() => undefined)
-    const openStarted = Promise.withResolvers<undefined>()
-    configured.sessionPersistence.open = () => {
-      openStarted.resolve(undefined)
-      return gate.promise
-    }
-    const failures: unknown[] = []
-    configured.on('agent-loop/config-start-failed', ({ error }) => { failures.push(error) })
-    const loop = await configured.plugin(AgentLoop, {
-      agents: [{ id: 'main', resumeSessionId: sessionId, provider: 'mock', model: 'mock' }],
-    })
-    await openStarted.promise
-    const disposal = loop.dispose()
-    gate.reject(new Error('late backend failure'))
-    await disposal
-    await new Promise(r => setTimeout(r, 20))
-
-    // Ownership deactivated before the failure landed: the report is dropped.
-    expect(failures).toEqual([])
-    await configured.fiber.dispose()
-  })
 })

@@ -58,7 +58,7 @@
       "path": "../../llm/llm"
     },
     {
-      "path": "../ui-tool"
+      "path": "../ui-tool/tsconfig.client.json"
     },
     {
       "path": "../../deliverables/tool-present"

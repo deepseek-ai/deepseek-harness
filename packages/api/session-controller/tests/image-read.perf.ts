@@ -12,12 +12,14 @@ import { performance } from 'node:perf_hooks'
 import { fileURLToPath } from 'node:url'
 import { crc32, deflateSync } from 'node:zlib'
 import { Context } from '@deepseek-ai/cordis'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { LocalAttachmentStore } from '@deepseek-ai/dsh-attachment-local'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { MessageId, ToolCallId } from '@deepseek-ai/dsh-llm'
 import { AssistantStreamAccumulator } from '@deepseek-ai/dsh-llm/assistant-stream'
-import SessionStore, { type SessionId, type Session } from '@deepseek-ai/dsh-session'
+import { type SessionId, type Session } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
 import { ApiSessionAgentController } from '../src/agent.ts'
 import { SessionCommandController } from '../src/commands.ts'
@@ -163,13 +165,14 @@ async function measure(workload: keyof typeof WORKLOADS) {
   const ctx = new Context()
   try {
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(ImageReadSessionQuery)
     await ctx.plugin(LocalAttachmentStore, { dshHome: root })
     const refs: ImageAttachmentRef[] = []
     for (let ordinal = 0; ordinal < WORKLOADS[workload].images; ordinal++) {
       refs.push(await ctx.attachments.saveImage({ data: image(ordinal), mediaType: 'image/png' }))
     }
-    const session = ctx.sessions.create(brandString<SessionId>('synthetic-image-history'), { meta: { cwd: '/synthetic-image-history' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('synthetic-image-history'), meta: { cwd: '/synthetic-image-history' } })
     populate(session, WORKLOADS[workload].turns, refs)
     let timing: Timings = {
       historyObservations: 0, historyQueries: 0, historySnapshots: 0,
@@ -300,7 +303,7 @@ async function measure(workload: keyof typeof WORKLOADS) {
 }
 
 for (const specifier of [
-  '@deepseek-ai/cordis', '@deepseek-ai/dsh-attachment-local', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-query',
+  '@deepseek-ai/cordis', '@deepseek-ai/dsh-attachment-local', '@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-session-query',
 ]) {
   assert.match(import.meta.resolve(specifier), /\/lib\/.*\.js$/, `${specifier} must resolve to built JavaScript`)
 }

@@ -68,7 +68,7 @@ it('reads the unnotified bonus in the active locale and acknowledges only after 
 
 it('starts one notification poll across the credential commit and login-success frames', async ({ start }) => {
   const c = await start()
-  c.mock.remote.session.initializeDefaultModel.mockResolvedValue(ok(undefined))
+  c.mock.remote.models.initializeDefaultModel.mockResolvedValue(ok(undefined))
   const reads = c.mock.remote.account.getNotifications
   const id = 'one-login' as SignInAttemptId
   c.mock.streams.push('account/watch', { type: 'snapshot', state: { ...stored, attempt: { id, phase: 'committing' } } })

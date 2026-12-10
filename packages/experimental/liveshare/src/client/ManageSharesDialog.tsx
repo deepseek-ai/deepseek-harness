@@ -1,6 +1,6 @@
 /** Global owner-side list of shares; each row opens that Session's share dialog. */
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, Modal, RiskConfirmation } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { NS } from './locales.ts'
@@ -35,9 +35,8 @@ function ReconnectAction({ share, shares, refreshRow, t }: {
     const timer = setTimeout(() => { setNow(Date.now()) }, Math.min(0x7fffffff, Math.max(0, deadline - Date.now())))
     return () => { clearTimeout(timer) }
   }, [deadline, now])
-  if (!(now < deadline)) return null
 
-  const reconnect = async (): Promise<void> => {
+  const reconnect = useCallback(async (): Promise<void> => {
     if (pending.current) return
     if (Date.now() >= deadline) { setNow(Date.now()); return }
     pending.current = true
@@ -61,15 +60,67 @@ function ReconnectAction({ share, shares, refreshRow, t }: {
       pending.current = false
       setBusy(false)
     }
-  }
+  }, [deadline, refreshRow, share.shareId, shares])
+
+  const onReconnect = useCallback((): void => { void reconnect() }, [reconnect])
+
+  if (!(now < deadline)) return null
+
   return <>
     {error !== 'viewer.reason.share-not-found' && error !== 'viewer.reason.share-expired' && (
-      <Button variant="outline" size="sm" disabled={busy} onClick={() => { void reconnect() }}>
+      <Button variant="outline" size="sm" disabled={busy} onClick={onReconnect}>
         {t(busy ? 'manage.reconnecting' : 'manage.reconnect')}
       </Button>
     )}
     {error !== undefined && <span className={css.error} role="alert">{t(error)}</span>}
   </>
+}
+
+/** One listed share, with its reconnect, open, and stop controls. */
+function ShareRow({ share, shares, onOpenShare, refreshRow, onStop, t }: {
+  readonly share: OutgoingShare
+  readonly shares: OwnerShares
+  readonly onOpenShare: LiveshareManageSharesDialogProps['onOpenShare']
+  readonly refreshRow: (shareId: string) => Promise<void>
+  readonly onStop: (share: OutgoingShare) => void
+  readonly t: LiveshareManageSharesDialogProps['t']
+}) {
+  const primary = share.sessionIds?.[0] ?? share.sessionId ?? ''
+  const open = useCallback((): void => {
+    const target = onOpenShare
+    /* v8 ignore next -- the control is disabled whenever no Session can be opened */
+    if (primary === '' || target === undefined) return
+    target(primary, share.sessionTitle)
+  }, [onOpenShare, primary, share.sessionTitle])
+  const stop = useCallback((): void => { onStop(share) }, [onStop, share])
+  return (
+    <li className={css.outgoingItem}>
+      <div className={css.managerRow}>
+        <strong title={share.sessionTitle}>{share.sessionTitle}</strong>
+        <span className={share.online ? css.online : css.offline}>
+          {t(share.online ? 'dialog.share.online' : share.reconnectStopped === true ? 'manage.reconnectStopped' : 'dialog.share.offline')}
+        </span>
+        <div className={css.managerActions}>
+          {!share.online && <ReconnectAction share={share} shares={shares} refreshRow={refreshRow} t={t} />}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={primary === '' || onOpenShare === undefined}
+            onClick={open}
+          >
+            {t('manage.open')}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={stop}
+          >
+            {t('manage.cancelShare')}
+          </Button>
+        </div>
+      </div>
+    </li>
+  )
 }
 
 /**
@@ -101,7 +152,7 @@ export function LiveshareManageSharesDialog({ shares, onOpenShare, onClose, t }:
     return () => { cancelled = true }
   }, [shares, t])
 
-  const refreshRow = async (shareId: string): Promise<void> => {
+  const refreshRow = useCallback(async (shareId: string): Promise<void> => {
     try {
       const listed = await shares.list()
       if (!listed.ok) { setError(t('manage.unavailable')); return }
@@ -111,9 +162,9 @@ export function LiveshareManageSharesDialog({ shares, onOpenShare, onClose, t }:
     } catch {
       setError(t('manage.unavailable'))
     }
-  }
+  }, [shares, t])
 
-  const stopShare = async (): Promise<void> => {
+  const stopShare = useCallback(async (): Promise<void> => {
     const target = stopTarget
     /* v8 ignore next -- the confirmation is only rendered while a share is selected */
     if (target === undefined) return
@@ -137,7 +188,16 @@ export function LiveshareManageSharesDialog({ shares, onOpenShare, onClose, t }:
     } finally {
       setStopping(false)
     }
-  }
+  }, [shares, stopTarget, t])
+
+  const cancelStop = useCallback((): void => { setStopAcknowledged(false); setStopTarget(undefined) }, [])
+
+  const confirmStop = useCallback((): void => { void stopShare() }, [stopShare])
+
+  const beginStop = useCallback((share: OutgoingShare): void => {
+    setStopTarget(share)
+    setStopAcknowledged(false)
+  }, [])
 
   return (
     <Modal
@@ -154,40 +214,10 @@ export function LiveshareManageSharesDialog({ shares, onOpenShare, onClose, t }:
         {loaded && shareList.length === 0 ? <p className={css.noRequests}>{t('manage.empty')}</p> : null}
         {shareList.length === 0 ? null : (
           <ul className={css.outgoingList}>
-            {shareList.map((share) => {
-              const primary = share.sessionIds?.[0] ?? share.sessionId ?? ''
-              const open = primary === '' || onOpenShare === undefined
-                ? undefined
-                : () => { onOpenShare(primary, share.sessionTitle) }
-              return (
-                <li key={share.shareId} className={css.outgoingItem}>
-                  <div className={css.managerRow}>
-                    <strong title={share.sessionTitle}>{share.sessionTitle}</strong>
-                    <span className={share.online ? css.online : css.offline}>
-                      {t(share.online ? 'dialog.share.online' : share.reconnectStopped === true ? 'manage.reconnectStopped' : 'dialog.share.offline')}
-                    </span>
-                    <div className={css.managerActions}>
-                      {!share.online && <ReconnectAction share={share} shares={shares} refreshRow={refreshRow} t={t} />}
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={open === undefined}
-                        onClick={open}
-                      >
-                        {t('manage.open')}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => { setStopTarget(share); setStopAcknowledged(false) }}
-                      >
-                        {t('manage.cancelShare')}
-                      </Button>
-                    </div>
-                  </div>
-                </li>
-              )
-            })}
+            {shareList.map(share => (
+              <ShareRow key={share.shareId} share={share} shares={shares} onOpenShare={onOpenShare}
+                refreshRow={refreshRow} onStop={beginStop} t={t} />
+            ))}
           </ul>
         )}
         {error === '' ? null : <div className={css.error} role="alert">{error}</div>}
@@ -203,8 +233,8 @@ export function LiveshareManageSharesDialog({ shares, onOpenShare, onClose, t }:
         acknowledged={stopAcknowledged}
         disabled={stopping}
         onAcknowledgedChange={setStopAcknowledged}
-        onCancel={() => { setStopAcknowledged(false); setStopTarget(undefined) }}
-        onConfirm={() => { void stopShare() }}
+        onCancel={cancelStop}
+        onConfirm={confirmStop}
       />
     </Modal>
   )

@@ -1,0 +1,11 @@
+- id: http
+  name: cordis:webserver
+  config:
+    host: 127.0.0.1
+    port: 0
+- id: connection
+  name: cordis:connection
+- id: hub
+  name: cordis:hub
+- id: issuer
+  name: cordis:issuer

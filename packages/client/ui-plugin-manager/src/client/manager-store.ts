@@ -1164,26 +1164,22 @@ export class PluginManagerController {
         this.rerun = false
         const generation = ++this.generation
         if (this.getSnapshot().status === 'idle') this.patch({ status: 'loading' })
-        // The manager Remote is mounted whether or not the Host manages a
-        // profile; the inventory says whether it does.
-        const inventory = await this.ctx.remote.pluginInventory.list()
-        if (generation !== this.generation) return
-        if (!inventory.ok) {
-          this.patch({ status: 'error' })
-          continue
-        }
-        if (inventory.value.managementAvailable !== true) {
-          this.hasCachedInventory = false
-          this.patch({ status: 'unavailable', packages: [] })
-          continue
-        }
         const [bundles, plugins] = await Promise.all([
-          this.ctx.remote.pluginManager.listBundles(),
+          this.ctx.remote.pluginManager.listBundles({}),
           this.ctx.remote.pluginManager.listPlugins(),
         ])
         if (generation !== this.generation) return
         if (!bundles.ok || !plugins.ok) {
-          this.patch({ status: 'error' })
+          // A refused manager read does not say whether the Host runs the plugin manager; the inventory does. It is read
+          // only here because every inventory call reads each plugin's display metadata from disk.
+          const inventory = await this.ctx.remote.pluginInventory.list()
+          if (generation !== this.generation) return
+          if (inventory.ok && inventory.value.managementAvailable !== true) {
+            this.hasCachedInventory = false
+            this.patch({ status: 'unavailable', packages: [] })
+          } else {
+            this.patch({ status: 'error' })
+          }
           continue
         }
         this.hasCachedInventory = true

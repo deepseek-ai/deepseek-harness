@@ -1,5 +1,6 @@
 /** Click-to-record toolbar activity; transcripts remain in the original Session draft. */
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { MouseEvent } from 'react'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { TokenSpan } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { TranscriptionRequest } from '@deepseek-ai/dsh-experimental-api-speech-to-text/types'
@@ -94,13 +95,13 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, cr
   const expanded = phase !== 'idle'
   useLayoutEffect(() => { onActiveChange(expanded); return () => { onActiveChange(false) } }, [expanded, onActiveChange])
 
-  const cancel = (): void => {
+  const cancel = useCallback((): void => {
     generation.current++
     const active = current.current
     current.current = undefined
     if (active) { clearTimeout(active.timer); active.abort.abort(); void disposeRecording(active.capture) }
     setPending(''); setMessage(''); setAction(undefined); setPhase('idle'); setSetupOpen(false)
-  }
+  }, [])
   useEffect(() => {
     setPending(''); setMessage(''); setAction(undefined); setPhase('idle'); setSetupOpen(false)
     const blur = (): void => { if (current.current?.phase === 'recording') cancel() }
@@ -120,10 +121,12 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, cr
       current.current = undefined
       if (active) { clearTimeout(active.timer); active.abort.abort(); void disposeRecording(active.capture) }
     }
-  }, [sessionId])
+  }, [cancel, sessionId])
 
-  const feedback = (text: string, recovery?: FeedbackAction): void => { setMessage(text); setAction(recovery); setPhase('feedback') }
-  const finish = async (): Promise<void> => {
+  const feedback = useCallback((text: string, recovery?: FeedbackAction): void => {
+    setMessage(text); setAction(recovery); setPhase('feedback')
+  }, [])
+  const finish = useCallback(async (): Promise<void> => {
     const active = current.current
     if (!active || active.phase !== 'recording') return
     active.phase = 'transcribing'
@@ -151,8 +154,8 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, cr
       await disposeRecording(active.capture)
       if (run === generation.current) feedback(failureText(failure, t))
     } finally { if (run === generation.current) current.current = undefined }
-  }
-  const start = async (): Promise<void> => {
+  }, [feedback, inputActions, local, signInPresent, t, transcribe])
+  const start = useCallback(async (): Promise<void> => {
     if (!catalog || !usable || locked || current.current) return
     const run = ++generation.current
     const active: ActiveRecording = { capture: createRecording(), abort: new AbortController(),
@@ -175,26 +178,46 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, cr
       await disposeRecording(active.capture)
       if (run === generation.current) { current.current = undefined; feedback(failureText(failure, t)) }
     }
-  }
+  }, [catalog, cloud, createRecording, feedback, finish, inputActions, locked, t, usable])
   const guidance = voiceGuidance(catalog, readiness.connected)
-  const useLocal = (target: SpeechProviderView): void => {
+  const applyLocalProvider = useCallback((target: SpeechProviderView): void => {
     setSetupOpen(false); setAction(undefined); setPhase('idle'); setSwitching(target.id)
     void configure({ providerId: target.id }).then(() => {
       if (target.preparation.phase === 'unprepared' && navigable) openSettings()
     }, (failure: unknown) => { setSwitching(undefined); feedback(failureText(failure, t)) })
-  }
+  }, [configure, feedback, navigable, openSettings, t])
   const requestSignIn = (): void => { setSetupOpen(false); setAction(undefined); setPhase('idle'); signIn() }
+  const preventTriggerMouseDown = useCallback((event: MouseEvent<HTMLButtonElement>): void => { event.preventDefault() }, [])
+  const startOrSetup = useCallback((): void => { if (usable) void start(); else setSetupOpen(true) }, [start, usable])
+  const dismissSetup = useCallback((): void => { setSetupOpen(false) }, [])
+  const openSetupDetails = useCallback((): void => { setSetupOpen(false); openSettings() }, [openSettings])
+  const stopRecording = useCallback((): void => { void finish() }, [finish])
+  const insertPending = useCallback((): void => {
+    if (inputActions.insertText(pending, inputActions.captureInsertion())) { setPending(''); setPhase('idle') }
+  }, [inputActions, pending])
+  const retryRecording = useCallback((): void => { void start() }, [start])
+  const applyLocal = useCallback((): void => {
+    /* v8 ignore next -- the setup dialog offers this only while a local provider is installed */
+    if (local === undefined) return
+    applyLocalProvider(local)
+  }, [applyLocalProvider, local])
+  const applyActionProvider = useCallback((): void => {
+    /* v8 ignore next -- the button renders only for a feedback action that names a local provider */
+    if (action === undefined || action.kind === 'sign-in') return
+    applyLocalProvider(action.provider)
+  }, [action, applyLocalProvider])
   if (!expanded) return <>
     <Tooltip label={t(cloud ? 'dictateCloud' : 'dictate')} disabled={!usable} side="top" portal>
       <span className={css.triggerAnchor}><Button className={css.trigger} size="sm" disabled={locked}
         aria-label={t(usable ? 'start' : 'setupPrompt.trigger')} aria-haspopup={usable ? undefined : 'dialog'}
-        onMouseDown={(event) => { event.preventDefault() }}
-        onClick={() => { if (usable) void start(); else setSetupOpen(true) }}><IconMicrophoneOutlineRegular size={18} /></Button></span>
+        onMouseDown={preventTriggerMouseDown}
+        onClick={startOrSetup}><IconMicrophoneOutlineRegular size={18} /></Button></span>
     </Tooltip>
     <VoiceSetupDialog open={setupOpen && guidance !== null} kind={guidance ?? 'unavailable'}
-      onDismiss={() => { setSetupOpen(false) }}
-      onOpenDetails={navigable ? () => { setSetupOpen(false); openSettings() } : undefined}
-      onSignIn={signInPresent ? requestSignIn : undefined} onUseLocal={local === undefined ? undefined : () => { useLocal(local) }} t={t} />
+      onDismiss={dismissSetup}
+      onOpenDetails={navigable ? openSetupDetails : undefined}
+      onSignIn={signInPresent ? requestSignIn : undefined}
+      onUseLocal={local === undefined ? undefined : applyLocal} t={t} />
   </>
   return <div className={css.captureRow} data-voice-activity={phase}>
     <Button type="button" className={css.roundButton} size="sm" aria-label={t(pending ? 'discard' : 'cancel')}
@@ -205,15 +228,13 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange, cr
         {phase === 'feedback' ? message : t(phase === 'requesting' ? 'requesting'
           : provider?.preparation.phase === 'waking' ? 'wakingShort' : current.current?.cloud === true ? 'transcribingCloud' : 'transcribingShort')}</span>}
     {phase === 'recording' && <Button type="button" className={css.roundButton} size="sm" aria-label={t('stop')}
-      onClick={() => { void finish() }}><IconStopFillRegular size={14} /></Button>}
+      onClick={stopRecording}><IconStopFillRegular size={14} /></Button>}
     {phase === 'feedback' && action !== undefined && <Button className={css.inlineAction} size="sm" type="button"
-      onClick={action.kind === 'sign-in' ? requestSignIn : () => { useLocal(action.provider) }}>
+      onClick={action.kind === 'sign-in' ? requestSignIn : applyActionProvider}>
       {t(action.kind === 'sign-in' ? 'signIn' : 'useLocal')}</Button>}
     {phase === 'feedback' && (pending
-      ? <Button className={css.inlineAction} size="sm" type="button" onClick={() => {
-        if (inputActions.insertText(pending, inputActions.captureInsertion())) { setPending(''); setPhase('idle') }
-      }}>{t('insert')}</Button>
+      ? <Button className={css.inlineAction} size="sm" type="button" onClick={insertPending}>{t('insert')}</Button>
       : <Button className={css.roundButton} size="sm" type="button" aria-label={t('retryRecording')} disabled={!usable || locked}
-        onClick={() => { void start() }}><IconMicrophoneOutlineRegular size={18} /></Button>)}
+        onClick={retryRecording}><IconMicrophoneOutlineRegular size={18} /></Button>)}
   </div>
 }

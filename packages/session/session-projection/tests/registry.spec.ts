@@ -7,19 +7,26 @@
  * and effect-tied removal of registrations and change listeners (HMR safety).
  */
 
+import {
+  checkpointRowsOf, createLiveSession, createUnpublishedSession, MemorySessionDataService, prepareStoredSession, restoreCheckpoint,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { DecodedSessionLog } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
-import SessionStore, {
+import {
+  buildSessionHeader,
   SESSION_FORMAT_VERSION,
-  Session,
   type SessionId,
   SessionLogOffset,
   SessionSeq,
+  type SessionSeqCursor,
 } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import SessionStore, { type Session } from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
+import type { ProjectionDefinition, ProjectionStateMeta } from '@deepseek-ai/dsh-session-projection'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
@@ -50,6 +57,12 @@ const RESTORE_HEADER: SessionHeader = {
   createdAt: 0,
   isSeeded: false,
 }
+/** A decoded log of independently owned test events under {@link RESTORE_HEADER}, as a replay resumes it. */
+const restoreLog = (events: readonly SessionEvent[]): DecodedSessionLog =>
+  ({ header: RESTORE_HEADER, events, inheritedEventCount: SessionLogOffset(0), eventState: 'detached' })
+/** The meta of a live, never-failed key at `seq` under stateVersion 1. */
+const liveMeta = (seq: number): ProjectionStateMeta =>
+  ({ seq: seq as SessionSeqCursor, stateVersion: 1, registered: true, error: false })
 /** Whole-value unit: latest test/mark event wins; unrelated events return the same reference. */
 const marksUnit = (): Omit<ProjectionDefinition<'test/marks', MarksState>, 'wire'>
   & { wire: NonNullable<ProjectionDefinition<'test/marks', MarksState>['wire']> } => ({
@@ -103,14 +116,15 @@ const cutUnit = (): ProjectionDefinition<'test/cut', number> => ({
   stateVersion: 1,
 })
 
-async function harness(): Promise<{ ctx: Context; session: Session }> {
+async function harness(): Promise<{ ctx: Context; session: SessionInterface }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
-  return { ctx, session: ctx.sessions.create() }
+  return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('registry-drive-harness') }) }
 }
 
-const mark = (session: Session, marks: string[]): SessionEvent =>
+const mark = (session: SessionInterface, marks: string[]): SessionEvent =>
   session.append('test/mark', { marks })
 
 const STATE_SEQUENCES = [
@@ -158,39 +172,36 @@ describe('SessionProjectionRegistry drive', () => {
   it('supplies the exact inherited cut to live, restored, and hydrated projection initialization', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const cut = await ctx.sessionProjections.register(cutUnit())
     const inherited: SessionEvent[] = [
       { type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } },
       { type: 'turn/end', seq: SessionSeq(1), time: 2, data: { turn: 1, reason: { kind: 'completed' } } },
     ]
-    const session = ctx.sessions.create(brandString<SessionId>('projection-cut'), {
+    const session = await createLiveSession(ctx, {
+      id: brandString<SessionId>('projection-cut'),
       seed: inherited,
       inheritedEventCount: SessionLogOffset(inherited.length),
       meta: { isSeeded: true },
     })
 
     expect(cut.stateOf(session)).toBe(inherited.length)
-    const restored = ctx.sessionProjections.restore(
-      {},
-      inherited,
-      SessionLogOffset(0),
-      session.header,
-      session.inheritedEventCount,
-    )
+    const restored = restoreCheckpoint(ctx, {}, {
+      header: session.header,
+      events: inherited,
+      inheritedEventCount: session.inheritedEventCount,
+      eventState: 'detached',
+    })
     expect(restored.checkpoint['test/cut']?.val).toBe(inherited.length)
-    const prepared = Session.create(
-      brandString<SessionId>('projection-cut-prepared'),
-      inherited,
-      { ...session.header, id: brandString<SessionId>('projection-cut-prepared') },
-      session.inheritedEventCount,
-    )
-    expect(ctx.sessionProjections.hydrate(
-      prepared,
-      {},
-      inherited,
-      SessionLogOffset(0),
-    ).asOfSeq).toBe(1)
+    const prepared = await createUnpublishedSession(ctx, {
+      id: brandString<SessionId>('projection-cut-prepared'),
+      seed: inherited,
+      header: { ...session.header, id: brandString<SessionId>('projection-cut-prepared') },
+      inheritedEventCount: session.inheritedEventCount,
+    })
+    // The prepared Session's log ends with its `session/end-seed` marker.
+    expect(ctx.sessionProjections.getProjections(prepared).asOfSeq).toBe(prepared.seq - 1)
     expect(cut.stateOf(prepared)).toBe(inherited.length)
   })
 
@@ -199,25 +210,34 @@ describe('SessionProjectionRegistry drive', () => {
     await ctx.sessionProjections.register(marksUnit())
     mark(session, ['a'])
     mark(session, ['a', 'b'])
-    const snapshot = ctx.sessionProjections.snapshot(session)
+    const snapshot = ctx.sessionProjections.getProjections(session)
     expect(snapshot.values['test/marks']).toEqual({ marks: ['a', 'b'] })
     expect(snapshot.asOfSeq).toBe(session.seq - 1)
+  })
+
+  it('serves the deprecated snapshotData(data, keys) as getProjections(data, keys)', async () => {
+    const { ctx, session } = await harness()
+    await ctx.sessionProjections.register(marksUnit())
+    mark(session, ['a'])
+    const view = session.readonlyView()
+    // oxlint-disable-next-line typescript/no-deprecated -- This case pins the deprecated name's delegation.
+    expect(ctx.sessionProjections.snapshotData(view, ['test/marks'])).toEqual(ctx.sessionProjections.getProjections(view, ['test/marks']))
   })
 
   it('builds the cell lazily from the full log for a unit registered after events flowed', async () => {
     const { ctx, session } = await harness()
     mark(session, ['pre-registration'])
     await ctx.sessionProjections.register(marksUnit())
-    expect(ctx.sessionProjections.snapshot(session).values['test/marks']).toEqual({ marks: ['pre-registration'] })
+    expect(ctx.sessionProjections.getProjections(session).values['test/marks']).toEqual({ marks: ['pre-registration'] })
     // The lazily-built cell then continues on the live drive path.
     mark(session, ['after'])
-    expect(ctx.sessionProjections.snapshot(session).values['test/marks']).toEqual({ marks: ['after'] })
+    expect(ctx.sessionProjections.getProjections(session).values['test/marks']).toEqual({ marks: ['after'] })
   })
 
   it('serves init-derived state and asOfSeq -1 for an empty log', async () => {
     const { ctx, session } = await harness()
     await ctx.sessionProjections.register(marksUnit())
-    const snapshot = ctx.sessionProjections.snapshot(session)
+    const snapshot = ctx.sessionProjections.getProjections(session)
     expect(snapshot.asOfSeq).toBe(-1)
     expect(snapshot.values['test/marks']).toEqual({ marks: [] })
   })
@@ -315,7 +335,7 @@ describe('SessionProjectionRegistry drive', () => {
     await fiber.dispose()
     mark(session, ['after-dispose'])
     expect(notifications).toEqual([['test/marks']])
-    expect(ctx.sessionProjections.snapshot(session).values).toEqual({ 'test/marks': { marks: ['after-dispose'] } })
+    expect(ctx.sessionProjections.getProjections(session).values).toEqual({ 'test/marks': { marks: ['after-dispose'] } })
   })
 
   it('does not compute a view while no change listener exists', async () => {
@@ -428,7 +448,7 @@ describe('SessionProjectionRegistry drive', () => {
               stateByEvent.set(`${scenario}:${String(index)}`, states[stateSequence[index] as number] as MarksState)
             }
 
-            const session = ctx.sessions.create()
+            const session = await createLiveSession(ctx, { id: brandString<SessionId>(`registry-identity-${scenario}`) })
             const notifications: number[] = []
             let stop: (() => void) | undefined
             const setListening = (listening: boolean): void => {
@@ -507,12 +527,12 @@ describe('SessionProjectionRegistry drive', () => {
 
   it('drives independently per session (cells are per-session watermarks)', async () => {
     const { ctx, session } = await harness()
-    const other = ctx.sessions.create()
+    const other = await createLiveSession(ctx, { id: brandString<SessionId>('registry-cell-independent-other') })
     await ctx.sessionProjections.register(marksUnit())
     mark(session, ['one'])
     mark(other, ['two'])
-    expect(ctx.sessionProjections.snapshot(session).values['test/marks']).toEqual({ marks: ['one'] })
-    expect(ctx.sessionProjections.snapshot(other).values['test/marks']).toEqual({ marks: ['two'] })
+    expect(ctx.sessionProjections.getProjections(session).values['test/marks']).toEqual({ marks: ['one'] })
+    expect(ctx.sessionProjections.getProjections(other).values['test/marks']).toEqual({ marks: ['two'] })
   })
 
   it('updates host-only units without publishing them to wire listeners', async () => {
@@ -524,9 +544,12 @@ describe('SessionProjectionRegistry drive', () => {
       changedKeys.push(key)
     })
     session.append('turn/start', { turn: 1 })
-    expect(changedKeys).toEqual([])
-    expect(count.stateOf(session)).toBe(1)
-    expect(ctx.sessionProjections.snapshot(session).values).toEqual({ 'test/marks': { marks: [] } })
+    // A client-visible unit the drive sees for the first time publishes its view; the host-only unit never does.
+    expect(changedKeys).toEqual(['test/marks'])
+    session.append('turn/start', { turn: 2 })
+    expect(changedKeys).toEqual(['test/marks'])
+    expect(count.stateOf(session)).toBe(2)
+    expect(ctx.sessionProjections.getProjections(session).values).toEqual({ 'test/marks': { marks: [] } })
   })
 
   it('shares one unit between registrants of the same key', async () => {
@@ -539,7 +562,7 @@ describe('SessionProjectionRegistry drive', () => {
     const handle = await ctx.sessionProjections.register(marksUnit())
     expect(typeof handle.stateOf).toBe('function')
     mark(session, ['kept'])
-    expect(ctx.sessionProjections.snapshot(session).values['test/marks']).toEqual({ marks: ['kept'] })
+    expect(ctx.sessionProjections.getProjections(session).values['test/marks']).toEqual({ marks: ['kept'] })
   })
 
   it('keeps the unit until the last registrant releases it', async () => {
@@ -553,9 +576,9 @@ describe('SessionProjectionRegistry drive', () => {
     // The regression this counts against: without last-release semantics, one
     // session ending strips the projection from every other live session,
     // because the first registrant owns the only disposer.
-    expect(ctx.sessionProjections.snapshot(session).values['test/marks']).toEqual({ marks: ['kept'] })
+    expect(ctx.sessionProjections.getProjections(session).values['test/marks']).toEqual({ marks: ['kept'] })
     await second.dispose()
-    expect(ctx.sessionProjections.snapshot(session).values).toEqual({})
+    expect(ctx.sessionProjections.getProjections(session).values).toEqual({})
   })
 
   it('refuses to share a key across a stateVersion change', async () => {
@@ -580,10 +603,10 @@ describe('SessionProjectionRegistry drive', () => {
     const dispose = await ctx.sessionProjections.register(marksUnit())
     mark(session, ['cached'])
     await dispose.dispose()
-    expect(ctx.sessionProjections.snapshot(session).values).toEqual({})
+    expect(ctx.sessionProjections.getProjections(session).values).toEqual({})
     await ctx.sessionProjections.register(marksUnit())
     // Fresh registration rebuilds from the log, not from a stale cell.
-    expect(ctx.sessionProjections.snapshot(session).values['test/marks']).toEqual({ marks: ['cached'] })
+    expect(ctx.sessionProjections.getProjections(session).values['test/marks']).toEqual({ marks: ['cached'] })
   })
 
   it('freezes a released unit: checkpoints keep its last cell while every live face skips it', async () => {
@@ -598,37 +621,32 @@ describe('SessionProjectionRegistry drive', () => {
     await owner.dispose()
 
     const after = mark(session, ['after'])
-    const fresh = ctx.sessions.create()
+    const fresh = await createLiveSession(ctx, { id: brandString<SessionId>('registry-frozen-unit-fresh') })
     expect(ctx.sessionProjections.summaryKeys().has('test/marks')).toBe(false)
-    expect(ctx.sessionProjections.snapshot(session).values).toEqual({})
-    // oxlint-disable-next-line typescript/no-deprecated -- The deprecated cached face also skips a released unit.
-    expect(ctx.sessionProjections.cachedSnapshot(session)).toBeUndefined()
+    expect(ctx.sessionProjections.getProjections(session).values).toEqual({})
     // oxlint-disable-next-line typescript/no-deprecated -- The deprecated key read reports a released key as absent.
     expect(ctx.sessionProjections.stateOf(session, 'test/marks')).toBeUndefined()
     // oxlint-disable-next-line typescript/no-deprecated -- Its materializing read skips the released unit.
     expect(ctx.sessionProjections.stateOf(session, 'test/count')).toBe(2)
     // No drive, snapshot, or materializing read advanced the released cell.
-    const rows = ctx.sessionProjections.checkpoint(session)
+    const rows = checkpointRowsOf(ctx, session)
     expect(rows).toEqual({
       'test/marks': { ver: 1, seq: released.seq, val: { marks: ['released'] } },
       'test/count': { ver: 1, seq: after.seq, val: 2 },
     })
     // A Session created after the release never gets a cell for the unit.
-    expect(ctx.sessionProjections.checkpoint(fresh)).toEqual({ 'test/count': { ver: 1, seq: -1, val: 0 } })
+    expect(checkpointRowsOf(ctx, fresh)).toEqual({ 'test/count': { ver: 1, seq: -1, val: 0 } })
 
-    // Restore paths consult only live units, so the frozen row neither lowers the floor nor gets viewed.
-    expect(ctx.sessionProjections.restoreFloor(rows)).toBe(SessionLogOffset(after.seq))
-    expect(ctx.sessionProjections.viewCheckpoint(rows)).toEqual({})
+    // A restore consults only live units: the frozen row is neither restored nor viewed.
     const events = [released, after]
-    expect(ctx.sessionProjections.restore(rows, events, SessionLogOffset(0), RESTORE_HEADER, SessionLogOffset(0))).toEqual({
-      snapshot: { asOfSeq: after.seq, values: {} },
+    expect(restoreCheckpoint(ctx, rows, { ...restoreLog(events), eventState: 'shared-frozen' })).toEqual({
+      snapshot: { asOfSeq: after.seq, values: {}, meta: { 'test/count': liveMeta(after.seq) } },
       checkpoint: { 'test/count': { ver: 1, seq: after.seq, val: 2 } },
     })
-    const prepared = ctx.sessions.prepare(brandString<SessionId>('projection-hydrate-released'), { seed: events })
-    const hydrated = ctx.sessionProjections.hydrate(prepared, rows, events, SessionLogOffset(0))
-    expect(hydrated).toEqual({ asOfSeq: after.seq, values: {} })
-    expect(ctx.sessionProjections.hydrate(prepared, rows, events, SessionLogOffset(0))).toEqual(hydrated)
-    expect(ctx.sessionProjections.checkpoint(prepared)).not.toHaveProperty('test/marks')
+    const prepared = await createUnpublishedSession(ctx, { id: brandString<SessionId>('projection-hydrate-released'), seed: events })
+    const end = prepared.seq - 1
+    expect(ctx.sessionProjections.getProjections(prepared)).toEqual({ asOfSeq: end, values: {}, meta: { 'test/count': liveMeta(end) } })
+    expect(checkpointRowsOf(ctx, prepared)).not.toHaveProperty('test/marks')
   })
 
   it('re-registering a released key refolds the Session instead of continuing the frozen cell', async () => {
@@ -639,14 +657,14 @@ describe('SessionProjectionRegistry drive', () => {
     const released = mark(session, ['released'])
     await owner.dispose()
     const after = mark(session, ['after'])
-    expect(ctx.sessionProjections.checkpoint(session)['test/marks'])
+    expect(checkpointRowsOf(ctx, session)['test/marks'])
       .toEqual({ ver: 1, seq: released.seq, val: { marks: ['released'] } })
 
     const replacement = await ctx.sessionProjections.register(marksUnit())
     expect(replacement.stateOf(session)).toEqual({ marks: ['after'] })
-    expect(ctx.sessionProjections.checkpoint(session)['test/marks'])
+    expect(checkpointRowsOf(ctx, session)['test/marks'])
       .toEqual({ ver: 1, seq: after.seq, val: { marks: ['after'] } })
-    expect(ctx.sessionProjections.snapshot(session).values['test/marks']).toEqual({ marks: ['after'] })
+    expect(ctx.sessionProjections.getProjections(session).values['test/marks']).toEqual({ marks: ['after'] })
   })
 
   it('removes registrations and change listeners when their owning fiber unloads (HMR safety)', async () => {
@@ -663,7 +681,7 @@ describe('SessionProjectionRegistry drive', () => {
     await fiber.dispose()
     mark(session, ['after-dispose'])
     expect(notifications).toEqual(['test/marks'])
-    expect(ctx.sessionProjections.snapshot(session).values).toEqual({})
+    expect(ctx.sessionProjections.getProjections(session).values).toEqual({})
   })
 
   it('retains readable state during owner teardown', async () => {
@@ -677,7 +695,7 @@ describe('SessionProjectionRegistry drive', () => {
     mark(session, ['live'])
     await fiber.dispose()
     expect(observed).toEqual({ marks: ['live'] })
-    expect(ctx.sessionProjections.snapshot(session).values['test/marks']).toBeUndefined()
+    expect(ctx.sessionProjections.getProjections(session).values['test/marks']).toBeUndefined()
   })
 
   it('snapshot serves client views and excludes host-only state', async () => {
@@ -685,7 +703,7 @@ describe('SessionProjectionRegistry drive', () => {
     await ctx.sessionProjections.register(marksUnit())
     const count = await ctx.sessionProjections.register(countUnit())
     mark(session, ['a', 'b'])
-    const values = ctx.sessionProjections.snapshot(session).values
+    const values = ctx.sessionProjections.getProjections(session).values
     expect(values['test/marks']).toEqual({ marks: ['a', 'b'] })
     expect('test/count' in values).toBe(false)
     expect(count.stateOf(session)).toBe(1)
@@ -698,30 +716,201 @@ describe('SessionProjectionRegistry drive', () => {
     await ctx.sessionProjections.register(marksUnit())
     const unselectedApply = vi.fn((state: StableViewState) => state)
     await ctx.sessionProjections.register({ ...stableViewUnit(state => state.value), apply: unselectedApply })
-    expect(ctx.sessionProjections.snapshot(session, ['test/marks']).values).toEqual({ 'test/marks': { marks: ['a'] } })
+    expect(ctx.sessionProjections.getProjections(session, ['test/marks']).values).toEqual({ 'test/marks': { marks: ['a'] } })
     expect(unselectedApply).not.toHaveBeenCalled()
   })
 
-  it('snapshot without keys does not compute host-only units', async () => {
+  it('snapshot without keys folds host-only units into meta without serving their values', async () => {
     const { ctx, session } = await harness()
-    mark(session, ['a'])
+    const event = mark(session, ['a'])
     await ctx.sessionProjections.register(marksUnit())
     const hostApply = vi.fn((state: number) => state + 1)
     await ctx.sessionProjections.register({ ...countUnit(), apply: hostApply })
-    expect(ctx.sessionProjections.snapshot(session).values).toEqual({ 'test/marks': { marks: ['a'] } })
-    expect(hostApply).not.toHaveBeenCalled()
+    const snapshot = ctx.sessionProjections.getProjections(session)
+    expect(snapshot.values).toEqual({ 'test/marks': { marks: ['a'] } })
+    expect(snapshot.meta).toEqual({ 'test/marks': liveMeta(event.seq), 'test/count': liveMeta(event.seq) })
+    expect(snapshot.error).toBeUndefined()
+    expect(hostApply).toHaveBeenCalledOnce()
+    // A selection reports only its keys.
+    expect(ctx.sessionProjections.getProjections(session, ['test/marks']).meta).toEqual({ 'test/marks': liveMeta(event.seq) })
   })
 
-  it('snapshot with keys succeeds while an unselected unit fails to apply', async () => {
+  it('snapshot with keys ignores an unselected unit that fails to apply; without keys it reports the stop', async () => {
     const { ctx, session } = await harness()
-    mark(session, ['a'])
+    const event = mark(session, ['a'])
     await ctx.sessionProjections.register(marksUnit())
+    const failure = new Error('unselected unit failed')
     await ctx.sessionProjections.register({
       ...stableViewUnit(state => state.value),
-      apply: (): StableViewState => { throw new Error('unselected unit failed') },
+      apply: (): StableViewState => { throw failure },
     })
-    expect(ctx.sessionProjections.snapshot(session, ['test/marks']).values).toEqual({ 'test/marks': { marks: ['a'] } })
-    expect(() => ctx.sessionProjections.snapshot(session)).toThrow('unselected unit failed')
+    const selected = ctx.sessionProjections.getProjections(session, ['test/marks'])
+    expect(selected.values).toEqual({ 'test/marks': { marks: ['a'] } })
+    expect(selected.error).toBeUndefined()
+    const whole = ctx.sessionProjections.getProjections(session)
+    expect(whole.values).toEqual({ 'test/marks': { marks: ['a'] }, 'test/stable-view': { marks: [] } })
+    expect(whole.meta).toEqual({
+      'test/marks': liveMeta(event.seq),
+      'test/stable-view': { seq: -1, stateVersion: 1, registered: true, error: true },
+    })
+    expect(whole.error).toBe(failure)
+  })
+
+  it('stops a unit whose transition throws at the accepted prefix while other units keep driving', async () => {
+    const { ctx, session } = await harness()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    await ctx.sessionProjections.register(marksUnit())
+    const failure = new Error('transition failed')
+    const apply = vi.fn((state: StableViewState, event: SessionEvent): StableViewState => {
+      if (event.type === 'test/mark' && event.data.marks.includes('boom')) throw failure
+      if (event.type === 'test/mark') return { revision: state.revision + 1, value: event.data }
+      return state
+    })
+    const stable = await ctx.sessionProjections.register({ ...stableViewUnit(state => state.value), apply })
+    const changes: [string, unknown, SessionSeq][] = []
+    ctx.sessionProjections.onChanged((_session, key, value, seq) => { changes.push([key, value, seq]) })
+    const events: SessionSeq[] = []
+    ctx.sessionProjections.onEventChanged((_session, _changes, seq) => { events.push(seq) })
+
+    const accepted = mark(session, ['ok'])
+    const boom = mark(session, ['boom'])
+    const after = mark(session, ['after'])
+
+    // The stopped unit published its accepted prefix only; the other unit kept publishing.
+    expect(changes).toEqual([
+      ['test/marks', { marks: ['ok'] }, accepted.seq],
+      ['test/stable-view', { marks: ['ok'] }, accepted.seq],
+      ['test/marks', { marks: ['boom'] }, boom.seq],
+      ['test/marks', { marks: ['after'] }, after.seq],
+    ])
+    expect(events).toEqual([accepted.seq, boom.seq, after.seq])
+    // The failing event is never retried.
+    expect(apply.mock.calls.map(([, event]) => event.seq)).toEqual([accepted.seq, boom.seq])
+    expect(warn).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(
+      `session "${session.id}" state "test/stable-view" stopped at seq ${String(accepted.seq)}: Error: transition failed`,
+    ))
+
+    const snapshot = ctx.sessionProjections.getProjections(session)
+    expect(snapshot.asOfSeq).toBe(after.seq)
+    expect(snapshot.values).toEqual({ 'test/marks': { marks: ['after'] }, 'test/stable-view': { marks: ['ok'] } })
+    expect(snapshot.meta).toEqual({
+      'test/marks': liveMeta(after.seq),
+      'test/stable-view': { seq: accepted.seq, stateVersion: 1, registered: true, error: true },
+    })
+    expect(snapshot.error).toBe(failure)
+    // Host reads throw the value the transition threw.
+    expect(() => stable.stateOf(session)).toThrow(failure)
+    expect(() => stable.readerFor(session)()).toThrow(failure)
+    // oxlint-disable-next-line typescript/no-deprecated -- The deprecated keyed read throws like the handle.
+    expect(() => ctx.sessionProjections.stateOf(session, 'test/stable-view')).toThrow(failure)
+    // The checkpoint keeps the stopped unit's accepted prefix at the seq it stopped at.
+    expect(checkpointRowsOf(ctx, session)).toEqual({
+      'test/marks': { ver: 1, seq: after.seq, val: { marks: ['after'] } },
+      'test/stable-view': { ver: 1, seq: accepted.seq, val: { revision: 1, value: { marks: ['ok'] } } },
+    })
+    expect(apply).toHaveBeenCalledTimes(2)
+  })
+
+  it('stops a lazily built unit at the accepted prefix of the full log', async () => {
+    const { ctx, session } = await harness()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const accepted = mark(session, ['ok'])
+    mark(session, ['boom'])
+    const failure = new Error('late fold failed')
+    const count = await ctx.sessionProjections.register({
+      ...countUnit(),
+      apply: (state, event) => {
+        if (event.type === 'test/mark' && event.data.marks.includes('boom')) throw failure
+        return state + 1
+      },
+    })
+    expect(() => count.stateOf(session)).toThrow(failure)
+    // A Host-only stop shows in `meta` only: the client-visible read carries no `error` for a unit it does not serve.
+    expect(ctx.sessionProjections.getProjections(session)).toEqual({
+      asOfSeq: 1,
+      values: {},
+      meta: { 'test/count': { seq: accepted.seq, stateVersion: 1, registered: true, error: true } },
+    })
+    expect(warn).not.toHaveBeenCalled()
+    // A unit registered mid-drive folds the prefix first; a stop there leaves the driven event unapplied too.
+    const late = vi.fn((state: number, event: SessionEvent) => {
+      if (event.type === 'test/mark' && event.data.marks.includes('boom')) throw failure
+      return state + 1
+    })
+    const stop = ctx.on('session/event', () => {
+      stop()
+      void ctx.sessionProjections.register({ ...countUnit(), key: 'test/cut', apply: late })
+    }, { prepend: true })
+    mark(session, ['after'])
+    expect(late.mock.calls.map(([, event]) => event.seq)).toEqual([0, 1])
+    expect(ctx.sessionProjections.getProjections(session).meta['test/cut']).toEqual({ seq: 0, stateVersion: 1, registered: true, error: true })
+    // The drive met this stop itself, so it is warned.
+    expect(warn).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('state "test/cut" stopped at seq 0: Error: late fold failed'))
+  })
+
+  it('stops a unit during a read that advances its cell ahead of the drive', async () => {
+    const { ctx, session } = await harness()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const failure = new Error('read-path fold failed')
+    const apply = vi.fn((state: number, event: SessionEvent) => {
+      if (event.type === 'test/mark' && event.data.marks.includes('boom')) throw failure
+      return state + 1
+    })
+    const count = await ctx.sessionProjections.register({ ...countUnit(), apply })
+    expect(count.stateOf(session)).toBe(0)
+    const seen: unknown[] = []
+    ctx.on('session/event', (target: Session) => {
+      try {
+        seen.push(count.stateOf(target))
+      } catch (error: unknown) {
+        seen.push(error)
+      }
+    }, { prepend: true })
+    const accepted = mark(session, ['ok'])
+    mark(session, ['boom'])
+    mark(session, ['after'])
+    // The read advanced the cell through `ok`, stopped it at `boom`, and the drive retried nothing;
+    // only reads report a stop the drive did not meet itself.
+    expect(seen).toEqual([1, failure, failure])
+    expect(apply.mock.calls.map(([, event]) => event.seq)).toEqual([accepted.seq, accepted.seq + 1])
+    expect(warn).not.toHaveBeenCalled()
+    expect(ctx.sessionProjections.getProjections(session).meta['test/count']).toEqual({ seq: accepted.seq, stateVersion: 1, registered: true, error: true })
+  })
+
+  it('keeps a Host-only stop out of `error` while a client-visible stop sets it, on every read face', async () => {
+    const { ctx, session } = await harness()
+    vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const hostFailure = new Error('host-only unit stopped')
+    const wireFailure = new Error('wire unit stopped')
+    const host = await ctx.sessionProjections.register({
+      ...countUnit(),
+      apply: (state, event) => { if (event.type === 'turn/start') throw hostFailure; return state + 1 },
+    })
+    await ctx.sessionProjections.register({
+      ...marksUnit(),
+      apply: (state, event) => {
+        if (event.type === 'test/mark' && event.data.marks.includes('boom')) throw wireFailure
+        return event.type === 'test/mark' ? event.data : state
+      },
+    })
+    const stopHost = session.append('turn/start', { turn: 1 })
+    // Host-only stop only: `meta` reports it, `error` stays absent, the owner's read throws.
+    const live = ctx.sessionProjections.getProjections(session)
+    expect(live.error).toBeUndefined()
+    expect(live.meta['test/count']).toMatchObject({ seq: stopHost.seq - 1, error: true })
+    expect(() => host.stateOf(session)).toThrow(hostFailure)
+    const events = session.snapshotEvents()
+    const restored = restoreCheckpoint(ctx, {}, { ...restoreLog(events), eventState: 'shared-frozen' })
+    expect(restored.snapshot.error).toBeUndefined()
+    expect(restored.snapshot.meta['test/count']).toMatchObject({ error: true })
+    const prepared = await createUnpublishedSession(ctx, { id: brandString<SessionId>('registry-host-only-stop'), seed: events })
+    expect(ctx.sessionProjections.getProjections(prepared).error).toBeUndefined()
+    expect(ctx.sessionProjections.getProjections(prepared).error).toBeUndefined()
+    // A client-visible stop sets `error`.
+    mark(session, ['boom'])
+    expect(ctx.sessionProjections.getProjections(session).error).toBe(wireFailure)
   })
 
   it('checkpoints every persisted unit with its stateVersion and per-cell watermark', async () => {
@@ -729,219 +918,227 @@ describe('SessionProjectionRegistry drive', () => {
     await ctx.sessionProjections.register(marksUnit())
     await ctx.sessionProjections.register({ ...countUnit(), stateVersion: 7 })
     const markEvent = mark(session, ['a'])
-    const rows = ctx.sessionProjections.checkpoint(session)
+    const rows = checkpointRowsOf(ctx, session)
     expect(rows['test/marks']).toEqual({ ver: 1, seq: markEvent.seq, val: { marks: ['a'] } })
     expect(rows['test/count']).toEqual({ ver: 7, seq: markEvent.seq, val: 1 })
     // Empty log: init-derived state at watermark -1.
-    const fresh = ctx.sessions.create()
-    expect(ctx.sessionProjections.checkpoint(fresh)['test/marks']).toEqual({ ver: 1, seq: -1, val: null })
+    const fresh = await createLiveSession(ctx, { id: brandString<SessionId>('registry-checkpoint-empty-log') })
+    expect(checkpointRowsOf(ctx, fresh)['test/marks']).toEqual({ ver: 1, seq: -1, val: null })
   })
 
   it('checkpoint states are detached clones — mutating them cannot corrupt the watermark cache', async () => {
     const { ctx, session } = await harness()
     await ctx.sessionProjections.register(marksUnit())
     mark(session, ['a'])
-    const rows = ctx.sessionProjections.checkpoint(session)
+    const rows = checkpointRowsOf(ctx, session)
     // Hostile (or merely careless) consumer mutates the handed-out state.
     ;(rows['test/marks']?.val as { marks: string[] }).marks.push('INJECTED')
     // The registry's authoritative cell is untouched: snapshot and a fresh
     // checkpoint both still serve the committed value.
-    expect(ctx.sessionProjections.snapshot(session).values['test/marks']).toEqual({ marks: ['a'] })
-    expect(ctx.sessionProjections.checkpoint(session)['test/marks']?.val).toEqual({ marks: ['a'] })
+    expect(ctx.sessionProjections.getProjections(session).values['test/marks']).toEqual({ marks: ['a'] })
+    expect(checkpointRowsOf(ctx, session)['test/marks']?.val).toEqual({ marks: ['a'] })
   })
 
-  it('restoreFloor anchors one below the lowest usable watermark and at 0 for missing or mismatched rows', async () => {
+  it('restore folds past each usable row and refolds from init on version mismatch', async () => {
     const { ctx } = await harness()
-    expect(ctx.sessionProjections.restoreFloor({})).toBeUndefined() // no unit registered
-    await ctx.sessionProjections.register(marksUnit())
+    const marksApply = vi.fn((state: MarksState, event: SessionEvent): MarksState => (event.type === 'test/mark' ? event.data : state))
+    await ctx.sessionProjections.register({ ...marksUnit(), apply: marksApply })
     await ctx.sessionProjections.register(countUnit())
-    expect(ctx.sessionProjections.restoreFloor({})).toBe(0)
-    // Lowest usable watermark is count's 5 → the anchored tail starts AT 5
-    // (one below the first needed seq 6), so the read proves seq 5 still exists.
-    expect(ctx.sessionProjections.restoreFloor({
-      'test/marks': { ver: 1, seq: SessionSeq(10), val: { marks: [] } },
-      'test/count': { ver: 1, seq: SessionSeq(5), val: 6 },
-    })).toBe(5)
-    // A version-mismatched row forces that key back to a full refold.
-    expect(ctx.sessionProjections.restoreFloor({
-      'test/marks': { ver: 2, seq: SessionSeq(10), val: { marks: [] } },
-      'test/count': { ver: 1, seq: SessionSeq(5), val: 6 },
-    })).toBe(0)
-    // A fresh (-1) row still needs the whole tail from 0.
-    expect(ctx.sessionProjections.restoreFloor({
-      'test/marks': { ver: 1, seq: -1, val: null },
-      'test/count': { ver: 1, seq: -1, val: 0 },
-    })).toBe(0)
-  })
-
-  it('restore folds the tail past each usable row and refolds from init on version mismatch', async () => {
-    const { ctx } = await harness()
-    await ctx.sessionProjections.register(marksUnit())
-    await ctx.sessionProjections.register(countUnit())
-    const tail: SessionEvent[] = [
-      { type: 'test/mark', seq: SessionSeq(3), time: 3, data: { marks: ['new'] } },
-      { type: 'turn/end', seq: SessionSeq(4), time: 4, data: { turn: 1, reason: { kind: 'completed' } } },
-    ]
-    // marks row usable (watermark 2, tail starts at 3); count row mismatched — but
-    // a mismatch with baseSeq > 0 cannot silently refold: it throws for a re-read.
-    expect(() => ctx.sessionProjections.restore({
-      'test/marks': { ver: 1, seq: SessionSeq(2), val: { marks: ['old'] } },
-      'test/count': { ver: 99, seq: SessionSeq(2), val: 3 },
-    }, tail, SessionLogOffset(3), RESTORE_HEADER, SessionLogOffset(0)))
-      .toThrow(/re-read from seq 0/)
-    // The full-log re-read (baseSeq 0) refolds the mismatched key from init.
     const full: SessionEvent[] = [
       { type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 1 } },
       { type: 'test/mark', seq: SessionSeq(1), time: 1, data: { marks: ['old'] } },
       { type: 'test/mark', seq: SessionSeq(2), time: 2, data: { marks: ['old', '2'] } },
-      ...tail,
+      { type: 'test/mark', seq: SessionSeq(3), time: 3, data: { marks: ['new'] } },
+      { type: 'turn/end', seq: SessionSeq(4), time: 4, data: { turn: 1, reason: { kind: 'completed' } } },
     ]
-    const { snapshot, checkpoint } = ctx.sessionProjections.restore({
+    // marks row usable (watermark 2): only the events after it fold on top of it; the
+    // mismatched count row is discarded and its key refolds from init.
+    const { snapshot, checkpoint } = restoreCheckpoint(ctx, {
       'test/marks': { ver: 1, seq: SessionSeq(2), val: { marks: ['old', '2'] } },
       'test/count': { ver: 99, seq: SessionSeq(2), val: 3 },
-    }, full, SessionLogOffset(0), RESTORE_HEADER, SessionLogOffset(0))
+    }, restoreLog(full))
+    expect(marksApply.mock.calls.map(([, event]) => event.seq)).toEqual([3, 4])
     expect(snapshot.asOfSeq).toBe(4)
     expect(snapshot.values['test/marks']).toEqual({ marks: ['new'] })
     expect('test/count' in snapshot.values).toBe(false)
+    // Every folded key reports the served cut, host-only ones included.
+    expect(snapshot.meta).toEqual({ 'test/marks': liveMeta(4), 'test/count': liveMeta(4) })
     // The refreshed rows sit at the served cut, ready for a durable write-back.
     expect(checkpoint['test/marks']).toEqual({ ver: 1, seq: 4, val: { marks: ['new'] } })
     expect(checkpoint['test/count']).toEqual({ ver: 1, seq: 4, val: 5 })
   })
 
-  it('restore over a suffix folds only past each row watermark and serves an exact empty-tail cut', async () => {
+  it('restore folds only past each row watermark and serves a current checkpoint without folding', async () => {
     const { ctx } = await harness()
-    await ctx.sessionProjections.register(marksUnit())
-    await ctx.sessionProjections.register(countUnit())
+    const marksApply = vi.fn((state: MarksState, event: SessionEvent): MarksState => (event.type === 'test/mark' ? event.data : state))
+    await ctx.sessionProjections.register({ ...marksUnit(), apply: marksApply })
+    const countApply = vi.fn((state: number, _event: SessionEvent) => state + 1)
+    await ctx.sessionProjections.register({ ...countUnit(), apply: countApply })
     const rows = {
       'test/marks': { ver: 1, seq: SessionSeq(4), val: { marks: ['done'] } },
       'test/count': { ver: 1, seq: SessionSeq(2), val: 3 },
     }
-    const tail: SessionEvent[] = [
+    const events: SessionEvent[] = [
+      { type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 1 } },
+      { type: 'test/mark', seq: SessionSeq(1), time: 1, data: { marks: ['logged'] } },
+      { type: 'turn/end', seq: SessionSeq(2), time: 2, data: { turn: 1, reason: { kind: 'completed' } } },
       { type: 'turn/start', seq: SessionSeq(3), time: 3, data: { turn: 2 } },
       { type: 'turn/end', seq: SessionSeq(4), time: 4, data: { turn: 2, reason: { kind: 'completed' } } },
     ]
-    const { snapshot, checkpoint } = ctx.sessionProjections.restore(
-      rows,
-      tail,
-      SessionLogOffset(3),
-      RESTORE_HEADER,
-      SessionLogOffset(0),
-    )
+    const { snapshot, checkpoint } = restoreCheckpoint(ctx, rows, restoreLog(events))
     expect(snapshot.asOfSeq).toBe(4)
-    // marks already covers the tail (watermark 4): nothing re-applied.
+    // marks already covers the log (watermark 4): nothing re-applied, the logged mark stays unseen.
+    expect(marksApply).not.toHaveBeenCalled()
     expect(snapshot.values['test/marks']).toEqual({ marks: ['done'] })
     // count folds exactly seqs 3 and 4 on top of its checkpoint, but remains host-only.
+    expect(countApply.mock.calls.map(([, event]) => event.seq)).toEqual([3, 4])
     expect(checkpoint['test/count']).toEqual({ ver: 1, seq: 4, val: 5 })
     expect('test/count' in snapshot.values).toBe(false)
 
-    // Empty tail (checkpoint is current): the cut sits at baseSeq - 1.
-    const { snapshot: current, checkpoint: currentCheckpoint } = ctx.sessionProjections.restore({
+    // Every row current (checkpoint at the log end): nothing folds and the cut sits at the log end.
+    const { snapshot: current, checkpoint: currentCheckpoint } = restoreCheckpoint(ctx, {
       'test/marks': { ver: 1, seq: SessionSeq(4), val: { marks: ['done'] } },
       'test/count': { ver: 1, seq: SessionSeq(4), val: 5 },
-    }, [], SessionLogOffset(5), RESTORE_HEADER, SessionLogOffset(0))
+    }, restoreLog(events))
+    expect(countApply).toHaveBeenCalledTimes(2)
     expect(current.asOfSeq).toBe(4)
-    expect('test/count' in current.values).toBe(false)
+    expect(current.values).toEqual({ 'test/marks': { marks: ['done'] } })
     expect(currentCheckpoint['test/count']).toEqual({ ver: 1, seq: 4, val: 5 })
   })
 
-  it('viewCheckpoint serves version-matching rows without any log and skips mismatched keys', async () => {
+  it('refolds from init a version-matching row whose state no longer matches the registered schema', async () => {
     const { ctx } = await harness()
-    await ctx.sessionProjections.register(marksUnit())
-    await ctx.sessionProjections.register(countUnit())
-    const values = ctx.sessionProjections.viewCheckpoint({
-      'test/marks': { ver: 1, seq: SessionSeq(4), val: { marks: ['stored'] } },
-      'test/count': { ver: 99, seq: SessionSeq(4), val: 5 }, // mismatched: absent
-    })
-    expect(values['test/marks']).toEqual({ marks: ['stored'] })
-    expect('test/count' in values).toBe(false)
-    expect(ctx.sessionProjections.viewCheckpoint({})).toEqual({})
-  })
-
-  it('viewCheckpoint and restore exclude host-only state while retaining its checkpoint', async () => {
-    const { ctx } = await harness()
-    await ctx.sessionProjections.register(marksUnit())
-    await ctx.sessionProjections.register(countUnit())
-    const rows = {
-      'test/marks': { ver: 1, seq: SessionSeq(4), val: { marks: ['stored'] } },
-      'test/count': { ver: 1, seq: SessionSeq(4), val: 5 },
-    }
-    expect(ctx.sessionProjections.viewCheckpoint(rows)).toEqual({
-      'test/marks': { marks: ['stored'] },
-    })
-
-    const restored = ctx.sessionProjections.restore(
-      rows,
-      [],
-      SessionLogOffset(5),
-      RESTORE_HEADER,
-      SessionLogOffset(0),
-    )
-    expect(restored.snapshot.values).toEqual({
-      'test/marks': { marks: ['stored'] },
-    })
-    expect(restored.checkpoint['test/count']).toEqual(rows['test/count'])
-  })
-
-  it('rejects version-matching rows whose state no longer matches the registered schema', async () => {
-    const { ctx } = await harness()
-    await ctx.sessionProjections.register(marksUnit())
+    const apply = vi.fn((state: MarksState, event: SessionEvent): MarksState => (event.type === 'test/mark' ? event.data : state))
+    await ctx.sessionProjections.register({ ...marksUnit(), apply })
     const drifted = {
       'test/marks': { ver: 1, seq: SessionSeq(2), val: { marks: 'not-an-array' } },
     }
-
-    expect(ctx.sessionProjections.viewCheckpoint(drifted)).toEqual({})
-    expect(() => ctx.sessionProjections.restore(
-      drifted,
-      [],
-      SessionLogOffset(3),
-      RESTORE_HEADER,
-      SessionLogOffset(0),
-    )).toThrow()
+    const events: SessionEvent[] = [
+      { type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 1 } },
+      { type: 'test/mark', seq: SessionSeq(1), time: 1, data: { marks: ['logged'] } },
+      { type: 'turn/end', seq: SessionSeq(2), time: 2, data: { turn: 1, reason: { kind: 'completed' } } },
+    ]
+    // The drifted row is unusable, so the key refolds from init over the whole log.
+    const { snapshot, checkpoint } = restoreCheckpoint(ctx, drifted, restoreLog(events))
+    expect(apply.mock.calls.map(([, event]) => event.seq)).toEqual([0, 1, 2])
+    expect(snapshot.values).toEqual({ 'test/marks': { marks: ['logged'] } })
+    expect(checkpoint['test/marks']).toEqual({ ver: 1, seq: 2, val: { marks: ['logged'] } })
   })
 
-  it('restore rejects a row claiming events past the supplied log end (shrunk log ⇒ re-read)', async () => {
+  it('restore discards a row claiming events past the log end (shrunk log) and refolds from init', async () => {
     const { ctx } = await harness()
     await ctx.sessionProjections.register(countUnit())
     const rows = { 'test/count': { ver: 1, seq: SessionSeq(9), val: 10 } }
-    // The anchored floor sits ON the watermark, so the tail read must return
-    // at least seq 9 from an intact log…
-    const floor = ctx.sessionProjections.restoreFloor(rows)
-    expect(floor).toBe(9)
-    // …an intact log serves the anchor event and the checkpoint stands as-is.
-    const anchor: SessionEvent = { type: 'turn/end', seq: SessionSeq(9), time: 9, data: { turn: 2, reason: { kind: 'completed' } } }
-    const anchored = ctx.sessionProjections.restore(
-      rows,
-      [anchor],
-      SessionLogOffset(9),
-      RESTORE_HEADER,
-      SessionLogOffset(0),
-    )
-    expect(anchored.snapshot.values).toEqual({})
-    expect(anchored.checkpoint['test/count']).toEqual({ ver: 1, seq: 9, val: 10 })
-    // …while a log crash-repaired down to fewer events returns an empty tail:
-    // the row overreaches the proven end and a tail read cannot fix this key.
-    expect(() => ctx.sessionProjections.restore(
-      rows,
-      [],
-      SessionLogOffset(9),
-      RESTORE_HEADER,
-      SessionLogOffset(0),
-    )).toThrow(/re-read from seq 0/)
-    // The full re-read discards the overreaching row and refolds from init.
+    // A log crash-repaired down to fewer events: the row overreaches the log end and is discarded.
     const events: SessionEvent[] = [
       { type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 1 } },
       { type: 'turn/end', seq: SessionSeq(1), time: 1, data: { turn: 1, reason: { kind: 'completed' } } },
     ]
-    const { snapshot, checkpoint } = ctx.sessionProjections.restore(
-      rows,
-      events,
-      SessionLogOffset(0),
-      RESTORE_HEADER,
-      SessionLogOffset(0),
-    )
+    const { snapshot, checkpoint } = restoreCheckpoint(ctx, rows, restoreLog(events))
     expect(snapshot.asOfSeq).toBe(1)
     expect(snapshot.values).toEqual({})
     expect(checkpoint['test/count']).toEqual({ ver: 1, seq: 1, val: 2 })
+  })
+
+  it('restore discards, key by key, a row its unit cannot fold through and refolds that key from init', async () => {
+    const { ctx } = await harness()
+    const poisoned = new Error('poisoned row')
+    // Folding from the stored `poison` state throws; folding from `init` does not.
+    const apply = vi.fn((state: MarksState, event: SessionEvent): MarksState => {
+      if (state?.marks.includes('poison') === true) throw poisoned
+      return event.type === 'test/mark' ? event.data : state
+    })
+    await ctx.sessionProjections.register({ ...marksUnit(), apply })
+    const countApply = vi.fn((state: number, _event: SessionEvent) => state + 1)
+    await ctx.sessionProjections.register({ ...countUnit(), apply: countApply })
+    const events: SessionEvent[] = [
+      { type: 'test/mark', seq: SessionSeq(0), time: 0, data: { marks: ['first'] } },
+      { type: 'turn/start', seq: SessionSeq(1), time: 1, data: { turn: 1 } },
+      { type: 'test/mark', seq: SessionSeq(2), time: 2, data: { marks: ['last'] } },
+    ]
+    const rows = {
+      'test/marks': { ver: 1, seq: SessionSeq(0), val: { marks: ['poison'] } },
+      'test/count': { ver: 1, seq: SessionSeq(1), val: 2 },
+    }
+    const full = restoreCheckpoint(ctx, rows, restoreLog(events))
+    // marks: the row fold threw at seq 1, so the key refolded from init over seqs 0–2; count kept its row.
+    expect(full.snapshot).toEqual({
+      asOfSeq: 2,
+      values: { 'test/marks': { marks: ['last'] } },
+      meta: { 'test/marks': liveMeta(2), 'test/count': liveMeta(2) },
+    })
+    expect(full.checkpoint).toEqual({
+      'test/marks': { ver: 1, seq: 2, val: { marks: ['last'] } },
+      'test/count': { ver: 1, seq: 2, val: 3 },
+    })
+    expect(apply.mock.calls.map(([state, event]) => [state, event.seq])).toEqual([
+      [{ marks: ['poison'] }, 1], [null, 0], [{ marks: ['first'] }, 1], [{ marks: ['first'] }, 2],
+    ])
+    expect(countApply.mock.calls.map(([, event]) => event.seq)).toEqual([2])
+  })
+
+  it('keeps a restored row whose folded state the viewSchema rejects, and throws where it is viewed', async () => {
+    const { ctx } = await harness()
+    // The state schema accepts any marks; the view rejects a `poison` mark, which only a stored row carries.
+    const apply = vi.fn((state: MarksState, event: SessionEvent): MarksState =>
+      event.type === 'test/mark' ? { marks: [...state?.marks ?? [], ...event.data.marks] } : state)
+    await ctx.sessionProjections.register({
+      ...marksUnit(),
+      apply,
+      wire: { viewSchema: marksViewSchema.refine(view => !view.marks.includes('poison')), view: state => state ?? { marks: [] } },
+    })
+    await ctx.sessionProjections.register(countUnit())
+    const events: SessionEvent[] = [
+      { type: 'test/mark', seq: SessionSeq(0), time: 0, data: { marks: ['first'] } },
+      { type: 'test/mark', seq: SessionSeq(1), time: 1, data: { marks: ['last'] } },
+    ]
+    const rows = {
+      'test/marks': { ver: 1, seq: SessionSeq(0), val: { marks: ['poison'] } },
+      'test/count': { ver: 1, seq: SessionSeq(0), val: 1 },
+    }
+    // The State Map checks a row by `stateSchema` and `apply` only: the poisoned row folds through the log and
+    // stays the key's state. The view is the definition's own responsibility, so the read that views it throws.
+    const provider = ctx.get('sessionData')
+    if (!(provider instanceof MemorySessionDataService)) throw new Error('harness mounts the Memory provider')
+    const data = provider.replayDecodedLog(restoreLog(events), { checkpoint: rows })
+    expect(apply.mock.calls.map(([state, event]) => [state?.marks, event.seq])).toEqual([[['poison'], 1]])
+    expect(data.getState('test/marks')).toEqual({ value: { marks: ['poison', 'last'] }, meta: liveMeta(1) })
+    expect(() => ctx.sessionProjections.getProjections(data)).toThrow()
+    expect(() => ctx.sessionProjections.getProjections(data, ['test/marks'])).toThrow()
+    // The other keys read normally, and the checkpoint keeps the row.
+    expect(data.getState('test/count')).toEqual({ value: 2, meta: liveMeta(1) })
+    expect(checkpointRowsOf(ctx, data)).toEqual({
+      'test/marks': { ver: 1, seq: 1, val: { marks: ['poison', 'last'] } },
+      'test/count': { ver: 1, seq: 1, val: 2 },
+    })
+  })
+
+  it('restore stops a key whose fold from init throws and keeps its row at the stopped seq', async () => {
+    const { ctx } = await harness()
+    const failure = new Error('init fold failed')
+    await ctx.sessionProjections.register({
+      ...marksUnit(),
+      apply: (state, event) => {
+        if (event.type === 'turn/start') throw failure
+        return event.type === 'test/mark' ? event.data : state
+      },
+    })
+    await ctx.sessionProjections.register(countUnit())
+    const events: SessionEvent[] = [
+      { type: 'test/mark', seq: SessionSeq(0), time: 0, data: { marks: ['first'] } },
+      { type: 'turn/start', seq: SessionSeq(1), time: 1, data: { turn: 1 } },
+    ]
+    const { snapshot, checkpoint } = restoreCheckpoint(ctx, {}, restoreLog(events))
+    expect(snapshot).toEqual({
+      asOfSeq: 1,
+      values: { 'test/marks': { marks: ['first'] } },
+      meta: { 'test/marks': { seq: 0, stateVersion: 1, registered: true, error: true }, 'test/count': liveMeta(1) },
+      error: failure,
+    })
+    expect(checkpoint).toEqual({
+      'test/marks': { ver: 1, seq: 0, val: { marks: ['first'] } },
+      'test/count': { ver: 1, seq: 1, val: 2 },
+    })
   })
 
   it('fails loud when a unit view violates its own schema (async unit output is unrepresentable)', async () => {
@@ -959,15 +1156,24 @@ describe('SessionProjectionRegistry drive', () => {
       },
       stateVersion: 1,
     })
-    expect(() => ctx.sessionProjections.snapshot(session)).toThrow()
+    expect(() => ctx.sessionProjections.getProjections(session)).toThrow()
   })
 
   it('keeps a cell built before a fresh Session is announced', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const stable = await ctx.sessionProjections.register(stableViewUnit(state => state.value))
-    const session = ctx.sessions.prepare(brandString<SessionId>('projection-early-cell'))
+    const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('projection-early-cell')))
+    let session: SessionInterface
+    try {
+      session = prepareStoredSession(ctx, data, { mode: 'create' })
+      await data.flush()
+    } catch (error: unknown) {
+      await data.close()
+      throw error
+    }
     const before = stable.stateOf(session)
     const detach = ctx.sessions.enter(session)
     onTestFinished(detach)
@@ -975,61 +1181,52 @@ describe('SessionProjectionRegistry drive', () => {
     expect(stable.stateOf(session)).toBe(before)
   })
 
-  it('restore rejects events that are not contiguous from baseSeq', async () => {
+  it('restore rejects events that are not contiguous from seq 0', async () => {
     const { ctx } = await harness()
     await ctx.sessionProjections.register(countUnit())
     const gapped: SessionEvent[] = [
       { type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 1 } },
       { type: 'turn/start', seq: SessionSeq(2), time: 2, data: { turn: 2 } },
     ]
-    expect(() => ctx.sessionProjections.restore(
-      {},
-      gapped,
-      SessionLogOffset(0),
-      RESTORE_HEADER,
-      SessionLogOffset(0),
-    )).toThrow('cannot restore across missing seq 1')
+    expect(() => restoreCheckpoint(ctx, {}, restoreLog(gapped))).toThrow('event at index 1 has seq 2 (expected 1)')
   })
 
-  it('hydrate with an empty event list serves the cut before baseSeq', async () => {
+  it('restore with an empty log serves the init-derived cut at seq -1', async () => {
     const { ctx } = await harness()
     const marks = await ctx.sessionProjections.register(marksUnit())
-    const prepared = ctx.sessions.prepare(brandString<SessionId>('projection-hydrate-empty'))
-    const hydrated = ctx.sessionProjections.hydrate(prepared, {}, [], SessionLogOffset(0))
-    expect(hydrated).toEqual({ asOfSeq: -1, values: { 'test/marks': { marks: [] } } })
+    expect(restoreCheckpoint(ctx, {}, restoreLog([]))).toEqual({
+      snapshot: { asOfSeq: -1, values: { 'test/marks': { marks: [] } }, meta: { 'test/marks': liveMeta(-1) } },
+      checkpoint: { 'test/marks': { ver: 1, seq: -1, val: null } },
+    })
+    const prepared = await createUnpublishedSession(ctx, { id: brandString<SessionId>('projection-hydrate-empty') })
+    expect(ctx.sessionProjections.getProjections(prepared)).toEqual({ asOfSeq: -1, values: { 'test/marks': { marks: [] } }, meta: { 'test/marks': liveMeta(-1) } })
     expect(marks.stateOf(prepared)).toBeNull()
   })
 
-  it('hydrate at an already hydrated cut serves the installed cells', async () => {
+  it('a repeated read of restored data serves the installed cells without re-applying', async () => {
     const { ctx } = await harness()
-    await ctx.sessionProjections.register(marksUnit())
+    const apply = vi.fn((state: MarksState, event: SessionEvent): MarksState => (event.type === 'test/mark' ? event.data : state))
+    await ctx.sessionProjections.register({ ...marksUnit(), apply })
     await ctx.sessionProjections.register(countUnit())
     const events: SessionEvent[] = [
       { type: 'test/mark', seq: SessionSeq(0), time: 0, data: { marks: ['seed'] } },
       { type: 'turn/start', seq: SessionSeq(1), time: 1, data: { turn: 1 } },
     ]
-    const prepared = ctx.sessions.prepare(brandString<SessionId>('projection-hydrate-twice'), { seed: events })
-    const first = ctx.sessionProjections.hydrate(prepared, {}, events, SessionLogOffset(0))
-    const restore = vi.spyOn(ctx.sessionProjections, 'restore')
-    const second = ctx.sessionProjections.hydrate(prepared, {}, events, SessionLogOffset(0))
-    expect(restore).not.toHaveBeenCalled()
+    const provider = ctx.get('sessionData')
+    if (!(provider instanceof MemorySessionDataService)) throw new Error('harness mounts the Memory provider')
+    const data = provider.replayDecodedLog(restoreLog(events), {
+      checkpoint: { 'test/marks': { ver: 1, seq: SessionSeq(1), val: { marks: ['seed'] } } },
+    })
+    const first = ctx.sessionProjections.getProjections(data)
+    expect(apply).not.toHaveBeenCalled()
+    const second = ctx.sessionProjections.getProjections(data)
+    expect(apply).not.toHaveBeenCalled()
     expect(second).toEqual(first)
-    expect(second).toEqual({ asOfSeq: 1, values: { 'test/marks': { marks: ['seed'] } } })
-  })
-
-  it('hydrate keeps a cell that is already past the hydrated cut', async () => {
-    const { ctx } = await harness()
-    const marks = await ctx.sessionProjections.register(marksUnit())
-    const events: SessionEvent[] = [
-      { type: 'test/mark', seq: SessionSeq(0), time: 0, data: { marks: ['first'] } },
-      { type: 'test/mark', seq: SessionSeq(1), time: 1, data: { marks: ['second'] } },
-    ]
-    const prepared = ctx.sessions.prepare(brandString<SessionId>('projection-hydrate-behind'), { seed: events })
-    expect(marks.stateOf(prepared)).toEqual({ marks: ['second'] })
-    const hydrated = ctx.sessionProjections.hydrate(prepared, {}, events.slice(0, 1), SessionLogOffset(0))
-    expect(hydrated).toEqual({ asOfSeq: 0, values: { 'test/marks': { marks: ['first'] } } })
-    expect(marks.stateOf(prepared)).toEqual({ marks: ['second'] })
-    expect(ctx.sessionProjections.checkpoint(prepared)['test/marks']?.seq).toBe(prepared.seq - 1)
+    expect(second).toEqual({
+      asOfSeq: 1,
+      values: { 'test/marks': { marks: ['seed'] } },
+      meta: { 'test/marks': liveMeta(1), 'test/count': liveMeta(1) },
+    })
   })
 
   it('drive skips a cell that an earlier session/event listener already advanced', async () => {
@@ -1048,6 +1245,46 @@ describe('SessionProjectionRegistry drive', () => {
     expect(seen).toEqual([1, 2])
     expect(apply.mock.calls.map(([, event]) => event)).toEqual([first, second])
     expect(count.stateOf(session)).toBe(2)
+    expect(changed.mock.calls).toEqual([
+      [session, 'test/marks', { marks: ['a'] }, first.seq],
+      [session, 'test/marks', { marks: ['b'] }, second.seq],
+    ])
+  })
+
+  it('publishes a batch append once, at its last event, with the batch\'s final values', async () => {
+    const { ctx, session } = await harness()
+    const apply = vi.fn(marksUnit().apply)
+    await ctx.sessionProjections.register({ ...marksUnit(), apply })
+    const changed = vi.fn()
+    ctx.sessionProjections.onChanged(changed)
+    const events: SessionSeq[] = []
+    ctx.sessionProjections.onEventChanged((_session, _changes, seq) => { events.push(seq) })
+
+    const [first, second] = session.append([
+      ['test/mark', { marks: ['a'] }],
+      ['test/mark', { marks: ['a', 'b'] }],
+    ])
+    // The value is the batch's final state and carries the last member's seq.
+    expect(changed.mock.calls).toEqual([[session, 'test/marks', { marks: ['a', 'b'] }, second?.seq]])
+    expect(events).toEqual([second?.seq])
+    // Both members folded exactly once.
+    expect(apply.mock.calls.map(([, event]) => event.seq)).toEqual([first?.seq, second?.seq])
+    expect(ctx.sessionProjections.getProjections(session)).toMatchObject({ asOfSeq: second?.seq, values: { 'test/marks': { marks: ['a', 'b'] } } })
+  })
+
+  it('publishes a change that a read advanced past before the drive compared it', async () => {
+    const { ctx, session } = await harness()
+    const marks = await ctx.sessionProjections.register(marksUnit())
+    const changed = vi.fn()
+    ctx.sessionProjections.onChanged(changed)
+    // A listener ahead of the registry reads the unit, advancing its cell through the event first.
+    const seen: MarksState[] = []
+    ctx.on('session/event', (target: Session) => { seen.push(marks.stateOf(target)) }, { prepend: true })
+
+    const first = mark(session, ['a'])
+    const second = mark(session, ['b'])
+    expect(seen).toEqual([{ marks: ['a'] }, { marks: ['b'] }])
+    // The read moved the state, not the drive's comparison point: every change still publishes.
     expect(changed.mock.calls).toEqual([
       [session, 'test/marks', { marks: ['a'] }, first.seq],
       [session, 'test/marks', { marks: ['b'] }, second.seq],

@@ -8,7 +8,10 @@ import type { WorkspaceFileSearchMatch, WorkspaceFileSearchResult } from './type
 export interface SearchLimits {
   /** Cap on returned matches; additional matches report truncation after the bounded scan. */
   readonly maxResults: number
-  /** Cap on files considered from rg output; an extra file terminates rg and reports the search incomplete. */
+  /**
+   * Cap on files considered from rg output. An extra file in the unsorted listing starts a path-sorted listing;
+   * an extra file there terminates rg and reports the search incomplete.
+   */
   readonly maxEntries: number
   /** Search process termination grace in milliseconds. */
   readonly graceMs: number
@@ -45,6 +48,9 @@ function exclusion(path: string): string {
  * Match names, or relative paths for queries containing `/`, without case.
  * Directories derive only from listed files; empty directories and links are
  * absent. Results sort by depth, then path, after scanning the bounded file set.
+ * rg first lists files in traversal order; when that listing exceeds
+ * `maxEntries`, a path-sorted listing replaces it, so the scanned files are the
+ * first `maxEntries` paths in path order. The deadline covers both listings.
  * Native ignore handling and read failures belong to rg: exit 2 reports partial
  * results; launch and other execution failures reject with a RemoteError.
  * @param subprocess - the composed process spawner, co-located with the filesystem.
@@ -64,19 +70,19 @@ export async function searchWorkspace(
   const combined = AbortSignal.any([signal, timeout.signal])
   const needle = spec.query.toLowerCase()
   const byPath = spec.query.includes('/')
-  const entries = new Map<string, WorkspaceFileSearchMatch>()
-  const admit = (path: string, type: WorkspaceFileSearchMatch['type']): void => {
-    const name = path.slice(path.lastIndexOf('/') + 1)
-    if ((byPath ? path : name).toLowerCase().includes(needle)) entries.set(path, { path, type })
-  }
-  try {
-    combined.throwIfAborted()
+  /** Collect matches from at most `spec.maxEntries` listed files; `stopped` reports that rg listed more. */
+  const scan = async (sorted: boolean) => {
+    const entries = new Map<string, WorkspaceFileSearchMatch>()
+    const admit = (path: string, type: WorkspaceFileSearchMatch['type']): void => {
+      const name = path.slice(path.lastIndexOf('/') + 1)
+      if ((byPath ? path : name).toLowerCase().includes(needle)) entries.set(path, { path, type })
+    }
     let run: RipgrepLinesResult
     let stderr = ''
     try {
       const handle = await spawnRipgrep(subprocess, {
         argv: [
-          '--files', '--sort=path', '--null', '--path-separator=/',
+          '--files', ...sorted ? ['--sort=path'] : [], '--null', '--path-separator=/',
           ...spec.includeHidden ? ['--hidden'] : [],
           ...spec.respectGitignore ? [] : ['--no-ignore'],
           ...[...VCS_NAMES, ...spec.excludedPaths].map(exclusion),
@@ -109,14 +115,21 @@ export async function searchWorkspace(
     if (!stopped && (outcome.signal !== null || (outcome.exitCode !== 0 && outcome.exitCode !== 1 && outcome.exitCode !== 2))) {
       throw new RemoteError('workspace-file/search-failed', `Workspace file search exited with code ${outcome.exitCode} and signal ${outcome.signal}; check the subprocess provider${stderr.length > 0 ? `: ${stderr}` : ''}`, {})
     }
-    const matches = [...entries.values()].sort((a, b) => {
+    return { outcome, stopped, entries }
+  }
+  try {
+    combined.throwIfAborted()
+    // `--sort=path` forces single-threaded traversal; only a listing cut at the cap needs its deterministic prefix.
+    let listing = await scan(false)
+    if (listing.stopped) listing = await scan(true)
+    const matches = [...listing.entries.values()].sort((a, b) => {
       const depth = a.path.split('/').length - b.path.split('/').length
       return depth || (a.path < b.path ? -1 : 1)
     })
     return {
       matches: matches.slice(0, spec.maxResults),
       truncated: matches.length > spec.maxResults,
-      incomplete: stopped || outcome.exitCode === 2,
+      incomplete: listing.stopped || listing.outcome.exitCode === 2,
     }
   } finally {
     clearTimeout(timer)

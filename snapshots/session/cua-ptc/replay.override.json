@@ -14,7 +14,7 @@
           "type": "tool-call",
           "id": "cua-ptc-activity-without-inspect",
           "name": "run_code",
-          "arguments": "{\"code\":\"const app = await tools.cua({ method: 'getApp', params: { selector: 'test.fixture' } });\\nawait tools.cua({ method: 'getState', params: { appHandle: app.appHandle, windowId: '7' } });\",\"description\":\"Read app state without inspecting the result\"}"
+          "arguments": "{\"code\":\"const app = await tools.cua({ method: 'getApp', params: { selector: 'test.fixture' } });\\nfor (const windowId of ['7', '8', '7', '9', '7']) {\\n  await tools.cua({ method: 'getState', params: { appHandle: app.appHandle, windowId } });\\n}\",\"description\":\"Read three windows and revisit window 7\"}"
         }
       },
       {
@@ -236,6 +236,39 @@
       {
         "type": "block-start",
         "index": 0,
+        "blockType": "tool-call"
+      },
+      {
+        "type": "block-end",
+        "index": 0,
+        "block": {
+          "type": "tool-call",
+          "id": "cua-ptc-no-system-gap",
+          "name": "run_code",
+          "arguments": "{\"code\":\"const { writeFile } = await import('node:fs/promises');\\nconst app = await tools.cua({ method: 'getApp', params: { selector: 'test.fixture' } });\\nawait writeFile('fixture-system-input-busy', '');\\ntry { await tools.cua({ method: 'pressKey', params: { appHandle: app.appHandle, key: 's', useSystemInput: true } }); } catch (error) { error.stack = error.toString(); throw error; }\",\"description\":\"Try system input while the user continues working\"}"
+        }
+      },
+      {
+        "type": "usage",
+        "usage": {
+          "inputTokens": 3,
+          "outputTokens": 3
+        }
+      },
+      {
+        "type": "finish",
+        "reason": {
+          "kind": "tool-calls"
+        }
+      }
+    ]
+  },
+  {
+    "kind": "chunks",
+    "chunks": [
+      {
+        "type": "block-start",
+        "index": 0,
         "blockType": "text"
       },
       {
@@ -243,7 +276,7 @@
         "index": 0,
         "block": {
           "type": "text",
-          "text": "Received native CUA values and PNG screenshots through PTC. The object API captured a 90-byte PNG after two AX read failures and refused element input without an accessibility snapshot. Both writability probe failures left the tree readable with unknown fields and kept writes strict. Output truncation retained the inspected screenshot and the program completed both planned clicks. A fresh observation confirmed exactly three clicks in total, without replaying input."
+          "text": "Received native CUA values and PNG screenshots through PTC. The object API captured a 90-byte PNG after two AX read failures and refused element input without an accessibility snapshot. Both writability probe failures left the tree readable with unknown fields and kept writes strict. Output truncation retained the inspected screenshot and the program completed both planned clicks. A fresh observation confirmed exactly three clicks in total, without replaying input. The last system shortcut was not dispatched because desktop input remained active."
         }
       },
       {

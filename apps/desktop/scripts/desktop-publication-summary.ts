@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { desktopWebsiteInstallerUrl } from '@deepseek-ai/dsh-desktop-publisher/desktop-auto-update-environment.mjs'
 import type { DesktopRetainedSource } from '@deepseek-ai/dsh-desktop-publisher/desktop-release-store.ts'
+import type { desktopDeploymentEnvironment } from '@deepseek-ai/dsh-desktop-publisher/desktop-publish-route.ts'
 import type { DesktopUploadPlan } from './desktop-upload-plan.ts'
 
 function text(value: string): string {
@@ -22,14 +23,16 @@ function link(url: string, label = url): string { return `<a href="${text(url)}"
  * @param approval Digest bound to the approved manifest and upload plans.
  * File SHA-256 hex supports `shasum -a 256` on downloads; upload reconciliation separately uses SHA-512 base64.
  * @param uploadWebsite Whether the selected operation also replaces the production website installer.
+ * @param environment Deployment environment selected by the preparation job.
  * @param bucketOverride Bucket name used when website-only publication has no channel upload plan.
  * @returns GitHub-flavored Markdown with final URLs and upload-byte fingerprints, without credentials or local paths.
  */
 export async function desktopPublicationSummary(
   source: DesktopRetainedSource,
-  plans: readonly { readonly channel: 'nightly' | 'stable'; readonly plan: DesktopUploadPlan }[],
+  plans: readonly { readonly channel: 'nightly' | 'stable' | 'develop'; readonly plan: DesktopUploadPlan }[],
   approval: string,
   uploadWebsite: boolean,
+  environment: ReturnType<typeof desktopDeploymentEnvironment>,
   bucketOverride?: string,
 ): Promise<string> {
   const first = plans[0]?.plan
@@ -42,7 +45,8 @@ export async function desktopPublicationSummary(
   const installers: string[] = []
   const feeds: string[] = []
   const percentageRows: string[] = []
-  const installerExtension = target === 'win-x64' ? '.exe' : '.dmg'
+  const signingResult = target === 'win-x64' ? 'EXE 签名校验通过' : 'DMG 校验通过<br>ZIP 内应用校验通过'
+  const installerExtension = { 'mac-arm64': '.dmg', 'mac-x64': '.dmg', 'win-x64': '.exe', 'linux-x64': '.AppImage' }[target]
   for (const { channel, plan } of plans) {
     const origin = new URL(plan.publicUrl).origin
     const url = (key: string) => `${origin}/${key.split('/').map(encodeURIComponent).join('/')}`
@@ -62,13 +66,14 @@ export async function desktopPublicationSummary(
     }
   }
   const runUrl = `https://github.com/${source.repository}/actions/runs/${source.runId}/attempts/${source.attempt}`
-  const environment = environmentName === 'test' ? 'desktop-test' : 'desktop-production'
+  const automatic = environment === 'desktop-production-nightly'
   const tag = plans.length > 0 && environmentName === 'production'
     ? code(`desktop-v${version}`)
     : environmentName === 'test' ? '不创建（test 环境）' : '不创建（仅发布官网安装包）'
   return [
     '', '## 发布前确认', '',
-    `核对以下信息后，点击 **Review deployments**，选择 ${code(environment)} 并点击 **Approve and deploy**；信息有误请点击 **Reject**。`, '',
+    automatic ? `通过校验后由 ${code(environment)} 自动发布。`
+      : `核对以下信息后，点击 **Review deployments**，选择 ${code(environment)} 并点击 **Approve and deploy**；信息有误请点击 **Reject**。`, '',
     '| 项目 | 发布信息 |', '| --- | --- |',
     row('发布环境', code(environmentName)),
     row('版本号', code(version)),
@@ -82,10 +87,10 @@ export async function desktopPublicationSummary(
       row('升级 YAML', `${feeds.join('<br>')}<br>本次发布将更新此文件；审批前可能不存在或仍指向旧版本。`),
     ] : []),
     row('打包来源', `${link(runUrl, `查看打包运行 #${source.runId} · 第 ${source.attempt} 次尝试`)}<br>源码：${code(`${source.sourceRef} @ ${source.commit}`)}<br>打包机器：${code(source.runnerName)}`),
-    row('签名与公证', target === 'win-x64' ? 'EXE 签名校验通过' : 'DMG 校验通过<br>ZIP 内应用校验通过'),
+    target === 'linux-x64' ? row('AppImage 完整性', '大小与 SHA-512 校验通过') : row('签名与公证', signingResult),
     ...(uploadWebsite && environmentName === 'production' ? [row('官网固定安装包',
       `${link(desktopWebsiteInstallerUrl(target))}<br>替换为版本 ${code(version)}；已有安装包会被替换，无防降级保护；官网上传与刷新在后续 job 中执行，可能需另行审批。`)] : []),
-    row('Git tag', tag), '', '### 批准后将执行', '',
+    row('Git tag', tag), '', automatic ? '### 自动发布步骤' : '### 批准后将执行', '',
     ...(plans.length > 0 ? [
       '1. 重新校验产物与发布目标；若与审批摘要不一致则停止。',
       '2. 逐个所选渠道独立加锁，上传缺少的文件并跳过内容一致的已有文件；发现内容冲突则停止。',

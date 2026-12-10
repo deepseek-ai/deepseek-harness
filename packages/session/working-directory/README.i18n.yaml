@@ -3,44 +3,44 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/session/working-directory/README.md
 /:
-  en: 06d920cc3955e86b
-  zh: 585026a33ed20a0f
+  en: 3c5e9c43149f762a
+  zh: 2c4dfa00b49c5c4b
 /deepseek-ai-dsh-working-directory:
   en: 95a830627ed07991
   zh: 91d15dd147bc21ab
 /deepseek-ai-dsh-working-directory/summary:
-  en: 594fc1c3e0a4e9e3
-  zh: 21b605d98f2ca5cb
+  en: 2f4bef19644925fe
+  zh: 8f4bb681703ffa04
 /deepseek-ai-dsh-working-directory/table-of-contents:
   en: d152484eb41ac6b4
   zh: 87d7d2dbd7777429
 /deepseek-ai-dsh-working-directory/use-this-package:
-  en: 4bb4eccf3b4b5f2f
-  zh: 41aae306e7fc82cf
+  en: 42dfc4d204bb9fec
+  zh: 40bd5155506ea2df
 /deepseek-ai-dsh-working-directory/understand-the-implementation:
-  en: 72f9d764f7caa22e
-  zh: 8598c11c937f2236
+  en: 9cc001e71620c609
+  zh: 6cc5d401f8db8ef0
 /deepseek-ai-dsh-working-directory/further-exploration:
   en: eabff683146786c8
   zh: 7997dec17802ef64
 /deepseek-ai-dsh-working-directory/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
-/deepseek-ai-dsh-working-directory/model-experience/working-directory-context:
-  en: 6fcebaf8006123ef
-  zh: 950162891001da33
-/deepseek-ai-dsh-working-directory/model-experience/working-directory-context/what-the-model-sees:
-  en: 9a9f7113edc9f15f
-  zh: 56ac4fbd55b73ef0
-/deepseek-ai-dsh-working-directory/model-experience/working-directory-context/token-effect:
-  en: a02a00deaddbccea
-  zh: b3f216eb7e95f5ce
-/deepseek-ai-dsh-working-directory/model-experience/working-directory-context/kv-cache-effect:
-  en: f5a095acef81df3b
-  zh: 758796edbc4337fc
+/deepseek-ai-dsh-working-directory/model-experience/directory-change-notices:
+  en: e108589313605397
+  zh: 1137c34bc144ab95
+/deepseek-ai-dsh-working-directory/model-experience/directory-change-notices/what-the-model-sees:
+  en: 7cc75315823e87ce
+  zh: 115fe6befa639016
+/deepseek-ai-dsh-working-directory/model-experience/directory-change-notices/token-effect:
+  en: 0d47eca83dab60ca
+  zh: 2af789418e4da9d9
+/deepseek-ai-dsh-working-directory/model-experience/directory-change-notices/kv-cache-effect:
+  en: a835733e2e717407
+  zh: 976c4e24be0ef861
 /deepseek-ai-dsh-working-directory/known-limitations-and-deferred-work:
-  en: 0d4d13ea93b587ad
-  zh: b1164739e0cbcc88
+  en: a0ec18f894fae207
+  zh: a38b9c5cc49c3540
 /deepseek-ai-dsh-working-directory/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: a4b126f9a4eaca6f

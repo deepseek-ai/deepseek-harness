@@ -67,13 +67,16 @@
 - button "Inspect"
 - button "Glob **/*.css"
 - button "Bash List the built site"
-- button "Failed Bash Run the lint gate exit code 1" [expanded]
+- text: Failed
+- button "Bash Run the lint gate exit code 1" [expanded]
 - text: Failed site pnpm run lint exit code 1
 - button "Copy"
 - text: "style.css: unexpected hex literal"
 - button "Inspect"
-- button "Failed Bash Check every generated stylesheet and component theme against the shared design tokens, inspect the application pages for inconsistent colors, and report all remaining lint failures before publishing the production build exit code 1"
-- button "Failed Bash Build the site no exit code" [expanded]
+- text: Failed
+- button "Bash Check every generated stylesheet and component theme against the shared design tokens, inspect the application pages for inconsistent colors, and report all remaining lint failures before publishing the production build exit code 1"
+- text: Failed
+- button "Bash Build the site no exit code" [expanded]
 - text: Failed site pnpm run build no exit code
 - button "Copy"
 - text: (no output) [timed out after {{duration}}]
@@ -168,6 +171,7 @@
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
 - 'button "Access mode, current: Workspace Write"': Workspace Write
+- 'button "Agent preset: Standard mode"': Standard mode
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
 - button "Send message" [disabled]
 - button "1 turns 2 steps"

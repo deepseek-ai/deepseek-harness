@@ -3,5 +3,29 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/core-guidelines/frontend.md
 /f-frontend:
-  en: 4316a532a8a13a76
-  zh: 541fe22ee04024bd
+  en: 7292cbefb8931e00
+  zh: 5a2631d96784a7e4
+/f-frontend/f-1-use-css-and-browser-mechanisms-for-layout-and-animation-instead-of-real-time-js-calibration:
+  en: 61c6399b05f4f35a
+  zh: 89bdfef0ebd1c636
+/f-frontend/f-1-use-css-and-browser-mechanisms-for-layout-and-animation-instead-of-real-time-js-calibration/reason:
+  en: 2002b6df71409447
+  zh: 7b6db999a8a77489
+/f-frontend/f-1-use-css-and-browser-mechanisms-for-layout-and-animation-instead-of-real-time-js-calibration/example-bad:
+  en: ad71b1fe48006480
+  zh: e6ba21a94e77a6fb
+/f-frontend/f-1-use-css-and-browser-mechanisms-for-layout-and-animation-instead-of-real-time-js-calibration/example:
+  en: ac1aa6c2584074b4
+  zh: 4e9ffc1a29c91479
+/f-frontend/f-1-use-css-and-browser-mechanisms-for-layout-and-animation-instead-of-real-time-js-calibration/alternative:
+  en: 969a3a258345bb0e
+  zh: ff47b289e9588f4f
+/f-frontend/f-1-use-css-and-browser-mechanisms-for-layout-and-animation-instead-of-real-time-js-calibration/exception:
+  en: 40c1da51455d546f
+  zh: 5b89862318489fa0
+/f-frontend/f-1-use-css-and-browser-mechanisms-for-layout-and-animation-instead-of-real-time-js-calibration/note:
+  en: 29af6b0c765e0a12
+  zh: 32db61ac8ae63350
+/f-frontend/f-1-use-css-and-browser-mechanisms-for-layout-and-animation-instead-of-real-time-js-calibration/enforcement:
+  en: 6ca50a7ba8691fd5
+  zh: 5d56ba94653b4c77

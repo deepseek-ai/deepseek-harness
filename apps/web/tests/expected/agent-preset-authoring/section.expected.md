@@ -3,7 +3,6 @@
   - navigation:
     - button "通用设置"
     - button "模型"
-    - button "插件管理"
     - button "Agent 预设"
     - button "远程连接"
   - button "打开配置文件"
@@ -20,6 +19,14 @@
       - 'button "模式说明: 标准模式"': 模式说明
       - 'button "如何使用: 标准模式"': 如何使用
       - 'button "查看配置: 标准模式"': 查看配置
+    - listitem:
+      - 'button "设为新任务默认: 聊天模式"':
+        - text: 聊天模式 内置
+        - code: chat
+        - text: 接近 DeepSeek 网页端的对话体验：按需联网搜索、阅读链接后作答。不读写文件，也不运行命令。
+      - 'button "模式说明: 聊天模式"': 模式说明
+      - 'button "如何使用: 聊天模式"': 如何使用
+      - 'button "查看配置: 聊天模式"': 查看配置
     - listitem:
       - 'button "设为新任务默认: PTC 模式"':
         - text: PTC 模式 内置

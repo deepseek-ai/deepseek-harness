@@ -1,0 +1,58 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/session/session-data-persisted/README.md
+/:
+  en: 440f87f001154526
+  zh: 52b45e74509ad290
+/deepseek-ai-dsh-session-data-persisted:
+  en: 5dcd96e172acb5b8
+  zh: f4d3b09cd7f68405
+/deepseek-ai-dsh-session-data-persisted/summary:
+  en: 327fc1fafcd9b909
+  zh: 64026de6e2a0aef0
+/deepseek-ai-dsh-session-data-persisted/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 09388d293f9be9cb
+/deepseek-ai-dsh-session-data-persisted/use-this-package:
+  en: a9139df6f8c7533e
+  zh: 116612cb62270a59
+/deepseek-ai-dsh-session-data-persisted/use-this-package/when-to-choose-it:
+  en: 59c41b38971eaad5
+  zh: f60f8a8562894505
+/deepseek-ai-dsh-session-data-persisted/use-this-package/minimal-configuration:
+  en: 6f259b74b15f1834
+  zh: 11d11bc9ab702640
+/deepseek-ai-dsh-session-data-persisted/use-this-package/create-session-data:
+  en: 791aae1aec803c29
+  zh: 77bace83f6f7dc0a
+/deepseek-ai-dsh-session-data-persisted/use-this-package/open-stored-session-data:
+  en: 8e9f445a2bde3248
+  zh: 1226f0e4594117af
+/deepseek-ai-dsh-session-data-persisted/use-this-package/fork-session-data:
+  en: a293bb61f883880d
+  zh: 7408bb8b5022cc12
+/deepseek-ai-dsh-session-data-persisted/understand-the-implementation:
+  en: c820a74b35a4f103
+  zh: 4aaad86fe53312ff
+/deepseek-ai-dsh-session-data-persisted/understand-the-implementation/design-concept:
+  en: dba7c19443a0a730
+  zh: aa1761d5fa747975
+/deepseek-ai-dsh-session-data-persisted/understand-the-implementation/source-map:
+  en: 896ff685ed0ca194
+  zh: 82c88a8a1aedf646
+/deepseek-ai-dsh-session-data-persisted/further-exploration:
+  en: 255490e97ae6c822
+  zh: 3f5b4aa45237f66c
+/deepseek-ai-dsh-session-data-persisted/model-experience:
+  en: 12a12c6be4dcb46d
+  zh: aa410d9f2c1140e0
+/deepseek-ai-dsh-session-data-persisted/model-experience/kv-cache-effect:
+  en: 0a6e648ee00cf63c
+  zh: 96d51f5d98c60f84
+/deepseek-ai-dsh-session-data-persisted/known-limitations-and-deferred-work:
+  en: 764e07627ced419b
+  zh: bef77a07bed93b9b
+/deepseek-ai-dsh-session-data-persisted/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: 3bb0c20c93f16f98

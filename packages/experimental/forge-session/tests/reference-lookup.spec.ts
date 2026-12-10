@@ -6,7 +6,8 @@ import AgentRegistry from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import LlmRuntime, { type ToolCallId } from '@deepseek-ai/dsh-llm'
-import { pluginRecordOf, type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import ShellExecutor from '@deepseek-ai/dsh-shell'
 import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import * as ShellEnv from '@deepseek-ai/dsh-shell-env'
@@ -63,7 +64,7 @@ async function fixture() {
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(ShellEnv, { dshHome: process.cwd() })
   await ctx.plugin(LookupShell)
   const { agent } = await ctx.agents.create({ sessionId: brandString<SessionId>('reference-observer') })
@@ -212,7 +213,7 @@ describe('PR reference lookup', () => {
       const nested = (n: number, command: string, cwd = process.cwd()): [ToolExecution, ToolExecutionResult] => [{
         ...f.exec,
         callId: brandString<ToolCallId>(`program:ptc:${n}`), rootCallId: root.callId, token: Symbol(`nested ${n}`) as ToolExecutionToken,
-        parent: root.token, arguments: { command, description: 'View it' }, signal: run.signal,
+        parent: { token: root.token, host: undefined }, arguments: { command, description: 'View it' }, signal: run.signal,
       }, { ...f.result, value: { kind: 'foreground', cwd, exitCode: 0, signal: null, timedOut: false, aborted: false } }]
       const settle = (outcome: ToolExecutionResult = { isError: false, value: null, content: [{ type: 'text', text: 'done' }] }) => {
         run.abort(new Error('run_code settled'))
@@ -246,8 +247,8 @@ describe('PR reference lookup', () => {
       const f = await fixture()
       const p = program(f)
       const [inner, innerResult] = p.nested(1, 'gh pr view 9 -R octo/demo')
-      const middle: ToolExecution = { ...p.root, name: 'cua_run_code', callId: brandString<ToolCallId>('program:ptc:2'), token: Symbol('middle') as ToolExecutionToken, parent: p.root.token }
-      f.emit({ ...inner, parent: middle.token }, innerResult)
+      const middle: ToolExecution = { ...p.root, name: 'cua_run_code', callId: brandString<ToolCallId>('program:ptc:2'), token: Symbol('middle') as ToolExecutionToken, parent: { token: p.root.token, host: undefined } }
+      f.emit({ ...inner, parent: { token: middle.token, host: undefined } }, innerResult)
       f.emit(middle, { isError: false, value: null, content: [] })
       expect(f.execute).not.toHaveBeenCalled()
 

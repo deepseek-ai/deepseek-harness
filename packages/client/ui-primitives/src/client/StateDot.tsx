@@ -1,5 +1,8 @@
 import clsx from 'clsx'
+import { useRef } from 'react'
+import type { CSSProperties } from 'react'
 import css from './StateDot.module.css'
+import { useOngoingLoaderClock } from './useOngoingLoaderClock.ts'
 import { IconCheckOutlineRegular } from './icons/index.tsx'
 
 /**
@@ -9,28 +12,44 @@ import { IconCheckOutlineRegular } from './icons/index.tsx'
 export type StateDotState = 'done' | 'warning' | 'ongoing' | 'error' | 'idle'
 
 /**
- * Pin the loader's CSS animations to document time zero. A CSS animation starts
- * when its element is inserted and restarts when the element is moved or shown
- * again, so loaders started at different moments rotate out of phase; one shared
- * start time keeps every visible loader in step. Mount pins the first start; the
- * element's own `animationstart` listener pins each restart.
- * @param element - the mounted loader, or null on unmount.
+ * Render the ongoing loader: a static track behind one arc that turns once per
+ * 1.5 seconds while both of its ends breathe.
+ *
+ * The three animations are compositor-driven CSS transforms. OngoingLoaderClock
+ * gives each visible loader the same frame-aligned negative animation-delay,
+ * so loaders that appear at different moments rotate in phase.
+ * @param props.edge - outer diameter in px.
+ * @param props.className - extra class for layout placement.
+ * @returns the loader, which is `aria-hidden`.
  */
-function syncSpinner(element: SVGSVGElement | null): void {
-  if (element === null) return
-  pinSpinner(element)
-  element.addEventListener('animationstart', () => { pinSpinner(element) })
-}
+function OngoingLoader({ edge, className }: { edge: number; className?: string | undefined }) {
+  const root = useRef<HTMLSpanElement>(null)
 
-/**
- * Set every CSS animation in the loader's subtree to start at document time zero.
- * @param element - the mounted loader.
- */
-function pinSpinner(element: SVGSVGElement): void {
-  // jsdom (the unit lane) implements no Web Animations despite lib.dom's
-  // non-optional typing; the optional call leaves that lane unsynced.
-  const spinner = element as { getAnimations?: SVGSVGElement['getAnimations'] }
-  for (const animation of spinner.getAnimations?.({ subtree: true }) ?? []) animation.startTime = 0
+  useOngoingLoaderClock(root)
+
+  // The loader's stroke and its inset keep the spinner SVG's 24-unit
+  // proportions, where the stroke is 2 and the ring's outer edge 10.5.
+  const spinnerStyle = {
+    width: edge,
+    height: edge,
+    '--dsh-state-dot-stroke': `${edge / 12}px`,
+    '--dsh-state-dot-inset': `${edge / 16}px`,
+  } as CSSProperties
+  return (
+    <span
+      ref={root}
+      className={clsx(css.spinner, className)}
+      data-state="ongoing"
+      style={spinnerStyle}
+      aria-hidden="true"
+    >
+      <span className={css.spinnerTrack} />
+      <span className={css.spinnerRotor}>
+        <span className={css.spinnerClip} data-side="left"><span className={css.spinnerArc} /></span>
+        <span className={css.spinnerClip} data-side="right"><span className={css.spinnerArc} /></span>
+      </span>
+    </span>
+  )
 }
 
 /**
@@ -48,24 +67,7 @@ export function StateDot({ state, size, className, appearance = 'dot' }: {
   appearance?: 'dot' | 'step'
 }) {
   const edge = size ?? (state === 'ongoing' ? 14 : 10)
-  if (state === 'ongoing') {
-    return (
-      <svg
-        ref={syncSpinner}
-        className={clsx(css.spinner, className)}
-        data-state="ongoing"
-        width={edge}
-        height={edge}
-        viewBox="0 0 24 24"
-        aria-hidden="true"
-      >
-        <g className={css.spinnerMotion}>
-          <circle className={css.spinnerTrack} cx="12" cy="12" r="9.5" />
-          <circle className={css.spinnerArc} cx="12" cy="12" r="9.5" />
-        </g>
-      </svg>
-    )
-  }
+  if (state === 'ongoing') return <OngoingLoader edge={edge} className={className} />
   return (
     <span
       className={clsx(appearance === 'step' ? css.step : css.dot, className)}

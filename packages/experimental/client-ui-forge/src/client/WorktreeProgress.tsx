@@ -4,7 +4,7 @@
  * being restored.
  */
 
-import { useState, type ReactNode } from 'react'
+import { useCallback, useState, type ReactNode } from 'react'
 import {
   Button, IconBranchOutlineRegular, IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconCloseOutlineRegular, StateDot,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -15,7 +15,7 @@ import { branchLabel } from '../branch-name.ts'
 import type { ForgeMissingWorktree, ForgePanelWorktree, ForgeSessionWorktree, ForgeWorktreeRestoration } from '../types.ts'
 import type { ForgePanelKey, NS } from './locales.ts'
 import type { PanelSnapshot } from './source.ts'
-import { WorktreeNameDialog, type WorktreeRequestResult } from './WorktreeNameDialog.tsx'
+import { WorktreeNameDialog, type WorktreePrefixChoice, type WorktreeRequestResult } from './WorktreeNameDialog.tsx'
 import css from './WorktreeProgress.module.css'
 
 /** Business face of the card. */
@@ -36,6 +36,8 @@ export interface WorktreeProgressInjected {
    * @returns the outcome; a failure other than a refused name is already reported.
    */
   readonly request: (from: string | null, name: string | null) => Promise<WorktreeRequestResult>
+  /** The browser's prefix choice, which the rename dialog's prefix checkbox records. */
+  readonly prefixChoice: WorktreePrefixChoice
   /** Withdraw the worktree request, so the waiting message goes on without a worktree. */
   readonly withdraw: () => void
   /**
@@ -183,7 +185,7 @@ function waitingActions(creation: CreationView, named: boolean, retry: WorktreeP
   ))
 }
 
-function CreationCard({ creation, open: openRequest, prefix, stop, retry, withdraw, request, t }: {
+function CreationCard({ creation, open: openRequest, prefix, prefixChoice, stop, retry, withdraw, request, t }: {
   readonly creation: CreationView
   /** The open request, whose base a rename keeps and whose branch name it replaces. */
   readonly open: ForgePanelWorktree['request']
@@ -193,6 +195,7 @@ function CreationCard({ creation, open: openRequest, prefix, stop, retry, withdr
   readonly retry: WorktreeProgressInjected['retry']
   readonly withdraw: WorktreeProgressInjected['withdraw']
   readonly request: WorktreeProgressInjected['request']
+  readonly prefixChoice: WorktreePrefixChoice
   readonly t: Translate
 }): ReactNode {
   const [open, setOpen] = useState(false)
@@ -202,6 +205,12 @@ function CreationCard({ creation, open: openRequest, prefix, stop, retry, withdr
   const title = t(CREATION_TITLE[creation.state])
   const name = openRequest?.name ?? null
   const from = openRequest?.from ?? null
+  const requestThenRetry = useCallback(async (next: string | null): Promise<WorktreeRequestResult> => {
+    const result = await request(from, next)
+    if (result === 'accepted') retry(true)
+    return result
+  }, [from, request, retry])
+  const stopRenaming = useCallback((): void => { setRenaming(false) }, [])
   return (
     <div className={css.dock} data-forge-creation={running ? creation.phase : creation.state}>
       <section className={css.card} aria-label={title} aria-busy={running}>
@@ -234,13 +243,9 @@ function CreationCard({ creation, open: openRequest, prefix, stop, retry, withdr
         </div>
       </section>
       {renaming && name !== null && (
-        <WorktreeNameDialog mode="retry" initial={name} prefix={prefix} from={from} named
-          submit={async (next) => {
-            const result = await request(from, next)
-            if (result === 'accepted') retry(true)
-            return result
-          }}
-          close={() => { setRenaming(false) }} t={t} />
+        <WorktreeNameDialog mode="retry" initial={name} prefix={prefix} prefixChoice={prefixChoice} from={from} named
+          submit={requestThenRetry}
+          close={stopRenaming} t={t} />
       )}
     </div>
   )
@@ -259,7 +264,7 @@ function MissingCard({ created, missing, restoration, waiting, restore, leave, t
 }): ReactNode {
   const [restoring, setRestoring] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const start = (): void => {
+  const start = useCallback((): void => {
     setRestoring(true)
     setError(null)
     void restore().then(
@@ -272,7 +277,7 @@ function MissingCard({ created, missing, restoration, waiting, restore, leave, t
         setError(failure instanceof Error ? failure.message : String(failure))
       },
     )
-  }
+  }, [restore])
   // The restore this card asked for runs before the Host names its first step.
   const phase = restoration?.phase ?? (restoring ? 'prepare' : null)
   if (phase !== null) {
@@ -322,13 +327,15 @@ function MissingCard({ created, missing, restoration, waiting, restore, leave, t
  * @param props - panel hook, actions, and copy.
  * @returns the card, or nothing while no attempt runs, no message waits, and the worktree exists.
  */
-export function WorktreeProgress({ usePanel, stop, retry, withdraw, request, restore, leave, t }: WorktreeProgressProps): ReactNode {
+export function WorktreeProgress({
+  usePanel, stop, retry, withdraw, request, prefixChoice, restore, leave, t,
+}: WorktreeProgressProps): ReactNode {
   const worktree = usePanel(snapshot => snapshot.state?.worktree ?? null)
   if (worktree === null) return null
   const creation = creationOf(worktree)
   if (creation !== undefined) {
     return <CreationCard creation={creation} open={worktree.request} prefix={worktree.namePrefix} stop={stop} retry={retry}
-      withdraw={withdraw} request={request} t={t} />
+      withdraw={withdraw} request={request} prefixChoice={prefixChoice} t={t} />
   }
   if (worktree.missing === null || worktree.created === null) return null
   return (

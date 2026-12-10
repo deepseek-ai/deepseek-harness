@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.3/session-store-package/guide.md
+/:
+  en: 9489e17c75afaf2f
+  zh: 8c04c4257f43dc95
+/mount-deepseek-ai-dsh-session-store-to-provide-ctx-sessions:
+  en: 85cbbfa214941959
+  zh: 1ae36574ffe55298
+/mount-deepseek-ai-dsh-session-store-to-provide-ctx-sessions/change:
+  en: aae6caf3073336de
+  zh: 0b5e2ab606c0c413
+/mount-deepseek-ai-dsh-session-store-to-provide-ctx-sessions/migration:
+  en: a755e2abc30dc76c
+  zh: 4badd15fc43a079c

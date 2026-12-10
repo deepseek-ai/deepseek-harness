@@ -4,7 +4,9 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { SESSION_FORMAT_VERSION, SessionId, SessionSeq, SessionStore } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SessionStore } from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import { sqliteLogs } from './fixtures/store.ts'
 import * as persistence from '../src/index.ts'
@@ -98,8 +100,9 @@ it('retains the published settlement event under an immediate-close interleaving
   const ctx = new Context()
   onTestFinished(async () => { try { await ctx.fiber.dispose() } finally { await rm(root, { recursive: true, force: true }) } })
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(persistence, { root, compression: 'none' })
-  const session = ctx.sessions.create(SessionId('settlement-parity'))
+  const session = await createLiveSession(ctx, { id: SessionId('settlement-parity') })
   const writer = await ctx.sessionPersistence.create(session.header)
   if (!(writer instanceof SqliteSessionHandle)) throw new Error('Missing provider handle')
   const entered = Promise.withResolvers<undefined>(), release = Promise.withResolvers<undefined>()

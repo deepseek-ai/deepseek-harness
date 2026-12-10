@@ -142,6 +142,36 @@ it('restores a pending selection when blur and explicit focus share one update b
   expect(reveal).toHaveBeenCalledOnce()
 })
 
+it('returns to the caret after a background insertion when focus arrives inside a drop event', () => {
+  const f = fixture(5, 5)
+  f.outside.focus()
+  f.editor.read(() => {})
+  expect(f.runtime.insertFileReferences([{
+    source: 'reference', ref: '@[Research](dsh-session:x)', label: 'Research', appearance: 'session',
+    clipboardText: '@[Research](dsh-session:x)',
+  }])).toBe(true)
+  // The caret follows the inserted reference in the editor state; the page selection stays where the unfocused edit left it.
+  const inserted = f.selection()
+  const text = (): Node | null => f.editor.getElementByKey(inserted.anchorKey)!.firstChild
+  expect(f.domSelection().anchorNode).not.toBe(text())
+  expect(document.activeElement).toBe(f.outside)
+
+  // Inside a drop event Lexical begins an update from the page selection.
+  f.outside.addEventListener('drop', () => { f.runtime.focus() }, { once: true })
+  f.outside.dispatchEvent(new Event('drop'))
+  f.editor.read(() => {})
+  expect(document.activeElement).toBe(f.root)
+  expect(f.selection()).toEqual(inserted)
+  expect(f.domSelection()).toMatchObject({ anchorNode: text(), anchor: inserted.anchor, text: '' })
+
+  // A focused editor keeps the selection it has.
+  f.editor.update(() => { $getRoot().getAllTextNodes()[0]!.select(2, 2) }, { discrete: true })
+  f.runtime.focus()
+  f.editor.read(() => {})
+  expect(document.activeElement).toBe(f.root)
+  expect(f.selection()).toMatchObject({ anchor: 2, focus: 2 })
+})
+
 it('hands mobile submission focus to the composer without stealing focus from another control', async () => {
   const userAgent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (iPhone; CPU iPhone OS 18_6 like Mac OS X) AppleWebKit/605.1.15 Version/18.6 Mobile/15E148 Safari/604.1')
   onTestFinished(() => { userAgent.mockRestore() })

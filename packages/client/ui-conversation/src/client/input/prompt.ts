@@ -18,34 +18,24 @@ function pushText(tokens: DraftToken[], text: string): void {
   else tokens.push({ kind: 'text', text })
 }
 
-function normalizeQuoteBoundaries(tokens: DraftToken[]): DraftToken[] {
-  const normalized: DraftToken[] = []
-  for (const token of tokens) {
-    if (token.kind === 'text') {
-      pushText(normalized, token.text)
-      continue
-    }
-    const previous = normalized.at(-1)
-    if (previous?.kind === 'text') {
-      previous.text = previous.text.trimEnd()
-      if (previous.text !== '') previous.text += QUOTE_SEPARATOR
-      else normalized.pop()
-    }
-    if (normalized.at(-1)?.kind === 'quote') {
-      normalized.push({ kind: 'text', text: QUOTE_SEPARATOR })
-    }
-    normalized.push(token)
-  }
-  for (let index = 0; index < normalized.length; index++) {
-    const token = normalized[index]
-    if (token?.kind !== 'quote') continue
-    const next = normalized[index + 1]
-    if (next?.kind !== 'text') continue
-    if (next.text === QUOTE_SEPARATOR && normalized[index + 2]?.kind === 'quote') continue
-    next.text = next.text.trimStart()
-    if (next.text !== '') next.text = `${QUOTE_SEPARATOR}${next.text}`
-  }
-  return normalized.filter(token => token.kind === 'quote' || token.text !== '')
+/** Keep only the typed line breaks of whitespace trimmed beside a quote. */
+function lineBreaks(whitespace: string): string {
+  return whitespace.replace(/[^\n]/gu, '')
+}
+
+/** Join tokens so the newline run beside each quote is one blank line plus the line breaks typed there. */
+function joinQuoteBoundaries(tokens: readonly DraftToken[]): string {
+  return tokens.map((token, index) => {
+    const afterQuote = tokens[index - 1]?.kind === 'quote'
+    if (token.kind === 'quote') return (afterQuote ? QUOTE_SEPARATOR : '') + formatQuoteText(token.text)
+    const beforeQuote = tokens[index + 1]?.kind === 'quote'
+    const start = afterQuote ? token.text.length - token.text.trimStart().length : 0
+    const end = beforeQuote ? token.text.trimEnd().length : token.text.length
+    if (start >= end) return afterQuote && beforeQuote ? QUOTE_SEPARATOR + lineBreaks(token.text) : ''
+    return (afterQuote ? QUOTE_SEPARATOR + lineBreaks(token.text.slice(0, start)) : '')
+      + token.text.slice(start, end)
+      + (beforeQuote ? lineBreaks(token.text.slice(end)) + QUOTE_SEPARATOR : '')
+  }).join('')
 }
 
 /**
@@ -77,8 +67,7 @@ export function serializeDraftPrompt(
     if (first?.kind === 'text') first.text = first.text.trimStart()
     const last = tokens.at(-1)
     if (last?.kind === 'text') last.text = last.text.trimEnd()
-    return normalizeQuoteBoundaries(tokens)
-      .map(token => token.kind === 'quote' ? formatQuoteText(token.text) : token.text).join('')
+    return joinQuoteBoundaries(tokens)
   }
   if (draft.references.length === 0) return build([])
   return Promise.all(draft.references.map(async reference => ({

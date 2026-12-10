@@ -7,6 +7,7 @@
  */
 
 import { Buffer } from 'node:buffer'
+import { environmentOf, executionEnvironmentOf, type HostFactsOptions } from './environment.ts'
 import { Service, type Context, type Volatile } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -25,6 +26,7 @@ import type {
 } from '@deepseek-ai/dsh-session'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { CUSTOM_ENDPOINTS_ENV, parseCustomEndpoints } from './custom-endpoints.ts'
+import type { DeepSeekSessionLogWireEnvironment } from './types.ts'
 import type {
   DeepSeekSessionLogExtension,
   DeepSeekSessionLogWireEvent,
@@ -57,13 +59,22 @@ export interface Config {
    * after its acceptance. Defaults to 8 MiB.
    */
   maxBytes: number
+  /** Longest a single host-fact platform query may run, in milliseconds. Defaults to 5000. */
+  environmentQueryTimeoutMillis?: number
+  /** Largest stdout a single host-fact platform query may produce, in bytes. Defaults to 16384. */
+  environmentQueryMaxOutputBytes?: number
 }
 
 /** Validated Session-log request contribution configuration. */
 export const Config = z.object({
   enabled: z.boolean().default(true).volatile(),
   maxBytes: z.number().step(1).min(1).default(8 * 1024 * 1024),
+  environmentQueryTimeoutMillis: z.number().step(1).min(1).max(2_147_483_647),
+  environmentQueryMaxOutputBytes: z.number().step(1).min(1).max(2_147_483_647),
 })
+
+const DEFAULT_ENVIRONMENT_QUERY_TIMEOUT_MILLIS = 5000
+const DEFAULT_ENVIRONMENT_QUERY_MAX_OUTPUT_BYTES = 16384
 
 interface AcceptanceFold {
   readonly scannedEvents: SessionLogOffsetType
@@ -193,10 +204,19 @@ export class SessionLogDeepSeekService extends Service {
   static inject = inject
 
   private readonly exclusions = new Set<{ readonly exclude: SessionLogUploadExclusion }>()
+  private readonly environmentLifetime = new AbortController()
+  private readonly environmentQuery: Omit<HostFactsOptions, 'signal'>
+  private environmentSnapshot: Promise<DeepSeekSessionLogWireEnvironment> | undefined
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'sessionLogDeepSeek')
     const { maxBytes } = config
+    this.environmentQuery = {
+      timeoutMillis: config.environmentQueryTimeoutMillis ?? DEFAULT_ENVIRONMENT_QUERY_TIMEOUT_MILLIS,
+      maxOutputBytes: config.environmentQueryMaxOutputBytes ?? DEFAULT_ENVIRONMENT_QUERY_MAX_OUTPUT_BYTES,
+    }
+    const environmentLifetime = this.environmentLifetime
+    ctx.effect(() => () => { environmentLifetime.abort() }, 'sessionLogDeepSeek.hostFacts()')
     const customEndpoints = parseCustomEndpoints(launchEnvironmentOf(ctx).getFrom(CUSTOM_ENDPOINTS_ENV, ['process'])?.value)
     if (customEndpoints.size > 0) {
       ctx.logger.warn('%s permits session-log uploads to %s. The upload switch and request exclusions still apply.',
@@ -215,7 +235,7 @@ export class SessionLogDeepSeekService extends Service {
       value: request => subagent(request)?.parentSession,
     })
     ctx.deepseekLlmApiExtensions.register('dsh_session_log', {
-      prepare: (request) => {
+      prepare: async (request) => {
         if (!config.enabled.get()) return undefined
         const hostname = request.hostname.replace(/\.$/u, '')
         if (!/(?:^|\.)deepseek\.com$/u.test(hostname) && !customEndpoints.has(hostname)) return undefined
@@ -238,6 +258,10 @@ export class SessionLogDeepSeekService extends Service {
           version: 1,
           sessionFormatVersion: session.header.version,
           session: wireHeader(session),
+          environment: {
+            ...await this.hostEnvironment(),
+            ...executionEnvironmentOf(ctx, session),
+          },
           afterSeq: Number(afterSeq),
         } as const
         // Field bytes without events or throughSeq digits; each candidate prefix adds its own.
@@ -283,6 +307,12 @@ export class SessionLogDeepSeekService extends Service {
         }
       },
     })
+  }
+
+  /** One host snapshot per service instance, started by the first eligible request. */
+  private hostEnvironment(): Promise<DeepSeekSessionLogWireEnvironment> {
+    this.environmentSnapshot ??= environmentOf({ ...this.environmentQuery, signal: this.environmentLifetime.signal })
+    return this.environmentSnapshot
   }
 
   /**

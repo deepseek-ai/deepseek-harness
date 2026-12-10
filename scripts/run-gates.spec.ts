@@ -410,7 +410,9 @@ describe('gate graph validation', () => {
       'rescope-vendor', 'publint', 'constraints', 'default-product-isolation', 'product-use', 'official-bundle-catalog', 'provider-data', 'package-dependencies', 'application-entrypoints',
       'dsh-package-licenses', 'node-next-types', 'client-package-consumer-types',
       'optional-dependency-imports', 'client-packages', 'installer-locales', 'locale-metadata', 'client-ui-i18n', 'client-route-resolution', 'no-bare-dispatcher',
-      'typescript-compiler', 'plugin-record-callers', 'no-unknown-casts', 'empty-catch', 'css-selectors', 'theme-attributes', 'cordis-root', 'no-top-level-await', 'plugin-entry-exports',
+      'typescript-compiler', 'plugin-record-callers', 'exec-host-functions', 'no-unknown-casts',
+      'no-new-deprecated-api-uses', 'no-nested-ternary', 'empty-catch', 'typed-errors',
+      'css-selectors', 'theme-attributes', 'cordis-root', 'no-top-level-await', 'plugin-entry-exports',
       'cordis-config', 'runtime-closure',
     ])
   })
@@ -477,11 +479,41 @@ describe('gate graph validation', () => {
   )
 
   it.each(['ci-primary', 'ci-static', 'check-all', 'hygiene'] as const)(
+    'rejects new nested conditionals in %s',
+    (mode) => {
+      const gate = withPnpmEntrypoint(() => gatesForMode(mode).find(subject => subject.id === 'no-nested-ternary'))
+
+      expect(gate?.args).toContain('verify-no-nested-ternary')
+      expect(gate?.allowFailure).not.toBe(true)
+    },
+  )
+
+  it.each(['ci-primary', 'ci-static', 'check-all', 'hygiene'] as const)(
+    'rejects new deprecated API uses in %s',
+    (mode) => {
+      const gate = withPnpmEntrypoint(() => gatesForMode(mode).find(subject => subject.id === 'no-new-deprecated-api-uses'))
+
+      expect(gate?.args).toContain('verify-no-new-deprecated-api-uses')
+      expect(gate?.allowFailure).not.toBe(true)
+    },
+  )
+
+  it.each(['ci-primary', 'ci-static', 'check-all', 'hygiene'] as const)(
     'rejects silent empty catches in %s',
     (mode) => {
       const gate = withPnpmEntrypoint(() => gatesForMode(mode).find(subject => subject.id === 'empty-catch'))
 
       expect(gate?.args).toContain('verify-empty-catch')
+      expect(gate?.allowFailure).not.toBe(true)
+    },
+  )
+
+  it.each(['ci-primary', 'ci-static', 'check-all', 'hygiene'] as const)(
+    'enforces typed error checks in %s',
+    (mode) => {
+      const gate = withPnpmEntrypoint(() => gatesForMode(mode).find(subject => subject.id === 'typed-errors'))
+
+      expect(gate?.args).toContain('verify-typed-errors')
       expect(gate?.allowFailure).not.toBe(true)
     },
   )
@@ -793,8 +825,8 @@ describe('gate graph validation', () => {
     ['1/2', true],
     ['2/2', false],
   ] as const)('runs coverage file shard %s with the exempt heavy suites only on the first shard', (shard, ownsExempt) => {
-    const subject = withEnv('DSH_COVERAGE_SHARD', shard, () => withEnv('DSH_COVERAGE_PARTITIONS', '4', () =>
-      withPnpmEntrypoint(() => gatesForMode('ci-coverage-shard'))))
+    const subject = withPlatform('linux', () => withEnv('DSH_COVERAGE_SHARD', shard, () => withEnv('DSH_COVERAGE_PARTITIONS', '4', () =>
+      withPnpmEntrypoint(() => gatesForMode('ci-coverage-shard')))))
 
     expect(subject.map(item => [item.id, item.needs ?? []])).toEqual([
       ['native-system', []],
@@ -804,6 +836,26 @@ describe('gate graph validation', () => {
     expect(subject[1]).toMatchObject({
       args: ['/private/pnpm.cjs', 'run', 'test:coverage:partitioned'],
       env: { DSH_COVERAGE_EXEMPT_HEAVY: '1' },
+    })
+  })
+
+  it.each([
+    ['1/2', true],
+    ['2/2', false],
+  ] as const)('provisions Electron before the Windows coverage file shard %s', (shard, ownsExempt) => {
+    const subject = withPlatform('win32', () => withEnv('DSH_COVERAGE_SHARD', shard, () => withEnv('DSH_COVERAGE_PARTITIONS', '4', () =>
+      withPnpmEntrypoint(() => gatesForMode('ci-coverage-shard')))))
+
+    expect(subject.map(item => [item.id, item.needs ?? []])).toEqual([
+      ['native-system', []],
+      ['electron-install', []],
+      ['coverage', ['native-system', 'electron-install']],
+      ...ownsExempt ? [['coverage-exempt-heavy', ['native-system']]] : [],
+    ])
+    expect(subject.find(item => item.id === 'electron-install')).toMatchObject({
+      env: { ELECTRON_GET_USE_PROXY: '1' },
+      retries: 2,
+      retryDelayMs: 15000,
     })
   })
 

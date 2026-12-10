@@ -5,12 +5,19 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { createUserMessage, type ToolCallId, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import { Session, type SessionId, SessionLogOffset, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, type SessionId, SessionLogOffset, type SessionEvent } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import AgentRegistry, { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { unsupportedModel, unsupportedInbox, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import {
+  checkpointRowsOf, createUnpublishedSession, MemorySessionDataService, mountAgentLoopTestDependencies, restoreCheckpoint,
+  unsupportedInbox, unsupportedModel,
+} from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { CheckpointRows, DecodedSessionLog } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as timeContext from '@deepseek-ai/dsh-time-context'
 import type { Config } from '@deepseek-ai/dsh-time-context'
 
@@ -40,10 +47,38 @@ afterEach(() => {
 
 async function mount(config: Config = {}) {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   const fiber = await ctx.plugin(timeContext, config)
   return { ctx, fiber }
+}
+
+/** The Session's complete log, as a checkpoint replay resumes it. */
+function logOf(session: SessionInterface): DecodedSessionLog {
+  return {
+    header: session.header,
+    events: session.snapshotEvents(),
+    inheritedEventCount: session.inheritedEventCount,
+    eventState: 'shared-frozen',
+  }
+}
+
+/**
+ * Replay `events` as an independent restored Session in `ctx` whose unit cells
+ * resume from `rows`, as a read open seeds them from the projection cache.
+ * The returned view is the one the registry reads the log through.
+ */
+function restoredSession(ctx: Context, id: string, events: readonly SessionEvent[], rows: CheckpointRows) {
+  const provider = ctx.get('sessionData')
+  if (!(provider instanceof MemorySessionDataService)) throw new Error('mount() mounts the Memory provider')
+  const data = provider.replayDecodedLog({
+    header: buildSessionHeader(brandString<SessionId>(id)),
+    events,
+    inheritedEventCount: SessionLogOffset(0),
+    eventState: 'shared-frozen',
+  }, { checkpoint: rows })
+  return { session: Session.fromData(data, { mode: 'restore' }), view: data.readonlyView() }
 }
 
 function sessionAgent(session: Session, id = 'agent'): Agent {
@@ -76,7 +111,7 @@ function openMessageTurn(session: Session, turn: number, clientTimeZone?: string
   }), { surfaceOp: 'append' })
 }
 
-function contextTexts(session: Session): string[] {
+function contextTexts(session: SessionInterface): string[] {
   const texts: string[] = []
   for (const event of session.snapshotEvents()) {
     if (event.type === 'user/message'
@@ -149,7 +184,7 @@ class ScriptedAdapter extends LlmAdapter {
 async function loopHarness(adapter: ScriptedAdapter, config: Config = {}): Promise<Context> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(timeContext, config)
   ctx.llm.registerAdapter(['mock'], adapter)
   return ctx
@@ -166,7 +201,7 @@ function requestText(request: GenerateOptions): string {
 describe('durable step context', () => {
   it('records turn, step, zoned time, and the preceding model-visible message baseline', async () => {
     const { ctx } = await mount({ timeZone: 'Asia/Shanghai' })
-    const session = Session.create(brandString<SessionId>('first'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('first') })
     openMessageTurn(session, 1, 'Asia/Shanghai')
     vi.setSystemTime(BASE + 90_061_000)
 
@@ -200,7 +235,7 @@ describe('durable step context', () => {
 
   it('reads a zone from a user source without an rpcId through the committed-turn projection', async () => {
     const { ctx } = await mount()
-    const session = Session.create(brandString<SessionId>('rpc-free-zone'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('rpc-free-zone') })
     session.append('turn/start', { turn: 1 })
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'turn 1' }],
@@ -217,7 +252,7 @@ describe('durable step context', () => {
 
   it('reports an unavailable first-step baseline when no model-visible message precedes it', async () => {
     const { ctx } = await mount()
-    const session = Session.create(brandString<SessionId>('unavailable'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('unavailable') })
     session.append('turn/start', { turn: 1 })
 
     await fire(ctx, sessionAgent(session), 1, 1)
@@ -229,7 +264,7 @@ describe('durable step context', () => {
 
   it('uses the preceding durable step-context timestamp after step one with zero interval', async () => {
     const { ctx } = await mount({ refreshIntervalMs: 0 })
-    const session = Session.create(brandString<SessionId>('later-step'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('later-step') })
     const agent = sessionAgent(session)
     openMessageTurn(session, 3)
     await fire(ctx, agent, 3, 1)
@@ -248,7 +283,7 @@ describe('durable step context', () => {
 
   it('formats in one browser zone and falls back when steering supplies mixed zones', async () => {
     const { ctx } = await mount({ timeZone: 'UTC' })
-    const resolved = Session.create(brandString<SessionId>('browser-zone-resolved'))
+    const resolved = await createUnpublishedSession(ctx, { id: brandString<SessionId>('browser-zone-resolved') })
     openMessageTurn(resolved, 1, 'America/New_York')
     await fire(ctx, sessionAgent(resolved), 1, 1)
     expect(contextTexts(resolved)[0]).toContain(
@@ -257,7 +292,7 @@ describe('durable step context', () => {
       + 'Interpret otherwise-unqualified dates and times in this zone.',
     )
 
-    const mixed = Session.create(brandString<SessionId>('browser-zone-mixed'))
+    const mixed = await createUnpublishedSession(ctx, { id: brandString<SessionId>('browser-zone-mixed') })
     openMessageTurn(mixed, 1, 'Asia/Shanghai')
     mixed.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'steering from another browser' }],
@@ -277,7 +312,7 @@ describe('durable step context', () => {
 
   it('reports an unavailable later-step baseline at the matching turn boundary', async () => {
     const { ctx } = await mount()
-    const session = Session.create(brandString<SessionId>('later-step-boundary'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('later-step-boundary') })
     openMessageTurn(session, 4)
 
     await fire(ctx, sessionAgent(session), 4, 2)
@@ -289,7 +324,7 @@ describe('durable step context', () => {
 
   it('injects after backward wall-clock movement and clamps elapsed time to zero', async () => {
     const { ctx } = await mount({ refreshIntervalMs: 60_000 })
-    const session = Session.create(brandString<SessionId>('backward'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('backward') })
     const agent = sessionAgent(session)
     openMessageTurn(session, 1)
     await fire(ctx, agent, 1, 1)
@@ -306,7 +341,7 @@ describe('durable step context', () => {
     ['explicit interval', { refreshIntervalMs: 1_000 }, 1_000],
   ] as const)('uses a shadowed durable injection after resume at the exact %s threshold', async (_label, config, interval) => {
     const { ctx } = await mount(config)
-    const original = Session.create(brandString<SessionId>('seed-source'))
+    const original = await createUnpublishedSession(ctx, { id: brandString<SessionId>('seed-source') })
     openMessageTurn(original, 1)
     await fire(ctx, sessionAgent(original), 1, 1)
     const user = original.snapshotEvents().find(event => event.type === 'user/message' && event.data.source.kind === 'user')
@@ -322,7 +357,7 @@ describe('durable step context', () => {
     original.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     expect(JSON.stringify(original.deriveMessages())).not.toContain('Time sampled while preparing')
 
-    const resumed = Session.create(brandString<SessionId>('resumed'), original.snapshotEvents())
+    const resumed = await createUnpublishedSession(ctx, { id: brandString<SessionId>('resumed'), seed: original.snapshotEvents() })
     const resumedAgent = sessionAgent(resumed)
     vi.setSystemTime(BASE + interval - 1)
     openMessageTurn(resumed, 2)
@@ -344,7 +379,7 @@ describe('durable step context', () => {
 
   it('applies a positive interval across turns without sharing state between sessions', async () => {
     const { ctx } = await mount({ refreshIntervalMs: 1_000 })
-    const first = Session.create(brandString<SessionId>('interval-first'))
+    const first = await createUnpublishedSession(ctx, { id: brandString<SessionId>('interval-first') })
     const firstAgent = sessionAgent(first, 'first-agent')
     openMessageTurn(first, 1)
     await fire(ctx, firstAgent, 1, 1)
@@ -355,7 +390,7 @@ describe('durable step context', () => {
     const beforeSkip = first.snapshotEvents().length
     await fire(ctx, firstAgent, 2, 1)
 
-    const independent = Session.create(brandString<SessionId>('interval-independent'))
+    const independent = await createUnpublishedSession(ctx, { id: brandString<SessionId>('interval-independent') })
     openMessageTurn(independent, 1)
     await fire(ctx, sessionAgent(independent, 'independent-agent'), 1, 1)
 
@@ -366,7 +401,7 @@ describe('durable step context', () => {
 
   it('skips an already-aborted prompt submission', async () => {
     const { ctx } = await mount()
-    const session = Session.create(brandString<SessionId>('ordering'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('ordering') })
     const agent = sessionAgent(session)
     openMessageTurn(session, 1)
 
@@ -384,7 +419,7 @@ describe('configuration and lifecycle', () => {
     process.env['TZ'] = 'Asia/Shanghai'
     const { ctx } = await mount()
     process.env['TZ'] = 'America/New_York'
-    const session = Session.create(brandString<SessionId>('system-zone'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('system-zone') })
     openMessageTurn(session, 1)
 
     await fire(ctx, sessionAgent(session), 1, 1)
@@ -394,6 +429,7 @@ describe('configuration and lifecycle', () => {
 
   it('fails loud for an invalid explicit zone or an unavailable process zone', async () => {
     const invalid = new Context()
+    await invalid.plugin(PersistedSessionDataService)
     await invalid.plugin(SessionProjectionRegistry)
     await invalid.plugin(AgentRegistry)
     await expect(invalid.plugin(timeContext, { timeZone: 'Not/A_Real_Zone' })).rejects.toThrow(
@@ -404,6 +440,7 @@ describe('configuration and lifecycle', () => {
       throw new RangeError('system zone unavailable')
     })
     const unresolved = new Context()
+    await unresolved.plugin(PersistedSessionDataService)
     await unresolved.plugin(SessionProjectionRegistry)
     await unresolved.plugin(AgentRegistry)
     await expect(unresolved.plugin(timeContext, {})).rejects.toThrow(/failed to resolve the system time zone/)
@@ -420,7 +457,7 @@ describe('configuration and lifecycle', () => {
 
   it('removes its listener when the plugin fiber disposes', async () => {
     const { ctx, fiber } = await mount()
-    const session = Session.create(brandString<SessionId>('dispose'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('dispose') })
     const agent = sessionAgent(session)
     openMessageTurn(session, 1)
     await fire(ctx, agent, 1, 1)
@@ -436,42 +473,39 @@ describe('time-context projection fold edges', () => {
   it('restores browser zones from a JSON checkpoint and suffix without reading the prefix', async () => {
     const { ctx } = await mount({ refreshIntervalMs: 0 })
     onTestFinished(() => ctx.fiber.dispose())
-    const session = Session.create(brandString<SessionId>('browser-checkpoint'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('browser-checkpoint') })
     openMessageTurn(session, 1, 'Asia/Shanghai')
     const cut = session.seq
-    const rows = structuredClone(ctx.sessionProjections.checkpoint(session))
+    const rows = structuredClone(checkpointRowsOf(ctx, session))
     session.append('user/message', createUserMessage({
       content: [],
       source: { kind: 'user', rpcId: 'steer', clientTimeZone: 'America/New_York' } as never,
     }), { surfaceOp: 'append' })
     const events = session.snapshotEvents()
-    const suffix = session.snapshotEvents(cut)
     const jsonRows = JSON.parse(JSON.stringify(rows)) as typeof rows
-    const restored = ctx.sessionProjections.restore(jsonRows, suffix, cut, session.header, session.inheritedEventCount)
-    expect(restored.checkpoint.timeContext).toEqual(ctx.sessionProjections.checkpoint(session).timeContext)
+    // The rows taken at `cut` seed the replay; only the steer after them folds.
+    const restored = restoreCheckpoint(ctx, jsonRows, logOf(session))
+    expect(restored.checkpoint.timeContext).toEqual(checkpointRowsOf(ctx, session).timeContext)
 
-    const cold = Session.create(brandString<SessionId>('browser-cold'), events)
-    const lookup = vi.spyOn(cold, 'eventAt')
-    const snapshot = vi.spyOn(cold, 'snapshotEvents')
-    const own = vi.spyOn(cold, 'ownEvents')
-    ctx.sessionProjections.hydrate(cold, jsonRows, suffix, cut)
+    const { session: cold, view } = restoredSession(ctx, 'browser-cold', events, jsonRows)
+    const lookup = vi.spyOn(view, 'eventAt')
+    const snapshot = vi.spyOn(view, 'snapshotEvents')
     await fire(ctx, sessionAgent(cold), 1, 1)
-    // The supplied suffix is already hydrated; later lifecycle records may still be read.
-    expect(lookup.mock.calls.every(([seq]) => seq >= events.length)).toBe(true)
+    // The seeded cell folds on from the cut: the suffix and later lifecycle records are read, never the prefix.
+    expect(lookup.mock.calls.length).toBeGreaterThan(0)
+    expect(lookup.mock.calls.every(([seq]) => seq >= cut)).toBe(true)
     expect(snapshot).not.toHaveBeenCalled()
-    expect(own).not.toHaveBeenCalled()
     lookup.mockRestore()
     snapshot.mockRestore()
-    own.mockRestore()
     expect(contextTexts(cold).at(-1)).toContain('mixed ["America/New_York","Asia/Shanghai"]')
   })
 
   it('rebuilds an old checkpoint from the full journal and freezes the unit on unload', async () => {
     const { ctx, fiber } = await mount()
     onTestFinished(() => ctx.fiber.dispose())
-    const session = Session.create(brandString<SessionId>('browser-old-row'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('browser-old-row') })
     openMessageTurn(session, 1, 'Asia/Shanghai')
-    const rows = ctx.sessionProjections.checkpoint(session)
+    const rows = checkpointRowsOf(ctx, session)
     const oldRows = {
       ...rows,
       timeContext: {
@@ -480,23 +514,23 @@ describe('time-context projection fold edges', () => {
         val: { lastMessageTime: BASE, lastInjectionTime: null, lastTurnInjectionTime: null },
       },
     }
-    const cold = Session.create(brandString<SessionId>('browser-old-cold'), session.snapshotEvents())
-    ctx.sessionProjections.hydrate(cold, oldRows, cold.snapshotEvents(), SessionLogOffset(0))
-    expect(ctx.sessionProjections.checkpoint(cold).timeContext).toEqual({
+    // The version-2 row is unusable: the key refolds from init over the whole journal.
+    const { session: cold } = restoredSession(ctx, 'browser-old-cold', session.snapshotEvents(), oldRows)
+    expect(checkpointRowsOf(ctx, cold).timeContext).toEqual({
       ver: 3, seq: cold.seq - 1, val: rows.timeContext!.val,
     })
-    const row = ctx.sessionProjections.checkpoint(cold).timeContext
+    const row = checkpointRowsOf(ctx, cold).timeContext
     await fiber.dispose()
     openMessageTurn(cold, 2, 'UTC')
-    // The released unit keeps the hydrated row and folds no event after the unload.
-    expect(ctx.sessionProjections.checkpoint(cold)).toHaveProperty('timeContext', row)
-    expect(ctx.sessionProjections.checkpoint(Session.create(brandString<SessionId>('browser-after-unload')))).not.toHaveProperty('timeContext')
+    // The released unit keeps the refolded row and folds no event after the unload.
+    expect(checkpointRowsOf(ctx, cold)).toHaveProperty('timeContext', row)
+    expect(checkpointRowsOf(ctx, await createUnpublishedSession(ctx, { id: brandString<SessionId>('browser-after-unload') }))).not.toHaveProperty('timeContext')
   })
 
   it('retains reported invalid zones without validating rejected or throttled requests', async () => {
     const { ctx } = await mount({ refreshIntervalMs: 1000 })
     onTestFinished(() => ctx.fiber.dispose())
-    const session = Session.create(brandString<SessionId>('browser-refusal-timing'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('browser-refusal-timing') })
     const agent = sessionAgent(session)
     openMessageTurn(session, 1, 'UTC')
     await fire(ctx, agent, 1, 1)
@@ -504,7 +538,7 @@ describe('time-context projection fold edges', () => {
       content: [],
       source: { kind: 'user', rpcId: 'invalid', clientTimeZone: '+08:00' } as never,
     }), { surfaceOp: 'append' })
-    expect(ctx.sessionProjections.checkpoint(session).timeContext?.val).toMatchObject({
+    expect(checkpointRowsOf(ctx, session).timeContext?.val).toMatchObject({
       browserTimeZones: ['UTC', '+08:00'],
     })
     vi.setSystemTime(BASE + 500)
@@ -522,12 +556,12 @@ describe('time-context projection fold edges', () => {
   it('collects distinct zones inside each turn and resets them on the next turn', async () => {
     const { ctx } = await mount({ refreshIntervalMs: 0 })
     onTestFinished(() => ctx.fiber.dispose())
-    const session = Session.create(brandString<SessionId>('browser-next-turn'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('browser-next-turn') })
     session.append('user/message', createUserMessage({
       content: [],
       source: { kind: 'user', rpcId: 'before-turn', clientTimeZone: 'Europe/London' } as never,
     }), { surfaceOp: 'append' })
-    expect(ctx.sessionProjections.checkpoint(session).timeContext?.val).toMatchObject({
+    expect(checkpointRowsOf(ctx, session).timeContext?.val).toMatchObject({
       browserTurn: null, browserTimeZones: [],
     })
     openMessageTurn(session, 1, 'Asia/Shanghai')
@@ -535,11 +569,11 @@ describe('time-context projection fold edges', () => {
       content: [],
       source: { kind: 'user', rpcId: 'duplicate', clientTimeZone: 'Asia/Shanghai' } as never,
     }), { surfaceOp: 'append' })
-    expect(ctx.sessionProjections.checkpoint(session).timeContext?.val).toMatchObject({
+    expect(checkpointRowsOf(ctx, session).timeContext?.val).toMatchObject({
       browserTurn: 1, browserTimeZones: ['Asia/Shanghai'],
     })
     openMessageTurn(session, 2, 'America/New_York')
-    expect(ctx.sessionProjections.checkpoint(session).timeContext?.val).toMatchObject({
+    expect(checkpointRowsOf(ctx, session).timeContext?.val).toMatchObject({
       browserTurn: 2, browserTimeZones: ['America/New_York'],
     })
     await fire(ctx, sessionAgent(session), 2, 1)
@@ -548,25 +582,25 @@ describe('time-context projection fold edges', () => {
 
   it('clears the open-turn injection time at the next turn start', async () => {
     const { ctx } = await mount()
-    const session = Session.create(brandString<SessionId>('same-turn'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('same-turn') })
     session.append('turn/start', { turn: 1 })
     session.append('user/message', createUserMessage({
       content: [{ type: 'text', text: 'reading' }],
       source: { kind: 'time-context' },
     }), { surfaceOp: 'append' })
-    expect(ctx.sessionProjections.checkpoint(session).timeContext?.val).toHaveProperty('lastTurnInjectionTime', expect.any(Number))
+    expect(checkpointRowsOf(ctx, session).timeContext?.val).toHaveProperty('lastTurnInjectionTime', expect.any(Number))
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     session.append('turn/start', { turn: 2 })
-    expect(ctx.sessionProjections.checkpoint(session).timeContext?.val).toMatchObject({
+    expect(checkpointRowsOf(ctx, session).timeContext?.val).toMatchObject({
       lastTurnInjectionTime: null,
     })
   })
 
   it('keeps the open-turn injection time null when turn/end arrives first', async () => {
     const { ctx } = await mount()
-    const session = Session.create(brandString<SessionId>('end-without-start'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('end-without-start') })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-    expect(ctx.sessionProjections.checkpoint(session).timeContext?.val).toMatchObject({
+    expect(checkpointRowsOf(ctx, session).timeContext?.val).toMatchObject({
       lastTurnInjectionTime: null,
     })
   })
@@ -656,11 +690,12 @@ describe('real Loader export path', () => {
     expect(typeof unwrapped.apply).toBe('function')
 
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const plugin = loader.unwrapExports(timeContext) as Parameters<Context['plugin']>[0]
     await ctx.plugin(plugin)
-    const session = Session.create(brandString<SessionId>('loader'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('loader') })
     openMessageTurn(session, 1)
     await fire(ctx, sessionAgent(session), 1, 1)
     expect(contextTexts(session)[0]).toContain('Time sampled while preparing turn 1, step 1:')

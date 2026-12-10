@@ -327,9 +327,60 @@ describe('readText / streamText', () => {
     await writeFile(join(dir, 'bad'), Buffer.from([0x68, 0xff, 0x69]))
     await expect(fs.readText(await fs.resolve('bad'))).rejects.toMatchObject({ code: 'FS_NOT_TEXT' })
   })
+
+  it('keeps a byte order mark inside the text and drops a leading one, read whole or streamed', async () => {
+    const both = async (name: string): Promise<{ read: string; streamed: string }> => {
+      const target = await fs.resolve(name)
+      let streamed = ''
+      for await (const chunk of await fs.streamText(target)) streamed += chunk
+      return { read: await fs.readText(target), streamed }
+    }
+    // A 64 KiB stream chunk ends right before the inner mark, or one byte into it.
+    for (const head of [64 * 1024, 64 * 1024 - 1]) {
+      const content = `${'a'.repeat(head)}\uFEFFb`
+      await writeFile(join(dir, 'inner.txt'), content)
+      const { read, streamed } = await both('inner.txt')
+      expect(read).toHaveLength(head + 2)
+      expect(read).toBe(content)
+      expect(streamed).toBe(read)
+    }
+    await writeFile(join(dir, 'leading.txt'), '\uFEFFab')
+    expect(await both('leading.txt')).toEqual({ read: 'ab', streamed: 'ab' })
+  })
 })
 
 describe('readBytes', () => {
+  it('reads a file under an unbounded limit, keeping bytes intact across 64 KiB reads', async () => {
+    const small = Buffer.from([0x00, 0x01, 0xff])
+    await writeFile(join(dir, 'small.bin'), small)
+    expect(Buffer.from(await fs.readBytes(await fs.resolve('small.bin'), undefined, Number.MAX_SAFE_INTEGER))).toEqual(small)
+    const large = Buffer.alloc(200 * 1024)
+    for (let index = 0; index < large.length; index++) large[index] = index % 251
+    await writeFile(join(dir, 'large.bin'), large)
+    const target = await fs.resolve('large.bin')
+    for (const maxBytes of [Number.MAX_SAFE_INTEGER, large.length]) {
+      expect(Buffer.from(await fs.readBytes(target, undefined, maxBytes)).equals(large)).toBe(true)
+    }
+  })
+
+  it('bounds a multi-chunk read when the file grows past the limit after stat preflight', async () => {
+    const limit = 100 * 1024
+    await writeFile(join(dir, 'a.bin'), Buffer.alloc(limit, 1))
+    const target = await fs.resolve('a.bin')
+    fs.internals.inspectReadBytesAfterStat = () => writeFile(join(dir, 'a.bin'), Buffer.alloc(2 * limit, 2))
+    await expect(fs.readBytes(target, undefined, limit)).rejects.toMatchObject({
+      name: 'FsError', code: 'FS_TOO_LARGE', message: `cannot read "${target.displayPath}": content exceeds the ${limit}-byte limit`,
+    })
+  })
+
+  it('reports cancellation after the size check as FS_ABORTED', async () => {
+    await writeFile(join(dir, 'a.bin'), 'data')
+    const target = await fs.resolve('a.bin')
+    const controller = new AbortController()
+    fs.internals.inspectReadBytesAfterStat = () => { controller.abort() }
+    await expect(fs.readBytes(target, controller.signal, 1024)).rejects.toMatchObject({ name: 'FsError', code: 'FS_ABORTED', message: 'read aborted' })
+  })
+
   it('reads raw bytes without decoding or NUL rejection', async () => {
     const raw = Buffer.from([0x68, 0x00, 0x69, 0xff])
     await writeFile(join(dir, 'a.bin'), raw)
@@ -840,6 +891,17 @@ describe('editText', () => {
     const version = await versionOf(target)
     await expect(fs.editText(target, { oldString: 'h', newString: 'H', replaceAll: false }, { version }))
       .rejects.toMatchObject({ code: 'FS_NOT_TEXT' })
+    expect(await readFile(path)).toEqual(bytes)
+  })
+
+  it('rejects a NUL byte past the leading 8192 bytes that a text read inspects', async () => {
+    const path = join(dir, 'late-nul.txt')
+    const bytes = Buffer.concat([Buffer.alloc(8192, 0x61), Buffer.from([0x00, 0x62])])
+    await writeFile(path, bytes)
+    const target = await fs.resolve('late-nul.txt')
+    expect(await fs.readText(target)).toBe(`${'a'.repeat(8192)}\0b`)
+    await expect(fs.editText(target, { oldString: 'b', newString: 'c', replaceAll: false }))
+      .rejects.toMatchObject({ name: 'FsError', code: 'FS_NOT_TEXT', message: `cannot edit "${target.displayPath}": binary file` })
     expect(await readFile(path)).toEqual(bytes)
   })
 

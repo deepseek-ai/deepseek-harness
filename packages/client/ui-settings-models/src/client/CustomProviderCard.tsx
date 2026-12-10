@@ -25,8 +25,8 @@
  * offers each model those levels.
  */
 
-import { useEffect, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import type { ChangeEvent, ReactNode } from 'react'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { apiKeyFailure } from './apiKey.ts'
 import { ApiKeyInput } from './ApiKeyInput.tsx'
@@ -113,7 +113,7 @@ export interface CustomProviderCardProps {
  * @returns the creation card.
  */
 export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
-  const { taken, protocols, reasoningLevels, operations, t, onBusyChange } = props
+  const { taken, protocols, reasoningLevels, operations, t, onBusyChange, onClose } = props
   // The write is checked against the revision on which this draft was opened.
   const [openedAt] = useState(() => props.revision)
   const [route, setRoute] = useState('')
@@ -220,14 +220,25 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         setFailure(outcome)
         return
       }
-      props.onClose(true)
+      onClose(true)
     } finally {
       setBusy(false)
     }
   }
 
+  const onKeyChange = useCallback((event: ChangeEvent<HTMLInputElement>): void => {
+    setKeyDraft(event.target.value)
+  }, [])
+
+  const cancel = useCallback((): void => { onClose(committed) }, [committed, onClose])
+
+  const submit = useCallback((): void => {
+    if (ready) void create()
+    else setRefused({ attempt: refused.attempt + 1, unmet })
+  }, [create, ready, refused.attempt, unmet])
+
   return (
-    <div ref={card} className={styles['editor']}>
+    <div ref={card} className={styles['editor']} data-footer-note={failure !== undefined || undefined}>
       {/* The two names of the route sit side by side, as do the protocol and
           the endpoint whose example it decides; a narrow card stacks each pair. */}
       <div className={styles['fieldPair']}>
@@ -303,7 +314,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
           invalid={keyFailure !== undefined && (!keyMissing || reported('key'))}
           required={protocolNeedsKey(protocol)}
           disabled={disabled}
-          onChange={(event) => { setKeyDraft(event.target.value) }}
+          onChange={onKeyChange}
         />
         {/* A create card has no stored key to keep, so the blank case says
             what a blank field means here instead: this route may authenticate
@@ -343,11 +354,8 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         submitDisabled={disabled}
         submitLabelKey="create"
         submitBusyLabelKey="creating"
-        onCancel={() => { props.onClose(committed) }}
-        onSubmit={() => {
-          if (ready) void create()
-          else setRefused({ attempt: refused.attempt + 1, unmet })
-        }}
+        onCancel={cancel}
+        onSubmit={submit}
       >
         {failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}
       </EditorFooter>

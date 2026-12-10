@@ -50,6 +50,8 @@ The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-a
 
 ### Confined execution and enforcement
 
+The provider's `describe()` method reports the selected built-in runner and its enforcement level without wrapping argv or starting a probe. Sole-candidate platform chains are known immediately; multi-rung chains stay undescribed until a confinement request selects a rung. An operator-supplied `runnerCommand` has no built-in runner identity and reports no description.
+
 With the provider mounted, a command runs under the mode you resolve per call. Enforcement is a reported fact, not a promise: `full` means the backend governs every promised file effect, while `partial` means it governs only a subset — the Windows ACL rung (hard-link, unconfined-read, and AppContainer-ACL boundaries) and older Landlock ABIs are the current partial cases, so a consumer that requires an absolute boundary can reject or surface them. Denied file effects surface through the backend's denial dialect, and a runner that fails before executing the command reports a structured runner-failure signature.
 
 ### Failures and recovery
@@ -74,7 +76,7 @@ Selection is by platform first, probes second: each platform has a runner chain 
 
 ### Platform profiles
 
-The bwrap profile combines a read-only host root, a fresh `/dev`, and `/proc` from a private PID namespace — commands manage their descendants but cannot see host processes, so procfs magic links cannot bypass the mounts; `workspace-write` adds an ephemeral `/tmp` and writable binds for the workspace and each explicit extra root. The [historical private-PID note](../../../.agents/notes/archived/bug-fix/2026-08-06-bwrap-private-pid-namespace.md) records the boundary.
+The bwrap profile comes from [`dsh-util-bwrap`](../../util/bwrap/README.md): a read-only host root, a fresh `/dev`, and `/proc` from a private PID namespace, plus an ephemeral `/tmp` and writable binds for the workspace and each explicit extra root under `workspace-write`.
 
 The `@deepseek-ai/node-addon-system/landlock-run` API supplies the platform launcher, functional probe, and grant vocabulary; this provider maps mode to grants only, keeping path resolution and probe parsing with the versioned binary.
 
@@ -88,14 +90,14 @@ When the built ACL runner is absent, source launch pins the `tsx/esm/api` loader
 
 ### Denial and runner-failure dialects
 
-Each runner's kernel speaks its own denial dialect, carried on every wrap as `denialSignatures`, and `runnerFailureRules` give each runner's fatal signature, so consumers classify a runner refusal before checking denial signatures. The exact strings and exit codes live in [`src/index.ts`](src/index.ts).
+Each runner's kernel speaks its own denial dialect, carried on every wrap as `denialSignatures`, and `runnerFailureRules` give each runner's fatal signature, so consumers classify a runner refusal before checking denial signatures. The exact strings and exit codes live in [`src/index.ts`](src/index.ts), except the bwrap values, which `dsh-util-bwrap` owns.
 
 ### Source map
 
 | File | Role |
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry: runner chain selection, functional probes, per-call wrap, ACL grant lifecycle |
-| [`src/profiles.ts`](src/profiles.ts) | Per-platform profile builders: bwrap mounts, Landlock grants, Seatbelt SBPL |
+| [`src/profiles.ts`](src/profiles.ts) | Landlock grant and Seatbelt SBPL profile builders; the bwrap profile comes from `dsh-util-bwrap` |
 
 </details>
 
@@ -104,12 +106,13 @@ Each runner's kernel speaks its own denial dialect, carried on every wrap as `de
 <a id="further-exploration"></a>
 ## Further Exploration
 
-Start with the subsystem reference for the shared vocabulary, then the seam contract, the consumers, and the win32 rung.
+Start with the subsystem reference for the shared vocabulary, then the seam contract, the consumers, and the win32 and bwrap rungs.
 
 - [Process sandbox subsystem](../../../docs/subsystems/sandbox.md) — modes, per-call policy, and classification dialects.
 - [Sandbox seam package](../sandbox/README.md) — the service contract this provider implements.
 - [Bash sandbox executor](../../shell/bash-sandbox/README.md) — the confined bash consumer.
 - [Windows ACL restricted-token rung](../sandbox-windows-acl/README.md) — the win32 backend this provider mounts.
+- [Bubblewrap arguments](../../util/bwrap/README.md) — the bwrap profile and diagnostics of the Linux `bwrap` rung.
 - [The historical subprocess sandbox decision](../../../.agents/notes/archived/feature/2026-07-06-sandbox.md) — capability boundary and runner selection semantics.
 
 -----

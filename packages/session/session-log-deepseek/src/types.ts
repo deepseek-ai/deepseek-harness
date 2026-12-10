@@ -27,7 +27,7 @@ export interface DeepSeekSessionLogWireHeader {
   readonly parentSession?: string
   /** Exact inherited prefix length; absent for an unseeded Session. */
   readonly seedLength?: number
-  readonly origin?: 'subagent' | 'side'
+  readonly origin?: 'subagent' | 'side' | 'rewind'
   readonly delegationDepth?: number
   readonly agentPreset?: string
 }
@@ -70,12 +70,42 @@ export type DeepSeekSessionLogWireEvent = {
   readonly sourceEventSeqs?: JsonValue
 }
 
+/** Host facts the sending installation reports on its requests. */
+export interface DeepSeekSessionLogWireEnvironment {
+  /** Launching application version, the same value the request's `User-Agent` carries. */
+  readonly appVersion: string
+  /** `macos`, `windows`, or the raw Node platform name. */
+  readonly osName: string
+  /** Windows `major.minor.build.UBR` (fallback `win32 <release>`) or `<platform> <release>`; omitted if unavailable. */
+  readonly osVersion?: string
+  /** Windows `major.minor.build.UBR` or macOS product version; omitted if unavailable or unsupported. */
+  readonly osVersionFull?: string
+  /** Windows `CurrentBuildNumber` or macOS `sw_vers` build; omitted if unavailable or unsupported. */
+  readonly osBuild?: string
+  /** Native system architecture, independent of process emulation; omitted where no system source reports it. */
+  readonly osArch?: string
+  /** Architecture of the running binary. */
+  readonly appArch: string
+  /** Actual shell implementation behind the executor executable. */
+  readonly shellImpl?: 'gnu-bash' | 'zsh' | 'dash' | 'busybox-ash' | 'fish' | 'mksh' | 'pwsh-5' | 'pwsh-6' | 'pwsh-7' | 'other'
+  /** Version reported by that shell executable. */
+  readonly shellVersion?: string
+  /** Session-resolved sandbox mode for shell execution. */
+  readonly sandboxMode?: 'read-only' | 'workspace-write' | 'danger-full-access'
+  /** Selected confinement runner for a confined sandbox mode. */
+  readonly sandboxRunner?: 'bwrap' | 'landlock' | 'seatbelt' | 'windows-acl'
+  /** Enforcement completeness of the selected runner. */
+  readonly sandboxEnforcement?: 'full' | 'partial'
+}
+
 /** Versioned incremental session-log field carried by an official DeepSeek request. */
 export interface DeepSeekSessionLogExtension {
   readonly version: 1
   /** Session format generation represented by this suffix. */
   readonly sessionFormatVersion: number
   readonly session: DeepSeekSessionLogWireHeader
+  /** Host facts for the sending installation, in the product-analytics field names. */
+  readonly environment: DeepSeekSessionLogWireEnvironment
   /** Highest sequence durably recorded as accepted before this request, or `-1`. */
   readonly afterSeq: number
   /** Highest sequence represented by {@link events}. */

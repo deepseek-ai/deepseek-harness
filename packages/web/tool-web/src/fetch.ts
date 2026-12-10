@@ -452,6 +452,7 @@ export function presentFetchResult(args: { url: string }, result: ToolResult): W
 export function applyWebFetchTool(ctx: Context, timeoutMs: number, maxOutputChars: number): AgentToolRegistry {
   const tools = addWhenRouteReady(ctx, defineTool({
     name: 'web_fetch',
+    host: 'independent',
     description: 'Fetch the content of a specific HTTP(S) URL and return it decoded to text.',
     parameters: {
       url: { type: 'string', required: true, description: 'The HTTP(S) URL to fetch.' },

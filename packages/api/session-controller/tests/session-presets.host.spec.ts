@@ -4,17 +4,21 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { Agent, AgentFactory } from '@deepseek-ai/dsh-agent'
+import { createLiveSession, prepareStoredSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
-import SessionStore, { SESSION_FORMAT_VERSION, type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, SESSION_FORMAT_VERSION, type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
+import type { SessionData } from '@deepseek-ai/dsh-session-data'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createSessionTestRemote, testSessionPersistence } from './test-remote.ts'
+import { createSessionTestRemote, mountTestPersistence, storeSession } from './test-remote.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 /** Booted contexts and their temp roots, torn down after each test. */
@@ -29,7 +33,7 @@ function stubAgent(session: Session): Agent {
   return { id: session.id, session, status: 'idle' } as unknown as Agent
 }
 
-/** A stored Session the persistence double serves until an Agent resumes it. */
+/** A Session stored through the backend before the controller mounts, until an Agent resumes it. */
 interface StoredSession {
   readonly header: SessionHeader
   readonly events: readonly SessionEvent[]
@@ -46,7 +50,7 @@ interface HarnessOptions {
   readonly publishedByOtherResume?: ReadonlySet<SessionId>
   /** Stored Sessions whose storage fails to open for writing. */
   readonly unreadable?: ReadonlySet<SessionId>
-  /** Events a resume finds beyond the stored log, as when another Host wrote after the observation. */
+  /** Events another Host appends to the stored log between the observation and the resume. */
   readonly writtenSinceObservation?: ReadonlyMap<SessionId, readonly SessionEvent[]>
   /** Live Sessions whose preset switch the roster refuses as already started. */
   readonly locked?: ReadonlySet<SessionId>
@@ -66,8 +70,10 @@ async function harness(options: HarnessOptions = {}) {
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
+  await mountTestPersistence(ctx)
   const preset = await ctx.sessionProjections.register(agentPresetProjectionDefinition)
   const presets = options.presets
   const selections: { sessionId: SessionId; agentPreset: string }[] = []
@@ -108,14 +114,7 @@ async function harness(options: HarnessOptions = {}) {
       },
     } as never)
   }
-  const stored = options.stored ?? new Map<SessionId, StoredSession>()
-  ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
-    list: () => Promise.resolve([...stored.values()].map(record => record.header)),
-    inspect: (id: SessionId) => {
-      const record = stored.get(id)
-      return Promise.resolve(record === undefined ? undefined : { meta: record.header, events: [...record.events] })
-    },
-  }) as never)
+  for (const record of options.stored?.values() ?? []) await storeSession(ctx, record.header, record.events)
   const { members, archived } = options.workspace ?? { members: [], archived: [] }
   const workspace = { id: WORKSPACE, path: cwd, sessionIds: members, attachSession: () => Promise.resolve() }
   ctx.provide('workspaceRegistry', {
@@ -124,9 +123,10 @@ async function harness(options: HarnessOptions = {}) {
     archivedSessionIds: archived,
   } as never)
 
-  /** Enter the Session for setup, then announce creation as the Agent factory does. */
+  /** Enter the Session for setup, then announce creation as the Agent factory does; disposal releases its data. */
   const publish = async (
     session: Session,
+    data: SessionData,
     setup: Parameters<AgentFactory['createAgent']>[1]['setup'],
   ): Promise<{ agent: Agent; dispose: () => Promise<void> }> => {
     const agent = stubAgent(session)
@@ -137,37 +137,55 @@ async function harness(options: HarnessOptions = {}) {
       const commit = await setup?.(ctx, agent)
       commit?.commit()
       const unregister = await ctx.agents.register(agent)
-      return { agent, dispose: async () => { await unregister(); await detach() } }
+      return { agent, dispose: async () => { await unregister(); await detach(); await data.close() } }
     } catch (error) {
       await detach()
+      await data.close()
       throw error
     }
   }
+  /** Open the stored log for write on the mounted provider and construct its Session as a resume does. */
+  const reopen = async (id: SessionId): Promise<{ session: Session; data: SessionData }> => {
+    const data = await ctx.sessionData.open(id, { mode: 'write' })
+    const session = prepareStoredSession(ctx, data, { mode: 'restore' })
+    await data.flush()
+    return { session, data }
+  }
   const factory: AgentFactory = {
     async createAgent(_ownerCtx, create) {
-      const session = ctx.sessions.prepare(create.sessionId, create.meta === undefined ? {} : { meta: create.meta })
-      return publish(session, create.setup)
+      const data = await ctx.sessionData.create(buildSessionHeader(create.sessionId, create.meta === undefined ? {} : create.meta))
+      const session = prepareStoredSession(ctx, data, { mode: 'create' })
+      await data.flush()
+      return publish(session, data, create.setup)
     },
     async resume(_ownerCtx, resume) {
       const id = resume.resumeSessionId
       if (options.held?.has(id) === true) {
         throw Object.assign(new Error(`session "${id}" is written by another owner`), { name: 'SessionAlreadyOwnedError' })
       }
-      const record = stored.get(id)
-      if (record === undefined || options.unreadable?.has(id) === true) {
+      if (options.unreadable?.has(id) === true) {
         throw new Error(`test persistence cannot open Session "${id}" for writing`)
       }
       if (options.publishedByOtherResume?.has(id) === true) {
-        await publish(ctx.sessions.prepare(id, { meta: record.header, seed: [...record.events] }), undefined)
+        const other = await reopen(id)
+        await publish(other.session, other.data, undefined)
         throw Object.assign(new Error(`session "${id}" is written by this process`), { name: 'SessionAlreadyOwnedError' })
       }
+      const written = options.writtenSinceObservation?.get(id)
+      if (written !== undefined) {
+        const writer = await ctx.sessionPersistence.open(id, 'write')
+        try {
+          await writer.append(written)
+          await writer.flush()
+        } finally {
+          await writer.close()
+        }
+      }
       resumed.push(id)
-      const session = ctx.sessions.prepare(id, {
-        meta: record.header,
-        seed: [...record.events, ...options.writtenSinceObservation?.get(id) ?? []],
-      })
-      return publish(session, resume.setup)
+      const { session, data } = await reopen(id)
+      return publish(session, data, resume.setup)
     },
+    createFromData: () => Promise.reject(new Error('unexpected createFromData')),
   }
   ctx.agents.setFactory(factory)
   const remote = await createSessionTestRemote(ctx, {
@@ -428,7 +446,8 @@ describe('session.create reuse of a live blank Session', () => {
 
   it('leaves a subagent identity to subagent routing', async () => {
     const { ctx, remote, cwd } = await harness({ presets: ['standard'] })
-    ctx.sessions.create(brandString<SessionId>('child'), {
+    await createLiveSession(ctx, {
+      id: brandString<SessionId>('child'),
       meta: { cwd, parentSession: brandString<SessionId>('parent'), origin: 'subagent' },
     })
 

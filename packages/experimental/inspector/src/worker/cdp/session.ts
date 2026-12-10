@@ -13,6 +13,8 @@ import type { InspectorRealmRegistry } from '../inspection/realm-store.ts'
 import type { CordisRuntimeTreeReader } from '../../shared/cordis/reader.ts'
 import { cordisRuntimeSourceId, type CordisRuntimeTree } from '../../shared/cordis/model.ts'
 import type { InspectorSourceId } from '../../shared/bridge/ids.ts'
+import type { StallProfile } from '../inspection/stall-profiler.ts'
+import type { StallViewer } from '../bridge/stall-http.ts'
 
 /** Per-connection CDP dispatcher with optional Client selection; Host remains visible. */
 export class CdpSession implements NetworkSink {
@@ -23,6 +25,7 @@ export class CdpSession implements NetworkSink {
   private readonly dom: CordisDomSession
   private readonly scopedDom: CordisDomBackend | undefined
   private diagnosticsEnabled = false
+  private unsubscribeStalls: (() => void) | undefined
   private readonly unsubscribeSources: () => void
 
   constructor(
@@ -33,6 +36,7 @@ export class CdpSession implements NetworkSink {
     realmRegistry: InspectorRealmRegistry,
     domBackend: CordisDomBackend,
     private readonly cordisTrees: CordisRuntimeTreeReader,
+    private readonly stallViewer: StallViewer,
     private readonly clientSourceId?: InspectorSourceId,
   ) {
     this.realms = new InspectorRealmSessionSet(realmRegistry, clientSourceId)
@@ -75,6 +79,14 @@ export class CdpSession implements NetworkSink {
       let result: unknown
       if (request.method.startsWith('Network.')) {
         result = this.network.handle(request.method, request.params, this)
+      } else if (request.method === 'Log.enable') {
+        this.transport.send({ id: request.id, result: {} })
+        this.announceStalls()
+        return
+      } else if (request.method === 'Log.disable') {
+        this.unsubscribeStalls?.()
+        this.unsubscribeStalls = undefined
+        result = {}
       } else if (request.method === 'DSHInspector.enable') {
         this.diagnosticsEnabled = true
         result = { sources: this.visibleSources() }
@@ -104,6 +116,24 @@ export class CdpSession implements NetworkSink {
     }
   }
 
+  // Each retained and later stall appears in the DevTools Console with a link that opens its CPU profile.
+  private announceStalls(): void {
+    const viewer = this.stallViewer
+    if (this.unsubscribeStalls !== undefined) return
+    const announce = (stall: StallProfile): void => {
+      this.sendEvent('Log.entryAdded', {
+        entry: {
+          source: 'other',
+          level: 'warning',
+          text: `${stall.title}; open the CPU profile: ${viewer.url(stall)}`,
+          timestamp: stall.capturedAt,
+        },
+      })
+    }
+    for (const stall of viewer.stalls.retained()) announce(stall)
+    this.unsubscribeStalls = viewer.stalls.subscribe(announce)
+  }
+
   private visibleSources(): ReturnType<InspectorSourceRegistry['describe']> {
     return this.sources.describe().filter(source => this.clientSourceId === undefined
       || source.kind === 'host' || source.sourceId === this.clientSourceId)
@@ -122,6 +152,7 @@ export class CdpSession implements NetworkSink {
 
   /** Release every connection-owned V8 and domain resource. */
   close(): void {
+    this.unsubscribeStalls?.()
     this.unsubscribeSources()
     this.network.detach(this)
     this.dom.close()

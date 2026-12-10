@@ -32,7 +32,7 @@ const TARGET_CALL_2 = 'chat-scroll-088-2'
 const CONTINUE_PROMPT = 'CHAT_INTERACTION_CONTINUE Continue from this exact branch point.'
 const CONTINUE_FIRST = 'CHAT_INTERACTION_CONTINUE_FIRST'
 const CONTINUE_DONE = 'CHAT_INTERACTION_CONTINUE_DONE'
-const FIXTURE = createChatScrollFixture({
+const FIXTURE = await createChatScrollFixture({
   markerPrefix: 'INTERACTION',
   title: 'CHAT_INTERACTION long semantic identity session',
   turns: FIXTURE_TURNS,
@@ -241,7 +241,7 @@ describe('web e2e: long Chat interaction contract', () => {
       { timeout: 5_000 },
     ).toBe(1)
 
-    // Desktop-only affordance: a narrow Chat container hides the rail outright.
+    // A narrow Chat container leaves no room for the rail beside the transcript.
     await page.setViewportSize({ width: 800, height: 900 })
     await turnNavigation.waitFor({ state: 'hidden', timeout: 5_000 })
     await page.setViewportSize({ width: 1_680, height: 900 })
@@ -282,8 +282,8 @@ describe('web e2e: long Chat interaction contract', () => {
     ))))
     expect(toolKinds).toEqual(['tool-call', 'tool-call'])
 
-    const summary1 = call1.locator('[data-sample="bash"]')
-    const summary2 = call2.locator('[data-sample="bash"]')
+    const summary1 = call1.locator('[data-sample="bash"] [data-disclosure-row]')
+    const summary2 = call2.locator('[data-sample="bash"] [data-disclosure-row]')
     await expandOwningTurnProcess(page, call2)
     expect(await summary1.getAttribute('aria-expanded')).toBe('false')
     expect(await summary2.getAttribute('aria-expanded')).toBe('false')

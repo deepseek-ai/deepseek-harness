@@ -4,7 +4,8 @@ import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, createAssistantMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SESSION_FORMAT_VERSION, Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { openSyntheticSession } from './synthetic-session.ts'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { launchWebScaffold, seedSession, watchConsole, type WebScaffold } from './scaffold.ts'
 import { expandTurnProcesses, newEnglishPage, saveFailureShot } from './support.ts'
@@ -13,7 +14,7 @@ const LONG_LINE = 'source_columns_'.repeat(80)
 const OFFSETS = [999, 99_999]
 
 /** Seed durable tool results without invoking a model or allocating a large file. */
-function layoutFixture(): string {
+async function layoutFixture(): Promise<string> {
   const calls: { name: string; args: Record<string, JsonValue>; result: string; meta: JsonValue }[] = OFFSETS.map((offset) => {
     const path = `offset-${offset}.txt`
     const lines = [{ number: offset, text: 'short' }, { number: offset + 1, text: LONG_LINE }]
@@ -29,7 +30,8 @@ function layoutFixture(): string {
     name: 'edit', args: { file_path: 'long.txt', old_string: oldText, new_string: newText },
     result: 'Edited long.txt', meta: { diffs: [{ path: 'long.txt', oldText, newText }] },
   })
-  const session = Session.create(brandString<SessionId>('code-card-layout-source'))
+  await using fixture = await openSyntheticSession('code-card-layout-source')
+  const { session } = fixture
   session.append('turn/start', { turn: 1 })
   session.append('user/message', createUserMessage({
     content: [{ type: 'text', text: 'Inspect the source windows and edit the long lines.' }], source: { kind: 'user' },
@@ -74,7 +76,7 @@ describe('web e2e: code-card layout', () => {
 
   beforeAll(async () => {
     scaffold = await launchWebScaffold({})
-    await seedSession(scaffold, layoutFixture(), 'code-card-layout')
+    await seedSession(scaffold, await layoutFixture(), 'code-card-layout')
     browser = await chromium.launch()
     page = await newEnglishPage(browser)
     tripwire = watchConsole(page)

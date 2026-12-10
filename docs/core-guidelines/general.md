@@ -159,3 +159,286 @@ For a TypeScript or JavaScript syntax form, build the gate on `scripts/baseline-
 ### Enforcement
 
 Review: flag a new rule that a script can check but that has no gate. Flag a change that adds an entry to a gate's list.
+
+<a id="g4"></a>
+## G.4: Store only state, and compute derived values with a function or method
+
+### Reason
+
+- Stale values. A stored derived value is correct only while every write to its sources also updates it. A new write path, an early return, or an exception between the two writes leaves it wrong, and nothing reports the difference.
+- Scattered invariants. The relation between the stored value and its sources must hold after every operation on every source, so each writer must maintain it. A function states the relation in one place.
+- Two answers. When the stored value and its sources disagree, a reader cannot tell which one is correct.
+
+### Example, bad
+
+```ts
+/** Tool calls of one turn. */
+export class ToolCalls {
+  private readonly finished = new Map<string, boolean>()
+  private pendingCount = 0
+
+  start(id: string): void {
+    this.finished.set(id, false)
+    this.pendingCount++
+  }
+
+  finish(id: string): void {
+    this.finished.set(id, true)
+    this.pendingCount--
+  }
+
+  /** Number of started calls that have not finished. */
+  pending(): number {
+    return this.pendingCount
+  }
+}
+```
+
+`pendingCount` means the number of unfinished calls in `finished`. A second `start` or `finish` for the same id, or a `finish` for an unknown id, changes it although that number does not change. Every later operation on `finished`, such as cancel or restore, must also update it.
+
+### Example
+
+```ts
+/** Tool calls of one turn. */
+export class ToolCalls {
+  private readonly finished = new Map<string, boolean>()
+
+  start(id: string): void {
+    this.finished.set(id, false)
+  }
+
+  finish(id: string): void {
+    this.finished.set(id, true)
+  }
+
+  /** Number of started calls that have not finished. */
+  pending(): number {
+    return [...this.finished.values()].filter(done => !done).length
+  }
+}
+```
+
+`finished` is the only stored value. `pending()` is correct after any sequence of calls.
+
+### Alternative
+
+- A value computed from the fields of one object: a method or getter of that object.
+- A value computed from several objects or from plain data: a free function that takes them as parameters ([C++ Core Guidelines C.4](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines#rc-member)).
+- A value that a React component renders: compute it during render, not in state or an effect. `useMemo` with complete dependencies is a cache under Exception. For a value that a parent renders, see [client components](../defensive-patterns/client-components.md#effects-never-push-render-derived-data-to-a-parent).
+- A computation that is too slow to repeat on every read: a cache that meets the conditions in Exception.
+
+### Exception
+
+- A value computed once from sources that never change afterwards: a module constant built from another constant, or a `readonly` field computed in the constructor from `readonly` values. No later write can make it stale.
+- A value computed during one render and read by that render's output: a `const` that the returned elements and the handlers they carry use. The next render computes it again. A callback that a later render keeps alive instead of creating a new one reads the values of the render that created it, and keeping it is the defect.
+- A cache: a stored derived value kept only for performance, to avoid repeating a computation, a read of persisted data, or a render. A cache:
+  - Has one owner that writes it. When its inputs change, that owner recomputes or clears it, or applies one update function to it. Alternatively, the cache records the input versions it was computed from, and the owner recomputes it when they differ.
+  - Returns what a fresh computation returns, or a result labelled with the input version it reflects, such as the checkpoint a projection reached. A reader that does not handle the label reads the cache only through the owner's function.
+  - Can be dropped at a cost of time only.
+
+### Note
+
+A stored value is a variable or property that a later call, render, or event handler reads: a class field, an object property, a module or closure variable, React state or a ref, a store entry, or a persisted record. A local variable that only the call that writes it reads is not a stored value.
+
+A stored value is derived when the code means it to equal, at every read, the result of a pure function of other state of the same program, whether that state is in memory or in the program's persisted records. What it is meant to equal shows in its name, its documentation, and its readers. A read that returns a different value is stale, and that is the defect this rule prevents.
+
+A stored value that is not derived is state. Examples are an input from a user or another program, such as a network response; the accumulated result of events that are not retained; the current time; a generated id; and a copy kept so that later changes to its source do not change it, such as an initial value or the content before an edit.
+
+Related work:
+
+- E. F. Codd, [A Relational Model of Data for Large Shared Data Banks](https://doi.org/10.1145/362384.362685) (1970), section 2.2: a relation is derivable when operations on other relations yield it "for all time". Keeping such a relation stored costs "extra storage space and update time" for "a potential drop in query time".
+- Bertrand Meyer, Object-Oriented Software Construction (second edition, 1997), the [uniform access principle](https://en.wikipedia.org/wiki/Uniform_access_principle): a module does not reveal whether a value comes from storage or from computation, so an owner can add or drop a cache without its readers noticing.
+- Andrew Hunt and David Thomas, The Pragmatic Programmer (1999), [DRY](https://en.wikipedia.org/wiki/Don%27t_repeat_yourself) in "The Evils of Duplication": a line's length is computed from its end points, and a cache kept for performance stays inside the class. "Every piece of knowledge must have a single, unambiguous, authoritative representation within a system."
+- Martin Fowler, Refactoring, second edition (2018), [Replace Derived Variable with Query](https://refactoring.com/catalog/replaceDerivedVariableWithQuery.html).
+- Ben Moseley and Peter Marks, [Out of the Tar Pit](https://curtclifton.net/papers/MoseleyMarks06a.pdf) (2006), sections 7.1.1 and 7.3.1: derived data is accidental state. Where performance requires it, the logic declares it and separate infrastructure maintains it.
+- React, [avoid redundant state](https://react.dev/learn/choosing-the-state-structure#avoid-redundant-state) and [caching expensive calculations](https://react.dev/learn/you-might-not-need-an-effect#caching-expensive-calculations). Redux, [keep state minimal and derive additional values](https://redux.js.org/style-guide/#keep-state-minimal-and-derive-additional-values). MobX, [computed values](https://mobx.js.org/computeds.html).
+
+### Enforcement
+
+Review: flag a new or changed stored value that is derived and that no Exception covers. Flag a cache with no single owner, with no way to tell the inputs it reflects, or whose stale result reaches a reader that does not handle it. Whether a value is derived needs judgment, so no gate checks this rule ([G.3](#g3)).
+
+<a id="g5"></a>
+## G.5: Never nest a conditional expression, and keep its operands literal-level
+
+### Reason
+
+A conditional expression reads at a glance because it pairs one test with two values. Another conditional inside its test or a branch hides a second decision inside a value: the reader must work out which test owns which value, and a chain such as `a ? x : b ? y : z` reads as a case list whose last case silently covers every remaining value. An operand that computes, calls or builds a value hides a step the same way.
+
+### Example, bad
+
+```ts
+export type Status = 'ok' | 'warn' | 'error'
+
+export function statusLabel(status: Status): string {
+  return status === 'ok' ? 'ok' : status === 'warn' ? 'warn' : 'error'
+}
+```
+
+The second test is the first expression's false branch, so the reader meets it only after settling the first test.
+
+### Example
+
+```ts
+export type Status = 'ok' | 'warn' | 'error'
+
+export function statusLabel(status: Status): string {
+  if (status === 'ok') return 'ok'
+  if (status === 'warn') return 'warn'
+  return 'error'
+}
+```
+
+Each test stands alone, and the last line is visibly the remaining case.
+
+### Alternative
+
+- A sequence of tests: `if` statements that return or assign, or a `switch` on the discriminant.
+- One value per case: a lookup table typed over the discriminant, such as `Record<Status, string>`.
+- A branch that computes, calls or builds a value: an `if` statement that computes it inside the branch it takes, so only the taken branch runs.
+
+### Exception
+
+Code that an operand contains runs when it is called or constructed rather than when the operand evaluates: a function body, a class property initializer, a static block. A conditional expression there is not another nesting level.
+
+### Note
+
+An allowed conditional expression reads `condition ? A : B`, such as `enabled ? 'on' : 'off'`.
+
+- `A` and `B` are literal-level: a literal, a reference such as `undefined`, `this` or `count`, or a property or element access over one, such as `entry.label`.
+- `condition` is one of those expressions, or one operator over two of them, such as `a === b` or `x || y`, optionally behind one `!`.
+
+An operand past these forms is a judgment about reading: review decides whether it still counts as literal-level ([G.3](#g3)).
+
+### Enforcement
+
+`verify-no-nested-ternary` rejects a nested conditional expression that `scripts/no-nested-ternary.baseline.json` does not record. Review: flag an operand past the forms the Note allows.
+
+<a id="g6"></a>
+## G.6: Do not implement a specific business need inside infrastructure
+
+### Reason
+
+Infrastructure is shared by every business, so a branch, call or parameter added for one business enters the behaviour and contracts of every consumer, and after the business retires leaves code nobody can judge safe to delete. A reverse dependency also makes infrastructure depend on the business, so infrastructure cannot start, be tested or be replaced on its own, and the dependency graph may cycle.
+
+### Example, bad
+
+```ts
+export declare function prepareForBusinessA(source: string): void
+export declare function renderNode(node: unknown, options: { businessACompact?: boolean }): void
+export declare const businessAPublisher: { onSessionArchived(id: string): Promise<void> }
+
+export async function handle(source: string, id: string, node: unknown): Promise<void> {
+  if (source === 'business-a') prepareForBusinessA(source)
+  await businessAPublisher.onSessionArchived(id)
+  renderNode(node, { businessACompact: true })
+}
+```
+
+The three lines branch on a business source, call a business member directly and carry a switch for a single business; each makes infrastructure know one concrete business. Removing it means changing all three, and the next business grows the branches again.
+
+### Example
+
+```ts
+export interface Publisher { onSessionArchived(id: string): Promise<void> }
+export declare const ctx: {
+  effect(setup: () => () => void): () => void
+  session: { registerPublisher(publisher: Publisher): () => void }
+}
+export declare const publisherA: Publisher
+
+ctx.effect(() => ctx.session.registerPublisher(publisherA))
+```
+
+Infrastructure provides a registration surface or an event; the business attaches at load time through ctx.effect and leaves with its disposer. A client Slot, an event and a service registry are all forms of this dependency inversion.
+
+### Alternative
+
+- Reverse calls: a registry whose register(entry) returns a disposer; infrastructure holds only the interface and the list.
+- Broadcasting results or chaining a decision: typed events, subscribed with ctx.on() and chained with ctx.waterfall().
+- if/else and dedicated control parameters: no replacement; delete them, and let the capability live in the business package, reattached through a registration surface or an event.
+
+### Exception
+
+- Generic mechanisms that apply to every business alike, such as ordering, virtualization and accessibility, are not specific business needs.
+- A configuration-driven switch is not a branch on a business name; a switch named after one business is still a dedicated parameter.
+
+### Note
+
+Infrastructure means modules shared by several businesses whose behaviour every consumer inherits, including core Host services and shared client packages. A specific business need appears as: branching on a business source, business or product name; calling a module or member of one business directly; or adding a control parameter or switch for a single business. A business, product, external system or experiment codename in the code is the signal. Known defect lists live in the [defensive patterns](../defensive-patterns/general.md#a-business-capability-owns-itself); where a more specific defensive pattern conflicts, it wins.
+
+### Enforcement
+
+Review: flag decisions in infrastructure that branch on a business source or name, new dependencies that call a business module or member directly, and control parameters or switches added for a single business. Implementations of registration surfaces and events do not count.
+
+<a id="g7"></a>
+## G.7: Translate external data into domain types at the integration point
+
+### Reason
+
+An external system can change its fields, status values, or defaults without changing what DeepSeek Harness does. Translate these differences where the systems interact so domain code applies the same rules to every source.
+
+### Example, bad
+
+```ts
+export type Server = { url: string; disabled?: 'Y' | 'N' }
+
+export function isEnabled(server: Server): boolean {
+  return server.disabled !== 'Y'
+}
+```
+
+The shared `Server` type exposes the vendor’s flag even to callers that use `isEnabled`.
+
+### Example
+
+```ts
+type VendorServer = { url: string; disabled?: 'Y' | 'N' }
+export type Server = { url: string; enabled: boolean }
+
+export function fromVendor(server: VendorServer): Server {
+  return { url: server.url, enabled: server.disabled !== 'Y' }
+}
+```
+
+The adapter takes a validated vendor value. The importer sees only the domain field `enabled`.
+
+### Note
+
+Convert back to the external format at the same integration point when writing to it. For a single source, a conversion function can be enough; add an interface or registry only when needed. See the [LLM adapter cookbook](../cookbook/adding-an-llm-adapter.md) for a repository example.
+
+### Enforcement
+
+Review: flag domain types that expose source-specific fields, and domain code that interprets source-specific codes or defaults. Passing a source identifier as data, for example for diagnostics, does not violate this rule.
+
+<a id="g8"></a>
+## G.8: Make invalid states unrepresentable
+
+### Reason
+
+When a type admits invalid combinations, every consumer has to know which ones to reject. Encode the invariant in the type so consumers can rely on it.
+
+### Example, bad
+
+```ts
+export type Upload = { phase: 'idle' | 'running'; abort?: AbortController }
+```
+
+An upload can be `running` without an `abort` controller.
+
+### Example
+
+```ts
+export type Upload =
+  | { readonly phase: 'idle' }
+  | { readonly phase: 'running'; readonly abort: AbortController }
+```
+
+The `running` variant requires a controller. A transition replaces the variant instead of changing its tag in place.
+
+### Note
+
+When input needs runtime validation, parse it into a type that expresses the checked constraints, or reject it. For a lifecycle transition, check the current phase unless the input type already guarantees it, then construct a valid next variant. Keep independent facts in separate fields.
+
+### Enforcement
+
+Review: flag types that admit invalid combinations, parsers that return a type too broad to express what they checked, and transitions that accept an invalid source phase.

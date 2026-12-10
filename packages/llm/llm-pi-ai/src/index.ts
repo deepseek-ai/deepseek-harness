@@ -24,7 +24,7 @@
  *       anthropic:
  *         apiKeyEnv: ANTHROPIC_API_KEY
  *         models:
- *           - id: claude-sonnet-4-5
+ *           - id: claude-sonnet-4-6
  *             contextWindow: 200000
  *       # Hand-declared route: pi-ai ships nothing under this key.
  *       acme-gateway:
@@ -45,7 +45,7 @@
  *             contextWindow: 262144
  *             maxTokens: 32768
  *             # key = selectable level, value = wire spelling; only off may
- *             # leave the value empty (supported, send nothing).
+ *             # leave the value empty (the protocol's own off instruction).
  *             reasoningEfforts:
  *               off:
  *               high: high

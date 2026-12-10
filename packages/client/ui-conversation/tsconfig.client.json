@@ -64,6 +64,9 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../core/session-store"
+    },
+    {
       "path": "../../interaction/commands"
     },
     {

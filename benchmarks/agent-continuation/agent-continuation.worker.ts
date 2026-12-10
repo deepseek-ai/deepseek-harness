@@ -5,7 +5,7 @@ import { scheduler } from 'node:timers/promises'
 import { Context } from '@deepseek-ai/cordis'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import type { Agent, AgentHandle } from '@deepseek-ai/dsh-agent'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createUserMessage, LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@deepseek-ai/dsh-llm'
 import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
@@ -54,17 +54,22 @@ async function collectHeap(): Promise<number> {
 
 async function seed(root: string): Promise<void> {
   const ctx = new Context()
+  const memory = new Context()
   try {
+    await memory.plugin(MemorySessionDataService)
     await mountAgentLoopTestDependencies(ctx)
     await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
     const handle = await ctx.sessionPersistence.create({
       version: SESSION_FORMAT_VERSION, id: PARENT_ID, createdAt: TIME_ZERO, cwd: '/bench', isSeeded: false,
     }, {})
     try {
-      await handle.append(syntheticHistory(WORKLOAD.historyTurns))
+      await handle.append(await syntheticHistory(memory, WORKLOAD.historyTurns))
       await handle.flush()
     } finally { await handle.close() }
-  } finally { await ctx.fiber.dispose() }
+  } finally {
+    await memory.fiber.dispose()
+    await ctx.fiber.dispose()
+  }
 }
 
 async function runTurns(agent: Agent, turns: number): Promise<void> {
@@ -83,7 +88,7 @@ async function measure(root: string, scenario: string): Promise<ContinuationRepo
   try {
     await mountAgentLoopTestDependencies(ctx)
     await ctx.plugin(JsonlSessionPersistence, { root, compression: 'zstd' })
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     ctx.effect(() => ctx.llm.registerAdapter(['bench'], adapter))
     ctx.effect(() => ctx.tools.register(defineContentToolFixture({
       name: 'bench_tool', description: 'Read a bounded synthetic module.',
@@ -127,7 +132,7 @@ async function measure(root: string, scenario: string): Promise<ContinuationRepo
 }
 
 assertBuiltBenchmarkRuntime(import.meta.url, Object.fromEntries([
-  '@deepseek-ai/dsh-agent-loop', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-llm',
+  '@deepseek-ai/dsh-agent-loop', '@deepseek-ai/dsh-session', '@deepseek-ai/dsh-session-store', '@deepseek-ai/dsh-llm',
   '@deepseek-ai/dsh-tools', '@deepseek-ai/dsh-session-persistence-jsonl',
 ].map(name => [name, import.meta.resolve(name)])))
 const [root, scenario] = process.argv.slice(2)

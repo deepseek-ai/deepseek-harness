@@ -25,23 +25,10 @@ kind: "package-reference"
 
 渲染端和 Electron 通过现有认证流订阅 Host 策略变化及重连后的值；Electron 在原生启动上报前还会读取初始策略。欢迎窗口通过 IPC 获取当前策略。Host 在接收事件及读取环境和身份后都检查当前 volatile 配置。`DSH_PRODUCT_ANALYTICS_OTLP_URL` 可覆盖导出目的地，用于隔离的接收端。[导出器](../../host/product-telemetry-otel/README.zh.md)负责批量发送、重试和退出时的交付。
 
-每条产品事件携带可用的 `device_id`、`user_id` 和 `app_version`，以及下表中的静态字段。身份复用现有登录记录，不创建设备标识；每条事件通过 `deepseekAccount.getDeviceIdentity()` 读取身份。静态环境采集独立于身份读取。不发送单独的环境事件；排除 API key、账户令牌、提示词、模型回复、主机名和机器 UUID。
+每条产品事件携带可用的 `device_id`、`user_id` 和 `app_version`，以及来自共享 [`@deepseek-ai/dsh-host-environment`](../../telemetry/host-environment/README.zh.md) 包的一份静态主机快照。该快照提供 `os_name`、`os_version`、`os_version_full`、`os_build`、`os_arch`、`app_arch`、`cpu_model`、`cpu_logical_count`、`cpu_physical_core_count`、`memory_total_bytes`，以及在来源失败时按字段名排序的 `missing_fields` 标量；字段来源、取值范围和失败原因由该包负责。身份复用现有登录记录，不创建设备标识；每条事件通过 `deepseekAccount.getDeviceIdentity()` 读取身份。静态环境采集独立于身份读取。不发送单独的环境事件；排除 API key、账户令牌、提示词、模型回复、主机名和机器 UUID。
 
-| 字段 | 含义与来源 |
-|---|---|
-| `os_name` | `windows` 或 `macos`；其他平台保留原始 Node 平台名称（如 `linux`） |
-| `os_version` | 原有的 `<Node 平台> <内核版本>`，来自 `node:os.release()` |
-| `os_version_full` | Windows 注册表 major/minor/build 加上 `UBR` 修订号；macOS `sw_vers` 产品版本，包括存在时的安全响应后缀 |
-| `os_build` | Windows 注册表 `CurrentBuildNumber`；macOS `sw_vers` build |
-| `os_arch` | 原生架构映射为 `ia32`、`x64`、`arm` 或 `arm64`；来自 Windows 处理器 CIM 架构或 macOS `hw.optional.arm64`（`1` 表示 ARM64，缺少键表示 Intel x64），独立于应用仿真运行 |
-| `app_arch` | 来自 `process.arch` 的运行二进制架构 |
-| `cpu_model` | 来自 `node:os.cpus()` 的首个逻辑处理器型号 |
-| `cpu_logical_count` | 来自 `node:os.cpus()` 的系统报告逻辑处理器数量，不表示应用可用并行度 |
-| `cpu_physical_core_count` | Windows 各 socket 处理器 CIM `NumberOfCores` 之和；macOS `hw.physicalcpu` |
-| `memory_total_bytes` | 来自 `node:os.totalmem()` 的总物理内存，单位 bytes，不取整 |
-| `missing_fields` | 按字段名排序、逗号分隔的 `field=reason` 项，原因使用 `unavailable`、`invalid-value`、`query-failed`、`timeout`、`output-limit` 或 `unsupported`；全部字段可用时省略 |
 
-首次启用状态下的事件接收采集一份环境快照；并发和后续事件复用成功字段及失败状态，直到插件重新挂载或 Host 重启。事件接收等待采样，调用方异步提交；启动不等待采集。后续事件仍能反映身份变化。每条元数据命令具有可配置的 `environmentQueryTimeoutMillis` 期限（5,000 毫秒）和每路输出的 `environmentQueryMaxOutputBytes` 上限（16,384 bytes）。卸载取消命令并等待子进程关闭；禁用或卸载后的事件接收不会发送迟到结果。缺失修订号不会变为 `.0`，缺失数字字段不会变为零。只有 Windows 和 macOS 查询完整版本、原生架构与物理核心数；其他平台将这些字段标记为 `unsupported`。
+首次启用状态下的事件接收采集这一份快照；并发和后续事件复用成功字段及失败状态，直到插件重新挂载或 Host 重启。事件接收等待采样，调用方异步提交；启动不等待采集。后续事件仍能反映身份变化。每条元数据命令具有可配置的 `environmentQueryTimeoutMillis` 期限（5,000 毫秒）和每路输出的 `environmentQueryMaxOutputBytes` 上限（16,384 bytes）。卸载取消命令并等待子进程关闭；禁用或卸载后的事件接收不会发送迟到结果。
 
 Electron 将构建内联的 `DSH_CLIENT_VERSION` 传给 Host；埋点与导出器复用这一客户端版本，导出器要求该值存在。[桌面组合](../../bundle/web-app/README.zh.md)负责批量发送与超时配置，包括达到关闭期限时的取消行为。
 
@@ -55,7 +42,7 @@ Electron 将构建内联的 `DSH_CLIENT_VERSION` 传给 Host；埋点与导出�
 
 模式选择器中被接受的不同选择上报为直接切换：未绑定会话时的暂存选择，或空白会话中 Host 已应用的选择。自定义来源模式记为 `other`，只上报内置目标。默认值修改、自动回退、恢复和创造模式入口均不计入。每次切换记录操作时已知的代码工作工具设置；设置未知时不上报。`code_work_view_toggle` 在该设置修改成功时上报。
 
-`send_button_click` 携带 `is_new_session`（提交时会话仍为空白会话时为 true）和 `agent_preset`（会话预设，取 `creator`、`ptc`、`minimal`、`standard`，自定义预设为 `other`）；预设未知时省略 `agent_preset`。采集端在 OTLP 日志记录上接收 `eventName`，业务字段位于其 `attributes`；仓库代码不提供数仓表或看板。
+`send_button_click` 携带 `is_new_session`（提交时会话仍为空白会话时为 true）和 `agent_preset`（会话预设，取 `creator`、`chat`、`ptc`、`minimal`、`standard`，自定义预设为 `other`）；预设未知时省略 `agent_preset`。采集端在 OTLP 日志记录上接收 `eventName`，业务字段位于其 `attributes`；仓库代码不提供数仓表或看板。
 
 <a id="understand-the-implementation"></a>
 ## 了解实现
@@ -83,7 +70,6 @@ Electron 将构建内联的 `DSH_CLIENT_VERSION` 传给 Host；埋点与导出�
 交付采用尽力而为的方式。
 
 - 环境仅采样一次：启动期间的资源争用可能导致超时，并缓存到本次运行结束。`missing_fields` 表示采样失败，不表示硬件缺失；后续事件不重试。部署可提高查询期限；重新挂载或重启会再次采样。
-- 主机安全策略可能阻止或终止固定的 PowerShell 查询，使受管理的 Windows 机器产生 `query-failed`。
 - 关闭只停止新采集，不清空导出器队列。
 - 渲染进程的发送失败会被丢弃，导出器没有持久化待发队列或数据仓库确认。
 - 原生启动事件等待 Host 认证完成；若进程在 Host 就绪前失败，则无法上报启动事件。

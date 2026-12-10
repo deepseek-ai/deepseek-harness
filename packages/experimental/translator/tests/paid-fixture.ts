@@ -1,11 +1,14 @@
 /** Real Loader/native adapters with fixture-owned credentials and a bounded loopback wire. */
+import { prepareStoredSession, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { mockDeepSeekDomain } from '../../../test-support/llm-mock-server/tests/deepseek-domain.ts'
 import type { ModuleLoaderV2 } from '@deepseek-ai/cordis-plugin-loader'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
-import SessionStore, { SESSION_FORMAT_VERSION, type SessionId, SessionSeq, type Session, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId, SessionSeq, type Session, type SessionEvent, type SessionHeader } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as JsonlPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SqliteSessionQuery from '@deepseek-ai/dsh-session-query-sqlite'
 import * as Official from '@deepseek-ai/dsh-llm-deepseek-api-key'
 import DeepSeekAuth from '@deepseek-ai/dsh-deepseek-auth'
@@ -130,31 +133,38 @@ export async function paidFixture(cleanups: Array<() => Promise<void>>, options:
   let configured = options.credentialConfigured ?? true, signedIn = options.signedIn ?? true
   const configPath = join(root, 'cordis.yml'), storedRoot = join(root, 'sessions')
   let translator = options.translator ?? {}, withNativeOwners = true
-  const rows = () => [
-    { id: 'llm', name: '@deepseek-ai/dsh-llm' },
-    { id: 'session', name: '@deepseek-ai/dsh-session' },
-    { id: 'storage', name: '@deepseek-ai/dsh-session-persistence-jsonl', config: { root: storedRoot, compression: 'none' } },
-    { id: 'deepseek-auth', name: '@deepseek-ai/dsh-deepseek-auth' },
-    { id: 'official-custom-id', name: options.officialName ?? '@deepseek-ai/dsh-llm-deepseek-api-key', disabled: !withNativeOwners, config: {
-      baseURL, apiKeyEnv: 'PAID_TRANSLATION_FIXTURE_KEY', models: options.officialModels ?? [{ id: 'deepseek-flash', name: 'Flash version-independent name' }],
-    } },
-    { id: 'account-custom-id', name: '@deepseek-ai/dsh-llm-deepseek-account', disabled: !withNativeOwners, config: { baseURL } },
-    { id: 'translator', name: '@deepseek-ai/dsh-experimental-translator', config: translator },
-    ...options.withSessionQuery === true ? [
+  const rows = () => {
+    const queryRows = options.withSessionQuery === true ? [
       { id: 'projections', name: '@deepseek-ai/dsh-session-projection' },
       { id: 'query', name: '@deepseek-ai/dsh-session-query-sqlite', config: { path: join(root, 'query.sqlite'), openAt: 'never' } },
-    ] : [],
-    ...options.withSessionLog === true ? [
-      { id: 'deepseek-llm-api-extensions', name: '@deepseek-ai/dsh-deepseek-llm-api-extensions' },
-      { id: 'session-log-deepseek', name: '@deepseek-ai/dsh-session-log-deepseek' },
-    ] : [],
-  ]
+    ] : []
+    const sessionRows = options.withSession !== false || options.withSessionQuery === true
+      ? [{ id: 'session-data', name: '@deepseek-ai/dsh-session-data-persisted' }, ...queryRows]
+      : []
+    return [
+      { id: 'llm', name: '@deepseek-ai/dsh-llm' },
+      { id: 'session', name: '@deepseek-ai/dsh-session-store' },
+      { id: 'storage', name: '@deepseek-ai/dsh-session-persistence-jsonl', config: { root: storedRoot, compression: 'none' } },
+      { id: 'deepseek-auth', name: '@deepseek-ai/dsh-deepseek-auth' },
+      { id: 'official-custom-id', name: options.officialName ?? '@deepseek-ai/dsh-llm-deepseek-api-key', disabled: !withNativeOwners, config: {
+        baseURL, apiKeyEnv: 'PAID_TRANSLATION_FIXTURE_KEY', models: options.officialModels ?? [{ id: 'deepseek-flash', name: 'Flash version-independent name' }],
+      } },
+      { id: 'account-custom-id', name: '@deepseek-ai/dsh-llm-deepseek-account', disabled: !withNativeOwners, config: { baseURL } },
+      { id: 'translator', name: '@deepseek-ai/dsh-experimental-translator', config: translator },
+      ...sessionRows,
+      ...options.withSessionLog === true ? [
+        { id: 'deepseek-llm-api-extensions', name: '@deepseek-ai/dsh-deepseek-llm-api-extensions' },
+        { id: 'session-log-deepseek', name: '@deepseek-ai/dsh-session-log-deepseek' },
+      ] : [],
+    ]
+  }
   await writeFile(configPath, JSON.stringify(rows()))
   const modules = new Map<string, unknown>([
-    ['@deepseek-ai/dsh-llm', LlmRuntime], ['@deepseek-ai/dsh-session', SessionStore],
+    ['@deepseek-ai/dsh-llm', LlmRuntime], ['@deepseek-ai/dsh-session-store', SessionStore],
     ['@deepseek-ai/dsh-session-persistence-jsonl', JsonlPersistence], ['@deepseek-ai/dsh-session-query-sqlite', SqliteSessionQuery],
     ['@deepseek-ai/dsh-deepseek-auth', DeepSeekAuth],
     ['@deepseek-ai/dsh-session-projection', SessionProjectionRegistry],
+    ['@deepseek-ai/dsh-session-data-persisted', PersistedSessionDataService],
     [options.officialName ?? '@deepseek-ai/dsh-llm-deepseek-api-key', Official],
     ['@deepseek-ai/dsh-llm-deepseek-account', Account], ['@deepseek-ai/dsh-experimental-translator', Translator],
     ['@deepseek-ai/dsh-deepseek-llm-api-extensions', DeepSeekLlmApiExtensionRegistry],
@@ -189,24 +199,40 @@ export async function paidFixture(cleanups: Array<() => Promise<void>>, options:
     return (await handle.read()).events
   }
   if (options.withSession !== false) {
-    session = ctx.sessions.create(auditId, { meta: { cwd: root } })
-    await ctx.sessionPersistence.create(session.header)
-    await ctx.sessions.flush(session)
+    session = await createLiveSession(ctx, { id: auditId, meta: { cwd: root } })
   }
   const translate = (provider: 'deepseek-account' | 'deepseek-official', text = 'Original paragraph', signal?: AbortSignal) =>
     ctx.translator.translate(ctx.translator.resolve({ text, targetLanguage: 'zh', provider,
       ...session === undefined ? {} : { sessionId: session.id } }), signal)
   return { get ctx() { return ctx }, get session() { return session }, root, requests, errors, translate, readEvents,
     async activate(id: SessionId = auditId) {
-      const writer = await ctx.sessionPersistence.open(id, 'write')
-      const stored = await writer.read()
-      const resumed: SessionEvent = { type: 'session/end-seed', seq: SessionSeq(stored.events.length), time: Date.now(), data: {} }
-      await writer.append([resumed])
-      session = ctx.sessions.create(id, {
-        seed: [...stored.events, resumed], meta: writer.header, inheritedEventCount: writer.inheritedEventCount,
-      })
-      await ctx.sessions.flush(session)
-      return session
+      const data = await ctx.sessionData.open(id, { mode: 'write' })
+      try {
+        const reopened: SessionEvent = { type: 'session/end-seed', seq: SessionSeq(data.seq), time: Date.now(), data: {} }
+        data.append([reopened])
+        await data.flush()
+        const restored = prepareStoredSession(ctx, data, { mode: 'restore' })
+        const detach = ctx.sessions.enter(restored)
+        try {
+          ctx.sessions.announce(restored)
+        } catch (error: unknown) {
+          detach()
+          throw error
+        }
+        ctx.effect(() => async () => {
+          await data.close().catch((_closeError: unknown) => {
+            // The Host is unloading; its persistence backend closes any remaining handle.
+          })
+          detach()
+        }, `paid-translator.activate(${id})`)
+        session = restored
+        return session
+      } catch (error: unknown) {
+        await data.close().catch((_closeError: unknown) => {
+          // The activation failure stays primary when releasing the write handle also fails.
+        })
+        throw error
+      }
     },
     async createHistorical(id: SessionId, events: SessionEvent[]) {
       auditId = id

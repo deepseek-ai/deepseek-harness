@@ -1,9 +1,15 @@
-/** Header row of a program call: its description and sub-call count above the rows it discloses. */
+/** Header row of a program call: what its sub-calls do, their count, and its description, above the rows it discloses. */
 import { useMemo, type ReactNode } from 'react'
 import clsx from 'clsx'
-import { DisclosureRow, IconHubOutlineRegular, TextShimmer } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import {
+  DisclosureRow, IconAgentsOutlineRegular, IconApiOutlineRegular, IconBranchOutlineRegular, IconBrowseOutlineRegular,
+  IconChecklistOutlineRegular, IconClockOutlineRegular, IconCordisPluginOutlineRegular, IconCursorOutlineRegular,
+  IconDeliverDocRegular, IconEditOutlineRegular, IconGlobeOutlineRegular, IconHubOutlineRegular,
+  IconQuestionOutlineRegular, IconSearchOutlineRegular, IconSkillOutlineRegular, IconSparkleRegular, TextShimmer,
+} from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ToolCallBlock } from '@deepseek-ai/dsh-client-ui-chat/client'
 import { localizeAutoReviewDenial } from '../models/auto-review-denial.ts'
+import { sharedSubCallActivity, type SubCallActivity } from '../models/sub-call-activity.ts'
 import { toolRowModel } from '../models/tool-call-model.ts'
 import { stateStatus, type ToolRowProps } from './ToolRow.tsx'
 import rowCss from './ToolRow.module.css'
@@ -11,12 +17,42 @@ import css from './ProgramCallRow.module.css'
 
 const PROGRAM_ICON = <IconHubOutlineRegular size={14} />
 
+/** The generic tool glyph, for an activity whose tools' own rows show it. */
+const GENERIC_ACTIVITY_ICON = <IconSparkleRegular size={14} />
+
+/**
+ * Leading icon per activity: one representative glyph. Some tools' own rows show another glyph,
+ * such as `web_fetch`, `document_*`, `*_goal`, `job_*`, `team_task_*`, and `terminal_*`. The
+ * `im_*` rows render the generic row, so the activity that only groups them keeps the generic tool glyph.
+ */
+const ACTIVITY_ICONS: Record<SubCallActivity, ReactNode> = {
+  read: <IconBrowseOutlineRegular size={14} />,
+  search: <IconSearchOutlineRegular size={14} />,
+  edit: <IconEditOutlineRegular size={14} />,
+  commands: <IconApiOutlineRegular size={14} />,
+  web: <IconGlobeOutlineRegular size={14} />,
+  agents: <IconAgentsOutlineRegular size={14} />,
+  plan: <IconChecklistOutlineRegular size={14} />,
+  questions: <IconQuestionOutlineRegular size={14} />,
+  tasks: <IconClockOutlineRegular size={14} />,
+  sessions: <IconSearchOutlineRegular size={14} />,
+  computer: <IconCursorOutlineRegular size={14} />,
+  browser: <IconCursorOutlineRegular size={14} />,
+  messages: GENERIC_ACTIVITY_ICON,
+  skills: <IconSkillOutlineRegular size={14} />,
+  deliverables: <IconDeliverDocRegular size={14} />,
+  plugins: <IconCordisPluginOutlineRegular size={14} />,
+  workflows: <IconBranchOutlineRegular size={14} />,
+}
+
 type ProgramCallRowProps = Pick<ToolRowProps, 't'> & {
   /** Wire name of the program tool. */
   readonly toolName: string
   readonly block: ToolCallBlock
   /** Whether this row shows its nested rows. */
   readonly expanded: boolean
+  /** Whether the reader can close this row; Verbose work details shows it open without a toggle. */
+  readonly collapsible: boolean
   /** Opens or closes this row. */
   readonly onToggle: () => void
   /** The program source row and the sub-call rows, mounted only while this row is open. */
@@ -24,50 +60,73 @@ type ProgramCallRowProps = Pick<ToolRowProps, 't'> & {
 }
 
 /**
- * Render the row that names a program call by its description and discloses its nested rows.
- * The count of dispatched sub-calls follows the description; a failed or interrupted call shows
- * that state there instead, and an Auto-denied call the denial. An Auto-denied call and a call
- * whose description has not arrived show the generic tool title. Preparation has no disclosure.
+ * Render the row that names a program call and discloses its nested rows.
+ * A call with sub-calls is titled by the activity they share, with that activity's icon, or by
+ * the generic tool title when they share none; several sub-calls append their count to that
+ * title as text ("×3"), and the description follows. A call without sub-calls is titled by its
+ * description, or by the generic tool title when it is Auto-denied or the description has not
+ * arrived. A failed or interrupted call shows that state last, and an Auto-denied call the denial.
+ * Preparation has no disclosure.
  * @param props - Program call stage, open state, and the nested rows.
  * @returns The header row with its nested rows while open.
  */
-export function ProgramCallRow({ t, toolName, block, expanded, onToggle, children }: ProgramCallRowProps) {
+export function ProgramCallRow({ t, toolName, block, expanded, collapsible, onToggle, children }: ProgramCallRowProps) {
   const model = useMemo(() => toolRowModel(toolName, block), [toolName, block])
   const { state } = model
   const denial = model.autoReviewDenial === null ? null : localizeAutoReviewDenial(model.autoReviewDenial, t)
   // A denied call shows no argument, which includes the description.
-  const title = denial !== null || model.summary === '' ? t('tool.title.generic') : model.summary
+  const description = denial === null ? model.summary : ''
   const subCallCount = block.subCalls.length
-  let detail: string | null = null
+  const activity = useMemo(() => sharedSubCallActivity(block.subCalls), [block.subCalls])
+  let icon: ReactNode = PROGRAM_ICON
+  let title = t('tool.title.generic')
+  if (subCallCount === 0) {
+    if (description !== '') title = description
+  } else if (activity !== undefined) {
+    icon = ACTIVITY_ICONS[activity]
+    title = t(`tool.activity.${activity}`)
+  }
+  let stateDetail: string | null = null
   if (state === 'error') {
-    detail = denial?.summary ?? t('row.failed')
+    stateDetail = denial?.summary ?? t('row.failed')
   } else if (state === 'stopped') {
-    detail = t('row.stopped')
-  } else if (subCallCount > 0) {
-    detail = subCallCount === 1 ? t('row.subCall') : t('row.subCalls', { count: subCallCount })
+    stateDetail = t('row.stopped')
   }
   // The settled states are visible text; the others are animation only.
-  const status = state === 'error' || state === 'stopped' ? null : stateStatus(state, t)
-  const expandable = state !== 'preparing'
+  const status = stateDetail === null ? stateStatus(state, t) : null
+  const disclosed = state !== 'preparing'
   return (
     <div className={css.root} data-program-call={toolName} data-state={state}>
       {status !== null && <span className={rowCss.visuallyHidden}>{status}</span>}
       <DisclosureRow
-        titleClassName={css.description}
-        icon={PROGRAM_ICON}
+        titleClassName={subCallCount === 0 ? css.description : undefined}
+        icon={icon}
         title={title}
         running={state === 'running' || state === 'preparing'}
-        open={expanded && expandable}
-        expandable={expandable}
+        open={expanded && disclosed}
+        expandable={disclosed && collapsible}
         expandOnRowClick
         keepContentWhenOpen
         onToggle={onToggle}
-        collapsedContent={detail !== null && (
+        collapsedContent={(
           <>
-            <span className={rowCss.sep} data-shimmer-decoration aria-hidden />
-            <TextShimmer className={clsx(css.detail, state === 'error' && rowCss.errorSummary, state === 'stopped' && rowCss.stoppedSummary)}>
-              {detail}
-            </TextShimmer>
+            {subCallCount > 1 && (
+              <TextShimmer className={css.count}>{`×${subCallCount}`}</TextShimmer>
+            )}
+            {subCallCount > 0 && description !== '' && (
+              <>
+                <span className={rowCss.sep} data-shimmer-decoration aria-hidden />
+                <TextShimmer className={css.description}>{description}</TextShimmer>
+              </>
+            )}
+            {stateDetail !== null && (
+              <>
+                <span className={rowCss.sep} data-shimmer-decoration aria-hidden />
+                <TextShimmer className={clsx(css.detail, state === 'error' && rowCss.errorSummary, state === 'stopped' && rowCss.stoppedSummary)}>
+                  {stateDetail}
+                </TextShimmer>
+              </>
+            )}
           </>
         )}
       >

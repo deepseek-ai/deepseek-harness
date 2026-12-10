@@ -2,7 +2,7 @@ import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { GhOutputLimitError, GhTimeoutError, GhUnavailableError, ghRunner } from '../src/gh.ts'
+import { GhMissingError, GhOutputLimitError, GhTimeoutError, GhUnavailableError, ghRunner } from '../src/gh.ts'
 
 let root = ''
 
@@ -87,11 +87,18 @@ describe.skipIf(process.platform === 'win32')('gh runner', () => {
     await expect(result).rejects.toThrow('gh big output exceeds maxOutputBytes')
   })
 
-  it('reports an executable that cannot start', async () => {
-    const run = ghRunner({ ghCommand: join(root, 'missing-gh'), timeoutMs: 5_000, maxOutputBytes: 1_000 })
-    const result = run([], new AbortController().signal)
+  it('reports a missing executable apart from one that is found and cannot start', async () => {
+    const missing = join(root, 'missing-gh')
+    const absent = ghRunner({ ghCommand: missing, timeoutMs: 5_000, maxOutputBytes: 1_000 })(['api', 'graphql'], new AbortController().signal)
+    await expect(absent).rejects.toBeInstanceOf(GhMissingError)
+    await expect(absent).rejects.toThrow(`gh was not found: ${missing}`)
 
-    await expect(result).rejects.toBeInstanceOf(GhUnavailableError)
-    await expect(result).rejects.toThrow(/^gh could not start: /)
+    // A file without the execute permission is found; the message names the cause and leaves out the arguments.
+    const plain = join(root, 'plain-gh')
+    await writeFile(plain, '')
+    const refused = ghRunner({ ghCommand: plain, timeoutMs: 5_000, maxOutputBytes: 1_000 })(['api', 'graphql'], new AbortController().signal)
+    await expect(refused).rejects.toBeInstanceOf(GhUnavailableError)
+    await expect(refused).rejects.not.toBeInstanceOf(GhMissingError)
+    await expect(refused).rejects.toThrow(/^gh could not start: spawn \S+plain-gh EACCES$/)
   })
 })

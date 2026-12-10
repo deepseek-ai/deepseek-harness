@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-wecom",
   "description": "WeCom plugin: the official wecom-cli with its skills, and authorization from the Plugins page",
-  "version": "0.2.3-alpha.3",
+  "version": "0.2.3-alpha.4",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
@@ -60,6 +60,7 @@
     "@deepseek-ai/dsh-subprocess": "workspace:*",
     "@deepseek-ai/dsh-session-projection": "workspace:*",
     "@deepseek-ai/dsh-system-prompt": "workspace:*",
-    "@deepseek-ai/dsh-upstream-skills": "workspace:*"
+    "@deepseek-ai/dsh-upstream-skills": "workspace:*",
+    "@deepseek-ai/dsh-session-data-persisted": "workspace:*"
   }
 }

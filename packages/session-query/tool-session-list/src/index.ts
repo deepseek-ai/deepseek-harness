@@ -24,6 +24,7 @@ const pagination = {
 export function apply(ctx: Context): void {
   ctx.tools.register(defineTool({
     name: 'list_workspace',
+    host: 'independent',
     description: 'List workspaces in registry order, including empty workspaces. Returns IDs, titles, paths, and creation and update times.',
     parameters: pagination,
     output: {
@@ -49,6 +50,7 @@ export function apply(ctx: Context): void {
   }))
   ctx.tools.register(defineTool({
     name: 'list_session',
+    host: 'independent',
     description: 'List non-subagent sessions by latest human prompt time, newest first, then by ID. Returns IDs, available titles, and ISO creation and update times. Missing activity metadata uses creation time; unavailable titles are null.',
     parameters: {
       workspace_id: { type: 'string', description: 'Workspace ID from list_workspace. Lists only its member sessions. Omit to list sessions in every workspace and outside all workspaces.' },

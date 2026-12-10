@@ -1,5 +1,5 @@
 /** Built-in task recommendations under the empty task catalog; choosing one prefills a new Session. */
-import { useId, type ReactNode } from 'react'
+import { useCallback, useId, type ReactNode } from 'react'
 import { Button, IconClockOutlineRegular, IconPlusOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { TaskManagerKey } from './task-manager-locales.ts'
 import {
@@ -30,6 +30,44 @@ export interface ScheduleRecommendationsProps {
   readonly onUse: (prompt: string) => void
 }
 
+/** One recommendation tile, with the action that prefills a new Session from it. */
+function RecommendationTile({ id, Glyph, baseId, t, onUse }: {
+  readonly id: (typeof RECOMMENDATIONS)[number]['id']
+  readonly Glyph: (props: TileGlyphProps) => ReactNode
+  readonly baseId: string
+  readonly t: (key: TaskManagerKey) => string
+  readonly onUse: (prompt: string) => void
+}) {
+  const choose = useCallback((): void => { onUse(t(`recommend.${id}.prompt`)) }, [id, onUse, t])
+  return (
+    <li>
+      <Button
+        className={css.recommendation}
+        aria-label={t(`recommend.${id}.title`)}
+        aria-describedby={`${baseId}-${id}-description ${baseId}-${id}-schedule`}
+        onClick={choose}
+      >
+        <span className={css.tile}>
+          <Glyph className={css.tileGlyph} />
+          <IconPlusOutlineRegular className={css.tilePlus} size={18} />
+        </span>
+        <span className={css.recommendationContent}>
+          <span className={css.recommendationTitle}>{t(`recommend.${id}.title`)}</span>
+          <span className={css.recommendationDetails}>
+            <span id={`${baseId}-${id}-description`} className={css.recommendationDescription}>
+              {t(`recommend.${id}.description`)}
+            </span>
+            <span id={`${baseId}-${id}-schedule`} className={css.recommendationWhen}>
+              <IconClockOutlineRegular className={css.whenGlyph} size={14} />
+              {t(`recommend.${id}.schedule`)}
+            </span>
+          </span>
+        </span>
+      </Button>
+    </li>
+  )
+}
+
 /**
  * Render the built-in recommendations as a two-column grid of tiles, each with
  * its title, description, and default run time.
@@ -43,31 +81,7 @@ export function ScheduleRecommendations({ t, onUse }: ScheduleRecommendationsPro
       <h2 id={`${baseId}-heading`} className={css.recommendationsHeading}>{t('recommend.heading')}</h2>
       <ul className={css.recommendationGrid}>
         {RECOMMENDATIONS.map(({ id, Glyph }) => (
-          <li key={id}>
-            <Button
-              className={css.recommendation}
-              aria-label={t(`recommend.${id}.title`)}
-              aria-describedby={`${baseId}-${id}-description ${baseId}-${id}-schedule`}
-              onClick={() => { onUse(t(`recommend.${id}.prompt`)) }}
-            >
-              <span className={css.tile}>
-                <Glyph className={css.tileGlyph} />
-                <IconPlusOutlineRegular className={css.tilePlus} size={18} />
-              </span>
-              <span className={css.recommendationContent}>
-                <span className={css.recommendationTitle}>{t(`recommend.${id}.title`)}</span>
-                <span className={css.recommendationDetails}>
-                  <span id={`${baseId}-${id}-description`} className={css.recommendationDescription}>
-                    {t(`recommend.${id}.description`)}
-                  </span>
-                  <span id={`${baseId}-${id}-schedule`} className={css.recommendationWhen}>
-                    <IconClockOutlineRegular className={css.whenGlyph} size={14} />
-                    {t(`recommend.${id}.schedule`)}
-                  </span>
-                </span>
-              </span>
-            </Button>
-          </li>
+          <RecommendationTile key={id} id={id} Glyph={Glyph} baseId={baseId} t={t} onUse={onUse} />
         ))}
       </ul>
     </section>

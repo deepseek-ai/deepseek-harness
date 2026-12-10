@@ -1,3 +1,6 @@
+/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
+
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
@@ -37,6 +40,7 @@ describe('SystemPrompt', () => {
   it('retains required user context when optional context is suppressed', async () => {
     const ctx = new Context()
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt, { includeRuntimeContext: false })
       ctx.systemPrompt.context({ name: 'directory', order: 0, required: true, text: 'Directory: /project' })
@@ -56,6 +60,7 @@ describe('SystemPrompt', () => {
   it('refreshes registered context without reassembling accepted sections, schemas, variables, or expert additions', async () => {
     const ctx = new Context()
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       let current = 'before'
@@ -91,6 +96,7 @@ describe('SystemPrompt', () => {
   it.each([false, true])('restores missing required contexts before a later registered context=%s', async (later) => {
     const ctx = new Context()
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       ctx.systemPrompt.context({ name: 'required', order: 0, text: 'fresh', required: true })
@@ -108,6 +114,7 @@ describe('SystemPrompt', () => {
   it('applies current suppression without evaluating optional providers or keeping expert additions', async () => {
     const ctx = new Context()
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       let suppressed = false
@@ -130,6 +137,7 @@ describe('SystemPrompt', () => {
   it('preserves literal context in both the joined snapshot and attributed sections', async () => {
     const ctx = new Context()
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       ctx.systemPrompt.variable('project', () => 'expanded')
@@ -157,6 +165,7 @@ describe('SystemPrompt', () => {
 
   it('keeps repository section placements unique, integral, and at least ten apart', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {})
     const orders = SECTION_ORDER_NAMES.map(name => ctx.systemPrompt.getSectionOrder(name))
@@ -169,6 +178,7 @@ describe('SystemPrompt', () => {
   it('keeps reusable instructions identical across local environments', async () => {
     const ctx = new Context()
     try {
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt, { personaPrefix: 'Model {{model}}.', personaSuffix: 'In {{cwd}} on {{platform}}.' })
       let environment = { model: 'model-a', cwd: '/alice/project', platform: 'darwin', source: '/alice/dsh', url: 'http://127.0.0.1:3080' }
@@ -202,6 +212,7 @@ describe('SystemPrompt', () => {
 
   it('keeps repository context placements unique and integral', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, {})
     const orders = CONTEXT_ORDER_NAMES.map(name => ctx.systemPrompt.getContextOrder(name))
@@ -213,6 +224,7 @@ describe('SystemPrompt', () => {
     it('renders the environment after guidance and reports its strict interpolation errors', async () => {
       const ctx = new Context()
       try {
+        await ctx.plugin(PersistedSessionDataService)
         await ctx.plugin(SessionProjectionRegistry)
         await ctx.plugin(SystemPrompt, { personaPrefix: 'Model {{model}}.', personaSuffix: 'Workspace {{cwd}}.' })
         ctx.systemPrompt.variable('model', () => 'm')
@@ -230,6 +242,7 @@ describe('SystemPrompt', () => {
 
     it('registers the harness identity and the configured deployment persona', async () => {
       const ctx = new Context()
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt, { personaPrefix: 'You are DeepSeek Harness.' })
 
@@ -244,6 +257,7 @@ describe('SystemPrompt', () => {
 
     it('renders no persona section for a persona-less deployment (empty default)', async () => {
       const ctx = new Context()
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       expect(renderPrompt(await ctx.systemPrompt.assemble())).toBe(IDENTITY)
@@ -251,6 +265,7 @@ describe('SystemPrompt', () => {
 
     it('can omit the harness identity for a deployment that owns the complete persona', async () => {
       const ctx = new Context()
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt, {
         includeHarnessIdentity: false,
@@ -264,6 +279,7 @@ describe('SystemPrompt', () => {
 
     it('can suppress runtime context without evaluating providers or accepting waterfall additions', async () => {
       const ctx = new Context()
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt, { includeRuntimeContext: false })
       let providerCalls = 0
@@ -282,17 +298,20 @@ describe('SystemPrompt', () => {
       expect(providerCalls).toBe(0)
     })
 
-    it('tolerates a schema-bypassing direct construction (persona omitted)', async () => {
-      // ctx.plugin validates + defaults the config first; a direct construction
-      // skips the schema, so the ctor's `?? ''` narrowing is what fires.
-      const ctx = new Context()
-      const service = new SystemPrompt(ctx, {})
-      expect(renderPrompt(await service.assemble())).toBe(IDENTITY)
+    it('includes the identity and runtime context when a direct construction omits both switches', async () => {
+      // ctx.plugin applies the schema defaults first; a direct construction passes only what it sets.
+      const { personaPrefix, personaSuffix } = SystemPrompt.Config({})
+      const service = new SystemPrompt(new Context(), { personaPrefix, personaSuffix })
+      service.context({ name: 'fact', order: 1, text: 'runtime fact' })
+      const assembly = await service.assemble()
+      expect(renderPrompt(assembly)).toBe(IDENTITY)
+      expect(assembly.contexts.map(context => context.name)).toEqual(['fact'])
     })
   })
 
   it('assembles sections in order with context-resolved text and collected tools', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: 'You are DeepSeek Harness.' })
 
@@ -318,6 +337,7 @@ describe('SystemPrompt', () => {
   it('breaks equal section orders by code-unit name regardless of registration order', async () => {
     for (const names of [['äther', 'zeta'], ['zeta', 'äther']] as const) {
       const ctx = new Context()
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       for (const name of names) ctx.systemPrompt.section({ name, order: 10, text: name })
@@ -329,6 +349,7 @@ describe('SystemPrompt', () => {
     // The context is HOW per-agent sections work (the loop passes { agent });
     // this spec stays agent-agnostic and smuggles a marker through a plain field.
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     let calls = 0
@@ -344,6 +365,7 @@ describe('SystemPrompt', () => {
 
   it('removes contributions when the contributing fiber is disposed (HMR safety)', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
 
@@ -371,6 +393,7 @@ describe('SystemPrompt', () => {
 
   it('uses the latest same-name registration without duplicating its text', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     ctx.systemPrompt.section({ name: 'dup', order: 0, text: 'first' })
@@ -383,6 +406,7 @@ describe('SystemPrompt', () => {
 
   it('rejects a non-finite section order', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     expect(() => ctx.systemPrompt.section({ name: 'bad-order', order: Number.NaN, text: 'x' }))
@@ -392,6 +416,7 @@ describe('SystemPrompt', () => {
 
   it('rejects duplicate and non-finite context registrations without leaking', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     ctx.systemPrompt.context({ name: 'policy', order: 1, text: 'first' })
@@ -404,6 +429,7 @@ describe('SystemPrompt', () => {
 
   it('rolls back a section when a system-prompt/change listener throws (P1-1)', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
 
@@ -415,7 +441,9 @@ describe('SystemPrompt', () => {
       if (!threw) { threw = true; throw new Error('boom change listener') }
     })
 
-    expect(() => ctx.systemPrompt.section({ name: 'p', order: 0, text: 'persona' })).toThrow('boom change listener')
+    expect(() => ctx.systemPrompt.section({ name: 'p', order: 0, text: 'persona' })).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('boom change listener') })]),
+    }))
     expect(contributed(await ctx.systemPrompt.assemble())).toHaveLength(0) // nothing leaked
 
     // Subsequent listener-free register contributes exactly once.
@@ -426,6 +454,7 @@ describe('SystemPrompt', () => {
 
   it('rolls back a tool provider when a system-prompt/change listener throws (P1-1)', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
 
@@ -434,7 +463,9 @@ describe('SystemPrompt', () => {
       if (!threw) { threw = true; throw new Error('boom change listener') }
     })
 
-    expect(() => ctx.systemPrompt.tools(() => ({ schemas: [{ name: 't', description: '', parameters: {} }] }))).toThrow('boom change listener')
+    expect(() => ctx.systemPrompt.tools(() => ({ schemas: [{ name: 't', description: '', parameters: {} }] }))).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('boom change listener') })]),
+    }))
     expect((await ctx.systemPrompt.assemble()).tools).toHaveLength(0) // nothing leaked
 
     off()
@@ -444,6 +475,7 @@ describe('SystemPrompt', () => {
 
   it('snapshots tool-provider membership before evaluating an assembly', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     let added = false
@@ -463,6 +495,7 @@ describe('SystemPrompt', () => {
 
   it('rolls back a variable when a system-prompt/change listener throws (P1-1)', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
 
@@ -471,7 +504,9 @@ describe('SystemPrompt', () => {
       if (!threw) { threw = true; throw new Error('boom change listener') }
     })
 
-    expect(() => ctx.systemPrompt.variable('v', () => 'x')).toThrow('boom change listener')
+    expect(() => ctx.systemPrompt.variable('v', () => 'x')).toThrow(expect.objectContaining({
+      errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('boom change listener') })]),
+    }))
     expect((await ctx.systemPrompt.assemble()).variables).toEqual({}) // nothing leaked
 
     off()
@@ -481,6 +516,7 @@ describe('SystemPrompt', () => {
 
   it('composes multiple system-prompt/assemble waterfall listeners in order, with the context', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     ctx.systemPrompt.section({ name: 'base', order: 10, text: 'base' })
@@ -508,6 +544,7 @@ describe('SystemPrompt', () => {
 
   it('lets a waterfall listener short-circuit by not calling next()', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     ctx.systemPrompt.section({ name: 'real', order: 0, text: 'real' })
@@ -522,6 +559,7 @@ describe('SystemPrompt', () => {
 
   it('restores one complete section after the assembly waterfall', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     ctx.systemPrompt.section({ name: 'complete', order: 10, text: 'Exact prompt.', complete: true })
@@ -541,6 +579,7 @@ describe('SystemPrompt', () => {
 
   it('rejects multiple effective complete sections', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     ctx.systemPrompt.section({ name: 'first', order: 10, text: 'first', complete: true })
@@ -552,6 +591,7 @@ describe('SystemPrompt', () => {
 
   it('assembles snapshots so one-step mutations do not leak into future assemblies', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     ctx.systemPrompt.section({ name: 'base', order: 10, text: 'base' })
@@ -591,6 +631,7 @@ describe('SystemPrompt', () => {
 
   it('filters empty context, interpolates variables, and returns empty without active context', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     ctx.systemPrompt.context({ name: 'empty', order: 0, text: '' })
@@ -613,6 +654,7 @@ describe('SystemPrompt', () => {
 
   it('emits system-prompt/change when a tool provider is registered and disposed', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
 
@@ -630,6 +672,7 @@ describe('SystemPrompt', () => {
 
   it('emits system-prompt/change when a context is registered and disposed', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     let changeCount = 0
@@ -642,6 +685,7 @@ describe('SystemPrompt', () => {
 
   it('cleans up tool providers on fiber dispose', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
 
@@ -656,6 +700,7 @@ describe('SystemPrompt', () => {
 
   it('removes an unadmitted section when its disposer is called directly', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
 
@@ -672,6 +717,7 @@ describe('SystemPrompt', () => {
 
   it('removes tool provider when returned disposer is called directly', async () => {
     const ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
 
@@ -685,6 +731,7 @@ describe('SystemPrompt', () => {
   describe('prompt variables', () => {
     it('resolves each variable against the assemble context and emits change on register/unregister', async () => {
       const ctx = new Context()
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       let changeCount = 0
@@ -704,6 +751,7 @@ describe('SystemPrompt', () => {
 
     it('live-iterates variables registered by an earlier provider', async () => {
       const ctx = new Context()
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       let added = false
@@ -723,6 +771,7 @@ describe('SystemPrompt', () => {
 
     it('rejects a duplicate variable name and an unreferenceable name', async () => {
       const ctx = new Context()
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       ctx.systemPrompt.variable('model', () => 'm1')
@@ -736,6 +785,7 @@ describe('SystemPrompt', () => {
 
     it('interpolates {{name}} references in section text at render — the persona included', async () => {
       const ctx = new Context()
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt, { personaPrefix: 'You run on {{model}} in {{cwd}}.' })
       ctx.systemPrompt.variable('model', () => 'deepseek-v4')
@@ -752,6 +802,7 @@ describe('SystemPrompt', () => {
     ])('preserves literal section text with complete=%s and dynamic=%s', async (complete, dynamic) => {
       const ctx = new Context()
       try {
+        await ctx.plugin(PersistedSessionDataService)
         await ctx.plugin(SessionProjectionRegistry)
         await ctx.plugin(SystemPrompt, { includeHarnessIdentity: false, personaPrefix: '{{model}}' })
         ctx.systemPrompt.variable('model', () => 'actual-model')
@@ -766,6 +817,7 @@ describe('SystemPrompt', () => {
 
     it('lets a waterfall listener add or override variables before render', async () => {
       const ctx = new Context()
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       ctx.systemPrompt.section({ name: 's', order: 0, text: '{{extra}}' })
@@ -778,6 +830,7 @@ describe('SystemPrompt', () => {
 
     it('throws on a reference to an unregistered variable, listing what exists', async () => {
       const ctx = new Context()
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       ctx.systemPrompt.section({ name: 'persona', order: 0, text: 'on {{modle}}' })
@@ -849,6 +902,7 @@ describe('SystemPrompt', () => {
 
     it('a variable NAMED like a prototype property works once actually registered', async () => {
       const ctx = new Context()
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SystemPrompt)
       ctx.systemPrompt.section({ name: 's', order: 0, text: '{{constructor}}' })

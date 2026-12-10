@@ -1,7 +1,9 @@
 /** Complete-log continuation projection, including recovery and publication. */
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { type SessionId, SessionSeq, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
+import { checkpointRowsOf, createLiveSession, MemorySessionDataService, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session/types'
 import { expect, it, onTestFinished, vi } from 'vitest'
@@ -86,16 +88,19 @@ it('publishes a complete-log result independently of the visible page and releas
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   const fiber = await ctx.sessionProjections.register(definition)
-  const session = ctx.sessions.create(brandString<SessionId>('continued'))
-  expect(ctx.sessionProjections.snapshot(session).values.conversationContinuation).toBeNull()
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('continued') })
+  expect(ctx.sessionProjections.getProjections(session).values.conversationContinuation).toBeNull()
   const history: SessionEvent[] = []
   ctx.on('session/event', (_session, event) => { history.push(event) })
   const changed = vi.fn<Parameters<typeof ctx.sessionProjections.onChanged>[0]>()
   ctx.sessionProjections.onChanged(changed)
-  session.append('turn/start', { turn: 1 })
-  expect(changed).not.toHaveBeenCalled()
+  const started = session.append('turn/start', { turn: 1 }).seq
+  // The first driven event publishes the initial view once.
+  expect(changed.mock.calls.map(([, key, value, seq]) => [key, value, seq]))
+    .toEqual([['conversationContinuation', null, started]])
   session.append('step/start', { turn: 1, step: 1 })
   session.append('user/message', createUserMessage({ content: [{ type: 'text', text: 'task' }], source: { kind: 'user' } }), { surfaceOp: 'append' })
   // A long failed turn exceeds the browser's 500-message page budget.
@@ -109,34 +114,41 @@ it('publishes a complete-log result independently of the visible page and releas
   const page = paginate(history, undefined, 500, ending, { minMessages: 50, minTurns: 2 })
   expect(page.hasMore).toBe(true)
   expect(page.events.some(event => event.type === 'turn/start')).toBe(false)
-  expect(ctx.sessionProjections.snapshot(session).values.conversationContinuation).toBe(ending)
+  expect(ctx.sessionProjections.getProjections(session).values.conversationContinuation).toBe(ending)
   expect(changed.mock.calls.map(([, key, value]) => [key, value])).toEqual([['conversationContinuation', null], ['conversationContinuation', ending]])
-  expect(ctx.sessionProjections.checkpoint(session).conversationContinuation)
+  expect(checkpointRowsOf(ctx, session).conversationContinuation)
     .toEqual({ ver: 4, seq: ending, val: { admitted: false, failedAttempt: false, ending } })
   session.append('turn/start', { turn: 2 })
-  expect(ctx.sessionProjections.snapshot(session).values.conversationContinuation).toBeNull()
+  expect(ctx.sessionProjections.getProjections(session).values.conversationContinuation).toBeNull()
   expect(changed).toHaveBeenCalledTimes(3)
   await fiber.dispose()
-  expect(ctx.sessionProjections.snapshot(session).values).not.toHaveProperty('conversationContinuation')
+  expect(ctx.sessionProjections.getProjections(session).values).not.toHaveProperty('conversationContinuation')
 })
 
 it('restores valid, absent and outdated checkpoints through the registry', async () => {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.sessionProjections.register(definition)
-  const session = ctx.sessions.create(brandString<SessionId>('restored'))
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('restored') })
   const log = events(failed('SERVER'))
   const checkpoint = { conversationContinuation: { ver: 4, seq: SessionSeq(2), val: fold(log.slice(0, 3)) } }
-  const restore = (rows: typeof checkpoint | Record<string, never>, tail: readonly SessionEvent[], base: number) =>
-    ctx.sessionProjections.restore(rows, tail, SessionLogOffset(base), session.header, session.inheritedEventCount)
-  expect(restore(checkpoint, log.slice(3), 3).snapshot.values.conversationContinuation).toBe(5)
-  expect(restore({}, log, 0).snapshot.values.conversationContinuation).toBe(5)
+  const apply = vi.spyOn(definition, 'apply')
+  const restore = (rows: typeof checkpoint | Record<string, never>) => restoreCheckpoint(ctx, rows, {
+    header: session.header, events: log, inheritedEventCount: session.inheritedEventCount, eventState: 'shared-frozen',
+  })
+  // A usable row seeds the fold: only the events past its seq apply.
+  apply.mockClear()
+  expect(restore(checkpoint).snapshot.values.conversationContinuation).toBe(5)
+  expect(apply.mock.calls.map(([, event]) => event.seq)).toEqual(log.slice(3).map(event => event.seq))
+  expect(restore({}).snapshot.values.conversationContinuation).toBe(5)
+  // An outdated row is discarded and the key refolds from init over the whole log.
   const outdated = { conversationContinuation: { ...checkpoint.conversationContinuation, ver: 3 } }
-  expect(restore(outdated, log, 0).snapshot.values.conversationContinuation).toBe(5)
-  expect(() => restore(outdated, log.slice(3), 3)).toThrow('re-read from seq 0')
-  expect(() => restore({}, log.slice(3), 3)).toThrow('re-read from seq 0')
+  apply.mockClear()
+  expect(restore(outdated).snapshot.values.conversationContinuation).toBe(5)
+  expect(apply.mock.calls.map(([, event]) => event.seq)).toEqual(log.map(event => event.seq))
 })
 
 it('admits empty retry messages while ignoring empty ordinary and non-empty retry messages', () => {

@@ -36,6 +36,12 @@
       "path": "../fs"
     },
     {
+      "path": "../fs-local"
+    },
+    {
+      "path": "../fs-exec-host"
+    },
+    {
       "path": "../fs-observation-policy"
     },
     {
@@ -60,7 +66,13 @@
       "path": "../../util/values"
     },
     {
+      "path": "../../core/session-store"
+    },
+    {
       "path": "../../session/working-directory"
+    },
+    {
+      "path": "../../experimental/exec-host"
     }
   ]
 }

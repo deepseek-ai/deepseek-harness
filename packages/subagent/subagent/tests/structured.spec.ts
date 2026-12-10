@@ -62,14 +62,14 @@ async function setup(script: Script, options: SetupOptions = {}) {
     } as never)
   }
   await mountLocalActivations(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
   await ctx.plugin(SubagentRuntime)
   const disposeProvider = ctx.subagents.registerProvider({
     name: 'spawn',
     capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
     inheritsParentContext: false,
-    prepareContinuable: () => Promise.resolve({}),
+    continuable: true,
   })
   ctx.llm.registerAdapter(['mock'], adapter)
   const parent = await ctx.agentLoop.create(brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' })
@@ -806,7 +806,7 @@ describe('in-process structured output', () => {
       // from under the live child: the registration rides the CHILD's fiber.
       disposeProvider()
       const child = run.localAgent
-      expect(ctx.tools.get(STRUCTURED_OUTPUT_TOOL, child)).toBeDefined()
+      expect(ctx.tools.get(STRUCTURED_OUTPUT_TOOL, child)?.host).toBe('independent')
       const result = await run.result
       expect(result.structured).toEqual({ answer: 4 })
       expect(ctx.agents.get(run.id)).toBeUndefined()

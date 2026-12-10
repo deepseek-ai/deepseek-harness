@@ -6,10 +6,13 @@ import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
-import SessionStore, { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionHeader } from '@deepseek-ai/dsh-session'
 import type { SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionProjectionCache, {
   checkpointRecord,
@@ -22,7 +25,7 @@ import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
 import * as StorageJson from '@deepseek-ai/dsh-storage-json'
 import { subagentCatalogProjectionDefinition } from '@deepseek-ai/dsh-subagent/src/catalog.ts'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
-import { createSessionTestController } from './test-remote.ts'
+import { attachStoredSession, createSessionTestController } from './test-remote.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const contexts: Context[] = []
@@ -48,6 +51,7 @@ async function harness(withPersistence = true) {
   const ctx = new Context()
   contexts.push(ctx)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await ctx.sessionProjections.register(subagentCatalogProjectionDefinition)
@@ -142,12 +146,12 @@ async function seedCache(
   await fixture.ctx.plugin(StorageDomain, { backend: 'json' })
   await fixture.ctx.plugin(SessionProjectionCache, { writeEveryEvents: 100, writeIntervalMs: 60_000 })
   const write = vi.spyOn(fixture.ctx.sessionProjectionCache, 'write').mockRejectedValue(new Error('unexpected cache write'))
-  const hydrate = vi.spyOn(fixture.ctx.sessionProjectionCache, 'hydratePrepared').mockImplementation(() => {
-    throw new Error('unexpected cached hydration')
+  const opened = vi.spyOn(fixture.ctx.sessionProjectionCache, 'checkpointRowsFor').mockImplementation(() => {
+    throw new Error('unexpected read open seeding')
   })
   readAudits.push(() => {
     expect(write).not.toHaveBeenCalled()
-    expect(hydrate).not.toHaveBeenCalled()
+    expect(opened).not.toHaveBeenCalled()
   })
   return { path, bytes }
 }
@@ -204,7 +208,7 @@ describe('Session projection discovery', () => {
       kind: 'migration-required',
       values: { title: 'cached title' },
     })
-    expect(fixture.ctx.sessionProjectionCache.cachedSnapshot(parent.header)?.values).toEqual({ title: 'cached title' })
+    expect(fixture.ctx.sessionProjections.getProjectionsFromCache(parent.header)?.values).toEqual({ title: 'cached title' })
     expect(await readFile(cache.path, 'utf8')).toBe(cache.bytes)
   })
 
@@ -268,7 +272,7 @@ describe('Session projection discovery', () => {
     const fixture = await harness()
     const parent = await stored(fixture, brandString<SessionId>('published-cold'), {}, 3)
     using observation = await fixture.ctx.sessionQuery.observeSession(parent.header.id)
-    const expected = observation.projections
+    const expected = { asOfSeq: observation.projections?.asOfSeq, values: observation.projections?.values }
     const signal = new AbortController().signal
     await expect(fixture.controller.projections({ sessionId: parent.header.id }, signal))
       .resolves.toEqual({ kind: 'migration-required', values: {} })
@@ -317,9 +321,9 @@ describe('Session projection discovery', () => {
     const snapshot = await fixture.ctx.sessionPersistence.stat(parent.header.id)
     vi.spyOn(fixture.ctx.sessionPersistence, 'stat')
       .mockResolvedValueOnce(snapshot)
-      .mockImplementationOnce(() => {
-        if (attached) fixture.ctx.sessions.create(parent.header.id, { meta: parent.header })
-        return Promise.resolve(undefined)
+      .mockImplementationOnce(async () => {
+        if (attached) await attachStoredSession(fixture.ctx, parent.header.id)
+        return undefined
       })
 
     const result = await fixture.controller.projections({ sessionId: parent.header.id }, new AbortController().signal)
@@ -329,14 +333,14 @@ describe('Session projection discovery', () => {
 
   it('serves the live registry cut instead of a conflicting cached hint', async () => {
     const fixture = await harness()
-    const live = fixture.ctx.sessions.create(brandString<SessionId>('live'), { meta: { cwd: fixture.root } })
+    const live = await createLiveSession(fixture.ctx, { id: brandString<SessionId>('live'), meta: { cwd: fixture.root } })
     live.append('turn/start', { turn: 1 })
-    const expected = fixture.ctx.sessionProjections.snapshot(live)
+    const { asOfSeq, values } = fixture.ctx.sessionProjections.getProjections(live)
     await seedCache(fixture, live.header, 'child')
-    const cached = vi.spyOn(fixture.ctx.sessionProjectionCache, 'cachedSnapshot')
+    const cached = vi.spyOn(fixture.ctx.sessionProjections, 'getProjectionsFromCache')
     const stat = vi.spyOn(fixture.ctx.sessionPersistence, 'stat').mockRejectedValue(new Error('metadata unavailable'))
     await expect(fixture.controller.projections({ sessionId: live.id }, new AbortController().signal)).resolves.toEqual({
-      kind: 'sequenced', ...expected,
+      kind: 'sequenced', asOfSeq, values,
     })
     expect(stat).not.toHaveBeenCalled()
     expect(cached).not.toHaveBeenCalled()
@@ -355,12 +359,12 @@ describe('Session projection discovery', () => {
     const operation = fixture.controller.projections({ sessionId: parent.header.id }, new AbortController().signal)
     try {
       await entered.promise
-      const live = fixture.ctx.sessions.create(parent.header.id, { meta: parent.header })
+      const live = await attachStoredSession(fixture.ctx, parent.header.id)
       live.append('turn/start', { turn: 1 })
       finish.resolve(present ? snapshot : undefined)
       await expect(operation).resolves.toEqual(present
         ? { kind: 'migration-required', values: {} }
-        : { kind: 'sequenced', ...fixture.ctx.sessionProjections.snapshot(live) })
+        : { kind: 'sequenced', asOfSeq: fixture.ctx.sessionProjections.getProjections(live).asOfSeq, values: fixture.ctx.sessionProjections.getProjections(live).values })
     } finally {
       finish.resolve(undefined)
       await Promise.allSettled([operation])

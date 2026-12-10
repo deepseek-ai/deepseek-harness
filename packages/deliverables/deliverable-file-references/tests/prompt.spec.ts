@@ -1,5 +1,6 @@
 /** Node-half coverage for the model guidance paired with Web file references. */
 
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { readFile } from 'node:fs/promises'
 import { Context } from '@deepseek-ai/cordis'
@@ -17,6 +18,7 @@ afterEach(async () => {
 describe('desktop file-reference prompt', () => {
   it('registers final-response file-reference guidance only while mounted', async () => {
     ctx = new Context()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt, { personaPrefix: '' })
     const mounted = ctx.plugin({ apply, inject })

@@ -193,7 +193,7 @@ it('consolidates manual executions while a real Goal round is in flight', async 
     await mountAgentLoopTestDependencies(ctx)
     await ctx.plugin(GoalService)
     await ctx.plugin(goalRoundDriver)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     const adapter = new HangingAdapter()
     ctx.llm.registerAdapter(['mock'], adapter)
     const agent = await ctx.agentLoop.create(brandString<SessionId>('goal-owner'), { provider: 'mock', model: 'mock' })

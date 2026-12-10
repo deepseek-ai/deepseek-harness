@@ -11,7 +11,11 @@ import { runPnpmCommand } from './compile-referenced-projects.ts'
 export const SERIAL_BENCH_FILES = [
   'benchmarks/long-session-browser/long-session.bench.ts',
   'benchmarks/rightbar-drag-browser/rightbar-drag.bench.ts',
+  'benchmarks/tool-history-browser/tool-history.bench.ts',
   'benchmarks/user-text/user-text.bench.client.ts',
+  // Decode minima budget 10 ms and 30 ms; a sibling's sustained CPU load
+  // slows every sample, which a minimum cannot absorb.
+  'benchmarks/historical-image/historical-image.bench.client.ts',
   'benchmarks/conversation-fold/conversation-fold.bench.client.ts',
   'benchmarks/active-stream-reconnect/reconnect.bench.client.ts',
   // Fresh-child reopen case: its endpoints budget 63 ms and 120 ms, and a
@@ -20,6 +24,11 @@ export const SERIAL_BENCH_FILES = [
   // Request-history budgets 297 ms against a 212 ms healthy median; a sibling
   // pushed it to 342 ms.
   'benchmarks/agent-continuation/agent-continuation.bench.ts',
+  // Budgets the first conversation's latency over later ones in one process; a
+  // sibling's CPU load lands on single conversations and moves that difference.
+  'benchmarks/first-request/first-request.bench.ts',
+  // Built-CLI launch case: it budgets the startup difference between two homes.
+  'benchmarks/web-startup/web-startup.bench.ts',
 ] as const
 
 const CONFIG = ['--config', 'vitest.bench.config.ts'] as const

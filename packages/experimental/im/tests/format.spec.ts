@@ -53,7 +53,7 @@ function message(options: MessageOptions = {}): ImMessage {
 
 function config(): ImConfig {
   return {
-    sources: [],
+    sourceWaitMs: 0,
     retentionMs: 3600000,
     maxRecords: 100,
     maxInputBytes: 262144,

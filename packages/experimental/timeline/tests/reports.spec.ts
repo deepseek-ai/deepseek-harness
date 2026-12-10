@@ -1,5 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Session, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentEvents } from '@deepseek-ai/dsh-agent'
 import { bindScopeParent, createScope } from '@deepseek-ai/dsh-scope'
 import { createUserMessage, isAgentLoopRequest, ReasoningEffortId, ToolCallId } from '@deepseek-ai/dsh-llm'
@@ -17,7 +19,7 @@ import * as Cordis from '@deepseek-ai/cordis'
 import * as DshError from '@deepseek-ai/dsh-error'
 import * as Llm from '@deepseek-ai/dsh-llm'
 import * as Scope from '@deepseek-ai/dsh-scope'
-import * as SessionPackage from '@deepseek-ai/dsh-session'
+import * as SessionPackage from '@deepseek-ai/dsh-session-store'
 import * as Tools from '@deepseek-ai/dsh-tools'
 import * as UtilCrypto from '@deepseek-ai/dsh-util-crypto'
 import * as Schemastery from '@deepseek-ai/schemastery'
@@ -28,6 +30,14 @@ afterEach(async () => {
   for (const fixture of fixtures.splice(0)) await fixture.close()
   vi.useRealTimers()
 })
+
+async function memoryContext(): Promise<Context> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  onTestFinished(() => ctx.fiber.dispose())
+  return ctx
+}
+
 async function running(config = {}, adapter = new Adapter()) {
   const fixture = await setup(config, adapter)
   fixtures.push(fixture)
@@ -645,9 +655,9 @@ describe('background summaries through a real agent loop', () => {
     const recorded = requestRecordSchema.parse(request?.data)
     expect(recorded.prefixLength).toBeGreaterThan(0)
     const session = f.agent.session
-    const replay = Session.create(
-      session.id, session.snapshotEvents(SessionLogOffset(0), SessionLogOffset(recorded.contextSeq + 1)), session.header,
-    )
+    const replay = await createUnpublishedSession(await memoryContext(), {
+      id: session.id, seed: session.snapshotEvents(SessionLogOffset(0), SessionLogOffset(recorded.contextSeq + 1)), header: session.header,
+    })
     const suffix = recorded.request as { messages: unknown[]; purpose: string }
     expect(suffix.purpose).toBe('timeline-report')
     expect([...replay.deriveMessages().slice(0, recorded.prefixLength), ...suffix.messages]).toEqual(
@@ -1273,7 +1283,7 @@ describe('background summaries through a real agent loop', () => {
 async function secondTimelineCopy(): Promise<typeof Timeline> {
   const shared = new Map<string, object>([
     ['@deepseek-ai/cordis', Cordis], ['@deepseek-ai/dsh-error', DshError], ['@deepseek-ai/dsh-llm', Llm],
-    ['@deepseek-ai/dsh-scope', Scope], ['@deepseek-ai/dsh-session', SessionPackage], ['@deepseek-ai/dsh-tools', Tools],
+    ['@deepseek-ai/dsh-scope', Scope], ['@deepseek-ai/dsh-session-store', SessionPackage], ['@deepseek-ai/dsh-tools', Tools],
     ['@deepseek-ai/dsh-util-crypto', UtilCrypto], ['@deepseek-ai/schemastery', Schemastery], ['zod', Zod],
   ])
   for (const [id, namespace] of shared) vi.doMock(id, () => namespace)

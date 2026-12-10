@@ -34,7 +34,7 @@ dsh plugin --profile web add @deepseek-ai/dsh-dingtalk
 dsh plugin --profile web remove @deepseek-ai/dsh-dingtalk
 ```
 
-本包没有需要批准的安装脚本。`dingtalk` 行加载时，会下载 dws release 1.0.64 的两个资产：当前平台的归档（16 到 20 MB）和 `dws-skills.zip`（3.3 MB）。每个资产都先从 GitHub Releases 下载，GitHub 失败或在 `releaseTimeoutMs` 内没有送达时改用官方 Gitee 镜像；该行校验大小和 SHA-256 后，保存在它的缓存目录中：由 `dsh` 启动的 profile 中是 `$DSH_HOME/cache/dingtalk/<profile>/`，其他情况是 `$DSH_HOME/cache/dingtalk/`。它的 release 第一次在 profile 的目录中就位时（加载时已在位，或下载完成后），该行删除一次其中的其他 release，因此插件更新换了固定的 release 之后只留下一份；release 没有变化时不会重新下载。下载完成之前，运行时上下文不给出 `dws` 的路径，技能目录中也没有 `dingtalk` skill。当前平台没有对应的归档时，该行加载失败并给出平台；如需使用其他 `dws`，请设置 `binDir`。同时设置 `binDir` 和 `skillsDir` 时，该行不下载任何内容。
+本包没有需要批准的安装脚本。`dingtalk` 行加载时，会下载 dws release 1.0.71 的两个资产：当前平台的归档（18 到 26 MB）和 `dws-skills.zip`（3.7 MB）。每个资产都先从 GitHub Releases 下载，GitHub 失败或在 `releaseTimeoutMs` 内没有送达时改用官方 Gitee 镜像；该行校验大小和 SHA-256 后，保存在它的缓存目录中：由 `dsh` 启动的 profile 中是 `$DSH_HOME/cache/dingtalk/<profile>/`，其他情况是 `$DSH_HOME/cache/dingtalk/`。它的 release 第一次在 profile 的目录中就位时（加载时已在位，或下载完成后），该行删除一次其中的其他 release，因此插件更新换了固定的 release 之后只留下一份；release 没有变化时不会重新下载。下载完成之前，运行时上下文不给出 `dws` 的路径，技能目录中也没有 `dingtalk` skill。当前平台没有对应的归档时，该行加载失败并给出平台；如需使用其他 `dws`，请设置 `binDir`。同时设置 `binDir` 和 `skillsDir` 时，该行不下载任何内容。
 
 登录需要一个已加入组织的钉钉账号，并且组织管理员已在钉钉开发者后台开启 CLI 访问。未开启时，用户可以在授权页申请。
 
@@ -85,7 +85,7 @@ dsh plugin --profile web remove @deepseek-ai/dsh-dingtalk
 
 `dws` 和技能都已安装时，[CLI 账号 Service](../cli-account/README.zh.md) 在运行时上下文中把这个路径告诉模型；任一项缺失时，它在检查的第一条命令之前运行 `prepare` 步骤；它按同一路径运行每条命令，一次执行一个账号操作，并以退出码报告失败的命令。[`src/account.ts`](src/account.ts) 用 dws 的命令完成每个操作，从 `auth login` 的 stderr 行中读取授权链接，并解析 `auth status` 的 JSON。[`src/presentation.ts`](src/presentation.ts) 用 [`src/locales.ts`](src/locales.ts) 中的文案，把每个视图映射为注册表提供的区块。它把已登录账号的 id 留在 Host 上供退出登录使用；Remote 视图只包含名字。释放时取消进行中的操作，中止正在运行的命令和下载，并在这些进程退出后完成。
 
-[`skills/dingtalk/SKILL.md`](skills/dingtalk/SKILL.md) 是唯一的 skill：DSH 指引、16 个子指南的索引，以及打开方式。子指南是 release `v1.0.64` 的 `dws-skills.zip` 中的 `multi/` 目录树，上游安装程序默认使用它；另一种 `mono/` 是重复同样内容的单一入口。文件系统提供方只发现 `<root>/<name>/SKILL.md`，因此子指南不是独立的 skill。子指南之间用 `../dingtalk-shared/SKILL.md` 这样的相对路径互相引用，由于子指南保持同级布局，这些路径可以解析；它们的辅助脚本也从各自的 `scripts/` 目录运行。DSH 指引与子指南不一致时，总入口要求 Agent 以 DSH 指引为准：使用插件提供的 `dws`，不另装或升级，不运行 `dws skill setup`，并把登录交给插件页面。
+[`skills/dingtalk/SKILL.md`](skills/dingtalk/SKILL.md) 是唯一的 skill：DSH 指引、16 个子指南的索引，以及打开方式。子指南是 release `v1.0.71` 的 `dws-skills.zip` 中的 `multi/` 目录树，上游安装程序默认使用它；另一种 `mono/` 是重复同样内容的单一入口。文件系统提供方只发现 `<root>/<name>/SKILL.md`，因此子指南不是独立的 skill。子指南之间用 `../dingtalk-shared/SKILL.md` 这样的相对路径互相引用，由于子指南保持同级布局，这些路径可以解析；它们的辅助脚本也从各自的 `scripts/` 目录运行。DSH 指引与子指南不一致时，总入口要求 Agent 以 DSH 指引为准：使用插件提供的 `dws`，不另装或升级，不运行 `dws skill setup`，并把登录交给插件页面。
 
 </details>
 
@@ -122,11 +122,11 @@ dsh plugin --profile web remove @deepseek-ai/dsh-dingtalk
 
 #### 模型看到的内容
 
-`dingtalk` 的 `skill` 工具结果约 2,400 个字符：DSH 指引、16 个子指南各一句话的索引，以及打开方式。DSH 指引要求 Agent 按当前运行时上下文给出的绝对路径运行插件提供的 `dws`，不另装或升级，不运行 `dws skill setup`，只用 `dws auth status --readonly --format json` 检查登录状态，在自己运行 `dws auth login --no-browser` 之前先请用户在插件页面连接，并在该命令第一次尝试时就申请 `sandbox_permissions`；命令因为写不了 `~/.dws` 而失败时，带 `sandbox_permissions` 重跑同一条命令，而不是请用户重新连接，对话中出现过一次这种拒绝后，后面访问钉钉数据的命令第一次运行就申请；dws 报告 CLI 访问未开启时，告诉用户需要组织管理员开启；两者不一致时以 DSH 指引为准。它的资源目录是 DSH 缓存中 skill 根目录下的 `dingtalk` 目录，因此 Agent 用文件工具而不是 `skill` 工具打开 `guides/<名字>/SKILL.md`，并以每个子指南自己的目录解析其中的相对路径和脚本。
+`dingtalk` 的 `skill` 工具结果约 2,500 个字符：DSH 指引、16 个子指南各一句话的索引，以及打开方式。DSH 指引要求 Agent 按当前运行时上下文给出的绝对路径运行插件提供的 `dws`，不另装或升级，不运行 `dws skill setup`，只用 `dws auth status --readonly --format json` 检查登录状态，在自己运行 `dws auth login --no-browser` 之前先请用户在插件页面连接，并在该命令第一次尝试时就申请 `sandbox_permissions`；命令因为写不了 `~/.dws` 而失败时，带 `sandbox_permissions` 重跑同一条命令，而不是请用户重新连接，对话中出现过一次这种拒绝后，后面访问钉钉数据的命令第一次运行就申请；dws 报告 CLI 访问未开启时，告诉用户需要组织管理员开启；两者不一致时以 DSH 指引为准。它的资源目录是 DSH 缓存中 skill 根目录下的 `dingtalk` 目录，因此 Agent 用文件工具而不是 `skill` 工具打开 `guides/<名字>/SKILL.md`，并以每个子指南自己的目录解析其中的相对路径和脚本。
 
 #### Token 影响
 
-每次加载都会把总入口正文加入保留的工具历史。子指南的 `SKILL.md`（4,000 到 21,000 个字符）及其引用的文件作为普通的文件读取输出返回。
+每次加载都会把总入口正文加入保留的工具历史。子指南的 `SKILL.md`（4,000 到 36,000 个字符）及其引用的文件作为普通的文件读取输出返回。
 
 #### KV Cache 影响
 
@@ -174,7 +174,7 @@ Scripts in the DingTalk skill call `dws` by name; start only the commands that r
 - 在文件沙箱下，访问钉钉数据的 `dws` 命令都会在打开 `~/.dws` 下的锁文件时失败，每条命令都需要单条命令审批才能运行。不带 `--readonly` 的 `dws auth status` 在文件沙箱下以退出码 0 把已登录的账号报告成未登录，因此自己运行这项检查的子指南脚本（例如考勤签到报表）会以登录错误退出。
 - 移除插件后，已下载的资产和 skill 根目录仍会留在 Harness 缓存中。每个加载该插件的 profile 都各自下载一份 dws 和技能。没有 profile 时，换到新的 release 后，更早的 release 也会留在那里。
 - 同一个 profile 的多个进程可以同时运行该插件的不同版本，例如一个在插件更新之前启动，另一个在更新之后启动。后启动的进程会删除先启动的进程正在使用的 release：在先启动的进程中，运行 `dws` 的命令失败，技能目录中也没有 `dingtalk` skill，直到它下一次检查重新下载完成。此后两个 release 都保留，直到这个 profile 的某个进程再次加载该插件。
-- 子指南对应 release `v1.0.64`；更新版本需要修改固定的大小和摘要，再对照新的子指南检查总入口的索引和 DSH 指引。
+- 子指南对应 release `v1.0.71`；更新版本需要修改固定的大小和摘要，再对照新的子指南检查总入口的索引和 DSH 指引。
 
 <a id="dev-note"></a>
 ### 开发备注

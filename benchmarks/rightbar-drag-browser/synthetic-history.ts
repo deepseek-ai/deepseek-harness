@@ -1,7 +1,9 @@
 /** Synthetic current-generation history whose rows wrap, for measuring transcript restyles during a resize. */
+import type { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { createAssistantMessage, createSystemMessage, createToolResultMessage, createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
-import { Session, type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-title'
 
 /** Closed turns in the workload; every one is loaded before the drag. */
@@ -25,10 +27,11 @@ function prose(turn: number): string {
 
 /**
  * Create prose, lists, code, tables, reasoning, and tool output without reading user data.
+ * @param ctx - the benchmark case's Memory-mounted Context that provides the independent log.
  * @returns Current Session JSONL accepted by the shared Web seeder.
  */
-export function syntheticHistory(): string {
-  const session = Session.create(brandString<SessionId>(SESSION_ID))
+export async function syntheticHistory(ctx: Context): Promise<string> {
+  const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>(SESSION_ID) })
   for (let turn = 1; turn <= HISTORY_TURNS; turn++) {
     session.append('turn/start', { turn })
     session.append('step/start', { turn, step: 1 })

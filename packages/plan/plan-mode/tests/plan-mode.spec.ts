@@ -1,9 +1,9 @@
 import { executeToolFixture, executeModelToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createUnpublishedSession, MemorySessionDataService, provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/types'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -12,7 +12,8 @@ import ToolRuntime, { RUN_CODE_NAME } from '@deepseek-ai/dsh-tools'
 import { ToolStep } from '@deepseek-ai/dsh-tools/pipeline'
 import type { ToolExecutionToken, ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
-import { Session, type SessionId, SESSION_FORMAT_VERSION, type SessionEvent, type UserMessage } from '@deepseek-ai/dsh-session'
+import { type SessionId, SESSION_FORMAT_VERSION, type SessionEvent, type UserMessage } from '@deepseek-ai/dsh-session'
+import type { Session } from '@deepseek-ai/dsh-session-store'
 import AgentRegistry, { agentEvents, type Agent, type SessionStartSource } from '@deepseek-ai/dsh-agent'
 import { createScope } from '@deepseek-ai/dsh-scope'
 import UserQuestionService, {
@@ -20,6 +21,7 @@ import UserQuestionService, {
 } from '@deepseek-ai/dsh-user-questions'
 import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { PtcInspectableValue, PtcRuntime, type PtcRunRequest, type PtcRunResult } from '@deepseek-ai/dsh-ptc-runtime'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import PlanModeController, { EXIT_PLAN_MODE, planProjectionDefinition, resolveConfig } from '../src/index.ts'
 import type { PlanModeConfig } from '../src/index.ts'
@@ -59,8 +61,10 @@ async function agentWithSession(
 ): Promise<Agent & { session: Session }> {
   // A live store session when a store is mounted (the command executor logs
   // lifecycle events through it); bare otherwise (fold/tool-only benches).
-  const session = Session.create(brandString<SessionId>(id), undefined, owner === undefined ? undefined : {
-    version: SESSION_FORMAT_VERSION, id: brandString<SessionId>(id), createdAt: 0, isSeeded: false, origin: 'subagent', parentSession: owner.id,
+  const session = await createUnpublishedSession(ctx, {
+    id: brandString<SessionId>(id), ...owner === undefined ? {} : {
+      header: { version: SESSION_FORMAT_VERSION, id: brandString<SessionId>(id), createdAt: 0, isSeeded: false, origin: 'subagent', parentSession: owner.id },
+    },
   })
   const agent = {
     id: brandString<SessionId>(id),
@@ -106,6 +110,7 @@ function foldPlanMode(events: readonly SessionEvent[], end = events.length): boo
 }
 
 async function mountProjectionSeam(ctx: Context): Promise<void> {
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
 }
@@ -222,9 +227,17 @@ describe('resolveConfig', () => {
   })
 })
 
+
+async function memoryContext(): Promise<Context> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  onTestFinished(() => ctx.fiber.dispose())
+  return ctx
+}
+
 describe('foldPlanMode', () => {
-  it('folds an empty log to inactive and takes the last plan/mode otherwise', () => {
-    const session = Session.create(brandString<SessionId>('fold'))
+  it('folds an empty log to inactive and takes the last plan/mode otherwise', async () => {
+    const session = await createUnpublishedSession(await memoryContext(), { id: brandString<SessionId>('fold') })
     expect(foldPlanMode(session.snapshotEvents())).toBe(false)
     session.append('plan/mode', { active: true })
     session.append('plan/mode', { active: false })
@@ -232,8 +245,8 @@ describe('foldPlanMode', () => {
     expect(foldPlanMode(session.snapshotEvents())).toBe(true)
   })
 
-  it('folds a prefix when `end` is given', () => {
-    const session = Session.create(brandString<SessionId>('fold-prefix'))
+  it('folds a prefix when `end` is given', async () => {
+    const session = await createUnpublishedSession(await memoryContext(), { id: brandString<SessionId>('fold-prefix') })
     session.append('plan/mode', { active: true })
     session.append('plan/mode', { active: false })
     expect(foldPlanMode(session.snapshotEvents(), 1)).toBe(true)
@@ -570,6 +583,7 @@ describe('the soft layer', () => {
     expect(leftSdk).toBe(planSdk)
 
     const bare = new Context()
+    await bare.plugin(PersistedSessionDataService)
     await bare.plugin(SessionProjectionRegistry)
     await bare.plugin(SystemPrompt)
     await bare.plugin(ToolRuntime)
@@ -865,6 +879,7 @@ describe('exit_plan_mode', () => {
     const ctx = await setup()
     const exit = ctx.tools.get(EXIT_PLAN_MODE)
     expect(exit).toBeDefined()
+    expect(exit?.host).toBe('independent')
     const exec: ToolRunContext = {
       callId: brandString<ToolCallId>('direct-exit'), rootCallId: brandString<ToolCallId>('direct-exit'), name: EXIT_PLAN_MODE,
       arguments: { plan: '# P' }, token: Symbol('direct-exit') as ToolExecutionToken, signal: testToolSignal,

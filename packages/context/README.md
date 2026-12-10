@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The context group provides plugins that add model-visible context to each request without defining any tool: workspace instruction files become guidance, `@file` mentions offer path completion, other sessions can be referenced as bounded snapshots, and the model can see the current time and the agent's tmux location. Only `agent-instructions` (`dsh-base`) ships mounted by default; the rest are opt-in. Context is durable: injected instructions and references enter session history as user-role messages, so they persist, replay, and compact like other conversation content. This page maps the group; each package README owns the per-package contract.
+The context group provides plugins that add model-visible context to each request without defining any tool: workspace instruction files become guidance, `@file` mentions offer path completion, other sessions can be referenced as bounded snapshots, and the model can see its working directory, the current time, and the agent's tmux location. Only `agent-instructions` and `working-directory-context` (`dsh-base`) ship mounted by default; the rest are opt-in. Context is durable: injected instructions and references enter session history as user-role messages, so they persist, replay, and compact like other conversation content. This page maps the group; each package README owns the per-package contract.
 
 ## Table of Contents
 
@@ -29,8 +29,10 @@ The context group provides plugins that add model-visible context to each reques
 | [`file-reference/`](file-reference/README.md) | `@file` mention discovery and the shared mention grammar for host-backed UIs | `ctx.fileReferences` |
 | [`file-reference-local/`](file-reference-local/README.md) | Local-workspace completion provider for `@file` mentions | — |
 | [`time-context/`](time-context/README.md) | Current time, browser zone, and elapsed time per step | — |
+| [`latest-reminder/`](latest-reminder/README.md) | Date, weekday, platform, and language per turn, in the DeepSeek chat application's reminder format | — |
 | [`tmux-context/`](tmux-context/README.md) | The agent's tmux session, window, and pane location | — |
 | [`harness-dev-context/`](harness-dev-context/README.md) | The harness checkout and Web GUI URL as runtime context, keeping the system prompt stable across processes | — |
+| [`working-directory-context/`](working-directory-context/README.md) | The Session's working directory as required runtime context in every request | — |
 
 -----
 
@@ -38,6 +40,7 @@ The context group provides plugins that add model-visible context to each reques
 ## Related documentation
 
 - [Session-reference subsystem](../../docs/subsystems/session-reference.md) — canonical mention URIs, snapshot semantics, and the stable error taxonomy.
+- [Working-directory subsystem](../../docs/subsystems/working-directory.md) — directory selection, recovery, and the directory context.
 - [Workspace-context decision record](../../.agents/notes/archived/feature/2026-06-24-workspace-context.md) — why instruction context is per-agent/per-session and durably logged.
 - [Generated configuration catalog](../../docs/config-catalog.md) — every config field the group's packages accept.
 

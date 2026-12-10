@@ -13,7 +13,9 @@ import type {
   RetryPolicyConfig,
   StreamChunk,
 } from '@deepseek-ai/dsh-llm'
-import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { SessionEvent, SessionEventMap } from '@deepseek-ai/dsh-session'
 import type { LlmRetryEventData } from '@deepseek-ai/dsh-llm-retry/types'
@@ -112,6 +114,7 @@ async function harness(
   const ctx = new Context()
   await ctx.plugin(LlmRuntime)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -122,7 +125,7 @@ async function harness(
   const retryFiber = await ctx.plugin(Object.assign(async (inner: Context) => {
     await retry.apply(inner, {}, internals)
   }, { inject: retry.inject }))
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   const disposeAdapter = ctx.llm.registerAdapter(['mock', 'other'], adapter)
   return { ctx, retryFiber, disposeAdapter }
 }
@@ -947,7 +950,7 @@ describe('provider-routed retry policy', () => {
     })
   })
 
-  it('fails a captured callback after disposal without entering downstream policy', async () => {
+  it('continues a captured callback after disposal past the disposed listener', async () => {
     const adapter = new ScriptedAdapter([new LlmError('bad key', 'AUTH')])
     const captured = Promise.withResolvers<undefined>()
     let invokeCaptured: (() => Promise<void>) | undefined
@@ -978,7 +981,8 @@ describe('provider-routed retry policy', () => {
     await invokeCaptured()
     await idle
 
-    expect(downstreamCalls).toBe(0)
+    // Removed listeners are skipped, so the captured continuation reaches the still-active downstream policy.
+    expect(downstreamCalls).toBe(1)
     expect(adapter.requests).toHaveLength(1)
   })
 
@@ -1059,6 +1063,7 @@ describe('provider-routed retry policy', () => {
     expectTypeOf<{}>().toExtend<retryConfig>()
     expectTypeOf<{ retryPolicy: { mode: 'always' } }>().not.toExtend<retryConfig>()
     const ctx = new Context()
+    new PersistedSessionDataService(ctx)
     new SessionProjectionRegistry(ctx)
     await expect(async () => {
       await retry.apply(ctx, { retryPolicy: { mode: 'always' } } as unknown as retryConfig)
@@ -1067,6 +1072,7 @@ describe('provider-routed retry policy', () => {
 
   it('rejects unknown executor config', async () => {
     const ctx = new Context()
+    new PersistedSessionDataService(ctx)
     new SessionProjectionRegistry(ctx)
     await expect(async () => {
       await retry.apply(ctx, { retryPolciy: {} } as unknown as retryConfig)

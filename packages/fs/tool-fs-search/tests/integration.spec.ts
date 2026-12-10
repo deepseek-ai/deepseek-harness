@@ -8,6 +8,7 @@
  * suite runs on every platform without a system `rg` install; the
  * fake-service suite (tools.spec.ts) carries the coverage gate.
  */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { executeModelToolFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 
@@ -15,7 +16,7 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, mkdtemp, rm, symlink, utimes, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
@@ -68,6 +69,7 @@ describe('search tools over the real subprocess service + the packaged rg', () =
     ctx = new Context()
 
     provideWorkingDirectoryFixture(ctx)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -261,6 +263,28 @@ describe('search tools over the real subprocess service + the packaged rg', () =
       expect(result.isError).toBe(true)
       expect(result.error).toMatchObject({ info: { code: 'SEARCH_FAILED' } })
     })
+
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'keeps the matches ripgrep found when an unreadable file makes it exit 2',
+      async () => {
+        await writeFile(join(dir, 'readable.txt'), 'needle in the readable file\n')
+        const unreadable = join(dir, 'unreadable.txt')
+        await writeFile(unreadable, 'needle in the unreadable file\n')
+        await chmod(unreadable, 0o000)
+        try {
+          const result = await call('grep', { pattern: 'needle' }, agent())
+          expect(result.isError).toBe(false)
+          if (result.isError) throw new Error('expected a partial grep success')
+          expect(result.value).toMatchObject({ matches: [{ path: 'readable.txt', lineNumber: 1 }] })
+          const output = text(result)
+          expect(output).toContain('readable.txt\nLine 1: needle in the readable file')
+          expect(output.endsWith('(Incomplete result: ripgrep reported an error for part of this search, so some results are missing.)')).toBe(true)
+          expect(output).toContain('Permission denied')
+        } finally {
+          await chmod(unreadable, 0o644)
+        }
+      },
+    )
   })
 
   describe('per-session cwd', () => {

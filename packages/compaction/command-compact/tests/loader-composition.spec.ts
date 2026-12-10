@@ -18,7 +18,8 @@ import {
   type ManualCompactAgentContext,
 } from '@deepseek-ai/dsh-compaction'
 import * as commandCompact from '@deepseek-ai/dsh-command-compact'
-import { Session, type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const COMPACTION_ID = brandString<CompactionId>('loader-command-compact-test')
 
@@ -94,6 +95,7 @@ describe('command-compact real Loader composition', () => {
     context = new Context()
     context.baseUrl = pathToFileURL(root).href + '/'
     await context.plugin(Loader)
+    await context.plugin(MemorySessionDataService)
     context.loader.builtins.include = Include
     const modules = new Map<string, unknown>([
       ['@deepseek-ai/dsh-commands', CommandRuntime],
@@ -113,7 +115,7 @@ describe('command-compact real Loader composition', () => {
     })
     await context.loader.await()
 
-    const session = Session.create(brandString<SessionId>('loader-command-compact'))
+    const session = await createUnpublishedSession(context, { id: brandString<SessionId>('loader-command-compact') })
     const agent = {
       session,
       status: 'idle',

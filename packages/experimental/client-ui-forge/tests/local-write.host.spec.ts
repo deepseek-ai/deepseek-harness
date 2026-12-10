@@ -35,7 +35,7 @@ async function setup(prepare: (root: string) => Promise<string> = repository, re
   const record = sandboxRecord()
   const ctx = await gitContext(record, repo, real)
   cleanups.push(() => ctx.fiber.dispose())
-  const session = plainSession(repo)
+  const session = await plainSession(repo)
   const signal = new AbortController().signal
   const config = { ...CONFIG }
   /** The files of the `unstaged` scope as a reader would name them in a write. */

@@ -45,6 +45,7 @@ import { h, normalize, type ButtonEvent, type Element } from '@deepseek-ai/sator
 import type { ChatRef, InboundMessage, Session, UserRef } from '@deepseek-ai/cordis-plugin-im-core'
 import { chatId, type ChatKind } from './api.ts'
 import type { GatewayDispatch, QQBot } from './bot.ts'
+import { buildForwardChildren, buildForwardElement, parseForwardDump, splitForwardContent, type ParsedForward } from './forward.ts'
 
 /** A decoded JSON object of an event body. */
 type Dict = Record<string, unknown>
@@ -180,14 +181,14 @@ function messageSession(
   const id = nonEmpty(payload.id)
   const chat = chatType === 'group' ? groupChatOf(payload) : directChatOf(payload)
   if (!id || !chat) return []
-  const decoded = decodeContent(payload, [bot.selfId, bot.unionOpenid])
+  const scene = isDict(payload.message_scene) ? parseSceneExt(payload.message_scene.ext) : {}
+  const msgIdx = nonEmpty(scene.msg_idx)
+  const decoded = decodeContent(payload, [bot.selfId, bot.unionOpenid], id, msgIdx)
   const time = decodeTimestamp(payload.timestamp, now)
   const referrer: QQReferrer = { msg_id: id, receivedAt: now, chatType, chatId: chat.id }
   const eventId = nonEmpty(frame.id)
   if (eventId) referrer.event_id = eventId
 
-  const scene = isDict(payload.message_scene) ? parseSceneExt(payload.message_scene.ext) : {}
-  const msgIdx = nonEmpty(scene.msg_idx)
   const message: InboundMessage = {
     id,
     ...msgIdx && msgIdx !== id ? { aliases: [msgIdx] } : {},
@@ -269,27 +270,53 @@ interface DecodedContent {
  *
  * @param payload - event body.
  * @param selfIds - every id that names the bot (account id and openid); empty entries are ignored.
+ * @param messageId - platform message id, used as fallback id for a `<forward>` decoded from `content`.
+ * @param msgIdx - `message_scene.ext.msg_idx`, preferred as `<forward>` id when present.
  * @returns the normalized `<message>` plus the mention flags read from the text.
  */
-function decodeContent(payload: Dict, selfIds: readonly string[]): DecodedContent {
-  const decoded = decodeInline(nonEmpty(payload.content) ?? '', selfIds)
+function decodeContent(
+  payload: Dict,
+  selfIds: readonly string[],
+  messageId: string,
+  msgIdx: string | undefined,
+): DecodedContent {
+  const rawContent = nonEmpty(payload.content) ?? ''
+  const split = splitForwardContent(rawContent)
+  const decoded = decodeInline(split ? split.prefix : rawContent, selfIds)
   const nodes: Element[] = [...decoded.nodes]
+  const forwardInline = (source: string) => decodeInline(source, []).nodes
+
+  const forwardElements = arrayOf(payload.msg_elements)
+    .filter((item): item is Dict => isDict(item) && numberOr(item.message_type) === 102)
+  let skipFirstForwardElement = false
+  if (split) {
+    const firstId = nonEmpty(forwardElements[0]?.msg_idx)
+    nodes.push(buildForwardElement(firstId ?? msgIdx ?? messageId, split.forward, forwardInline))
+    skipFirstForwardElement = forwardElements.length > 0 && !nonEmpty(forwardElements[0]?.content)
+  }
+
   for (const attachment of arrayOf(payload.attachments)) {
     const element = decodeAttachment(attachment)
     if (element) nodes.push(element)
   }
-  // 聊天记录 (merged records) has no send-side equivalent, so it stays an identity reference.
-  for (const item of arrayOf(payload.msg_elements)) {
-    if (!isDict(item) || numberOr(item.message_type) !== 102) continue
-    const forwardId = nonEmpty(item.msg_idx)
-    if (forwardId) nodes.push(h('forward', { id: forwardId }))
+  // 聊天记录 (merged records): decode inline dump content when carried, else keep the identity reference.
+  for (const [index, item] of forwardElements.entries()) {
+    if (index === 0 && skipFirstForwardElement) continue
+    const itemMsgIdx = nonEmpty(item.msg_idx)
+    const itemContent = nonEmpty(item.content)
+    const parsed = itemContent ? parseForwardDump(itemContent, { allowTitleless: true }) : undefined
+    if (parsed) {
+      nodes.push(buildForwardElement(itemMsgIdx ?? msgIdx ?? messageId, parsed, forwardInline))
+    } else if (itemMsgIdx) {
+      nodes.push(h('forward', { id: itemMsgIdx }))
+    }
   }
   const ark = payload.ark_data
   if (isDict(ark)) {
  // A structured card is a platform-only kind; keep the payload and, when the platform did not already flatten
  // it into `content`, its prompt as the readable text.
     const raw = h('raw', { platform: 'qq', type: 'ark', data: ark })
-    if (!decoded.text) raw.children.push(h.text(nonEmpty(ark.prompt) ?? nonEmpty(ark.ark_name) ?? '[卡片消息]'))
+    if (!decoded.text && !split) raw.children.push(h.text(nonEmpty(ark.prompt) ?? nonEmpty(ark.ark_name) ?? '[卡片消息]'))
     nodes.push(raw)
   }
   let content = normalize(nodes)
@@ -428,8 +455,35 @@ function decodeQuote(payload: Dict): InboundMessage['quote'] | undefined {
   const sender = quoted ? decodeUser(quoted.author) : undefined
   if (sender?.id) quote.sender = sender
   const text = quoted ? nonEmpty(quoted.content) : undefined
-  if (text) quote.content = normalize(h.text(text))
+  if (text) {
+    const parsed = parseForwardDump(text, { allowTitleless: true })
+    if (parsed) {
+      const forwardInline = (source: string) => decodeInline(source, []).nodes
+      const bundle = quotedForwardBundle(parsed)
+      quote.content = bundle
+        ? normalize(buildForwardElement(id, bundle, forwardInline))
+        : normalize(buildForwardChildren(parsed, forwardInline))
+    } else {
+      quote.content = normalize(h.text(text))
+    }
+  }
   return quote
+}
+
+/**
+ * Tell a quoted merged-forward bundle apart from a single quoted reply chain (`=== 消息 1 ===` + `[消息类型] 引用消息`).
+ * Unwraps a lone wrapper entry whose only payload is a nested forward (`[群聊的聊天记录]` + `[关联消息]`).
+ */
+function quotedForwardBundle(parsed: ParsedForward): ParsedForward | undefined {
+  if (parsed.title !== undefined || parsed.entries.length > 1) return parsed
+  const only = parsed.entries[0]
+  if (!only?.nested) return undefined
+  if (!only.sender && only.text.length === 0 && only.attachments.length === 0 && only.quotes.length === 0) {
+    return only.nested.title
+      ? { title: only.nested.title, entries: only.nested.entries }
+      : { entries: only.nested.entries }
+  }
+  return parsed
 }
 
 // ---------------------------------------------------------------------------------------------------------------

@@ -40,7 +40,7 @@ describe('cua-mcp bundle', () => {
   it('composes the standalone profile from one insert without model adapters, prompt tools, or telemetry', () => {
     expect(patches.map(patch => Object.keys(patch))).toEqual([['insert']])
     expect(inserted.map(entry => entry.id)).toEqual([
-      'session', 'session-persistence-jsonl', 'session-projection', 'attachment-local', 'working-directory',
+      'session', 'session-persistence-jsonl', 'session-data-persisted', 'session-projection', 'attachment-local', 'working-directory',
       'storage', 'storage-json', 'storage-domain',
       'subprocess', 'sandbox', 'sandbox-policy', 'approval', 'fs-sandbox',
       'tools', 'tool-registry-native', 'system-prompt', 'user-questions', 'llm', 'agent', 'agent-loop',
@@ -49,7 +49,7 @@ describe('cua-mcp bundle', () => {
     // The llm hub carries no adapter row, so no model request can leave this profile.
     expect(inserted.map(entry => entry.name).filter(name => /llm|telemetry|otel|web|subagent|compaction|skill|plugin-manager/.test(name)))
       .toEqual(['@deepseek-ai/dsh-llm'])
-    expect(row('agent-loop')?.config).toEqual({ agents: [] })
+    expect(row('agent-loop')?.config).toBeUndefined()
     expect(row('cua-mcp-presets')?.config).toEqual({ default: 'cua-mcp' })
     expect(row('cua-mcp-preset')?.config).toEqual({ id: 'cua-mcp', plugins: [] })
     for (const name of inserted.map(entry => entry.name)) {

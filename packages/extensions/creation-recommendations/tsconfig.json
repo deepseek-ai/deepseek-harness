@@ -12,6 +12,7 @@
     { "path": "../../test-support/tool-testkit" },
     { "path": "../../core/agent" },
     { "path": "../../core/session" },
+    { "path": "../../core/session-store" },
     { "path": "../../session/session-projection" },
     { "path": "../../boot/plugin-manager" },
     { "path": "../../api/remote-access/tsconfig.host.json" },
@@ -19,7 +20,8 @@
     { "path": "../../boot/app-boot" },
     { "path": "../../skill/skill" },
     { "path": "../../sandbox/sandbox-policy" },
-    { "path": "../../interaction/action-cards" }
+    { "path": "../../interaction/action-cards" },
+    { "path": "../../util/official-bundles" }
   ],
   "files": [
     "src/index.ts",

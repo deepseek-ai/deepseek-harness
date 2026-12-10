@@ -1,5 +1,4 @@
-/** Session-log records in an independent byte-bounded OTLP queue. */
-import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
+/** Session-log batch records in an independent byte-bounded OTLP queue. */
 import type { Attributes } from '@opentelemetry/api'
 import { SeverityNumber } from '@opentelemetry/api-logs'
 import type { SessionLogBatch } from './session-log-batch.ts'
@@ -11,17 +10,6 @@ import { createLogExporter, type LogExporterOptions } from './transport.ts'
 
 /** Collector request ceiling in uncompressed UTF-8 bytes, including the OTLP envelope. */
 export const SESSION_LOG_MAX_REQUEST_BYTES = 4_000_000
-
-/** One canonical event with its separately owned Session identity and redacted payload. */
-export interface SessionLogRecord {
-  sessionId: SessionId
-  /** Complete event envelope; data is the capture policy's exported copy. */
-  event: Omit<SessionEvent, 'data'> & { data: unknown }
-  /** Additional capture metadata; sessionId and content are always assigned by the reporter. */
-  attributes?: Attributes
-  /** Omitted values use INFO. */
-  severityNumber?: SeverityNumber
-}
 
 /**
  * Byte and count batching fields implemented by {@link SessionLogProcessor}.
@@ -205,20 +193,6 @@ export class SessionLogReporter {
   }
 
   /**
-   * Enqueue one complete event without acknowledging network delivery.
-   * @param record - event with redacted data and its original Session id.
-   */
-  reportSessionLog(record: SessionLogRecord): void {
-    const severityNumber = record.severityNumber ?? SeverityNumber.INFO
-    this.logger.emit({
-      eventName: 'session-log', body: 'session-log',
-      timestamp: record.event.time, observedTimestamp: record.event.time,
-      severityNumber, severityText: SeverityNumber[severityNumber],
-      attributes: { ...record.attributes, sessionId: record.sessionId, content: JSON.stringify(record.event) },
-    })
-  }
-
-  /**
    * Enqueue one complete delivery batch as a single record. The record's body
    * carries the canonical events JSON; batch attributes identify the covered
    * cursor range and its idempotency key. Network delivery is not acknowledged.
@@ -245,6 +219,13 @@ export class SessionLogReporter {
         ...batch.cwd === undefined ? {} : { 'session.cwd': batch.cwd },
         ...batch.parentSessionId === undefined ? {} : { 'session.parent_id': batch.parentSessionId },
         ...batch.seedLength === undefined ? {} : { 'session.seed_length': batch.seedLength },
+        ...batch.createdAt === undefined ? {} : { 'session.created_at': batch.createdAt },
+        ...batch.origin === undefined ? {} : { 'session.origin': batch.origin },
+        ...batch.delegationDepth === undefined ? {} : { 'session.delegation_depth': batch.delegationDepth },
+        ...batch.agentPreset === undefined ? {} : { 'session.agent_preset': batch.agentPreset },
+        ...batch.modelName === undefined ? {} : { model_name: batch.modelName },
+        ...batch.thinkingEffort === undefined ? {} : { thinking_effort: batch.thinkingEffort },
+        ...batch.environment ?? {},
         'delivery.batch_id': batch.batchId,
         'delivery.after_seq': batch.afterSeq,
         'delivery.through_seq': batch.throughSeq,

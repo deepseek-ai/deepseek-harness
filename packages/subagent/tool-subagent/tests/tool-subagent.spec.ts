@@ -14,7 +14,7 @@ import { TOOL_ABORTED_BEFORE_DISPATCH } from '@deepseek-ai/dsh-tools'
 import { assembleContextFor } from '@deepseek-ai/dsh-agent'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createDetachedSession, mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import type { SubagentStartRequest } from '@deepseek-ai/dsh-subagent'
@@ -30,7 +30,7 @@ import * as Brand from '@deepseek-ai/dsh-brand'
 import * as Subagent from '@deepseek-ai/dsh-subagent'
 import * as Tools from '@deepseek-ai/dsh-tools'
 import * as Schemastery from '@deepseek-ai/schemastery'
-import { Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
 import {
   callSubagent,
   disposeSetupProvider,
@@ -45,7 +45,7 @@ import {
 async function projectedContext(): Promise<Context> {
   const ctx = ownContext(new Context())
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   return ctx
 }
 
@@ -555,7 +555,7 @@ describe('dsh-tool-subagent', () => {
     await ctx.plugin(SubagentRuntime)
     const backend = await mock.mountScriptedProvider(ctx, { name: 'mock' })
     await ctx.plugin(tool, { provider: 'mock' })
-    const session = Session.create(brandString<SessionId>('delegation-guidance'))
+    const session = await createDetachedSession(ctx, { id: brandString<SessionId>('delegation-guidance') })
     const admit = async () => {
       const assembly = await ctx.systemPrompt.assemble({ session })
       for (const { message, intent } of assembly.systemUpdates(false)) session.append('system/message', { turn: 1, step: 1, message }, intent)
@@ -601,14 +601,14 @@ describe('dsh-tool-subagent', () => {
       capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
       inheritsParentContext: false,
       start: async () => { throw new Error('lifecycle test does not start a child') },
-      prepareContinuable: async () => ({}),
+      continuable: true,
     })
     const mounted = await ctx.plugin(tool, {
       provider: 'continuable',
       maxDepth: 'provider-managed',
     })
     expect(ctx.tools.getAll().some(s => s.name === 'subagent')).toBe(true)
-    const session = Session.create(brandString<SessionId>('tool-subagent-disposal'))
+    const session = await createDetachedSession(ctx, { id: brandString<SessionId>('tool-subagent-disposal') })
     const initial = await ctx.systemPrompt.assemble({ session })
     expect(initial.sections.some(s => s.name === 'tool:subagent')).toBe(true)
     for (const message of admittedMessages(initial)) {
@@ -836,7 +836,7 @@ describe('dsh-tool-subagent local activation', () => {
     fixtures.push({ ctx, root })
     await mountAgentLoopTestDependencies(ctx)
     await ctx.plugin(JsonlSessionPersistence, { root })
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     await mountWorkingDirectoryFixture(ctx)
     await ctx.plugin(SubagentRuntime)
     await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
@@ -906,7 +906,7 @@ describe('dsh-tool-subagent local activation', () => {
     )
     expect(started.isError, text(started)).toBe(false)
     expect(text(started)).toBe('started subagent agent-1')
-    const childId = ctx.sessionProjections.snapshot(parent.session).values.subagentCatalog?.find(entry => entry.mode === 'continuable' && entry.name === 'agent-1')?.id
+    const childId = ctx.sessionProjections.getProjections(parent.session).values.subagentCatalog?.find(entry => entry.mode === 'continuable' && entry.name === 'agent-1')?.id
     expect(childId).toBeDefined()
     expect(started.isError ? undefined : started.value).toEqual({ kind: 'activation', name: 'agent-1' })
     // No Task was created for the continuable child.
@@ -925,7 +925,7 @@ describe('dsh-tool-subagent local activation', () => {
     const named = await callSubagent(ctx, { description: 'review', prompt: 'review it', name: 'reviewer' }, { agent: parent })
     expect(named.isError, text(named)).toBe(false)
     expect(text(named)).toBe('started subagent reviewer')
-    const childId = ctx.sessionProjections.snapshot(parent.session).values.subagentCatalog?.find(entry => entry.mode === 'continuable' && entry.name === 'reviewer')?.id
+    const childId = ctx.sessionProjections.getProjections(parent.session).values.subagentCatalog?.find(entry => entry.mode === 'continuable' && entry.name === 'reviewer')?.id
     expect(childId).toBeDefined()
     expect(ctx.tools.get('subagent')?.output.presentationMeta?.({}, { kind: 'activation', name: 'reviewer' }))
       .toEqual({ kind: 'activation', name: 'reviewer' })
@@ -946,27 +946,29 @@ describe('dsh-tool-subagent local activation', () => {
     expect(assembly.sections.find(section => section.name === 'tool:subagent')?.text).toBe('')
   })
 
-  it('isolates a cancelled continuable preparation from a concurrent sibling', async () => {
+  it('isolates a cancelled continuable start from a concurrent sibling', async () => {
     const { ctx, parent } = await continuableSetup()
-    const bothPreparing = Promise.withResolvers<undefined>()
-    const releasePreparations = Promise.withResolvers<undefined>()
+    const bothResolving = Promise.withResolvers<undefined>()
+    const releaseDirectories = Promise.withResolvers<undefined>()
     const cancelled = new AbortController()
-    let preparationCount = 0
-    let cancelledChildId: SessionId | undefined
-    let survivingChildId: SessionId | undefined
+    let resolutionCount = 0
+    const ensure = ctx.workingDirectory.ensure.bind(ctx.workingDirectory)
+    const gatedEnsure: typeof ensure = async (...args) => {
+      resolutionCount += 1
+      if (resolutionCount === 2) bothResolving.resolve(undefined)
+      await releaseDirectories.promise
+      return ensure(...args)
+    }
+    // Both siblings wait in directory resolution, before either child Session exists.
+    vi.spyOn(ctx.workingDirectory, 'ensure').mockImplementationOnce(gatedEnsure).mockImplementationOnce(gatedEnsure)
+    const startedChildIds: SessionId[] = []
+    ctx.on('subagent/start', (info) => { startedChildIds.push(info.id) })
     ctx.subagents.registerProvider({
       name: 'gated',
       capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
       inheritsParentContext: false,
       start: async () => { throw new Error('continuable policy must not start a one-shot child') },
-      prepareContinuable: async (request) => {
-        preparationCount += 1
-        if (preparationCount === 2) bothPreparing.resolve(undefined)
-        await releasePreparations.promise
-        if (request.signal.aborted) cancelledChildId = request.sessionId
-        else survivingChildId = request.sessionId
-        return {}
-      },
+      continuable: true,
     })
     tool.apply(ctx, {
       provider: 'gated',
@@ -983,27 +985,28 @@ describe('dsh-tool-subagent local activation', () => {
     })
     const cancelledResult = execute('continuable-cancelled', 'cancelled sibling', cancelled.signal)
     const survivingResult = execute('continuable-surviving', 'surviving sibling', testToolSignal)
-    await bothPreparing.promise
+    await bothResolving.promise
     cancelled.abort()
-    releasePreparations.resolve(undefined)
+    releaseDirectories.resolve(undefined)
 
     const [failed, succeeded] = await Promise.all([cancelledResult, survivingResult])
-    expect(preparationCount).toBe(2)
     expect(failed.isError).toBe(true)
     expect(succeeded.isError, text(succeeded)).toBe(false)
-    expect(cancelledChildId).toBeDefined()
-    expect(survivingChildId).toBeDefined()
-    expect(ctx.agents.get(cancelledChildId!)).toBeUndefined()
-    await expect(loadStoredSession(ctx.sessionPersistence, cancelledChildId!)).rejects.toThrow(/not found/)
+    expect(startedChildIds).toHaveLength(1)
+    const survivingChildId = startedChildIds[0]!
+    const storedChildren = (await ctx.sessionPersistence.list())
+      .filter(snapshot => snapshot.header.parentSession === parent.id)
+      .map(snapshot => snapshot.header.id)
+    expect(storedChildren).toEqual([survivingChildId])
 
     expect(succeeded.isError ? undefined : succeeded.value).toEqual({
       kind: 'activation',
       name: 'agent-2',
     })
     await vi.waitFor(() => {
-      expect(ctx.agents.get(survivingChildId!)).toBeUndefined()
+      expect(ctx.agents.get(survivingChildId)).toBeUndefined()
     }, { timeout: 5_000 })
-    const loaded = await loadStoredSession(ctx.sessionPersistence, survivingChildId!)
+    const loaded = await loadStoredSession(ctx.sessionPersistence, survivingChildId)
     expect(loaded.events.some(event => event.type === 'subagent/descriptor')).toBe(true)
     expect(loaded.events.some(event => event.type === 'assistant/message')).toBe(true)
   })

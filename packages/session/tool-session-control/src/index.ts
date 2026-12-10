@@ -68,6 +68,7 @@ export function apply(ctx: Context): void {
 
   ctx.tools.register(defineTool({
     name: 'session_send_message',
+    host: 'independent',
     description: 'Send a message to an independent session. Use this tool only when the user explicitly asks you to send a message to another session.',
     parameters: {
       session_id: {

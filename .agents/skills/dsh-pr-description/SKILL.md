@@ -18,7 +18,7 @@ This skill defines what a deepseek-harness PR description contains, how to write
 
 The description uses four second-level headings, in this order: `## Motivation`, `## Changes`, `## Testing`, and `## AI Usage`.
 
-Write fixed section headings and labels, such as **Interface changes**, **Behavior changes**, **Module responsibilities and dependencies**, **Test design**, and **Test entries**, in English. Write table headers and the rest of the description in the PR description's language, Chinese unless a human asked for another language.
+Write fixed section headings and labels, such as **Interface changes**, **Behavior changes**, **Module responsibilities and dependencies**, **Public-facing impact**, **Test design**, and **Test entries**, in English. Write table headers and the rest of the description in the PR description's language, Chinese unless a human asked for another language.
 
 ### Motivation
 
@@ -30,6 +30,7 @@ Write fixed section headings and labels, such as **Interface changes**, **Behavi
 - Interface changes: summarize changes to commands (including repository scripts), flags, configuration keys, environment variables, public exports, plugin registration values, protocols, or persisted formats; write None when there are none.
 - Behavior changes: summarize results that users, models, developers, or the system can observe, including defaults, performance, timing, and output; write None when there are none. Changes to documentation and agent instructions, such as READMEs, AGENTS.md, and skills, are behavior changes for the readers they guide.
 - Module responsibilities and dependencies: state the responsibility of each package that the structural change involves, and every runtime dependency between workspace packages that the PR adds or removes, in the form that [Module responsibilities and dependencies](#module-responsibilities-and-dependencies) defines; write None when the PR adds or removes no package, adds or removes no runtime dependency between workspace packages, and moves no responsibility between packages.
+- Public-facing impact: summarize material changes to user data handling, documented behavior, product commitments, and third-party references; write None when there are none. [dsh-public-content-check](../dsh-public-content-check/SKILL.md#pull-request-statement) owns what counts as material.
 - State only behavior that the diff guarantees and the tests cover.
 
 #### Module responsibilities and dependencies
@@ -79,7 +80,7 @@ await fetch(authorization.endpoint, { headers: authorization.headers, signal }) 
 
 ### Testing
 
-Testing starts with the test design, followed by the test entries.
+Testing starts with one or two visible sentences that state what the tests verified and what remains unverified, such as a platform or scenario that no test covered. A `<details><summary>Test design and entries</summary>` block follows, collapsed by default, and holds the test design followed by the test entries. Leave a blank line after each `</summary>` and `</details>` line, as the template does; otherwise GitHub shows the Markdown that follows as plain text.
 
 **Test design**: summarize how the tests cover each item in Changes and why that coverage is complete. Choose the form by change type:
 
@@ -94,13 +95,13 @@ When the PR mixes change types, give one form for each type present. Items that 
 
 **Test entries**:
 
-- Add one entry per test method; state the command or steps visibly, and the behavior it covers.
+- Add one entry per test method; in the entry text, outside its Proof block, state the command or steps and the behavior it covers.
 - List only tests that have run, with their results; add later runs when the description is updated. State whether the evidence comes from a local run or from CI.
 - Put reviewable evidence, such as test output, screenshots, recordings, or logs, in that entry's `<details><summary>Proof</summary>` block; when the full output is long, the block may hold the command, the counts, and a result summary.
 
 ### Change-specific disclosures
 
-Write each disclosure in the section it concerns, usually Changes, after a bold English label that names it, such as **Existing test behavior**; do not add headings.
+Write each disclosure in the section it concerns, usually Changes, outside the collapsed Testing block, after a bold English label that names it, such as **Existing test behavior**; do not add headings.
 
 | Change | What the description states | Rule owner |
 |---|---|---|

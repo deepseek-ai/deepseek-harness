@@ -47,6 +47,7 @@ var handshakeConfig = new JsonObject
     ["maxRequestBytes"] = 8192, ["maxResponseBytes"] = 8192, ["axTimeoutMs"] = 10, ["textEventIntervalMs"] = 0,
     ["screenshotTimeoutMs"] = 10, ["timeoutMs"] = 50, ["graceMs"] = 10, ["pollIntervalMs"] = 1,
     ["maxClickHoldMs"] = 25,
+    ["inputGap"] = JsonNode.Parse("""{"show":{"quietForMs":500,"maxWaitMs":2000,"events":"keyboard"},"activate":{"quietForMs":1000,"maxWaitMs":4000,"events":"keyboard"},"useSystemInput":{"quietForMs":500,"maxWaitMs":1000,"events":"all"}}"""),
 };
 NativeConfig ReadConfig() => NativeConfig.Parse(JsonSerializer.SerializeToElement(handshakeConfig));
 Check(ReadConfig().MaxDiffNotifications == 50, "An existing handshake defaults to 50 distinct notifications");
@@ -58,6 +59,52 @@ foreach (var invalid in new[] { "0", "-1", "1.5", "2147483648", "null", "\"2\"" 
     Refuses(() => ReadConfig(), "INVALID_CONFIG");
 }
 
+handshakeConfig.Remove("maxDiffNotifications");
+Check(ReadConfig().RecentActivityWindowMs == 30_000, "Each use starts a thirty-second watch by default");
+handshakeConfig["recentActivityWindowMs"] = "off";
+Check(ReadConfig().RecentActivityWindowMs == 0, "Off suppresses history for this reader");
+handshakeConfig["recentActivityWindowMs"] = 1;
+Check(ReadConfig().RecentActivityWindowMs == 1, "Per-connection history reaches native admission");
+handshakeConfig["recentActivityWindowMs"] = 0;
+Refuses(() => ReadConfig(), "INVALID_CONFIG");
+handshakeConfig["recentActivityWindowMs"] = 60_000;
+var ownerReadKey = Guid.NewGuid();
+handshakeConfig["activityReadKey"] = ownerReadKey.ToString("D");
+Check(ReadConfig().ActivityReadKey == ownerReadKey, "The private read key belongs to the connection handshake");
+foreach (var invalidKey in new[] { "null", "false", "1", "\"bad-key\"" })
+{
+    handshakeConfig["activityReadKey"] = JsonNode.Parse(invalidKey);
+    Refuses(() => ReadConfig(), "INVALID_CONFIG");
+}
+handshakeConfig.Remove("activityReadKey");
+var validGap = handshakeConfig["inputGap"]!.DeepClone();
+handshakeConfig["inputGap"]!["show"] = "off";
+Check(ReadConfig().InputGap.Show is null, "Show off disables admission without changing the other policies");
+Check(ReadConfig().InputGap.Activate == new InputGapPolicy(1000, 4000, InputEvents.Keyboard)
+    && ReadConfig().InputGap.UseSystemInput == new InputGapPolicy(500, 1000, InputEvents.All), "Show off preserves foreground and system-input protection");
+foreach (var action in new[] { "show", "activate", "useSystemInput" })
+foreach (var invalid in new[] { "null", "false", "0", "\"none\"", "\"off\"" })
+{
+    if (action == "show" && invalid == "\"off\"") continue;
+    handshakeConfig["inputGap"] = validGap.DeepClone();
+    handshakeConfig["inputGap"]![action] = JsonNode.Parse(invalid);
+    Refuses(() => ReadConfig(), "INVALID_CONFIG");
+}
+foreach (var invalid in new[] { "null", "[]", "{}", "{\"unknown\":{}}" })
+{
+    handshakeConfig["inputGap"] = JsonNode.Parse(invalid);
+    Refuses(() => ReadConfig(), "INVALID_CONFIG");
+}
+foreach (var action in new[] { "show", "activate", "useSystemInput" })
+foreach (var field in new[] { "quietForMs", "maxWaitMs", "events" })
+foreach (var invalid in new[] { "null", "false", "0", "-1", "1.5", "2147483648", "\"other\"" })
+{
+    handshakeConfig["inputGap"] = validGap.DeepClone();
+    handshakeConfig["inputGap"]![action]![field] = JsonNode.Parse(invalid);
+    Refuses(() => ReadConfig(), "INVALID_CONFIG");
+}
+handshakeConfig["inputGap"] = validGap;
+await ActivityChecks.Run(Check);
 NotificationChecks.Run(Check);
 await NotificationCleanupChecks.Run(Check);
 AccessibilityTraversalChecks.Run(Check);

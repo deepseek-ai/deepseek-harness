@@ -10,7 +10,12 @@
     { "path": "../../../vendor/cordis" },
     { "path": "../../../vendor/schemastery" },
     { "path": "../../fs/fs" },
+    { "path": "../../fs/fs-local" },
+    { "path": "../../fs/fs-exec-host" },
+    { "path": "../../experimental/exec-host" },
+    { "path": "../../util/file-operations" },
     { "path": "../../util/home-paths" },
-    { "path": "../skill" }
+    { "path": "../skill" },
+    { "path": "../../experimental/tool-exec-host" }
   ]
 }

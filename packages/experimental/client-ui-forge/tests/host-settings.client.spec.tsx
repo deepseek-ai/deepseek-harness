@@ -1,15 +1,19 @@
 // @vitest-environment jsdom
 /** A provider row's host page: the list with each host's sign-in state, staged additions and removals, and one save. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { bindSnapshotSelector, makeTranslate, stubConfigForm } from '@deepseek-ai/dsh-client-test-runtime'
 import { HostSettings, type HostForge, type HostSettingsProps } from '../src/client/HostSettings.tsx'
 import { HostSettingsForm, type HostSettings as HostSettingsFields } from '../src/client/host-settings-form.ts'
 import type { HostSignIn } from '../src/client/host-sign-in.ts'
 import { en } from '../src/client/locales.ts'
+import type { StreamSnapshot } from '../src/client/source.ts'
 
-afterEach(cleanup)
+afterEach(() => {
+  vi.useRealTimers()
+  cleanup()
+})
 
 const t = makeTranslate(en)
 const COMMAND = 'glab auth login --hostname gitlab.example.com'
@@ -21,6 +25,8 @@ interface MountOptions {
   readonly taken?: readonly string[]
   readonly writable?: boolean
   readonly signIn?: readonly (readonly [string, HostSignIn])[]
+  /** The hosts the row's provider serves now; without it the provider lists no host. */
+  readonly served?: readonly string[]
   /** Leave the row's form unserved. */
   readonly unserved?: boolean
 }
@@ -35,12 +41,18 @@ function mount(options: MountOptions = {}) {
   const form = new HostSettingsForm(scope.scope, () => options.taken ?? [])
   const { hooks, ...actions } = form.inject()
   const signIn = createSnapshotStore<ReadonlyMap<string, HostSignIn>>(new Map(options.signIn ?? []))
+  const forge = options.forge ?? 'gitlab'
+  const serving = (served: readonly string[] | undefined): StreamSnapshot<ReadonlyMap<string, readonly string[]>> => (
+    { state: new Map(served === undefined ? [] : [[forge, served]]), disconnected: false }
+  )
+  const providerHosts = createSnapshotStore(serving(options.served))
   const checkSignIn = vi.fn<HostSettingsProps['checkSignIn']>()
   const copyCommand = vi.fn<HostSettingsProps['copyCommand']>()
   const props = {
-    view: options.view ?? 'page', forge: options.forge ?? 'gitlab', ...actions,
+    view: options.view ?? 'page', forge, ...actions,
     add: vi.fn(actions.add), remove: vi.fn(actions.remove), save: vi.fn(actions.save), discard: vi.fn(actions.discard),
-    useHostForm: bindSnapshotSelector(hooks.hostForm), useSignIn: bindSnapshotSelector(signIn), checkSignIn, copyCommand, t,
+    useHostForm: bindSnapshotSelector(hooks.hostForm), useSignIn: bindSnapshotSelector(signIn),
+    useProviderHosts: bindSnapshotSelector(providerHosts), checkSignIn, copyCommand, t,
   } as HostSettingsProps
   const view = render(<HostSettings {...props} />)
   const row = (host: string): HTMLElement => {
@@ -54,7 +66,8 @@ function mount(options: MountOptions = {}) {
     return element
   }
   const type = (text: string): void => { fireEvent.change(input(), { target: { value: text } }) }
-  return { view, scope, form, props, signIn, checkSignIn, copyCommand, row, input, type }
+  const serve = (served: readonly string[]): void => { act(() => { providerHosts.set(serving(served)) }) }
+  return { view, scope, form, props, signIn, checkSignIn, copyCommand, row, input, type, serve }
 }
 
 describe('HostSettings', () => {
@@ -77,23 +90,31 @@ describe('HostSettings', () => {
 
   it('lists each saved host with its sign-in state, the command to copy, or why it could not be checked', () => {
     const m = mount({
-      hosts: ['gitlab.com', 'gitlab.example.com', 'quiet.example.com', 'down.example.com', 'silent.example.com', 'new.example.com'],
+      hosts: ['gitlab.com', 'gitlab.example.com', 'quiet.example.com', 'down.example.com', 'silent.example.com', 'bare.example.com',
+        'terse.example.com', 'new.example.com'],
       signIn: [
         ['gitlab.com', { state: 'ready', message: null, signIn: null }],
         ['gitlab.example.com', { state: 'unauthenticated', message: 'not signed in', signIn: { command: COMMAND } }],
         ['quiet.example.com', { state: 'unauthenticated', message: 'the token expired', signIn: null }],
         ['down.example.com', { state: 'unavailable', message: 'glab: connection timed out', signIn: null }],
         ['silent.example.com', { state: 'unavailable', message: '', signIn: null }],
+        ['bare.example.com', { state: 'tool-missing', message: 'glab was not found: glab', signIn: null }],
+        ['terse.example.com', { state: 'tool-missing', message: null, signIn: null }],
       ],
     })
     try {
-      expect(within(m.view.getByRole('list', { name: 'Hosts' })).getAllByRole('listitem')).toHaveLength(6)
+      expect(within(m.view.getByRole('list', { name: 'Hosts' })).getAllByRole('listitem')).toHaveLength(8)
       expect(m.row('gitlab.com').textContent).toBe('gitlab.comSigned in')
       expect(m.row('gitlab.com').querySelector('[data-state="ready"] [data-state="done"]')).not.toBeNull()
       expect(m.row('gitlab.example.com').textContent).toBe(`gitlab.example.comNot signed in${COMMAND}Copy`)
       expect(m.row('quiet.example.com').textContent).toBe('quiet.example.comNot signed inthe token expired')
       expect(m.row('down.example.com').textContent).toBe('down.example.comCan\'t checkglab: connection timed out')
       expect(m.row('silent.example.com').textContent).toBe('silent.example.comCan\'t check')
+      // A provider that did not find its command-line tool names the tool to install instead of the start failure.
+      const install = 'The glab command was not found. Install GitLab CLI and sign in first.'
+      expect(m.row('bare.example.com').textContent).toBe(`bare.example.comCan't check${install}`)
+      expect(m.row('terse.example.com').textContent).toBe(`terse.example.comCan't check${install}`)
+      expect(m.row('bare.example.com').querySelector('[data-state="tool-missing"] [data-state="error"]')).not.toBeNull()
       expect(m.row('new.example.com').textContent).toBe('new.example.comChecking…')
 
       fireEvent.click(within(m.row('gitlab.example.com')).getByRole('button', { name: 'Copy sign-in command' }))
@@ -207,6 +228,86 @@ describe('HostSettings', () => {
       expect(m.view.getByRole('button', { name: 'Add' })).toHaveProperty('disabled', true)
       expect(within(m.row('gitlab.com')).getByRole('button', { name: 'Remove gitlab.com' })).toHaveProperty('disabled', true)
       expect(m.view.getByRole('button', { name: 'Check sign-in again' })).toHaveProperty('disabled', false)
+    } finally { m.form.dispose() }
+  })
+
+  it('lists the hosts the provider added after the configured ones, with their sign-in state and no removal', () => {
+    const m = mount({
+      hosts: ['GitLab.com'], served: ['gitlab.com', 'gitlab.example.com', 'git.corp.example'],
+      signIn: [['gitlab.example.com', { state: 'ready', message: null, signIn: null }]],
+    })
+    try {
+      const rows = within(m.view.getByRole('list', { name: 'Hosts' })).getAllByRole('listitem')
+      expect(rows.map(row => row.getAttribute('data-forge-host'))).toEqual(['GitLab.com', 'gitlab.example.com', 'git.corp.example'])
+      expect(m.row('gitlab.example.com').textContent).toBe('gitlab.example.comSigned in')
+      // A host whose sign-in read has not answered is being checked.
+      expect(m.row('git.corp.example').textContent).toBe('git.corp.exampleChecking…')
+      expect(m.checkSignIn).toHaveBeenLastCalledWith(['GitLab.com', 'gitlab.example.com', 'git.corp.example'], false)
+
+      const remove = within(m.row('gitlab.example.com')).getByRole('button', { name: 'Remove gitlab.example.com' })
+      expect(remove.getAttribute('aria-disabled')).toBe('true')
+      fireEvent.click(remove)
+      expect(m.props.remove).not.toHaveBeenCalled()
+      vi.useFakeTimers()
+      fireEvent.pointerEnter(remove)
+      act(() => { vi.advanceTimersByTime(500) })
+      expect(screen.getByRole('tooltip').textContent).toBe('Added because glab is signed in to it. It leaves this list after you sign out in a terminal.')
+    } finally { m.form.dispose() }
+  })
+
+  it('reads sign-in state again when the provider serves other hosts, and checks them all on request', () => {
+    const m = mount({ served: ['gitlab.com'] })
+    try {
+      expect(m.checkSignIn).toHaveBeenCalledTimes(1)
+      m.serve(['gitlab.com', 'gitlab.example.com'])
+      expect(m.checkSignIn).toHaveBeenLastCalledWith(['gitlab.com', 'gitlab.example.com'], false)
+      expect(m.checkSignIn).toHaveBeenCalledTimes(2)
+
+      fireEvent.click(m.view.getByRole('button', { name: 'Check sign-in again' }))
+      expect(m.checkSignIn).toHaveBeenLastCalledWith(['gitlab.com', 'gitlab.example.com'], true)
+
+      m.serve(['gitlab.com'])
+      expect(m.view.container.querySelector('[data-forge-host="gitlab.example.com"]')).toBeNull()
+      expect(m.checkSignIn).toHaveBeenLastCalledWith(['gitlab.com'], false)
+    } finally { m.form.dispose() }
+  })
+
+  it('lists a host the reader stages as a configured one, which can be removed again', () => {
+    const m = mount({ served: ['gitlab.com', 'gitlab.example.com'] })
+    try {
+      m.type('gitlab.example.com')
+      fireEvent.click(m.view.getByRole('button', { name: 'Add' }))
+
+      expect(m.view.container.querySelectorAll('[data-forge-host="gitlab.example.com"]')).toHaveLength(1)
+      expect(m.row('gitlab.example.com').textContent).toBe('gitlab.example.comNot saved')
+      const remove = within(m.row('gitlab.example.com')).getByRole('button', { name: 'Remove gitlab.example.com' })
+      expect(remove.getAttribute('aria-disabled')).toBeNull()
+      fireEvent.click(remove)
+      expect(m.row('gitlab.example.com').textContent).toBe('gitlab.example.comChecking…')
+    } finally { m.form.dispose() }
+  })
+
+  it('says on a click why a host cannot be removed, without waiting for a hover', () => {
+    const m = mount({ served: ['gitlab.com', 'gitlab.example.com'] })
+    try {
+      fireEvent.click(within(m.row('gitlab.example.com')).getByRole('button', { name: 'Remove gitlab.example.com' }))
+      expect(screen.getByRole('tooltip').textContent).toBe('Added because glab is signed in to it. It leaves this list after you sign out in a terminal.')
+      expect(m.props.remove).not.toHaveBeenCalled()
+
+      // The last configured host explains itself the same way.
+      fireEvent.click(within(m.row('gitlab.com')).getByRole('button', { name: 'Remove gitlab.com' }))
+      expect(screen.getAllByRole('tooltip').map(tooltip => tooltip.textContent)).toContain('Keep at least one host')
+      expect(m.props.remove).not.toHaveBeenCalled()
+    } finally { m.form.dispose() }
+  })
+
+  it('names gh for a host the GitHub provider added', () => {
+    const m = mount({ forge: 'github', hosts: ['github.com'], served: ['github.com', 'github.example.com'] })
+    try {
+      vi.useFakeTimers()
+      fireEvent.pointerEnter(within(m.row('github.example.com')).getByRole('button', { name: 'Remove github.example.com' }))
+      act(() => { vi.advanceTimersByTime(500) })
+      expect(screen.getByRole('tooltip').textContent).toBe('Added because gh is signed in to it. It leaves this list after you sign out in a terminal.')
     } finally { m.form.dispose() }
   })
 })

@@ -1,18 +1,18 @@
 /** Statistics view entry: scrolling table, paging state, and footer controls. */
 
 import {
-  useEffect, useLayoutEffect, useRef, useState,
+  useCallback, useEffect, useLayoutEffect, useRef, useState,
   type ReactElement, type UIEvent,
 } from 'react'
-import { SegmentedControl, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconChevronDownOutlineRegular, SegmentedControl, Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { LoadOlderResult } from './stats-contract.ts'
-import { aggregateTotals, turnContext } from './stats-aggregate.ts'
+import { aggregateTotals, turnContext, type ContextMode } from './stats-aggregate.ts'
 import { isNumber } from './stats-usage.ts'
 import { totalsFromProjections } from './stats-totals.ts'
 import type { StatsPreferences } from './stats-preferences-contract.ts'
 import css from './stats.module.css'
 import {
-  COLUMNS, EMPTY_STEP_VIEW, LOAD_OLDER_THRESHOLD, TableButton, TotalsRow, createViewState, defaultTurnOpen,
+  COLUMNS, EMPTY_STEP_VIEW, LOAD_OLDER_THRESHOLD, TableButton, TotalsRow, createViewState, cx, defaultTurnOpen,
   isTimeRunning, totalSpan, turnRows,
   type StatsViewProps, type StatsViewInjected, type StepViewState, type ViewState,
 } from './StatsTable.tsx'
@@ -138,6 +138,8 @@ export function StatsView(props: StatsViewProps): ReactElement {
   const adopted = useRef<StatsPreferences>(preferences)
   adoptRemembered(adopted, view, setView, preferences)
   const [now, setNow] = useState(() => Date.now())
+  /** Narrow-layout disclosure of the display switches; desktop shows them inline. */
+  const [optionsOpen, setOptionsOpen] = useState(false)
   const [exhausted, setExhausted] = useState(false)
   /** Table height reached while filling a short table, so an empty page ends the fill. */
   const filled = useRef(0)
@@ -192,21 +194,25 @@ export function StatsView(props: StatsViewProps): ReactElement {
       return { ...current, openTurns: { ...current.openTurns, [turnNumber]: !open } }
     })
   }
-  const toggleAllTurns = (): void => {
+  const toggleAllTurns = useCallback((): void => {
     const mode: ViewState['mode'] = allOpen ? 'none' : 'all'
     adopted.current = { ...adopted.current, mode }
     setPreferences({ mode })
     setView(current => ({ ...current, openTurns: {}, mode }))
-  }
+  }, [allOpen, setPreferences])
   /**
    * Apply one footer choice to this view and remember it for every other view.
    * @param patch - the preferences this control changed.
    */
-  const choose = (patch: Partial<StatsPreferences>): void => {
+  const choose = useCallback((patch: Partial<StatsPreferences>): void => {
     adopted.current = { ...adopted.current, ...patch }
     setPreferences(patch)
     setView(current => ({ ...current, ...patch }))
-  }
+  }, [setPreferences])
+  const onShowTotals = useCallback((next: boolean): void => { choose({ showTotals: next }) }, [choose])
+  const onShowEvents = useCallback((next: boolean): void => { choose({ showEvents: next }) }, [choose])
+  const onShowContextDelta = useCallback((next: boolean): void => { choose({ showContextDelta: next }) }, [choose])
+  const onContextMode = useCallback((next: ContextMode): void => { choose({ contextMode: next }) }, [choose])
   const toggleStepDetail = (turnNumber: number, stepNumber: number): void => {
     setView((current) => {
       const state = current.stepViews[turnNumber] ?? EMPTY_STEP_VIEW
@@ -414,44 +420,68 @@ export function StatsView(props: StatsViewProps): ReactElement {
         )}
       </div>
       <div className={css.toolbar}>
-        <div className={css.controls}>
-          <span className={css.controlLabel}>{t('table.showTotals')}</span>
-          <Switch
-            checked={view.showTotals}
-            onChange={(next) => { choose({ showTotals: next }) }}
-            label={t('table.showTotals')}
-          />
-          <span className={css.controlLabel}>{t('event.show')}</span>
-          <Switch
-            checked={view.showEvents}
-            onChange={(next) => { choose({ showEvents: next }) }}
-            label={t('event.show')}
-          />
-          <span className={css.controlLabel}>{t('context.delta.show')}</span>
-          <Switch
-            checked={view.showContextDelta}
-            onChange={(next) => { choose({ showContextDelta: next }) }}
-            label={t('context.delta.show')}
-            title={t('context.delta.title')}
-          />
-          <span className={css.controlLabel}>{t('contextMode.label')}</span>
-          <SegmentedControl
-            id="stats-context-mode"
-            value={view.contextMode}
-            options={[
-              { value: 'latest', label: t('contextMode.latest'), title: t('contextMode.latest.title') },
-              { value: 'cumulative', label: t('contextMode.cumulative'), title: t('contextMode.cumulative.title') },
-            ]}
-            onChange={(next) => { choose({ contextMode: next }) }}
-            label={t('contextMode.label')}
-            className={css.contextMode}
+        <button
+          type="button"
+          className={cx(css.button, css.optionsToggle)}
+          aria-expanded={optionsOpen}
+          aria-controls="stats-display-options"
+          onClick={() => { setOptionsOpen(open => !open) }}
+        >
+          {t('options.toggle')}
+          <IconChevronDownOutlineRegular size={12} />
+        </button>
+        <div
+          id="stats-display-options"
+          className={css.controls}
+          data-open={optionsOpen ? 'true' : undefined}
+        >
+          <div className={css.control}>
+            <span className={css.controlLabel}>{t('table.showTotals')}</span>
+            <Switch
+              checked={view.showTotals}
+              onChange={onShowTotals}
+              label={t('table.showTotals')}
+            />
+          </div>
+          <div className={css.control}>
+            <span className={css.controlLabel}>{t('event.show')}</span>
+            <Switch
+              checked={view.showEvents}
+              onChange={onShowEvents}
+              label={t('event.show')}
+            />
+          </div>
+          <div className={css.control}>
+            <span className={css.controlLabel}>{t('context.delta.show')}</span>
+            <Switch
+              checked={view.showContextDelta}
+              onChange={onShowContextDelta}
+              label={t('context.delta.show')}
+              title={t('context.delta.title')}
+            />
+          </div>
+          <div className={css.control}>
+            <span className={css.controlLabel}>{t('contextMode.label')}</span>
+            <SegmentedControl
+              id="stats-context-mode"
+              value={view.contextMode}
+              options={[
+                { value: 'latest', label: t('contextMode.latest'), title: t('contextMode.latest.title') },
+                { value: 'cumulative', label: t('contextMode.cumulative'), title: t('contextMode.cumulative.title') },
+              ]}
+              onChange={onContextMode}
+              label={t('contextMode.label')}
+              className={css.contextMode}
+            />
+          </div>
+        </div>
+        <div className={css.actions}>
+          <TableButton
+            caption={allOpen ? t('collapse.all') : t('expand.all')}
+            enabled={turns.length > 0}
+            onClick={toggleAllTurns}
           />
         </div>
-        <TableButton
-          caption={allOpen ? t('collapse.all') : t('expand.all')}
-          enabled={turns.length > 0}
-          onClick={toggleAllTurns}
-        />
       </div>
     </div>
   )

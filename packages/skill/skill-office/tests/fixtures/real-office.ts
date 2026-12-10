@@ -1,8 +1,10 @@
 /** Shared model configuration and context assertions for real Office workflows. */
+import type { Context } from '@deepseek-ai/cordis'
 import { expect } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ImageBlock } from '@deepseek-ai/dsh-llm'
-import { Session, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 /** @returns Model provider patches for the configured development or official API. */
 export function officeModelPatches() {
@@ -96,11 +98,12 @@ export function convertedPdfFiles(events: readonly SessionEvent[]): ConvertedPdf
 
 /**
  * Reject recorded Office render calls and the "Render the saved deliverable" instruction.
+ * @param ctx - calling test Context with its own MemorySessionDataService.
  * @param events - Recorded task events, including nested skill and shell results.
  */
-export function expectNoRenderContext(events: readonly SessionEvent[]): void {
+export async function expectNoRenderContext(ctx: Context, events: readonly SessionEvent[]): Promise<void> {
   const calls = officeCalls(events)
   expect(calls.filter(call => call.name === 'document_render'), JSON.stringify(calls)).toEqual([])
-  const messages = Session.create(brandString<SessionId>('office-context'), events).deriveMessages()
+  const messages = (await createUnpublishedSession(ctx, { id: brandString<SessionId>('office-context'), seed: events })).deriveMessages()
   expect(JSON.stringify(messages)).not.toMatch(/Render the saved deliverable/)
 }

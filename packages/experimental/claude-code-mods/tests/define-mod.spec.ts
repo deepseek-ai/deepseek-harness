@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context, type Fiber } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { provideWorkingDirectoryFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 import ClaudeCodeMods, { defineMod } from '../src/index.ts'
@@ -36,6 +37,7 @@ describe('defineMod', () => {
     provideWorkingDirectoryFixture(ctx)
     const bridge = ctx.plugin(ClaudeCodeMods, {})
     expect(ctx.get('claudeCodeMods')).toBeUndefined()
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await bridge
@@ -58,6 +60,7 @@ describe('defineMod', () => {
     const ctx = new Context()
     fibers.push(ctx.fiber)
     provideWorkingDirectoryFixture(ctx)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(ClaudeCodeMods, {})
@@ -77,6 +80,7 @@ describe('defineMod', () => {
     const ctx = new Context()
     fibers.push(ctx.fiber)
     provideWorkingDirectoryFixture(ctx)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(ClaudeCodeMods, {})

@@ -21,7 +21,7 @@
 import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { isSurfaceEligibleType } from '@deepseek-ai/dsh-session/surface'
+import { isSurfaceEligibleType } from '@deepseek-ai/dsh-session/types'
 import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
 import { describe, expect, it } from 'vitest'
 import { type AgentUnderTest, type HarvestedLog, type InputScript, runScenario } from './harness.ts'
@@ -862,7 +862,7 @@ export function reconcileCatalogCreationTimes(logs: readonly string[], policy: '
   return logs.map(log => log.split('\n').map((line) => {
     if (line.length === 0) return line
     const record = JSON.parse(line) as Record<string, unknown>
-    if (record.type !== 'subagent/catalog' || !isRecord(record.data)) return line
+    if ((record.type !== 'subagent/catalog' && record.type !== 'plugin:client-ui-sidechat/forked') || !isRecord(record.data)) return line
     const child = headers.get(record.data.childId)
     // Partial harvested corpora need not retain every cataloged child log.
     if (child === undefined || record.data.childCreatedAt === child.createdAt) return line
@@ -1157,7 +1157,8 @@ export function stabilizeRefreshLog(
     let record = records[i] as Record<string, unknown>
     const existingRecord = existingRecords[existingIndex]
     const memberCount = packedTimes(record)?.length ?? 1
-    const insertedTitle = record.type === 'session/title' && existingRecord?.type !== 'session/title'
+    // A role without a prior fixture has nothing to align against: every record is new, so its own time stands.
+    const insertedTitle = existingRecords.length > 0 && record.type === 'session/title' && existingRecord?.type !== 'session/title'
     if (insertedTitle) {
       /* v8 ignore next -- a title is turn-enclosed, so a preceding event time exists in every valid fixture. */
       if (typeof previousEventTime !== 'number') throw new Error('acp-snapshot: inserted title has no preceding event time')

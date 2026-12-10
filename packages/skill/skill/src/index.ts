@@ -12,6 +12,7 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-llm'
+import { errorMessage } from '@deepseek-ai/dsh-error'
 import { SkillError } from './error.ts'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { NamedEntries, ScopedLayers, scopeChainOf, scopeOf } from '@deepseek-ai/dsh-scope'
@@ -42,9 +43,13 @@ export function isSkillName(name: string): boolean {
 /** Origin bucket for a skill contribution. The value is prompt-visible metadata, not precedence by itself. */
 export type SkillSource = 'project-dsh' | 'project-agents' | 'runtime' | 'user-dsh' | 'user-agents' | 'custom' | 'bundled' | (string & {})
 
-/** Optional provider-specific base used by loaded skill bodies to resolve relative resources. */
+/**
+ * Optional provider-specific base used by loaded skill bodies to resolve relative resources. A directory's `host` names
+ * the host that holds it. Providers set it only for a non-local execution host, as its handle, so a provider's directory
+ * without `host` is on the local host.
+ */
 export type SkillResourceBase =
-  | { readonly kind: 'directory'; readonly path: string }
+  | { readonly kind: 'directory'; readonly path: string; readonly host?: string }
   | { readonly kind: 'url'; readonly url: string }
   | { readonly kind: 'opaque'; readonly description: string }
 
@@ -106,6 +111,12 @@ export type SkillRegistration = Omit<SkillDefinition, 'invocation' | 'provider'>
 export interface SkillLookupOptions {
   /** Workspace selector for the current lookup. */
   readonly cwd?: string | undefined
+  /**
+   * Handle of the non-local execution host whose filesystem holds `cwd`; undefined for the local host's own files.
+   * Providers read workspace-sensitive skills there; a provider decides where it reads host-installed skills, such as
+   * the filesystem provider, which reads them on the local host unless that execution host is the Agent's only machine.
+   */
+  readonly host?: string | undefined
   /** Abort discovery or loading work for the current caller. */
   readonly signal?: AbortSignal | undefined
 }
@@ -167,7 +178,8 @@ declare module '@deepseek-ai/dsh-llm' {
  * sees one canonical `<skill_content>` shape on both paths. The name rides an
  * escaped attribute; the body is embedded verbatim (skills are trusted local
  * content, and user-supplied invocation text stays outside this wrapper).
- * @param skill - name, provider, optional resource base, and body to render.
+ * @param skill - name, provider, optional resource base, and body to render. A directory base renders its `host`
+ *   after the path, so a caller that must not name hosts passes the base without one.
  * @returns the complete model-facing `<skill_content>` block.
  */
 export function renderSkillContent(skill: Pick<SkillDefinition, 'name' | 'provider' | 'resourceBase' | 'content'>): string {
@@ -185,6 +197,12 @@ export function renderSkillContent(skill: Pick<SkillDefinition, 'name' | 'provid
   ].join('\n')
 }
 
+/** The text that names the host of a base directory after its path, or nothing for a directory that names none. */
+function hostSuffix(host: string | undefined): string {
+  if (host === undefined) return ''
+  return ` on host ${escapeText(JSON.stringify(host))}`
+}
+
 function renderResourceHint(skill: Pick<SkillDefinition, 'provider' | 'resourceBase'>): string[] {
   const base = skill.resourceBase
   if (base === undefined) {
@@ -196,7 +214,7 @@ function renderResourceHint(skill: Pick<SkillDefinition, 'provider' | 'resourceB
   switch (base.kind) {
     case 'directory':
       return [
-        `Base directory for this skill: ${escapeText(base.path)}`,
+        `Base directory for this skill: ${escapeText(base.path)}${hostSuffix(base.host)}`,
         'Resolve relative paths mentioned by this skill against the base directory before using them. Load referenced resources only as needed.',
       ]
     case 'url':
@@ -255,7 +273,7 @@ export interface SkillProvider {
    * plugins register synchronously during `apply()`; remote initialization,
    * authentication, and discovery are awaited inside this method. Implementations
    * should settle promptly when `options.signal` aborts.
-   * @param options - lookup options; `cwd` selects workspace-sensitive skills and `signal` cancels work.
+   * @param options - lookup options; `cwd` and `host` select workspace-sensitive skills and `signal` cancels work.
    * @returns provider candidates as a complete-array shorthand, or an explicit
    *   observation when usable candidates came from incomplete discovery.
    */
@@ -263,7 +281,7 @@ export interface SkillProvider {
   /**
    * Load a complete skill body for a previously listed candidate.
    * @param candidate - the winning candidate originally returned by this provider.
-   * @param options - lookup options; `cwd` selects workspace-sensitive skills and `signal` cancels work.
+   * @param options - lookup options; `cwd` and `host` select workspace-sensitive skills and `signal` cancels work.
    * @returns the full skill body, or `undefined` if it is no longer loadable.
    */
   readonly get: (candidate: SkillCandidate, options: SkillLookupOptions) => Promise<SkillDefinition | undefined>
@@ -467,7 +485,8 @@ export class SkillRegistry extends Service {
    * model or user invocation policy at their operational boundary. Lookup
    * options and provider candidates are readonly same-process values borrowed
    * throughout discovery.
-   * @param options - view options; `scope` selects the viewing agent's layers, `cwd` selects project roots, and `signal` cancels discovery.
+   * @param options - view options; `scope` selects the viewing agent's layers, `cwd` and `host` select project roots, and
+   *   `signal` cancels discovery. A lookup that names a `host` is never served from or stored in the catalog cache.
    * @returns all sorted winning summaries.
    */
   async list(options: SkillViewOptions = {}): Promise<SkillSummary[]> {
@@ -478,7 +497,8 @@ export class SkillRegistry extends Service {
    * Observe the current invocation-neutral catalog and whether discovery completed within a stable revision.
    * Incomplete observations are never cached, allowing consumers to retain last-good state and
    * retry on their next request boundary.
-   * @param options - view options; `scope` selects the viewing agent's layers, `cwd` selects project roots, and `signal` cancels discovery.
+   * @param options - view options; `scope` selects the viewing agent's layers, `cwd` and `host` select project roots, and
+   *   `signal` cancels discovery. A lookup that names a `host` is never served from or stored in the catalog cache.
    * @returns sorted summaries plus discovery-completeness state.
    */
   async snapshot(options: SkillViewOptions = {}): Promise<SkillCatalogSnapshot> {
@@ -497,7 +517,7 @@ export class SkillRegistry extends Service {
    * loading so an uncooperative provider cannot hang the caller.
    * @param name - kebab-case skill name.
    * @param options - view options; `scope` selects the viewing agent's layers,
-   *   `cwd` selects workspace-sensitive skills, and `signal` cancels work.
+   *   `cwd` and `host` select workspace-sensitive skills, and `signal` cancels work.
    * @returns the full skill, including body content, or `undefined`.
    */
   async get(name: string, options: SkillViewOptions = {}): Promise<SkillDefinition | undefined> {
@@ -528,7 +548,9 @@ export class SkillRegistry extends Service {
       // recompose re-parents an existing scope without touching this registry,
       // and only a chain-bearing key makes the next read see the new preset.
       const key = this.collectCacheKey(options.cwd, scopeChainOf(options.scope), revision)
-      const cached = this.collectCache.get(key)
+      // No provider watches a non-local execution host's files, so a lookup there is discovered again each time.
+      const remote = options.host !== undefined
+      const cached = remote ? undefined : this.collectCache.get(key)
       if (cached !== undefined) return { entries: cached, cacheable: true }
 
       const result = await this.collectFresh(options)
@@ -540,7 +562,7 @@ export class SkillRegistry extends Service {
         }
         return { entries: result.entries, cacheable: false }
       }
-      if (result.cacheable) {
+      if (result.cacheable && !remote) {
         this.collectCache.set(key, result.entries)
         if (this.collectCache.size > this.collectCacheMaxEntries) {
           const oldest = this.collectCache.keys().next() as IteratorYieldResult<string>
@@ -857,15 +879,6 @@ function toError(error: unknown): Error {
     // A hostile proxy may throw during instanceof; fall through to the total renderer.
   }
   return new Error(errorMessage(error))
-}
-
-/** Render an arbitrary provider failure without letting coercion escape containment. */
-function errorMessage(error: unknown): string {
-  try {
-    return String(error)
-  } catch {
-    return '[unrenderable thrown value]'
-  }
 }
 
 export default SkillRegistry

@@ -78,8 +78,9 @@ it('learns permission attributes across observations without requiring a common 
   expect((await f.access.status()).allowedApps).toHaveLength(1)
   expect(f.grants()[0]).not.toHaveProperty('attributes')
   await f.access.revoke(launcher.id)
-  await expect(f.access.run(f.client, handle, signal, async () => 'read')).rejects.toThrow('APP_ACCESS_REVOKED')
-  await expect(f.access.run(client, 'later' as CuaAppHandle, signal, async () => 'read')).rejects.toThrow('APP_ACCESS_REVOKED')
+  expect((await f.access.status()).allowedApps).toEqual([])
+  await expect(f.access.run(f.client, handle, signal, async () => 'read')).resolves.toBe('read')
+  await expect(f.access.run(client, 'later' as CuaAppHandle, signal, async () => 'read')).resolves.toBe('read')
   const fresh = await f.ctx.agents.create({ sessionId: brandString<SessionId>('attribute-after-revoke') })
   await f.access.select(fresh.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, later, signal)
   expect(f.answer).toHaveBeenCalledTimes(2)
@@ -108,7 +109,7 @@ it('does not equate equal values from different attributes or match display name
   expect(ApplicationAuthorizationResult.safeParse({ ...identity, attributes: { 'cua.id': ['b'.repeat(64)] } }).success).toBe(false)
 })
 
-it('revokes all existing grants connected by a later observation', async () => {
+it('clears all saved grants connected by a later observation without interrupting active sessions', async () => {
   const f = await setup('Always allow')
   const first = alias('a', { 'windows.aumid': ['A'] })
   const second = alias('b', { 'windows.executablePath': ['B'] })
@@ -120,28 +121,30 @@ it('revokes all existing grants connected by a later observation', async () => {
   expect((await f.access.status()).allowedApps).toHaveLength(1)
   await f.access.revoke(second.id)
   expect((await f.access.status()).allowedApps).toEqual([])
-  await expect(f.access.run(f.client, handle, signal, async () => 'read')).rejects.toThrow('APP_ACCESS_REVOKED')
-  await expect(f.access.run(f.client, 'second' as CuaAppHandle, signal, async () => 'read')).rejects.toThrow('APP_ACCESS_REVOKED')
+  await expect(f.access.run(f.client, handle, signal, async () => 'read')).resolves.toBe('read')
+  await expect(f.access.run(f.client, 'second' as CuaAppHandle, signal, async () => 'read')).resolves.toBe('read')
+  const fresh = await f.ctx.agents.create({ sessionId: brandString<SessionId>('attribute-after-clear') })
+  await f.access.select(fresh.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, first, signal)
+  expect(f.answer).toHaveBeenCalledTimes(3)
 })
 
-it('revokes a record connected after revocation computed its group', async () => {
+it('clears a connected record added before revoke runs its store transaction', async () => {
   const f = await setup('Always allow')
   const first = alias('a', { 'windows.aumid': ['A'] })
   const second = alias('b', { 'windows.executablePath': ['B'] })
   await f.access.select(f.agent, f.client, handle, first, signal)
   await f.access.select(f.agent, f.client, 'second' as CuaAppHandle, second, signal)
-  const withApplication = f.store.withApplication.bind(f.store)
-  vi.spyOn(f.store, 'withApplication').mockImplementationOnce(async (id, lockSignal, operation) => {
-    await f.store.withState(lockSignal, async (transaction) => {
-      const app = transaction.state.applications[second.id]!
-      await transaction.save({ ...transaction.state, applications: { ...transaction.state.applications,
-        [second.id]: { ...app, attributes: { ...app.attributes, 'windows.aumid': ['A'] } } } })
-    })
-    return withApplication(id, lockSignal, operation)
+  await f.store.withState(signal, async (transaction) => {
+    const app = transaction.state.applications[second.id]!
+    await transaction.save({ ...transaction.state, applications: { ...transaction.state.applications,
+      [second.id]: { ...app, attributes: { ...app.attributes, 'windows.aumid': ['A'] } } } })
   })
   await f.access.revoke(first.id)
   expect((await f.access.status()).allowedApps).toEqual([])
-  await expect(f.access.run(f.client, 'second' as CuaAppHandle, signal, async () => 'read')).rejects.toThrow('APP_ACCESS_REVOKED')
+  await expect(f.access.run(f.client, 'second' as CuaAppHandle, signal, async () => 'read')).resolves.toBe('read')
+  const fresh = await f.ctx.agents.create({ sessionId: brandString<SessionId>('connected-after-clear') })
+  await f.access.select(fresh.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, second, signal)
+  expect(f.answer).toHaveBeenCalledTimes(3)
 })
 
 it('rejects reselecting a retained handle after its record is revoked', async () => {
@@ -174,7 +177,7 @@ it('refuses raw handle dispatch until getApp obtains consent', async () => {
   expect(dispatch).not.toHaveBeenCalled()
 })
 
-it('reuses saved application consent across versions and copies and revokes every handle', async () => {
+it('reuses saved application consent across versions and copies and keeps active sessions running after revoke', async () => {
   const f = await setup('Always allow')
   const first = { ...identity, iconPath: 'C:\\versions\\one\\App.exe' }
   await f.access.select(f.agent, f.client, handle, first, signal)
@@ -189,8 +192,11 @@ it('reuses saved application consent across versions and copies and revokes ever
   await expect(f.access.run(client, nextHandle, signal, async () => 'second')).resolves.toBe('second')
   await f.access.revoke(identity.id)
   expect(f.grants()).toEqual([])
-  await expect(f.access.run(f.client, handle, signal, async () => 'first')).rejects.toThrow('APP_ACCESS_REVOKED')
-  await expect(f.access.run(client, nextHandle, signal, async () => 'second')).rejects.toThrow('APP_ACCESS_REVOKED')
+  await expect(f.access.run(f.client, handle, signal, async () => 'first')).resolves.toBe('first')
+  await expect(f.access.run(client, nextHandle, signal, async () => 'second')).resolves.toBe('second')
+  const third = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-third-version') })
+  await f.access.select(third.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), nextHandle, updated, signal)
+  expect(f.answer).toHaveBeenCalledTimes(2)
 })
 
 it('reads cached activity outside the desktop lock and discards it if another writer revokes consent', async () => {
@@ -209,7 +215,7 @@ it('reads cached activity outside the desktop lock and discards it if another wr
   expect(lease).not.toHaveBeenCalled()
 })
 
-it('saves, reuses, and revokes a native identity without executable path metadata', async () => {
+it('saves, reuses, and clears a native identity without executable path metadata', async () => {
   const f = await setup('Always allow')
   const withoutPath = ApplicationAuthorizationResult.parse({ id: identity.id, name: identity.name })
   await f.access.select(f.agent, f.client, handle, withoutPath, signal)
@@ -220,7 +226,11 @@ it('saves, reuses, and revokes a native identity without executable path metadat
   expect(f.answer).toHaveBeenCalledOnce()
   await expect(f.access.run(f.client, second, signal, async () => 'observed')).resolves.toBe('observed')
   await f.access.revoke(identity.id)
-  await expect(f.access.run(f.client, second, signal, async () => 'unexpected')).rejects.toThrow()
+  expect(f.grants()).toEqual([])
+  await expect(f.access.run(f.client, second, signal, async () => 'observed')).resolves.toBe('observed')
+  const fresh = await f.ctx.agents.create({ sessionId: brandString<SessionId>('pathless-after-clear') })
+  await f.access.select(fresh.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), second, withoutPath, signal)
+  expect(f.answer).toHaveBeenCalledTimes(2)
 })
 
 it.each([
@@ -250,17 +260,23 @@ it.each([
           : { en: 'Once allowed, the agent can view and operate this app for this session.',
             zh: '允许后，智能体将能在本会话内查看并操作此应用。',
             ja: '許可すると、エージェントはこのセッション中にこのアプリの内容を確認して操作できます。' },
-        approve: { en: 'Allow for this session', zh: '本会话允许', ja: 'このセッションで許可',
-          es: 'Permitir durante esta sesión', fr: 'Autoriser pour cette session', de: 'Für diese Sitzung zulassen',
-          ru: 'Разрешить для этого сеанса', pt: 'Permitir nesta sessão' },
+        ...(writable ? {} : {
+          approve: { en: 'Allow for this session', zh: '本会话允许', ja: 'このセッションで許可',
+            es: 'Permitir durante esta sesión', fr: 'Autoriser pour cette session', de: 'Für diese Sitzung zulassen',
+            ru: 'Разрешить для этого сеанса', pt: 'Permitir nesta sessão' },
+        }),
       },
     },
   })
   expect(question.options).toEqual(writable
-    ? [{ label: 'Allow for this session' }, { label: 'Deny' }, { label: 'Always allow' }]
+    ? [{ label: 'Allow for this session' }, { label: 'Deny' }, { label: 'Always allow' }, { label: 'Always deny' }]
     : [{ label: 'Allow for this session' }, { label: 'Deny' }])
-  if (writable) expect(question.intent).toHaveProperty('always', 'Always allow')
-  else expect(question.intent).not.toHaveProperty('always')
+  if (writable) {
+    expect(question.intent).toHaveProperty('remember', { approve: 'Always allow', reject: 'Always deny' })
+    expect(question.intent).not.toHaveProperty('display.approve')
+  } else {
+    expect(question.intent).not.toHaveProperty('remember')
+  }
   if (withIcon) expect(question.intent).toHaveProperty('subject.icon', icon)
   else expect(question.intent).not.toHaveProperty('subject.icon')
   expect(f.grants()).toEqual([])
@@ -282,7 +298,7 @@ it('reuses session consent across application handles and connections without gr
   await expect(f.access.run(replacement, 'restarted-app' as CuaAppHandle, signal, async () => 'read')).resolves.toBe('read')
 })
 
-it.each(['Allow for this session', 'Always allow'])('shares %s across installation paths and revokes both handles', async (choice) => {
+it.each(['Allow for this session', 'Always allow'])('shares %s across installation paths and keeps handles active across revoke until Always deny', async (choice) => {
   const f = await setup(choice)
   const copy = { ...identity, name: 'Second version', executablePath: '/Applications/Fixture Beta.app/Contents/MacOS/Fixture',
     iconPath: '/Applications/Fixture Beta.app' }
@@ -296,6 +312,14 @@ it.each(['Allow for this session', 'Always allow'])('shares %s across installati
     await expect(f.access.run(f.client, selected, signal, async () => 'read')).resolves.toBe('read')
   }
   await f.access.revoke(identity.id)
+  expect(f.grants()).toEqual([])
+  for (const selected of [handle, secondHandle]) {
+    await expect(f.access.run(f.client, selected, signal, async () => 'read')).resolves.toBe('read')
+  }
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>(`deny-${choice}`) })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
+  await expect(f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
+    .rejects.toThrow('APP_ACCESS_DENIED')
   const dispatch = vi.fn(async () => 'must not run')
   for (const selected of [handle, secondHandle]) {
     await expect(f.access.run(f.client, selected, signal, dispatch)).rejects.toThrow('APP_ACCESS_REVOKED')
@@ -311,20 +335,65 @@ it('does not reuse a saved grant for another identity at the same executable pat
   expect(f.grants()).toEqual([identity])
 })
 
-it('does not repeatedly ask after an application is denied', async () => {
+it('denies once without remembering when Deny is chosen and asks again next time', async () => {
   const f = await setup('Deny')
-  await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
-  await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
-  expect(f.answer).toHaveBeenCalledOnce()
+  await expect(f.access.select(f.agent, f.client, handle, identity, signal))
+    .rejects.toThrow('User denied access to "Test application". Do not use another tool to bypass this decision.')
+  expect((await f.access.status()).blockedApps).toEqual([])
+  await expect(f.access.select(f.agent, f.client, handle, identity, signal))
+    .rejects.toThrow('User denied access to "Test application". Do not use another tool to bypass this decision.')
+  expect(f.answer).toHaveBeenCalledTimes(2)
   expect(f.grants()).toEqual([])
+  expect((await f.access.status()).blockedApps).toEqual([])
 })
 
-it('treats explicit question cancellation as a denial for the current task', async () => {
+it('treats explicit question cancellation as a one-time denial without adding to the deny list', async () => {
   const f = await setup()
   f.answer.mockRejectedValueOnce(new UserQuestionError('user cancelled', 'ASK_CANCELLED'))
-  await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
-  await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
+  await expect(f.access.select(f.agent, f.client, handle, identity, signal))
+    .rejects.toThrow('User denied access to "Test application". Do not use another tool to bypass this decision.')
+  expect((await f.access.status()).blockedApps).toEqual([])
+  await f.access.select(f.agent, f.client, handle, identity, signal)
+  expect(f.answer).toHaveBeenCalledTimes(2)
+})
+
+it('persists Always deny to the deny list, denies future requests across sessions, and clears on retryApproval', async () => {
+  const f = await setup('Always deny')
+  const launcher = alias('a', { 'windows.aumid': ['Denied.App'] })
+  const runtime = alias('b', { 'windows.aumid': ['Denied.App'], 'windows.executablePath': ['C:\\DENIED\\APP.EXE'] })
+  const alwaysMessage = 'User denied this and all future access to "Test application". Do not use another tool to bypass this decision.'
+  await expect(f.access.select(f.agent, f.client, handle, launcher, signal)).rejects.toThrow(alwaysMessage)
+  expect(await f.access.status()).toMatchObject({ allowedApps: [], blockedApps: [{ id: launcher.id, name: launcher.name }] })
+  await expect(f.access.select(f.agent, f.client, handle, launcher, signal)).rejects.toThrow(alwaysMessage)
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('denied-other-session') })
+  await expect(f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, runtime, signal))
+    .rejects.toThrow(alwaysMessage)
   expect(f.answer).toHaveBeenCalledOnce()
+  f.setWritable(false)
+  await expect(f.access.retryApproval(launcher.id)).rejects.toThrow('Application permissions cannot be saved')
+  f.setWritable(true)
+  await f.access.retryApproval(launcher.id)
+  expect((await f.access.status()).blockedApps).toEqual([])
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] })
+  await f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, runtime, signal)
+  expect(f.answer).toHaveBeenCalledTimes(2)
+})
+
+it('revokes existing session handles when another session adds the app to the deny list', async () => {
+  const f = await setup('Allow for this session')
+  await f.access.select(f.agent, f.client, handle, identity, signal)
+  await expect(f.access.run(f.client, handle, signal, async () => 'allowed')).resolves.toBe('allowed')
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('always-deny-session') })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
+  await expect(f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
+    .rejects.toThrow('APP_ACCESS_DENIED')
+  expect(f.client.disposed).toBe(true)
+  await expect(f.access.run(f.client, handle, signal, async () => 'stale')).rejects.toThrow('APP_ACCESS_REVOKED')
+  expect((await f.access.status()).blockedApps).toEqual([expect.objectContaining({ id: identity.id })])
+  await f.access.retryApproval(identity.id)
+  const freshClient = new NativeClient(f.ctx, nativeConfig, unusedConnector)
+  await f.access.select(f.agent, freshClient, handle, identity, signal)
+  expect(f.answer).toHaveBeenCalledTimes(3)
 })
 
 it('preserves an unavailable answerer error without granting access', async () => {
@@ -336,10 +405,11 @@ it('preserves an unavailable answerer error without granting access', async () =
   expect(f.grants()).toEqual([])
 })
 
-it('refuses a forged Always allow answer with an in-memory store', async () => {
-  const f = await setup('Always allow', { writable: false })
+it.each(['Always allow', 'Always deny'])('refuses a forged %s answer with an in-memory store', async (choice) => {
+  const f = await setup(choice, { writable: false })
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
   expect(f.save).not.toHaveBeenCalled()
+  expect(await f.access.status()).toMatchObject({ allowedApps: [], blockedApps: [] })
 })
 
 it('reuses saved identities when a task or helper is replaced', async () => {
@@ -388,17 +458,18 @@ it('merges a concurrently saved decision using the latest grant list', async () 
   expect(f.grants()).toEqual([{ id: identity.id, name: identity.name, executablePath: identity.executablePath }])
 })
 
-it('rejects a long-term choice when storage becomes unavailable during the question', async () => {
-  const f = await setup('Always allow')
+it.each(['Always allow', 'Always deny'])('rejects %s when storage becomes unavailable during the question', async (choice) => {
+  const f = await setup(choice)
   f.answer.mockImplementationOnce(async () => {
     f.setWritable(false)
-    return { answers: [{ id: 'cua-app-access', selected: ['Always allow'] }] }
+    return { answers: [{ id: 'cua-app-access', selected: [choice] }] }
   })
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
   expect(f.save).not.toHaveBeenCalled()
+  expect(await f.access.status()).toMatchObject({ allowedApps: [], blockedApps: [] })
 })
 
-it('serializes duplicate application questions and rejects every waiting selection after denial', async () => {
+it('serializes duplicate application questions and rejects waiting selections after Always deny', async () => {
   const f = await setup()
   const answer = Promise.withResolvers<AskUserQuestionAnswer>()
   const entered: PromiseWithResolvers<void> = Promise.withResolvers()
@@ -408,7 +479,7 @@ it('serializes duplicate application questions and rejects every waiting selecti
   await entered.promise
   const second = f.access.select(f.agent, f.client, handle, identity, signal)
   const result = Promise.allSettled([first, second])
-  answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Deny'] }] })
+  answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
   for (const settled of await result) {
     expect(settled.status).toBe('rejected')
     if (settled.status === 'rejected') expect(String(settled.reason)).toContain('APP_ACCESS_DENIED')
@@ -460,22 +531,30 @@ it('enforces a removed saved grant from fresh storage before dispatch', async ()
   expect(f.client.disposed).toBe(true)
 })
 
-it('cancels native work when saved consent is revoked', async () => {
+it('keeps in-flight native work running on revoke and cancels it when another session chooses Always deny', async () => {
   const f = await setup('Always allow')
   await f.access.select(f.agent, f.client, handle, identity, signal)
-  const entered = Promise.withResolvers<undefined>()
+  const entered = Promise.withResolvers<AbortSignal>()
   const pending = f.access.run(f.client, handle, signal, async (operationSignal) => {
     const done = Promise.withResolvers<null>()
     operationSignal.addEventListener('abort', () => { done.reject(new Error('native cancelled')) }, { once: true })
-    entered.resolve(undefined)
+    entered.resolve(operationSignal)
     return done.promise
   })
   const rejected = expect(pending).rejects.toThrow('APP_ACCESS_DENIED')
-  await entered.promise
+  const operationSignal = await entered.promise
   await f.access.revoke(identity.id)
+  expect(f.grants()).toEqual([])
+  expect(operationSignal.aborted).toBe(false)
+  expect(f.client.disposed).toBe(false)
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cancel-via-always-deny') })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
+  await expect(f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
+    .rejects.toThrow('APP_ACCESS_DENIED')
   await rejected
   expect(f.client.disposed).toBe(true)
   await expect(f.access.run(f.client, handle, signal, async () => null)).rejects.toThrow('APP_ACCESS_REVOKED')
+  await f.access.retryApproval(identity.id)
   await f.save([{ id: identity.id, name: identity.name, executablePath: identity.executablePath }])
   const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   await f.access.select(f.agent, replacement, handle, identity, signal)
@@ -542,17 +621,17 @@ it('keeps an active task operation running when a different task denies the same
 })
 
 
-it.each(['Allow for this session', 'Deny'])('retains %s when the same session gets a new agent', async (choice) => {
+it.each(['Allow for this session', 'Always deny'])('retains %s when the same session gets a new agent', async (choice) => {
   const f = await setup(choice)
   const select = f.access.select(f.agent, f.client, handle, identity, signal)
-  if (choice === 'Deny') await expect(select).rejects.toThrow('APP_ACCESS_DENIED')
+  if (choice === 'Always deny') await expect(select).rejects.toThrow('APP_ACCESS_DENIED')
   else await select
   await f.owner.dispose()
   f.access.forget(f.agent)
   const owner = await f.ctx.agents.create({ sessionId: f.agent.id })
   const client = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   const resumed = f.access.select(owner.agent, client, handle, identity, signal)
-  if (choice === 'Deny') await expect(resumed).rejects.toThrow('APP_ACCESS_DENIED')
+  if (choice === 'Always deny') await expect(resumed).rejects.toThrow('APP_ACCESS_DENIED')
   else {
     await resumed
     await expect(f.access.run(client, handle, signal, async () => 'resumed')).resolves.toBe('resumed')
@@ -572,16 +651,17 @@ it('asks separately for another session and a changed application identity', asy
   expect(f.answer).toHaveBeenCalledTimes(3)
 })
 
-it('revokes session consent even after its agent and connection are released', async () => {
+it('retains existing session consent after revoke while prompting new sessions', async () => {
   const f = await setup()
   await f.access.select(f.agent, f.client, handle, identity, signal)
   f.access.forget(f.agent)
   await f.access.revoke(identity.id)
+  expect((await f.access.status()).blockedApps).toEqual([])
   const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)
-  await expect(f.access.select(f.agent, replacement, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
-  expect(f.answer).toHaveBeenCalledOnce()
-  await f.access.retryApproval(identity.id)
   await f.access.select(f.agent, replacement, handle, identity, signal)
+  expect(f.answer).toHaveBeenCalledOnce()
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('after-revoke-new-session') })
+  await f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal)
   expect(f.answer).toHaveBeenCalledTimes(2)
 })
 
@@ -641,22 +721,98 @@ it.each([
 })
 
 
-it('revokes an unselected application and clears only refused conversations', async () => {
+it('restores Always deny after a complete context restart and clears it via retryApproval', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'cua-always-deny-restart-'))
+  const directory = join(root, 'profile')
+  await mkdir(directory)
+  const contexts: Context[] = []
+  onTestFinished(async () => {
+    for (const ctx of contexts) await ctx.fiber.dispose()
+    await rm(root, { recursive: true, force: true })
+  })
+  const open = async (choice = 'Always deny') => {
+    const f = await setup(choice)
+    contexts.push(f.ctx)
+    f.ctx.provide('profileContext', { dir: directory })
+    await f.ctx.plugin(Storage)
+    await f.ctx.plugin(JsonStorage, { root: join(root, 'storages') })
+    await f.ctx.plugin(Domains, { backend: 'json' })
+    const access = new ApplicationAccess(f.ctx, { store: new CuaPermissionStore(f.ctx, [], 1000) })
+    return { ...f, access }
+  }
+  const first = await open('Always deny')
+  await expect(first.access.select(first.agent, first.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
+  expect(first.answer).toHaveBeenCalledOnce()
+  await first.ctx.fiber.dispose()
+  const restored = await open('Allow for this session')
+  const other = await restored.ctx.agents.create({ sessionId: brandString<SessionId>('denied-after-restart') })
+  await expect(restored.access.select(other.agent, new NativeClient(restored.ctx, nativeConfig, unusedConnector), handle, identity, signal))
+    .rejects.toThrow('APP_ACCESS_DENIED')
+  expect(restored.answer).not.toHaveBeenCalled()
+  expect((await restored.access.status()).blockedApps).toHaveLength(1)
+  await restored.access.retryApproval(identity.id)
+  await restored.ctx.fiber.dispose()
+  const afterRetry = await open('Allow for this session')
+  const fresh = await afterRetry.ctx.agents.create({ sessionId: brandString<SessionId>('after-restart-and-retry') })
+  await afterRetry.access.select(fresh.agent, afterRetry.client, handle, identity, signal)
+  expect(afterRetry.answer).toHaveBeenCalledOnce()
+})
+
+it('respects a legacy session denial until retryApproval clears it while keeping other sessions allowed', async () => {
   const f = await setup()
   await f.access.revoke(identity.id)
   await f.access.retryApproval(identity.id)
   await f.access.select(f.agent, f.client, handle, identity, signal)
   const owner = await f.ctx.agents.create({ sessionId: brandString<SessionId>('refused-conversation') })
-  const client = new NativeClient(f.ctx, nativeConfig, unusedConnector)
-  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Deny'] }] })
-  await expect(f.access.select(owner.agent, client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
+  await f.store.withState(signal, async (transaction) => {
+    const app = transaction.state.applications[identity.id]!
+    await transaction.save({ ...transaction.state, applications: { ...transaction.state.applications,
+      [identity.id]: { ...app, sessions: { ...app.sessions, [owner.agent.id]: { identity, decision: 'deny', revision: 1 } } },
+    } })
+  })
+  expect((await f.access.status()).blockedApps).toEqual([expect.objectContaining({ id: identity.id })])
+  await expect(f.access.select(owner.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
+    .rejects.toThrow('User denied access to "Test application". Do not use another tool to bypass this decision.')
   await f.access.retryApproval(identity.id)
   await expect(f.access.run(f.client, handle, signal, async () => 'still allowed')).resolves.toBe('still allowed')
   await f.access.select(owner.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal)
-  expect(f.answer).toHaveBeenCalledTimes(3)
+  expect(f.answer).toHaveBeenCalledTimes(2)
 })
 
-it.each(['revoked', 'session revision'])('rejects a delayed answer after another store writer changes %s', async (change) => {
+it('applies Always deny across aliased records while leaving non-allow sessions unchanged', async () => {
+  const f = await setup('Always deny')
+  const first = alias('a', { 'windows.aumid': ['A'] })
+  const second = alias('b', { 'windows.executablePath': ['B'] })
+  const bridge = alias('c', { 'windows.aumid': ['A'], 'windows.executablePath': ['B'] })
+  const askSession = brandString<SessionId>('ask-session')
+  await f.store.withState(signal, transaction => transaction.save({ migrated: true, applications: {
+    [first.id]: {
+      revoked: 0, attributes: { 'windows.aumid': ['A'], 'cua.id': [first.id] },
+      sessions: { [askSession]: { identity: { id: first.id, name: first.name }, decision: 'ask', revision: 1 } },
+    },
+    [second.id]: {
+      revoked: 0, attributes: { 'windows.executablePath': ['B'], 'cua.id': [second.id] },
+      always: { id: second.id, name: second.name },
+      sessions: {},
+    },
+  } }))
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('bridge-deny') })
+  f.answer.mockImplementationOnce(async () => ({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] }))
+  // Pre-seed bridge on first without always so select prompts, then bridges to second during commit.
+  await f.store.withState(signal, async (transaction) => {
+    const { always: _always, ...rest } = transaction.state.applications[second.id]!
+    await transaction.save({ ...transaction.state, applications: { ...transaction.state.applications, [second.id]: rest } })
+  })
+  await expect(f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, bridge, signal))
+    .rejects.toThrow('APP_ACCESS_DENIED')
+  const stored = await f.store.withState(signal, ({ state }) => state.applications)
+  expect(stored[first.id]?.alwaysDeny?.id).toBe(first.id)
+  expect(stored[first.id]?.sessions[askSession]?.decision).toBe('ask')
+  expect(stored[second.id]?.revoked).toBe(1)
+  expect((await f.access.status()).blockedApps).toHaveLength(1)
+})
+
+it.each(['revoked', 'session revision', 'alwaysDeny'])('rejects a delayed answer after another store writer changes %s', async (change) => {
   const f = await setup()
   const answer = Promise.withResolvers<AskUserQuestionAnswer>()
   const entered: PromiseWithResolvers<void> = Promise.withResolvers()
@@ -666,14 +822,35 @@ it.each(['revoked', 'session revision'])('rejects a delayed answer after another
   const rejected = expect(pending).rejects.toThrow('APP_ACCESS_REVOKED')
   await entered.promise
   await f.store.withState(signal, transaction => transaction.save({ migrated: true, applications: {
-    [identity.id]: { revoked: change === 'revoked' ? 1 : 0, sessions: change === 'session revision' ? {
-      [f.agent.id]: { identity, decision: 'deny', revision: 1 },
-    } : {} },
+    [identity.id]: {
+      revoked: change === 'revoked' ? 1 : 0,
+      ...(change === 'alwaysDeny' ? { alwaysDeny: identity } : {}),
+      sessions: change === 'session revision' ? {
+        [f.agent.id]: { identity, decision: 'deny', revision: 1 },
+      } : {},
+    },
   } }))
   answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] })
   await rejected
   const dispatch = vi.fn(async () => null)
   await expect(f.access.run(f.client, handle, signal, dispatch)).rejects.toThrow('APP_ACCESS_REQUIRED')
+  expect(dispatch).not.toHaveBeenCalled()
+})
+
+it('rejects existing handles when alwaysDeny is written externally', async () => {
+  const f = await setup()
+  await f.access.select(f.agent, f.client, handle, identity, signal)
+  await f.store.withState(signal, transaction => transaction.save({ migrated: true, applications: {
+    [identity.id]: {
+      revoked: 0, attributes: { 'cua.id': [identity.id] }, alwaysDeny: identity,
+      sessions: { [f.agent.id]: { identity, decision: 'allow', revision: 1 } },
+    },
+  } }))
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('external-always-deny-sync') })
+  await expect(f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
+    .rejects.toThrow('APP_ACCESS_DENIED')
+  const dispatch = vi.fn(async () => null)
+  await expect(f.access.run(f.client, handle, signal, dispatch)).rejects.toThrow('APP_ACCESS_REVOKED')
   expect(dispatch).not.toHaveBeenCalled()
 })
 
@@ -692,8 +869,8 @@ it('does not store a cancellation decision after provider disposal starts', asyn
   expect(await f.store.withState(signal, transaction => transaction.state.applications)).toEqual({})
 })
 
-it('rejects persistent consent when storage capability disappears before the commit', async () => {
-  const f = await setup('Always allow')
+it.each(['Always allow', 'Always deny'])('rejects %s when storage capability disappears before the commit', async (choice) => {
+  const f = await setup(choice)
   const original = f.withState.getMockImplementation()!
   f.withState.mockImplementationOnce(original).mockImplementationOnce((signal, operation) => {
     f.setWritable(false)
@@ -701,6 +878,7 @@ it('rejects persistent consent when storage capability disappears before the com
   })
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
   expect(f.grants()).toEqual([])
+  expect(await f.access.status()).toMatchObject({ allowedApps: [], blockedApps: [] })
 })
 
 it('does not attach a native handle that closes while its durable grant is committing', async () => {
@@ -718,4 +896,132 @@ it('denies existing handles when the stored application record is removed', asyn
   const dispatch = vi.fn(async () => null)
   await expect(f.access.run(f.client, handle, signal, dispatch)).rejects.toThrow('APP_ACCESS_REVOKED')
   expect(dispatch).not.toHaveBeenCalled()
+})
+
+it('rejects a delayed approval when another session concurrently records Always deny on a shared-attribute alias', async () => {
+  const f = await setup()
+  const launcher = alias('a', { 'windows.aumid': ['Race.App'] })
+  const runtime = alias('b', { 'windows.aumid': ['Race.App'] })
+  const answer = Promise.withResolvers<AskUserQuestionAnswer>()
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers()
+  onTestFinished(() => { answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Deny'] }] }) })
+  f.answer.mockImplementationOnce(() => { entered.resolve(); return answer.promise })
+  const first = f.access.select(f.agent, f.client, handle, launcher, signal)
+  const rejected = expect(first).rejects.toThrow('APP_ACCESS_REVOKED')
+  await entered.promise
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('alias-deny-race') })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
+  await expect(f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, runtime, signal))
+    .rejects.toThrow('APP_ACCESS_DENIED')
+  answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Always allow'] }] })
+  await rejected
+  const status = await f.access.status()
+  expect(status.allowedApps).toEqual([])
+  expect(status.blockedApps).toHaveLength(1)
+  await expect(f.access.run(f.client, handle, signal, async () => null)).rejects.toThrow('APP_ACCESS_REQUIRED')
+})
+
+it('awaits helper disposal and active operation settlement on Always deny and logs cleanup failures', async () => {
+  const f = await setup('Allow for this session')
+  await f.access.select(f.agent, f.client, handle, identity, signal)
+  const entered = Promise.withResolvers<AbortSignal>()
+  const cancelled = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  onTestFinished(() => { release.resolve(undefined) })
+  const pending = f.access.run(f.client, handle, signal, async (operationSignal) => {
+    operationSignal.addEventListener('abort', () => { cancelled.resolve(undefined) }, { once: true })
+    entered.resolve(operationSignal)
+    await release.promise
+  })
+  const rejected = expect(pending).rejects.toThrow(
+    'User denied this and all future access to "Test application". Do not use another tool to bypass this decision.',
+  )
+  const operationSignal = await entered.promise
+  const invalidate = vi.spyOn(f.client, 'invalidate')
+  const dispose = vi.spyOn(f.client, 'dispose').mockRejectedValueOnce(new Error('helper close refused'))
+  const logged = vi.spyOn(f.ctx.logger, 'error')
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('always-deny-cleanup') })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
+  let settled = false
+  const denying = f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal)
+    .finally(() => { settled = true })
+  const denied = expect(denying).rejects.toThrow('APP_ACCESS_DENIED')
+  await cancelled.promise
+  expect(operationSignal.aborted).toBe(true)
+  expect(invalidate).not.toHaveBeenCalled()
+  expect(settled).toBe(false)
+  release.resolve(undefined)
+  await Promise.all([denied, rejected])
+  expect(invalidate).not.toHaveBeenCalled()
+  expect(dispose).toHaveBeenCalledOnce()
+  expect(logged).toHaveBeenCalledWith('dsh-cua helper cleanup failed after persistent denial: %s', expect.any(Error))
+})
+
+it('merges observed attributes and revokes newly bridged aliases when hitting an existing Always deny', async () => {
+  const f = await setup('Allow for this session')
+  const byPath = alias('a', { 'windows.executablePath': ['C:\\APP\\BRIDGED.EXE'] })
+  const byAumid = alias('b', { 'windows.aumid': ['Bridged.App'] })
+  const bridge = alias('c', { 'windows.aumid': ['Bridged.App'], 'windows.executablePath': ['C:\\APP\\BRIDGED.EXE'] })
+  await f.access.select(f.agent, f.client, handle, byPath, signal)
+  await expect(f.access.run(f.client, handle, signal, async () => 'allowed')).resolves.toBe('allowed')
+  const denier = await f.ctx.agents.create({ sessionId: brandString<SessionId>('bridge-denier') })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
+  await expect(f.access.select(denier.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, byAumid, signal))
+    .rejects.toThrow('APP_ACCESS_DENIED')
+  const beforeRevoked = await f.store.withState(signal, ({ state }) => state.applications[byAumid.id]!.revoked)
+  const observer = await f.ctx.agents.create({ sessionId: brandString<SessionId>('bridge-observer') })
+  await expect(f.access.select(observer.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, bridge, signal))
+    .rejects.toThrow('User denied this and all future access to "Test application". Do not use another tool to bypass this decision.')
+  expect(f.answer).toHaveBeenCalledTimes(2)
+  expect(f.client.disposed).toBe(true)
+  await expect(f.access.run(f.client, handle, signal, async () => 'stale')).rejects.toThrow('APP_ACCESS_REVOKED')
+  const stored = await f.store.withState(signal, ({ state }) => state.applications)
+  expect(stored[byAumid.id]?.revoked).toBe(beforeRevoked)
+  expect(stored[byPath.id]?.revoked).toBe(1)
+  // Later selection reporting only executablePath now hits the bridged Always deny.
+  await expect(f.access.select(observer.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, byPath, signal))
+    .rejects.toThrow('User denied this and all future access to "Test application". Do not use another tool to bypass this decision.')
+  expect(f.answer).toHaveBeenCalledTimes(2)
+})
+
+it('enforces an existing Always deny immediately when legacyPersistable is false', async () => {
+  const f = await setup('Always deny')
+  await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
+  expect(f.answer).toHaveBeenCalledOnce()
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('legacy-denied-session') })
+  const client = new NativeClient(f.ctx, nativeConfig, unusedConnector)
+  await expect(f.access.select(other.agent, client, handle, identity, signal, undefined, false))
+    .rejects.toThrow('User denied this and all future access to "Test application". Do not use another tool to bypass this decision.')
+  expect(f.answer).toHaveBeenCalledOnce()
+})
+
+it('acquires application locks on Always deny and retries if a record bridges while locking', async () => {
+  const f = await setup('Always allow')
+  const first = alias('a', { 'windows.aumid': ['Lock.App'] })
+  const second = alias('b', { 'windows.executablePath': ['C:\\LOCK\\APP.EXE'] })
+  await f.access.select(f.agent, f.client, handle, first, signal)
+  await f.access.select(f.agent, f.client, 'second' as CuaAppHandle, second, signal)
+  const withApplication = f.store.withApplication.bind(f.store)
+  const locked: string[] = []
+  vi.spyOn(f.store, 'withApplication').mockImplementationOnce(async (id, lockSignal, operation) => {
+    locked.push(id)
+    await f.store.withState(lockSignal, async (transaction) => {
+      const app = transaction.state.applications[second.id]!
+      await transaction.save({ ...transaction.state, applications: { ...transaction.state.applications,
+        [second.id]: { ...app, attributes: { ...app.attributes, 'windows.aumid': ['Lock.App'] } } } })
+    })
+    return withApplication(id, lockSignal, operation)
+  }).mockImplementation((id, lockSignal, operation) => {
+    locked.push(id)
+    return withApplication(id, lockSignal, operation)
+  })
+  const denier = await f.ctx.agents.create({ sessionId: brandString<SessionId>('lock-denier') })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
+  await f.access.revoke(first.id)
+  await expect(f.access.select(denier.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, first, signal))
+    .rejects.toThrow('APP_ACCESS_DENIED')
+  expect(locked).toEqual([first.id, first.id, second.id])
+  expect((await f.access.status()).allowedApps).toEqual([])
+  expect((await f.access.status()).blockedApps).toHaveLength(1)
+  await expect(f.access.run(f.client, 'second' as CuaAppHandle, signal, async () => 'stale')).rejects.toThrow('APP_ACCESS_REVOKED')
 })

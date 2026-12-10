@@ -3,7 +3,6 @@
   - navigation:
     - button "通用设置"
     - button "模型"
-    - button "插件管理"
     - button "Agent 预设"
     - button "远程连接"
   - button "打开配置文件"
@@ -51,15 +50,7 @@
           - button "推理等级说明": "?"
           - switch "推理等级 1" [checked]
           - combobox "档位 1":
-            - option "off" [selected]
-            - option "minimal"
-            - option "medium"
-            - option "xhigh"
-            - option "max"
-          - textbox "off API 参数值" [disabled]:
-            - /placeholder: 关闭思考
-          - button "删除档位 off"
-          - combobox "档位 2":
+            - option "off"
             - option "minimal"
             - option "low" [selected]
             - option "medium"
@@ -69,7 +60,8 @@
             - /placeholder: low
             - text: low
           - button "删除档位 low"
-          - combobox "档位 3":
+          - combobox "档位 2":
+            - option "off"
             - option "minimal"
             - option "medium"
             - option "high" [selected]

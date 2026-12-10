@@ -450,6 +450,14 @@
   scroll-margin-bottom: 84px;
 }
 
+/* The card renders data-footer-note exactly when its footer holds a note. A
+   note makes the stuck row taller, and the row rests above the scroll area's
+   end padding of up to 24px. This clears a 200px row: a six-line failure with
+   the guide link above actions that wrapped below it. */
+.editor[data-footer-note] :is(input, select, button) {
+  scroll-margin-bottom: 224px;
+}
+
 .addBlock {
   display: flex;
   flex-direction: column;
@@ -1175,6 +1183,31 @@ select.input {
   font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-state-error-primary);
+}
+
+/* A stored provider failure with the guide link that follows it. */
+.failure {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.guideNote {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.guideLink {
+  color: var(--dsw-alias-link);
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .guideLink:hover {
+    text-decoration: underline;
+  }
 }
 
 .deleteDialog {

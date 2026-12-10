@@ -462,7 +462,7 @@ describe('client bundle purity gate', () => {
   })
 
   it('lets inline-safe libraries inline', () => {
-    expect(resolveId('@deepseek-ai/dsh-session/surface')).toBeNull()
+    expect(resolveId('@deepseek-ai/dsh-session/types')).toBeNull()
     expect(resolveId('@deepseek-ai/dsh-brand')).toBeNull()
     expect(resolveId('@deepseek-ai/dsh-deque')).toBeNull()
     expect(resolveId('@deepseek-ai/dsh-util-time')).toBeNull()
@@ -479,6 +479,7 @@ describe('client bundle purity gate', () => {
     expect(resolveId('@deepseek-ai/dsh-plugin-manager/grammar')).toBeNull()
     expect(() => resolveId('@deepseek-ai/dsh-plugin-manager/grammar/internal')).toThrow(/purity/)
     expect(resolveId('@deepseek-ai/dsh-api-session-controller/client/directories')).toBeNull()
+    expect(() => resolveId('@deepseek-ai/dsh-client-ui-rewind/client')).toThrow(/purity/)
     expect(() => resolveId('@deepseek-ai/dsh-api-session-controller/client')).toThrow(/purity/)
     expect(() => resolveId('@deepseek-ai/dsh-plugin-manager')).toThrow(/purity/)
     expect(() => resolveId('@deepseek-ai/dsh-plugin-manager/registry/internal')).toThrow(/purity/)

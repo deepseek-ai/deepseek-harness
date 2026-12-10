@@ -1,5 +1,6 @@
 /** Native helper replacement is synchronized with Agent and provider disposal. */
 import { randomUUID } from 'node:crypto'
+import { PassThrough } from 'node:stream'
 import { executeModelToolFixture, executeDefinitionFixture, executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
@@ -21,7 +22,7 @@ import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deep
 import ComputerUseRegistry from '@deepseek-ai/dsh-computer-use'
 import { COMMON_GUIDANCE, PLATFORM_INPUT_NOTES } from '@deepseek-ai/dsh-cua/guidance'
 import * as Cua from '@deepseek-ai/dsh-cua'
-import { CuaConfig, installCua } from '@deepseek-ai/dsh-cua'
+import { CuaConfig, installCua, type CuaOperationDispatchedEvent } from '@deepseek-ai/dsh-cua'
 import { createConfigProjector } from '@deepseek-ai/dsh-app-boot/src/config-schema/projector.ts'
 import LocalAttachmentStore from '@deepseek-ai/dsh-attachment-local'
 import FileSystem from '@deepseek-ai/dsh-fs-local'
@@ -37,8 +38,10 @@ import SubprocessLocal from '@deepseek-ai/dsh-subprocess-local'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import sharp from 'sharp'
 import type { ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
+import { watchWindowActivity } from '../src/recent-activity.ts'
+import { StateResult } from '@deepseek-ai/dsh-cua/protocol'
 import * as NativeProvider from '../src/index.ts'
-import { NativeError, type NativeClient } from '@deepseek-ai/dsh-cua/native-client'
+import { NativeError, NativeClient } from '@deepseek-ai/dsh-cua/native-client'
 import type { NativeBuildSpec } from '../src/native-build.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
@@ -47,7 +50,7 @@ const native = vi.hoisted(() => ({
   prepare: vi.fn<(spec: NativeBuildSpec) => Promise<string>>(),
   architecture: vi.fn(() => 'arm64' as const),
   cleanup: vi.fn<NativeClient['requestCleanup']>(),
-  request: vi.fn<NativeClient['request']>(), dispose: vi.fn(), instances: [] as Array<{ disposed: boolean }>,
+  request: vi.fn<NativeClient['request']>(), dispose: vi.fn(), instances: [] as Array<{ disposed: boolean; dispose: () => Promise<void> }>,
   reportDiagnostic: undefined as ((message: string) => void) | undefined,
 }))
 vi.mock('../src/shared-native.ts', () => ({ createSharedNativeChannel: native.connect }))
@@ -60,11 +63,13 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
   ...await importOriginal<typeof import('@deepseek-ai/dsh-cua/native-client')>(),
   NativeClient: class {
     disposed = false
+    cleanupSettled = false
     constructor(...args: ConstructorParameters<typeof NativeClient>) {
-      args[2](args[0], args[1])
+      this.channel = args[2](args[0], args[1])
       native.reportDiagnostic = args[3]
       native.instances.push(this)
     }
+    private readonly channel: ReturnType<typeof native.connect>
     private readonly cleanups = new Set<Parameters<NativeClient['registerCleanup']>[0]>()
     private cleaning?: Promise<void>
     requestCleanup = native.cleanup
@@ -79,18 +84,27 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
       const canRequest = !this.disposed
       this.disposed = true
       this.cleaning ??= Promise.resolve().then(async () => {
-        const results = await Promise.allSettled([...this.cleanups].map(cleanup => Promise.resolve().then(() => cleanup(canRequest))))
-        this.cleanups.clear()
-        const failed = results.find(result => result.status === 'rejected')
-        if (failed?.status === 'rejected') throw failed.reason
+        try {
+          const results = await Promise.allSettled([...this.cleanups].map(cleanup => Promise.resolve().then(() => cleanup(canRequest))))
+          this.cleanups.clear()
+          const failed = results.find(result => result.status === 'rejected')
+          if (failed?.status === 'rejected') throw failed.reason
+        } finally {
+          this.channel.close()
+          await this.channel.waitForClose()
+        }
       })
-      try { await this.cleaning } finally { await native.dispose() }
+      try { await this.cleaning } finally {
+        try { await native.dispose() } finally { this.cleanupSettled = true }
+      }
     }
   },
 }))
 
 const config = {
-  permissionPollIntervalMs: 1000, recentActivityWindowMs: 60_000, blockSystemInput: false, requireSystemInputApproval: true,
+  permissionPollIntervalMs: 1000, recentActivityWindowMs: 30_000,
+  inputGap: NativeProvider.Config({}).inputGap,
+  blockSystemInput: false, requireSystemInputApproval: true,
   agentPreset: false,
   standaloneRunCode: CuaConfig({}).standaloneRunCode,
   helperPath: resolve('fixture-helper'), sourceSigning: 'ad-hoc', buildTimeoutMs: 300_000, timeoutMs: 10_000, connectTimeoutMs: 5000, screenshotTimeoutMs: 5000, axTimeoutMs: 3000, maxRequestBytes: 1024, maxResponseBytes: 4096, maxClipboardBytes: 8192, pasteReadTimeoutMs: 1000, maxAppMatches: 20,
@@ -99,12 +113,33 @@ const config = {
 
 const { helperPath: _helperPath, ...automaticConfig } = config
 
-it('keeps the activity lookback macOS-owned and validates integer milliseconds', () => {
-  expect(NativeProvider.Config({}).recentActivityWindowMs).toBe(60_000)
+it('keeps the watch duration macOS-owned and validates integer milliseconds', () => {
+  expect(NativeProvider.Config({}).recentActivityWindowMs).toBe(30_000)
   expect(NativeProvider.Config({ recentActivityWindowMs: 1001 }).recentActivityWindowMs).toBe(1001)
   expect(CuaConfig({})).not.toHaveProperty('recentActivityWindowMs')
   for (const recentActivityWindowMs of [0, -1, 0.5, 2 ** 31]) {
     expect(() => NativeProvider.Config({ recentActivityWindowMs })).toThrow()
+  }
+})
+
+it('resolves input gap overrides independently for each macOS action', () => {
+  const defaults = {
+    show: { quietForMs: 500, maxWaitMs: 2000, events: 'keyboard' },
+    activate: { quietForMs: 1000, maxWaitMs: 4000, events: 'keyboard' },
+    useSystemInput: { quietForMs: 500, maxWaitMs: 1000, events: 'all' },
+  }
+  expect(NativeProvider.Config({}).inputGap).toEqual(defaults)
+  for (const action of ['show', 'activate', 'useSystemInput'] as const) {
+    for (const override of [{ quietForMs: 123 }, { maxWaitMs: 321 }, { events: action === 'useSystemInput' ? 'keyboard' : 'all' }]) {
+      expect(NativeProvider.Config({ inputGap: { [action]: override } }).inputGap)
+        .toEqual({ ...defaults, [action]: { ...defaults[action], ...override } })
+    }
+    for (const key of ['quietForMs', 'maxWaitMs']) {
+      for (const invalid of [0, -1, 0.5, 2 ** 31]) {
+        expect(() => NativeProvider.Config({ inputGap: { [action]: { [key]: invalid } } })).toThrow()
+      }
+    }
+    expect(() => NativeProvider.Config({ inputGap: { [action]: { events: 'mouse' } } })).toThrow()
   }
 })
 
@@ -162,10 +197,18 @@ const PTC_MODES = [
 ] as const satisfies readonly { mode: string; config: NodeRuntimeConfig; complete: (expression: string) => string }[]
 type PtcMode = typeof PTC_MODES[number]
 
+function fixtureChannel() {
+  const done: PromiseWithResolvers<void> = Promise.withResolvers()
+  const stdin = new PassThrough(), stdout = new PassThrough()
+  const close = () => { stdin.destroy(); stdout.destroy(); done.resolve() }
+  onTestFinished(close)
+  return { stdin, stdout, done: done.promise, close, waitForClose: () => done.promise }
+}
+
 async function setup(
   model?: { provider: string; model: string }, ptc?: PtcMode, overrides: Parameters<typeof NativeProvider.Config>[0] = {},
 ) {
-  native.connect.mockClear()
+  native.connect.mockReset().mockImplementation(fixtureChannel)
   native.cleanup.mockReset().mockResolvedValue([])
   native.request.mockReset().mockResolvedValue([])
   native.dispose.mockReset()
@@ -242,46 +285,171 @@ async function selectApplication(f: Awaited<ReturnType<typeof setup>>) {
   expect(selected.isError).toBe(false)
 }
 
-it('delivers window activity at the next accepted step and clears it at turn end', async () => {
+function activityStep(f: Awaited<ReturnType<typeof setup>>, signal = new AbortController().signal) {
+  return f.ctx.waterfall('agent/pre-step', {
+    agent: f.handle.agent, messages: [], turn: 1, step: 2, modelSelection: { provider: 'test', model: 'test' }, signal,
+  }, async () => ({ kind: 'enter' as const, messages: [] }))
+}
+
+it.each([['agent', 'Another agent'], ['external-input', 'A user or an automated program']] as const)(
+  'keeps the single-window wording for repeated %s hits', async (source, actor) => {
+    const f = await setup()
+    await selectApplication(f)
+    native.request.mockResolvedValueOnce({ appHandle: 'app-one', windowId: '7', snapshotId: 's', tree: '', windows: [], truncated: false })
+    await f.execute('getState', { appHandle: 'app-one', windowId: '7' })
+    const hit = { appHandle: 'app-one', windowId: '7', source }
+    native.request.mockResolvedValueOnce([hit, hit])
+    expect(await activityStep(f)).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{ type: 'text',
+      text: `<system-reminder>\n${actor} interacted with window 7. Check its current state before acting on an earlier observation.\n</system-reminder>`,
+    }] }] })
+    expect(await activityStep(f)).toMatchObject({ messages: [] })
+  },
+)
+
+it('groups authorized windows once per source in a single model message', async () => {
   const f = await setup()
   await selectApplication(f)
-  const agent = f.handle.agent
-  const step = (signal = new AbortController().signal) => f.ctx.waterfall('agent/pre-step', {
-    agent, messages: [], turn: 1, step: 2, modelSelection: { provider: 'test', model: 'test' }, signal,
-  }, async () => ({ kind: 'enter' as const, messages: [] }))
-  const read = async (windowId: string | null, receipt = '100') => {
-    native.request.mockResolvedValueOnce({ appHandle: 'app-one', windowId, activityObservedAt: receipt, snapshotId: 's', tree: '', windows: [], truncated: false })
-    return f.execute('getState', { appHandle: 'app-one', ...windowId && { windowId } })
-  }
-  await read(null)
-  expect(await step()).toMatchObject({ messages: [] })
-  await read('7')
-  expect((await read('7', '101')).additionalContexts ?? []).toEqual([])
-  await read('7', '99')
+  native.request.mockResolvedValueOnce({ appHandle: 'app-one', windowId: '7', snapshotId: 's', tree: '', windows: [], truncated: false })
+  await f.execute('getState', { appHandle: 'app-one', windowId: '7' })
+  const hit = (source: 'agent' | 'external-input', windowId: string, appHandle = 'app-one') => ({ source, windowId, appHandle })
   native.request.mockResolvedValueOnce([
-    { windowId: '7', source: 'agent', ageSeconds: 1 },
-    { windowId: '7', source: 'external-input', ageSeconds: 0 },
+    hit('agent', '9'), hit('external-input', '8'), hit('external-input', '7'), hit('agent', '7'),
+    hit('agent', '9'), hit('external-input', '7'), hit('agent', '8', 'unselected'),
   ])
-  expect(await step()).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{ type: 'text',
-    text: '<system-reminder>\nActivity from another agent was last detected on window 7, 1 second ago.\nActivity from a user or an automated program was last detected on window 7, less than a second ago.\nYour actions may have been influenced.\n</system-reminder>',
-  }] }] })
-  expect(native.request).toHaveBeenLastCalledWith('takeWindowActivity', { appHandle: 'app-one', observations: { '7': '101' } }, expect.any(AbortSignal))
-  expect(await step()).toMatchObject({ messages: [] })
-  native.request.mockRejectedValueOnce(new NativeError('NATIVE_BUSY', 'Another request is in flight'))
-  expect(await step()).toMatchObject({ messages: [] })
-  native.request.mockResolvedValueOnce([{ windowId: '7', source: 'agent', ageSeconds: 5 }])
-  expect(JSON.stringify(await step())).toContain('5 seconds ago')
+  expect(await activityStep(f)).toMatchObject({ messages: [{ source: { kind: 'cua-activity' }, content: [{ type: 'text', text: [
+    '<system-reminder>',
+    'A user or an automated program interacted with windows 7 and 8.',
+    'Another agent interacted with windows 7 and 9.',
+    'Recheck any listed window before relying on an earlier observation.',
+    '</system-reminder>',
+  ].join('\n') }] }] })
+  native.request.mockResolvedValueOnce([hit('agent', '10'), hit('agent', '7'), hit('agent', '2')])
+  expect(await activityStep(f)).toMatchObject({ messages: [{ content: [{ text: [
+    '<system-reminder>',
+    'Another agent interacted with windows 2, 7, and 10.',
+    'Recheck any listed window before relying on an earlier observation.',
+    '</system-reminder>',
+  ].join('\n') }] }] })
+  native.request.mockResolvedValueOnce([hit('agent', '7', 'unselected')])
+  expect(await activityStep(f)).toMatchObject({ messages: [] })
+})
+
+it('keeps an unrelated authorized read out of another provider’s notice collector', async () => {
+  const f = await setup()
+  const other = new Context()
+  onTestFinished(() => other.fiber.dispose())
+  const collector = watchWindowActivity(other, NativeProvider.Config(config))
+  const client = new NativeClient(f.ctx, { ...config, cwd: process.cwd() }, (host, bounds) => native.connect(host, bounds, config))
+  onTestFinished(() => client.dispose())
+  const readCached = vi.fn()
+  collector.windowRead!({ agent: f.handle.agent, windowId: '7', appHandle: StateResult.shape.appHandle.parse('other'),
+    client, access: { readCached } })({})
+  expect(await other.waterfall('agent/pre-step', { agent: f.handle.agent, messages: [], turn: 1, step: 1,
+    modelSelection: { provider: 'test', model: 'test' }, signal: new AbortController().signal },
+  async () => ({ kind: 'enter' as const, messages: [] })) ).toMatchObject({ messages: [] })
+  expect(readCached).not.toHaveBeenCalled()
+})
+
+it('collects a keyboard-only watch once after a cancelled step and checks the live application grant', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  native.request.mockResolvedValueOnce({ dispatched: true })
+  await f.execute('typeText', { appHandle: 'app-one', text: 'a' })
   const controller = new AbortController()
-  native.request.mockImplementationOnce(() => { controller.abort(); return Promise.reject(new Error('cancelled')) })
-  expect(await step(controller.signal)).toMatchObject({ messages: [] })
-  native.request.mockResolvedValueOnce([{ windowId: '8', source: 'agent', ageSeconds: 5 }])
-  expect(await step()).toMatchObject({ messages: [] })
-  native.cleanup.mockRejectedValueOnce(new Error('fixture connection lost'))
-  agent.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
-  expect(native.cleanup).toHaveBeenCalledWith('clearWindowActivity', {})
-  native.request.mockClear()
-  expect(await step()).toMatchObject({ messages: [] })
-  expect(native.request).not.toHaveBeenCalled()
+  native.request.mockImplementationOnce(async () => {
+    controller.abort()
+    return [{ appHandle: 'app-one', windowId: '8', source: 'agent' }]
+  })
+  expect(await activityStep(f, controller.signal)).toMatchObject({ messages: [] })
+  native.request.mockResolvedValueOnce([{ appHandle: 'app-one', windowId: '8', source: 'agent' },
+    { appHandle: 'app-one', windowId: '8', source: 'external-input' }])
+  expect(await activityStep(f)).toMatchObject({ messages: [{ content: [{ text: [
+    '<system-reminder>',
+    'A user or an automated program interacted with window 8.',
+    'Another agent interacted with window 8.',
+    'Recheck any listed window before relying on an earlier observation.',
+    '</system-reminder>',
+  ].join('\n') }] }] })
+  const take = native.request.mock.calls.find(([method]) => method === 'takeWindowActivity')
+  expect(take?.[1].readKey).toEqual(expect.any(String))
+  expect(take?.[2]).toBeInstanceOf(AbortSignal)
+  expect(await activityStep(f)).toMatchObject({ messages: [] })
+})
+
+it('waits for the activity owner channel to acknowledge closure during Agent disposal', async () => {
+  const f = await setup()
+  const transport = fixtureChannel()
+  native.connect.mockReturnValueOnce(transport)
+  await f.execute()
+  const closing = vi.spyOn(transport, 'close')
+  const waiting: PromiseWithResolvers<void> = Promise.withResolvers()
+  const released: PromiseWithResolvers<void> = Promise.withResolvers()
+  vi.spyOn(transport, 'waitForClose').mockImplementation(() => {
+    waiting.resolve()
+    return released.promise
+  })
+  let disposed = false
+  const disposal = f.handle.dispose().then(() => { disposed = true })
+  try {
+    await waiting.promise
+    expect(closing).toHaveBeenCalledOnce()
+    expect(disposed).toBe(false)
+  } finally { released.resolve(); await disposal }
+  expect(disposed).toBe(true)
+})
+
+it('withholds denied windows and preserves a batch across interrupted authorization', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  native.request.mockResolvedValueOnce({ dispatched: true })
+  await f.execute('typeText', { appHandle: 'app-one', text: 'a' })
+  const rows = ['unselected', 'app-one'].map((appHandle, i) => ({ appHandle, windowId: String(i + 1), source: 'agent' }))
+  const stop = new AbortController()
+  native.request.mockResolvedValueOnce(rows).mockImplementationOnce(async () => { stop.abort(); return [] })
+  expect(await activityStep(f, stop.signal)).toMatchObject({ messages: [] })
+  const delivered = JSON.stringify(await activityStep(f))
+  expect(delivered).toContain('interacted with window 2.')
+  expect(delivered).not.toContain('interacted with window 1.')
+  native.request.mockRejectedValueOnce(new NativeError('NATIVE_BUSY', 'fixture busy'))
+  expect(await activityStep(f)).toMatchObject({ messages: [] })
+  const started: PromiseWithResolvers<void> = Promise.withResolvers()
+  native.request.mockImplementationOnce((_method, _params, signal) => new Promise((_resolve, reject) => {
+    started.resolve()
+    signal.addEventListener('abort', () => { reject(new Error('Activity query cancelled')) }, { once: true })
+  }))
+  const checking = activityStep(f)
+  await started.promise
+  await f.provider.dispose()
+  expect(await checking).toMatchObject({ messages: [] })
+})
+
+it.each([
+  { method: 'activate', caught: false }, { method: 'activate', caught: true }, { method: 'pressKey', caught: false },
+])('reports a busy input refusal only through PTC ($method, caught: $caught)', async ({ method, caught }) => {
+  const f = await setup(undefined, PTC_MODES[0], { requireSystemInputApproval: false })
+  await selectApplication(f)
+  const message = method === 'activate' ? 'Recent keyboard activity on this Mac. activate was not performed.'
+    : 'Recent user input on this Mac. pressKey was not performed.'
+  const sent: string[] = []
+  native.request.mockImplementation(async (op) => {
+    sent.push(op)
+    if (op === method) throw new NativeError('USER_ACTIVE', message)
+    return { dispatched: true }
+  })
+  const show = "await tools.cua({ method: 'show', params: { appHandle: 'app-one' } });"
+  const params = { appHandle: 'app-one', ...method === 'pressKey' && { key: 'w', useSystemInput: true } }
+  const operation = `await tools.cua(${JSON.stringify({ method, params })});`
+  const handleRefusal = `try { ${operation} } catch (e) { if (!e.message.includes(${JSON.stringify(message)})) throw e }`
+  const program = show + (caught ? handleRefusal : operation) + show
+  const result = await executeProgram(f, 'run_code', program, 'Show a window, activate it and show it again')
+  expect(result.isError).toBe(!caught)
+  if (result.isError) expect(result.error.message).toContain(message)
+  expect(sent).toEqual(caught ? ['show', method, 'show'] : ['show', method])
+  const step = await f.ctx.waterfall('agent/pre-step', {
+    agent: f.handle.agent, messages: [], turn: 1, step: 2, modelSelection: { provider: 'test', model: 'test' },
+    signal: new AbortController().signal,
+  }, async () => ({ kind: 'enter' as const, messages: [] }))
+  expect(step).toMatchObject({ messages: [] })
 })
 
 it('accepts directional input on the Agent connection outside a turn', async () => {
@@ -333,6 +501,8 @@ it.each(['Allow for this session', 'Deny'])('obtains %s before a stopped applica
   const answer = Promise.withResolvers<{ answers: Array<{ id: string; selected: string[] }> }>()
   onTestFinished(() => { answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Deny'] }] }) })
   f.ctx.on('user-questions/request', async () => { asked.resolve(); return answer.promise })
+  const dispatched: CuaOperationDispatchedEvent[] = []
+  f.ctx.on('cua/operation-dispatched', (event) => { dispatched.push(event) })
   native.request.mockImplementation(async (method: string) => method === 'getApp'
     ? { appHandle: 'pending-app', name: 'Fixture', running: false, authorization: {
       id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app',
@@ -346,6 +516,8 @@ it.each(['Allow for this session', 'Deny'])('obtains %s before a stopped applica
   expect(result.isError).toBe(choice === 'Deny')
   if (choice === 'Deny') expect(result.error?.info).toEqual({ name: 'NativeError', code: 'APP_ACCESS_DENIED' })
   expect(native.request.mock.calls.map(call => call[0])).toEqual(choice === 'Deny' ? ['getApp'] : ['getApp', 'launchApp'])
+  expect(dispatched.map(({ method, target }) => ({ method, target }))).toEqual([{ method: 'getApp', target: undefined },
+    ...choice === 'Deny' ? [] : [{ method: 'launchApp', target: { appName: 'Fixture' } }]])
   if (choice !== 'Deny') expect(result.value).toMatchObject({ appHandle: 'pending-app', running: true })
 })
 
@@ -907,8 +1079,6 @@ it.each([
   { owner: 'provider', stage: 'storage' },
   { owner: 'agent', stage: 'admission' },
   { owner: 'agent', stage: 'storage' },
-  { owner: 'revocation', stage: 'admission' },
-  { owner: 'revocation', stage: 'storage' },
 ])('waits for screenshot $stage and cancels its result during $owner disposal', async ({ owner, stage }) => {
   const f = await setup({ provider: 'image-fixture', model: 'vision' })
   await selectApplication(f)
@@ -938,9 +1108,7 @@ it.each([
     const reached = await Promise.race([entered.promise.then(() => true), pending.then(() => false)])
     expect(reached).toBe(true)
     let closed = false
-    closing = (owner === 'provider' ? f.provider.dispose()
-      : owner === 'agent' ? f.handle.dispose()
-        : f.ctx.cuaAccess.revoke('a'.repeat(64) as import('@deepseek-ai/dsh-cua/types').CuaApplicationId)).then(() => { closed = true })
+    closing = (owner === 'provider' ? f.provider.dispose() : f.handle.dispose()).then(() => { closed = true })
     await setImmediate()
     expect(admissionSignal?.aborted).toBe(true)
     expect(closed).toBe(false)
@@ -965,11 +1133,14 @@ it('prepares the selected native component before registering CUA and creates no
   expect(native.prepare).toHaveBeenCalledTimes(1)
   expect(native.prepare.mock.calls[0]![0].sourceSigning).toBe('ad-hoc')
   expect(native.instances).toHaveLength(0)
+  // The companion launcher opens a connection only when a Host starts a companion.
+  expect(f.ctx.get('cuaCompanionLauncher')).toBeDefined()
   await f.execute()
   expect(native.instances).toHaveLength(1)
   const signal = native.prepare.mock.calls[0]![0].signal
   await f.ctx.fiber.dispose()
   expect(signal.aborted).toBe(true)
+  expect(f.ctx.get('cuaCompanionLauncher')).toBeUndefined()
 })
 
 it('adds an installation-owned bridge URL when persistent PTC is available', async () => {
@@ -1275,13 +1446,71 @@ it('retires failed cleanup without replaying an operation or retaining old handl
   expect(native.instances).toHaveLength(2)
 })
 
+it('retires a connection whose cleanup rejected during the failing request so the first getCapabilities recovers', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  const cleanupError = new Error('Native connection did not finish cleanup within 3000ms')
+  native.dispose.mockRejectedValue(cleanupError)
+  native.request.mockImplementationOnce(async () => {
+    try { await native.instances[0]!.dispose() } catch (error) {
+      throw new AggregateError([new NativeError('NATIVE_CLEANUP', 'Cancellation unacknowledged'), error],
+        `Native operation and cleanup failed.\nOperation: NATIVE_CLEANUP\nCleanup: ${String(error)}`)
+    }
+    throw new Error('expected cleanup to reject')
+  })
+  const failed = await f.execute('listWindows', { appHandle: 'app-one' })
+  expect(failed.isError).toBe(true)
+  expect(JSON.stringify(failed.content)).toContain('NATIVE_CLEANUP')
+  expect(JSON.stringify(failed.content)).toContain('did not finish cleanup within 3000ms')
+  expect(native.instances).toHaveLength(1)
+  native.request.mockResolvedValueOnce({})
+  expect((await f.execute('getCapabilities')).isError).toBe(false)
+  expect(native.instances).toHaveLength(2)
+  expect((await f.execute('listWindows', { appHandle: 'app-one' })).error?.info?.code).toBe('APP_ACCESS_REQUIRED')
+  expect(native.dispose).toHaveBeenCalledTimes(1)
+})
+
+it('rejects a selected handle when the native connection failed while idle', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  native.instances[0]!.disposed = true
+  const stale = await f.execute('listWindows', { appHandle: 'app-one' })
+  expect(stale.error?.info?.code).toBe('NATIVE_CLOSED')
+  expect(native.request.mock.calls.map(([method]) => method)).toEqual(['getApp'])
+  native.request.mockResolvedValueOnce({})
+  expect((await f.execute('getCapabilities')).isError).toBe(false)
+  expect(native.instances).toHaveLength(2)
+})
+
+it('keeps the replacement connection and its handles when an old request finishes late', async () => {
+  const f = await setup()
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers()
+  const reply = Promise.withResolvers<never>()
+  native.request.mockImplementationOnce(() => { entered.resolve(); return reply.promise })
+  const old = f.execute('listApps')
+  try {
+    await entered.promise
+    native.instances[0]!.disposed = true
+    native.request.mockResolvedValueOnce({})
+    expect((await f.execute('getCapabilities')).isError).toBe(false)
+    await selectApplication(f)
+  } finally {
+    reply.reject(new Error('Old request failed'))
+    await old
+  }
+  expect(JSON.stringify((await old).content)).toContain('Old request failed')
+  native.request.mockResolvedValueOnce({ dispatched: true })
+  expect((await f.execute('activate', { appHandle: 'app-one' })).value).toEqual({ dispatched: true })
+  expect(native.instances).toHaveLength(2)
+})
+
 it('routes permission actions through the macOS provider with the Client language and configured interval', async () => {
   const f = await setup()
   native.request.mockResolvedValueOnce({ platform: 'darwin', accessibility: false, screenRecording: false, helper: { pid: 9 }, parent: { pid: 8 } })
   await f.ctx.cuaAccess.requestPermission('accessibility', 'zh')
   expect(native.request).toHaveBeenLastCalledWith('requestPermission', {
     permission: 'accessibility', pollIntervalMs: 1000,
-    instruction: '将 {application} 拖入上方列表以允许辅助功能', backLabel: '返回', finderLabel: '在 Finder 中显示',
+    instruction: '将 {application} 拖入系统设置中的列表以允许辅助功能', backLabel: '返回', finderLabel: '在 Finder 中显示',
     unavailableMessage: '找不到此应用。请重新启用“自动电脑操作”插件后重试',
     settingsMessage: '请手动打开系统设置 > 隐私与安全性 > 辅助功能',
   }, expect.any(AbortSignal))
@@ -1350,10 +1579,13 @@ it('requires an explicit system-pointer request on every move and asks only once
 it.each([true, false])('shares the system input decision for a system button with pointer movement (allow=%s)', async (allow) => {
   const f = await hoverFixture()
   const target = { appHandle: 'app-one', windowId: '7', mouseButton: 'left', direction: 'down' }
+  const routes: Array<[string, boolean | undefined]> = []
+  f.ctx.on('cua/operation-dispatched', ({ method, useSystemInput }) => { routes.push([method, useSystemInput]) })
   for (const params of [target, { ...target, useSystemInput: false }]) {
     expect((await f.execute('toggleMouse', params)).isError).toBe(false)
     expect(native.request.mock.lastCall?.[1]).toEqual(target)
   }
+  expect(routes.splice(0)).toEqual([['toggleMouse', false], ['toggleMouse', false]])
   expect(f.ask).not.toHaveBeenCalled()
   const answer = Promise.withResolvers<typeof f.approved>()
   f.ask.mockImplementationOnce(() => answer.promise)
@@ -1371,6 +1603,7 @@ it.each([true, false])('shares the system input decision for a system button wit
     expect(results.every(result => !result.isError)).toBe(true)
     expect(native.request.mock.calls.map(([method, params]) => [method, params.useSystemInput]))
       .toEqual([['toggleMouse', true], ['mouseMove', true], ['toggleMouse', undefined]])
+    expect(routes).toEqual([['toggleMouse', true], ['mouseMove', true], ['toggleMouse', undefined]])
     f.handle.agent.cancel({ kind: 'user' })
     await f.handle.agent.whenIdle()
     expect(native.cleanup).toHaveBeenCalledWith('releaseHeldInputs', {})
@@ -1378,6 +1611,7 @@ it.each([true, false])('shares the system input decision for a system button wit
     for (const result of results.slice(0, 2)) expect(JSON.stringify(result.content)).toContain('SYSTEM_INPUT_DENIED')
     expect(results[2]?.isError).toBe(false)
     expect(native.request.mock.calls.map(([method]) => method)).toEqual(['toggleMouse'])
+    expect(routes).toEqual([['toggleMouse', undefined]])
   }
   expect(f.ask).toHaveBeenCalledOnce()
 })
@@ -1434,13 +1668,31 @@ it('keeps refusals and grants separate and forgets a closed session on reopen', 
 })
 
 it('rechecks the selection after a pending approval and does not dispatch revoked or stale input', async () => {
-  const f = await hoverFixture()
-  f.ask.mockImplementationOnce(async () => {
-    await f.ctx.cuaAccess.revoke('a'.repeat(64) as Parameters<typeof f.ctx.cuaAccess.revoke>[0])
-    return f.approved
+  const f = await permissionProfile([], undefined, false)
+  await thinkingTurn(f)
+  await f.ctx.plugin(UserQuestions)
+  let appChoice = 'Allow for this session'
+  const approved = { answers: [{ id: 'cua-system-input', selected: ['Allow for this session'] }] }
+  const ask = vi.fn(async () => approved)
+  f.ctx.on('user-questions/request', async ({ questions }) => questions[0]!.id === 'cua-system-input' ? ask()
+    : { answers: [{ id: 'cua-app-access', selected: [appChoice] }] })
+  const call = (agent: typeof f.handle.agent, method: string, params: Record<string, unknown>, id: string) => executeToolFixture(f.ctx, {
+    agent, signal: new AbortController().signal, callId: brandString<ToolCallId>(id), name: 'cua', arguments: { method, params },
+  })
+  native.request.mockResolvedValueOnce({ appHandle: 'app-one', name: 'Fixture', running: true,
+    authorization: { id: 'a'.repeat(64), name: 'Fixture' } })
+  expect((await call(f.handle.agent, 'getApp', { selector: 'Fixture' }, 'revoke-select-1')).isError).toBe(false)
+  native.request.mockClear()
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('always-deny-during-prepare') })
+  ask.mockImplementationOnce(async () => {
+    appChoice = 'Always deny'
+    native.request.mockResolvedValueOnce({ appHandle: 'app-two', name: 'Fixture', running: true,
+      authorization: { id: 'a'.repeat(64), name: 'Fixture' } })
+    expect((await call(other.agent, 'getApp', { selector: 'Fixture' }, 'revoke-select-2')).isError).toBe(true)
+    return approved
   })
   expect((await f.execute('mouseMove', physicalHover)).isError).toBe(true)
-  expect(native.request).not.toHaveBeenCalled()
+  expect(native.request.mock.calls.map(([method]) => method)).toEqual(['getApp'])
 })
 
 it('revalidates window coordinates after the user answers', async () => {
@@ -1509,7 +1761,7 @@ it.each([true, false])('uses the declared systemInput capability for a non-macOS
   await f.ctx.plugin({ name: 'fixture-window-provider', inject: NativeProvider.inject, apply(ctx: Context) {
     installCua(ctx, CuaConfig(config), {
       helperPath: config.helperPath,
-      createChannel: (owner, nativeConfig) => native.connect(owner, nativeConfig, config.recentActivityWindowMs),
+      createChannel: (owner, nativeConfig) => native.connect(owner, nativeConfig, config),
       getGuidance: () => COMMON_GUIDANCE.replace(PLATFORM_INPUT_NOTES, ''),
       permissionParameters: () => ({}),
       capabilities: { platform: 'fixture', methods: ['getApp', 'getCapabilities', 'mouseMove'], systemInput,
@@ -1568,4 +1820,57 @@ it.each([true, false])('shares approval between system clicks and keyboard chord
   }
   expect(f.ask).toHaveBeenCalledTimes(1)
   if (!allow) expect(native.request).not.toHaveBeenCalled()
+})
+
+it('announces every submitted operation with its target and settles each announcement with its request', async () => {
+  const f = await setup()
+  const dispatched: CuaOperationDispatchedEvent[] = []
+  f.ctx.on('cua/operation-dispatched', (event) => { dispatched.push(event) })
+  await selectApplication(f)
+  native.request.mockResolvedValueOnce([])
+  expect((await f.execute('listWindows', { appHandle: 'app-one' })).isError).toBe(false)
+  const show = () => f.execute('show', { appHandle: 'app-one', windowId: '7' })
+  const reply = Promise.withResolvers<{ dispatched: boolean; windowId: string; foregroundChanged: boolean }>()
+  const submitted = Promise.withResolvers<number>()
+  native.request.mockImplementationOnce(() => { submitted.resolve(dispatched.length); return reply.promise })
+  const shown = show()
+  expect(await submitted.promise).toBe(3)
+  expect(dispatched.map(({ finished: _finished, ...event }) => event)).toStrictEqual([
+    { sessionId: f.handle.agent.id, method: 'getApp' },
+    { sessionId: f.handle.agent.id, method: 'listWindows', target: { appName: 'Fixture' } },
+    { sessionId: f.handle.agent.id, method: 'show', target: { appName: 'Fixture', windowId: '7' } },
+  ])
+  let settled = false
+  void dispatched[2]!.finished.then(() => { settled = true })
+  await setImmediate()
+  expect(settled).toBe(false)
+  reply.resolve({ dispatched: true, windowId: '7', foregroundChanged: false })
+  expect((await shown).isError).toBe(false)
+  await expect(dispatched[2]!.finished).resolves.toBeUndefined()
+  native.request.mockRejectedValueOnce(new NativeError('WINDOW_CHANGED', 'The window closed'))
+  expect((await show()).isError).toBe(true)
+  expect(dispatched).toHaveLength(4)
+  await expect(dispatched[3]!.finished).resolves.toBeUndefined()
+})
+
+it('submits an operation when its listeners fail', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  f.handle.agent.session.append('turn/start', { turn: 1 })
+  const warnings: unknown[][] = []
+  f.ctx.logger.exporter({ export: (message) => { if (message.type === 'warn') warnings.push(message.args) } })
+  f.ctx.on('cua/operation-dispatched', () => { throw new Error('listener threw') })
+  // oxlint-disable-next-line typescript/no-misused-promises -- exercises rejected-listener containment
+  f.ctx.on('cua/operation-dispatched', () => Promise.reject(new Error('listener rejected')))
+  const delivered = vi.fn<(event: CuaOperationDispatchedEvent) => void>()
+  f.ctx.on('cua/operation-dispatched', delivered)
+  native.request.mockResolvedValueOnce({ dispatched: true, windowId: '7', foregroundChanged: false })
+  expect((await f.execute('show', { appHandle: 'app-one', windowId: '7' })).isError).toBe(false)
+  expect(native.request).toHaveBeenLastCalledWith('show', { appHandle: 'app-one', windowId: '7' }, expect.any(AbortSignal), expect.any(String))
+  expect(delivered).toHaveBeenCalledOnce()
+  await vi.waitFor(() => { expect(warnings).toHaveLength(2) })
+  expect(warnings).toEqual(expect.arrayContaining([
+    ['cua/operation-dispatched listener failed: %s', expect.objectContaining({ message: 'listener threw' })],
+    ['cua/operation-dispatched listener failed: %s', expect.objectContaining({ message: 'listener rejected' })],
+  ]))
 })

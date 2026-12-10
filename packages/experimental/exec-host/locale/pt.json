@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Host de execução",
+    "description": "Execute funções em hosts de execução fornecidos por provedores, com callbacks tipados para o dsh de origem."
+  }
+}

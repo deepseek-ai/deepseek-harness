@@ -1,15 +1,18 @@
 /* The rail is a sibling of the clipped transcript, not its descendant. */
 .slot {
+  /* The rail reads the composer and viewport heights below, never the end
+     inset, so a docking request stops at this layer. */
+  --dsh-chat-end-inset: initial;
   position: absolute;
   top: 0;
-  right: 0;
   left: 0;
   /* Above transcript CodeBlock banners (z-index 6). The rail band excludes
      the composer, so its preview never needs to cross the footer. */
   z-index: 7;
   height: 0;
-  /* Query the transcript's usable width while keeping the rail full-bleed. */
-  padding-inline: calc(var(--dsh-composer-side-clearance) + 16px);
+  /* The Chat frame already excludes the space reserved for the Session panel.
+     Transcript padding alone is too narrow for the rail. */
+  width: max(0px, calc((100% - var(--dsh-chat-content-width, 100%)) / 2));
   container-type: inline-size;
   pointer-events: none;
 }
@@ -49,6 +52,12 @@
 /* The frame's inner scroller: no visible scrollbar, no scroll chaining into
    the transcript, and gradient fades over the ends that can still scroll. */
 .scroller {
+  /* The marks read none of the lengths the frame measures its band with, so
+     a composer or scrollport height change restyles the frame, not every
+     mark. */
+  --dsh-composer-height: initial;
+  --dsh-conversation-viewport-height: initial;
+  --turn-rail-band: initial;
   position: relative;
   max-height: inherit;
   overflow-y: auto;
@@ -161,7 +170,7 @@
   );
   left: calc(100% + 10px);
   box-sizing: border-box;
-  width: min(300px, calc(100cqw - 120px));
+  width: 300px;
   max-height: var(--turn-preview-height);
   overflow: hidden;
   padding: 10px 12px;
@@ -205,8 +214,17 @@
   50% { opacity: 0.35; }
 }
 
-@container (max-width: 900px) {
+/* 12px edge inset, 28px hit area, and 8px clear of the transcript. */
+@container (width < 48px) {
   .frame {
+    display: none;
+  }
+}
+
+/* Main Chat also clears the width handle in ConversationRoot.module.css:
+   up to 10px wide, with 24px between the handle and the transcript. */
+@container (width < 74px) {
+  .frame:is(:global([data-conversation-variant='main']) *) {
     display: none;
   }
 }

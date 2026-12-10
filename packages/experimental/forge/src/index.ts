@@ -8,7 +8,8 @@ import { backoffDelay, nextPollDelay } from './schedule.ts'
 import type {
   AutoMergeRequest, BranchUpdateRequest, ChangeRequestActivity, ChangeRequestBrief, ChangeRequestBriefListener, ChangeRequestBriefUpdate,
   ChangeRequestDescription, ChangeRequestKey,
-  ChangeRequestKnownState, ChangeRequestListener, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestUpdate, ChangeRequestWatchOptions,
+  ChangeRequestKnownState, ChangeRequestListener, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestStateChange, ChangeRequestUpdate,
+  ChangeRequestWatchOptions,
   Config,
   ForgeCommitList, ForgeActionFailure, ForgeDescription, ForgeFailure, ForgeProvider, ForgeReadiness, ForgeRegistrationHandle,
   ForgeRepository, ForgeRerunRequest,
@@ -288,15 +289,23 @@ export class ForgeService extends Service {
   }
 
   /**
-   * Report whether a provider can reach one host with current credentials.
+   * Report whether a provider can reach one host with current credentials. A provider replaced while it is probed gives
+   * no answer; its successor is probed instead.
    * @param repository - forge family of a registered provider and the host to probe; a repository names both.
    * @param signal - cancellation for the probe.
    * @returns the provider's readiness for the host.
    * @throws when no provider serves the forge.
    */
   async readiness(repository: Pick<ForgeRepository, 'forge' | 'host'>, signal: AbortSignal): Promise<ForgeReadiness> {
-    return await this.invoke(this.registration(repository.forge), signal,
-      (provider, operation) => provider.readiness(repository.host, operation))
+    for (;;) {
+      const registration = this.registration(repository.forge)
+      try {
+        return await this.invoke(registration, signal, (provider, operation) => provider.readiness(repository.host, operation))
+      } catch (error) {
+        const successor = this.providers.get(repository.forge)
+        if (successor === undefined || successor === registration || signal.aborted) throw error
+      }
+    }
   }
 
   /**
@@ -311,6 +320,19 @@ export class ForgeService extends Service {
       (provider, operation) => provider.markReady(ref, operation))
     this.refresh(ref)
     return failure
+  }
+
+  /**
+   * Change the state of a change request, then poll it at once when it is watched.
+   * @param ref - change request served by a registered provider.
+   * @param change - the change of state to ask the host for.
+   * @param signal - cancellation of the request.
+   * @returns undefined once the host accepted the change, or why it did not; a provider that changes no state fails.
+   * @throws when no provider serves the change request's forge, or with `signal.reason` when it aborts.
+   */
+  async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
+    return await this.act(ref, signal, provider => provider.changeState?.bind(provider), 'changes no state',
+      (action, operation) => action(ref, change, operation))
   }
 
   /**
@@ -582,9 +604,9 @@ export class ForgeService extends Service {
   }
 
   /**
-   * Read one list of open change requests that involve the signed-in user.
+   * Read the change requests of one list, in one state, that involve the signed-in user.
    * @param forge - forge family of a registered provider.
-   * @param query - host, list, repository, and limit of the read.
+   * @param query - host, list, state, order, repository, author, and limit of the read.
    * @param signal - cancellation of the read.
    * @returns the list, or why the host did not provide it; `unsupported` when the provider does not offer the host or list.
    * @throws when no provider serves `forge`, or with `signal.reason` when it aborts.

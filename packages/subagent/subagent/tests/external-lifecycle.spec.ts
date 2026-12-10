@@ -5,16 +5,19 @@ import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SubagentRuntime from '../src/index.ts'
 import type { SubagentStartRequest, SubagentRun, SubagentResult } from '../src/types.ts'
 import { externalTestParent } from './external-activation-helpers.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 const complete: SubagentResult = { output: [], stopReason: 'completed' }
 
 async function setup(start: (request: SubagentStartRequest) => Promise<SubagentRun>, delivery: 'caller' | 'parent' = 'caller') {
   const ctx = new Context()
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await mountWorkingDirectoryFixture(ctx)
   await ctx.plugin(SubagentRuntime)
@@ -87,10 +90,10 @@ describe('external activation ownership', () => {
   it('cleans an external execution whose id collides with a resident Session', async () => {
     const dispose = vi.fn(() => Promise.resolve())
     const fixture = await setup(() => Promise.resolve(run('occupied-id', Promise.resolve(complete), dispose)))
-    fixture.ctx.sessions.create(brandString<SessionId>('occupied-id'))
+    await createLiveSession(fixture.ctx, { id: brandString<SessionId>('occupied-id') })
     await expect(fixture.start()).rejects.toMatchObject({ code: 'DUPLICATE_CHILD' })
     expect(dispose).toHaveBeenCalledTimes(1)
-    expect(fixture.ctx.sessionProjections.snapshot(fixture.parent.session, ['subagentCatalog']).values.subagentCatalog).toEqual([])
+    expect(fixture.ctx.sessionProjections.getProjections(fixture.parent.session, ['subagentCatalog']).values.subagentCatalog).toEqual([])
   })
 
   it('rejects a repeated external id across parents without disturbing its first execution', async () => {
@@ -107,8 +110,8 @@ describe('external activation ownership', () => {
       await expect(fixture.start(otherParent)).rejects.toMatchObject({ code: 'DUPLICATE_CHILD' })
       expect(duplicateDispose).toHaveBeenCalledOnce()
       expect(firstDispose).not.toHaveBeenCalled()
-      expect(fixture.ctx.sessionProjections.snapshot(otherParent.session, ['subagentCatalog']).values.subagentCatalog).toEqual([])
-      expect(fixture.ctx.sessionProjections.snapshot(fixture.parent.session, ['subagentCatalog']).values.subagentCatalog)
+      expect(fixture.ctx.sessionProjections.getProjections(otherParent.session, ['subagentCatalog']).values.subagentCatalog).toEqual([])
+      expect(fixture.ctx.sessionProjections.getProjections(fixture.parent.session, ['subagentCatalog']).values.subagentCatalog)
         .toMatchObject([{ id: first.childId, mode: 'external' }])
       await expect(fixture.ctx.subagents.waitForTreeWork(otherParent)).resolves.toBe(false)
     } finally {

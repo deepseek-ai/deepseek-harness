@@ -1,0 +1,36 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types"
+  },
+  "include": [
+    "src"
+  ],
+  "references": [
+    {
+      "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../../vendor/cosmokit"
+    },
+    {
+      "path": "../../util/error"
+    },
+    {
+      "path": "../../core/session"
+    },
+    {
+      "path": "../../core/session-data"
+    },
+    {
+      "path": "../../core/session-store"
+    },
+    {
+      "path": "../session-persistence"
+    },
+    {
+      "path": "../session-projection-cache"
+    }
+  ]
+}

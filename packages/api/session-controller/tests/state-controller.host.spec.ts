@@ -1,12 +1,13 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { createInboxStub } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createInboxStub, createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type AgentRegistry from '@deepseek-ai/dsh-agent'
 import type TypertGatewayService from '@deepseek-ai/dsh-api-gateway'
 import type { PendingRemoteEventInfo } from '@deepseek-ai/dsh-api-gateway'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import SessionStore, { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionHeader } from '@deepseek-ai/dsh-session'
 import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,7 +16,7 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { StateController } from '../src/state/controller.ts'
 import { StateListener } from '../src/state/listener.ts'
 import type { SessionState, SessionRequestId } from '../src/types.ts'
-import { installSessionReadTestServices } from './test-remote.ts'
+import { installSessionReadTestServices, observationData } from './test-remote.ts'
 
 const roots: Context[] = []
 const aborters: AbortController[] = []
@@ -48,7 +49,7 @@ async function fixture() {
   roots.push(ctx)
   await ctx.plugin(SessionStore)
   await installSessionReadTestServices(ctx)
-  const session = ctx.sessions.create(brandString<SessionId>('state-target'), { meta: { cwd: '/state-test' } })
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('state-target'), meta: { cwd: '/state-test' } })
   let agent: Agent | undefined
   const get = vi.fn(() => agent)
   const agents: Partial<AgentRegistry> = { get }
@@ -97,7 +98,7 @@ describe('StateController', () => {
 
   it('rejects a live state read whose Session records no cwd', async () => {
     const f = await fixture()
-    const session = f.ctx.sessions.create(brandString<SessionId>('no-cwd-live'))
+    const session = await createLiveSession(f.ctx, { id: brandString<SessionId>('no-cwd-live') })
     const partial: Partial<Agent> = {
       id: session.id, session, status: 'idle', inbox: createInboxStub(), whenIdle: vi.fn(() => Promise.resolve(undefined)),
     }
@@ -114,10 +115,11 @@ describe('StateController', () => {
     const observation: SessionObservation = {
       source: 'prepared',
       header,
+      ...observationData(header),
       inheritedEventCount: SessionLogOffset(0),
       events: [],
       cursor: -1,
-      projections: { asOfSeq: -1, values: {} },
+      projections: { asOfSeq: -1, values: {}, meta: {} },
       retain: () => observation,
       [Symbol.dispose]: () => {},
     }
@@ -356,7 +358,7 @@ describe('StateController', () => {
     const f = await fixture()
     const agent = f.live('idle')
     if (condition === 'missing-agent') f.setAgent(undefined)
-    else Object.assign(agent, { session: f.ctx.sessions.create(brandString<SessionId>('replacement')) })
+    else Object.assign(agent, { session: await createLiveSession(f.ctx, { id: brandString<SessionId>('replacement') }) })
     vi.spyOn(StateListener.prototype, 'observeStates').mockImplementation(async function* () {
       yield { state: { ...emptyState, active: true, queue: [] }, revision: 0 }
       yield { state: emptyState, revision: 0 }
@@ -388,7 +390,7 @@ describe('StateController', () => {
     try {
       await entered.promise
       if (changed === 'agent') f.setAgent(undefined)
-      if (changed === 'session') Object.assign(agent, { session: f.ctx.sessions.create(brandString<SessionId>('new-session')) })
+      if (changed === 'session') Object.assign(agent, { session: await createLiveSession(f.ctx, { id: brandString<SessionId>('new-session') }) })
       idle.resolve(undefined)
       await rechecked.promise
       next.resolve(undefined)
@@ -441,11 +443,24 @@ describe('StateListener', () => {
     const states = listener.observeStates()
     await states.next()
     const pending = tracked(states.next())
-    f.ctx.sessions.create(brandString<SessionId>('unrelated'))
+    await createLiveSession(f.ctx, { id: brandString<SessionId>('unrelated') })
     expect(read).toHaveBeenCalledOnce()
     await f.ctx.fiber.dispose()
     expect(await pending).toEqual({ done: true, value: undefined })
     listener[Symbol.dispose]()
+  })
+
+  it('publishes a new state revision when the observed Session is disposed', async () => {
+    const f = await fixture()
+    const read = vi.fn(async () => emptyState)
+    using listener = new StateListener(f.ctx, f.session.id, f.abort.signal, read)
+    const states = listener.observeStates()
+    expect(await states.next()).toEqual({ done: false, value: { state: emptyState, revision: 0 } })
+    const pending = tracked(states.next())
+    f.ctx.emit('session/disposed', f.session)
+    expect(await pending).toEqual({ done: false, value: { state: emptyState, revision: 1 } })
+    expect(read).toHaveBeenCalledTimes(2)
+    await states.return(undefined)
   })
 
   it('invalidates for each Agent lifecycle notification', async () => {

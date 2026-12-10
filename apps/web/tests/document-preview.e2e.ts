@@ -43,8 +43,8 @@ async function expectDocumentLoading(preview: Locator): Promise<void> {
   await expect.poll(() => loading.textContent()).toBe('Rendering document...')
   await expect.poll(() => loading.evaluate((node) => {
     const body = node.closest('[data-textpreview-body]')!.getBoundingClientRect()
-    const spinner = node.querySelector('svg')!.getBoundingClientRect()
-    const label = node.querySelector('span')!.getBoundingClientRect()
+    const spinner = node.querySelector('[data-state="ongoing"]')!.getBoundingClientRect()
+    const label = node.querySelector('[data-document-loading] > span:last-child')!.getBoundingClientRect()
     return Math.max(Math.abs(spinner.width - 28), Math.abs(spinner.height - 28),
       Math.abs(spinner.x + spinner.width / 2 - body.x - body.width / 2),
       Math.abs((spinner.top + label.bottom) / 2 - body.y - body.height / 2))
@@ -165,7 +165,7 @@ async function expectExcelLayout(excel: Locator): Promise<void> {
       Math.abs(scroller.left - tabs.left), scroller.right - controls[0]!.left,
       ...controls.map((control, index) => control.right - (controls[index + 1]?.left ?? tabs.right)))
   })).toBeLessThanOrEqual(1)
-  expect(await excel.locator('.fortune-sheettab-scroll, .fortune-zoom-button').evaluateAll(controls => controls.every((control) => {
+  await expect.poll(() => excel.locator('.fortune-sheettab-scroll, .fortune-zoom-button').evaluateAll(controls => controls.every((control) => {
     const rect = control.getBoundingClientRect()
     return control.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
   }))).toBe(true)
@@ -581,7 +581,7 @@ else process.exit(1);
     // keeps the host's application catalog empty, so the Session-header split
     // button stays off every platform while the pinned desktop serves the file controls.
     scaffold = await launchWebScaffold({
-      developerTools: false, replayFixture: FIXTURE, paceMs: 5, compareReplaySession: false, extraOverlayPath: [PAGING_PATCH, fileURLToPath(new URL('./fixtures/native-open-on.patch.yml', import.meta.url))],
+      developerTools: false, replayFixture: FIXTURE, paceMs: 5, compareReplaySession: false, extraOverlayPath: PAGING_PATCH,
       openInAppEnvironment: createLaunchEnvironmentSnapshot([{ source: 'process', values: { SSH_CONNECTION: '10.0.0.2 55000 10.0.0.9 22' } }]),
     })
     browser = await chromium.launch()
@@ -611,7 +611,7 @@ else process.exit(1);
       await saveFailureShot(page, `screenshots/0908-document-preview/smoke-${process.pid}`)
     })
     await page.locator('[data-slot="conversation.hero.agentPreset"]').getByRole('button', { name: 'Standard mode', exact: true }).click()
-    await expect.poll(() => page.getByRole('menuitem').count()).toBe(2)
+    await expect.poll(() => page.getByRole('menuitem').count()).toBe(3)
     expect(await page.getByRole('menuitem', { name: /^PTC mode|^Minimal mode/ }).count()).toBe(0)
     await page.keyboard.press('Escape')
     expect(scaffold.ctx.settings.describe().find(row => row.ns === 'ui-settings')?.value).toEqual({ enabled: false })

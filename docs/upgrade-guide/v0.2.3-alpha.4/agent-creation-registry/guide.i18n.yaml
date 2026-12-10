@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/agent-creation-registry/guide.md
+/:
+  en: 341cd9d9566db7f2
+  zh: c0d9f688bd499de2
+/agent-creation-and-launcher-identities-move-to-ctx-agents:
+  en: 99b8b92ca4c0514d
+  zh: ca8afb71c3a2efc9
+/agent-creation-and-launcher-identities-move-to-ctx-agents/change:
+  en: d2815ef2e4990eac
+  zh: b27731fbef2147f8
+/agent-creation-and-launcher-identities-move-to-ctx-agents/migration:
+  en: 19ad3ddbc3e38302
+  zh: 2d10638c042b2a42

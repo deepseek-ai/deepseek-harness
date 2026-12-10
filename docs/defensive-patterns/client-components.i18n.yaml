@@ -27,11 +27,11 @@
   en: 697b2e81a862e3bf
   zh: 13cf31bef332a601
 /client-component-rules/identity-and-initial-state-are-deliberate:
-  en: a34c30b8f7c415d4
-  zh: cbd0c0cf0c0db57c
+  en: 2dec01395fee1745
+  zh: dace8183cbe54a46
 /client-component-rules/uselayouteffect-is-not-a-default:
   en: f53f17846a8a89b2
-  zh: 94d205c4d85f1de9
+  zh: d483601afb9d6124
 /client-component-rules/effects-never-push-render-derived-data-to-a-parent:
   en: 580441bd6cce9ee9
   zh: a5f093d8e7dec2ee

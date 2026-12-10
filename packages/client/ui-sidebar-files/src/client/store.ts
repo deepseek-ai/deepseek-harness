@@ -13,7 +13,7 @@ import type { RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
 import type { PaneId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { WorkspaceDirectoryEntry } from '@deepseek-ai/dsh-api-workspace-files/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { isAbsoluteWorkspacePath, parseFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
+import { isAbsoluteWorkspacePath, parseFileAddress, relativePathUnder } from '@deepseek-ai/dsh-util-workspace-path'
 
 /** The navigator's width before a pane has a preference, in CSS pixels. */
 export const DEFAULT_NAVIGATOR_WIDTH = 260
@@ -201,13 +201,15 @@ function windowsRoot(root: string): boolean {
 }
 
 /**
- * Walk the listed levels to a workspace-relative file, keeping the listing's
+ * Walk the listed levels to a workspace-relative path, keeping the listing's
  * spelling of each name; a Windows root also matches names regardless of case.
  * @param tree - the pane's tree.
- * @param relativePath - the file's path under the tree's root, `/`-separated.
- * @returns the ancestors found so far, the file's tree key, and whether a level is pending.
+ * @param relativePath - the path under the tree's root, `/`-separated.
+ * @param last - what the last segment may name: a file only, or the directory a
+ *   reveal walks to as well, which joins the ancestors so it is expanded.
+ * @returns the ancestors found so far, the path's tree key, and whether a level is pending.
  */
-export function locateFile(tree: FilesTreeState, relativePath: string): TreeFileLocation {
+export function locateFile(tree: FilesTreeState, relativePath: string, last: 'file' | 'any' = 'file'): TreeFileLocation {
   const caseless = windowsRoot(tree.root)
   const parts = relativePath.split('/')
   const ancestors: { parent: string; path: string }[] = []
@@ -215,13 +217,15 @@ export function locateFile(tree: FilesTreeState, relativePath: string): TreeFile
   for (const [index, part] of parts.entries()) {
     const level = tree.levels[parent]
     if (level?.kind !== 'ready') return { ancestors, current: undefined, pending: level === undefined || level.kind === 'loading' }
-    const type = index === parts.length - 1 ? 'file' : 'directory'
-    const candidates = level.level.entries.filter(entry => entry.type === type)
+    const final = index === parts.length - 1
+    const candidates = level.level.entries.filter(entry => (
+      final ? last === 'any' || entry.type === 'file' : entry.type === 'directory'
+    ))
     const entry = candidates.find(candidate => candidate.name === part)
       ?? (caseless ? candidates.find(candidate => candidate.name.toLowerCase() === part.toLowerCase()) : undefined)
     if (entry === undefined) return { ancestors, current: undefined, pending: level.refreshing === true }
     const path = childPath(parent, entry.name)
-    if (type === 'directory') ancestors.push({ parent, path })
+    if (entry.type === 'directory') ancestors.push({ parent, path })
     parent = path
   }
   return { ancestors, current: parent, pending: false }
@@ -241,22 +245,9 @@ export function relativeFileOf(address: string, sessionId: SessionId, root: stri
   const file = parseFileAddress(address)
   if (file?.scope !== 'session' || file.sessionId !== sessionId) return undefined
   const path = file.path.replace(/\\/g, '/')
-  const normalized = isAbsoluteWorkspacePath(path) ? underRoot(path, root) : path
+  const normalized = isAbsoluteWorkspacePath(path) ? relativePathUnder(root, path) : path
   if (normalized === undefined || normalized === '' || isAbsoluteWorkspacePath(normalized)) return undefined
   return normalized.split('/').some(part => part === '' || part === '.' || part === '..') ? undefined : normalized
-}
-
-/**
- * An absolute `/`-separated path relative to a tree's root.
- * @param path - the absolute path, `/`-separated.
- * @param root - the tree's root, in either separator spelling.
- * @returns the path under the root, or `undefined` outside it.
- */
-function underRoot(path: string, root: string): string | undefined {
-  const prefix = `${root.replace(/\\/g, '/').replace(/\/+$/, '')}/`
-  const head = path.slice(0, prefix.length)
-  const caseless = windowsRoot(prefix)
-  return (caseless ? head.toLowerCase() === prefix.toLowerCase() : head === prefix) ? path.slice(prefix.length) : undefined
 }
 
 /**
@@ -266,7 +257,9 @@ function underRoot(path: string, root: string): string | undefined {
  * @returns the pane's record.
  */
 function pane(state: FilesState, paneId: PaneId): FilesPaneState {
-  state.byPane[paneId] ??= { open: undefined, width: DEFAULT_NAVIGATOR_WIDTH, tree: undefined, query: '', searchBarOpen: false, search: undefined }
+  state.byPane[paneId] ??= {
+    open: undefined, width: DEFAULT_NAVIGATOR_WIDTH, tree: undefined, query: '', searchBarOpen: false, search: undefined,
+  }
   return state.byPane[paneId]
 }
 

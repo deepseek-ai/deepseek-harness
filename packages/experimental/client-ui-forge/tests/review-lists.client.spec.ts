@@ -8,8 +8,8 @@ import type { ChangeRequestSummary } from '@deepseek-ai/dsh-experimental-forge/t
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { TextSearchIndex } from '@deepseek-ai/dsh-util-text-search'
 import {
-  descriptionMarkdown, mergeRepositories, pastedUrl, REVIEW_FILTERS, reviewFailures, reviewHint, reviewListsComplete, reviewRepositories,
-  reviewSearchKeys, reviewSections, sameScope, scopeRepository, summaryTone,
+  descriptionMarkdown, mergeAuthors, mergeRepositories, pastedUrl, REVIEW_FILTERS, reviewAuthors, reviewFailures, reviewHint,
+  reviewListsComplete, reviewRepositories, reviewSearchKeys, reviewSections, sameScope, scopeRepository, summaryChecks, summaryTone,
 } from '../src/client/review-page/review-lists.ts'
 import { changesTabOf, createReviewStore } from '../src/client/review-page/review-store.ts'
 import { ref } from './client-fixtures.client.ts'
@@ -27,7 +27,7 @@ function urls(sections: ReturnType<typeof reviewSections>): Record<string, reado
 
 describe('reviewSections', () => {
   it('shows no section before the first frame', () => {
-    expect(reviewSections(undefined, false, null)).toEqual([])
+    expect(reviewSections(undefined, false, null, 'updated')).toEqual([])
   })
 
   it('shows one section per offered list in page order, newest first, summing totals over hosts and marking cut lists', () => {
@@ -39,7 +39,7 @@ describe('reviewSections', () => {
       host({ 'authored': list([older, newer], { total: 5 }), 'review-requested': list([requested]) }),
       host({ authored: list([middle]) }, { forge: 'gitlab', host: 'gitlab.example' }),
     )
-    const sections = reviewSections(lists, false, null)
+    const sections = reviewSections(lists, false, null, 'updated')
     expect(REVIEW_FILTERS).toEqual(['review-requested', 'authored', 'involved'])
     expect(sections.map(section => section.filter)).toEqual(['review-requested', 'authored'])
     expect(sections[1]?.items?.map(item => [item.summary.ref.number, item.forge, item.host])).toEqual([
@@ -54,11 +54,11 @@ describe('reviewSections', () => {
       host({ 'authored': list([summary(1)]), 'review-requested': list(null), 'involved': list([]) }),
       host({ authored: list(null), involved: failedList('unavailable') }, { forge: 'gitlab', host: 'gitlab.example' }),
     )
-    expect(reviewSections(lists, false, null).map(section => [section.filter, section.items?.length ?? null, section.pending])).toEqual([
+    expect(reviewSections(lists, false, null, 'updated').map(section => [section.filter, section.items?.length ?? null, section.pending])).toEqual([
       ['review-requested', null, true], ['authored', 1, true], ['involved', 0, false],
     ])
     // The host that has not answered is out of a reader's narrowed lists.
-    expect(reviewSections(lists, false, 'github.com').map(section => section.pending)).toEqual([true, false, false])
+    expect(reviewSections(lists, false, 'github.com', 'updated').map(section => section.pending)).toEqual([true, false, false])
   })
 
   it('shows only the lists of the host the reader narrowed them to', () => {
@@ -66,11 +66,11 @@ describe('reviewSections', () => {
       host({ 'authored': list([summary(1), summary(2)], { total: 5 }), 'review-requested': list([summary(3)]) }),
       host({ authored: list([summary(4)]) }, { forge: 'gitlab', host: 'gitlab.example' }),
     )
-    expect(reviewSections(lists, false, 'gitlab.example')).toEqual([
+    expect(reviewSections(lists, false, 'gitlab.example', 'updated')).toEqual([
       { filter: 'authored', items: [{ summary: summary(4), forge: 'gitlab', host: 'gitlab.example' }], total: 1, truncated: false, pending: false },
     ])
-    expect(reviewSections(lists, false, 'github.com').map(section => [section.filter, section.total])).toEqual([['review-requested', 1], ['authored', 5]])
-    expect(reviewSections(lists, false, 'other.example')).toEqual([])
+    expect(reviewSections(lists, false, 'github.com', 'updated').map(section => [section.filter, section.total])).toEqual([['review-requested', 1], ['authored', 5]])
+    expect(reviewSections(lists, false, 'other.example', 'updated')).toEqual([])
   })
 
   it('keeps the items a host read while its latest read failed, and null items before any host read the list', () => {
@@ -79,7 +79,7 @@ describe('reviewSections', () => {
         involved: list([summary(1)], { failure: { code: 'rate-limited', message: 'slow down' } }), authored: failedList('unauthenticated'),
       }),
       host({ involved: failedList('unavailable'), authored: failedList('unavailable') }, { host: 'ghe.example' }),
-    ), false, null)
+    ), false, null, 'updated')
     expect(urls(sections)).toEqual({ authored: null, involved: ['https://github.com/octo/demo/pull/1'] })
     expect(sections[0]).toEqual({ filter: 'authored', items: null, total: 0, truncated: false, pending: false })
   })
@@ -89,11 +89,11 @@ describe('reviewSections', () => {
     const direct = summary(2, { viewerRequest: { team: null }, updatedAt: '2026-10-08T00:00:00Z' })
     const none = summary(3, { updatedAt: '2026-10-07T00:00:00Z' })
     const lists = frame(host({ 'review-requested': list([team, direct, none]), 'authored': list([team]) }))
-    expect(urls(reviewSections(lists, true, null))).toEqual({
+    expect(urls(reviewSections(lists, true, null, 'updated'))).toEqual({
       'review-requested': ['https://github.com/octo/demo/pull/2', 'https://github.com/octo/demo/pull/3'],
       'authored': ['https://github.com/octo/demo/pull/1'],
     })
-    expect(reviewSections(lists, false, null)[0]?.items).toHaveLength(3)
+    expect(reviewSections(lists, false, null, 'updated')[0]?.items).toHaveLength(3)
   })
 
   it('offers the title, the number, the repository, the author, and the host to the shared list search', () => {
@@ -105,7 +105,7 @@ describe('reviewSections', () => {
     const lists = frame(
       host({ involved: list([parser, widgets, mona, hidden]) }), host({ involved: list([elsewhere]) }, { forge: 'gitlab', host: 'gitlab.example' }),
     )
-    const [section] = reviewSections(lists, false, null)
+    const [section] = reviewSections(lists, false, null, 'updated')
     const index = new TextSearchIndex(section?.items ?? [], reviewSearchKeys)
     const search = (query: string): number[] => index.search(query).map(item => item.summary.ref.number)
     expect(search(' PARSER ')).toEqual([11])
@@ -269,29 +269,32 @@ describe('createReviewStore', () => {
     const store = createReviewStore().create()
     const { actions } = store
     expect(store.getSnapshot()).toEqual({
-      selected: null, tab: 'summary', listHidden: false, folded: {}, scope: null, repositories: [], query: '', directOnly: false,
-      conversations: {}, view: 'detailed', unseenQuotes: {}, byTab: {},
+      selected: null, tab: 'summary', listHidden: false, statusHidden: false, folded: {}, scope: null, repositories: [], states: ['open'],
+      order: 'updated', author: null, authors: [], query: '', directOnly: false, conversations: {}, view: 'detailed', unseenQuotes: {}, byTab: {},
     })
     actions.tabbed('chat')
     actions.select('https://github.com/octo/demo/pull/7')
     expect(store.getSnapshot()).toMatchObject({ selected: 'https://github.com/octo/demo/pull/7', tab: 'summary' })
     actions.tabbed('changes')
     actions.toggledList()
+    actions.toggledStatus()
     actions.folded('authored')
     actions.scopedTo({ host: 'github.com', owner: 'octo', name: 'demo' })
     actions.searched('parser')
     actions.toggledDirect()
     expect(store.getSnapshot()).toMatchObject({
-      tab: 'changes', listHidden: true, folded: { authored: true }, scope: { host: 'github.com', owner: 'octo', name: 'demo' }, query: 'parser',
-      directOnly: true,
+      tab: 'changes', listHidden: true, statusHidden: true, folded: { authored: true }, scope: { host: 'github.com', owner: 'octo', name: 'demo' },
+      query: 'parser', directOnly: true,
     })
     actions.folded('authored')
     actions.toggledList()
+    actions.toggledStatus()
     actions.toggledDirect()
     actions.scopedTo({ host: 'gitlab.example' })
     expect(store.getSnapshot().scope).toEqual({ host: 'gitlab.example' })
     actions.scopedTo(null)
-    expect(store.getSnapshot()).toMatchObject({ listHidden: false, folded: { authored: false }, scope: null, directOnly: false })
+    expect(store.getSnapshot())
+      .toMatchObject({ listHidden: false, statusHidden: false, folded: { authored: false }, scope: null, directOnly: false })
 
     const first = brandString<SessionId>('s1')
     const second = brandString<SessionId>('s2')
@@ -310,17 +313,17 @@ describe('createReviewStore', () => {
     const { actions } = store
     const demo = { host: 'github.com', owner: 'octo', name: 'demo' }
     const widgets = { host: 'github.com', owner: 'acme', name: 'widgets' }
-    actions.listed([demo], false)
-    actions.listed([widgets], false)
+    actions.listed([demo], [], false)
+    actions.listed([widgets], [], false)
     expect(store.getSnapshot().repositories).toEqual([widgets, demo])
     const recorded = store.getSnapshot().repositories
     // The same repositories again leave the record as it is.
-    actions.listed([demo, widgets], true)
+    actions.listed([demo, widgets], [], true)
     expect(store.getSnapshot().repositories).toBe(recorded)
-    actions.listed([demo], true)
+    actions.listed([demo], [], true)
     expect(store.getSnapshot().repositories).toEqual([demo])
     // The same repository on another host is another repository.
-    actions.listed([{ ...demo, host: 'ghe.example' }], true)
+    actions.listed([{ ...demo, host: 'ghe.example' }], [], true)
     expect(store.getSnapshot().repositories).toEqual([{ host: 'ghe.example', owner: 'octo', name: 'demo' }])
   })
 
@@ -366,5 +369,68 @@ describe('createReviewStore', () => {
     actions.select(null)
     actions.tabbed('chat')
     expect(store.getSnapshot().unseenQuotes).toEqual({ [seven]: 0, [eight]: 2 })
+  })
+})
+
+describe('review list states, orders, and authors', () => {
+  it('merges the items of several hosts and states in the chosen order', () => {
+    const lists = frame(
+      host({ authored: list([
+        summary(1, { updatedAt: '2026-10-03T00:00:00Z', createdAt: '2026-09-01T00:00:00Z' }),
+        summary(2, { state: 'merged', updatedAt: '2026-10-01T00:00:00Z', createdAt: '2026-09-03T00:00:00Z' }),
+      ]) }),
+      host({ authored: list([summary(3, { updatedAt: '2026-10-02T00:00:00Z', createdAt: '2026-09-02T00:00:00Z' })]) }, { host: 'ghe.example' }),
+    )
+    const numbers = (order: 'updated' | 'newest' | 'oldest'): (number | undefined)[] | undefined =>
+      reviewSections(lists, false, null, order)[0]?.items?.map(item => item.summary.ref.number)
+    expect([numbers('updated'), numbers('newest'), numbers('oldest')]).toEqual([[1, 3, 2], [2, 3, 1], [1, 3, 2]])
+  })
+
+  it('lists the authors the lists name once each, by name without regard to case', () => {
+    const by = (login: string): Partial<ChangeRequestSummary> => ({ author: { login, avatarUrl: null, bot: false } })
+    const lists = frame(
+      host({ authored: list([summary(1, by('zed')), summary(2, by('Amy')), summary(3, { author: null })]), involved: list(null) }),
+      host({ involved: list([summary(4, by('amy')), summary(5, by('zed'))]) }, { host: 'ghe.example' }),
+    )
+    expect(reviewAuthors(lists)).toEqual(['Amy', 'amy', 'zed'])
+    expect(reviewAuthors(undefined)).toEqual([])
+    expect(mergeAuthors(['b', 'a'], ['a', 'C'])).toEqual(['a', 'b', 'C'])
+    // Two logins that differ only by case keep one order, whichever comes first.
+    expect([mergeAuthors(['amy', 'Amy']), mergeAuthors(['Amy', 'amy'])]).toEqual([['Amy', 'amy'], ['Amy', 'amy']])
+  })
+
+  it('gives a merged or closed item its own tone and neither a hint nor a checks mark', () => {
+    const merged = summary(1, { state: 'merged', draft: true, checksRollup: 'failure', viewerRequest: { team: 'octo/core' } })
+    expect([summaryTone(merged), reviewHint(merged, 'review-requested'), summaryChecks(merged)]).toEqual(['merged', undefined, undefined])
+    expect(summaryTone(summary(2, { state: 'closed' }))).toBe('closed')
+    expect(summaryChecks(summary(3, { checksRollup: 'failure' }))).toBe('failure')
+    expect(summaryChecks(summary(4, { checksRollup: 'none' }))).toBeUndefined()
+  })
+
+  it('keeps the states in list order with at least one shown, and records the order, the author, and the authors named', () => {
+    const store = createReviewStore().create()
+    const { actions } = store
+    actions.toggledState('closed')
+    actions.toggledState('merged')
+    expect(store.getSnapshot().states).toEqual(['open', 'merged', 'closed'])
+    actions.toggledState('open')
+    actions.toggledState('closed')
+    // The last shown state stays shown.
+    actions.toggledState('merged')
+    expect(store.getSnapshot().states).toEqual(['merged'])
+    actions.ordered('oldest')
+    actions.authoredBy('amy')
+    expect(store.getSnapshot()).toMatchObject({ order: 'oldest', author: 'amy' })
+    actions.authoredBy(null)
+    expect(store.getSnapshot().author).toBeNull()
+    // A read under way adds to the authors, a complete read replaces them, and the same names leave the record as it is.
+    actions.listed([], ['zed'], false)
+    actions.listed([], ['Amy'], false)
+    expect(store.getSnapshot().authors).toEqual(['Amy', 'zed'])
+    const recorded = store.getSnapshot().authors
+    actions.listed([], ['zed', 'Amy'], true)
+    expect(store.getSnapshot().authors).toBe(recorded)
+    actions.listed([], ['zed'], true)
+    expect(store.getSnapshot().authors).toEqual(['zed'])
   })
 })

@@ -1,0 +1,76 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/account/deepseek-chat-import/README.md
+/:
+  en: 62be359b7bd33082
+  zh: 7db9418cf372c271
+/deepseek-ai-dsh-deepseek-chat-import:
+  en: 0fb6239780bfddd1
+  zh: 6a3272490b33262a
+/deepseek-ai-dsh-deepseek-chat-import/summary:
+  en: 13de50f2b37ba906
+  zh: 1852867ae1919720
+/deepseek-ai-dsh-deepseek-chat-import/table-of-contents:
+  en: b563e4ec4727d0de
+  zh: 44c7102c1efbf197
+/deepseek-ai-dsh-deepseek-chat-import/use-this-package:
+  en: cd993082100055bf
+  zh: 615d5fa55fcbddf1
+/deepseek-ai-dsh-deepseek-chat-import/use-this-package/import-a-chat-export:
+  en: 7129694b0193b951
+  zh: a289b53b6dd05b4d
+/deepseek-ai-dsh-deepseek-chat-import/use-this-package/import-from-the-deepseek-account:
+  en: 184423f12a5fb62b
+  zh: e0e295a826753626
+/deepseek-ai-dsh-deepseek-chat-import/use-this-package/configuration:
+  en: 4a1954ee7d96811b
+  zh: 194554b721dc458d
+/deepseek-ai-dsh-deepseek-chat-import/use-this-package/import-results:
+  en: 4dc26ba7329e097b
+  zh: 10bd59b2760b8ca2
+/deepseek-ai-dsh-deepseek-chat-import/use-this-package/failures:
+  en: 994ebd85bce7b6bf
+  zh: d7b6b62abd52c410
+/deepseek-ai-dsh-deepseek-chat-import/understand-the-implementation:
+  en: 42b15ac6321706aa
+  zh: e15901d8462ec7c7
+/deepseek-ai-dsh-deepseek-chat-import/understand-the-implementation/modules:
+  en: 407464914967ff7d
+  zh: adae0d8bd24ef829
+/deepseek-ai-dsh-deepseek-chat-import/understand-the-implementation/upload:
+  en: 706ddb83a75c5816
+  zh: 88b518906ee91735
+/deepseek-ai-dsh-deepseek-chat-import/understand-the-implementation/account-import:
+  en: 28d00eb6077ba273
+  zh: 7ecb68ef12418165
+/deepseek-ai-dsh-deepseek-chat-import/understand-the-implementation/event-mapping:
+  en: 05ade59232b3604b
+  zh: 3174025d9eb3173b
+/deepseek-ai-dsh-deepseek-chat-import/understand-the-implementation/writes:
+  en: 26a91f611dbbdd98
+  zh: d7ac14aeb7c2834e
+/deepseek-ai-dsh-deepseek-chat-import/further-exploration:
+  en: f71d6e6824792caf
+  zh: ac6ff901fad93a6e
+/deepseek-ai-dsh-deepseek-chat-import/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-deepseek-chat-import/model-experience/imported-history:
+  en: 9cdfa5c1981e07c4
+  zh: 89aa74f317ed5862
+/deepseek-ai-dsh-deepseek-chat-import/model-experience/imported-history/what-the-model-sees:
+  en: db1411db147c8f99
+  zh: 9b07c12e04d23418
+/deepseek-ai-dsh-deepseek-chat-import/model-experience/imported-history/token-effect:
+  en: 4089ec9e1b4dff0d
+  zh: 39019590c45a13a1
+/deepseek-ai-dsh-deepseek-chat-import/model-experience/imported-history/kv-cache-effect:
+  en: e1e24cae9826663a
+  zh: dfe9c44dba9edd8d
+/deepseek-ai-dsh-deepseek-chat-import/known-limitations-and-deferred-work:
+  en: 784ea6e974776596
+  zh: 18fdff90ec840a20
+/deepseek-ai-dsh-deepseek-chat-import/known-limitations-and-deferred-work/dev-note:
+  en: fc52de761b4177f9
+  zh: 12f883256557697f

@@ -1,12 +1,22 @@
 [
   {
-    "windowId": "7",
-    "source": "agent",
-    "ageSeconds": 8
+    "windowId": "9",
+    "source": "agent"
+  },
+  {
+    "windowId": "8",
+    "source": "external-input"
   },
   {
     "windowId": "7",
-    "source": "external-input",
-    "ageSeconds": 4
+    "source": "external-input"
+  },
+  {
+    "windowId": "7",
+    "source": "agent"
+  },
+  {
+    "windowId": "7",
+    "source": "external-input"
   }
 ]

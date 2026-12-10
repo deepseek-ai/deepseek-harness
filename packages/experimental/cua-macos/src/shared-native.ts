@@ -39,6 +39,8 @@ async function untilAbort<T>(operation: Promise<T>, signal: AbortSignal): Promis
   finally { signal.removeEventListener('abort', abort) }
 }
 
+type ActivityConfig = Pick<Config, 'recentActivityWindowMs' | 'inputGap'> & { activityReadKey?: string }
+
 class SharedNativeChannel implements NativeChannel {
   readonly stdin: Writable
   readonly stdout = new PassThrough()
@@ -58,7 +60,7 @@ class SharedNativeChannel implements NativeChannel {
   private cleanupFailure: Error | undefined
 
   constructor(private readonly owner: { subprocess: Pick<SubprocessRuntime, 'spawn'> }, private readonly config: NativeClientConfig,
-    private readonly recentActivityWindowMs: Config['recentActivityWindowMs']) {
+    private readonly activity: ActivityConfig) {
     this.stdin = new Writable({
       write: (chunk: Buffer, encoding, callback) => {
         void this.ready.promise.then((socket) => {
@@ -217,7 +219,8 @@ class SharedNativeChannel implements NativeChannel {
         screenshotTimeoutMs, timeoutMs, graceMs } = this.config
       socket.write(JSON.stringify({ type: 'hello', protocol: 1, runtimeKey,
         config: { maxRequestBytes, maxResponseBytes, axTimeoutMs, textEventIntervalMs, maxClickHoldMs,
-          screenshotTimeoutMs, timeoutMs, graceMs, recentActivityWindowMs: this.recentActivityWindowMs } }) + '\n')
+          screenshotTimeoutMs, timeoutMs, graceMs, recentActivityWindowMs: this.activity.recentActivityWindowMs,
+          inputGap: this.activity.inputGap, activityReadKey: this.activity.activityReadKey } }) + '\n')
     })
     const receive = (chunk: Buffer): void => {
       const newline = chunk.indexOf(10)
@@ -289,11 +292,11 @@ class SharedNativeChannel implements NativeChannel {
  * Prepare or join the native process; writes wait for identity-checked readiness.
  * @param owner - Provider owning the short-lived native startup command.
  * @param config - Native runtime identity, operation limits and connection deadlines.
- * @param recentActivityWindowMs - Configured macOS activity lookback in milliseconds or "off".
+ * @param activity - Per-connection window watch duration and foreground timing settings.
  * @returns One independently disposable Agent connection, without operation replay.
  */
 export function createSharedNativeChannel(
-  owner: { subprocess: Pick<SubprocessRuntime, 'spawn'> }, config: NativeClientConfig, recentActivityWindowMs: Config['recentActivityWindowMs'],
+  owner: { subprocess: Pick<SubprocessRuntime, 'spawn'> }, config: NativeClientConfig, activity: ActivityConfig,
 ): NativeChannel {
-  return new SharedNativeChannel(owner, config, recentActivityWindowMs)
+  return new SharedNativeChannel(owner, config, activity)
 }

@@ -1,3 +1,5 @@
+/* oxlint-disable typescript/no-unsafe-assignment -- Vitest asymmetric matchers are typed as any. */
+
 import { setImmediate } from 'node:timers/promises'
 import { afterEach, describe, expect, it } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
@@ -32,7 +34,7 @@ async function core(persistenceRoot?: string) {
   contexts.push(ctx)
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   if (persistenceRoot !== undefined) await ctx.plugin(JsonlSessionPersistence, { root: persistenceRoot, compression: 'none' })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   return ctx
 }
 
@@ -76,8 +78,8 @@ function dueWorkProducer(sessionId: SessionId, plugin: string) {
 describe('serial creation listener integrations', () => {
   it('rolls back creation when file-reference prompt installation fails', async () => {
     const ctx = await core()
-    const errors: string[] = []
-    ctx.logger.error = ((error: unknown) => { errors.push(String(error)) }) as typeof ctx.logger.error
+    const errors: unknown[] = []
+    ctx.logger.error = ((error: unknown) => { errors.push(error) }) as typeof ctx.logger.error
     await ctx.plugin(LocalFileReference)
     try {
       await expect(ctx.agents.create({
@@ -90,8 +92,11 @@ describe('serial creation listener integrations', () => {
             throw new Error('context:file-reference activation failed')
           })
         },
-      })).rejects.toThrow('context:file-reference')
-      expect(errors.some(error => error.includes('context:file-reference'))).toBe(true)
+      })).rejects.toThrow(expect.objectContaining({
+        errors: expect.arrayContaining([expect.objectContaining({ message: expect.stringContaining('context:file-reference activation failed') })]),
+      }))
+      expect(errors.some(error => error instanceof AggregateError
+        && error.errors.some(member => String(member).includes('context:file-reference')))).toBe(true)
       expect(ctx.agents.list()).toEqual([])
       expect(ctx.sessions.list()).toEqual([])
     } finally {

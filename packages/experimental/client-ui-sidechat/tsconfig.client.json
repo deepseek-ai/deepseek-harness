@@ -15,10 +15,16 @@
       "path": "../../../vendor/cordis"
     },
     {
+      "path": "../../api/remote-access/tsconfig.client.json"
+    },
+    {
       "path": "../../api/remotes/tsconfig.client.json"
     },
     {
       "path": "../../api/session-controller/tsconfig.client.json"
+    },
+    {
+      "path": "../../api/workspace-controller/tsconfig.client.json"
     },
     {
       "path": "../../client/locale/tsconfig.client.json"
@@ -27,10 +33,19 @@
       "path": "../../client/resources"
     },
     {
+      "path": "../../client/shortcuts/tsconfig.client.json"
+    },
+    {
       "path": "../../client/store"
     },
     {
+      "path": "../../client/ui-chat/tsconfig.client.json"
+    },
+    {
       "path": "../../client/ui-commands"
+    },
+    {
+      "path": "../../client/ui-context-menu"
     },
     {
       "path": "../../client/ui-conversation/tsconfig.client.json"
@@ -54,7 +69,13 @@
       "path": "../../client/ui-slots"
     },
     {
+      "path": "../../client/ui-workspace/tsconfig.client.json"
+    },
+    {
       "path": "../../core/session"
+    },
+    {
+      "path": "../../session/message-quotes"
     },
     {
       "path": "../../session/session-projection"

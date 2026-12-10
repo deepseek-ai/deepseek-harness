@@ -1,8 +1,10 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent, AssistantStreamFrame } from '@deepseek-ai/dsh-agent'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { LlmAttemptId } from '@deepseek-ai/dsh-llm'
-import SessionStore, { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EventListener, ListenerBuffer, ProjectionListener, eventItem } from '../src/history/listener.ts'
 import { SessionAssistantStreamsListener } from '../src/history/assistant-stream.ts'
@@ -26,7 +28,7 @@ async function fixture() {
   roots.push(ctx)
   await ctx.plugin(SessionStore)
   await installSessionReadTestServices(ctx)
-  const session = ctx.sessions.create(brandString<SessionId>('listener-target'), { meta: { cwd: '/listeners' } })
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>('listener-target'), meta: { cwd: '/listeners' } })
   const abort = cancellation()
   const partial: Partial<Agent> = { id: session.id, session }
   const agent = partial as Agent
@@ -108,7 +110,7 @@ describe('EventListener', () => {
     const { ctx, abort } = await fixture()
     const id = brandString<SessionId>('created-after-bind')
     using listener = new EventListener(ctx, id, abort.signal)
-    const session = ctx.sessions.create(id)
+    const session = await createLiveSession(ctx, { id })
     const values = listener.events()[Symbol.asyncIterator]()
     const waiting = values.next()
     const event = session.append('turn/start', { turn: 1 })
@@ -185,7 +187,7 @@ describe('ProjectionListener', () => {
     const dispose = vi.fn()
     vi.spyOn(ctx.sessionProjections, 'onEventChanged').mockImplementation((listener) => { receive = listener; return dispose })
     using listener = new ProjectionListener(ctx, session.id, abort.signal)
-    const other = ctx.sessions.create(brandString<SessionId>('other'))
+    const other = await createLiveSession(ctx, { id: brandString<SessionId>('other') })
     receive(other, [{ key: 'subagent', val: null }], SessionSeq(0))
     receive(session, [{ key: 'subagent', val: null }, { key: 'title', val: 'renamed' }], SessionSeq(1))
     const changes = listener.changes()[Symbol.asyncIterator]()

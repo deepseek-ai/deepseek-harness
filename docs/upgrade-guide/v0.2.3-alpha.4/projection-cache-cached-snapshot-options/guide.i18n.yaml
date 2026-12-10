@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.3-alpha.4/projection-cache-cached-snapshot-options/guide.md
+/:
+  en: f4ccc4fb28e71784
+  zh: cc2395431524d91c
+/sessionprojections-getprojectionsfromcache-replaces-cachedpredecessortitle-on-the-projection-cache:
+  en: c5530d57ffe7a2b7
+  zh: 9bbe9ae3231bf711
+/sessionprojections-getprojectionsfromcache-replaces-cachedpredecessortitle-on-the-projection-cache/change:
+  en: 907cc344c71b65c5
+  zh: 2cf59d584b77f871
+/sessionprojections-getprojectionsfromcache-replaces-cachedpredecessortitle-on-the-projection-cache/migration:
+  en: a31b7e15154515c4
+  zh: 352350acd39a0961

@@ -11,6 +11,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session'
 import UserQuestions, { type AskUserQuestionAnswer } from '@deepseek-ai/dsh-user-questions'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { ApplicationAuthorizationResult, installCuaAccess } from '../src/access.ts'
+import * as Cua from '../src/index.ts'
 import type { CuaApplicationGrant } from '../src/access-types.ts'
 import type { CuaAppHandle } from '../src/types.ts'
 import { NativeClient, NativeError } from '../src/native-client.ts'
@@ -19,7 +20,8 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 
 const native = vi.hoisted(() => ({ instances: [] as Array<{
   disposed: boolean
-  request: ReturnType<typeof vi.fn>
+  cleanupSettled: boolean
+  request: ReturnType<typeof vi.fn<(method: string) => Promise<unknown>>>
   dispose: ReturnType<typeof vi.fn<() => Promise<void>>>
 }> }))
 
@@ -27,10 +29,11 @@ vi.mock('../src/native-client.ts', async original => ({
   ...await original<typeof import('../src/native-client.ts')>(),
   NativeClient: class {
     disposed = false
+    cleanupSettled = false
     request = vi.fn(async (method: string) => method === 'openPermissionSettings' ? { opened: true }
       : method === 'applicationIcons' ? {} : { platform: 'darwin' as const, accessibility: false, screenRecording: false, helper: { pid: 9 }, parent: { pid: 8 } })
     invalidate() { this.disposed = true }
-    dispose = vi.fn(async () => { this.disposed = true })
+    dispose = vi.fn(async () => { this.disposed = true; this.cleanupSettled = true })
     constructor() { native.instances.push(this) }
   },
 }))
@@ -66,7 +69,7 @@ async function setup(choice = 'Allow for this session', options: {
 }
 
 it('requires another user decision after the permission page permits asking again', async () => {
-  const f = await setup('Deny')
+  const f = await setup('Always deny')
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
   expect((await f.ctx.cuaAccess.applications()).blockedApps).toHaveLength(1)
   await f.ctx.cuaAccess.retryApproval(identity.id)
@@ -81,34 +84,41 @@ it('requires another user decision after the permission page permits asking agai
   await expect(f.access.run(f.client, handle, signal, async () => null)).rejects.toThrow('APP_ACCESS_REQUIRED')
 })
 
-it('persists a reusable identity and revokes it before further dispatch', async () => {
+it('persists a reusable identity and clears it for new sessions without interrupting active ones', async () => {
   const f = await setup('Always allow')
   await f.access.select(f.agent, f.client, handle, identity, signal)
   expect(f.grants()).toEqual([{ id: identity.id, name: identity.name, executablePath: identity.executablePath }])
   await f.ctx.cuaAccess.revoke(identity.id)
   expect(f.grants()).toEqual([])
-  await expect(f.access.run(f.client, handle, signal, async () => null)).rejects.toThrow('APP_ACCESS_REVOKED')
-  await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
-})
-
-it('joins an in-flight native operation when application access is revoked', async () => {
-  const f = await setup()
+  expect(f.client.disposed).toBe(false)
+  await expect(f.access.run(f.client, handle, signal, async () => 'active')).resolves.toBe('active')
   await f.access.select(f.agent, f.client, handle, identity, signal)
-  const entered = Promise.withResolvers<undefined>()
-  const pending = f.access.run(f.client, handle, signal, async (operationSignal) => {
-    const done = Promise.withResolvers<null>()
-    operationSignal.addEventListener('abort', () => { done.reject(new Error('native cancelled')) }, { once: true })
-    entered.resolve(undefined)
-    return done.promise
-  })
-  const rejected = expect(pending).rejects.toThrow('APP_ACCESS_DENIED')
-  await entered.promise
-  await f.ctx.cuaAccess.revoke(identity.id)
-  await rejected
-  await expect(f.access.run(f.client, handle, signal, async () => null)).rejects.toThrow('APP_ACCESS_REVOKED')
+  expect(f.answer).toHaveBeenCalledOnce()
+  const fresh = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-after-ask-again') })
+  await f.access.select(fresh.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal)
+  expect(f.answer).toHaveBeenCalledTimes(2)
 })
 
-it.each(['revoke', 'dispose'] as const)('waits for native cancellation to finish during %s', async (action) => {
+it('completes revoke without cancelling or waiting for in-flight native operations', async () => {
+  const f = await setup('Always allow')
+  await f.access.select(f.agent, f.client, handle, identity, signal)
+  const entered = Promise.withResolvers<AbortSignal>()
+  const release = Promise.withResolvers<string>()
+  onTestFinished(() => { release.resolve('done') })
+  const pending = f.access.run(f.client, handle, signal, async (operationSignal) => {
+    entered.resolve(operationSignal)
+    return release.promise
+  })
+  const operationSignal = await entered.promise
+  await f.ctx.cuaAccess.revoke(identity.id)
+  expect(f.grants()).toEqual([])
+  expect(operationSignal.aborted).toBe(false)
+  expect(f.client.disposed).toBe(false)
+  release.resolve('done')
+  await expect(pending).resolves.toBe('done')
+})
+
+it('waits for native cancellation to finish during dispose', async () => {
   const f = await setup()
   await f.access.select(f.agent, f.client, handle, identity, signal)
   const entered = Promise.withResolvers<AbortSignal>(), cancelled = Promise.withResolvers<undefined>()
@@ -122,8 +132,7 @@ it.each(['revoke', 'dispose'] as const)('waits for native cancellation to finish
   const rejected = expect(pending).rejects.toThrow()
   const operationSignal = await entered.promise
   let finished = false
-  const closing = (action === 'revoke' ? f.ctx.cuaAccess.revoke(identity.id) : f.access.dispose())
-    .then(() => { finished = true })
+  const closing = f.access.dispose().then(() => { finished = true })
   try {
     await cancelled.promise
     await setImmediate()
@@ -164,6 +173,13 @@ it('refuses to promise revocation of a saved decision without persistence', asyn
   expect(f.grants()).toEqual([identity])
 })
 
+it('reads the consented application behind a selected handle', async () => {
+  const f = await setup('Always allow')
+  await f.access.select(f.agent, f.client, handle, identity, signal)
+  expect(f.access.selectedApplication(f.client, handle)).toMatchObject({ id: identity.id, name: 'Test application' })
+  expect(f.access.selectedApplication(f.client, 'unselected-app' as CuaAppHandle)).toBeUndefined()
+})
+
 it('checks native permissions without converting an OS request into a grant', async () => {
   const f = await setup()
   await f.access.select(f.agent, f.client, handle, identity, signal)
@@ -184,6 +200,21 @@ it('checks native permissions without converting an OS request into a grant', as
   await f.access.dispose()
   await expect(f.ctx.cuaAccess.systemStatus()).rejects.toThrow()
   await expect(f.ctx.cuaAccess.revoke(identity.id)).rejects.toThrow()
+})
+
+it('retires a control connection whose cleanup already settled during a failed request', async () => {
+  const f = await setup()
+  await f.ctx.cuaAccess.systemStatus()
+  const control = native.instances.at(-1)!
+  control.dispose.mockRejectedValue(new Error('stale close failure'))
+  control.request.mockImplementationOnce(() => {
+    control.disposed = true
+    control.cleanupSettled = true
+    return Promise.reject(new Error('operation and close failed'))
+  })
+  await expect(f.ctx.cuaAccess.systemStatus()).rejects.toThrow('operation and close failed')
+  expect(await f.ctx.cuaAccess.systemStatus()).toMatchObject({ platform: 'darwin', accessibility: false })
+  expect(control.dispose).not.toHaveBeenCalled()
 })
 
 it('does not open a replacement control connection after provider disposal begins', async () => {
@@ -232,7 +263,7 @@ it('isolates other tasks and applications while revoking and forgetting one deci
   await owner.dispose()
 })
 
-it('removes a grant whose save is already pending when another task revokes the application', async () => {
+it('removes a grant whose save is already pending when another task clears it without interrupting active sessions', async () => {
   const f = await setup()
   await f.access.select(f.agent, f.client, handle, identity, signal)
   const owner = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-concurrent-save') })
@@ -246,22 +277,27 @@ it('removes a grant whose save is already pending when another task revokes the 
   const selection = f.access.select(owner.agent, client, handle, identity, signal)
   const settledSelection = Promise.allSettled([selection])
   await entered.promise
-  const revoked = f.ctx.cuaAccess.revoke(identity.id)
+  const cleared = f.ctx.cuaAccess.revoke(identity.id)
   release.resolve()
-  await revoked
+  await cleared
   await settledSelection
   expect(f.grants()).toEqual([])
   expect(f.save).toHaveBeenCalledTimes(2)
-  expect(client.disposed).toBe(true)
-  expect(f.client.disposed).toBe(true)
-  const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)
-  await expect(f.access.select(owner.agent, replacement, handle, identity, signal)).rejects.toThrow('APP_ACCESS_DENIED')
+  expect(client.disposed).toBe(false)
+  expect(f.client.disposed).toBe(false)
+  await expect(f.access.run(client, handle, signal, async () => 'active')).resolves.toBe('active')
+  const fresh = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-concurrent-save-fresh') })
+  await f.access.select(fresh.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal)
+  expect(f.answer).toHaveBeenCalledTimes(3)
 })
 
-it('keeps revoked helper handles invalid after the application is approved again', async () => {
+it('keeps revoked helper handles invalid after Always deny and retryApproval', async () => {
   const f = await setup()
   await f.access.select(f.agent, f.client, handle, identity, signal)
-  await f.ctx.cuaAccess.revoke(identity.id)
+  const other = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-deny-then-retry') })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
+  await expect(f.access.select(other.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
+    .rejects.toThrow('APP_ACCESS_DENIED')
   expect(f.client.disposed).toBe(true)
   await f.ctx.cuaAccess.retryApproval(identity.id)
   await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toThrow('NATIVE_CLOSED')
@@ -285,16 +321,15 @@ it('projects restored persistent grants without showing the same application as 
   expect(f.answer).toHaveBeenCalledOnce()
 })
 
-it('keeps access revoked when stopping the helper reports a cleanup failure', async () => {
+it('clears a saved grant without stopping active helpers', async () => {
   const f = await setup('Always allow')
+  const dispose = vi.spyOn(f.client, 'dispose')
   await f.access.select(f.agent, f.client, handle, identity, signal)
-  vi.spyOn(f.client, 'dispose').mockRejectedValueOnce(new Error('process range did not exit'))
-  await expect(f.ctx.cuaAccess.revoke(identity.id)).rejects.toThrow('helper cleanup failed')
+  await f.ctx.cuaAccess.revoke(identity.id)
   expect(f.grants()).toEqual([])
-  expect(f.client.disposed).toBe(true)
-  const dispatch = vi.fn(async () => 'unexpected input')
-  await expect(f.access.run(f.client, handle, signal, dispatch)).rejects.toThrow('APP_ACCESS_REVOKED')
-  expect(dispatch).not.toHaveBeenCalled()
+  expect(dispose).not.toHaveBeenCalled()
+  expect(f.client.disposed).toBe(false)
+  await expect(f.access.run(f.client, handle, signal, async () => 'still active')).resolves.toBe('still active')
 })
 
 it('rejects an answer for a helper that exits while the human question is pending', async () => {
@@ -314,26 +349,29 @@ it('rejects an answer for a helper that exits while the human question is pendin
   expect(f.answer).toHaveBeenCalledTimes(2)
 })
 
-it('keeps other session grants after revocation while requiring fresh native handles', async () => {
+it('keeps other session grants after Always deny while requiring fresh native handles', async () => {
   const f = await setup()
   const other = { ...identity, id: 'b'.repeat(64) as typeof identity.id }
   const otherHandle = 'other-application' as CuaAppHandle
   await f.access.select(f.agent, f.client, handle, identity, signal)
   await f.access.select(f.agent, f.client, otherHandle, other, signal)
-  await f.ctx.cuaAccess.revoke(identity.id)
+  const denier = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-other-grant-denier') })
+  f.answer.mockResolvedValueOnce({ answers: [{ id: 'cua-app-access', selected: ['Always deny'] }] })
+  await expect(f.access.select(denier.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
+    .rejects.toThrow('APP_ACCESS_DENIED')
   await expect(f.access.run(f.client, otherHandle, signal, async () => 'old handle')).rejects.toThrow('NATIVE_CLOSED')
   const state = (await f.ctx.cuaAccess.applications())
-  expect(state.blockedApps.map(app => app.id)).toEqual([identity.id])
+  expect(state.blockedApps).toHaveLength(1)
   const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   await f.access.select(f.agent, replacement, otherHandle, other, signal)
   await expect(f.access.run(replacement, otherHandle, signal, async () => 'new handle')).resolves.toBe('new handle')
-  expect(f.answer).toHaveBeenCalledTimes(2)
+  expect(f.answer).toHaveBeenCalledTimes(3)
 })
 
 it('does not let a stale revoked task invalidate another task after a saved grant is restored', async () => {
-  const f = await setup()
+  const f = await setup('Always allow')
   await f.access.select(f.agent, f.client, handle, identity, signal)
-  await f.ctx.cuaAccess.revoke(identity.id)
+  await f.save([])
   await f.save([identity])
   const owner = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-restored-grant') })
   const replacement = new NativeClient(f.ctx, nativeConfig, unusedConnector)
@@ -349,7 +387,8 @@ it('offers fixed approval actions with native metadata while keeping icons out o
   const icon = 'data:image/png;base64,aWNvbg=='
   await f.access.select(f.agent, f.client, handle, identity, signal, icon)
   expect(ask.mock.calls[0]?.[0].questions[0]?.intent).toMatchObject({
-    kind: 'approval', approve: 'Allow for this session', reject: 'Deny', always: 'Always allow',
+    kind: 'approval', approve: 'Allow for this session', reject: 'Deny',
+    remember: { approve: 'Always allow', reject: 'Always deny' },
     subject: { name: identity.name, icon },
   })
   expect(f.grants()).toEqual([{ id: identity.id, name: identity.name, executablePath: identity.executablePath }])
@@ -398,7 +437,7 @@ it('loads a saved Shell icon without requiring an executable path', async () => 
 })
 
 it('keeps refused applications visible without an icon target', async () => {
-  const f = await setup('Deny')
+  const f = await setup('Always deny')
   const application = { ...identity, name: 'Windows application', executablePath: 'C:\\App.exe' }
   await expect(f.access.select(f.agent, f.client, handle, application, signal)).rejects.toThrow('APP_ACCESS_DENIED')
   const current = await f.ctx.cuaAccess.applications()
@@ -511,6 +550,29 @@ it('refuses input-policy changes for a provider without explicit system input', 
   const f = await setup()
   expect(f.ctx.cuaAccess.systemInputConfiguration()).toEqual({ blocked: null, writable: false })
   await expect(f.ctx.cuaAccess.setSystemInputBlocked(true)).rejects.toThrow('no editable provider entry')
+})
+
+it('reports the preview preference as applicable only while a plugin that displays previews is loaded', async () => {
+  const f = await setup()
+  expect(f.ctx.cuaAccess.previewAvailable()).toBe(false)
+  const entry = f.ctx.plugin(Cua)
+  await entry
+  const preference = f.ctx.get('cuaPreviewPreference')!
+  expect(preference.blocked.get()).toBe(false)
+  expect(f.ctx.cuaAccess.previewAvailable()).toBe(false)
+  const first = preference.register(), second = preference.register()
+  expect(f.ctx.cuaAccess.previewAvailable()).toBe(true)
+  first()
+  expect(f.ctx.cuaAccess.previewAvailable()).toBe(true)
+  second()
+  expect(f.ctx.cuaAccess.previewAvailable()).toBe(false)
+  const preview = vi.fn(), input = vi.fn()
+  onTestFinished(preference.onChange(preview))
+  onTestFinished(f.ctx.get('cuaInputPreference')!.onChange(input))
+  entry.ctx.emit('loader/volatile-update', [['blockPreview']])
+  expect([preview.mock.calls.length, input.mock.calls.length]).toEqual([1, 0])
+  entry.ctx.emit('loader/volatile-update', [['blockSystemInput']])
+  expect([preview.mock.calls.length, input.mock.calls.length]).toEqual([1, 1])
 })
 
 it.each(['function-body', 'repl', 'script', 'scoped-repl'] as const)('enables retention for effective %s semantics with one profile edit', async (programFormat) => {

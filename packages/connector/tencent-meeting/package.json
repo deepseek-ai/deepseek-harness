@@ -1,7 +1,7 @@
 {
   "name": "@deepseek-ai/dsh-tencent-meeting",
   "description": "Tencent Meeting plugin: the official tmeet with its skill, and account connection from the Plugins page",
-  "version": "0.2.3-alpha.3",
+  "version": "0.2.3-alpha.4",
   "icon": "./icon.svg",
   "publishConfig": {
     "access": "public"
@@ -45,7 +45,7 @@
   "dependencies": {
     "@deepseek-ai/dsh-util-values": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
-    "@tencentcloud/tmeet": "1.0.18"
+    "@tencentcloud/tmeet": "1.1.3"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -60,6 +60,7 @@
     "@deepseek-ai/dsh-subprocess": "workspace:*",
     "@deepseek-ai/dsh-session-projection": "workspace:*",
     "@deepseek-ai/dsh-system-prompt": "workspace:*",
-    "@deepseek-ai/dsh-upstream-skills": "workspace:*"
+    "@deepseek-ai/dsh-upstream-skills": "workspace:*",
+    "@deepseek-ai/dsh-session-data-persisted": "workspace:*"
   }
 }

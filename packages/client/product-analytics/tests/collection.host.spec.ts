@@ -4,15 +4,19 @@ import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import ProductTelemetry, { Config as TelemetryConfig, type ProductTelemetryRecord } from '@deepseek-ai/dsh-host-product-telemetry-otel'
-import { Session, type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { CompactionId } from '@deepseek-ai/dsh-compaction/types'
+import { collectEnvironment, type EnvironmentAttributes } from '@deepseek-ai/dsh-host-environment'
 import Analytics from '../src/index.ts'
-import { collectEnvironment, type EnvironmentAttributes } from '../src/environment.ts'
 
-vi.mock('../src/environment.ts', () => ({ collectEnvironment: vi.fn() }))
+vi.mock('@deepseek-ai/dsh-host-environment', async importOriginal => ({
+  ...await importOriginal<typeof import('@deepseek-ai/dsh-host-environment')>(),
+  collectEnvironment: vi.fn(),
+}))
 const environment: EnvironmentAttributes = {
-  os_name: 'windows', os_version: 'win32 10.0.26300', os_version_full: '10.0.26300.9457', os_build: '26300',
+  os_name: 'windows', os_version: '10.0.26300.9457', os_version_full: '10.0.26300.9457', os_build: '26300',
   os_arch: 'arm64', app_arch: 'x64', cpu_model: 'Fixture CPU', cpu_logical_count: 16, cpu_physical_core_count: 8,
   memory_total_bytes: 34359738368, missing_fields: {},
 }
@@ -21,6 +25,13 @@ beforeEach(() => { vi.resetAllMocks(); vi.mocked(collectEnvironment).mockResolve
 
 const cleanup: (() => Promise<void>)[] = []
 afterEach(async () => { for (const dispose of cleanup.splice(0).reverse()) await dispose() })
+
+async function memoryContext(): Promise<Context> {
+  const ctx = new Context()
+  cleanup.push(() => ctx.fiber.dispose())
+  await ctx.plugin(MemorySessionDataService)
+  return ctx
+}
 
 async function setup(enabled: boolean) {
   const ctx = new Context()
@@ -118,7 +129,7 @@ it('writes the selected event through the real exporter to an isolated collector
 
 it.each([true, false])('collects live manual and automatic compaction only when enabled: %s', async (enabled) => {
   const b = await setup(enabled)
-  const session = Session.create(brandString<SessionId>('analytics-compaction'))
+  const session = await createUnpublishedSession(await memoryContext(), { id: brandString<SessionId>('analytics-compaction') })
   b.ctx.emit('session/event', session, { type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 1 } })
   for (const turn of [null, 1]) {
     b.ctx.emit('session/event', session, { type: 'compaction/start', seq: SessionSeq(1), time: 1,

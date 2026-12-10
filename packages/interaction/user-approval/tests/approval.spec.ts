@@ -5,16 +5,19 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, createUserMessage } from '@deepseek-ai/dsh-llm'
 import { carrierKeyOf, createScope } from '@deepseek-ai/dsh-scope'
 import type { Scope } from '@deepseek-ai/dsh-scope'
-import SessionStore, { Session, type SessionId } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ApprovalService, { ApprovalOutcome, ApprovalRequest, setApprovalPolicy } from '@deepseek-ai/dsh-user-approval'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 // Keep the Agent structural while exercising committed events on a real managed Session.
-function fakeAgent(ctx: Context, seed: Array<{ type: 'turn/start' | 'turn/end' | 'user/message' }> = [{ type: 'turn/start' }, { type: 'user/message' }]): { agent: Agent; appended: Array<{ type: string; data: Record<string, unknown> }> } {
+async function fakeAgent(ctx: Context, seed: Array<{ type: 'turn/start' | 'turn/end' | 'user/message' }> = [{ type: 'turn/start' }, { type: 'user/message' }], id = 'approval-fake-agent'): Promise<{ agent: Agent; appended: Array<{ type: string; data: Record<string, unknown> }> }> {
   const appended: Array<{ type: string; data: Record<string, unknown> }> = []
-  const session = ctx.sessions.create()
+  const session = await createLiveSession(ctx, { id: brandString<SessionId>(id) })
   for (const event of seed) {
     switch (event.type) {
       case 'turn/start': session.append('turn/start', { turn: 1 }); break
@@ -34,6 +37,7 @@ async function context(): Promise<Context> {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   return ctx
 }
@@ -51,7 +55,7 @@ function requestOf(agent: Agent, overrides: Partial<ApprovalRequest> = {}): Appr
 describe('ApprovalService.request', () => {
   it('throws before appending anything when no turn has ever opened (idle ask)', async () => {
     const ctx = await mounted()
-    const { agent, appended } = fakeAgent(ctx, [])
+    const { agent, appended } = await fakeAgent(ctx, [])
 
     await expect(ctx.approval.request(requestOf(agent))).rejects.toThrow(/outside an open turn/)
     expect(appended).toHaveLength(0)
@@ -59,7 +63,7 @@ describe('ApprovalService.request', () => {
 
   it('throws between turns — a closed turn does not satisfy the enclosure precondition', async () => {
     const ctx = await mounted()
-    const { agent, appended } = fakeAgent(ctx, [{ type: 'turn/start' }, { type: 'turn/end' }])
+    const { agent, appended } = await fakeAgent(ctx, [{ type: 'turn/start' }, { type: 'turn/end' }])
 
     await expect(ctx.approval.request(requestOf(agent))).rejects.toThrow(/outside an open turn/)
     expect(appended).toHaveLength(0)
@@ -67,7 +71,7 @@ describe('ApprovalService.request', () => {
 
   it('fails closed to unavailable when nobody listens, auditing the asked/decided pair', async () => {
     const ctx = await mounted()
-    const { agent, appended } = fakeAgent(ctx)
+    const { agent, appended } = await fakeAgent(ctx)
 
     const outcome = await ctx.approval.request(requestOf(agent, { callId: brandString<ToolCallId>('call-1'), reason: 'hook says ask' }))
 
@@ -81,7 +85,7 @@ describe('ApprovalService.request', () => {
 
   it('omits absent optional fields from the asked audit event', async () => {
     const ctx = await mounted()
-    const { agent, appended } = fakeAgent(ctx)
+    const { agent, appended } = await fakeAgent(ctx)
 
     await ctx.approval.request(requestOf(agent))
 
@@ -90,7 +94,7 @@ describe('ApprovalService.request', () => {
 
   it('borrows the exact readonly request for scoped dispatch and audit', async () => {
     const ctx = await mounted()
-    const { agent, appended } = fakeAgent(ctx)
+    const { agent, appended } = await fakeAgent(ctx)
     let scope!: Scope
     const scopeFiber = await ctx.plugin(Object.assign((inner: Context) => {
       scope = createScope(inner, agent)
@@ -125,7 +129,7 @@ describe('ApprovalService.request', () => {
   it('contains an approval/asked observer throw after append and still completes the pair', async () => {
     const ctx = await context()
     await ctx.plugin(ApprovalService)
-    const session = ctx.sessions.create(brandString<SessionId>('asked-observer-throw'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('asked-observer-throw') })
     session.append('turn/start', { turn: 1 })
     const agent = { session } as unknown as Agent
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
@@ -147,7 +151,7 @@ describe('ApprovalService.request', () => {
   it('contains an approval/decided observer throw after append and still resolves', async () => {
     const ctx = await context()
     await ctx.plugin(ApprovalService)
-    const session = ctx.sessions.create(brandString<SessionId>('decided-observer-throw'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('decided-observer-throw') })
     session.append('turn/start', { turn: 1 })
     const agent = { session } as unknown as Agent
     const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
@@ -169,7 +173,7 @@ describe('ApprovalService.request', () => {
   it('propagates an append failure that prevented audit log growth', async () => {
     const ctx = await mounted()
     const failure = new Error('append failed before log growth')
-    const { agent } = fakeAgent(ctx)
+    const { agent } = await fakeAgent(ctx)
     vi.spyOn(agent.session, 'append').mockImplementation(() => { throw failure })
 
     await expect(ctx.approval.request(requestOf(agent))).rejects.toBe(failure)
@@ -177,7 +181,7 @@ describe('ApprovalService.request', () => {
 
   it('returns the first answering listener outcome (single decision slot)', async () => {
     const ctx = await mounted()
-    const { agent } = fakeAgent(ctx)
+    const { agent } = await fakeAgent(ctx)
     let secondRan = false
     ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
     ctx.on('approval/request', () => {
@@ -191,7 +195,7 @@ describe('ApprovalService.request', () => {
 
   it('lets a non-owning listener delegate via next() down to the fail-closed default', async () => {
     const ctx = await mounted()
-    const { agent } = fakeAgent(ctx)
+    const { agent } = await fakeAgent(ctx)
     ctx.on('approval/request', (_req, next) => next())
 
     await expect(ctx.approval.request(requestOf(agent))).resolves.toBe('unavailable')
@@ -199,8 +203,8 @@ describe('ApprovalService.request', () => {
 
   it('dispatches to global and matching agent-scoped listeners, never a foreign scope', async () => {
     const ctx = await mounted()
-    const { agent: agentA } = fakeAgent(ctx)
-    const { agent: agentB } = fakeAgent(ctx)
+    const { agent: agentA } = await fakeAgent(ctx, undefined, 'approval-fake-agent-a')
+    const { agent: agentB } = await fakeAgent(ctx, undefined, 'approval-fake-agent-b')
     let scopeA!: Scope
     let scopeB!: Scope
     const scopesFiber = await ctx.plugin(Object.assign((inner: Context) => {
@@ -230,7 +234,7 @@ describe('ApprovalService.request', () => {
 
   it('keys the scoped dispatch carrier to the exact request agent', async () => {
     const ctx = await mounted()
-    const { agent } = fakeAgent(ctx)
+    const { agent } = await fakeAgent(ctx)
     let scope!: Scope
     const scopeFiber = await ctx.plugin(Object.assign((inner: Context) => {
       scope = createScope(inner, agent)
@@ -250,7 +254,7 @@ describe('ApprovalService.request', () => {
 
   it('contains a throwing answerer as unavailable', async () => {
     const ctx = await mounted()
-    const { agent, appended } = fakeAgent(ctx)
+    const { agent, appended } = await fakeAgent(ctx)
     ctx.on('approval/request', () => Promise.reject(new Error('transport died')))
 
     await expect(ctx.approval.request(requestOf(agent))).resolves.toBe('unavailable')
@@ -259,7 +263,7 @@ describe('ApprovalService.request', () => {
 
   it('normalizes a rogue non-vocabulary answer to unavailable', async () => {
     const ctx = await mounted()
-    const { agent } = fakeAgent(ctx)
+    const { agent } = await fakeAgent(ctx)
     // A JS answerer can return anything; the seam must not leak it into
     // callers' closed-union switches.
     ctx.on('approval/request', () => Promise.resolve('yolo' as ApprovalOutcome))
@@ -269,7 +273,7 @@ describe('ApprovalService.request', () => {
 
   it('settles cancelled immediately on an already-aborted signal without asking anyone', async () => {
     const ctx = await mounted()
-    const { agent, appended } = fakeAgent(ctx)
+    const { agent, appended } = await fakeAgent(ctx)
     let asked = false
     ctx.on('approval/request', () => {
       asked = true
@@ -286,7 +290,7 @@ describe('ApprovalService.request', () => {
 
   it('resolves cancelled when the signal aborts mid-question and discards the late answer', async () => {
     const ctx = await mounted()
-    const { agent, appended } = fakeAgent(ctx)
+    const { agent, appended } = await fakeAgent(ctx)
     let settleLate: ((outcome: ApprovalOutcome) => void) | undefined
     ctx.on('approval/request', () => new Promise<ApprovalOutcome>((resolve) => { settleLate = resolve }))
     const controller = new AbortController()
@@ -304,7 +308,7 @@ describe('ApprovalService.request', () => {
 
   it('discards a late REJECTION after abort without an unhandled rejection', async () => {
     const ctx = await mounted()
-    const { agent } = fakeAgent(ctx)
+    const { agent } = await fakeAgent(ctx)
     let rejectLate: ((error: Error) => void) | undefined
     ctx.on('approval/request', () => new Promise<ApprovalOutcome>((_resolve, reject) => { rejectLate = reject }))
     const controller = new AbortController()
@@ -320,7 +324,7 @@ describe('ApprovalService.request', () => {
 
   it('resolves the answer when the signal never aborts', async () => {
     const ctx = await mounted()
-    const { agent } = fakeAgent(ctx)
+    const { agent } = await fakeAgent(ctx)
     ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('rejected'))
     const controller = new AbortController()
 
@@ -329,7 +333,7 @@ describe('ApprovalService.request', () => {
 
   it('issues a fresh id per request', async () => {
     const ctx = await mounted()
-    const { agent, appended } = fakeAgent(ctx)
+    const { agent, appended } = await fakeAgent(ctx)
 
     await ctx.approval.request(requestOf(agent))
     await ctx.approval.request(requestOf(agent))
@@ -341,7 +345,7 @@ describe('ApprovalService.request', () => {
 
   it('drops a disposed plugin listener from the chain (HMR safety)', async () => {
     const ctx = await mounted()
-    const { agent } = fakeAgent(ctx)
+    const { agent } = await fakeAgent(ctx)
     const fiber = await ctx.plugin((inner: Context) => {
       inner.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
     })
@@ -360,8 +364,8 @@ describe('approval policy (the approval/policy fold)', () => {
    * An agent stand-in over a REAL Session — gate and context fold real events;
    * the opened turn satisfies request()'s enclosure precondition.
    */
-  function sessionAgent(ctx: Context, id: string): { agent: Agent; session: Session } {
-    const session = ctx.sessions.create(brandString<SessionId>(id))
+  async function sessionAgent(ctx: Context, id: string): Promise<{ agent: Agent; session: Session }> {
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>(id) })
     session.append('turn/start', { turn: 1 })
     const agent = { id, session } as unknown as Agent
     return { agent, session }
@@ -370,7 +374,7 @@ describe('approval policy (the approval/policy fold)', () => {
   it('folds to the last event, or undefined without one', async () => {
     const ctx = await mounted()
     const service = ctx.approval
-    const { session } = sessionAgent(ctx, 'sess-fold')
+    const { session } = await sessionAgent(ctx, 'sess-fold')
     expect(service.overrideOf(session)).toBeUndefined()
     setApprovalPolicy(session, 'never')
     setApprovalPolicy(session, 'ask')
@@ -391,7 +395,7 @@ describe('approval policy (the approval/policy fold)', () => {
     const ctx = await mounted()
     const service = ctx.approval
     service.config = {}
-    const { agent } = sessionAgent(ctx, 'sess-bare-config')
+    const { agent } = await sessionAgent(ctx, 'sess-bare-config')
     ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
     await expect(service.request({ agent, toolName: 'echo' })).resolves.toBe('allowed-once')
   })
@@ -399,7 +403,7 @@ describe('approval policy (the approval/policy fold)', () => {
   it('contains an answerer that throws SYNCHRONOUSLY as unavailable', async () => {
     const ctx = await context()
     await ctx.plugin(ApprovalService)
-    const { agent } = sessionAgent(ctx, 'sess-syncthrow')
+    const { agent } = await sessionAgent(ctx, 'sess-syncthrow')
     ctx.on('approval/request', () => { throw new Error('sync bug') })
     await expect(ctx.approval.request({ agent, toolName: 'echo' })).resolves.toBe('unavailable')
   })
@@ -409,7 +413,7 @@ describe('approval policy (the approval/policy fold)', () => {
     await ctx.plugin(ApprovalService, { policy: 'never' })
     const consulted = vi.fn()
     ctx.on('approval/request', (_req, next) => { consulted(); return next() })
-    const { agent, session } = sessionAgent(ctx, 'sess-gate-1')
+    const { agent, session } = await sessionAgent(ctx, 'sess-gate-1')
     await expect(ctx.approval.request({ agent, toolName: 'bash' })).resolves.toBe('rejected')
     expect(consulted).not.toHaveBeenCalled()
     // The audit pair still lands on the session log.
@@ -421,7 +425,7 @@ describe('approval policy (the approval/policy fold)', () => {
     const ctx = await context()
     ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
     await ctx.plugin(ApprovalService, { policy: 'never' })
-    const { agent } = sessionAgent(ctx, 'sess-gate-2')
+    const { agent } = await sessionAgent(ctx, 'sess-gate-2')
     await expect(ctx.approval.request({ agent, toolName: 'bash' })).resolves.toBe('rejected')
   })
 
@@ -433,7 +437,7 @@ describe('approval policy (the approval/policy fold)', () => {
     await ctx.plugin(ApprovalService, { policy: 'never' })
     const consulted = vi.fn()
     ctx.on('approval/request', () => { consulted(); return Promise.resolve<ApprovalOutcome>('allowed-once') }, { prepend: true })
-    const { agent, appended } = fakeAgent(ctx)
+    const { agent, appended } = await fakeAgent(ctx)
     await expect(ctx.approval.request(requestOf(agent))).resolves.toBe('rejected')
     expect(consulted).not.toHaveBeenCalled()
     expect(appended.map(e => e.type)).toEqual(['approval/asked', 'approval/decided'])
@@ -443,7 +447,7 @@ describe('approval policy (the approval/policy fold)', () => {
     const ctx = await context()
     await ctx.plugin(ApprovalService, { policy: 'never' })
     ctx.on('approval/request', () => Promise.resolve<ApprovalOutcome>('allowed-once'))
-    const { agent, session } = sessionAgent(ctx, 'sess-gate-3')
+    const { agent, session } = await sessionAgent(ctx, 'sess-gate-3')
     expect(ctx.approval.overrideOf(session)).toBeUndefined()
     setApprovalPolicy(session, 'ask')
     expect(ctx.approval.overrideOf(session)).toBe('ask')
@@ -455,7 +459,7 @@ describe('approval policy (the approval/policy fold)', () => {
   it('queues a live policy switch for the next model step', async () => {
     const ctx = await context()
     await ctx.plugin(ApprovalService)
-    const { agent, session } = sessionAgent(ctx, 'sess-policy-notice')
+    const { agent, session } = await sessionAgent(ctx, 'sess-policy-notice')
     const inject = vi.fn<Agent['inject']>()
     const liveAgent = { ...agent, inject } as Agent
 
@@ -486,8 +490,8 @@ describe('approval policy (the approval/policy fold)', () => {
     const ctx = await context()
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ApprovalService)
-    const askAgent = sessionAgent(ctx, 'sess-sect-ask').agent
-    const { agent: neverAgent, session } = sessionAgent(ctx, 'sess-sect-never')
+    const askAgent = (await sessionAgent(ctx, 'sess-sect-ask')).agent
+    const { agent: neverAgent, session } = await sessionAgent(ctx, 'sess-sect-never')
     setApprovalPolicy(session, 'never')
     const contextFor = async (context: object) =>
       (await ctx.systemPrompt.assemble(context)).contexts.find(entry => entry.name === 'approval:policy')?.text
@@ -501,7 +505,7 @@ describe('approval policy (the approval/policy fold)', () => {
     const ctx = await context()
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ApprovalService)
-    const { agent, session } = sessionAgent(ctx, 'sess-context-switch')
+    const { agent, session } = await sessionAgent(ctx, 'sess-context-switch')
     const contextFor = async () =>
       (await ctx.systemPrompt.assemble({ agent })).contexts.find(entry => entry.name === 'approval:policy')?.text
     expect(await contextFor()).toBe(ASK_SENTENCE)
@@ -517,7 +521,7 @@ describe('approval policy (the approval/policy fold)', () => {
     const ctx = await context()
     await ctx.plugin(SystemPrompt)
     const fiber = await ctx.plugin(ApprovalService)
-    const { agent } = sessionAgent(ctx, 'sess-hmr-service-live')
+    const { agent } = await sessionAgent(ctx, 'sess-hmr-service-live')
     const contextFor = async () =>
       (await ctx.systemPrompt.assemble({ agent })).contexts.find(context => context.name === 'approval:policy')
     expect(await contextFor()).toBeDefined()

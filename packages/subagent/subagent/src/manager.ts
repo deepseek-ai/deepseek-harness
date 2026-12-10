@@ -11,12 +11,12 @@ import { isAbsolute, resolve } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import { FiberState, type Context } from '@deepseek-ai/cordis'
-import type { Agent, AgentOptions, CreateAgentOptions, ModelSelection } from '@deepseek-ai/dsh-agent'
+import type { Agent, AgentHandle, AgentOptions, CreateAgentOptions, ModelSelection } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { contentHasImage, createUserMessage, errorChain } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, MessageId, MessageSource } from '@deepseek-ai/dsh-llm'
 import { SessionLogOffset } from '@deepseek-ai/dsh-session'
-import type { Session, SessionId, SessionEvent, UserMessage } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import type { SessionPersistence } from '@deepseek-ai/dsh-session-persistence'
 import type { SessionObservation, SessionQueryEngine } from '@deepseek-ai/dsh-session-query'
 import type { ObjectJsonSchema } from '@deepseek-ai/dsh-tools'
@@ -40,7 +40,7 @@ import type { SiblingNameReservation } from './names.ts'
 import type { SubagentCatalogEntry, SubagentIdentityProjection } from './projection-types.ts'
 import type { SubagentRunId } from './types.ts'
 import type {
-  ContinuableCreateRequest, ContinuableCreateSpec, SubagentInterruptAuthority, SubagentCapacity,
+  SubagentInterruptAuthority, SubagentCapacity, SubagentProvider,
   SubagentActivationSpec, SubagentActivation, SubagentMemberNames, SubagentStartRequest, SubagentRun,
   SubagentSendMessageOptions, SubagentResult, SubagentRunInfo, ResolvedSubagentStartRequest,
 } from './types.ts'
@@ -96,17 +96,16 @@ type MaterializeInputs = MaterializeBase & (
     create?: {
       /** Live creator used only while establishing the child. */
       parent: Agent
-      /** Absolute initial directory captured before provider preparation. */
+      /** Absolute initial directory captured before selecting the fork point. */
       cwd: string
-      seed: readonly SessionEvent[] | undefined
+      /** Exclusive parent log offset captured at admission; undefined for a fresh child. */
+      forkAsOf: SessionLogOffset | undefined
       meta: NonNullable<CreateAgentOptions['meta']>
-      /** Exact parent-log prefix length inside {@link seed}. */
-      inheritedEventCount: SessionLogOffset
       /** Policy captured at delegation: the parent's sandbox override plus the approval pin. */
       delegatedPolicies: DelegatedPolicyOverrides
       /** Child-owned composition record appended after the inherited marker. */
       descriptor: SubagentDescriptorData
-      /** Complete model choice captured before provider preparation. */
+      /** Complete model choice captured at delegation. */
       initialModel: ModelSelection
     }
     agentOptions: AgentOptions
@@ -324,12 +323,13 @@ export class SubagentManager {
    * Every earlier failure disposes any created handle and rolls back Activation
    * and its capacity slot without returning either id.
    * @param spec - provider, delegation request, and caller cancellation.
-   * @param prepare - creation contribution bound to the checked provider.
+   * @param currentProvider - returns the bound provider for its history declaration;
+   *   throws `PROVIDER_CHANGED` once that provider was removed or replaced.
    * @returns the durable child id and accepted initial prompt message id.
    */
   async startLocal(
     spec: SubagentActivationSpec,
-    prepare: (request: ContinuableCreateRequest) => Promise<ContinuableCreateSpec>,
+    currentProvider: () => SubagentProvider,
   ): Promise<SubagentActivation & { messageId: MessageId }> {
     const parent = spec.parent
     this.assertAdmitting(parent)
@@ -337,7 +337,7 @@ export class SubagentManager {
     const reservation = this.reserveName(parent, spec.name)
     const path = joinAgentPath(this.pathOf(parent, ancestry.root), reservation.name)
     try {
-      return await this.startLocalNamed(spec, prepare, ancestry, reservation, path)
+      return await this.startLocalNamed(spec, currentProvider, ancestry, reservation, path)
     } finally {
       reservation.release()
     }
@@ -346,7 +346,7 @@ export class SubagentManager {
   /** Create one local child under a name reserved before any await. */
   private startLocalNamed(
     spec: SubagentActivationSpec,
-    prepare: (request: ContinuableCreateRequest) => Promise<ContinuableCreateSpec>,
+    currentProvider: () => SubagentProvider,
     ancestry: Pick<MaterializeBase, 'root' | 'ancestors'>,
     reservation: SiblingNameReservation,
     path: string | undefined,
@@ -373,17 +373,12 @@ export class SubagentManager {
         await this.validateModelSelection(parent.ctx, initialModel, signal)
       }
       const cwd = await this.resolveDirectory(spec, signal)
-      const prepared = await prepare({
-        sessionId: childId,
-        cwd,
-        parent,
-        signal,
-      })
+      const forkAsOf = currentProvider().inheritsParentContext
+        ? parent.session.seq
+        : undefined
       signal.throwIfAborted()
       this.assertAdmitting(parent)
 
-      const inheritedEventCount = SessionLogOffset(prepared.seed?.length ?? 0)
-      const seed = prepared.seed
       let established!: Activation
       const messageId = await this.locks.run(childId, async () => {
         signal.throwIfAborted()
@@ -407,9 +402,8 @@ export class SubagentManager {
           create: {
             parent,
             cwd,
-            seed,
-            meta: childSessionMeta(parent, childDepth, prepared.seed !== undefined, spec.agentPreset),
-            inheritedEventCount,
+            forkAsOf,
+            meta: childSessionMeta(parent, childDepth, spec.agentPreset),
             delegatedPolicies,
             descriptor,
             initialModel,
@@ -1016,6 +1010,11 @@ export class SubagentManager {
       }
     } else {
       const { create, childId } = inputs
+      const forkEvents = create?.forkAsOf === undefined
+        ? undefined
+        : await create.parent.session.readEvents(SessionLogOffset(0), create.forkAsOf)
+      const forkAt = forkEvents?.findLast(event => event.type === 'turn/end')?.seq
+      inputs.signal.throwIfAborted()
       let structured: StructuredAttachment | undefined
       const setup = async (childCtx: Context, child: Agent): Promise<void> => {
         // Only fresh creation appends the descriptor and delegated policy after
@@ -1044,24 +1043,24 @@ export class SubagentManager {
           )
         }
       }
-      const handle = create === undefined
-        ? await this.ownerCtx.agents.resume({
-          resumeSessionId: childId,
-          agentOptions: inputs.agentOptions,
-          signal: inputs.signal,
-          setup,
-        })
-        : await this.ownerCtx.agents.create({
+      const agents = this.ownerCtx.agents
+      const options = { agentOptions: inputs.agentOptions, signal: inputs.signal, setup }
+      let handle: AgentHandle
+      if (create === undefined) {
+        handle = await agents.resume({ ...options, resumeSessionId: childId })
+      } else if (forkAt === undefined || forkEvents === undefined) {
+        handle = await agents.create({ ...options, sessionId: childId, meta: create.meta })
+      } else {
+        const inheritedEventCount = SessionLogOffset(forkAt + 1)
+        handle = await agents.create({
+          ...options,
           sessionId: childId,
-          meta: create.meta,
-          ...(create.seed === undefined ? {} : {
-            seed: create.seed, parentSource: { sessionId: create.parent.id, endSeq: SessionLogOffset(create.seed.length) },
-          }),
-          inheritedEventCount: create.inheritedEventCount,
-          agentOptions: inputs.agentOptions,
-          signal: inputs.signal,
-          setup,
+          meta: { ...create.meta, isSeeded: true },
+          seed: forkEvents.slice(0, inheritedEventCount),
+          inheritedEventCount,
+          parentSource: { sessionId: create.parent.id, endSeq: inheritedEventCount },
         })
+      }
 
       resource = {
         kind: 'local',
@@ -1430,6 +1429,7 @@ export class SubagentManager {
     return this.trackStartup(root, signal, async (signal) => {
       using source = await this.observeContinuation(childId, signal)
       this.assertAdmitting(root)
+      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
       const ownEvents = source.events.slice(source.inheritedEventCount)
       let descriptor: ReturnType<typeof foldSubagentDescriptor>
       try {
@@ -1461,6 +1461,7 @@ export class SubagentManager {
       let activation: Activation
       try {
         const projectedPreset = source.projections?.values.agentPreset
+        // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
         if (projectedPreset === undefined && source.events.some(event => event.type === 'agent-preset/selected')) {
           throw new SubagentError(`subagent "${childId}" has no agent preset projection for restoration`, 'NOT_RESUMABLE')
         }

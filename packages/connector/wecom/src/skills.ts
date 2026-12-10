@@ -9,10 +9,10 @@ export const ENTRY = fileURLToPath(new URL('../skills/wecom/SKILL.md', import.me
 /** Every skill of the official WeCom CLI repository, at the commit the entry's index and guidance were verified with. */
 export const WECOM_SKILLS: UpstreamSkillSet = {
   repository: 'WecomTeam/wecom-cli',
-  commit: '4c74ff28838d8fba267eaab5179d9d56f9ca61ae',
+  commit: '078e7e10c2c815734892d60b915f155d39e6687b',
   directory: 'skills',
   exclude: [],
   license: 'LICENSE',
-  bytes: 1_754_686,
-  sha256: 'c75045cc5297d5886c8a7ff01c993a782e50cbd4aa6f6559394b695157d52e10',
+  bytes: 2_021_517,
+  sha256: '213495df5c3a7285cd8f6e956bea9f9be8b325315acb189774438c371e017e67',
 }

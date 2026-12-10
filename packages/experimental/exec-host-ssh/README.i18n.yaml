@@ -1,0 +1,58 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/exec-host-ssh/README.md
+/:
+  en: 3858d27280ae0c89
+  zh: c661e4491885d0f0
+/deepseek-ai-dsh-exec-host-ssh:
+  en: f4f56da3a4895f8b
+  zh: 1102059463539115
+/deepseek-ai-dsh-exec-host-ssh/summary:
+  en: d6284efa1e97c920
+  zh: 0714b5472ec86b8e
+/deepseek-ai-dsh-exec-host-ssh/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: ce40cab8e7534137
+/deepseek-ai-dsh-exec-host-ssh/use-this-package:
+  en: 228e4253a13ca733
+  zh: ed3da52c49164bf3
+/deepseek-ai-dsh-exec-host-ssh/use-this-package/host-keys:
+  en: 4159693c24efa160
+  zh: 2aa09e10b57a5133
+/deepseek-ai-dsh-exec-host-ssh/use-this-package/file-copies-over-ssh:
+  en: e8614e8772dff510
+  zh: 35735494dd7e8181
+/deepseek-ai-dsh-exec-host-ssh/use-this-package/binary-bootstrap:
+  en: ae693048d3fa44b8
+  zh: 1ffa071077236a82
+/deepseek-ai-dsh-exec-host-ssh/use-this-package/node-runtime:
+  en: 106e49ea32b9d27b
+  zh: 3246c335c5287ac2
+/deepseek-ai-dsh-exec-host-ssh/use-this-package/daemon-bootstrap:
+  en: 46628ce2966e856b
+  zh: 6a7e4944b73dcaae
+/deepseek-ai-dsh-exec-host-ssh/use-this-package/ripgrep:
+  en: 59ee1ab6f76522aa
+  zh: 5a3fd9d66ad7f18a
+/deepseek-ai-dsh-exec-host-ssh/use-this-package/independent-execution-hosts:
+  en: 1d66d6ebd2ce18c7
+  zh: e6381280093f9a64
+/deepseek-ai-dsh-exec-host-ssh/understand-the-implementation:
+  en: c3c8e308c2562d21
+  zh: 4712b8004204a376
+/deepseek-ai-dsh-exec-host-ssh/further-exploration:
+  en: 5fdd853400dcb479
+  zh: a010f191fd155b23
+/deepseek-ai-dsh-exec-host-ssh/model-experience:
+  en: 69dde9e2dbbf7862
+  zh: d7aab9344a64a0cd
+/deepseek-ai-dsh-exec-host-ssh/model-experience/kv-cache-effect:
+  en: 4f912e6f343086de
+  zh: 9ddc299362df3aba
+/deepseek-ai-dsh-exec-host-ssh/known-limitations-and-deferred-work:
+  en: c1e2774f6d30a0bb
+  zh: bdd3c1267ac29038
+/deepseek-ai-dsh-exec-host-ssh/known-limitations-and-deferred-work/dev-note:
+  en: 63438812d561e19e
+  zh: 325c51d89110cbf4

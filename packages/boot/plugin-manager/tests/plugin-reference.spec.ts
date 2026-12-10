@@ -6,7 +6,9 @@ import type { PluginInventoryEntry, PluginInventorySnapshot } from '@deepseek-ai
 import { createUserMessage, type UserMessage } from '@deepseek-ai/dsh-llm'
 import { Context } from '@deepseek-ai/cordis'
 import { agentEvents, type Agent, type PreStepDecision } from '@deepseek-ai/dsh-agent'
-import { Session, SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import { createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { formatPluginMention } from '../src/grammar.ts'
 import {
@@ -239,8 +241,11 @@ describe('plugin reference expansion', () => {
 describe('plugin reference installation', () => {
   it('expands entering steps outside other listeners, passes rejections through, and stops after disposal', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     const id = SessionId('plugin-reference')
-    const session = Session.create(id, undefined, { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false })
+    const session: SessionInterface = await createUnpublishedSession(ctx, {
+      id, header: { version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false },
+    })
     const agent = { id, ctx, session } as Agent
     const cited = createUserMessage({
       source: { kind: 'user' },

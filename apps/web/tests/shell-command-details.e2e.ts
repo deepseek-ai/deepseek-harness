@@ -3,7 +3,8 @@ import { chromium } from 'playwright'
 import { expect, it } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ToolCallId, createAssistantMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
-import { SESSION_FORMAT_VERSION, Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { openSyntheticSession } from './synthetic-session.ts'
 import {
   captureStableAria, compareOrRefreshGolden, launchWebScaffold,
   seedSession, watchConsole, webSnapshotMode,
@@ -17,8 +18,9 @@ const OUTPUT = 'started background job bash-1'
 const LONG_ARGS = { ...ARGS, command: `${COMMAND} --token=${'x'.repeat(1024)}` }
 
 /** A settled shell call rendered from durable arguments and its original result. */
-function shellFixture(arguments_: typeof ARGS, output: string): string {
-  const session = Session.create(brandString<SessionId>('shell-command-details-source'))
+async function shellFixture(arguments_: typeof ARGS, output: string): Promise<string> {
+  await using fixture = await openSyntheticSession('shell-command-details-source')
+  const { session } = fixture
   const callId = brandString<ToolCallId>('shell-command-details-background')
   const args = JSON.stringify(arguments_)
   session.append('turn/start', { turn: 1 })
@@ -69,7 +71,7 @@ it.each([
 ])('expands $name to wrapped commands with only foreground output', async ({ name, args, output }) => {
   const scaffold = await launchWebScaffold({})
   try {
-    await seedSession(scaffold, shellFixture(args, output), 'shell-command-details-browser')
+    await seedSession(scaffold, await shellFixture(args, output), 'shell-command-details-browser')
     const browser = await chromium.launch()
     try {
       const page = await newEnglishPage(browser)
@@ -80,12 +82,12 @@ it.each([
       await group.waitFor()
       await group.click()
       await page.getByRole('treeitem').nth(1).click()
-      const row = page.locator('[data-sample="bash"]').first()
+      const card = page.locator('[data-sample="bash"]').first()
+      const row = card.locator('[data-disclosure-row]')
       await expandOwningTurnProcess(page, row)
       await row.waitFor()
       expect(await row.getAttribute('aria-expanded')).toBe('false')
       await row.click()
-      const card = row.locator('..')
       const commands = card.locator('[data-command-text]')
       const input = commands.first()
       await input.waitFor()
@@ -167,7 +169,7 @@ it.each([
 ] as const)('keeps the $name command mounted through settlement (background=$background)', async ({ name, background }) => {
   const scaffold = await launchWebScaffold({})
   try {
-    const id = await seedSession(scaffold, shellFixture(ARGS, OUTPUT), 'shell-status-dot-browser')
+    const id = await seedSession(scaffold, await shellFixture(ARGS, OUTPUT), 'shell-status-dot-browser')
     const browser = await chromium.launch()
     try {
       const page = await newEnglishPage(browser)

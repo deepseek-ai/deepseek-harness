@@ -12,9 +12,8 @@ import {
 } from '@deepseek-ai/dsh-llm'
 import {
   SESSION_FORMAT_VERSION,
-  Session,
-  type SessionId,
 } from '@deepseek-ai/dsh-session'
+import { openSyntheticSession, type SyntheticHistorySession } from './synthetic-session.ts'
 // Carries the session/title event declaration into this fixture builder.
 import type {} from '@deepseek-ai/dsh-session-title'
 
@@ -66,7 +65,7 @@ function markerHelpers(prefix: string): ChatScrollMarkers {
   }
 }
 
-function appendSystemPrompt(session: Session, turn: number, step: number): void {
+function appendSystemPrompt(session: SyntheticHistorySession, turn: number, step: number): void {
   session.append('system/message', {
     turn,
     step,
@@ -74,7 +73,7 @@ function appendSystemPrompt(session: Session, turn: number, step: number): void 
   }, { surfaceOp: 'append' })
 }
 
-function appendRequestHeader(session: Session, turn: number, step: number): void {
+function appendRequestHeader(session: SyntheticHistorySession, turn: number, step: number): void {
   session.append('request/header', {
     header: {
       config: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
@@ -83,7 +82,7 @@ function appendRequestHeader(session: Session, turn: number, step: number): void
   })
 }
 
-function appendAssistant(session: Session, turn: number, step: number, body: string): void {
+function appendAssistant(session: SyntheticHistorySession, turn: number, step: number, body: string): void {
   session.append('assistant/message', {
     stream: [],
     turn,
@@ -109,7 +108,7 @@ function codeBlock(turn: number): string {
 }
 
 function appendToolStep(
-  session: Session,
+  session: SyntheticHistorySession,
   markers: ChatScrollMarkers,
   turn: number,
 ): void {
@@ -165,7 +164,7 @@ function appendToolStep(
   }
 }
 
-function fixtureLog(session: Session): string {
+function fixtureLog(session: SyntheticHistorySession): string {
   return [
     JSON.stringify({
       type: 'session',
@@ -188,10 +187,11 @@ function fixtureLog(session: Session): string {
  * @param options - Fixture identity and optional turn count.
  * @returns Canonical JSONL and semantic marker helpers.
  */
-export function createChatScrollFixture(options: ChatScrollFixtureOptions): ChatScrollFixture {
+export async function createChatScrollFixture(options: ChatScrollFixtureOptions): Promise<ChatScrollFixture> {
   const turns = options.turns ?? DEFAULT_TURNS
   const markers = markerHelpers(options.markerPrefix)
-  const session = Session.create(brandString<SessionId>(`chat-scroll-${options.markerPrefix.toLowerCase()}-template`))
+  await using fixture = await openSyntheticSession(`chat-scroll-${options.markerPrefix.toLowerCase()}-template`)
+  const { session } = fixture
 
   for (let turn = 1; turn <= turns; turn += 1) {
     session.append('turn/start', {

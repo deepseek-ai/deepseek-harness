@@ -23,7 +23,8 @@ import LlmRuntime from '@deepseek-ai/dsh-llm'
 import NodeRuntime from '@deepseek-ai/dsh-ptc-runtime-node'
 import Sandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import Subprocess from '@deepseek-ai/dsh-subprocess-local'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
@@ -151,7 +152,8 @@ async function setup(options: SetupOptions = {}) {
   })
   const native = createNativeFixture()
   const modules = {
-    llm: LlmRuntime, sessions: SessionStore, projections: SessionProjectionRegistry, systemPrompt: SystemPrompt,
+    llm: LlmRuntime, sessions: SessionStore, sessionData: PersistedSessionDataService, projections: SessionProjectionRegistry,
+    systemPrompt: SystemPrompt,
     tools: ToolRuntime, agents: AgentRegistry, agentLoop: AgentLoop, agentPresets: AgentPresets, preset: AgentPreset,
     fs: FileSystem, workingDirectory: WorkingDirectory, subprocess: Subprocess, userQuestions: UserQuestions,
     sandbox: Sandbox, sandboxPolicy: SandboxPolicy, sharedRuntime: NodeRuntime,
@@ -492,7 +494,7 @@ describe('Computer Use MCP composition', () => {
     expect(texts(await client.callTool({ name: 'cua_get_api_reference', arguments: {} }))[0]).toContain('## cua API reference')
   })
 
-  it('keeps session consent across a reset: a granted application is selected again without a request, and a refusal stays', async () => {
+  it('keeps session consent across a reset: a granted application is selected again without a request, while a one-time refusal asks again', async () => {
     const select = (served: Awaited<ReturnType<typeof setup>>) => served.run('var app = await cua.getApp("test.fixture"); inspect("selected")')
     const granted = await setup({
       consent: 'elicit', granted: false, elicit: async () => ({ action: 'accept', content: { decision: 'Allow for this session' } }),
@@ -510,7 +512,7 @@ describe('Computer Use MCP composition', () => {
     const again = await select(refused)
     expect(again.isError).toBe(true)
     expect(texts(again).join('\n')).toContain('APP_ACCESS_DENIED')
-    expect(refused.elicitations).toHaveLength(1)
+    expect(refused.elicitations).toHaveLength(2)
   })
 
   it('cancels the running program on reset, answers after it has settled, and runs a queued program in the fresh environment', async () => {
@@ -608,7 +610,7 @@ describe('Computer Use MCP composition', () => {
     expect(reported).not.toHaveBeenCalled()
   })
 
-  it('forwards application consent to the client as an elicitation and records a refusal', async () => {
+  it('forwards application consent to the client as an elicitation and asks again after a one-time refusal', async () => {
     const decisions = ['Deny', 'Allow for this session']
     const { run, elicitations, native } = await setup({
       consent: 'elicit', granted: false,
@@ -622,11 +624,14 @@ describe('Computer Use MCP composition', () => {
       message: expect.stringContaining('Fixture') as string,
       requestedSchema: { type: 'object', properties: { decision: { type: 'string', enum: ['Allow for this session', 'Deny'] } }, required: ['decision'] },
     })
-    // A refusal is remembered for this Agent; the provider does not ask again.
-    const again = await run('var app = await cua.getApp("test.fixture"); app.appHandle')
-    expect(again.isError).toBe(true)
-    expect(elicitations).toHaveLength(1)
     expect(native.calls.map(call => call.method)).not.toContain('getState')
+    // A one-time refusal prompts again; a subsequent session grant is reused without asking again.
+    const again = await run('var app = await cua.getApp("test.fixture"); inspect(app.appHandle)')
+    expect(again.isError).not.toBe(true)
+    expect(elicitations).toHaveLength(2)
+    const reused = await run('var app = await cua.getApp("test.fixture"); inspect(app.appHandle)')
+    expect(reused.isError).not.toBe(true)
+    expect(elicitations).toHaveLength(2)
   })
 
   it('grants consent without a human in allow mode and explains a client without elicitation', async () => {

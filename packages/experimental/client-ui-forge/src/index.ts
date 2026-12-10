@@ -8,17 +8,16 @@ import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
   AutoMergeRequest, BranchUpdateMethod, ChangeRequestActivity, ChangeRequestDescription, ChangeRequestKey, ChangeRequestRef,
   ChangeRequestReviewer,
-  ChangeRequestSnapshot, ChangeRequestUpdate, ForgeActionFailure, ForgeCommitList,
+  ChangeRequestSnapshot, ChangeRequestStateChange, ChangeRequestUpdate, ForgeActionFailure, ForgeCommitList,
   ForgeFailure,
   ForgeLineComment, ForgeReadiness, ForgeRerunRequest, ForgeReviewChange, ForgeReviewData, ForgeReviewerCandidate, ForgeReviewRequest,
   ForgeReviewResult, ForgeReviewWrite, ForgeReviewWriteResult, ForgeViewedFiles, ForgeViewedRequest, MergeMethod,
 } from '@deepseek-ai/dsh-experimental-forge'
 import type { SessionChangeRequest } from '@deepseek-ai/dsh-experimental-forge-session'
 import type { WorktreeCleanup } from '@deepseek-ai/dsh-experimental-worktree/types'
-import { appendPluginRecord } from '@deepseek-ai/dsh-session'
+import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
-import type {} from '@deepseek-ai/dsh-session-projection-cache'
 import type {} from '@deepseek-ai/dsh-session-query'
 import { deadline, MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
@@ -46,8 +45,8 @@ import { ChangeRequestStates, changeRequestStatesDomain } from './states.ts'
 import { Reader, ViewerLists } from './viewer-lists.ts'
 import type { KeptPanel, PanelConfig } from './panel.ts'
 import type {
-  Config, ForgeBaseBranches, ForgeChangeRequestDiff, ForgeChangeRequestStatesFrame, ForgeCommitRange, ForgeDiffFile,
-  ForgeReviewChangeRequest, ForgeReviewCountFrame, ForgeReviewFrame, ForgeReviewRepository,
+  Config, ForgeBaseBranches, ForgeChangeCommits, ForgeChangeRequestDiff, ForgeChangeRequestStatesFrame, ForgeCommitRange, ForgeDiffFile,
+  ForgeProviderHostsFrame, ForgeReviewChangeRequest, ForgeReviewCountFrame, ForgeReviewFrame, ForgeReviewQuery,
   ForgeExtensionState, ForgeLens, ForgeLensFrame, ForgeLensRequest, ForgeLocalCommits, ForgeLocalDiff, ForgeLocalScope,
   ForgeLocalWrite, ForgeLocalWriteResult,
   ForgeMissingWorktree, ForgePanelState, ForgeSessionWorktree, ForgeWorktreeBases, ForgeWorktreeState,
@@ -68,7 +67,7 @@ declare module '@deepseek-ai/cordis' {
 interface LocalTarget {
   /** The checkout Git runs in: the Session's own, or the worktree that has the head branch checked out. */
   readonly inspection: Inspection
-  /** The worktree the Session created, while the read targets its own checkout; it fixes the automatic fork point. */
+  /** The worktree the Session created, while the read targets its own checkout; its base gives the automatic fork point. */
   readonly created: ForgeSessionWorktree | null
   /** `HEAD` for the checkout's working tree, or the verified ref of a head branch read from its commits. */
   readonly tip: string
@@ -162,6 +161,10 @@ export class ForgePanelController extends TypertRemoteService {
   private readonly reviewRevisions = new Map<ChangeRequestKey, number>()
   private states: ChangeRequestStates | undefined
   private readonly viewerLists: ViewerLists
+  /** Readers of `providerHosts`, which take a frame after each provider change. */
+  private readonly hostReaders = new Set<Reader<ForgeProviderHostsFrame>>()
+  /** Ends every `providerHosts` stream once the Remote stops. */
+  private readonly hostStreams = new AbortController()
   /** The change request a review conversation's draft quotes, per Session, bound once its first message enters the inbox. */
   private readonly staged = new Map<SessionId, string>()
   /** Review page streams of change requests shown in full, which a review change makes publish again. */
@@ -204,6 +207,7 @@ export class ForgePanelController extends TypertRemoteService {
     this.viewed = new ReviewCache(resolved.maxCachedReviewBytes, resolved.reviewRefreshMs)
     this.lensResults = new LensCache(resolved.maxCachedLensBytes)
     ctx.effect(() => () => { this.lenses.close() }, 'forge-panel: lens streams')
+    ctx.effect(() => () => { this.hostStreams.abort() }, 'forge-panel: provider host streams')
     this.stopPanels = ctx.effect(() => async () => {
       const panels = [...this.panels.values()]
       this.panels.clear()
@@ -246,7 +250,10 @@ export class ForgePanelController extends TypertRemoteService {
       this.bindStaged(agent.session)
       this.holdTurn(agent, message)
     })
-    const providers = ctx.on('forge/providers-changed', () => { this.viewerLists.sourcesChanged() })
+    const providers = ctx.on('forge/providers-changed', () => {
+      this.viewerLists.sourcesChanged()
+      for (const reader of this.hostReaders) reader.push(this.providerHostsFrame())
+    })
     const events = ctx.on('session/event', (session: Session, event: SessionEvent) => {
       this.panels.get(session)?.observe(event)
     })
@@ -306,33 +313,62 @@ export class ForgePanelController extends TypertRemoteService {
   }
 
   /**
-   * Stream the review page's lists of the signed-in user's open change requests on every host a provider lists them on:
-   * the lists read so far first, then a frame after each read settles. Readers of one repository scope share one
-   * reader, which reads each host every `reviewListIntervalMs` while some stream lasts and reads a host whose read failed
-   * again later each time, up to `reviewMaxBackoffMs`, without delaying the other hosts; nothing is read while no stream
-   * lasts. The stream ends when `signal` aborts or the Remote stops.
-   * @param repository - one repository to list in, read on its host only, or null for every repository the user can
-   * read on every host.
+   * Stream the review page's lists of the signed-in user's change requests on every host a provider lists them on:
+   * the lists read so far first, then a frame after each read settles. Streams of the same repository, states, order,
+   * and author share one reader, which reads each host every `reviewListIntervalMs` while some stream lasts, one state
+   * after the other, and reads a host whose read failed again later each time, up to `reviewMaxBackoffMs`, without
+   * delaying the other hosts; nothing is read while no stream lasts. The lists stay for the next stream of the same
+   * choice, which reads a host again only once it is due. The stream ends when `signal` aborts or the Remote stops.
+   * @param query - the repository to list in, or every repository the user can read on every host; the states, whose
+   * change requests each list holds up to `reviewPageSize` of; the order each host cuts a state to that size in; and
+   * the one author to list, or every author.
    * @param signal - ends the stream.
    * @returns frames, each complete.
    */
   @Remote({ mode: 'stream' })
-  async *reviewLists(
-    repository: ForgeReviewRepository | null, signal: AbortSignal,
-  ): AsyncIterable<ForgeReviewFrame> {
-    yield* this.viewerLists.lists(repository, signal)
+  async *reviewLists(query: ForgeReviewQuery, signal: AbortSignal): AsyncIterable<ForgeReviewFrame> {
+    yield* this.viewerLists.lists(query, signal)
   }
 
   /**
    * Stream the number of open change requests that ask the signed-in user for a review, summed over the hosts read:
    * the latest count first, then each change. It is read every `reviewCountIntervalMs` while some stream lasts, and a
-   * list stream of every repository updates it as well. The stream ends when `signal` aborts or the Remote stops.
+   * list stream of the open change requests of every author in every repository updates it as well. The stream ends
+   * when `signal` aborts or the Remote stops.
    * @param signal - ends the stream.
    * @returns frames, each complete.
    */
   @Remote({ mode: 'stream' })
   async *reviewCount(signal: AbortSignal): AsyncIterable<ForgeReviewCountFrame> {
     yield* this.viewerLists.count(signal)
+  }
+
+  /**
+   * Stream the hosts on which each registered provider lists the signed-in user's change requests, for the host lists
+   * on the Plugins page: the current hosts first, then the hosts after each provider change. A provider lists them on
+   * the hosts of its configuration and on the hosts it adds itself, such as the ones its command-line tool is signed in
+   * to. The read names no Session, so, like the review page reads, only callers that may use the Host's code host
+   * credentials reach it. The stream ends when `signal` aborts or the Remote stops.
+   * @param signal - ends the stream.
+   * @returns frames, each complete; a provider that lists no change requests is absent.
+   */
+  @Remote({ mode: 'stream' })
+  async *providerHosts(signal: AbortSignal): AsyncIterable<ForgeProviderHostsFrame> {
+    const ended = AbortSignal.any([signal, this.hostStreams.signal])
+    ended.throwIfAborted()
+    const reader = new Reader<ForgeProviderHostsFrame>(ended)
+    this.hostReaders.add(reader)
+    reader.push(this.providerHostsFrame())
+    try {
+      yield* reader.frames()
+    } finally {
+      reader.dispose()
+      this.hostReaders.delete(reader)
+    }
+  }
+
+  private providerHostsFrame(): ForgeProviderHostsFrame {
+    return { providers: this.home.forge.viewerSources().map(({ forge, hosts }) => ({ forge, hosts })) }
   }
 
   /**
@@ -531,16 +567,16 @@ export class ForgePanelController extends TypertRemoteService {
   }
 
   /**
-   * Read the changes of a change request the review page shows, or of consecutive commits of it.
+   * Read the changes of a change request the review page shows, of consecutive commits of it, or of it up to one commit.
    * @param url - web URL of the change request.
-   * @param commits - consecutive commits of the change request, or null for all of it.
+   * @param commits - consecutive commits of the change request, the commit its changes go up to, or null for all of it.
    * @param signal - request cancellation.
    * @returns the files and the commit they end at, without a local checkout count.
    * @throws as {@link ForgePanelController.changeRequestDiff} does, with `forgePanel/unrecognized-url` in place of
    * `forgePanel/not-bound`.
    */
   @Remote
-  async reviewDiff(url: string, commits: ForgeCommitRange | null, signal: AbortSignal): Promise<ForgeChangeRequestDiff> {
+  async reviewDiff(url: string, commits: ForgeChangeCommits | null, signal: AbortSignal): Promise<ForgeChangeRequestDiff> {
     signal.throwIfAborted()
     return await this.readDiff(this.served(url), commits, signal, async () => await Promise.resolve(null))
   }
@@ -621,6 +657,22 @@ export class ForgePanelController extends TypertRemoteService {
   async reviewMarkReady(url: string, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
     const failure = await this.home.forge.markReady(this.served(url).ref, signal)
+    if (failure !== undefined) throw actionError(failure)
+  }
+
+  /**
+   * Change the state of a change request the review page shows: mark a draft ready, turn it back into a draft, close
+   * it, or reopen it.
+   * @param url - web URL of the change request.
+   * @param change - the change of state.
+   * @param signal - request cancellation.
+   * @throws `forgePanel/unrecognized-url` when no provider serves the URL; `forgePanel/action-failed` or
+   * `forgePanel/action-unknown` with the host's reason.
+   */
+  @Remote
+  async reviewChangeState(url: string, change: ChangeRequestStateChange, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const failure = await this.home.forge.changeState(this.served(url).ref, change, signal)
     if (failure !== undefined) throw actionError(failure)
   }
 
@@ -992,24 +1044,29 @@ export class ForgePanelController extends TypertRemoteService {
    * of the commit the diff ends at. Without `commits` the diff covers the change
    * request at the head commit of its latest status; a patch already read at the
    * same head commit and base branch is reused from memory with its attributes, for
-   * any Session, until `maxCachedDiffBytes` evicts it. With `commits`, it covers those
-   * commits, from the first one's first parent to the last, and is read every time.
+   * any Session, until `maxCachedDiffBytes` evicts it. With consecutive `commits`, it covers those
+   * commits, from the first one's first parent to the last; with `commits` up to one commit, it covers
+   * the change request as that commit ended it, from the merge base of the status's base commit with
+   * that commit, which the host reads by name whether or not the change request still lists it. Either
+   * is read every time.
    * @param session - Session the change request is bound to.
    * @param url - binding URL of the change request.
-   * @param commits - consecutive commits of the change request, or null for all of it.
+   * @param commits - consecutive commits of the change request, the commit its changes go up to, or null for all of it.
    * @param signal - request cancellation.
    * @returns the files, the commit they end at, each file's web page, and the commits the checkout has beyond the head.
    * @throws `forgePanel/not-bound` unless the URL is a visible binding of the Session that a provider serves;
-   * `forgePanel/commits-missing` when chosen commits are not among the change request's commits in order;
+   * `forgePanel/commits-missing` when chosen commits are not among the change request's commits in order, and for a
+   * commit to go up to that is not a full object name or that the host does not have;
    * `forgePanel/commits-not-linear` when a chosen commit's first parent is not the commit listed before it;
    * `forgePanel/stale-head` without `commits` when the head moved past the latest status, which is then polled again;
    * `forgePanel/diff-too-large` when the host or its provider refuses the diff over a size limit;
-   * `forgePanel/diff-failed` before its status was read, for a first chosen commit without a parent, and when the host
-   * does not provide the commits, the diff, or an existing `.gitattributes` otherwise.
+   * `forgePanel/diff-failed` before its status was read, for a first chosen commit without a parent, for changes up
+   * to a commit while the status names no base commit, and when the host does not provide the commits, the merge
+   * base, the diff, or an existing `.gitattributes` otherwise.
    */
   @Remote
   async changeRequestDiff(
-    session: Session, url: string, commits: ForgeCommitRange | null, signal: AbortSignal,
+    session: Session, url: string, commits: ForgeChangeCommits | null, signal: AbortSignal,
   ): Promise<ForgeChangeRequestDiff> {
     signal.throwIfAborted()
     return await this.readDiff(this.bound(session, url), commits, signal, async (headBranch, headSha) => {
@@ -1558,6 +1615,35 @@ export class ForgePanelController extends TypertRemoteService {
   }
 
   /**
+   * The files of a change request up to a commit, from the merge base of the status's base commit with it, which is
+   * returned too. The provider reads that commit by name, so it may have left the change request's listed commits; a
+   * commit the host does not have is refused as `forgePanel/commits-missing`.
+   */
+  private async filesUpTo(
+    ref: ChangeRequestRef, snapshot: ChangeRequestSnapshot, commit: string, signal: AbortSignal,
+  ): Promise<{ readonly files: ForgeDiffFile[]; readonly parent: string }> {
+    if (!isCommit(commit)) throw new RemoteError('forgePanel/commits-missing', 'The chosen commit is not a full object name', {})
+    if (snapshot.baseSha === undefined) {
+      throw new RemoteError('forgePanel/diff-failed', 'The code host provider reports no base commit to compare from', {})
+    }
+    const base = await this.home.forge.mergeBase(ref, snapshot.baseSha, commit, signal)
+    if (typeof base !== 'string') throw upToError(base)
+    const { patch, attributes } = await this.patchAt(ref, commit, async (operation) => {
+      const compared = await this.home.forge.compare(ref, base, commit, operation)
+      if (typeof compared !== 'string') throw upToError(compared)
+      return compared
+    }, signal)
+    return { files: this.layers.classify(parseDiff(patch), attributes), parent: base }
+  }
+
+  /** The files of chosen commits of a change request with the commit their old side shows. */
+  private async chosenFiles(
+    ref: ChangeRequestRef, snapshot: ChangeRequestSnapshot, commits: ForgeChangeCommits, signal: AbortSignal,
+  ): Promise<{ readonly files: ForgeDiffFile[]; readonly parent: string }> {
+    return 'upTo' in commits ? await this.filesUpTo(ref, snapshot, commits.upTo, signal) : await this.commitFiles(ref, commits, signal)
+  }
+
+  /**
    * Read a patch that ends at `commit` together with the root `.gitattributes` at that commit. A failed patch read
    * cancels the attributes read. Both reads end before the result: the patch's failure passes on first, and the
    * attributes failure only after the patch was read, so the outcome does not depend on which read ends first.
@@ -1643,9 +1729,9 @@ export class ForgePanelController extends TypertRemoteService {
     return result
   }
 
-  /** Read the changes of a change request at the head of its latest status, or of chosen commits; `ahead` counts local commits. */
+  /** Read the changes of a change request at the head of its latest status, or of its chosen commits; `ahead` counts local commits. */
   private async readDiff(
-    target: ChangeRequestTarget, commits: ForgeCommitRange | null, signal: AbortSignal,
+    target: ChangeRequestTarget, commits: ForgeChangeCommits | null, signal: AbortSignal,
     ahead: (headBranch: string, headSha: string) => Promise<number | null>,
   ): Promise<ForgeChangeRequestDiff> {
     const { ref, update } = target
@@ -1653,9 +1739,10 @@ export class ForgePanelController extends TypertRemoteService {
       throw new RemoteError('forgePanel/diff-failed', 'The change request status has not been read yet', {})
     }
     if (commits !== null) {
-      const { files } = await this.commitFiles(ref, commits, signal)
-      const fileUrls = Object.fromEntries(files.map(file => [file.path, this.home.forge.fileUrl(ref, commits.to, file.path)]))
-      return { headSha: commits.to, files, localAhead: null, fileUrls }
+      const { files } = await this.chosenFiles(ref, update.snapshot, commits, signal)
+      const end = lastOf(commits)
+      const fileUrls = Object.fromEntries(files.map(file => [file.path, this.home.forge.fileUrl(ref, end, file.path)]))
+      return { headSha: end, files, localAhead: null, fileUrls }
     }
     const { headSha, headBranch } = update.snapshot
     const files = await this.headFiles(ref, update.snapshot, signal)
@@ -1837,18 +1924,18 @@ export class ForgePanelController extends TypertRemoteService {
     if (this.states !== undefined) return this.states
     const ctx = this.home
     const query = ctx.get('sessionQuery')
-    const cache = ctx.get('sessionProjectionCache')
     const storage = ctx.get('storageDomain')
     const store = ctx.get('sessions')
-    if (query === undefined || cache === undefined || storage === undefined || store === undefined) {
-      throw new Error('forge-panel: change request states need the sessionQuery, sessionProjectionCache, storageDomain, and sessions services')
+    if (query === undefined || storage === undefined || store === undefined) {
+      throw new Error('forge-panel: change request states need the sessionQuery, storageDomain, and sessions services')
     }
     const visibleUrls = (session: Session): string[] => ctx.forgeSession.changeRequests(session).map(entry => entry.url)
     this.states = new ChangeRequestStates({
       sessions: async signal => (await query.listSessions(signal)).map(({ header }) => {
         const live = store.get(header.id)
         if (live !== undefined) return { id: header.id, urls: visibleUrls(live) }
-        const bindings = cache.cachedSnapshot(header, ['forgeChangeRequests'])?.values.forgeChangeRequests
+        // The zero-I/O read of a Session that is not loaded; without a stored state its bindings stay unknown.
+        const bindings = ctx.sessionProjections.getProjectionsFromCache(header, ['forgeChangeRequests'])?.values.forgeChangeRequests
         return { id: header.id, urls: bindings?.filter(binding => !binding.dismissed).map(binding => binding.url) }
       }),
       onBindings: listener => ctx.sessionProjections.onChanged((session, key) => {
@@ -1925,6 +2012,9 @@ export class ForgePanelController extends TypertRemoteService {
     let files: ForgeDiffFile[]
     let newCommit: string
     let oldCommit: (inner: AbortSignal) => Promise<string>
+    // A lens sees changes up to a commit as the whole change request with that commit as its head.
+    let shownHead = snapshot.headSha
+    let shownRange: ForgeCommitRange | null = null
     if (commits === null) {
       files = await this.headFiles(ref, snapshot, signal)
       newCommit = snapshot.headSha
@@ -1940,14 +2030,16 @@ export class ForgePanelController extends TypertRemoteService {
         }
       }
     } else {
-      const read = await this.commitFiles(ref, commits, signal)
+      const read = await this.chosenFiles(ref, snapshot, commits, signal)
       files = read.files
-      newCommit = commits.to
+      newCommit = lastOf(commits)
       oldCommit = () => Promise.resolve(read.parent)
+      if ('upTo' in commits) shownHead = commits.upTo
+      else shownRange = commits
     }
     return {
       key: JSON.stringify(['change', changeRequestKey(ref), newCommit, commits]),
-      source: { kind: 'change', ref, headSha: snapshot.headSha, commits },
+      source: { kind: 'change', ref, headSha: shownHead, commits: shownRange },
       files,
       read: async (side, file, inner) => {
         if (file.binary || (side === 'old' ? file.status === 'added' : file.status === 'deleted')) return null
@@ -1986,6 +2078,15 @@ export class ForgePanelController extends TypertRemoteService {
     }
     return panel
   }
+}
+
+/**
+ * Name the commit that chosen commits of a change request end at.
+ * @param commits - the chosen commits.
+ * @returns the last commit's object name.
+ */
+function lastOf(commits: ForgeChangeCommits): string {
+  return 'upTo' in commits ? commits.upTo : commits.to
 }
 
 /**
@@ -2040,10 +2141,20 @@ function readError(failure: ForgeFailure): RemoteError {
     case 'unauthenticated':
     case 'rate-limited':
     case 'unsupported':
+    case 'tool-missing':
     case 'unavailable': return new RemoteError('forgePanel/diff-failed', failure.message, {})
     /* v8 ignore next -- closed ForgeFailure code union exhaustiveness guard */
     default: return assertNever(failure.code, 'ForgeFailure.code')
   }
+}
+
+/**
+ * Report why the code host did not provide the merge base or the diff of the changes up to a commit.
+ * @param failure - the provider's failure.
+ * @returns `forgePanel/commits-missing` when the host does not have the commit, else what {@link readError} reports.
+ */
+function upToError(failure: ForgeFailure): RemoteError {
+  return failure.code === 'not-found' ? new RemoteError('forgePanel/commits-missing', failure.message, {}) : readError(failure)
 }
 
 /**
@@ -2060,6 +2171,7 @@ function reviewError(failure: ForgeFailure): RemoteError {
     case 'unauthenticated':
     case 'too-large':
     case 'rate-limited':
+    case 'tool-missing':
     case 'unavailable': return new RemoteError('forgePanel/review-failed', failure.message, {})
     /* v8 ignore next -- closed ForgeFailure code union exhaustiveness guard */
     default: return assertNever(failure.code, 'ForgeFailure.code')

@@ -1,18 +1,28 @@
 /** Initial and incremental tool definitions survive current-format restoration and forks. */
-import { describe, expect, expectTypeOf, it } from 'vitest'
+import { describe, expect, expectTypeOf, it, onTestFinished } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
 import { createDeveloperMessage } from '@deepseek-ai/dsh-llm'
 import type { ToolAdditionBlock, ToolSchema } from '@deepseek-ai/dsh-llm'
-import { Session, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { type Session, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
-import { buildForkSeed } from '@deepseek-ai/dsh-session/fork'
+import { buildForkSeed } from '@deepseek-ai/dsh-session'
 import { createSessionFormatCatalog } from '@deepseek-ai/dsh-session-format'
 import { restoreReleasedV4Artifact } from '@deepseek-ai/dsh-session-format-v3-to-v4'
 import { sessionFormatCatalogOptions } from '../src/generated.ts'
 import type { SessionFormatEvent } from '@deepseek-ai/dsh-session-format'
 import { sessionFormatCatalog } from '../src/index.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { createUnpublishedSession, MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
 
-function restore(session: Session): Session {
+/** A fresh Memory-backed provider owned by the calling test. */
+async function memoryFixtureContext(): Promise<Context> {
+  const fixtureCtx = new Context()
+  onTestFinished(() => fixtureCtx.fiber.dispose())
+  await fixtureCtx.plugin(MemorySessionDataService)
+  return fixtureCtx
+}
+
+function restore(ctx: Context, session: Session): Session {
   const header = { ...session.header, delegationDepth: 0 }
   const reader = sessionFormatCatalog.createRestore(
     sessionFormatCatalog.encodeCurrentHeader(header, session.inheritedEventCount),
@@ -22,8 +32,11 @@ function restore(session: Session): Session {
     reader.decodeRow(sessionFormatCatalog.encodeCurrentEvent(event as unknown as SessionFormatEvent))
   }
   const artifact = reader.finish()
-  return Session.fromRestore(brandString<SessionId>(artifact.header.id), artifact.events as SessionEvent[],
-    artifact.header as unknown as SessionHeader, SessionLogOffset(artifact.inheritedEventCount), 'detached')
+  return replaySessionFixture(ctx, {
+    id: brandString<SessionId>(artifact.header.id), events: artifact.events as SessionEvent[],
+    header: artifact.header as unknown as SessionHeader,
+    inheritedEventCount: SessionLogOffset(artifact.inheritedEventCount), eventState: 'detached',
+  })
 }
 
 function toolStates(session: Session): (ToolSchema | undefined)[] {
@@ -78,8 +91,9 @@ describe('developer tool history', () => {
     expectTypeOf<ToolAdditionBlock>().toEqualTypeOf<{ type: 'tool-addition'; toolName: string; tool?: never }>()
   })
 
-  it('reconstructs remove/re-add and replacement from historical headers after restart and fork', () => {
-    const parent = Session.create(brandString<SessionId>('tool-history'))
+  it('reconstructs remove/re-add and replacement from historical headers after restart and fork', async () => {
+    const ctx = await memoryFixtureContext()
+    const parent = await createUnpublishedSession(ctx, { id: brandString<SessionId>('tool-history') })
     const initial: ToolSchema = { name: 'search', description: 'Initial', parameters: {} }
     const first: ToolSchema = { name: 'search', description: 'First', parameters: { properties: { query: { type: 'string' } } }, deferLoading: true }
     const second: ToolSchema = { name: 'search', description: 'Second', parameters: { properties: { limit: { type: 'number' } } } }
@@ -112,11 +126,15 @@ describe('developer tool history', () => {
     first.parameters['properties'] = {}
     second.description = 'mutated replacement'
     expect(toolStates(parent)).toEqual(expected)
-    expect(toolStates(restore(parent))).toEqual(expected)
+    expect(toolStates(restore(ctx, parent))).toEqual(expected)
 
     const childId = brandString<SessionId>('tool-history-fork')
-    const child = Session.create(childId, buildForkSeed(parent.snapshotEvents(), boundary),
-      { ...parent.header, id: childId, parentSession: parent.id, isSeeded: true }, SessionLogOffset(boundary + 1))
-    expect(toolStates(restore(child))).toEqual(expected.slice(0, 4))
+    const child = await createUnpublishedSession(ctx, {
+      id: childId,
+      seed: buildForkSeed(parent.snapshotEvents(), boundary),
+      header: { ...parent.header, id: childId, parentSession: parent.id, isSeeded: true },
+      inheritedEventCount: SessionLogOffset(boundary + 1),
+    })
+    expect(toolStates(restore(ctx, child))).toEqual(expected.slice(0, 4))
   })
 })

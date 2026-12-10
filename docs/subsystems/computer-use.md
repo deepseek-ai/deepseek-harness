@@ -10,6 +10,8 @@ Both native providers use the [shared CUA library](../../packages/experimental/c
 
 The CUA provider owns `ctx.cuaAccess` for system-permission status, explicit system requests, and application revocation. Its [permission page](../../packages/experimental/cua/README.md) projects these controls; app/window operations enforce the provider's consent policy before dispatch.
 
+Host plugins observe CUA operations through the [`cua/*` events](#cua-events). `cua/operation-dispatched` carries a `CuaOperationDispatchedEvent` for each native request of an operation: `sessionId` and `method` name the Session and the operation; `target` names the application that consent admitted and, when the arguments name one, the provider-issued window; `useSystemInput` reports the input route of the operations that accept it; its `finished` Promise resolves when the native request settles, whether it succeeded, failed or was cancelled.
+
 | Permission type | Meaning |
 |---|---|
 | `CuaApplicationId`, `CuaApplicationGrant` | A platform-provided application identity and its displayed saved decision. |
@@ -93,6 +95,11 @@ Browser controls for provider-owned native permission and application decisions.
  */
 @Remote async setSystemInputBlocked(blocked: boolean): Promise<void>
 
+/** Read whether a loaded plugin displays window previews.
+ * @returns False hides the preference.
+ */
+@Remote previewAvailable(): boolean
+
 /** Read PTC execution state separately from native permission checks.
  * @returns Whether the shared runtime retains memory and has an editable profile entry.
  */
@@ -138,21 +145,40 @@ Browser controls for provider-owned native permission and application decisions.
 @Remote async openSettings(permission: CuaSystemPermission, locale: string): Promise<void>
 
 /**
- * Remove saved and session access and join affected operations.
+ * Remove saved always-allow consent so future sessions ask again without interrupting active sessions.
  * @param id Application identity displayed on the permission page.
- * @returns Completion after persistence and cancellation; dispatched input cannot be undone.
+ * @returns Completion after the saved decision is removed.
  */
 @Remote revoke(id: CuaApplicationId): Promise<void>
 
 /**
- * Clear this application's refusals across sessions so each session may ask for access again.
- * @param id Refused or revoked application displayed on the permission page.
- * @returns Completion after clearing refusals; no permission is granted and no action is replayed.
+ * Remove saved always-deny decisions and legacy session refusals so future selections ask again without interrupting active sessions.
+ * @param id Refused application displayed on the permission page.
+ * @returns Completion after clearing saved denials; no permission is granted and no action is replayed.
  */
 @Remote async retryApproval(id: CuaApplicationId): Promise<void>
 ```
 
 Source: [`packages/experimental/cua/src/access.ts`](../../packages/experimental/cua/src/access.ts)
+
+<a id="ctxcuacompanionlauncher--cuacompanionlauncher"></a>
+
+### `ctx.cuaCompanionLauncher` — `CuaCompanionLauncher`
+
+Starts the bundled capture companion as a child of the application holding the Screen Recording grant.
+
+```ts cordis-catalog
+/**
+ * Start one companion under the platform helper and hold it for the signal lifetime.
+ * @param kind - Bundled companion to start.
+ * @param socket - Listening Host socket for the companion's standard input and output.
+ * @param signal - Abandons startup or stops the running companion and releases the helper connection.
+ * @returns Completion after the child writes its startup handshake to the socket. A failed start rejects with the helper error.
+ */
+startCompanion(kind: 'app-cast', socket: string, signal: AbortSignal): Promise<void>
+```
+
+Source: [`packages/experimental/cua/src/types.ts`](../../packages/experimental/cua/src/types.ts)
 
 <a id="ctxcuaprograms--cuaprograms"></a>
 
@@ -195,4 +221,26 @@ screenshotRequestTarget(image: ImageAttachmentRef): ImageRequestTarget | undefin
 Types: [Agent](core.md) · [ImageAttachmentRef](attachment.md) · [ImageRequestTarget](attachment.md)
 
 Source: [`packages/experimental/cua/src/tool-registration.ts`](../../packages/experimental/cua/src/tool-registration.ts)
+
+<a id="cua-events"></a>
+
+### `cua/*` events
+
+<a id="cuaoperation-dispatched--emit"></a>
+
+#### `cua/operation-dispatched` — emit
+
+An Agent's CUA operation is submitted to the native client, inside or outside a turn. Emitted once for each native request, after application consent admits an operation that names an application handle.
+
+```ts cordis-catalog
+/**
+ * An Agent's CUA operation is submitted to the native client, inside or outside a turn. Emitted once for each
+ * native request, after application consent admits an operation that names an application handle.
+ * @param event - Session, operation, target, input route and request completion.
+ * @mode emit
+ */
+'cua/operation-dispatched'(event: CuaOperationDispatchedEvent): void
+```
+
+Source: [`packages/experimental/cua/src/types.ts`](../../packages/experimental/cua/src/types.ts)
 <!-- END GENERATED cordis-surface -->

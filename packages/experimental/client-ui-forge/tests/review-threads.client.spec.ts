@@ -9,31 +9,59 @@ import { diffFile, reviewComment, reviewThread } from './thread-fixtures.client.
 const HEAD = 'a'.repeat(40)
 const OLD = 'b'.repeat(40)
 const MIDDLE = 'c'.repeat(40)
+const NO_COMMITS: ReadonlySet<string> = new Set()
 
 describe('placeThread', () => {
   const current = reviewThread({ current: { commit: HEAD, startLine: 3, endLine: 5 }, original: { commit: OLD, startLine: 2, endLine: 4 } })
 
   it('places a thread on the whole change request at its position on the head, else in the outdated section', () => {
-    const whole = { head: HEAD, end: HEAD, commits: null }
+    const whole = { head: HEAD, end: HEAD, commits: null, gone: NO_COMMITS }
     expect(placeThread(current, whole)).toEqual({ kind: 'line', side: 'R', startLine: 3, endLine: 5 })
     expect(placeThread(reviewThread({ side: 'L', current: { commit: HEAD, startLine: 1, endLine: 1 } }), whole))
       .toEqual({ kind: 'line', side: 'L', startLine: 1, endLine: 1 })
-    expect(placeThread(reviewThread({ current: null }), whole)).toEqual({ kind: 'outdated' })
+    expect(placeThread(reviewThread({ current: null }), whole)).toEqual({ kind: 'outdated', lost: false })
     expect(placeThread(reviewThread({ subject: 'file', current: null, original: null }), whole)).toEqual({ kind: 'file' })
   })
 
+  it('marks an outdated thread lost when the host recorded no commit for it or no longer has that commit', () => {
+    const written = reviewThread({ current: null, original: { commit: OLD, startLine: 2, endLine: 4 } })
+    const gone = new Set([OLD])
+    expect(placeThread(reviewThread({ current: null, original: null }), { head: HEAD, end: HEAD, commits: null, gone: NO_COMMITS }))
+      .toEqual({ kind: 'outdated', lost: true })
+    expect(placeThread(written, { head: HEAD, end: HEAD, commits: null, gone })).toEqual({ kind: 'outdated', lost: true })
+    expect(placeThread(written, { head: HEAD, end: MIDDLE, commits: { upTo: MIDDLE }, gone })).toEqual({ kind: 'outdated', lost: true })
+    // A thread with a position at the head is not outdated, whatever became of the commit it was written on.
+    expect(placeThread(current, { head: HEAD, end: HEAD, commits: null, gone })).toEqual({ kind: 'line', side: 'R', startLine: 3, endLine: 5 })
+  })
+
   it('places a new-side thread in chosen commits only where its lines number the last chosen commit', () => {
-    expect(placeThread(current, { head: HEAD, end: HEAD, commits: { from: MIDDLE, to: HEAD } }))
+    expect(placeThread(current, { head: HEAD, end: HEAD, commits: { from: MIDDLE, to: HEAD }, gone: NO_COMMITS }))
       .toEqual({ kind: 'line', side: 'R', startLine: 3, endLine: 5 })
-    expect(placeThread(current, { head: HEAD, end: OLD, commits: { from: OLD, to: OLD } }))
-      .toEqual({ kind: 'line', side: 'R', startLine: 2, endLine: 4 })
-    expect(placeThread(current, { head: HEAD, end: MIDDLE, commits: { from: MIDDLE, to: MIDDLE } })).toEqual({ kind: 'elsewhere' })
+    const oldOnly = { head: HEAD, end: OLD, commits: { from: OLD, to: OLD }, gone: NO_COMMITS }
+    expect(placeThread(current, oldOnly)).toEqual({ kind: 'line', side: 'R', startLine: 2, endLine: 4 })
+    expect(placeThread(current, { head: HEAD, end: MIDDLE, commits: { from: MIDDLE, to: MIDDLE }, gone: NO_COMMITS })).toEqual({ kind: 'elsewhere' })
     expect(placeThread(reviewThread({ side: 'L', current: { commit: HEAD, startLine: 1, endLine: 1 } }),
-      { head: HEAD, end: HEAD, commits: { from: HEAD, to: HEAD } })).toEqual({ kind: 'elsewhere' })
-    expect(placeThread(reviewThread({ current: null, original: null }), { head: HEAD, end: OLD, commits: { from: OLD, to: OLD } }))
-      .toEqual({ kind: 'outdated' })
-    expect(placeThread(reviewThread({ subject: 'file', current: null, original: null }), { head: HEAD, end: OLD, commits: { from: OLD, to: OLD } }))
-      .toEqual({ kind: 'file' })
+      { head: HEAD, end: HEAD, commits: { from: HEAD, to: HEAD }, gone: NO_COMMITS })).toEqual({ kind: 'elsewhere' })
+    expect(placeThread(reviewThread({ current: null, original: { commit: MIDDLE, startLine: 1, endLine: 1 } }), oldOnly))
+      .toEqual({ kind: 'outdated', lost: false })
+    expect(placeThread(reviewThread({ subject: 'file', current: null, original: null }), oldOnly)).toEqual({ kind: 'file' })
+  })
+
+  it('places the threads written on a commit, of either side, in the changes up to that commit', () => {
+    const upToOld = { head: HEAD, end: OLD, commits: { upTo: OLD }, gone: NO_COMMITS }
+    const outdated = reviewThread({ current: null, original: { commit: OLD, startLine: 2, endLine: 4 } })
+    expect(placeThread(outdated, upToOld)).toEqual({ kind: 'line', side: 'R', startLine: 2, endLine: 4 })
+    // The old side of these changes is the change request's base, which old-side lines number; one commit alone starts at its parent.
+    const oldSide = reviewThread({ side: 'L', current: null, original: { commit: OLD, startLine: 7, endLine: 7 } })
+    expect(placeThread(oldSide, upToOld)).toEqual({ kind: 'line', side: 'L', startLine: 7, endLine: 7 })
+    expect(placeThread(oldSide, { head: HEAD, end: OLD, commits: { from: OLD, to: OLD }, gone: NO_COMMITS })).toEqual({ kind: 'outdated', lost: false })
+    // Threads of other commits keep their places: outdated ones in the section, those with a position at the head elsewhere.
+    expect(placeThread(reviewThread({ current: null, original: { commit: MIDDLE, startLine: 1, endLine: 1 } }), upToOld))
+      .toEqual({ kind: 'outdated', lost: false })
+    expect(placeThread(reviewThread({ side: 'L', current: { commit: HEAD, startLine: 1, endLine: 1 }, original: { commit: MIDDLE, startLine: 1, endLine: 1 } }), upToOld))
+      .toEqual({ kind: 'elsewhere' })
+    expect(placeThread(current, { head: HEAD, end: HEAD, commits: { upTo: HEAD }, gone: NO_COMMITS }))
+      .toEqual({ kind: 'line', side: 'R', startLine: 3, endLine: 5 })
   })
 })
 
@@ -49,7 +77,7 @@ it('orders a file\'s threads as its section shows them', () => {
   ])
   const line = (id: string, side: 'L' | 'R', at: number) => ({ id, place: { kind: 'line', side, startLine: at, endLine: at } as const })
   const items = [
-    { id: 'away', place: { kind: 'elsewhere' } as const }, { id: 'gone', place: { kind: 'outdated' } as const },
+    { id: 'away', place: { kind: 'elsewhere' } as const }, { id: 'gone', place: { kind: 'outdated', lost: false } as const },
     line('tail', 'R', 40), line('added', 'R', 6), line('second-hunk', 'L', 20), line('before', 'R', 2), line('deleted', 'L', 6),
     { id: 'whole', place: { kind: 'file' } as const }, line('between', 'L', 10),
   ]

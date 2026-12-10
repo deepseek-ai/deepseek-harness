@@ -27,10 +27,19 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../core/session-store"
+    },
+    {
       "path": "../../session/session-persistence"
     },
     {
+      "path": "../../session/session-projection"
+    },
+    {
       "path": "../../typert/protocol"
+    },
+    {
+      "path": "../../api/session-controller/tsconfig.host.json"
     },
     {
       "path": "../command-feedback"

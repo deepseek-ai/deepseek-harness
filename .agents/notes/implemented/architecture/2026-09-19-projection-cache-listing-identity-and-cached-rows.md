@@ -49,10 +49,10 @@ Each session has exactly one `ProjectionValueStore` on the client (`manager.proj
 
 | Face | Identity | Who can supply it | Methods |
 |---|---|---|---|
-| read-only face | lifecycle identity: `formatVersion + createdAt + cwd + isSeeded`, all from the header | any header-only caller | `cachedSnapshot(header, keys?)`, `cachedPredecessorTitle(header)` |
-| fold face | lifecycle identity plus `inheritedEventCount` | callers holding the Session or its body | `hydratePrepared`, `write`, `coldSnapshot`, all through `recordFor` |
+| read-only face | lifecycle identity: `formatVersion + createdAt + cwd + isSeeded`, all from the header | any header-only caller | `checkpointRowsForHeader(header, options?)`, which `sessionProjections.getProjectionsFromCache(header, keys?, options?)` decodes and views; `acceptLowerFormatVersion: true` also accepts a record written under a lower Session format version |
+| fold face | lifecycle identity plus `inheritedEventCount` | callers holding the Session or its data | `checkpointRowsFor(data)` for the read open's restore and `write`, both through `recordFor` |
 
-The two read-only methods no longer take a cut parameter. `inheritedEventCount` is still written into every record and the fold face still compares it on full equality; the original design expectation, that records folded under different fork cuts never seed each other, is unchanged.
+The read-only face no longer takes a cut parameter. `inheritedEventCount` is still written into every record and the fold face still compares it on full equality; the original design expectation, that records folded under different fork cuts never seed each other, is unchanged.
 
 In the block the read-only face returns, `asOfSeq` is the lowest watermark among the served rows, the stored record's own position. A header can vouch neither for the cut nor for the comparability of that watermark with the current log, so comparability is not expressed by this number: the Session list adds an independent field `kind` to each summary's `projections` block (`SessionProjectionHints`). A block a cold session's row viewed from projcache is `cached`; a block the Host's live registry computed for an attached session is `sequenced`. The two fields are independent facts: `kind` names the sequence space `asOfSeq` belongs to, and `asOfSeq` is the watermark within that space.
 
@@ -107,7 +107,7 @@ The `seed` and `apply` signatures are unchanged. The client routes by `kind`: a 
 
 - The Session format, the physical header line, `fromHeaderLine`, persistence, `SessionPersistenceSnapshot`.
 - Hydration and the checkpoint write path; `recordFor` keeps full equality on all five fields.
-- `coldSnapshot` stays; having no production caller is not a reason to delete it here.
+- `coldSnapshot` stayed; having no production caller was not a reason to delete it here. [Session state ownership](2026-12-07-session-state-ownership.md) deleted it with the other cache facades.
 - Old records (domain v4/v5, lacking `isSeeded` and `inheritedEventCount`) keep missing for seeded sessions until the session is opened and rewritten as a v7 record.
 - The list still delivers every row with a wire view (`contextBreakdown`, `turnOutline`, and so on); narrowing that is out of scope.
 
@@ -153,8 +153,8 @@ Paid:
 
 ## Testing
 
-- `session-projection-cache/tests/cache.spec.ts`: a seeded cold header obtains every version-matching row through `cachedSnapshot(header)` at the row's watermark; an unseeded header is refused for the same id's seeded record; `coldSnapshot` continues from the row when the cut matches, refolds the whole log when it differs, and throws for an unseeded call with a nonzero cut; `cachedPredecessorTitle(header)` serves only `title` from a seeded record of an older `formatVersion`; rows with differing watermarks form one block whose `asOfSeq` is the lowest row.
-- `session-projection-cache/tests/fixtures.spec.ts`: archived v3 to v6 records still expose only the predecessor title; lineage-less archives still miss for seeded callers.
+- `session-projection-cache/tests/cache.spec.ts`: a seeded cold header obtains every version-matching row through `getProjectionsFromCache(header)` at the row's watermark; an unseeded header is refused for the same id's seeded record; `checkpointRowsFor` serves the rows to data at the matching cut and nothing to data at another cut, and throws for unseeded data with a nonzero cut; `getProjectionsFromCache(header, ['title'], { acceptLowerFormatVersion: true })` serves `title` from a seeded record of an older `formatVersion`; rows with differing watermarks form one block whose `asOfSeq` is the lowest row.
+- `session-projection-cache/tests/fixtures.spec.ts`: archived v3 to v6 records still serve the predecessor title through `getProjectionsFromCache` with `acceptLowerFormatVersion: true`; lineage-less archives still miss for seeded callers.
 - `api/session-controller/tests/session-cold.host.spec.ts`: a seeded cold summary carries `kind: 'cached'`, `title`, and `sessionListMetadata`, `updatedAt` takes `lastPromptAt`, the cache is queried, and the body is not read.
 - `api/session-controller/tests/session-projections.host.spec.ts`: a real fork made through `sessions.fork` is checkpointed into projcache, the whole Context is disposed, and a Host restarted over the same storage root reads the `kind: 'cached'` `title` and `sessionListMetadata` through `session.list` from the header alone; `inspect` and `open` are never called.
 - `api/session-controller/tests/projection-store.client.spec.ts`: `applyCached` fills empty keys only and never displaces a sequenced row; every sequenced write (including a frame at cursor `-1` and a baseline at a lower cut) replaces cached rows; a baseline discards all cached rows before clearing omitted keys; face subscribers are notified on cached fills and their discard. Manager path: a `cached` list block at any watermark is replaced by a control baseline at a lower cut, and a later list refresh cannot bring it back; a `sequenced` list block merges under higher-seq-wins, so a delayed baseline at a lower cut neither overwrites nor clears it while a higher-seq frame still advances it.

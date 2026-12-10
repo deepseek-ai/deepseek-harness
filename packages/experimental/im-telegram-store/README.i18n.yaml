@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/experimental/im-telegram-store/README.md
+/:
+  en: da514987e0b07c75
+  zh: 4f2d28401a4437ce
+/deepseek-ai-dsh-im-telegram-store:
+  en: 904e2e8de180e5b6
+  zh: 968e2b0fba2f6bc0
+/deepseek-ai-dsh-im-telegram-store/summary:
+  en: 3e7f0420fb49a0a7
+  zh: f28eba36a23cbdb8
+/deepseek-ai-dsh-im-telegram-store/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: 4ebceb2533647b32
+/deepseek-ai-dsh-im-telegram-store/use-this-package:
+  en: 2275a6f6739ba6a5
+  zh: 67684f4baead86b5
+/deepseek-ai-dsh-im-telegram-store/understand-the-implementation:
+  en: ec701c7ed619206c
+  zh: d06c9d876ce3a4e1
+/deepseek-ai-dsh-im-telegram-store/understand-the-implementation/source-map:
+  en: 4c6e00c1c9f0f52a
+  zh: 9673950765a5fdb7
+/deepseek-ai-dsh-im-telegram-store/further-exploration:
+  en: 8a6dbafc363cfc4f
+  zh: de57239ad5c00e7f
+/deepseek-ai-dsh-im-telegram-store/model-experience:
+  en: 1b3c6ebc4491f9d1
+  zh: d05936afcd066071
+/deepseek-ai-dsh-im-telegram-store/model-experience/kv-cache-effect:
+  en: 34f5d4355389a623
+  zh: fe3d222bb8c4c780
+/deepseek-ai-dsh-im-telegram-store/known-limitations-and-deferred-work:
+  en: 794526cef16df45b
+  zh: 32c2151ca8463efb
+/deepseek-ai-dsh-im-telegram-store/known-limitations-and-deferred-work/dev-note:
+  en: 75ff90fa170b9fd6
+  zh: 3fe90e58e081c582

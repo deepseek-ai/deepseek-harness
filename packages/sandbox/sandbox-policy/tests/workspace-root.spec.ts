@@ -7,12 +7,14 @@ import { promisify } from 'node:util'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
-import { unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { createLiveSession, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import SandboxPolicyService from '@deepseek-ai/dsh-sandbox-policy'
-import SessionStore, { type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Session } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
@@ -56,6 +58,7 @@ async function mounted(base: string, defaultDirectory?: string) {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(LocalFileSystem, { cwd: base })
@@ -81,7 +84,7 @@ describe('workspace root as the write boundary', () => {
     const worktree = join(repo, '.agents', 'worktrees', 'topic')
     await mkdir(join(repo, '.agents', 'worktrees'), { recursive: true })
     await git(repo, 'worktree', 'add', '-q', '-b', 'topic', worktree)
-    const session = ctx.sessions.create(brandString<SessionId>('boundary'), { meta: { cwd: repo } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('boundary'), meta: { cwd: repo } })
     const agent = agentFor(ctx, session)
     expect(ctx.sandboxPolicy.resolve({ session }).workspaceRoot).toBe(repo)
 
@@ -106,7 +109,7 @@ describe('workspace root as the write boundary', () => {
   it('bounds a Session without a recorded directory by the directory service\'s default directory', async () => {
     const { base, repo } = await scratch()
     const { ctx } = await mounted(base, repo)
-    const session = ctx.sessions.create(brandString<SessionId>('no-directory'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('no-directory') })
     // Relative paths of such a Session resolve from that default, so it is the boundary; the policy's
     // configured root serves agentless calls.
     expect(ctx.sandboxPolicy.resolve({ session }).workspaceRoot).toBe(repo)

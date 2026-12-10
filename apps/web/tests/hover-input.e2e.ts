@@ -49,7 +49,7 @@ it.each([false, true])('shows the new-session shortcut on keyboard focus with to
 it.each([false, true])('keeps workspace and archived search actions reachable with touch=%s', async (hasTouch) => {
   const scaffold = await launchWebScaffold()
   onTestFinished(() => scaffold.close())
-  const fixture = createChatScrollFixture({ markerPrefix: 'ROW_ACTIONS', title: 'Archived row actions', turns: 1 })
+  const fixture = await createChatScrollFixture({ markerPrefix: 'ROW_ACTIONS', title: 'Archived row actions', turns: 1 })
   const id = await seedSession(scaffold, fixture.log, 'row-actions')
   const browser = await chromium.launch()
   onTestFinished(() => browser.close())
@@ -148,7 +148,7 @@ it.each([false, true])('keeps workspace and archived search actions reachable wi
 it.each([false, true])('keeps actions and focus usable with touch=%s across layout widths', async (hasTouch) => {
   const scaffold = await launchWebScaffold()
   onTestFinished(() => scaffold.close())
-  const fixture = createChatScrollFixture({ markerPrefix: 'HOVER', title: 'Hover input', turns: 1 })
+  const fixture = await createChatScrollFixture({ markerPrefix: 'HOVER', title: 'Hover input', turns: 1 })
   const id = await seedSession(scaffold, fixture.log, 'hover-input')
   const browser = await chromium.launch()
   onTestFinished(() => browser.close())

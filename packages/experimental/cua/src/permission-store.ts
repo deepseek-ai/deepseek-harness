@@ -20,7 +20,7 @@ const sessionDecision = z.object({
 })
 const application = z.object({
   attributes: ApplicationAttributes.optional(),
-  revoked: z.number().int().nonnegative(), always: identity.optional(),
+  revoked: z.number().int().nonnegative(), always: identity.optional(), alwaysDeny: identity.optional(),
   sessions: z.record(z.string(), sessionDecision),
 })
 const state = z.object({
@@ -28,8 +28,12 @@ const state = z.object({
 }).superRefine((value, context) => {
   for (const [id, app] of Object.entries(value.applications)) {
     if ((app.always !== undefined && app.always.id !== id)
+      || (app.alwaysDeny !== undefined && app.alwaysDeny.id !== id)
       || Object.values(app.sessions).some(session => session.identity.id !== id)) {
       context.addIssue({ code: 'custom', message: 'Application identity does not match its stored key' })
+    }
+    if (app.always !== undefined && app.alwaysDeny !== undefined) {
+      context.addIssue({ code: 'custom', message: 'Application cannot be both always allowed and always denied' })
     }
   }
 })
@@ -77,10 +81,10 @@ export class CuaPermissionStore {
     return pending
   }
   /**
-   * Coordinate native dispatch and whole-application revocation without blocking other applications.
+   * Coordinate native dispatch and persistent-denial revocation without blocking other applications.
    * @param id Validated native application identity.
    * @param signal Cancellation while waiting for admission.
-   * @param operation Authorized dispatch or revocation, after checking fresh state separately.
+   * @param operation Authorized dispatch or persistent-denial commit, after checking fresh state separately.
    * @returns Result after releasing the application lease.
    */
   withApplication<T>(id: CuaApplicationId, signal: AbortSignal, operation: () => Promise<T>): Promise<T> {

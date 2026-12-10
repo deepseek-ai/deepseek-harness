@@ -43,7 +43,7 @@ async function setup(task: ScheduleTask | undefined = stored(), options: Paramet
     },
   })
   active.push(test)
-  const agent = agentFor(test.ctx, TARGET)
+  const agent = await agentFor(test.ctx, TARGET)
   test.resolve.mockResolvedValue({ agent })
   const submit = (text: string) => test.service.submit(ID, { text })
   return { ...test, submit, agent }
@@ -150,7 +150,7 @@ it('admits an earlier declared consumer only after Schedule becomes ready', asyn
     beforeService: async (_ctx, facility) => { await seedTasks(facility, [stored()]) },
   })
   active.push(test)
-  const agent = agentFor(test.ctx, TARGET)
+  const agent = await agentFor(test.ctx, TARGET)
   test.resolve.mockResolvedValue({ agent })
   await expect(consumer!.await()).resolves.toMatchObject({ state: FiberState.ACTIVE })
   await submit!({ text: INPUT })
@@ -454,7 +454,7 @@ it.each(['new_once', 'new'] as const)('uses the existing %s target reservation a
   test.createSession.mockImplementation(async (request) => {
     const id = request.sessionId!
     if (kind === 'new') expect(taskTable(test.ctx).get(ID)?.pendingDelivery?.targetSessionId).toBe(id)
-    agents.set(id, agentFor(test.ctx, id))
+    agents.set(id, await agentFor(test.ctx, id))
     return { sessionId: id }
   })
   await test.submit(INPUT)
@@ -726,7 +726,7 @@ it.each([
     const agents = new Map<SessionId, HarnessAgent>()
     test.createSession.mockImplementation(async (request) => {
       await pause('create')
-      agents.set(request.sessionId!, agentFor(test.ctx, request.sessionId))
+      agents.set(request.sessionId!, await agentFor(test.ctx, request.sessionId))
       return { sessionId: request.sessionId! }
     })
     test.resolve.mockImplementation(async (id) => {

@@ -1,7 +1,8 @@
 /**
- * The shipped dsh-doc skill: it is the package's only skill, renders below the pruner threshold, and
- * names exactly the files it ships; its templates parse and show their detail documents, and it never
- * bans reading DSH sources. The Web preset e2e measures whole-reference reads.
+ * The shipped skills: dsh-doc renders below the pruner threshold and names exactly the files it ships;
+ * its templates parse and show their detail documents, and it never bans reading DSH sources.
+ * dsh-upgrade-plugin also renders below that threshold and reads only references dsh-doc ships.
+ * The Web preset e2e measures whole-reference reads.
  */
 import { execFileSync, spawnSync } from 'node:child_process'
 import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -54,10 +55,14 @@ describe('the shipped dsh-doc skill', () => {
     return ctx
   }
 
-  it('is the only skill the package skill root exposes', async (test) => {
+  it('exposes exactly the packaged skills', async (test) => {
     const ctx = await loadRoot(skills, test)
-    expect((await ctx.skills.list()).map(entry => entry.name)).toEqual(['dsh-doc'])
-    expect((await ctx.skills.get('dsh-doc'))?.content).toBe(body('dsh-doc').trim())
+    expect((await ctx.skills.list()).map(entry => entry.name)).toEqual(['dsh-doc', 'dsh-upgrade-plugin'])
+    for (const name of ['dsh-doc', 'dsh-upgrade-plugin']) {
+      const skill = await ctx.skills.get(name)
+      expect(skill?.content, name).toBe(body(name).trim())
+      expect(skill?.description, name).toMatch(/\S/u)
+    }
   })
 
   it('leaves repository skills without a second dsh-doc and wraps the packaged tool-design reference', async (test) => {
@@ -266,6 +271,27 @@ describe('the shipped dsh-doc skill', () => {
       expect(text, file).not.toMatch(/do not read (DSH |package |DSH package )?sources/i)
       // Desktop ships the skill directory inside app.asar, which only the Host process can open.
       expect(text, file).not.toMatch(/`(cat|cp|ls) /)
+    }
+  })
+})
+
+describe('the shipped dsh-upgrade-plugin skill', () => {
+  const dir = join(skills, 'dsh-upgrade-plugin')
+
+  it('renders below the pruner threshold and reads only dsh-doc references in this package', () => {
+    const content = body('dsh-upgrade-plugin')
+    const rendered = renderSkillContent({
+      name: 'dsh-upgrade-plugin', provider: 'filesystem', resourceBase: { kind: 'directory', path: dir }, content,
+    })
+    expect(codePointLength(rendered)).toBeLessThan(PRUNER_THRESHOLD_CHARS)
+    const references = [...content.matchAll(/`(\.\.\/[^`]+)`/g)].map(match => match[1] ?? '')
+    expect(references.length).toBeGreaterThan(0)
+    const root = `${realpathSync(skills)}${sep}`
+    for (const reference of references) {
+      expect(reference.startsWith('../dsh-doc/references/'), reference).toBe(true)
+      const path = realpathSync(join(dir, reference))
+      expect(statSync(path).isFile(), reference).toBe(true)
+      expect(path.startsWith(root), reference).toBe(true)
     }
   })
 })

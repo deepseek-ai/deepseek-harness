@@ -9,7 +9,7 @@ kind: "package-group"
 
 ## 概述
 
-context 组提供不定义任何工具、为每次请求添加模型可见上下文的插件：工作区指令文件成为指引，`@file` 提及提供路径补全，其他会话可以作为有界快照被引用，模型还能看到当前时间与 agent（智能体）的 tmux 位置。默认只挂载 `agent-instructions`（`dsh-base`）；其余全部需主动启用。上下文是持久的：注入的指令与引用以用户角色消息的形式进入会话历史，因此与其他对话内容一样持久保留、可回放、可压缩。本页概述本组；包级约定由各包 README 负责。
+context 组提供不定义任何工具、为每次请求添加模型可见上下文的插件：工作区指令文件成为指引，`@file` 提及提供路径补全，其他会话可以作为有界快照被引用，模型还能看到自己的工作目录、当前时间与 agent（智能体）的 tmux 位置。默认只挂载 `agent-instructions` 与 `working-directory-context`（`dsh-base`）；其余全部需主动启用。上下文是持久的：注入的指令与引用以用户角色消息的形式进入会话历史，因此与其他对话内容一样持久保留、可回放、可压缩。本页概述本组；包级约定由各包 README 负责。
 
 ## 目录
 
@@ -29,8 +29,10 @@ context 组提供不定义任何工具、为每次请求添加模型可见上下
 | [`file-reference/`](file-reference/README.zh.md) | 发现 `@file` 提及，并提供由宿主支持的 UI 共用的提及语法 | `ctx.fileReferences` |
 | [`file-reference-local/`](file-reference-local/README.zh.md) | `@file` 提及的本地工作区补全提供方 | — |
 | [`time-context/`](time-context/README.zh.md) | 每个步骤的当前时间、浏览器时区与经过时长 | — |
+| [`latest-reminder/`](latest-reminder/README.zh.md) | 每一轮的日期、星期、平台与语言，使用 DeepSeek 聊天应用的 reminder 格式 | — |
 | [`tmux-context/`](tmux-context/README.zh.md) | agent 所在的 tmux 会话、窗口与窗格位置 | — |
 | [`harness-dev-context/`](harness-dev-context/README.zh.md) | 以运行时上下文给出 harness checkout 与 Web GUI URL，使系统提示词跨进程保持稳定 | — |
+| [`working-directory-context/`](working-directory-context/README.zh.md) | 在每次请求中以必需的运行时上下文给出会话的工作目录 | — |
 
 -----
 
@@ -38,6 +40,7 @@ context 组提供不定义任何工具、为每次请求添加模型可见上下
 ## 相关文档
 
 - [会话引用子系统](../../docs/subsystems/session-reference.zh.md)——规范的提及 URI、快照语义与稳定的错误分类体系。
+- [工作目录子系统](../../docs/subsystems/working-directory.zh.md)——目录选择、恢复与目录上下文。
 - [工作区上下文决策记录](../../.agents/notes/archived/feature/2026-06-24-workspace-context.md)——指令上下文为何按 agent 和会话两个维度隔离并持久记录。
 - [生成的配置目录](../../docs/config-catalog.zh.md)——本组各包接受的全部配置字段。
 

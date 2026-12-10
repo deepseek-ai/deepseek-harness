@@ -42,6 +42,7 @@
     "src/client/viewer-status.ts",
     "src/client/viewer-status-banner.ts",
     "src/client/viewer-session.ts",
+    "src/client/viewer-images.ts",
     "src/viewer-channel.ts",
     "src/css-modules.d.ts",
     "src/client/share-navigation.ts"
@@ -103,6 +104,9 @@
     },
     {
       "path": "../../core/session"
+    },
+    {
+      "path": "../../core/session-store"
     },
     {
       "path": "../../typert/protocol"

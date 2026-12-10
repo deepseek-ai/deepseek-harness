@@ -17,6 +17,15 @@
 
   overflow-x: visible;
   overflow-y: clip;
+  /* The transcript reads none of the live lengths the Conversation publishes
+     for floating chrome: the composer and viewport heights and the end
+     inset. The turn rail, the aside layer and the back-to-bottom control are
+     siblings of this box and are handled where they are styled. Resetting
+     them here keeps a measurement or a docking request from restyling the
+     transcript. */
+  --dsh-composer-height: initial;
+  --dsh-conversation-viewport-height: initial;
+  --dsh-chat-end-inset: initial;
 }
 
 .scroll {
@@ -30,15 +39,15 @@
   /* Sides = composer clearance + 16px: on narrow viewports the transcript
      stays exactly 32px narrower than the input card (the shared width rule). */
   padding: 16px calc(var(--dsh-composer-side-clearance) + 16px);
-  /* Inline-size query container: wide markdown tables size their breakout
-     against this box's content width (100cqw in AssistantMarkdown's
-     md-table-wide rule) — the CSS stand-in for deepsuite chat's JS-measured
-     --dsl-virtual-list-width. */
-  container-type: inline-size;
 }
 
 .scroll {
   overscroll-behavior-y: none;
+}
+
+/* The transcript receives focus when the turn rail hides, but is not a control. */
+.scroll:focus {
+  outline: none;
 }
 
 .root[data-chat-following-tail] .scroll {
@@ -74,6 +83,16 @@
   margin: 0 auto;
   display: flex;
   flex-direction: column;
+}
+
+/* The spacing a flow row takes above itself. Every rule that sets it and the
+   margin-top that reads it apply to the same row, so it is registered without
+   inheritance: when a neighbour's state changes the gap, only that row is
+   restyled, never its subtree. */
+@property --dsh-chat-flow-gap {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 4px;
 }
 
 /* The flow slot's display:contents anchor preserves layout but not selector ancestry.
@@ -246,6 +265,8 @@
   color: var(--dsw-alias-label-deep-diving);
   font-size: calc(var(--dsh-content-font-size, 14px) - 2px);
   line-height: calc(22px + var(--dsh-content-font-delta, 0px));
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* After the Session stops running and before the Turn's actions row arrives, the status keeps its slot
@@ -387,10 +408,17 @@
    element whose containing block is the layer, as it does in the
    back-to-bottom control's padding below. The Conversation body's end
    reserve narrows the frame by --dsh-chat-end-inset; the layer reaches back
-   across it to the scrollport's end edge, and the gutter counts it. The
-   margin follows the body's --dsh-chat-end-reserve-transition, as the
-   scrollport's padding does, so the layer's end edge stays put while the
-   inset animates. */
+   across it to the scrollport's end edge, and the gutter counts it. While
+   the Session panel's entrance or exit plays, the probe inside this layer
+   carries the moving mark and the margin follows it, as the scrollport's
+   padding does, so the layer's end edge stays put while the inset
+   animates. The layer is also the inline-size query container of that probe:
+   its width is the frame's content width plus the end inset its negative
+   margin reaches across. At rest that is the scrollport's clientWidth before
+   DOM rounds it to a whole pixel (its padding box less the vertical
+   scrollbar); while the frame and the margin animate they change by equal and
+   opposite amounts, so it stays that width throughout. The probe reads it as
+   100cqw. */
 .asideSlot {
   position: absolute;
   top: 0;
@@ -399,12 +427,16 @@
   z-index: 9;
   height: 0;
   margin-inline-end: calc(-1 * var(--dsh-chat-end-inset, 0px));
-  transition: margin-inline-end var(--dsh-chat-end-reserve-transition, 0s);
   pointer-events: none;
+  container-type: inline-size;
   --dsh-chat-aside-gutter: calc(
     var(--dsh-chat-end-inset, 0px)
     + max(0px, (100% - var(--dsh-chat-end-inset, 0px) - var(--dsh-chat-content-width, 100%)) / 2)
   );
+}
+
+.asideSlot:has([data-session-panel-moving]) {
+  transition: margin-inline-end 160ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 .asideSlot:is(:global([data-conversation-scroll]) *) {

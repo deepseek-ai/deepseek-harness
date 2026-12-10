@@ -1,6 +1,7 @@
 /** Copy for Remote's anonymous pages, before Client plugins load. */
 export const loginLocales = {
   en: {
+    productName: 'HARNESS',
     pending: 'Signing in…',
     invalid: 'This QR code is invalid, expired, or already used. Generate a new code on a signed-in device, or use another sign-in method.',
     forbidden: 'QR sign-in is blocked for this address. Use another sign-in method, or ask the Host operator to check access settings.',
@@ -22,6 +23,7 @@ export const loginLocales = {
     tokenPending: 'Signing in…',
   },
   zh: {
+    productName: 'HARNESS',
     pending: '正在登录…',
     invalid: '此二维码无效、已过期或已使用，请在已登录的设备上生成新的二维码，或使用其他登录方式',
     forbidden: '此地址不允许扫码登录，请使用其他登录方式，或联系 Host 管理者检查访问设置',

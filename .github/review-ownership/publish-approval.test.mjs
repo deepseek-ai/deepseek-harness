@@ -7,31 +7,36 @@ import {
   evaluateApproval as evaluateWithHistory,
 } from './check-approval.mjs'
 import {
-  ACTIONS_BOT_USER_ID,
+  APPROVAL_BOT_LOGIN,
+  APPROVAL_BOT_USER_ID,
   approvalEventFromWorkflowDispatch,
-  isActionsBotComment,
   isPublisherReview,
+  isStatusComment,
+  parseReviewResult,
   runApprovalCheck as runPublisher,
 } from './publish-approval.mjs'
 import {
   ACTIONS_BOT,
+  APPROVAL_BOT,
   HEAD_SHA,
   PUBLISHER,
   STATUS_MARKER,
   accountUser,
-  actionsBotComment,
   comment,
   delegationApi,
   evaluateDelegation,
   pullRequestEvent,
+  reviewResult,
+  statusComment,
 } from './review-fixtures.mjs'
 
 const policySource = readFileSync(new URL('approval-policy.json', import.meta.url), 'utf8')
 const withoutComments = api => (path, options) =>
   path.includes('/comments?') ? [] : api(path, options)
-const evaluateApproval = options => evaluateWithHistory({ getMergedCount: async () => 0, ...options, api: withoutComments(options.api) })
+const evaluateApproval = options => evaluateWithHistory({ getMergedCount: async () => 0, ...options, readApi: withoutComments(options.readApi) })
 const runWithHistory = options => runPublisher(options)
 const runApprovalCheck = options => runWithHistory({ getMergedCount: async () => 0, ...options })
+const noOwnership = async () => ({ totalLines: 0, reviewerLines: {} })
 const OLD_SHA = 'abcdef1234567890abcdef1234567890abcdef12'
 
 const review = (login, state, submitted_at = '2026-09-14T00:00:00Z', id = 10, commit_id = HEAD_SHA) => ({
@@ -42,16 +47,19 @@ const publisherReview = (state = 'APPROVED', id = 200, commit_id = HEAD_SHA) => 
   body: `${STATUS_MARKER}\nWeighted approval satisfied.`,
 })
 
-// The workflow token owns repository reads and status comments; the machine-user PAT owns only
-// identity verification and review writes. Each API caller rejects every path owned by the other.
+// The read token owns repository reads, the approval App installation token owns only the
+// status-comment mutations, and the machine-user PAT owns only identity verification and review
+// writes. Each caller rejects every path owned by the other two.
 function pilotApis({
   reviews = [], comments = [], permissions = {}, currentHead = HEAD_SHA,
   currentState = 'open', currentDraft = false,
   submittedReview = { id: 200, state: 'APPROVED', commit_id: HEAD_SHA, user: { ...PUBLISHER } },
   identity = { ...PUBLISHER },
+  createdUser = { ...APPROVAL_BOT },
   dismissal = id => ({ id, state: 'DISMISSED' }),
 } = {}) {
   const readCalls = []
+  const commentCalls = []
   const reviewCalls = []
   let nextCommentId = 500
   const pull = () => ({
@@ -60,17 +68,24 @@ function pilotApis({
   const readApi = async (path, options = {}) => {
     const method = options.method ?? 'GET'
     readCalls.push({ path, method, body: options.body })
-    if (path === '/user') throw new Error('the workflow token must not verify the machine identity')
+    if (path === '/user') throw new Error('the read token must not verify the machine identity')
+    if (method !== 'GET' && path !== '/graphql') throw new Error(`the read token must not write ${path}`)
     if (path.includes('/reviews?')) return reviews
     const permission = /\/collaborators\/([^/]+)\/permission$/u.exec(path)
     if (permission) return { permission: permissions[decodeURIComponent(permission[1]).toLowerCase()] ?? 'write' }
     if (path.includes('/comments?')) return comments
+    if (path.endsWith('/pulls/42')) return pull()
+    throw new Error(`unexpected read API path ${path}`)
+  }
+  const commentApi = async (path, options = {}) => {
+    const method = options.method ?? 'GET'
+    commentCalls.push({ path, method, body: options.body })
+    const commentPath = /\/issues\/comments\/([0-9]+)$/u.exec(path)
     if (path.endsWith('/issues/42/comments') && method === 'POST') {
-      const created = { id: nextCommentId++, user: { ...ACTIONS_BOT }, body: options.body.body }
+      const created = { id: nextCommentId++, user: { ...createdUser }, body: options.body.body }
       comments.push(created)
       return created
     }
-    const commentPath = /\/issues\/comments\/([0-9]+)$/u.exec(path)
     if (commentPath && method === 'DELETE') {
       const index = comments.findIndex(entry => entry.id === Number(commentPath[1]))
       if (index >= 0) comments.splice(index, 1)
@@ -82,8 +97,7 @@ function pilotApis({
       existing.body = options.body.body
       return existing
     }
-    if (path.endsWith('/pulls/42')) return pull()
-    throw new Error(`unexpected read API path ${path}`)
+    throw new Error(`unexpected comment API path ${path}`)
   }
   const reviewApi = async (path, options = {}) => {
     const method = options.method ?? 'GET'
@@ -94,34 +108,38 @@ function pilotApis({
     if (dismissalPath && method === 'PUT') return dismissal(Number(dismissalPath[1]))
     throw new Error(`unexpected review API path ${path}`)
   }
-  return { readApi, reviewApi, readCalls, reviewCalls, comments }
+  return { readApi, commentApi, reviewApi, readCalls, commentCalls, reviewCalls, comments }
 }
 
-test('pins the workflow and machine identities and their record markers', () => {
-  assert.equal(ACTIONS_BOT_USER_ID, 41_898_282)
+test('pins the approval App, workflow, and machine identities and their record markers', () => {
+  assert.equal(APPROVAL_BOT_USER_ID, 345_756_341)
+  assert.equal(APPROVAL_BOT_LOGIN, 'dsh-weighted-approval[bot]')
+  assert.equal(APPROVAL_BOT.id, APPROVAL_BOT_USER_ID)
+  assert.equal(APPROVAL_BOT.login, APPROVAL_BOT_LOGIN)
+  assert.equal(ACTIONS_BOT.id, 41_898_282)
   assert.equal(PUBLISHER.id, 359_032_549)
-  assert.equal(ACTIONS_BOT.id, ACTIONS_BOT_USER_ID)
-  assert.equal(ACTIONS_BOT.login, 'github-actions[bot]')
-  assert.equal(isActionsBotComment(actionsBotComment()), true)
+  assert.equal(isStatusComment(statusComment()), true)
   assert.equal(isPublisherReview(publisherReview()), true)
 })
 
-test('recognizes a workflow comment only when the marker is its first line', () => {
-  assert.equal(isActionsBotComment({ ...actionsBotComment(), body: `${STATUS_MARKER}\n## Weighted approval` }), true)
+test('recognizes a status comment only when the approval App authors it with the marker first', () => {
+  assert.equal(isStatusComment({ ...statusComment(), body: `${STATUS_MARKER}\n## Weighted approval` }), true)
   for (const body of [
     `Quoted status:\n${STATUS_MARKER}\n## Weighted approval`,
     `The marker ${STATUS_MARKER} appears in prose.`,
     `${STATUS_MARKER} trailing text`,
     'no marker',
   ]) {
-    assert.equal(isActionsBotComment({ id: 91, body, user: { ...ACTIONS_BOT } }), false, body)
+    assert.equal(isStatusComment({ id: 91, body, user: { ...APPROVAL_BOT } }), false, body)
   }
-  assert.equal(isActionsBotComment({ id: 92, body: `${STATUS_MARKER}\nstatus`, user: accountUser('reviewer') }), false)
-  assert.equal(isActionsBotComment({ id: 93, body: `${STATUS_MARKER}\nstatus`, user: { id: '41898282' } }), false)
-  assert.equal(isActionsBotComment({ id: 94, body: `${STATUS_MARKER}\nstatus` }), false)
-  assert.equal(isActionsBotComment({ id: 95, user: { ...ACTIONS_BOT } }), false)
-  assert.equal(isActionsBotComment(null), false)
-  assert.equal(isActionsBotComment([]), false)
+  assert.equal(isStatusComment({ id: 92, body: `${STATUS_MARKER}\nstatus`, user: accountUser('reviewer') }), false)
+  assert.equal(isStatusComment({ id: 93, body: `${STATUS_MARKER}\nstatus`, user: { id: String(APPROVAL_BOT.id) } }), false)
+  assert.equal(isStatusComment({ id: 94, body: `${STATUS_MARKER}\nstatus` }), false)
+  assert.equal(isStatusComment({ id: 95, user: { ...APPROVAL_BOT } }), false)
+  assert.equal(isStatusComment({ id: 96, body: `${STATUS_MARKER}\nstatus`, user: { ...ACTIONS_BOT } }), false)
+  assert.equal(isStatusComment({ id: 97, body: `${STATUS_MARKER}\nstatus`, user: { ...PUBLISHER } }), false)
+  assert.equal(isStatusComment(null), false)
+  assert.equal(isStatusComment([]), false)
 })
 
 test('recognizes a machine review by account and marker anywhere in its body', () => {
@@ -139,8 +157,65 @@ test('rejects reviews without immutable account IDs', () => {
   }
 })
 
+test('parses review results and treats unsupported or malformed results as unavailable', () => {
+  assert.deepEqual(parseReviewResult(JSON.stringify(reviewResult())), reviewResult())
+  assert.deepEqual(parseReviewResult('{"schemaVersion":1,"complete":false,"markdown":"Ask @dev-a","extra":true}'), {
+    schemaVersion: 1,
+    complete: false,
+    markdown: 'Ask dev-a',
+  })
+  for (const source of [
+    undefined,
+    '',
+    'not json',
+    'null',
+    '[]',
+    '{}',
+    JSON.stringify({ schemaVersion: 2, complete: true, markdown: 'status' }),
+    JSON.stringify({ schemaVersion: 1, complete: 'true', markdown: 'status' }),
+    JSON.stringify({ schemaVersion: 1, complete: true }),
+    JSON.stringify({ schemaVersion: 1, complete: true, markdown: '  ' }),
+  ]) {
+    assert.equal(parseReviewResult(source), null, String(source))
+  }
+})
+
+test('includes the review result in a pending status comment', async () => {
+  const { readApi, commentApi, commentCalls } = pilotApis()
+  await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi,
+    commentApi,
+    reviewResult: reviewResult({ markdown: '### Review coverage\n\nAsk @dev-a to review' }),
+    write: () => {},
+  })
+  const body = commentCalls.find(call => call.path.endsWith('/issues/42/comments'))?.body.body
+  assert.ok(typeof body === 'string')
+  assert.match(body, /## Weighted approval:/u)
+  assert.match(body, /### Review coverage\n\nAsk dev-a to review/u)
+  assert.doesNotMatch(body, /@dev-a/u)
+  assert.match(body, /The review coverage is advisory; it does not block the weighted approval\./u)
+  assert.match(body, /removed when the weighted policy holds and the review coverage is complete or unavailable/u)
+})
+
+test('marks review coverage unavailable when no result was published', async () => {
+  const { readApi, commentApi, commentCalls } = pilotApis()
+  await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi,
+    commentApi,
+    write: () => {},
+  })
+  const body = commentCalls.find(call => call.path.endsWith('/issues/42/comments'))?.body.body
+  assert.match(String(body), /### Review coverage\n\nUnavailable: this evaluation did not produce a review result\./u)
+})
+
 test('comments a write-capable change request while ignoring the author and read-only reviewers', async () => {
-  const { readApi, reviewApi, readCalls, reviewCalls } = pilotApis({
+  const { readApi, commentApi, readCalls, commentCalls } = pilotApis({
     reviews: [
       review('turtle1999', 'APPROVED'),
       review('blocker', 'CHANGES_REQUESTED'),
@@ -152,44 +227,47 @@ test('comments a write-capable change request while ignoring the author and read
   const result = await runApprovalCheck({
     event: pullRequestEvent({ author: 'author' }),
     policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getOwnership: noOwnership,
     readApi,
-    reviewApi,
+    commentApi,
     write: () => {},
   })
   assert.equal(result.state, 'pending')
-  assert.equal(result.description, '1 blocking change request.')
   assert.equal(result.points, 2)
   assert.deepEqual(result.blockers, ['blocker'])
   assert.deepEqual(result.ignoredReviewers, ['reader'])
-  const created = readCalls.find(call => call.path.endsWith('/issues/42/comments'))
+  const created = commentCalls.find(call => call.path.endsWith('/issues/42/comments'))
   assert.equal(created?.method, 'POST')
   assert.match(created.body.body, /2\/2 points/u)
   assert.match(created.body.body, /Blocking change requests:\n- @blocker/u)
   assert.match(created.body.body, /Reviews without write access are not counted: @reader\./u)
   assert.equal(created.body.body.split('\n', 1)[0], STATUS_MARKER)
-  assert.deepEqual(reviewCalls, [])
+  assert.ok(readCalls.every(call => call.method === 'GET'))
 })
 
 test('submits the approving review and removes a stale status comment', async () => {
   const output = []
-  const { readApi, reviewApi, readCalls, reviewCalls, comments } = pilotApis({
+  const { readApi, commentApi, reviewApi, readCalls, reviewCalls, commentCalls, comments } = pilotApis({
     reviews: [review('turtle2099', 'APPROVED')],
-    comments: [actionsBotComment()],
+    comments: [statusComment()],
   })
   const result = await runApprovalCheck({
     event: pullRequestEvent(),
     policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getOwnership: noOwnership,
     readApi,
+    commentApi,
     reviewApi,
+    reviewResult: reviewResult({ complete: true }),
     write: line => output.push(line),
   })
   assert.equal(result.state, 'success')
   assert.equal(output[0], 'Author credit: not evaluated (reviewer points suffice).')
   assert.equal(output[1], 'Approval score: 2/2.')
-  assert.equal(readCalls.find(call => call.path.endsWith('/issues/comments/90'))?.method, 'DELETE')
+  const removal = commentCalls.find(call => call.path.endsWith('/issues/comments/90'))
+  assert.equal(removal?.method, 'DELETE')
   assert.equal(comments.length, 0)
+  assert.ok(!readCalls.some(call => call.method !== 'GET'))
   const approval = readCalls.find(call => call.path.endsWith('/pulls/42/reviews') && call.method === 'POST')
   assert.equal(approval, undefined)
   const submitted = reviewCalls.find(call => call.path.endsWith('/pulls/42/reviews') && call.method === 'POST')
@@ -201,18 +279,139 @@ test('submits the approving review and removes a stale status comment', async ()
     'GET /user',
     'POST /repos/deepseek-harness/deepseek-harness/pulls/42/reviews',
   ])
-  assert.ok(!readCalls.some(call => call.path.endsWith('/issues/42/comments') && call.method === 'POST'))
+  assert.ok(!commentCalls.some(call => call.path.endsWith('/issues/42/comments') && call.method === 'POST'))
+})
+
+test('approves but keeps the comment while review coverage remains incomplete', async () => {
+  const { readApi, commentApi, reviewApi, commentCalls, comments } = pilotApis({
+    reviews: [review('turtle2099', 'APPROVED')],
+    comments: [statusComment()],
+  })
+  const result = await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi,
+    commentApi,
+    reviewApi,
+    reviewResult: reviewResult({ complete: false, markdown: '### Review coverage\n\nReview needed: dev-a' }),
+    write: () => {},
+  })
+  assert.equal(result.state, 'success')
+  assert.ok(!commentCalls.some(call => call.method === 'DELETE'))
+  const update = commentCalls.find(call => call.method === 'PATCH')
+  assert.equal(update?.path, '/repos/deepseek-harness/deepseek-harness/issues/comments/90')
+  assert.match(update.body.body, /### Review coverage\n\nReview needed: dev-a/u)
+  assert.match(update.body.body, /The weighted approval policy is satisfied\./u)
+  assert.match(update.body.body, /This comment is updated on each evaluation and removed when the review coverage is complete or unavailable\./u)
+  assert.equal(comments.length, 1)
+})
+
+test('creates the retained comment after approval when none exists', async () => {
+  const { readApi, commentApi, reviewApi, commentCalls, comments } = pilotApis({
+    reviews: [review('turtle2099', 'APPROVED')],
+  })
+  const result = await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi,
+    commentApi,
+    reviewApi,
+    reviewResult: reviewResult(),
+    write: () => {},
+  })
+  assert.equal(result.state, 'success')
+  assert.equal(commentCalls.filter(call => call.method === 'POST').length, 1)
+  assert.equal(comments.length, 1)
+  assert.match(comments[0].body, /The weighted approval policy is satisfied\./u)
+})
+
+const fullApprovalBody = login => `${STATUS_MARKER}\nWeighted approval satisfied: 2/2 points.\n\nCounted approvals:\n- @${login}: 2 points\n`
+
+async function evaluateHead(reviews, currentHead) {
+  const event = pullRequestEvent()
+  event.pull_request.head.sha = currentHead
+  const { readApi, commentApi, reviewApi, reviewCalls } = pilotApis({
+    reviews, currentHead, submittedReview: publisherReview('APPROVED', 200 + reviews.length, currentHead),
+  })
+  const { state } = await runApprovalCheck({ event, policySource, getOwnership: noOwnership, readApi, commentApi, reviewApi, write: () => {} })
+  return { state, writes: reviewCalls.filter(call => call.method !== 'GET') }
+}
+
+const approvalPost = (head, body) => ({
+  path: '/repos/deepseek-harness/deepseek-harness/pulls/42/reviews', method: 'POST',
+  body: { event: 'APPROVE', commit_id: head, body },
+})
+
+test('skips consecutive identical approvals across heads, but publishes each change in A/B/A', async () => {
+  const history = []
+  for (const [index, [login, changed]] of [
+    ['turtle2099', true], ['turtle2099', false], ['turtle2099', false], ['turtle1999', true], ['turtle2099', true],
+  ].entries()) {
+    const head = String(index + 1).repeat(40)
+    const human = review(login, 'APPROVED', undefined, index + 1, head)
+    const { state, writes } = await evaluateHead([human, ...history], head)
+    assert.equal(state, 'success')
+    assert.deepEqual(writes, changed ? [approvalPost(head, fullApprovalBody(login))] : [])
+    for (const { body } of writes) {
+      history.push({ ...publisherReview('APPROVED', 200 + index, body.commit_id), body: body.body })
+    }
+  }
+})
+
+test('does not republish an approval on its head when the score breakdown changes', async () => {
+  const approval = { ...publisherReview(), body: fullApprovalBody('turtle1999') }
+  const result = await evaluateHead([approval, review('turtle2099', 'APPROVED')], HEAD_SHA)
+  assert.deepEqual(result, { state: 'success', writes: [] })
+})
+
+test('submits the full approval when the matching review was dismissed or belongs to another account', async () => {
+  const body = fullApprovalBody('turtle2099')
+  for (const prior of [
+    { ...publisherReview('DISMISSED', 77, OLD_SHA), body },
+    { ...publisherReview('APPROVED', 77, OLD_SHA), body, user: { ...APPROVAL_BOT } },
+  ]) {
+    const result = await evaluateHead([prior, review('turtle2099', 'APPROVED')], HEAD_SHA)
+    assert.deepEqual(result, { state: 'success', writes: [approvalPost(HEAD_SHA, body)] })
+  }
+})
+
+test('uses the latest machine decision across heads even when the later review is unmarked', async () => {
+  const body = fullApprovalBody('turtle2099')
+  const prior = { ...publisherReview('APPROVED', 77, OLD_SHA), body }
+  for (const [state, writes] of [
+    ['CHANGES_REQUESTED', [approvalPost(HEAD_SHA, body)]],
+    ['DISMISSED', [approvalPost(HEAD_SHA, body)]],
+    ['COMMENTED', []],
+    ['PENDING', []],
+  ]) {
+    const later = { ...publisherReview(state, 78, OLD_SHA), body: 'Manual machine review.' }
+    const result = await evaluateHead([prior, later, review('turtle2099', 'APPROVED')], HEAD_SHA)
+    assert.deepEqual(result, { state: 'success', writes }, state)
+  }
+})
+
+test('dismisses the retained approval on the older head when points are lost', async () => {
+  const prior = { ...publisherReview('APPROVED', 77, OLD_SHA), body: fullApprovalBody('turtle2099') }
+  assert.deepEqual(await evaluateHead([prior, review('turtle2099', 'APPROVED')], HEAD_SHA), { state: 'success', writes: [] })
+  const { state, writes } = await evaluateHead([prior], HEAD_SHA)
+  assert.equal(state, 'pending')
+  assert.deepEqual(writes.map(({ method, path }) => `${method} ${path}`), [
+    'PUT /repos/deepseek-harness/deepseek-harness/pulls/42/reviews/77/dismissals',
+  ])
 })
 
 test('keeps its approval out of the score and does not submit a second review', async () => {
-  const { readApi, readCalls, reviewCalls } = pilotApis({
+  const { readApi, commentApi, readCalls, reviewCalls, commentCalls } = pilotApis({
     reviews: [publisherReview(), review('writer', 'APPROVED'), review('second', 'APPROVED')],
   })
   const result = await runApprovalCheck({
     event: pullRequestEvent(),
     policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getOwnership: noOwnership,
     readApi,
+    commentApi,
     write: () => {},
   })
   assert.equal(result.state, 'success')
@@ -220,6 +419,7 @@ test('keeps its approval out of the score and does not submit a second review', 
   assert.ok(!readCalls.some(call => call.path.endsWith('/pulls/42/reviews') && call.method === 'POST'))
   assert.ok(!readCalls.some(call => call.path.endsWith('/dismissals')))
   assert.deepEqual(reviewCalls, [])
+  assert.deepEqual(commentCalls, [])
 })
 
 test('fails without publishing when evaluation fails', async () => {
@@ -332,30 +532,20 @@ test('does not retract when the publisher identity is unverified', async () => {
   assert.deepEqual(reviewCalls.map(call => call.path), ['/user'])
 })
 
-test('excludes unmarked machine reviews from scoring and blocking', async () => {
+test('excludes unmarked reviews by either publisher ID even with write permission', async () => {
   for (const state of ['APPROVED', 'CHANGES_REQUESTED']) {
-    const result = await evaluateApproval({
-      event: pullRequestEvent(),
-      policySource,
-      getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
-      api: async path => {
-        if (path.includes('/reviews?')) {
-          return [{
-            user: accountUser(PUBLISHER.login), state, submitted_at: '2026-09-14T00:00:00Z', id: 300,
-          }, review('writer', 'APPROVED')]
-        }
-        if (path.includes('/collaborators/writer/permission')) return { permission: 'write' }
-        throw new Error(`unexpected API path ${path}`)
-      },
-    })
-    assert.equal(result.points, 1)
-    assert.deepEqual(result.approvals.map(({ login, points }) => ({ login, points })), [{ login: 'writer', points: 1 }])
+    const reviews = [review('writer', 'APPROVED'), ...[PUBLISHER, APPROVAL_BOT].map((user, i) => ({
+      ...review(`automation-${i}`, state), user: { id: user.id, login: `automation-${i}` },
+    }))]
+    const result = await evaluateDelegation({ readApi: delegationApi({ reviews }) })
+    assert.deepEqual(result.approvals.map(({ login }) => login), ['writer'])
     assert.deepEqual(result.blockers, [])
+    assert.equal(result.points, 1)
   }
 })
 
 test('machine reviews do not reclaim delegated points', async () => {
-  const result = await evaluateDelegation({ api: delegationApi({
+  const result = await evaluateDelegation({ readApi: delegationApi({
     comments: [comment('turtle1999', '/delegate @writer')],
     reviews: [review('writer', 'APPROVED'),
       { ...publisherReview('COMMENTED', 300), submitted_at: '2026-09-16T00:00:00Z' }],
@@ -364,20 +554,23 @@ test('machine reviews do not reclaim delegated points', async () => {
   assert.equal(result.delegations.length, 1)
 })
 
-test('machine-authored commands and machine recipients do not delegate', async () => {
-  const ignoredCommand = await evaluateDelegation({ api: delegationApi({
-    comments: [comment(PUBLISHER.login, '/delegate @writer')],
+test('publisher-authored commands and publisher recipients do not delegate', async () => {
+  const ignoredCommand = await evaluateDelegation({ readApi: delegationApi({
+    comments: [PUBLISHER, APPROVAL_BOT].map(({ id }, i) => {
+      const command = comment(`automation-${i}`, '/delegate @writer')
+      return { ...command, user: { ...command.user, id } }
+    }),
     reviews: [review('writer', 'APPROVED')],
   }) })
   assert.equal(ignoredCommand.points, 1)
   assert.deepEqual(ignoredCommand.delegations, [])
 
   const read = delegationApi({
-    comments: [comment('turtle1999', `/delegate @${PUBLISHER.login}`)],
+    comments: [comment('turtle1999', `/delegate @${PUBLISHER.login}`), comment('writer-2', `/delegate @${APPROVAL_BOT.login}`)],
     reviews: [review('writer', 'APPROVED')],
   })
-  const result = await evaluateDelegation({ api: (path, options) => {
-    assert.ok(!path.includes(`/collaborators/${PUBLISHER.login}/`))
+  const result = await evaluateDelegation({ readApi: (path, options) => {
+    assert.ok(![PUBLISHER, APPROVAL_BOT].some(({ login }) => decodeURIComponent(path).includes(`/collaborators/${login}/`)))
     return read(path, options)
   } })
   assert.equal(result.points, 1)
@@ -385,7 +578,7 @@ test('machine-authored commands and machine recipients do not delegate', async (
 })
 
 test('only the machine identity with the marker owns reviews', async () => {
-  const { readApi, reviewApi, reviewCalls } = pilotApis({ reviews: [
+  const { readApi, commentApi, reviewApi, reviewCalls } = pilotApis({ reviews: [
     { ...publisherReview('APPROVED', 77), body: 'manual machine review' },
     publisherReview('APPROVED', 78),
     review('writer', 'APPROVED'),
@@ -393,8 +586,9 @@ test('only the machine identity with the marker owns reviews', async () => {
   const result = await runApprovalCheck({
     event: pullRequestEvent(),
     policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getOwnership: noOwnership,
     readApi,
+    commentApi,
     reviewApi,
     write: () => {},
   })
@@ -410,7 +604,7 @@ test('publishes an approval for the current head after an older approval', async
   const result = await runApprovalCheck({
     event: pullRequestEvent(),
     policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getOwnership: noOwnership,
     readApi,
     reviewApi,
     write: () => {},
@@ -431,7 +625,7 @@ test('rejects an approval response for another commit, state, or reviewer', asyn
     await assert.rejects(runApprovalCheck({
       event: pullRequestEvent(),
       policySource,
-      getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+      getOwnership: noOwnership,
       readApi,
       reviewApi,
       write: () => {},
@@ -445,20 +639,22 @@ test('does not approve after the head changes, the PR closes, or it becomes a dr
     { currentState: 'closed' },
     { currentDraft: true },
   ]) {
-    const { readApi, reviewApi, readCalls, reviewCalls, comments } = pilotApis({
-      reviews: [review('turtle2099', 'APPROVED')], comments: [actionsBotComment()], ...current,
+    const { readApi, commentApi, reviewApi, readCalls, reviewCalls, commentCalls, comments } = pilotApis({
+      reviews: [review('turtle2099', 'APPROVED')], comments: [statusComment()], ...current,
     })
     await assert.rejects(runApprovalCheck({
       event: pullRequestEvent(),
       policySource,
-      getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+      getOwnership: noOwnership,
       readApi,
+      commentApi,
       reviewApi,
       write: () => {},
     }), /closed, became a draft, or changed head/u)
     assert.ok(!reviewCalls.some(call => call.path.endsWith('/pulls/42/reviews') && call.method === 'POST'))
     assert.equal(comments.length, 1)
     assert.ok(!readCalls.some(call => call.method === 'DELETE' && call.path.endsWith('/issues/comments/90')))
+    assert.deepEqual(commentCalls, [])
   }
 })
 
@@ -470,22 +666,26 @@ test('verifies the pinned machine user before any review write', async () => {
     { ...ACTIONS_BOT },
     null,
   ]) {
-    const { readApi, reviewApi, readCalls, reviewCalls } = pilotApis({
-      reviews: [review('turtle2099', 'APPROVED')], comments: [actionsBotComment()], identity,
+    const { readApi, commentApi, reviewApi, readCalls, reviewCalls, commentCalls } = pilotApis({
+      reviews: [review('turtle2099', 'APPROVED')], comments: [statusComment()], identity,
     })
     await assert.rejects(runApprovalCheck({
       event: pullRequestEvent(),
       policySource,
       readApi,
+      commentApi,
       reviewApi,
       write: () => {},
     }), /not the @deepseek-ai-harness machine user/u)
     assert.deepEqual(reviewCalls.map(call => call.path), ['/user'])
     assert.ok(!readCalls.some(call => call.method !== 'GET'))
     assert.ok(!readCalls.some(call => call.path.endsWith('/issues/comments/90')))
+    assert.deepEqual(commentCalls, [])
   }
 
-  const { readApi, reviewCalls } = pilotApis({ reviews: [review('turtle2099', 'APPROVED')] })
+  const { readApi, commentApi, reviewCalls, commentCalls } = pilotApis({
+    reviews: [review('turtle2099', 'APPROVED')], comments: [statusComment()],
+  })
   const appTokenIdentity = async (path, options = {}) => {
     assert.equal(path, '/user')
     assert.equal(options.method ?? 'GET', 'GET')
@@ -495,10 +695,12 @@ test('verifies the pinned machine user before any review write', async () => {
     event: pullRequestEvent(),
     policySource,
     readApi,
+    commentApi,
     reviewApi: appTokenIdentity,
     write: () => {},
   }), /Resource not accessible by integration/u)
   assert.deepEqual(reviewCalls, [])
+  assert.deepEqual(commentCalls, [])
 })
 
 test('fails without publishing when production attribution fails', async () => {
@@ -526,41 +728,44 @@ test('does not publish before evaluating expensive attribution', async () => {
 })
 
 test('reuses one status comment and updates it when the score changes', async () => {
-  const { readApi, readCalls, reviewCalls, comments } = pilotApis({
+  const { readApi, commentApi, reviewCalls, commentCalls, comments } = pilotApis({
     reviews: [review('writer', 'APPROVED')],
-    comments: [actionsBotComment()],
+    comments: [statusComment()],
   })
   const result = await runApprovalCheck({
     event: pullRequestEvent(),
     policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getOwnership: noOwnership,
     readApi,
+    commentApi,
     write: () => {},
   })
   assert.equal(result.state, 'pending')
-  const update = readCalls.find(call => call.path.endsWith('/issues/comments/90'))
-  assert.equal(update?.method, 'PATCH')
+  assert.deepEqual(commentCalls.map(call => `${call.method} ${call.path}`), [
+    'PATCH /repos/deepseek-harness/deepseek-harness/issues/comments/90',
+  ])
+  const update = commentCalls[0]
   assert.match(update.body.body, /1\/2 points/u)
   assert.match(update.body.body, /- @writer: 1 point\n/u)
   assert.match(update.body.body, /1 more approval point is required\./u)
-  assert.ok(!readCalls.some(call => call.path.endsWith('/issues/42/comments') && call.method === 'POST'))
+  assert.ok(!commentCalls.some(call => call.path.endsWith('/issues/42/comments') && call.method === 'POST'))
   assert.equal(comments.length, 1)
   assert.deepEqual(reviewCalls, [])
 })
 
 test('does not round a pending score up to the threshold or show zero remaining', async () => {
-  const { readApi, readCalls } = pilotApis({ reviews: [review('writer', 'APPROVED')] })
+  const { readApi, commentApi, commentCalls } = pilotApis({ reviews: [review('writer', 'APPROVED')] })
   const result = await runApprovalCheck({
     event: pullRequestEvent(),
     policySource,
     getOwnership: async () => ({ totalLines: 1_000_000, reviewerLines: { writer: 249_941 } }),
     readApi,
+    commentApi,
     write: () => {},
   })
   assert.equal(result.state, 'pending')
   assert.ok(result.points < 2 && result.points > 1.999)
-  assert.match(result.description, /^1\.999\/2 approval points/u)
-  const created = readCalls.find(call => call.path.endsWith('/issues/42/comments') && call.method === 'POST')
+  const created = commentCalls.find(call => call.path.endsWith('/issues/42/comments') && call.method === 'POST')
   assert.match(created.body.body, /Weighted approval: 1\.999\/2 points/u)
   assert.match(created.body.body, /- @writer: 1\.999 points/u)
   assert.match(created.body.body, /0\.001 more approval points are required\./u)
@@ -570,52 +775,92 @@ test('does not round a pending score up to the threshold or show zero remaining'
 
 test('creates a status comment and ignores a copied marker', async () => {
   const copied = { id: 91, body: `${STATUS_MARKER}\nnot the approval publisher`, user: accountUser('reviewer') }
-  const { readApi, readCalls, comments } = pilotApis({ comments: [copied] })
+  const { readApi, commentApi, commentCalls, comments } = pilotApis({ comments: [copied] })
   const result = await runApprovalCheck({
     event: pullRequestEvent(),
     policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getOwnership: noOwnership,
     readApi,
+    commentApi,
     write: () => {},
   })
   assert.equal(result.state, 'pending')
-  const created = readCalls.find(call => call.path.endsWith('/issues/42/comments') && call.method === 'POST')
+  const created = commentCalls.find(call => call.path.endsWith('/issues/42/comments') && call.method === 'POST')
   assert.match(created.body.body, /0\/2 points/u)
   assert.match(created.body.body, /2 more approval points are required/u)
-  assert.ok(!readCalls.some(call => call.path.includes('/issues/comments/91')))
+  assert.ok(!commentCalls.some(call => call.path.includes('/issues/comments/91')))
   assert.equal(comments.length, 2)
 })
 
-test('ignores an Actions bot comment whose marker is not the first line', async () => {
-  const quoted = {
-    id: 92,
-    body: `A maintainer posted this status earlier:\n\n${STATUS_MARKER}\n## Weighted approval: 1/2 points`,
-    user: { ...ACTIONS_BOT },
-  }
-  const { readApi, readCalls, comments } = pilotApis({ comments: [quoted] })
+test('ignores an approval App comment whose marker is not the first line', async () => {
+  const quoted = statusComment(`A maintainer posted this status earlier:\n\n${STATUS_MARKER}\n## Weighted approval: 1/2 points`, 92)
+  const { readApi, commentApi, commentCalls, comments } = pilotApis({ comments: [quoted] })
   const result = await runApprovalCheck({
     event: pullRequestEvent(),
     policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getOwnership: noOwnership,
     readApi,
+    commentApi,
     write: () => {},
   })
   assert.equal(result.state, 'pending')
-  assert.ok(!readCalls.some(call => call.path.includes('/issues/comments/92')))
-  const created = readCalls.find(call => call.path.endsWith('/issues/42/comments') && call.method === 'POST')
+  assert.ok(!commentCalls.some(call => call.path.includes('/issues/comments/92')))
+  const created = commentCalls.find(call => call.path.endsWith('/issues/42/comments') && call.method === 'POST')
   assert.equal(created?.body.body.split('\n', 1)[0], STATUS_MARKER)
   assert.equal(comments.length, 2)
 })
 
+test('ignores marked comments from the Actions bot and the machine user', async () => {
+  const { readApi, commentApi, commentCalls, comments } = pilotApis({
+    reviews: [review('writer', 'APPROVED')],
+    comments: [
+      { id: 80, body: `${STATUS_MARKER}\nnot the approval publisher`, user: { ...ACTIONS_BOT }, created_at: '2026-09-15T00:00:00Z' },
+      { id: 81, body: `${STATUS_MARKER}\nnot the approval publisher`, user: { ...PUBLISHER }, created_at: '2026-09-15T00:00:00Z' },
+      statusComment(`${STATUS_MARKER}\nold status`, 90),
+    ],
+  })
+  await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi,
+    commentApi,
+    write: () => {},
+  })
+  assert.deepEqual(commentCalls.map(call => `${call.method} ${call.path}`), [
+    'PATCH /repos/deepseek-harness/deepseek-harness/issues/comments/90',
+  ])
+  assert.ok(!commentCalls.some(call => call.path.endsWith('/issues/comments/80')))
+  assert.ok(!commentCalls.some(call => call.path.endsWith('/issues/comments/81')))
+  assert.equal(comments.length, 3)
+})
+
+test('rejects a status comment that another account created', async () => {
+  for (const createdUser of [{ ...ACTIONS_BOT }, { ...PUBLISHER }, { id: 1, login: 'other-app[bot]' }, {}]) {
+    const { readApi, commentApi, reviewCalls, commentCalls } = pilotApis({ createdUser })
+    await assert.rejects(runApprovalCheck({
+      event: pullRequestEvent(),
+      policySource,
+      getOwnership: noOwnership,
+      readApi,
+      commentApi,
+      write: () => {},
+    }), /was not created by the @dsh-weighted-approval\[bot\] App account/u)
+    assert.deepEqual(reviewCalls, [])
+    assert.equal(commentCalls.filter(call => call.method === 'POST').length, 1)
+  }
+})
+
 test('dismisses its approval when the policy no longer holds', async () => {
-  const { readApi, reviewApi, readCalls, reviewCalls } = pilotApis({
+  const { readApi, commentApi, reviewApi, reviewCalls, commentCalls } = pilotApis({
     reviews: [publisherReview('APPROVED', 77), review('writer', 'APPROVED')],
   })
   const result = await runApprovalCheck({
     event: pullRequestEvent(),
     policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getOwnership: noOwnership,
     readApi,
+    commentApi,
     reviewApi,
     write: () => {},
   })
@@ -624,7 +869,7 @@ test('dismisses its approval when the policy no longer holds', async () => {
   const dismissal = reviewCalls.find(call => call.path.endsWith('/reviews/77/dismissals'))
   assert.equal(dismissal?.method, 'PUT')
   assert.equal(dismissal.body.event, 'DISMISS')
-  assert.ok(readCalls.some(call => call.path.endsWith('/issues/42/comments') && call.method === 'POST'))
+  assert.ok(commentCalls.some(call => call.path.endsWith('/issues/42/comments') && call.method === 'POST'))
 })
 
 test('approves again after its previous approval was dismissed', async () => {
@@ -634,7 +879,7 @@ test('approves again after its previous approval was dismissed', async () => {
   const result = await runApprovalCheck({
     event: pullRequestEvent(),
     policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getOwnership: noOwnership,
     readApi,
     reviewApi,
     write: () => {},
@@ -644,45 +889,49 @@ test('approves again after its previous approval was dismissed', async () => {
 })
 
 test('fails when the approval dismissal is not confirmed', async () => {
-  const { readApi, reviewApi, readCalls, comments } = pilotApis({
+  const { readApi, commentApi, reviewApi, commentCalls, comments } = pilotApis({
     reviews: [publisherReview('APPROVED', 77)],
-    comments: [actionsBotComment()],
+    comments: [statusComment()],
     dismissal: id => ({ id, state: 'APPROVED' }),
   })
   await assert.rejects(runApprovalCheck({
     event: pullRequestEvent(),
     policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getOwnership: noOwnership,
     readApi,
+    commentApi,
     reviewApi,
     write: () => {},
   }), /approval review dismissal was not confirmed/u)
-  assert.ok(readCalls.every(call => call.method === 'GET'))
+  assert.deepEqual(commentCalls, [])
   assert.equal(comments.length, 1)
-  assert.equal(comments[0].body, actionsBotComment().body)
+  assert.equal(comments[0].body, statusComment().body)
 })
 
 test('retracts its approval and removes the comment on a draft', async () => {
-  const { readApi, reviewApi, readCalls, reviewCalls, comments } = pilotApis({
+  const { readApi, commentApi, reviewApi, reviewCalls, commentCalls, comments } = pilotApis({
     reviews: [publisherReview('APPROVED', 77)],
-    comments: [actionsBotComment()],
+    comments: [statusComment()],
   })
   await runApprovalCheck({
     event: pullRequestEvent({ draft: true }),
     policySource,
     readApi,
+    commentApi,
     reviewApi,
     write: () => {},
   })
   assert.ok(reviewCalls.some(call => call.method === 'PUT' && call.path.endsWith('/reviews/77/dismissals')))
-  assert.ok(readCalls.some(call => call.method === 'DELETE' && call.path.endsWith('/issues/comments/90')))
+  assert.deepEqual(commentCalls.map(call => `${call.method} ${call.path}`), [
+    'DELETE /repos/deepseek-harness/deepseek-harness/issues/comments/90',
+  ])
   assert.equal(comments.length, 0)
 })
 
 test('fails when the approval review cannot be submitted and keeps the status comment', async () => {
-  const { readApi, reviewApi, readCalls, comments } = pilotApis({
+  const { readApi, commentApi, reviewApi, commentCalls, comments } = pilotApis({
     reviews: [review('turtle2099', 'APPROVED')],
-    comments: [actionsBotComment()],
+    comments: [statusComment()],
   })
   const failing = async (path, options) => {
     if (path.endsWith('/pulls/42/reviews') && options?.method === 'POST') throw new Error('review rejected')
@@ -691,55 +940,166 @@ test('fails when the approval review cannot be submitted and keeps the status co
   await assert.rejects(runApprovalCheck({
     event: pullRequestEvent(),
     policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getOwnership: noOwnership,
     readApi,
+    commentApi,
     reviewApi: failing,
     write: () => {},
   }), /review rejected/u)
-  assert.ok(!readCalls.some(call => call.method === 'DELETE' && call.path.endsWith('/issues/comments/90')))
+  assert.deepEqual(commentCalls, [])
   assert.equal(comments.length, 1)
 })
 
 test('requires the machine PAT before dismissing an existing approval', async () => {
-  const { readApi, readCalls, comments } = pilotApis({
+  const { readApi, commentApi, commentCalls, comments } = pilotApis({
     reviews: [publisherReview('APPROVED', 77)],
-    comments: [actionsBotComment()],
+    comments: [statusComment()],
   })
   await assert.rejects(runApprovalCheck({
     event: pullRequestEvent(),
     policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getOwnership: noOwnership,
     readApi,
+    commentApi,
     write: () => {},
   }), /APPROVAL_TOKEN is not set/u)
-  assert.ok(readCalls.every(call => call.method === 'GET'))
+  assert.deepEqual(commentCalls, [])
   assert.equal(comments.length, 1)
-  assert.equal(comments[0].body, actionsBotComment().body)
+  assert.equal(comments[0].body, statusComment().body)
 })
 
 test('requires the machine PAT before submitting an approval', async () => {
-  const { readApi, readCalls, comments } = pilotApis({
+  const { readApi, commentApi, commentCalls, comments } = pilotApis({
     reviews: [review('turtle2099', 'APPROVED')],
-    comments: [actionsBotComment()],
+    comments: [statusComment()],
   })
   await assert.rejects(runApprovalCheck({
     event: pullRequestEvent(),
     policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getOwnership: noOwnership,
     readApi,
+    commentApi,
     write: () => {},
   }), /APPROVAL_TOKEN is not set/u)
-  assert.ok(readCalls.every(call => call.method === 'GET'))
+  assert.deepEqual(commentCalls, [])
   assert.equal(comments.length, 1)
 })
 
-test('does not construct the machine PAT for a pending evaluation without a marked approval', async () => {
-  const { readApi, reviewCalls } = pilotApis()
+test('requires the comment token before creating, updating, or deleting a status comment', async () => {
+  const pending = pilotApis({ reviews: [review('writer', 'APPROVED')] })
+  await assert.rejects(runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi: pending.readApi,
+    write: () => {},
+  }), /COMMENT_TOKEN is not set or COMMENT_APP_SLUG does not identify the @dsh-weighted-approval\[bot\] App/u)
+  assert.deepEqual(pending.commentCalls, [])
+
+  const update = pilotApis({ reviews: [review('writer', 'APPROVED')], comments: [statusComment()] })
+  await assert.rejects(runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi: update.readApi,
+    write: () => {},
+  }), /COMMENT_TOKEN is not set/u)
+  assert.deepEqual(update.commentCalls, [])
+  assert.equal(update.comments.length, 1)
+
+  const draft = pilotApis({ reviews: [publisherReview('APPROVED', 77)], comments: [statusComment()] })
+  await assert.rejects(runApprovalCheck({
+    event: pullRequestEvent({ draft: true }),
+    policySource,
+    readApi: draft.readApi,
+    reviewApi: draft.reviewApi,
+    write: () => {},
+  }), /COMMENT_TOKEN is not set/u)
+  assert.ok(draft.reviewCalls.some(call => call.method === 'PUT' && call.path.endsWith('/reviews/77/dismissals')))
+  assert.deepEqual(draft.commentCalls, [])
+  assert.equal(draft.comments.length, 1)
+
+  const success = pilotApis({ reviews: [review('turtle2099', 'APPROVED')], comments: [statusComment()] })
+  await assert.rejects(runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi: success.readApi,
+    reviewApi: success.reviewApi,
+    write: () => {},
+  }), /COMMENT_TOKEN is not set/u)
+  assert.ok(success.reviewCalls.some(call => call.method === 'POST' && call.path.endsWith('/pulls/42/reviews')))
+  assert.deepEqual(success.commentCalls, [])
+  assert.equal(success.comments.length, 1)
+})
+
+test('dismisses a stale approval before failing without the comment token', async () => {
+  const { readApi, reviewApi, reviewCalls, commentCalls, comments } = pilotApis({
+    reviews: [publisherReview('APPROVED', 77), review('writer', 'APPROVED')],
+    comments: [statusComment('old status')],
+  })
+  await assert.rejects(runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi,
+    reviewApi,
+    write: () => {},
+  }), /COMMENT_TOKEN is not set/u)
+  assert.ok(reviewCalls.some(call => call.path.endsWith('/reviews/77/dismissals') && call.method === 'PUT'))
+  assert.deepEqual(commentCalls, [])
+  assert.equal(comments.length, 1)
+  assert.equal(comments[0].body, 'old status')
+})
+
+test('does not require the comment token when the published comment body is unchanged', async () => {
+  const { readApi, commentApi, reviewApi, commentCalls, comments } = pilotApis({
+    reviews: [review('writer', 'APPROVED')],
+  })
+  const options = {
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi,
+    reviewApi,
+    write: () => {},
+  }
+  const first = await runApprovalCheck({ ...options, commentApi })
+  assert.equal(first.state, 'pending')
+  assert.deepEqual(commentCalls.map(call => call.method), ['POST'])
+  commentCalls.length = 0
+
+  const second = await runApprovalCheck(options)
+  assert.equal(second.state, 'pending')
+  assert.deepEqual(commentCalls, [])
+  assert.equal(comments.length, 1)
+})
+
+test('does not require the comment token when the policy holds and no comment exists', async () => {
+  const { readApi, reviewApi, reviewCalls, comments } = pilotApis({
+    reviews: [review('turtle2099', 'APPROVED')],
+  })
   const result = await runApprovalCheck({
     event: pullRequestEvent(),
     policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getOwnership: noOwnership,
     readApi,
+    reviewApi,
+    write: () => {},
+  })
+  assert.equal(result.state, 'success')
+  assert.ok(reviewCalls.some(call => call.method === 'POST' && call.path.endsWith('/pulls/42/reviews')))
+  assert.equal(comments.length, 0)
+})
+
+test('does not construct the machine PAT for a pending evaluation without a marked approval', async () => {
+  const { readApi, commentApi, reviewCalls } = pilotApis()
+  const result = await runApprovalCheck({
+    event: pullRequestEvent(),
+    policySource,
+    getOwnership: noOwnership,
+    readApi,
+    commentApi,
     write: () => {},
   })
   assert.equal(result.state, 'pending')
@@ -747,12 +1107,13 @@ test('does not construct the machine PAT for a pending evaluation without a mark
 })
 
 test('does not check the machine identity when no review write is needed', async () => {
-  const { readApi, reviewApi, reviewCalls } = pilotApis({ identity: { ...ACTIONS_BOT } })
+  const { readApi, commentApi, reviewApi, reviewCalls } = pilotApis({ identity: { ...ACTIONS_BOT } })
   const result = await runApprovalCheck({
     event: pullRequestEvent(),
     policySource,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getOwnership: noOwnership,
     readApi,
+    commentApi,
     reviewApi,
     write: () => {},
   })
@@ -763,37 +1124,44 @@ test('does not check the machine identity when no review write is needed', async
 test('reads ownership and merged history through the read-only API', async () => {
   let mergedApi
   let ownershipApi
-  const readApi = async () => { throw new Error('scoring must use the injected history readers') }
   const result = await evaluateApproval({
     event: pullRequestEvent(),
     policySource,
-    readApi,
+    readApi: async path => {
+      if (path.includes('/reviews?')) return [review('writer', 'APPROVED')]
+      if (path.includes('/comments?')) return []
+      return { permission: 'write' }
+    },
     getMergedCount: async (_pull, used) => { mergedApi = used; return 0 },
     getOwnership: async (_pull, used) => { ownershipApi = used; return { totalLines: 0, reviewerLines: {} } },
-    api: async path => path.includes('/reviews?') ? [review('writer', 'APPROVED')] : { permission: 'write' },
   })
-  assert.equal(mergedApi, readApi)
-  assert.equal(ownershipApi, readApi)
+  assert.equal(typeof mergedApi, 'function')
+  assert.equal(mergedApi, ownershipApi)
   assert.equal(result.state, 'pending')
 })
 
-test('uses the workflow token for reads and the machine PAT only for review writes', async () => {
-  const { readApi, reviewApi, readCalls, reviewCalls } = pilotApis({ reviews: [review('turtle2099', 'APPROVED')] })
+test('uses the read token for reads and the machine PAT only for review writes', async () => {
+  const { readApi, commentApi, reviewApi, readCalls, reviewCalls, commentCalls } = pilotApis({
+    reviews: [review('turtle2099', 'APPROVED')],
+  })
   const result = await runApprovalCheck({
     event: pullRequestEvent(),
     policySource,
+    getOwnership: noOwnership,
     readApi,
+    commentApi,
     reviewApi,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
     write: () => {},
   })
   assert.equal(result.state, 'success')
   assert.ok(readCalls.some(call => call.path.endsWith('/pulls/42')))
+  assert.ok(readCalls.every(call => call.method === 'GET'))
   assert.ok(!reviewCalls.some(call => call.path.endsWith('/pulls/42')))
   assert.deepEqual(reviewCalls.map(call => `${call.method} ${call.path}`), [
     'GET /user',
     'POST /repos/deepseek-harness/deepseek-harness/pulls/42/reviews',
   ])
+  assert.deepEqual(commentCalls, [])
 })
 
 test('records author credit in the published approval', async () => {
@@ -825,14 +1193,15 @@ test('publishes without dismissing delegated human reviews or requesting reviewe
     assert.ok(!(path.endsWith('/pulls/42/reviews') && method === 'POST'))
     return read(path, options)
   }
-  const { reviewApi, reviewCalls } = pilotApis()
+  const { commentApi, reviewApi, reviewCalls, commentCalls } = pilotApis()
   const result = await runWithHistory({
     event: pullRequestEvent(),
     policySource,
     getMergedCount: async () => 0,
-    getOwnership: async () => ({ totalLines: 0, reviewerLines: {} }),
+    getOwnership: noOwnership,
     write: () => {},
     readApi,
+    commentApi,
     reviewApi,
   })
   assert.equal(result.state, 'success')
@@ -842,13 +1211,14 @@ test('publishes without dismissing delegated human reviews or requesting reviewe
     'GET /user',
     'POST /repos/deepseek-harness/deepseek-harness/pulls/42/reviews',
   ])
+  assert.deepEqual(commentCalls, [])
   assert.ok(!readCalls.some(call => call.path.endsWith('/dismissals')))
   assert.ok(!readCalls.some(call => call.path.endsWith('/requested_reviewers')))
 })
 
 test('rejects a delegation author without an immutable account ID', async () => {
   await assert.rejects(evaluateDelegation({
-    api: delegationApi({ comments: [{ user: {}, body: '/delegate @writer' }] }),
+    readApi: delegationApi({ comments: [{ user: {}, body: '/delegate @writer' }] }),
   }), /delegation author has no valid account ID/u)
 })
 

@@ -6,27 +6,31 @@
 import type { QuoteSummary } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { ForgeAnchor, ForgeReviewThread } from '@deepseek-ai/dsh-experimental-forge/types'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
-import type { ForgeCommitRange, ForgeDiffFile, ForgeDiffHunk } from '../types.ts'
+import type { ForgeChangeCommits, ForgeDiffFile, ForgeDiffHunk } from '../types.ts'
 import { hunkRows } from './diff-rows.ts'
 
 /** The changes a view shows, which decides where a thread can sit. */
 export interface ThreadView {
   /** Head commit the threads were read at. */
   readonly head: string
-  /** Commit the shown changes end at: the head, or the last chosen commit. */
+  /** Commit the shown changes end at: the head, the last chosen commit, or the commit the changes go up to. */
   readonly end: string
-  /** Chosen consecutive commits, or null for the whole change request. */
-  readonly commits: ForgeCommitRange | null
+  /** Chosen consecutive commits, the commit the changes go up to, or null for the whole change request. */
+  readonly commits: ForgeChangeCommits | null
+  /** Commits threads were written on that the code host answered it does not have. */
+  readonly gone: ReadonlySet<string>
 }
 
 /**
  * Where a thread shows in the changes view: on lines of one side, at the top of its file, in its file's outdated
- * section, or nowhere in the file because the chosen commits do not hold the lines it is on.
+ * section, or nowhere in the file because the chosen commits do not hold the lines it is on. An outdated thread is
+ * `lost` when no view can show the lines it was written on: the code host recorded no commit for it, or no longer
+ * has that commit.
  */
 export type ThreadPlace =
   | { readonly kind: 'line'; readonly side: 'L' | 'R'; readonly startLine: number; readonly endLine: number }
   | { readonly kind: 'file' }
-  | { readonly kind: 'outdated' }
+  | { readonly kind: 'outdated'; readonly lost: boolean }
   | { readonly kind: 'elsewhere' }
 
 /** One filter of the thread list: the threads by whether they are resolved. */
@@ -38,18 +42,26 @@ export const THREAD_FILTERS: readonly ThreadFilter[] = ['unresolved', 'resolved'
 /**
  * Place a thread in a view. The whole change request shows a thread at its position on the head. Chosen commits show
  * only a new-side thread whose lines number the file at the last chosen commit: its position on the head when the
- * commits end at the head, else the lines it was written on at that commit. The old side of chosen commits starts
- * at the parent of the first commit, which no thread position numbers.
+ * commits end at the head, else the lines it was written on at that commit. The old side of consecutive commits starts
+ * at the parent of the first commit, which no thread position numbers. Changes up to a commit start at the change
+ * request's base, which the old-side lines of a thread written on that commit number, so they show its old-side
+ * threads too.
  * @param thread - the thread.
  * @param view - the shown changes.
  * @returns where the thread shows.
  */
 export function placeThread(thread: ForgeReviewThread, view: ThreadView): ThreadPlace {
   if (thread.subject === 'file') return { kind: 'file' }
-  if (view.commits === null) return thread.current === null ? { kind: 'outdated' } : onLines(thread.side, thread.current)
+  if (view.commits === null) return thread.current === null ? outdated(thread, view) : onLines(thread.side, thread.current)
   if (thread.side === 'R' && thread.current !== null && view.end === view.head) return onLines('R', thread.current)
-  if (thread.side === 'R' && thread.original !== null && thread.original.commit === view.end) return onLines('R', thread.original)
-  return thread.current === null ? { kind: 'outdated' } : { kind: 'elsewhere' }
+  if ((thread.side === 'R' || 'upTo' in view.commits) && thread.original !== null && thread.original.commit === view.end) {
+    return onLines(thread.side, thread.original)
+  }
+  return thread.current === null ? outdated(thread, view) : { kind: 'elsewhere' }
+}
+
+function outdated(thread: ForgeReviewThread, view: ThreadView): ThreadPlace {
+  return { kind: 'outdated', lost: thread.original === null || view.gone.has(thread.original.commit) }
 }
 
 function onLines(side: 'L' | 'R', anchor: ForgeAnchor): ThreadPlace {

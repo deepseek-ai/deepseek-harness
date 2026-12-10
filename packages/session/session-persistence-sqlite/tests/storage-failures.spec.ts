@@ -10,6 +10,7 @@ import { SessionAlreadyExistsError, SessionAlreadyOwnedError, SessionFormatUnsup
   SessionPersistenceCorruptionError, SessionPersistenceNotFoundError } from '@deepseek-ai/dsh-session-persistence'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { z } from 'zod'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { SessionWriteLease } from '../src/lease.ts'
 import { SqliteSessionPersistence } from '../src/persistence.ts'
 import * as plugin from '../src/index.ts'
@@ -649,12 +650,13 @@ it('refuses a missing parent Session row before appending and preserves the comm
 
 it('reports listener failures and joins successful consumer teardown through the owning scope', async () => {
   const { logs } = await raw()
-  const { SessionStore } = await import('@deepseek-ai/dsh-session')
+  const { SessionStore } = await import('@deepseek-ai/dsh-session-store')
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   logs.install(ctx)
-  const session = ctx.sessions.create(header().id)
+  const session = await createLiveSession(ctx, { id: header().id })
   const writer = await logs.create(session.header)
   const error = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
   const receive = vi.spyOn(writer, 'receive').mockRejectedValueOnce(new Error('event admission refused'))
@@ -885,7 +887,8 @@ it('forks an earlier ancestor prefix and refuses invalid ancestry during cut sel
 
 it('ignores events from a Session without a persistence writer', async () => {
   const { ctx, storage } = await fixture()
-  const session = ctx.sessions.create(header().id)
+  await ctx.plugin(MemorySessionDataService)
+  const session = await createLiveSession(ctx, { id: header().id })
   session.append('turn/start', { turn: 1 })
   await storage.flush()
   expect(await storage.stat(session.id)).toBeUndefined()

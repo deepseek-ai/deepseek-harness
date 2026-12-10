@@ -29,6 +29,10 @@
     path: ':memory:'
     openAt: never
 
+- id: typert-loader
+  config:
+    packages: ['@deepseek-ai/dsh-file-reference']
+
 # ── web-only host rows, the transport layer, and the browser roster ─────────
 
 # `dsh.client` rows are the browser roster the modules node half scans into
@@ -109,9 +113,11 @@
     - id: session-turn-outline
       name: '@deepseek-ai/dsh-session-turn-outline'
 
-    # Resolve bind host, SSH launch, and display once at boot, then mount the
-    # matching dual-face directory picker. Mount -native or -browse directly in
-    # an overlay to pin the interaction.
+    # Resolve bind host, SSH launch, and display once at boot, mount the
+    # matching directory-picker backend, and advertise the choice to every
+    # page; the package's browser half then fills the workspace directory flows
+    # with the matching surface Factory registered by the rows below. There is
+    # no runtime override of the sampled interaction.
     - id: directory-picker
       name: '@deepseek-ai/dsh-host-directory-picker-auto'
 
@@ -380,6 +386,12 @@
     - id: ui-settings-general
       name: '@deepseek-ai/dsh-client-ui-settings-general'
 
+    - id: device-hub
+      name: '@deepseek-ai/dsh-device-hub'
+
+    - id: ui-device-info
+      name: '@deepseek-ai/dsh-client-ui-device-info'
+
     - id: remote-connection
       name: '@deepseek-ai/dsh-client-remote-connection'
 
@@ -460,6 +472,14 @@
     - id: ui-workspace
       name: '@deepseek-ai/dsh-client-ui-workspace'
 
+    # Both picking surfaces register their Component Factory in every browser,
+    # independent of which backend the Host mounted; directory-picker-auto's
+    # browser half fills the workspace directory flows with the matching one.
+    - id: ui-directory-picker-browse
+      name: '@deepseek-ai/dsh-client-ui-directory-picker-browse'
+    - id: ui-directory-picker-native
+      name: '@deepseek-ai/dsh-client-ui-directory-picker-native'
+
     # Durable workflow lifecycle as an independent Chat node after the
     # existing generic workflow tool row.
     - id: ui-workflow-run
@@ -534,6 +554,15 @@
 
     - id: ui-settings-session-log
       name: '@deepseek-ai/dsh-client-ui-settings-session-log'
+
+    # DeepSeek chat import: the owner-only upload route and the General
+    # settings row that opens the import dialog. An archive is staged in the
+    # cache directory while it is imported; a patch that replaces this config
+    # restates the directory, or archives go to the system temporary directory.
+    - id: deepseek-chat-import
+      name: '@deepseek-ai/dsh-deepseek-chat-import'
+      config:
+        stagingDirectory: !!js dshHomePath('cache', 'deepseek-chat-import')
 
     # The official settings pages: one companion package per host-plane
     # namespace, each registering its page into the Plugins page while the

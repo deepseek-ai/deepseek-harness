@@ -964,15 +964,15 @@ class Hmr extends Service {
           return plan.pending
         }, pending)
       }
-      // Modules whose links or evaluation failed are evicted, so the recomposition retries failed imports against a
-      // corrected file or a dependency installed since.
+      // Modules that failed to link or evaluate, or that a failed import left unevaluated, are evicted, so the
+      // recomposition retries failed imports against a corrected file or a dependency installed since.
       await this.contained('expiring failed imports', () => {
         // Without an ES module cache no failed module is known.
         if (unavailable) return
         const roots = compared?.roots ?? [realpathSync(profile.dir) + sep]
         // A dependency installed since the failed import can sit in a directory Node recorded as having no manifest.
         for (const root of roots) this.manifests.invalidate(join(root, 'package.json'))
-        // Node keeps a module whose links or evaluation failed.
+        // Node keeps these modules in its cache.
         this.evict(this.profileModules(roots).filter((url) => {
           const job = this.esmJob(url)
           return job !== undefined && namespaceOf(job) === undefined
@@ -1036,24 +1036,21 @@ export interface PendingModule {
   reason: 'host-module' | 'unmanaged-plugin' | 'module-comparison'
 }
 
-/** Node's `kErrored` module status, the same in every supported Node version. */
-const MODULE_ERRORED = 5
+/** Node's `kEvaluating` and `kEvaluated` module statuses, the same in every supported Node version. */
+const MODULE_EVALUATING = 3
+const MODULE_EVALUATED = 4
 
-/** The namespace of a cached module job, or `undefined` when it has none or its evaluation threw. */
+/**
+ * The namespace of a cached module job whose module is evaluating or evaluated, or `undefined` otherwise. A module that
+ * failed to link or evaluate, or that was instantiated but never evaluated because another module in its graph failed
+ * to evaluate, exports no running plugin, and reading its uninitialized bindings throws.
+ */
 function namespaceOf(job: ModuleJob | undefined): unknown {
   if (job?.module === undefined) return undefined
-  // A module whose evaluation threw keeps a namespace whose bindings were never initialized. `getStatus()` exists on
-  // ModuleWrap in every supported Node version, like the other loader internals HMR reads.
+  // `getStatus()` exists on ModuleWrap in every supported Node version, like the other loader internals HMR reads.
   const status: unknown = Reflect.apply(Reflect.get(job.module, 'getStatus') as () => number, job.module, [])
-  if (status === MODULE_ERRORED) return undefined
-  try {
-    return job.module.getNamespace()
-  /* v8 ignore start -- a cached module still linking in a concurrent import has no namespace yet; tests cannot hold an import there */
-  } catch (_error) {
-    // A module that has not been instantiated exports no running plugin.
-    return undefined
-  }
-  /* v8 ignore stop */
+  if (status !== MODULE_EVALUATING && status !== MODULE_EVALUATED) return undefined
+  return job.module.getNamespace()
 }
 
 /**

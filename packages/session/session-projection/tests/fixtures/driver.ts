@@ -1,5 +1,7 @@
 /** Test-only app booting the legacy plugin through a real Cordis Loader file. */
 import { boot } from '@deepseek-ai/dsh-app-boot'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type {} from './legacy-plugin.ts'
 
 const configPath = process.argv[2]
@@ -12,14 +14,14 @@ ctx.logger.exporter({
   export: ({ type, args }) => { if (type === 'warn') warnings.push(String(args[0])) },
 })
 try {
-  const session = ctx.sessions.create()
+  const session = await createLiveSession(ctx, { id: SessionId('legacy-projection-loader-driver') })
   const legacy = ctx.get('legacyProjectionFixture')
   if (legacy === undefined) throw new Error('legacy projection fixture did not activate')
   session.append('turn/start', { turn: 1 })
   const first = legacy.read(session)
   session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
   const second = legacy.read(session)
-  const values = ctx.sessionProjections.snapshot(session).values
+  const values = ctx.sessionProjections.getProjections(session).values
   await legacy.release()
   await legacy.release()
   const released = legacy.read(session) ?? null

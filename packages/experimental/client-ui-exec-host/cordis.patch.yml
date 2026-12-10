@@ -1,0 +1,12 @@
+# Execution Host: the execution-host registry, one execution host for each concrete Host alias of the user's SSH
+# configuration, the Session selection and tool routing over them, and the New Session option and Session panel row
+# that select one. tool-exec-host keeps allowHostSwitch at its default, false, so the model has no change_host tool.
+- insert:
+    - id: exec-host
+      name: '@deepseek-ai/dsh-exec-host'
+    - id: exec-host-ssh-config
+      name: '@deepseek-ai/dsh-exec-host-ssh-config'
+    - id: tool-exec-host
+      name: '@deepseek-ai/dsh-tool-exec-host'
+    - id: client-ui-exec-host
+      name: '@deepseek-ai/dsh-client-ui-exec-host'

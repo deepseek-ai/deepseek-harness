@@ -20,10 +20,10 @@ final class WindowPointerInput {
     private let systemKeyboard: SystemKeyboardInput
     private let checkCancellation: @Sendable () throws -> Void
 
-    init(poster: PIDEventPoster, held: HeldInputs = HeldInputs(), systemKeyboard: SystemKeyboardInput = SystemKeyboardInput(), checkCancellation: @escaping @Sendable () throws -> Void = {}) {
+    init(poster: PIDEventPoster, held: HeldInputs = HeldInputs(), systemKeyboard: SystemKeyboardInput? = nil, checkCancellation: @escaping @Sendable () throws -> Void = {}) {
         self.poster = poster
         self.held = held
-        self.systemKeyboard = systemKeyboard
+        self.systemKeyboard = systemKeyboard ?? SystemKeyboardInput(post: held.systemEvents.post)
         self.checkCancellation = checkCancellation
     }
 
@@ -43,7 +43,8 @@ final class WindowPointerInput {
 
     @MainActor static func checkSystemHit(_ route: WindowRoute, at screen: CGPoint, gesture: PointerObstruction.Gesture) throws {
         let hitWindowID = NativePlatform.mouseWindow(at: screen)
-        try requireSystemPointerTarget(route, at: screen, frontPID: NativePlatform.frontPID(), hitWindowID: hitWindowID) {
+        try requireSystemPointerTarget(route, at: screen, frontPID: NativePlatform.frontPID(), hitWindowID: hitWindowID,
+                                       onCurrentSpace: currentSpaceMembership(route.windowID)) {
             PointerObstruction.observe(hitWindowID: hitWindowID, route: route, at: screen, gesture: gesture)
         }
     }
@@ -51,14 +52,45 @@ final class WindowPointerInput {
     /// Input-transparent windows do not obscure a target; AppKit owns mouse hit testing.
     /// A foreground mismatch or a point outside the window is FOREGROUND_REQUIRED; another receiver inside it is WINDOW_OBSCURED.
     static func requireSystemPointerTarget(_ route: WindowRoute, at screen: CGPoint, frontPID: Int32?, hitWindowID: Int,
-                                           obstruction: () -> PointerObstruction) throws {
+                                           onCurrentSpace: Bool?, obstruction: () -> PointerObstruction) throws {
         if frontPID == route.owner.pid, hitWindowID == Int(route.windowID) { return }
         let bounds = route.bounds
         let inside = screen.x >= bounds.x && screen.x < bounds.x + bounds.width && screen.y >= bounds.y && screen.y < bounds.y + bounds.height
         guard frontPID == route.owner.pid, inside else {
-            throw NativeFailure(code: "FOREGROUND_REQUIRED", message: "Pointer input requires foreground PID \(route.owner.pid) and mouse-hit window \(route.windowID); observed foreground PID \(frontPID.map(String.init) ?? "unknown") and mouse-hit window \(hitWindowID). Call app.activate() or use performAction with an advertised AXRaise, then observe again")
+            let advice = foregroundAdvice(windowID: route.windowID, appInFront: frontPID == route.owner.pid, onCurrentSpace: onCurrentSpace)
+            throw NativeFailure(code: "FOREGROUND_REQUIRED", message: "Pointer input requires foreground PID \(route.owner.pid) and mouse-hit window \(route.windowID); observed foreground PID \(frontPID.map(String.init) ?? "unknown") and mouse-hit window \(hitWindowID). \(advice)")
         }
         throw obstruction().failure
+    }
+
+    static func currentSpaceMembership(_ windowID: UInt32) -> Bool? {
+        WindowSpaces().memberships(windowIDs: [windowID])[windowID]?.onCurrentSpace
+    }
+
+    /// Bringing a window on another Space forward switches Spaces, so that choice stays with the user.
+    static func foregroundAdvice(windowID: UInt32, appInFront: Bool, onCurrentSpace: Bool?) -> String {
+        if onCurrentSpace == false {
+            return "Window \(windowID) is on another Space. Use a window on the current Space, or ask the user to switch to the Space of window \(windowID), then observe again"
+        }
+        return appInFront ? "Use performAction with an advertised AXRaise on window \(windowID), then observe again"
+            : "Call app.activate(), then observe again"
+    }
+
+    /// Accessibility hover fails either because no element was resolved at the coordinate or because the resolved
+    /// element and its ancestors lack alternate UI actions; a window on another Space keeps that choice with the user.
+    static func hoverUnavailableMessage(windowID: UInt32, foundElement: Bool, onCurrentSpace: Bool?) -> String {
+        let outcome = "No input was sent and the pointer did not move."
+        if !foundElement {
+            if onCurrentSpace == false {
+                return "Accessibility has no element at this point because window \(windowID) is on another Space. \(outcome) Use a window on the current Space, or ask the user to switch to the Space of window \(windowID)."
+            }
+            return "Accessibility has no element at this point in window \(windowID), or the point is outside every window of the app on the current Space. \(outcome) If window \(windowID) is on another Space, use a window on the current Space or ask the user to switch to the Space of window \(windowID); otherwise use mouseMove with an elementId of an available control, or use click or drag."
+        }
+        let missingActions = "No enabled element at this target or in its ancestors offers both AXShowAlternateUI and AXShowDefaultUI."
+        if onCurrentSpace == false {
+            return "\(missingActions) \(outcome) Window \(windowID) is on another Space; use a window on the current Space or ask the user to switch to the Space of window \(windowID)."
+        }
+        return "\(missingActions) \(outcome) Use click on an available control or performAction with an action from listActions."
     }
 
     /// Save the exact window release before posting the down event.
@@ -71,7 +103,7 @@ final class WindowPointerInput {
         }
         try await Self.checkSystemHit(route, at: screen, gesture: .currentPointer)
         let point = WindowPoint(x: screen.x - route.bounds.x, y: screen.y - route.bounds.y)
-        let pair = try mousePair(source: Self.source(), route: route, screen: screen, local: point,
+        let pair = try mousePair(source: CGEventSource.agentInput(), route: route, screen: screen, local: point,
                                  button: selected, clickState: 1, group: Self.clickGroup())
         try checkCancellation()
         let poster = self.poster
@@ -89,13 +121,13 @@ final class WindowPointerInput {
 
     /// Post balanced mouse presses; system input also holds and releases the requested keyboard modifiers.
     func click(in route: WindowRoute, at point: WindowPoint, button: String, count: Int, modifiers: [String] = [],
-               holdMs: Int? = nil, useSystemInput: Bool = false, isolation: isolated (any Actor)? = #isolation) async throws {
+               holdMs: Int? = nil, useSystemInput: Bool = false, pointerDown: (@MainActor @Sendable () -> Void)? = nil, isolation: isolated (any Actor)? = #isolation) async throws {
         try checkCancellation()
         try Self.validate(point, in: route)
         guard (button == "left" && (count == 1 || count == 2)) || (["right", "middle"].contains(button) && count == 1) else {
             throw NativeFailure(code: "INVALID_ARGUMENT", message: "Unsupported mouse button or click count")
         }
-        let source = try Self.source(system: useSystemInput)
+        let source = try CGEventSource.agentInput()
         let selectedButton = try Self.button(button)
         try held.requirePointerAvailable(route: route, button: selectedButton, system: useSystemInput)
         var flags = try KeyboardInput.modifierFlags(modifiers)
@@ -122,7 +154,7 @@ final class WindowPointerInput {
             releaseModifiers = try systemKeyboard.pressModifiers(modifiers, check: checkCancellation)
         }
         func post(_ event: CGEvent) {
-            if useSystemInput { SystemPointerInput.post(event) }
+            if useSystemInput { held.systemEvents.post(event) }
             else { poster.post(event, to: route.owner.pid) }
         }
         try checkCancellation()
@@ -135,7 +167,10 @@ final class WindowPointerInput {
                 try Self.requireReleasedButtons()
             }
             try await Self.postPair(downInterval: .milliseconds(holdMs ?? (button == "left" ? 1 : 28)),
-                                    checkCancellation: checkCancellation, down: { post(pair.down) }, up: { post(pair.up) })
+                                    checkCancellation: checkCancellation, down: {
+                                        post(pair.down)
+                                        if index == 0, let pointerDown { DispatchQueue.main.async(execute: pointerDown) }
+                                    }, up: { post(pair.up) })
             if index + 1 < pairs.count { try await Task.sleep(for: .milliseconds(80)) }
         }
         try checkCancellation()
@@ -151,7 +186,7 @@ final class WindowPointerInput {
               deltaLinesX != 0 || deltaLinesY != 0 else {
             throw NativeFailure(code: "INVALID_ARGUMENT", message: "Scroll requires nonzero line deltas within -10...10")
         }
-        let source = try Self.source()
+        let source = try CGEventSource.agentInput()
         let screen = Self.screenPoint(point, in: route)
         let move = try mouseEvent(
             source: source, route: route, screen: screen, local: point,
@@ -179,7 +214,7 @@ final class WindowPointerInput {
     func drag(
         in route: WindowRoute, from start: WindowPoint, to end: WindowPoint, durationMs: Int, steps: Int,
         button: String = "left", modifiers: [String] = [], useSystemInput: Bool = false,
-        isolation: isolated (any Actor)? = #isolation
+        pointerDown: (@MainActor @Sendable () -> Void)? = nil, isolation: isolated (any Actor)? = #isolation
     ) async throws {
         try checkCancellation()
         try Self.validate(start, in: route)
@@ -187,7 +222,7 @@ final class WindowPointerInput {
         guard (1...5000).contains(durationMs), (1...240).contains(steps) else {
             throw NativeFailure(code: "INVALID_ARGUMENT", message: "Drag durationMs must be 1...5000 and steps 1...240")
         }
-        let source = try Self.source(system: useSystemInput)
+        let source = try CGEventSource.agentInput()
         let selected = try Self.button(button)
         try held.requirePointerAvailable(route: route, button: selected, system: useSystemInput)
         var flags = try KeyboardInput.modifierFlags(modifiers)
@@ -203,7 +238,7 @@ final class WindowPointerInput {
         }
         func post(_ event: CGEvent) {
             if useSystemInput {
-                SystemPointerInput.post(event)
+                held.systemEvents.post(event)
             } else {
                 poster.post(event, to: route.owner.pid)
             }
@@ -242,7 +277,10 @@ final class WindowPointerInput {
                 if type == Self.down(selected) { try Self.requireReleasedButtons() }
             }
             try check()
-        }, post: post)
+        }, post: { event in
+            post(event)
+            if event === down, let pointerDown { DispatchQueue.main.async(execute: pointerDown) }
+        })
         try checkCancellation()
     }
 
@@ -359,13 +397,6 @@ final class WindowPointerInput {
 
     static func screenPoint(_ point: WindowPoint, in route: WindowRoute) -> CGPoint {
         CGPoint(x: CGFloat(route.bounds.x + point.x), y: CGFloat(route.bounds.y + point.y))
-    }
-
-    private static func source(system: Bool = false) throws -> CGEventSource {
-        guard let source = CGEventSource(stateID: system ? .combinedSessionState : .hidSystemState) else {
-            throw NativeFailure(code: "NATIVE_ERROR", message: "Could not create pointer event source")
-        }
-        return source
     }
 
     private static func clickGroup() -> Int64 {

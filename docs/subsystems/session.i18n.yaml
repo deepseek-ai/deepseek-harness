@@ -9,11 +9,11 @@
   en: 541354f6468e117d
   zh: 2d7a665bad828a02
 /sessions/sessioneventmap-the-event-vocabulary/the-request-header-event-request-header:
-  en: 62cd2a392c207fad
-  zh: 1496143dd0243d65
+  en: 2bea33ab180118bd
+  zh: 46971bc570a8fbcb
 /sessions/sessioneventmap-the-event-vocabulary/the-route-capacity-event-request-context:
-  en: 4d3263765ecdc3ae
-  zh: bb5b8e3d7a4de532
+  en: bbeb6e38ea3bd022
+  zh: d1067de6be0904ce
 /sessions/sessionevent-t-one-log-entry:
   en: 0d233f94371bf05b
   zh: fdc9ee663330f01e
@@ -42,14 +42,17 @@
   en: 2dbf1890d8c38701
   zh: 9948971a092b3243
 /sessions/session-public-api/sessioneventinput-one-proposed-event:
-  en: 90c3989856a301dc
-  zh: 839a494d5b2b1fa4
+  en: 8175dbac6073fcfc
+  zh: 2b253aecea8a5722
 /sessions/derived-history-derivemessages-and-deriveeventmessage:
   en: 45d1a9ee6d610ac5
   zh: 79c061252fde4ceb
-/sessions/live-session-fork-api:
-  en: dd2828959411ceba
-  zh: 30121aed7a011c72
+/sessions/fork-through-session-data:
+  en: e71ce85c171911e8
+  zh: ab640cc0afa128b8
+/sessions/session-data:
+  en: 7f1f753a4e82387e
+  zh: d4dd86eaff07f5ab
 /sessions/why-a-turn-ended-turnendreasonmap:
   en: 966cc60273fb3911
   zh: de5123ea9dbb0df2
@@ -57,20 +60,17 @@
   en: 9091c5446e8cb9a2
   zh: 04c8c4fd5d0eaefc
 /sessions/the-end-seed-boundary-session-end-seed:
-  en: 63b4059793255ca3
-  zh: 6bc7891c320249f4
+  en: 1a8d9d3869e15d73
+  zh: 379c3f53f25d836b
 /sessions/plugin-contributed-log-only-events:
   en: 0a014a755b75449f
   zh: 9d59d74490a1bcb2
 /sessions/plugin-contributed-log-only-events/plugin-records:
-  en: 15102fd0b937fbf3
-  zh: 37ebf1d715db097c
+  en: 1f3524eae869a301
+  zh: fa9f34cc23439366
 /sessions/durability-contract:
   en: 62e3e4fbcba292a3
   zh: cb6dcaf531621e85
-/sessions/remote-catalog-and-workspace-opening:
-  en: dd27307e0d7c893c
-  zh: b77d2a749b7b641c
 /sessions/session-log-upload-exclusions:
   en: cfe3323aade972be
   zh: 8423b490c47c5013

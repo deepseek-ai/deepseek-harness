@@ -24,7 +24,11 @@ internal static class NativeServer
         await using var sta = new StaDispatcher();
         await sta.Invoke(() => { }, lifetime.Token);
         await mta.Invoke(() => true, lifetime.Token);
-        await using var executor = new DesktopExecutor(mta, sta);
+        // Observation owns a message pump independent of blocking clipboard and UIA work.
+        await using var inputThread = new StaDispatcher("dsh-cua-input");
+        var activity = new WindowActivity(DesktopActivity.GetTickCount64);
+        var observation = await inputThread.Invoke(_ => new DesktopActivity(activity), lifetime.Token);
+        await using var executor = new DesktopExecutor(mta, sta, observation, inputThread, activity);
         var clients = new ConcurrentDictionary<Task, byte>();
         NamedPipeServerStream? listener = null;
         var membership = new object();
@@ -124,6 +128,7 @@ internal static class NativeServer
                     || hello.GetProperty("type").GetString() != "hello" || hello.GetProperty("protocol").GetInt32() != 1 || hello.GetProperty("runtimeKey").GetString() != runtime)
                     throw new NativeFailure("INVALID_REQUEST", "The native handshake did not match this helper");
                 var config = NativeConfig.Parse(hello.GetProperty("config"));
+                executor.Connect(state, config);
                 cleanupTimeoutMs = config.GraceMs;
                 await Write(pipe, writer, new { type = "ready", protocol = 1, runtimeKey = runtime, pid = Environment.ProcessId, instanceId = instance }, 8192, config.GraceMs, lifetime.Token);
                 while ((line = await reader.ReadAsync(config.MaxRequestBytes, lifetime.Token)) is not null)

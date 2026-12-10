@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Recordatorio de fecha e idioma",
+    "description": "Indica al modelo la fecha, el día de la semana, la plataforma y el idioma con cada mensaje, en el formato que usa la aplicación de chat de DeepSeek."
+  }
+}

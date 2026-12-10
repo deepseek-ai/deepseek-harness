@@ -10,7 +10,7 @@ import { initialShortcutConfig, parseShortcutDefinitions, parseShortcutEdit } fr
 import type { DesktopShortcutInput, DesktopShortcutsApi, ShortcutCommandId, ShortcutRevision } from '@deepseek-ai/dsh-client-shortcuts/protocol'
 import { desktopKeybindings } from '../../desktop/src/keybindings.ts'
 import { acknowledgeReloadConnectionLoss, compareOrRefreshGolden, launchWebScaffold, seedSession, watchConsole, webSnapshotMode } from './scaffold.ts'
-import { writeComposerDraft } from './support.ts'
+import { startWithComposerPresetNoticeDismissed, writeComposerDraft } from './support.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 declare global {
@@ -39,6 +39,7 @@ it.each([
       const browser = await chromium.launch()
       try {
         const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 1000 } })
+        await startWithComposerPresetNoticeDismissed(page)
         await page.exposeFunction('desktopShortcutsGet', async (definitions: unknown) => {
           persistence.setDefinitions(parseShortcutDefinitions(definitions))
           return persistence.readCurrent()

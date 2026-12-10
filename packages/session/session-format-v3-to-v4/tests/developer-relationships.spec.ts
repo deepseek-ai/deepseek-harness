@@ -1,6 +1,8 @@
 /** Developer surface positions and admission remain distinct from unknown ignorable records. */
-import { describe, expect, it } from 'vitest'
-import { Session, type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { Context } from '@deepseek-ai/cordis'
+import { MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { type SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionHeader } from '@deepseek-ai/dsh-session'
 import { SessionFormatEventCollector } from '@deepseek-ai/dsh-session-format'
 import type { SessionFormatArtifact, SessionFormatEvent, SessionFormatJsonValue } from '@deepseek-ai/dsh-session-format'
@@ -26,6 +28,15 @@ const emptyDeveloper: Row = { type: 'developer/message', surfaceOp: 'append', da
   ...coordinates, message: { id: 'developer', role: 'developer', source: { kind: 'tool-registry' }, content: [] },
 } }
 
+let ctx: Context
+beforeEach(async () => {
+  ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+})
+afterEach(async () => {
+  await ctx.fiber.dispose()
+})
+
 function artifact(rows: readonly Row[]): SessionFormatArtifact {
   return {
     header: { version: 4, id: 'developer-relations', createdAt: 1, isSeeded: false, delegationDepth: 0 },
@@ -45,8 +56,10 @@ describe('V4 developer relationship admission', () => {
       ...coordinates, message: { id: 'replacement', role: 'system', source: { kind: 'system-prompt' }, content: [{ type: 'text', text: 'Updated' }] },
     } }
     const input = restore([...begin, system, emptyDeveloper, replacement])
-    const session = Session.fromRestore(brandString<SessionId>(input.header.id), input.events as SessionEvent[],
-      input.header as unknown as SessionHeader, SessionLogOffset(0), 'detached')
+    const session = replaySessionFixture(ctx, {
+      id: brandString<SessionId>(input.header.id), events: input.events as SessionEvent[],
+      header: input.header as unknown as SessionHeader, inheritedEventCount: SessionLogOffset(0), eventState: 'detached',
+    })
     expect(session.surface.nodes).toEqual([4, 3])
     expect(session.deriveMessages().map(message => message.id)).toEqual(['replacement'])
     expect(input.events[3]?.data).toEqual(emptyDeveloper.data)

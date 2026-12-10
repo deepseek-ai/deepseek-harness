@@ -3,10 +3,12 @@ import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import SessionStore, { appendPluginRecord, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import SessionStore, { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ReasoningEffortId, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type {} from '@deepseek-ai/dsh-experimental-translator/types'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createProcessDeepSeekHarness } from '../src/api.ts'
 
 const expectedPath = fileURLToPath(new URL('./expected/cot-translation-projection.json', import.meta.url))
@@ -25,7 +27,8 @@ it('preserves common translation requests and results in SDK events without repl
   const ctx = new Context(), records: SessionEvent[] = []
   try {
     await ctx.plugin(SessionStore)
-    const session = ctx.sessions.create(brandString<SessionId>('sdk-translation-projection'))
+    await ctx.plugin(MemorySessionDataService)
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('sdk-translation-projection') })
     session.append('turn/start', { turn: 1 })
     session.append('user/message', createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Main request' }] }), { surfaceOp: 'append' })
     session.append('step/start', { turn: 1, step: 1 })

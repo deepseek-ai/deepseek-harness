@@ -29,6 +29,7 @@ export const VFS_EXAMPLE_SESSION_IDS = {
   continuable: brandString<SessionId>('preview-follow-up-builder'),
   spacing: brandString<SessionId>('preview-turn-spacing'),
   tables: brandString<SessionId>('preview-wide-tables'),
+  quotes: brandString<SessionId>('preview-quoted-message'),
 } as const
 
 /** Stable title rendered in the root Session list. */
@@ -39,6 +40,27 @@ export const VFS_EXAMPLE_SPACING_TITLE = 'Turn spacing sample'
 
 /** Title of the Markdown table sample in the root Session list. */
 export const VFS_EXAMPLE_TABLES_TITLE = 'Wide table sample'
+
+/** Title of the quoted user message sample in the root Session list. */
+export const VFS_EXAMPLE_QUOTES_TITLE = 'Quoted message sample'
+
+/** Composer text for three quote groups, each followed by a question and a typed line break, then a plain last line. */
+export const VFS_EXAMPLE_QUOTES_PROMPT = [
+  '> This deterministic workspace is bundled with the browser-only preview.',
+  '',
+  'Which build step bundles it?',
+  '',
+  '',
+  '> `data/tasks.json` mirrors the completed preview checklist.',
+  '',
+  'Does the checklist cover the table sample?',
+  '',
+  '',
+  '> Spacing sample complete',
+  '',
+  'Which spacing does the sample compare?',
+  'Answer each quote in order.',
+].join('\n')
 
 /** Oldest prompt, intentionally outside the first 50-message history page. */
 export const VFS_EXAMPLE_OLDEST_MESSAGE = 'History checkpoint 01: verify deterministic preview state.'
@@ -591,39 +613,56 @@ function spacingLog(): SessionEvent[] {
   return log.events
 }
 
-/** Assistant body with wide Markdown tables at the column start and inside a list, beside a narrow table. */
+/** Assistant reply showing wrapping, local overflow, natural table width, and list indentation. */
 export const VFS_EXAMPLE_TABLES_BODY = `## Wide table sample
 
-A table with four or more columns can extend past the message column. Hover a wide table to show its horizontal scrollbar, then drag it to the right.
+In a wide window, the five-column table wraps long entries within the reply. Narrow the window until the columns no longer fit, then scroll the table horizontally.
 
-| Region | Owner | Service | Status | Latest change | Verification | Follow-up |
-| --- | --- | --- | --- | --- | --- | --- |
-| North | Platform team | Session storage | Ready | Retains completed Turns across restarts | Restart and reload checks | None |
-| East | Client team | Chat rendering | Review | Shows long tables without clipping the first column | Browser checks at three window widths | Confirm the narrow layout |
-| West | Tools team | Command execution | Ready | Reports the exit code beside each command | Command result fixtures | None |
+| Region | Service | Latest change | Verification | Follow-up |
+| --- | --- | --- | --- | --- |
+| North | Session storage | Keeps completed Turns available across restarts | Restart with a saved Session and reopen it from history | Check that the oldest retained Turn still opens |
+| East | Chat rendering | Wraps longer table entries within the reply | Compare the same reply in wide and narrow windows | Scroll the table in the narrow window to reach this column |
+| West | Command execution | Reports the exit code beside each command | Review recorded output for successful and failed commands | Check that the exit code is visible on both rows |
 
-1. A wide table inside a list item keeps the list indentation:
+1. A table inside a list item keeps the list indentation:
 
    | Step | Command | Expected result | Notes |
    | --- | --- | --- | --- |
    | Prepare | \`printf 'prepare\\n'\` | Prints the preparation marker for this sample step | Runs before the check step |
    | Check | \`printf 'check\\n'\` | Prints the check marker for this sample step | Runs after the preparation step |
 
-A table with fewer than four columns stays inside the message column:
+A four-column table with short entries uses only the width it needs:
 
-| Width | Behavior |
+| ID | Team | State | Tier |
+| --- | --- | --- | --- |
+| 01 | Core | Ready | 1 |
+| 02 | Web | Ready | 2 |
+
+A two-column table fills the reply width:
+
+| Item | Count |
 | --- | --- |
-| Narrow | Stays inside the message column |
-| Wide | Scrolls horizontally from the message column |
+| Regions | 3 |
+| Teams | 2 |
 `
 
-/** One Turn whose closing body shows wide and narrow Markdown tables. */
+/** One Turn for comparing table widths in a settled reply. */
 function tablesLog(): SessionEvent[] {
   const log = new EventLog(CREATED_AT + 400_000)
   addSampleTurn(log, VFS_EXAMPLE_TABLES_TITLE, 1, {
     id: 'preview-tables-user',
-    text: 'Show wide Markdown tables beside a narrow one.',
+    text: 'Show how Markdown tables fit in a reply.',
   }, [{ id: 'preview-tables-body', body: VFS_EXAMPLE_TABLES_BODY }])
+  return log.events
+}
+
+/** One Turn whose user message keeps typed line breaks between quote groups. */
+function quotesLog(): SessionEvent[] {
+  const log = new EventLog(CREATED_AT + 500_000)
+  addSampleTurn(log, VFS_EXAMPLE_QUOTES_TITLE, 1, { id: 'preview-quotes-user', text: VFS_EXAMPLE_QUOTES_PROMPT }, [{
+    id: 'preview-quotes-body',
+    body: 'Each quote group in the message above starts on its own line, as it did in the composer.',
+  }])
   return log.events
 }
 
@@ -745,6 +784,7 @@ export function buildVfsExampleFiles(): ReadonlyMap<string, string> {
   const main = mainLog()
   const spacing = spacingLog()
   const tables = tablesLog()
+  const quotes = quotesLog()
   const project = projectKey(WORKSPACE)
   const sessionPath = (id: string): string =>
     `home/sessions/${project}/${id}/${generationLogFilename(SESSION_FORMAT_VERSION, 'none')}`
@@ -757,6 +797,7 @@ export function buildVfsExampleFiles(): ReadonlyMap<string, string> {
         [VFS_EXAMPLE_SESSION_IDS.main]: cachedRoot(CREATED_AT, main.events, VFS_EXAMPLE_TITLE),
         [VFS_EXAMPLE_SESSION_IDS.spacing]: cachedRoot(CREATED_AT + 300_000, spacing, VFS_EXAMPLE_SPACING_TITLE),
         [VFS_EXAMPLE_SESSION_IDS.tables]: cachedRoot(CREATED_AT + 400_000, tables, VFS_EXAMPLE_TABLES_TITLE),
+        [VFS_EXAMPLE_SESSION_IDS.quotes]: cachedRoot(CREATED_AT + 500_000, quotes, VFS_EXAMPLE_QUOTES_TITLE),
       },
     },
   }, null, 2)}\n`
@@ -777,6 +818,10 @@ export function buildVfsExampleFiles(): ReadonlyMap<string, string> {
     [sessionPath(VFS_EXAMPLE_SESSION_IDS.tables), renderLog(
       header(VFS_EXAMPLE_SESSION_IDS.tables, CREATED_AT + 400_000),
       tables,
+    )],
+    [sessionPath(VFS_EXAMPLE_SESSION_IDS.quotes), renderLog(
+      header(VFS_EXAMPLE_SESSION_IDS.quotes, CREATED_AT + 500_000),
+      quotes,
     )],
     [sessionPath(VFS_EXAMPLE_SESSION_IDS.oneShot), renderLog(
       header(VFS_EXAMPLE_SESSION_IDS.oneShot, CREATED_AT + 100_000, {

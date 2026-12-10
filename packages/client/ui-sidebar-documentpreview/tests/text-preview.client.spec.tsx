@@ -10,7 +10,7 @@ import { contextMenuHook } from '@deepseek-ai/dsh-client-test-runtime'
  * set to. Both are the browser's job; the specs assert the body's arithmetic
  * over them.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { RemoteError } from '@deepseek-ai/dsh-client-test-runtime'
 import type { FileNavigatorInput } from '@deepseek-ai/dsh-client-ui-sidebar-files/client'
@@ -19,11 +19,13 @@ import type { OwnerOf } from '@deepseek-ai/dsh-client-ui-slots/client'
 import { TextPreview } from '../src/client/TextPreview.tsx'
 import type { TextPreviewProps } from '../src/client/TextPreview.tsx'
 import { CodeBody } from '../src/client/code/CodeBody.tsx'
+import { SourceBody } from '../src/client/source/SourceBody.tsx'
+import { installCodeMirrorGeometry } from './codemirror-geometry.ts'
 import type { DocumentPreviewDefinition } from '../src/client/document/registry.ts'
 import { TextBody } from '../src/client/text/TextBody.tsx'
 import { scrollToLine } from '../src/client/text/lines.ts'
 import { PLAIN_BODY_ID } from '../src/client/text/index.ts'
-import { documentSlots, ABSOLUTE_PATH, ADDRESS, PATH, SESSION, TAB_ID, failure, harness, page, settle } from './fixtures.client.ts'
+import { documentSlots, ABSOLUTE_PATH, ADDRESS, PATH, ROOT, SESSION, TAB_ID, failure, harness, page, settle } from './fixtures.client.ts'
 
 const LINE_HEIGHT = 20
 
@@ -98,15 +100,22 @@ class PendingIntersectionObserver {
   }
 }
 
-function codeProps(h: ReturnType<typeof harness>, navigation: { params?: unknown; revision: number }): TextPreviewProps {
+function codeProps(
+  h: ReturnType<typeof harness>, navigation: { params?: unknown; revision: number }, id: 'code' | 'source' = 'code',
+): TextPreviewProps {
   const props = h.props(navigation)
   const definition: DocumentPreviewDefinition = {
-    id: 'code', extensions: ['md'], title: () => 'Code', loading: 'text-pages', wrap: true, sourceLines: true,
+    id, extensions: ['md'], title: () => id, loading: 'text-pages', wrap: true, sourceLines: true,
   }
   return {
     ...props,
     useDocumentPreviews: selector => selector([definition]),
-    renderSlot: documentSlots((_key, owner) => <CodeBody {...props} {...owner as unknown as OwnerOf<'sidebar.right.tab.document'>} t={key => key} />),
+    renderSlot: documentSlots((_key, owner) => {
+      const documentOwner = owner as unknown as OwnerOf<'sidebar.right.tab.document'>
+      return id === 'code'
+        ? <CodeBody {...props} {...documentOwner} t={key => key} />
+        : <SourceBody {...props} {...documentOwner} t={key => key} useFindShortcut={selector => selector(undefined)} />
+    }),
   }
 }
 
@@ -256,6 +265,51 @@ describe('TextPreview — pages', () => {
     // The header's own handoff seat receives the same file.
     const actions = view.container.querySelector('[data-slot="sidebar.right.tab.document.actions"]')
     expect(actions?.getAttribute('data-slot-path')).toBe(ABSOLUTE_PATH)
+  })
+
+  it('hands a directory to the file browser in its place, and closes this tab', async () => {
+    const h = harness({ 1: failure('workspace-file/not-regular-file', { path: PATH, kind: 'directory' }) })
+    const view = render(<TextPreview {...h.props()} />)
+    await settle()
+    expect(h.tabActions.openTab).toHaveBeenCalledWith('files', { params: { path: PATH }, replaceTab: true })
+    expect(h.tabActions.close).toHaveBeenCalledTimes(1)
+    // The tab shows neither a failure line nor a retry while it hands its place over.
+    expect(view.container.querySelector('[data-textpreview-failed]')).toBeNull()
+  })
+
+  it('keeps the failure line when no file browser is registered to take the directory', async () => {
+    const h = harness({ 1: failure('workspace-file/not-regular-file', { path: PATH, kind: 'directory' }) })
+    h.setFileBrowser(false)
+    const view = render(<TextPreview {...h.props()} />)
+    await settle()
+    expect(h.tabActions.openTab).not.toHaveBeenCalled()
+    expect(h.tabActions.close).not.toHaveBeenCalled()
+    expect(view.container.querySelector('[data-textpreview-failed]')?.getAttribute('data-textpreview-failed'))
+      .toBe('workspace-file/not-regular-file')
+  })
+
+  it('keeps the failure line for a directory the browser\'s tree cannot expand to', async () => {
+    // A link resolving out of the workspace names a folder its tree never lists.
+    const outside = `${ROOT}/work/../../elsewhere`
+    const h = harness(
+      { 1: failure('workspace-file/not-regular-file', { path: outside, kind: 'directory' }) },
+      TAB_ID,
+      `dsh-resource://file/session/${SESSION}${outside}`,
+    )
+    const view = render(<TextPreview {...h.props()} />)
+    await settle()
+    expect(h.tabActions.openTab).not.toHaveBeenCalled()
+    expect(view.container.querySelector('[data-textpreview-failed]')?.getAttribute('data-textpreview-failed'))
+      .toBe('workspace-file/not-regular-file')
+  })
+
+  it('leaves every other kind of non-regular path in the empty state', async () => {
+    const h = harness({ 1: failure('workspace-file/not-regular-file', { path: PATH, kind: 'symlink' }) })
+    const view = render(<TextPreview {...h.props()} />)
+    await settle()
+    expect(h.tabActions.openTab).not.toHaveBeenCalled()
+    expect(view.container.querySelector('[data-textpreview-failed]')?.getAttribute('data-textpreview-failed'))
+      .toBe('workspace-file/not-regular-file')
   })
 
   it('offers neither Retry nor a handoff for a path with nothing to show', async () => {
@@ -998,4 +1052,63 @@ describe('TextPreview — workspace navigator Factories', () => {
     expect(renderFactorySlot).not.toHaveBeenCalled()
   })
 
+})
+
+describe('TextPreview — a renderer-owned virtual scrollport', () => {
+  function editorScrollport(container: HTMLElement): HTMLElement | null {
+    return container.querySelector<HTMLElement>('.cm-scroller')
+  }
+
+  beforeEach(() => installCodeMirrorGeometry())
+
+  it('restores the stored offset through the renderer when its scrollport replaces the shared body, and back', async () => {
+    const height = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(1000)
+    onTestFinished(() => { height.mockRestore() })
+    const h = harness({ 1: page(1, ['a', 'b', 'c'], true) })
+    const source = codeProps(h, { revision: 1 }, 'source')
+    const fallback: TextPreviewProps = { ...source, renderSlot: documentSlots(() => <div data-late-renderer />) }
+    const view = render(<TextPreview {...fallback} />)
+    await settle()
+    const outer = body(view.container)
+    fireEvent.scroll(outer, { target: { scrollTop: 120 } })
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.scrollTop).toBe(120)
+
+    view.rerender(<TextPreview {...source} />)
+    await waitFor(() => { expect(editorScrollport(view.container)).not.toBeNull() })
+    const inner = editorScrollport(view.container)!
+    await waitFor(() => { expect(inner.scrollTop).toBe(120) })
+    fireEvent.scroll(inner, { target: { scrollTop: 240 } })
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.scrollTop).toBe(240)
+
+    view.rerender(<TextPreview {...fallback} />)
+    expect(outer.scrollTop).toBe(240)
+  })
+
+  it('reveals lines through the renderer and records the landing only from its scroll event', async () => {
+    const h = harness({ 1: page(1, ['# a', '# b', '# c'], true) })
+    const view = render(<TextPreview {...codeProps(h, { params: { line: 2 }, revision: 1 }, 'source')} />)
+    await settle()
+    await waitFor(() => { expect(editorScrollport(view.container)).not.toBeNull() })
+    const inner = editorScrollport(view.container)!
+    expect(body(view.container).scrollTop).toBe(0)
+    expect(marks(view.container).map(mark => mark.dataset.textpreviewMark)).toEqual(['2'])
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.revision).toBe(1)
+    fireEvent.scroll(body(view.container), { target: { scrollTop: 300 } })
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.scrollTop).toBe(0)
+    fireEvent.scroll(inner, { target: { scrollTop: 300 } })
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.scrollTop).toBe(300)
+    await waitFor(() => { expect(view.container.querySelector('.tok-heading')).not.toBeNull() })
+    expect(editorScrollport(view.container)).toBe(inner)
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    onTestFinished(() => { vi.useRealTimers() })
+    inner.scrollTop = 120
+    view.rerender(<TextPreview {...codeProps(h, { params: { line: 3 }, revision: 2 }, 'source')} />)
+    expect(marks(view.container).map(mark => mark.dataset.textpreviewMark)).toEqual(['3'])
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.revision).toBe(2)
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.scrollTop).toBe(300)
+    fireEvent.scroll(inner, { target: { scrollTop: 500 } })
+    expect(h.instance.getSnapshot().byTab[TAB_ID]?.scrollTop).toBe(500)
+    act(() => { vi.advanceTimersByTime(2000) })
+    expect(marks(view.container)).toEqual([])
+  })
 })

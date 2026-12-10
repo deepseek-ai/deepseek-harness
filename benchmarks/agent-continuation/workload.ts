@@ -1,10 +1,12 @@
 /** Reviewed synthetic tool history shared by continuation and child-catalog measurements. */
 
+import type { Context } from '@deepseek-ai/cordis'
+import { createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { AssistantStreamAccumulator } from '@deepseek-ai/dsh-llm/assistant-stream'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { MessageId, ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, StreamChunk } from '@deepseek-ai/dsh-llm'
-import { Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 
 /** Workload dimensions, independent of environment and recorded user material. */
@@ -61,11 +63,12 @@ export function response(serial: number, tools: number): { chunks: StreamChunk[]
 
 /**
  * Author completed two-step turns through production Session append and stream compaction.
+ * @param ctx - benchmark Context with its own Memory provider mounted.
  * @param turns - completed historical turns.
  * @returns detached current-generation events with fixed ids, timestamps and payloads.
  */
-export function syntheticHistory(turns: number): SessionEvent[] {
-  const session = Session.create(PARENT_ID)
+export async function syntheticHistory(ctx: Context, turns: number): Promise<SessionEvent[]> {
+  const session = await createUnpublishedSession(ctx, { id: PARENT_ID })
   for (let turn = 1; turn <= turns; turn++) {
     session.append('turn/start', { turn })
     session.append('step/start', { turn, step: 1 })

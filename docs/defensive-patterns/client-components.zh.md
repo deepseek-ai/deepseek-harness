@@ -309,6 +309,8 @@ useEffect(() => { setDraftState(initialDraft) }, [])
 
 首帧渲染出空草稿，每次会话切换都会丢掉焦点、选中，以及用户已经输入的内容。
 
+<a id="uselayouteffect-is-not-a-default"></a>
+
 ## `useLayoutEffect` 不是默认选项
 
 `useLayoutEffect` 默认不用，换成 `useEffect` 也不算修好，因为二者的差别在时序，而不在代码在做什么。布局测量先回答三个问题——为何在此处发生、为何 CSS 无法表达、为何必须是像素测量；只有回答完，才收进注入的测量 hook 并取得对应领域专家的确认。两类 effect 都不承担状态记录或逻辑绑定，那是 Injection 的职责。
@@ -347,6 +349,7 @@ useEffect(() => { bindShortcut(handler) }, [])
 
 改名并不能解决布局问题，量到的高度从此取决于选了哪个 effect，而快捷键绑定迟一轮渲染生效，没有回到 Injection。
 
+<a id="effects-never-push-render-derived-data-to-a-parent"></a>
 ## effect 绝不把渲染期可派生的数据推给父层
 
 effect 体内绝不调用经 props 或 slot props 传来的 setter，把本可在渲染期由组件已有的 props / state 决定的数据推回父层。这种推送要多付一轮渲染、让父层首帧拿不到值，并把之后任何一次状态抖动放大成渲染级联。该值在渲染期决定，宿主经渲染期通道取得，或由用户手势在其处理器内更新自己的状态。

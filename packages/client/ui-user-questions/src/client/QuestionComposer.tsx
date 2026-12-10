@@ -1,6 +1,6 @@
 import {
-  useEffect, useId, useMemo, useRef, useState,
-  type ChangeEvent, type FocusEvent, type KeyboardEvent,
+  useCallback, useEffect, useId, useMemo, useRef, useState,
+  type ChangeEvent, type FocusEvent, type KeyboardEvent, type RefObject,
 } from 'react'
 import clsx from 'clsx'
 import {
@@ -10,8 +10,10 @@ import {
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { planReviewOf, type QuestionAnswer, type QuestionCardSnapshot, type QuestionComposerProps } from './contract/slots.ts'
 import type { PendingQuestion } from './contract/slots.ts'
+import type { AskUserQuestionAnswerItem } from '@deepseek-ai/dsh-user-questions/types'
 import type { QuestionDraftAnswer, QuestionDraftProgress } from './draft-store.ts'
 import { PlanReviewPanel } from './PlanReviewPanel.tsx'
+import { answerBlockText } from './question-reply.ts'
 import css from './QuestionComposer.module.css'
 
 /**
@@ -38,9 +40,9 @@ interface ExpandedCopy {
 const NOTHING_EXPANDED: ExpandedCopy['copies'] = new Set()
 
 /**
- * Split the conventional recommendation suffix without changing the answer value.
- * @param label - Original option label returned if selected.
- * @returns Display label plus recommendation state.
+ * Split the conventional recommendation suffix from an option label.
+ * @param label - Original option label.
+ * @returns Label without the suffix, which is also the submitted answer value, plus recommendation state.
  */
 export function parseRecommendedLabel(label: string): { label: string; recommended: boolean } {
   const suffix = /\s*(?:\((?:recommended|推荐)\)|（(?:recommended|推荐)）)\s*$/i
@@ -57,6 +59,43 @@ function recommendedOptions(question: PendingQuestion['questions'][number]): str
   const labels = (question.options ?? []).map(option => option.label)
   const candidates = question.multiSelect === true ? labels : labels.slice(0, 1)
   return candidates.filter(label => parseRecommendedLabel(label).recommended)
+}
+
+/**
+ * The selection a draft starts with: a recorded answer's own labels, otherwise
+ * the recommended options on a live card and nothing on a settled one.
+ * @param question - the question this draft answers.
+ * @param answer - the recorded answer for it, when the call settled.
+ * @param settled - whether the card shows recorded answers instead of asking.
+ * @returns the labels the draft starts selected with.
+ */
+function initialSelection(
+  question: PendingQuestion['questions'][number],
+  answer: AskUserQuestionAnswerItem | undefined,
+  settled: boolean,
+): string[] {
+  if (answer !== undefined) return answer.selected.map(value => recordedOptionLabel(question, value))
+  return settled ? [] : recommendedOptions(question)
+}
+
+/**
+ * Answer value of one selected option: its label without the recommendation
+ * suffix, unless another option of the question already uses that text.
+ */
+function submittedLabel(question: PendingQuestion['questions'][number], label: string): string {
+  const stripped = parseRecommendedLabel(label).label
+  return (question.options ?? []).some(option => option.label === stripped) ? label : stripped
+}
+
+/**
+ * Option label a recorded answer value names: an exact label, otherwise the
+ * label whose value without the recommendation suffix was submitted.
+ */
+function recordedOptionLabel(question: PendingQuestion['questions'][number], value: string): string {
+  const options = question.options ?? []
+  const option = options.find(item => item.label === value)
+    ?? options.find(item => parseRecommendedLabel(item.label).label === value)
+  return option?.label ?? value
 }
 
 /** Accept persisted progress only when it still describes this question batch. */
@@ -102,6 +141,19 @@ interface AnswerFieldProps {
 }
 
 /**
+ * The custom answer field of one question, bound to the index its focus marker records.
+ * @param props - the question index, the answered-question marker, and the field's own inputs.
+ * @returns The mirrored field of that question.
+ */
+function CustomAnswerField({ index, answered, ...field }: Omit<AnswerFieldProps, 'onFocus'> & {
+  readonly index: number
+  readonly answered: RefObject<Set<number>>
+}) {
+  const markAnswered = useCallback((): void => { answered.current.add(index) }, [answered, index])
+  return <AnswerField {...field} onFocus={markAnswered} />
+}
+
+/**
  * Auto-growing free-text answer: a textarea, so a long answer soft-wraps and
  * Shift+Enter breaks a line, over a hidden mirror that owns the height.
  *
@@ -136,6 +188,50 @@ function AnswerField(props: AnswerFieldProps) {
   )
 }
 
+/** The custom answer row of a question with options: its selection marker beside the free-text field. */
+function InlineAnswerRow({ custom, selectedCount, multiSelect, locked, onChange, onKeyDown, t }: {
+  readonly custom: string
+  readonly selectedCount: number
+  readonly multiSelect: boolean
+  readonly locked: boolean
+  readonly onChange: (event: ChangeEvent<HTMLTextAreaElement>) => void
+  readonly onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void
+  readonly t: QuestionFlowProps['t']
+}) {
+  return (
+    <div
+      className={clsx(
+        css.customRow,
+        custom !== '' && css.customRowActive,
+        !multiSelect && selectedCount > 0 && css.customRowYielded,
+      )}
+    >
+      {multiSelect
+        ? (
+          <span
+            className={clsx(css.checkbox, custom !== '' && css.checkboxChecked)}
+            aria-hidden="true"
+          >
+            {custom !== '' && <IconCheckOutlineRegular size={12} />}
+          </span>
+        )
+        : (
+          <span className={css.number} aria-hidden="true">
+            <IconEditOutlineRegular size={12} />
+          </span>
+        )}
+      <AnswerField
+        variant="inline"
+        value={custom}
+        disabled={locked}
+        placeholder={t('custom.placeholder')}
+        onChange={onChange}
+        onKeyDown={onKeyDown}
+      />
+    </div>
+  )
+}
+
 /**
  * Composer takeover router. Generic-question drafts live in this entry's
  * Session-scoped Slot store, keyed by the pending carrier, so a strict Session
@@ -162,15 +258,85 @@ export function QuestionComposer(props: QuestionComposerProps) {
         useStore={props.useStore}
         useQuestionCard={props.useQuestionCard}
         actions={props.actions}
+        appendToDraft={props.appendToDraft}
       />
     )
     : <PlanReviewPanel key={question.key} pending={question} review={review} t={props.t} renderSlot={props.renderSlot} />
 }
 
 type QuestionFlowProps =
-  { pending: PendingQuestion } & Pick<QuestionComposerProps, 't' | 'useStore' | 'useQuestionCard' | 'actions'>
+  { pending: PendingQuestion }
+  & Pick<QuestionComposerProps, 't' | 'useStore' | 'useQuestionCard' | 'actions' | 'appendToDraft'>
 
-function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: QuestionFlowProps) {
+/**
+ * Whether a selection still names the options a draft started with, in the same order.
+ * @param selected - the current selection.
+ * @param initial - the starting selection.
+ * @returns true when the selection is unchanged.
+ */
+function sameSelection(selected: readonly string[], initial: readonly string[] | undefined): boolean {
+  return selected.length === initial?.length && selected.every((label, index) => label === initial[index])
+}
+
+/**
+ * The answer item a submission sends for one question: a multi-select custom
+ * answer keeps the selection, a single-select one replaces it.
+ * @param question - the asked question.
+ * @param draft - its draft.
+ * @returns the item; a skipped question selects nothing.
+ */
+function submittedAnswer(question: PendingQuestion['questions'][number], draft: QuestionDraftAnswer): AskUserQuestionAnswerItem {
+  if (draft.skipped) return { id: question.id, selected: [] }
+  const custom = draft.custom.trim()
+  return {
+    id: question.id,
+    selected: custom === '' || question.multiSelect === true
+      ? draft.selected.map(label => submittedLabel(question, label))
+      : [],
+    ...(custom === '' ? {} : { custom }),
+  }
+}
+
+/**
+ * Answers to keep from a request that ended before it was submitted: each question
+ * before the current one and each question whose draft the user changed, with the
+ * answer a submission would send, written as the copy action of an answered question
+ * writes it. Questions without an answer, skipped ones included, and unchanged
+ * questions at or after the current index are left out.
+ * @param questions - the request's questions.
+ * @param progress - the current question index and one draft per question.
+ * @param initial - the drafts the card started with.
+ * @param t - question-namespace translator owning the answer labels.
+ * @returns the kept answers separated by blank lines; empty when there are none.
+ */
+function keptAnswersText(
+  questions: PendingQuestion['questions'],
+  progress: Pick<QuestionDraftProgress, 'index' | 'drafts'>,
+  initial: readonly QuestionDraftAnswer[],
+  t: QuestionFlowProps['t'],
+): string {
+  return questions.flatMap((question, questionIndex) => {
+    // Drafts mirror questions 1:1.
+    const draft = progress.drafts[questionIndex] as QuestionDraftAnswer
+    const changed = draft.custom.trim() !== '' || !sameSelection(draft.selected, initial[questionIndex]?.selected)
+    if (questionIndex >= progress.index && !changed) return []
+    const answer = submittedAnswer(question, draft)
+    const values = answer.custom === undefined ? answer.selected : [...answer.selected, answer.custom]
+    return values.length === 0 ? [] : [answerBlockText(question, values, t)]
+  }).join('\n\n')
+}
+
+/**
+ * Whether a closed card's answers move to the Session composer: its last request
+ * ended before this Client settled it, and its call is not left answerable.
+ * @param pending - the card's carrier.
+ * @returns true when the draft moves instead of being cleared.
+ */
+function movesAnswers(pending: PendingQuestion): boolean {
+  return pending.withdrawn() && pending.snapshot().state !== 'continued'
+}
+
+function QuestionFlow({ pending, t, useStore, useQuestionCard, actions, appendToDraft }: QuestionFlowProps) {
   const descriptionIdPrefix = useId()
   const questions = pending.questions
   // A read-only card built from a settled call's transcript: the same panel
@@ -187,7 +353,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
       const answer = recorded.get(item.id)
       const custom = answer?.custom ?? ''
       return {
-        selected: answer !== undefined ? [...answer.selected] : review === undefined ? recommendedOptions(item) : [],
+        selected: initialSelection(item, answer, review !== undefined),
         custom,
         // A recorded answer with no selection and no custom text was skipped.
         skipped: answer !== undefined && answer.selected.length === 0 && custom === '',
@@ -203,9 +369,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
   const drafts = storedProgress?.drafts ?? initialDrafts
   const restoredWait = storedProgress?.wait
     ?? (storedProgress?.drafts.some((item, itemIndex) =>
-      item.selected.length !== initialDrafts[itemIndex]?.selected.length
-      || item.selected.some((label, labelIndex) => label !== initialDrafts[itemIndex]?.selected[labelIndex])
-      || item.custom !== '' || item.skipped) === true
+      !sameSelection(item.selected, initialDrafts[itemIndex]?.selected) || item.custom !== '' || item.skipped) === true
       ? 'editing' : undefined)
   const [busy, setBusy] = useState<'answer' | 'cancel' | null>(null)
   const [error, setError] = useState<Feedback | null>(null)
@@ -227,8 +391,20 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
     setError({ key: 'error.resubmit' })
   }, [card.state])
   useEffect(() => {
-    if (card.closed) actions.clear(pending.key)
-  }, [actions, card.closed, pending.key])
+    if (card.closed && !movesAnswers(pending)) actions.clear(pending.key)
+  }, [actions, card.closed, pending])
+  // A request can end before this Client answers it, as a `run_code` deadline or
+  // a stopped turn does. The draft then outlives the closed card until it
+  // unmounts, and its answers move to the Session composer once, also when the
+  // card is shown in more than one place.
+  const progressRef = useRef({ index, drafts })
+  useEffect(() => { progressRef.current = { index, drafts } }, [index, drafts])
+  useEffect(() => () => {
+    if (!pending.snapshot().closed || !movesAnswers(pending) || !pending.markAnswersMoved()) return
+    const text = keptAnswersText(questions, progressRef.current, initialDrafts, t)
+    if (text !== '') appendToDraft(text)
+    actions.clear(pending.key)
+  }, [actions, appendToDraft, initialDrafts, pending, questions, t])
   useEffect(() => {
     actions.prune(pending.liveKeys())
   }, [actions, pending])
@@ -268,7 +444,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
     setExpandedCopy({ index, copies })
   }
 
-  const replaceProgress = (nextIndex: number, nextDrafts: QuestionDraftAnswer[]): void => {
+  const replaceProgress = useCallback((nextIndex: number, nextDrafts: QuestionDraftAnswer[]): void => {
     if (nextIndex !== index) {
       // Another question starts at its top with its long copy collapsed.
       if (answerSurface.current !== null) answerSurface.current.scrollTop = 0
@@ -279,19 +455,19 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
       drafts: nextDrafts,
       ...(waitDisposition.current === undefined ? {} : { wait: waitDisposition.current }),
     })
-  }
+  }, [actions, index, pending.key])
 
-  const takeTime = (): void => {
+  const takeTime = useCallback((): void => {
     waitDisposition.current = 'waiting'
     pending.takeTime()
     replaceProgress(index, drafts)
-  }
+  }, [drafts, index, pending, replaceProgress])
 
-  const engage = (): void => {
+  const engage = useCallback((): void => {
     if (waitDisposition.current !== undefined) return
     waitDisposition.current = 'editing'
     pending.engage()
-  }
+  }, [pending])
 
   const focusAnswerSurface = (event: FocusEvent<HTMLDivElement>): void => {
     if (!event.currentTarget.contains(event.relatedTarget)) pending.holdFocus()
@@ -344,7 +520,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
       })
   }
 
-  const updateDraft = (
+  const updateDraft = useCallback((
     update: (current: QuestionDraftAnswer) => QuestionDraftAnswer,
     nextIndex = index,
   ): void => {
@@ -352,7 +528,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
     const nextDrafts = drafts.map((item, itemIndex) => itemIndex === index ? update(item) : item)
     replaceProgress(nextIndex, nextDrafts)
     setError(null)
-  }
+  }, [drafts, engage, index, replaceProgress])
 
   const choose = (label: string): void => {
     updateDraft((current) => {
@@ -366,12 +542,14 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
     }, question.multiSelect !== true && index < questions.length - 1 ? index + 1 : index)
   }
 
-  const answered = (item: QuestionDraftAnswer): boolean =>
-    item.selected.length > 0 || item.custom.trim() !== ''
+  const answered = useCallback(
+    (item: QuestionDraftAnswer): boolean => item.selected.length > 0 || item.custom.trim() !== '',
+    [],
+  )
 
-  const completed = (item: QuestionDraftAnswer): boolean => answered(item) || item.skipped
+  const completed = useCallback((item: QuestionDraftAnswer): boolean => answered(item) || item.skipped, [answered])
 
-  const submitDrafts = (values: QuestionDraftAnswer[]): void => {
+  const submitDrafts = useCallback((values: QuestionDraftAnswer[]): void => {
     const missing = values.findIndex(item => !completed(item))
     if (missing >= 0) {
       replaceProgress(missing, values)
@@ -383,16 +561,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
       return
     }
     const answer: QuestionAnswer = {
-      answers: questions.map((item, itemIndex) => {
-        const value = values[itemIndex] as QuestionDraftAnswer
-        if (value.skipped) return { id: item.id, selected: [] }
-        const custom = value.custom.trim()
-        return {
-          id: item.id,
-          selected: custom === '' || item.multiSelect === true ? value.selected : [],
-          ...(custom === '' ? {} : { custom }),
-        }
-      }),
+      answers: questions.map((item, itemIndex) => submittedAnswer(item, values[itemIndex] as QuestionDraftAnswer)),
     }
     setBusy('answer')
     setError(null)
@@ -413,9 +582,9 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
         setBusy(null)
         setError({ text: cause instanceof Error ? cause.message : String(cause) })
       })
-  }
+  }, [canSubmit, completed, pending, questions, replaceProgress])
 
-  const continueFlow = (): void => {
+  const continueFlow = useCallback((): void => {
     if (!answered(draft)) {
       setError({ key: 'error.unanswered' })
       return
@@ -426,12 +595,12 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
       return
     }
     submitDrafts(drafts)
-  }
+  }, [answered, draft, drafts, index, questions.length, replaceProgress, submitDrafts])
 
   // Shared by the inline custom field and the optionless one: a multi-select
   // draft retains checked labels, while a single-select custom answer replaces
   // its selection. Enter continues the flow, Shift+Enter breaks a line.
-  const draftCustom = (event: ChangeEvent<HTMLTextAreaElement>): void => {
+  const draftCustom = useCallback((event: ChangeEvent<HTMLTextAreaElement>): void => {
     const value = event.target.value
     updateDraft(current => ({
       ...current,
@@ -439,15 +608,15 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
       custom: value,
       skipped: false,
     }))
-  }
+  }, [question.multiSelect, updateDraft])
 
-  const continueFromCustom = (event: KeyboardEvent<HTMLTextAreaElement>): void => {
+  const continueFromCustom = useCallback((event: KeyboardEvent<HTMLTextAreaElement>): void => {
     if (event.key !== 'Enter' || event.shiftKey || isComposing(event)) return
     event.preventDefault()
     continueFlow()
-  }
+  }, [continueFlow])
 
-  const skipQuestion = (): void => {
+  const skipQuestion = useCallback((): void => {
     engage()
     const nextDrafts = drafts.map((item, itemIndex) => itemIndex === index
       ? { selected: [], custom: '', skipped: true }
@@ -458,7 +627,7 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
       return
     }
     submitDrafts(nextDrafts)
-  }
+  }, [drafts, engage, index, questions.length, replaceProgress, submitDrafts])
 
   return (
     <div className={css.frame} data-question-key={pending.key}>
@@ -633,48 +802,20 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
                     recorded answer used it; an empty disabled box with a
                     placeholder would read as somewhere to type. */}
                 {(review === undefined || draft.custom !== '') && (hasOptions
-                  ? (
-                    <div
-                      className={clsx(
-                        css.customRow,
-                        draft.custom !== '' && css.customRowActive,
-                        question.multiSelect !== true && draft.selected.length > 0 && css.customRowYielded,
-                      )}
-                    >
-                      {question.multiSelect === true
-                        ? (
-                          <span
-                            className={clsx(css.checkbox, draft.custom !== '' && css.checkboxChecked)}
-                            aria-hidden="true"
-                          >
-                            {draft.custom !== '' && <IconCheckOutlineRegular size={12} />}
-                          </span>
-                        )
-                        : (
-                          <span className={css.number} aria-hidden="true">
-                            <IconEditOutlineRegular size={12} />
-                          </span>
-                        )}
-                      <AnswerField
-                        variant="inline"
-                        value={draft.custom}
-                        disabled={locked}
-                        placeholder={t('custom.placeholder')}
-                        onChange={draftCustom}
-                        onKeyDown={continueFromCustom}
-                      />
-                    </div>
-                  )
+                  ? <InlineAnswerRow custom={draft.custom} selectedCount={draft.selected.length}
+                    multiSelect={question.multiSelect === true} locked={locked} onChange={draftCustom}
+                    onKeyDown={continueFromCustom} t={t} />
                   : (
-                    <AnswerField
+                    <CustomAnswerField
                       // A missing countdown does not imply an indefinite request:
                       // a timed request can still be awaiting its claim's first frame.
                       autoFocus={canSubmit && countdown === undefined && !locked && !focusedQuestions.current.has(index)}
+                      index={index}
+                      answered={focusedQuestions}
                       variant="block"
                       value={draft.custom}
                       disabled={locked}
                       placeholder={t('custom.placeholder')}
-                      onFocus={() => { focusedQuestions.current.add(index) }}
                       onChange={draftCustom}
                       onKeyDown={continueFromCustom}
                     />

@@ -3,7 +3,7 @@
 import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
   AutoMergeRequest, BranchUpdateRequest, ChangeRequestActivity, ChangeRequestBrief, ChangeRequestDescription, ChangeRequestKey,
-  ChangeRequestRef, ChangeRequestSnapshot, ForgeActionFailure,
+  ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestStateChange, ForgeActionFailure,
   ForgeCommitList, ForgeFailure, ForgeViewerCapability, ForgeViewerFilter, ForgeViewerList, ForgeViewerQuery,
   ForgeProvider, ForgeReadiness, ForgeRepository, ForgeRerunRequest, ForgeReviewData, ForgeReviewerCandidate, ForgeReviewersRequest,
   ForgeReviewRequest, ForgeReviewResult, ForgeReviewWrite, ForgeReviewWriteResult, ForgeViewedFiles, ForgeViewedRequest, MergeRequest,
@@ -11,7 +11,7 @@ import type {
 import { listCommits } from './commits.ts'
 import type { GraphqlReader } from './commits.ts'
 import { REFUSED, sendMutation, type GraphqlWriter } from './mutation.ts'
-import { GhOutputLimitError, GhTimeoutError, GhUnavailableError } from './gh.ts'
+import { GhMissingError, GhOutputLimitError, GhTimeoutError, GhUnavailableError } from './gh.ts'
 import type { GhOutput, GhRunner } from './gh.ts'
 import { readComparison } from './compare.ts'
 import {
@@ -28,6 +28,14 @@ import { readReviewThreads } from './threads.ts'
 import { readDescription } from './description.ts'
 import { readActivity } from './activity.ts'
 import { countViewerLists, readViewerList, VIEWER_FILTERS } from './viewer.ts'
+
+/** The `gh pr` subcommand, with its flag, that makes each change of state. */
+const STATE_COMMAND: Record<ChangeRequestStateChange, readonly string[]> = {
+  ready: ['ready'],
+  draft: ['ready', '--undo'],
+  close: ['close'],
+  reopen: ['reopen'],
+}
 
 const AUTHENTICATION = /gh auth login|authentication|bad credentials|HTTP 401/i
 
@@ -288,10 +296,18 @@ export class GitHubProvider implements ForgeProvider {
    * is already ready stays ready.
    */
   async markReady(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
+    return await this.changeState(ref, 'ready', signal)
+  }
+
+  /**
+   * Change a pull request's state with `gh pr ready`, `gh pr ready --undo`, `gh pr close`, or `gh pr reopen`; closing
+   * keeps the head branch.
+   */
+  async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
     const { host, owner, name } = checkedRepository(ref)
     const failure = this.hostFailure(host)
     if (failure !== undefined) return { code: 'failed', message: failure.message }
-    return await this.act(['pr', 'ready', String(ref.number), '--repo', `${host}/${owner}/${name}`], signal)
+    return await this.act(['pr', ...STATE_COMMAND[change], String(ref.number), '--repo', `${host}/${owner}/${name}`], signal)
   }
 
   /**
@@ -508,6 +524,7 @@ export class GitHubProvider implements ForgeProvider {
         signIn: { command: `gh auth login --hostname ${host}` },
       }
     } catch (error) {
+      if (error instanceof GhMissingError) return { state: 'tool-missing', message: error.message, signIn: null }
       if (error instanceof GhUnavailableError) return { state: 'unavailable', message: error.message, signIn: null }
       throw error
     }
@@ -526,7 +543,7 @@ export class GitHubProvider implements ForgeProvider {
       if (error instanceof GhTimeoutError) return { code: 'unavailable', message: error.message }
       throw error
     }
-    if (output instanceof GhUnavailableError) return { code: 'unavailable', message: output.message }
+    if (output instanceof GhUnavailableError) return startFailure(output)
     if (output.exitCode === 0) return output.stdout
     const { message, status } = refusal(output)
     if (AUTHENTICATION.test(output.stderr)) return { code: 'unauthenticated', message }
@@ -694,8 +711,18 @@ function failAll(query: StatusQuery, failure: ForgeFailure): Map<ChangeRequestKe
  */
 function processFailure(error: unknown): ForgeFailure {
   if (error instanceof GhOutputLimitError) return { code: 'too-large', message: error.message }
-  if (error instanceof GhUnavailableError || error instanceof GhTimeoutError) return { code: 'unavailable', message: error.message }
+  if (error instanceof GhUnavailableError) return startFailure(error)
+  if (error instanceof GhTimeoutError) return { code: 'unavailable', message: error.message }
   throw error
+}
+
+/**
+ * Report a `gh` that did not start.
+ * @param error - what the runner threw.
+ * @returns `tool-missing` when no executable was found, else `unavailable`.
+ */
+function startFailure(error: GhUnavailableError): ForgeFailure {
+  return { code: error instanceof GhMissingError ? 'tool-missing' : 'unavailable', message: error.message }
 }
 
 /** Why `gh` refused: GitHub's message, else its first diagnostic line, with the HTTP status it names. */

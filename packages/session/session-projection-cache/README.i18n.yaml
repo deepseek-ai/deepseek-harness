@@ -21,23 +21,23 @@
   en: 96aa72949587ad79
   zh: 8e8727d59d3768c1
 /deepseek-ai-dsh-session-projection-cache/use-this-package/minimal-configuration:
-  en: 0ff4aa70ebfe918f
-  zh: 9235f115502717b7
+  en: fb14a510f27fe2c5
+  zh: 7e4fe46b2ff13fd5
 /deepseek-ai-dsh-session-projection-cache/use-this-package/how-checkpoints-are-written:
   en: bae62224d0008bc0
   zh: 0daf92dab3314913
 /deepseek-ai-dsh-session-projection-cache/use-this-package/reading-cached-values:
-  en: 342e5c8be6ab3a37
-  zh: ff09481eebf0b4cc
+  en: abfd0d7582dff3a9
+  zh: 63fdeb63d2736330
 /deepseek-ai-dsh-session-projection-cache/use-this-package/what-the-cache-guarantees:
-  en: 6e4878de28ea113e
-  zh: 6f940a2220585b5e
+  en: 4a8ca218e7e48f41
+  zh: ec7524f803225f71
 /deepseek-ai-dsh-session-projection-cache/understand-the-implementation:
   en: d3845f1edb97db3e
   zh: 26d4e54a4f6c2b7b
 /deepseek-ai-dsh-session-projection-cache/understand-the-implementation/design-concept:
-  en: fbc54d6055d5772a
-  zh: ebfa186b3702635f
+  en: 2dce64f7a52f6c18
+  zh: d175ca970e35fcc7
 /deepseek-ai-dsh-session-projection-cache/understand-the-implementation/read-and-write-ownership:
   en: 8be14e573e0b3acf
   zh: be96a2859be64e95
@@ -45,8 +45,8 @@
   en: 1087255b9f80e381
   zh: 08ee0c5c0e04498d
 /deepseek-ai-dsh-session-projection-cache/further-exploration:
-  en: 63e7495d8853b368
-  zh: 754db26cb2b0bfba
+  en: 68ef000cd49187f2
+  zh: f61854b015449077
 /deepseek-ai-dsh-session-projection-cache/model-experience:
   en: 25c9652e94565a76
   zh: efd5ca7105d8a561

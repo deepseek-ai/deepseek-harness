@@ -12,8 +12,9 @@
  * consumer (`@deepseek-ai/dsh-tool-subagent`) are separate packages.
  *
  * `startActivation` establishes every child under the activation manager, which
- * owns execution, result delivery, and resource release. Local providers seed
- * resumable Agents; external providers return a single execution handle.
+ * owns execution, result delivery, and resource release. Local providers declare
+ * continuable children and the manager seeds those that inherit parent context;
+ * external providers return a single execution handle.
  * `sendMessage` steers between local Agents in one subagent tree without exposing
  * whether a child is resident. Discovery combines real child Sessions with
  * parent-owned records for external executions.
@@ -84,8 +85,6 @@ export { AssistantOutputFold, finalAssistantOutput } from './assistant-output.ts
 export { SubagentRunId } from './types.ts'
 export { ROOT_AGENT_NAME } from './names.ts'
 export type {
-  ContinuableCreateRequest,
-  ContinuableCreateSpec,
   SubagentCapabilities,
   SubagentCapacity,
   SubagentActivation,
@@ -275,7 +274,7 @@ export class SubagentRuntime extends TypertRemoteService {
    */
   async startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation> {
     const provider = this.expectProvider(spec.provider)
-    if (spec.childId !== undefined && provider.prepareContinuable === undefined) {
+    if (spec.childId !== undefined && provider.continuable !== true) {
       throw new SubagentError('reserved child ids require a local backend', 'UNSUPPORTED_CAPABILITY')
     }
     assertSubagentMaxDepth(spec.maxDepth)
@@ -285,14 +284,13 @@ export class SubagentRuntime extends TypertRemoteService {
       throw new SubagentError('subagent creation requires the exact live parent agent', 'UNAUTHORIZED')
     }
     if (spec.outputSchema !== undefined) assertObjectJsonSchema(spec.outputSchema)
-    const prepare = provider.prepareContinuable?.bind(provider)
-    if (prepare !== undefined) {
-      return manager.startLocal(spec, (request) => {
+    if (provider.continuable === true) {
+      return manager.startLocal(spec, () => {
         this.assertProviderCurrent(provider)
-        return prepare(request)
+        return provider
       })
     }
-    // oxlint-disable-next-line typescript/no-non-null-assertion -- registerProvider requires start when prepareContinuable is absent.
+    // oxlint-disable-next-line typescript/no-non-null-assertion -- registerProvider requires start without the continuable declaration.
     const start = provider.start!.bind(provider)
     return manager.startExternal(spec, (request) => {
       this.assertProviderCurrent(provider)
@@ -456,8 +454,8 @@ export class SubagentRuntime extends TypertRemoteService {
    * produce unsupported diagnostics. Unreadable child catalogs produce corrupt
    * or unavailable diagnostics and stop only that branch. Root read failures,
    * missing services or projections, and cancellation reject the whole listing.
-   * Each catalog is observed once and released before the next read. No Agent
-   * is loaded or resumed; Sessions absent from reachable catalogs are omitted.
+   * The traversal reads each parent's live or cached catalog and observes the Session on a cache miss.
+   * It leaves Agents unloaded and omits Sessions absent from reachable catalogs.
    * @param rootSessionId - session whose catalog starts descendant discovery.
    * @param signal - cancellation forwarded to and checked around each catalog read.
    * @returns children and branch diagnostics in parent-catalog pre-order.
@@ -593,15 +591,16 @@ export class SubagentRuntime extends TypertRemoteService {
   /**
    * Register a provider under its name. Registration is effect-scoped and HMR
    * safe; removing a provider blocks new starts but does not revoke runs that
-   * were already returned to their holders. Providers without either execution
-   * method are rejected with UNSUPPORTED_CAPABILITY before registration.
+   * were already returned to their holders. A provider that neither declares
+   * `continuable` nor implements `start` is rejected with UNSUPPORTED_CAPABILITY
+   * before registration.
    * @param provider - the trusted provider implementation.
    * @returns the exact Cordis effect disposer.
    */
   registerProvider(provider: SubagentProvider): () => void {
     const name = provider.name
-    if (provider.start === undefined && provider.prepareContinuable === undefined) {
-      throw new SubagentError(`subagent provider "${name}" must implement start or prepareContinuable`, 'UNSUPPORTED_CAPABILITY')
+    if (provider.start === undefined && provider.continuable !== true) {
+      throw new SubagentError(`subagent provider "${name}" must declare continuable or implement start`, 'UNSUPPORTED_CAPABILITY')
     }
     // oxlint-disable-next-line typescript/no-misused-promises -- synchronous disposer
     return this.ctx.effect(function* (this: SubagentRuntime) {

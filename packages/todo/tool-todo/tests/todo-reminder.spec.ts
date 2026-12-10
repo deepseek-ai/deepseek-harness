@@ -4,14 +4,21 @@ import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import {
+  checkpointRowsOf,
+  createUnpublishedSession,
+  MemorySessionDataService,
   mountAgentLoopTestDependencies,
+  restoreCheckpoint,
   unsupportedInbox,
   unsupportedModel,
 } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { CheckpointRows, DecodedSessionLog } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions } from '@deepseek-ai/dsh-llm'
-import { Session, SessionId } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, SessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import type { Session as SessionInterface } from '@deepseek-ai/dsh-session'
+import { Session } from '@deepseek-ai/dsh-session-store'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
@@ -50,7 +57,7 @@ async function loopHarness(reminder?: ToolTodo.ReminderConfig): Promise<Context>
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(ToolTodo, { allowParallelInProgress: true, ...reminder ? { reminder } : {} })
   ctx.tools.register(defineContentToolFixture({
     name: 'probe',
@@ -65,12 +72,39 @@ async function directHarness(reminder?: ToolTodo.ReminderConfig): Promise<Contex
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await ctx.plugin(AgentRegistry)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(ToolTodo, { allowParallelInProgress: true, ...reminder ? { reminder } : {} })
   return ctx
+}
+
+/** The Session's complete log, as a checkpoint replay resumes it. */
+function logOf(session: SessionInterface): DecodedSessionLog {
+  return {
+    header: session.header,
+    events: session.snapshotEvents(),
+    inheritedEventCount: session.inheritedEventCount,
+    eventState: 'shared-frozen',
+  }
+}
+
+/**
+ * Replay `events` as an independent restored Session in `ctx` whose unit cells
+ * resume from `rows`, as a read open seeds them from the projection cache.
+ */
+function restoredSession(ctx: Context, id: SessionId, events: readonly SessionEvent[], rows: CheckpointRows): Session {
+  const provider = ctx.get('sessionData')
+  if (!(provider instanceof MemorySessionDataService)) throw new Error('directHarness() mounts the Memory provider')
+  const data = provider.replayDecodedLog({
+    header: buildSessionHeader(id),
+    events,
+    inheritedEventCount: SessionLogOffset(0),
+    eventState: 'shared-frozen',
+  }, { checkpoint: rows })
+  return Session.fromData(data, { mode: 'restore' })
 }
 
 function waitForIdle(ctx: Context, agent: Agent): Promise<void> {
@@ -120,7 +154,7 @@ function sessionAgent(
   }
 }
 
-function appendAssistant(session: Session, step: number): void {
+function appendAssistant(session: SessionInterface, step: number): void {
   session.append('assistant/message', {
     turn: 1,
     step,
@@ -174,12 +208,12 @@ describe('Todo update reminder scheduling', () => {
 
   it('stays disabled by default without injecting reminders or registering todoReminder checkpoints', async () => {
     const ctx = await directHarness()
-    const session = Session.create(SessionId('disabled-default'))
+    const session = await createUnpublishedSession(ctx, { id: SessionId('disabled-default') })
     session.append('todo/write', { todos: [{ content: 'Still open', status: 'in_progress' }] })
     for (let step = 1; step <= 12; step += 1) appendAssistant(session, step)
 
     expect(await propose(ctx, sessionAgent(session))).toEqual({ kind: 'enter', messages: [] })
-    expect(ctx.sessionProjections.checkpoint(session)).not.toHaveProperty('todoReminder')
+    expect(checkpointRowsOf(ctx, session)).not.toHaveProperty('todoReminder')
   })
 
   it('injects the current list after the configured number of assistant messages', async () => {
@@ -264,7 +298,7 @@ describe('Todo update reminder scheduling', () => {
 
   it('reconstructs the default 64-message cadence from the durable log', async () => {
     const ctx = await directHarness({ enabled: true })
-    const session = Session.create(SessionId('resume'))
+    const session = await createUnpublishedSession(ctx, { id: SessionId('resume') })
     appendAssistant(session, 0)
     session.append('todo/write', { todos: [{ content: 'Resume work', status: 'pending' }] })
     session.append('user/message', createUserMessage({
@@ -288,25 +322,16 @@ describe('Todo update reminder scheduling', () => {
 
   it('restores projection checkpoints and suffix without reading prefix history', async () => {
     const ctx = await directHarness({ enabled: true, intervalSteps: 2 })
-    const original = Session.create(SessionId('checkpoint-source'))
+    const original = await createUnpublishedSession(ctx, { id: SessionId('checkpoint-source') })
     original.append('todo/write', { todos: [{ content: 'Checkpoint work', status: 'in_progress' }] })
     appendAssistant(original, 1)
-    const cut = original.seq
-    const rawCheckpoint = ctx.sessionProjections.checkpoint(original)
-    const checkpoint = JSON.parse(JSON.stringify(rawCheckpoint)) as typeof rawCheckpoint
+    const checkpoint = JSON.parse(JSON.stringify(checkpointRowsOf(ctx, original))) as CheckpointRows
     appendAssistant(original, 2)
-    const suffix = original.snapshotEvents(cut)
-    const restored = ctx.sessionProjections.restore(
-      checkpoint,
-      suffix,
-      cut,
-      original.header,
-      original.inheritedEventCount,
-    )
-    expect(restored.checkpoint['todoReminder']).toEqual(ctx.sessionProjections.checkpoint(original)['todoReminder'])
+    // The rows taken at the cut seed the replay; only the second assistant message folds.
+    const restored = restoreCheckpoint(ctx, checkpoint, logOf(original))
+    expect(restored.checkpoint['todoReminder']).toEqual(checkpointRowsOf(ctx, original)['todoReminder'])
 
-    const cold = Session.create(SessionId('checkpoint-cold'), original.snapshotEvents())
-    ctx.sessionProjections.hydrate(cold, checkpoint, suffix, cut)
+    const cold = restoredSession(ctx, SessionId('checkpoint-cold'), original.snapshotEvents(), checkpoint)
     const decision = await propose(ctx, sessionAgent(cold))
     expect(decision.kind).toBe('enter')
     if (decision.kind !== 'enter') throw new Error('expected an entered step')
@@ -326,7 +351,7 @@ describe('Todo update reminder scheduling', () => {
       intervalSteps: 1,
       maxReminderChars,
     })
-    const session = Session.create(SessionId('exact-limit'))
+    const session = await createUnpublishedSession(ctx, { id: SessionId('exact-limit') })
     session.append('todo/write', { todos: [
       { content: 'old completed item '.repeat(20), status: 'completed' },
       { content: 'earlier completed item', status: 'completed' },
@@ -357,7 +382,7 @@ describe('Todo update reminder scheduling', () => {
       intervalSteps: 1,
       maxReminderChars: expected.length,
     })
-    const session = Session.create(SessionId('oversized-predecessor'))
+    const session = await createUnpublishedSession(ctx, { id: SessionId('oversized-predecessor') })
     session.append('todo/write', { todos: [
       { content: 'completed '.repeat(100), status: 'completed' },
       { content: 'working now', status: 'in_progress' },
@@ -379,7 +404,7 @@ describe('Todo update reminder scheduling', () => {
       intervalSteps: 1,
       maxReminderChars: expected.length,
     })
-    const session = Session.create(SessionId('no-completed-boundary'))
+    const session = await createUnpublishedSession(ctx, { id: SessionId('no-completed-boundary') })
     session.append('todo/write', { todos: [
       { content: 'working now', status: 'in_progress' },
       { content: '界'.repeat(100), status: 'pending' },
@@ -405,7 +430,7 @@ describe('Todo update reminder scheduling', () => {
       intervalSteps: 1,
       maxReminderChars: expected.length,
     })
-    const session = Session.create(SessionId('completed-backfill'))
+    const session = await createUnpublishedSession(ctx, { id: SessionId('completed-backfill') })
     session.append('todo/write', { todos: [
       { content: 'earlier', status: 'completed' },
       { content: 'just finished', status: 'completed' },
@@ -424,7 +449,7 @@ describe('Todo update reminder scheduling', () => {
   it('omits an oversized item when only the minimum reminder fits', async () => {
     const maxReminderChars = TRUNCATED_REMINDER_TEXT.length
     const ctx = await directHarness({ enabled: true, intervalSteps: 1, maxReminderChars })
-    const session = Session.create(SessionId('minimum-limit'))
+    const session = await createUnpublishedSession(ctx, { id: SessionId('minimum-limit') })
     session.append('todo/write', { todos: [
       { content: '界'.repeat(100), status: 'in_progress' },
     ] })
@@ -442,8 +467,8 @@ describe('Todo update reminder scheduling', () => {
 
   it('stays inert when todo_write is restricted, the step is rejected, or the signal aborted', async () => {
     let dueCounter = 0
-    const due = (): Session => {
-      const session = Session.create(SessionId(`due-${String(++dueCounter)}`))
+    const due = async (ctx: Context): Promise<Session> => {
+      const session = await createUnpublishedSession(ctx, { id: SessionId(`due-${String(++dueCounter)}`) })
       session.append('todo/write', { todos: [{ content: 'Pending', status: 'pending' }] })
       appendAssistant(session, 1)
       return session
@@ -457,12 +482,12 @@ describe('Todo update reminder scheduling', () => {
     expect(await propose(loopCtx, restrictedAgent)).toEqual({ kind: 'enter', messages: [] })
 
     const ctx = await directHarness({ enabled: true, intervalSteps: 1 })
-    expect(await propose(ctx, sessionAgent(due(), 'rejected'), undefined, { kind: 'reject' }))
+    expect(await propose(ctx, sessionAgent(await due(ctx), 'rejected'), undefined, { kind: 'reject' }))
       .toEqual({ kind: 'reject' })
 
     const controller = new AbortController()
     controller.abort()
-    expect(await propose(ctx, sessionAgent(due(), 'aborted'), controller.signal))
+    expect(await propose(ctx, sessionAgent(await due(ctx), 'aborted'), controller.signal))
       .toEqual({ kind: 'enter', messages: [] })
   })
 
@@ -470,6 +495,7 @@ describe('Todo update reminder scheduling', () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(AgentRegistry)
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -478,7 +504,7 @@ describe('Todo update reminder scheduling', () => {
       reminder: { enabled: true, intervalSteps: 1 },
     })
     await fiber.dispose()
-    const session = Session.create(SessionId('disposed'))
+    const session = await createUnpublishedSession(ctx, { id: SessionId('disposed') })
     session.append('todo/write', { todos: [{ content: 'Pending', status: 'pending' }] })
     appendAssistant(session, 1)
 

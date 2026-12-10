@@ -1,8 +1,14 @@
 /* Statistics table: turn totals, expandable step rows, time bars, tool accordion. */
 
 /* Full-height host: the table owns the viewport scroll and the composer
-   overlays its bottom edge, so the content reserves the published height. */
+   overlays its bottom edge, so the content reserves the published height.
+   Isolation keeps the sticky header's z-index inside this view, so the
+   conversation tab row stacked above the view still paints its active bar
+   over the view's top edge. */
 .root {
+  isolation: isolate;
+  /* The card layout below is selected by the width this view actually gets. */
+  container: stats / inline-size;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
@@ -177,6 +183,7 @@
 .turnClock {
   color: var(--dsw-alias-label-tertiary);
   font-weight: 400;
+  white-space: nowrap;
 }
 
 /* Step row: the left inset rule ties it to the turn above. */
@@ -272,8 +279,12 @@
 
 .stepWhen {
   display: inline-flex;
+  /* An idle gap sits beside the start clock when it fits and drops below it
+     otherwise, instead of being cut off by the narrow trigger column. */
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  row-gap: 0;
   min-height: 30px;
   color: var(--dsw-alias-label-secondary);
   font-variant-numeric: tabular-nums;
@@ -287,6 +298,9 @@
 .stepGap {
   color: var(--dsw-alias-label-tertiary);
   font: var(--dsw-font-xxxs-11);
+  /* Longer locales wrap this phrase inside the trigger column instead of
+     losing its value to the column clip. */
+  white-space: normal;
 }
 
 /* Scope markers appended to the row label. */
@@ -320,10 +334,11 @@
   font-weight: 400;
 }
 
-/* User question: one clipped line, full text in the title. */
+/* User question: one clipped line, full text in the title. The cap is the cell
+   itself so the ellipsis lands inside this box instead of the parent cutting it. */
 .promptText {
   display: inline-block;
-  max-width: 260px;
+  max-width: 100%;
   overflow: hidden;
   color: var(--dsw-alias-label-primary);
   text-overflow: ellipsis;
@@ -345,6 +360,11 @@
   max-width: none;
 }
 
+/* The shared hover card wraps a pill in its inline anchor; only the prompt text gives way. */
+.promptClip > span:not(.promptText) {
+  flex: none;
+}
+
 .triggerPill {
   flex: none;
   max-width: 70%;
@@ -356,6 +376,7 @@
   border-radius: 4px;
   color: var(--dsw-alias-label-secondary);
   font: var(--dsw-font-xxxs-11);
+  white-space: nowrap;
 }
 
 /* Image-count pill: the trigger pill's material on an interactive button. */
@@ -468,7 +489,7 @@
 
 .didClip {
   display: inline-block;
-  max-width: 380px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   vertical-align: bottom;
@@ -616,7 +637,7 @@
   --stats-tool-color: var(--dsw-alias-label-caption);
 }
 
-/* Numeric columns: a fixed-width number with the context delta beside it. */
+/* Numeric columns: a fixed-width number, with the optional context delta on its own line. */
 .num {
   display: inline-block;
   min-width: 62px;
@@ -626,7 +647,7 @@
 
 .numDelta {
   display: inline-block;
-  min-width: 62px;
+  min-width: 0;
   font: var(--dsw-font-xxxs-11);
   font-variant-numeric: tabular-nums;
   text-align: left;
@@ -634,6 +655,18 @@
 
 .deltaUp {
   color: var(--dsw-alias-state-success-primary);
+}
+
+/* The delta is a second number, so it takes a second line inside the context
+   cell instead of competing for the column's single width. Rows that carry a
+   delta grow to fit both lines; every other row keeps its height. */
+.table td[data-column='context']:has(.numDelta) {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  height: auto;
+  white-space: normal;
 }
 
 .deltaDown {
@@ -922,6 +955,42 @@
   flex-wrap: wrap;
 }
 
+/* One caption with its control, so wrapping never strands a label away from
+   the switch it names. */
+.control {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+/* The display-switch disclosure exists only in the narrow layout. */
+.optionsToggle {
+  display: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.optionsToggle svg {
+  transition: transform 120ms ease;
+}
+
+.optionsToggle[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .optionsToggle svg {
+    transition: none;
+  }
+}
+
 .controlLabel {
   color: var(--dsw-alias-label-secondary);
   white-space: nowrap;
@@ -976,4 +1045,335 @@
   color: var(--dsw-alias-label-secondary);
   cursor: default;
   font-size: 12px;
+}
+
+/* Responsive layouts are chosen by the width this view actually receives:
+   cards below 1024px, the compact table from 1024px to 1279px, and the wide
+   table from 1280px, where every measurement column holds its longest value. */
+
+/* Card layout. Below 1024px eleven columns cannot stay legible, so the same
+   table elements lay out as cards: the scope, trigger, and execution cells
+   take their own lines, the seven measurements flow through a twelve-track
+   grid at four per row (three on the narrowest phones), and the total-time
+   bar keeps the last line. Column names come from each cell's `data-label`,
+   because the header row is hidden. */
+@container stats (max-width: 1023px) {
+  .scroll {
+    padding: 0 12px 16px;
+  }
+
+  .older {
+    right: 12px;
+    left: 12px;
+  }
+
+  .table,
+  .table thead,
+  .table tbody,
+  .table tfoot,
+  .table tr,
+  .table td {
+    display: block;
+  }
+
+  .table {
+    width: auto;
+  }
+
+  .table colgroup,
+  .table thead {
+    display: none;
+  }
+
+  .table tr {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    align-items: start;
+    column-gap: 8px;
+    row-gap: 5px;
+  }
+
+  .table tr > td {
+    min-width: 0;
+    height: auto;
+    padding: 0;
+    border: 0;
+    background: none;
+    box-shadow: none;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  /* One labelled measurement: the column name above its value. */
+  .table tr > td[data-column] {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    grid-column: span 3;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .table tr > td[data-column]::before {
+    content: attr(data-label);
+    color: var(--dsw-alias-label-tertiary);
+    font: var(--dsw-font-xxxs-11);
+    font-weight: 400;
+    overflow-wrap: anywhere;
+  }
+
+  .table tr > td[data-column='context'] .num,
+  .table tr > td[data-column='context'] .numDelta {
+    min-width: 0;
+  }
+
+  /* Total time: caption, composition bar, and the measured value on one line. */
+  .table tr > td[data-column='time'] {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .table tr > td[data-column='time'] .timeWrap {
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+  }
+
+  .table tr > .turnCell,
+  .table tr > .turnDid,
+  .table tr > .promptCellTurn,
+  .table tr > .stepDid,
+  .table tr > .totalsLabel {
+    grid-column: 1 / -1;
+  }
+
+  /* Turn card: scope, trigger, and execution lead, measurements follow. */
+  .turnRow {
+    padding: 10px 12px;
+    row-gap: 4px;
+    border-top: 0.5px solid var(--dsw-alias-border-l2);
+    background: var(--dsw-alias-bg-layer-1);
+  }
+
+  .turnRow > .promptCellTurn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* The image-count pill arrives inside the shared hover card's inline
+     wrapper, which is the flex item here; shrinking it would stack the
+     pill label one glyph per line. Only the prompt text takes the space. */
+  .promptCellTurn > span:not(.promptText):not(.promptClip) {
+    flex: none;
+  }
+
+  /* A percentage cap would resolve against that wrapper instead of the card. */
+  .turnRow .imagePill {
+    max-width: none;
+  }
+
+  /* The trigger keeps two lines on a phone; Chat carries the full prompt. */
+  .promptCellTurn .promptText,
+  .promptClip .promptText {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: none;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+    vertical-align: initial;
+    white-space: normal;
+  }
+
+  .turnRow .pills,
+  .turnRow .mix {
+    max-width: none;
+  }
+
+  /* Step card: label and start clock share the first line. The inset rule on
+     the row replaces the per-cell one that indents desktop step rows. */
+  .stepRow {
+    padding: 7px 12px 8px 14px;
+    row-gap: 4px;
+    box-shadow: inset 2px 0 0 var(--dsw-alias-border-l1);
+    border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  }
+
+  .stepRow > .stepCell {
+    grid-column: 1 / span 7;
+  }
+
+  .stepRow > .promptCell {
+    grid-column: 8 / span 5;
+    display: flex;
+    justify-content: flex-end;
+    align-items: flex-start;
+  }
+
+  .stepRow .stepWhen {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    row-gap: 0;
+    min-height: 0;
+    text-align: right;
+  }
+
+  /* Expanded tool details and the step-list controls span the card. */
+  .detailCell,
+  .moreCell {
+    grid-column: 1 / -1;
+  }
+
+  .detailCell {
+    padding: 6px 12px 12px 14px;
+    border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+    box-shadow: inset 2px 0 0 var(--dsw-alias-border-l1);
+  }
+
+  .moreCell {
+    padding: 4px 12px 10px 14px;
+  }
+
+  /* Event and compaction rows read as short notices: tag, source, detail, and
+     whichever measurements they actually carry. Placeholder dashes are dropped. */
+  .eventRow,
+  .compactionRow {
+    padding: 6px 12px 8px 14px;
+    row-gap: 3px;
+    background: var(--dsw-alias-bg-layer-2);
+    border-bottom: 0.5px solid var(--dsw-alias-border-l1);
+  }
+
+  .eventRow > .stepCell,
+  .eventRow > .promptCell,
+  .eventRow > .stepDid,
+  .compactionRow > .stepCell,
+  .compactionRow > .promptCell,
+  .compactionRow > .stepDid {
+    grid-column: 1 / -1;
+  }
+
+  .table .eventRow > td:not(.stepCell):not(.promptCell):not(.stepDid),
+  .table tr.compactionRow > td[data-missing='true'] {
+    display: none;
+  }
+
+  /* Only the provider/model route adds a source line to an event notice. */
+  .table .eventRow > .promptCell:not([data-route]) {
+    display: none;
+  }
+
+  /* Totals close the list as one more card on the same measurement grid. */
+  .totalsRow {
+    margin-top: 8px;
+    padding: 10px 12px;
+    border-top: 0.5px solid var(--dsw-alias-border-l2);
+    background: var(--dsw-alias-bg-layer-1);
+  }
+
+  .table tr.totalsRow > td:empty {
+    display: none;
+  }
+
+  /* Footer: groups wrap as units and Expand all leads on a phone. */
+  .toolbar {
+    flex-wrap: wrap;
+    margin: 8px 12px 0;
+    column-gap: 8px;
+    row-gap: 6px;
+  }
+
+  /* Expand all stays on the bar; the display switches open in place below it. */
+  .actions {
+    order: -2;
+  }
+
+  .optionsToggle {
+    display: inline-flex;
+    order: -1;
+  }
+
+  .controls {
+    display: none;
+  }
+
+  .controls[data-open='true'] {
+    display: flex;
+    flex: 1 1 100%;
+    margin-left: 0;
+  }
+
+  .button,
+  .buttonOff {
+    white-space: nowrap;
+  }
+}
+
+/* Compact table. From 1024px to 1279px the eleven columns still fit one row
+   per step once each measurement column is sized for the longest value it
+   prints ("1000.0 tok/s", "≥ 20.64 s", "100.00%") instead of a flat share of
+   the width. Only column widths, the measurement gutters, and the optional
+   expand hint change; the scope, trigger, execution, and time columns keep
+   the room their content needs. */
+@container stats (min-width: 1024px) and (max-width: 1279px) {
+  .table col:nth-child(1) { width: 10.575%; }
+  .table col:nth-child(2) { width: 14.4%; }
+  .table col:nth-child(3) { width: 12.9%; }
+  .table col:nth-child(4) { width: 6.67%; }
+  .table col:nth-child(5) { width: 6.46%; }
+  .table col:nth-child(6) { width: 6.25%; }
+  .table col:nth-child(7) { width: 6.98%; }
+  .table col:nth-child(8) { width: 7.08%; }
+  .table col:nth-child(9) { width: 8.85%; }
+  .table col:nth-child(10) { width: 7.08%; }
+  .table col:nth-child(11) { width: 12.75%; }
+
+  /* Four-pixel gutters return eight pixels per measurement column to its number. */
+  .table td[data-column]:not([data-column='time']) {
+    padding-right: 4px;
+    padding-left: 4px;
+  }
+
+  .table .th {
+    padding-right: 4px;
+    padding-left: 4px;
+  }
+
+  .table td[data-column='context'] .num {
+    min-width: 0;
+  }
+
+  /* The step row keeps its pointer cursor and its tooltip; its scope line keeps
+     the room for the step label instead of repeating the expand hint on every row. */
+  .table .detailHint {
+    display: none;
+  }
+}
+
+/* Narrow phones: three measurements per row keep every value legible. */
+@container stats (max-width: 367px) {
+  .table tr > td[data-column]:not([data-column='time']) {
+    grid-column: span 4;
+  }
+}
+
+/* Touch: the compact chips and copy control keep a tappable height. */
+@media (pointer: coarse) {
+  .chip,
+  .chipOn,
+  .copy {
+    min-height: 28px;
+    padding: 0 10px;
+  }
+
+  .button,
+  .buttonOff {
+    min-height: 34px;
+    padding: 6px 12px;
+  }
 }

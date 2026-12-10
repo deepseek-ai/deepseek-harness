@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { Session, type SessionId } from '@deepseek-ai/dsh-session'
-import { unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import { createUnpublishedSession, MemorySessionDataService, unsupportedModel, unsupportedInbox } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { ScopedLayers, bindScopeParent, createScope, scopeOf } from '@deepseek-ai/dsh-scope'
 import type { ScopeKey } from '@deepseek-ai/dsh-scope'
@@ -10,7 +10,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { JobEvent, JobView } from '@deepseek-ai/dsh-jobs'
 import { JobEventHub, JobLayer } from '../src/events.ts'
 
-function agentIn(ctx: Context, rawId: string, presetScope?: ScopeKey): Agent {
+async function agentIn(ctx: Context, rawId: string, presetScope?: ScopeKey): Promise<Agent> {
   const id = brandString<SessionId>(rawId)
   let agentCtx = ctx.plugin(() => {}).ctx
   if (presetScope !== undefined) {
@@ -18,7 +18,7 @@ function agentIn(ctx: Context, rawId: string, presetScope?: ScopeKey): Agent {
     bindScopeParent(key, presetScope)
     agentCtx = createScope(agentCtx, key).ctx
   }
-  const session = Session.create(id)
+  const session = await createUnpublishedSession(ctx, { id })
   return {
     id,
     options: {},
@@ -49,8 +49,9 @@ function view(owner: Agent | undefined): JobView {
   }
 }
 
-function bench() {
+async function bench() {
   const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
   const warnings: string[] = []
   const layers = new ScopedLayers<JobLayer>(() => new JobLayer(), () => {})
   const hub = new JobEventHub(layers, message => warnings.push(message))
@@ -58,10 +59,10 @@ function bench() {
 }
 
 describe('JobEventHub', () => {
-  it('delivers by owner: that session plus every unowned job, never another session', () => {
-    const { ctx, hub } = bench()
-    const alice = agentIn(ctx, 'alice')
-    const bob = agentIn(ctx, 'bob')
+  it('delivers by owner: that session plus every unowned job, never another session', async () => {
+    const { ctx, hub } = await bench()
+    const alice = await agentIn(ctx, 'alice')
+    const bob = await agentIn(ctx, 'bob')
     const seen: (string | undefined)[] = []
     hub.subscribe(ctx, { owner: alice.id }, (event) => { seen.push(event.type === 'output' ? event.owner : event.job.owner) })
 
@@ -74,11 +75,11 @@ describe('JobEventHub', () => {
   })
 
   it("delivers 'all' everything and 'scope' only the owners composed under the subscriber", async () => {
-    const { ctx, hub } = bench()
+    const { ctx, hub } = await bench()
     const mount = createScope(ctx, {})
     const otherMount = createScope(ctx, {})
-    const alice = agentIn(ctx, 'alice', scopeOf(mount.ctx))
-    const bob = agentIn(ctx, 'bob', scopeOf(otherMount.ctx))
+    const alice = await agentIn(ctx, 'alice', scopeOf(mount.ctx))
+    const bob = await agentIn(ctx, 'bob', scopeOf(otherMount.ctx))
 
     const all: string[] = []
     hub.subscribe(ctx, { owners: 'all' }, (event) => { all.push(event.type === 'output' ? String(event.owner) : String(event.job.owner)) })
@@ -99,8 +100,8 @@ describe('JobEventHub', () => {
     expect(unscoped).toEqual(['alice', 'bob', 'undefined'])
   })
 
-  it('contains a throwing listener and keeps delivering to later ones', () => {
-    const { ctx, hub, warnings } = bench()
+  it('contains a throwing listener and keeps delivering to later ones', async () => {
+    const { ctx, hub, warnings } = await bench()
     const seen: JobEvent[] = []
     hub.subscribe(ctx, { owners: 'all' }, () => { throw new Error('listener boom') })
     hub.subscribe(ctx, { owners: 'all' }, (event) => { seen.push(event) })
@@ -110,7 +111,7 @@ describe('JobEventHub', () => {
   })
 
   it('unregisters through the disposer and with the subscribing fiber', async () => {
-    const { ctx, hub } = bench()
+    const { ctx, hub } = await bench()
     const seen: number[] = []
     const detach = hub.subscribe(ctx, { owners: 'all' }, () => { seen.push(1) })
     const fiber = await ctx.plugin((pluginCtx: Context) => {
@@ -131,13 +132,13 @@ describe('JobEventHub', () => {
   })
 
   it('keeps a scoped layer alive only while a subscription or controller remains in it', async () => {
-    const { ctx, hub } = bench()
+    const { ctx, hub } = await bench()
     const mount = createScope(ctx, {})
     const spy = vi.fn()
     const fiber = await mount.ctx.plugin((pluginCtx: Context) => {
       hub.subscribe(pluginCtx, { owners: 'scope' }, spy)
     })
-    const alice = agentIn(ctx, 'alice', scopeOf(mount.ctx))
+    const alice = await agentIn(ctx, 'alice', scopeOf(mount.ctx))
     hub.emit({ type: 'registered', job: view(alice) }, alice)
     expect(spy).toHaveBeenCalledTimes(1)
     await fiber.dispose()

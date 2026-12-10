@@ -7,7 +7,8 @@ import type { FsTargetKey } from '@deepseek-ai/dsh-fs'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm'
 import { createScope, type Scope } from '@deepseek-ai/dsh-scope'
-import { Session, type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { type SessionId, SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { MemorySessionDataService, createUnpublishedSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime, { defineTool } from '@deepseek-ai/dsh-tools'
 import type { ShareAccessStateFrame, TunnelRegistrationToken, TunnelRequestToken, TunnelWorkerEvent } from '@deepseek-ai/dsh-experimental-liveshare-protocol'
@@ -56,12 +57,13 @@ async function fixture(mode: 'view' | 'write') {
     shares: [{ relay: 'https://relay.test', shareId: 'share', sessionId: 'source',
       sessionTitle: 'Source', accessMode: 'selected', allowedSubjectIds: [identityKeyOf(alice), identityKeyOf(bob)],
       gatewayToken: 'token', createdAt: '2026-10-08T00:00:00Z', sessionMode: mode, allowsFork: mode !== 'view' }] }))
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
-  const session = Session.create(brandString<SessionId>('source'), [], { version: SESSION_FORMAT_VERSION,
-    id: brandString<SessionId>('source'), cwd: directory, createdAt: 0, isSeeded: false })
+  const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('source'), seed: [], header: { version: SESSION_FORMAT_VERSION,
+    id: brandString<SessionId>('source'), cwd: directory, createdAt: 0, isSeeded: false } })
   const unsupported = (): never => { throw new Error('this fixture does not drive the Inbox') }
   const key: Omit<Agent, 'ctx'> = { id: session.id, session, status: 'running', options: {},
     model: { current: () => undefined, select: () => {} },

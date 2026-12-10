@@ -12,12 +12,14 @@ import { Context } from '@deepseek-ai/cordis'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
 import { randomUUID } from 'node:crypto'
 import AgentRegistry, { type Agent, type AgentHandle } from '@deepseek-ai/dsh-agent'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
-import { mountAgentLoopTestDependencies, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { MemorySessionDataService, createLiveSession, createUnpublishedSession, mountAgentLoopTestDependencies, unsupportedInbox, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 
-import SessionStore, { Session, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import { buildForkSeed, SessionLogOffset, type SessionId, type SessionEvent } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import * as LlmDeepSeek from '@deepseek-ai/dsh-llm-deepseek-api-key'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -46,11 +48,18 @@ function testContext(): Context {
   return ctx
 }
 
+/** Fresh prompt-fixture Context with its own Memory provider; every call site is inside one test. */
+async function memoryContext(): Promise<Context> {
+  const ctx = testContext()
+  await ctx.plugin(MemorySessionDataService)
+  return ctx
+}
+
 /** Prompt-routing fixture; the defaults outside followup/whenIdle do not implement Agent lifecycle behavior. */
-function promptAgentFixture(fields: Pick<Agent, 'id' | 'followup'> & Partial<Pick<Agent, 'whenIdle'>>): Agent {
+async function promptAgentFixture(ctx: Context, fields: Pick<Agent, 'id' | 'followup'> & Partial<Pick<Agent, 'whenIdle'>>): Promise<Agent> {
   return {
     options: {},
-    session: Session.create(fields.id),
+    session: await createUnpublishedSession(ctx, { id: fields.id }),
     model: unsupportedModel(),
     inbox: unsupportedInbox(),
     status: 'idle',
@@ -101,7 +110,7 @@ async function mockCompletionServer(): Promise<{ url: string; requests: unknown[
 async function makeHarness(storageDir: string, workingDirectory = false) {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx, { workingDirectory })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await mountWorkingDirectoryFixture(ctx)
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(JsonlSessionPersistence, { root: storageDir })
@@ -360,13 +369,14 @@ describe('HarnessSdkJsonRpcServer', () => {
   })
 
   it('queues overlapping prompts for one session without blocking other sessions', async () => {
+    const fixtureCtx = await memoryContext()
     const mainFollowup = vi.fn<Agent['followup']>()
-    const mainAgent = promptAgentFixture({
+    const mainAgent = await promptAgentFixture(fixtureCtx, {
       id: brandString<SessionId>('main'),
       followup: mainFollowup,
     })
     const otherFollowup = vi.fn<Agent['followup']>()
-    const otherAgent = promptAgentFixture({
+    const otherAgent = await promptAgentFixture(fixtureCtx, {
       id: brandString<SessionId>('other'),
       followup: otherFollowup,
     })
@@ -397,8 +407,9 @@ describe('HarnessSdkJsonRpcServer', () => {
   })
 
   it.each(['prompt', 'query', 'image-only', 'whitespace'] as const)('admits SDK images before the %s message enters the session', async (entry) => {
+    const fixtureCtx = await memoryContext()
     const followup = vi.fn<Agent['followup']>()
-    const agent = promptAgentFixture({ id: brandString<SessionId>('image'), followup })
+    const agent = await promptAgentFixture(fixtureCtx, { id: brandString<SessionId>('image'), followup })
     const handle = { agent, dispose: vi.fn(() => Promise.resolve()) }
     const ref = {
       attachmentId: 'sha256:image',
@@ -432,8 +443,9 @@ describe('HarnessSdkJsonRpcServer', () => {
   })
 
   it('rejects inline SDK images when the composition has no attachment store', async () => {
+    const fixtureCtx = await memoryContext()
     const followup = vi.fn<Agent['followup']>()
-    const agent = promptAgentFixture({ id: brandString<SessionId>('image'), followup })
+    const agent = await promptAgentFixture(fixtureCtx, { id: brandString<SessionId>('image'), followup })
     const handle = { agent, dispose: vi.fn(() => Promise.resolve()) }
     const ctx = testContext()
     ctx.provide('agents', { create: vi.fn(async () => handle), get: () => agent })
@@ -450,8 +462,9 @@ describe('HarnessSdkJsonRpcServer', () => {
   })
 
   it('rechecks agent liveness after asynchronous image admission', async () => {
+    const fixtureCtx = await memoryContext()
     const followup = vi.fn<Agent['followup']>()
-    const agent = promptAgentFixture({ id: brandString<SessionId>('image-race'), followup })
+    const agent = await promptAgentFixture(fixtureCtx, { id: brandString<SessionId>('image-race'), followup })
     const handle = { agent, dispose: vi.fn(() => Promise.resolve()) }
     const admitted = Promise.withResolvers<Array<{
       attachmentId: string
@@ -484,8 +497,9 @@ describe('HarnessSdkJsonRpcServer', () => {
   })
 
   it('rejects a prompt for a session whose agent was disposed outside the server', async () => {
+    const fixtureCtx = await memoryContext()
     const followup = vi.fn<Agent['followup']>()
-    const agent = promptAgentFixture({
+    const agent = await promptAgentFixture(fixtureCtx, {
       id: brandString<SessionId>('zombie'),
       followup,
       whenIdle: vi.fn(() => Promise.resolve()),
@@ -516,7 +530,8 @@ describe('HarnessSdkJsonRpcServer', () => {
   })
 
   it('reports when the registry dropped the agent if no plugin unload accompanied it', async () => {
-    const agent = promptAgentFixture({ id: brandString<SessionId>('dropped'), followup: vi.fn<Agent['followup']>() })
+    const fixtureCtx = await memoryContext()
+    const agent = await promptAgentFixture(fixtureCtx, { id: brandString<SessionId>('dropped'), followup: vi.fn<Agent['followup']>() })
     let live = true
     const ctx = testContext()
     ctx.provide('agents', {
@@ -537,7 +552,8 @@ describe('HarnessSdkJsonRpcServer', () => {
   })
 
   it('reports an unloaded agent registry as a disposed agent', async () => {
-    const agent = promptAgentFixture({ id: brandString<SessionId>('unregistered'), followup: vi.fn<Agent['followup']>() })
+    const fixtureCtx = await memoryContext()
+    const agent = await promptAgentFixture(fixtureCtx, { id: brandString<SessionId>('unregistered'), followup: vi.fn<Agent['followup']>() })
     const ctx = testContext()
     const registry = await ctx.plugin({
       name: 'test-agent-registry',
@@ -559,8 +575,9 @@ describe('HarnessSdkJsonRpcServer', () => {
   })
 
   it('reports its own shutdown to a wait that outlives the agent', async () => {
+    const fixtureCtx = await memoryContext()
     const idle = Promise.withResolvers<undefined>()
-    const agent = promptAgentFixture({
+    const agent = await promptAgentFixture(fixtureCtx, {
       id: brandString<SessionId>('closing'),
       followup: vi.fn<Agent['followup']>(),
       whenIdle: () => idle.promise,
@@ -589,11 +606,12 @@ describe('HarnessSdkJsonRpcServer', () => {
   it('forwards whole-agent status without attributing a turn outcome', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const transport = new FakeTransport()
     const server = new HarnessSdkJsonRpcServer(ctx, transport)
-    const session = ctx.sessions.create(brandString<SessionId>('message-outcome'))
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('message-outcome') })
     const agent = ({
       id: brandString<SessionId>('message-outcome'),
       session,
@@ -618,18 +636,30 @@ describe('HarnessSdkJsonRpcServer', () => {
       const transport = new FakeTransport()
       const server = new HarnessSdkJsonRpcServer(ctx, transport)
 
-      ctx.sessions.create(brandString<SessionId>('root-session'), {
+      await createLiveSession(ctx, {
+        id: brandString<SessionId>('root-session'),
         meta: { cwd: storageDir },
       })
-      ctx.sessions.create(brandString<SessionId>('child-session'), {
+      await createLiveSession(ctx, {
+        id: brandString<SessionId>('child-session'),
         meta: { cwd: storageDir, parentSession: brandString<SessionId>('main'), origin: 'subagent' },
       })
 
-      ctx.sessions.create(brandString<SessionId>('legacy-fork'), {
+      await createLiveSession(ctx, {
+        id: brandString<SessionId>('legacy-fork'),
         meta: { cwd: storageDir, parentSession: brandString<SessionId>('main') },
       })
-      ctx.sessions.fork(brandString<SessionId>('child-session'), undefined, brandString<SessionId>('ordinary-fork'))
-      ctx.sessions.create(brandString<SessionId>('unparented-subagent'), { meta: { origin: 'subagent' } })
+      const forkSource = ctx.sessions.get(brandString<SessionId>('child-session'))
+      if (forkSource === undefined) throw new Error('child-session is not live')
+      const forkEvents = forkSource.snapshotEvents()
+      const forkCut = forkEvents.at(-1)?.seq
+      await createLiveSession(ctx, {
+        id: brandString<SessionId>('ordinary-fork'),
+        seed: forkCut === undefined ? [] : buildForkSeed(forkEvents, forkCut),
+        inheritedEventCount: SessionLogOffset(forkCut === undefined ? 0 : forkCut + 1),
+        meta: { ...forkSource.header.cwd === undefined ? {} : { cwd: forkSource.header.cwd }, isSeeded: true },
+      })
+      await createLiveSession(ctx, { id: brandString<SessionId>('unparented-subagent'), meta: { origin: 'subagent' } })
 
       expect(transport.notifications.filter(item => item.method === 'subagent.started')).toEqual([{
         method: 'subagent.started',
@@ -1443,7 +1473,7 @@ describe('HarnessSdkJsonRpcServer', () => {
   it('resolves a relative cwd before creating the session', async () => {
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], new MockAdapter([textResponse('answer')], {
       efforts: [{ id: brandString<ReasoningEffortId>('high'), name: 'High' }],
     }))

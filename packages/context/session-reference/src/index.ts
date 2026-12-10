@@ -13,10 +13,9 @@ import { TextSearchIndex, type SearchKeys } from '@deepseek-ai/dsh-util-text-sea
 import { createUserMessage, freezeMessage, LlmError } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, LlmCallConfig, LlmResolvedModelInfo, UserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-// Type-only: the `title` projection key plus the live registry and durable
-// cache Context merges — the two projection faces discovery labels from.
+// Type-only: the `title` projection key plus the registry Context merge —
+// the live and zero-I/O projection faces discovery labels from.
 import type { ProjectionSnapshot } from '@deepseek-ai/dsh-session-projection'
-import type {} from '@deepseek-ai/dsh-session-projection-cache'
 import type {} from '@deepseek-ai/dsh-session-title'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
@@ -35,7 +34,8 @@ import type {
   PreparedReferencedMessage, SessionReferenceCandidate, SessionReferenceInput,
   SessionReferenceMentionCandidate, SessionReferenceSource,
 } from './types.ts'
-import { formatSessionReferenceMention, parseSessionReferenceText } from './uri.ts'
+import { formatSessionReferenceMention } from './grammar.ts'
+import { parseSessionReferenceText } from './uri.ts'
 
 export type * from './types.ts'
 export type { Config, SessionReferenceErrorCode } from './config.ts'
@@ -45,13 +45,8 @@ export {
   MAX_REFERENCES,
   SessionReferenceError,
 } from './config.ts'
-export {
-  SESSION_REFERENCE_SCHEME,
-  decodeSessionReferenceUri,
-  encodeSessionReferenceUri,
-  formatSessionReferenceMention,
-  parseSessionReferenceText,
-} from './uri.ts'
+export { SESSION_REFERENCE_SCHEME, encodeSessionReferenceUri, formatSessionReferenceMention } from './grammar.ts'
+export { decodeSessionReferenceUri, parseSessionReferenceText } from './uri.ts'
 
 const DEFAULT_REFERENCE_CONTEXT_FRACTION = 0.2
 
@@ -263,9 +258,6 @@ export class SessionReferenceResolver extends TypertRemoteService {
    * session that no projection can answer for — one persisted before the
    * cache was composed — is labeled by its id and cannot be found by its
    * title until it is opened once, which checkpoints it.
-   *
-   * Services are resolved once per call and the cache's snapshot method is
-   * bound once: a service lookup per listed session would dominate the call.
    * @param items - the listed sessions, live or cold.
    * @returns each item with its title-backed mention label and subagent-label-first display title.
    */
@@ -274,13 +266,13 @@ export class SessionReferenceResolver extends TypertRemoteService {
   ): Array<T & { label: string; displayTitle: string }> {
     const projections = this.ctx.sessionProjections
     const attached = new Map(this.ctx.sessions.list().map(session => [session.id, session]))
-    const cache = this.ctx.get('sessionProjectionCache')
-    const cachedSnapshot = cache?.cachedSnapshot.bind(cache)
     return items.map((item) => {
       const session = attached.get(item.record.header.id)
       const snapshot = session !== undefined
-        ? projections.snapshot(session, LABEL_KEYS)
-        : cachedSnapshot?.(item.record.header, LABEL_KEYS)
+        ? projections.getProjections(session, LABEL_KEYS)
+        : projections.getProjectionsFromCache(item.record.header, LABEL_KEYS)
+      // A stopped label unit fails the listing as its own fold did.
+      if (snapshot !== undefined && 'error' in snapshot) throw snapshot.error
       const label = titleOf(snapshot) ?? item.record.header.id
       const subagent = snapshot?.values.subagent
       return {

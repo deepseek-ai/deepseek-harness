@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AttachmentId, ImageVariantId } from '@deepseek-ai/dsh-attachment'
 import type { AttachmentStore, ImageAttachmentRef, ImageRequestTarget, RequestImageAttachment } from '@deepseek-ai/dsh-attachment'
-import { createToolResultMessage, createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, createMessage } from '@deepseek-ai/dsh-llm'
+import { createToolResultMessage, createUserMessage, type ToolCallId, CONTEXT_WINDOW_EXCEEDED_CODE, EMPTY_RESPONSE_CODE, createMessage, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
 import type { ContentBlock, StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { AssistantMessage, AssistantMessageEvent, Usage } from '@earendil-works/pi-ai'
 import { transformMessages } from '@earendil-works/pi-ai/api/transform-messages'
@@ -930,6 +930,11 @@ describe('mapStopReason / mapUsage', () => {
     }))).toMatchObject({ kind: 'error', failure: { code: 'INVALID_REQUEST' } })
     expect(mapStopReason(assistant({ stopReason: 'error', errorMessage: 'HTTP 413: Payload Too Large' })))
       .toMatchObject({ kind: 'error', failure: { code: 'INVALID_REQUEST' } })
+    // pi-ai treats a provider response whose own status is 413 as a request too large for the model.
+    expect(mapStopReason(assistant({ stopReason: 'error', errorMessage: '413 {"error":{"message":"Request Entity Too Large"}}' })))
+      .toMatchObject({ kind: 'error', failure: { code: CONTEXT_WINDOW_EXCEEDED_CODE } })
+    expect(mapStopReason(assistant({ stopReason: 'error', errorMessage: 'OpenAI API error (413): {"message":"failed to parse request"}' })))
+      .toMatchObject({ kind: 'error', failure: { code: CONTEXT_WINDOW_EXCEEDED_CODE } })
     expect(mapStopReason(assistant({
       stopReason: 'error',
       errorMessage: 'Failed to buffer the request body: length limit exceeded',
@@ -951,6 +956,150 @@ describe('mapStopReason / mapUsage', () => {
   ] as const)('classifies %s by its leading response status', (_label, errorMessage, code) => {
     expect(mapStopReason(assistant({ stopReason: 'error', errorMessage })))
       .toEqual({ kind: 'error', failure: { message: errorMessage, code } })
+  })
+
+  it.each([
+    ['Provider stopped with: MALFORMED_RESPONSE', 'MALFORMED_RESPONSE', 'SERVER'],
+    // The same Gemini stop relayed by OpenRouter as a completed turn without visible output.
+    ['OpenRouter returned an empty response (native_finish_reason: MALFORMED_RESPONSE)', 'stop.MALFORMED_RESPONSE', EMPTY_RESPONSE_CODE],
+    ['Provider stopped with: MALFORMED_FUNCTION_CALL', 'MALFORMED_FUNCTION_CALL', 'PI_AI_ERROR'],
+    ['Throttling error: Too many tokens, please wait before trying again.', undefined, 'RATE_LIMIT'],
+    // A Responses `response.failed` event, a Responses `error` event, and a Chat Completions SSE error.
+    ['upstream_error: upstream SSE stream failed', undefined, 'TRANSPORT'],
+    ['Error Code upstream_error: upstream SSE stream failed', undefined, 'TRANSPORT'],
+    ['upstream SSE stream failed', undefined, 'TRANSPORT'],
+    ['400 decoded body exceeds 50331648 bytes', undefined, CONTEXT_WINDOW_EXCEEDED_CODE],
+  ] as const)('maps the provider failure %s', (errorMessage, rawStopReason, code) => {
+    expect(mapStopReason(assistant({ stopReason: 'error', errorMessage, ...rawStopReason === undefined ? {} : { rawStopReason } })))
+      .toMatchObject({ kind: 'error', failure: { code } })
+  })
+
+  it.each([
+    ['Provider stopped with: MALFORMED_RESPONSE', 'MALFORMED_RESPONSE'],
+    ['OpenRouter returned an empty response (native_finish_reason: MALFORMED_RESPONSE)', 'stop.MALFORMED_RESPONSE'],
+  ])('retries %s under the default policy', (errorMessage, rawStopReason) => {
+    const policy = resolveRetryPolicy(undefined, 'llm-pi-ai')
+    const reason = mapStopReason(assistant({ stopReason: 'error', errorMessage, rawStopReason }))
+    expect(policy.mode === 'normal' && reason.kind === 'error' && policy.retryableCodes.includes(reason.failure.code)).toBe(true)
+  })
+
+  describe('with the last HTTP response pi-ai reported', () => {
+    const failure = (errorMessage: string, response: { status: number; headers?: Record<string, string> }) =>
+      mapStopReason(assistant({ stopReason: 'error', errorMessage }), undefined, { headers: {}, ...response })
+
+    it.each([
+      // `openai-responses` puts the status in the middle of the text, so the text alone reads the quoted 401.
+      ['an openai-responses 500 relaying an upstream 401', 'gateway API error (500): {"message":"upstream returned an error response: status 401"}', 500, 'SERVER'],
+      // Gemini renders the JSON body alone.
+      ['a Gemini 500 relaying an upstream 401', '{"error":{"message":"upstream status 401","code":500}}', 500, 'SERVER'],
+      ['a 400 carrying an upstream SSE error', 'upstream_error: upstream SSE stream failed', 400, 'INVALID_REQUEST'],
+      ['a 429 the body does not name', '{"error":{"message":"slow down"}}', 429, 'RATE_LIMIT'],
+      ['a 403 quoting a 500', 'gateway API error (403): {"message":"upstream status 500"}', 403, 'AUTH'],
+      ['a 400 quoting a 429', '{"error":{"message":"upstream returned 429 Too Many Requests"}}', 400, 'INVALID_REQUEST'],
+      // pi-ai reads a text that names 413 as a context overflow; this body does not name it.
+      ['a 413 the body does not name', '{"error":{"message":"body rejected"}}', 413, 'INVALID_REQUEST'],
+      ['a 404 quoting a 403', 'gateway API error (404): {"message":"upstream status 403"}', 404, 'PI_AI_ERROR'],
+      ['a 429 whose body reports an exhausted quota', 'gateway API error (429): insufficient_quota', 429, 'QUOTA'],
+    ] as const)('classifies %s by the reported status', (_label, errorMessage, status, code) => {
+      expect(failure(errorMessage, { status })).toEqual({ kind: 'error', failure: { message: errorMessage, code, status } })
+    })
+
+    it.each([
+      ['retry-after-ms in milliseconds', { 'retry-after-ms': '1500', 'retry-after': '9' }, 1500],
+      ['retry-after in seconds', { 'retry-after': '7' }, 7000],
+      ['retry-after as an HTTP date', { 'retry-after': 'Thu, 01 Jan 2099 00:00:10 GMT' }, 10_000],
+      ['a non-positive retry-after-ms', { 'retry-after-ms': '0', 'retry-after': '7' }, undefined],
+      ['a retry-after in the past', { 'retry-after': 'Thu, 01 Jan 1970 00:00:00 GMT' }, undefined],
+      ['an unreadable retry-after', { 'retry-after': 'soon' }, undefined],
+      ['no retry header', {}, undefined],
+    ] as const)('reads %s as the provider retry delay', (_label, headers, providerRetryAfterMs) => {
+      vi.useFakeTimers({ now: Date.parse('Thu, 01 Jan 2099 00:00:00 GMT') })
+      try {
+        expect(failure('429 slow down', { status: 429, headers })).toEqual({
+          kind: 'error',
+          failure: {
+            message: '429 slow down',
+            code: 'RATE_LIMIT',
+            status: 429,
+            ...providerRetryAfterMs === undefined ? {} : { providerRetryAfterMs },
+          },
+        })
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it.each([
+      ['request-id', { 'request-id': 'req_anthropic', 'x-request-id': 'req_other' }, 'req_anthropic'],
+      ['x-request-id', { 'x-request-id': 'req_openai' }, 'req_openai'],
+      ['x-amzn-requestid under its documented capitalization', { 'x-amzn-RequestId': 'req_bedrock' }, 'req_bedrock'],
+      ['an empty request-id', { 'request-id': '' }, undefined],
+    ] as const)('reads %s as the request identifier', (_label, headers, requestId) => {
+      expect(failure('500 down', { status: 500, headers })).toEqual({
+        kind: 'error',
+        failure: { message: '500 down', code: 'SERVER', status: 500, ...requestId === undefined ? {} : { requestId } },
+      })
+    })
+
+    it('keeps only the request identifier of a successful response whose stream then failed', () => {
+      expect(failure('terminated: other side closed (UND_ERR_SOCKET)', {
+        status: 200,
+        headers: { 'x-request-id': 'req_ok', 'retry-after': '7' },
+      })).toEqual({
+        kind: 'error',
+        failure: { message: 'terminated: other side closed (UND_ERR_SOCKET)', code: 'TRANSPORT', requestId: 'req_ok' },
+      })
+    })
+
+    it.each([
+      ['a refused connection', 'Connection error.: connect ECONNREFUSED 127.0.0.1:9', 'TRANSPORT'],
+      ['an expired deadline', 'Request timed out.', 'TIMEOUT'],
+    ] as const)('reads %s after an earlier error response as the later failure', (_label, errorMessage, code) => {
+      // The Anthropic thread fallback resends after a 400; the resend then fails without a response.
+      expect(failure(errorMessage, { status: 400, headers: { 'request-id': 'req_first', 'retry-after': '7' } }))
+        .toEqual({ kind: 'error', failure: { message: errorMessage, code } })
+    })
+
+    it('classifies transport wording that names the reported status by that status', () => {
+      const errorMessage = '503 upstream connect error or disconnect/reset before headers. reset reason: connection termination'
+      expect(failure(errorMessage, { status: 503 }))
+        .toEqual({ kind: 'error', failure: { message: errorMessage, code: 'SERVER', status: 503 } })
+    })
+
+    it('adds the response facts to an overflow the provider rejected', () => {
+      const errorMessage = '413 {"error":{"message":"Request Entity Too Large"}}'
+      expect(failure(errorMessage, { status: 413, headers: { 'request-id': 'req_big' } })).toEqual({
+        kind: 'error',
+        failure: { message: errorMessage, code: CONTEXT_WINDOW_EXCEEDED_CODE, status: 413, requestId: 'req_big' },
+      })
+    })
+
+    it('adds nothing to an overflow detected from usage', () => {
+      const silent = assistant({ stopReason: 'stop', usage: usage(101, 0), content: [{ type: 'text', text: 'x' }] })
+      expect(mapStopReason(silent, 100, { status: 200, headers: { 'request-id': 'req_ok' } })).toEqual({
+        kind: 'error',
+        failure: {
+          message: 'pi-ai detected context overflow for model "deepseek-v4-flash"',
+          code: CONTEXT_WINDOW_EXCEEDED_CODE,
+        },
+      })
+    })
+
+    it('reads the response when the stream ends in an error event', async () => {
+      const error = assistant({ stopReason: 'error', errorMessage: 'gateway API error (500): quoted 401', usage: usage(1, 0) })
+      const chunks = await collect(toStreamChunks(
+        feed({ type: 'error', reason: 'error', error }),
+        undefined, undefined, undefined, undefined,
+        () => ({ status: 500, headers: { 'x-request-id': 'req_stream' } }),
+      ))
+      expect(chunks.at(-1)).toEqual({
+        type: 'finish',
+        reason: {
+          kind: 'error',
+          failure: { message: 'gateway API error (500): quoted 401', code: 'SERVER', status: 500, requestId: 'req_stream' },
+        },
+      })
+    })
   })
 
   it.each([

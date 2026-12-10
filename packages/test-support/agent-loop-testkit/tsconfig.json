@@ -27,6 +27,15 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../core/session-data"
+    },
+    {
+      "path": "../../core/session-store"
+    },
+    {
+      "path": "../../session/session-persistence"
+    },
+    {
       "path": "../../core/system-prompt"
     },
     {
@@ -36,7 +45,13 @@
       "path": "../../session/session-projection"
     },
     {
+      "path": "../../session/session-data-persisted"
+    },
+    {
       "path": "../../session/working-directory"
+    },
+    {
+      "path": "../../context/working-directory-context"
     },
     {
       "path": "../../fs/fs-local"

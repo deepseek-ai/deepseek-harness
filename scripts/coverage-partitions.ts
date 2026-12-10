@@ -18,6 +18,15 @@ export const COVERAGE_PARTITIONS_ENV = 'DSH_COVERAGE_PARTITIONS'
 /** Internal marker that suppresses reports and thresholds inside a partition process. */
 export const COVERAGE_PARTITION_MODE_ENV = 'DSH_COVERAGE_PARTITION_MODE'
 
+/**
+ * Internal marker set to `1` only on the globally designated partition whose
+ * blob reporter keeps every istanbul file entry, including maps with all-zero
+ * counters. Other partitions drop those maps to shrink blobs; the designated
+ * blob preserves files that no partition's tests covered so per-file
+ * thresholds still see the complete source inventory.
+ */
+export const COVERAGE_FULL_MAP_ENV = 'DSH_COVERAGE_FULL_MAP'
+
 /** Environment variable carrying a lane's per-test, hook, and `expect.poll` budget in milliseconds. */
 export const COVERAGE_TEST_TIMEOUT_ENV = 'DSH_COVERAGE_TEST_TIMEOUT_MS'
 
@@ -102,6 +111,7 @@ export interface CoverageShardManifest {
  */
 const CANONICAL_LOCATIONS_REPORTER = './scripts/coverage-canonical-locations.ts'
 const FILE_TIMES_REPORTER = './scripts/coverage-file-times.ts'
+const SHARD_BLOB_REPORTER = './scripts/coverage-shard-blob-reporter.ts'
 
 /** One child command owned by the coverage coordinator. */
 export interface CoverageCommand {
@@ -723,6 +733,9 @@ export class CoveragePartitionCoordinator {
     const blobPath = join(this.blobsRoot, `${this.blobPrefix}partition-${index}.json`)
     const reportsDirectory = join(this.temporaryRoot, `coverage-${index}`)
     const timingReportPath = join(this.temporaryRoot, `partition-${index}.times.json`)
+    // Exactly one blob across all shards keeps the complete coverage map:
+    // shard 1's first partition, or the first partition of an unsharded run.
+    const preservesFullMap = index === 1 && (this.shard === undefined || this.shard.index === 1)
     const invocation = pnpmInvocation([
       'exec',
       'vitest',
@@ -732,7 +745,7 @@ export class CoveragePartitionCoordinator {
       '--maxWorkers=1',
       `--config=${this.relativePath(configPath)}`,
       '--reporter=default',
-      '--reporter=blob',
+      `--reporter=${SHARD_BLOB_REPORTER}`,
       `--reporter=${FILE_TIMES_REPORTER}`,
       `--reporter=${CANONICAL_LOCATIONS_REPORTER}`,
       `--outputFile.blob=${this.relativePath(blobPath)}`,
@@ -746,6 +759,7 @@ export class CoveragePartitionCoordinator {
       env: {
         [COVERAGE_PARTITIONS_ENV]: undefined,
         [COVERAGE_PARTITION_MODE_ENV]: '1',
+        [COVERAGE_FULL_MAP_ENV]: preservesFullMap ? '1' : undefined,
       },
       cwd: this.root,
       blobPath,
@@ -949,6 +963,7 @@ function mergeReportsCommand(root: string, pnpmEntrypoint: string, blobsRoot: st
     env: {
       [COVERAGE_PARTITIONS_ENV]: undefined,
       [COVERAGE_PARTITION_MODE_ENV]: undefined,
+      [COVERAGE_FULL_MAP_ENV]: undefined,
     },
     cwd: root,
   }

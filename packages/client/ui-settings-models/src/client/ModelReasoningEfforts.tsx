@@ -1,6 +1,6 @@
 /** Reasoning-level declarations for a model on a pi-ai route. */
 
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { IconPlusOutlineRegular, IconTrashOutlineRegular, Switch, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { DeepSeekModelDraft } from './DeepSeekModelsEditor.tsx'
@@ -11,10 +11,16 @@ import styles from './ModelsSection.module.css'
 /** Declared levels in stored order, each with the value stored for it, whatever a hand edit left there. */
 type Entries = readonly (readonly [string, unknown])[]
 
-/** Levels a model offers when the switch is turned on, where the schema lists them: Off plus the common OpenAI-compatible trio. */
-const INITIAL_LEVELS: readonly string[] = ['off', 'low', 'medium', 'high']
+/**
+ * Levels a model offers when the switch is turned on, where the schema lists
+ * them: the common OpenAI-compatible trio. Off is left for the user to add:
+ * declaring it states that the model can turn reasoning off, and pi-ai then
+ * sends the protocol's off instruction, where the protocol has one, for every
+ * request that names no effort. A model that always reasons rejects it.
+ */
+const INITIAL_LEVELS: readonly string[] = ['low', 'medium', 'high']
 
-/** The wire value a level sends unless its row says otherwise; `null` is the Off entry that sends nothing. */
+/** The wire value a level sends unless its row says otherwise; `null` is the Off entry, which names no value. */
 function defaultValue(level: string): string | null {
   return level === 'off' ? null : level
 }
@@ -137,7 +143,7 @@ export function ModelReasoningEfforts(props: ModelReasoningEffortsProps): ReactN
   const label = `${t('modelReasoning')} ${String(position)}`
   const used = entries?.map(([level]) => level) ?? []
 
-  const write = (next: Entries | undefined): void => { onChange(withEfforts(model, next)) }
+  const write = useCallback((next: Entries | undefined): void => { onChange(withEfforts(model, next)) }, [model, onChange])
   const replaceAt = (current: Entries, index: number, entry: readonly [string, unknown]): Entries =>
     current.map((existing, at) => at === index ? entry : existing)
 
@@ -176,6 +182,7 @@ export function ModelReasoningEfforts(props: ModelReasoningEffortsProps): ReactN
     ...levels.filter(choice => choice === level || !used.includes(choice)),
   ]
   const initialEntries = INITIAL_LEVELS.filter(level => levels.includes(level)).map(level => [level, defaultValue(level)] as const)
+  const onReasoningChange = useCallback((on: boolean): void => { write(on ? initialEntries : undefined) }, [initialEntries, write])
 
   const refused = entries?.some(([level, wire]) => !acceptedValue(level, wire)) === true
   const missingLevel = entries !== undefined && !used.some(level => level !== 'off')
@@ -194,7 +201,7 @@ export function ModelReasoningEfforts(props: ModelReasoningEffortsProps): ReactN
           checked={entries !== undefined}
           label={label}
           disabled={disabled}
-          onChange={(on) => { write(on ? initialEntries : undefined) }}
+          onChange={onReasoningChange}
         />
       </div>
       {entries === undefined

@@ -3,7 +3,6 @@
   - navigation:
     - button "通用设置"
     - button "模型"
-    - button "插件管理"
     - button "Agent 预设"
     - button "远程连接"
   - button "打开配置文件"
@@ -36,6 +35,8 @@
     - switch "显示代码工作视图"
     - text: 性能与用量 选择性能与用量信息展示的详细程度
     - button "详细"
+    - text: 启用新版文件预览
+    - switch "启用新版文件预览"
   - region "交互与快捷键":
     - heading "交互与快捷键" [level=3]
     - text: 繁忙时的发送行为 智能体运行时 Enter 键和发送按钮的行为；Cmd/Ctrl+Enter 使用另一行为
@@ -47,6 +48,8 @@
     - heading "数据管理" [level=3]
     - text: 在使用官方模型 API 时上传 Session Log 帮助改进 DeepSeek 模型与产品
     - switch "在使用官方模型 API 时上传 Session Log"
+    - text: 导入 DeepSeek 会话 从 DeepSeek 账号或官网导出的 ZIP 文件导入聊天记录，在 DeepSeek Harness 中继续对话
+    - button "导入"
   - region "版本与更新":
     - heading "版本与更新" [level=3]
     - text: 当前版本：{{version}}

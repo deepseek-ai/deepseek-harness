@@ -42,7 +42,7 @@ async function installDelegationTool(ctx: BridgeHarness['ctx']): Promise<() => b
   await ctx.plugin(SubagentRuntime)
   ctx.subagents.registerProvider({
     name: 'local-test', capabilities: NO_START_CAPABILITIES, inheritsParentContext: false,
-    prepareContinuable: () => Promise.resolve({}),
+    continuable: true,
   })
   let delegated = false
   ctx.tools.register(defineContentToolFixture({

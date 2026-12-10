@@ -13,13 +13,16 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { createAssistantMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
-import SessionStore, { type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import * as SessionTurnOutlinePlugin from '@deepseek-ai/dsh-session-turn-outline'
 import { turnOutlineProjectionDefinition } from '@deepseek-ai/dsh-session-turn-outline/src/projection.ts'
 import type { TurnOutlineEntry, TurnOutlineState } from '@deepseek-ai/dsh-session-turn-outline/types'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { checkpointRowsOf, createLiveSession, MemorySessionDataService, restoreCheckpoint } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { DecodedSessionLog } from '@deepseek-ai/dsh-agent-loop-testkit'
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
@@ -30,9 +33,20 @@ declare module '@deepseek-ai/dsh-llm' {
 async function harness(withOutlinePlugin: boolean): Promise<{ ctx: Context; session: Session }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   if (withOutlinePlugin) await ctx.plugin(SessionTurnOutlinePlugin)
-  return { ctx, session: ctx.sessions.create(brandString<SessionId>('outlined')) }
+  return { ctx, session: await createLiveSession(ctx, { id: brandString<SessionId>('outlined') }) }
+}
+
+/** The complete decoded log of a live Session, for a checkpoint replay. */
+function logOf(session: Session): DecodedSessionLog {
+  return {
+    header: session.header,
+    events: session.snapshotEvents(),
+    inheritedEventCount: session.inheritedEventCount,
+    eventState: 'shared-frozen',
+  }
 }
 
 /** Append one human prompt; returns its seq. */
@@ -61,7 +75,7 @@ function endTurn(session: Session, turn: number): SessionSeq {
 }
 
 function outlineOf(ctx: Context, session: Session): readonly TurnOutlineEntry[] {
-  return ctx.sessionProjections.snapshot(session).values.turnOutline as readonly TurnOutlineEntry[]
+  return ctx.sessionProjections.getProjections(session).values.turnOutline as readonly TurnOutlineEntry[]
 }
 
 describe('turn outline projection unit', () => {
@@ -72,7 +86,7 @@ describe('turn outline projection unit', () => {
   it('serves an empty outline before any turn starts', async () => {
     const { ctx, session } = await harness(true)
     expect(outlineOf(ctx, session)).toEqual([])
-    expect(ctx.sessionProjections.checkpoint(session).turnOutline)
+    expect(checkpointRowsOf(ctx, session).turnOutline)
       .toEqual({ ver: 2, seq: -1, val: { turns: [], draft: '' } })
   })
 
@@ -98,7 +112,7 @@ describe('turn outline projection unit', () => {
     appendPrompt(session, 'prompt')
     appendAssistant(session, 1, 1, 'streamed but unsettled')
     expect(outlineOf(ctx, session)[0]?.response).toBe('')
-    expect(ctx.sessionProjections.checkpoint(session).turnOutline?.val).toMatchObject({ draft: 'streamed but unsettled' })
+    expect(checkpointRowsOf(ctx, session).turnOutline?.val).toMatchObject({ draft: 'streamed but unsettled' })
     endTurn(session, 1)
     expect(outlineOf(ctx, session)[0]?.response).toBe('streamed but unsettled')
   })
@@ -235,20 +249,22 @@ describe('turn outline projection unit', () => {
 
   it('has no key without the plugin and drops it when the plugin unloads (HMR safety)', async () => {
     const { ctx, session } = await harness(false)
-    expect('turnOutline' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+    expect('turnOutline' in ctx.sessionProjections.getProjections(session).values).toBe(false)
     const fiber = await ctx.plugin(SessionTurnOutlinePlugin)
     session.append('turn/start', { turn: 1 })
-    expect('turnOutline' in ctx.sessionProjections.snapshot(session).values).toBe(true)
+    expect('turnOutline' in ctx.sessionProjections.getProjections(session).values).toBe(true)
     await fiber.dispose()
-    expect('turnOutline' in ctx.sessionProjections.snapshot(session).values).toBe(false)
+    expect('turnOutline' in ctx.sessionProjections.getProjections(session).values).toBe(false)
   })
 
   it('rejects a persisted checkpoint whose turns are not strictly increasing', async () => {
     const { ctx, session } = await harness(true)
-    const checkpoint = ctx.sessionProjections.checkpoint(session)
+    const checkpoint = checkpointRowsOf(ctx, session)
     const row = checkpoint.turnOutline
     expect(row).toBeDefined()
-    expect(() => ctx.sessionProjections.restore({
+    // A rejected row is discarded: the key refolds from `init` as if the row were absent.
+    const fromInit = restoreCheckpoint(ctx, {}, logOf(session))
+    const rejected = restoreCheckpoint(ctx, {
       ...checkpoint,
       turnOutline: {
         ...row!,
@@ -260,19 +276,19 @@ describe('turn outline projection unit', () => {
           draft: '',
         },
       },
-    }, [], SessionLogOffset(0), session.header, session.inheritedEventCount)).toThrow(/strictly increasing/)
-    expect(() => ctx.sessionProjections.restore({
+    }, logOf(session))
+    expect(rejected.checkpoint.turnOutline).toEqual(fromInit.checkpoint.turnOutline)
+    expect(rejected.snapshot.error).toBeUndefined()
+    const increasing = {
+      turns: [
+        { turn: 1, seq: 1, prompt: 'ok', response: 'done' },
+        { turn: 2, seq: 4, prompt: '', response: '' },
+      ],
+      draft: '',
+    }
+    expect(restoreCheckpoint(ctx, {
       ...checkpoint,
-      turnOutline: {
-        ...row!,
-        val: {
-          turns: [
-            { turn: 1, seq: 1, prompt: 'ok', response: 'done' },
-            { turn: 2, seq: 4, prompt: '', response: '' },
-          ],
-          draft: '',
-        },
-      },
-    }, [], SessionLogOffset(0), session.header, session.inheritedEventCount)).not.toThrow()
+      turnOutline: { ...row!, val: increasing },
+    }, logOf(session)).checkpoint.turnOutline?.val).toEqual(increasing)
   })
 })

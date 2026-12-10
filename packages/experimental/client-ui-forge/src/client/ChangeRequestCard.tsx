@@ -9,7 +9,7 @@
  * menu, which shows on hover or focus as on the panel's other rows.
  */
 
-import { useId, useState, type MouseEvent, type ReactNode } from 'react'
+import { useCallback, useId, useState, type MouseEvent, type ReactNode } from 'react'
 import clsx from 'clsx'
 import {
   Button, HoverCard, IconCheckCircleOutlineRegular, IconChevronDownOutlineRegular, IconClockOutlineRegular, IconCloseOutlineRegular,
@@ -20,17 +20,20 @@ import {
 import type { PanelDetailsProps } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {
-  AutoMergeRequest, ChangeRequestAutoMerge, ChangeRequestSnapshot, CheckState, ChecksRollup, ForgeFailure, MergeMethod, MergeRequest,
+  AutoMergeRequest, ChangeRequestAutoMerge, ChangeRequestSnapshot, ChangeRequestStateChange, CheckState, ChecksRollup, ForgeFailure,
+  MergeMethod, MergeRequest,
 } from '@deepseek-ai/dsh-experimental-forge/types'
 import type { ForgePanelChangeRequest } from '../types.ts'
-import { ChecksRow, IssuesRow, MergeRow, ReviewRow, RowParts, ThreadGlyph, type OverviewActions } from './ChangeRequestOverview.tsx'
+import {
+  ChecksRow, IssuesRow, MergeRow, ReviewRow, RowParts, ThreadGlyph, useHeadChoiceMenu, type OverviewActions,
+} from './ChangeRequestOverview.tsx'
 import { openOnLabel } from './forge-copy.ts'
 import { formatAgo } from './format.ts'
 import { ChangeRequestGlyph, CheckGlyph, ForgeGlyph } from './glyphs.tsx'
 import type { ForgePanelKey, NS } from './locales.ts'
 import type { ForgeChangeRequestCardActionsProps } from './slots.ts'
 import {
-  ciSummary, flagOf, mergeBlockers, numberOf, TONE_LABEL, toneOf, type ChangeRequestEntry, type ChangeRequestTone,
+  ciSummary, flagOf, mergeBlockers, numberOf, overallStatus, TONE_LABEL, toneOf, type ChangeRequestEntry, type ChangeRequestTone,
 } from './status.ts'
 import css from './Forge.module.css'
 
@@ -51,6 +54,8 @@ export interface ChangeRequestActions extends OverviewActions {
   readonly remove?: ((entry: ChangeRequestEntry) => void) | undefined
   /** Mark a draft ready for review; settles once the outcome is reported. */
   readonly markReady?: ((entry: ChangeRequestEntry) => Promise<void>) | undefined
+  /** Change the state of the change request; settles once the outcome is reported. */
+  readonly changeState?: ((entry: ChangeRequestEntry, change: ChangeRequestStateChange) => Promise<void>) | undefined
   /** Merge the change request as `request` describes; settles once the outcome is reported. */
   readonly merge?: ((entry: ChangeRequestEntry, request: MergeRequest) => Promise<void>) | undefined
   /** Turn the code host's automatic merge on or off as `request` describes; settles once the outcome is reported. */
@@ -101,6 +106,7 @@ const FAILURE: Record<ForgeFailure['code'], ForgePanelKey> = {
   'too-large': 'change.failure.unavailable',
   'stale': 'change.failure.unavailable',
   'unsupported': 'change.failure.unavailable',
+  'tool-missing': 'change.failure.unavailable',
   'unavailable': 'change.failure.unavailable',
 }
 
@@ -132,16 +138,18 @@ function DiffSize({ snapshot, locale }: { readonly snapshot: ChangeRequestSnapsh
 
 /**
  * Render the changed lines with the unresolved review thread count, as a row that opens the changes view when the
- * provider serves the change request.
- * @param props - the change request, its snapshot, how the row names it, the actions, the number locale, and copy.
+ * provider serves the change request. Without the lines, the row names the unresolved threads in words instead.
+ * @param props - the change request, its snapshot, how the row names it, the actions, the number locale, whether the
+ * changed lines show, which a surface that shows them beside the row leaves out, and copy.
  * @returns the row.
  */
-export function ChangesRow({ entry, snapshot, name, actions, locale, t }: {
+export function ChangesRow({ entry, snapshot, name, actions, locale, lines = true, t }: {
   readonly entry: ChangeRequestEntry
   readonly snapshot: ChangeRequestSnapshot
   readonly name: string
-  readonly actions: ChangeRequestActions
+  readonly actions: Pick<ChangeRequestActions, 'viewChanges'>
   readonly locale: string
+  readonly lines?: boolean | undefined
   readonly t: Translate
 }): ReactNode {
   const { viewChanges } = actions
@@ -158,7 +166,8 @@ export function ChangesRow({ entry, snapshot, name, actions, locale, t }: {
   const parts = (
     <>
       <RowParts label={t('change.row.changes')} icon={<IconFilesDiffOutlineRegular size={16} />}
-        value={<DiffSize snapshot={snapshot} locale={locale} />} trailing={trailing} opens={opens} />
+        value={lines ? <DiffSize snapshot={snapshot} locale={locale} /> : threadsText} trailing={lines ? trailing : undefined}
+        opens={opens} />
       {threadsText !== undefined && <span id={described} className={css.visuallyHidden}>{threadsText}</span>}
     </>
   )
@@ -188,15 +197,29 @@ function finished(snapshot: ChangeRequestSnapshot, now: number, t: Translate): s
 }
 
 /**
- * The checks outcome after the number: a spinner before the first read, the combined outcome of an open change
- * request that has checks, and nothing for a finished one, whose glyph already says how it ended.
+ * Render the checks outcome of a change request as one glyph on its card's line, whose rows state the review and the
+ * merge state: a spinner before the first read, the combined outcome of an open change request that has checks, and
+ * nothing for a finished one, whose own glyph already says how it ended.
+ * @param props.snapshot - the latest snapshot, or null before the first read.
+ * @returns the glyph, or null.
  */
-function Mark({ snapshot }: { readonly snapshot: ChangeRequestSnapshot | null }): ReactNode {
+function ChecksMark({ snapshot }: { readonly snapshot: ChangeRequestSnapshot | null }): ReactNode {
   if (snapshot === null) return <StateDot state="ongoing" size={12} />
   if (snapshot.state !== 'open') return null
   const ci = ciSummary(snapshot)
   if (ci.kind === 'none') return null
   return <CheckGlyph state={ci.kind === 'cancelled' ? 'cancelled' : ROLLUP[snapshot.checksRollup]} size={12} />
+}
+
+/**
+ * Render the outcome of everything a change request's status shows as one 16px glyph, which is all that the button
+ * that opens that status draws: the worst of the merge state, the checks, and the review of an open change request,
+ * and the neutral dash for a finished one, whose state glyph already says how it ended.
+ * @param props.snapshot - the latest snapshot.
+ * @returns the glyph.
+ */
+export function StatusMark({ snapshot }: { readonly snapshot: ChangeRequestSnapshot }): ReactNode {
+  return <CheckGlyph state={snapshot.state === 'open' ? overallStatus(snapshot) : 'neutral'} size={16} />
 }
 
 /**
@@ -247,13 +270,14 @@ function MergeMenu({ snapshot, name, usual, busy, auto = false, onMerge, t }: {
   readonly onMerge: (method: MergeMethod, headSha: string) => void
   readonly t: Translate
 }): ReactNode {
-  const [open, setOpen] = useState(false)
-  const [confirmedHead, setConfirmedHead] = useState(snapshot.headSha)
   const [chosen, setChosen] = useState<string>(usual)
-  const stale = confirmedHead !== snapshot.headSha
   // The methods can change between polls; a choice the repository no longer allows falls back to the usual one.
-  const method = snapshot.mergeMethods.find(entry => entry === chosen) ?? usual
-  const close = (): void => { setOpen(false) }
+  const { method, open, confirmedHead, close, toggle } = useHeadChoiceMenu(snapshot.mergeMethods, chosen, usual, snapshot.headSha)
+  const stale = confirmedHead !== snapshot.headSha
+  const confirmMerge = useCallback((): void => {
+    close()
+    onMerge(method, confirmedHead)
+  }, [close, confirmedHead, method, onMerge])
   const base = snapshot.baseBranch
   const items: MenuEntry[] = [
     { type: 'label', id: 'title', text: t(auto ? 'change.autoMergeTitle' : 'change.mergeTitle', { name, base }) },
@@ -281,10 +305,7 @@ function MergeMenu({ snapshot, name, usual, busy, auto = false, onMerge, t }: {
           aria-haspopup="menu"
           aria-expanded={open}
           disabled={busy}
-          onClick={() => {
-            if (!open) setConfirmedHead(snapshot.headSha)
-            setOpen(!open)
-          }}
+          onClick={toggle}
         >
           {auto && <IconClockOutlineRegular size={14} />}
           {t(auto ? 'change.autoMerge' : 'change.merge')}
@@ -298,10 +319,7 @@ function MergeMenu({ snapshot, name, usual, busy, auto = false, onMerge, t }: {
       <MenuItemButton
         separatorBefore
         disabled={stale}
-        onSelect={() => {
-          close()
-          onMerge(method, confirmedHead)
-        }}
+        onSelect={confirmMerge}
       >
         {t(stale ? 'change.mergeChanged' : auto ? 'change.autoMergeConfirm' : 'change.mergeConfirm')}
       </MenuItemButton>
@@ -329,7 +347,12 @@ function AutoMergeStatus({ snapshot, autoMerge, busy, onCancel, t }: {
     { type: 'label', id: 'title', text: t('change.autoMergeOnTitle', { base: snapshot.baseBranch }) },
     ...facts.length === 0 ? [] : [{ type: 'label' as const, id: 'facts', text: facts.join(' · ') }],
   ]
-  const close = (): void => { setOpen(false) }
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const toggle = useCallback((): void => { setOpen(value => !value) }, [])
+  const cancelAutoMerge = useCallback((): void => {
+    close()
+    onCancel?.()
+  }, [close, onCancel])
   return (
     <Menu
       open={open}
@@ -338,7 +361,7 @@ function AutoMergeStatus({ snapshot, autoMerge, busy, onCancel, t }: {
       align="end"
       anchor={(
         <Button size="sm" variant="outline" className={clsx(css.primaryAction, css.autoMergeAction)} data-forge-auto-merge="on"
-          aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={() => { setOpen(!open) }}>
+          aria-haspopup="menu" aria-expanded={open} disabled={busy} onClick={toggle}>
           <IconClockOutlineRegular size={14} />
           {t('change.autoMergeOn')}
           <IconTriangleRightFillRegular size={10} className={clsx(css.mergeCaret, open && css.mergeCaretOpen)} />
@@ -348,7 +371,7 @@ function AutoMergeStatus({ snapshot, autoMerge, busy, onCancel, t }: {
       onSelect={close}
     >
       {onCancel !== undefined && (
-        <MenuItemButton separatorBefore onSelect={() => { close(); onCancel() }}>{t('change.autoMergeCancel')}</MenuItemButton>
+        <MenuItemButton separatorBefore onSelect={cancelAutoMerge}>{t('change.autoMergeCancel')}</MenuItemButton>
       )}
     </Menu>
   )
@@ -365,6 +388,22 @@ function BlockedMerge({ snapshot, t }: { readonly snapshot: ChangeRequestSnapsho
       </Button>
     </Tooltip>
   )
+}
+
+/** The host's automatic merge while it is on, with the cancellation when the host lets the signed-in user turn it off. */
+function AutoMergeOffered({ snapshot, autoMerge, busy, entry, disable, run, t }: {
+  readonly snapshot: ChangeRequestSnapshot
+  readonly autoMerge: ChangeRequestAutoMerge
+  readonly busy: boolean
+  readonly entry: ChangeRequestEntry
+  readonly disable: NonNullable<ChangeRequestActions['autoMerge']>
+  readonly run: (action: () => Promise<void>) => void
+  readonly t: Translate
+}) {
+  const cancel = useCallback((): void => {
+    run(() => disable(entry, { enabled: false }))
+  }, [disable, entry, run])
+  return <AutoMergeStatus snapshot={snapshot} autoMerge={autoMerge} busy={busy} onCancel={cancel} t={t} />
 }
 
 /**
@@ -391,28 +430,34 @@ export function ChangeRequestPrimary({ entry, snapshot, name, actions, className
 }): ReactNode {
   // One request at a time: the action stays disabled until the previous one settles.
   const [busy, setBusy] = useState(false)
-  const run = (action: () => Promise<void>): void => {
+  const run = useCallback((action: () => Promise<void>): void => {
     setBusy(true)
     void action().finally(() => { setBusy(false) })
-  }
+  }, [])
   const { merge, autoMerge: setAutoMerge } = actions
+  // The merge menu keeps its own method and confirmation, so both branches below must render that same element.
+  const mergeNow = useCallback((method: MergeMethod, headSha: string): void => {
+    /* v8 ignore next -- the merge menu renders only while the host offers a merge */
+    if (merge === undefined) return
+    run(() => merge(entry, { method, headSha }))
+  }, [entry, merge, run])
+  const mergeAutomatically = useCallback((method: MergeMethod, headSha: string): void => {
+    /* v8 ignore next -- the enabling menu renders only while the signed-in user may turn automatic merge on */
+    if (setAutoMerge === undefined) return
+    run(() => setAutoMerge(entry, { enabled: true, method, headSha }))
+  }, [entry, run, setAutoMerge])
   if (snapshot.state !== 'open' || snapshot.draft) return null
   const [usual] = snapshot.mergeMethods
   const auto = snapshot.autoMerge
   let action: ReactNode
   if (snapshot.mergeReady && usual !== undefined && merge !== undefined) {
-    action = (
-      <MergeMenu snapshot={snapshot} name={name} usual={usual} busy={busy} t={t}
-        onMerge={(method, headSha) => { run(() => merge(entry, { method, headSha })) }} />
-    )
+    action = <MergeMenu snapshot={snapshot} name={name} usual={usual} busy={busy} t={t} onMerge={mergeNow} />
   } else if (auto?.enabled === true) {
-    const cancel = auto.canDisable && setAutoMerge !== undefined ? () => { run(() => setAutoMerge(entry, { enabled: false })) } : undefined
-    action = <AutoMergeStatus snapshot={snapshot} autoMerge={auto} busy={busy} onCancel={cancel} t={t} />
+    action = auto.canDisable && setAutoMerge !== undefined
+      ? <AutoMergeOffered snapshot={snapshot} autoMerge={auto} busy={busy} entry={entry} disable={setAutoMerge} run={run} t={t} />
+      : <AutoMergeStatus snapshot={snapshot} autoMerge={auto} busy={busy} onCancel={undefined} t={t} />
   } else if (auto?.canEnable === true && usual !== undefined && setAutoMerge !== undefined) {
-    action = (
-      <MergeMenu auto snapshot={snapshot} name={name} usual={usual} busy={busy} t={t}
-        onMerge={(method, headSha) => { run(() => setAutoMerge(entry, { enabled: true, method, headSha })) }} />
-    )
+    action = <MergeMenu auto snapshot={snapshot} name={name} usual={usual} busy={busy} t={t} onMerge={mergeAutomatically} />
   } else if (blocked) {
     action = <BlockedMerge snapshot={snapshot} t={t} />
   } else {
@@ -466,14 +511,16 @@ function CardMenu({ entry, snapshot, name, url, actions, t }: {
   // Removing sits apart from the other actions.
   const items: MenuEntry[] = choices.flatMap(({ item }) => item.id === 'remove'
     ? [{ type: 'separator' as const, id: 'remove-separator' }, item] : [item])
-  const select = (id: string): void => {
+  const select = useCallback((id: string): void => {
     setOpen(false)
     for (const choice of choices) if (choice.item.id === id) choice.run()
-  }
+  }, [choices])
+  const close = useCallback((): void => { setOpen(false) }, [])
+  const toggle = useCallback((): void => { setOpen(value => !value) }, [])
   return (
     <Menu
       open={open}
-      onClose={() => { setOpen(false) }}
+      onClose={close}
       portal
       align="end"
       anchor={(
@@ -482,7 +529,7 @@ function CardMenu({ entry, snapshot, name, url, actions, t }: {
           aria-label={t('change.actions', { name })}
           aria-haspopup="menu"
           aria-expanded={open}
-          onClick={() => { setOpen(!open) }}
+          onClick={toggle}
         >
           <IconEllipsisOutlineRegular size={16} />
         </button>
@@ -512,7 +559,24 @@ export function FinishedRow({ snapshot, now, t }: {
 }
 
 /**
- * The aggregate review outcome of an open change request in words, with its tone.
+ * The review outcome in words. A code host reports no decision where no rule requires a review; the reviewers asked
+ * there are awaited all the same, so the words name the first of them and count the others.
+ */
+function reviewWords(snapshot: ChangeRequestSnapshot, t: Translate): string {
+  if (snapshot.reviewDecision === 'none') {
+    const asked = snapshot.reviewers.filter(reviewer => reviewer.requested)
+    const [first] = asked
+    if (first !== undefined) {
+      return asked.length === 1 ? t('change.review.waiting', { login: first.login })
+        : t('change.review.waitingMore', { login: first.login, count: asked.length - 1 })
+    }
+  }
+  return t(REVIEW[snapshot.reviewDecision])
+}
+
+/**
+ * The aggregate review outcome of an open change request in words, with its tone. Without a decision, the outcome
+ * names a reviewer whose review is requested, and says that none is requested only when that is so.
  * @param snapshot - the snapshot.
  * @param t - forge panel copy.
  * @returns the outcome and its tone.
@@ -521,7 +585,7 @@ export function reviewOutcome(
   snapshot: ChangeRequestSnapshot, t: Translate,
 ): { readonly value: string; readonly tone: string | undefined } {
   return {
-    value: t(REVIEW[snapshot.reviewDecision]),
+    value: reviewWords(snapshot, t),
     tone: snapshot.reviewDecision === 'changes-requested' ? 'error' : snapshot.reviewDecision === 'approved' ? 'success' : undefined,
   }
 }
@@ -612,6 +676,8 @@ export function ChangeRequestCard({
     if (viewChanges === undefined || event.metaKey || event.ctrlKey) actions.openLink(url)
     else viewChanges(entry)
   }
+  const openHost = useCallback((): void => { actions.openLink(url) }, [actions, url])
+  const retryRead = useCallback((): void => { void actions.retry() }, [actions])
   const head = (
     <div className={css.changeHead} data-session-panel-row="">
       <button
@@ -628,7 +694,7 @@ export function ChangeRequestCard({
       </button>
       <span data-row-part="trailing" className={css.status}>
         {number !== null && <span className={css.number}>{t('change.number', { number })}</span>}
-        {notice === undefined && <Mark snapshot={snapshot} />}
+        {notice === undefined && <ChecksMark snapshot={snapshot} />}
         {!expanded && notice === undefined && status !== undefined && <span className={css.visuallyHidden}>{status.label}</span>}
         {actions.renderActions?.({ url: entry.url, ref: entry.ref, headSha: snapshot?.headSha ?? null, state: snapshot?.state ?? null })}
       </span>
@@ -661,11 +727,11 @@ export function ChangeRequestCard({
           <span>{t(notice)}</span>
           {entry.ref === null
             ? (
-              <Button size="sm" variant="outline" onClick={() => { actions.openLink(url) }}>
+              <Button size="sm" variant="outline" onClick={openHost}>
                 {openOnLabel(t, entry.forge?.label ?? null)}
               </Button>
             )
-            : <Button size="sm" variant="outline" onClick={() => { void actions.retry() }}>{t('retry')}</Button>}
+            : <Button size="sm" variant="outline" onClick={retryRead}>{t('retry')}</Button>}
         </div>
       )}
       {expanded && snapshot !== null && (

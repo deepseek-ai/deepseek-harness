@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { DatabaseSync } from 'node:sqlite'
 import { readdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { meta, oneTurnLog, runPersistenceContract } from '../../session-persistence/tests/contract.ts'
 import { persistenceFixture } from './fixtures/persistence.ts'
 import { headSegment, storedEvents } from './fixtures/store.ts'
@@ -66,7 +67,8 @@ describe('SQLite persistence plugin', () => {
   it('drains live Session events before provider disposal', async () => {
     const fixture = await persistenceFixture()
     const { persistence, context } = await fixture.mount('sqlite')
-    const session = context.sessions.create(meta('shutdown-drain').id)
+    await context.plugin(MemorySessionDataService)
+    const session = await createLiveSession(context, { id: meta('shutdown-drain').id })
     await persistence.create(session.header)
     const events = [
       session.append('turn/start', { turn: 1 }),

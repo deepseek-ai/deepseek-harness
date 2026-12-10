@@ -1,14 +1,19 @@
 import { Context } from '@deepseek-ai/cordis'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { createScope } from '@deepseek-ai/dsh-scope'
-import SessionStore, { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { Session, SessionEvent, SessionHeader, SurfaceIntent } from '@deepseek-ai/dsh-session'
+import { ArraySessionData } from '@deepseek-ai/dsh-session-data'
+import SessionStore, { Session as SessionClass } from '@deepseek-ai/dsh-session-store'
 import type { SessionObservation } from '@deepseek-ai/dsh-session-query'
 import { snapshotSubagentDescriptor } from '@deepseek-ai/dsh-subagent'
 import { subagentIdentityProjectionDefinition } from '@deepseek-ai/dsh-subagent/src/projection.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { HistoryController } from '../src/history/controller.ts'
 import { WebController } from '../src/web/controller.ts'
-import { installSessionReadTestServices, testSessionPersistence } from './test-remote.ts'
+import {
+  attachStoredSession, installSessionReadTestServices, mountTestPersistence, observationData, storeSession, testSessionPersistence,
+} from './test-remote.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 const signal = (): AbortSignal => new AbortController().signal
@@ -36,15 +41,11 @@ function event(type: string, seq: SessionSeq, data: unknown = {}): SessionEvent 
   } as SessionEvent
 }
 
+/** A detached Session carrying `events` verbatim, including sequences a live append would reject. */
 function eventSession(header: SessionHeader, events: readonly SessionEvent[]): Session {
-  return {
-    id: header.id,
-    header,
-    inheritedEventCount: SessionLogOffset(0),
-    seq: events.length,
-    eventAt: (seq: number) => events[seq],
-    snapshotEvents: (fromSeq = 0, toSeqExclusive = events.length) => events.slice(fromSeq, toSeqExclusive),
-  } as unknown as Session
+  const ctx = new Context()
+  new MemorySessionDataService(ctx)
+  return SessionClass.fromData(new ArraySessionData({ header, inheritedEventCount: SessionLogOffset(0), events: [...events] }, ctx.sessionData), { mode: 'restore' })
 }
 
 function cold(
@@ -102,7 +103,7 @@ async function setup(): Promise<{ ctx: Context; history: HistoryController; web:
 describe('Session history and Web follow', () => {
   it('opens at the current cursor and follows later events from an ordinary Session', async () => {
     const { ctx, history, web } = await setup()
-    const session = ctx.sessions.create(brandString<SessionId>('ordinary'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('ordinary'), meta: { cwd: '/workspace' } })
     session.append('turn/start', { turn: 1 })
     const abort = new AbortController()
     const iterator = web.follow(
@@ -139,7 +140,7 @@ describe('Session history and Web follow', () => {
       { inject: ['sessions', 'sessionQuery'] },
     ))
     await owner.await()
-    const session = ctx.sessions.create(brandString<SessionId>('controller-unload'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('controller-unload'), meta: { cwd: '/workspace' } })
     const iterator = web.follow(
       { address: { kind: 'session', sessionId: session.id } },
       new AbortController().signal,
@@ -157,7 +158,7 @@ describe('Session history and Web follow', () => {
 
   it('reconnects with a complete replacement snapshot before later live events', async () => {
     const { ctx, web } = await setup()
-    const session = ctx.sessions.create(brandString<SessionId>('resume'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('resume'), meta: { cwd: '/workspace' } })
     session.append('turn/start', { turn: 1 })
     session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     session.append('turn/start', { turn: 2 })
@@ -228,6 +229,7 @@ describe('Session history and Web follow', () => {
   it('buffers creation while the opening observation is unresolved', async () => {
     const ctx = new Context()
     await ctx.plugin(SessionStore)
+    await ctx.plugin(MemorySessionDataService)
     const sessionId = brandString<SessionId>('created-during-observation')
     const header: SessionHeader = {
       version: SESSION_FORMAT_VERSION,
@@ -244,7 +246,7 @@ describe('Session history and Web follow', () => {
       [Symbol.asyncIterator]()
     const opening = iterator.next()
 
-    const attached = ctx.sessions.create(sessionId, { meta: header, seed: [event('fixture/seed', SessionSeq(0))] })
+    const attached = await createLiveSession(ctx, { id: sessionId, meta: header, seed: [event('fixture/seed', SessionSeq(0))] })
     observed.resolve({
       source: 'live',
       header: attached.header,
@@ -294,17 +296,16 @@ describe('Session history and Web follow', () => {
       cwd: '/workspace',
       isSeeded: false,
     }
-    const seed = [event('fixture/start', SessionSeq(0))]
-    cold(ctx, header, seed)
+    await mountTestPersistence(ctx)
+    await storeSession(ctx, header, [event('fixture/start', SessionSeq(0))])
     const abort = new AbortController()
     const iterator = web.follow({ address: { kind: 'session', sessionId } }, abort.signal)
       [Symbol.asyncIterator]()
 
     await expect(iterator.next()).resolves.toMatchObject({ done: false, value: { type: 'snapshot', cursor: 0 } })
-    agentCtx.sessions.create(brandString<SessionId>('unrelated-created'), { meta: { cwd: '/workspace' } })
-    const attached = agentCtx.sessions.prepare(sessionId, { meta: header, seed })
-    agentCtx.sessions.enter(attached)
-    agentCtx.sessions.announce(attached)
+    await createLiveSession(agentCtx, { id: brandString<SessionId>('unrelated-created'), meta: { cwd: '/workspace' } })
+    // The stored log attaches the way a resume publishes it: its resume marker is the first live event.
+    const attached = await attachStoredSession(agentCtx, sessionId)
     append(attached, 'fixture/setup-one', {})
     append(attached, 'fixture/setup-two', {})
     await expect(iterator.next()).resolves.toMatchObject({
@@ -346,7 +347,7 @@ describe('Session history and Web follow', () => {
     await expect(replayed.next()).rejects.toMatchObject({ code: 'SESSION_QUERY_CORRUPT_SESSION' })
 
     const live = await setup()
-    const session = live.ctx.sessions.create(brandString<SessionId>('live-gap'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(live.ctx, { id: brandString<SessionId>('live-gap'), meta: { cwd: '/workspace' } })
     append(session, 'fixture/start', {})
     live.ctx.provide('agents', { get: () => ({ id: session.id }) } as never)
     const followed = live.web.follow({
@@ -364,7 +365,7 @@ describe('Session history and Web follow', () => {
 
   it('opens an empty source at cursor -1', async () => {
     const { ctx, history, web } = await setup()
-    const session = ctx.sessions.create(brandString<SessionId>('empty-follow'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('empty-follow'), meta: { cwd: '/workspace' } })
     const abort = new AbortController()
     const iterator = web.follow({
       address: { kind: 'session', sessionId: session.id },
@@ -392,6 +393,7 @@ describe('Session history and Web follow', () => {
       observeSession: () => Promise.resolve({
         source: 'live',
         header: meta,
+        ...observationData(meta),
         inheritedEventCount: SessionLogOffset(0),
         events: [],
         cursor: -1,
@@ -420,10 +422,11 @@ describe('Session history and Web follow', () => {
     const source: SessionObservation = {
       source: 'prepared',
       header,
+      ...observationData(header),
       inheritedEventCount: SessionLogOffset(0),
       events: [],
       cursor: -1,
-      projections: { asOfSeq: -1, values: {} },
+      projections: { asOfSeq: -1, values: {}, meta: {} },
       retain: () => source,
       [Symbol.dispose]: disposeSource,
     }
@@ -451,10 +454,11 @@ describe('Session history and Web follow', () => {
     const promotion: SessionObservation = {
       source: 'prepared',
       header,
+      ...observationData(header),
       inheritedEventCount: SessionLogOffset(0),
       events: [],
       cursor: -1,
-      projections: { asOfSeq: -1, values: {} },
+      projections: { asOfSeq: -1, values: {}, meta: {} },
       retain: vi.fn(),
       [Symbol.dispose]: () => { disposed.push('promotion') },
     }
@@ -507,8 +511,9 @@ describe('Session history and Web follow', () => {
     const { ctx, history } = await setup()
     const parentSessionId = brandString<SessionId>('parent')
     const childSessionId = brandString<SessionId>('child')
-    ctx.sessions.create(parentSessionId, { meta: { cwd: '/workspace' } })
-    const child = ctx.sessions.create(childSessionId, {
+    await createLiveSession(ctx, { id: parentSessionId, meta: { cwd: '/workspace' } })
+    const child = await createLiveSession(ctx, {
+      id: childSessionId,
       meta: { cwd: '/workspace', origin: 'subagent', parentSession: parentSessionId },
     })
     child.append('subagent/descriptor', snapshotSubagentDescriptor({
@@ -584,7 +589,7 @@ describe('Session history and Web follow', () => {
 
   it('rejects malformed page and follow cursors at the service boundary', async () => {
     const { ctx, history, web } = await setup()
-    const session = ctx.sessions.create(brandString<SessionId>('validation'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('validation'), meta: { cwd: '/workspace' } })
     const address = { kind: 'session' as const, sessionId: session.id }
     for (const request of [
       { address, throughSeq: -2 },
@@ -788,9 +793,9 @@ describe('Session history and Web follow', () => {
 
   it('keeps pages projection-free and computes projections only for child authorization', async () => {
     const ordinary = await setup()
-    const session = ordinary.ctx.sessions.create(brandString<SessionId>('projected'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ordinary.ctx, { id: brandString<SessionId>('projected'), meta: { cwd: '/workspace' } })
     session.append('turn/start', { turn: 1 })
-    const ordinarySnapshot = vi.spyOn(ordinary.ctx.sessionProjections, 'snapshot')
+    const ordinarySnapshot = vi.spyOn(ordinary.ctx.sessionProjections, 'getProjections')
     const ordinaryPage = await ordinary.history.events({
       address: { kind: 'session', sessionId: session.id },
       throughSeq: 0,
@@ -801,13 +806,14 @@ describe('Session history and Web follow', () => {
     const child = await setup()
     const parentSessionId = brandString<SessionId>('projection-parent')
     const childSessionId = brandString<SessionId>('projection-child')
-    const childSession = child.ctx.sessions.create(childSessionId, {
+    const childSession = await createLiveSession(child.ctx, {
+      id: childSessionId,
       meta: { cwd: '/workspace', origin: 'subagent', parentSession: parentSessionId },
     })
     childSession.append('subagent/descriptor', snapshotSubagentDescriptor({
       mode: 'continuable', provider: 'test', label: 'child',
     }))
-    const childSnapshot = vi.spyOn(child.ctx.sessionProjections, 'snapshot')
+    const childSnapshot = vi.spyOn(child.ctx.sessionProjections, 'getProjections')
     const page = await child.history.events({
       address: {
         kind: 'subagent',
@@ -823,7 +829,7 @@ describe('Session history and Web follow', () => {
 
   it('keeps message-aligned pagination contiguous across replacement source-event references', async () => {
     const { ctx, history } = await setup()
-    const session = ctx.sessions.create(brandString<SessionId>('pagination'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('pagination'), meta: { cwd: '/workspace' } })
     session.append('turn/start', { turn: 1 })
     append(session, 'user/message', { content: [], source: { kind: 'user' } }, { surfaceOp: 'append' })
     const firstReply = append(session, 'assistant/message', { turn: 1, step: 1, message: {} }, { surfaceOp: 'append' })
@@ -849,7 +855,7 @@ describe('Session history and Web follow', () => {
 
   it('keeps cited source events in the page that owns their appended message', async () => {
     const { ctx, history } = await setup()
-    const session = ctx.sessions.create(brandString<SessionId>('pagination-sources'), { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('pagination-sources'), meta: { cwd: '/workspace' } })
     const source = append(session, 'fixture/source', {})
     append(session, 'user/message', { content: [], source: { kind: 'plugin' } }, {
       surfaceOp: 'append', sourceEventSeqs: [source.seq],

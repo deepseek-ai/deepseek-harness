@@ -76,6 +76,39 @@ interface ToolDefinition extends ToolSchema {
    */
   readonly guidance?: ToolGuidance
   /**
+   * How `execute` relates to the machine a call runs on. Omitted: the tool
+   * runs only on the local host, and a call that targets another
+   * host fails as `HOST_UNSUPPORTED` before policy. `'bound'`:
+   * the tool runs on the host each call targets and reads it from
+   * `exec.host`. `'explicit'`: the tool takes hosts in its own
+   * arguments. `'independent'`: a call takes no target machine, because the
+   * tool's effect does not depend on one, such as a planning, question or web
+   * tool, or because the tool finds the machine it reads on its own. Calls to
+   * `'explicit'` and `'independent'` tools never target a host, so
+   * they run under any host selection and their `resolveHost`
+   * is not called. The declaration describes `execute`, so a copy that
+   * replaces `execute` declares the mode of its own body.
+   */
+  readonly host?: ToolHostMode
+  /**
+   * The definition a host registry derived this entry from, such as
+   * a copy it offers on an execution host. A consumer that recognizes
+   * its own entry, such as a PTC root's prompt sections, follows this chain.
+   */
+  readonly origin?: ToolDefinition
+  /**
+   * Return the execution target of one call: its host and working
+   * directory there. Set by the host registry that offers the entry,
+   * not by the tool. Preparation calls it once for a root call, after the
+   * arguments are snapshotted, and binds the returned target to the execution
+   * before `tools/pre-execute`; a program call inherits its parent's target
+   * instead. A throw refuses the call before policy.
+   * @param args - snapshotted call arguments.
+   * @param exec - the call's identity, Agent, and model step.
+   * @returns the target, or undefined for the local host.
+   */
+  resolveHost?(args: unknown, exec: Readonly<ToolExecutionInput>): ToolHostTarget | undefined
+  /**
    * Pure synchronous classifier for overlap with sibling tool calls. Only
    * `true` opts in; omission, exceptions, non-`true` returns, and invalid
    * `defineTool` arguments are exclusive. This metadata is never model-visible.
@@ -108,6 +141,11 @@ interface ToolDefinition extends ToolSchema {
    */
   presentResult?(args: unknown, result: ToolResult): ToolResultView | undefined
 }
+```
+
+```ts type-equiv
+/** How a tool relates to the machine a call runs on; see {@link ToolDefinition.host}. */
+type ToolHostMode = 'bound' | 'explicit' | 'independent'
 ```
 
 ```ts type-equiv
@@ -335,6 +373,22 @@ type ToolExecutionToken = symbol & { readonly [toolExecutionTokenBrand]: true }
 
 ```ts type-equiv
 /**
+ * The program execution a nested call runs under, carried by its
+ * {@link ToolExecutionInput.parent}: the token that identifies the enclosing
+ * execution, and the target that execution was prepared with, which the nested
+ * call inherits. Undefined `host` means the enclosing call runs on this
+ * machine, so the nested call stays here.
+ */
+interface ToolCallParent {
+  /** Opaque identity of the enclosing execution, for correlation only. */
+  readonly token: ToolExecutionToken
+  /** Target the enclosing execution was prepared with; undefined for the local host. */
+  readonly host: ToolHostTarget | undefined
+}
+```
+
+```ts type-equiv
+/**
  * Parsed input to the shared invocation pipeline. The pipeline
  * adds its own token to form a {@link ToolExecution};
  * callers do not choose that token.
@@ -359,15 +413,15 @@ interface ToolExecutionInput {
    */
   readonly toolStep?: ToolStep
   /**
-   * Opaque token of the enclosing program execution, when one exists. A PTC
-   * registry sets this on program calls so commit-style observers can wait for
-   * the outer program outcome without receiving its live mutable execution.
-   * The token also marks the call as a program call rather than a model-direct
+   * The enclosing program execution, when one exists. A PTC registry sets this
+   * on program calls from that execution, so commit-style observers can wait
+   * for the outer program outcome without receiving its live mutable execution.
+   * Presence also marks the call as a program call rather than a model-direct
    * call: `ctx.tools.execute()` runs only model-direct calls, and one naming a
    * tool that the selected root offers only inside programs fails as
    * `UNKNOWN_TOOL` before the policy pipeline.
    */
-  readonly parent?: ToolExecutionToken
+  readonly parent?: ToolCallParent
   /** Required caller-owned cancellation for this invocation. */
   readonly signal: AbortSignal
 }
@@ -465,6 +519,12 @@ interface ToolExecution extends ToolExecutionInput {
    * no longer offers it as dispatch starts, the call fails as `UNKNOWN_TOOL`.
    */
   readonly definition?: ToolDefinition
+  /**
+   * Target this call runs on; undefined for the local host. Fixed
+   * before `tools/pre-execute`, so policy, approval, the tool body, and result
+   * observers read the same value.
+   */
+  readonly host?: ToolHostTarget
 }
 ```
 
@@ -480,7 +540,7 @@ interface ToolDispatchExecution extends Omit<ToolExecution, 'signal'> {
 }
 ```
 
-`ToolExecutionToken` 是不透明的运行时 `Symbol`，仅用于身份比较。策略执行前，`execute()` 会物化并冻结参数、拒绝非 JSON 输入并分配 token。身份字段、调用方必需的 signal 和可选的 parent token 均保持 readonly。`ToolDispatchExecution` 包装层可以替换 signal 但不能移除；注册表会在调用工具函数体前重新融合调用方的 signal。最终观察者接收冻结的执行身份。
+`ToolExecutionToken` 是不透明的运行时 `Symbol`，仅用于身份比较。策略执行前，`execute()` 会物化并冻结参数、拒绝非 JSON 输入并分配 token。身份字段、调用方必需的 signal 和可选的父链接均保持 readonly。`ToolDispatchExecution` 包装层可以替换 signal 但不能移除；注册表会在调用工具函数体前重新融合调用方的 signal。最终观察者接收冻结的执行身份。
 
 `ToolGuard` 是感知作用域的最终预分派策略。其返回类型有意不包含 allow 结果：`undefined` 保留 waterfall 的决策，而返回的 reason 或 `ToolGuardDenial` 只能缩减权限，因此后续监听器无法撤销它。拒绝中可选的 `info` 会成为失败结果的结构化错误身份。
 
@@ -672,6 +732,106 @@ type ObjectJsonSchema = JsonSchemaNode & { type: 'object' }
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxexechostoption--exechostoptionservice"></a>
+
+### `ctx.execHostOption` — `ExecHostOptionService`
+
+Serves the New Session execution-host option. The execution hosts and the Session's selection come from `ctx.toolExecHosts`, whose `set()` validates the host and its directory and appends the Session's `workspace-root/change`; the directory menu reads the host through ExecHostFiles.
+
+```ts cordis-catalog
+/**
+ * Read what the option shows for one Session: the execution hosts its tool calls can run on and its current
+ * selection. A Host without the tool-exec-host service answers no execution hosts, which leaves the option hidden.
+ * @param session - Session whose tool execution the option describes.
+ * @param signal - request cancellation.
+ * @returns the execution hosts and the selection.
+ */
+@Remote // oxlint-disable-next-line typescript/require-await -- async keeps a refused or cancelled request a rejection, as Remote callers expect async state(session: Session, signal: AbortSignal): Promise<ExecHostOptionState>
+
+/**
+ * List one directory of an execution host, as the browser dialog lists it. Omitting `path` lists the execution host's
+ * home directory.
+ * @param handle - execution host handle from {@link ExecHostOptionState.hosts}.
+ * @param path - absolute directory to list, or undefined for the execution host's home directory.
+ * @param signal - aborts the read.
+ * @returns the canonical directory, the execution host's home anchor, its breadcrumb ancestry, and its
+ *   direct subdirectories in name order.
+ * @throws RemoteError `execHostOption/unknown-host` when no execution host has the handle,
+ *   `execHostOption/not-a-directory` when the path is missing or is not a directory, or
+ *   `execHostOption/unavailable` when the execution host cannot be reached or the Host runs no execution-host registry.
+ */
+@Remote async listDirectories(handle: string, path: string | undefined, signal: AbortSignal): Promise<ExecHostOptionListing>
+
+/**
+ * Record the execution host and directory one Session's following tool calls run on. The Session's local
+ * directory does not move: relative tool paths resolve against `cwd` on that host instead.
+ * @param session - Session whose tool calls move.
+ * @param handle - execution host handle from {@link ExecHostOptionState.hosts}.
+ * @param cwd - absolute directory on that execution host.
+ * @param signal - request cancellation.
+ * @returns the committed selection, with the canonical directory the execution host reported.
+ * @throws RemoteError `execHostOption/unknown-host` when no execution host has the handle,
+ *   `execHostOption/refused` when the Host refuses the selection, such as for a Session that has used the worktree
+ *   plugin, or `execHostOption/unavailable` when the execution host could not check the directory or the Host runs no
+ *   tool-exec-host service.
+ */
+@Remote async setSelection(session: Session, handle: string, cwd: string, signal: AbortSignal): Promise<ExecHostOptionSelection>
+
+/**
+ * Record that one Session's following tool calls run on the local machine, which keeps the Session's local directory.
+ * A Session already on the local machine records nothing.
+ * @param session - Session whose tool calls return to the local machine.
+ * @param signal - request cancellation.
+ * @throws RemoteError `execHostOption/refused` when the Host refuses the change, such as for a Session that has
+ *   used the worktree plugin, or `execHostOption/unavailable` when the Host runs no tool-exec-host service.
+ */
+@Remote async clearSelection(session: Session, signal: AbortSignal): Promise<void>
+```
+
+Types: [Session](session.zh.md)
+
+Source: [`packages/experimental/client-ui-exec-host/src/index.ts`](../../packages/experimental/client-ui-exec-host/src/index.ts)
+
+<a id="ctxtoolexechosts--toolexechostservice"></a>
+
+### `ctx.toolExecHosts` — `ToolExecHostService`
+
+Reads and records the host a Session's tool calls run on, and reports whether the model can switch hosts.
+
+```ts cordis-catalog
+/**
+ * List the hosts a Session's tool calls can run on, as configured right now.
+ * @returns the local host first, then the registered execution hosts in registration order.
+ * @throws ExecHostAliasConflictError when a registered execution host handle equals the local alias.
+ */
+hosts(): readonly ToolExecHost[]
+
+/**
+ * Read the host one Session's following tool calls run on.
+ * @param session - Session whose selection is read.
+ * @returns the selected host and directory, or undefined while the local host is selected.
+ */
+selectionOf(session: Session): ToolExecHostSelection | undefined
+
+/**
+ * Record the host one Session's following tool calls run on. The switch style reads it for every call prepared
+ * afterwards, so a Host plugin can select a host for a new Session; the Session's local working directory is kept.
+ * @param session - Session whose selection changes.
+ * @param target - host and absolute directory in it, or undefined to select the local host.
+ * @returns the committed selection, or undefined for the local host.
+ * @throws WorktreeSessionError when the Session has used the worktree plugin, whose checkouts are local directories.
+ * @throws ToolExecHostSelectionError when the host is the local one, the directory is not absolute, or the
+ *   host reports no such directory.
+ * @throws ExecHostAliasConflictError when a registered execution host handle equals the local alias.
+ * @throws the caller's abort reason.
+ */
+async set(session: Session, target: ToolExecHostSelection | undefined): Promise<ToolExecHostSelection | undefined>
+```
+
+Types: [Session](session.zh.md)
+
+Source: [`packages/experimental/tool-exec-host/src/service.ts`](../../packages/experimental/tool-exec-host/src/service.ts)
+
 <a id="ctxtools--toolsservice"></a>
 
 ### `ctx.tools` — `ToolsService`
@@ -754,16 +914,32 @@ getAll(scope?: ScopeKey): readonly ToolDefinition[]
  * registered directly in a root skips the scope's conflict check, so another
  * definition registered under its name through `ctx.tools` is accepted and
  * the next `ctx.tools.getAll()` throws. Selecting or unloading a root emits
- * `tools/change`; an observer that throws fails the selection, which
- * restores the scope's earlier selection, or none, and emits `tools/change`
- * again.
+ * `tools/change`; every observer runs, and an observer that throws fails the
+ * selection, which restores the scope's earlier selection, or none, and
+ * emits `tools/change` again.
  * @param registry - initialized root owned by the contributing plugin.
  * @returns the effect disposer. Unloading leaves the selection unavailable until it is replaced.
  * @throws Error when the calling scope already has a live root.
  * @throws ToolCompositionError when the root's own entries conflict with the registrations, or when the root reads `ctx.tools`.
- * @throws the error a `tools/change` observer throws for the selection.
+ * @throws an `AggregateError` whose `errors` holds the observer failures when a `tools/change` observer fails the selection.
  */
 setRoot(registry: ToolRegistry): () => void
+
+/**
+ * Select the execution host registry for the calling scope and the scopes
+ * below it without their own. `ctx.tools` includes the root each viewing
+ * scope selects in it, resolved at every query, so it stays above any root
+ * the scope selects, including one that loads later or reloads; lookups,
+ * declarations, and calls then go through it. It offers the root's entries
+ * on execution hosts, such as copies with `resolveHost` whose
+ * `origin` names the root's definition, and must not read `ctx.tools`.
+ * Selecting or removing it emits `tools/change`.
+ * @param registry - the execution host registry; its `include()` receives, once, a view of the root each scope selects.
+ * @returns the effect disposer that removes the registry and its inclusion.
+ * @throws Error when the calling scope already has a host registry.
+ * @throws ToolCompositionError when the registry reads `ctx.tools` or offers conflicting entries for the calling scope's root.
+ */
+setHosts(registry: ToolRegistry): () => void
 
 /**
  * Execute a complete batch of calls to the entries of the root the Agent
@@ -814,7 +990,7 @@ Source: [`packages/core/tools/src/index.ts`](../../packages/core/tools/src/index
 
 #### `tools/change` — emit
 
-A tool was registered or unregistered, a registry inclusion changed, a scoped restriction changed, or a root registry was selected or unloaded. Entries an included registry adds or removes later do not emit this event. When `ctx.tools` emits it for a registration, inclusion, restriction, or root selection, a listener that throws fails that contribution, which is undone and emits this event again; a removal is not undone. Another producer may handle a listener failure differently, for example by logging it. Unfiltered registry notification: scoped listeners receive changes from every scope because a global contribution can affect every agent's next assembly.
+A tool was registered or unregistered, a registry inclusion changed, a scoped restriction changed, or a root registry was selected or unloaded. Entries an included registry adds or removes later do not emit this event. When `ctx.tools` emits it for a registration, inclusion, restriction, or root selection, every listener runs; the listener failures are rethrown together as an `AggregateError`, which fails that contribution, undoes it, and emits this event again; a removal is not undone. Another producer may handle a listener failure differently, for example by logging it. Unfiltered registry notification: scoped listeners receive changes from every scope because a global contribution can affect every agent's next assembly.
 
 ```ts cordis-catalog
 /**
@@ -822,9 +998,10 @@ A tool was registered or unregistered, a registry inclusion changed, a scoped re
  * scoped restriction changed, or a root registry was selected or unloaded.
  * Entries an included registry adds or removes later do not emit this
  * event. When `ctx.tools` emits it for a registration, inclusion,
- * restriction, or root selection, a listener that throws fails that
- * contribution, which is undone and emits this event again; a removal is
- * not undone. Another producer may handle a listener failure differently,
+ * restriction, or root selection, every listener runs; the listener
+ * failures are rethrown together as an `AggregateError`, which fails that
+ * contribution, undoes it, and emits this event again; a removal is not
+ * undone. Another producer may handle a listener failure differently,
  * for example by logging it. Unfiltered
  * registry notification: scoped listeners receive changes from every scope
  * because a global contribution can affect every agent's next assembly.

@@ -1,4 +1,5 @@
 /** Controlled connection streams exercise the platform-independent native protocol client. */
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import { PassThrough, Writable } from 'node:stream'
 import { HarnessError } from '@deepseek-ai/dsh-error'
@@ -282,6 +283,7 @@ describe('native helper transport', () => {
   it('reports the native and close failures with screenshot diagnostics through the tool pipeline', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(Tools)
@@ -830,5 +832,22 @@ describe('native helper transport', () => {
     const pending = f.client.request('screenshot', {}, new AbortController().signal)
     f.reply({ id: f.id(), result: { data: 'image' } })
     await expect(pending).resolves.toEqual({ data: 'image' })
+  })
+
+  it('reports cleanupSettled only after disposal resolves or rejects', async () => {
+    const settled = fixture()
+    expect(settled.client.cleanupSettled).toBe(false)
+    const disposing = settled.client.dispose()
+    expect(settled.client.cleanupSettled).toBe(false)
+    settled.finish()
+    await disposing
+    expect(settled.client.cleanupSettled).toBe(true)
+
+    const failed = fixture()
+    const failing = failed.client.dispose()
+    expect(failed.client.cleanupSettled).toBe(false)
+    failed.gone.reject(new Error('close timed out'))
+    await expect(failing).rejects.toThrow('close timed out')
+    expect(failed.client.cleanupSettled).toBe(true)
   })
 })

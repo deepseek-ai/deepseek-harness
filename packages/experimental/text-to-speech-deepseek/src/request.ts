@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import type { SynthesisFailureCode } from '@deepseek-ai/dsh-text-to-speech/types'
 
-/** Text, voice, endpoint, and authentication headers of one request. */
+/** Text, voice, endpoint, and client identity and authentication headers of one request. */
 export interface SynthesisCall {
   readonly endpoint: string
   readonly headers: Readonly<Record<string, string>>
@@ -31,7 +31,7 @@ const failure = z.object({ error: z.object({ message: z.string() }) })
 /**
  * Send the request and classify the response head. Raw PCM is requested, and Markdown filtering is off because the
  * caller sends text that is already plain. Transport failures and aborts reject; the caller classifies them.
- * @param call - endpoint, credential headers, text, and voice.
+ * @param call - endpoint, client identity and credential headers, text, and voice.
  * @param signal - cancellation of the request and of the audio body returned for a success.
  * @returns the audio body, a credential rejection, or a classified failure.
  */

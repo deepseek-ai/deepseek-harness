@@ -26,6 +26,8 @@ describe('Python runtime executable builder CLI', () => {
   it.each([
     { flags: [], command: 'run build' },
     { flags: ['--build-artifacts'], command: 'run build:artifacts' },
+    { flags: ['--serial-build'], command: 'run build --serial' },
+    { flags: ['--build-artifacts', '--serial-build'], command: 'run build:artifacts --serial' },
   ])('validates the closure before $command and deploys only after building', ({ flags, command }) => {
     const result = run(
       { npm_execpath: 'C:\\tools\\pnpm.cjs' },
@@ -43,7 +45,7 @@ describe('Python runtime executable builder CLI', () => {
     expect(commands[2]).toContain(' --filter dsh-python-runtime-closure deploy ')
   })
 
-  it('rejects simultaneous build modes before invoking pnpm', () => {
+  it.each(['--build-artifacts', '--serial-build'])('rejects --skip-build with %s before invoking pnpm', (flag) => {
     const setup = mkdtempSync(join(tmpdir(), 'dsh-python-build-mode-'))
     temporaryDirectories.push(setup)
     const entrypoint = join(setup, 'pnpm.cjs')
@@ -57,14 +59,14 @@ describe('Python runtime executable builder CLI', () => {
     const result = run(
       { npm_execpath: entrypoint, DSH_PYTHON_BUILD_COMMANDS: commands },
       '--skip-build',
-      '--build-artifacts',
+      flag,
       '--targets=node24-macos-arm64',
     )
 
     expect(result.error).toBeUndefined()
     expect(result.signal).toBeNull()
     expect(result.status).not.toBe(0)
-    expect(result.stderr).toContain('--skip-build and --build-artifacts cannot be combined')
+    expect(result.stderr).toContain(`--skip-build and ${flag} cannot be combined`)
     expect(result.stdout).toBe('')
     expect(existsSync(commands)).toBe(false)
   })
@@ -142,6 +144,11 @@ describe('Python runtime executable builder CLI', () => {
     expect(result.stdout.split('--config.allow-unused-patches=true')).toHaveLength(2)
     expect(result.stdout).not.toContain(resolve(root, 'python/sdk-runtime/runtime-bootstrap.mjs'))
     expect(result.stdout).toContain('"bin":"runtime-bootstrap.mjs"')
+    // Node resolves @google/genai to dist/node; the other builds of the same code stay out of the executable.
+    for (const unloaded of ['dist/web/**', 'dist/index.cjs', 'dist/index.mjs']) {
+      expect(result.stdout).toContain(`"**/node_modules/@google/genai/${unloaded}"`)
+    }
+    expect(result.stdout).not.toContain('@google/genai/dist/node')
     expect(result.stdout).toContain(`${process.execPath} C:\\tools\\pnpm.cjs exec pkg`)
     expect(result.stdout).not.toMatch(/pnpm\.cmd/i)
   })

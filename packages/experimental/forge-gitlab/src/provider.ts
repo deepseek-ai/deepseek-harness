@@ -3,7 +3,8 @@
 import { changeRequestKey } from '@deepseek-ai/dsh-experimental-forge'
 import type {
   AutoMergeRequest, BranchUpdateRequest, ChangeRequestActivity, ChangeRequestDescription, ChangeRequestIssue, ChangeRequestKey,
-  ChangeRequestRef, ChangeRequestSnapshot, ForgeActionFailure, ForgeCommitList, ForgeFailure, ForgeProvider, ForgeReadiness,
+  ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestStateChange, ForgeActionFailure, ForgeCommitList, ForgeFailure, ForgeProvider,
+  ForgeReadiness,
   ForgeRepository, ForgeRerunRequest, ForgeReviewData, ForgeReviewerCandidate, ForgeReviewersRequest, ForgeReviewRequest,
   ForgeReviewResult, ForgeReviewWrite, ForgeReviewWriteResult, ForgeViewerCapability, ForgeViewerFilter, ForgeViewerList,
   ForgeViewerQuery, MergeRequest,
@@ -35,6 +36,14 @@ const CLOSING_ISSUES = 25
 
 /** Open merge requests a head lookup returns. */
 const HEAD_LOOKUP = 20
+
+/** The GraphQL mutation, with the input field it sets, that makes each change of state. */
+const STATE_MUTATION: Record<ChangeRequestStateChange, readonly [mutation: string, input: string]> = {
+  ready: ['mergeRequestSetDraft', 'draft: false'],
+  draft: ['mergeRequestSetDraft', 'draft: true'],
+  close: ['mergeRequestUpdate', 'state: CLOSED'],
+  reopen: ['mergeRequestUpdate', 'state: OPEN'],
+}
 
 /** Bounds of the provider's reads and caches. */
 export interface GitLabLimits {
@@ -92,8 +101,12 @@ export class GitLabProvider implements ForgeProvider {
    * @param glab - runner that executes `glab` on the host.
    * @param hosts - host names this provider serves, such as `gitlab.com` and self-managed hosts.
    * @param limits - read and cache bounds.
+   * @param probed - runs once a readiness probe has answered or failed.
    */
-  constructor(glab: GlabRunner, hosts: readonly string[], private readonly limits: GitLabLimits) {
+  constructor(
+    glab: GlabRunner, hosts: readonly string[], private readonly limits: GitLabLimits,
+    private readonly probed: () => void = () => {},
+  ) {
     this.api = new GitLabApi(glab)
     this.hosts = [...new Set(hosts.map(host => host.toLowerCase()))]
     this.served = new Set(this.hosts)
@@ -239,6 +252,14 @@ export class GitLabProvider implements ForgeProvider {
   }
 
   async readiness(host: string, signal: AbortSignal): Promise<ForgeReadiness> {
+    try {
+      return await this.probe(host, signal)
+    } finally {
+      this.probed()
+    }
+  }
+
+  private async probe(host: string, signal: AbortSignal): Promise<ForgeReadiness> {
     const failure = this.hostFailure(host)
     if (failure !== undefined) return { state: 'unavailable', message: failure.message, signIn: null }
     const read = await this.api.rest(host, 'user', signal)
@@ -246,15 +267,26 @@ export class GitLabProvider implements ForgeProvider {
     if (read.failure.code === 'unauthenticated') {
       return { state: 'unauthenticated', message: read.failure.message, signIn: { command: `glab auth login --hostname ${host}` } }
     }
+    if (read.failure.code === 'tool-missing') return { state: 'tool-missing', message: read.failure.message, signIn: null }
     return { state: 'unavailable', message: read.failure.message, signIn: null }
   }
 
   /** Mark a draft merge request ready through the GraphQL `mergeRequestSetDraft` mutation; a ready one stays ready. */
   async markReady(ref: ChangeRequestRef, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
+    return await this.changeState(ref, 'ready', signal)
+  }
+
+  /**
+   * Change a merge request's state through GraphQL: its draft flag with `mergeRequestSetDraft`, and closing and
+   * reopening with `mergeRequestUpdate`.
+   */
+  async changeState(ref: ChangeRequestRef, change: ChangeRequestStateChange, signal: AbortSignal): Promise<ForgeActionFailure | undefined> {
     const refused = this.writable(ref, null)
     if (refused !== undefined) return refused
-    const query = 'mutation($path: ID!, $iid: String!) { mergeRequestSetDraft(input: { projectPath: $path, iid: $iid, draft: false }) { errors } }'
-    const written = await this.api.mutate(ref.repository.host, query, { path: checkedProject(ref), iid: String(ref.number) }, 'mergeRequestSetDraft', signal)
+    const [mutation, input] = STATE_MUTATION[change]
+    const query = `mutation($path: ID!, $iid: String!) { ${mutation}(input: { projectPath: $path, iid: $iid, ${input} }) { errors } }`
+    const variables = { path: checkedProject(ref), iid: String(ref.number) }
+    const written = await this.api.mutate(ref.repository.host, query, variables, mutation, signal)
     return 'ok' in written ? undefined : written
   }
 

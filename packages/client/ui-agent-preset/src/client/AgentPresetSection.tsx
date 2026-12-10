@@ -1,6 +1,6 @@
 /** Preset selection settings: the roster, its default, mode help, a read-only view of each composition, and the Creator-mode entry. */
 import type { ReactNode } from 'react'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
   Button, IconBrowseOutlineRegular, IconPlusOutlineRegular, Modal, Tag, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives/client'
@@ -57,6 +57,25 @@ function CardDescription({ text }: { text: string }): ReactNode {
   )
 }
 
+/** The mode-help buttons of one card, each opening the guide on its own page. */
+function PresetHelpButtons({ help, name, t, showGuide }: {
+  readonly help: NonNullable<ReturnType<typeof presetGuide>>
+  readonly name: string
+  readonly t: AgentPresetSectionProps['t']
+  readonly showGuide: (content: NonNullable<ReturnType<typeof presetGuide>>, page: PresetGuidePage) => void
+}) {
+  const explain = useCallback((): void => { showGuide(help, 'explanation') }, [help, showGuide])
+  const howTo = useCallback((): void => { showGuide(help, 'usage') }, [help, showGuide])
+  return (
+    <div className={css.cardHelp}>
+      <Button variant="ghost" className={css.helpButton} aria-label={`${t('modeExplanation')}: ${name}`}
+        onClick={explain}>{t('modeExplanation')}</Button>
+      <Button variant="ghost" className={css.helpButton} aria-label={`${t('howToUse')}: ${name}`}
+        onClick={howTo}>{t('howToUse')}</Button>
+    </div>
+  )
+}
+
 /** Render the roster with its default, mode help, composition viewer, and the guidance to Creator mode.
  * @param props Settings actions, snapshot hooks and localized text.
  * @returns The preset settings section.
@@ -76,7 +95,18 @@ export function AgentPresetSection({
   useEffect(() => { void load() }, [load])
   useLayoutEffect(() => { closeViewOnUnmount.current = closeView }, [closeView])
   useEffect(() => () => { closeViewOnUnmount.current() }, [])
-  const closeViewer = () => { closeView(); viewTrigger.current?.focus() }
+  const closeViewer = useCallback((): void => { closeView(); viewTrigger.current?.focus() }, [closeView])
+  const closeGuide = useCallback((): void => { setGuide(null) }, [])
+  const showGuide = useCallback((content: NonNullable<ReturnType<typeof presetGuide>>, page: PresetGuidePage): void => {
+    setGuide({ content, page })
+  }, [])
+  const viewKeyDown = useCallback((event: KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      event.stopPropagation()
+      closeViewer()
+    } else trapPresetReaderTab(event)
+  }, [closeViewer])
   const viewed = state.view
   const viewedRow = viewed === null ? undefined : state.rows.find(row => row.id === viewed.id)
   const viewedTitle = viewed === null ? '' : viewedRow === undefined ? viewed.title : presetDisplayText(viewedRow, t).name
@@ -141,12 +171,9 @@ export function AgentPresetSection({
                 {row.broken === undefined ? null : <span className={css.cardBrokenReason} role="alert">{row.broken}</span>}
               </button>
               <div className={css.cardFoot}>
-                {help === undefined ? null : <div className={css.cardHelp}>
-                  <Button variant="ghost" className={css.helpButton} aria-label={`${t('modeExplanation')}: ${display.name}`}
-                    onClick={() => { setGuide({ content: help, page: 'explanation' }) }}>{t('modeExplanation')}</Button>
-                  <Button variant="ghost" className={css.helpButton} aria-label={`${t('howToUse')}: ${display.name}`}
-                    onClick={() => { setGuide({ content: help, page: 'usage' }) }}>{t('howToUse')}</Button>
-                </div>}
+                {help === undefined ? null : (
+                  <PresetHelpButtons help={help} name={display.name} t={t} showGuide={showGuide} />
+                )}
                 {/* Reading the declaration is the one thing this page offers
                   beyond choosing: a broken preset's YAML is also where its
                   diagnostic points, so the viewer stays available for it. */}
@@ -161,15 +188,9 @@ export function AgentPresetSection({
         {entry}
       </section>
     })}
-    {guide === null ? null : <PresetGuideDialog guide={guide.content} initialPage={guide.page} t={t} onClose={() => { setGuide(null) }} />}
+    {guide === null ? null : <PresetGuideDialog guide={guide.content} initialPage={guide.page} t={t} onClose={closeGuide} />}
     <Modal open={viewed !== null} onClose={closeViewer} closeLabel={t('close')}
-      onKeyDownCapture={(event) => {
-        if (event.key === 'Escape') {
-          event.preventDefault()
-          event.stopPropagation()
-          closeViewer()
-        } else trapPresetReaderTab(event)
-      }}
+      onKeyDownCapture={viewKeyDown}
       title={viewed === null ? '' : `${t('view')} · ${viewedTitle}`} className={css.dialog as string}
       footer={<Button variant="outline" autoFocus onClick={closeViewer}>{t('close')}</Button>}>
       {viewed === null ? null : <pre className={css.viewerCode}>{viewed.content}</pre>}

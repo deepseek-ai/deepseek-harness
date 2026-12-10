@@ -3,8 +3,10 @@
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent, type AssistantStreamFrame } from '@deepseek-ai/dsh-agent'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import SessionStore from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { type LlmAttemptId, type ToolCallId, createMessage, createToolResultMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { MessageSource } from '@deepseek-ai/dsh-llm'
@@ -53,6 +55,7 @@ function appendExtension(session: Session, type: string, data: unknown): Session
 async function harness(): Promise<{ ctx: Context }> {
   const ctx = new Context()
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   await installSessionReadTestServices(ctx)
@@ -114,7 +117,7 @@ function pageEvents(page: SessionPage): SessionWireEvent[] {
 describe('Session history raw journal', () => {
   it('opens an empty opted-in Assistant baseline before any live attempt exists', async () => {
     const { ctx } = await harness()
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-empty-baseline'), meta: { cwd: '/workspace' } })
     const { web } = await controllers(ctx)
     const abort = new AbortController()
     const iterator = web.follow({
@@ -133,7 +136,7 @@ describe('Session history raw journal', () => {
 
   it('filters foreign and opening-baseline frames buffered during the source observation', async () => {
     const { ctx } = await harness()
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-buffered-target'), meta: { cwd: '/workspace' } })
     const agent = { id: session.id, session, status: 'running', ctx } as Agent
     const { web } = await controllers(ctx)
     const originalObserve = ctx.sessionQuery.observeSession.bind(ctx.sessionQuery)
@@ -164,7 +167,7 @@ describe('Session history raw journal', () => {
         time: 2, chunk: { type: 'text-delta', index: 0, text: 'buffered' },
       },
     })
-    const foreign = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const foreign = await createLiveSession(ctx, { id: brandString<SessionId>('journal-buffered-foreign'), meta: { cwd: '/workspace' } })
     ctx.emit('agent/assistant-stream', {
       agent: { id: foreign.id, session: foreign, status: 'running', ctx } as Agent,
       frame: {
@@ -188,7 +191,7 @@ describe('Session history raw journal', () => {
 
   it('opens an opted-in assistant baseline and preserves mixed live FIFO order', async () => {
     const { ctx } = await harness()
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-mixed-fifo'), meta: { cwd: '/workspace' } })
     const agent = { id: session.id, session, status: 'running', ctx } as Agent
     const { web } = await controllers(ctx)
     const attemptId = brandString<LlmAttemptId>('live-follow-attempt')
@@ -255,7 +258,7 @@ describe('Session history raw journal', () => {
 
   it('forwards revision one when the attached Agent lifecycle restarts after opening', async () => {
     const { ctx } = await harness()
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-lifecycle-restart'), meta: { cwd: '/workspace' } })
     const agent = { id: session.id, session, status: 'running', ctx } as Agent
     const { web } = await controllers(ctx)
     const attemptId = brandString<LlmAttemptId>(`${session.id}:1`)
@@ -317,7 +320,7 @@ describe('Session history raw journal', () => {
 
   it('publishes an empty replacement baseline after an Agent frame revision gap', async () => {
     const { ctx } = await harness()
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-revision-gap'), meta: { cwd: '/workspace' } })
     const agent = { id: session.id, session, status: 'running', ctx } as Agent
     const { web } = await controllers(ctx)
     const attemptId = brandString<LlmAttemptId>('revision-gap-attempt')
@@ -357,7 +360,7 @@ describe('Session history raw journal', () => {
 
   it('drops active attempts when an Agent chunk index is not dense', async () => {
     const { ctx } = await harness()
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-dense-index'), meta: { cwd: '/workspace' } })
     const agent = { id: session.id, session, status: 'running', ctx } as Agent
     const { web } = await controllers(ctx)
     const attemptId = brandString<LlmAttemptId>('dense-index-attempt')
@@ -397,7 +400,7 @@ describe('Session history raw journal', () => {
 
   it('reuses an unchanged Assistant baseline across follow openings', async () => {
     const { ctx } = await harness()
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-cached-baseline'), meta: { cwd: '/workspace' } })
     const agent = { id: session.id, session, status: 'running', ctx } as Agent
     const { web } = await controllers(ctx)
     const attemptId = brandString<LlmAttemptId>('cached-baseline-attempt')
@@ -438,7 +441,7 @@ describe('Session history raw journal', () => {
 
   it('opens an empty Assistant baseline before the target Agent emits frames', async () => {
     const { ctx } = await harness()
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-early-baseline'), meta: { cwd: '/workspace' } })
     const { web } = await controllers(ctx)
     const abort = new AbortController()
     const iterator = web.follow({
@@ -461,8 +464,8 @@ describe('Session history raw journal', () => {
 
   it('filters Assistant frames from another Session out of the target follow', async () => {
     const { ctx } = await harness()
-    const target = ctx.sessions.create(undefined, { meta: { cwd: '/target' } })
-    const other = ctx.sessions.create(undefined, { meta: { cwd: '/other' } })
+    const target = await createLiveSession(ctx, { id: brandString<SessionId>('journal-target-follow'), meta: { cwd: '/target' } })
+    const other = await createLiveSession(ctx, { id: brandString<SessionId>('journal-foreign-follow'), meta: { cwd: '/other' } })
     const otherAgent = { id: other.id, session: other, status: 'running', ctx } as Agent
     const { web } = await controllers(ctx)
     const abort = new AbortController()
@@ -495,7 +498,7 @@ describe('Session history raw journal', () => {
 
   it('does not replay a buffered Assistant frame already represented by the opening baseline', async () => {
     const { ctx } = await harness()
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-buffered-dedupe'), meta: { cwd: '/workspace' } })
     const agent = { id: session.id, session, status: 'running', ctx } as Agent
     const { web } = await controllers(ctx)
     const observationStarted = Promise.withResolvers<undefined>()
@@ -545,7 +548,7 @@ describe('Session history raw journal', () => {
 
   it('does not release an old-lifecycle frame after the opening baseline resets to revision one', async () => {
     const { ctx } = await harness()
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-old-lifecycle'), meta: { cwd: '/workspace' } })
     const agent = { id: session.id, session, status: 'running', ctx } as Agent
     const { web } = await controllers(ctx)
     const attemptId = brandString<LlmAttemptId>(`${session.id}:1`)
@@ -619,7 +622,7 @@ describe('Session history raw journal', () => {
 
   it('keeps assistant frames out of a durable-only follower', async () => {
     const { ctx } = await harness()
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-durable-only'), meta: { cwd: '/workspace' } })
     const agent = { id: session.id, session, status: 'running', ctx } as Agent
     const { web } = await controllers(ctx)
     const abort = new AbortController()
@@ -662,7 +665,7 @@ describe('Session history raw journal', () => {
 
   it('follows raw tool events and preserves result metadata without a Tools service', async () => {
     const { ctx } = await harness()
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-raw-tool-events'), meta: { cwd: '/workspace' } })
     const { web } = await controllers(ctx)
     const abort = new AbortController()
     const stream = await openFollow(web, session.id, abort.signal)
@@ -691,7 +694,7 @@ describe('Session history raw journal', () => {
 
   it('follows live results without rescanning Session history', async () => {
     const { ctx } = await harness()
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-live-results'), meta: { cwd: '/workspace' } })
     const { web } = await controllers(ctx)
     const abort = new AbortController()
     const stream = await openFollow(web, session.id, abort.signal)
@@ -730,7 +733,7 @@ describe('Session history raw journal', () => {
   it('serves raw call and result entries without parsing tool arguments', async () => {
     const { ctx } = await harness()
     const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-raw-tool-records'), meta: { cwd: '/workspace' } })
     const start = session.append('turn/start', { turn: 1 })
     const call = session.append('tool/call', {
       turn: 1, step: 1, callId: brandString<ToolCallId>('history-call'), name: 'custom', arguments: '{broken',
@@ -771,7 +774,7 @@ describe('Session history raw journal', () => {
     const { ctx } = await harness()
     onTestFinished(() => ctx.fiber.dispose())
     const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-turn-window-pagination'), meta: { cwd: '/workspace' } })
     const starts: SessionEvent[] = []
     const messages: SessionEvent[][] = []
     for (const [index, count] of replies.entries()) {
@@ -829,7 +832,7 @@ describe('Session history raw journal', () => {
   it('counts only append-origin messages toward maxMessages and keeps each compaction summary with its replacement', async () => {
     const { ctx } = await harness()
     const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-max-messages'), meta: { cwd: '/workspace' } })
     session.append('turn/start', { turn: 1 })
     const first = appendUserText(session, 'first prompt')
     appendAssistantText(session, 'first reply', 1)
@@ -883,7 +886,7 @@ describe('Session history raw journal', () => {
   it('paginates a message with a large embedded stream without expanding physical records', async () => {
     const { ctx } = await harness()
     const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-large-stream-page'), meta: { cwd: '/workspace' } })
     session.append('turn/start', { turn: 1 })
     session.append('step/start', { turn: 1, step: 1 })
     const texts = Array.from({ length: 128 }, () => 'x')
@@ -921,7 +924,7 @@ describe('Session history raw journal', () => {
   it('keeps an earlier declared source on the same message-aligned page', async () => {
     const { ctx } = await harness()
     const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-declared-source'), meta: { cwd: '/workspace' } })
     const source = session.append('request/context', { provider: 'p', model: 'm' })
     const laterSource = session.append('request/context', { provider: 'p', model: 'm' })
     const message = session.append('user/message', createUserMessage({
@@ -942,7 +945,7 @@ describe('Session history raw journal', () => {
   it('keeps compact reasoning and tool-call runs nested in one attempt event', async () => {
     const { ctx } = await harness()
     const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-compact-attempt'), meta: { cwd: '/workspace' } })
     const callId = brandString<ToolCallId>('packed-call')
     const attempt = session.append('assistant/attempt', {
       turn: 1,
@@ -964,7 +967,7 @@ describe('Session history raw journal', () => {
 
   it('follows a result after turn/end without reading the addressed Session log', async () => {
     const { ctx } = await harness()
-    const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const session = await createLiveSession(ctx, { id: brandString<SessionId>('journal-result-after-end'), meta: { cwd: '/workspace' } })
     const { web } = await controllers(ctx)
     const abort = new AbortController()
     const stream = await openFollow(web, session.id, abort.signal)

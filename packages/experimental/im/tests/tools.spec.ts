@@ -13,12 +13,15 @@ import { FsError } from '@deepseek-ai/dsh-fs'
 import { SandboxedFileSystem } from '@deepseek-ai/dsh-fs-sandbox'
 import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import SandboxPolicyService, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
-import SessionStore, { SessionId } from '@deepseek-ai/dsh-session'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import { executeToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import ToolRuntime, { projectToolSchema, type ToolExecutionMode, type ToolExecutionResult } from '@deepseek-ai/dsh-tools'
+import { createLiveSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { outsideTempWorkspaceParent } from '../../../../scripts/snapshot-workspace-parent.ts'
 import {
   ImChatKey, ImMessageKey, ImSourceId, type ImBinding, type ImChat, type ImConfig, type ImHistory, type ImMessage,
@@ -250,6 +253,7 @@ function fakeFs(
 async function mount(options: { config?: Partial<ImConfig>; fs?: ReturnType<typeof fakeFs> } = {}): Promise<Mounted> {
   const ctx = new Context()
   contexts.push(ctx)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(SystemPrompt)
   await ctx.plugin(ToolRuntime)
@@ -258,7 +262,7 @@ async function mount(options: { config?: Partial<ImConfig>; fs?: ReturnType<type
   ctx.provide('fs', fs as never)
   ctx.provide('workingDirectory', { get: () => '/work', ensure: async () => '/work' } as never)
   const im = new FakeIm()
-  const config = Config({ sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all' }], ...options.config })
+  const config = Config({ ...options.config })
   applyTools(ctx, im, config)
   // `ctx.inject` registers the file tool on the next tick, once its two services are visible.
   await new Promise((resolve) => { setTimeout(resolve, 5) })
@@ -828,6 +832,7 @@ describe('im_read_file', () => {
       await mkdir(workspace)
       const ctx = new Context()
       contexts.push(ctx)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SessionStore)
       await ctx.plugin(SandboxPolicyService, { mode: 'danger-full-access', workspaceRoot: workspace })
@@ -837,7 +842,7 @@ describe('im_read_file', () => {
       await ctx.plugin(NativeToolRegistry)
       ctx.provide('workingDirectory', { get: () => workspace, ensure: async () => workspace } as never)
       const im = new FakeIm()
-      const config = Config({ sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all' }] })
+      const config = Config({})
       applyTools(ctx, im, config)
       await new Promise((resolve) => { setTimeout(resolve, 5) })
 
@@ -845,7 +850,7 @@ describe('im_read_file', () => {
       im.media.items.set('1.2', {
         ref, file: { type: 'file', attachment: attachment as never }, mime: 'application/pdf', bytes: 3, data,
       })
-      const session = ctx.sessions.create(SessionId('im-session'), { meta: { cwd: workspace } })
+      const session = await createLiveSession(ctx, { id: SessionId('im-session'), meta: { cwd: workspace } })
       setSandboxMode(session, 'read-only')
 
       const denied = await executeToolFixture(ctx, {
@@ -874,6 +879,7 @@ describe('im_read_file', () => {
 
       const ctx = new Context()
       contexts.push(ctx)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(SessionProjectionRegistry)
       await ctx.plugin(SessionStore)
       await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: fallbackDir })
@@ -883,7 +889,7 @@ describe('im_read_file', () => {
       await ctx.plugin(NativeToolRegistry)
       ctx.provide('workingDirectory', { get: () => sessionDir, ensure: async () => sessionDir } as never)
       const im = new FakeIm()
-      const config = Config({ sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all' }] })
+      const config = Config({})
       applyTools(ctx, im, config)
       await new Promise((resolve) => { setTimeout(resolve, 5) })
 
@@ -891,7 +897,7 @@ describe('im_read_file', () => {
       im.media.items.set('1.2', {
         ref, file: { type: 'file', attachment: attachment as never }, mime: 'application/pdf', bytes: 3, data,
       })
-      const session = ctx.sessions.create(SessionId('im-session'), { meta: { cwd: sessionDir } })
+      const session = await createLiveSession(ctx, { id: SessionId('im-session'), meta: { cwd: sessionDir } })
       const agent = { id: session.id, session } as Agent
 
       // Staging inside the session's own workspace succeeds even though the deployment fallback points elsewhere.
@@ -926,6 +932,7 @@ describe('im_read_file', () => {
     const ctx = new Context()
     contexts.push(ctx)
     const logged = vi.spyOn(ctx.logger, 'error').mockImplementation(() => {})
+    await ctx.plugin(PersistedSessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(SystemPrompt)
     await ctx.plugin(ToolRuntime)
@@ -933,7 +940,7 @@ describe('im_read_file', () => {
     ctx.provide('fs', { ...fakeFs(), sandboxMode: 'workspace-write' } as never)
     ctx.provide('workingDirectory', { get: () => '/work', ensure: async () => '/work' } as never)
     const im = new FakeIm()
-    const config = Config({ sources: [{ id: 'team', bot: 'fake:bot', writable: true, store: 'all' }] })
+    const config = Config({})
     applyTools(ctx, im, config)
     await new Promise((resolve) => { setTimeout(resolve, 5) })
     expect(ctx.tools.get('im_read_file')).toBeUndefined()

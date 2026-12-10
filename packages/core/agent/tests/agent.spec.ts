@@ -1,8 +1,10 @@
-import { unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
+import { checkpointRowsOf, createUnpublishedSession, MemorySessionDataService, unsupportedModel } from '@deepseek-ai/dsh-agent-loop-testkit'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { describe, expect, expectTypeOf, it, onTestFinished } from 'vitest'
+import { describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
 import { Context, Service, symbols } from '@deepseek-ai/cordis'
-import { Session, type SessionId } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader } from '@deepseek-ai/dsh-session'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import type { SessionData } from '@deepseek-ai/dsh-session-data'
 import AgentRegistry, { agentEvents } from '@deepseek-ai/dsh-agent'
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 
@@ -11,15 +13,32 @@ import type {
   AgentCancelCause,
   AgentFactory,
   AgentStatus,
+  CreateAgentFromDataOptions,
   CreateAgentOptions,
   ResumeAgentOptions,
 } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
-function stubAgent(rawId: string, overrides: Partial<Agent> = {}): Agent {
+/**
+ * Create writable full-function Session data through the mounted `sessionData`
+ * provider, as a production caller receives it from its own service. The test
+ * still owns the data and closes it when the test finishes.
+ * @param ctx - context with a `sessionData` provider mounted.
+ * @param rawId - identity of the new Session.
+ * @returns the flushed data.
+ */
+async function serviceData(ctx: Context, rawId: string): Promise<SessionData> {
   const id = brandString<SessionId>(rawId)
-  const session = overrides.session ?? Session.create(id)
-  const ctx = overrides.ctx ?? new Context()
+  const data = await ctx.sessionData.create(buildSessionHeader(id))
+  await data.flush()
+  onTestFinished(() => data.close())
+  return data
+}
+
+async function stubAgent(ctx: Context, rawId: string, overrides: Partial<Agent> = {}): Promise<Agent> {
+  const id = brandString<SessionId>(rawId)
+  const session = overrides.session ?? await createUnpublishedSession(ctx, { id })
+  const agentCtx = overrides.ctx ?? new Context()
   const agent: Agent = {
     id,
     options: {},
@@ -29,7 +48,7 @@ function stubAgent(rawId: string, overrides: Partial<Agent> = {}): Agent {
       nextTurn: [], nextStep: [],
     } as never,
     status: 'idle',
-    ctx,
+    ctx: agentCtx,
     send: () => {},
     followup: () => {},
     steer: () => ({ outcome: Promise.resolve({ status: 'rejected' as const }) }),
@@ -48,9 +67,10 @@ describe('AgentRegistry', () => {
     onTestFinished(() => ctx.fiber.dispose())
     const fiber = ctx.plugin(AgentRegistry)
     expect(ctx.get('agents')).toBeUndefined()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await fiber
-    const session = Session.create(brandString<SessionId>('turn-positions'))
+    const session = await createUnpublishedSession(ctx, { id: brandString<SessionId>('turn-positions') })
     expect(ctx.agents.turnBoundaryOf(session)).toEqual({
       openTurnStartSeq: null, lastStepStartSeq: null, lastStepBoundary: null, lastTurn: 0,
     })
@@ -62,22 +82,23 @@ describe('AgentRegistry', () => {
     })
     session.append('turn/end', { turn: 3, reason: { kind: 'completed' } })
     expect(ctx.agents.turnBoundaryOf(session)).toMatchObject({ openTurnStartSeq: null, lastTurn: 3 })
-    const row = ctx.sessionProjections.checkpoint(session).turnBoundary
+    const row = checkpointRowsOf(ctx, session).turnBoundary
     expect(row).toBeDefined()
     await fiber.dispose()
     session.append('turn/start', { turn: 4 })
     // The released unit keeps its last row and folds no event after the unload.
-    expect(ctx.sessionProjections.checkpoint(session)).toHaveProperty('turnBoundary', row)
-    expect(ctx.sessionProjections.checkpoint(Session.create(brandString<SessionId>('turn-positions-after-unload')))).not.toHaveProperty('turnBoundary')
+    expect(checkpointRowsOf(ctx, session)).toHaveProperty('turnBoundary', row)
+    expect(checkpointRowsOf(ctx, await createUnpublishedSession(ctx, { id: brandString<SessionId>('turn-positions-after-unload') }))).not.toHaveProperty('turnBoundary')
   })
 
   it('contributes Agent lookup and scoped Context providers while Typert is live', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     const agentFiber = ctx.plugin(AgentRegistry)
     await agentFiber
     await ctx.plugin(TypertRegistry)
-    const agent = stubAgent('remote-agent')
+    const agent = await stubAgent(ctx, 'remote-agent')
     const disposeAgent = await ctx.agents.register(agent)
 
     const lookup = ctx.typert.lookups.get('agent')
@@ -102,17 +123,18 @@ describe('AgentRegistry', () => {
 
   it('registers exact entries, emits lifecycle events, and unregisters on owner disposal', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const lifecycle: string[] = []
     ctx.on('agent/created', ({ agent }) => void lifecycle.push(`created:${agent.id}`))
     ctx.on('agent/disposed', ({ agent }) => void lifecycle.push(`disposed:${agent.id}`))
 
-    const agent = stubAgent('a1')
+    const agent = await stubAgent(ctx, 'a1')
     const dispose = await ctx.agents.register(agent)
     expect(ctx.agents.get(agent.id)).toBe(agent)
     expect(ctx.agents.list()).toEqual([agent])
-    await expect(Promise.resolve(ctx.agents.register(stubAgent('a1')))).rejects.toThrow(/already registered/)
+    await expect(Promise.resolve(ctx.agents.register(await stubAgent(ctx, 'a1')))).rejects.toThrow(/already registered/)
 
     await dispose()
     expect(ctx.agents.get(agent.id)).toBeUndefined()
@@ -121,9 +143,10 @@ describe('AgentRegistry', () => {
 
   it('rejects an agent whose registry and session identities differ', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
-    const agent = stubAgent('agent-id', { session: Session.create(brandString<SessionId>('session-id')) })
+    const agent = await stubAgent(ctx, 'agent-id', { session: await createUnpublishedSession(ctx, { id: brandString<SessionId>('session-id') }) })
 
     expect(() => ctx.agents.enter(agent))
       .toThrow('agent id "agent-id" does not match session id "session-id"')
@@ -132,6 +155,7 @@ describe('AgentRegistry', () => {
 
   it('rolls an entry back and pairs a partially delivered creation when a listener throws', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const lifecycle: string[] = []
@@ -139,13 +163,14 @@ describe('AgentRegistry', () => {
     ctx.on('agent/created', () => { throw new Error('creation veto') })
     ctx.on('agent/disposed', ({ agent }) => void lifecycle.push(`disposed:${agent.id}`))
 
-    await expect(Promise.resolve(ctx.agents.register(stubAgent('vetoed')))).rejects.toThrow('creation veto')
+    await expect(Promise.resolve(ctx.agents.register(await stubAgent(ctx, 'vetoed')))).rejects.toThrow('creation veto')
     expect(ctx.agents.get(brandString<SessionId>('vetoed'))).toBeUndefined()
     expect(lifecycle).toEqual(['created:vetoed', 'disposed:vetoed'])
   })
 
   it('rolls back asynchronous creation rejection and contains every disposal-listener failure', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const warnings: string[] = []
@@ -157,7 +182,7 @@ describe('AgentRegistry', () => {
     ctx.on('agent/disposed', () => Promise.reject(new Error('disposed async')) as never)
     ctx.on('agent/disposed', ({ agent }) => void heard.push(agent.id))
 
-    await expect(Promise.resolve(ctx.agents.register(stubAgent('contained')))).rejects.toThrow('created async')
+    await expect(Promise.resolve(ctx.agents.register(await stubAgent(ctx, 'contained')))).rejects.toThrow('created async')
     await Promise.resolve()
 
     expect(heard).toEqual(['contained'])
@@ -170,6 +195,7 @@ describe('AgentRegistry', () => {
 
   it('awaits each creation listener before the next listener and registration completion', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const entered = Promise.withResolvers<undefined>()
@@ -182,7 +208,7 @@ describe('AgentRegistry', () => {
       order.push('first:end')
     })
     ctx.on('agent/created', () => { order.push('second') })
-    const agent = stubAgent('serial')
+    const agent = await stubAgent(ctx, 'serial')
     const registration = ctx.agents.register(agent)
     const ready = Promise.resolve(registration).then(() => { order.push('ready') })
     try {
@@ -201,13 +227,14 @@ describe('AgentRegistry', () => {
 
   it('separates entry from announcement and stale/idempotent detach cannot remove a replacement', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const lifecycle: string[] = []
     ctx.on('agent/created', ({ agent }) => void lifecycle.push(`created:${agent.id}`))
     ctx.on('agent/disposed', ({ agent }) => void lifecycle.push(`disposed:${agent.id}`))
 
-    const first = stubAgent('split')
+    const first = await stubAgent(ctx, 'split')
     const detachFirst = ctx.agents.enter(first)
     expect(lifecycle).toEqual([])
     await ctx.agents.announce(first, 'startup')
@@ -215,7 +242,7 @@ describe('AgentRegistry', () => {
     detachFirst()
     detachFirst()
 
-    const replacement = stubAgent('split')
+    const replacement = await stubAgent(ctx, 'split')
     const detachReplacement = ctx.agents.enter(replacement)
     detachFirst()
     expect(ctx.agents.get(replacement.id)).toBe(replacement)
@@ -226,10 +253,11 @@ describe('AgentRegistry', () => {
 
   it('defers detach requested by a creation listener until that dispatch unwinds', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const order: string[] = []
-    const agent = stubAgent('reentrant')
+    const agent = await stubAgent(ctx, 'reentrant')
     ctx.on('agent/created', () => {
       order.push(`first:${ctx.agents.get(agent.id) === agent}`)
       detach()
@@ -247,10 +275,11 @@ describe('AgentRegistry', () => {
 describe('agentEvents()', () => {
   it('contains each synchronous throw and returned-promise rejection', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     const warnings: string[] = []
     const heard: string[] = []
     ctx.logger.warn = ((message: unknown) => { warnings.push(String(message)) }) as typeof ctx.logger.warn
-    const agent = stubAgent('event')
+    const agent = await stubAgent(ctx, 'event')
     ctx.on('agent/status', () => { throw new Error('sync listener') })
     ctx.on('agent/status', () => Promise.reject(new Error('async listener')) as never)
     ctx.on('agent/status', ({ status }) => void heard.push(status))
@@ -266,7 +295,8 @@ describe('agentEvents()', () => {
 
   it('dispatches serial listeners with the fused agent subject', async () => {
     const ctx = new Context()
-    const agent = stubAgent('serial-event')
+    await ctx.plugin(MemorySessionDataService)
+    const agent = await stubAgent(ctx, 'serial-event')
     const signal = new AbortController().signal
     const heard: Array<{ agent: Agent; turn: number; signal: AbortSignal }> = []
     ctx.on('agent/turn-stopping', async ({ agent: subject, turn, signal: receivedSignal }) => {
@@ -281,8 +311,9 @@ describe('agentEvents()', () => {
 
   it('injects the fused subject even when the payload carries a conflicting agent field', async () => {
     const ctx = new Context()
-    const agent = stubAgent('fused-subject')
-    const other = stubAgent('payload-agent')
+    await ctx.plugin(MemorySessionDataService)
+    const agent = await stubAgent(ctx, 'fused-subject')
+    const other = await stubAgent(ctx, 'payload-agent')
     const heard: Agent[] = []
     ctx.on('agent/status', ({ agent: subject }) => void heard.push(subject))
     // A structurally acceptable payload may carry an extra `agent` field; the
@@ -302,19 +333,24 @@ describe('explicit cancellation contract', () => {
 })
 
 describe('AgentRegistry factory seam', () => {
-  function stubFactory() {
+  function stubFactory(ctx: Context) {
     const calls: {
       create: Array<{ ownerCtx: Context; options: CreateAgentOptions }>
       resume: Array<{ ownerCtx: Context; options: ResumeAgentOptions }>
-    } = { create: [], resume: [] }
+      fromData: Array<{ ownerCtx: Context; data: SessionData; options: CreateAgentFromDataOptions }>
+    } = { create: [], resume: [], fromData: [] }
     const factory: AgentFactory = {
       async createAgent(ownerCtx, options) {
         calls.create.push({ ownerCtx, options })
-        return { agent: stubAgent(options.sessionId), dispose: () => Promise.resolve() }
+        return { agent: await stubAgent(ctx, options.sessionId), dispose: () => Promise.resolve() }
       },
       async resume(ownerCtx, options) {
         calls.resume.push({ ownerCtx, options })
-        return { agent: stubAgent(options.resumeSessionId), dispose: () => Promise.resolve() }
+        return { agent: await stubAgent(ctx, options.resumeSessionId), dispose: () => Promise.resolve() }
+      },
+      async createFromData(ownerCtx, data, options) {
+        calls.fromData.push({ ownerCtx, data, options })
+        return { agent: await stubAgent(ctx, data.header.id), dispose: () => Promise.resolve() }
       },
     }
     return { factory, calls }
@@ -322,29 +358,49 @@ describe('AgentRegistry factory seam', () => {
 
   it('requires a factory and delegates through the calling context', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     await expect(ctx.agents.create({ sessionId: brandString<SessionId>('s') })).rejects.toThrow(/no agent factory/)
-    const { factory, calls } = stubFactory()
+    const { factory, calls } = stubFactory(ctx)
     ctx.agents.setFactory(factory)
+    const data = await serviceData(ctx, 'data-s')
 
     let callerFiber: Context['fiber'] | undefined
     await ctx.plugin(Object.assign(async (inner: Context) => {
       callerFiber = inner.fiber
       await inner.agents.create({ sessionId: brandString<SessionId>('create-s') })
       await inner.agents.resume({ resumeSessionId: brandString<SessionId>('resume-s') })
+      await inner.agents.createFromData(data, { mode: 'restore' })
     }, { inject: ['agents'] }))
     expect(calls.create[0]?.ownerCtx.fiber).toBe(callerFiber)
     expect(calls.resume[0]?.ownerCtx.fiber).toBe(callerFiber)
+    expect(calls.fromData).toHaveLength(1)
+    expect(calls.fromData[0]?.ownerCtx.fiber).toBe(callerFiber)
+    expect(calls.fromData[0]?.data).toBe(data)
+    expect(calls.fromData[0]?.options).toEqual({ mode: 'restore' })
+  })
+
+  it('closes handed-over data when no factory is registered', async () => {
+    const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(AgentRegistry)
+    // The Registry takes ownership of handed-over data and closes it on this failure, so the test registers no cleanup of its own.
+    const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>('orphan-s')))
+    const close = vi.spyOn(data, 'close').mockRejectedValue(new Error('close failed'))
+    await expect(ctx.agents.createFromData(data, { mode: 'create' })).rejects.toThrow(/no agent factory/)
+    expect(close).toHaveBeenCalledOnce()
   })
 
   it('rejects a second factory and clears the slot with its owner (HMR)', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const owner = await ctx.plugin(Object.assign((inner: Context) => {
-      inner.agents.setFactory(stubFactory().factory)
-      expect(() => inner.agents.setFactory(stubFactory().factory)).toThrow(/already registered/)
+      inner.agents.setFactory(stubFactory(ctx).factory)
+      expect(() => inner.agents.setFactory(stubFactory(ctx).factory)).toThrow(/already registered/)
     }, { inject: ['agents'] }))
     await expect(ctx.agents.create({ sessionId: brandString<SessionId>('before-s') })).resolves.toBeDefined()
     await owner.dispose()
@@ -353,6 +409,7 @@ describe('AgentRegistry factory seam', () => {
 
   it('canonicalizes an already traced Service before tracing it for the caller', async () => {
     const ctx = new Context()
+    await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
     await ctx.plugin(AgentRegistry)
     const states = new WeakMap<object, string[]>()
@@ -369,11 +426,15 @@ describe('AgentRegistry factory seam', () => {
       }
       async createAgent(_ownerCtx: Context, options: CreateAgentOptions) {
         this.calls().push('create')
-        return { agent: stubAgent(options.sessionId), dispose: () => Promise.resolve() }
+        return { agent: await stubAgent(ctx, options.sessionId), dispose: () => Promise.resolve() }
       }
       async resume(_ownerCtx: Context, options: ResumeAgentOptions) {
         this.calls().push('resume')
-        return { agent: stubAgent(options.resumeSessionId), dispose: () => Promise.resolve() }
+        return { agent: await stubAgent(ctx, options.resumeSessionId), dispose: () => Promise.resolve() }
+      }
+      async createFromData(_ownerCtx: Context, data: SessionData) {
+        this.calls().push('createFromData')
+        return { agent: await stubAgent(ctx, data.header.id), dispose: () => Promise.resolve() }
       }
     }
     await ctx.plugin(TracedFactory)
@@ -381,7 +442,8 @@ describe('AgentRegistry factory seam', () => {
     ctx.agents.setFactory(traced)
     await ctx.agents.create({ sessionId: brandString<SessionId>('create-s') })
     await ctx.agents.resume({ resumeSessionId: brandString<SessionId>('resume-s') })
+    await ctx.agents.createFromData(await serviceData(ctx, 'data-s'), { mode: 'create' })
     const raw = (traced as unknown as { [symbols.original]?: TracedFactory })[symbols.original]
-    expect(states.get(raw!)).toEqual(['create', 'resume'])
+    expect(states.get(raw!)).toEqual(['create', 'resume', 'createFromData'])
   })
 })

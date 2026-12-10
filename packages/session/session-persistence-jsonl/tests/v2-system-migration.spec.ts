@@ -1,8 +1,9 @@
 import { freezeMessage, type MessageId } from '@deepseek-ai/dsh-llm'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { Context } from '@deepseek-ai/cordis'
-import { SESSION_FORMAT_VERSION, Session, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
-import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, type SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
+import { createUnpublishedSession, MemorySessionDataService, replaySessionFixture } from '@deepseek-ai/dsh-agent-loop-testkit'
+import type { Session as SessionInterface, SessionEvent } from '@deepseek-ai/dsh-session'
 import { SessionFormatUnsupportedError } from '@deepseek-ai/dsh-session-persistence'
 import type { SessionHandle } from '@deepseek-ai/dsh-session-persistence'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
@@ -32,6 +33,7 @@ afterEach(async () => {
 async function mount(): Promise<Context> {
   const ctx = new Context()
   contexts.push(ctx)
+  await ctx.plugin(MemorySessionDataService)
   await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
   return ctx
 }
@@ -70,12 +72,14 @@ async function observeFile(path: string) {
   }
 }
 
-async function restore(handle: SessionHandle): Promise<Session> {
+async function restore(ctx: Context, handle: SessionHandle): Promise<SessionInterface> {
   const read = await handle.read()
-  return Session.fromRestore(id, read.events, handle.header, handle.inheritedEventCount, read.eventState)
+  return replaySessionFixture(ctx, {
+    id, events: read.events, header: handle.header, inheritedEventCount: handle.inheritedEventCount, eventState: read.eventState,
+  })
 }
 
-function messages(session: Session) {
+function messages(session: SessionInterface) {
   return session.deriveMessages().map(({ role, content }) => ({ role, content }))
 }
 
@@ -84,12 +88,14 @@ function prompt(text: string) {
 }
 const human = { role: 'user', content: [{ type: 'text' as const, text: 'question' }] }
 
-function assertRequestHistory(events: readonly SessionEvent[], handle: SessionHandle) {
+function assertRequestHistory(ctx: Context, events: readonly SessionEvent[], handle: SessionHandle) {
   const requests = events.filter(event => event.type === 'request/header')
   expect(requests).toHaveLength(3)
   const projected = requests.map((event) => {
     expect(event.data.header).toEqual({ config })
-    const prefix = Session.fromRestore(id, events.slice(0, event.seq + 1), handle.header, SessionLogOffset(0), 'shared-frozen')
+    const prefix = replaySessionFixture(ctx, {
+      id, events: events.slice(0, event.seq + 1), header: handle.header, inheritedEventCount: SessionLogOffset(0), eventState: 'shared-frozen',
+    })
     return messages(prefix)
   })
   expect(projected).toEqual([[prompt('initial'), human], [prompt('changed'), human], [human]])
@@ -128,8 +134,8 @@ describe('V2 system prompts through current Session and JSONL persistence', () =
         { seq: 6, content: prompt('changed').content, surfaceOp: { op: 'replace', startSeq: 4, endSeq: 4 }, sourceEventSeqs: [4] },
         { seq: 8, content: [], surfaceOp: { op: 'replace', startSeq: 6, endSeq: 6 }, sourceEventSeqs: [6] },
       ])
-      assertRequestHistory(prepared, reader)
-      const session = await restore(reader)
+      assertRequestHistory(ctx, prepared, reader)
+      const session = await restore(ctx, reader)
       expect(messages(session)).toEqual([human])
       expect(session.surface.nodes).toEqual([8, 3])
       expect(session.eventAt(SessionSeq(8))?.type).toBe('system/message')
@@ -167,8 +173,8 @@ describe('V2 system prompts through current Session and JSONL persistence', () =
     const reopenedReader = await reopened.sessionPersistence.open(id, 'read')
     try {
       expect((await reopenedReader.read()).events).toEqual(prepared)
-      assertRequestHistory(prepared, reopenedReader)
-      const session = await restore(reopenedReader)
+      assertRequestHistory(reopened, prepared, reopenedReader)
+      const session = await restore(reopened, reopenedReader)
       expect(messages(session)).toEqual([human])
       expect(session.surface.nodes).toEqual([8, 3])
     } finally {
@@ -203,7 +209,7 @@ describe('V2 system prompts through current Session and JSONL persistence', () =
       expect(prepared[10]).toMatchObject({ type: 'command/done', data: { sourceEventSeq: 8 } })
       expect(prepared[11]).toMatchObject({ type: 'session/title', data: { messageSeqs: [3, 6] } })
       expect(prepared[14]).toMatchObject({ type: 'session/end-seed', seq: 14, data: { inherited: true } })
-      const session = await restore(reader)
+      const session = await restore(ctx, reader)
       expect(session.inheritedEventCount).toBe(14)
       expect(session.firstLiveSeq).toBe(15)
       expect(session.surface.nodes).toEqual([4, 8])
@@ -219,7 +225,7 @@ describe('V2 system prompts through current Session and JSONL persistence', () =
     let expected: readonly SessionEvent[]
     try {
       expect((await writer.read()).events).toEqual(prepared)
-      const session = await restore(writer)
+      const session = await restore(ctx, writer)
       session.append('turn/start', { turn: 2 })
       session.append('step/start', { turn: 2, step: 1 })
       session.append('system/message', {
@@ -239,7 +245,7 @@ describe('V2 system prompts through current Session and JSONL persistence', () =
     try {
       expect((await reopenedReader.read()).events).toEqual(expected)
       expect(reopenedReader.inheritedEventCount).toBe(14)
-      const session = await restore(reopenedReader)
+      const session = await restore(reopened, reopenedReader)
       expect(session.inheritedEventCount).toBe(14)
       expect(session.isOwnSeq(SessionSeq(13))).toBe(false)
       expect(session.isOwnSeq(SessionSeq(14))).toBe(true)
@@ -271,7 +277,7 @@ describe('V2 system prompts through current Session and JSONL persistence', () =
 
   it('persists current system appends after the protected head without converting them to user messages', async () => {
     const ctx = await mount()
-    const session = Session.create(id)
+    const session = await createUnpublishedSession(ctx, { id })
     const writer = await ctx.sessionPersistence.create(session.header)
     try {
       session.append('turn/start', { turn: 1 })
@@ -296,7 +302,7 @@ describe('V2 system prompts through current Session and JSONL persistence', () =
     const reader = await reopened.sessionPersistence.open(id, 'read')
     try {
       expect((await reader.read()).events).toEqual(session.snapshotEvents())
-      const restored = await restore(reader)
+      const restored = await restore(reopened, reader)
       expect(restored.surface.nodes).toEqual([2, 3, 4])
       expect(messages(restored)).toEqual([prompt('head prompt'), human, prompt('tail context')])
       expect(restored.deriveMessages().map(message => message.id)).toEqual(['head', 'question', 'context'])

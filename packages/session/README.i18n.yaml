@@ -15,11 +15,11 @@
   en: 1eb35b015a6c423f
   zh: a8a3dceee2c9e943
 /session-durable-session-data-plane/packages:
-  en: da3210529eedca2c
-  zh: 0a0b0aaa56a1ad18
+  en: ce31feeaaf44b117
+  zh: 933c6921a37ed7e0
 /session-durable-session-data-plane/packages/persistence:
-  en: cbe033c3f37b8aa7
-  zh: 69aa84f0712d0111
+  en: 66b17eeffa1e6a5f
+  zh: 25221ce1946ced0a
 /session-durable-session-data-plane/packages/projection:
   en: 60d032a14f9ac2cd
   zh: bff58d8ebd1f4cea

@@ -67,6 +67,13 @@ private enum ApplicationTarget {
     case running(ProcessIdentity, JSONValue)
     case pending(InstalledApplication, JSONValue)
 }
+/// A system key release can reach a different app. Only the authorized recipient gets a new watch.
+struct KeyboardActivity: Sendable {
+    let watchedProcesses: Set<ProcessIdentity>
+    let duration: UInt64
+    let report: @Sendable (ActivityTarget, String?, TextWindowUse?) -> Void
+}
+
 enum DriverOutcome: Sendable { case result(JSONValue), capture(CaptureTarget), foreground(ForegroundPlan), launch(ApplicationLaunch), paste(PastePlan), mouseMove(WindowRoute, WindowPoint), systemButtonDown(WindowRoute, CGMouseButton) }
 
 actor AXWorker {
@@ -83,6 +90,7 @@ actor AXWorker {
     private let maxClickHoldMs: Int
     private let sessionState: @Sendable () -> Bool?
     private var access: AXAccess?
+    private lazy var keyFocus = AXAccess.forInputObservation(cancellation: cancellation)
     private let connectionID: UUID
     private let heldInputs: HeldInputs
     private var keyboard: KeyboardInput?
@@ -115,7 +123,8 @@ actor AXWorker {
         let hover = hovers[handle] ?? AXHover()
         hovers[handle] = hover
         guard try hover.move(to: element, in: windowID, access: ax()) else {
-            throw NativeFailure(code: "HOVER_UNAVAILABLE", message: "No enabled element at this target or in its ancestors offers both AXShowAlternateUI and AXShowDefaultUI. No input was sent and the pointer did not move. Use click on an available control or performAction with an action from listActions.")
+            throw NativeFailure(code: "HOVER_UNAVAILABLE", message: WindowPointerInput.hoverUnavailableMessage(
+                windowID: windowID, foundElement: element != nil, onCurrentSpace: WindowPointerInput.currentSpaceMembership(windowID)))
         }
         return .result(Self.mouseMoveResult(route: "accessibility", pointerMoved: false))
     }
@@ -224,16 +233,25 @@ actor AXWorker {
     }
 
     func execute(_ method: String, deadline: ContinuousClock.Instant, params: RequestParameters, catalog: ApplicationCatalogSnapshot, installed: InstalledApplication? = nil,
-                 trace: ScreenshotTrace? = nil) async throws -> DriverOutcome {
+                 trace: ScreenshotTrace? = nil, keyboardActivity: KeyboardActivity? = nil,
+                 pointerDown: (@MainActor @Sendable () -> Void)? = nil) async throws -> DriverOutcome {
         try cancellation.check()
         guard !closed else { throw NativeFailure(code: "NATIVE_CLOSED", message: "Helper is closing") }
         if method == "getActionSchema" {
             return .result(try ActionSchema.parameter(action: params.string("action")))
         }
         var recovery = AXChildRecoveryBudget(maxElements: NativeProtocol.elementRange.upperBound, timeout: axTimeout)
+        func prepareKey(_ recipient: Int32) -> (() -> Void)? {
+            guard let keyboardActivity, let handle = params.values["appHandle"]?.string else { return nil }
+            let pid = params.values["useSystemInput"] == .bool(true) ? NativePlatform.frontPID() : recipient
+            guard let pid, let process = try? NativePlatform.identity(pid),
+                  pid == recipient || keyboardActivity.watchedProcesses.contains(process),
+                  let target = keyboardTarget(process) else { return nil }
+            return { keyboardActivity.report(target, pid == recipient ? handle : nil, nil) }
+        }
         if method == "sendKeyEvent", try params.string("direction") == "up" {
             let handle = try params.string("appHandle")
-            let dispatched = try inputs().0.keyUp(params.string("key"), app: handle, useSystemInput: params.optionalBoolean("useSystemInput") ?? false) {
+            let dispatched = try inputs().0.keyUp(params.string("key"), app: handle, useSystemInput: params.optionalBoolean("useSystemInput") ?? false, preparePost: prepareKey) {
                 try NativePlatform.requireUnlocked(observeSession())
                 try NativePlatform.requireAccessibility()
                 return try ax().keyboardRecipient(validateIdentity(handle), catalog: catalog, budget: &recovery)
@@ -350,6 +368,10 @@ actor AXWorker {
             } catch let failure as NativeFailure {
                 throw Self.observationFailure(failure)
             }
+            if let window, projection.frame == .noWindowRoot,
+               WindowSpaces().memberships(windowIDs: [window])[window]?.onCurrentSpace == false {
+                throw NativeFailure(code: "WINDOW_ON_OTHER_SPACE", message: "Accessibility does not expose window \(window) on another Space. Inspect its getScreenshot() and verify the effect of each coordinate input, or ask the user to switch to its Space.")
+            }
             _ = try validateIdentity(handle)
             try NativePlatform.requireUnlocked(observeSession())
             try NativePlatform.requireAccessibility()
@@ -389,7 +411,7 @@ actor AXWorker {
                                    maxElements: try params.integer("maxElements", in: NativeProtocol.elementRange), maxDepth: try params.integer("maxDepth", in: NativeProtocol.depthRange)))
         case "sendKeyEvent":
             let system = try params.optionalBoolean("useSystemInput") ?? false
-            try inputs().0.keyDown(params.string("key"), app: handle, useSystemInput: system) {
+            try inputs().0.keyDown(params.string("key"), app: handle, useSystemInput: system, preparePost: prepareKey) {
                 if system { return identity }
                 return try ax().keyboardRecipient(identity, catalog: catalog, budget: &recovery)
             }
@@ -397,8 +419,19 @@ actor AXWorker {
             let system = try method == "pressKey" && (params.optionalBoolean("useSystemInput") ?? false)
             let recipient = system ? identity : try ax().keyboardRecipient(identity, catalog: catalog, budget: &recovery)
             try NativePlatform.verify(recipient)
-            if method == "typeText" { try inputs().0.typeText(params.string("text"), to: recipient.pid) }
-            else { try inputs().0.pressKey(params.string("key"), modifiers: params.modifiers(), to: recipient.pid, useSystemInput: system) }
+            if method == "typeText" {
+                let text = try params.string("text")
+                let changes = keyboardActivity != nil && !text.isEmpty ? TextFocusChanges(pid: recipient.pid) : nil
+                var activity = TextWindowActivity()
+                try inputs().0.typeText(text, to: recipient.pid) { last in
+                    guard let keyboardActivity else { return }
+                    activity.post(last: last, duration: keyboardActivity.duration, changed: changes?.takeChange(),
+                                  resolve: { self.keyboardTarget(recipient) }, report: { use in keyboardActivity.report(use.target, handle, use) })
+                }
+            } else {
+                try inputs().0.pressKey(params.string("key"), modifiers: params.modifiers(), to: recipient.pid, useSystemInput: system,
+                                        willPost: { prepareKey($0)?() })
+            }
         case "setValue": try ax().setAttribute(element(handle, params), "AXValue", params.values["value"])
         case "performAction":
             try ax().performAction(element(handle, params), action: params.string("action"), argument: params.values["argument"])
@@ -415,8 +448,11 @@ actor AXWorker {
                                 suffix: params.optionalString("suffix"), mode: params.optionalString("selectionType") ?? "text")
         case "toggleMouse":
             let id = try params.windowID()
+            _ = try NativePlatform.ownedWindow(identity.pid, id)
             guard NativePlatform.frontPID() == identity.pid else {
-                throw NativeFailure(code: "FOREGROUND_REQUIRED", message: "Activate the selected application before pressing a mouse button")
+                throw NativeFailure(code: "FOREGROUND_REQUIRED", message: "Pressing a mouse button requires the selected application in front. "
+                    + WindowPointerInput.foregroundAdvice(windowID: id, appInFront: false,
+                                                          onCurrentSpace: WindowPointerInput.currentSpaceMembership(id)))
             }
             let window = try ax().coordinateWindow(identity, id, budget: &recovery).window
             let route = WindowRoute(owner: identity, windowID: id, bounds: window.bounds)
@@ -464,8 +500,7 @@ actor AXWorker {
             if method == "mouseMove" {
                 try WindowPointerInput.validate(point, in: route)
                 if !useSystemInput {
-                    var hit = try ax().element(at: CGPoint(x: window.bounds.x + point.x, y: window.bounds.y + point.y), owner: identity)
-                    if let target = hit, try ax().windowID(target) != window.windowID { hit = nil }
+                    let hit = try await ax().hoverElement(at: point, in: route, deadline: deadline)
                     return try moveUsingAX(hit, windowID: window.windowID, handle: handle)
                 }
                 return .mouseMove(route, point)
@@ -481,7 +516,7 @@ actor AXWorker {
                 try NativePlatform.verify(panel.process)
                 clickRoute = WindowRoute(owner: panel.process, windowID: panel.windowID, bounds: serviceWindow.bounds)
             }
-            try await inputs().1.click(in: clickRoute, at: point, button: button, count: count, modifiers: modifiers, holdMs: holdMs, useSystemInput: useSystemInput)
+            try await inputs().1.click(in: clickRoute, at: point, button: button, count: count, modifiers: modifiers, holdMs: holdMs, useSystemInput: useSystemInput, pointerDown: pointerDown)
         case "scroll", "drag":
             let id = try params.windowID()
             try coordinateSnapshot(handle, params, id)
@@ -495,21 +530,29 @@ actor AXWorker {
                 try await inputs().1.drag(in: route, from: params.point("fromX", "fromY"), to: params.point("toX", "toY"),
                     durationMs: params.integer("durationMs", in: 1...5000), steps: params.integer("steps", in: 1...240),
                     button: params.optionalString("mouseButton") ?? "left", modifiers: params.modifiers(),
-                    useSystemInput: params.optionalBoolean("useSystemInput") ?? false)
+                    useSystemInput: params.optionalBoolean("useSystemInput") ?? false, pointerDown: pointerDown)
             }
         default: throw NativeFailure(code: "UNSUPPORTED", message: method)
         }
         return .result(Self.actionResult)
     }
 
-    func performPaste(_ plan: PastePlan, beforeDispatch: @MainActor @Sendable () throws -> Void) async throws {
+    private func keyboardTarget(_ process: ProcessIdentity) -> ActivityTarget? {
+        guard let id = try? keyFocus.focusedWindowID(process.pid),
+              ExternalInputMonitor.windowOwner(id) == process.pid else { return nil }
+        return ActivityTarget(process: process, windowID: id)
+    }
+
+    func performPaste(_ plan: PastePlan, observeWindow: Bool, beforeDispatch: @MainActor @Sendable () throws -> Void) async throws -> ActivityTarget? {
         let identity = try validateIdentity(plan.handle)
         let command = try ax().pasteCommand(identity.pid, maxElements: plan.maxElements, maxDepth: plan.maxDepth)
         try await beforeDispatch()
         try cancellation.check()
         _ = try validateIdentity(plan.handle)
         try NativePlatform.requireUnlocked(observeSession())
+        let target = observeWindow ? keyboardTarget(identity) : nil
         try ax().perform(command, "AXPress")
+        return target
     }
 
     private static let ambiguousApplication = NativeFailure(code: "AMBIGUOUS_APP", message: "Select an exact PID from listApps")

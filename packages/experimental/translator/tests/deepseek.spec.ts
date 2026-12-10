@@ -4,8 +4,10 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { type ReasoningEffortId, createUserMessage, createAssistantMessage, type PreparedLlmCall } from '@deepseek-ai/dsh-llm'
 import { Config as AccountConfig } from '@deepseek-ai/dsh-llm-deepseek-account'
 import { Config as OfficialConfig } from '@deepseek-ai/dsh-llm-deepseek-api-key'
-import { pluginRecordOf, type SessionId } from '@deepseek-ai/dsh-session'
+import { type SessionId } from '@deepseek-ai/dsh-session'
+import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import { TimeoutReason } from '@deepseek-ai/dsh-timeout'
+import { createLiveSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import Translator from '../src/index.ts'
 import { paidFixture, replyEvents, sse } from './paid-fixture.ts'
@@ -223,8 +225,9 @@ describe('native Flash translation', () => {
 
   it.each(['removed', 'replaced'])('rejects an audit Session %s during paid admission before dispatch', async (kind) => {
     const b = await paidFixture(cleanups, { withSession: false })
+    await b.ctx.plugin(MemorySessionDataService)
     const sessionId = brandString<SessionId>('transient-audit-session')
-    const scope = b.ctx.plugin({ inject: ['sessions'], apply: (ctx) => { ctx.sessions.create(sessionId) } })
+    const scope = b.ctx.plugin({ inject: ['sessions'], apply: async (ctx) => { await createLiveSession(ctx, { id: sessionId }) } })
     await scope
     const writer = await b.ctx.sessionPersistence.create(b.ctx.sessions.get(sessionId)!.header)
     cleanups.push(async () => { await writer.close() })
@@ -239,7 +242,7 @@ describe('native Flash translation', () => {
     const rejected = expect(pending).rejects.toMatchObject({ code: 'TRANSLATION_SESSION_REQUIRED' })
     await entered.promise
     await scope.dispose()
-    if (kind === 'replaced') b.ctx.sessions.create(sessionId)
+    if (kind === 'replaced') await createLiveSession(b.ctx, { id: sessionId })
     release.resolve(undefined)
     await rejected
     expect(b.requests).toEqual([])

@@ -1,5 +1,5 @@
 import { MESSAGES_RESPONSE } from './messages-response.ts'
-import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
+import { FixtureWorkingDirectory, mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
 import { EventEmitter } from 'node:events'
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { PassThrough, Writable } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { Context } from '@deepseek-ai/cordis'
+import { Context, FiberState } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
@@ -81,12 +81,14 @@ async function mountPlugin(
     failFlush?: boolean
     beforeServer?: (ctx: Context) => Promise<void> | void
     startupWaitMs?: number
+    /** Mount the directory collaborator before the server; `false` leaves the service absent. */
+    workingDirectory?: boolean
   } = {},
 ): Promise<ApplyHarness> {
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
-  await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  if (options.workingDirectory !== false) await mountWorkingDirectoryFixture(ctx)
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(JsonlSessionPersistence, { root: storageDir })
   await new Promise(resolve => setTimeout(resolve, 50))
   await options.beforeServer?.(ctx)
@@ -401,7 +403,7 @@ describe('dsh-sdk-jsonrpc-server plugin apply', () => {
       })
       ctx.subagents.registerProvider({
         name: 'local-test', capabilities: NO_START_CAPABILITIES, inheritsParentContext: false,
-        prepareContinuable: () => Promise.resolve({}),
+        continuable: true,
       })
       await ctx.subagents.startActivation({
         provider: 'local-test', label: 'running child', delivery: 'caller', signal: new AbortController().signal,
@@ -517,6 +519,40 @@ describe('dsh-sdk-jsonrpc-server plugin apply', () => {
       harness.send({ jsonrpc: '2.0', id: 'probe-2', method: 'initialize', params: { cwd: storageDir, provider: 'deepseek-official', model: 'x' } })
       await settle()
       expect(harness.frames().length).toBe(before)
+      expect(harness.exits()).toEqual([])
+    } finally {
+      await harness.dispose()
+      await rm(storageDir, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps serving with its handshake while the working-directory service is absent, mounted, and unloaded', async () => {
+    const storageDir = await mkdtemp(join(tmpdir(), 'dsh-jsonrpc-apply-directory-'))
+    vi.stubEnv('DEEPSEEK_API_KEY', 'test-key')
+    const harness = await mountPlugin(storageDir, { workingDirectory: false })
+    try {
+      const request = async (id: string, method: string, params: Record<string, unknown>) => {
+        harness.send({ jsonrpc: '2.0', id, method, params })
+        return harness.waitForFrame(frame => frame.id === id, `${method} response`)
+      }
+      const unavailable = {
+        code: -32603,
+        message: 'working-directory: the service is not mounted; '
+          + 'retry after it reloads, or add the working-directory plugin to the profile',
+      }
+      const initialized = await request('init', 'initialize', { cwd: storageDir, provider: 'deepseek-official', model: 'apply-model' })
+      expect(initialized.result).toEqual({ serverInfo: { name: 'deepseek-harness-sdk-runtime', version: '0.0.1' } })
+      expect((await request('absent', 'session/working-directory/get', { sessionId: 'directory' })).error).toEqual(unavailable)
+
+      const provider = await harness.ctx.plugin(FixtureWorkingDirectory)
+      const read = await request('mounted', 'session/working-directory/get', { sessionId: 'directory' })
+      expect(read.result).toEqual({ cwd: storageDir })
+
+      await provider.dispose()
+      const change = await request('unloaded', 'session/working-directory/set', { sessionId: 'directory', path: 'next' })
+      expect(change.error).toEqual(unavailable)
+      // The same plugin instance answered every request: a restart would have dropped the handshake.
+      expect(harness.fiber.state).toBe(FiberState.ACTIVE)
       expect(harness.exits()).toEqual([])
     } finally {
       await harness.dispose()

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "SSH 执行主机",
+    "description": "通过 OpenSSH 连接执行主机，并严格检查主机密钥。"
+  }
+}

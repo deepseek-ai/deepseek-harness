@@ -10,7 +10,6 @@
 import type { ClientRemote } from '@deepseek-ai/dsh-api-remotes/client'
 import { RemoteError, syncedConfig } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SyncedConfigValues } from '@deepseek-ai/dsh-client-config/types'
-import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { SidebarRightTabRegistry } from '@deepseek-ai/dsh-client-ui-sidebar-right/src/client/tab-registry.ts'
@@ -35,10 +34,12 @@ import { PDF_BODY_ID } from '../src/client/pdf/index.ts'
 import { CodeBody } from '../src/client/code/CodeBody.tsx'
 import { en, ja, zh, es, fr, de, ru, pt } from '../src/client/locales.ts'
 import type { textFace } from '../src/client/face.ts'
+import type { TextPreviewInjected } from '../src/client/TextPreview.tsx'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { TextStore } from '../src/client/store.ts'
 import { EXCEL_DEFAULTS, OFFICE_DEFAULTS } from '../src/defaults.ts'
 import type { DocumentPreviewConfig } from '../src/types.ts'
-import { FILE, SESSION, TAB_ID, byteResult, createResources, page } from './fixtures.client.ts'
+import { FILE, SESSION, TAB_ID, byteResult, createResources, page, unservedConfigForms } from './fixtures.client.ts'
 
 interface Recorded {
   name: string
@@ -55,7 +56,7 @@ async function boot(values: SyncedConfigValues = { office: OFFICE_DEFAULTS, exce
   ctx.provide('fileDrag', { actions: { prepare: async () => ({ start: () => true, release: () => {} }), reportFailure: () => {} }, read: () => undefined } satisfies import('@deepseek-ai/cordis').Context['fileDrag'])
   ctx.provide('contextMenus', { open: vi.fn() } as never)
   ctx.provide('resources', createResources())
-  ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) } } as never)
+  ctx.provide('configForms', unservedConfigForms())
   const tabs = new SidebarRightTabRegistry(ctx)
   const registered: Recorded[] = []
   const slots = {
@@ -131,6 +132,29 @@ describe('ui-sidebar-documentpreview apply', () => {
     const absent = await boot({})
     const fallback = absent.registered.find(entry => entry.key === excel)?.inject as () => unknown
     expect(fallback()).toEqual({ limits: EXCEL_DEFAULTS })
+  })
+
+  it('publishes whether the file browser is registered to take a directory', async () => {
+    const { tabs, registered } = await boot()
+    const registration = registered.find(entry => entry.component === TextPreview)
+    if (registration === undefined) throw new Error('missing preview registration')
+    const instance = (registration.store as TextStore).create()
+    const inject = registration.inject as (sessionId: SessionId, actions: typeof instance.actions) => TextPreviewInjected
+    const { directoryPreviews } = inject(SESSION, instance.actions).hooks
+    // Every panel reads one source, so the renderer binds one hook for all of them.
+    expect(inject('s-other' as SessionId, instance.actions).hooks.directoryPreviews).toBe(directoryPreviews)
+    const changes = vi.fn()
+    const unsubscribe = directoryPreviews.subscribe(changes)
+    // Nothing registers the page yet, so the preview keeps the folder and its failure line.
+    expect(directoryPreviews.getSnapshot()).toBe(false)
+    const unregister = tabs.register({ id: 'test-file-browser', kind: 'files', priority: 'builtin', title: () => 'Files' })
+    expect(directoryPreviews.getSnapshot()).toBe(true)
+    expect(changes).toHaveBeenCalledTimes(1)
+    // A page that goes takes the handoff with it, and a mounted preview hears of it.
+    unregister()
+    expect(directoryPreviews.getSnapshot()).toBe(false)
+    expect(changes).toHaveBeenCalledTimes(2)
+    unsubscribe()
   })
 
   it('takes every registration back when the plugin is disposed', async () => {

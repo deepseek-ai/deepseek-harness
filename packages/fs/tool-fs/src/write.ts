@@ -1,7 +1,7 @@
 /**
  * Model-facing full-file write. It obtains an optional intent from the single policy slot, calls
- * `ctx.fs.writeText` without a stat, then records the resulting version; no policy means an
- * unconditional atomic create-or-overwrite.
+ * `writeText` on the files of the call's execution host without a stat, then records the resulting
+ * version; no policy means an unconditional atomic create-or-overwrite.
  * @module @deepseek-ai/dsh-tool-fs/src/write
  */
 
@@ -13,7 +13,7 @@ import type {} from '@deepseek-ai/dsh-fs'
 import { computeHunkDiffs, diffsFromMeta, pathFromMeta } from './diff.ts'
 import { remediateFsError } from './error.ts'
 import { mutationResult } from './mutation-result.ts'
-import { sessionResolveOptions } from './session-cwd.ts'
+import type { CallFileSelection } from './exec-host.ts'
 import type { FsSandboxController } from './sandbox.ts'
 
 /**
@@ -56,11 +56,12 @@ interface WriteToolArgs {
 
 /**
  * Register the `write` tool and its system-prompt guidance with the same lifetime.
- * @param ctx - the plugin context; registrations are effects scoped to it, and execution uses its `fs` service.
+ * @param ctx - the plugin context; registrations are effects scoped to it, and execution uses the files of each call's execution host.
  * @param sandbox - the shared sandbox-escalation API (advertisement, mode stamping, denial mapping).
  * @param withEdit - whether this plugin also registers `edit`, which the guidance then recommends for targeted changes.
+ * @param selection - the plugin's selection of each call's files.
  */
-export function applyWriteTool(ctx: Context, sandbox: FsSandboxController, withEdit: boolean): void {
+export function applyWriteTool(ctx: Context, sandbox: FsSandboxController, withEdit: boolean, selection: CallFileSelection): void {
   ctx.tools.register(defineTool({
     name: 'write',
     guidance: {
@@ -105,26 +106,28 @@ export function applyWriteTool(ctx: Context, sandbox: FsSandboxController, withE
             .map(({ path, oldText, newText }) => ({ path, oldText, newText })),
       }),
     },
+    host: 'bound',
     async execute(args: WriteToolArgs, exec) {
       const input = parseWriteArgs(args)
       // Resolve the per-call sandbox policy (approved mode > session override
       // > backend default, plus the session cwd root) BEFORE anything executes;
       // an escalating call throws its distinct text on any non-grant.
-      const sandboxPolicy = await sandbox.resolvePolicy('write', args, exec)
-      const target = await ctx.fs.resolve(input.filePath, await sessionResolveOptions(ctx, exec))
+      const policy = await sandbox.resolvePolicy('write', args, exec)
+      const files = await selection.files(exec)
+      const target = await files.fs.resolve(input.filePath, files.resolveOptions)
       // Single-slot decision: the policy plugin produces createIfAbsent/
       // replaceIfVersion; the bare default is undefined (unconditional). No stat.
       const intent = await ctx.waterfall('fs/write-intent', target, exec, () => undefined)
       let outcome: FsWriteOutcome
       try {
-        outcome = await ctx.fs.writeText(target, input.content, intent, exec.signal, sandboxPolicy)
+        outcome = await files.fs.writeText(target, input.content, intent, exec.signal, policy)
       } catch (error: unknown) {
         // A sandbox denial becomes the shared [sandbox: …] marker (the model
         // recognizes it from bash); guarded mutation failures receive their
         // stable model-facing diagnostic; anything else passes through.
-        throw remediateFsError(sandbox.mapError(error, sandboxPolicy), target.displayPath)
+        throw remediateFsError(sandbox.mapError(error, policy), target.displayPath)
       }
-      return mutationResult(ctx, target, outcome, exec)
+      return mutationResult(ctx, files.fs, target, outcome, exec)
     },
     // Pure display: a diff card. A call-time presenter has no access to prior
     // file content, so `oldText: null` also represents an overwrite here.

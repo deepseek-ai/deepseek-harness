@@ -1,8 +1,11 @@
 /** Event-loop fairness and cancellation of synchronous Session-list summaries. */
 
+import { prepareStoredSession } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { type Agent } from '@deepseek-ai/dsh-agent'
-import SessionStore, { type SessionId, type Session } from '@deepseek-ai/dsh-session'
+import { buildSessionHeader, type SessionId, type Session } from '@deepseek-ai/dsh-session'
+import SessionStore from '@deepseek-ai/dsh-session-store'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import type { SessionRecord } from '@deepseek-ai/dsh-session-query'
 import { resolve } from 'node:path'
@@ -47,6 +50,7 @@ async function harness(rows: readonly Row[], summaryMs = 8, workSliceMs = 8) {
   const ctx = new Context()
   contexts.add(ctx)
   await ctx.plugin(SessionStore)
+  await ctx.plugin(PersistedSessionDataService)
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
   ctx.provide('attachments', { imageLimits: TEST_IMAGE_LIMITS } as never)
@@ -76,24 +80,32 @@ async function harness(rows: readonly Row[], summaryMs = 8, workSliceMs = 8) {
     agents.set(id, agent)
     detach.set(id, () => { detachAgent(); detachSession() })
   }
-  const records: SessionRecord[] = rows.map((row) => {
-    const session = ctx.sessions.prepare(brandString<SessionId>(row.id), {
-      meta: { createdAt: 100, ...(row.cwd === false ? {} : { cwd: resolve('list-scheduling-fixture') }) },
-    })
+  const records: SessionRecord[] = []
+  for (const row of rows) {
+    const data = await ctx.sessionData.create(buildSessionHeader(brandString<SessionId>(row.id), {
+      createdAt: 100, ...(row.cwd === false ? {} : { cwd: resolve('list-scheduling-fixture') }),
+    }))
+    let session: Session
+    try {
+      session = prepareStoredSession(ctx, data, { mode: 'create' })
+      await data.flush()
+    } catch (error: unknown) {
+      await data.close().catch((_closeError: unknown) => {
+        // The preparation or flush failure stays primary when releasing the unreleased data also fails.
+      })
+      throw error
+    }
     prepared.set(row.id, session)
     if (row.phase === 'live') attach(row.id)
-    return { header: session.header, live: row.phase === 'live', persisted: true }
-  })
+    records.push({ header: session.header, live: row.phase === 'live', persisted: true })
+  }
   const listSessions = vi.fn(async (_signal?: AbortSignal) => records)
   const getListMetadata = () => ({ blank: true, lastPromptAt: null })
   ctx.provide('sessionQuery', { listSessions, getListMetadata } as never)
-  ctx.provide('sessionProjectionCache', {
-    cachedSnapshot: (header: SessionRecord['header']) => {
-      recordSummary('cold', header.id)
-      return { asOfSeq: -1, values: { sessionListMetadata: { blank: false, lastPromptAt: null } } }
-    },
-    cachedPredecessorTitle: () => undefined,
-  } as never)
+  vi.spyOn(ctx.sessionProjections, 'getProjectionsFromCache').mockImplementation((header) => {
+    recordSummary('cold', header.id)
+    return { asOfSeq: -1 as const, values: { sessionListMetadata: { blank: false, lastPromptAt: null } }, meta: {} }
+  })
   const summaryFor = list.summaryFor.bind(list)
   vi.spyOn(list, 'summaryFor').mockImplementation((session) => {
     const summary = summaryFor(session)
@@ -178,9 +190,14 @@ describe('Session-list work slices', () => {
     expect(h.trace).toEqual(abortAt === 'first' ? ['cold:first'] : ['cold:first', 'cold:last'])
   })
 
-  it('resolves default and overridden budgets without changing native-opening input', () => {
+  it('resolves default and overridden budgets', () => {
     expect(SessionController.Config({}).listWorkSliceMs).toBe(16)
-    expect(SessionController.Config({ nativeOpen: false, listWorkSliceMs: 32 })).toMatchObject({ nativeOpen: false, listWorkSliceMs: 32 })
+    expect(SessionController.Config({ listWorkSliceMs: 32 })).toMatchObject({ listWorkSliceMs: 32 })
+  })
+
+  it('rejects the nativeOpen field that moved to workspace-files', () => {
+    // @ts-expect-error -- a profile written for an earlier release can still carry the moved field.
+    expect(() => SessionController.Config({ nativeOpen: false })).toThrow('expected nullable')
   })
 
   it('routes an overridden budget through the public Session Controller', async () => {
@@ -195,7 +212,7 @@ describe('Session-list work slices', () => {
     h.ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'test', model: 'test' }) } as never)
     h.ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
     const controller = await createSessionTestController(h.ctx, {
-      nativeOpen: false, listWorkSliceMs: 4, canOpenPath: () => false,
+      listWorkSliceMs: 4,
       defaultModelSelection: () => ({ provider: 'test', model: 'test' }), cwd: '/tmp',
     })
     const yieldWork = vi.spyOn(scheduler, 'yield')

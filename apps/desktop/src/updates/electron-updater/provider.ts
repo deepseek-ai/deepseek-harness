@@ -7,10 +7,10 @@ import type { ProviderRuntimeOptions } from 'electron-updater/out/providers/Prov
 import type { DesktopUpdateChannel } from '../../update-channel.ts'
 import type { DesktopUpdateConfigVersion } from '../../update-settings.ts'
 
-/** Origin of the active update channel: locked default stable vs unlocked explicit user selection. */
+/** Nightly unlock eligibility: `default` before unlock, `explicit` afterward, regardless of selected channel. */
 export type DesktopChannelSource = 'default' | 'explicit'
 /** Platform identifier sent on feed metadata requests, matching Platform client headers. */
-export type DesktopFeedPlatform = 'desktop-mac' | 'desktop-win'
+export type DesktopFeedPlatform = 'desktop-mac' | 'desktop-win' | 'desktop-linux'
 /** CPU architecture identifier sent on feed metadata requests. */
 export type DesktopFeedArch = 'arm64' | 'x64'
 /** Generic server options consumed by electron-updater's GenericProvider. */
@@ -46,6 +46,7 @@ type DesktopProviderUpdater = {
 export function resolveDesktopFeedPlatform(platform: NodeJS.Platform = process.platform): DesktopFeedPlatform {
   if (platform === 'darwin') return 'desktop-mac'
   if (platform === 'win32') return 'desktop-win'
+  if (platform === 'linux') return 'desktop-linux'
   throw new Error(`desktop update: unsupported feed platform ${platform}`)
 }
 

@@ -124,6 +124,8 @@ export class ToolsService extends Service implements ToolRegistry {
   private readonly roots = new WeakMap<object, RootSelection>()
   /** The `roots` key of the unscoped selection, which serves every scope without its own. */
   private readonly unscoped = {}
+  /** Host registries by scope key, keyed like `roots`. */
+  private readonly hosts = new WeakMap<object, ToolRegistry>()
   private readonly guards = new ScopedLayers(() => new GuardLayer(), () => {})
   private viewing = false
   /** Whether `ctx.tools` is calling into a root, which must not read `ctx.tools`. */
@@ -421,14 +423,14 @@ export class ToolsService extends Service implements ToolRegistry {
    * registered directly in a root skips the scope's conflict check, so another
    * definition registered under its name through `ctx.tools` is accepted and
    * the next `ctx.tools.getAll()` throws. Selecting or unloading a root emits
-   * `tools/change`; an observer that throws fails the selection, which
-   * restores the scope's earlier selection, or none, and emits `tools/change`
-   * again.
+   * `tools/change`; every observer runs, and an observer that throws fails the
+   * selection, which restores the scope's earlier selection, or none, and
+   * emits `tools/change` again.
    * @param registry - initialized root owned by the contributing plugin.
    * @returns the effect disposer. Unloading leaves the selection unavailable until it is replaced.
    * @throws Error when the calling scope already has a live root.
    * @throws ToolCompositionError when the root's own entries conflict with the registrations, or when the root reads `ctx.tools`.
-   * @throws the error a `tools/change` observer throws for the selection.
+   * @throws an `AggregateError` whose `errors` holds the observer failures when a `tools/change` observer fails the selection.
    */
   setRoot(registry: ToolRegistry): () => void {
     const scope = scopeOf(this.ctx)
@@ -476,11 +478,59 @@ export class ToolsService extends Service implements ToolRegistry {
    * @param scope - Agent or preset scope; omitted reads only the unscoped selection.
    * @returns the selected root; throws when it is missing or unloaded.
    */
-  private selectRoot(scope?: ScopeKey): ToolRegistry {
+  private selectBaseRoot(scope?: ScopeKey): ToolRegistry {
     const record = [...scopeChainOf(scope), this.unscoped].map(key => this.roots.get(key)).find(found => found !== undefined)
-    const registry = record?.registry
-    if (registry === undefined) throw new ToolRegistryUnavailableError()
-    return registry
+    if (record?.registry === undefined) throw new ToolRegistryUnavailableError()
+    return record.registry
+  }
+
+  /**
+   * The registry that answers a scope's lookups: the nearest host
+   * registry, which reads the scope's root, else the root itself.
+   * @param scope - Agent or preset scope; omitted reads only the unscoped selections.
+   * @throws ToolRegistryUnavailableError when the scope's root is missing or unloaded.
+   */
+  private selectRoot(scope?: ScopeKey): ToolSource {
+    const root = this.selectBaseRoot(scope)
+    return [...scopeChainOf(scope), this.unscoped].map(key => this.hosts.get(key)).find(found => found !== undefined) ?? root
+  }
+
+  /**
+   * Select the execution host registry for the calling scope and the scopes
+   * below it without their own. `ctx.tools` includes the root each viewing
+   * scope selects in it, resolved at every query, so it stays above any root
+   * the scope selects, including one that loads later or reloads; lookups,
+   * declarations, and calls then go through it. It offers the root's entries
+   * on execution hosts, such as copies with `resolveHost` whose
+   * `origin` names the root's definition, and must not read `ctx.tools`.
+   * Selecting or removing it emits `tools/change`.
+   * @param registry - the execution host registry; its `include()` receives, once, a view of the root each scope selects.
+   * @returns the effect disposer that removes the registry and its inclusion.
+   * @throws Error when the calling scope already has a host registry.
+   * @throws ToolCompositionError when the registry reads `ctx.tools` or offers conflicting entries for the calling scope's root.
+   */
+  setHosts(registry: ToolRegistry): () => void {
+    const scope = scopeOf(this.ctx)
+    const key = scope ?? this.unscoped
+    if (this.hosts.has(key)) throw new Error('Only one tool host registry may be set in each scope')
+    // oxlint-disable-next-line typescript/no-misused-promises -- synchronous cleanup; preserve the Cordis disposer identity
+    return this.ctx.effect(function* (this: ToolsService) {
+      // Each lookup resolves the requesting scope's current root, so a root that loads later or reloads is seen.
+      const removeInclusion = this.callRoot(() => registry.include({
+        get: (name, viewer) => this.selectBaseRoot(viewer).get(name, viewer),
+        getAll: viewer => this.selectBaseRoot(viewer).getAll(viewer),
+      }))
+      this.hosts.set(key, registry)
+      yield () => {
+        this.hosts.delete(key)
+        removeInclusion()
+        this.notifyChange()
+      }
+      const record = [...scopeChainOf(scope), this.unscoped].map(found => this.roots.get(found)).find(found => found !== undefined)
+      // A registry that cannot offer the root's entries fails here instead of at the first model step.
+      if (record?.registry !== undefined) this.callRoot(() => resolveToolList(registry.getAll(scope)))
+      this.notifyChange()
+    }.bind(this), 'tools.setHosts()')
   }
 
   /**

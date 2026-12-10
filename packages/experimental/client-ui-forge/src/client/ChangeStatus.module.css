@@ -1,0 +1,66 @@
+/* The status control of a change request's changes view. Its panel hangs below the view's header, which positions
+   it, and ends at the header's trailing edge, so it fits a view of any width. */
+.control {
+  display: inline-flex;
+  flex: none;
+}
+
+/* The mark alone in an outlined square, as the review page's Status button is drawn. */
+.toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.toggle[aria-expanded='true'] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (hover: hover) {
+  .toggle:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+.toggle:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+
+/* Above the sticky file headers (z-index 2) and the floating thread list (3). An opaque card, as the plugin
+   annotations of this view are: under the translucent menu material, the code beside the panel showed through
+   unblurred. The height leaves the tab strip and the header above it and a margin below, in a window of any height. */
+.panel {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% + 4px);
+  inset-inline-end: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-sizing: border-box;
+  width: min(340px, calc(100% - 16px));
+  max-height: calc(100vh - 220px);
+  max-height: calc(100dvh - 220px);
+  padding: 10px;
+  overflow: auto;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+  box-shadow: var(--dsw-elevation-prominent);
+  color: var(--dsw-alias-label-primary);
+  font: var(--dsw-font-xs-13);
+}
+
+.panel:focus { outline: none; }

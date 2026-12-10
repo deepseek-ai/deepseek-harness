@@ -3,83 +3,77 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/core/session/README.md
 /:
-  en: 54dedea99ec5492c
-  zh: 23b29cb5d738dadb
+  en: 3ba67a61c213525d
+  zh: c48d261299fc212a
 /deepseek-ai-dsh-session:
   en: c019c0e8c7f9cba0
   zh: 151e150825fda310
 /deepseek-ai-dsh-session/summary:
-  en: 311239677afd230a
-  zh: f2c575945baaa2a2
+  en: 3d6a5187ed45c0be
+  zh: 7f02a240dbb6d982
 /deepseek-ai-dsh-session/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-session/use-this-package:
-  en: 0882d4056c45aa75
-  zh: fcee78e9845b78b3
-/deepseek-ai-dsh-session/use-this-package/create-and-inspect-sessions:
-  en: 6c91be90723ef3f3
-  zh: 40c13b794c3cd793
-/deepseek-ai-dsh-session/use-this-package/validate-a-log-and-build-a-header:
-  en: 726f85dae1bc50a6
-  zh: d6904368dfc45ed6
-/deepseek-ai-dsh-session/use-this-package/append-and-derive:
-  en: 4928d978b5babd72
-  zh: 38e65aca870d208d
-/deepseek-ai-dsh-session/use-this-package/read-the-log:
-  en: c4bf3103b9762b6c
-  zh: 369c734bb20de2ea
-/deepseek-ai-dsh-session/use-this-package/write-experimental-plugin-records:
-  en: 002b8240caa0c57c
-  zh: e0954dd62913a944
-/deepseek-ai-dsh-session/use-this-package/fork-a-session:
-  en: 015f738db789b4b5
-  zh: 062cac456cb744f5
-/deepseek-ai-dsh-session/use-this-package/flush-durable-state:
-  en: 70a7673145c851ad
-  zh: 0dd1667d9518993d
+  en: 9a362e8cdfe394cb
+  zh: 56fe5ab45e8fbcdd
+/deepseek-ai-dsh-session/use-this-package/when-to-use-it:
+  en: 31481d4c7246ec36
+  zh: 00b595ac548e2988
+/deepseek-ai-dsh-session/use-this-package/entry-points:
+  en: 087df82cff770204
+  zh: 1a0ddf030c65c5f3
+/deepseek-ai-dsh-session/use-this-package/event-types-and-the-log-format:
+  en: e1ea4382b9deed9f
+  zh: 01d488a4041b7278
+/deepseek-ai-dsh-session/use-this-package/identify-sessions-and-log-positions:
+  en: 8449b507296cbb1a
+  zh: f72735c2158f50a7
+/deepseek-ai-dsh-session/use-this-package/narrow-events-with-type-guards:
+  en: 6610a7274c5f1807
+  zh: fd49a393cc0ee1d9
+/deepseek-ai-dsh-session/use-this-package/validate-events-headers-and-seeds:
+  en: 69e31dc99e8fa73b
+  zh: c934c1d84b160f16
+/deepseek-ai-dsh-session/use-this-package/derived-history:
+  en: add1bcb2040669bd
+  zh: deac055d38320eff
+/deepseek-ai-dsh-session/use-this-package/build-a-fork-seed:
+  en: 36d9e66463d02b93
+  zh: 3b4a2c2459add801
+/deepseek-ai-dsh-session/use-this-package/close-an-interrupted-turn:
+  en: 99806e069a9d0dc8
+  zh: 871ba8e98cd26f67
+/deepseek-ai-dsh-session/use-this-package/encode-sequence-ranges:
+  en: 81c7b88505effce6
+  zh: 2bafb34f9ea6262d
+/deepseek-ai-dsh-session/use-this-package/known-event-types:
+  en: 10c4d5d9652bea2c
+  zh: 8d883f1ec984dcf6
 /deepseek-ai-dsh-session/understand-the-implementation:
   en: ce7e776e9d516bdb
   zh: 59d2751743db7795
 /deepseek-ai-dsh-session/understand-the-implementation/design-concept:
-  en: dabbe938e288c55a
-  zh: 31c7ac2bee2a2846
+  en: ac7b6507ceac31d2
+  zh: 5ca4e55ee9a31b8f
+/deepseek-ai-dsh-session/understand-the-implementation/interfaces-and-classes:
+  en: 58386f393c1ff9cd
+  zh: 402fa194837c1578
 /deepseek-ai-dsh-session/understand-the-implementation/request-headers:
-  en: bbfb53c50100ab13
-  zh: 303a8ee47f4f656a
+  en: 359ffe0296dfbf11
+  zh: 561331307c9ee4e6
 /deepseek-ai-dsh-session/understand-the-implementation/source-map:
-  en: cc05cde73a434a87
-  zh: 9be95b465bd191c9
-/deepseek-ai-dsh-session/understand-the-implementation/append-validation:
-  en: 5c09583bc8e1ffc6
-  zh: 3b25552de2d1f9b6
+  en: ac0b4e26bdd8ef74
+  zh: 9db07b5272ccc4dd
 /deepseek-ai-dsh-session/understand-the-implementation/shared-recovery:
-  en: 160b35afd9d866e4
-  zh: cd1021e0ef567f87
-/deepseek-ai-dsh-session/understand-the-implementation/derived-history:
-  en: e2467425aed4b6f0
-  zh: d16db5da8c3620c0
-/deepseek-ai-dsh-session/understand-the-implementation/the-request-header:
-  en: 1349f47bea4dab00
-  zh: 20cc03f2c87ec492
+  en: 87753fc0c55cf400
+  zh: edc3a7f9b2346eab
 /deepseek-ai-dsh-session/further-exploration:
-  en: e23d6c8b31295044
-  zh: 5105ac9ce8c5d90d
+  en: 25a4e2630e7f199a
+  zh: a5715d46fa55ef15
 /deepseek-ai-dsh-session/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
-/deepseek-ai-dsh-session/model-experience/derived-message-history:
-  en: 3005f28ded3b28ea
-  zh: daaddc6df470b396
-/deepseek-ai-dsh-session/model-experience/derived-message-history/what-the-model-sees:
-  en: 30ccd8296306b132
-  zh: 19efa5a43745585c
-/deepseek-ai-dsh-session/model-experience/derived-message-history/token-effect:
-  en: 05e088199dac7f98
-  zh: 35868b5fb768e240
-/deepseek-ai-dsh-session/model-experience/derived-message-history/kv-cache-effect:
-  en: 6c8079c7de029ed4
-  zh: 634d6f93ce6373c4
 /deepseek-ai-dsh-session/model-experience/tool-result-recovery-and-fork-results:
   en: 9c2efc3e9064e3c4
   zh: 9a7783991b322750
@@ -92,21 +86,9 @@
 /deepseek-ai-dsh-session/model-experience/tool-result-recovery-and-fork-results/kv-cache-effect:
   en: f5d5f97a153f7c70
   zh: b84ef7f75f2e25d0
-/deepseek-ai-dsh-session/model-experience/logged-request-header:
-  en: 5397f067293a55cd
-  zh: 1dcc30d0c214f175
-/deepseek-ai-dsh-session/model-experience/logged-request-header/what-the-model-sees:
-  en: cfb4fd90e1982948
-  zh: fefc01118b2a5c07
-/deepseek-ai-dsh-session/model-experience/logged-request-header/token-effect:
-  en: 310b8f36a86443e5
-  zh: 906c4da8d03c5966
-/deepseek-ai-dsh-session/model-experience/logged-request-header/kv-cache-effect:
-  en: 5eb30cfb410d52c0
-  zh: da56365b8ab896da
 /deepseek-ai-dsh-session/known-limitations-and-deferred-work:
-  en: 45afe96a4e252db9
-  zh: 920bcc011823817b
+  en: dc083f36ae7710ad
+  zh: 7cde861459b11c82
 /deepseek-ai-dsh-session/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

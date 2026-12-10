@@ -1,0 +1,191 @@
+/* The bot dialogs share the account sign-in dialog's chrome: a headless Modal card
+   with a 16px title row and close button, a 14px description, then the
+   outline/primary footer pair. The fields follow the plugin install dialog's
+   40px text fields. */
+
+.dialog {
+  box-sizing: border-box;
+  width: min(480px, 100%);
+  max-height: 100%;
+  border: 0.5px solid var(--dsw-alias-border-inverted);
+}
+
+.content { display: flex; flex: none; flex-direction: column; width: 100%; }
+.header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 22px 24px 12px; }
+.title { margin: 0; min-width: 0; font-size: 16px; line-height: 24px; font-weight: 500; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
+.close { box-sizing: border-box; display: inline-flex; flex: none; align-items: center; justify-content: center; width: 28px; height: 28px; margin-right: -6px; padding: 6px; border: 0; border-radius: var(--dsw-radius-sm); background: transparent; color: var(--dsw-alias-label-primary); cursor: pointer; }
+@media (hover: hover) {
+  .close:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
+.description { margin: 0; padding: 0 24px; font-size: 14px; line-height: 22px; color: var(--dsw-alias-label-secondary); }
+
+/* The step body scrolls inside the card so the footer stays reachable on short windows. The theme's WebKit bar
+   takes layout space, so the gutter is always reserved and the measured width (--dialog-scrollbar-space, set by
+   DialogFrame) comes off the right padding: the content keeps the header's and footer's 24px edge either way. */
+.body {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding: 0 max(0px, calc(24px - var(--dialog-scrollbar-space, 0px))) 0 24px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+.actions { box-sizing: border-box; display: flex; flex: none; justify-content: flex-end; align-items: center; width: 100%; padding: 0 24px; gap: 8px; }
+.primaryButton, .secondaryButton { box-sizing: border-box; min-width: 72px; height: 36px; border-radius: var(--dsw-radius-md); font-size: 14px; line-height: 22px; }
+.primaryButton { padding: 0 16px; font-weight: 500; }
+.secondaryButton { padding: 0 14px; --dsh-button-outline-color: var(--dsw-alias-border-l2); }
+.danger { color: var(--dsw-alias-state-error-primary); --dsh-button-outline-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 30%, transparent); }
+.spinner { flex: none; animation: spin 1s linear infinite; }
+.primaryButton:has(.spinner) { opacity: 1; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
+}
+
+/* One labeled control: the 13px label above it, the 12px hint below. */
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; border: 0; margin: 0; padding: 0; }
+.label { padding: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-primary); }
+.hint { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+.problem { margin: 0; font-size: 12px; line-height: 18px; color: var(--dsw-alias-state-error-primary); }
+
+.input,
+.select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  outline: none;
+  background: var(--dsw-alias-bg-layer-3);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.input { height: 40px; padding: 0 14px; }
+.input::placeholder { color: var(--dsw-alias-label-caption); }
+
+.input:focus,
+.select[aria-expanded='true'],
+.select:focus-visible {
+  border-color: var(--dsw-alias-state-business-primary);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-state-business-primary);
+}
+
+.input:disabled, .select:disabled { color: var(--dsw-alias-label-tertiary); cursor: default; }
+
+/* A choice field's trigger: the text field's box with the chosen value and a chevron. */
+.select {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 40px;
+  padding: 0 12px 0 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.selectValue { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.selectPlaceholder { color: var(--dsw-alias-label-caption); }
+.selectChevron { flex: none; color: var(--dsw-alias-label-tertiary); }
+.selectMenu { max-height: min(320px, var(--dsh-anchored-max-height, 100dvh)); overflow-y: auto; }
+
+/* The working directory's text field with its workspace menu at the end. */
+.pathRow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pathRow > .input { flex: 1; }
+.pathButton { flex: none; width: 40px; height: 40px; padding: 0; border-radius: var(--dsw-radius-md); --dsh-button-outline-color: var(--dsw-alias-border-l4); color: var(--dsw-alias-label-secondary); }
+.workspaceItem { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 320px; }
+.workspacePath { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+
+/* Two or three stacked choices drawn as cards: an optional mark, then a 500 title over an optional tertiary line. */
+.choices { display: flex; flex-direction: column; gap: 8px; }
+.choice {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-lg);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: var(--dsw-alias-label-primary);
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .choice:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
+.choice[aria-checked='true'] {
+  border-color: var(--dsw-alias-state-business-primary);
+  box-shadow: inset 0 0 0 0.5px var(--dsw-alias-state-business-primary);
+}
+.choice:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: 2px; }
+.choiceIcon { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 32px; height: 32px; color: var(--dsw-alias-label-secondary); }
+.ownerAvatar { display: block; width: 32px; height: 32px; border-radius: 50%; corner-shape: round; object-fit: cover; }
+.choiceText { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.choiceTitle { font-size: 14px; line-height: 20px; font-weight: 500; }
+.choiceDescription { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); }
+
+/* The dispatcher's own fields sit in one group below its checkbox. */
+.group { display: flex; flex-direction: column; gap: 12px; }
+.section { display: flex; flex-direction: column; gap: 12px; }
+.sectionTitle { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--dsw-alias-label-primary); }
+
+
+/* The scan step: the code centered with the instruction and actions under it. */
+.scan { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 4px 0; text-align: center; }
+.qrFrame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 200px;
+  height: 200px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-1);
+  overflow: hidden;
+}
+.qr { display: block; width: 100%; height: 100%; }
+.scanState { display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--dsw-alias-label-tertiary); font-size: 13px; line-height: 20px; }
+.scanWarning { color: var(--dsw-alias-state-warn-primary); }
+.code { margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary); }
+.code strong { font-family: var(--ds-font-family-code); font-weight: 500; color: var(--dsw-alias-label-primary); letter-spacing: 0.04em; }
+.instruction { max-width: 340px; margin: 0; font-size: 14px; line-height: 22px; color: var(--dsw-alias-label-primary); }
+.linkActions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.linkAction { --dsh-button-outline-color: var(--dsw-alias-border-l2); }
+.waitLine { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-tertiary); }
+
+/* An action's failure inside a dialog: the summary in red, an unrecognized failure's Host description under it. */
+.failure { display: flex; flex-direction: column; gap: 2px; margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-state-error-primary); }
+.failure small { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+
+/* The created bot and its readiness. */
+.botCard { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px; border: 0.5px solid var(--dsw-alias-border-l4); border-radius: var(--dsw-radius-lg); }
+.botTitle { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; font-weight: 500; }
+.botMeta { font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); overflow-wrap: anywhere; }
+.platformTag { height: 18px; padding: 0 7px; font-size: 10px; line-height: 1; }
+.readiness { display: flex; flex-direction: column; gap: 8px; font-size: 13px; line-height: 20px; }
+.readinessLine { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 13px; line-height: 20px; color: var(--dsw-alias-label-secondary); }
+.readinessLine > :first-child { flex: none; }
+.issues { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.issue { display: flex; flex-direction: column; gap: 2px; padding-left: 18px; }
+.issueItems { font-family: var(--ds-font-family-code); font-size: 12px; line-height: 18px; color: var(--dsw-alias-label-tertiary); overflow-wrap: anywhere; }
+.issueLink { align-self: flex-start; color: var(--dsw-alias-link); font-weight: 500; text-decoration: none; }
+.issueLink:focus-visible { text-decoration: underline dotted; text-underline-offset: 3px; }
+@media (hover: hover) {
+  .issueLink:hover { text-decoration: underline dotted; text-underline-offset: 3px; }
+}
+
+@media (pointer: coarse) {
+  .input { font-size: 16px; }
+}

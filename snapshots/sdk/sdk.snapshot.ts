@@ -1,6 +1,6 @@
 /**
  * Keyless snapshot coverage for the TypeScript SDK path: each scenario spawns
- * the real `dsh --profile sdk` or `sdk-minimal` runtime through
+ * the real `dsh --profile sdk`, `sdk-preset` or `sdk-minimal` runtime through
  * `@deepseek-ai/dsh-sdk-client`, drives recorded turns and standalone commands over stdio JSON-RPC,
  * and pins the SDK `RunResult`, the complete notification stream, and the
  * persisted session logs. Replay serves recorded model
@@ -140,6 +140,18 @@ interface SdkAssertions {
   expectedToolDescriptions?: Readonly<Record<string, string>>
   /** Expected runtime-context state in the real assembled request. */
   runtimeContext?: false | { includes: readonly string[]; excludes: readonly string[] }
+  /**
+   * Close the runtime after each completed turn and resume the Session in a fresh process before the next turn.
+   * Replay serves each process the recorded responses of its own turn only.
+   */
+  resume?: {
+    /** Model the resuming process initializes with; defaults to the recorded route's model. */
+    model?: string
+    /** Permission preset persisted before resumed execution; omission keeps the saved permissions. */
+    permissionMode?: string
+    /** Profile patch only the replayed composition needs. */
+    replayPatch?: string
+  }
   /** An HTTP MCP fixture at `DSH_MCP_DEMO_URL`; the first prompt follows `initialize` without waiting for it. */
   mcpDemo?: {
     /** OAuth credential keys whose grants for the fixture URL are saved before the runtime starts. */
@@ -150,6 +162,15 @@ interface SdkAssertions {
 }
 
 const SDK_ASSERTIONS: Readonly<Record<string, SdkAssertions>> = {
+  'session-resume': {
+    resume: {
+      model: 'deepseek-v4-pro',
+      permissionMode: 'read-only',
+      // Switching models on resume requires known capacity for the destination route.
+      replayPatch: fileURLToPath(new URL('./session-resume/replay.cordis.yml', import.meta.url)),
+    },
+  },
+  'preset-session-resume': { resume: {} },
   'team-default-enabled': {
     expectedFinalResponse: 'TEAM_CONFIG_OK',
     patches: [
@@ -348,10 +369,13 @@ async function collectCorpus(): Promise<CorpusScenario[]> {
   return scenarios
 }
 
+/** The shipped profiles that serve the SDK protocol. */
+const SDK_PROFILES: ReadonlySet<string> = new Set(['sdk', 'sdk-preset', 'sdk-minimal'])
+
 const corpus = await collectCorpus()
 const scenarioByKey = new Map(corpus.map(scenario => [scenario.key, scenario]))
 const sdkScenarios = corpus
-  .filter(scenario => scenario.manifest.profile === 'sdk' || scenario.manifest.profile === 'sdk-minimal')
+  .filter(scenario => SDK_PROFILES.has(scenario.manifest.profile))
   .sort((left, right) => left.name.localeCompare(right.name))
 const compositionOwners = new Map<string, CorpusScenario>()
 const headerPins = new Map<string, CorpusScenario>()
@@ -837,7 +861,7 @@ async function runScenario(scenario: CorpusScenario): Promise<{
     ...legacySdkCompositions.has(scenario.manifest.composition) ? [legacySdkContextPatch] : [],
     ...authoredPatches(scenario, !recording),
     ...assertions.patches ?? [],
-    ...scenario.name === 'session-resume' && !recording ? [join(scenario.dir, 'replay.cordis.yml')] : [],
+    ...assertions.resume?.replayPatch !== undefined && !recording ? [assertions.resume.replayPatch] : [],
   ]
     .map((patch, index) => materializeProfilePatch(patch, cwd, scenario.manifest.profile, patchRoot, index))
   let childSessionsRoot: string | undefined
@@ -867,7 +891,7 @@ async function runScenario(scenario: CorpusScenario): Promise<{
   const actions = scenario.name === 'serial-created'
     ? recordedActions.filter(action => action.kind === 'turn' && action.content !== undefined)
     : recordedActions
-  const resumeReplayFile = scenario.name === 'session-resume' && !recording
+  const resumeReplayFile = assertions.resume !== undefined && !recording
     ? join(patchRoot, 'resume-replay.json') : undefined
   const prepareTurnReplay = async (turn: number): Promise<void> => {
     if (resumeReplayFile === undefined || parentFixture === undefined) return
@@ -1007,15 +1031,16 @@ async function runScenario(scenario: CorpusScenario): Promise<{
           )
           continue
         }
-        if (scenario.name === 'session-resume' && results.length > 0) {
+        if (assertions.resume !== undefined && results.length > 0) {
+          const { model, permissionMode } = assertions.resume
           subscription.close()
           await harness.close()
           await prepareTurnReplay(action.turn)
-          harness = createHarness('deepseek-v4-pro')
+          harness = createHarness(model)
           await harness.start()
           subscription = harness.client.subscribeSessionTree(sessionId)
           await expect(harness.resumeSession('missing-session')).rejects.toThrow()
-          session = await harness.resumeSession(sessionId, { permissionMode: 'read-only' })
+          session = await harness.resumeSession(sessionId, permissionMode === undefined ? {} : { permissionMode })
           expect(session.id).toBe(sessionId)
         }
         let result: RunResult | undefined
@@ -1114,6 +1139,11 @@ async function runScenario(scenario: CorpusScenario): Promise<{
     const modelRequests = assertions.modelRequestsFile !== undefined
       ? records(await readFile(join(dshHome, assertions.modelRequestsFile), 'utf8'))
       : []
+    if (scenario.name === 'cua-run-code') {
+      const expected = new URL('../../packages/experimental/app-cast/tests/expected/cua-run-code-window.json', import.meta.url)
+      expect(JSON.parse(await readFile(join(dshHome, 'window-target.json'), 'utf8')))
+        .toEqual(JSON.parse(await readFile(expected, 'utf8')))
+    }
     if (planReviews !== undefined) expect(planReviews).toEqual([])
     if (mcpDemo !== undefined) expect(mcpDemo.calls).toEqual(assertions.mcpDemo!.calls)
     return { results, notifications, observedMethods, logs, initialWorkspace, finalWorkspace, cwd, modelRequests }
@@ -1315,6 +1345,19 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
           expect((request.tools as JsonObject[]).map(tool => tool.name)).toContain('team_task_list')
           expect(JSON.stringify(request.messages)).toContain('Agent Teams is available in this session.')
         }
+      }
+      if (scenario.name === 'preset-session-resume') {
+        const parent = ordered[0]
+        if (parent === undefined) throw new Error('preset session resume has no persisted Session')
+        // The created Session records the registry default, and the resuming process composes the same preset.
+        expect(parent.header.agentPreset).toBe('standard')
+        const events = parseSessionLog(parent.content)
+        expect(events.filter(event => event.type === 'request/header').map(event => event.data.reason)).toEqual(['initial', 'resume'])
+        const [created, resumed] = normalizedToolSchemas(parent.content, actualContext)
+        expect(resumed, 'tools of the resumed process').toEqual(created)
+        // The `sdk` profile's Host rows do not offer this tool; the standard preset's subagent row does.
+        expect(JSON.stringify(created)).toContain('"list_subagent_models"')
+        expect(events.filter(event => event.type === 'tool/result').map(event => event.data.message.isError)).toEqual([false])
       }
       if (scenario.name === 'command-attachments') {
         const parent = ordered[0]

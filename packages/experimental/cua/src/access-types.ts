@@ -26,10 +26,10 @@ export type CuaSystemPermissionState = {
   elevated: boolean
   helper: Omit<CuaPermissionProcess, 'pid'>
 }
-/** Saved grants and refused applications, independent of native permission checks and icons. */
+/** Saved grants and denied applications, independent of native permission checks and icons. */
 export interface CuaApplicationState {
   allowedApps: readonly CuaApplicationGrant[]
-  /** Refusals from any session, excluding saved grants; other sessions may still hold session access. */
+  /** Persistent denials and revoked-session refusals, excluding saved grants. */
   blockedApps: readonly CuaApplicationGrant[]
   persistentAvailable: boolean
 }

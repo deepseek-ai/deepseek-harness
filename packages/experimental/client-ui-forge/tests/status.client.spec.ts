@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
-  checkCounts, checkDuration, ciSummary, flagOf, mergeBlockers, needsAttention, numberOf, toneOf,
+  checkCounts, checkDuration, ciSummary, flagOf, mergeBlockers, numberOf, overallStatus, toneOf,
 } from '../src/client/status.ts'
-import { check, entry, ref, snapshot, unserved } from './client-fixtures.client.ts'
+import { check, ref, snapshot } from './client-fixtures.client.ts'
 
 describe('toneOf', () => {
   it.each([
@@ -23,6 +23,29 @@ describe('toneOf', () => {
     ['a closed change request with conflicts', snapshot(1, { state: 'closed', mergeability: 'conflicting' }), 'closed'],
   ] as const)('draws %s as %s', (_label, value, tone) => {
     expect(toneOf(value)).toBe(tone)
+  })
+})
+
+describe('overallStatus', () => {
+  const asked = { kind: 'user' as const, login: 'mona', avatarUrl: null, requested: true, codeOwner: false, verdict: null, reviewedSha: null }
+  const reviewed = { ...asked, requested: false, verdict: 'commented' as const }
+
+  it.each([
+    ['passed checks, no review needed, and no conflict', snapshot(1, { checksRollup: 'success' }), 'success'],
+    ['no checks and nothing awaited', snapshot(1, { checksRollup: 'none', mergeability: 'unknown' }), 'success'],
+    ['an approval with passed checks', snapshot(1, { checksRollup: 'success', reviewDecision: 'approved' }), 'success'],
+    ['a reviewer who commented without being asked', snapshot(1, { reviewers: [reviewed] }), 'success'],
+    ['running checks', snapshot(1, { checksRollup: 'pending', reviewDecision: 'approved' }), 'pending'],
+    ['a review the code host requires', snapshot(1, { checksRollup: 'success', reviewDecision: 'review-required' }), 'pending'],
+    ['a reviewer who was asked, though the code host requires no review', snapshot(1, { checksRollup: 'success', reviewers: [asked] }), 'pending'],
+    ['failed checks beside an approval', snapshot(1, { checksRollup: 'failure', reviewDecision: 'approved' }), 'failure'],
+    ['a conflict beside passed checks and an approval',
+      snapshot(1, { checksRollup: 'success', reviewDecision: 'approved', mergeability: 'conflicting' }), 'failure'],
+    ['requested changes beside passed checks', snapshot(1, { checksRollup: 'success', reviewDecision: 'changes-requested' }), 'failure'],
+    ['a conflict while checks run and a review is awaited',
+      snapshot(1, { checksRollup: 'pending', reviewDecision: 'review-required', mergeability: 'conflicting' }), 'failure'],
+  ] as const)('reads %s as %s', (_label, value, outcome) => {
+    expect(overallStatus(value)).toBe(outcome)
   })
 })
 
@@ -79,32 +102,6 @@ describe('flagOf', () => {
     ['nothing for a closed change request', { state: 'closed', mergeability: 'conflicting' }, undefined],
   ] as const)('names %s', (_label, overrides, flag) => {
     expect(flagOf(snapshot(1, overrides))).toBe(flag)
-  })
-})
-
-describe('needsAttention', () => {
-  it.each([
-    ['failed checks', { checksRollup: 'failure' }],
-    ['requested changes', { reviewDecision: 'changes-requested' }],
-    ['merge conflicts', { mergeability: 'conflicting' }],
-  ] as const)('marks an open change request with %s', (_label, overrides) => {
-    expect(needsAttention(entry(1, snapshot(1, overrides)))).toBe(true)
-  })
-
-  it.each([
-    ['a binding without a snapshot', entry(1, null)],
-    ['an unserved URL', unserved('https://example.test/review/1')],
-    ['a settled open change request', entry(1, snapshot(1, { checksRollup: 'pending', mergeability: 'unknown', draft: true }))],
-    ['a draft with failed checks', entry(1, snapshot(1, { draft: true, checksRollup: 'failure' }))],
-    ['a merged change request with failed checks', entry(1, snapshot(1, { state: 'merged', checksRollup: 'failure' }))],
-    ['a closed change request with conflicts', entry(1, snapshot(1, { state: 'closed', mergeability: 'conflicting' }))],
-  ])('leaves %s unmarked', (_label, value) => {
-    expect(needsAttention(value)).toBe(false)
-  })
-
-  it('reads the kept snapshot of a binding whose latest poll failed', () => {
-    const failed = entry(1, { code: 'unavailable', message: 'down' }, { kept: snapshot(1, { checksRollup: 'failure' }) })
-    expect(needsAttention(failed)).toBe(true)
   })
 })
 

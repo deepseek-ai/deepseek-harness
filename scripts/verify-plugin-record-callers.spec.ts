@@ -42,14 +42,15 @@ function declaredRepository(source: string, extra: Record<string, string> = {}):
   return repository({
     'tsconfig.host.json': JSON.stringify({
       compilerOptions: { module: 'NodeNext', moduleResolution: 'NodeNext', strict: true, noEmit: true,
-        paths: { '@deepseek-ai/dsh-session': ['./packages/core/session/src/index.ts'],
+        paths: { '@deepseek-ai/dsh-session-store': [`./${OWNER_FILE}`],
           '@deepseek-ai/dsh-session/types': ['./packages/core/session/src/types.ts'] } },
       include: ['packages/**/*.ts'],
     }),
     'packages/core/session/package.json': JSON.stringify({ name: '@deepseek-ai/dsh-session' }),
+    'packages/core/session-store/package.json': JSON.stringify({ name: '@deepseek-ai/dsh-session-store' }),
     'packages/experimental/bridge/package.json': JSON.stringify({ name: '@deepseek-ai/dsh-experimental-bridge' }),
     'packages/core/session/src/types.ts': 'export interface PluginRecordMap {}\n',
-    [OWNER_FILE]: "import type { PluginRecordMap } from './types.ts'\nexport function appendPluginRecord<K extends keyof PluginRecordMap>(session: object, type: K, data: NoInfer<PluginRecordMap[K]>): number { return 0 }\n",
+    [OWNER_FILE]: "import type { PluginRecordMap } from '@deepseek-ai/dsh-session/types'\nexport function appendPluginRecord<K extends keyof PluginRecordMap>(session: object, type: K, data: NoInfer<PluginRecordMap[K]>): number { return 0 }\n",
     'packages/experimental/bridge/src/types.ts': [
       'export interface Entry { value: number }',
       "declare module '@deepseek-ai/dsh-session/types' {",
@@ -68,7 +69,7 @@ function declaredRepository(source: string, extra: Record<string, string> = {}):
 function corpus(release: string, extra: Record<string, string> = {}): Map<string, string> {
   return new Map(Object.entries({
     [OWNER_FILE]: OWNER_SOURCE,
-    [EXPERIMENTAL]: "import { appendPluginRecord } from '@deepseek-ai/dsh-session'\nappendPluginRecord(session, 'plugin:a', {})\n",
+    [EXPERIMENTAL]: "import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'\nappendPluginRecord(session, 'plugin:a', {})\n",
     [RELEASE]: release,
     ...extra,
   }))
@@ -76,9 +77,9 @@ function corpus(release: string, extra: Record<string, string> = {}): Map<string
 
 describe('verify-plugin-record-callers', () => {
   it.each([
-    ['a named import', "import { appendPluginRecord } from '@deepseek-ai/dsh-session'"],
-    ['an aliased import', "import { appendPluginRecord as write } from '@deepseek-ai/dsh-session'"],
-    ['a re-export', "export { appendPluginRecord } from '@deepseek-ai/dsh-session'"],
+    ['a named import', "import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'"],
+    ['an aliased import', "import { appendPluginRecord as write } from '@deepseek-ai/dsh-session-store'"],
+    ['a re-export', "export { appendPluginRecord } from '@deepseek-ai/dsh-session-store'"],
     ['a namespace member call', "S.appendPluginRecord(session, 'plugin:a', {})"],
     ['a destructured binding', 'const { appendPluginRecord: write } = S'],
     ['an element access', "S['appendPluginRecord'](session, 'plugin:a', {})"],
@@ -199,8 +200,8 @@ describe('verify-plugin-record-callers', () => {
 
   it('accepts declared names through renamed imports, inferred aliases, and namespace calls', () => {
     const root = declaredRepository([
-      "import { appendPluginRecord as write } from '@deepseek-ai/dsh-session'",
-      "import * as session from '@deepseek-ai/dsh-session'",
+      "import { appendPluginRecord as write } from '@deepseek-ai/dsh-session-store'",
+      "import * as session from '@deepseek-ai/dsh-session-store'",
       'const alias = write',
       "write({}, 'plugin:bridge/state', { value: 1 })",
       "alias({}, 'plugin:bridge/state', { value: 2 })",
@@ -211,7 +212,7 @@ describe('verify-plugin-record-callers', () => {
 
   it('rejects undeclared literal names, partially declared unions, and dynamic strings', () => {
     const root = declaredRepository([
-      "import { appendPluginRecord as write } from '@deepseek-ai/dsh-session'",
+      "import { appendPluginRecord as write } from '@deepseek-ai/dsh-session-store'",
       "declare const union: 'plugin:bridge/state' | 'plugin:bridge/missing'",
       'declare const dynamic: string',
       "write({}, 'plugin:bridge/missing', {})",
@@ -229,7 +230,7 @@ describe('verify-plugin-record-callers', () => {
 
   it('does not authorize a production write with a test-only declaration', () => {
     const root = declaredRepository([
-      "import { appendPluginRecord } from '@deepseek-ai/dsh-session'",
+      "import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'",
       "import type { PluginRecordMap } from '@deepseek-ai/dsh-session/types'",
       "const key = 'plugin:bridge/test-only' as const",
       'appendPluginRecord({}, key, {})',
@@ -246,12 +247,12 @@ describe('verify-plugin-record-callers', () => {
 
   it('accepts finite generic keys and ignores test writes and unrelated function names', () => {
     const root = declaredRepository([
-      "import { appendPluginRecord } from '@deepseek-ai/dsh-session'",
+      "import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'",
       "function write<K extends 'plugin:bridge/state'>(key: K): void { appendPluginRecord({}, key, { value: 1 }) }",
       'function other(type: string): void {}',
       "other('plugin:bridge/missing')",
     ].join('\n'), {
-      'packages/experimental/bridge/tests/records.spec.ts': "import { appendPluginRecord } from '@deepseek-ai/dsh-session'\nappendPluginRecord({}, 'plugin:test/state', {})\n",
+      'packages/experimental/bridge/tests/records.spec.ts': "import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'\nappendPluginRecord({}, 'plugin:test/state', {})\n",
     })
     expect(checkDeclaredPluginRecordWrites(root, readRepositorySources(root))).toEqual([])
   })
@@ -264,7 +265,7 @@ describe('verify-plugin-record-callers', () => {
 
   it('rejects a test declaration imported transitively by production', () => {
     const root = declaredRepository([
-      "import { appendPluginRecord } from '@deepseek-ai/dsh-session'",
+      "import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'",
       "import type { Fixture } from '../tests/fixture.ts'",
       'declare const data: Fixture',
       "appendPluginRecord({}, 'plugin:bridge/test-only', data)",
@@ -283,18 +284,18 @@ describe('verify-plugin-record-callers', () => {
 
   it('keeps compiler faces separate and rejects unconfigured writer source', () => {
     const compilerOptions = { module: 'NodeNext', moduleResolution: 'NodeNext', strict: true, noEmit: true,
-      paths: { '@deepseek-ai/dsh-session': ['./packages/core/session/src/index.ts'],
+      paths: { '@deepseek-ai/dsh-session-store': [`./${OWNER_FILE}`],
         '@deepseek-ai/dsh-session/types': ['./packages/core/session/src/types.ts'] } }
     const root = declaredRepository('export {}\n', {
       'tsconfig.host.json': JSON.stringify({ compilerOptions, include: ['packages/core/**/src/**/*.ts'] }),
       'tsconfig.client.json': JSON.stringify({ compilerOptions, include: ['packages/**/src/**/*.ts'] }),
-      'packages/experimental/bridge/src/client.ts': "import { appendPluginRecord } from '@deepseek-ai/dsh-session'\nappendPluginRecord({}, 'plugin:bridge/state', { value: 1 })\n",
+      'packages/experimental/bridge/src/client.ts': "import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'\nappendPluginRecord({}, 'plugin:bridge/state', { value: 1 })\n",
       'packages/experimental/bridge/tsdown.config.ts': 'const broken: number = "config is not source"\n',
       'packages/experimental/bridge/examples/hook.js': 'export const hook = value => value\n',
     })
     expect(checkDeclaredPluginRecordWrites(root, readRepositorySources(root))).toEqual([])
     writeFileSync(join(root, 'packages/experimental/bridge/examples/write.ts'),
-      "import { appendPluginRecord } from '@deepseek-ai/dsh-session'\nappendPluginRecord({}, 'plugin:bridge/state', { value: 1 })\n")
+      "import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'\nappendPluginRecord({}, 'plugin:bridge/state', { value: 1 })\n")
     const errors = checkDeclaredPluginRecordWrites(root, readRepositorySources(root))
     expect(errors).toHaveLength(1)
     expect(errors[0]?.reason).toContain('must be included in a Host or Client compiler face')
@@ -302,7 +303,7 @@ describe('verify-plugin-record-callers', () => {
 
   it('checks call, apply, and bound arguments without rejecting declared forwarding', () => {
     const root = declaredRepository([
-      "import { appendPluginRecord as write } from '@deepseek-ai/dsh-session'",
+      "import { appendPluginRecord as write } from '@deepseek-ai/dsh-session-store'",
       "write.call(undefined, {}, 'plugin:bridge/missing', {})",
       "write.apply(undefined, [{}, 'plugin:bridge/missing', {}])",
       "const missing = [{}, 'plugin:bridge/missing', {}] as const",

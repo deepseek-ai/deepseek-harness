@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream, constants } from 'node:fs'
 import { copyFile, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
 import { basename, isAbsolute, join } from 'node:path'
+import { desktopPublishTargetSchema } from './desktop-publish-targets.ts'
 import { z } from 'zod'
 
 const positiveId = z.string().regex(/^[1-9]\d*$/u)
@@ -14,18 +15,19 @@ const sourceSchema = z.strictObject({
   commit: z.string().regex(/^[a-f0-9]{40}$/u),
   workflowCommit: z.string().regex(/^[a-f0-9]{40}$/u),
   sourceRef: z.string().min(1),
-  channel: z.enum(['nightly', 'stable']),
+  channel: z.enum(['nightly', 'stable', 'develop']),
   runnerName: z.string().min(1),
   // Storage accepts every Desktop target; CI routing separately limits currently provisioned platforms.
-  target: z.enum(['mac-arm64', 'mac-x64', 'win-x64']),
+  target: desktopPublishTargetSchema,
   preset: z.enum(['test', 'production']),
   productVersion: z.string().min(1),
   version: z.string().min(1),
   testReleaseId: z.string().regex(/^[a-f0-9]{32}$/u).nullable(),
   // Older retained manifests carry this flag; manual publication does not depend on it.
   publishRequested: z.boolean().optional(),
-  qualification: z.enum(['signed', 'notarized', 'unsigned', 'unnotarized']),
-}).refine(source => source.preset === 'test' || /^(?:master|dsh-v[0-9][0-9A-Za-z.-]*)$/u.test(source.sourceRef),
+  qualification: z.enum(['signed', 'notarized', 'unsigned', 'unnotarized', 'appimage']),
+}).refine(source => source.target !== 'linux-x64' || (source.preset === 'test' && source.channel === 'nightly' && source.qualification === 'appimage'),
+  'Linux publication requires a test nightly AppImage').refine(source => source.preset === 'test' || /^(?:master|dsh-v[0-9][0-9A-Za-z.-]*)$/u.test(source.sourceRef),
   'Production source must be master or dsh-v*')
 const manifestSchema = z.strictObject({
   schemaVersion: z.literal(1),
@@ -74,9 +76,11 @@ export function retainedDesktopPath(root: string, runId: string, attempt: string
  * @param root Persistent releases root owned by this runner.
  * @param source Packaging identity and selected public settings.
  * @param paths Complete artifact and completion-record paths; directory trees are not accepted.
+ * @param verifyCopies Optional package-specific verification of the staged bytes before the attempt becomes visible.
  * @returns Published attempt directory. An existing attempt is never replaced.
  */
-export async function retainDesktopRelease(root: string, source: DesktopRetainedSource, paths: readonly string[]): Promise<string> {
+export async function retainDesktopRelease(root: string, source: DesktopRetainedSource, paths: readonly string[],
+  verifyCopies?: (directory: string) => Promise<void>): Promise<string> {
   sourceSchema.parse(source)
   const destination = retainedDesktopPath(root, source.runId, source.attempt)
   const names = paths.map(path => filename.parse(basename(path)))
@@ -108,6 +112,7 @@ export async function retainDesktopRelease(root: string, source: DesktopRetained
       if (before.size !== after.size || before.sha512 !== after.sha512) throw new Error('desktop release store: source changed during retention')
       files.push({ name, ...after })
     }
+    await verifyCopies?.(staging)
     const manifest: DesktopRetainedManifest = { schemaVersion: 1, source, files }
     manifestSchema.parse(manifest)
     await writeFile(join(staging, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx', mode: 0o600, flush: true })

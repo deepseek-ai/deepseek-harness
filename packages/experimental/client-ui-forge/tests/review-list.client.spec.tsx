@@ -33,7 +33,8 @@ const NOW = Date.parse('2026-10-09T00:05:00Z')
 function renderList(overrides: Partial<ReviewListProps> = {}) {
   const props: ReviewListProps = {
     frame: undefined, stopped: null, selected: null, query: '', scope: null, repositories: [], directOnly: false, folded: {}, refreshing: false,
-    now: NOW, view: 'detailed',
+    now: NOW, view: 'detailed', states: ['open'], order: 'updated', author: null, authors: [],
+    onToggleState: vi.fn(), onOrder: vi.fn(), onAuthor: vi.fn(),
     onSelect: vi.fn(), onSearch: vi.fn(), onScope: vi.fn(), onToggleDirect: vi.fn(), onView: vi.fn(), onFold: vi.fn(), onRefresh: vi.fn(),
     onRetry: vi.fn(), copyText: vi.fn(), onOpenSettings: undefined, t, ...overrides,
   }
@@ -101,18 +102,18 @@ describe('ReviewList states', () => {
 
   it('refreshes from the header, showing the glyph turning while a refresh or a read runs', () => {
     const idle = renderList({ frame: frame() })
-    const button = idle.view.getByRole('button', { name: 'Refresh status' })
+    const button = idle.view.getByRole('button', { name: 'Refresh' })
     expect(button.getAttribute('aria-disabled')).toBe('false')
     expect(button.querySelector('[data-turning]')).toBeNull()
     fireEvent.click(button)
     expect(idle.props.onRefresh).toHaveBeenCalledOnce()
     cleanup()
     const refreshing = renderList({ frame: frame(), refreshing: true })
-    expect(refreshing.view.getByRole('button', { name: 'Refresh status' }).getAttribute('aria-disabled')).toBe('true')
-    expect(refreshing.view.getByRole('button', { name: 'Refresh status' }).querySelector('[data-turning]')).not.toBeNull()
+    expect(refreshing.view.getByRole('button', { name: 'Refresh' }).getAttribute('aria-disabled')).toBe('true')
+    expect(refreshing.view.getByRole('button', { name: 'Refresh' }).querySelector('[data-turning]')).not.toBeNull()
     cleanup()
     const reading = renderList({ frame: { ...frame(), reading: true } })
-    expect(reading.view.getByRole('button', { name: 'Refresh status' }).querySelector('[data-turning]')).not.toBeNull()
+    expect(reading.view.getByRole('button', { name: 'Refresh' }).querySelector('[data-turning]')).not.toBeNull()
   })
 })
 
@@ -187,6 +188,19 @@ describe('ReviewList sections', () => {
 })
 
 describe('ReviewList hosts that could not be read', () => {
+  it('asks to install the command-line tool a provider did not find, and gives another provider\'s own message', () => {
+    const b = renderList({ frame: frame(
+      host({ authored: failedList('tool-missing', 'gh was not found: gh') }),
+      host({ involved: failedList('tool-missing', 'glab was not found: glab') }, { forge: 'gitlab', host: 'gitlab.com' }),
+      host({ involved: failedList('tool-missing', 'ger was not found') }, { forge: 'gerrit', host: 'review.example' }),
+    ) })
+    expect(b.view.getAllByRole('status').map(notice => notice.textContent)).toEqual([
+      'The gh command was not found. Install GitHub CLI and sign in first.',
+      'The glab command was not found. Install GitLab CLI and sign in first.',
+      'Couldn\'t read the list on review.example: ger was not found',
+    ])
+  })
+
   it('reports each host once after the sections, with its sign-in command and the way to the settings', () => {
     const onOpenSettings = vi.fn()
     const b = renderList({ onOpenSettings, frame: frame(
@@ -397,13 +411,17 @@ describe('ReviewList search', () => {
     expect(searching.props.onSearch).toHaveBeenCalledWith('')
     cleanup()
 
+    // A link opens its change request and leaves the box, where it would search the lists, which hold no links.
     const url = 'https://github.com/octo/demo/pull/9'
     const pasted = renderList({ frame: frame(), query: ` ${url} ` })
     fireEvent.click(pasted.view.getByRole('button', { name: `Open ${url}` }))
+    expect(pasted.props.onSelect).toHaveBeenCalledExactlyOnceWith(url)
+    expect(pasted.props.onSearch).toHaveBeenCalledExactlyOnceWith('')
     fireEvent.keyDown(pasted.view.getByRole('textbox'), { key: 'Enter' })
     expect(pasted.props.onSelect).toHaveBeenCalledTimes(2)
-    expect(pasted.props.onSelect).toHaveBeenNthCalledWith(1, url)
-    expect(pasted.props.onSelect).toHaveBeenNthCalledWith(2, url)
+    expect(pasted.props.onSelect).toHaveBeenLastCalledWith(url)
+    expect(pasted.props.onSearch).toHaveBeenCalledTimes(2)
+    expect(pasted.props.onSearch).toHaveBeenLastCalledWith('')
   })
 })
 
@@ -433,15 +451,16 @@ describe('ReviewList filter menu', () => {
     return within(child).getAllByRole('menuitem').map(row => row.textContent)
   }
 
-  it('lays out the view, the repository, and the review requests, marking each choice, and closes after a choice', () => {
+  it('lays out the view, the order, the states, the repository, the author, and the review requests, marking each choice', () => {
     const b = renderList({ frame: lists })
     const button = open(b)
     expect(button.matches(`.${css.iconButtonActive}`)).toBe(false)
     expect(button.getAttribute('aria-expanded')).toBe('true')
     const menu = within(document.body)
-    for (const label of ['View', 'Review requests']) expect(menu.getByText(label)).toBeTruthy()
+    for (const label of ['View', 'Order', 'Status', 'Review requests']) expect(menu.getByText(label)).toBeTruthy()
     expect(rows()).toEqual([
-      ['Detailed', true], ['Compact', false], ['RepositoryAll repositories', false], ['Include team requests', true],
+      ['Detailed', true], ['Compact', false], ['Sort byRecently updated', false], ['Open', true], ['Merged', false], ['Closed', false],
+      ['RepositoryAll repositories', false], ['AuthorAll authors', false], ['Include team requests', true],
       ['Only requests made of me', false],
     ])
     fireEvent.click(menu.getByRole('menuitem', { name: 'Compact' }))
@@ -561,6 +580,85 @@ describe('ReviewList filter menu', () => {
     expect(reading()).toBe(false)
   })
 
+  /** Open the submenu of the row named `name` and return its rows with whether each is the marked choice. */
+  function submenu(name: RegExp): { readonly rows: (readonly [string | null, boolean])[]; readonly menu: HTMLElement } {
+    const parent = within(document.body).getByRole('menuitem', { name })
+    fireEvent.click(parent)
+    const child = within(document.body).getAllByRole('menu').find(menu => !menu.contains(parent))
+    if (child === undefined) throw new Error('no submenu')
+    return { menu: child, rows: within(child).getAllByRole('menuitem').map(row => [row.textContent, row.querySelector(CHECK) !== null] as const) }
+  }
+
+  it('shows or leaves out a state at a click that keeps the menu open, and marks every shown state', () => {
+    const b = renderList({ frame: lists })
+    const button = open(b)
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: 'Merged' }))
+    expect(b.props.onToggleState).toHaveBeenCalledWith('merged')
+    // Several states can show at once, so the menu stays for the next one.
+    expect(button.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.click(within(document.body).getByRole('menuitem', { name: 'Open' }))
+    expect(b.props.onToggleState).toHaveBeenLastCalledWith('open')
+    cleanup()
+
+    const two = renderList({ frame: lists, states: ['open', 'closed'] })
+    const narrowed = open(two)
+    expect(rows().slice(3, 6)).toEqual([['Open', true], ['Merged', false], ['Closed', true]])
+    // The button is marked while the lists show another choice than the open change requests of every author.
+    expect(narrowed.matches(`.${css.iconButtonActive}`)).toBe(true)
+    cleanup()
+    expect(open(renderList({ frame: lists, states: ['merged'] })).matches(`.${css.iconButtonActive}`)).toBe(true)
+  })
+
+  it('chooses the order of the lists from a submenu that names the chosen order on its row', () => {
+    const b = renderList({ frame: lists })
+    const button = open(b)
+    const order = submenu(/^Sort by/)
+    expect(order.rows).toEqual([['Recently updated', true], ['Newest', false], ['Oldest', false]])
+    fireEvent.click(within(order.menu).getByRole('menuitem', { name: 'Oldest' }))
+    expect(b.props.onOrder).toHaveBeenCalledWith('oldest')
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    cleanup()
+
+    const oldest = renderList({ frame: lists, order: 'oldest' })
+    const unmarked = open(oldest)
+    expect(within(document.body).getByRole('menuitem', { name: /^Sort by/ }).textContent).toBe('Sort byOldest')
+    expect(submenu(/^Sort by/).rows).toEqual([['Recently updated', false], ['Newest', false], ['Oldest', true]])
+    // An order narrows nothing, so it does not mark the button.
+    expect(unmarked.matches(`.${css.iconButtonActive}`)).toBe(false)
+  })
+
+  it('shows the time the lists are ordered by on each item: the creation time in the two creation orders', () => {
+    // The fixture's change request was created eight days before the clock and updated five minutes before it.
+    const one = frame(host({ authored: list([summary(1)]) }))
+    expect(renderList({ frame: one }).item(prUrl(1)).querySelector(`.${css.itemTime}`)?.textContent).toBe('5min')
+    cleanup()
+    expect(renderList({ frame: one, order: 'newest' }).item(prUrl(1)).querySelector(`.${css.itemTime}`)?.textContent).toBe('8d')
+    cleanup()
+    expect(renderList({ frame: one, order: 'oldest', view: 'compact' }).item(prUrl(1)).querySelector(`.${css.compactTime}`)?.textContent).toBe('8d')
+  })
+
+  it('narrows the lists to one author from a submenu of the authors the lists name, the remembered ones, and the chosen one', () => {
+    const named = frame(host({ authored: list([summary(1), summary(2, { author: { login: 'Zed', avatarUrl: null, bot: false } }), summary(3, { author: null })]) }))
+    const b = renderList({ frame: named, authors: ['amy'] })
+    const button = open(b)
+    const authors = submenu(/^Author/)
+    expect(authors.rows).toEqual([['All authors', true], ['amy', false], ['octo', false], ['Zed', false]])
+    fireEvent.click(within(authors.menu).getByRole('menuitem', { name: 'Zed' }))
+    expect(b.props.onAuthor).toHaveBeenCalledWith('Zed')
+    expect(button.getAttribute('aria-expanded')).toBe('false')
+    cleanup()
+
+    // Lists read for one author name only that author; the others stay offered, and the chosen one even without a list.
+    const chosen = renderList({ frame: frame(host({ authored: list([]) })), author: 'gone', authors: ['amy', 'octo'] })
+    const narrowed = open(chosen)
+    expect(narrowed.matches(`.${css.iconButtonActive}`)).toBe(true)
+    expect(within(document.body).getByRole('menuitem', { name: /^Author/ }).textContent).toBe('Authorgone')
+    const again = submenu(/^Author/)
+    expect(again.rows).toEqual([['All authors', false], ['amy', false], ['gone', true], ['octo', false]])
+    fireEvent.click(within(again.menu).getByRole('menuitem', { name: 'All authors' }))
+    expect(chosen.props.onAuthor).toHaveBeenCalledWith(null)
+  })
+
   it('toggles requests made only of the user\'s teams only when the reader picks the other choice', () => {
     const b = renderList({ frame: lists })
     open(b)
@@ -574,7 +672,7 @@ describe('ReviewList filter menu', () => {
     const direct = renderList({ frame: lists, directOnly: true })
     const button = open(direct)
     expect(button.matches(`.${css.iconButtonActive}`)).toBe(true)
-    expect(rows().slice(3)).toEqual([['Include team requests', false], ['Only requests made of me', true]])
+    expect(rows().slice(-2)).toEqual([['Include team requests', false], ['Only requests made of me', true]])
     fireEvent.click(within(document.body).getByRole('menuitem', { name: 'Only requests made of me' }))
     expect(direct.props.onToggleDirect).not.toHaveBeenCalled()
     open(direct)

@@ -1,24 +1,33 @@
 import { Context } from '@deepseek-ai/cordis'
-import Sessions, {
-  appendPluginRecord,
-  pluginRecordOf,
-  Session,
+import {
+  buildForkSeed,
   SessionId,
   SessionLogOffset,
   SessionSeq,
 } from '@deepseek-ai/dsh-session'
+import Sessions, { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
+import { createLiveSession, createUnpublishedSession, MemorySessionDataService } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import Projections from '@deepseek-ai/dsh-session-projection'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, onTestFinished } from 'vitest'
 import { createProjection, foldRecord, registerProjection } from '../src/projection.ts'
 import { annotationSchema, failureRecordSchema, reportSchema, treeSchema } from '../src/records.ts'
 import { reportRanges } from '../src/periods.ts'
 import { HISTORY_MS, MAX_ANNOTATIONS, MINUTE_MS } from '../src/policy.ts'
 
+
+async function memoryContext(): Promise<Context> {
+  const ctx = new Context()
+  await ctx.plugin(MemorySessionDataService)
+  onTestFinished(() => ctx.fiber.dispose())
+  return ctx
+}
+
 describe('durable plugin projection', () => {
-  it('rejects invalid records at replay and preserves the tree selected by the last valid call', () => {
+  it('rejects invalid records at replay and preserves the tree selected by the last valid call', async () => {
     const projection = createProjection()
-    const header = Session.create(SessionId('record-owners')).header
+    const header = (await createUnpublishedSession(await memoryContext(), { id: SessionId('record-owners') })).header
     const initial = projection.init(header, SessionLogOffset(0))
     const base = { version: 1, sessionId: header.id }
     const tree = treeSchema.parse({ id: 'plan', title: 'Plan', description: '', tasks: [], createdAt: 1 })
@@ -63,9 +72,9 @@ describe('durable plugin projection', () => {
     expect(foldRecord(full, { type: 'plugin:timeline/import', data: { ...base, callId: 'import', tree, annotations: [newNote] } })).toBe(full)
     expect(foldRecord(full, { type: 'plugin:timeline/annotation', data: { ...base, annotation: newNote } })).toBe(full)
   })
-  it('replays owned turn brackets, including recovery, without inheriting parent work or downtime', () => {
+  it('replays owned turn brackets, including recovery, without inheriting parent work or downtime', async () => {
     const projection = createProjection()
-    const header = { ...Session.create(SessionId('timing')).header, createdAt: 10000 }
+    const header = { ...(await createUnpublishedSession(await memoryContext(), { id: SessionId('timing') })).header, createdAt: 10000 }
     let state = projection.init(header, SessionLogOffset(2))
     const events: SessionEvent[] = [
       { type: 'turn/start', seq: SessionSeq(0), time: 0, data: { turn: 0 } },
@@ -82,9 +91,9 @@ describe('durable plugin projection', () => {
     for (const event of events) state = projection.apply(state, event)
     expect(state.activity).toEqual({ start: 10000, olderWorkMs: 0, ranges: [[20000, 80000]], open: 3680000 })
   })
-  it('bounds activity timing without losing the duration of uncovered work', () => {
+  it('bounds activity timing without losing the duration of uncovered work', async () => {
     const projection = createProjection()
-    const header = { ...Session.create(SessionId('old-activity')).header, createdAt: 0 }
+    const header = { ...(await createUnpublishedSession(await memoryContext(), { id: SessionId('old-activity') })).header, createdAt: 0 }
     let state = projection.init(header, SessionLogOffset(0))
     const hour = 3600000
     for (let index = 0; index < 400; index++) {
@@ -107,9 +116,9 @@ describe('durable plugin projection', () => {
     expect(failureRecordSchema.parse(record)).toEqual(record)
     expect(() => failureRecordSchema.parse({ ...record, id: '' })).toThrow()
   })
-  it('keeps report discussions on append and replacement and drops them on expiry', () => {
+  it('keeps report discussions on append and replacement and drops them on expiry', async () => {
     const projection = createProjection()
-    const header = { ...Session.create(SessionId('report-discussions')).header, createdAt: 0 }
+    const header = { ...(await createUnpublishedSession(await memoryContext(), { id: SessionId('report-discussions') })).header, createdAt: 0 }
     let state = projection.init(header, SessionLogOffset(0))
     const base = { version: 1, sessionId: header.id }
     const save = (id: string, end: number) => {
@@ -158,9 +167,9 @@ describe('durable plugin projection', () => {
     expect(state.view.reports[0]).toBe(reports[1])
     expect(state.view.reports.at(-1)?.id).toBe('newest')
   })
-  it('skips a malformed inherited Timeline record without losing other fork history', () => {
+  it('skips a malformed inherited Timeline record without losing other fork history', async () => {
     const projection = createProjection()
-    const header = Session.create(SessionId('damaged-fork')).header
+    const header = (await createUnpublishedSession(await memoryContext(), { id: SessionId('damaged-fork') })).header
     const state = projection.init(header, SessionLogOffset(1))
     const malformed = JSON.parse(
       '{"type":"plugin:timeline/tree","ignorable":true,"seq":0,"time":1,"data":null}',
@@ -171,9 +180,10 @@ describe('durable plugin projection', () => {
     const ctx = new Context()
     try {
       await ctx.plugin(Sessions)
+      await ctx.plugin(PersistedSessionDataService)
       await ctx.plugin(Projections)
       const reader = await registerProjection(ctx)
-      const source = ctx.sessions.create(SessionId('fork-source'))
+      const source = await createLiveSession(ctx, { id: SessionId('fork-source') })
       const base = { version: 1 as const, sessionId: source.id }
       const first = treeSchema.parse({ id: 'first', title: 'First plan', description: '', tasks: [], createdAt: 1 })
       const second = treeSchema.parse({
@@ -204,7 +214,13 @@ describe('durable plugin projection', () => {
       })
       appendPluginRecord(source, 'plugin:timeline/remove', { ...base, treeId: first.id })
 
-      const fork = ctx.sessions.fork(source, cut, SessionId('fork-child'))
+      const sourceEvents = source.snapshotEvents()
+      const fork = await createLiveSession(ctx, {
+        id: SessionId('fork-child'),
+        seed: buildForkSeed(sourceEvents, cut),
+        inheritedEventCount: SessionLogOffset(cut + 1),
+        meta: { isSeeded: true },
+      })
       const forkState = reader.stateOf(fork)
       expect(forkState.view.trees.map(tree => tree.id)).toEqual([first.id, second.id])
       expect(forkState.view.activeTreeId).toBe(second.id)
@@ -221,7 +237,14 @@ describe('durable plugin projection', () => {
         ...base, id: control.id, text: 'I can pause after the check.', createdAt: 7,
       })
       expect(reader.stateOf(source).view.annotations.at(-1)?.control?.outcome?.status).toBe('answered')
-      const afterReply = ctx.sessions.fork(source, undefined, SessionId('fork-after-reply'))
+      const repliedEvents = source.snapshotEvents()
+      const repliedCut = repliedEvents.at(-1)!.seq
+      const afterReply = await createLiveSession(ctx, {
+        id: SessionId('fork-after-reply'),
+        seed: buildForkSeed(repliedEvents, repliedCut),
+        inheritedEventCount: SessionLogOffset(repliedCut + 1),
+        meta: { isSeeded: true },
+      })
       expect(reader.stateOf(afterReply).view.annotations).toEqual([note])
 
       const completed = treeSchema.parse({
@@ -230,7 +253,14 @@ describe('durable plugin projection', () => {
       appendPluginRecord(fork, 'plugin:timeline/tree', {
         ...base, sessionId: fork.id, callId: 'child-update', tree: completed,
       })
-      const nested = ctx.sessions.fork(fork, undefined, SessionId('fork-grandchild'))
+      const forkOwnEvents = fork.snapshotEvents()
+      const forkOwnCut = forkOwnEvents.at(-1)!.seq
+      const nested = await createLiveSession(ctx, {
+        id: SessionId('fork-grandchild'),
+        seed: buildForkSeed(forkOwnEvents, forkOwnCut),
+        inheritedEventCount: SessionLogOffset(forkOwnCut + 1),
+        meta: { isSeeded: true },
+      })
       expect(reader.stateOf(nested).view.trees).toEqual(reader.stateOf(fork).view.trees)
       expect(reader.stateOf(nested).view.trees[1]?.tasks[0]?.done).toEqual([3, 3])
       expect(reader.stateOf(nested).view.annotations).toEqual([note])
@@ -242,9 +272,10 @@ describe('durable plugin projection', () => {
   it('replays task plans and limits the live report view without deleting log history', async () => {
     const ctx = new Context()
     await ctx.plugin(Sessions)
+    await ctx.plugin(PersistedSessionDataService)
     const registry = await ctx.plugin(Projections)
     const reader = await registerProjection(ctx)
-    const session = ctx.sessions.create(SessionId('replay'), { meta: { cwd: process.cwd() } })
+    const session = await createLiveSession(ctx, { id: SessionId('replay'), meta: { cwd: process.cwd() } })
     const events: SessionEvent[] = []
     ctx.on('session/event', (owner, event) => {
       if (owner === session) events.push(event)
@@ -301,7 +332,14 @@ describe('durable plugin projection', () => {
     expect(resumed.stateOf(session).view.trees).toEqual([tree])
     expect(resumed.stateOf(session).view.reports.map(item => item.id)).toEqual(['two'])
     expect(resumed.stateOf(session).view.annotations).toEqual([])
-    const fork = ctx.sessions.fork(session, undefined, SessionId('fork'))
+    const sessionEvents = session.snapshotEvents()
+    const cut = sessionEvents.at(-1)!.seq
+    const fork = await createLiveSession(ctx, {
+      id: SessionId('fork'),
+      seed: buildForkSeed(sessionEvents, cut),
+      inheritedEventCount: SessionLogOffset(cut + 1),
+      meta: { cwd: process.cwd(), isSeeded: true },
+    })
     const child = resumed.stateOf(fork)
     expect(child.view.trees).toEqual([tree])
     expect(child.view.reports).toEqual([])

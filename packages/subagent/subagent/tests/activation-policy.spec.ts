@@ -48,7 +48,7 @@ async function setupWalled(script: Script): Promise<{ ctx: Context; parent: Agen
   await ctx.plugin(SandboxedFileSystem, { cwd: workspace })
   await ctx.plugin(ToolFs)
   await ctx.plugin(ApprovalService)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], new MockAdapter(script))
   const parent = await ctx.agentLoop.create(
     brandString<SessionId>('parent'),
@@ -66,6 +66,14 @@ function spawnRequest(parent: Agent) {
     signal: new AbortController().signal,
 
   }
+}
+
+/** Close one parent turn so a forked child inherits every event appended so far. */
+function completeParentTurn(session: Session): void {
+  session.append('turn/start', { turn: 1 })
+  session.append('step/start', { turn: 1, step: 1 })
+  session.append('step/end', { turn: 1, step: 1 })
+  session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
 }
 
 function toolResultTexts(agent: Agent): string[] {
@@ -110,14 +118,14 @@ describe('in-process policy inheritance', () => {
     const { ctx, parent } = await setupWalled([textResponse('child done')])
     parent.session.append('permission/preset', { preset: seedPreset })
     setSandboxMode(parent.session, 'danger-full-access')
-    const seed = parent.session.snapshotEvents()
+    completeParentTurn(parent.session)
     parent.session.append('permission/preset', { preset })
     let currentPreset: 'auto' | 'danger-full-access' = preset
     ctx.provide('permissionPresets', {
       current: (session: Session) => session === parent.session ? currentPreset : 'custom',
     } as never)
 
-    const starting = startPreparedActivation(spawnRequest(parent), { seed })
+    const starting = startPreparedActivation(spawnRequest(parent), { inheritsParentContext: true })
     currentPreset = seedPreset
     parent.session.append('permission/preset', { preset: seedPreset })
     const run = await starting
@@ -207,6 +215,7 @@ describe('in-process policy inheritance', () => {
     const { ctx, parent } = await setupWalled(script)
     const blocked = join(workspace, 'fork-blocked.txt')
     setSandboxMode(parent.session, 'workspace-write')
+    completeParentTurn(parent.session)
     const seed = parent.session.snapshotEvents()
     setSandboxMode(parent.session, 'read-only')
     script.push(
@@ -214,18 +223,19 @@ describe('in-process policy inheritance', () => {
       textResponse('child done'),
     )
 
-    const run = await startPreparedActivation(spawnRequest(parent), { seed })
+    const run = await startPreparedActivation(spawnRequest(parent), { inheritsParentContext: true })
     try {
       await run.result
       const child = run.localAgent
 
       expect(child.session.header.isSeeded).toBe(true)
-      expect(child.session.inheritedEventCount).toBe(1)
-      expect(child.session.firstLiveSeq).toBe(seed.length)
-      // seq 1 is the constructor's end-seed marker.
+      expect(child.session.inheritedEventCount).toBe(seed.length)
+      // The Session data service writes the inherited end-seed marker after the prefix at creation.
+      expect(child.session.snapshotEvents()[seed.length]).toMatchObject({ type: 'session/end-seed', data: { inherited: true } })
+      expect(child.session.firstLiveSeq).toBe(seed.length + 1)
       expect(child.session.snapshotEvents().filter(event => event.type === 'sandbox/mode')).toMatchObject([
         { seq: 0, data: { mode: 'workspace-write' } },
-        { seq: 4, data: { mode: 'read-only', source: 'delegation' } },
+        { seq: seed.length + 3, data: { mode: 'read-only', source: 'delegation' } },
       ])
       await expect(readFile(blocked, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
       expect(ctx.sandboxPolicy.overrideOf(child.session)).toBe('read-only')
