@@ -249,11 +249,14 @@ describe('checkout instructions and skills through real Loader composition', () 
     const names = first!.tools?.map(tool => tool.name)
     expect(names).toContain('read')
     expect(names).not.toContain('change_host')
-    expect(contextText(first!, 'agent-instructions')).toContain(`${label} checkout instructions.`)
+    expect(contextText(first!, 'agent-instructions')).toContain(`Instructions from: AGENTS.md\n\n${label} checkout instructions.`)
     const readResult = afterRead!.messages.find(message => message.role === 'tool')
     const readText = readResult?.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
     expect(readText).toContain(`${label} checkout instructions.`)
-    for (const request of adapter.requests) expect(messageText(request)).not.toContain('Tool calls run on')
+    for (const request of adapter.requests) {
+      expect(messageText(request)).not.toContain('Tool calls run on')
+      expect(messageText(request)).not.toContain('on host')
+    }
   })
 
   it('follows change_host for project instructions and skills, and returns to this machine with change_host local', async () => {
@@ -276,15 +279,17 @@ describe('checkout instructions and skills through real Loader composition', () 
     const [first, switched] = adapter.requests
     expect(messageText(first!)).toContain('Tool calls run on the local machine, host "local".')
     expect(messageText(switched!)).toContain(`Tool calls run on host "build" (Build box) in directory ${JSON.stringify(remote)}`)
-    expect(contextText(first!, 'agent-instructions')).toContain('Local checkout instructions.')
-    expect(contextText(first!, 'agent-instructions')).toContain('User-global instructions from the DSH host.')
+    // Instruction paths name their host.
+    expect(contextText(first!, 'agent-instructions')).toContain('Instructions from: AGENTS.md on host "local"\n\nLocal checkout instructions.')
+    expect(contextText(first!, 'agent-instructions')).toContain('Instructions from: $DSH_HOME/AGENTS.md on host "local"\n\nUser-global instructions from the DSH host.')
     expect(contextText(first!, 'skill-catalog')).toContain('- `shared-skill`: Local project skill')
     expect(contextText(first!, 'skill-catalog')).toContain('- `installed-skill`: Installed on the DSH host')
     // The request that follows the switch carries the selected checkout's catalog and the one instruction file that
-    // differs there; the user-global instructions stay as the first request gave them.
+    // differs there, under a heading that names the build host; the user-global instructions stay as the first
+    // request gave them.
     const switchedInstructions = contextTexts(switched!, 'agent-instructions')
     expect(switchedInstructions).toHaveLength(2)
-    expect(switchedInstructions[1]).toContain('Updated instructions from: AGENTS.md\n')
+    expect(switchedInstructions[1]).toContain('Updated instructions from: AGENTS.md on host "build"\n')
     expect(switchedInstructions[1]).toContain('Remote checkout instructions.')
     expect(switchedInstructions[1]).not.toContain('User-global instructions from the DSH host.')
     expect(contextText(switched!, 'skill-catalog')).toContain('- `shared-skill`: Remote project skill')
@@ -304,7 +309,7 @@ describe('checkout instructions and skills through real Loader composition', () 
     // The request that follows the switch back carries this machine's instruction file again.
     const backInstructions = contextTexts(back!, 'agent-instructions')
     expect(backInstructions).toHaveLength(3)
-    expect(backInstructions[2]).toContain('Updated instructions from: AGENTS.md\n')
+    expect(backInstructions[2]).toContain('Updated instructions from: AGENTS.md on host "local"\n')
     expect(backInstructions[2]).toContain('Local checkout instructions.')
     expect(backInstructions[2]).not.toContain('User-global instructions from the DSH host.')
     expect(contextText(back!, 'skill-catalog')).toContain('- `shared-skill`: Local project skill')

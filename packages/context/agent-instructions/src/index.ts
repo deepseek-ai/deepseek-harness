@@ -6,7 +6,9 @@
  * Plugin lifecycle reads use the optional `ctx.fs` provider, so providerless products
  * mount it as a no-op. While the Session's tool calls target a non-local execution host,
  * the project chain comes from that execution host's checkout through the optional
- * `ctx.execHosts` service; user-global files stay on `ctx.fs`.
+ * `ctx.execHosts` service; user-global files stay on `ctx.fs`. While the optional
+ * `ctx.toolExecHosts` service reports that the model can switch hosts, instruction headings
+ * name the host of their file.
  *
  * @module @deepseek-ai/dsh-agent-instructions
  */
@@ -20,6 +22,7 @@ import type { ExecHostRegistry, ExecHostRunner } from '@deepseek-ai/dsh-exec-hos
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session, UserMessage } from '@deepseek-ai/dsh-session'
 import type { ToolHostTarget, ToolExecution, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
+import type {} from '@deepseek-ai/dsh-tool-exec-host'
 import { Config, resolveConfig, workspaceBaselineIdentity, type ResolvedConfig } from './config.ts'
 import { loadBaselineInstructionSet } from './files.ts'
 import { trimmedInstructionDigest } from './digest.ts'
@@ -41,6 +44,7 @@ import {
   isUserGlobalDirectory,
   scopeForDisplayPath,
   type AgentInstructionChange,
+  type InstructionHosts,
 } from './render.ts'
 import {
   defineProjectSnapshot,
@@ -239,6 +243,12 @@ export function apply(ctx: Context, config: Config): void {
       prepared = undefined
     }
     if (prepared === undefined) instructionVersions.delete(agent.session)
+    // While the model can switch hosts, headings name the host of each instruction file.
+    const toolExecHosts = ctx.get('toolExecHosts')
+    let hosts: InstructionHosts | undefined
+    if (toolExecHosts?.allowHostSwitch === true) {
+      hosts = { userGlobal: toolExecHosts.localAlias, project: host?.id ?? toolExecHosts.localAlias }
+    }
     const touchedPaths = touches.filter(touch => inCheckout(touch, host)).map(touch => touch.path)
     const cwd = host === undefined ? await ctx.workingDirectory.ensure(agent, signal) : host.cwd
     const request = buildSnapshotRequest(
@@ -290,6 +300,7 @@ export function apply(ctx: Context, config: Config): void {
         localInstructionFileCandidates: resolved.localInstructionFileCandidates,
         projectRoot,
         replacePreviousBaseline,
+        hosts,
         signal,
       }, userGlobalFileSystem, projectFileSystem)
       const baseline = baselineInstructionState(instructions?.included ?? [])
@@ -359,6 +370,7 @@ export function apply(ctx: Context, config: Config): void {
         ...keepVisibleBaseline ? { excludedBaselineScopes } : {},
         touchedPaths,
         projectRoot,
+        hosts,
         signal,
       },
     )

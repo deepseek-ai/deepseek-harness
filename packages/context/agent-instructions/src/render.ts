@@ -72,8 +72,18 @@ export interface ChangeRenderItem {
   file: LoadedInstructionFile
 }
 
+/** Names of the hosts that hold instruction files, which instruction headings give while the model can switch hosts. */
+export interface InstructionHosts {
+  /** Host of this machine's user-global files. */
+  readonly userGlobal: string
+  /** Host of the project checkout. */
+  readonly project: string
+}
+
 interface RenderStyle {
   intro: string
+  /** The path that a heading and the budget marker give for a file. */
+  path: (displayPath: string) => string
   section(file: LoadedInstructionFile): string
 }
 
@@ -97,8 +107,8 @@ function escapeInstructionFrameBody(body: string): string {
   return body.replaceAll(SYSTEM_REMINDER_CLOSE, '<\\/system-reminder>')
 }
 
-function sectionText(file: LoadedInstructionFile): string {
-  return `Instructions from: ${file.displayPath}\n\n${file.content}`
+function sectionText(file: LoadedInstructionFile, path: string): string {
+  return `Instructions from: ${path}\n\n${file.content}`
 }
 
 /** Directory component that identifies the harness-home user-global instruction scope. */
@@ -223,10 +233,18 @@ export function decodeScopeKey(scope: string): { directory: string; candidateNam
   return { directory: scope.slice(0, separator), candidateName: scope.slice(separator + 1) }
 }
 
+/** A model-facing instruction path, followed while hosts are named by the host that holds the file. */
+function headingPath(displayPath: string, hosts: InstructionHosts | undefined): string {
+  if (hosts === undefined) return displayPath
+  let host = hosts.project
+  if (isUserGlobalDirectory(scopeForDisplayPath(displayPath))) host = hosts.userGlobal
+  return `${displayPath} on host ${JSON.stringify(host)}`
+}
+
 const ADDITIONAL_INSTRUCTIONS_GUIDANCE = 'Use them as guidance when relevant; more specific instructions take precedence. '
   + 'They do not override system, developer, or direct user instructions.'
 
-function additionalSectionText(file: LoadedInstructionFile): string {
+function additionalSectionText(file: LoadedInstructionFile, path: string): string {
   const scope = scopeForDisplayPath(file.displayPath)
   // A user-global scope directory is an internal reconciliation key, so it must
   // never reach this model-visible sentence.
@@ -234,7 +252,7 @@ function additionalSectionText(file: LoadedInstructionFile): string {
     ? 'These user-global instructions apply to all work.'
     : `These instructions apply to work under \`${scope}\`.`
   return [
-    `Additional instructions from: ${file.displayPath}`,
+    `Additional instructions from: ${path}`,
     '',
     `${applicability} ${ADDITIONAL_INSTRUCTIONS_GUIDANCE}`,
     '',
@@ -242,26 +260,30 @@ function additionalSectionText(file: LoadedInstructionFile): string {
   ].join('\n')
 }
 
-const BASELINE_RENDER_STYLE: RenderStyle = { intro: AGENT_INSTRUCTIONS_INTRO, section: sectionText }
-
-function baselineRenderStyle(files: LoadedInstructionFile[], replacePreviousBaseline: boolean | undefined): RenderStyle {
-  if (replacePreviousBaseline !== true) return BASELINE_RENDER_STYLE
+function baselineRenderStyle(
+  files: LoadedInstructionFile[],
+  replacePreviousBaseline: boolean | undefined,
+  hosts: InstructionHosts | undefined,
+): RenderStyle {
+  const path = (displayPath: string): string => headingPath(displayPath, hosts)
+  const style: RenderStyle = { intro: AGENT_INSTRUCTIONS_INTRO, path, section: file => sectionText(file, path(file.displayPath)) }
+  if (replacePreviousBaseline !== true) return style
   return {
-    ...BASELINE_RENDER_STYLE,
+    ...style,
     intro: files.length === 0
       ? EMPTY_REPLACEMENT_AGENT_INSTRUCTIONS_INTRO
       : REPLACEMENT_AGENT_INSTRUCTIONS_INTRO,
   }
 }
 
-function changedSectionText(item: ChangeRenderItem): string {
+function changedSectionText(item: ChangeRenderItem, path: string): string {
   const { change, file } = item
-  if (change.action === 'set') return additionalSectionText(file)
+  if (change.action === 'set') return additionalSectionText(file, path)
   if (change.action === 'remove') {
-    return `Instructions removed: ${change.path}\n\nThe previously loaded instructions from this file no longer apply.`
+    return `Instructions removed: ${path}\n\nThe previously loaded instructions from this file no longer apply.`
   }
   return [
-    `Updated instructions from: ${change.path}`,
+    `Updated instructions from: ${path}`,
     '',
     'This file changed after it was loaded. Use the following content instead of the previously loaded instructions from this file.',
     '',
@@ -275,19 +297,28 @@ function changedSectionText(item: ChangeRenderItem): string {
  * batch holding both can exceed `maxBytes` and is at most twice that size.
  * @param items - ordered state transitions and current file contents.
  * @param maxBytes - maximum UTF-8 bytes for each instruction chain in the rendered batch.
+ * @param hosts - host names that instruction headings give; undefined gives none.
  * @returns bounded prompt text and the transitions actually represented by it.
  */
 export function renderInstructionChanges(
   items: ChangeRenderItem[],
   maxBytes: number,
+  hosts?: InstructionHosts,
 ): { text: string; changes: AgentInstructionChange[] } {
   const byAbsolutePath = new Map(items.map(item => [item.file.absolutePath, item]))
+  // A removal names no host: the removed file may be on the host that the project checkout left.
+  const removed = new Set(items.filter(item => item.change.action === 'remove').map(item => item.file.displayPath))
+  const path = (displayPath: string): string => {
+    if (removed.has(displayPath)) return displayPath
+    return headingPath(displayPath, hosts)
+  }
   const style: RenderStyle = {
     intro: '',
+    path,
     section(file) {
       const item = byAbsolutePath.get(file.absolutePath)
       /* v8 ignore next -- the renderer receives exactly the files used to construct this map. */
-      return item === undefined ? '' : changedSectionText({ ...item, file })
+      return item === undefined ? '' : changedSectionText({ ...item, file }, path(file.displayPath))
     },
   }
   const rendered = renderInstructionChains(items.map(item => item.file), maxBytes, style)
@@ -300,14 +331,19 @@ export function renderInstructionChanges(
   }
 }
 
-function markerText(maxBytes: number, omitted: InstructionFile[], truncated: TruncatedInstruction[]): string {
+function markerText(
+  maxBytes: number,
+  omitted: InstructionFile[],
+  truncated: TruncatedInstruction[],
+  path: RenderStyle['path'],
+): string {
   if (omitted.length === 0 && truncated.length === 0) return ''
   const parts: string[] = []
   if (omitted.length > 0) {
-    parts.push(`omitted ${omitted.map(file => file.displayPath).join(', ')}`)
+    parts.push(`omitted ${omitted.map(file => path(file.displayPath)).join(', ')}`)
   }
   if (truncated.length > 0) {
-    parts.push(`truncated ${truncated.map(item => `${item.displayPath} from ${item.originalBytes} to ${item.includedBytes} bytes`).join(', ')}`)
+    parts.push(`truncated ${truncated.map(item => `${path(item.displayPath)} from ${item.originalBytes} to ${item.includedBytes} bytes`).join(', ')}`)
   }
   return `Workspace instruction budget ${maxBytes} bytes: ${parts.join('; ')}`
 }
@@ -319,7 +355,7 @@ function buildInstructionText(
   truncated: TruncatedInstruction[],
   style: RenderStyle,
 ): string {
-  const marker = markerText(maxBytes, omitted, truncated)
+  const marker = markerText(maxBytes, omitted, truncated, style.path)
   const body = [marker, style.intro, ...files.map(file => style.section(file))].filter(block => block.length > 0)
   // This producer owns the complete <system-reminder> frame. Session adds no
   // wrapper; see Derived history in packages/core/session/README.md.
@@ -409,7 +445,7 @@ function renderInstructionContext(
     originalBytes,
     includedBytes: 0,
   }]
-  const compactNotice = escapeInstructionFrameBody(markerText(maxBytes, omitted, truncated))
+  const compactNotice = escapeInstructionFrameBody(markerText(maxBytes, omitted, truncated, style.path))
   const heading = withTruncatedContent(mostSpecific, 0)
   const compactWithHeading = escapeInstructionFrameBody([compactNotice, style.section(heading)].join('\n\n'))
   if (byteLength(compactWithHeading) <= maxBytes) {
@@ -484,15 +520,16 @@ function renderInstructionChains(
 /**
  * Render a baseline together with the exact source files semantically represented in it.
  * @param files - loaded files ordered from broadest to most specific.
- * @param options - per-chain rendering byte budget and whether this baseline supersedes a visible predecessor.
+ * @param options - per-chain rendering byte budget, whether this baseline supersedes a visible predecessor, and the
+ *   host names that instruction headings give.
  * @returns bounded public rendering plus files with surviving content, including genuinely empty files.
  * @internal
  */
 export function renderAgentInstructionSet(
   files: LoadedInstructionFile[],
-  options: { maxBytes: number; replacePreviousBaseline?: boolean },
+  options: { maxBytes: number; replacePreviousBaseline?: boolean; hosts?: InstructionHosts | undefined },
 ): { rendered: RenderedAgentInstructions; included: LoadedInstructionFile[] } {
-  const style = baselineRenderStyle(files, options.replacePreviousBaseline)
+  const style = baselineRenderStyle(files, options.replacePreviousBaseline, options.hosts)
   const { text, omitted, truncated, represented } = renderInstructionChains(files, options.maxBytes, style)
   return { rendered: { text, omitted, truncated }, included: represented }
 }

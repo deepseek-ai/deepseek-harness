@@ -1,7 +1,7 @@
 /**
  * While a Session's tool calls target a non-local execution host, its project instruction chain comes from that
  * execution host's checkout in one snapshot RPC through a real in-process daemon; user-global instructions stay on the
- * local host.
+ * local host. While the model can switch hosts, every instruction path names the host of its file.
  */
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -13,6 +13,7 @@ import { Context } from '@deepseek-ai/cordis'
 import * as AgentInstructions from '@deepseek-ai/dsh-agent-instructions'
 import { inspectProjectInstructions, snapshotFileSystem } from '@deepseek-ai/dsh-agent-instructions/src/snapshot.ts'
 import type { InstructionFileSystem } from '@deepseek-ai/dsh-agent-instructions/src/files.ts'
+import { renderAgentInstructionSet, renderInstructionChanges } from '@deepseek-ai/dsh-agent-instructions/src/render.ts'
 import { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -22,6 +23,7 @@ import { FsError, FsVersion } from '@deepseek-ai/dsh-fs'
 import { LocalFileSystem } from '@deepseek-ai/dsh-fs-local'
 import { createAssistantMessage, createUserMessage, type ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionId, UserMessage } from '@deepseek-ai/dsh-session'
+import type { ToolExecHostService } from '@deepseek-ai/dsh-tool-exec-host'
 import type { ToolHostId, ToolExecution, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 
 /** Every temp dir created by this file, removed after each test. */
@@ -65,15 +67,20 @@ const inProcess: ExecHostTransport = {
   },
 }
 
+/** What the instructions read from `ctx.toolExecHosts`; a test changes `allowHostSwitch` between requests. */
+type HostSwitch = { -readonly [Key in 'allowHostSwitch' | 'localAlias']: ToolExecHostService[Key] }
+
 async function setup(
   local: string,
   transport: ExecHostTransport | undefined,
-  options?: { maxBytes?: number; maxSourceBytes?: number; maxMessageBytes?: number; countRpcs?: boolean },
+  options?: { maxBytes?: number; maxSourceBytes?: number; maxMessageBytes?: number; countRpcs?: boolean; hostSwitch?: HostSwitch },
 ): Promise<{ ctx: Context; agent: Agent; rpcCalls: unknown[]; disposeHost?: () => void }> {
   const ctx = new Context()
   const rpcCalls: unknown[] = []
   let disposeHost: (() => void) | undefined
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
+  // The service reports what the instructions read; the switch-style plugin around it is not needed here.
+  if (options?.hostSwitch !== undefined) ctx.provide('toolExecHosts', options.hostSwitch)
   if (transport !== undefined) {
     await ctx.plugin(ExecHostRegistry, {
       maxFrameBytes: Math.min(64 * 1024, options?.maxMessageBytes ?? 1024 * 1024),
@@ -104,6 +111,9 @@ async function setup(
   const agent = await harness.create(brandString<SessionId>('instructions-exec-host'), {}, { cwd: local })
   return { ctx, agent, rpcCalls, ...disposeHost === undefined ? {} : { disposeHost } }
 }
+
+/** Host switching on, with the local host named `local`. */
+const named = (): HostSwitch => ({ allowHostSwitch: true, localAlias: 'local' })
 
 /** Create a real LocalFileSystem rooted at `cwd` and a disposer for direct snapshot unit tests. */
 async function localFiles(cwd: string): Promise<{ files: LocalFileSystem; dispose: () => Promise<void> }> {
@@ -242,6 +252,82 @@ describe('workspace instructions of the selected checkout', () => {
       await ctx.fiber.dispose()
     }
   }, 30_000)
+
+  it('names the host of each instruction path while the model can switch hosts', async () => {
+    const { local, remote } = await checkouts()
+    const { ctx, agent, rpcCalls } = await setup(local, inProcess, { hostSwitch: named(), countRpcs: true })
+    try {
+      const first = text(await step(ctx, agent))
+      expect(first).toContain('Instructions from: $DSH_HOME/AGENTS.md on host "local"\n\nuser-global rule')
+      expect(first).toContain('Instructions from: AGENTS.md on host "local"\n\nlocal checkout rule')
+
+      agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: join(remote, 'sub') } })
+      const switched = text(await step(ctx, agent))
+      expect(switched).toContain('This complete workspace instruction baseline replaces all earlier workspace instruction baselines.')
+      expect(switched).toContain('Instructions from: $DSH_HOME/AGENTS.md on host "local"\n\nuser-global rule')
+      expect(switched).toContain('Instructions from: AGENTS.md on host "build"\n\nremote checkout rule')
+      expect(switched).toContain(`Instructions from: ${join('sub', 'AGENTS.md')} on host "build"\n\nremote sub rule`)
+      // An unchanged file is not read again.
+      expect(await step(ctx, agent)).toEqual([])
+      expect(rpcCalls.at(-1)).toHaveProperty(['expectedVersions', 'AGENTS.md'])
+
+      // Later files name their host too, beside unchanged files in their directories; a removal names none, since
+      // the file may have been on the host left behind.
+      await write(join(process.env.DSH_AGENTS_HOME!, 'AGENTS.md'), 'shared rule')
+      await write(join(remote, 'CLAUDE.md'), 'remote claude rule')
+      await rm(join(remote, 'sub/AGENTS.md'))
+      const changed = text(await step(ctx, agent))
+      expect(changed).toContain('Additional instructions from: $DSH_AGENTS_HOME/AGENTS.md on host "local"')
+      expect(changed).toContain('Additional instructions from: CLAUDE.md on host "build"')
+      expect(changed).toContain(`Instructions removed: ${join('sub', 'AGENTS.md')}\n`)
+
+      agent.session.append('workspace-root/change', { cwd: local })
+      expect(text(await step(ctx, agent))).toContain('Instructions from: AGENTS.md on host "local"\n\nlocal checkout rule')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }, 30_000)
+
+  it('names the selected host for an instruction that differs there and leaves an unchanged one as it was sent', async () => {
+    const { local, remote } = await checkouts()
+    await write(join(local, 'CLAUDE.md'), 'shared claude rule')
+    await write(join(remote, 'CLAUDE.md'), 'shared claude rule')
+    const { ctx, agent } = await setup(local, inProcess, { hostSwitch: named() })
+    try {
+      expect(text(await step(ctx, agent))).toContain('Instructions from: CLAUDE.md on host "local"\n\nshared claude rule')
+
+      agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: remote } })
+      const switched = text(await step(ctx, agent))
+      expect(switched).toContain('Updated instructions from: AGENTS.md on host "build"\n')
+      expect(switched).toContain('remote checkout rule')
+      // `CLAUDE.md` holds the same content on both hosts, so its heading keeps naming the host it was read on.
+      expect(switched).not.toContain('CLAUDE.md')
+      expect(await step(ctx, agent)).toEqual([])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }, 30_000)
+
+  it('names hosts in the budget marker of a baseline', () => {
+    const files = [
+      { absolutePath: '/home/u/.dsh/AGENTS.md', displayPath: '~/.dsh/AGENTS.md', content: 'user rule' },
+      { absolutePath: '/repo/AGENTS.md', displayPath: 'AGENTS.md', content: 'r'.repeat(400) },
+      { absolutePath: '/repo/sub/AGENTS.md', displayPath: 'sub/AGENTS.md', content: 's'.repeat(900) },
+    ]
+    const { rendered } = renderAgentInstructionSet(files, { maxBytes: 700, hosts: { userGlobal: 'local', project: 'build' } })
+    expect(rendered.text).toContain('budget 700 bytes: omitted AGENTS.md on host "build"; truncated sub/AGENTS.md on host "build" from 900 to ')
+    expect(rendered.text).toContain('Instructions from: ~/.dsh/AGENTS.md on host "local"\n\nuser rule')
+  })
+
+  it('names hosts in the budget marker of a change batch', () => {
+    const added = (scope: string, displayPath: string, content: string) => ({
+      change: { action: 'set' as const, scope, path: displayPath },
+      file: { absolutePath: `/repo/${displayPath}`, displayPath, content },
+    })
+    const items = [added('.\u0000AGENTS.md', 'AGENTS.md', 'r'.repeat(400)), added('sub\u0000AGENTS.md', 'sub/AGENTS.md', 's'.repeat(900))]
+    const rendered = renderInstructionChanges(items, 700, { userGlobal: 'local', project: 'build' })
+    expect(rendered.text).toContain('budget 700 bytes: omitted AGENTS.md on host "build"; truncated sub/AGENTS.md on host "build" from 900 to ')
+  })
 
   it('projects nested instructions for a file touched in the selected checkout in 1 RPC', async () => {
     const { local, remote } = await checkouts()
