@@ -70,16 +70,18 @@ export function launcherPath(
   resolvePackageJson: (specifier: string) => string = createRequire(import.meta.url).resolve,
 ): string {
   const platformPackage = `@deepseek-ai/node-addon-system-${process.platform}-${process.arch}`
+  let executable: string
   try {
-    return join(dirname(resolvePackageJson(`${platformPackage}/package.json`)), 'bin', LAUNCHER_BIN)
+    executable = join(dirname(resolvePackageJson(`${platformPackage}/package.json`)), 'bin', LAUNCHER_BIN)
   } catch {
     // Unresolvable platform package: no such package exists for this host, or
     // it was not installed. Fall back to the path pnpm's layout WOULD use —
     // absolute, inside this package's boundary (never cwd-relative: a
     // spawnable relative path here would hand cwd control over which binary
     // confines), and nonexistent exactly when the package is absent.
-    return fileURLToPath(new URL(`../node_modules/${platformPackage}/bin/${LAUNCHER_BIN}`, import.meta.url))
+    executable = fileURLToPath(new URL(`../node_modules/${platformPackage}/bin/${LAUNCHER_BIN}`, import.meta.url))
   }
+  return process.versions.electron === undefined ? executable : executable.replace(/\.asar(?=[\\/])/u, '.asar.unpacked')
 }
 
 /**

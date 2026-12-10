@@ -59,7 +59,9 @@ export function loadDesktopPackageEnvironment(platform, environment = process.en
     if (!['3', '7'].includes(zipCompression)) throw new Error('desktop package: workflow ZIP compression must be 3 or 7')
   }
   const preset = environment.DSH_PACKAGING_PRESET
-  let path = join(appRoot, { win32: '.env.windows', linux: '.env.linux', darwin: '.env.macos' }[platform] ?? '.env.macos')
+  const files = { win32: '.env.windows', linux: '.env.linux', darwin: '.env.macos' }
+  if (!Object.hasOwn(files, platform)) throw new Error(`Unsupported Desktop packaging platform: ${platform}`)
+  let path = join(appRoot, files[platform])
   if (preset !== undefined) {
     if (preset !== 'test' && preset !== 'production') throw new Error('desktop package: preset must be test or production')
     const root = environment.DSH_PACKAGING_CONFIG_DIR

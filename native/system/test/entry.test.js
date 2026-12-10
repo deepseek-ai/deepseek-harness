@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   LAUNCHER_BIN,
   LAUNCHER_FAILURE_EXIT,
@@ -51,6 +52,30 @@ assert.ok(
   fallback.includes(path.join('node_modules', ...platformPackage.split('/'), 'bin', LAUNCHER_BIN)),
   `fallback must point at the platform package layout: ${fallback}`,
 );
+
+const archiveFixture = fs.mkdtempSync(path.join(os.tmpdir(), 'landlock-asar-'));
+try {
+  const archive = path.join(archiveFixture, 'app.asar');
+  fs.mkdirSync(archive);
+  const entry = path.join(archive, 'lib', 'entry.mjs');
+  fs.mkdirSync(path.dirname(entry));
+  fs.copyFileSync(fileURLToPath(import.meta.resolve('@deepseek-ai/node-addon-system/landlock-run')), entry);
+  const packaged = await import(pathToFileURL(entry).href);
+  const resolveManifest = () => path.join(archive, platformPackage, 'package.json');
+  const missingManifest = () => { throw new Error('not installed'); };
+  for (const resolve of [resolveManifest, missingManifest]) {
+    const standalone = packaged.launcherPath(resolve);
+    assert.ok(standalone.includes('app.asar' + path.sep));
+    Object.defineProperty(process.versions, 'electron', { value: 'test', configurable: true });
+    try {
+      assert.equal(packaged.launcherPath(resolve), standalone.replace('app.asar', 'app.asar.unpacked'));
+    } finally {
+      delete process.versions.electron;
+    }
+  }
+} finally {
+  fs.rmSync(archiveFixture, { recursive: true, force: true });
+}
 
 // --- launcherPath: default resolution agrees with this workspace's layout ---
 const defaultPath = launcherPath();

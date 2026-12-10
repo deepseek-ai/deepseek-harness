@@ -23,6 +23,11 @@ async function withDirectory(action: (directory: string) => Promise<void>): Prom
 }
 
 describe('Desktop local packaging configuration', () => {
+  it('rejects unsupported packaging platforms', () => {
+    // @ts-expect-error JavaScript callers can supply unsupported platforms.
+    expect(() => loadDesktopPackageEnvironment('freebsd', {}, '.')).toThrow('Unsupported Desktop packaging platform: freebsd')
+  })
+
   it.each(['test', 'production'])('loads the Linux %s preset without signing files', async (preset) => {
     await withDirectory(async (directory) => {
       await mkdir(join(directory, 'presets'))
