@@ -1603,9 +1603,8 @@ async function main(): Promise<void> {
     const dataHome = xdgData && isAbsolute(xdgData) ? xdgData : join(app.getPath('home'), '.local', 'share')
     try {
       await installLinuxAppImageEntry(dataHome, process.env.APPIMAGE, process.resourcesPath)
-      if (!app.setAsDefaultProtocolClient('dsh')) console.warn('Could not register the Linux dsh protocol handler')
     } catch (error) {
-      console.warn('Could not install the Linux AppImage desktop entry', error)
+      console.warn('Could not register the Linux AppImage desktop entry. Check desktop-file-utils (update-desktop-database) and XDG data directory permissions.', error)
     }
   } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
   app.on('open-url', (event, url) => {

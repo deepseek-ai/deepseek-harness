@@ -1,4 +1,6 @@
 /** Per-user freedesktop integration for a directly launched AppImage. */
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { readFile } from 'node:fs/promises'
 import { isAbsolute, join } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
@@ -6,12 +8,23 @@ import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 const owned = 'X-DeepSeek-Harness-Managed=true'
 
 /**
- * Install the URI handler and icon outside the transient AppImage mount.
+ * Install the AppImage launcher and refresh GIO's list of URI handlers.
  * @param dataHome - absolute XDG user data directory.
  * @param image - absolute path to the launched AppImage.
  * @param resources - mounted Electron resources directory containing the brand PNG.
+ * @param refresh - rebuild the standard MIME index for this applications directory.
  */
-export async function installLinuxAppImageEntry(dataHome: string, image: string, resources: string): Promise<void> {
+export async function installLinuxAppImageEntry(dataHome: string, image: string, resources: string,
+  refresh: (directory: string) => Promise<void> = async (directory) => {
+    await promisify(execFile)('update-desktop-database', [directory], { timeout: 10_000 })
+  },
+): Promise<void> {
+  await installEntry(dataHome, image, resources)
+  // Existing installations may already have the correct entry but no MIME index.
+  await refresh(join(dataHome, 'applications'))
+}
+
+async function installEntry(dataHome: string, image: string, resources: string): Promise<void> {
   if (!isAbsolute(image) || /[\r\n\0]/u.test(image)) {
     throw /* plain-error: The AppImage runtime supplies an absolute executable path representable in Exec. */ new TypeError('Invalid AppImage path for desktop registration')
   }
