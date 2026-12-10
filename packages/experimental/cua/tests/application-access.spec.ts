@@ -506,11 +506,11 @@ it('reuses one accepted question for duplicate selections', async () => {
   await expect(f.access.run(f.client, handle, signal, async () => 'allowed')).resolves.toBe('allowed')
 })
 
-it('reports delegated approval with main-agent guidance without granting access', async () => {
+it('reports delegated approval with root-agent guidance without granting access', async () => {
   const f = await setup()
   f.answer.mockRejectedValueOnce(new UserQuestionError('ask_user_question is unavailable', 'DELEGATED_CALLER'))
   await expect(f.access.select(f.agent, f.client, handle, identity, signal))
-    .rejects.toThrow('APP_APPROVAL_UNAVAILABLE: Application approval is unavailable in delegated tasks; use send_message to ask the main agent to approve Test application for this session, then retry')
+    .rejects.toThrow('APP_APPROVAL_UNAVAILABLE: Application approval is unavailable in delegated tasks; use send_message to ask the root agent to approve Test application for this session, then retry')
   expect(f.grants()).toEqual([])
 })
 
@@ -603,7 +603,7 @@ it('keeps a delegated agent without the root decision unable to ask', async () =
     meta: { origin: 'subagent', parentSession: f.agent.id } })
   bindSubagentActivation(f.ctx, child.agent, f.agent)
   await expect(f.access.select(child.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
-    .rejects.toThrow('APP_APPROVAL_UNAVAILABLE: Application approval is unavailable in delegated tasks; use send_message to ask the main agent to approve Test application for this session, then retry')
+    .rejects.toThrow('APP_APPROVAL_UNAVAILABLE: Application approval is unavailable in delegated tasks; use send_message to ask the root agent to approve Test application for this session, then retry')
   expect(f.answer).not.toHaveBeenCalled()
   expect(f.grants()).toEqual([])
 })

@@ -239,7 +239,7 @@ export class ApplicationAccess {
             throw this.denied(identity)
           }
           if (error instanceof UserQuestionError && error.code === 'DELEGATED_CALLER') {
-            throw new NativeError('APP_APPROVAL_UNAVAILABLE', `Application approval is unavailable in delegated tasks; use send_message to ask the main agent to approve ${identity.name} for this session, then retry`)
+            throw new NativeError('APP_APPROVAL_UNAVAILABLE', `Application approval is unavailable in delegated tasks; use send_message to ask the root agent to approve ${identity.name} for this session, then retry`)
           }
           throw error
         }
@@ -408,6 +408,11 @@ export class ApplicationAccess {
     }
   }
 
+  /**
+   * Wait for earlier overlapping selections without ignoring caller cancellation.
+   * @param matches Earlier selections that must settle before this one starts.
+   * @param signal Caller cancellation observed while queued.
+   */
   private async awaitSelections(matches: readonly (readonly [CuaApplicationId, PendingSelection])[], signal: AbortSignal): Promise<void> {
     if (matches.length === 0) return
     signal.throwIfAborted()
