@@ -3270,6 +3270,12 @@
     "6a60ed3df888b06576124cf6052827dd827a18c99248813a00475e087d2b580e": 1,
     "fc237db0ee1e746876546483696c5d9e6e07a2a5b3f537e32cd1447a23b6a33e": 1
   },
+  "snapshots/session/cua-native-delegated/workspace/native-helper.mjs": {
+    "2dd8fd940b5cd7be7d208fac54f0f240bc685f2eb751991483377520a52aed52": 1,
+    "97112f7ba37e30d0f211d3ad43ab331773d27ae5008fec06c90f8dc50413f0c4": 1,
+    "a5f973f03b69b53f3daab3c6b9e81b37943d1ee58d169e60f15d09c2d7a64a61": 1,
+    "af443f9acde31a332d115db2098bfa7541029d97c80be36248f4e33a2e724564": 1
+  },
   "snapshots/session/cua-native-scoped/workspace/native-helper.mjs": {
     "2dd8fd940b5cd7be7d208fac54f0f240bc685f2eb751991483377520a52aed52": 1,
     "97112f7ba37e30d0f211d3ad43ab331773d27ae5008fec06c90f8dc50413f0c4": 1,
