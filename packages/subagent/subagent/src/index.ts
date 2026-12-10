@@ -12,8 +12,9 @@
  * consumer (`@deepseek-ai/dsh-tool-subagent`) are separate packages.
  *
  * `startActivation` establishes every child under the activation manager, which
- * owns execution, result delivery, and resource release. Local providers seed
- * resumable Agents; external providers return a single execution handle.
+ * owns execution, result delivery, and resource release. Local providers declare
+ * continuable children and the manager seeds those that inherit parent context;
+ * external providers return a single execution handle.
  * `sendMessage` steers between local Agents in one subagent tree without exposing
  * whether a child is resident. Discovery combines real child Sessions with
  * parent-owned records for external executions.
