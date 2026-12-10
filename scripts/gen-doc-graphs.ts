@@ -333,8 +333,8 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Tool call host selection',
     mode: 'service',
     implementations: ['tool-exec-host'],
-    consumers: ['tool-fs', 'tool-bash', 'tool-fs-search'],
-    note: 'A Host plugin reads the selectable hosts and records the host a Session\'s tool calls run on; the same selection decides which entries the execution-host registry offers and where a bound call runs.',
+    consumers: ['tool-fs', 'tool-bash', 'tool-fs-search', 'agent-instructions', 'tool-skill', 'skill-filesystem', 'sandbox-policy', 'harness-dev-context', 'cli-account', 'working-directory-context'],
+    note: 'A Host plugin reads the selectable hosts and records the host a Session\'s tool calls run on; the same selection decides which entries the execution-host registry offers and where a bound call runs. Plugins that build model context read from it whether the model can switch hosts.',
   },
   {
     key: 'workingDirectory',
@@ -342,7 +342,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Session working directory',
     mode: 'seam',
     implementations: ['working-directory'],
-    consumers: ['tool-fs', 'tool-bash', 'tool-pwsh', 'subagent', 'sdk-jsonrpc-server', 'sandbox-policy', 'api-workspace-files', 'api-terminal-controller', 'workspace-changes', 'file-reference-local', 'tool-skill', 'agent-instructions', 'tool-lsp'],
+    consumers: ['tool-fs', 'tool-bash', 'tool-pwsh', 'subagent', 'sdk-jsonrpc-server', 'sandbox-policy', 'api-workspace-files', 'api-terminal-controller', 'workspace-changes', 'file-reference-local', 'tool-skill', 'agent-instructions', 'tool-lsp', 'working-directory-context', 'harness-dev-context', 'cli-account'],
     note: 'One Session projection owns the effective execution directory, which only Host operations move. The filesystem validates changes and user context reports them; model tools resolve paths from the directory, the sandbox boundary, file views, and discovery follow it, and original metadata stays fixed.',
   },
   {

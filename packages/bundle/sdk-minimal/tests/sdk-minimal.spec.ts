@@ -34,6 +34,7 @@ describe('dsh-sdk-minimal bundle', () => {
       ['attachment-local', '@deepseek-ai/dsh-attachment-local'],
       ['tool-fs', '@deepseek-ai/dsh-tool-fs'],
       ['working-directory', '@deepseek-ai/dsh-working-directory'],
+      ['working-directory-context', '@deepseek-ai/dsh-working-directory-context'],
       ['session-projection', '@deepseek-ai/dsh-session-projection'],
       ['token-meter', '@deepseek-ai/dsh-token-meter'],
       ['compaction-basic', '@deepseek-ai/dsh-compaction-basic'],

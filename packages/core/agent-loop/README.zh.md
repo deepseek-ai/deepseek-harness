@@ -144,7 +144,7 @@ loop 在发布工厂前等待必需的注册完成。它对模型选择和 inbox
 
 #### 模型看到什么
 
-模型收到派生消息（含初始系统指令和追加段更新）及可见工具 schema。循环提供 `provider` 和 `model` 变量；working-directory 提供必需的用户上下文。请求头记录活跃工具，名称变化独立于模型能力发出 `developer/message`。请求携带 `Session.toolHistory()`，用于适配器拥有的声明。
+模型收到派生消息（含初始系统指令和追加段更新）及可见工具 schema。循环提供 `provider` 和 `model` 变量；working-directory-context 提供必需的用户上下文。请求头记录活跃工具，名称变化独立于模型能力发出 `developer/message`。请求携带 `Session.toolHistory()`，用于适配器拥有的声明。
 
 #### Token 影响
 

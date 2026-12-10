@@ -18,6 +18,8 @@ import type {} from '@deepseek-ai/dsh-web-app'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-projection'
 import type { AssembleContext } from '@deepseek-ai/dsh-system-prompt'
+import type {} from '@deepseek-ai/dsh-tool-exec-host'
+import type {} from '@deepseek-ai/dsh-working-directory'
 
 /** Stable Cordis plugin name. */
 export const name = 'harness-dev-context'
@@ -128,7 +130,10 @@ const ADMITS_NOTHING: LegacyPrompt = { source: null, web: null }
 
 /**
  * Register the two sections, their runtime-context values, and the
- * projection that keeps a Session's admitted paragraphs.
+ * projection that keeps a Session's admitted paragraphs. An Agent whose only
+ * machine is a selected execution host, because `ctx.toolExecHosts` reports
+ * that the model cannot switch hosts, receives neither value: both name this
+ * machine.
  * @param ctx - plugin context with every {@link inject} service.
  * @returns after the projection reader and prompt registrations are ready.
  */
@@ -144,6 +149,12 @@ export async function apply(ctx: Context): Promise<void> {
     const session = context.agent?.session
     return session === undefined ? ADMITS_NOTHING : legacyPromptProjectionHandle.stateOf(session)
   }
+  // The checkout and the Web GUI are on this machine, which an Agent whose only machine is a selected execution host
+  // does not reach.
+  const onThisMachine = ({ agent }: AssembleContext): boolean => {
+    if (agent === undefined || ctx.get('toolExecHosts')?.allowHostSwitch !== false) return true
+    return ctx.get('workingDirectory')?.host(agent.session) === undefined
+  }
   ctx.systemPrompt.section({
     name: HARNESS_SOURCE,
     order: ctx.systemPrompt.getSectionOrder('HARNESS_SOURCE'),
@@ -155,7 +166,10 @@ export async function apply(ctx: Context): Promise<void> {
     name: HARNESS_SOURCE,
     order: ctx.systemPrompt.getContextOrder('HARNESS_SOURCE'),
     interpolate: false,
-    text: `Current DeepSeek Harness implementation checkout: ${JSON.stringify(SOURCE_ROOT)}.`,
+    text: (context) => {
+      if (!onThisMachine(context)) return ''
+      return `Current DeepSeek Harness implementation checkout: ${JSON.stringify(SOURCE_ROOT)}.`
+    },
   })
   ctx.systemPrompt.section({
     name: WEB_SURFACE,
@@ -168,6 +182,9 @@ export async function apply(ctx: Context): Promise<void> {
     name: WEB_SURFACE,
     order: ctx.systemPrompt.getContextOrder('WEB_SURFACE'),
     interpolate: false,
-    text: () => `Current DeepSeek Harness Web GUI URL: ${JSON.stringify(ctx.webApp.getAdvertisedUrl())}.`,
+    text: (context) => {
+      if (!onThisMachine(context)) return ''
+      return `Current DeepSeek Harness Web GUI URL: ${JSON.stringify(ctx.webApp.getAdvertisedUrl())}.`
+    },
   })
 }

@@ -6,19 +6,22 @@
 
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, posix, relative, resolve, win32 } from 'node:path'
 import type { FileSystem, FsInfo, FsTarget, FsVersion } from '@deepseek-ai/dsh-fs'
-import { agentsHomeDisplay, dshHomeDisplay } from '@deepseek-ai/dsh-home-paths'
+import { AGENTS_HOME_DIR_NAME, DSH_HOME_DIR_NAME, agentsHomeDisplay, dshHomeDisplay } from '@deepseek-ai/dsh-home-paths'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
 import { resolveConfig, resolveDiscoveryConfig, type ResolvedConfig, type ResolvedDiscoveryConfig } from './config.ts'
 import { trimmedInstructionDigest } from './digest.ts'
 import {
   AGENTS_GLOBAL_DIRECTORY,
   decodeScopeKey,
+  displayPathFunctions,
   escapeProjectDisplayPath,
   instructionCandidateGroup,
+  isExecutionHostHomeDirectory,
   renderAgentInstructionSet,
   scopeForDisplayPath,
+  type InstructionHosts,
   type RenderedAgentInstructions,
   USER_GLOBAL_DIRECTORY,
   USER_GLOBAL_DIRECTORIES,
@@ -76,6 +79,41 @@ interface DiscoverOptions {
   localInstructionFileCandidates?: string[]
   projectRoot?: string
   signal?: AbortSignal
+}
+
+/** The execution host whose files the project provider reads while the Session's tool calls target its checkout. */
+export interface ExecutionHostFiles {
+  /** Handle of the execution host; a path there names another file than the same path on this machine. */
+  readonly id: string
+  /**
+   * Absolute paths of the user-global instruction files in its home directory ({@link executionHostHomeFiles}), read
+   * through the project provider after this machine's user-global files; empty while the model can switch hosts.
+   */
+  readonly homeFiles: readonly string[]
+}
+
+/**
+ * Identify one instruction file across this machine and an execution host, for dropping a candidate that names a file
+ * already found under another path.
+ * @param absolutePath - absolute path on the machine that holds the file.
+ * @param host - handle of the execution host that holds the file; undefined for this machine.
+ * @returns the path for a file on this machine, otherwise the path qualified by the execution host.
+ */
+export function instructionFileKey(absolutePath: string, host: string | undefined): string {
+  if (host === undefined) return absolutePath
+  return `${host}\u0000${absolutePath}`
+}
+
+/**
+ * List the user-global instruction files in the home directory of an execution host: `.dsh/AGENTS.md`, then
+ * `.agents/AGENTS.md`, in the path form of that host's platform.
+ * @param home - canonical home directory that the execution host's daemon reports.
+ * @param platform - the daemon machine's `process.platform`.
+ * @returns absolute paths on that execution host, in model precedence order.
+ */
+export function executionHostHomeFiles(home: string, platform: string): string[] {
+  const path = platform === 'win32' ? win32 : posix
+  return [DSH_HOME_DIR_NAME, AGENTS_HOME_DIR_NAME].map(root => path.join(home, root, USER_GLOBAL_FILE))
 }
 
 interface UserGlobalRoot {
@@ -334,30 +372,47 @@ async function allExistingInstructionFiles(
 }
 
 async function discoverInstructionFiles(
-  options: DiscoverOptions,
+  options: DiscoverOptions & { executionHost?: ExecutionHostFiles | undefined },
   fileSystem?: InstructionFileSystem,
   projectFileSystem = fileSystem,
 ): Promise<DiscoveredInstructionFile[]> {
   const config = resolveDiscoveryConfig(options)
   const files: DiscoveredInstructionFile[] = []
   const seen = new Set<string>()
-  const addFile = (file: DiscoveredInstructionFile): void => {
-    if (seen.has(file.absolutePath)) return
-    seen.add(file.absolutePath)
+  // Files read through the project provider are on the execution host while one is selected.
+  const projectHost = options.executionHost?.id
+  const addFile = (file: DiscoveredInstructionFile, host: string | undefined): void => {
+    const key = instructionFileKey(file.absolutePath, host)
+    if (seen.has(key)) return
+    seen.add(key)
     files.push(file)
   }
 
-  for (const root of userGlobalRoots(config)) {
-    const absolutePath = join(root.home, USER_GLOBAL_FILE)
-    const probe = await statFile(absolutePath, fileSystem, options.signal)
+  // This machine's user-global files, then the home files of an execution host that is the agent's only machine.
+  const userGlobalFiles = [
+    ...userGlobalRoots(config).map(root => ({
+      absolutePath: join(root.home, USER_GLOBAL_FILE),
+      displayPath: `${root.display}/${USER_GLOBAL_FILE}`,
+      provider: fileSystem,
+      host: undefined,
+    })),
+    ...(options.executionHost?.homeFiles ?? []).map(homeFile => ({
+      absolutePath: homeFile,
+      displayPath: homeFile,
+      provider: projectFileSystem,
+      host: projectHost,
+    })),
+  ]
+  for (const { absolutePath, displayPath, provider, host } of userGlobalFiles) {
+    const probe = await statFile(absolutePath, provider, options.signal)
     switch (probe.kind) {
       case 'present':
         addFile({
           absolutePath,
-          displayPath: `${root.display}/${USER_GLOBAL_FILE}`,
+          displayPath,
           ...probe.info,
-          ...fileSystem === undefined ? {} : { fileSystem },
-        })
+          ...provider === undefined ? {} : { fileSystem: provider },
+        }, host)
         continue
       case 'absent':
       case 'unavailable':
@@ -374,7 +429,7 @@ async function discoverInstructionFiles(
   for (const dir of ancestorChain(projectRoot, cwd)) {
     for (const candidates of [config.instructionFileCandidates, config.localInstructionFileCandidates]) {
       for (const file of await allExistingInstructionFiles(dir, projectRoot, candidates, projectFileSystem, options.signal)) {
-        addFile(file)
+        addFile(file, projectHost)
       }
     }
   }
@@ -435,8 +490,10 @@ async function readBounded(
  * Drop later candidates whose trimmed content duplicates an earlier candidate in
  * the same candidate group. Different groups never collapse even when identical;
  * within one group the earliest candidate in discovery order is kept and its
- * original bytes are rendered. The two user-global roots form one group, so a
- * shared file matching the harness-home content collapses behind it. A candidate
+ * original bytes are rendered. The user-global files form one group: this
+ * machine's harness home and shared agents root, then the two in the home
+ * directory of an execution host, so a later user-global file matching earlier
+ * content collapses behind it, and a copy on this machine is the one kept. A candidate
  * that symlinks a sibling resolves to the same content and collapses here like
  * any byte-identical real file.
  * @param files - loaded files in discovery order.
@@ -477,13 +534,15 @@ export async function loadBaselineInstructions(
 
 /**
  * Load a baseline together with the files retained after rendering.
- * @param options - discovery, source-size, byte-budget, and cancellation configuration.
+ * @param options - discovery, source-size, byte-budget, and cancellation configuration, the host names that
+ *   instruction headings give, and the execution host whose files `projectFileSystem` reads.
  * @param fileSystem - optional provider used instead of host filesystem reads.
- * @param projectFileSystem - provider of the project chain, `cwd`, and `projectRoot`; defaults to `fileSystem`.
+ * @param projectFileSystem - provider of the project chain, `cwd`, `projectRoot`, and the execution host's home files;
+ *   defaults to `fileSystem`.
  * @returns rendered context and retained files, an explicit empty replacement set, or undefined when empty or disabled.
  */
 export async function loadBaselineInstructionSet(
-  options: LoadOptions,
+  options: LoadOptions & { hosts?: InstructionHosts | undefined; executionHost?: ExecutionHostFiles | undefined },
   fileSystem?: InstructionFileSystem,
   projectFileSystem = fileSystem,
 ): Promise<RenderedInstructionSet | undefined> {
@@ -517,17 +576,19 @@ export async function loadBaselineInstructionSet(
       included,
     }
   }
-  const keptPaths = new Set(kept.map(file => file.absolutePath))
+  // Kept files are the loaded objects themselves; a path can name a file on this machine and one on an execution host.
+  const keptFiles = new Set(kept)
   const { rendered, included } = renderAgentInstructionSet(kept, {
     maxBytes: config.maxBytes,
     ...options.replacePreviousBaseline === undefined
       ? {}
       : { replacePreviousBaseline: options.replacePreviousBaseline },
+    hosts: options.hosts,
   })
   return {
     rendered,
     observed: loaded,
-    deduped: loaded.filter(file => !keptPaths.has(file.absolutePath)),
+    deduped: loaded.filter(file => !keptFiles.has(file)),
     included,
   }
 }
@@ -536,8 +597,9 @@ export async function loadBaselineInstructionSet(
  * Resolve the file and display paths for one logical instruction candidate.
  * @param scope - candidate scope key containing its directory and file name.
  * @param projectRoot - root used for project-relative candidates.
- * @param resolved - normalized homes used for user-global candidates.
- * @returns the absolute and model-facing paths for the candidate.
+ * @param resolved - normalized homes used for this machine's user-global candidates.
+ * @returns the absolute and model-facing paths for the candidate; both are the absolute path on the execution host for
+ *   a candidate in an execution host's home directory.
  * @internal
  */
 export function scopeInstructionFile(
@@ -546,6 +608,10 @@ export function scopeInstructionFile(
   resolved: ResolvedDiscoveryConfig,
 ): InstructionFile {
   const { directory, candidateName } = decodeScopeKey(scope)
+  if (isExecutionHostHomeDirectory(directory)) {
+    const absolutePath = displayPathFunctions(directory).join(directory, candidateName)
+    return { absolutePath, displayPath: absolutePath }
+  }
   const globalRoot = userGlobalRoots(resolved).find(root => root.directory === directory)
   const dir = globalRoot?.home ?? (directory === '.' ? projectRoot : join(projectRoot, directory))
   const absolutePath = join(dir, candidateName)

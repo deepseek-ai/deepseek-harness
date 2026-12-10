@@ -1,8 +1,10 @@
 /**
  * Real Loader composition for checkout-scoped project context: after `change_host`, the next model request carries
  * the selected checkout's instruction chain and project skill catalog, the `skill` tool loads that checkout's body
- * and relative resources, and user-global instructions and installed skills stay on the DSH host. Both checkouts
- * share relative paths, the project skill name, and the resource name, and differ in every content.
+ * and relative resources, user-global instructions and installed skills stay on the DSH host, and every path names
+ * its host. Without `change_host`, a selected host is the agent's only machine, and the request carries that host's
+ * own context under paths that name no host. Both checkouts share relative paths, the project skill name, and the
+ * resource name, and differ in every content.
  */
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -38,6 +40,7 @@ import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
 import * as ToolSkill from '@deepseek-ai/dsh-tool-skill'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
+import * as WorkingDirectoryContext from '@deepseek-ai/dsh-working-directory-context'
 import * as ToolExecHost from '../src/index.ts'
 
 const daemon = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-exec-host/src/daemon-entry.ts'))
@@ -124,12 +127,14 @@ interface Booted {
   readonly adapter: ScriptedAdapter
   readonly local: string
   readonly remote: string
+  /** Home directory of the execution host's daemon, which inherits this process's environment. */
+  readonly remoteHome: string
 }
 
 /**
  * Boot the composition with two checkouts of one layout. The harness home holds the user-global instruction file and
  * one installed skill; each checkout holds a root `AGENTS.md`, the identically named project skill, and its own
- * resource file.
+ * resource file. The home directory of the build host holds its own instruction file and one installed skill.
  */
 async function boot(allowHostSwitch = false): Promise<Booted> {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-tool-exec-host-checkout-')))
@@ -151,11 +156,20 @@ async function boot(allowHostSwitch = false): Promise<Booted> {
   ].join('\n'))
   vi.stubEnv('DSH_HOME', home)
   vi.stubEnv('DSH_AGENTS_HOME', join(home, '.agents'))
+  // The local daemon reads its home from the environment it inherits, so it never sees the real home of this user.
+  const remoteHome = join(root, 'remote-home')
+  await write(join(remoteHome, '.dsh/AGENTS.md'), 'Home instructions on the build host.\n')
+  await write(join(remoteHome, '.agents/skills/home-skill/SKILL.md'), [
+    '---', 'name: home-skill', 'description: Installed in the build host home', '---', '', 'Home skill body.',
+  ].join('\n'))
+  vi.stubEnv('HOME', remoteHome)
+  vi.stubEnv('USERPROFILE', remoteHome)
   const adapter = new ScriptedAdapter()
   const modules = {
     'session-projection': SessionProjectionRegistry, sessions: SessionStore, 'session-data': PersistedSessionData, 'system-prompt': SystemPrompt,
     tools: ToolRuntime, agent: AgentRegistry,
-    'agent-loop': AgentLoop, fs: LocalFileSystem, 'working-directory': WorkingDirectory, 'tool-fs': ToolFs,
+    'agent-loop': AgentLoop, fs: LocalFileSystem, 'working-directory': WorkingDirectory,
+    'working-directory-context': WorkingDirectoryContext, 'tool-fs': ToolFs,
     subprocess: LocalSubprocess, sandbox: LocalSandbox, 'sandbox-policy': SandboxPolicy,
     'exec-host': ExecHostRegistry, 'exec-host-local': LocalExecHost,
     'tool-registry-native': NativeRoot, 'tool-exec-host': ToolExecHost, 'agent-instructions': AgentInstructions,
@@ -174,6 +188,7 @@ async function boot(allowHostSwitch = false): Promise<Booted> {
     '- name: cordis:llm', '- name: cordis:model',
     '- name: cordis:fs', '  config:', `    cwd: ${JSON.stringify(local)}`,
     '- name: cordis:working-directory', '  config:', `    defaultDirectory: ${JSON.stringify(local)}`,
+    '- name: cordis:working-directory-context',
     '- name: cordis:tool-fs',
     '- name: cordis:subprocess', '- name: cordis:sandbox',
     '- name: cordis:sandbox-policy', '  config:', '    mode: danger-full-access',
@@ -196,7 +211,7 @@ async function boot(allowHostSwitch = false): Promise<Booted> {
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(file).href } })
   await ctx.loader.await()
   for (const entry of ctx.loader.entries()) await entry.fiber?.await()
-  return { ctx, adapter, local, remote }
+  return { ctx, adapter, local, remote, remoteHome }
 }
 
 async function createAgent(ctx: Context, cwd: string): Promise<Agent> {
@@ -222,17 +237,22 @@ function messageText(request: GenerateOptions): string {
 
 /** Text one request carries in messages of one user-context source kind. */
 function contextText(request: GenerateOptions, kind: string): string {
+  return contextTexts(request, kind).join('\n')
+}
+
+/** Text of each message of one user-context source kind that one request carries, in request order. */
+function contextTexts(request: GenerateOptions, kind: string): string[] {
   return request.messages.flatMap((message) => {
     const source = (message as { source?: { kind?: string } }).source
     return message.role === 'user' && source?.kind === kind
-      ? message.content.flatMap(block => block.type === 'text' ? [block.text] : [])
+      ? [message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')]
       : []
-  }).join('\n')
+  })
 }
 
 describe('checkout instructions and skills through real Loader composition', () => {
-  it.each(['local', 'remote'])('omits host context for the %s checkout when change_host is disabled', async (checkout) => {
-    const { ctx, adapter, local, remote } = await boot()
+  it.each(['local', 'remote'])('gives the agent the %s checkout as its only machine when change_host is disabled', async (checkout) => {
+    const { ctx, adapter, local, remote, remoteHome } = await boot()
     const agent = await createAgent(ctx, local)
     const label = checkout === 'remote' ? 'Remote' : 'Local'
     if (checkout === 'remote') await ctx.toolExecHosts.set(agent.session, { host: 'build', cwd: remote })
@@ -244,12 +264,57 @@ describe('checkout instructions and skills through real Loader composition', () 
     const names = first!.tools?.map(tool => tool.name)
     expect(names).toContain('read')
     expect(names).not.toContain('change_host')
-    expect(contextText(first!, 'agent-instructions')).toContain(`${label} checkout instructions.`)
+    expect(contextText(first!, 'agent-instructions')).toContain(`Instructions from: AGENTS.md\n\n${label} checkout instructions.`)
+    // This machine's user-global instructions stay, and the home instructions of a selected host join them.
+    expect(contextText(first!, 'agent-instructions')).toContain('User-global instructions from the DSH host.')
+    const homeInstructions = `Instructions from: ${join(remoteHome, '.dsh/AGENTS.md')}\n\nHome instructions on the build host.`
+    if (checkout === 'remote') expect(contextText(first!, 'agent-instructions')).toContain(homeInstructions)
+    else expect(contextText(first!, 'agent-instructions')).not.toContain(homeInstructions)
+    // The catalog lists the skills of the agent's only machine: the project and home skills of a selected host, and
+    // none installed on this machine.
+    const catalog = contextText(first!, 'skill-catalog')
+    expect(catalog).toContain(`- \`shared-skill\`: ${label} project skill`)
+    expect(catalog.includes('- `home-skill`: Installed in the build host home')).toBe(checkout === 'remote')
+    expect(catalog.includes('- `installed-skill`: Installed on the DSH host')).toBe(checkout === 'local')
     const readResult = afterRead!.messages.find(message => message.role === 'tool')
     const readText = readResult?.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
     expect(readText).toContain(`${label} checkout instructions.`)
-    for (const request of adapter.requests) expect(messageText(request)).not.toContain('Tool calls run on')
+    // The working-directory line names the directory on the agent's only machine.
+    expect(messageText(first!)).toContain(`Current working directory: ${JSON.stringify(checkout === 'remote' ? remote : local)}.`)
+    for (const request of adapter.requests) {
+      expect(messageText(request)).not.toContain('Tool calls run on')
+      expect(messageText(request)).not.toContain('on host')
+    }
   })
+
+  it('gives the agent the context of the host that a Host plugin selects between two turns', async () => {
+    const { ctx, adapter, local, remote, remoteHome } = await boot()
+    const agent = await createAgent(ctx, local)
+    adapter.plan(textResponse('Started here.'), toolCall('load-remote', 'skill', { name: 'shared-skill' }), textResponse('Remote skill read.'))
+
+    await turn(ctx, agent, 'Start on this machine.')
+    await ctx.toolExecHosts.set(agent.session, { host: 'build', cwd: remote })
+    await turn(ctx, agent, 'Load the project skill.')
+    const [, switched, loaded] = adapter.requests
+    // The request that follows the selection adds the host's home file and the checkout's file, which differs from this
+    // machine's; this machine's user-global instructions stay as the first request gave them.
+    const instructions = contextTexts(switched!, 'agent-instructions')
+    expect(instructions).toHaveLength(2)
+    expect(instructions[1]).toContain(`Additional instructions from: ${join(remoteHome, '.dsh/AGENTS.md')}\n`)
+    expect(instructions[1]).toContain('Home instructions on the build host.')
+    expect(instructions[1]).toContain('Updated instructions from: AGENTS.md\n')
+    expect(instructions[1]).toContain('Remote checkout instructions.')
+    expect(instructions[1]).not.toContain('User-global instructions from the DSH host.')
+    // The replacement catalog lists the host's skills and none installed on this machine.
+    const catalog = contextTexts(switched!, 'skill-catalog').at(-1)
+    expect(catalog).toContain('This complete catalog replaces every earlier available-skills list in this session')
+    expect(catalog).toContain('- `shared-skill`: Remote project skill')
+    expect(catalog).toContain('- `home-skill`: Installed in the build host home')
+    expect(catalog).not.toContain('installed-skill')
+    expect(messageText(loaded!)).toContain(`Base directory for this skill: ${join(remote, '.agents/skills/shared-skill')}\n`)
+    // The working-directory line follows the selection.
+    expect(contextTexts(switched!, 'runtime-context').at(-1)).toContain(`Current working directory: ${JSON.stringify(remote)}.`)
+  }, 120_000)
 
   it('follows change_host for project instructions and skills, and returns to this machine with change_host local', async () => {
     const { ctx, adapter, local, remote } = await boot(true)
@@ -271,21 +336,28 @@ describe('checkout instructions and skills through real Loader composition', () 
     const [first, switched] = adapter.requests
     expect(messageText(first!)).toContain('Tool calls run on the local machine, host "local".')
     expect(messageText(switched!)).toContain(`Tool calls run on host "build" (Build box) in directory ${JSON.stringify(remote)}`)
-    expect(contextText(first!, 'agent-instructions')).toContain('Local checkout instructions.')
-    expect(contextText(first!, 'agent-instructions')).toContain('User-global instructions from the DSH host.')
+    // The working-directory line keeps this machine's directory while the model can switch hosts.
+    expect(contextTexts(switched!, 'runtime-context').at(-1)).toContain(`Current working directory: ${JSON.stringify(local)}.`)
+    // Instruction paths name their host.
+    expect(contextText(first!, 'agent-instructions')).toContain('Instructions from: AGENTS.md on host "local"\n\nLocal checkout instructions.')
+    expect(contextText(first!, 'agent-instructions')).toContain('Instructions from: $DSH_HOME/AGENTS.md on host "local"\n\nUser-global instructions from the DSH host.')
     expect(contextText(first!, 'skill-catalog')).toContain('- `shared-skill`: Local project skill')
     expect(contextText(first!, 'skill-catalog')).toContain('- `installed-skill`: Installed on the DSH host')
-    // The request that follows the switch carries the selected checkout, its replacement baseline, and its catalog.
-    expect(contextText(switched!, 'agent-instructions')).toContain('Remote checkout instructions.')
-    expect(contextText(switched!, 'agent-instructions')).toContain('User-global instructions from the DSH host.')
-    expect(contextText(switched!, 'agent-instructions')).toContain('This complete workspace instruction baseline replaces all earlier workspace instruction baselines.')
+    // The request that follows the switch carries the selected checkout's catalog and the one instruction file that
+    // differs there, under a heading that names the build host; the user-global instructions stay as the first
+    // request gave them.
+    const switchedInstructions = contextTexts(switched!, 'agent-instructions')
+    expect(switchedInstructions).toHaveLength(2)
+    expect(switchedInstructions[1]).toContain('Updated instructions from: AGENTS.md on host "build"\n')
+    expect(switchedInstructions[1]).toContain('Remote checkout instructions.')
+    expect(switchedInstructions[1]).not.toContain('User-global instructions from the DSH host.')
     expect(contextText(switched!, 'skill-catalog')).toContain('- `shared-skill`: Remote project skill')
     expect(contextText(switched!, 'skill-catalog')).toContain('- `installed-skill`: Installed on the DSH host')
 
     await turn(ctx, agent, 'Load the project skill.')
     const [, , beforeLoad, loaded, resource] = adapter.requests
     expect(contextText(beforeLoad!, 'agent-instructions')).toContain('Remote checkout instructions.')
-    expect(messageText(loaded!)).toContain(`Base directory for this skill: ${join(remote, '.agents/skills/shared-skill')}`)
+    expect(messageText(loaded!)).toContain(`Base directory for this skill: ${join(remote, '.agents/skills/shared-skill')} on host "build"\n`)
     expect(messageText(loaded!)).toContain('Remote skill body loads references/notes.md.')
     expect(messageText(resource!)).toContain(`<path>${join(remote, '.agents/skills/shared-skill/references/notes.md')}</path>`)
     expect(messageText(resource!)).toContain('Remote resource notes.')
@@ -293,12 +365,14 @@ describe('checkout instructions and skills through real Loader composition', () 
 
     await turn(ctx, agent, 'Go back to this machine.')
     const [, , , , , , back, backLoaded, backResource] = adapter.requests
-    // The request that follows the switch back carries this machine's checkout again.
-    expect(contextText(back!, 'agent-instructions')).toContain('This complete workspace instruction baseline replaces all earlier workspace instruction baselines.')
-    expect(contextText(back!, 'agent-instructions')).toContain('Local checkout instructions.')
-    expect(contextText(back!, 'agent-instructions')).toContain('User-global instructions from the DSH host.')
+    // The request that follows the switch back carries this machine's instruction file again.
+    const backInstructions = contextTexts(back!, 'agent-instructions')
+    expect(backInstructions).toHaveLength(3)
+    expect(backInstructions[2]).toContain('Updated instructions from: AGENTS.md on host "local"\n')
+    expect(backInstructions[2]).toContain('Local checkout instructions.')
+    expect(backInstructions[2]).not.toContain('User-global instructions from the DSH host.')
     expect(contextText(back!, 'skill-catalog')).toContain('- `shared-skill`: Local project skill')
-    expect(messageText(backLoaded!)).toContain(`Base directory for this skill: ${join(local, '.agents/skills/shared-skill')}`)
+    expect(messageText(backLoaded!)).toContain(`Base directory for this skill: ${join(local, '.agents/skills/shared-skill')} on host "local"\n`)
     expect(messageText(backLoaded!)).toContain('Local skill body loads references/notes.md.')
     expect(messageText(backResource!)).toContain(`<path>${join(local, '.agents/skills/shared-skill/references/notes.md')}</path>`)
     expect(messageText(backResource!)).toContain('Local resource notes.')

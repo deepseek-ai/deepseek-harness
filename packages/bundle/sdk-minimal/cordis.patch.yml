@@ -55,6 +55,9 @@
     - id: working-directory
       name: '@deepseek-ai/dsh-working-directory'
 
+    - id: working-directory-context
+      name: '@deepseek-ai/dsh-working-directory-context'
+
     - id: session-projection
       name: '@deepseek-ai/dsh-session-projection'
 
