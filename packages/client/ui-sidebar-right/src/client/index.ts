@@ -174,10 +174,14 @@ export function apply(ctx: ClientContext): void {
   // its seat will render: the commit that shows a Session also restores its
   // Conversation's reading position, which must be measured in that Session's
   // columns. No panel opens or closes, so the frame installs them instantly.
+  // A column or seat that crashed has retired its registration for every
+  // Session; no panel is reported while nothing can draw one.
   ctx.effect(() => {
+    const drawn = (name: 'rightbar' | 'rightbar.session'): boolean =>
+      ctx.slots.entries(name).length === 0 || ctx.slots.entriesOfSlot(name).length > 0
     const present = (sessionId: SessionId | undefined): void => {
       if (!show(sessionId)) return
-      const arriving = sessionId === undefined ? undefined : recorded(sessionId)
+      const arriving = sessionId !== undefined && drawn('rightbar') && drawn('rightbar.session') ? recorded(sessionId) : undefined
       if (arriving?.expanded === true) layout.openRightbar(!autoFullscreen, autoFullscreen || arriving.mode === 'fullscreen', true)
       else layout.closeRightbar(true)
     }
@@ -232,11 +236,7 @@ export function apply(ctx: ClientContext): void {
         } }
       },
     }
-    const injected: Omit<SidebarRightInjected, 'keyedHooks' | 'occurrence' | 'closeTab' | 'measureRoom' | 'hooks'> = {
-      syncPresentation({ shown, track, fullscreen }) {
-        if (shown) layout.openRightbar(track, fullscreen)
-        else layout.closeRightbar()
-      },
+    const injected: Omit<SidebarRightInjected, 'keyedHooks' | 'occurrence' | 'closeTab' | 'measureRoom' | 'hooks' | 'syncPresentation'> = {
       splitPane: (paneId) => { controller.split(paneId) },
       toggleFullscreen: () => { const target = controller.commandTarget(); if (target !== undefined) controller.toggleFullscreen(target) },
       openTab: (kind, options) => { controller.openTab(kind, options) },
@@ -266,6 +266,13 @@ export function apply(ctx: ClientContext): void {
           ...injected,
           hooks: {
             contextMenuTarget: ctx.contextMenus.active, shortcuts: ctx.shortcuts.catalog, tabTypes, flash: controller.flashOf(sessionId),
+          },
+          // Only the on-screen Session's seat reports to the frame. A seat that leaves with its Session
+          // reports after the registration has presented the next one, and that report is dropped.
+          syncPresentation: ({ shown, track, fullscreen }) => {
+            if (controller.mounted.getSnapshot() !== sessionId) return
+            if (shown) layout.openRightbar(track, fullscreen)
+            else layout.closeRightbar()
           },
           measureRoom: (canSplitPane) => { measure(sessionId, canSplitPane) },
           closeTab: (tabId) => {

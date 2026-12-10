@@ -59,6 +59,7 @@ async function boot(shortcuts: Partial<Shortcuts> = {}, frame?: ILayout) {
       registered.push(entry)
       return () => { registered.splice(registered.indexOf(entry), 1) }
     }),
+    entries: vi.fn((name: string) => registered.filter(entry => entry.name === name)),
     entriesOfSlot: vi.fn((name: string) => registered.filter(entry => entry.name === name)),
     subscribe: vi.fn((_name: string, _listener: () => void) => () => {}),
   }
@@ -173,7 +174,7 @@ describe('ui-sidebar-right apply', () => {
   })
 
   it('reports the recorded panel of the Session that comes on screen, instantly and with no seat mounted', async () => {
-    const { layout, current, fiber, seat, injectedOf } = await boot()
+    const { layout, current, fiber, seat, injectedOf, slots, registered } = await boot()
     const handle = seat('rightbar.session').store as ReturnType<typeof createSidebarRightStore>
     const instance = handle.create(SESSION)
     instance.actions.setExpanded(SESSION, true)
@@ -198,10 +199,17 @@ describe('ui-sidebar-right apply', () => {
     instance.actions.setMode(SESSION, 'push')
     current.set({ key: SESSION })
     expect(layout.openRightbar).toHaveBeenLastCalledWith(false, true, true)
+    // A crashed seat retires its registration for every Session: nothing would draw the recorded panel.
+    layout.panelInfo.set({ activePanelId: 'plugins' })
+    slots.entriesOfSlot.mockImplementation((name: string) => name === 'rightbar.session' ? [] : registered.filter(entry => entry.name === name))
+    layout.openRightbar.mockClear()
+    layout.closeRightbar.mockClear()
+    layout.panelInfo.set({ activePanelId: null })
+    expect(layout.openRightbar).not.toHaveBeenCalled()
+    expect(layout.closeRightbar.mock.calls).toEqual([[true]])
     // Unloading leaves no Session on screen.
     await fiber.dispose()
-    expect(layout.closeRightbar).toHaveBeenCalledTimes(3)
-    expect(layout.closeRightbar).toHaveBeenLastCalledWith(true)
+    expect(layout.closeRightbar.mock.calls).toEqual([[true], [true]])
   })
 
   it('installs the on-screen Session\'s panel in the frame\'s store, also from that store\'s own notification', async () => {
@@ -239,7 +247,12 @@ describe('ui-sidebar-right apply', () => {
   it('hands the panel seat the frame report, the room rule, the opens, the observable registry, and the Tab domain', async () => {
     const { ctx, layout, current, resources, seat, injectedOf } = await boot()
     const injected = injectedOf(seat('rightbar.session')) as SidebarRightInjected
-    // The frame learns the composition of expanded and presentation, nothing else.
+    // The frame learns the composition of expanded and presentation, nothing else,
+    // and only from the seat of the Session on screen.
+    injected.syncPresentation({ shown: true, track: true, fullscreen: false })
+    expect(layout.openRightbar).not.toHaveBeenCalled()
+    current.set({ key: SESSION })
+    layout.closeRightbar.mockClear()
     injected.syncPresentation({ shown: true, track: true, fullscreen: false })
     expect(layout.openRightbar).toHaveBeenLastCalledWith(true, false)
     injected.syncPresentation({ shown: true, track: true, fullscreen: true })
@@ -247,7 +260,13 @@ describe('ui-sidebar-right apply', () => {
     injected.syncPresentation({ shown: true, track: false, fullscreen: true })
     expect(layout.openRightbar).toHaveBeenLastCalledWith(false, true)
     injected.syncPresentation({ shown: false, track: false, fullscreen: false })
-    expect(layout.closeRightbar).toHaveBeenCalledOnce()
+    expect(layout.closeRightbar.mock.calls).toEqual([[]])
+    // The seat of a Session that left the screen reports after the registration; its report is dropped.
+    current.set({ key: undefined })
+    expect(layout.closeRightbar.mock.calls).toEqual([[], [true]])
+    injected.syncPresentation({ shown: false, track: false, fullscreen: false })
+    expect(layout.closeRightbar).toHaveBeenCalledTimes(2)
+    expect(layout.openRightbar).toHaveBeenCalledTimes(3)
     // The registry, observable: what the seat dispatches a kind to.
     expect(injected.hooks.tabTypes.getSnapshot().find(type => type.kind === 'guide')?.id).toBe(GUIDE_ID)
     const seen = vi.fn()

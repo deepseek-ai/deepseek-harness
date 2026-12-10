@@ -657,6 +657,30 @@ describe('RightbarSeat presentation', () => {
     expect(getPane(h.layout(), h.layout().rootId).tabs).toHaveLength(1)
   })
 
+  it('hands the track back when the on-screen seat crashes, and reports no panel for later Sessions', async () => {
+    const h = await mountSeat()
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    h.open()
+    const saved = JSON.parse(localStorage.getItem(`dsh.sidebar-right.v1.${SESSION}`) ?? '') as { bySession: Record<string, unknown> }
+    localStorage.setItem(`dsh.sidebar-right.v1.${OTHER}`, JSON.stringify({ bySession: { [OTHER]: saved.bySession[SESSION] } }))
+    await act(async () => { await h.runtime.sessions.add({ id: OTHER }) })
+    act(() => { h.controller.toggleExpanded() })
+    h.frame.openRightbar.mockClear()
+    h.frame.closeRightbar.mockClear()
+    // The seat's next report throws in its layout effect, which the slot boundary treats as a crash of the seat.
+    h.frame.openRightbar.mockImplementationOnce(() => { throw new Error('seat crashed') })
+    act(() => { h.controller.toggleExpanded() })
+    expect(errors.mock.calls.map(call => String(call[0])).some(text => text.includes('slot entry crashed'))).toBe(true)
+    expect(h.view.container.querySelector('[data-sidebar-right-panel]')).toBeNull()
+    // Its Session is still the one on screen, so the unmounting seat's report reaches the frame.
+    expect(h.frame.closeRightbar.mock.calls).toEqual([[]])
+    // The crash retired the seat registration for every Session: a recorded panel has nothing to draw it.
+    h.frame.openRightbar.mockClear()
+    act(() => { h.selectSession(OTHER) })
+    expect(h.frame.openRightbar).not.toHaveBeenCalled()
+    expect(h.frame.closeRightbar).toHaveBeenLastCalledWith(true)
+  })
+
   it('keeps the panel mounted while collapsed, and the plugin releases the frame on unload', async () => {
     const h = await mountSeat()
     const panel = element(h.view.container, '[data-sidebar-right-panel]')
@@ -669,7 +693,8 @@ describe('RightbarSeat presentation', () => {
     expect(h.frame.openRightbar).toHaveBeenLastCalledWith(true, false)
     h.frame.closeRightbar.mockClear()
     await h.runtime.dispose()
-    expect(h.frame.closeRightbar).toHaveBeenCalledExactlyOnceWith(true)
+    // The seat unmounts while its Session is on screen and hands the track back; the plugin then reports no Session.
+    expect(h.frame.closeRightbar.mock.calls).toEqual([[], [true]])
   })
 
   it('marks the panel as opening from the opening render until its slide ends', async () => {

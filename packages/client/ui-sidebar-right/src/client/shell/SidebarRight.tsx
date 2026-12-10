@@ -82,11 +82,12 @@ export interface SidebarRightPresentation {
 /** What this package needs from its host beyond the framework shares. */
 export interface SidebarRightInjected {
   /**
-   * Report the on-screen panel's presentation to the frame.
+   * Report this seat's panel presentation to the frame.
    *
    * The frame sizes the track and places the resize handle; this only tells it
    * the composition of the facts this package owns, and is called whenever that
-   * composition changes while the seat stays on screen.
+   * composition changes and when the seat leaves the screen. A report reaches
+   * the frame only while the seat's Session is the one on screen.
    */
   readonly syncPresentation: (presentation: SidebarRightPresentation) => void
   /**
@@ -390,8 +391,8 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
 /**
  * The right column's occupant: stable tab containers, docked or floating.
  * While it is on screen it is also where the frame learns the panel's
- * presentation, because this is the seat that knows it; it reports nothing on
- * leaving, since the registration reports the next on-screen Session's
+ * presentation, because this is the seat that knows it. When it leaves with
+ * its Session, the registration has reported the next on-screen Session's
  * presentation, or none, before React renders the change. `ctx.sidebarRight`
  * names the on-screen Session itself; this seat reports only what it renders
  * with: the room its kit measured.
@@ -453,6 +454,13 @@ export function RightbarSeat({
     reportWhenCovered()
     return () => { disposed = true }
   }, [sessionId, shown, track, fullscreen, syncPresentation, active])
+  // A seat that unmounts while its Session stays on screen, as when it crashes,
+  // hands the track back rather than leave one sized for a surface nobody draws.
+  // When it leaves with its Session, the registration has already reported the
+  // next presentation and drops this report.
+  useLayoutEffect(() => active
+    ? () => { syncPresentation({ shown: false, track: false, fullscreen: false }) }
+    : undefined, [syncPresentation, active])
 
   // The Tab domain is not synced here: the controller adopted this session's
   // store as the runtime minted it and reconciles on the store's own commits,

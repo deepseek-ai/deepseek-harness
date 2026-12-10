@@ -478,6 +478,21 @@ describe('AppFrame right panel presentation', () => {
     expect(frame.dataset.rightbarInstant).toBeUndefined()
   })
 
+  it('grants no track to an instant report whose panel does not fit, through the occupant\'s close that follows', () => {
+    const { frame, instance, rightOwner } = mountFrame()
+    act(() => { instance.actions.setSidebar(420) })
+    // 1100 - 420 leaves 280px beside the centre's protected 400px: less than the panel's 300px floor.
+    resize(1100)
+    expect(rightOwner()).toMatchObject({ width: 0, canShow: false })
+    act(() => { instance.actions.openRightbar(true, false, true) })
+    expect(tracks(frame)).toEqual([420, 0])
+    expect(rightOwner()).toMatchObject({ width: 0, canShow: false })
+    expect(frame.querySelector('[data-side="rightbar"]')).toBeNull()
+    // The occupant closes a panel that cannot show; no column moved, so nothing eases.
+    act(() => { instance.actions.closeRightbar() })
+    expect(tracks(frame)).toEqual([420, 0])
+  })
+
   it.each(['setSidebar', 'toggleSidebar', 'setRightbar', 'viewport', 'open'] as const)('reenables normal transitions after %s', (action) => {
     const { frame, instance } = mountFrame()
     act(() => { instance.actions.openRightbar(true, true); instance.actions.closeRightbar() })
