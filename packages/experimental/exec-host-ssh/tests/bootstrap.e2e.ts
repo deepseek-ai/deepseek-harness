@@ -12,7 +12,7 @@ import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import * as SshExecHost from '../src/index.ts'
-import { loadDaemon } from '../src/bootstrap.ts'
+import { loadDaemon } from '../src/bootstrap/daemon.ts'
 
 const artifact = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-exec-host/daemon.js'))
 const fake = fileURLToPath(new URL('fixtures/fake-openssh.ts', import.meta.url))
@@ -37,7 +37,7 @@ describe.skipIf(process.platform === 'win32' || !existsSync(artifact))('SSH boot
       hostKeys: [fingerprint], knownHostsFile: join(directory, 'known_hosts'),
       ssh: [process.execPath, fake, 'ssh', state], sshKeygen: [process.execPath, fake, 'keygen', state],
       // fetch refuses port 9, so ripgrep installation fails at once and the daemon starts without it.
-      npmRegistry: 'http://127.0.0.1:9',
+      bootstrap: { ripgrep: { sources: ['http://127.0.0.1:9'] } },
     })
     const bundle = await loadDaemon()
     await mkdir(join(directory, "remote destination's"))

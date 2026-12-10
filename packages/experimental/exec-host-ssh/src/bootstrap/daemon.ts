@@ -4,13 +4,14 @@ import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { posix } from 'node:path'
 import { EXEC_HOST_DAEMON_UPGRADE_REQUIRED } from '@deepseek-ai/dsh-exec-host'
+import type { BootstrapRelease } from '@deepseek-ai/dsh-exec-host/bootstrap-releases'
 import { gt, satisfies, valid } from 'semver'
 import { z } from 'zod'
-import { SshExecHostError } from './errors.ts'
-import { shellQuote, type SshCommandResult } from './openssh.ts'
-import { downloadRipgrep, RIPGREP_TARBALL_MAX_BYTES, type RipgrepDownload, type RipgrepRelease } from './ripgrep.ts'
+import { installBinaryWithFallback, readBootstrapFile, tryBinarySources } from './binary-install.ts'
+import { SshExecHostError } from '../errors.ts'
+import { shellQuote, windowsNodeCommand, type SshCommandResult } from '../openssh.ts'
+import { downloadRipgrep, RIPGREP_TARBALL_MAX_BYTES, type RipgrepDownload } from './ripgrep.ts'
 
-export { SshExecHostError } from './errors.ts'
 
 const metadataPrefix = '// dsh-exec-host-daemon '
 
@@ -97,8 +98,8 @@ const responseSchema = z.discriminatedUnion('status', [
 // This script runs in a separate Node process; the daemon source is only read as bytes. Its one report ends the process,
 // so a download it abandoned cannot keep the process waiting. The no-op `__name` serves esbuild `keepNames` output.
 const remoteScript = String.raw`
+((request, readPayload) => {
 const __name = (target) => target;
-const request = JSON.parse(process.argv[1]);
 let daemonPath = request.daemonPath;
 const report = (value) => process.stdout.write(JSON.stringify({
   ...value, daemonPath, nodeVersion: process.versions.node, platform: process.platform, arch: process.arch,
@@ -202,7 +203,7 @@ const downloadRipgrep = ${downloadRipgrep.toString()};
     report(initial === null ? { status: 'missing', ripgrep } : { status: 'existing', ...initial, ripgrep });
   } else if (request.mode === 'ripgrep') {
     // Both the downloaded and the uploaded executable must have the pinned digest.
-    const executable = request.download === undefined ? fs.readFileSync(0) : await downloadRipgrep(request.download);
+    const executable = request.download === undefined ? readPayload() : await downloadRipgrep(request.download);
     const actual = sha256(executable);
     if (actual !== request.sha256) fail('EXEC_HOST_SSH_BOOTSTRAP_FAILED', 'ripgrep SHA-256 mismatch: expected ' + request.sha256 + ', found ' + actual);
     // The file stays private until it is complete; a rename replaces a symlink at the path rather than following it.
@@ -216,7 +217,7 @@ const downloadRipgrep = ${downloadRipgrep.toString()};
   } else if (matchesBundle(initial)) {
     report({ status: 'ready' });
   } else {
-    const source = fs.readFileSync(0);
+    const source = readPayload();
     const actual = sha256(source);
     if (actual !== request.digest) fail('EXEC_HOST_SSH_BOOTSTRAP_FAILED', 'Upload SHA-256 mismatch: expected ' + request.digest + ', found ' + actual);
     fs.mkdirSync(path.dirname(daemonPath), { recursive: true, mode: 0o700 });
@@ -251,6 +252,18 @@ const downloadRipgrep = ${downloadRipgrep.toString()};
 } catch (error) {
   report({ status: 'error', code: error.bootstrapCode || 'EXEC_HOST_SSH_BOOTSTRAP_FAILED', message: error.message });
 } })();
+})
+`
+
+const posixScript = `${remoteScript}(JSON.parse(process.argv[1]), () => require('node:fs').readFileSync(0));`
+
+// Windows OpenSSH can start commands through cmd.exe, where the full bootstrap script does not fit.
+// Node reads one JSON header followed by the unchanged payload bytes, without a PowerShell text reader.
+const windowsScript = `
+const bytes = require('node:fs').readFileSync(0);
+const end = bytes.indexOf(10);
+const { script, request } = JSON.parse(bytes.subarray(0, end).toString());
+eval(script)(request, () => bytes.subarray(end + 1));
 `
 
 /** Version and protocol of one daemon, as bootstrap messages name them. */
@@ -336,29 +349,39 @@ export interface BootstrapConfig {
   readonly host: string
   /** Node executable on the destination. */
   readonly node: string
+  /** Detected login shell family. */
+  readonly shell: 'posix' | 'windows'
   /** Absolute daemon path; omission uses the protocol major's default path in the remote home directory. */
   readonly daemonPath?: string | undefined
-  /** npm registry base URL of the ripgrep tarball. */
-  readonly npmRegistry: string
+  /** npm registry base URLs of the pinned ripgrep tarball, in retry order. */
+  readonly ripgrepSources: readonly [string, ...string[]]
+  /** Predownloaded ripgrep executable on this host. */
+  readonly ripgrepFile?: string | undefined
   /** Time one tarball download may take. */
   readonly downloadTimeoutMs: number
   /** Time one tarball download may go without receiving bytes. */
   readonly downloadStallTimeoutMs: number
-  /** Time the whole ripgrep installation may take: both downloads and the upload. */
-  readonly ripgrepInstallTimeoutMs: number
+  /** Time the whole ripgrep setup may take: every download attempt, verification, the upload and installation. */
+  readonly ripgrepSetupTimeoutMs: number
 }
 
 type Response = z.infer<typeof responseSchema>
+
+/** A mirror change cannot repair a failed SSH command runner or connection. */
+class RipgrepSshUnavailable extends SshExecHostError {}
+
+const sshUnavailable = (error: unknown): boolean => error instanceof RipgrepSshUnavailable
 
 /**
  * Resolve the remote daemon path and reconcile the daemon there with the local bundle: install a missing one, reuse one
  * that covers every required capability, or atomically replace one that predates a required capability or is a
  * different build of the same release. Then make the pinned ripgrep available beside it, at
  * `rg-<version>-<platform>-<arch>`: a regular file there with the pinned SHA-256 digest is reused; otherwise, when that
- * directory admits a new file, the destination downloads and verifies the tarball itself, and when that fails this host
- * downloads and verifies it and uploads the executable, which the destination checks against the pinned digest. Either
- * way the executable is written privately and published atomically with mode 0755, and a symlink at its path is
- * replaced, never followed. The installation as a whole is bounded by `ripgrepInstallTimeoutMs`.
+ * directory admits a new file, a configured local executable is checked against the pinned digest and uploaded without
+ * downloading. Without one, the destination downloads and verifies the tarball first; if it fails, this host downloads
+ * and verifies it and uploads the executable. The destination verifies the digest before atomically publishing the
+ * executable with mode 0755. A symlink at its path is replaced, never followed. `ripgrepSetupTimeoutMs` bounds the
+ * entire setup.
  * @param run - strict-host-key SSH command runner; omitted input leaves stdin unused, and the signal ends the command.
  * @param config - destination, Node executable, optional absolute daemon path and the ripgrep download settings.
  * @param bundle - locally loaded daemon artifact.
@@ -374,7 +397,7 @@ export async function bootstrapDaemon(
   run: (command: string, input: string | Uint8Array | undefined, signal: AbortSignal) => Promise<SshCommandResult>,
   config: BootstrapConfig,
   bundle: DaemonBundle,
-  release: RipgrepRelease | undefined,
+  release: BootstrapRelease<'ripgrep'> | undefined,
   signal: AbortSignal,
 ): Promise<Installation> {
   let daemonPath = config.daemonPath
@@ -383,20 +406,35 @@ export async function bootstrapDaemon(
     input?: string | Uint8Array, stop = signal,
   ): Promise<Extract<Response, { status: S }>> => {
     stop.throwIfAborted()
-    const request = JSON.stringify({
+    const request = {
       daemonPath, version: bundle.version, protocol: bundle.protocol, capabilities: bundle.capabilities, digest: bundle.digest,
       ripgrep: release?.version, ...fields,
-    })
-    const executable = shellQuote(config.node)
-    const command = `command -v ${executable} >/dev/null 2>&1 || { printf '%s\\n' 'DSH_NODE_NOT_FOUND' >&2; exit 127; }; exec ${executable} -e ${shellQuote(remoteScript)} ${shellQuote(request)}`
+    }
+    let command: string
+    let stdin = input
+    if (config.shell === 'windows') {
+      command = windowsNodeCommand(config.node, 'commonjs', windowsScript)
+      const header = Buffer.from(`${JSON.stringify({ script: remoteScript, request })}\n`)
+      let payload = input
+      if (typeof payload === 'string') payload = Buffer.from(payload)
+      stdin = header
+      if (payload !== undefined) stdin = Buffer.concat([header, payload])
+    } else {
+      const executable = shellQuote(config.node)
+      command = `command -v ${executable} >/dev/null 2>&1 || { printf '%s\\n' 'DSH_NODE_NOT_FOUND' >&2; exit 127; }; exec ${executable} -e ${shellQuote(posixScript)} ${shellQuote(JSON.stringify(request))}`
+    }
     let result: SshCommandResult
     try {
-      result = await run(command, input, stop)
+      result = await run(command, stdin, stop)
     } catch (cause) {
       stop.throwIfAborted()
-      throw new SshExecHostError('EXEC_HOST_SSH_BOOTSTRAP_FAILED', `SSH daemon bootstrap on ${config.host} failed. Check the SSH connection and destination permissions.`, { cause })
+      const Failure = fields.mode === 'ripgrep' ? RipgrepSshUnavailable : SshExecHostError
+      throw new Failure('EXEC_HOST_SSH_BOOTSTRAP_FAILED', `SSH daemon bootstrap on ${config.host} failed. Check the SSH connection and destination permissions.`, { cause })
     }
     stop.throwIfAborted()
+    if (fields.mode === 'ripgrep' && (result.exitCode === 255 || result.exitCode === null)) {
+      throw new RipgrepSshUnavailable('EXEC_HOST_SSH_BOOTSTRAP_FAILED', `SSH connection failed on ${config.host}: ${result.stderr}`)
+    }
     if (result.exitCode === 127 && result.stderr.trim() === 'DSH_NODE_NOT_FOUND') {
       throw new SshExecHostError('EXEC_HOST_SSH_NODE_NOT_FOUND', `Node executable ${config.node} was not found on ${config.host}. Install Node ${bundle.node} or configure its executable path.`)
     }
@@ -417,48 +455,62 @@ export async function bootstrapDaemon(
   }
 
   const installRipgrep = async (
-    pinned: RipgrepRelease, { platform, arch, ripgrep }: Extract<Response, { status: 'missing' | 'existing' }>,
+    pinned: BootstrapRelease<'ripgrep'>, { platform, arch, ripgrep }: Extract<Response, { status: 'missing' | 'existing' }>,
   ): Promise<NonNullable<Installation['ripgrep']>> => {
     const target = `${platform}-${arch}`
-    const build = pinned.builds[target]
+    const build = pinned.builds.find(candidate => candidate.target === target)?.artifact
     if (build === undefined) return { failure: `${config.host} runs ${target}, for which @vscode/ripgrep ${pinned.version} has no build` }
-    if (ripgrep.digest === build.sha256) return { path: ripgrep.path }
+    if (ripgrep.digest === build.executableSha256) return { path: ripgrep.path }
     if (!ripgrep.writable) {
       return { failure: `ripgrep cannot be installed on ${config.host}, because ${posix.dirname(ripgrep.path)} admits no new file` }
     }
-    const download: RipgrepDownload = {
-      ...build,
-      url: `${config.npmRegistry.replace(/\/+$/, '')}/@vscode/ripgrep-${target}/-/ripgrep-${target}-${pinned.version}.tgz`,
+    const failed = 'EXEC_HOST_SSH_BOOTSTRAP_FAILED'
+    const unscoped = build.package.slice(build.package.lastIndexOf('/') + 1)
+    const download = (source: string): RipgrepDownload => ({
+      integrity: build.integrity, member: build.member, executableSha256: build.executableSha256,
+      url: `${source.replace(/\/+$/, '')}/${build.package}/-/${unscoped}-${pinned.version}.tgz`,
       maxBytes: RIPGREP_TARBALL_MAX_BYTES, timeoutMs: config.downloadTimeoutMs, stallTimeoutMs: config.downloadStallTimeoutMs,
-    }
-    // Every step stops when the budget runs out, which ends the installation without failing the connection.
+    })
     const budget = new AbortController()
     const timer = setTimeout(() => {
-      budget.abort(new Error(`the ripgrep installation did not finish within ripgrepInstallTimeoutMs (${config.ripgrepInstallTimeoutMs} ms)`))
-    }, config.ripgrepInstallTimeoutMs)
+      budget.abort(new SshExecHostError(failed, `the ripgrep setup did not finish within bootstrap.ripgrep.setupTimeoutMs (${config.ripgrepSetupTimeoutMs} ms)`))
+    }, config.ripgrepSetupTimeoutMs)
     const stop = AbortSignal.any([signal, budget.signal])
-    const attempts = [
-      async () => { await phase({ mode: 'ripgrep', sha256: build.sha256, download }, ['ready'], undefined, stop) },
-      async () => { await phase({ mode: 'ripgrep', sha256: build.sha256 }, ['ready'], await downloadRipgrep(download, stop), stop) },
-    ]
-    const failures: string[] = []
+    const upload = (input: Uint8Array) => phase({ mode: 'ripgrep', sha256: build.executableSha256 }, ['ready'], input, stop)
+    const describeError = (error: unknown) => {
+      if (error instanceof Error) return error.message
+      return String(error)
+    }
     try {
-      for (const attempt of attempts) {
+      if (config.ripgrepFile !== undefined) {
         try {
-          await attempt()
+          const bytes = await readBootstrapFile(config.ripgrepFile, { label: 'ripgrep', maxBytes: RIPGREP_TARBALL_MAX_BYTES, code: failed }, stop)
+          const actual = createHash('sha256').update(bytes).digest('hex')
+          if (actual !== build.executableSha256) throw new SshExecHostError(failed, `ripgrep SHA-256 mismatch: expected ${build.executableSha256}, found ${actual}`)
+          await upload(bytes)
           return { path: ripgrep.path }
         } catch (error) {
           signal.throwIfAborted()
-          // Both attempts fail with errors: a bootstrap phase's, the download's or the budget's.
-          failures.push((error as Error).message)
+          return { failure: `ripgrep could not be installed on ${config.host} from bootstrap.ripgrep.file: ${describeError(error)}` }
         }
       }
+      const acquired = await installBinaryWithFallback({
+        remote: () => tryBinarySources(config.ripgrepSources,
+          source => phase({ mode: 'ripgrep', sha256: build.executableSha256, download: download(source) }, ['ready'], undefined, stop), stop, failed, sshUnavailable),
+        download: () => tryBinarySources(config.ripgrepSources, source => downloadRipgrep(download(source), stop), stop, failed),
+        upload,
+        cannotFallback: sshUnavailable,
+      }, signal)
+      if (acquired.ok) return { path: ripgrep.path }
+      return {
+        failure: `ripgrep could not be installed on ${config.host}; downloading on the destination failed: ${describeError(acquired.remoteError)}; `
+          + `downloading on this host and uploading failed: ${describeError(acquired.hostError)}`,
+      }
+    } catch (error) {
+      signal.throwIfAborted()
+      return { failure: `ripgrep could not be installed on ${config.host}; ${describeError(error)}` }
     } finally {
       clearTimeout(timer)
-    }
-    return {
-      failure: `ripgrep could not be installed on ${config.host}; downloading on the destination failed: ${failures[0]}; `
-        + `downloading on this host and uploading failed: ${failures[1]}`,
     }
   }
 

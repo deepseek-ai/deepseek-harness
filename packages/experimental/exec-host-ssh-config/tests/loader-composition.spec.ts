@@ -15,17 +15,17 @@ import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
 import LocalSandbox from '@deepseek-ai/dsh-sandbox-local'
 import SandboxPolicy from '@deepseek-ai/dsh-sandbox-policy'
 import * as SshExecHost from '@deepseek-ai/dsh-exec-host-ssh'
-import * as Bootstrap from '@deepseek-ai/dsh-exec-host-ssh/src/bootstrap.ts'
+import * as Bootstrap from '@deepseek-ai/dsh-exec-host-ssh/src/bootstrap/daemon.ts'
 import {  } from '@deepseek-ai/dsh-exec-host'
 import { daemonSourceHook } from '@deepseek-ai/dsh-exec-host-local/src/launch.ts'
 import * as SshConfigExecHost from '../src/index.ts'
 import { DirectoryWatch } from '../src/watch.ts'
 
 // No pinned ripgrep build matches this host, so a connection never downloads one.
-vi.mock('@deepseek-ai/dsh-exec-host-ssh/src/ripgrep.ts', async importOriginal => ({
-  ...await importOriginal<typeof import('@deepseek-ai/dsh-exec-host-ssh/src/ripgrep.ts')>(),
-  RIPGREP_RELEASE: { version: '0.0.0-test', builds: {} },
-}))
+vi.mock('@deepseek-ai/dsh-exec-host/bootstrap-releases', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@deepseek-ai/dsh-exec-host/bootstrap-releases')>()
+  return { ...actual, BOOTSTRAP_RELEASES: [actual.BOOTSTRAP_RELEASES[0], { name: 'ripgrep', version: '0.0.0-test', builds: [] }] }
+})
 
 const watching = vi.hoisted(() => ({ refusal: undefined as Error | undefined }))
 vi.mock('node:fs', async (importOriginal) => {
@@ -192,6 +192,15 @@ describe('SSH configuration provider through Loader', () => {
     expect(ctx.execHosts.list()).toEqual([])
   })
 
+  it('forwards the nested bootstrap settings to discovered SSH hosts', async () => {
+    const { ctx, file, directory } = await boot()
+    const ssh = { ...await remote(directory), node: undefined, bootstrap: { node: { version: '24.0.0' } } }
+    await contribute(ctx, { file, hosts: ['build'], ssh })
+    const running = daemonPid(ctx, 'ssh-build')
+    await expect(running).rejects.toMatchObject({ code: 'EXEC_HOST_SSH_NODE_BOOTSTRAP_FAILED' })
+    await expect(running).rejects.toThrow('Node 24.0.0 cannot run')
+  })
+
   it('skips registered handles and reconsiders them only when discovery reloads', async () => {
     const { ctx, file } = await boot()
     const explicit = await ctx.plugin(SshExecHost, SshExecHost.Config({
@@ -258,6 +267,12 @@ describe('SSH configuration provider through Loader', () => {
     await writeFile(file, 'Host *\n  User nobody\n')
     await expect(contribute(ctx, { file, ssh: { ...shared, killGraceMs: 0 } })).rejects.toThrow()
     await expect(contribute(ctx, { file, ssh: { ...shared, unknownField: true } })).rejects.toThrow('unknownField')
+    const typo = { ripgrep: { source: ['https://registry.npmjs.org'] } }
+    await expect(contribute(ctx, { file, ssh: { ...shared, bootstrap: typo } })).rejects.toThrow('bootstrap.ripgrep.source')
+    const malformed = { ripgrep: { sources: ['https://registry.example:not-a-port'] } }
+    await expect(contribute(ctx, { file, ssh: { ...shared, bootstrap: malformed } })).rejects.toThrow('Expected a plain HTTP or HTTPS')
+    const conflictingNode = { ...shared, node: 'node', bootstrap: { node: { file: process.execPath } } }
+    await expect(contribute(ctx, { file, ssh: conflictingNode })).rejects.toThrow('Configure either ssh.node or ssh.bootstrap.node.file')
   })
 
   it('rejects unknown aliases, identity overrides and invalid child configuration', async () => {

@@ -24,7 +24,9 @@ const INSTALL_ANCHORS = [
 
 const EXEC_HOST = 'Build machine'
 const SSH_EXEC_HOST = 'SSH build machine'
+const MANAGED_SSH_EXEC_HOST = 'SSH managed runtime'
 const FAILURE_EXPECTED = fileURLToPath(new URL('./expected/exec-host-directory-browser/missing-node.expected.md', import.meta.url))
+const RUNTIME_FAILURE_EXPECTED = fileURLToPath(new URL('./expected/exec-host-directory-browser/runtime-install.expected.md', import.meta.url))
 const FAKE_OPENSSH = fileURLToPath(new URL('../../../packages/experimental/exec-host-ssh/tests/fixtures/fake-openssh.ts', import.meta.url))
 
 /**
@@ -46,14 +48,18 @@ async function execHostRows(cwd: string): Promise<PatchOptions[]> {
   const state = join(cwd, 'fake-ssh.json')
   const keyBase64 = Buffer.alloc(32, 1).toString('base64')
   await writeFile(knownHostsFile, `build.example ssh-ed25519 ${keyBase64}\n`)
-  await writeFile(state, JSON.stringify({ hostname: 'build.example', port: '22', userKnownHosts: knownHostsFile, keyType: 'ssh-ed25519', keyBase64 }))
+  await writeFile(state, JSON.stringify({ hostname: 'build.example', port: '22', userKnownHosts: knownHostsFile, keyType: 'ssh-ed25519', keyBase64, home: cwd }))
+  const ssh = {
+    host: 'build.example', knownHostsFile,
+    ssh: [process.execPath, FAKE_OPENSSH, 'ssh', state], sshKeygen: [process.execPath, FAKE_OPENSSH, 'keygen', state],
+  }
   rows.push({
     insert: [
       { id: 'exec-host-ssh', name: '@deepseek-ai/dsh-exec-host-ssh', config: {
-        host: 'build.example', displayName: SSH_EXEC_HOST, knownHostsFile,
-        node: join(cwd, 'missing-node'),
-        ssh: [process.execPath, FAKE_OPENSSH, 'ssh', state],
-        sshKeygen: [process.execPath, FAKE_OPENSSH, 'keygen', state],
+        ...ssh, displayName: SSH_EXEC_HOST, node: join(cwd, 'missing-node'),
+      } },
+      { id: 'exec-host-ssh-managed', name: '@deepseek-ai/dsh-exec-host-ssh', config: {
+        ...ssh, handle: 'ssh-managed', displayName: MANAGED_SSH_EXEC_HOST, bootstrap: { node: { version: '1.0.0' } },
       } },
     ],
   })
@@ -178,5 +184,20 @@ describe('web e2e: exec-host option alongside the adaptive directory picker', ()
     expect(await option.textContent()).toContain('本机')
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
+  })
+
+  it.skipIf(process.platform === 'win32')('explains how to recover when managed Node installation fails', async () => {
+    const runtimePage = await newEnglishPage(browser)
+    onTestFinished(() => runtimePage.close())
+    onTestFailed(() => saveFailureShot(runtimePage, 'web-e2e-host-runtime-install'))
+    await runtimePage.goto(scaffold.authenticatedUrl)
+    const option = runtimePage.locator('[data-exec-host] button')
+    await option.click({ timeout: 30_000 })
+    await runtimePage.getByRole('menuitem', { name: MANAGED_SSH_EXEC_HOST, exact: true }).click()
+    const dialog = runtimePage.getByRole('dialog', { name: 'Select Workspace Directory' })
+    const notice = dialog.getByRole('alert').filter({ hasText: 'bootstrap.node.sources' })
+    await notice.waitFor({ timeout: 15_000 })
+    await compareOrRefreshGolden(RUNTIME_FAILURE_EXPECTED, await notice.ariaSnapshot(), webSnapshotMode())
+    expect(await dialog.getByRole('button', { name: 'Open', exact: true }).isDisabled()).toBe(true)
   })
 })

@@ -222,7 +222,7 @@ export class ExecHostRegistry extends Service {
     maxPending: schema.natural().min(1).default(64),
     cancelGraceMs: schema.natural().min(1).default(10_000),
     killGraceMs: schema.natural().min(1).default(2000),
-    connectTimeoutMs: schema.natural().min(1).default(30_000),
+    connectTimeoutMs: schema.natural().min(1).default(60_000),
   })
 
   /** Bounds of every connection, for sizing arguments, results and origin values; functions read them as `env.limits`. */

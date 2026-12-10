@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-挂载注册表和发现提供方。[执行主机 bundle](../client-ui-exec-host/README.zh.md) 会挂载这两者，并以默认设置读取 `~/.ssh/config`；profile patch 可在其 `exec-host-ssh-config` 行上修改这些设置。每个选中的目标都需要 SSH 服务端、POSIX shell 和 Node `^24.22.3 || >=26.13.1`。单 SSH 提供方默认在各远程用户的 `~/.cache/dsh/daemon/daemon-<协议 major>.js` 安装缺失或较旧的守护进程，协议 1.0 对应 `daemon-1.js`。可通过 `ssh.daemonPath` 将其覆盖为共用绝对路径；校验和替换规则由单 SSH 提供方负责。
+挂载注册表和发现提供方。[执行主机 bundle](../client-ui-exec-host/README.zh.md) 会挂载这两者，并以默认设置读取 `~/.ssh/config`；profile patch 可在其 `exec-host-ssh-config` 行上修改这些设置。每个选中的目标都需要 SSH 服务端和受支持的登录 shell。[单 SSH 提供方](../exec-host-ssh/README.zh.md#node-runtime)默认会为可识别的目标平台安装 Node。要使用目标机器 `PATH` 上已有的 Node，请将 `ssh.node` 设为 `node`。各远程用户的默认守护进程路径是 `~/.cache/dsh/daemon/daemon-<协议 major>.js`，协议 major 为 1 时对应 `daemon-1.js`。可通过 `ssh.daemonPath` 将其覆盖为共用绝对路径；校验和替换规则由单 SSH 提供方负责。
 
 ```yaml
 - name: '@deepseek-ai/dsh-exec-host'
@@ -43,7 +43,7 @@ kind: "package-reference"
 | `handlePrefix` | `ssh-` | 每个选中别名前的稳定前缀 |
 | `hosts` | `[]` | 具体别名的允许列表；空列表选择所有发现的别名 |
 | `debounceMs` | `100` | 被监视的文件和目录连续这么多毫秒没有新的变化后，发现过程再次运行 |
-| `ssh` | `{}` | 单 SSH 提供方的共用设置，例如 ripgrep 下载所用的 `npmRegistry`；可选的 `daemonPath` 覆盖各远程用户的缓存路径 |
+| `ssh` | `{}` | 单 SSH 提供方的共用设置，例如 ripgrep 下载所用的 `bootstrap.ripgrep.sources`；可选的 `daemonPath` 覆盖各远程用户的缓存路径 |
 
 别名 `build` 使用默认前缀时贡献 `{ handle: 'ssh-build', displayName: 'build' }`。发现过程会跳过任何提供方已经注册的 handle。请先注册显式 SSH 执行主机，再加载发现提供方；之后使用相同 handle 的注册仍会失败。`ssh` 内的 `host`、`handle`、`displayName` 和 `configFile` 会被拒绝，因为发现提供方负责确定这些值。其他设置沿用[单 SSH 提供方](../exec-host-ssh/README.zh.md#use-this-package)的默认值和校验规则。完整的字段参考以[配置目录](../../../docs/config-catalog.zh.md#deepseek-aidsh-exec-host-ssh-config)为准。
 
@@ -105,7 +105,7 @@ kind: "package-reference"
 - 监视会沿符号链接一直跟随到最终目标所在的目录。修改多级链接中某个中间链接的指向，要等到被监视目录中下一次发生变化时才会生效。
 - 除恰为 `Host *` 的情况外，不枚举其他有条件的 Include。显式配置的单 SSH 提供方仍可连接这些别名。
 - 所有选中的别名共用配置的 SSH 设置，包括显式设置的 `daemonPath`。未覆盖路径时，各目标自行解析其远程用户的缓存路径。需要不同设置的目标应使用显式配置的提供方。
-- 此提供方不安装远程 Node，也不从 `known_hosts` 发现目标。守护进程准备、兼容性检查和失败处理沿用单 SSH 提供方的行为。
+- 此提供方不从 `known_hosts` 发现目标。Node 和守护进程的准备、兼容性检查及失败处理沿用单 SSH 提供方的行为。
 
 <a id="dev-note"></a>
 ### 开发备注

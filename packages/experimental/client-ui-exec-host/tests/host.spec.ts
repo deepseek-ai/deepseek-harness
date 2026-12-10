@@ -383,6 +383,7 @@ describe('setSelection', () => {
     ['EXEC_HOST_UNREACHABLE', 'unreachable'],
     ['EXEC_HOST_SSH_NODE_NOT_FOUND', 'nodeNotFound'],
     ['EXEC_HOST_SSH_NODE_UNSUPPORTED', 'nodeUnsupported'],
+    ['EXEC_HOST_SSH_NODE_BOOTSTRAP_FAILED', 'nodeBootstrapFailed'],
     ['EXEC_HOST_SSH_DEPENDENCY_MISSING', 'sshDependencyMissing'],
     ['EXEC_HOST_SSH_HOST_KEY_UNTRUSTED', 'sshHostKeyUntrusted'],
     ['EXEC_HOST_SSH_DAEMON_INCOMPATIBLE', 'daemonIncompatible'],

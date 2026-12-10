@@ -38,7 +38,7 @@ Mount the registry and one or more providers, then define each function once and
     host: build-box
 ```
 
-The dependency-free `lib/daemon.js` bundle is exported as `./daemon.js` and requires Node `^24.22.3 || >=26.13.1`. The [single SSH provider](../exec-host-ssh/README.md) installs a missing daemon at remote `~/.cache/dsh/daemon/daemon-<protocol major>.js` by default, which is `daemon-1.js` for protocol major 1; optional `daemonPath` selects another absolute path. Its documentation defines verification, reuse and replacement rules, and how it installs the pinned ripgrep beside the daemon. The [SSH config provider](../exec-host-ssh-config/README.md) and [local provider](../exec-host-local/README.md) contribute execution hosts independently.
+The dependency-free `lib/daemon.js` bundle is exported as `./daemon.js` and requires Node `^24.22.3 || >=26.13.1`. The [single SSH provider](../exec-host-ssh/README.md) installs a missing daemon at remote `~/.cache/dsh/daemon/daemon-<protocol major>.js` by default, which is `daemon-1.js` for protocol major 1; optional `daemonPath` selects another absolute path. Its documentation defines verification, reuse and replacement rules, and how it installs the pinned ripgrep beside the daemon. The [SSH config provider](../exec-host-ssh-config/README.md) and [local provider](../exec-host-local/README.md) contribute execution hosts independently. Providers that install binaries on a destination share `BOOTSTRAP_RELEASES` from the `@deepseek-ai/dsh-exec-host/bootstrap-releases` export: the pinned Node and ripgrep releases, with the artifact and checksums of each target's build. Mirror and registry base URLs stay in each provider's configuration.
 
 | Registry field | Default | Meaning |
 |---|---|---|
@@ -47,7 +47,7 @@ The dependency-free `lib/daemon.js` bundle is exported as `./daemon.js` and requ
 | `maxPending` | 64 | Outstanding runs and outstanding origin calls per connection; a connection's runs occupy at most this many daemon worker threads |
 | `cancelGraceMs` | 10000 | Time to answer a cancelled run before closing its connection; the daemon terminates a cancelled run still running after half of it, and its answer also waits up to `killGraceMs` for the run's `exec` process groups; a value not above `killGraceMs` closes the connection first and reports the run's outcome as unknown |
 | `killGraceMs` | 2000 | Time between SIGTERM and SIGKILL for remaining execution-process groups |
-| `connectTimeoutMs` | 30000 | Connection and handshake deadline, excluding human trust confirmation |
+| `connectTimeoutMs` | 60000 | Connection and handshake deadline, excluding human trust confirmation |
 
 Both byte limits are at least 1024, and `maxFrameBytes` is at most `maxMessageBytes`. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-exec-host) owns the exhaustive field reference.
 
