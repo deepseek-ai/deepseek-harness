@@ -53,8 +53,10 @@ export interface Config {
   /** Name the model uses for the local host. */
   localAlias: string
   /**
-   * Whether the switch style offers `list_host` and `change_host` and shows the selected host in the model's runtime context.
-   * False by default; a Host plugin can still select the host through `ctx.toolExecHosts`.
+   * Whether the switch style offers `list_host` and `change_host`, shows the selected host in the model's runtime context,
+   * and lets workspace instructions and skills name the host of their paths. Without it, model context treats a selected
+   * execution host as the agent's only machine. False by default; a Host plugin can still select the host through
+   * `ctx.toolExecHosts`.
    */
   allowHostSwitch: boolean
 }
