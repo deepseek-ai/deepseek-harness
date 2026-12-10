@@ -148,39 +148,60 @@ it('drags the launcher by touch in a phone viewport, where a tap still opens the
   await launcher.waitFor()
   const corner = (): Promise<[number, number]> => cornerOf(launcher)
   const session = await page.context().newCDPSession(page)
-  /** Put one finger on the launcher's centre, move it to a viewport point, and lift it. */
+  /** Place, move, or lift one finger; no point lifts it. */
+  const touch = async (type: 'touchStart' | 'touchMove' | 'touchEnd', point?: { x: number; y: number }): Promise<void> => {
+    await session.send('Input.dispatchTouchEvent', { type, touchPoints: point === undefined ? [] : [point] })
+  }
+  /** Put one finger on the launcher's centre, move it to a viewport point, rest it there, and lift it. */
   const swipe = async (x: number, y: number): Promise<void> => {
     const box = (await launcher.boundingBox())!
     const from = { x: box.x + 17, y: box.y + 17 }
-    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] })
+    await touch('touchStart', from)
     for (let step = 1; step <= 5; step += 1) {
-      const point = { x: from.x + (x - from.x) * step / 5, y: from.y + (y - from.y) * step / 5 }
-      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] })
+      await touch('touchMove', { x: from.x + (x - from.x) * step / 5, y: from.y + (y - from.y) * step / 5 })
     }
-    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    // A finger that rests before it lifts ends the gesture without a fling, which would suppress the next tap.
+    await page.waitForTimeout(150)
+    await touch('touchEnd')
   }
-  expect(await corner()).toEqual([340, 794])
+  try {
+    expect(await corner()).toEqual([340, 794])
 
-  await swipe(197, 431)
-  await expect.poll(corner).toEqual([180, 414])
-  expect(await launcher.getAttribute('aria-expanded')).toBe('false')
-  await page.reload({ waitUntil: 'load' })
-  await launcher.waitFor()
-  expect(await corner()).toEqual([180, 414])
+    // A tap opens the list above the launcher, inside the viewport, and shows no tooltip.
+    await launcher.tap()
+    await menu.waitFor()
+    const list = (await menu.boundingBox())!
+    expect(list.x).toBeGreaterThanOrEqual(12)
+    expect(list.x + list.width).toBeLessThanOrEqual(378)
+    expect(list.y + list.height).toBeCloseTo(790, 0)
+    expect(await page.getByRole('tooltip').count()).toBe(0)
+    // A finger that slides 6px during a tap still taps: the list closes and the launcher stays.
+    await touch('touchStart', { x: 357, y: 811 })
+    await touch('touchMove', { x: 351, y: 811 })
+    await touch('touchEnd')
+    await menu.waitFor({ state: 'detached' })
+    expect(await corner()).toEqual([340, 794])
 
-  // A tap opens the list above the launcher, inside the viewport, and shows no tooltip.
-  await launcher.tap()
-  await menu.waitFor()
-  const list = (await menu.boundingBox())!
-  expect(list.x).toBeGreaterThanOrEqual(12)
-  expect(list.x + list.width).toBeLessThanOrEqual(378)
-  expect(list.y + list.height).toBeCloseTo(410, 0)
-  expect(await page.getByRole('tooltip').count()).toBe(0)
-  await launcher.tap()
-  await menu.waitFor({ state: 'detached' })
+    // Lifting the finger after a drag opens no list; the next tap does.
+    await swipe(197, 431)
+    await expect.poll(corner).toEqual([180, 414])
+    expect(await launcher.getAttribute('aria-expanded')).toBe('false')
+    await launcher.tap()
+    await menu.waitFor()
+    await launcher.tap()
+    await menu.waitFor({ state: 'detached' })
 
-  // A finger lifted at the viewport's corner leaves the launcher at the margin.
-  await swipe(389, 843)
-  await expect.poll(corner).toEqual([340, 794])
-  expect(tripwire.pageErrors).toEqual([])
+    await page.reload({ waitUntil: 'load' })
+    await launcher.waitFor()
+    expect(await corner()).toEqual([180, 414])
+    // A finger lifted at the viewport's corner leaves the launcher at the margin.
+    await swipe(389, 843)
+    await expect.poll(corner).toEqual([340, 794])
+    expect(tripwire.pageErrors).toEqual([])
+  } catch (error) {
+    throw new Error(JSON.stringify({
+      corner: await corner(), expanded: await launcher.getAttribute('aria-expanded'), menus: await menu.count(),
+      stored: await page.evaluate(() => localStorage.getItem('dsh.experimental-inspector.launcher-position.v0')),
+    }), { cause: error })
+  }
 })

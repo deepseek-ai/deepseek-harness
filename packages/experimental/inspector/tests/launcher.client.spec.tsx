@@ -386,6 +386,25 @@ it('toggles the list for a press released in place and for keyboard activation a
   await screen.findByRole('menu')
 })
 
+it('lets a finger travel further than a mouse before the press becomes a drag', async () => {
+  const { body } = await setup()
+  const button = launcher(body)
+  const pointer = pointers(button)
+  // A tap whose finger slid 9px is still a tap: the launcher stays and the click opens the list.
+  pointer('pointerdown', 990, 735, { pointerType: 'touch' })
+  pointer('pointermove', 981, 744, { pointerType: 'touch' })
+  pointer('pointerup', 981, 744, { pointerType: 'touch' })
+  expect(offsets(button)).toEqual(['', ''])
+  pointerClick(button)
+  await screen.findByRole('menu')
+  pointerClick(button)
+  pointer('pointerdown', 990, 735, { pointerType: 'touch' })
+  pointer('pointermove', 980, 735, { pointerType: 'touch' })
+  expect(offsets(button)).toEqual(['26px', '16px'])
+  pointer('pointerup', 980, 735, { pointerType: 'touch' })
+  expect(localStorage.getItem(POSITION_STORAGE_KEY)).toBe('{"right":26,"bottom":16}')
+})
+
 it('returns to where the press found it when the drag is cancelled', async () => {
   const { body } = await setup()
   const button = launcher(body)

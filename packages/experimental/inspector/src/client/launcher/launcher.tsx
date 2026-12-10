@@ -27,6 +27,8 @@ const VIEWED_STORAGE_KEY = 'dsh.experimental-inspector.viewed-captures.v0'
 const POSITION_STORAGE_KEY = 'dsh.experimental-inspector.launcher-position.v0'
 /** Pointer travel along either axis, in CSS pixels, that turns a press into a drag. */
 const DRAG_THRESHOLD = 4
+/** The same travel for a finger, which moves during a tap; browsers still click after a touch that travelled this far. */
+const TOUCH_DRAG_THRESHOLD = 10
 
 /** Launcher distance from the viewport's right and bottom edges, in CSS pixels. */
 interface LauncherPosition {
@@ -44,7 +46,9 @@ interface Gesture {
   readonly start: LauncherPosition
   /** Largest offsets that keep the whole launcher inside the viewport. */
   readonly limit: LauncherPosition
-  /** Set once the pointer travels `DRAG_THRESHOLD`; the press stays a drag until its release. */
+  /** Travel along either axis that turns this press into a drag. */
+  readonly threshold: number
+  /** Set once the pointer travels `threshold`; the press stays a drag until its release. */
   dragging: boolean
 }
 
@@ -142,8 +146,9 @@ function captureTime(capturedAt: number, t: PropsLocale<typeof NS>['t'], now = D
 }
 
 /**
- * Drag behavior of the launcher button. A press that travels `DRAG_THRESHOLD` moves the button within the viewport
- * and its release stores the position; a cancelled drag returns the button to where the press found it.
+ * Drag behavior of the launcher button. A press that travels `DRAG_THRESHOLD`, or `TOUCH_DRAG_THRESHOLD` for a finger,
+ * moves the button within the viewport and its release stores the position; a cancelled drag returns the button to
+ * where the press found it.
  * @returns `position`, undefined until a drag is stored; `dragging`; the button's pointer `handlers`; and
  * `endsDrag`, which reports for each click whether the release of a drag produced it.
  */
@@ -162,16 +167,17 @@ function useLauncherDrag() {
     const limit = { right: window.innerWidth - rect.width, bottom: window.innerHeight - rect.height }
     gesture.current = {
       pointerId: event.pointerId, x: event.clientX, y: event.clientY,
-      start: { right: limit.right - rect.left, bottom: limit.bottom - rect.top }, limit, dragging: false,
+      start: { right: limit.right - rect.left, bottom: limit.bottom - rect.top }, limit,
+      threshold: event.pointerType === 'touch' ? TOUCH_DRAG_THRESHOLD : DRAG_THRESHOLD, dragging: false,
     }
   }
-  /** Where `event` drags the launcher; undefined for another pointer and for a press still short of `DRAG_THRESHOLD`. */
+  /** Where `event` drags the launcher; undefined for another pointer and for a press still short of its threshold. */
   const dragTo = (event: PointerEvent<HTMLButtonElement>): LauncherPosition | undefined => {
     const active = gesture.current
     if (active?.pointerId !== event.pointerId) return undefined
     const dx = event.clientX - active.x
     const dy = event.clientY - active.y
-    active.dragging ||= Math.abs(dx) >= DRAG_THRESHOLD || Math.abs(dy) >= DRAG_THRESHOLD
+    active.dragging ||= Math.abs(dx) >= active.threshold || Math.abs(dy) >= active.threshold
     if (!active.dragging) return undefined
     return {
       right: Math.min(Math.max(active.start.right - dx, 0), active.limit.right),
