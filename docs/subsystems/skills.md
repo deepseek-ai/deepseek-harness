@@ -153,12 +153,16 @@ interface SkillCandidate extends SkillSummary {
 }
 ```
 
-`SkillDefinition` is the complete parsed result returned by `ctx.skills.get()` and used by the `skill` tool. `resourceBase` tells the tool how to render relative-resource guidance for local, URL, or provider-managed skills.
+`SkillDefinition` is the complete parsed result returned by `ctx.skills.get()` and used by the `skill` tool. `resourceBase` tells the tool how to render relative-resource guidance for local, URL, or provider-managed skills; a directory base names the execution host that holds it when that host is not the local one.
 
 ```ts type-equiv
-/** Optional provider-specific base used by loaded skill bodies to resolve relative resources. */
+/**
+ * Optional provider-specific base used by loaded skill bodies to resolve relative resources. A directory's `host` names
+ * the host that holds it. Providers set it only for a non-local execution host, as its handle, so a provider's directory
+ * without `host` is on the local host.
+ */
 type SkillResourceBase =
-  | { readonly kind: 'directory'; readonly path: string }
+  | { readonly kind: 'directory'; readonly path: string; readonly host?: string }
   | { readonly kind: 'url'; readonly url: string }
   | { readonly kind: 'opaque'; readonly description: string }
 ```

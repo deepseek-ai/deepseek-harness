@@ -43,9 +43,13 @@ export function isSkillName(name: string): boolean {
 /** Origin bucket for a skill contribution. The value is prompt-visible metadata, not precedence by itself. */
 export type SkillSource = 'project-dsh' | 'project-agents' | 'runtime' | 'user-dsh' | 'user-agents' | 'custom' | 'bundled' | (string & {})
 
-/** Optional provider-specific base used by loaded skill bodies to resolve relative resources. */
+/**
+ * Optional provider-specific base used by loaded skill bodies to resolve relative resources. A directory's `host` names
+ * the host that holds it. Providers set it only for a non-local execution host, as its handle, so a provider's directory
+ * without `host` is on the local host.
+ */
 export type SkillResourceBase =
-  | { readonly kind: 'directory'; readonly path: string }
+  | { readonly kind: 'directory'; readonly path: string; readonly host?: string }
   | { readonly kind: 'url'; readonly url: string }
   | { readonly kind: 'opaque'; readonly description: string }
 
@@ -173,7 +177,8 @@ declare module '@deepseek-ai/dsh-llm' {
  * sees one canonical `<skill_content>` shape on both paths. The name rides an
  * escaped attribute; the body is embedded verbatim (skills are trusted local
  * content, and user-supplied invocation text stays outside this wrapper).
- * @param skill - name, provider, optional resource base, and body to render.
+ * @param skill - name, provider, optional resource base, and body to render. A directory base renders its `host`
+ *   after the path, so a caller that must not name hosts passes the base without one.
  * @returns the complete model-facing `<skill_content>` block.
  */
 export function renderSkillContent(skill: Pick<SkillDefinition, 'name' | 'provider' | 'resourceBase' | 'content'>): string {
@@ -191,6 +196,12 @@ export function renderSkillContent(skill: Pick<SkillDefinition, 'name' | 'provid
   ].join('\n')
 }
 
+/** The text that names the host of a base directory after its path, or nothing for a directory that names none. */
+function hostSuffix(host: string | undefined): string {
+  if (host === undefined) return ''
+  return ` on host ${escapeText(JSON.stringify(host))}`
+}
+
 function renderResourceHint(skill: Pick<SkillDefinition, 'provider' | 'resourceBase'>): string[] {
   const base = skill.resourceBase
   if (base === undefined) {
@@ -202,7 +213,7 @@ function renderResourceHint(skill: Pick<SkillDefinition, 'provider' | 'resourceB
   switch (base.kind) {
     case 'directory':
       return [
-        `Base directory for this skill: ${escapeText(base.path)}`,
+        `Base directory for this skill: ${escapeText(base.path)}${hostSuffix(base.host)}`,
         'Resolve relative paths mentioned by this skill against the base directory before using them. Load referenced resources only as needed.',
       ]
     case 'url':

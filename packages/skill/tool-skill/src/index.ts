@@ -5,6 +5,7 @@
  */
 
 import type {} from '@deepseek-ai/dsh-working-directory'
+import type {} from '@deepseek-ai/dsh-tool-exec-host'
 import { createHash } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
@@ -20,6 +21,7 @@ import {
   renderSkillContent,
   SkillError,
   type SkillInvocationSource,
+  type SkillResourceBase,
   type SkillSummary,
   type SkillViewOptions,
 } from '@deepseek-ai/dsh-skill'
@@ -100,6 +102,15 @@ export function apply(ctx: Context, config: Config = {}): void {
       : { cwd: host.cwd, host: host.id, signal, scope: agent }
   }
 
+  // A base directory names its host only while the model can switch hosts; one without a host is on this machine.
+  const located = (base: SkillResourceBase | undefined): { resourceBase?: SkillResourceBase } => {
+    if (base === undefined) return {}
+    if (base.kind !== 'directory') return { resourceBase: { ...base } }
+    const toolExecHosts = ctx.get('toolExecHosts')
+    if (toolExecHosts?.allowHostSwitch !== true) return { resourceBase: { kind: 'directory', path: base.path } }
+    return { resourceBase: { kind: 'directory', path: base.path, host: base.host ?? toolExecHosts.localAlias } }
+  }
+
   const skillTool = defineTool({
     name: 'skill',
     host: 'independent',
@@ -122,6 +133,7 @@ export function apply(ctx: Context, config: Config = {}): void {
                 properties: {
                   kind: { type: 'string', required: true, const: 'directory' },
                   path: { type: 'string', required: true },
+                  host: { type: 'string' },
                 },
               },
               {
@@ -169,9 +181,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       return {
         name: skill.name,
         provider: skill.provider,
-        ...skill.resourceBase !== undefined ? {
-          resourceBase: { ...skill.resourceBase },
-        } : {},
+        ...located(skill.resourceBase),
         content: skill.content,
       }
     },
@@ -216,7 +226,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       if (skill === undefined || !isUserInvocable(skill)) continue
       const source: SkillInvocationSource = { kind: 'skill-invocation', name, form: 'instructions' }
       injections.push(createUserMessage({
-        content: [{ type: 'text', text: renderSkillContent(skill) }],
+        content: [{ type: 'text', text: renderSkillContent({ ...skill, ...located(skill.resourceBase) }) }],
         source,
       }))
     }

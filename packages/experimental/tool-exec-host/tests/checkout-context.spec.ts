@@ -1,8 +1,9 @@
 /**
  * Real Loader composition for checkout-scoped project context: after `change_host`, the next model request carries
  * the selected checkout's instruction chain and project skill catalog, the `skill` tool loads that checkout's body
- * and relative resources, and user-global instructions and installed skills stay on the DSH host. Both checkouts
- * share relative paths, the project skill name, and the resource name, and differ in every content.
+ * and relative resources, user-global instructions and installed skills stay on the DSH host, and every path names
+ * its host. Both checkouts share relative paths, the project skill name, and the resource name, and differ in every
+ * content.
  */
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -298,7 +299,7 @@ describe('checkout instructions and skills through real Loader composition', () 
     await turn(ctx, agent, 'Load the project skill.')
     const [, , beforeLoad, loaded, resource] = adapter.requests
     expect(contextText(beforeLoad!, 'agent-instructions')).toContain('Remote checkout instructions.')
-    expect(messageText(loaded!)).toContain(`Base directory for this skill: ${join(remote, '.agents/skills/shared-skill')}`)
+    expect(messageText(loaded!)).toContain(`Base directory for this skill: ${join(remote, '.agents/skills/shared-skill')} on host "build"\n`)
     expect(messageText(loaded!)).toContain('Remote skill body loads references/notes.md.')
     expect(messageText(resource!)).toContain(`<path>${join(remote, '.agents/skills/shared-skill/references/notes.md')}</path>`)
     expect(messageText(resource!)).toContain('Remote resource notes.')
@@ -313,7 +314,7 @@ describe('checkout instructions and skills through real Loader composition', () 
     expect(backInstructions[2]).toContain('Local checkout instructions.')
     expect(backInstructions[2]).not.toContain('User-global instructions from the DSH host.')
     expect(contextText(back!, 'skill-catalog')).toContain('- `shared-skill`: Local project skill')
-    expect(messageText(backLoaded!)).toContain(`Base directory for this skill: ${join(local, '.agents/skills/shared-skill')}`)
+    expect(messageText(backLoaded!)).toContain(`Base directory for this skill: ${join(local, '.agents/skills/shared-skill')} on host "local"\n`)
     expect(messageText(backLoaded!)).toContain('Local skill body loads references/notes.md.')
     expect(messageText(backResource!)).toContain(`<path>${join(local, '.agents/skills/shared-skill/references/notes.md')}</path>`)
     expect(messageText(backResource!)).toContain('Local resource notes.')
