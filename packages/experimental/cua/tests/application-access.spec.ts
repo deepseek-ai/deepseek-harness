@@ -15,7 +15,7 @@ import { bindSubagentActivation } from '../../../subagent/subagent/tests/manager
 import { ApplicationAuthorizationResult, ApplicationAccess } from '../src/application-access.ts'
 import type { CuaApplicationGrant } from '../src/application-types.ts'
 import type { CuaAppHandle } from '../src/types.ts'
-import { NativeClient } from '../src/native-client.ts'
+import { NativeClient, NativeError } from '../src/native-client.ts'
 import { permissionFixture } from './permission-fixture.ts'
 import { CuaPermissionStore } from '../src/permission-store.ts'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -582,6 +582,19 @@ it('cancels a delegated selection waiting behind the root decision', async () =>
   await root
   await expect(f.access.run(client, 'child-handle' as CuaAppHandle, signal, async () => 'denied'))
     .rejects.toThrow('APP_ACCESS_REQUIRED')
+})
+
+it('propagates unexpected subagent root lookup failures', async () => {
+  const f = await setup()
+  for (const failure of [new Error('root lookup failed'), new NativeError('ROOT_FAILED', 'root lookup failed')]) {
+    const rootOf = vi.spyOn(f.ctx.subagents, 'rootOf').mockImplementationOnce(() => { throw failure })
+    try {
+      await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toBe(failure)
+    } finally {
+      rootOf.mockRestore()
+    }
+  }
+  expect(f.answer).not.toHaveBeenCalled()
 })
 
 it('keeps a delegated agent without the root decision unable to ask', async () => {
