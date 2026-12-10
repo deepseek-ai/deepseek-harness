@@ -1,40 +1,48 @@
 /** The Inspector's floating launcher, dragged in the shipped Web composition with the optional Inspector bundle. */
 import { fileURLToPath } from 'node:url'
-import { chromium, type Browser } from 'playwright'
-import { expect, it, onTestFailed, onTestFinished } from 'vitest'
+import { chromium, type Browser, type Locator } from 'playwright'
+import { afterAll, beforeAll, expect, it, onTestFailed, onTestFinished } from 'vitest'
 import { isDraggableAt } from '@deepseek-ai/dsh-client-web/src/window-drag/regions.ts'
 import { launchWebScaffold, watchConsole, type WebScaffold } from './scaffold.ts'
 import { collectWindowSurface, saveFailureShot } from './support.ts'
 
 const bundle = fileURLToPath(new URL('../../../packages/experimental/inspector-profile', import.meta.url))
+const LAUNCHER = 'NodeJS inspector and Host CPU captures'
 
-it('drags the launcher, keeps its place across a reload, and holds it inside a smaller window', async () => {
-  const resources: { scaffold?: WebScaffold; browser?: Browser } = {}
-  onTestFinished(async () => {
-    try { await resources.browser?.close() } finally { await resources.scaffold?.close() }
-  })
-  const scaffold = await launchWebScaffold({
+let browser: Browser | undefined
+let scaffold: WebScaffold | undefined
+
+beforeAll(async () => {
+  scaffold = await launchWebScaffold({
     profile: { packages: [{ dir: bundle, enabled: true }], hmr: false },
     extraOverlayPath: [
       fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)),
       fileURLToPath(new URL('./fixtures/inspector-launcher.patch.yml', import.meta.url)),
     ],
   })
-  resources.scaffold = scaffold
-  const browser = await chromium.launch()
-  resources.browser = browser
-  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 } })
+  browser = await chromium.launch()
+})
+
+afterAll(async () => {
+  try { await browser?.close() } finally { await scaffold?.close() }
+})
+
+/** The top left corner of an element in the viewport. */
+async function cornerOf(element: Locator): Promise<[number, number]> {
+  const box = (await element.boundingBox())!
+  return [box.x, box.y]
+}
+
+it('drags the launcher, keeps its place across a reload, and holds it inside a smaller window', async () => {
+  const page = await browser!.newPage({ locale: 'en-US', viewport: { width: 1440, height: 900 } })
+  onTestFinished(() => page.close())
   const tripwire = watchConsole(page)
   onTestFailed(() => saveFailureShot(page, 'web-e2e-inspector-launcher'))
-  await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-  const launcher = page.getByRole('button', { name: 'NodeJS inspector and Host CPU captures', exact: true })
+  await page.goto(scaffold!.authenticatedUrl, { waitUntil: 'load' })
+  const launcher = page.getByRole('button', { name: LAUNCHER, exact: true })
   const menu = page.getByRole('menu')
   await launcher.waitFor()
-  /** The launcher's top left corner in the viewport. */
-  const corner = async (): Promise<[number, number]> => {
-    const box = (await launcher.boundingBox())!
-    return [box.x, box.y]
-  }
+  const corner = (): Promise<[number, number]> => cornerOf(launcher)
   /** Press the launcher's centre and release the pointer at a viewport point. */
   const drag = async (x: number, y: number): Promise<void> => {
     const box = (await launcher.boundingBox())!
@@ -126,5 +134,53 @@ it('drags the launcher, keeps its place across a reload, and holds it inside a s
   expect(await dragsWindow(left + 17)).toBe(true)
   await page.mouse.up()
   expect(await dragsWindow(left + 17)).toBe(false)
+  expect(tripwire.pageErrors).toEqual([])
+})
+
+it('drags the launcher by touch in a phone viewport, where a tap still opens the list', async () => {
+  const page = await browser!.newPage({ locale: 'en-US', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+  onTestFinished(() => page.close())
+  const tripwire = watchConsole(page)
+  onTestFailed(() => saveFailureShot(page, 'web-e2e-inspector-launcher-touch'))
+  await page.goto(scaffold!.authenticatedUrl, { waitUntil: 'load' })
+  const launcher = page.getByRole('button', { name: LAUNCHER, exact: true })
+  const menu = page.getByRole('menu')
+  await launcher.waitFor()
+  const corner = (): Promise<[number, number]> => cornerOf(launcher)
+  const session = await page.context().newCDPSession(page)
+  /** Put one finger on the launcher's centre, move it to a viewport point, and lift it. */
+  const swipe = async (x: number, y: number): Promise<void> => {
+    const box = (await launcher.boundingBox())!
+    const from = { x: box.x + 17, y: box.y + 17 }
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [from] })
+    for (let step = 1; step <= 5; step += 1) {
+      const point = { x: from.x + (x - from.x) * step / 5, y: from.y + (y - from.y) * step / 5 }
+      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point] })
+    }
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  }
+  expect(await corner()).toEqual([340, 794])
+
+  await swipe(197, 431)
+  await expect.poll(corner).toEqual([180, 414])
+  expect(await launcher.getAttribute('aria-expanded')).toBe('false')
+  await page.reload({ waitUntil: 'load' })
+  await launcher.waitFor()
+  expect(await corner()).toEqual([180, 414])
+
+  // A tap opens the list above the launcher, inside the viewport, and shows no tooltip.
+  await launcher.tap()
+  await menu.waitFor()
+  const list = (await menu.boundingBox())!
+  expect(list.x).toBeGreaterThanOrEqual(12)
+  expect(list.x + list.width).toBeLessThanOrEqual(378)
+  expect(list.y + list.height).toBeCloseTo(410, 0)
+  expect(await page.getByRole('tooltip').count()).toBe(0)
+  await launcher.tap()
+  await menu.waitFor({ state: 'detached' })
+
+  // A finger lifted at the viewport's corner leaves the launcher at the margin.
+  await swipe(389, 843)
+  await expect.poll(corner).toEqual([340, 794])
   expect(tripwire.pageErrors).toEqual([])
 })
