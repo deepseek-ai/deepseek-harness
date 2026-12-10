@@ -11261,7 +11261,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PtcBindingFunction',
-    declaration: 'export type PtcBindingFunction = (args: unknown) => Promise<PtcJsonValue>;',
+    declaration: 'export type PtcBindingFunction = (args: unknown, signal?: AbortSignal) => Promise<PtcJsonValue>;',
   },
   {
     name: 'PtcBindingNamespace',

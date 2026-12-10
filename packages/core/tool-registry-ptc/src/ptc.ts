@@ -542,7 +542,7 @@ export function createRunCodeTransport(
         // would be narrowed away by control flow analysis.
         const runOver = (): boolean => runController.signal.aborted
 
-        const binding = (schema: ToolSchema): PtcBindingFunction => async (rawArgs: unknown): Promise<PtcJsonValue> => {
+        const runBinding = (schema: ToolSchema) => async (rawArgs: unknown): Promise<PtcJsonValue> => {
           const { name } = schema
           // FIXME: Let image-producing tools declare their program result adaptation.
           const usesProgramImage = name === 'read_image' || name === 'cua'
@@ -724,6 +724,16 @@ export function createRunCodeTransport(
             return new PtcInspectableValue(outcome.value, outcome.content.map(block => block.text).join('\n'))
           }
           return outcome.value
+        }
+
+        const binding = (schema: ToolSchema): PtcBindingFunction => {
+          const execute = runBinding(schema)
+          return (rawArgs: unknown, signal?: AbortSignal): Promise<PtcJsonValue> => {
+            if (signal === undefined) return execute(rawArgs)
+            const onAbort = (): void => { runController.abort(signal.reason) }
+            signal.addEventListener('abort', onAbort, { once: true })
+            return execute(rawArgs).finally(() => { signal.removeEventListener('abort', onAbort) })
+          }
         }
 
         // Null-prototype + defineProperty, mirroring the worker-side namespace
