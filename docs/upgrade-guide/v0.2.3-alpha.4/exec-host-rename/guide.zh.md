@@ -19,7 +19,7 @@ description: "工具执行环境相关的包、Cordis 服务、持久化 `worksp
 - `@deepseek-ai/dsh-client-ui-environment` → `@deepseek-ai/dsh-client-ui-exec-host`（Remote `ctx.execHostOption`）
 - `@deepseek-ai/dsh-fs-env` → `@deepseek-ai/dsh-fs-exec-host`（`ExecHostFiles`）
 
-`workspace-root/change` 事件中可选的持久化字段 `data.environment` 改名为 `data.host`（[持久化记录](../../../persistence-changes/2026-12-07-workspace-root-change-host.zh.md)），`workingDirectoryEnvironment` 与 `toolEnvironment` 投影分别改名为 `workingDirectoryHost` 与 `toolExecHost`。
+`workspace-root/change` 事件中可选的持久化字段 `data.environment` 改名为 `data.host`（[持久化记录](../../../persistence-changes/2026-12-07-workspace-root-change-host.zh.md)）；`data.environment` 和 `ctx.workingDirectory.environment(session)` 现在表示会话跟随的已保存环境（[指南](../workspace-root-change-writer/guide.zh.md)），选中的主机改用 `ctx.workingDirectory.host(session)` 读取；`workingDirectoryEnvironment` 与 `toolEnvironment` 投影分别改名为 `workingDirectoryHost` 与 `toolExecHost`。
 
 [`@deepseek-ai/dsh-exec-host-ssh`](../../../../packages/experimental/exec-host-ssh/README.zh.md) 现将默认远程守护进程安装到 `~/.cache/dsh/daemon/daemon-1.js`（原为 `~/.cache/dsh/environment/daemon-1.js`），并将新信任的主机密钥写入 `$DSH_HOME/state/exec-host-ssh/known_hosts`。
 

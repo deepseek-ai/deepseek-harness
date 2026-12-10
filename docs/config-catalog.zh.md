@@ -6460,7 +6460,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-working-directory`
 
 - `inject`: `fs` · `sessionProjections` · `systemPrompt`
-- `source`: [`packages/session/working-directory/src/index.ts:103`](../packages/session/working-directory/src/index.ts)
+- `source`: [`packages/session/working-directory/src/index.ts:112`](../packages/session/working-directory/src/index.ts)
 
 ```ts config-catalog
 /** Deployment default for Sessions without an original project directory. */
@@ -6646,7 +6646,7 @@ export interface Config {
 | `@deepseek-ai/dsh-sandbox-ssh` | `ssh` | [`packages/ssh/sandbox-ssh/src/index.ts`](../packages/ssh/sandbox-ssh/src/index.ts) |
 | `@deepseek-ai/dsh-session-checkpoint-policy` | `llm` · `sessionPersistence` · `sessions` · `tools` | [`packages/session/session-checkpoint-policy/src/index.ts`](../packages/session/session-checkpoint-policy/src/index.ts) |
 | `@deepseek-ai/dsh-session-data-persisted` | — | [`packages/session/session-data-persisted/src/index.ts`](../packages/session/session-data-persisted/src/index.ts) |
-| `@deepseek-ai/dsh-session-env-profile` | `agents` · `fs` · `sandboxPolicy` · `systemPrompt` · `workingDirectory` | [`packages/session/session-env-profile/src/index.ts`](../packages/session/session-env-profile/src/index.ts) |
+| `@deepseek-ai/dsh-session-environment` | `agents` · `fs` · `sandboxPolicy` · `systemPrompt` · `workingDirectory` | [`packages/session/session-environment/src/index.ts`](../packages/session/session-environment/src/index.ts) |
 | `@deepseek-ai/dsh-session-projection` | `sessionData` | [`packages/session/session-projection/src/index.ts`](../packages/session/session-projection/src/index.ts) |
 | `@deepseek-ai/dsh-session-stats` | `sessionProjections` | [`packages/session/session-stats/src/index.ts`](../packages/session/session-stats/src/index.ts) |
 | `@deepseek-ai/dsh-session-store` | — | [`packages/core/session-store/src/index.ts`](../packages/core/session-store/src/index.ts) |

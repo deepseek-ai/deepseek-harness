@@ -33,7 +33,7 @@ export async function cleanup(): Promise<void> {
  * @param names - relative directories to create below it.
  */
 export async function scratch(...names: string[]): Promise<string> {
-  const base = await realpath(await mkdtemp(join(tmpdir(), 'dsh-session-env-profile-')))
+  const base = await realpath(await mkdtemp(join(tmpdir(), 'dsh-session-environment-')))
   cleanups.push(() => rm(base, { recursive: true, force: true }))
   for (const name of names) await mkdir(join(base, name), { recursive: true })
   return base
@@ -85,7 +85,7 @@ export async function announced(
   const scope = ctx.plugin(() => {})
   const id = brandString<SessionId>(name)
   const session = await createLiveSession(ctx, { id, ...cwd === undefined ? {} : { meta: { cwd } } })
-  if (roots !== undefined) ctx.workingDirectory.setEnvProfile(session, { id: ENV, additionalRoots: roots })
+  if (roots !== undefined) ctx.workingDirectory.setEnvironment(session, { id: ENV, additionalRoots: roots })
   const agent: Agent = {
     id, session, options: {}, status: 'idle', ctx: scope.ctx, model: unsupportedModel(), inbox: unsupportedInbox(),
     send() {}, followup() {}, steer() {}, inject() {}, cancel() {},

@@ -9,42 +9,42 @@ import { z } from 'zod'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import type { EnvProfileId, WorkspaceId } from './types.ts'
+import type { EnvironmentId, WorkspaceId } from './types.ts'
 
 /** Workspace id schema at the durable boundary; branding has no runtime representation. */
 const workspaceId = z.string().transform(value => value as WorkspaceId)
 
 /** Environment id schema at the durable boundary; branding has no runtime representation. */
-const envProfileId = z.string().transform(value => value as EnvProfileId)
+const environmentId = z.string().transform(value => value as EnvironmentId)
 
 const sessionId = z.string().transform(value => brandString<SessionId>(value))
 
 /** Stored form of one resource of an environment. */
-const envResource = z.object({ path: z.string() })
+const environmentResource = z.object({ path: z.string() })
 
 /**
  * Stored form of one environment. `resources` holds at least one physical
  * absolute directory and its first entry is the main directory; timestamps
  * are ISO-8601 strings.
  */
-export const envProfileRecord = z.object({
-  resources: z.tuple([envResource], envResource),
+export const environmentRecord = z.object({
+  resources: z.tuple([environmentResource], environmentResource),
   createdAt: z.string(),
   updatedAt: z.string(),
 })
 
-/** One stored environment record, inferred from {@link envProfileRecord}. */
-export type EnvProfileRecord = z.infer<typeof envProfileRecord>
+/** One stored environment record, inferred from {@link environmentRecord}. */
+export type EnvironmentRecord = z.infer<typeof environmentRecord>
 
 /**
- * Stored form of one workspace record. `defaultEnvId` names the record of
- * the `env_profiles` table that this workspace owns; `sessionIds` is the
+ * Stored form of one workspace record. `defaultEnvironmentId` names the record of
+ * the `environments` table that this workspace owns; `sessionIds` is the
  * ordered ownership account (array order is display order); timestamps are
  * ISO-8601 strings.
  */
 export const workspaceRecord = z.object({
   title: z.string(),
-  defaultEnvId: envProfileId,
+  defaultEnvironmentId: environmentId,
   sessionIds: z.array(sessionId),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -73,7 +73,7 @@ export type DirectoryWorkspaceRecord = z.infer<typeof directoryWorkspaceRecord>
  * What the `workspaces` table can hold on the medium: a current record, or a
  * version 2 record until the registry's startup rewrite replaces it. The
  * current form is tried first, and a version 2 record fails it for want of
- * `defaultEnvId`.
+ * `defaultEnvironmentId`.
  */
 const storedWorkspaceRecord = z.union([workspaceRecord, directoryWorkspaceRecord])
 
@@ -117,7 +117,7 @@ export type WorkspaceDomainState = z.infer<typeof workspaceDomainState>
 
 /**
  * The workspace domain spec: the `workspaces` table keyed by
- * {@link WorkspaceId}, the `env_profiles` table keyed by {@link EnvProfileId},
+ * {@link WorkspaceId}, the `environments` table keyed by {@link EnvironmentId},
  * and the bootstrap/order singleton. Version 3 gives a workspace a default
  * environment in place of its directory; a version 2 unit opens too, and the
  * registry rewrites its records before it serves any. The registry opens this
@@ -134,6 +134,6 @@ export const workspaceDomainSpec = defineDomain({
   },
   tables: {
     workspaces: domainTable<WorkspaceId, StoredWorkspaceRecord>(storedWorkspaceRecord),
-    env_profiles: domainTable<EnvProfileId, EnvProfileRecord>(envProfileRecord),
+    environments: domainTable<EnvironmentId, EnvironmentRecord>(environmentRecord),
   },
 })

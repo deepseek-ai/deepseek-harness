@@ -53,10 +53,10 @@ export class WorkspaceCommands {
       try {
         const existing = await this.ctx.workspaceRegistry.resolveByPath(request.path)
         if (existing !== undefined) {
-          return { workspace: workspaceView(existing, this.ctx.workspaceRegistry.envProfiles), created: false }
+          return { workspace: workspaceView(existing, this.ctx.workspaceRegistry.environments), created: false }
         }
         const workspace = await this.ctx.workspaceRegistry.create(request.path)
-        return { workspace: workspaceView(workspace, this.ctx.workspaceRegistry.envProfiles), created: true }
+        return { workspace: workspaceView(workspace, this.ctx.workspaceRegistry.environments), created: true }
       } catch (error) {
         if (remoteErrorOf(error) !== undefined) throw error
         throw new RemoteError(
@@ -82,7 +82,7 @@ export class WorkspaceCommands {
     return this.enqueue(async () => {
       const workspace = this.requireWorkspace(request.workspaceId)
       if (title !== workspace.title) await workspace.setTitle(title)
-      return { workspace: workspaceView(workspace, this.ctx.workspaceRegistry.envProfiles) }
+      return { workspace: workspaceView(workspace, this.ctx.workspaceRegistry.environments) }
     })
   }
 
@@ -144,7 +144,7 @@ export class WorkspaceCommands {
         { cause: error },
       )
     }
-    return { workspace: workspaceView(workspace, this.ctx.workspaceRegistry.envProfiles) }
+    return { workspace: workspaceView(workspace, this.ctx.workspaceRegistry.environments) }
   }
 
   /**

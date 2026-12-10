@@ -97,13 +97,13 @@ describe('Session creation failures', () => {
     const failed = await baseContext()
     const workspace = {
       id: 'workspace-1' as WorkspaceId,
-      defaultEnvId: 'environment-1',
+      defaultEnvironmentId: 'environment-1',
       attachSession: () => Promise.reject(new Error('read-only workspace')),
     }
     failed.provide('workspaceRegistry', {
       get: () => workspace,
       list: () => [workspace],
-      envProfiles: { mainDirectory: () => '/workspace' },
+      environments: { mainDirectory: () => '/workspace' },
     } as never)
     const failedController = new SessionCommandController(
       failed,
@@ -122,11 +122,11 @@ describe('Session creation failures', () => {
     const attachSession = vi.fn<Workspace['attachSession']>(() => Promise.resolve())
     const workspace = {
       id: 'workspace-1' as WorkspaceId,
-      defaultEnvId: 'environment-1',
+      defaultEnvironmentId: 'environment-1',
       attachSession,
     }
     const mainDirectory = vi.fn(() => '/environment/main')
-    ctx.provide('workspaceRegistry', { get: () => workspace, envProfiles: { mainDirectory } } as never)
+    ctx.provide('workspaceRegistry', { get: () => workspace, environments: { mainDirectory } } as never)
     const createSession = vi.fn(publishedSession(ctx, brandString<SessionId>('placed-session')))
     const controller = new SessionCommandController(ctx, controllerAgents(ctx, { createSession }), '/default')
 

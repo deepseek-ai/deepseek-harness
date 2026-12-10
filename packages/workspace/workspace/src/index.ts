@@ -16,19 +16,19 @@ import type {} from '@deepseek-ai/dsh-session-persistence'
 import type { DomainGlobal, KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { currentWorkspaceRecord, WorkspaceEntity } from './entity.ts'
 import type { WorkspaceEntityHost } from './entity.ts'
-import { EnvProfiles, mainDirectoryOf } from './env-profiles.ts'
+import { Environments, mainDirectoryOf } from './environments.ts'
 
 export { WorkspaceMoveInvalidError, WorkspaceSessionOwnedError } from './entity.ts'
-export { EnvProfileResourcesInvalidError, EnvProfileUnknownError } from './env-profiles.ts'
+export { EnvironmentResourcesInvalidError, EnvironmentUnknownError } from './environments.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize } from './paths.ts'
 import { workspaceDomainSpec } from './spec.ts'
-import type { EnvProfileRecord, StoredWorkspaceRecord, WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
+import type { EnvironmentRecord, StoredWorkspaceRecord, WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
 import type {
-  EnvProfile, EnvProfileId, EnvProfileStore, SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand,
+  Environment, EnvironmentId, EnvironmentStore, SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand,
 } from './types.ts'
 
 export type {
-  EnvProfile, EnvProfileId, EnvProfileStore, EnvResource,
+  Environment, EnvironmentId, EnvironmentStore, EnvironmentResource,
   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, Workspace,
 } from './types.ts'
 export { workspaceDomainState, workspaceRecord, workspaceDomainSpec } from './spec.ts'
@@ -262,7 +262,7 @@ export class WorkspaceRegistry extends Service {
   })
 
   private table?: KvTable<WorkspaceId, StoredWorkspaceRecord>
-  private envTable?: KvTable<EnvProfileId, EnvProfileRecord>
+  private environmentTable?: KvTable<EnvironmentId, EnvironmentRecord>
   private global?: DomainGlobal<WorkspaceDomainState>
   private state?: WorkspaceDomainState
   /** Bounds Session cwd resolutions of the history bootstrap. */
@@ -271,8 +271,14 @@ export class WorkspaceRegistry extends Service {
   private readonly headers = new Map<SessionId, SessionHeader>()
   private operationTail: Promise<void> = Promise.resolve()
 
-  private readonly environments = new EnvProfiles({
-    table: () => this.requireEnvTable(),
+  /**
+   * The environments. Each workspace names exactly one as its default
+   * environment and no two workspaces name the same one: the registry
+   * creates an environment with its workspace and deletes it with its
+   * workspace, so this store only reads one and replaces its resources.
+   */
+  readonly environments: EnvironmentStore = new Environments({
+    table: () => this.requireEnvironmentTable(),
     enqueue: operation => this.enqueueOperation(operation),
   })
 
@@ -305,7 +311,7 @@ export class WorkspaceRegistry extends Service {
     const domain = await this.ctx.storageDomain.open(workspaceDomainSpec)
     this.ctx.effect(() => () => domain.close(), 'workspace.domainClose')
     this.table = domain.table('workspaces')
-    this.envTable = domain.table('env_profiles')
+    this.environmentTable = domain.table('environments')
     this.global = domain.global
     this.state = domain.global.get()
 
@@ -325,17 +331,6 @@ export class WorkspaceRegistry extends Service {
     this.validateStoredState(this.requireState())
     this.rebuildEntities()
     this.reportFilteredCandidates()
-  }
-
-  /**
-   * The environments. Each workspace names exactly one as its default
-   * environment and no two workspaces name the same one: the registry
-   * creates an environment with its workspace and deletes it with its
-   * workspace, so this store only reads one and replaces its resources.
-   * @returns the environment store of this registry.
-   */
-  get envProfiles(): EnvProfileStore {
-    return this.environments
   }
 
   /**
@@ -702,7 +697,7 @@ export class WorkspaceRegistry extends Service {
   private startingIn(canonical: string): WorkspaceEntity | undefined {
     for (const id of this.requireState().workspaceIds) {
       const entity = this.entities.get(id)
-      if (entity !== undefined && this.environments.mainDirectory(entity.defaultEnvId) === canonical) return entity
+      if (entity !== undefined && this.environments.mainDirectory(entity.defaultEnvironmentId) === canonical) return entity
     }
     return undefined
   }
@@ -712,14 +707,14 @@ export class WorkspaceRegistry extends Service {
     if (existing !== undefined) return existing
 
     const table = this.requireTable()
-    const envTable = this.requireEnvTable()
+    const environmentTable = this.requireEnvironmentTable()
     const state = this.requireState()
     const id = brandString<WorkspaceId>(randomUUID())
-    const envId = brandString<EnvProfileId>(randomUUID())
+    const environmentId = brandString<EnvironmentId>(randomUUID())
     const now = new Date().toISOString()
     const record: WorkspaceRecord = {
       title: title ?? defaultWorkspaceTitle(canonical),
-      defaultEnvId: envId,
+      defaultEnvironmentId: environmentId,
       sessionIds: [],
       createdAt: now,
       updatedAt: now,
@@ -738,12 +733,12 @@ export class WorkspaceRegistry extends Service {
     }
     try {
       // The environment is stored first: a listener of the workspace write reads it.
-      await envTable.put(envId, { resources: [{ path: canonical }], createdAt: now, updatedAt: now })
+      await environmentTable.put(environmentId, { resources: [{ path: canonical }], createdAt: now, updatedAt: now })
       await table.put(id, record)
     } catch (error) {
       this.entities.delete(id)
       try {
-        await envTable.delete(envId)
+        await environmentTable.delete(environmentId)
         await this.setState(state)
       } catch (rollbackError) {
         throw /* plain-error: two storage failures reported together, like the other rollback failures here */ new AggregateError(
@@ -766,7 +761,7 @@ export class WorkspaceRegistry extends Service {
       this.entities.delete(id)
       try {
         await table.delete(id)
-        await envTable.delete(envId)
+        await environmentTable.delete(environmentId)
       } catch (rollbackError) {
         throw new AggregateError(
           [error, rollbackError],
@@ -820,7 +815,7 @@ export class WorkspaceRegistry extends Service {
       throw error
     }
     try {
-      await this.requireEnvTable().delete(entity.defaultEnvId)
+      await this.requireEnvironmentTable().delete(entity.defaultEnvironmentId)
       await this.setState(nextState)
     } catch (error) {
       // The deletion committed at the table write and was already published
@@ -863,13 +858,13 @@ export class WorkspaceRegistry extends Service {
    * directories.
    */
   private async removeUnownedEnvironments(): Promise<void> {
-    const owned = new Set<EnvProfileId>()
+    const owned = new Set<EnvironmentId>()
     for (const [, record] of this.requireTable().entries()) {
-      if (!('path' in record)) owned.add(record.defaultEnvId)
+      if (!('path' in record)) owned.add(record.defaultEnvironmentId)
     }
-    const envTable = this.requireEnvTable()
-    for (const envId of [...envTable.keys()]) {
-      if (!owned.has(envId)) await envTable.delete(envId)
+    const environmentTable = this.requireEnvironmentTable()
+    for (const environmentId of [...environmentTable.keys()]) {
+      if (!owned.has(environmentId)) await environmentTable.delete(environmentId)
     }
   }
 
@@ -883,18 +878,18 @@ export class WorkspaceRegistry extends Service {
    */
   private async rewriteDirectoryRecords(): Promise<void> {
     const table = this.requireTable()
-    const envTable = this.requireEnvTable()
+    const environmentTable = this.requireEnvironmentTable()
     for (const [id, record] of table.entries()) {
       if (!('path' in record)) continue
-      const defaultEnvId = brandString<EnvProfileId>(randomUUID())
-      await envTable.put(defaultEnvId, {
+      const defaultEnvironmentId = brandString<EnvironmentId>(randomUUID())
+      await environmentTable.put(defaultEnvironmentId, {
         resources: [{ path: record.path }],
         createdAt: record.createdAt,
         updatedAt: record.createdAt,
       })
       await table.put(id, {
         title: record.title,
-        defaultEnvId,
+        defaultEnvironmentId,
         sessionIds: record.sessionIds,
         createdAt: record.createdAt,
         updatedAt: record.updatedAt,
@@ -951,7 +946,7 @@ export class WorkspaceRegistry extends Service {
     const accounted = new Map<SessionId, WorkspaceId>()
     for (const [id, stored] of table.entries()) {
       const record = currentWorkspaceRecord(id, stored)
-      const path = mainDirectoryOf(this.requireDefaultEnv(id, record))
+      const path = mainDirectoryOf(this.requireDefaultEnvironment(id, record))
       pathOf.set(id, path)
       if (!byPath.has(path)) byPath.set(path, id)
       for (const sessionId of record.sessionIds) accounted.set(sessionId, id)
@@ -966,15 +961,15 @@ export class WorkspaceRegistry extends Service {
         if (sessionIds.length === 0) continue
         id = brandString<WorkspaceId>(randomUUID())
         const createdAt = new Date(group.newestAt).toISOString()
-        const defaultEnvId = brandString<EnvProfileId>(randomUUID())
+        const defaultEnvironmentId = brandString<EnvironmentId>(randomUUID())
         const record: WorkspaceRecord = {
           title: defaultWorkspaceTitle(group.path),
-          defaultEnvId,
+          defaultEnvironmentId,
           sessionIds,
           createdAt,
           updatedAt: createdAt,
         }
-        await this.requireEnvTable().put(defaultEnvId, {
+        await this.requireEnvironmentTable().put(defaultEnvironmentId, {
           resources: [{ path: group.path }],
           createdAt,
           updatedAt: createdAt,
@@ -1053,18 +1048,18 @@ export class WorkspaceRegistry extends Service {
     }
 
     const accounted = new Map<SessionId, WorkspaceId>()
-    const owners = new Map<EnvProfileId, WorkspaceId>()
+    const owners = new Map<EnvironmentId, WorkspaceId>()
     for (const [id, stored] of table.entries()) {
       const record = currentWorkspaceRecord(id, stored)
-      this.requireDefaultEnv(id, record)
-      const owner = owners.get(record.defaultEnvId)
+      this.requireDefaultEnvironment(id, record)
+      const owner = owners.get(record.defaultEnvironmentId)
       if (owner !== undefined) {
         throw /* plain-error: stored state that contradicts itself, reported like the other consistency failures here */ new Error(
-          `workspace domain is inconsistent: environment '${record.defaultEnvId}' is named `
+          `workspace domain is inconsistent: environment '${record.defaultEnvironmentId}' is named `
           + `by both workspace '${owner}' and workspace '${id}'`,
         )
       }
-      owners.set(record.defaultEnvId, id)
+      owners.set(record.defaultEnvironmentId, id)
       for (const sessionId of record.sessionIds) {
         const holder = accounted.get(sessionId)
         if (holder !== undefined) {
@@ -1079,11 +1074,11 @@ export class WorkspaceRegistry extends Service {
   }
 
   /** The stored default environment of a record; a record that names a missing one is an inconsistent domain. */
-  private requireDefaultEnv(id: WorkspaceId, record: WorkspaceRecord): EnvProfile {
-    const profile = this.environments.get(record.defaultEnvId)
+  private requireDefaultEnvironment(id: WorkspaceId, record: WorkspaceRecord): Environment {
+    const profile = this.environments.get(record.defaultEnvironmentId)
     if (profile === undefined) {
       throw /* plain-error: stored state that contradicts itself, reported like the other consistency failures here */ new Error(
-        `workspace domain is inconsistent: workspace '${id}' names the missing environment '${record.defaultEnvId}'`,
+        `workspace domain is inconsistent: workspace '${id}' names the missing environment '${record.defaultEnvironmentId}'`,
       )
     }
     return profile
@@ -1153,11 +1148,11 @@ export class WorkspaceRegistry extends Service {
     return this.table
   }
 
-  private requireEnvTable(): KvTable<EnvProfileId, EnvProfileRecord> {
-    if (this.envTable === undefined) {
+  private requireEnvironmentTable(): KvTable<EnvironmentId, EnvironmentRecord> {
+    if (this.environmentTable === undefined) {
       throw /* plain-error: a defect; the service is unavailable until its tables are open */ new Error('workspace registry is not started yet')
     }
-    return this.envTable
+    return this.environmentTable
   }
 
   private requireState(): WorkspaceDomainState {

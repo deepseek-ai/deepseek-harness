@@ -6,11 +6,11 @@
 
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { Session } from '@deepseek-ai/dsh-session'
-import type { WorkingDirectoryEnvProfile } from '@deepseek-ai/dsh-working-directory'
-import type { EnvProfile, EnvProfileId, WorkspaceRegistry } from '@deepseek-ai/dsh-workspace'
+import type { WorkingDirectoryEnvironment } from '@deepseek-ai/dsh-working-directory'
+import type { Environment, EnvironmentId, WorkspaceRegistry } from '@deepseek-ai/dsh-workspace'
 
 /** The registry reads the decision needs. */
-export type EnvProfileSource = Pick<WorkspaceRegistry, 'envProfiles' | 'resolveBySession'>
+export type EnvironmentSource = Pick<WorkspaceRegistry, 'environments' | 'resolveBySession'>
 
 /** Whether two directory lists hold the same directories, in any order. */
 function sameDirectories(left: readonly string[], right: readonly string[]): boolean {
@@ -19,7 +19,7 @@ function sameDirectories(left: readonly string[], right: readonly string[]): boo
 }
 
 /** The directories of an environment besides a Session's main folder, in the environment's order. */
-function otherDirectories(profile: EnvProfile, main: string | undefined): string[] {
+function otherDirectories(profile: Environment, main: string | undefined): string[] {
   return profile.resources.map(resource => resource.path).filter(path => path !== main)
 }
 
@@ -31,8 +31,10 @@ function otherDirectories(profile: EnvProfile, main: string | undefined): string
  * @param main - physical main folder of the Session, or undefined when its header records no directory.
  * @returns `recorded` itself when nothing changes, otherwise the record to write.
  */
-function refreshed(registry: EnvProfileSource, recorded: WorkingDirectoryEnvProfile, main: string | undefined): WorkingDirectoryEnvProfile {
-  const profile = registry.envProfiles.get(brandString<EnvProfileId>(recorded.id))
+function refreshed(
+  registry: EnvironmentSource, recorded: WorkingDirectoryEnvironment, main: string | undefined,
+): WorkingDirectoryEnvironment {
+  const profile = registry.environments.get(brandString<EnvironmentId>(recorded.id))
   if (profile === undefined) return recorded
   const additionalRoots = otherDirectories(profile, main)
   return sameDirectories(recorded.additionalRoots, additionalRoots) ? recorded : { id: recorded.id, additionalRoots }
@@ -46,12 +48,12 @@ function refreshed(registry: EnvProfileSource, recorded: WorkingDirectoryEnvProf
  * @param main - physical main folder of the Session, or undefined when its header records no directory.
  * @returns the record to write, or undefined when the Session follows no environment.
  */
-function adopted(registry: EnvProfileSource, session: Session, main: string | undefined): WorkingDirectoryEnvProfile | undefined {
+function adopted(registry: EnvironmentSource, session: Session, main: string | undefined): WorkingDirectoryEnvironment | undefined {
   const workspace = registry.resolveBySession(session.id)
   if (workspace === undefined) return undefined
-  const { defaultEnvId } = workspace
-  if (registry.envProfiles.mainDirectory(defaultEnvId) !== main) return undefined
-  return { id: defaultEnvId, additionalRoots: otherDirectories(registry.envProfiles.require(defaultEnvId), main) }
+  const { defaultEnvironmentId } = workspace
+  if (registry.environments.mainDirectory(defaultEnvironmentId) !== main) return undefined
+  return { id: defaultEnvironmentId, additionalRoots: otherDirectories(registry.environments.require(defaultEnvironmentId), main) }
 }
 
 /**
@@ -62,8 +64,8 @@ function adopted(registry: EnvProfileSource, session: Session, main: string | un
  * @param main - physical main folder of the Session, or undefined when its header records no directory.
  * @returns `recorded` itself when the log is current, otherwise the record to write.
  */
-export function followedEnvProfile(
-  registry: EnvProfileSource, session: Session, recorded: WorkingDirectoryEnvProfile | undefined, main: string | undefined,
-): WorkingDirectoryEnvProfile | undefined {
+export function followedEnvironment(
+  registry: EnvironmentSource, session: Session, recorded: WorkingDirectoryEnvironment | undefined, main: string | undefined,
+): WorkingDirectoryEnvironment | undefined {
   return recorded === undefined ? adopted(registry, session, main) : refreshed(registry, recorded, main)
 }

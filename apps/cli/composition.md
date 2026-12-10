@@ -96,8 +96,8 @@ flowchart LR
   cfg --> plugin_dsh_base_sandbox
   plugin_dsh_base_sandbox_policy["sandbox-policy<br/>@deepseek-ai/dsh-sandbox-policy"]
   cfg --> plugin_dsh_base_sandbox_policy
-  plugin_dsh_base_session_env_profile["session-env-profile<br/>@deepseek-ai/dsh-session-env-profile"]
-  cfg --> plugin_dsh_base_session_env_profile
+  plugin_dsh_base_session_environment["session-environment<br/>@deepseek-ai/dsh-session-environment"]
+  cfg --> plugin_dsh_base_session_environment
   plugin_dsh_base_bash_sandbox["bash-sandbox<br/>@deepseek-ai/dsh-bash-sandbox"]
   cfg --> plugin_dsh_base_bash_sandbox
   plugin_dsh_base_pwsh_sandbox["pwsh-sandbox<br/>@deepseek-ai/dsh-pwsh-sandbox"]
@@ -264,7 +264,7 @@ flowchart LR
 | `cli-account` | `@deepseek-ai/dsh-cli-account` |
 | `sandbox` | `@deepseek-ai/dsh-sandbox-local` |
 | `sandbox-policy` | `@deepseek-ai/dsh-sandbox-policy` |
-| `session-env-profile` | `@deepseek-ai/dsh-session-env-profile` |
+| `session-environment` | `@deepseek-ai/dsh-session-environment` |
 | `bash-sandbox` | `@deepseek-ai/dsh-bash-sandbox` |
 | `pwsh-sandbox` | `@deepseek-ai/dsh-pwsh-sandbox` |
 | `approval` | `@deepseek-ai/dsh-user-approval` |

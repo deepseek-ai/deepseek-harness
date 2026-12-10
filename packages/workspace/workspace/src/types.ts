@@ -1,6 +1,6 @@
 /**
  * Public type vocabulary of the workspace registry: the `WorkspaceId` and
- * `EnvProfileId` brands, the `Workspace` consumer interface, and the
+ * `EnvironmentId` brands, the `Workspace` consumer interface, and the
  * environment a project owns. Types only — the id factories live in
  * `index.ts` (this file carries no runtime code).
  * @module @deepseek-ai/dsh-workspace/src/types
@@ -17,13 +17,13 @@ import type { TypertResource } from '@deepseek-ai/dsh-typert-protocol'
 export type WorkspaceId = Branded<'WorkspaceId'>
 
 /** Identifies one environment. A generated uuid; a Session log stores it as a plain string. */
-export type EnvProfileId = Branded<'EnvProfileId'>
+export type EnvironmentId = Branded<'EnvironmentId'>
 
 /**
  * One resource of an environment: a directory on a host. Every resource is
  * on this machine, and the record stores no host.
  */
-export interface EnvResource {
+export interface EnvironmentResource {
   /** Physical absolute directory: the `fs.realpath` of the path given when the resource was added. */
   readonly path: string
 }
@@ -35,16 +35,16 @@ export interface EnvResource {
  * copies its directories. The value is an immutable snapshot; a write
  * returns the next one.
  */
-export interface EnvProfile {
+export interface Environment {
   /** Stable record id (generated uuid). */
-  readonly id: EnvProfileId
+  readonly id: EnvironmentId
 
   /**
    * The resources, at least one. The first is the main directory, where a
    * new Session starts; a later change of the order moves no existing
    * Session. Directories may contain each other.
    */
-  readonly resources: readonly [EnvResource, ...EnvResource[]]
+  readonly resources: readonly [EnvironmentResource, ...EnvironmentResource[]]
 
   /** ISO-8601 creation instant, stamped at create and never rewritten. */
   readonly createdAt: string
@@ -54,36 +54,36 @@ export interface EnvProfile {
 }
 
 /**
- * The environments of the registry (`ctx.workspaceRegistry.envProfiles`).
+ * The environments of the registry (`ctx.workspaceRegistry.environments`).
  * Reads are synchronous; a write resolves after durability and is ordered
  * with the registry's workspace writes.
  */
-export interface EnvProfileStore {
+export interface EnvironmentStore {
   /**
    * Look up an environment by id.
    * @param id - Environment id.
    * @returns the current snapshot, or `undefined` when no record has the id.
    */
-  get(id: EnvProfileId): EnvProfile | undefined
+  get(id: EnvironmentId): Environment | undefined
 
   /**
    * Read an environment that must exist, such as the default environment of a workspace.
    * @param id - Environment id.
    * @returns the current snapshot.
-   * @throws `EnvProfileUnknownError` when no record has the id.
+   * @throws `EnvironmentUnknownError` when no record has the id.
    */
-  require(id: EnvProfileId): EnvProfile
+  require(id: EnvironmentId): Environment
 
   /**
    * Read the main directory of an environment: the directory a new Session
    * that follows it starts in. For where a workspace starts its Sessions,
-   * pass its `defaultEnvId`. Readers that need this directory call this
+   * pass its `defaultEnvironmentId`. Readers that need this directory call this
    * method and do not interpret the order of `resources` themselves.
    * @param id - Environment id.
    * @returns the physical absolute path of the main directory.
-   * @throws `EnvProfileUnknownError` when no record has the id.
+   * @throws `EnvironmentUnknownError` when no record has the id.
    */
-  mainDirectory(id: EnvProfileId): string
+  mainDirectory(id: EnvironmentId): string
 
   /**
    * Replace the resource list of an environment. The write changes no
@@ -96,11 +96,11 @@ export interface EnvProfileStore {
    * @param id - Environment to change.
    * @param paths - The complete new list of directories in fully qualified spellings, the main directory first.
    * @returns the stored environment after the change.
-   * @throws `EnvProfileUnknownError` when no record has the id.
-   * @throws `EnvProfileResourcesInvalidError` when the list is empty, repeats a directory, or names a new entry
+   * @throws `EnvironmentUnknownError` when no record has the id.
+   * @throws `EnvironmentResourcesInvalidError` when the list is empty, repeats a directory, or names a new entry
    *   that is not an existing directory. Nothing is written.
    */
-  setResources(id: EnvProfileId, paths: readonly string[]): Promise<EnvProfile>
+  setResources(id: EnvironmentId, paths: readonly string[]): Promise<Environment>
 }
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -161,10 +161,10 @@ export interface Workspace {
   /**
    * Identity of the default environment: the one this workspace owns and its
    * new Sessions follow. It always names a stored environment, which
-   * `envProfiles.require` reads; `envProfiles.mainDirectory` gives the
+   * `environments.require` reads; `environments.mainDirectory` gives the
    * directory a new Session of this workspace starts in.
    */
-  readonly defaultEnvId: EnvProfileId
+  readonly defaultEnvironmentId: EnvironmentId
 
   /**
    * Display title. Defaults to the final path segment of the directory the workspace was created for, or a

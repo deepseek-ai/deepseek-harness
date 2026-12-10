@@ -15,7 +15,7 @@ export interface WorkingDirectoryHost {
 }
 
 /** The saved environment a Session follows, with the other directories the Session copied from it. */
-export interface WorkingDirectoryEnvProfile {
+export interface WorkingDirectoryEnvironment {
   /** Identity of the saved environment; the registry that stores environments owns its meaning. */
   readonly id: string
   /**

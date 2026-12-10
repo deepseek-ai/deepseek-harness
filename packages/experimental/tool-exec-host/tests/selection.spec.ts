@@ -130,18 +130,18 @@ describe('exec host selection', () => {
   it('keeps the saved environment the Session follows when it selects a host and when it returns to the local one', async () => {
     const { ctx, session } = await setup()
     const selection = await ExecHostSelection.register(ctx)
-    const envProfile = { id: 'env-a', additionalRoots: ['/x', '/y'] }
-    ctx.workingDirectory.setEnvProfile(session, envProfile)
+    const environment = { id: 'env-a', additionalRoots: ['/x', '/y'] }
+    ctx.workingDirectory.setEnvironment(session, environment)
     selection.select(session, { host: 'build', cwd: '/srv/a' })
     expect(selection.selected(session)).toEqual({ id: 'build', cwd: '/srv/a' })
-    expect(ctx.workingDirectory.envProfile(session)).toEqual(envProfile)
+    expect(ctx.workingDirectory.environment(session)).toEqual(environment)
     selection.select(session, undefined)
     expect(selection.selected(session)).toBeUndefined()
-    expect(ctx.workingDirectory.envProfile(session)).toEqual(envProfile)
+    expect(ctx.workingDirectory.environment(session)).toEqual(environment)
     expect(rootChanges(session)).toEqual([
-      { cwd: '/local', envProfile },
-      { cwd: '/local', host: { id: 'build', cwd: '/srv/a' }, envProfile },
-      { cwd: '/local', envProfile },
+      { cwd: '/local', environment },
+      { cwd: '/local', host: { id: 'build', cwd: '/srv/a' }, environment },
+      { cwd: '/local', environment },
     ])
     await ctx.fiber.dispose()
   })

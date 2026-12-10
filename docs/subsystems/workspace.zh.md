@@ -20,11 +20,11 @@ type WorkspaceId = Branded<'WorkspaceId'>
 
 ## 已保存环境
 
-已保存环境记录一个工作区的会话在哪里工作：一组有序的资源，并有自己的 id，第一个资源是主目录，工作区的新会话从这里开始。资源是某台主机上的一个目录；资源都在本机，记录里不存主机。每个工作区恰好拥有一个环境，即它的默认环境，由工作区的 `defaultEnvId` 指明。这种一对一的归属由注册表的代码保证，不靠共用的键：它随每个工作区新建一个环境，也随工作区一起删除它，并且没有让两个工作区共用环境、让工作区改为指向另一个环境，或者单独创建、删除、列出环境的操作。跟随某个环境的会话会把它的目录抄进自己的日志。
+已保存环境记录一个工作区的会话在哪里工作：一组有序的资源，并有自己的 id，第一个资源是主目录，工作区的新会话从这里开始。资源是某台主机上的一个目录；资源都在本机，记录里不存主机。每个工作区恰好拥有一个环境，即它的默认环境，由工作区的 `defaultEnvironmentId` 指明。这种一对一的归属由注册表的代码保证，不靠共用的键：它随每个工作区新建一个环境，也随工作区一起删除它，并且没有让两个工作区共用环境、让工作区改为指向另一个环境，或者单独创建、删除、列出环境的操作。跟随某个环境的会话会把它的目录抄进自己的日志。
 
 ```ts type-equiv
 /** Identifies one environment. A generated uuid; a Session log stores it as a plain string. */
-type EnvProfileId = Branded<'EnvProfileId'>
+type EnvironmentId = Branded<'EnvironmentId'>
 ```
 
 ```ts type-equiv
@@ -32,7 +32,7 @@ type EnvProfileId = Branded<'EnvProfileId'>
  * One resource of an environment: a directory on a host. Every resource is
  * on this machine, and the record stores no host.
  */
-interface EnvResource {
+interface EnvironmentResource {
   /** Physical absolute directory: the `fs.realpath` of the path given when the resource was added. */
   readonly path: string
 }
@@ -46,16 +46,16 @@ interface EnvResource {
  * copies its directories. The value is an immutable snapshot; a write
  * returns the next one.
  */
-interface EnvProfile {
+interface Environment {
   /** Stable record id (generated uuid). */
-  readonly id: EnvProfileId
+  readonly id: EnvironmentId
 
   /**
    * The resources, at least one. The first is the main directory, where a
    * new Session starts; a later change of the order moves no existing
    * Session. Directories may contain each other.
    */
-  readonly resources: readonly [EnvResource, ...EnvResource[]]
+  readonly resources: readonly [EnvironmentResource, ...EnvironmentResource[]]
 
   /** ISO-8601 creation instant, stamped at create and never rewritten. */
   readonly createdAt: string
@@ -65,40 +65,40 @@ interface EnvProfile {
 }
 ```
 
-`ctx.workspaceRegistry.envProfiles` 是环境的存储入口：`get` 和 `require` 按 id 读取环境，`mainDirectory` 读取它的会话起始的目录，`setResources` 替换它的资源，没有创建、删除或列出环境的操作。它的写入在注册表的操作队列中运行，所以写入前的检查和写入本身不会与工作区的创建或删除交错。
+`ctx.workspaceRegistry.environments` 是环境的存储入口：`get` 和 `require` 按 id 读取环境，`mainDirectory` 读取它的会话起始的目录，`setResources` 替换它的资源，没有创建、删除或列出环境的操作。它的写入在注册表的操作队列中运行，所以写入前的检查和写入本身不会与工作区的创建或删除交错。
 
 ```ts type-equiv
 /**
- * The environments of the registry (`ctx.workspaceRegistry.envProfiles`).
+ * The environments of the registry (`ctx.workspaceRegistry.environments`).
  * Reads are synchronous; a write resolves after durability and is ordered
  * with the registry's workspace writes.
  */
-interface EnvProfileStore {
+interface EnvironmentStore {
   /**
    * Look up an environment by id.
    * @param id - Environment id.
    * @returns the current snapshot, or `undefined` when no record has the id.
    */
-  get(id: EnvProfileId): EnvProfile | undefined
+  get(id: EnvironmentId): Environment | undefined
 
   /**
    * Read an environment that must exist, such as the default environment of a workspace.
    * @param id - Environment id.
    * @returns the current snapshot.
-   * @throws `EnvProfileUnknownError` when no record has the id.
+   * @throws `EnvironmentUnknownError` when no record has the id.
    */
-  require(id: EnvProfileId): EnvProfile
+  require(id: EnvironmentId): Environment
 
   /**
    * Read the main directory of an environment: the directory a new Session
    * that follows it starts in. For where a workspace starts its Sessions,
-   * pass its `defaultEnvId`. Readers that need this directory call this
+   * pass its `defaultEnvironmentId`. Readers that need this directory call this
    * method and do not interpret the order of `resources` themselves.
    * @param id - Environment id.
    * @returns the physical absolute path of the main directory.
-   * @throws `EnvProfileUnknownError` when no record has the id.
+   * @throws `EnvironmentUnknownError` when no record has the id.
    */
-  mainDirectory(id: EnvProfileId): string
+  mainDirectory(id: EnvironmentId): string
 
   /**
    * Replace the resource list of an environment. The write changes no
@@ -111,15 +111,15 @@ interface EnvProfileStore {
    * @param id - Environment to change.
    * @param paths - The complete new list of directories in fully qualified spellings, the main directory first.
    * @returns the stored environment after the change.
-   * @throws `EnvProfileUnknownError` when no record has the id.
-   * @throws `EnvProfileResourcesInvalidError` when the list is empty, repeats a directory, or names a new entry
+   * @throws `EnvironmentUnknownError` when no record has the id.
+   * @throws `EnvironmentResourcesInvalidError` when the list is empty, repeats a directory, or names a new entry
    *   that is not an existing directory. Nothing is written.
    */
-  setResources(id: EnvProfileId, paths: readonly string[]): Promise<EnvProfile>
+  setResources(id: EnvironmentId, paths: readonly string[]): Promise<Environment>
 }
 ```
 
-资源以物理路径存储，因为沙箱拒绝经由符号链接到达的可写根。id 没有对应记录时，`get` 返回 `undefined`，`require` 和 `mainDirectory` 抛出 `EnvProfileUnknownError`（错误码 `ENV_PROFILE_UNKNOWN`），`setResources` 以同一个错误拒绝。列表为空、目录重复，或者新条目不是现存目录时，`setResources` 以 `EnvProfileResourcesInvalidError`（错误码 `ENV_PROFILE_RESOURCES_INVALID`）拒绝；被拒绝的调用不写入任何内容。环境的改动不写任何会话：[会话环境插件](../../packages/session/session-env-profile/README.zh.md)在每个跟随它的会话下一轮开始时把新的目录抄进去，并且在给会话授权目录时去掉已经不存在的目录。
+资源以物理路径存储，因为沙箱拒绝经由符号链接到达的可写根。id 没有对应记录时，`get` 返回 `undefined`，`require` 和 `mainDirectory` 抛出 `EnvironmentUnknownError`（错误码 `ENVIRONMENT_UNKNOWN`），`setResources` 以同一个错误拒绝。列表为空、目录重复，或者新条目不是现存目录时，`setResources` 以 `EnvironmentResourcesInvalidError`（错误码 `ENVIRONMENT_RESOURCES_INVALID`）拒绝；被拒绝的调用不写入任何内容。环境的改动不写任何会话：[会话环境插件](../../packages/session/session-environment/README.zh.md)在每个跟随它的会话下一轮开始时把新的目录抄进去，并且在给会话授权目录时去掉已经不存在的目录。
 
 ## 工作区实体
 
@@ -140,10 +140,10 @@ interface Workspace {
   /**
    * Identity of the default environment: the one this workspace owns and its
    * new Sessions follow. It always names a stored environment, which
-   * `envProfiles.require` reads; `envProfiles.mainDirectory` gives the
+   * `environments.require` reads; `environments.mainDirectory` gives the
    * directory a new Session of this workspace starts in.
    */
-  readonly defaultEnvId: EnvProfileId
+  readonly defaultEnvironmentId: EnvironmentId
 
   /**
    * Display title. Defaults to the final path segment of the directory the workspace was created for, or a
@@ -218,13 +218,13 @@ interface Workspace {
 }
 ```
 
-所有权的真源是记录中有序的 `sessionIds`，绝不从会话的目录派生。`attachSession` 接受任何已存储或实时的会话，拒绝未知 id，并以 `WorkspaceSessionOwnedError` 拒绝已被另一个工作区记账的 id；`sessionIds` 列出注册表已索引其 header 的记账 id。失败的写入会拒绝（`insertSessionBefore` 的账本错误以 `WorkspaceMoveInvalidError` 拒绝，存储失败以普通错误拒绝）；每次被接受的变更都盖上 `updatedAt` 时间戳，并持久修剪没有已索引 header 的记账 id。`defaultEnvId` 总是指向一个已存储的环境，`ctx.workspaceRegistry.envProfiles.require(workspace.defaultEnvId)` 读取它，它的第一个资源就是工作区的主目录：注册表先存工作区的环境、再存工作区记录，删除时先删工作区记录、再删环境，并在启动时遇到指向不存在的环境的工作区，或者与另一个工作区指向同一个环境的工作区，就报错。
+所有权的真源是记录中有序的 `sessionIds`，绝不从会话的目录派生。`attachSession` 接受任何已存储或实时的会话，拒绝未知 id，并以 `WorkspaceSessionOwnedError` 拒绝已被另一个工作区记账的 id；`sessionIds` 列出注册表已索引其 header 的记账 id。失败的写入会拒绝（`insertSessionBefore` 的账本错误以 `WorkspaceMoveInvalidError` 拒绝，存储失败以普通错误拒绝）；每次被接受的变更都盖上 `updatedAt` 时间戳，并持久修剪没有已索引 header 的记账 id。`defaultEnvironmentId` 总是指向一个已存储的环境，`ctx.workspaceRegistry.environments.require(workspace.defaultEnvironmentId)` 读取它，它的第一个资源就是工作区的主目录：注册表先存工作区的环境、再存工作区记录，删除时先删工作区记录、再删环境，并在启动时遇到指向不存在的环境的工作区，或者与另一个工作区指向同一个环境的工作区，就报错。
 
 ## 注册表：`ctx.workspaceRegistry`
 
-`WorkspaceRegistry`（[签名](#ctxworkspaceregistry--workspaceregistry)）拥有注册与解析。`create(path, title?)` 要求完全限定路径并将其规范化，拒绝不存在的路径（原样传出原始 `ENOENT`）或非目录；注册表顺序中已有工作区的默认环境以该目录为主目录时，原样返回其中第一个。否则以新生成的 id 存储一个只含该目录这一个资源的新环境，再创建一条用 `defaultEnvId` 指向它、标题为 `title ?? defaultWorkspaceTitle(path)` 的记录并前插到持久的注册表顺序中（工作区可以共享同一显示标题，没有最终路径段时使用根路径拼写）。两个工作区可以有相同的主目录，因为 `envProfiles.setResources` 接受任何现存目录作为第一个资源。`get(id)`、有序的 `list()` 和 `resolveBySession(sessionId)` 是同步缓存读取；`resolveByPath(path)` 应用同一套完全限定 realpath 规范但不创建，返回注册表顺序中第一个默认环境以该目录为主目录的工作区。`delete(id)` 移除注册记录、顺序条目、会话账本和工作区的默认环境——目录、用户文件、实时会话和已持久化日志一概不动，因此这些会话变为 Ungrouped（[参考](../../packages/workspace/workspace/README.zh.md)），跟随过该环境的会话保留自己日志里记录的目录，并停止抄入改动；未知 id 返回 `false`。create 与 delete 会在各自的写入可能分叉之前先持久写入一个待定变更标记：创建随后依次写入环境记录、工作区记录和注册表顺序，某次写入失败时两条记录都会回滚；删除先移除工作区记录，再移除它的环境。启动时恰好解决被标记的那次变更——通过删除被标记 id 的工作区记录，再删除所有没有工作区记录指向的环境记录：这会补完被中断的 delete，并回滚被中断的 create（注册可以重建，因此回滚是安全方向）——而没有标记的顺序/表不一致则作为损坏大声失败，工作区指向不存在的环境、两个工作区指向同一个环境时也一样。
+`WorkspaceRegistry`（[签名](#ctxworkspaceregistry--workspaceregistry)）拥有注册与解析。`create(path, title?)` 要求完全限定路径并将其规范化，拒绝不存在的路径（原样传出原始 `ENOENT`）或非目录；注册表顺序中已有工作区的默认环境以该目录为主目录时，原样返回其中第一个。否则以新生成的 id 存储一个只含该目录这一个资源的新环境，再创建一条用 `defaultEnvironmentId` 指向它、标题为 `title ?? defaultWorkspaceTitle(path)` 的记录并前插到持久的注册表顺序中（工作区可以共享同一显示标题，没有最终路径段时使用根路径拼写）。两个工作区可以有相同的主目录，因为 `environments.setResources` 接受任何现存目录作为第一个资源。`get(id)`、有序的 `list()` 和 `resolveBySession(sessionId)` 是同步缓存读取；`resolveByPath(path)` 应用同一套完全限定 realpath 规范但不创建，返回注册表顺序中第一个默认环境以该目录为主目录的工作区。`delete(id)` 移除注册记录、顺序条目、会话账本和工作区的默认环境——目录、用户文件、实时会话和已持久化日志一概不动，因此这些会话变为 Ungrouped（[参考](../../packages/workspace/workspace/README.zh.md)），跟随过该环境的会话保留自己日志里记录的目录，并停止抄入改动；未知 id 返回 `false`。create 与 delete 会在各自的写入可能分叉之前先持久写入一个待定变更标记：创建随后依次写入环境记录、工作区记录和注册表顺序，某次写入失败时两条记录都会回滚；删除先移除工作区记录，再移除它的环境。启动时恰好解决被标记的那次变更——通过删除被标记 id 的工作区记录，再删除所有没有工作区记录指向的环境记录：这会补完被中断的 delete，并回滚被中断的 create（注册可以重建，因此回滚是安全方向）——而没有标记的顺序/表不一致则作为损坏大声失败，工作区指向不存在的环境、两个工作区指向同一个环境时也一样。
 
-会话的 cwd 在创建时由创建者赋予，而不是由本注册表赋予——API 网关从所选工作区默认环境的主目录解析新会话的 cwd（回退到显式或默认 cwd），先创建会话使 cwd 落入其不可变的 [`SessionHeader`](persistence.zh.md#sessionheader--metadata-beside-the-log)，再调用 `attachSession`，后者只记账 id，不比较目录。会话之后跟随哪个环境，由[工作目录服务](working-directory.zh.md)记在会话自己的日志里。启动时，注册表先把存储域版本 2 的每条记录（那时工作区拥有一个目录）改写成一个只有一个资源的新环境，加一条用 `defaultEnvId` 指向它、不含目录的工作区记录；第一次写入把存储域标记为版本 3，停在两次写入之间的改写会在下次启动时把两次写入都重做一遍。随后注册表删除所有没有工作区记录指向的环境记录；只有中途停下的创建、删除、版本 2 改写或历史引导会留下这样的记录。首次成功启动时，注册表仅凭已持久化的 header（`id`、`cwd`、`createdAt`——绝不读事件正文）引导历史：把 cwd 能解析为目录的会话按目录分组，每个目录一个工作区，最新的排在最前，每个新工作区都带一个只含该目录这一个资源的新环境；「已初始化」标记最后写入，因此被中断的引导可以安全续跑。引导只发生这一次，也是注册表唯一解析会话目录的地方：没有 cwd 的历史遗留会话保持 Ungrouped，此后创建的会话只能通过 `attachSession` 加入工作区。
+会话的 cwd 在创建时由创建者赋予，而不是由本注册表赋予——API 网关从所选工作区默认环境的主目录解析新会话的 cwd（回退到显式或默认 cwd），先创建会话使 cwd 落入其不可变的 [`SessionHeader`](persistence.zh.md#sessionheader--metadata-beside-the-log)，再调用 `attachSession`，后者只记账 id，不比较目录。会话之后跟随哪个环境，由[工作目录服务](working-directory.zh.md)记在会话自己的日志里。启动时，注册表先把存储域版本 2 的每条记录（那时工作区拥有一个目录）改写成一个只有一个资源的新环境，加一条用 `defaultEnvironmentId` 指向它、不含目录的工作区记录；第一次写入把存储域标记为版本 3，停在两次写入之间的改写会在下次启动时把两次写入都重做一遍。随后注册表删除所有没有工作区记录指向的环境记录；只有中途停下的创建、删除、版本 2 改写或历史引导会留下这样的记录。首次成功启动时，注册表仅凭已持久化的 header（`id`、`cwd`、`createdAt`——绝不读事件正文）引导历史：把 cwd 能解析为目录的会话按目录分组，每个目录一个工作区，最新的排在最前，每个新工作区都带一个只含该目录这一个资源的新环境；「已初始化」标记最后写入，因此被中断的引导可以安全续跑。引导只发生这一次，也是注册表唯一解析会话目录的地方：没有 cwd 的历史遗留会话保持 Ungrouped，此后创建的会话只能通过 `attachSession` 加入工作区。
 
 ## 默认工作区初始化
 

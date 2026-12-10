@@ -3120,9 +3120,9 @@ importers:
       '@deepseek-ai/dsh-session-data-persisted':
         specifier: workspace:*
         version: link:../../session/session-data-persisted
-      '@deepseek-ai/dsh-session-env-profile':
+      '@deepseek-ai/dsh-session-environment':
         specifier: workspace:*
-        version: link:../../session/session-env-profile
+        version: link:../../session/session-environment
       '@deepseek-ai/dsh-session-log-deepseek':
         specifier: workspace:*
         version: link:../../session/session-log-deepseek
@@ -20057,7 +20057,7 @@ importers:
         specifier: 4.6.6
         version: 4.6.6
 
-  packages/session/session-env-profile:
+  packages/session/session-environment:
     dependencies:
       '@deepseek-ai/dsh-brand':
         specifier: workspace:*

@@ -9,9 +9,9 @@ description: "`workspace` 存储域升到版本 3：工作区不再记一个目�
 
 ## 变更
 
-`workspace` 存储域（默认 JSON 后端下是 `<DSH_HOME>/storages/workspace.json`）现在是版本 3。工作区记录包含 `title`、`defaultEnvId` 和 `sessionIds`；原来的 `path` 移进新增的 `env_profiles` 表，`defaultEnvId` 指向的那条记录就是该工作区的环境：一组有序的资源，每个资源是本机上的一个目录，第一个是主目录。注册表第一次启动时，为每条版本 2 记录生成一个只含一个资源的新环境，工作区的 id、标题、会话和顺序都不变，并把文件标记为版本 3。更早的版本读到这个文件会以 `version-mismatch` 拒绝，其 Web 应用无法启动工作区注册表。
+`workspace` 存储域（默认 JSON 后端下是 `<DSH_HOME>/storages/workspace.json`）现在是版本 3。工作区记录包含 `title`、`defaultEnvironmentId` 和 `sessionIds`；原来的 `path` 移进新增的 `environments` 表，`defaultEnvironmentId` 指向的那条记录就是该工作区的环境：一组有序的资源，每个资源是本机上的一个目录，第一个是主目录。注册表第一次启动时，为每条版本 2 记录生成一个只含一个资源的新环境，工作区的 id、标题、会话和顺序都不变，并把文件标记为版本 3。更早的版本读到这个文件会以 `version-mismatch` 拒绝，其 Web 应用无法启动工作区注册表。
 
-在 `@deepseek-ai/dsh-workspace` 中，`Workspace.path` 和 `Workspace.status()` 不再存在。`Workspace.defaultEnvId` 指向工作区拥有的环境，它的新会话从这里起始；注册表随工作区创建它、随工作区删除它。在 `ctx.workspaceRegistry.envProfiles` 上，`mainDirectory(id)` 读取它的主目录，`setResources(id, paths)` 替换它的资源。`registry.create(path)` 和 `registry.resolveByPath(path)` 返回注册表顺序中第一个「默认环境的主目录是该目录」的工作区；多个工作区的主目录可以相同。`attachSession` 不再把会话头的 `cwd` 与目录比对：任何已存在的会话都可以加入，已被另一个工作区记账的会话会以 `WorkspaceSessionOwnedError` 被拒绝。
+在 `@deepseek-ai/dsh-workspace` 中，`Workspace.path` 和 `Workspace.status()` 不再存在。`Workspace.defaultEnvironmentId` 指向工作区拥有的环境，它的新会话从这里起始；注册表随工作区创建它、随工作区删除它。在 `ctx.workspaceRegistry.environments` 上，`mainDirectory(id)` 读取它的主目录，`setResources(id, paths)` 替换它的资源。`registry.create(path)` 和 `registry.resolveByPath(path)` 返回注册表顺序中第一个「默认环境的主目录是该目录」的工作区；多个工作区的主目录可以相同。`attachSession` 不再把会话头的 `cwd` 与目录比对：任何已存在的会话都可以加入，已被另一个工作区记账的会话会以 `WorkspaceSessionOwnedError` 被拒绝。
 
 线上值 `WorkspaceView.path` 和 `list_workspace` 工具的 `path` 名字不变，现在表示工作区默认环境的主目录。只使用 Web 应用的人看不到变化。读取 `Workspace` 的插件和脚本，以及需要退回更早版本的人会受影响。
 
@@ -27,9 +27,9 @@ description: "`workspace` 存储域升到版本 3：工作区不再记一个目�
    declare const ctx: Context
    declare const workspace: Workspace
 
-   const directory = ctx.workspaceRegistry.envProfiles.mainDirectory(workspace.defaultEnvId)
+   const directory = ctx.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)
    ```
 
 3. 把 `workspace.status()` 改为用插件已有的文件系统服务检查这个目录。
 4. 原来靠加入会话来判断「会话是否属于某个目录」的代码，改为自己比较目录；原来依赖「一个目录只有一个工作区」的代码，改读 `registry.resolveByPath(path)`，它返回第一个匹配项。
-5. 用 `pnpm run typecheck` 确认，然后启动一次应用：侧边栏列出的工作区和会话与之前相同，`workspace.json` 里是 `"version": 3`，并且每个工作区的 `defaultEnvId` 指向一条 `env_profiles` 记录。
+5. 用 `pnpm run typecheck` 确认，然后启动一次应用：侧边栏列出的工作区和会话与之前相同，`workspace.json` 里是 `"version": 3`，并且每个工作区的 `defaultEnvironmentId` 指向一条 `environments` 记录。

@@ -50,7 +50,7 @@ async function fixture() {
 }
 
 /** A saved environment a parent Session follows, with its other directories. */
-const ENV_PROFILE = { id: 'env-a', additionalRoots: ['/x', '/y'] }
+const ENVIRONMENT = { id: 'env-a', additionalRoots: ['/x', '/y'] }
 
 /** The `workspace-root/change` data a child appended itself, after the events it inherited. */
 const ownRootChanges = (child: Agent) => child.session.snapshotEvents().slice(child.session.inheritedEventCount)
@@ -94,26 +94,26 @@ describe('subagent working directories', () => {
     const { ctx, parent, origin } = await fixture()
     // The parent starts following the environment after its last completed turn, so no inherited history records it.
     await completeTurn(parent)
-    ctx.workingDirectory.setEnvProfile(parent.session, ENV_PROFILE)
+    ctx.workingDirectory.setEnvironment(parent.session, ENVIRONMENT)
     const run = await runChild(ctx, provider, parent)
     const child = run.localAgent
-    expect(ctx.workingDirectory.envProfile(child.session)).toEqual(ENV_PROFILE)
-    expect(ownRootChanges(child)).toEqual([{ cwd: origin, envProfile: ENV_PROFILE }])
+    expect(ctx.workingDirectory.environment(child.session)).toEqual(ENVIRONMENT)
+    expect(ownRootChanges(child)).toEqual([{ cwd: origin, environment: ENVIRONMENT }])
     // The child keeps what it copied when the parent's record changes afterwards.
-    ctx.workingDirectory.setEnvProfile(parent.session, { id: ENV_PROFILE.id, additionalRoots: [] })
-    expect(ctx.workingDirectory.envProfile(child.session)).toEqual(ENV_PROFILE)
+    ctx.workingDirectory.setEnvironment(parent.session, { id: ENVIRONMENT.id, additionalRoots: [] })
+    expect(ctx.workingDirectory.environment(child.session)).toEqual(ENVIRONMENT)
     await run.dispose()
   })
 
   it('spawn records the saved environment after the child\'s move into the directory its parent moved to', async () => {
     const { ctx, parent, first } = await fixture()
-    ctx.workingDirectory.setEnvProfile(parent.session, ENV_PROFILE)
+    ctx.workingDirectory.setEnvironment(parent.session, ENVIRONMENT)
     const selected = await ctx.workingDirectory.set(parent, first)
     const run = await runChild(ctx, 'spawn', parent)
     const child = run.localAgent
     expect(ctx.workingDirectory.get(child.session)).toBe(selected)
-    expect(ctx.workingDirectory.envProfile(child.session)).toEqual(ENV_PROFILE)
-    expect(ownRootChanges(child)).toEqual([{ cwd: selected }, { cwd: selected, envProfile: ENV_PROFILE }])
+    expect(ctx.workingDirectory.environment(child.session)).toEqual(ENVIRONMENT)
+    expect(ownRootChanges(child)).toEqual([{ cwd: selected }, { cwd: selected, environment: ENVIRONMENT }])
     await run.dispose()
   })
 
@@ -122,34 +122,34 @@ describe('subagent working directories', () => {
     await completeTurn(parent)
     const run = await runChild(ctx, provider, parent)
     const child = run.localAgent
-    expect(ctx.workingDirectory.envProfile(child.session)).toBeUndefined()
+    expect(ctx.workingDirectory.environment(child.session)).toBeUndefined()
     expect(ownRootChanges(child)).toEqual([])
     await run.dispose()
   })
 
   it('fork adds no directory event when the inherited history already records the saved environment the parent follows', async () => {
     const { ctx, parent, origin } = await fixture()
-    ctx.workingDirectory.setEnvProfile(parent.session, ENV_PROFILE)
+    ctx.workingDirectory.setEnvironment(parent.session, ENVIRONMENT)
     await completeTurn(parent)
     const run = await runChild(ctx, 'fork', parent)
     const child = run.localAgent
     const inherited = child.session.snapshotEvents().slice(0, child.session.inheritedEventCount)
-    expect(inherited.flatMap(event => event.type === 'workspace-root/change' ? [event.data] : [])).toEqual([{ cwd: origin, envProfile: ENV_PROFILE }])
-    expect(ctx.workingDirectory.envProfile(child.session)).toEqual(ENV_PROFILE)
+    expect(inherited.flatMap(event => event.type === 'workspace-root/change' ? [event.data] : [])).toEqual([{ cwd: origin, environment: ENVIRONMENT }])
+    expect(ctx.workingDirectory.environment(child.session)).toEqual(ENVIRONMENT)
     expect(ownRootChanges(child)).toEqual([])
     await run.dispose()
   })
 
   it('fork records the directories the parent follows at creation when they changed after the inherited history', async () => {
     const { ctx, parent, origin } = await fixture()
-    ctx.workingDirectory.setEnvProfile(parent.session, ENV_PROFILE)
+    ctx.workingDirectory.setEnvironment(parent.session, ENVIRONMENT)
     await completeTurn(parent)
-    const narrowed = { id: ENV_PROFILE.id, additionalRoots: [] }
-    ctx.workingDirectory.setEnvProfile(parent.session, narrowed)
+    const narrowed = { id: ENVIRONMENT.id, additionalRoots: [] }
+    ctx.workingDirectory.setEnvironment(parent.session, narrowed)
     const run = await runChild(ctx, 'fork', parent)
     const child = run.localAgent
-    expect(ctx.workingDirectory.envProfile(child.session)).toEqual(narrowed)
-    expect(ownRootChanges(child)).toEqual([{ cwd: origin, envProfile: narrowed }])
+    expect(ctx.workingDirectory.environment(child.session)).toEqual(narrowed)
+    expect(ownRootChanges(child)).toEqual([{ cwd: origin, environment: narrowed }])
     await run.dispose()
   })
 
@@ -157,7 +157,7 @@ describe('subagent working directories', () => {
     const { ctx, parent } = await fixture()
     await completeTurn(parent)
     const run = await runChild(ctx, provider, parent)
-    expect(ctx.workingDirectory.envProfile(run.localAgent.session)).toBeUndefined()
+    expect(ctx.workingDirectory.environment(run.localAgent.session)).toBeUndefined()
     await run.dispose()
   })
 

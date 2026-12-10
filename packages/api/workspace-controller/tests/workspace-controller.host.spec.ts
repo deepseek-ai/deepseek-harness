@@ -410,14 +410,14 @@ describe('WorkspaceController follow', () => {
         operation: 'put',
         value: {
           title: existing.title,
-          defaultEnvId: 'missing-environment',
+          defaultEnvironmentId: 'missing-environment',
           sessionIds: [],
           createdAt: existing.createdAt,
           updatedAt: existing.updatedAt,
         },
       })
     }).toThrow(expect.objectContaining({
-      errors: [expect.objectContaining({ code: 'ENV_PROFILE_UNKNOWN', envProfileId: 'missing-environment' })],
+      errors: [expect.objectContaining({ code: 'ENVIRONMENT_UNKNOWN', environmentId: 'missing-environment' })],
     }))
   })
 
@@ -432,7 +432,7 @@ describe('WorkspaceController follow', () => {
     await nextFrame(iterator)
 
     const moved = stageDir(root, 'moved')
-    await ctx.workspaceRegistry.envProfiles.setResources(first.defaultEnvId, [moved, firstPath])
+    await ctx.workspaceRegistry.environments.setResources(first.defaultEnvironmentId, [moved, firstPath])
     await expect(nextFrame(iterator)).resolves.toMatchObject({
       type: 'upsert', workspace: { workspaceId: first.id, path: moved },
     })

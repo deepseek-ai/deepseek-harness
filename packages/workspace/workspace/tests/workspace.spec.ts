@@ -17,12 +17,12 @@ import type { SessionPersistenceRevision } from '@deepseek-ai/dsh-session-persis
 import type { SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import WorkspaceRegistry, {
-  type EnvProfileId,
+  type EnvironmentId,
   type Workspace,
   type WorkspaceId,
   type workspaceDomainState,
-  EnvProfileResourcesInvalidError,
-  EnvProfileUnknownError,
+  EnvironmentResourcesInvalidError,
+  EnvironmentUnknownError,
   WorkspaceActiveSessionsError,
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
@@ -32,7 +32,7 @@ import type { Config, WorkspaceDomainState, WorkspaceRecord } from '../src/index
 import { currentWorkspaceRecord } from '../src/entity.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath } from '../src/paths.ts'
 import * as workspacePaths from '../src/paths.ts'
-import type { DirectoryWorkspaceRecord, EnvProfileRecord } from '../src/spec.ts'
+import type { DirectoryWorkspaceRecord, EnvironmentRecord } from '../src/spec.ts'
 
 /** The domain version whose workspace records owned one directory; `storedPool` writes that form. */
 const DIRECTORY_DOMAIN_VERSION = 2
@@ -164,7 +164,7 @@ function record(path: string, sessionIds: string[], createdAt = '2026-07-24T00:0
 
 /** The directory new Sessions of a workspace start in. */
 const mainFolder = (registry: WorkspaceRegistry, workspace: Workspace): string =>
-  registry.envProfiles.mainDirectory(workspace.defaultEnvId)
+  registry.environments.mainDirectory(workspace.defaultEnvironmentId)
 
 /**
  * Media written before archivedSessionIds and pinnedSessionIds existed omit
@@ -191,8 +191,8 @@ function storedRecord(pool: MemoryMediaPool, id: string): WorkspaceRecord {
   return pool.media.get('workspace')!.tables.get('workspaces')!.get(id) as WorkspaceRecord
 }
 
-function storedEnvProfiles(pool: MemoryMediaPool): Map<string, EnvProfileRecord> {
-  return (pool.media.get('workspace')!.tables.get('env_profiles') ?? new Map()) as Map<string, EnvProfileRecord>
+function storedEnvironments(pool: MemoryMediaPool): Map<string, EnvironmentRecord> {
+  return (pool.media.get('workspace')!.tables.get('environments') ?? new Map()) as Map<string, EnvironmentRecord>
 }
 
 function storedState(pool: MemoryMediaPool): WorkspaceDomainState {
@@ -255,10 +255,10 @@ describe('WorkspaceRegistry lifecycle and bootstrap', () => {
     expect(result.stat).not.toHaveBeenCalled()
     expect(result.registry.list().map(workspace => mainFolder(result.registry, workspace))).toEqual([newer, older])
     // Each workspace names an environment of its own, whose id is not the workspace's.
-    const defaultEnvIds = result.registry.list().map(workspace => workspace.defaultEnvId)
-    expect(new Set(defaultEnvIds).size).toBe(2)
-    expect([...storedEnvProfiles(result.pool).keys()].sort()).toEqual([...defaultEnvIds].sort())
-    expect(result.registry.list().map(workspace => String(workspace.id))).not.toEqual(expect.arrayContaining(defaultEnvIds))
+    const defaultEnvironmentIds = result.registry.list().map(workspace => workspace.defaultEnvironmentId)
+    expect(new Set(defaultEnvironmentIds).size).toBe(2)
+    expect([...storedEnvironments(result.pool).keys()].sort()).toEqual([...defaultEnvironmentIds].sort())
+    expect(result.registry.list().map(workspace => String(workspace.id))).not.toEqual(expect.arrayContaining(defaultEnvironmentIds))
     expect(result.registry.list().map(workspace => workspace.sessionIds)).toEqual([
       ['newer-only'],
       ['older-latest', 'older-first'],
@@ -311,16 +311,16 @@ describe('WorkspaceRegistry lifecycle and bootstrap', () => {
       backend: selectiveFailureBackend(pool, { putAt: 4 }),
     })).rejects.toThrow(/selected bootstrap put failure/)
     expect(pool.media.get('workspace')!.tables.get('workspaces')!.size).toBe(1)
-    expect(storedEnvProfiles(pool).size).toBe(2)
+    expect(storedEnvironments(pool).size).toBe(2)
     expect(pool.media.get('workspace')!.global).toBeNull()
 
     const retried = await harness({ pool, sessions })
     expect(retried.registry.list()).toHaveLength(2)
     expect(pool.media.get('workspace')!.tables.get('workspaces')!.size).toBe(2)
     // The retry removes the environment stored before the failed record write and stores a new pair.
-    expect(storedEnvProfiles(pool).size).toBe(2)
-    const named = retried.registry.list().map(workspace => String(workspace.defaultEnvId))
-    expect([...storedEnvProfiles(pool).keys()].sort()).toEqual(named.sort())
+    expect(storedEnvironments(pool).size).toBe(2)
+    const named = retried.registry.list().map(workspace => String(workspace.defaultEnvironmentId))
+    expect([...storedEnvironments(pool).keys()].sort()).toEqual(named.sort())
     expect(storedState(pool).initialized).toBe(true)
   })
 
@@ -482,7 +482,7 @@ describe('WorkspaceRegistry create and lookup', () => {
     })
     await expect(result.registry.create(dir)).rejects.toThrow(/selected bootstrap put failure/)
     expect(result.registry.list()).toEqual([])
-    expect(storedEnvProfiles(pool).size).toBe(0)
+    expect(storedEnvironments(pool).size).toBe(0)
     expect(storedState(pool).pendingMutation).toBeUndefined()
     expect(await result.registry.create(dir)).toBeDefined()
   })
@@ -496,9 +496,9 @@ describe('WorkspaceRegistry create and lookup', () => {
     })
     await expect(result.registry.create(dir)).rejects.toThrow(/selected bootstrap put failure/)
     expect(result.registry.list()).toEqual([])
-    expect(storedEnvProfiles(pool).size).toBe(0)
+    expect(storedEnvironments(pool).size).toBe(0)
     const created = await result.registry.create(dir)
-    expect([...storedEnvProfiles(pool).keys()]).toEqual([created.defaultEnvId])
+    expect([...storedEnvironments(pool).keys()]).toEqual([created.defaultEnvironmentId])
   })
 
   it('does not publish a Workspace when its pending marker cannot be written', async () => {
@@ -523,7 +523,7 @@ describe('WorkspaceRegistry create and lookup', () => {
     await expect(result.registry.create(dir)).rejects.toThrow(/marker failure/)
     expect(result.registry.list()).toEqual([])
     expect(pool.media.get('workspace')!.tables.get('workspaces')!.size).toBe(0)
-    expect(storedEnvProfiles(pool).size).toBe(0)
+    expect(storedEnvironments(pool).size).toBe(0)
   })
 
   it('reports both order and rollback failures while retaining the recoverable record', async () => {
@@ -568,7 +568,7 @@ describe('WorkspaceRegistry create and lookup', () => {
     const result = await harness({ sessions: [header('kept-session', dir)] })
     const workspace = await result.registry.create(dir)
     await workspace.attachSession(brandString<SessionId>('kept-session'))
-    const envId = workspace.defaultEnvId
+    const environmentId = workspace.defaultEnvironmentId
 
     await expect(result.registry.delete(workspace.id)).resolves.toBe(true)
     await expect(result.registry.delete(workspace.id)).resolves.toBe(false)
@@ -582,13 +582,13 @@ describe('WorkspaceRegistry create and lookup', () => {
     expect(result.stat).not.toHaveBeenCalled()
 
     // The environment goes with its workspace, and the next workspace for the directory gets one of its own.
-    expect(result.registry.envProfiles.get(envId)).toBeUndefined()
-    expect(storedEnvProfiles(result.pool).size).toBe(0)
+    expect(result.registry.environments.get(environmentId)).toBeUndefined()
+    expect(storedEnvironments(result.pool).size).toBe(0)
     const reregistered = await result.registry.create(dir)
     expect(reregistered.id).not.toBe(workspace.id)
     expect(mainFolder(result.registry, reregistered)).toBe(dir)
-    expect(reregistered.defaultEnvId).not.toBe(envId)
-    expect([...storedEnvProfiles(result.pool).keys()]).toEqual([reregistered.defaultEnvId])
+    expect(reregistered.defaultEnvironmentId).not.toBe(environmentId)
+    expect([...storedEnvironments(result.pool).keys()]).toEqual([reregistered.defaultEnvironmentId])
     expect(reregistered.sessionIds).toEqual([])
   })
 
@@ -605,8 +605,8 @@ describe('WorkspaceRegistry create and lookup', () => {
     expect(result.registry.get(workspace.id)).toBe(workspace)
     expect(result.registry.list()).toEqual([workspace])
     expect(storedState(pool).workspaceIds).toEqual([workspace.id])
-    expect(storedRecord(pool, workspace.id)).toMatchObject({ defaultEnvId: workspace.defaultEnvId })
-    expect(storedEnvProfiles(pool).has(workspace.defaultEnvId)).toBe(true)
+    expect(storedRecord(pool, workspace.id)).toMatchObject({ defaultEnvironmentId: workspace.defaultEnvironmentId })
+    expect(storedEnvironments(pool).has(workspace.defaultEnvironmentId)).toBe(true)
   })
 
   it('commits deletion and leaves a recoverable marker when marker cleanup fails', async () => {
@@ -650,17 +650,17 @@ describe('WorkspaceRegistry create and lookup', () => {
     })
     const warn = vi.spyOn(result.ctx.logger, 'warn').mockImplementation(() => {})
     const workspace = await result.registry.create(dir)
-    const envId = workspace.defaultEnvId
+    const environmentId = workspace.defaultEnvironmentId
 
     // The workspace record is deleted first, so the deletion stands; the marker stays for recovery.
     await expect(result.registry.delete(workspace.id)).resolves.toBe(true)
     expect(result.registry.list()).toEqual([])
-    expect(storedEnvProfiles(pool).has(envId)).toBe(true)
+    expect(storedEnvironments(pool).has(environmentId)).toBe(true)
     expect(storedState(pool).pendingMutation).toEqual({ operation: 'delete', workspaceId: workspace.id })
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('its environment or pending marker could not be cleared'))
 
     const next = await result.registry.create(await makeDir('delete-environment-failure-next'))
-    expect([...storedEnvProfiles(pool).keys()]).toEqual([next.defaultEnvId])
+    expect([...storedEnvironments(pool).keys()]).toEqual([next.defaultEnvironmentId])
     expect(storedState(pool).pendingMutation).toBeUndefined()
   })
 
@@ -1118,7 +1118,7 @@ describe('membership projection', () => {
     missingEnvironment.media.set('workspace', {
       tables: new Map([['workspaces', new Map<string, unknown>([[firstId, {
         title: 'corrupt-first',
-        defaultEnvId: 'no-such-environment',
+        defaultEnvironmentId: 'no-such-environment',
         sessionIds: [],
         createdAt: '2026-07-24T00:00:00.000Z',
         updatedAt: '2026-07-24T00:00:00.000Z',
@@ -1130,12 +1130,12 @@ describe('membership projection', () => {
 
     const stamp = '2026-07-24T00:00:00.000Z'
     const sharing = (title: string): unknown =>
-      ({ title, defaultEnvId: 'shared-environment', sessionIds: [], createdAt: stamp, updatedAt: stamp })
+      ({ title, defaultEnvironmentId: 'shared-environment', sessionIds: [], createdAt: stamp, updatedAt: stamp })
     const sharedEnvironment = new MemoryMediaPool()
     sharedEnvironment.media.set('workspace', {
       tables: new Map([
         ['workspaces', new Map<string, unknown>([[firstId, sharing('corrupt-first')], [secondId, sharing('corrupt-second')]])],
-        ['env_profiles', new Map<string, unknown>([
+        ['environments', new Map<string, unknown>([
           ['shared-environment', { resources: [{ path: first }], createdAt: stamp, updatedAt: stamp }],
         ])],
       ]),
@@ -1193,7 +1193,7 @@ describe('membership projection', () => {
     expect(createRecovery.registry.list().map(workspace => workspace.id)).toEqual([keptId])
     expect(interruptedCreate.media.get('workspace')!.tables.get('workspaces')!.has(createId)).toBe(false)
     // Recovery runs before the version 2 rewrite; the record it keeps gets its environment afterwards.
-    expect([...storedEnvProfiles(interruptedCreate).keys()]).toEqual([createRecovery.registry.get(keptId)!.defaultEnvId])
+    expect([...storedEnvironments(interruptedCreate).keys()]).toEqual([createRecovery.registry.get(keptId)!.defaultEnvironmentId])
     expect(storedState(interruptedCreate)).toEqual({
       initialized: true, workspaceIds: [keptId], archivedSessionIds: [], pinnedSessionIds: [],
     })
@@ -1240,7 +1240,7 @@ describe('workspace mutation', () => {
 
   it('rejects table access to environments before the registry has started', () => {
     const registry = new WorkspaceRegistry(new Context())
-    expect(() => registry.envProfiles.get(brandString<EnvProfileId>('any'))).toThrow(/not started/)
+    expect(() => registry.environments.get(brandString<EnvironmentId>('any'))).toThrow(/not started/)
   })
 })
 
@@ -1853,24 +1853,24 @@ describe('environments of workspaces', () => {
     const { registry, pool } = await harness()
     const workspace = await registry.create(dir, 'Titled')
 
-    const { defaultEnvId } = workspace
-    expect(defaultEnvId).not.toBe(workspace.id)
-    expect(registry.envProfiles.require(defaultEnvId)).toEqual({
-      id: defaultEnvId, resources: [{ path: dir }], createdAt: workspace.createdAt, updatedAt: workspace.createdAt,
+    const { defaultEnvironmentId } = workspace
+    expect(defaultEnvironmentId).not.toBe(workspace.id)
+    expect(registry.environments.require(defaultEnvironmentId)).toEqual({
+      id: defaultEnvironmentId, resources: [{ path: dir }], createdAt: workspace.createdAt, updatedAt: workspace.createdAt,
     })
-    expect(registry.envProfiles.get(defaultEnvId)).toEqual(registry.envProfiles.require(defaultEnvId))
-    expect(storedEnvProfiles(pool).get(defaultEnvId)).toEqual({
+    expect(registry.environments.get(defaultEnvironmentId)).toEqual(registry.environments.require(defaultEnvironmentId))
+    expect(storedEnvironments(pool).get(defaultEnvironmentId)).toEqual({
       resources: [{ path: dir }], createdAt: workspace.createdAt, updatedAt: workspace.createdAt,
     })
     // The workspace record names its environment and no directory.
     expect(storedRecord(pool, workspace.id)).toEqual({
-      title: 'Titled', defaultEnvId, sessionIds: [], createdAt: workspace.createdAt, updatedAt: workspace.createdAt,
+      title: 'Titled', defaultEnvironmentId, sessionIds: [], createdAt: workspace.createdAt, updatedAt: workspace.createdAt,
     })
-    expect(registry.envProfiles.mainDirectory(defaultEnvId)).toBe(dir)
-    const unknown = brandString<EnvProfileId>('unknown')
-    expect(registry.envProfiles.get(unknown)).toBeUndefined()
-    expect(() => registry.envProfiles.require(unknown)).toThrow(EnvProfileUnknownError)
-    expect(() => registry.envProfiles.mainDirectory(unknown)).toThrow(EnvProfileUnknownError)
+    expect(registry.environments.mainDirectory(defaultEnvironmentId)).toBe(dir)
+    const unknown = brandString<EnvironmentId>('unknown')
+    expect(registry.environments.get(unknown)).toBeUndefined()
+    expect(() => registry.environments.require(unknown)).toThrow(EnvironmentUnknownError)
+    expect(() => registry.environments.mainDirectory(unknown)).toThrow(EnvironmentUnknownError)
   })
 
   it('replaces the resources with physical directories and refuses lists it cannot store', async () => {
@@ -1882,27 +1882,27 @@ describe('environments of workspaces', () => {
     await writeFile(file, 'not a directory')
     const { registry, pool } = await harness()
     const workspace = await registry.create(web)
-    const envId = workspace.defaultEnvId
-    const created = registry.envProfiles.require(envId)
+    const environmentId = workspace.defaultEnvironmentId
+    const created = registry.environments.require(environmentId)
 
-    const stack = await registry.envProfiles.setResources(envId, [web, alias])
-    expect(stack).toMatchObject({ id: envId, resources: [{ path: web }, { path: api }], createdAt: created.createdAt })
-    expect(registry.envProfiles.require(envId)).toEqual(stack)
-    expect(storedEnvProfiles(pool).get(envId)).toMatchObject({ resources: [{ path: web }, { path: api }] })
+    const stack = await registry.environments.setResources(environmentId, [web, alias])
+    expect(stack).toMatchObject({ id: environmentId, resources: [{ path: web }, { path: api }], createdAt: created.createdAt })
+    expect(registry.environments.require(environmentId)).toEqual(stack)
+    expect(storedEnvironments(pool).get(environmentId)).toMatchObject({ resources: [{ path: web }, { path: api }] })
     // Directories may contain each other; only the same directory twice is refused.
-    const nested = await registry.envProfiles.setResources(envId, [web, base])
+    const nested = await registry.environments.setResources(environmentId, [web, base])
     expect(nested.resources).toEqual([{ path: web }, { path: base }])
 
-    await expect(registry.envProfiles.setResources(envId, [])).rejects.toThrow(/at least one directory/)
-    await expect(registry.envProfiles.setResources(envId, [api, alias])).rejects.toThrow(/listed twice/)
-    await expect(registry.envProfiles.setResources(envId, [join(base, 'env-missing')]))
+    await expect(registry.environments.setResources(environmentId, [])).rejects.toThrow(/at least one directory/)
+    await expect(registry.environments.setResources(environmentId, [api, alias])).rejects.toThrow(/listed twice/)
+    await expect(registry.environments.setResources(environmentId, [join(base, 'env-missing')]))
       .rejects.toThrow(/does not resolve to a directory/)
-    await expect(registry.envProfiles.setResources(envId, ['.'])).rejects.toBeInstanceOf(EnvProfileResourcesInvalidError)
-    await expect(registry.envProfiles.setResources(envId, [file])).rejects.toThrow(/is not a directory/)
-    expect(registry.envProfiles.get(envId)).toEqual(nested)
-    const unknown = registry.envProfiles.setResources(brandString<EnvProfileId>('unknown'), [web])
-    await expect(unknown).rejects.toBeInstanceOf(EnvProfileUnknownError)
-    await expect(unknown).rejects.toMatchObject({ envProfileId: 'unknown' })
+    await expect(registry.environments.setResources(environmentId, ['.'])).rejects.toBeInstanceOf(EnvironmentResourcesInvalidError)
+    await expect(registry.environments.setResources(environmentId, [file])).rejects.toThrow(/is not a directory/)
+    expect(registry.environments.get(environmentId)).toEqual(nested)
+    const unknown = registry.environments.setResources(brandString<EnvironmentId>('unknown'), [web])
+    await expect(unknown).rejects.toBeInstanceOf(EnvironmentUnknownError)
+    await expect(unknown).rejects.toMatchObject({ environmentId: 'unknown' })
   })
 
   it('keeps a stored resource whose directory is gone and starts new Sessions in the first resource', async () => {
@@ -1911,23 +1911,23 @@ describe('environments of workspaces', () => {
     const docs = await makeDir('change-docs')
     const result = await harness()
     const workspace = await result.registry.create(web)
-    const envId = workspace.defaultEnvId
-    await result.registry.envProfiles.setResources(envId, [web, api])
+    const environmentId = workspace.defaultEnvironmentId
+    await result.registry.environments.setResources(environmentId, [web, api])
     await rm(api, { recursive: true })
 
     // The stored resource stays although its directory is gone; the new entry must exist; the order is the new one.
-    const changed = await result.registry.envProfiles.setResources(envId, [api, docs, web])
+    const changed = await result.registry.environments.setResources(environmentId, [api, docs, web])
     expect(changed.resources).toEqual([{ path: api }, { path: docs }, { path: web }])
-    await expect(result.registry.envProfiles.setResources(envId, [api, join(base, 'change-missing')]))
-      .rejects.toBeInstanceOf(EnvProfileResourcesInvalidError)
-    expect(result.registry.envProfiles.get(envId)).toEqual(changed)
+    await expect(result.registry.environments.setResources(environmentId, [api, join(base, 'change-missing')]))
+      .rejects.toBeInstanceOf(EnvironmentResourcesInvalidError)
+    expect(result.registry.environments.get(environmentId)).toEqual(changed)
     expect(mainFolder(result.registry, workspace)).toBe(api)
     expect(await result.registry.resolveByPath(web)).toBeUndefined()
 
     // A change of the first resource moves where new Sessions start, without a write to the workspace record.
     const written = result.changes.length
-    await result.registry.envProfiles.setResources(envId, [docs, web])
-    expect(result.changes.slice(written).map(change => change.table)).toEqual(['env_profiles'])
+    await result.registry.environments.setResources(environmentId, [docs, web])
+    expect(result.changes.slice(written).map(change => change.table)).toEqual(['environments'])
     expect(await result.registry.resolveByPath(docs)).toBe(workspace)
     await result.fiber.dispose()
     const restarted = await harness({ pool: result.pool })
@@ -1939,7 +1939,7 @@ describe('environments of workspaces', () => {
     const { registry } = await harness()
     const older = await registry.create(dir)
     const newer = await registry.create(await makeDir('shared-start-newer'))
-    await registry.envProfiles.setResources(newer.defaultEnvId, [dir])
+    await registry.environments.setResources(newer.defaultEnvironmentId, [dir])
     expect(registry.list()).toEqual([newer, older])
     expect(await registry.resolveByPath(dir)).toBe(newer)
     expect(await registry.create(dir)).toBe(newer)
@@ -1968,28 +1968,28 @@ describe('records of domain version 2', () => {
     expect(workspace).toMatchObject({ title: 'Renamed', createdAt: '2026-07-20T00:00:00.000Z', updatedAt: '2026-07-22T00:00:00.000Z' })
     // A Session stays where the record accounted it, although its header names another directory.
     expect(workspace.sessionIds).toEqual(['kept', 'elsewhere'])
-    const firstEnvId = workspace.defaultEnvId
-    expect(firstEnvId).not.toBe(firstId)
-    expect(result.registry.envProfiles.require(firstEnvId)).toEqual({
-      id: firstEnvId, resources: [{ path: first }],
+    const firstEnvironmentId = workspace.defaultEnvironmentId
+    expect(firstEnvironmentId).not.toBe(firstId)
+    expect(result.registry.environments.require(firstEnvironmentId)).toEqual({
+      id: firstEnvironmentId, resources: [{ path: first }],
       createdAt: '2026-07-20T00:00:00.000Z', updatedAt: '2026-07-20T00:00:00.000Z',
     })
     expect(storedRecord(pool, firstId)).toEqual({
-      title: 'Renamed', defaultEnvId: firstEnvId, sessionIds: ['kept', 'elsewhere'],
+      title: 'Renamed', defaultEnvironmentId: firstEnvironmentId, sessionIds: ['kept', 'elsewhere'],
       createdAt: '2026-07-20T00:00:00.000Z', updatedAt: '2026-07-22T00:00:00.000Z',
     })
     expect(storedState(pool)).toMatchObject({ defaultWorkspaceId: secondId, archivedSessionIds: ['kept'] })
     expect(pool.versions.get('workspace')).toBe(3)
-    const secondEnvId = result.registry.get(secondId)!.defaultEnvId
+    const secondEnvironmentId = result.registry.get(secondId)!.defaultEnvironmentId
     expect(result.initChanges.map(change => [change.table, change.key])).toEqual([
-      ['env_profiles', firstEnvId], ['workspaces', firstId], ['env_profiles', secondEnvId], ['workspaces', secondId],
+      ['environments', firstEnvironmentId], ['workspaces', firstId], ['environments', secondEnvironmentId], ['workspaces', secondId],
     ])
 
     // The rewritten medium opens again without another write.
     await result.fiber.dispose()
     const restarted = await harness({ pool, sessions: [header('kept', first), header('elsewhere', second)] })
     expect(restarted.initChanges).toEqual([])
-    expect(restarted.registry.get(firstId)!.defaultEnvId).toBe(firstEnvId)
+    expect(restarted.registry.get(firstId)!.defaultEnvironmentId).toBe(firstEnvironmentId)
   })
 
   it('keeps two records of one directory as two workspaces', async () => {
@@ -2020,18 +2020,18 @@ describe('records of domain version 2', () => {
       sessions: [header('kept', dir)],
       backend: selectiveFailureBackend(pool, { putAt: 2 }),
     })).rejects.toThrow(/selected bootstrap put failure/)
-    expect(storedEnvProfiles(pool).size).toBe(1)
+    expect(storedEnvironments(pool).size).toBe(1)
     expect(storedRecord(pool, id)).toMatchObject({ path: dir })
 
-    const [abandoned] = [...storedEnvProfiles(pool).keys()]
+    const [abandoned] = [...storedEnvironments(pool).keys()]
 
     // The retry gives the record a new environment and removes the one the first attempt stored.
     const retried = await harness({ pool, sessions: [header('kept', dir)] })
     expect(retried.registry.get(id)!.sessionIds).toEqual(['kept'])
-    expect([...storedEnvProfiles(pool).keys()].sort()).toEqual(
-      [retried.registry.get(id)!.defaultEnvId, retried.registry.get(otherId)!.defaultEnvId].map(String).sort(),
+    expect([...storedEnvironments(pool).keys()].sort()).toEqual(
+      [retried.registry.get(id)!.defaultEnvironmentId, retried.registry.get(otherId)!.defaultEnvironmentId].map(String).sort(),
     )
-    expect(storedEnvProfiles(pool).has(abandoned!)).toBe(false)
+    expect(storedEnvironments(pool).has(abandoned!)).toBe(false)
   })
 
   it('adds bootstrap history to the first of two records that start in one directory', async () => {

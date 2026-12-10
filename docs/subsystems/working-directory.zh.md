@@ -16,7 +16,7 @@ Session 的当前目录由 [`dsh-working-directory`](../../packages/session/work
 
 ## 一种事件，一个写入方
 
-`workspace-root/change` 同时说明三件事：Session 的本机目录、它的调用所指向的执行宿主，以及它跟随的已保存环境和从中抄来的其余目录。每条事件都是完整状态，所以最后一条就能回答这三件事。本服务是唯一的写入方：`set` 和 `ensure` 的恢复改变目录并选定本地宿主，`setHost` 改变执行宿主，`setEnvProfile` 改变跟随的环境，每次写入都原样带上它不改的部分。
+`workspace-root/change` 同时说明三件事：Session 的本机目录、它的调用所指向的执行宿主，以及它跟随的已保存环境和从中抄来的其余目录。每条事件都是完整状态，所以最后一条就能回答这三件事。本服务是唯一的写入方：`set` 和 `ensure` 的恢复改变目录并选定本地宿主，`setHost` 改变执行宿主，`setEnvironment` 改变跟随的环境，每次写入都原样带上它不改的部分。
 
 ```ts type-equiv
 /** The non-local execution host a Session's following tool calls target, and the directory they run in there. */
@@ -30,7 +30,7 @@ interface WorkingDirectoryHost {
 
 ```ts type-equiv
 /** The saved environment a Session follows, with the other directories the Session copied from it. */
-interface WorkingDirectoryEnvProfile {
+interface WorkingDirectoryEnvironment {
   /** Identity of the saved environment; the registry that stores environments owns its meaning. */
   readonly id: string
   /**
@@ -41,7 +41,7 @@ interface WorkingDirectoryEnvProfile {
 }
 ```
 
-`envProfile(session)` 读取跟随的环境。最后一条事件没有该字段的 Session 没有记录环境，不跟随任何环境；`setEnvProfile` 替换已记录的环境，没有任何操作移除它。这条记录是关于 Session 的事实，不是权限：由[会话环境插件](../../packages/session/session-env-profile/README.zh.md)决定记录中的哪些目录可写，并在模型上下文里列出这些目录。授权和这份列表都不存储，也不由日志恢复。fork 随复制的事件继承这条记录，子 Agent 在创建时得到父 Session 的记录。
+`environment(session)` 读取跟随的环境。最后一条事件没有该字段的 Session 没有记录环境，不跟随任何环境；`setEnvironment` 替换已记录的环境，没有任何操作移除它。这条记录是关于 Session 的事实，不是权限：由[会话环境插件](../../packages/session/session-environment/README.zh.md)决定记录中的哪些目录可写，并在模型上下文里列出这些目录。授权和这份列表都不存储，也不由日志恢复。fork 随复制的事件继承这条记录，子 Agent 在创建时得到父 Session 的记录。
 
 ## 模型上下文
 
@@ -61,7 +61,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 One owner for each Session's directory and its model-visible changes.
 
-A Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it. The service is the only writer of `workspace-root/change`: each of its writes changes one of the directory, the tool environment, and the followed saved environment, and repeats the other two as the Session's log last recorded them.
+A Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it. The service is the only writer of `workspace-root/change`: each of its writes changes one of the directory, the execution host, and the followed saved environment, and repeats the other two as the Session's log last recorded them.
 
 ```ts cordis-catalog
 /**
@@ -89,7 +89,7 @@ host(session: Session): { readonly id: string; readonly cwd: string } | undefine
  * @returns the environment id and the other directories copied from it, or undefined while the Session's
  *   log records no saved environment. The value keeps its identity until a later event records another.
  */
-envProfile(session: Session): WorkingDirectoryEnvProfile | undefined
+environment(session: Session): WorkingDirectoryEnvironment | undefined
 
 /**
  * Validate the current directory and restore the original project when it disappeared.
@@ -131,13 +131,13 @@ setHost(session: Session, host: WorkingDirectoryHost | undefined): void
  * Record the saved environment one Session follows and the complete list of other directories copied
  * from it. The event keeps the Session's directory and its selected execution host. A call that names
  * the environment and the list already recorded, in the same order, records nothing. The record grants
- * nothing by itself: a plugin that reads {@link envProfile} decides which directories become writable
+ * nothing by itself: a plugin that reads {@link environment} decides which directories become writable
  * and names them to the model. A recorded environment is replaced, never removed: the service has no
  * operation that makes a Session follow none again.
  * @param session - Session whose record changes.
- * @param envProfile - environment id and other directories.
+ * @param environment - environment id and other directories.
  */
-setEnvProfile(session: Session, envProfile: WorkingDirectoryEnvProfile): void
+setEnvironment(session: Session, environment: WorkingDirectoryEnvironment): void
 ```
 
 Types: [Agent](core.zh.md) · [Session](session.zh.md)

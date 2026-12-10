@@ -16,7 +16,7 @@ Changes are local to one Session. Relative filesystem operations, newly started 
 
 ## One event, one writer
 
-`workspace-root/change` states three things at once: the Session's local directory, the execution host its calls target, and the saved environment it follows with the other directories copied from it. Every event is the complete state, so the last one answers all three. The service is the only writer: `set` and the recovery of `ensure` change the directory and select the local host, `setHost` changes the execution host, `setEnvProfile` changes the followed environment, and each write repeats what it does not change.
+`workspace-root/change` states three things at once: the Session's local directory, the execution host its calls target, and the saved environment it follows with the other directories copied from it. Every event is the complete state, so the last one answers all three. The service is the only writer: `set` and the recovery of `ensure` change the directory and select the local host, `setHost` changes the execution host, `setEnvironment` changes the followed environment, and each write repeats what it does not change.
 
 ```ts type-equiv
 /** The non-local execution host a Session's following tool calls target, and the directory they run in there. */
@@ -30,7 +30,7 @@ interface WorkingDirectoryHost {
 
 ```ts type-equiv
 /** The saved environment a Session follows, with the other directories the Session copied from it. */
-interface WorkingDirectoryEnvProfile {
+interface WorkingDirectoryEnvironment {
   /** Identity of the saved environment; the registry that stores environments owns its meaning. */
   readonly id: string
   /**
@@ -41,7 +41,7 @@ interface WorkingDirectoryEnvProfile {
 }
 ```
 
-`envProfile(session)` reads the followed environment. A Session whose last event lacks the field has no recorded environment and follows none; `setEnvProfile` replaces a recorded environment and no operation removes one. The record is a fact about the Session, not a permission: the [session environment plugin](../../packages/session/session-env-profile/README.md) decides which recorded directories become writable and names those directories in the model context. Neither the grants nor that list is stored or restored from the log. A fork inherits the record with the copied events, and a child Agent receives its parent's record at creation.
+`environment(session)` reads the followed environment. A Session whose last event lacks the field has no recorded environment and follows none; `setEnvironment` replaces a recorded environment and no operation removes one. The record is a fact about the Session, not a permission: the [session environment plugin](../../packages/session/session-environment/README.md) decides which recorded directories become writable and names those directories in the model context. Neither the grants nor that list is stored or restored from the log. A fork inherits the record with the copied events, and a child Agent receives its parent's record at creation.
 
 ## Model context
 
@@ -61,7 +61,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 One owner for each Session's directory and its model-visible changes.
 
-A Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it. The service is the only writer of `workspace-root/change`: each of its writes changes one of the directory, the tool environment, and the followed saved environment, and repeats the other two as the Session's log last recorded them.
+A Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it. The service is the only writer of `workspace-root/change`: each of its writes changes one of the directory, the execution host, and the followed saved environment, and repeats the other two as the Session's log last recorded them.
 
 ```ts cordis-catalog
 /**
@@ -89,7 +89,7 @@ host(session: Session): { readonly id: string; readonly cwd: string } | undefine
  * @returns the environment id and the other directories copied from it, or undefined while the Session's
  *   log records no saved environment. The value keeps its identity until a later event records another.
  */
-envProfile(session: Session): WorkingDirectoryEnvProfile | undefined
+environment(session: Session): WorkingDirectoryEnvironment | undefined
 
 /**
  * Validate the current directory and restore the original project when it disappeared.
@@ -131,13 +131,13 @@ setHost(session: Session, host: WorkingDirectoryHost | undefined): void
  * Record the saved environment one Session follows and the complete list of other directories copied
  * from it. The event keeps the Session's directory and its selected execution host. A call that names
  * the environment and the list already recorded, in the same order, records nothing. The record grants
- * nothing by itself: a plugin that reads {@link envProfile} decides which directories become writable
+ * nothing by itself: a plugin that reads {@link environment} decides which directories become writable
  * and names them to the model. A recorded environment is replaced, never removed: the service has no
  * operation that makes a Session follow none again.
  * @param session - Session whose record changes.
- * @param envProfile - environment id and other directories.
+ * @param environment - environment id and other directories.
  */
-setEnvProfile(session: Session, envProfile: WorkingDirectoryEnvProfile): void
+setEnvironment(session: Session, environment: WorkingDirectoryEnvironment): void
 ```
 
 Types: [Agent](core.md) · [Session](session.md)

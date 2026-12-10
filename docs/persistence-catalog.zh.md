@@ -87,7 +87,7 @@
 | `event:user/message` | event | `a0a395e3c04af9f7587cfeb37edfaa8a3ec83fd8d61b16b23adaf066557d9409` | [`{ type: "user/message" }`](#persistence-type-sha256-a0a395e3c04af9f7587cfeb37edfaa8a3ec83fd8d61b16b23adaf066557d9409) |
 | `event:web/deepseek-search-llm-request` | event | `0c556c9b9f2a96238a6b9bbb99e748206cbff2ed6203041c9571f04ae5802f52` | [`{ type: "web/deepseek-search-llm-request" }`](#persistence-type-sha256-0c556c9b9f2a96238a6b9bbb99e748206cbff2ed6203041c9571f04ae5802f52) |
 | `event:working-directory/change` | event | `124aa62078ca3311353b39cc3bf6c75da281338be6bbf672f8b361d828cddca3` | [`{ type: "working-directory/change" }`](#persistence-type-sha256-124aa62078ca3311353b39cc3bf6c75da281338be6bbf672f8b361d828cddca3) |
-| `event:workspace-root/change` | event | `df600dc20dedc756b39156b2b9c4edf52fcfac07ade01d1778fd92c693cbb38f` | [`{ type: "workspace-root/change" }`](#persistence-type-sha256-df600dc20dedc756b39156b2b9c4edf52fcfac07ade01d1778fd92c693cbb38f) |
+| `event:workspace-root/change` | event | `957999a847320a22814634fa74afa876938c7459e749a067a3086bbddb45c1c7` | [`{ type: "workspace-root/change" }`](#persistence-type-sha256-957999a847320a22814634fa74afa876938c7459e749a067a3086bbddb45c1c7) |
 | `event:workspace/changes` | event | `e308ccf867a5398e316e0af8cb6ce238a8d33a63b9b384c8250a686786285f72` | [`{ type: "workspace/changes" }`](#persistence-type-sha256-e308ccf867a5398e316e0af8cb6ce238a8d33a63b9b384c8250a686786285f72) |
 
 ## 事件信封
@@ -1380,7 +1380,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
  * execution host its Agent's following calls target, or a change of the saved environment it follows.
  * Every event states all three, so the last one alone answers each question; the immutable Session
  * header retains the directory the Session started in. An event without `host` selects the local
- * host, so a Host move returns tool calls to it. An event without `envProfile` belongs to a Session
+ * host, so a Host move returns tool calls to it. An event without `environment` belongs to a Session
  * whose log records no saved environment yet; no writer removes a recorded one.
  */
 'workspace-root/change': {
@@ -1399,12 +1399,21 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
   /**
    * Saved environment the Session follows, and the other directories copied from it. A reader that
    * ignores it sees a Session with one directory, which never widens what the Session may write.
+   *
+   * Release 0.2.3-alpha.4 stored the selected execution host under this name, as `{ id, cwd }`, before
+   * that selection moved to `host`. No writer produces that value. A reader recognizes it by the absent
+   * `additionalRoots` and takes the event as recording neither a saved environment nor a host.
    */
-  envProfile?: {
+  environment?: {
     /** Identity of the saved environment. */
     id: string
     /** Absolute local directories of the environment besides the Session's own; the complete list. */
     additionalRoots: string[]
+  } | {
+    /** Execution host handle that release 0.2.3-alpha.4 stored. */
+    id: string
+    /** Directory on that host. */
+    cwd: string
   }
 }
 ```
@@ -6040,6 +6049,17 @@ SHA-256: `9947aa5938fe19a895298da412917acbf9ffb5093a73ab8baa257e6ae9e63a07`
 - [`{ compactionId, llmStreamCall, maxTokens?, model, … }`](#persistence-type-sha256-a99ec0993c62c058e50af9f68922202a3b54f5e259bc2abf1915a73381d2316d)
 - [`{ compactionId, maxTokens?, model, provider, … }`](#persistence-type-sha256-576a2de8355eb09850963ff5953420b172e274d9283666eb7d889097db120796)
 
+<a id="persistence-type-sha256-9b90492d958c420220a095f5021b487e0c343f7f9c6eeb4ff41a3ccbb6af781e"></a>
+
+### `union (2 variants)`
+
+SHA-256: `9b90492d958c420220a095f5021b487e0c343f7f9c6eeb4ff41a3ccbb6af781e`
+
+以下类型之一：
+
+- [`{ additionalRoots, id }`](#persistence-type-sha256-6d3c1dec608011e1f8ebcba2d2b8032256327ab11f1cb81628139a89f831ea4b)
+- [`{ cwd, id }`](#persistence-type-sha256-f4c87ddbba2ef55c4a7d7beded7c205ab0ee9c346785b4030b795f32bdcd2577)
+
 <a id="persistence-type-sha256-5776e5553ff2dfe3f5bc202dbb1e7c9f93e35a531aebb7764c23b2b6153b2ccc"></a>
 
 <a id="persistence-type-sessioneventenvelope"></a>
@@ -6181,7 +6201,7 @@ SHA-256: `20a57544bbf204dacd1ae6beb2ab29444365c3c869f2afdf489dcdcbc3d9c8c5`
 
 SHA-256: `6d3c1dec608011e1f8ebcba2d2b8032256327ab11f1cb81628139a89f831ea4b`
 
-来源：[`packages/session/working-directory/src/index.ts:92`](../packages/session/working-directory/src/index.ts)
+来源：[`packages/session/working-directory/src/index.ts:96`](../packages/session/working-directory/src/index.ts)
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|
@@ -6569,18 +6589,18 @@ SHA-256: `da60ed58a8fa23d7aa4920ab5c1f4e3d28109cb0797ef9e5c8b125721b847582`
 |---|---|---|
 | `cwd` | 必需 | `string` |
 
-<a id="persistence-type-sha256-7381c2818a23a2ca673542f660f180d6bcc10109fa27f00bcb8a37f5e227bcf7"></a>
+<a id="persistence-type-sha256-bcbc0afbba4b7400d5fa1cd8322f98762f847939cb9264ca81144a9945e598a9"></a>
 
-### `{ cwd, envProfile?, host? }`
+### `{ cwd, environment?, host? }`
 
-SHA-256: `7381c2818a23a2ca673542f660f180d6bcc10109fa27f00bcb8a37f5e227bcf7`
+SHA-256: `bcbc0afbba4b7400d5fa1cd8322f98762f847939cb9264ca81144a9945e598a9`
 
 来源：[`packages/session/working-directory/src/index.ts:75`](../packages/session/working-directory/src/index.ts)
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|
 | `cwd` | 必需 | `string` |
-| `envProfile` | 可选 | [`{ additionalRoots, id }`](#persistence-type-sha256-6d3c1dec608011e1f8ebcba2d2b8032256327ab11f1cb81628139a89f831ea4b) |
+| `environment` | 可选 | [`union (2 variants)`](#persistence-type-sha256-9b90492d958c420220a095f5021b487e0c343f7f9c6eeb4ff41a3ccbb6af781e) |
 | `host` | 可选 | [`{ cwd, id }`](#persistence-type-sha256-f4c87ddbba2ef55c4a7d7beded7c205ab0ee9c346785b4030b795f32bdcd2577) |
 
 <a id="persistence-type-sha256-f4c87ddbba2ef55c4a7d7beded7c205ab0ee9c346785b4030b795f32bdcd2577"></a>
@@ -6589,7 +6609,7 @@ SHA-256: `7381c2818a23a2ca673542f660f180d6bcc10109fa27f00bcb8a37f5e227bcf7`
 
 SHA-256: `f4c87ddbba2ef55c4a7d7beded7c205ab0ee9c346785b4030b795f32bdcd2577`
 
-来源：[`packages/session/working-directory/src/index.ts:82`](../packages/session/working-directory/src/index.ts)
+来源：[`packages/session/working-directory/src/index.ts:101`](../packages/session/working-directory/src/index.ts) · [`packages/session/working-directory/src/index.ts:82`](../packages/session/working-directory/src/index.ts)
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|
@@ -10100,17 +10120,17 @@ SHA-256: `124aa62078ca3311353b39cc3bf6c75da281338be6bbf672f8b361d828cddca3`
 | `time` | 必需 | `number` |
 | `type` | 必需 | `"working-directory/change"` |
 
-<a id="persistence-type-sha256-df600dc20dedc756b39156b2b9c4edf52fcfac07ade01d1778fd92c693cbb38f"></a>
+<a id="persistence-type-sha256-957999a847320a22814634fa74afa876938c7459e749a067a3086bbddb45c1c7"></a>
 
 <a id="persistence-type-eventworkspace-rootchange"></a>
 
 ### `{ type: "workspace-root/change" }`
 
-SHA-256: `df600dc20dedc756b39156b2b9c4edf52fcfac07ade01d1778fd92c693cbb38f`
+SHA-256: `957999a847320a22814634fa74afa876938c7459e749a067a3086bbddb45c1c7`
 
 | 属性 | 存在性 | 类型 |
 |---|---|---|
-| `data` | 必需 | [`{ cwd, envProfile?, host? }`](#persistence-type-sha256-7381c2818a23a2ca673542f660f180d6bcc10109fa27f00bcb8a37f5e227bcf7) |
+| `data` | 必需 | [`{ cwd, environment?, host? }`](#persistence-type-sha256-bcbc0afbba4b7400d5fa1cd8322f98762f847939cb9264ca81144a9945e598a9) |
 | `ignorable` | 可选 | `true` |
 | `seq` | 必需 | `number` |
 | `time` | 必需 | `number` |

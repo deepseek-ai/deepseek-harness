@@ -12,21 +12,21 @@ A workspace was one local directory: it owned the Sessions whose header `cwd` eq
 
 Three records replace the one, each with one owner.
 
-- A **saved environment** (`EnvProfile`, in the `env_profiles` table of the `workspace` storage domain) is an ordered list of resources. A resource is a directory on a host; every resource is on this machine, and the record stores no host. The first resource is the main directory.
-- A **workspace** is a title, an ordered account of Session ids, and a default environment that it owns and names by `defaultEnvId`. It names no directory. A Session belongs to the workspace that accounts its id, so the account compares no directory and changes no permission or log.
-- A **Session** records in its own log which environment it follows and the other directories copied from it, in the optional `envProfile { id, additionalRoots }` of `workspace-root/change`. Its header `cwd` stays the directory it started in.
+- A **saved environment** (`Environment`, in the `environments` table of the `workspace` storage domain) is an ordered list of resources. A resource is a directory on a host; every resource is on this machine, and the record stores no host. The first resource is the main directory.
+- A **workspace** is a title, an ordered account of Session ids, and a default environment that it owns and names by `defaultEnvironmentId`. It names no directory. A Session belongs to the workspace that accounts its id, so the account compares no directory and changes no permission or log.
+- A **Session** records in its own log which environment it follows and the other directories copied from it, in the optional `environment { id, additionalRoots }` of `workspace-root/change`. Its header `cwd` stays the directory it started in.
 
 ### A workspace owns one environment
 
-A Session does not choose an environment: it follows the default environment of the workspace it is created in. The environment has an id of its own, and the workspace record names it by `defaultEnvId`. The registry creates the environment with the workspace, deletes it with the workspace, and exposes no operation that shares an environment, points a workspace at another one, or creates or deletes one on its own, so every workspace owns exactly one. The Session's log names the environment by id, not the workspace: membership stays a grouping, and a workspace with several environments, an environment that workspaces share, or a Session that chooses its environment later changes the registry, not the Session logs.
+A Session does not choose an environment: it follows the default environment of the workspace it is created in. The environment has an id of its own, and the workspace record names it by `defaultEnvironmentId`. The registry creates the environment with the workspace, deletes it with the workspace, and exposes no operation that shares an environment, points a workspace at another one, or creates or deletes one on its own, so every workspace owns exactly one. The Session's log names the environment by id, not the workspace: membership stays a grouping, and a workspace with several environments, an environment that workspaces share, or a Session that chooses its environment later changes the registry, not the Session logs.
 
 `@deepseek-ai/dsh-workspace` owns both tables behind one operation queue and writes the two records of a workspace under one recoverable marker, so every workspace names a stored environment; startup deletes an environment that no workspace names and refuses a state in which two workspaces name the same one. Its only environment write replaces the resource list. Domain version 3 opens version 2 data and rewrites each record at startup into a workspace plus a new environment with one resource.
 
 ### The Session log states facts; grants are registered each time
 
-`workspace-root/change` is one event with one writer, `WorkingDirectoryService`, and every event states the complete state: directory, execution host, and followed environment. A write changes one part and repeats the others. The Session format version does not change: a reader that ignores `envProfile` sees a Session with one directory.
+`workspace-root/change` is one event with one writer, `WorkingDirectoryService`, and every event states the complete state: directory, execution host, and followed environment. A write changes one part and repeats the others. The Session format version does not change: a reader that ignores `environment` sees a Session with one directory.
 
-The log stores which directories the Session has, not a permission. `@deepseek-ai/dsh-session-env-profile` registers the recorded directories through `ctx.sandboxPolicy.registerWritableRoot` at every Agent creation and before every model request, as the [writable-directory decision](2026-10-26-session-writable-directory-effects.md) requires of every runtime grant, so removing the plugin removes the authority.
+The log stores which directories the Session has, not a permission. `@deepseek-ai/dsh-session-environment` registers the recorded directories through `ctx.sandboxPolicy.registerWritableRoot` at every Agent creation and before every model request, as the [writable-directory decision](2026-10-26-session-writable-directory-effects.md) requires of every runtime grant, so removing the plugin removes the authority.
 
 Before registering, the plugin leaves out a directory that does not exist under its own physical path, a directory inside the Session's main folder, and a directory inside another recorded one. The sandbox keeps rejecting an invalid write root at execution; the plugin never hands it one, so a deleted directory does not fail every confined operation of the Sessions that follow the environment. The model context lists exactly the registered directories.
 
@@ -40,9 +40,9 @@ Replacing an environment's resources writes only the environment. At the first s
 
 **Resources on the workspace record.** The Session's log would then name a workspace, and accounting the Session in another workspace would change what it may write. Sharing an environment between workspaces later would need a new record and a change of every log.
 
-**Store the environment under the workspace's id.** One-to-one ownership would then hold without a reference, but a workspace with several environments, or an environment that workspaces share, would need the reference added and every stored record rewritten. The explicit `defaultEnvId` keeps both open; the registry's operations keep today's rule.
+**Store the environment under the workspace's id.** One-to-one ownership would then hold without a reference, but a workspace with several environments, or an environment that workspaces share, would need the reference added and every stored record rewritten. The explicit `defaultEnvironmentId` keeps both open; the registry's operations keep today's rule.
 
-**A separate `env-profile/bind` event beside an `additionalRoots` field.** It changes one event schema and adds another type for one fact: the directory list is a copy of one environment, so its id belongs beside it.
+**A separate `environment/bind` event beside an `additionalRoots` field.** It changes one event schema and adds another type for one fact: the directory list is a copy of one environment, so its id belongs beside it.
 
 **Put the followed environment into the existing `host` field.** Its `id` is an execution host handle and its presence means a remote host is selected, so a local Session that carried it would be read as remote. The field names where tool calls run; the followed environment is a second fact, recorded beside it.
 
@@ -50,7 +50,7 @@ Replacing an environment's resources writes only the environment. At the first s
 
 **Decide a new Session's environment at its first turn.** The decision compares the environment's main directory with the directory the Session started in, and both the main directory and the workspace can change between creation and the first message. A Session created in a workspace whose environment then got another main directory never followed it, and gained no other directory. The join is the moment the choice is known, so the record is written there; the first-turn rule remains for logs that hold no record.
 
-**Record an explicit "follows no environment" state.** Nothing removes a Session from its environment, so `setEnvProfile` takes no empty value. With one, an absent record would have two meanings, never recorded and removed on purpose, and the first-turn rule would bind a Session that was meant to stay unbound.
+**Record an explicit "follows no environment" state.** Nothing removes a Session from its environment, so `setEnvironment` takes no empty value. With one, an absent record would have two meanings, never recorded and removed on purpose, and the first-turn rule would bind a Session that was meant to stay unbound.
 
 **Freeze the directories at creation.** Every resource change would then need new Sessions to take effect, while the product rule is that a changed environment reaches the Sessions that follow it.
 
@@ -66,4 +66,4 @@ Several workspaces may start in one directory and may hold one title, so a works
 
 Adding a resource to an environment widens the write scope of every Session that follows it, whatever workspace accounts it. Deleting a workspace deletes its environment: a Session that followed it keeps the directories its log records and copies no further change. A recorded directory that contains the main folder keeps the main checkout writable from a worktree Session. Other directories are shared checkouts: worktrees isolate only the main folder's repository.
 
-An earlier release refuses the version 3 domain. Not built: resources on another host, which turn `envProfile.additionalRoots` into `envProfile.resources: { host?, path }[]` and leave the rest of the event as it is; several environments per workspace or per Session, a choice of environment at Session creation, environment variables, the other directories' instruction files and skills, and file views over more than the current directory.
+An earlier release refuses the version 3 domain. Not built: resources on another host, which turn `environment.additionalRoots` into `environment.resources: { host?, path }[]` and leave the rest of the event as it is; several environments per workspace or per Session, a choice of environment at Session creation, environment variables, the other directories' instruction files and skills, and file views over more than the current directory.

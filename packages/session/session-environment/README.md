@@ -3,13 +3,13 @@ description: "Keep a Session's other directories in step with the saved environm
 kind: "package-reference"
 ---
 
-# @deepseek-ai/dsh-session-env-profile
+# @deepseek-ai/dsh-session-environment
 
 English | [中文](README.zh.md)
 
 ## Summary
 
-Apply the saved environment a Session follows. A Session's log records, in the `envProfile` of `workspace-root/change`, the environment it follows and the other directories copied from it. This plugin copies the environment's current directories into that record when a turn starts, lets `workspace-write` modify files under the recorded directories that can be used, and lists the same directories in the model context. The `dsh-base` bundle mounts it.
+Apply the saved environment a Session follows. A Session's log records, in the `environment` of `workspace-root/change`, the environment it follows and the other directories copied from it. This plugin copies the environment's current directories into that record when a turn starts, lets `workspace-write` modify files under the recorded directories that can be used, and lists the same directories in the model context. The `dsh-base` bundle mounts it.
 
 ## Table of Contents
 
@@ -28,7 +28,7 @@ Apply the saved environment a Session follows. A Session's log records, in the `
 A profile built on `dsh-base` already has this plugin. Another composition mounts it beside `agents`, `fs`, `sandboxPolicy`, `systemPrompt`, and `workingDirectory` providers; it has no configuration.
 
 ```yaml
-- name: '@deepseek-ai/dsh-session-env-profile'
+- name: '@deepseek-ai/dsh-session-environment'
 ```
 
 The [workspace registry](../../workspace/workspace/README.md) is optional. Where it is mounted, the plugin follows its saved environments; elsewhere, such as a headless run that resumes a stored Session, the plugin applies the directories the log already records and copies nothing.
@@ -58,7 +58,7 @@ An Agent that existed before the plugin was mounted is read at its next model re
 
 ### When the environment is copied
 
-The plugin writes the record at two points, each as one `workspace-root/change` through `ctx.workingDirectory.setEnvProfile`.
+The plugin writes the record at two points, each as one `workspace-root/change` through `ctx.workingDirectory.setEnvironment`.
 
 When a live Session joins a workspace, on the registry's `workspace/session-attached`: a Session whose log names no environment records the default environment of that workspace, when the Session started in that environment's main directory. The registry awaits the write before `attachSession` resolves, so a Session created in a workspace carries the record before its first turn. From then on the Session follows that environment by id: a new main directory of the environment or the deletion of the workspace before the first turn does not end it. A Session without a live Agent at that moment, and one that started elsewhere, record nothing then.
 
@@ -77,7 +77,7 @@ A recorded environment is replaced and never removed. A turn that is already run
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The plugin listens to `agent/created`, `agent/pre-step`, `agent/disposed`, and a prepended `session/event`. In `agent/pre-step` it copies the environment at step 1, then reads the directories, then calls `next()`, so the loop's context refresh for that request already renders what the step recorded and registered. Reads of one Session run one after another; a read whose record changed while it inspected directories registers nothing, because the event that changed the record queued its own read. The plugin keeps, per Session, the registered directories and the Agent they belong to; its `session-env-profile:other-directories` context renders that list at each request and contributes nothing while it is empty. Its context owns every registration, so unloading the plugin removes them all.
+The plugin listens to `agent/created`, `agent/pre-step`, `agent/disposed`, and a prepended `session/event`. In `agent/pre-step` it copies the environment at step 1, then reads the directories, then calls `next()`, so the loop's context refresh for that request already renders what the step recorded and registered. Reads of one Session run one after another; a read whose record changed while it inspected directories registers nothing, because the event that changed the record queued its own read. The plugin keeps, per Session, the registered directories and the Agent they belong to; its `session-environment:other-directories` context renders that list at each request and contributes nothing while it is empty. Its context owns every registration, so unloading the plugin removes them all.
 
 | Source | Responsibility |
 |---|---|
@@ -94,7 +94,7 @@ No runtime invariant companion is published: the sandbox policy owns the grants,
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [Working directory](../working-directory/README.md) — the `envProfile` record, its single writer, and the context sentence.
+- [Working directory](../working-directory/README.md) — the `environment` record, its single writer, and the context sentence.
 - [Sandbox policy](../../sandbox/sandbox-policy/README.md) — registration rules and the model-visible policy text.
 - [Workspace registry](../../workspace/workspace/README.md) — workspaces and the default environment each owns.
 - [Model decision](../../../.agents/notes/implemented/architecture/2026-12-07-session-environment-profiles.md) — why a Session records its directories and why grants are registered again on every creation.
@@ -108,7 +108,7 @@ No runtime invariant companion is published: the sandbox policy owns the grants,
 
 #### What the model sees
 
-One `session-env-profile:other-directories` contribution in the runtime-context snapshot, between the working directory and the file policy, while the Session has at least one registered directory: `Other directories of this session: <JSON array of absolute paths>.`, in recorded order. It stays when optional runtime context is disabled, and a Session without other directories receives no contribution. The sandbox policy's `sandbox:policy` context lists the same directories under `Additional writable directories` while the Session's mode is `workspace-write`.
+One `session-environment:other-directories` contribution in the runtime-context snapshot, between the working directory and the file policy, while the Session has at least one registered directory: `Other directories of this session: <JSON array of absolute paths>.`, in recorded order. It stays when optional runtime context is disabled, and a Session without other directories receives no contribution. The sandbox policy's `sandbox:policy` context lists the same directories under `Additional writable directories` while the Session's mode is `workspace-write`.
 
 #### Token effect
 

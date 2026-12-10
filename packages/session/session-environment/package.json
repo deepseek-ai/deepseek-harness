@@ -1,5 +1,5 @@
 {
-  "name": "@deepseek-ai/dsh-session-env-profile",
+  "name": "@deepseek-ai/dsh-session-environment",
   "description": "Keeps a Session's other directories in step with the saved environment it follows, grants workspace-write under them, and lists them in the model context",
   "version": "0.2.3-alpha.4",
   "publishConfig": {
@@ -29,7 +29,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/deepseek-ai/deepseek-harness.git",
-    "directory": "packages/session/session-env-profile"
+    "directory": "packages/session/session-environment"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",

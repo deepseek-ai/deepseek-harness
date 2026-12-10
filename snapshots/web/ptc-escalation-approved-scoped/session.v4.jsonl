@@ -2,7 +2,7 @@
 {"type":"permission/preset","data":{"preset":"workspace-write"}}
 {"type":"sandbox/mode","data":{"mode":"workspace-write"}}
 {"type":"approval/policy","data":{"policy":"ask"}}
-{"type":"workspace-root/change","data":{"cwd":"{{cwd}}","envProfile":{"id":"{{id:1}}","additionalRoots":[]}}}
+{"type":"workspace-root/change","data":{"cwd":"{{cwd}}","environment":{"id":"{{id:1}}","additionalRoots":[]}}}
 {"type":"command/run","data":{"commandId":"{{command:1}}","name":"permission","args":" read-only","source":{"kind":"user"}}}
 {"type":"permission/preset","data":{"preset":"read-only"}}
 {"type":"sandbox/mode","data":{"mode":"read-only"}}

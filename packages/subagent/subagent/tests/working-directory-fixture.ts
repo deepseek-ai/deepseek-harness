@@ -28,11 +28,11 @@ export class FixtureWorkingDirectory extends Service {
   }
 
   /** No fixture Session follows a saved environment, so a child copies none from its parent. */
-  envProfile(): undefined {
+  environment(): undefined {
     return undefined
   }
 
-  setEnvProfile(): void {}
+  setEnvironment(): void {}
 }
 
 /** Mount the directory collaborator without filesystem or model-context behavior unrelated to an orchestration test. */

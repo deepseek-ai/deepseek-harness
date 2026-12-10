@@ -21,7 +21,7 @@ const SHARED = '/usr/share'
  */
 export function apply(ctx: Context): void {
   ctx.on('agent/created', ({ agent }) => {
-    ctx.workingDirectory.setEnvProfile(agent.session, {
+    ctx.workingDirectory.setEnvironment(agent.session, {
       id: 'env-snapshot',
       additionalRoots: [SHARED, join(process.cwd(), 'inside'), '/dsh-snapshot-missing-directory'],
     })

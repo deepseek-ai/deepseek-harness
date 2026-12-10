@@ -13,8 +13,8 @@ import type { scheduleDomain } from './storage.ts'
 async function soleWorkspaceStartingIn(registry: Context['workspaceRegistry'], directory: string): Promise<WorkspaceId | undefined> {
   const found = await registry.resolveByPath(directory)
   if (found === undefined) return undefined
-  const main = registry.envProfiles.mainDirectory(found.defaultEnvId)
-  const starting = registry.list().filter(workspace => registry.envProfiles.mainDirectory(workspace.defaultEnvId) === main)
+  const main = registry.environments.mainDirectory(found.defaultEnvironmentId)
+  const starting = registry.list().filter(workspace => registry.environments.mainDirectory(workspace.defaultEnvironmentId) === main)
   return starting.length === 1 ? found.id : undefined
 }
 

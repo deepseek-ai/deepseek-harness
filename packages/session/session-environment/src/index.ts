@@ -1,11 +1,11 @@
 /**
  * Applies the saved environment a Session follows. When a workspace registry is mounted, it records the
- * environment in the Session's log through `ctx.workingDirectory.setEnvProfile` when a live Session joins a
+ * environment in the Session's log through `ctx.workingDirectory.setEnvironment` when a live Session joins a
  * workspace, and at the start of each turn it copies the environment's current directories into that record.
  * Before each model request it grants `workspace-write` under the recorded other
  * directories that can be used and names the same directories in the model context. Neither is stored; the
  * [README](../README.md) states when each directory is read.
- * @module @deepseek-ai/dsh-session-env-profile
+ * @module @deepseek-ai/dsh-session-environment
  */
 
 import type { Context } from '@deepseek-ai/cordis'
@@ -17,11 +17,11 @@ import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-workspace'
 import { physicalDirectory, usableDirectories } from './directories.ts'
-import { followedEnvProfile } from './follow.ts'
-import type { EnvProfileSource } from './follow.ts'
+import { followedEnvironment } from './follow.ts'
+import type { EnvironmentSource } from './follow.ts'
 
 /** Cordis plugin name. */
-export const name = 'session-env-profile'
+export const name = 'session-environment'
 /** Services that find live Agents, read the directories, hold the grants, carry the model context, and record a Session's directories. */
 export const inject = ['agents', 'fs', 'sandboxPolicy', 'systemPrompt', 'workingDirectory']
 
@@ -57,7 +57,7 @@ export function apply(ctx: Context): void {
   const reads = new Set<Promise<void>>()
   const lifetime = new AbortController()
   ctx.effect(() => async () => {
-    lifetime.abort(/* plain-error: abort reason of this plugin's own reads, which no caller receives */ new Error('session-env-profile disposed'))
+    lifetime.abort(/* plain-error: abort reason of this plugin's own reads, which no caller receives */ new Error('session-environment disposed'))
     await Promise.allSettled(reads)
   })
 
@@ -90,7 +90,7 @@ export function apply(ctx: Context): void {
     } catch (error) {
       // The plugin's fiber refuses new effects from the start of its unload, before `lifetime` aborts.
       state.dispose()
-      ctx.logger.debug(`session-env-profile: could not register the directories of Session ${JSON.stringify(session.id)}: ${String(error)}`)
+      ctx.logger.debug(`session-environment: could not register the directories of Session ${JSON.stringify(session.id)}: ${String(error)}`)
     }
   }
 
@@ -101,7 +101,7 @@ export function apply(ctx: Context): void {
     unreadable.set(session, reported)
     if (reported.has(path)) return
     reported.add(path)
-    ctx.logger.warn(`session-env-profile: could not inspect ${JSON.stringify(path)} for Session ${JSON.stringify(session.id)}; it is treated as missing: ${String(error)}`)
+    ctx.logger.warn(`session-environment: could not inspect ${JSON.stringify(path)} for Session ${JSON.stringify(session.id)}; it is treated as missing: ${String(error)}`)
   }
 
   /**
@@ -130,14 +130,14 @@ export function apply(ctx: Context): void {
     const state = stateOf(agent)
     if (state === undefined) return
     const signal = caller === undefined ? lifetime.signal : AbortSignal.any([lifetime.signal, caller])
-    const recorded = ctx.workingDirectory.envProfile(session)
+    const recorded = ctx.workingDirectory.environment(session)
     let directories: readonly string[] = []
     if (recorded !== undefined && recorded.additionalRoots.length > 0) {
       const main = resolved === undefined ? await mainFolder(session, signal) : resolved.folder
       directories = await usableDirectories(path => inspect(session, path, signal), main, recorded.additionalRoots)
     }
     // A cancelled read decides nothing, and a record written during the read is read at the next step.
-    if (signal.aborted || registered.get(session) !== state || ctx.workingDirectory.envProfile(session) !== recorded) return
+    if (signal.aborted || registered.get(session) !== state || ctx.workingDirectory.environment(session) !== recorded) return
     if (!sameOrder(state.directories, directories)) register(state, directories)
   }
 
@@ -147,7 +147,7 @@ export function apply(ctx: Context): void {
    */
   const refresh = (agent: Agent, caller: AbortSignal | undefined, resolved?: ResolvedMain): Promise<void> => {
     const queued = (pending.get(agent.session) ?? Promise.resolve()).then(() => read(agent, caller, resolved)).catch((error: unknown) => {
-      ctx.logger.warn(`session-env-profile: could not read the directories of Session ${JSON.stringify(agent.session.id)}; its registrations stay as they are: ${String(error)}`)
+      ctx.logger.warn(`session-environment: could not read the directories of Session ${JSON.stringify(agent.session.id)}; its registrations stay as they are: ${String(error)}`)
     })
     const tracked = queued.finally(() => reads.delete(tracked))
     reads.add(tracked)
@@ -159,13 +159,13 @@ export function apply(ctx: Context): void {
    * Write what a Session's log should record about its environment when that differs from the log; a failure
    * is reported and leaves the log as it is.
    */
-  const record = (registry: EnvProfileSource, session: Session, main: string | undefined): void => {
+  const record = (registry: EnvironmentSource, session: Session, main: string | undefined): void => {
     try {
-      const recorded = ctx.workingDirectory.envProfile(session)
-      const followed = followedEnvProfile(registry, session, recorded, main)
-      if (followed !== undefined && followed !== recorded) ctx.workingDirectory.setEnvProfile(session, followed)
+      const recorded = ctx.workingDirectory.environment(session)
+      const followed = followedEnvironment(registry, session, recorded, main)
+      if (followed !== undefined && followed !== recorded) ctx.workingDirectory.setEnvironment(session, followed)
     } catch (error) {
-      ctx.logger.warn(`session-env-profile: could not record the environment of Session ${JSON.stringify(session.id)}; its recorded directories stay as they are: ${String(error)}`)
+      ctx.logger.warn(`session-environment: could not record the environment of Session ${JSON.stringify(session.id)}; its recorded directories stay as they are: ${String(error)}`)
     }
   }
 
@@ -179,7 +179,7 @@ export function apply(ctx: Context): void {
     const registry = ctx.get('workspaceRegistry')
     if (registry === undefined) return undefined
     const session = agent.session
-    if (ctx.workingDirectory.envProfile(session) === undefined && registry.resolveBySession(session.id) === undefined) return undefined
+    if (ctx.workingDirectory.environment(session) === undefined && registry.resolveBySession(session.id) === undefined) return undefined
     const main = await mainFolder(session, signal)
     if (signal.aborted || lifetime.signal.aborted) return undefined
     record(registry, session, main)
@@ -193,17 +193,17 @@ export function apply(ctx: Context): void {
   const join = async (agent: Agent): Promise<void> => {
     const registry = ctx.get('workspaceRegistry')
     const session = agent.session
-    if (registry === undefined || ctx.workingDirectory.envProfile(session) !== undefined) return
+    if (registry === undefined || ctx.workingDirectory.environment(session) !== undefined) return
     const main = await mainFolder(session, lifetime.signal)
     // The Agent may have ended, the plugin may be unloading, and a turn that started meanwhile recorded the environment.
-    if (lifetime.signal.aborted || disposed.has(agent) || ctx.workingDirectory.envProfile(session) !== undefined) return
+    if (lifetime.signal.aborted || disposed.has(agent) || ctx.workingDirectory.environment(session) !== undefined) return
     record(registry, session, main)
   }
 
   // Rendered at each request from what the Session has registered by then; empty text contributes nothing,
   // so a Session without other directories receives the context it had before.
   ctx.systemPrompt.context({
-    name: 'session-env-profile:other-directories',
+    name: 'session-environment:other-directories',
     order: ctx.systemPrompt.getContextOrder('OTHER_DIRECTORIES'),
     required: true,
     interpolate: false,
@@ -241,7 +241,9 @@ export function apply(ctx: Context): void {
     if (event.type !== 'workspace-root/change') return
     const state = registered.get(session)
     if (state === undefined) return
-    const recorded = new Set(event.data.envProfile?.additionalRoots)
+    // An execution host selection that release 0.2.3-alpha.4 stored under this member lists no directory.
+    const { environment } = event.data
+    const recorded = new Set(environment !== undefined && 'additionalRoots' in environment ? environment.additionalRoots : [])
     const kept = state.directories.filter(directory => recorded.has(directory))
     if (kept.length !== state.directories.length) register(state, kept)
   }, { prepend: true })

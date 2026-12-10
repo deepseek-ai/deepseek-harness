@@ -1,6 +1,6 @@
 ---
 kind: upgrade-guide
-description: "`workspace-root/change` 用 `envProfile` 记录会话跟随的已保存环境；自己追加这条事件的插件会丢掉这条记录，所以每一次改动都要经过 `ctx.workingDirectory`。"
+description: "`workspace-root/change` 用 `environment` 记录会话跟随的已保存环境；自己追加这条事件的插件会丢掉这条记录，所以每一次改动都要经过 `ctx.workingDirectory`。"
 ---
 
 # `ctx.workingDirectory` 是 `workspace-root/change` 的唯一写入方
@@ -9,7 +9,7 @@ description: "`workspace-root/change` 用 `envProfile` 记录会话跟随的已�
 
 ## 变更
 
-`workspace-root/change` 新增可选的 `envProfile: { id, additionalRoots }`：会话跟随的已保存环境，以及从它抄来的其余目录。每条事件都写完整状态，所以没有 `envProfile` 的事件表示会话不跟随任何环境。[类型确认记录](../../../persistence-changes/2026-12-07-workspace-root-change-env-profile.zh.md)记录了读取规则；会话格式版本不变。
+`workspace-root/change` 新增可选的 `environment: { id, additionalRoots }`：会话跟随的已保存环境，以及从它抄来的其余目录。每条事件都写完整状态，所以没有 `environment` 的事件表示会话不跟随任何环境。0.2.3-alpha.4 版本把选中的执行主机以 `{ id, cwd }` 存在同一个名字下；不能指望该版本打开本版本在工作区里创建的会话。[类型确认记录](../../../persistence-changes/2026-12-07-workspace-root-change-session-environment.zh.md)记录了读取规则；会话格式版本不变。
 
 现在由 `WorkingDirectoryService` 写每一条这样的事件，并原样带上本次不改的部分。自己调用 `session.append('workspace-root/change', …)` 的插件仍能编译，但它写出的事件会终止会话的环境记录：会话失去其余目录的写授权，模型上下文里也不再列出它们，直到下一轮开始。只有自己追加这条事件的插件受影响。
 

@@ -6115,7 +6115,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'workingDirectory',
     summary: 'One owner for each Session\'s directory and its model-visible changes.',
-    description: 'One owner for each Session\'s directory and its model-visible changes.\n\nA Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it. The service is the only writer of `workspace-root/change`: each of its writes changes one of the directory, the tool environment, and the followed saved environment, and repeats the other two as the Session\'s log last recorded them.',
+    description: 'One owner for each Session\'s directory and its model-visible changes.\n\nA Session works in one directory. Relative paths resolve from it, and it is the workspace root that the write boundary, file views, and discovery follow. Only Host operations move it, through set or the recovery of ensure. The `working-directory/change` events of a log written while the model could move the directory do not move it. The service is the only writer of `workspace-root/change`: each of its writes changes one of the directory, the execution host, and the followed saved environment, and repeats the other two as the Session\'s log last recorded them.',
     methods: [
       {
         signature: 'readonly defaultDirectory: string',
@@ -6135,7 +6135,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the execution host handle and its absolute directory, or undefined while the local host is selected.',
       },
       {
-        signature: 'envProfile(session: Session): WorkingDirectoryEnvProfile | undefined',
+        signature: 'environment(session: Session): WorkingDirectoryEnvironment | undefined',
         description: 'Read the saved environment the Session\'s last `workspace-root/change` follows, without I/O. The directories are the recorded ones; whether each exists is not checked here.',
         parameters: [{ name: 'session', description: 'Session whose record is requested.' }],
         returns: 'the environment id and the other directories copied from it, or undefined while the Session\'s log records no saved environment. The value keeps its identity until a later event records another.',
@@ -6160,9 +6160,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'session', description: 'Session whose selection changes.' }, { name: 'host', description: 'execution host handle and absolute directory on it, or undefined for the local host.' }],
       },
       {
-        signature: 'setEnvProfile(session: Session, envProfile: WorkingDirectoryEnvProfile): void',
-        description: 'Record the saved environment one Session follows and the complete list of other directories copied from it. The event keeps the Session\'s directory and its selected execution host. A call that names the environment and the list already recorded, in the same order, records nothing. The record grants nothing by itself: a plugin that reads envProfile decides which directories become writable and names them to the model. A recorded environment is replaced, never removed: the service has no operation that makes a Session follow none again.',
-        parameters: [{ name: 'session', description: 'Session whose record changes.' }, { name: 'envProfile', description: 'environment id and other directories.' }],
+        signature: 'setEnvironment(session: Session, environment: WorkingDirectoryEnvironment): void',
+        description: 'Record the saved environment one Session follows and the complete list of other directories copied from it. The event keeps the Session\'s directory and its selected execution host. A call that names the environment and the list already recorded, in the same order, records nothing. The record grants nothing by itself: a plugin that reads environment decides which directories become writable and names them to the model. A recorded environment is replaced, never removed: the service has no operation that makes a Session follow none again.',
+        parameters: [{ name: 'session', description: 'Session whose record changes.' }, { name: 'environment', description: 'environment id and other directories.' }],
       },
     ],
   },
@@ -6321,6 +6321,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     summary: 'Durable workspace registry.',
     description: 'Durable workspace registry. Startup waits for `sessionPersistence`, gives every version 2 record a default environment, indexes the stored Session headers, and completes the one-time history bootstrap before the service becomes active. The persistence dependency is mandatory so an unavailable peer can never be mistaken for an empty history and commit the initialized marker.',
     methods: [
+      {
+        signature: 'readonly environments: EnvironmentStore = new Environments({ table: () => this.requireEnvironmentTable(), enqueue: operation => this.enqueueOperation(operation), })',
+        description: 'The environments. Each workspace names exactly one as its default environment and no two workspaces name the same one: the registry creates an environment with its workspace and deletes it with its workspace, so this store only reads one and replaces its resources.',
+        parameters: [],
+      },
       {
         signature: 'async create(path: string, title?: string): Promise<Workspace>',
         description: 'Create a workspace for an existing directory, or return the first one in registry order whose default environment has that directory as its main directory. The fully qualified path is canonicalized through `fs.realpath`; a relative, nonexistent, or non-directory path rejects. A returned existing workspace keeps its title. A new workspace gets a new environment of its own whose only resource is the directory, and is prepended to the durable registry order.',
@@ -8671,8 +8676,32 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface EnterWorktreeRequest {\n    name: string;\n}',
   },
   {
-    name: 'EnvProfileId',
-    declaration: 'export type EnvProfileId = Branded<\'EnvProfileId\'>;',
+    name: 'Environment',
+    declaration: 'export interface Environment {\n    readonly id: EnvironmentId;\n    readonly resources: readonly [\n        EnvironmentResource,\n        ...EnvironmentResource[]\n    ];\n    readonly createdAt: string;\n    readonly updatedAt: string;\n}',
+  },
+  {
+    name: 'EnvironmentId',
+    declaration: 'export type EnvironmentId = Branded<\'EnvironmentId\'>;',
+  },
+  {
+    name: 'EnvironmentRecord',
+    declaration: 'export type EnvironmentRecord = z.infer<typeof environmentRecord>;',
+  },
+  {
+    name: 'EnvironmentResource',
+    declaration: 'export interface EnvironmentResource {\n    readonly path: string;\n}',
+  },
+  {
+    name: 'Environments',
+    declaration: 'export class Environments implements EnvironmentStore {\n    constructor(private readonly host: EnvironmentsHost);\n    get(id: EnvironmentId): Environment | undefined;\n    require(id: EnvironmentId): Environment;\n    mainDirectory(id: EnvironmentId): string;\n    setResources(id: EnvironmentId, paths: readonly string[]): Promise<Environment>;\n}',
+  },
+  {
+    name: 'EnvironmentsHost',
+    declaration: 'export interface EnvironmentsHost {\n    table(): KvTable<EnvironmentId, EnvironmentRecord>;\n    enqueue<T>(operation: () => Promise<T>): Promise<T>;\n}',
+  },
+  {
+    name: 'EnvironmentStore',
+    declaration: 'export interface EnvironmentStore {\n    get(id: EnvironmentId): Environment | undefined;\n    require(id: EnvironmentId): Environment;\n    mainDirectory(id: EnvironmentId): string;\n    setResources(id: EnvironmentId, paths: readonly string[]): Promise<Environment>;\n}',
   },
   {
     name: 'EpochHeader',
@@ -13911,8 +13940,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type WorkflowStopReason = \'completed\' | \'cancelled\' | \'error\';',
   },
   {
-    name: 'WorkingDirectoryEnvProfile',
-    declaration: 'export interface WorkingDirectoryEnvProfile {\n    readonly id: string;\n    readonly additionalRoots: readonly string[];\n}',
+    name: 'WorkingDirectoryEnvironment',
+    declaration: 'export interface WorkingDirectoryEnvironment {\n    readonly id: string;\n    readonly additionalRoots: readonly string[];\n}',
   },
   {
     name: 'WorkingDirectoryHost',
@@ -13920,7 +13949,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'Workspace',
-    declaration: 'export interface Workspace {\n    readonly id: WorkspaceId;\n    readonly defaultEnvId: EnvProfileId;\n    readonly title: string;\n    readonly createdAt: string;\n    readonly updatedAt: string;\n    readonly sessionIds: readonly SessionId[];\n    getSessionHeaders(): readonly SessionHeader[];\n    setTitle(title: string): Promise<void>;\n    attachSession(sessionId: SessionId): Promise<void>;\n    insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    detachSession(sessionId: SessionId): Promise<void>;\n}',
+    declaration: 'export interface Workspace {\n    readonly id: WorkspaceId;\n    readonly defaultEnvironmentId: EnvironmentId;\n    readonly title: string;\n    readonly createdAt: string;\n    readonly updatedAt: string;\n    readonly sessionIds: readonly SessionId[];\n    getSessionHeaders(): readonly SessionHeader[];\n    setTitle(title: string): Promise<void>;\n    attachSession(sessionId: SessionId): Promise<void>;\n    insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void>;\n    detachSession(sessionId: SessionId): Promise<void>;\n}',
   },
   {
     name: 'WorkspaceArchiveAllSessionsRequest',

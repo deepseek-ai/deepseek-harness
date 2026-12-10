@@ -51,16 +51,16 @@ async function store(rows: readonly (readonly [string, unknown])[], starting: Re
   const file = join(root, 'schedule.json')
   const bytes = JSON.stringify({ unit: { name: 'schedule', version: 2 }, global: null, tables: { tasks: Object.fromEntries(rows) } }, null, 2)
   await writeFile(file, bytes)
-  const workspace = (id: string, path: string) => ({ id: brandString<WorkspaceId>(id), defaultEnvId: path })
+  const workspace = (id: string, path: string) => ({ id: brandString<WorkspaceId>(id), defaultEnvironmentId: path })
   const all = () => Object.entries(starting).flatMap(([path, ids]) => ids.map(id => workspace(id, path)))
   const resolveByPath = vi.fn(async (path: string) => {
     if (path === '/missing') throw new Error(`ENOENT: ${path}`)
-    return all().find(candidate => candidate.defaultEnvId === path)
+    return all().find(candidate => candidate.defaultEnvironmentId === path)
   })
   const registry = {
     resolveByPath, list: all, get: (id: string) => all().find(candidate => candidate.id === id),
     // The fixture names each environment by its main directory.
-    envProfiles: { mainDirectory: (envId: string) => envId }, archivedSessionIds: [],
+    environments: { mainDirectory: (environmentId: string) => environmentId }, archivedSessionIds: [],
   }
   /** Warnings and task-change announcements of the Host opened last, observed from before its first delivery pass. */
   const seen = { warn: vi.fn<(message: string) => void>(), changed: vi.fn() }
@@ -214,7 +214,7 @@ it('reports a target that cannot be written, upgrades it before a later delivery
     putRecord: async () => { if (refuse) throw new Error('disk full') },
   })
   const record = createRRuleScheduleRecord(brandString<ScheduleId>('old'), 'old', 'Do work', RRULE, NOW)
-  const workspace = { id: brandString<WorkspaceId>('project'), defaultEnvId: 'env' }
+  const workspace = { id: brandString<WorkspaceId>('project'), defaultEnvironmentId: 'env' }
   const warn = vi.fn<(message: string) => void>()
   const changed = vi.fn()
   const host = await harness({
@@ -225,7 +225,7 @@ it('reports a target that cannot be written, upgrades it before a later delivery
       refuse = true
       ctx.provide('workspaceRegistry', {
         resolveByPath: async () => workspace, list: () => [workspace], get: () => workspace,
-        envProfiles: { mainDirectory: () => SITE }, archivedSessionIds: [],
+        environments: { mainDirectory: () => SITE }, archivedSessionIds: [],
       })
       vi.spyOn(ctx.logger, 'warn').mockImplementation(warn)
       ctx.on('schedule/changed', changed)

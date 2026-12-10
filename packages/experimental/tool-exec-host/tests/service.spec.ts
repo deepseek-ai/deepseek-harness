@@ -158,8 +158,8 @@ describe('toolExecHosts service', () => {
     const bound = probe(ctx)
     const moved = join(directory!, 'moved')
     await mkdir(moved)
-    const envProfile = { id: 'env-a', additionalRoots: ['/x', '/y'] }
-    ctx.workingDirectory.setEnvProfile(owner.session, envProfile)
+    const environment = { id: 'env-a', additionalRoots: ['/x', '/y'] }
+    ctx.workingDirectory.setEnvironment(owner.session, environment)
     await ctx.toolExecHosts.set(owner.session, { host: 'build', cwd: directory! })
     await callProbe(ctx, owner)
     await ctx.workingDirectory.set(owner, moved)
@@ -169,10 +169,10 @@ describe('toolExecHosts service', () => {
     // A selection after the move keeps the directory the Session moved to.
     await ctx.toolExecHosts.set(owner.session, { host: 'build', cwd: directory! })
     expect(owner.session.snapshotEvents().flatMap(event => event.type === 'workspace-root/change' ? [event.data] : [])).toEqual([
-      { cwd: LOCAL, envProfile },
-      { cwd: LOCAL, host: { id: 'build', cwd: directory }, envProfile },
-      { cwd: moved, envProfile },
-      { cwd: moved, host: { id: 'build', cwd: directory }, envProfile },
+      { cwd: LOCAL, environment },
+      { cwd: LOCAL, host: { id: 'build', cwd: directory }, environment },
+      { cwd: moved, environment },
+      { cwd: moved, host: { id: 'build', cwd: directory }, environment },
     ])
   })
 

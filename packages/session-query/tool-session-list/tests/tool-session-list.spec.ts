@@ -25,7 +25,7 @@ import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { NativeToolRegistry } from '@deepseek-ai/dsh-tools/pipeline'
 import type { ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import WorkspaceRegistry, { WorkspaceId, workspaceDomainSpec } from '@deepseek-ai/dsh-workspace'
-import type { EnvProfileId, WorkspaceRecord } from '@deepseek-ai/dsh-workspace'
+import type { EnvironmentId, WorkspaceRecord } from '@deepseek-ai/dsh-workspace'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as ToolSessionList from '../src/index.ts'
 
@@ -66,7 +66,7 @@ function workspace(id: string, directories: readonly [string, ...string[]], sess
     directories,
     record: {
       title,
-      defaultEnvId: `${id}-env` as EnvProfileId,
+      defaultEnvironmentId: `${id}-env` as EnvironmentId,
       sessionIds: sessionIds.map(SessionId),
       createdAt: '2026-01-01T00:00:00.000Z',
       updatedAt: '2026-01-02T00:00:00.000Z',
@@ -118,7 +118,7 @@ async function mount(options: {
   await ctx.plugin(StorageDomain, { backend: 'json' })
   const workspaceDomain = await ctx.storageDomain.open(workspaceDomainSpec)
   for (const { id, directories: [main, ...rest], record } of workspaces) {
-    await workspaceDomain.table('env_profiles').put(record.defaultEnvId, {
+    await workspaceDomain.table('environments').put(record.defaultEnvironmentId, {
       resources: [{ path: main }, ...rest.map(path => ({ path }))],
       createdAt: record.createdAt,
       updatedAt: record.createdAt,

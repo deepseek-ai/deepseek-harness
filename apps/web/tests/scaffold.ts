@@ -138,7 +138,7 @@ export type WebSnapshotMode = 'replay' | 'record' | 'refresh'
  * @returns the physical absolute path.
  */
 export function workspaceMainDirectory(scaffold: Pick<WebScaffold, 'ctx'>, workspace: Workspace): string {
-  return scaffold.ctx.workspaceRegistry.envProfiles.mainDirectory(workspace.defaultEnvId)
+  return scaffold.ctx.workspaceRegistry.environments.mainDirectory(workspace.defaultEnvironmentId)
 }
 
 /**

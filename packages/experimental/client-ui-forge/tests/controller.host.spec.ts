@@ -398,7 +398,7 @@ describe('forgePanel.follow', () => {
     const published = follower.states.length
 
     // The event also records the environment a Session follows and its execution host, for the same directory.
-    opened.ctx.workingDirectory.setEnvProfile(opened.session, { id: 'env', additionalRoots: [join(repo, '..', 'other')] })
+    opened.ctx.workingDirectory.setEnvironment(opened.session, { id: 'env', additionalRoots: [join(repo, '..', 'other')] })
     opened.ctx.workingDirectory.setHost(opened.session, { id: 'remote', cwd: '/srv/demo' })
     await new Promise(resolve => setTimeout(resolve, 50))
 

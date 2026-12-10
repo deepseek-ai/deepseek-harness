@@ -12,7 +12,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
 import type { StoredWorkspaceRecord, WorkspaceRecord } from './spec.ts'
-import type { EnvProfileId, Workspace, WorkspaceId } from './types.ts'
+import type { EnvironmentId, Workspace, WorkspaceId } from './types.ts'
 
 /** An insertSessionBefore request named a session or anchor not on the account (storage failures stay plain errors). */
 export class WorkspaceMoveInvalidError extends Error {
@@ -117,8 +117,8 @@ export class WorkspaceEntity implements Workspace {
     this.record = record
   }
 
-  get defaultEnvId(): EnvProfileId {
-    return this.record.defaultEnvId
+  get defaultEnvironmentId(): EnvironmentId {
+    return this.record.defaultEnvironmentId
   }
 
   get title(): string {

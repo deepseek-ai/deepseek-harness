@@ -1980,22 +1980,22 @@
     },
     {
       "doc": "docs/subsystems/workspace.md",
-      "symbol": "EnvProfileId",
+      "symbol": "EnvironmentId",
       "source": "packages/workspace/workspace/src/types.ts"
     },
     {
       "doc": "docs/subsystems/workspace.md",
-      "symbol": "EnvResource",
+      "symbol": "EnvironmentResource",
       "source": "packages/workspace/workspace/src/types.ts"
     },
     {
       "doc": "docs/subsystems/workspace.md",
-      "symbol": "EnvProfile",
+      "symbol": "Environment",
       "source": "packages/workspace/workspace/src/types.ts"
     },
     {
       "doc": "docs/subsystems/workspace.md",
-      "symbol": "EnvProfileStore",
+      "symbol": "EnvironmentStore",
       "source": "packages/workspace/workspace/src/types.ts"
     },
     {
@@ -3246,7 +3246,7 @@
     },
     {
       "doc": "docs/subsystems/working-directory.md",
-      "symbol": "WorkingDirectoryEnvProfile",
+      "symbol": "WorkingDirectoryEnvironment",
       "source": "packages/session/working-directory/src/types.ts"
     },
     {
