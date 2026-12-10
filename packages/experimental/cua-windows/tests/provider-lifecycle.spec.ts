@@ -40,7 +40,7 @@ it('provides the Host runtime cleanup to CUA when using an absolute helper overr
   const ctx = owner(), config = Config({ helperPath: resolve('fixture.exe'), pollIntervalMs: 13, maxDiffNotifications: 7 })
   await apply(ctx, config)
   expect(native.prepare).not.toHaveBeenCalled()
-  expect(native.construct).toHaveBeenCalledWith(ctx, 13, 60_000, 'pipe')
+  expect(native.construct).toHaveBeenCalledWith(ctx, 13, 'pipe')
   const backend = native.install.mock.calls[0]![2]
   expect(backend.helperPath).toBe(config.helperPath)
   expect(native.architecture).not.toHaveBeenCalled()
@@ -113,7 +113,7 @@ it('prepares the Windows architecture and stdio transport for WSL', async () => 
   await apply(ctx, Config({}))
   expect(native.prepare.mock.calls[0]![0].architecture).toBe('arm64')
   expect(native.architecture).not.toHaveBeenCalled()
-  expect(native.construct).toHaveBeenCalledWith(ctx, 25, 60_000, 'stdio')
+  expect(native.construct).toHaveBeenCalledWith(ctx, 25, 'stdio')
   expect(native.install.mock.calls[0]![2].helperPath).toBe('/mnt/c/cache/helper.exe')
 })
 
