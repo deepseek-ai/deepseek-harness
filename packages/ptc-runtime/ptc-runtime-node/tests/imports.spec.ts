@@ -656,3 +656,34 @@ it('serves scoped REPL imports through the runner handler with program filenames
     { specifier: 'runner:again', referrer: join(first, '.ptc-repl-2.js'), attributes: {} },
   ])
 })
+
+it('enforces disableNodeApi for vm-script evaluator in-process', async () => {
+  const evaluateInProcess = (
+    program: string,
+    importHandler?: ProgramImportHandler,
+  ) => new Promise<EvaluationResult>((resolve) => {
+    const evaluator = createProgramEvaluator(
+      'script',
+      (message) => { resolve({ ok: false, error: new Error(message) }) },
+      importHandler,
+      true,
+    )
+    onTestFinished(() => { evaluator.close() })
+    evaluator.evaluate(program, resolve)
+  })
+
+  expect(await evaluateInProcess('[typeof process, typeof setTimeout, JSON.stringify([1])]'))
+    .toEqual({ ok: true, value: ['undefined', 'function', '[1]'] })
+
+  const codegen = await evaluateInProcess('new Function("return 1")()')
+  expect(codegen.ok).toBe(false)
+  if (!codegen.ok) expect(String(codegen.error)).toContain('Code generation from strings disallowed for this context')
+
+  const defaultImport = await evaluateInProcess("await import('node:fs')")
+  expect(defaultImport.ok).toBe(false)
+  if (!defaultImport.ok) expect(String(defaultImport.error)).toContain('Module loading (import) is disabled when disableNodeApi is enabled (node:fs)')
+
+  const redirectedImport = await evaluateInProcess("await import('virtual:fs')", () => ({ type: 'redirect', specifier: 'node:fs' }))
+  expect(redirectedImport.ok).toBe(false)
+  if (!redirectedImport.ok) expect(String(redirectedImport.error)).toContain('Module loading (import) is disabled when disableNodeApi is enabled (node:fs)')
+})

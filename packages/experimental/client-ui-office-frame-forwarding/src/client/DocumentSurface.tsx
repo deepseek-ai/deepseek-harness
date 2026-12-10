@@ -104,6 +104,8 @@ export function DocumentSurface(props: Props) {
     const syncViewport = (): Promise<void> => syncing ??= (async () => {
       while (view !== undefined && !disposed && !latest.current.failed && demand(view).visible) {
         const current = demand(view), plan = renderWindow(current, latest.current.document.rendering.overscanViewports)
+        // Until the first paint, the edge-bounded plan estimates the ratio; each paint records the ratio of its
+        // output-limited window and resynchronizes before drawing.
         const ratio = paintRatio ?? { pixelSize: plan.pixelWidth, twipSize: plan.window.width }
         const viewport = documentViewport({ scrollLeft: Math.max(0, view.x) * view.scale, scrollTop: Math.max(0, view.y) * view.scale,
           clientWidth: current.width, clientHeight: current.height }, view.scale * 15, ratio)

@@ -117,8 +117,8 @@ export interface Config {
 ## `@deepseek-ai/dsh-agent-loop`
 
 - `inject`: `agents` · `sessions` · `llm` · `tools` · `systemPrompt` · `sessionProjections` · `sessionData`
-- `refs`: [`AgentOptions`](subsystems/core.md) · [`SessionId`](subsystems/core.md) · `Volatile` (`@deepseek-ai/cosmokit`)
-- `source`: [`packages/core/agent-loop/src/index.ts:246`](../packages/core/agent-loop/src/index.ts)
+- `refs`: `Volatile` (`@deepseek-ai/cosmokit`)
+- `source`: [`packages/core/agent-loop/src/index.ts:162`](../packages/core/agent-loop/src/index.ts)
 
 ```ts config-catalog
 /** Agent-loop plugin configuration. */
@@ -128,17 +128,11 @@ export interface Config {
    * omission defaults to {@link DEFAULT_MAX_PARALLEL_TOOL_CALLS}.
    */
   maxParallelToolCalls: Volatile<number>
-  /** Agents created or resumed at plugin startup; a resumed agent records its configured route as the Session's model selection. */
-  agents: (AgentOptions & {
-    /** Stable config label used in logs and as the fresh combined-id prefix. */
-    id: string
-    /** Optional stable identity; remounts resume its materialized history, while first use creates it fresh. */
-    sessionId?: SessionId
-    /** Optional workspace for a fresh session. */
-    cwd?: string
-    /** Persisted session to resume instead of creating a fresh session. */
-    resumeSessionId?: SessionId
-  })[]
+  /**
+   * Removed declarative Agent startup list; any configured value fails validation.
+   * @deprecated Create and resume Agents through `ctx.agents`.
+   */
+  agents?: never
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-agent-loop -->
@@ -441,6 +435,8 @@ export interface Config extends AppCastClientConfig {
   resizeSettleMs: number
   /** Maximum recent windows displayed in a Session. */
   maxWindowsPerSession: number
+  /** Smallest width and height, in points, that a window needs to open a preview of its own. */
+  minWindowSize: number
   /** Time a preview remains visible after its last operation finishes, in milliseconds. */
   idleTimeoutMs: number
   /** Time visible previews remain open after their Session's turn ends, in milliseconds. */
@@ -775,7 +771,11 @@ export interface Config {
   zoomSettleMs: number
   /** Consecutive texture-credit timeouts before requesting a visibility reset to reclaim idle surfaces. */
   creditRetryLimit: number
-  /** Maximum RGBA bytes in one page preview and total bytes retained in the document's page-preview cache. */
+  /**
+   * Kit's editor output limit: maximum RGBA bytes in one painted frame and in one page preview, and total bytes
+   * retained in the document's page-preview cache. The Client shrinks overscan margins to keep each frame within it,
+   * then lowers render DPR when the visible area alone exceeds it.
+   */
   maxPagePreviewBytes: number
   /**
    * Native GPU rendering backend: `ganesh` selects Skia Ganesh and `graphite` selects Skia Graphite through WebGPU.
@@ -1111,7 +1111,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-cua`
 
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/experimental/cua/src/index.ts:551`](../packages/experimental/cua/src/index.ts)
+- `source`: [`packages/experimental/cua/src/index.ts:554`](../packages/experimental/cua/src/index.ts)
 
 ```ts config-catalog
 /** Settings owned by the ui-cua profile entry. */
@@ -1243,7 +1243,7 @@ export interface Config {
   /** Harness API origin for account notifications and chat-history export. */
   harnessOrigin?: string
   /** Native desktop identity for account and embedded Platform requests; null identifies the client as web. */
-  desktopPlatform?: 'darwin' | 'win32' | null
+  desktopPlatform?: 'darwin' | 'win32' | 'linux' | null
   /** Optional frontend deployment selector for embedded Usage and Top-up pages. */
   embeddedPageDist?: string
   /** Exact HTTP(S) origin allowed to receive account tokens for inference and files. */
@@ -1332,7 +1332,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-exec-host`
 
-- `source`: [`packages/experimental/exec-host/src/index.ts:42`](../packages/experimental/exec-host/src/index.ts)
+- `source`: [`packages/experimental/exec-host/src/index.ts:45`](../packages/experimental/exec-host/src/index.ts)
 
 ```ts config-catalog
 /** Connection and execution bounds shared by registered execution hosts. */
@@ -1396,7 +1396,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-exec-host-ssh`
 
 - `inject`: `execHosts` · `subprocess`
-- `source`: [`packages/experimental/exec-host-ssh/src/index.ts:34`](../packages/experimental/exec-host-ssh/src/index.ts)
+- `source`: [`packages/experimental/exec-host-ssh/src/index.ts:47`](../packages/experimental/exec-host-ssh/src/index.ts)
 
 ```ts config-catalog
 /** One SSH execution host; no model argument selects these values. */
@@ -1414,8 +1414,26 @@ export interface Config {
    * machine, so releases of different protocol majors share one destination.
    */
   daemonPath?: string
-  /** Node executable on the destination. */
-  node: string
+  /** Use this destination executable instead of provisioning Node. Omit for managed Node. Incompatible with a local Node file. */
+  node?: string
+  /** Managed executable options. Each omitted field uses its default. */
+  bootstrap?: {
+    /** Node sources are HTTPS distribution bases. The first supplies checksums for unpinned releases. */
+    node?: BinaryBootstrapConfig & {
+      /** Exact managed Node release, including when a local executable is supplied. */
+      version?: string
+    }
+    /** Ripgrep sources are HTTP(S) npm registry bases for the pinned `@vscode/ripgrep` tarball. */
+    ripgrep?: BinaryBootstrapConfig & {
+      /**
+       * Total ripgrep setup budget in milliseconds: every download attempt, verification, upload and installation.
+       * Keep below the registry's `connectTimeoutMs`. When it expires, the daemon starts without ripgrep.
+       */
+      setupTimeoutMs?: number
+    }
+    /** Node source and checksum probe budget, and maximum time without data during a ripgrep download, in milliseconds. */
+    downloadStallTimeoutMs?: number
+  }
   /** `SHA256:` host-key fingerprints trusted without confirmation when the host is not yet in known_hosts. */
   hostKeys: string[]
   /** Absolute known_hosts file where trusted keys are recorded; read before the user's own files. Omission uses the DSH state directory. */
@@ -1424,24 +1442,25 @@ export interface Config {
   ssh: string[]
   /** `ssh-keygen` argv prefix. */
   sshKeygen: string[]
+  /**
+   * `scp` argv prefix without options, such as `['scp']`, which copies files with OpenSSH `scp`. The default, an empty
+   * prefix, copies through the daemon, as a missing executable does.
+   */
+  scp?: string[]
   /** Grace between termination and forced kill of OpenSSH processes. */
   killGraceMs: number
   /** Retained bytes of OpenSSH standard error and helper output. */
   maxOutputBytes: number
-  /**
-   * npm registry base URL from which the destination, and failing that this host, downloads the pinned
-   * `@vscode/ripgrep-<platform>-<arch>` tarball that `glob` and `grep` run on the destination.
-   */
-  npmRegistry: string
-  /** Time one ripgrep tarball download may take, on the destination and then on this host. */
-  downloadTimeoutMs: number
-  /** Time one ripgrep tarball download may go without receiving bytes. */
-  downloadStallTimeoutMs: number
-  /**
-   * Time the whole ripgrep installation may take: both downloads and the upload. It runs while the execution host connects,
-   * so it stays below the registry's `connectTimeoutMs`; when it runs out, the daemon starts without ripgrep.
-   */
-  ripgrepInstallTimeoutMs: number
+}
+
+/** Acquisition options shared by the managed executables. */
+interface BinaryBootstrapConfig {
+  /** At least one source base URL, tried in order. */
+  sources?: string[]
+  /** Absolute local path (or `~/` path) to a destination executable. Supplying a file skips downloads. */
+  file?: string
+  /** Download budget in milliseconds on the destination and then on this host. */
+  downloadTimeoutMs?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-exec-host-ssh -->
@@ -3891,6 +3910,15 @@ export interface Config {
    * omitted, it is `SCOPED_REPL_BY_DEFAULT` from configuration.ts, currently true, with persistent-in-memory and false otherwise.
    */
   replScoped?: boolean
+  /**
+   * Restrict the program-visible API surface in VM-backed modes (`scoped-repl`, `repl`, `vm-script`) by
+   * exposing only ECMAScript built-ins, standard timers, `console`, `inspect`, `Image`, and host bindings,
+   * rejecting `import`/`import()` (unless satisfied by a runner `ProgramImportHandler`), and disabling
+   * string/Wasm code generation in `scoped-repl` and `vm-script`. This is not a security isolation boundary
+   * (host functions share the process, and OS file/process access is enforced by `sandbox`).
+   * Unsupported with `executionMode: per-call` (rejects at load).
+   */
+  disableNodeApi?: boolean
   /** Default elapsed deadline, including nested tool and approval waits. */
   timeoutMs?: number
   /** Maximum numeric elapsed budget accepted by resolve. */
@@ -4113,7 +4141,7 @@ export interface Config {
 
 - `inject`: `sessionProjections`
 - `refs`: [`SandboxMode`](subsystems/sandbox.md)
-- `source`: [`packages/sandbox/sandbox-policy/src/index.ts:96`](../packages/sandbox/sandbox-policy/src/index.ts)
+- `source`: [`packages/sandbox/sandbox-policy/src/index.ts:97`](../packages/sandbox/sandbox-policy/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -4461,7 +4489,7 @@ export interface Config {
 
 - `inject`: `sessions` · `otel`
 - `refs`: [`LogExporterOptions`](../packages/telemetry/otel/src/index.ts) · [`SessionLogProcessorOptions`](../packages/telemetry/otel/src/index.ts)
-- `source`: [`packages/session/session-telemetry-otel/src/index.ts:200`](../packages/session/session-telemetry-otel/src/index.ts)
+- `source`: [`packages/session/session-telemetry-otel/src/index.ts:188`](../packages/session/session-telemetry-otel/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -4495,18 +4523,11 @@ export interface Config {
   environmentQueryMaxOutputBytes?: number
   /** Uncompressed OTLP request byte limit, at most 4,000,000. */
   maxRequestBytes?: number
-  /**
-   * OTLP record granularity. `per-event` (default) reports one record per
-   * canonical Session event, preserving the existing collector format;
-   * `per-batch` reports one record per contiguous Session sequence range with
-   * a `delivery.*` attribute set and an `events` array body.
-   */
-  recordFormat?: SessionLogRecordFormat
-  /** `per-batch` only: maximum events per record. Defaults to 128. */
+  /** Maximum events per record. Defaults to 128. */
   maxBatchEvents?: number
-  /** `per-batch` only: maximum record body JSON bytes; a larger single event still travels as its own batch. Defaults to 1,048,576. */
+  /** Maximum record body JSON bytes; a larger single event still travels as its own batch. Defaults to 1,048,576. */
   maxBatchBytes?: number
-  /** `per-batch` only: maximum age of the oldest buffered event before a record is emitted. Defaults to 1,000. */
+  /** Maximum age of the oldest buffered event before a record is emitted. Defaults to 1,000. */
   batchDelayMillis?: number
 }
 
@@ -4515,9 +4536,6 @@ export enum SessionTelemetryMode {
   FEEDBACK_ONLY = 'FEEDBACK_ONLY',
   DISABLED = 'DISABLED',
 }
-
-/** OTLP record granularity selected by the recordFormat Config field. */
-export type SessionLogRecordFormat = 'per-event' | 'per-batch'
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-session-telemetry-otel -->
 
@@ -4603,7 +4621,7 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-skill`
 
-- `source`: [`packages/skill/skill/src/index.ts:287`](../packages/skill/skill/src/index.ts)
+- `source`: [`packages/skill/skill/src/index.ts:299`](../packages/skill/skill/src/index.ts)
 
 ```ts config-catalog
 /** Skill registry configuration. */
@@ -4620,7 +4638,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-skill-filesystem`
 
 - `inject`: `skills`
-- `source`: [`packages/skill/skill-filesystem/src/index.ts:74`](../packages/skill/skill-filesystem/src/index.ts)
+- `source`: [`packages/skill/skill-filesystem/src/index.ts:80`](../packages/skill/skill-filesystem/src/index.ts)
 
 ```ts config-catalog
 /** Local filesystem skill provider configuration. */
@@ -4898,7 +4916,7 @@ export type JournalMode = 'wal' | 'delete' | 'truncate' | 'persist'
 
 - `inject`: `workingDirectory` · `sessionProjections`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/subagent/subagent/src/index.ts:190`](../packages/subagent/subagent/src/index.ts)
+- `source`: [`packages/subagent/subagent/src/index.ts:189`](../packages/subagent/subagent/src/index.ts)
 
 ```ts config-catalog
 /** Host configuration for continuable subagent capacity. */
@@ -5081,7 +5099,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-subagent-fork-in-process`
 
 - `inject`: `subagents`
-- `source`: [`packages/subagent/subagent-fork-in-process/src/index.ts:29`](../packages/subagent/subagent-fork-in-process/src/index.ts)
+- `source`: [`packages/subagent/subagent-fork-in-process/src/index.ts:20`](../packages/subagent/subagent-fork-in-process/src/index.ts)
 
 ```ts config-catalog
 /** Config: the registry name to register the provider under. */
@@ -5098,7 +5116,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-subagent-spawn-in-process`
 
 - `inject`: `subagents`
-- `source`: [`packages/subagent/subagent-spawn-in-process/src/index.ts:23`](../packages/subagent/subagent-spawn-in-process/src/index.ts)
+- `source`: [`packages/subagent/subagent-spawn-in-process/src/index.ts:19`](../packages/subagent/subagent-spawn-in-process/src/index.ts)
 
 ```ts config-catalog
 /** Config: the registry name to register the provider under. */
@@ -5605,8 +5623,10 @@ export interface Config {
   /** Name the model uses for the local host. */
   localAlias: string
   /**
-   * Whether the switch style offers `list_host` and `change_host` and shows the selected host in the model's runtime context.
-   * False by default; a Host plugin can still select the host through `ctx.toolExecHosts`.
+   * Whether the switch style offers `list_host` and `change_host`, shows the selected host in the model's runtime context,
+   * and lets workspace instructions and skills name the host of their paths. Without it, model context treats a selected
+   * execution host as the agent's only machine. False by default; a Host plugin can still select the host through
+   * `ctx.toolExecHosts`.
    */
   allowHostSwitch: boolean
 }
@@ -5904,7 +5924,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-tool-skill`
 
 - `inject`: `agents` · `tools` · `skills` · `workingDirectory`
-- `source`: [`packages/skill/tool-skill/src/index.ts:66`](../packages/skill/tool-skill/src/index.ts)
+- `source`: [`packages/skill/tool-skill/src/index.ts:68`](../packages/skill/tool-skill/src/index.ts)
 
 ```ts config-catalog
 /** Model-facing skill catalog configuration. */
@@ -6457,8 +6477,8 @@ export interface Config {
 
 ## `@deepseek-ai/dsh-working-directory`
 
-- `inject`: `fs` · `sessionProjections` · `systemPrompt`
-- `source`: [`packages/session/working-directory/src/index.ts:100`](../packages/session/working-directory/src/index.ts)
+- `inject`: `fs` · `sessionProjections`
+- `source`: [`packages/session/working-directory/src/index.ts:99`](../packages/session/working-directory/src/index.ts)
 
 ```ts config-catalog
 /** Deployment default for Sessions without an original project directory. */
@@ -6551,6 +6571,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-client-ui-cordis` | — | [`packages/extensions/ui-cordis/src/index.ts`](../packages/extensions/ui-cordis/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-creation-recommendations` | — | [`packages/client/ui-creation-recommendations/src/index.ts`](../packages/client/ui-creation-recommendations/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-deliverables` | `connection` · `sessionQuery` · `desktopFiles` · `workspaceFiles` · `fs` · `sandboxPolicy` · `workspaceChanges` | [`packages/client/ui-deliverables/src/index.ts`](../packages/client/ui-deliverables/src/index.ts) |
+| `@deepseek-ai/dsh-client-ui-device-info` | — | [`packages/client/ui-device-info/src/index.ts`](../packages/client/ui-device-info/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-directory-picker-browse` | — | [`packages/client/ui-directory-picker-browse/src/index.ts`](../packages/client/ui-directory-picker-browse/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-directory-picker-native` | — | [`packages/client/ui-directory-picker-native/src/index.ts`](../packages/client/ui-directory-picker-native/src/index.ts) |
 | `@deepseek-ai/dsh-client-ui-dockkit` | — | [`packages/client/ui-dockkit/src/index.js`](../packages/client/ui-dockkit/src/index.js) |
@@ -6665,6 +6686,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@deepseek-ai/dsh-tools` | `systemPrompt` | [`packages/core/tools/src/index.ts`](../packages/core/tools/src/index.ts) |
 | `@deepseek-ai/dsh-user-questions` | — | [`packages/interaction/user-questions/src/index.ts`](../packages/interaction/user-questions/src/index.ts) |
 | `@deepseek-ai/dsh-webhook` | `agents` · `agentDefaultModel` · `agentPresets` · `permissionPresets` · `sessionTitle` · `workspaceRegistry` | [`packages/experimental/webhook/src/index.ts`](../packages/experimental/webhook/src/index.ts) |
+| `@deepseek-ai/dsh-working-directory-context` | `systemPrompt` · `workingDirectory` | [`packages/context/working-directory-context/src/index.ts`](../packages/context/working-directory-context/src/index.ts) |
 <!-- END GENERATED config-catalog:no-config -->
 
 ## Seam packages (not directly loadable)
@@ -6752,6 +6774,7 @@ Imported as libraries by other packages; a `cordis.yml` cannot load them.
 | `@deepseek-ai/dsh-scope` | — | [`packages/core/scope/src/index.ts`](../packages/core/scope/src/index.ts) |
 | `@deepseek-ai/dsh-sdk-client` | — | [`packages/sdk/client/src/index.ts`](../packages/sdk/client/src/index.ts) |
 | `@deepseek-ai/dsh-sdk-minimal` | — | [`packages/bundle/sdk-minimal/src/index.ts`](../packages/bundle/sdk-minimal/src/index.ts) |
+| `@deepseek-ai/dsh-sdk-preset` | — | [`packages/bundle/sdk-preset/src/index.ts`](../packages/bundle/sdk-preset/src/index.ts) |
 | `@deepseek-ai/dsh-sdk-protocol` | — | [`packages/sdk/protocol/src/index.ts`](../packages/sdk/protocol/src/index.ts) |
 | `@deepseek-ai/dsh-session` | — | [`packages/core/session/src/index.ts`](../packages/core/session/src/index.ts) |
 | `@deepseek-ai/dsh-session-data` | — | [`packages/core/session-data/src/index.ts`](../packages/core/session-data/src/index.ts) |

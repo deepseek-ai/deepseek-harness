@@ -53,7 +53,7 @@ const timingStateSchema: z.ZodType<TimingState> = z.object({
 /**
  * Fold turn boundaries around the child's own durable descriptor.
  *
- * A fork seed may contain an ancestor descriptor and completed turns. Every
+ * A fork seed may contain an ancestor descriptor and parent turns. Every
  * descriptor therefore resets the accumulated state; the healthy catalog
  * admits only a child with exactly one descriptor in its own suffix, making
  * the final reset the child's authoritative timing origin.

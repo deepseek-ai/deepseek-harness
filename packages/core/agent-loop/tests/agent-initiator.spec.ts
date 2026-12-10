@@ -34,7 +34,7 @@ async function harness(adapter: LlmAdapter): Promise<Harness> {
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   const agentsFiber = await ctx.plugin(AgentRegistry)
-  const loopFiber = await ctx.plugin(AgentLoop, { agents: [] })
+  const loopFiber = await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
   return { ctx, agentsFiber, loopFiber }
 }
@@ -137,7 +137,7 @@ describe('AgentLoop initiator scope', () => {
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], adapter)
 
     const a = await ctx.agentLoop.create(brandString<SessionId>('a'), { provider: 'mock', model: 'mock' })
@@ -400,7 +400,7 @@ describe('AgentLoop initiator scope', () => {
     await ctx.plugin(ToolRuntime)
     await ctx.plugin(NativeToolRegistry)
     await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     ctx.llm.registerAdapter(['mock'], adapter)
     const service = ctx.agents
     adapter.agents = service

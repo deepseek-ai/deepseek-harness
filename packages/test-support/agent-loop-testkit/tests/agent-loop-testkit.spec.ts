@@ -7,7 +7,7 @@ import FsLocal from '@deepseek-ai/dsh-fs-local'
 import { PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@deepseek-ai/dsh-ptc-runtime'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { type SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
-import { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
+import { renderContextSnapshot, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import {
   checkpointRowsOf,
   createInboxStub,
@@ -86,7 +86,7 @@ describe('dsh-agent-loop-testkit', () => {
     await ctx.fiber.dispose()
   })
 
-  it('keeps an existing filesystem when enabling working directories', async () => {
+  it('keeps an existing filesystem when enabling working directories and their runtime context', async () => {
     const root = await mkdtemp(join(tmpdir(), 'testkit-filesystem-'))
     const ctx = new Context()
     try {
@@ -97,6 +97,8 @@ describe('dsh-agent-loop-testkit', () => {
 
       expect(ctx.fs.processPath(await ctx.fs.resolve('.'))).toBe(await realpath(root))
       await expect(ctx.workingDirectory.ensure(agent)).resolves.toBe(root)
+      expect(renderContextSnapshot(await ctx.systemPrompt.assemble({ agent, scope: agent })))
+        .toContain(`Current working directory: ${JSON.stringify(root)}.`)
     } finally {
       await ctx.fiber.dispose()
       await rm(root, { recursive: true, force: true })

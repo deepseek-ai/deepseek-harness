@@ -31,8 +31,13 @@ int main() {
             if (id.empty()) throw std::invalid_argument("Missing request identity.");
             if (op == "resolveWindow") {
                 auto accessed = reinterpret_cast<HWND>(UINT_PTR(windowId(field(command, L"windowId"))));
+                auto minimum = command.GetNamedNumber(L"minWindowSize");
+                if (!std::isfinite(minimum) || minimum <= 0) throw std::invalid_argument("Invalid minimum window size.");
                 if (!IsWindow(accessed)) { reply(id, FailureCode::windowNotFound, "The selected window is unavailable."); continue; }
                 auto window = presentationWindow(accessed);
+                RECT bounds{};
+                if (window && (!GetWindowRect(window, &bounds)
+                    || bounds.right - bounds.left < minimum || bounds.bottom - bounds.top < minimum)) window = nullptr;
                 auto result = object();
                 if (window) str(result, L"windowId", std::to_string(reinterpret_cast<uintptr_t>(window)));
                 else result.Insert(L"windowId", JsonValue::CreateNullValue());

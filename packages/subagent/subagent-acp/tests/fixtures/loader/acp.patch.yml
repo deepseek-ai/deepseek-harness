@@ -6,14 +6,6 @@
 - id: headless-runner
   disabled: true
 
-- id: agent-loop
-  config:
-    agents:
-      - id: main
-        provider: mock
-        model: mock-delegate
-        cwd: !!js process.cwd()
-
 - id: session-persistence-jsonl
   config:
     root: './.sessions'
@@ -38,6 +30,13 @@
           - !!js process.env.DSH_TEST_MOCK_ACP_SERVER
         permission: reject
         env: !!js "process.env.DSH_TEST_ACP_MODE === 'diagnostic' ? { MOCK_TEXT: 'partial loader answer', MOCK_STOP: 'max_turn_requests' } : { MOCK_ECHO_CWD: '1' }"
+
+    - id: fixture-root-agent
+      name: '../../../../../test-support/loader-smoke/tests/fixtures/fixture-root-agent.ts'
+      config:
+        provider: mock
+        model: mock-delegate
+        cwd: !!js process.cwd()
 
 - id: sandbox-policy
   inject: []

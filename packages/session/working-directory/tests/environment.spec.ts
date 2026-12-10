@@ -13,7 +13,6 @@ import {
 import { SessionLogOffset, type Session, type SessionId } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import SystemPrompt, { renderContextSnapshot } from '@deepseek-ai/dsh-system-prompt'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 async function fixture() {
@@ -33,9 +32,6 @@ async function fixture() {
       /** Every `workspace-root/change` the Session's log holds, in order. */
       moves: (session: Session = agent.session) =>
         session.snapshotEvents().flatMap(event => event.type === 'workspace-root/change' ? [event.data] : []),
-      /** The directory sentence of one Agent's model context, as its next request would carry it. */
-      context: async (owner = agent) => renderContextSnapshot(await ctx.systemPrompt.assemble({ agent: owner, scope: owner }))
-        .split('\n').find(line => line.startsWith('Current working directory')),
       async [Symbol.asyncDispose]() {
         await ctx.fiber.dispose()
         await rm(root, { recursive: true, force: true })
@@ -62,9 +58,8 @@ describe('the saved environment a Session follows', () => {
     expect(f.ctx.workingDirectory.get(session)).toBe(f.root)
     expect(f.records()).toEqual([SHOP])
     expect(f.moves()).toEqual(moves)
-    // The record is a fact about the Session; it is no client view, and this service names no other directory.
+    // The record is a fact about the Session; it is no client view.
     expect(f.ctx.sessionProjections.getProjections(session).values).not.toHaveProperty('environment')
-    expect(await f.context()).toBe(`Current working directory: ${JSON.stringify(f.root)}.`)
   })
 
   it('records nothing for the environment already recorded, and a new event for another one', async () => {
@@ -104,7 +99,6 @@ describe('the saved environment a Session follows', () => {
     await ctx.plugin(SessionStore)
     await ctx.plugin(MemorySessionDataService)
     await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt, { personaPrefix: '' })
     await ctx.plugin(LocalFileSystem, { cwd: '/local' })
     await ctx.plugin(WorkingDirectory, { defaultDirectory: '/local' })
     try {

@@ -3,7 +3,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { UserQuestionError } from '@deepseek-ai/dsh-user-questions'
 import { NativeError } from './native-client.ts'
-import { applicationAccessDisplay } from './locales.ts'
+import { sessionApplicationAccessDisplay } from './locales.ts'
 import { systemInputControlPrompt } from './system-input-locales.ts'
 
 /** Access is scoped to the live Session and never grants application access. */
@@ -36,7 +36,7 @@ export class SystemInputControl {
       const questions = this.ctx.get('userQuestions')
       if (!questions) throw new NativeError('SYSTEM_INPUT_APPROVAL_UNAVAILABLE', 'No human answerer is available for system input')
       const id = 'cua-system-input'
-      const display = { ...systemInputControlPrompt, approve: applicationAccessDisplay.approve }
+      const display = { ...systemInputControlPrompt, approve: sessionApplicationAccessDisplay.approve }
       const approve = display.approve.en
       const reject = 'Deny'
       this.decisions.set(agent, 'asking')

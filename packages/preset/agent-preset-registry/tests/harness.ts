@@ -33,7 +33,7 @@ export async function harness(options: { live?: boolean } = {}): Promise<Context
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   if (options.live) liveRegistries.set(ctx, await liveConfig(ctx, AgentPresets, { default: 'standard' }))
   else await ctx.plugin(AgentPresets, { default: 'standard' })
   return ctx

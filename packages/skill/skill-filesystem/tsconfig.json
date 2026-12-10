@@ -15,6 +15,7 @@
     { "path": "../../experimental/exec-host" },
     { "path": "../../util/file-operations" },
     { "path": "../../util/home-paths" },
-    { "path": "../skill" }
+    { "path": "../skill" },
+    { "path": "../../experimental/tool-exec-host" }
   ]
 }

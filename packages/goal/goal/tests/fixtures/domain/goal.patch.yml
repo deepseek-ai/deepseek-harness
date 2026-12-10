@@ -10,14 +10,6 @@
   config:
     defaultMaxGoalRounds: 11
 
-- id: agent-loop
-  config:
-    agents:
-      - id: main
-        provider: cli-mock
-        model: cli-mock
-        cwd: !!js process.cwd()
-
 - id: session-persistence-jsonl
   config:
     root: './.sessions'
@@ -29,6 +21,13 @@
 
     - id: seed-goal
       name: './seed-goal.ts'
+
+    - id: fixture-root-agent
+      name: '../../../../../test-support/loader-smoke/tests/fixtures/fixture-root-agent.ts'
+      config:
+        provider: cli-mock
+        model: cli-mock
+        cwd: !!js process.cwd()
 
 - id: sandbox-policy
   inject: []

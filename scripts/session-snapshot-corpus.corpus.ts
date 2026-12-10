@@ -59,7 +59,7 @@ async function scenarios(): Promise<Scenario[]> {
       const manifest = parseSnapshotManifest(await readFile(path, 'utf8'), path)
       expect(manifest.scenario, `${profile}/${entry.name}: scenario`).toBe(entry.name)
       if (profile === 'sdk') {
-        expect(['sdk', 'sdk-minimal'], `${profile}/${entry.name}: profile`).toContain(manifest.profile)
+        expect(['sdk', 'sdk-preset', 'sdk-minimal'], `${profile}/${entry.name}: profile`).toContain(manifest.profile)
       } else {
         expect(manifest.profile, `${profile}/${entry.name}: profile`).toBe(profile === 'session' ? 'headless' : profile)
       }

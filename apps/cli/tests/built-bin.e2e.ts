@@ -1232,7 +1232,6 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
       expect(code).toBe(0)
       expect(stderr).toBe('')
       expect(stdout).toContain("name: '@deepseek-ai/dsh-agent-loop'")
-      expect(stdout).toContain('agents: []')
       expect(stdout).toContain('# == @deepseek-ai/dsh-base')
       expect(stdout).toContain("name: '@deepseek-ai/dsh-host-webserver'")
       expect(existsSync(join(home, 'profiles', 'node_modules'))).toBe(false)
@@ -1295,6 +1294,7 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
         ['attachment-local', '@deepseek-ai/dsh-attachment-local'],
         ['tool-fs', '@deepseek-ai/dsh-tool-fs'],
         ['working-directory', '@deepseek-ai/dsh-working-directory'],
+        ['working-directory-context', '@deepseek-ai/dsh-working-directory-context'],
         ['session-projection', '@deepseek-ai/dsh-session-projection'],
         ['token-meter', '@deepseek-ai/dsh-token-meter'],
         ['compaction-basic', '@deepseek-ai/dsh-compaction-basic'],
@@ -1335,10 +1335,7 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
       writeFileSync(profilePatch, [
         '- id: agent-loop',
         '  config:',
-        '    agents:',
-        '      - id: personal',
-        '        provider: personal-provider',
-        '        model: personal-model',
+        '    maxParallelToolCalls: 4',
         '- id: absent-row',
         '  config:',
         '    x: 1',
@@ -1348,10 +1345,7 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
       writeFileSync(overlay, [
         '- id: agent-loop',
         '  config:',
-        '    agents:',
-        '      - id: configured',
-        '        provider: configured-provider',
-        '        model: configured-model',
+        '    maxParallelToolCalls: 7',
         '',
       ].join('\n'))
       const { stdout, code, stderr } = await runBuiltBin(
@@ -1359,8 +1353,8 @@ describe.skipIf(!existsSync(dshBin))('dsh BUILT bin (node lib/bin.js, no tsx)', 
         { DSH_HOME: home },
       )
       expect(code).toBe(0)
-      expect(stdout).toContain('provider: configured-provider')
-      expect(stdout).not.toContain('personal-provider')
+      expect(stdout).toContain('maxParallelToolCalls: 7')
+      expect(stdout).not.toContain('maxParallelToolCalls: 4')
       // Both layers patched the row; the comment lists them in application order.
       expect(stdout).toContain(`patched by ${profilePatch}, ${overlay}`)
       expect(stderr).toContain('patch: entry "absent-row" not found')

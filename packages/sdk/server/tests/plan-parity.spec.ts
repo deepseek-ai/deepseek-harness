@@ -24,7 +24,7 @@ async function scenario(path: 'sdk' | 'native', outcome: 'approve' | 'dismiss', 
   let server: HarnessSdkJsonRpcServer | undefined
   try {
     await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     await ctx.plugin(CommandRuntime)
     await ctx.plugin(UserQuestions)
     await ctx.plugin(PlanMode, { section: GUIDANCE })

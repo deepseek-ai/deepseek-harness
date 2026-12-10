@@ -15,6 +15,8 @@ packages:
   # closure is what the exe bundles and what the Python runtime distributes.
   - python/sdk-runtime
 
+pmOnFail: error
+
 overrides:
   'extract-zip>yauzl': '3.4.0'
   # Keep every installed undici major on its newest security release: 8.12.4 and 7.30.2 match

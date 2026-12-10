@@ -277,16 +277,20 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
   }
   const guidance = formatGuidance(backend.getGuidance('raw', systemInput))
   const programGuidance = formatGuidance(backend.getGuidance('standalone', systemInput))
-  const clients = new Map<Agent, NativeClient>()
+  const clients = new Map<Agent, Pick<CuaExecution, 'nativeClient' | 'coordinates'>>()
   const lifetime = new AbortController()
   const pending = new Map<Promise<unknown>, Agent>()
   const ownerCleanups = new Map<Agent, {
     close: () => Promise<void>
     release: () => Promise<void>
     signal: AbortSignal
-    coordinates: CuaCoordinates
   }>()
   const closedOwners = new WeakSet<Agent>()
+  function retire(agent: Agent, client: NativeClient): void {
+    if (clients.get(agent)?.nativeClient !== client) return
+    clients.delete(agent)
+    access.forget(agent)
+  }
   function ownerFor(agent: Agent) {
     if (closedOwners.has(agent) || ctx.agents.get(agent.id) !== agent) throw new ToolContextUnavailableError('dsh-cua agent has been disposed')
     const existing = ownerCleanups.get(agent)
@@ -298,7 +302,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
       controller.abort()
       return closing ??= Promise.resolve().then(async () => {
         try {
-          await clients.get(agent)?.dispose()
+          await clients.get(agent)?.nativeClient.dispose()
         } finally {
           await Promise.allSettled([...pending].filter(([, owner]) => owner === agent).map(([task]) => task))
           clients.delete(agent)
@@ -308,7 +312,7 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
       })
     }
     const release = agent.ctx.effect(() => close, 'dsh-cua.agent')
-    const owner = { close, release, signal: controller.signal, coordinates: new CuaCoordinates() }
+    const owner = { close, release, signal: controller.signal }
     ownerCleanups.set(agent, owner)
     return owner
   }
@@ -470,44 +474,43 @@ function installCuaRuntime(ctx: Context, config: CuaConfig, backend: CuaBackend,
         ])
         signal.throwIfAborted()
         const operation = (async () => {
-          const previous = clients.get(agent)
+          const previous = clients.get(agent)?.nativeClient
           if (previous?.disposed) {
             try { await previous.dispose() } catch (error) {
-              // Retire the settled failed connection even when native cleanup could
-              // not be acknowledged. This call reports failure; a later selection
-              // may connect afresh, but must never reuse its handles or coordinates.
-              if (clients.get(agent) === previous) {
-                clients.delete(agent)
-                access.forget(agent)
-                owner.coordinates = new CuaCoordinates()
-              }
+              retire(agent, previous)
               throw error
             }
+            if (!('appHandle' in request.params)) retire(agent, previous)
           }
           signal.throwIfAborted()
-          let client = clients.get(agent)
-          if ('appHandle' in request.params && !client) {
+          let connection = clients.get(agent)
+          if ('appHandle' in request.params && !connection) {
             throw new NativeError('APP_ACCESS_REQUIRED', 'Select the application with getApp before reading or controlling it')
           }
-          if (!client || (client.disposed && !('appHandle' in request.params))) {
-            client = new NativeClient(ctx, native, backend.createChannel, (message) => { ctx.logger.debug(message) })
-            clients.set(agent, client)
-            owner.coordinates = new CuaCoordinates()
+          if (!connection) {
+            connection = {
+              nativeClient: new NativeClient(ctx, native, backend.createChannel, (message) => { ctx.logger.debug(message) }),
+              coordinates: new CuaCoordinates(),
+            }
+            clients.set(agent, connection)
           }
-          const nativeClient = client
+          const { nativeClient, coordinates } = connection
           const followsPress = !!heldInputs && request.method === 'toggleMouse' && request.params.direction === 'up'
           const route = followsPress
             ? undefined : systemInputControl?.resolve(agent, 'useSystemInput' in request.params && request.params.useSystemInput === true)
-          if (route?.prepare) owner.coordinates.parameters(request)
+          if (route?.prepare) coordinates.parameters(request)
           const dispatch = async (signal: AbortSignal) => {
-            const scoped = { ...execution, agent, signal, nativeClient, coordinates: owner.coordinates }
+            const scoped = { ...execution, agent, signal, nativeClient, coordinates }
             const result = await callNative(request, scoped, route?.useSystemInput, followsPress)
             signal.throwIfAborted()
             return result
           }
-          return 'appHandle' in request.params
+          const result = 'appHandle' in request.params
             ? access.run(nativeClient, request.params.appHandle as CuaAppHandle, signal, dispatch, route?.prepare)
             : dispatch(signal)
+          return result.finally(() => {
+            if (nativeClient.cleanupSettled) retire(agent, nativeClient)
+          })
         })()
         pending.set(operation, agent)
         try {

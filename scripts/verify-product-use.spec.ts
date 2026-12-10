@@ -29,7 +29,7 @@ function pkg(root: string, directory: string, name: string, fields: Record<strin
 
 function profiles(root: string, optional: string[] = [], onDemand: string[] = []): void {
   write(root, profile, `export const PROFILE_TEMPLATES = ${JSON.stringify(Object.fromEntries(
-    ['web', 'acp', 'headless', 'sdk', 'sdk-minimal'].map(name => [name, { bundles: [base] }]),
+    ['web', 'acp', 'headless', 'sdk', 'sdk-minimal', 'sdk-preset'].map(name => [name, { bundles: [base] }]),
   ))}\nexport const DEFAULT_PROFILE_BUNDLES = ['${base}']\nexport const OPTIONAL_BUNDLES = ${JSON.stringify(optional)}\n`
     + `export const ON_DEMAND_BUNDLES = ${JSON.stringify(onDemand)}\n`)
 }
@@ -128,7 +128,7 @@ describe('product package use', () => {
     expect(failures(root)).toBe('')
   })
 
-  it.each(['acp', 'headless', 'sdk', 'sdk-minimal'])('composes the %s profile independently', (name) => {
+  it.each(['acp', 'headless', 'sdk', 'sdk-minimal', 'sdk-preset'])('composes the %s profile independently', (name) => {
     const root = fixture()
     pkg(root, candidateDir, candidate, { dsh: { bundle: { patch: './feature.patch.yml' } } })
     write(root, `${candidateDir}/feature.patch.yml`, [{ insert: [{ name: candidate }] }])

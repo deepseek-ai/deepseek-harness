@@ -29,7 +29,7 @@ async function harness(adapter = new MockAdapter([textResponse('done')])) {
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
   const agent = await ctx.agentLoop.create(brandString<SessionId>('settlement'), { provider: 'mock', model: 'mock' })
   return { ctx, agent }
@@ -90,7 +90,7 @@ describe('inbox settlement over the loop', () => {
     // A cold read of the stored parent closes its open turn as interrupted inside the inherited prefix.
     const stored = parent.snapshotEvents()
     const repaired = [...stored, ...interruptedTurnClosers(stored)]
-    const handle = await ctx.agentLoop.createAgent(ctx, {
+    const handle = await ctx.agents.create({
       sessionId: brandString<SessionId>('fork-child'),
       seed: buildForkSeed(repaired, SessionSeq(repaired.length - 1)),
       inheritedEventCount: SessionLogOffset(repaired.length),

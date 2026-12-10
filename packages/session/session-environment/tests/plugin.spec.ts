@@ -54,7 +54,7 @@ async function otherDirectories(ctx: Context, agent: Parameters<typeof contextOf
 }
 
 describe('a Session that follows an environment with other directories', () => {
-  it('may write them, and the model context names them after the working directory; other Sessions and agentless calls gain nothing', async () => {
+  it('may write them, and the model context names them before the file policy; other Sessions and agentless calls gain nothing', async () => {
     const f = await mounted()
     const { ctx, web, api, wiki } = f
     const { agent } = await follower(f, web, 'follower', [api, wiki])
@@ -64,15 +64,13 @@ describe('a Session that follows an environment with other directories', () => {
       mode: 'workspace-write', workspaceRoot: web, additionalWritableRoots: [api, wiki], sessionId: agent.session.id,
     })
     const context = await contextOf(ctx, agent)
-    // Its own paragraph, between the working directory and the file policy.
-    expect(context).toContain(
-      `Current working directory: ${JSON.stringify(web)}.\n\nOther directories of this session: ${JSON.stringify([api, wiki])}.\n\nCurrent DSH file policy:`,
-    )
+    // Its own paragraph, directly before the file policy.
+    expect(context).toContain(`Other directories of this session: ${JSON.stringify([api, wiki])}.\n\nCurrent DSH file policy:`)
     expect(context).toContain(`Additional writable directories: ${JSON.stringify([api, wiki])}.`)
     expect(extraRoots(ctx, single.agent)).toBeUndefined()
     expect(await otherDirectories(ctx, single.agent)).toBeUndefined()
     // A Session without other directories receives the context it had without this plugin.
-    expect(await contextOf(ctx, single.agent)).toContain(`Current working directory: ${JSON.stringify(web)}.\n\nCurrent DSH file policy:`)
+    expect(await contextOf(ctx, single.agent)).toMatch(/^Current DSH file policy:/m)
     expect(ctx.sandboxPolicy.resolve().additionalWritableRoots).toBeUndefined()
     expect(renderContextSnapshot(await ctx.systemPrompt.assemble())).not.toContain('Other directories')
   })
@@ -141,13 +139,11 @@ describe('a Session that follows an environment with other directories', () => {
     expect(agent.session.snapshotEvents()).toHaveLength(events)
   })
 
-  it('names them when optional runtime context is suppressed, as the working directory is', async () => {
+  it('names them when optional runtime context is suppressed', async () => {
     const f = await mounted()
     const { agent } = await follower(f, f.web, 'suppressed', [f.api])
     f.ctx.systemPrompt.suppressRuntimeContext()
-    const context = await contextOf(f.ctx, agent)
-    expect(context).toContain(`Current working directory: ${JSON.stringify(f.web)}.`)
-    expect(context).toContain(`Other directories of this session: ${JSON.stringify([f.api])}.`)
+    expect(await contextOf(f.ctx, agent)).toContain(`Other directories of this session: ${JSON.stringify([f.api])}.`)
   })
 
   it('names a directory whose name reads like a prompt variable as it is', async () => {

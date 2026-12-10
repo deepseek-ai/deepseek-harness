@@ -1,5 +1,6 @@
 /**
- * Single-RPC execution-host project instruction snapshot and in-memory filesystem adapter.
+ * Single-RPC execution-host instruction snapshot of a project checkout and home files, and its in-memory filesystem
+ * adapter.
  *
  * @module @deepseek-ai/dsh-agent-instructions/snapshot
  */
@@ -10,7 +11,7 @@ import { FsError, FsTargetKey, FsVersion, type FsTarget } from '@deepseek-ai/dsh
 import { z } from 'zod'
 import type { InstructionFileSystem } from './files.ts'
 
-/** Snapshot state of one candidate project instruction file (absent candidates are omitted). */
+/** Snapshot state of one candidate instruction file (absent candidates are omitted). */
 export type ProjectSnapshotEntry =
   | { readonly status: 'unavailable' }
   | { readonly status: 'unchanged'; readonly version: string; readonly size?: number | undefined }
@@ -28,8 +29,16 @@ export interface ProjectSnapshotRequest {
   /** Touched file paths whose descendant directories under `cwd` are probed alongside the ancestor chain. */
   readonly touchedPaths: readonly string[]
   /**
-   * Project-relative candidate paths mapped to their already-rendered provider version tokens.
-   * Matching regular files skip content streaming when `expectedRelativeRoot` matches the discovered root.
+   * Absolute paths of user-global instruction files in the home directory of the execution host, probed after every
+   * project candidate within the message limit and keyed by their absolute path.
+   */
+  // TODO: Resolve the remote host's effective DSH_HOME when it becomes available.
+  // Until then, look for DSH instructions under $HOME/.dsh.
+  readonly homeFiles?: readonly string[]
+  /**
+   * Candidate paths mapped to their already-rendered provider version tokens: project-relative paths for project
+   * candidates and absolute paths for `homeFiles`. Matching regular files skip content streaming when
+   * `expectedRelativeRoot` matches the discovered root.
    */
   readonly expectedVersions: Readonly<Record<string, string>>
   /** JSON-encoded `path.relative(cwd, projectRoot)` for which `expectedVersions` is valid. */
@@ -66,7 +75,8 @@ const projectSnapshotSchema: z.ZodType<ProjectInstructionSnapshot> = z.object({
 /**
  * Self-contained project instruction snapshot operation executed in one execution-host run.
  * Sent once as source text via `execHosts.define()`, so it references only its parameters and JS globals.
- * @param request - working directory, root markers, candidate lists, extra/touched scopes, version hints, and size cap.
+ * @param request - working directory, root markers, candidate lists, extra/touched scopes, home files, version hints,
+ *   and size cap.
  * @param host - filesystem operations, path utilities, cancellation signal, and optional message size limit.
  * @returns the discovered project root and snapshot entries keyed by absolute path.
  */
@@ -123,8 +133,10 @@ export async function inspectProjectInstructions(
     }
   }
 
-  const candidates: string[] = []
-  const seen = new Set<string>()
+  const homeFiles = new Set(request.homeFiles)
+  // Home files lead the list, so the probe below, which starts at its most specific end, reaches them last.
+  const candidates: string[] = [...homeFiles]
+  const seen = new Set<string>(homeFiles)
   for (const directory of directories) {
     for (const group of [request.instructionFileCandidates, request.localInstructionFileCandidates]) {
       for (const candidate of group) {
@@ -159,9 +171,11 @@ export async function inspectProjectInstructions(
     }
     signal?.throwIfAborted()
     if (info?.type !== 'file') continue
-    const relKey = P.relative(projectRoot, absolutePath)
-    if (useExpectedVersions && Object.hasOwn(request.expectedVersions, relKey)
-      && request.expectedVersions[relKey] === info.version) {
+    // A home file is keyed by its absolute path, a project candidate by its path under the project root.
+    let versionKey = P.relative(projectRoot, absolutePath)
+    if (homeFiles.has(absolutePath)) versionKey = absolutePath
+    if (useExpectedVersions && Object.hasOwn(request.expectedVersions, versionKey)
+      && request.expectedVersions[versionKey] === info.version) {
       entries[absolutePath] = {
         status: 'unchanged',
         version: info.version,

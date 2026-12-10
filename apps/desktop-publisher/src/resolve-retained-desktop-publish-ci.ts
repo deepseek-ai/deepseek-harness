@@ -22,6 +22,11 @@ export async function resolveRetainedDesktopPublication(env: NodeJS.ProcessEnv, 
   const manifest = await readManifest(desktopReleasesRoot(env), String(selection.run.id), String(selection.run.run_attempt))
   const route = resolveDesktopPublishRoute(env.GITHUB_REPOSITORY, selection.run, manifest, selection.jobs, selection.routes)
   if (route.runnerName !== env.RUNNER_NAME) throw new Error('desktop publish: retained package belongs to another machine')
+  const inputs = publishInputs ?? env
+  if (route.target === 'linux-x64' && [inputs.DESKTOP_UPLOAD_WEBSITE, inputs.DESKTOP_PUBLISH_STABLE,
+    inputs.DESKTOP_PUBLISH_DEVELOP, inputs.DESKTOP_ROLLOUT_STABLE, inputs.DESKTOP_ROLLOUT_DEVELOP].includes('true')) {
+    throw /* plain-error: The packaging CLI reports invalid publication settings and exits. */ new Error('desktop publish: Linux supports only the test nightly feed')
+  }
   const repository = env.GITHUB_REPOSITORY
   const source = z.object({ sha: z.string() }).parse(await api(`repos/${repository}/commits/${route.commit}`))
   if (source.sha !== route.commit) throw new Error('desktop publish: source commit not found')

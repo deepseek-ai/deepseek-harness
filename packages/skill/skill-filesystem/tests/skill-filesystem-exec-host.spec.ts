@@ -25,6 +25,7 @@ import ExecHostRegistry, {
 } from '@deepseek-ai/dsh-exec-host'
 import { serveConnection } from '@deepseek-ai/dsh-exec-host/src/daemon.ts'
 import SkillRegistry, { SkillError } from '@deepseek-ai/dsh-skill'
+import type { ToolExecHostService } from '@deepseek-ai/dsh-tool-exec-host'
 import { fileOperation, fileOperationError, fileOperations } from '@deepseek-ai/dsh-util-file-operations'
 import * as SkillFileSystem from '../src/index.ts'
 
@@ -192,6 +193,7 @@ function createInProcessExecHosts(settings: InProcessExecHostOptions): {
 
 class CountingExecHostRegistry extends ExecHostRegistry {
   rpcCount = 0
+  readonly requests: unknown[] = []
 
   override define<A extends ExecHostValue, T, H extends ExecHostHandlers = Record<never, never>>(
     fn: ExecHostFunction<A, NoInfer<H>>,
@@ -200,9 +202,37 @@ class CountingExecHostRegistry extends ExecHostRegistry {
     const runner = super.define(fn, options)
     return (handle, args, callOptions) => {
       this.rpcCount += 1
+      this.requests.push(args)
       return runner(handle, args, callOptions)
     }
   }
+}
+
+/** A provider over one in-process daemon whose handshake reports `home` and `platform` as the remote ones. */
+async function countingSetup(home: string, remote: { home: string; platform?: string }): Promise<{
+  ctx: Context
+  registry: CountingExecHostRegistry
+}> {
+  const ctx = new Context()
+  await ctx.plugin(SkillRegistry)
+  await ctx.plugin(CountingExecHostRegistry, {
+    maxFrameBytes: 64 * 1024, maxMessageBytes: 1024 * 1024, maxPending: 8,
+    cancelGraceMs: 2000, killGraceMs: 500, connectTimeoutMs: 10_000,
+  })
+  const registry = ctx.get('execHosts') as CountingExecHostRegistry
+  ctx.effect(() => registry.register({ handle: registry.handle('build'), displayName: 'Build host' }, {
+    async open() {
+      const toDaemon = new PassThrough()
+      const toHost = new PassThrough()
+      const ended = serveConnection({ input: toDaemon, output: toHost, mechanisms: ['transport'], authTimeoutMs: 5000 })
+      return { input: toHost, output: toDaemon, security: { kind: 'authenticated-transport' }, ended, close: () => { toDaemon.end() } }
+    },
+  }))
+  // The in-process daemon would report this machine's home and platform.
+  const capabilities = registry.capabilities.bind(registry)
+  vi.spyOn(registry, 'capabilities').mockImplementation(async (handle, options) => ({ ...await capabilities(handle, options), ...remote }))
+  await ctx.plugin(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: true })
+  return { ctx, registry }
 }
 
 function withFsError(
@@ -272,9 +302,12 @@ describe('skill roots in a non-local execution host', () => {
       expect(skills.find(skill => skill.name === 'project-skill')?.path).toBe(join(workspace, '.agents/skills/project-skill/SKILL.md'))
       expect(await ctx.skills.get('project-skill', lookup)).toMatchObject({
         content: 'ExecHost body.',
-        resourceBase: { kind: 'directory', path: join(workspace, '.agents/skills/project-skill') },
+        resourceBase: { kind: 'directory', path: join(workspace, '.agents/skills/project-skill'), host: 'build' },
       })
       expect((await ctx.skills.get('installed-skill', lookup))?.content).toBe('Installed body.')
+      expect((await ctx.skills.get('installed-skill', lookup))?.resourceBase).toEqual({
+        kind: 'directory', path: join(home, '.agents/skills/installed-skill'),
+      })
 
       // Nothing watches the execution host, so the next lookup discovers a change made there.
       await writeSkill(join(workspace, '.dsh/skills'), 'added-skill', 'Added in the execution host', 'Added body.')
@@ -282,6 +315,66 @@ describe('skill roots in a non-local execution host', () => {
 
       expect((await ctx.skills.list({ cwd: local })).map(skill => skill.description)).toEqual(['Installed on the host', 'Local project skill'])
       expect((await ctx.skills.get('project-skill', { cwd: local }))?.content).toBe('Local body.')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }, 30_000)
+
+  it('replaces the roots of this machine with the execution host home roots while the model cannot switch hosts', async () => {
+    const { home, workspace } = await checkouts()
+    const remoteHome = join(await tempDir(), 'remote-home')
+    await writeSkill(join(remoteHome, '.dsh/skills'), 'remote-user-skill', 'In the remote DSH home', 'Remote user body.')
+    await writeSkill(join(remoteHome, '.dsh/skills/.system'), 'remote-system-skill', 'Remote system skill', 'System body.')
+    await writeSkill(join(remoteHome, '.agents/skills'), 'remote-agents-skill', 'In the remote agents home', 'Remote agents body.')
+    const { ctx, registry } = await countingSetup(home, { home: remoteHome })
+    try {
+      const hostSwitch: { allowHostSwitch: ToolExecHostService['allowHostSwitch'] } = { allowHostSwitch: false }
+      ctx.provide('toolExecHosts', hostSwitch)
+      const lookup = { cwd: workspace, host: 'build' }
+      const listed = async () => (await ctx.skills.list(lookup)).map(skill => [skill.name, skill.source])
+      expect(await listed()).toEqual([
+        ['project-skill', 'project-agents'],
+        ['remote-agents-skill', 'user-agents'],
+        ['remote-user-skill', 'user-dsh'],
+      ])
+      expect(await ctx.skills.get('remote-user-skill', lookup)).toMatchObject({
+        content: 'Remote user body.',
+        resourceBase: { kind: 'directory', path: join(remoteHome, '.dsh/skills/remote-user-skill'), host: 'build' },
+      })
+      expect(await ctx.skills.get('installed-skill', lookup)).toBeUndefined()
+      // The home roots ride the project discovery run.
+      expect(registry.requests.at(-1)).toEqual({
+        projectCwd: workspace,
+        roots: [
+          { source: 'user-dsh', path: join(remoteHome, '.dsh', 'skills'), skipSystem: true },
+          { source: 'user-agents', path: join(remoteHome, '.agents', 'skills') },
+        ],
+      })
+      const runs = registry.rpcCount
+      await listed()
+      expect(registry.rpcCount).toBe(runs + 1)
+
+      // While the model can switch hosts, installed skills stay on this machine and the home roots stay unread.
+      hostSwitch.allowHostSwitch = true
+      expect(await listed()).toEqual([['installed-skill', 'user-agents'], ['project-skill', 'project-agents']])
+      expect(registry.requests.at(-1)).toEqual({ projectCwd: workspace })
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }, 30_000)
+
+  it.each([
+    ['win32', 'C:\\Users\\builder', ['C:\\Users\\builder\\.dsh\\skills', 'C:\\Users\\builder\\.agents\\skills']],
+    ['linux', '/home/builder', ['/home/builder/.dsh/skills', '/home/builder/.agents/skills']],
+  ] as const)('joins the home roots of a %s execution host with its own separators', async (platform, remoteHome, paths) => {
+    const { home, workspace } = await checkouts()
+    const { ctx, registry } = await countingSetup(home, { home: remoteHome, platform })
+    try {
+      ctx.provide('toolExecHosts', { allowHostSwitch: false } satisfies Pick<ToolExecHostService, 'allowHostSwitch'>)
+      await ctx.skills.list({ cwd: workspace, host: 'build' })
+      expect(registry.requests.at(-1)).toMatchObject({
+        roots: [{ source: 'user-dsh', path: paths[0] }, { source: 'user-agents', path: paths[1] }],
+      })
     } finally {
       await ctx.fiber.dispose()
     }
@@ -338,7 +431,7 @@ describe('skill roots in a non-local execution host', () => {
       ])
       const linked = skills.find(s => s.name === 'linked-skill')
       expect(linked?.path).toBe(join(external, 'SKILL.md'))
-      expect(linked?.resourceBase).toEqual({ kind: 'directory', path: join(workspace, '.dsh/skills/linked-skill') })
+      expect(linked?.resourceBase).toEqual({ kind: 'directory', path: join(workspace, '.dsh/skills/linked-skill'), host: 'build' })
       expect((await ctx.skills.get('linked-skill', lookup))?.content).toBe('Linked body.')
     } finally {
       await ctx.fiber.dispose()

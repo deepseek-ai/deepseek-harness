@@ -8,13 +8,17 @@ The [`dsh-exec-host`](../../packages/experimental/exec-host/README.md) service e
 
 `ExecHostInfo` contains a provider-owned `ExecHostHandle` and a user-facing `displayName`. Handles are non-empty opaque strings and must be unique in one registry; display names may repeat. Providers register metadata together with an `ExecHostTransport`, retaining connection configuration privately. `list()` returns metadata snapshots; `get(handle)` reads the current registration. The payload-free `exec-hosts/change` event fires after each registration and each effective unregistration, so consumers re-read `list()`. Removing a provider withdraws its execution hosts and closes their connections.
 
-The [single SSH](../../packages/experimental/exec-host-ssh/README.md), [SSH configuration](../../packages/experimental/exec-host-ssh-config/README.md) and [local](../../packages/experimental/exec-host-local/README.md) providers use the same protocol. SSH configuration discovery composes the single-SSH provider for concrete aliases and follows changes to the configuration files while it is loaded. Both SSH and local transports start a fresh `daemon.js serve --stdio` process for each new connection; reusing a live channel keeps that process.
+The [single SSH](../../packages/experimental/exec-host-ssh/README.md), [SSH configuration](../../packages/experimental/exec-host-ssh-config/README.md) and [local](../../packages/experimental/exec-host-local/README.md) providers use the same function-execution protocol. SSH configuration discovery composes the single-SSH provider for concrete aliases and follows changes to the configuration files while it is loaded. Both SSH and local transports start a fresh `daemon.js serve --stdio` process for each new connection; reusing a live channel keeps that process.
 
 ## Definitions and runs
 
 `define(fn, options)` binds a self-contained function, its result validation and its origin handlers and returns an `ExecHostRunner`. Each call of the runner with an execution host handle, arguments and a signal runs the function at most once: it resolves the handle's current registration, sends the arguments with the hash of the definition's function source and origin method names, adding the definition itself until the connection's daemon holds it, and validates the returned value through the definition's `result`. Defining contacts no execution host. The registry and origin handlers run in dsh. Each run occupies a worker thread of the target execution process, so a function that blocks delays no other run. `ExecHostContext` belongs to that process and supplies its `fs`, `FileSystem`-aligned `files` (`ExecHostContextFiles`), paths, working directory, platform, process execution, signal, limits and typed `origin` methods, and the path of the ripgrep executable its provider installed, when there is one. Origin calls are restricted to the active run and its owning connection.
 
 Arguments, results and origin values are `ExecHostValue`s copied by structured clone, so they may carry binary data as `Uint8Array`, `undefined`, dates, maps and sets. `limits.maxMessageBytes`, on the registry and in `ExecHostContext`, bounds each encoded message; the registry splits messages larger than a frame automatically. A run whose function throws fails with `EXEC_HOST_RUN_FAILED`, and its `ExecHostError.remote` holds the thrown error's name, message and string code.
+
+## File copies
+
+Trusted host plugins can call `ctx.execHosts.copy()` to upload or download one regular file without defining or running a function. A provider can copy the file directly; otherwise the registry uses a second authenticated daemon connection per execution host, which later copies reuse, not the execution RPC connection. See [file copy requirements](../../packages/experimental/exec-host/README.md#copy-one-file) for paths, cancellation and failure handling.
 
 ## Handshake
 
@@ -26,7 +30,7 @@ A run carries a `SandboxExecutionPolicy` from `@deepseek-ai/dsh-sandbox` as its 
 
 `ExecHostSandbox` reports the run's policy read-only — `mode`, `enforcement`, `workspaceRoot`, `additionalWritableRoots` and `canWrite(absolutePath)` — so a run cannot widen it. `host.fs` resolves the real path of every write-class operation and refuses a target outside the policy's writable roots with `SANDBOX_DENIED`, so a path that escapes through `..`, a symlink or a hard link is refused by where it really is; reads stay unrestricted, as locally. Each `exec` result carries `ExecHostExecSandbox`: the run's `mode`, the runner's `enforcement` when it wrapped the command, and `denied` when that command's own failure was a refused file effect. A runner that cannot start the command rejects the exec with `SANDBOX_UNAVAILABLE` rather than running it unconfined.
 
-The registry owns the protocol and caches one independent connection per registration; transports own execution-process startup and shutdown. Unsent work can reconnect once; sent runs are never replayed. Cancellation and connection failures do not roll back completed effects. A run in progress never switches to a replacement registration sharing its handle. The [package reference](../../packages/experimental/exec-host/README.md) owns execution restrictions, trust mechanisms, cancellation and error semantics.
+The registry owns the execution protocol and caches one RPC connection per registration; transports own execution-process startup and shutdown. Unsent work can reconnect once; sent runs are never replayed. Cancellation and connection failures do not roll back completed effects. A run in progress never switches to a replacement registration sharing its handle. The [package reference](../../packages/experimental/exec-host/README.md) owns execution restrictions, trust mechanisms, cancellation and error semantics.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -40,7 +44,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.execHosts` — `ExecHostRegistry`
 
-Owner of execution host registrations and of one daemon connection per execution host. A connection opens on the first call and reopens on the next call after it closes; runs in flight when it closes fail and are never replayed. Providers contribute metadata and transports; the registry uses one common execution protocol for all of them.
+Owner of execution host registrations and of each execution host's daemon connections: one for runs, and one for copies that need the daemon. A connection opens on the first call and reopens on the next call after it closes; runs in flight when it closes fail and are never replayed. Providers contribute metadata and transports; the registry uses one common execution protocol for all of them.
 
 ```ts cordis-catalog
 /**
@@ -71,6 +75,17 @@ list(): readonly ExecHostInfo[]
  * @returns its handle and display name; throws when the execution host is unavailable.
  */
 get(handle: ExecHostHandle): ExecHostInfo
+
+/**
+ * Copy one regular file without an execution run. The provider's native operation, if available, takes precedence
+ * over the execution host's reusable copy connection. A failed or cancelled copy is never retried and its destination must not be used.
+ * This is for trusted host callers; it does not apply a run's sandbox policy.
+ * @param handle - provider-owned execution host identifier.
+ * @param request - absolute paths; the destination must be absent in a caller-owned directory.
+ * @param options - cancellation, optional transport trust confirmation, bandwidth limit, compression and progress.
+ * @returns the file's absolute path on the execution host, once the copy succeeds.
+ */
+async copy(handle: ExecHostHandle, request: ExecHostCopyRequest, options: ExecHostCopyOptions): Promise<ExecHostCopyResult>
 
 /**
  * Read what one execution host's daemon reports about itself: its platform, its working directory, its canonical home

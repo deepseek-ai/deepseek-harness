@@ -131,7 +131,11 @@ export interface OfficeOpenedDocument extends OfficeDocumentStatus {
     readonly zoomSettleMs: number
     /** Consecutive texture-credit timeouts before reclaiming idle surfaces through a visibility reset. */
     readonly creditRetryLimit: number
-    /** Maximum RGBA bytes per page preview and total bytes retained in the document's page-preview cache. */
+    /**
+     * Kit's editor output limit for one painted frame's RGBA bytes; also the maximum RGBA bytes in one page preview
+     * and the total retained in the document's page-preview cache. Render windows stay within it by shrinking
+     * overscan margins, then lowering render DPR when the visible area alone exceeds it.
+     */
     readonly maxPagePreviewBytes: number
   }
 }

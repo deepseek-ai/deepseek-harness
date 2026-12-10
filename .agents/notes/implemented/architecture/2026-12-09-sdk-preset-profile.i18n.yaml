@@ -1,0 +1,22 @@
+# Bilingual-pair consistency record for 2026-12-09-sdk-preset-profile.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write .agents/notes/implemented/architecture/2026-12-09-sdk-preset-profile.md
+/agent-note-an-sdk-profile-that-mounts-the-web-agent-presets:
+  en: 3836501957e71a09
+  zh: 6b238c411a130aa2
+/agent-note-an-sdk-profile-that-mounts-the-web-agent-presets/problem:
+  en: 2ae9ff8b3bb46299
+  zh: 5167252c546d54c7
+/agent-note-an-sdk-profile-that-mounts-the-web-agent-presets/decision:
+  en: 2a6dd40fa8a6652a
+  zh: fb9173c34a8866ea
+/agent-note-an-sdk-profile-that-mounts-the-web-agent-presets/alternatives-considered:
+  en: b947ff127d5616d8
+  zh: 2c926f3ce76a691c
+/agent-note-an-sdk-profile-that-mounts-the-web-agent-presets/consequences:
+  en: 278acf01e48e0b46
+  zh: fcf79dbe4cd79e6e
+/agent-note-an-sdk-profile-that-mounts-the-web-agent-presets/testing:
+  en: 76d27d49e418c83d
+  zh: d06d6ee8f8a2733a

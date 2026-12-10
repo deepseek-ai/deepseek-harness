@@ -74,6 +74,7 @@
     },
     "native": {
       "build": "native/build.mjs",
+      "platforms": ["darwin", "win32"],
       "executables": [
         "native/bin/{platform}-{arch}/dsh-app-cast-helper{exe}"
       ]

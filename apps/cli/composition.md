@@ -3,7 +3,7 @@
 
 # DSH Base Composition
 
-The dsh-base bundle patch shared by the web, headless, sdk, and acp profiles; their mode bundles and user layers patch over it, while sdk-minimal owns a separate standalone tree.
+The dsh-base bundle patch shared by the web, headless, sdk, sdk-preset, and acp profiles; their mode bundles and user layers patch over it, while sdk-minimal owns a separate standalone tree.
 
 ```mermaid
 flowchart LR
@@ -72,6 +72,8 @@ flowchart LR
   cfg --> plugin_dsh_base_session_query_sqlite
   plugin_dsh_base_working_directory["working-directory<br/>@deepseek-ai/dsh-working-directory"]
   cfg --> plugin_dsh_base_working_directory
+  plugin_dsh_base_working_directory_context["working-directory-context<br/>@deepseek-ai/dsh-working-directory-context"]
+  cfg --> plugin_dsh_base_working_directory_context
   plugin_dsh_base_session_projection["session-projection<br/>@deepseek-ai/dsh-session-projection"]
   cfg --> plugin_dsh_base_session_projection
   plugin_dsh_base_agent_preset_registry["agent-preset-registry<br/>@deepseek-ai/dsh-agent-preset-registry"]
@@ -252,6 +254,7 @@ flowchart LR
 | `attachment-local` | `@deepseek-ai/dsh-attachment-local` |
 | `session-query-sqlite` | `@deepseek-ai/dsh-session-query-sqlite` |
 | `working-directory` | `@deepseek-ai/dsh-working-directory` |
+| `working-directory-context` | `@deepseek-ai/dsh-working-directory-context` |
 | `session-projection` | `@deepseek-ai/dsh-session-projection` |
 | `agent-preset-registry` | `@deepseek-ai/dsh-agent-preset-registry` |
 | `storage` | `@deepseek-ai/dsh-storage` |

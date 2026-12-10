@@ -92,6 +92,7 @@ export class NativeClient {
   private bufferedBytes = 0
   private failure: NativeError | undefined
   private disposal: Promise<void> | undefined
+  private finishedDisposal = false
   private transportClosed: Promise<void> | undefined
   private readonly cleanups = new Set<(canRequest: boolean) => Promise<void>>()
   private diagnostics: string[] = []
@@ -172,7 +173,7 @@ export class NativeClient {
       if (kind === 'cleanup') { this.fail(error); return }
       interruption = error
       cancellationTimer = setTimeout(() => {
-        this.fail(new NativeError('NATIVE_CLEANUP', 'Native operation did not acknowledge cancellation; acquire fresh application handles', { cause: error }))
+        this.fail(new NativeError('NATIVE_CLEANUP', 'Native operation did not acknowledge cancellation and may have taken effect. Acquire fresh application handles and inspect the desktop before repeating input', { cause: error }))
       }, this.config.graceMs)
       try {
         this.handle.stdin.write(`${JSON.stringify({ type: 'cancel', id })}\n`, (failure) => {
@@ -306,6 +307,9 @@ export class NativeClient {
   /** Whether this connection rejects new operations because it failed or is closing. */
   get disposed(): boolean { return this.failure !== undefined || this.disposal !== undefined }
 
+  /** Whether disposal has settled, including registered resource cleanup and any close failure. */
+  get cleanupSettled(): boolean { return this.finishedDisposal }
+
   /** Invalidate this Agent's handles and close its connection; await dispose for native cleanup. */
   invalidate(): void { this.fail(new NativeError('NATIVE_DISPOSED', 'Helper disposed')) }
 
@@ -323,7 +327,7 @@ export class NativeClient {
         await this.waitForTransportClose()
       } catch (error) { errors.add(error) }
       if (errors.size > 0) throw [...errors].reduce(combineFailures)
-    })
+    }).finally(() => { this.finishedDisposal = true })
   }
 
   /** Join transport closure without invoking resource callbacks or waiting on their disposal. */

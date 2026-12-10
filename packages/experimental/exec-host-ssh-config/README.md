@@ -25,7 +25,7 @@ Make concrete aliases from a local OpenSSH configuration available as execution 
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount the registry and discovery provider. The [Execution host bundle](../client-ui-exec-host/README.md) mounts both, reading `~/.ssh/config` with default settings; a profile patch on its `exec-host-ssh-config` row changes them. Each selected destination needs an SSH server, a POSIX shell and Node `^24.22.3 || >=26.13.1`. The single-SSH provider installs missing or older daemons in each remote user's `~/.cache/dsh/daemon/daemon-<protocol major>.js` by default, which is `daemon-1.js` for protocol 1.0. Set `ssh.daemonPath` to override this with a common absolute path; the single-SSH provider owns verification and replacement rules.
+Mount the registry and discovery provider. The [Execution host bundle](../client-ui-exec-host/README.md) mounts both, reading `~/.ssh/config` with default settings; a profile patch on its `exec-host-ssh-config` row changes them. Each selected destination needs an SSH server and a supported login shell. The [single SSH provider](../exec-host-ssh/README.md#node-runtime) installs Node for recognized targets by default. Set `ssh.node: node` to use a Node executable already on the destination's `PATH`. Each remote user's default daemon path is `~/.cache/dsh/daemon/daemon-<protocol major>.js`, which is `daemon-1.js` for protocol major 1. Set `ssh.daemonPath` to override this with a common absolute path; the single-SSH provider owns verification and replacement rules.
 
 ```yaml
 - name: '@deepseek-ai/dsh-exec-host'
@@ -43,7 +43,7 @@ Mount the registry and discovery provider. The [Execution host bundle](../client
 | `handlePrefix` | `ssh-` | Stable prefix before each selected alias |
 | `hosts` | `[]` | Concrete alias allowlist; empty selects all discovered aliases |
 | `debounceMs` | `100` | Milliseconds without further changes to the watched files and directories before discovery runs again |
-| `ssh` | `{}` | Common single-SSH provider settings, such as `npmRegistry` for the ripgrep download; optional `daemonPath` overrides each remote user's cache path |
+| `ssh` | `{}` | Common single-SSH provider settings, such as `bootstrap.ripgrep.sources` for the ripgrep download; optional `daemonPath` overrides each remote user's cache path |
 
 An alias `build` contributes `{ handle: 'ssh-build', displayName: 'build' }` with the default prefix. Discovery skips handles already registered by any provider. Register explicit SSH execution hosts before loading discovery; later registrations with the same handle still fail. `host`, `handle`, `displayName` and `configFile` inside `ssh` are rejected because discovery owns those values. Other settings use the [single SSH provider](../exec-host-ssh/README.md#use-this-package) defaults and validation. The [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-exec-host-ssh-config) owns the exhaustive field reference.
 
@@ -105,7 +105,7 @@ None; this package neither assembles nor sends model requests.
 - Watching follows a symbolic link to its final target's directory. Retargeting an intermediate link in a chain of links takes effect at the next change in a watched directory.
 - Conditional Includes other than exactly `Host *` are not enumerated. Explicit single-SSH providers can still target those aliases.
 - All selected aliases share the configured SSH settings, including any explicit `daemonPath`. Without an override, each destination resolves its own remote user's cache path. Use explicit providers for destinations requiring different settings.
-- The provider does not install remote Node or discover destinations from `known_hosts`. Daemon bootstrap, compatibility checks and failures follow the single-SSH provider.
+- The provider does not discover destinations from `known_hosts`. Node and daemon setup, compatibility checks, and failures follow the single SSH provider.
 
 <a id="dev-note"></a>
 ### Dev Note

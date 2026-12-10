@@ -18,20 +18,20 @@ ACP（Agent Client Protocol）对两种 identity 使用相同值。Stdio 和钩�
 
 agent 的注册表 id 等于其会话 id。`CreateAgentOptions` 接受一个 `sessionId`，同时用于两个最终注册表条目；恢复时以 `resumeSessionId` 注册 agent；进程内 subagent 创建使用子会话 id；`Session.id` 则派生自 `header.id`。远程 ACP 运行没有本地 agent/会话对：它保留一个由父项铸造的生命周期 id，而子服务器协议本地的会话 id 仍仅供 ACP 调用内部使用。现有创建事务、最终条目冲突检查和精确条目分离语义保持不变；唯一职责是在本地 id 之间转换的 map 与字段已经消失。
 
-配置驱动路径保留 `agents[].id` 作为稳定配置标签，而非存活态路由 identity。普通的全新启动会铸造组合 id `${label}-session-${randomUUID()}`，使持久重启不会冲突。耦合应用可以预先铸造并传入精确的 `sessionId`：首次使用时创建它，而当持久化服务已经存在时，AgentLoop 重新挂载会在同一 identity 下恢复已物化历史。`resumeSessionId` 则要求已有的持久化 identity。两个精确 id 输入互斥。Stdio 使用「恢复或创建」形式，使配置创建的 agent 和 UI 在循环重载之间共享一个不透明 identity，而不是根据前缀猜测。日志可以使用稳定标签，而所有存活态与持久化查找都使用同一个 `SessionId`。
+每个新建或恢复的 Agent 都由 `ctx.agents.create()` / `ctx.agents.resume()` 的调用方提供 `SessionId`。不再有配置驱动的启动路径或生成的 id 前缀：应用插件为全新会话提供确切的 `sessionId`，显式恢复该 identity，或通过 `resumeSessionId` 要求已存在的持久化 identity。同一个 `SessionId` 同时是存活态注册表 identity 与持久化 identity；调用方可以保留单独的稳定展示标签，而不用它做路由。
 
 `agent/created` 和 `agent/disposed` 保留。它们是成对的发布生命周期事件，而非 identity 别名；以后若发现没有消费方并要移除，必须先重新搜索，再提出独立提案。
 
 ## 曾考虑的替代方案
 
-**保持路由与日志 identity 分离。** 稳定的配置标签加全新的持久对话确实有用，但不需要两个存活 identity：标签可以继续作为配置/显示元数据，而每次运行的组合 `SessionId` 负责路由和持久化。保留两个 id 会让转换 map 持续存在，允许不可能的配对，却不会增加生命周期能力。
+**保持路由与日志 identity 分离。** 稳定的调用方标签加全新的持久对话确实有用，但不需要两个存活 identity：标签可以继续作为调用方的展示元数据，而每次运行的组合 `SessionId` 负责路由和持久化。保留两个 id 会让转换 map 持续存在，允许不可能的配对，却不会增加生命周期能力。
 
 ## 验证
 
 - agent 创建/恢复和 subagent 创建只携带一个 identity，`Session` 也只在一个位置存储它。
 - 创建事务继续覆盖最终条目冲突、精确条目分离、回滚和完全停稳，无需 identity 特有的生命周期状态。
 - ACP、stdio、钩子、bash 归属、持久化和 lineage 直接使用共享 `SessionId`。ACP subagent 后端在父命名空间中铸造其生命周期 id，因为子服务器返回的会话 id 仅在服务器本地有效；ACP bridge 根据正向会话 map 验证精确的 `Agent` 归属；JSON-RPC 只转发生命周期事件中由服务快照保存的 `local` 标记为 true 的事件，从带范围的事件 carrier 取得委托父项，并且不保留子 identity 或 lineage cache。
-- 配置驱动的恢复或创建策略是显式的，并在持久化重启场景下得到覆盖。
+- Agent identity 由 `ctx.agents.create()` / `ctx.agents.resume()` 的调用方提供；已移除的声明式启动路径在插件加载时被拒绝，并由插件加载回归测试覆盖。
 - 生产监听器搜索确认保留 `agent/created`/`agent/disposed` 及其发布语义。
 
 ## 后果

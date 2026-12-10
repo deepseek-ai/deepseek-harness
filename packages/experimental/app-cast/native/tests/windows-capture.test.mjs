@@ -66,8 +66,8 @@ test('a visible cast reports its window, redraws during resizing, settles at the
     await until(() => messages.some(message => message.id === 'empty'), 'empty capture area rejected')
     assert.equal(messages.find(message => message.id === 'empty')?.error?.code, 'window-not-found')
     for (const [sourceId, expected] of [[identity.menu, identity.windowId], [identity.nested, identity.windowId],
-      [identity.document, identity.document], [identity.windowId, identity.windowId]]) {
-      helper.child.stdin.write(JSON.stringify({ op: 'resolveWindow', id: sourceId, windowId: sourceId }) + '\n')
+      [identity.document, identity.document], [identity.windowId, identity.windowId], [identity.empty, null]]) {
+      helper.child.stdin.write(JSON.stringify({ op: 'resolveWindow', id: sourceId, windowId: sourceId, minWindowSize: 80 }) + '\n')
       await until(() => messages.some(message => message.id === sourceId), 'presentation window resolved')
       assert.deepEqual(messages.find(message => message.id === sourceId)?.result, { windowId: expected })
     }
@@ -92,7 +92,7 @@ test('a visible cast reports its window, redraws during resizing, settles at the
     await until(() => messages.some(message => message.event === 'ended' && message.reason === 'window-closed'),
       'source closure reported without another viewport request')
     assert.equal(source.child.exitCode, null)
-    helper.child.stdin.write(JSON.stringify({ op: 'resolveWindow', id: 'gone', windowId: identity.windowId }) + '\n')
+    helper.child.stdin.write(JSON.stringify({ op: 'resolveWindow', id: 'gone', windowId: identity.windowId, minWindowSize: 80 }) + '\n')
     await until(() => messages.some(message => message.id === 'gone'), 'lookup of destroyed HWND answered')
     assert.equal(messages.find(message => message.id === 'gone')?.error?.code, 'window-not-found')
     helper.child.stdin.write(JSON.stringify({ op: 'start', id: 'closed', cast: 'closed', tx: 'unused', windowId: identity.windowId,

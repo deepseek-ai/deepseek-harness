@@ -63,7 +63,9 @@ function request(
   }
 }
 
-function TextSlotDeclaration(_props: PropsRenderSlots<'conversation.user.text.node'>): null {
+function TextSlotDeclaration(
+  _props: PropsRenderSlots<'conversation.user.text.node' | 'conversation.input.overlay' | 'shell.overlay'>,
+): null {
   return null
 }
 
@@ -72,7 +74,11 @@ async function installTextSlots(ctx: Context, sessions: TestSessions): Promise<v
   await ctx.plugin(SlotRegistry).await()
   ctx.slots.register({
     name: 'root',
-    children: { 'conversation.user.text.node': { kind: 'keyed', scope: 'session' } },
+    children: {
+      'conversation.user.text.node': { kind: 'keyed', scope: 'session' },
+      'conversation.input.overlay': { kind: 'list', scope: 'session' },
+      'shell.overlay': { kind: 'list', scope: 'root' },
+    },
   }, TextSlotDeclaration)
 }
 
@@ -197,6 +203,25 @@ describe('apply', () => {
     expect(ctx.uiConversation.userText.entries()).toHaveLength(0)
     expect(ctx.slots.entries('conversation.user.text.node')).toHaveLength(0)
     await fiber.dispose()
+  })
+
+  it('adds the file menu action and the Session drop targets when their optional services arrive', async () => {
+    const { ctx, fiber } = await bench()
+    const overlays = (): unknown[] => (['conversation.input.overlay', 'shell.overlay'] as const)
+      .flatMap(slot => ctx.slots.entries(slot).map(entry => [slot, entry.options.id]))
+    const register = vi.fn(() => () => {})
+    ctx.provide('contextMenus', { register })
+    await Promise.resolve()
+    expect(register).not.toHaveBeenCalled()
+    expect(overlays()).toEqual([])
+
+    ctx.provide('conversation', { input: { for: vi.fn() } })
+    await vi.waitFor(() => { expect(register).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'reference.file', target: 'file' })) })
+    expect(overlays()).toEqual([
+      ['conversation.input.overlay', 'reference.session-drop'], ['shell.overlay', 'reference.session-drop'],
+    ])
+    await fiber.dispose()
+    expect(overlays()).toEqual([])
   })
 
   it('the node half applies without host-side behavior', () => {

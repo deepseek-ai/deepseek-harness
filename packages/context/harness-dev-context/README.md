@@ -82,7 +82,7 @@ Read these pages when the package-level contract is not enough. They move from t
 
 #### What the model sees
 
-Two system-prompt paragraphs at first-party orders 10000 and 10100, after reusable instructions, and two runtime-context lines at context orders 200 and 210. A Session admitted under an earlier release sees its own earlier paragraphs instead of the two below.
+Two system-prompt paragraphs at first-party orders 10000 and 10100, after reusable instructions, and two runtime-context lines at context orders 200 and 210. A Session admitted under an earlier release sees its own earlier paragraphs instead of the two below. An Agent whose only machine is a selected execution host, because `ctx.toolExecHosts` reports that the model cannot switch hosts, receives neither runtime-context line, since both name this machine.
 
 ##### System-prompt paragraphs
 
@@ -117,6 +117,7 @@ These limits describe what the stability guarantee covers. They are current pack
 - **Two paragraphs only** — other system-prompt text that changes between releases still rewrites the first system message on routes without in-history prompt updates.
 - **Earlier values stay** — an earlier-format Session keeps its old checkout path and URL in the system prompt for its whole lifetime; only the later runtime-context lines are current.
 - **Mixed releases** — a release without this package rewrites the first system message of a Session started with it, so every checkout that serves a shared `DSH_HOME` needs this package before they alternate.
+- **Paragraphs on another machine** — while a selected execution host is the Agent's only machine, the two system-prompt paragraphs still refer to the checkout and Web GUI URL that the runtime context no longer names; removing them would rewrite the Session's system prompt on every host selection.
 - **Optional values** — the two runtime-context lines are optional, so a custom persona that sets `includeRuntimeContext: false` without `complete: true` keeps the sections that point at values its requests never carry. The shipped `minimal` persona sets both.
 - **Sessions without the sections** — a Session created while `surfaceContext: false` hid both paragraphs has neither in its log, so the first resumed request adds the new sections and rewrites the first system message on routes without in-history prompt updates.
 - **One earlier wording** — the projection recognizes the paragraphs as the release immediately before this package rendered them; a Session holding an older wording gets the current guidance.

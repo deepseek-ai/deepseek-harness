@@ -88,7 +88,7 @@ async function mountPlugin(
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
   if (options.workingDirectory !== false) await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(JsonlSessionPersistence, { root: storageDir })
   await new Promise(resolve => setTimeout(resolve, 50))
   await options.beforeServer?.(ctx)
@@ -403,7 +403,7 @@ describe('dsh-sdk-jsonrpc-server plugin apply', () => {
       })
       ctx.subagents.registerProvider({
         name: 'local-test', capabilities: NO_START_CAPABILITIES, inheritsParentContext: false,
-        prepareContinuable: () => Promise.resolve({}),
+        continuable: true,
       })
       await ctx.subagents.startActivation({
         provider: 'local-test', label: 'running child', delivery: 'caller', signal: new AbortController().signal,

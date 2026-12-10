@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Contexte du répertoire de travail",
+    "description": "Indique au modèle le répertoire de travail actuel de la session."
+  }
+}

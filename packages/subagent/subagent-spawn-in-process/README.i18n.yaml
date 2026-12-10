@@ -9,8 +9,8 @@
   en: c949befcfe1e376c
   zh: 13c78d0fbbd323ae
 /deepseek-ai-dsh-subagent-spawn-in-process/summary:
-  en: 36ecbffd1d9ac412
-  zh: 609a2d30499785fc
+  en: 2c2c65e664aea028
+  zh: 04abca317cab9355
 /deepseek-ai-dsh-subagent-spawn-in-process/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,8 +18,8 @@
   en: ca895c3af2ec6371
   zh: 51dbe9e2fa79de30
 /deepseek-ai-dsh-subagent-spawn-in-process/use-this-package/when-to-choose-it:
-  en: 5f14443940e59bb5
-  zh: 3e8610aec21c55e8
+  en: 3dd82b8d67e94f23
+  zh: 3e203cd79d432aa8
 /deepseek-ai-dsh-subagent-spawn-in-process/use-this-package/minimal-configuration:
   en: 3f53b0d5f4037171
   zh: e0f2ac931cfbef95
@@ -27,23 +27,23 @@
   en: 3990b19cb5c58c39
   zh: 3c974311a437a84f
 /deepseek-ai-dsh-subagent-spawn-in-process/understand-the-implementation:
-  en: 7f34637751939818
-  zh: 2937553168e1aee5
+  en: c35cc22d779c0aa8
+  zh: 9d9c107c145e3775
 /deepseek-ai-dsh-subagent-spawn-in-process/understand-the-implementation/design-concept:
-  en: a5b418fb260e2b9f
-  zh: 06dd949e350e9585
+  en: 24a4ca0c91d61067
+  zh: f0be77c54a612ee6
 /deepseek-ai-dsh-subagent-spawn-in-process/understand-the-implementation/source-map:
-  en: b7c55a4bff3ae1f0
-  zh: 9d0f514f433250c6
+  en: 36ca9ec367e19d34
+  zh: c8d3b82dfaf84ac7
 /deepseek-ai-dsh-subagent-spawn-in-process/understand-the-implementation/run-flow:
-  en: 5f07f1044bf7c370
-  zh: d31a485a3e333500
+  en: a76f5230715944db
+  zh: c212fc01e4ce64e2
 /deepseek-ai-dsh-subagent-spawn-in-process/understand-the-implementation/ownership-and-scope:
   en: 1288272d1eabfdc1
   zh: 6efde7517f434179
 /deepseek-ai-dsh-subagent-spawn-in-process/further-exploration:
-  en: c247efa590d8b78a
-  zh: 999f8281df521384
+  en: 5c6ef5356cbc8590
+  zh: 4eb02f2f83f695a2
 /deepseek-ai-dsh-subagent-spawn-in-process/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -72,8 +72,8 @@
   en: f5d5f97a153f7c70
   zh: 3d6bc05b9eadfbc2
 /deepseek-ai-dsh-subagent-spawn-in-process/known-limitations-and-deferred-work:
-  en: 0c0b19dc1ccec027
-  zh: a7799c516dc3b034
+  en: 0ade5b7a561d5684
+  zh: 5eb2dd0ea1a86b15
 /deepseek-ai-dsh-subagent-spawn-in-process/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

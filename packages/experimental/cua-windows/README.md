@@ -41,7 +41,7 @@ Discovery results contain `id`, `identity: null`, and `isRunning`, with `name` i
 
 ### Application and window selection
 
-The first time a conversation selects an application without a saved grant, the approval card offers **Reject**, **Allow for this session**, and, when the profile can save grants, **Always allow**. **Always allow** is the primary button. Selecting it grants access across conversations in the same profile until revoked on the Computer Use plugin page. Pressing Enter in the approval details grants access for the current conversation.
+The first time a conversation selects an application without a saved decision, the approval card offers **Reject**, **Allow** (primary), and, when the profile can save decisions, a **Remember my choice for this app** checkbox. Allowing without checking **Remember my choice for this app** grants access for the current session; rejecting without checking it denies only that request. Checking **Remember my choice for this app** saves an **Always allow** or **Always deny** rule across conversations in the same profile until cleared with **Ask again** on the Computer Use plugin page. Pressing Enter in the approval details allows access according to the current checkbox state.
 
 Application consent uses the [permission attributes](#permission-attributes) observed at selection. Versions and copies sharing an attribute can share consent regardless of executable location or signing. Permission equivalence does not merge discovery IDs, change launch targets or associate additional windows. A launcher and its runtime may share consent while remaining separate native application objects.
 

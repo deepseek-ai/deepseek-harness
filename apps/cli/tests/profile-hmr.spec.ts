@@ -9,7 +9,7 @@ import type { PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 const REPOSITORY_ROOT = fileURLToPath(new URL('../../../', import.meta.url))
 
 /** Load one shipped bundle patch through the same parser as profile boot. */
-function bundle(name: 'acp-app' | 'base' | 'headless' | 'sdk-app' | 'sdk-minimal' | 'web-app'): PatchOptions[] {
+function bundle(name: 'acp-app' | 'base' | 'headless' | 'sdk-app' | 'sdk-minimal' | 'sdk-preset' | 'web-app'): PatchOptions[] {
   return loadOverlayPatches('profile-hmr test', join(REPOSITORY_ROOT, 'packages', 'bundle', name, 'cordis.patch.yml'))
 }
 
@@ -31,6 +31,10 @@ describe('YAML-owned profile HMR', () => {
     expect(hmr([bundle('base'), bundle(mode), [{ id: 'hmr', disabled: false }]])).toMatchObject({
       disabled: false, config: { root: [] },
     })
+  })
+
+  it('restores the Web composition\'s configuration watching in the sdk-preset composition', () => {
+    expect(hmr([bundle('base'), bundle('sdk-app'), bundle('sdk-preset')])).toEqual(hmr([bundle('base'), bundle('web-app')]))
   })
 
   it('selects module roots through a later YAML layer', () => {

@@ -130,11 +130,21 @@ it('rejects malformed or identity-mismatched data without replacing it with lega
   await writeFile(file, '{broken')
   await expect(a.store.withState(signal, transaction => transaction.state)).rejects.toThrow()
   expect(await readFile(file, 'utf8')).toBe('{broken')
-  const altered = JSON.parse(valid) as { global: { applications: Record<string, { always: CuaApplicationGrant }> } }
-  altered.global.applications[grant.id]!.always.id = 'b'.repeat(64) as CuaApplicationId
+  type Stored = { global: { applications: Record<string, { always?: CuaApplicationGrant; alwaysDeny?: CuaApplicationGrant }> } }
+  const altered = JSON.parse(valid) as Stored
+  altered.global.applications[grant.id]!.always!.id = 'b'.repeat(64) as CuaApplicationId
   const mismatch = JSON.stringify(altered); await writeFile(file, mismatch)
   await expect(a.store.withState(signal, transaction => transaction.state)).rejects.toMatchObject({ code: 'invalid-record' })
   expect(await readFile(file, 'utf8')).toBe(mismatch)
+  const deniedMismatch = JSON.parse(valid) as Stored
+  delete deniedMismatch.global.applications[grant.id]!.always
+  deniedMismatch.global.applications[grant.id]!.alwaysDeny = { ...grant, id: 'b'.repeat(64) as CuaApplicationId }
+  await writeFile(file, JSON.stringify(deniedMismatch))
+  await expect(a.store.withState(signal, transaction => transaction.state)).rejects.toMatchObject({ code: 'invalid-record' })
+  const conflicting = JSON.parse(valid) as Stored
+  conflicting.global.applications[grant.id]!.alwaysDeny = { ...grant }
+  await writeFile(file, JSON.stringify(conflicting))
+  await expect(a.store.withState(signal, transaction => transaction.state)).rejects.toMatchObject({ code: 'invalid-record' })
 })
 
 it('uses temporary decisions only without a profile and fails when profile storage disappears', async () => {

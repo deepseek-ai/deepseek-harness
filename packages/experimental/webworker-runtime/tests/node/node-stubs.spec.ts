@@ -74,6 +74,7 @@ const CALLED: [string, Record<string, unknown>, readonly string[]][] = [
   ['@earendil-works/pi-ai', piAi, [
     'createProvider', 'createModels', 'openAICompletionsApi', 'openAIResponsesApi', 'anthropicMessagesApi', 'googleGenerativeAIApi',
     'isContextOverflow', 'getSupportedThinkingLevels', 'builtinModels',
+    'estimateTextAndImageContentTokens',
   ]],
 ]
 

@@ -46,10 +46,11 @@ private final class HelperController {
                 switch request.op {
                 case "resolveWindow":
                     guard let raw = request.windowId, let id = UInt32(raw),
-                          let timeout = request.lookupTimeoutMs, timeout > 0, let axTimeout = request.axTimeoutMs, axTimeout > 0 else {
-                        throw HelperFailure(code: "invalid-request", message: "resolveWindow requires a numeric windowId and positive lookup and AX timeouts.")
+                          let timeout = request.lookupTimeoutMs, timeout > 0, let axTimeout = request.axTimeoutMs, axTimeout > 0,
+                          let minSize = request.minWindowSize, minSize > 0 else {
+                        throw HelperFailure(code: "invalid-request", message: "resolveWindow requires a numeric windowId, positive lookup and AX timeouts, and a positive minimum window size.")
                     }
-                    let lookup = Task.detached { try presentationWindow(id, timeoutMs: timeout, axTimeoutMs: axTimeout) }
+                    let lookup = Task.detached { try presentationWindow(id, timeoutMs: timeout, axTimeoutMs: axTimeout, minSize: minSize) }
                     lookups[operationId] = lookup
                     defer { lookups.removeValue(forKey: operationId) }
                     if shuttingDown { lookup.cancel() }

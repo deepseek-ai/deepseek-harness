@@ -25,7 +25,7 @@ The shipped Web presets all prepare the model for work in a workspace: even `min
 
 **Take the language from the browser.** The Host receives the browser time zone with each message and not the interface language; carrying it would change the Session Controller and the composer for this one consumer.
 
-**Suppress the working-directory context.** The Host directory service registers it as required, so `chat` requests still carry it. Removing it needs either a switch on the prompt registry or moving that registration into presets, which breaks user-authored presets; the preset has no tool that reads the directory, so one extra context message costs less than either change.
+**Suppress the working-directory context.** The Host's working-directory context plugin registers it as required, so `chat` requests still carry it. Removing it needs either a switch on the prompt registry or moving that registration into presets, which breaks user-authored presets; the preset has no tool that reads the directory, so one extra context message costs less than either change.
 
 ## Consequences
 

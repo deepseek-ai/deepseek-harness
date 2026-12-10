@@ -216,15 +216,17 @@ function titleSnapshotFromState(state: TitleProjection): SessionTitleSnapshot {
 
 const EMPTY_TITLE_INPUT: TitleInputState = { first: null, count: 0, lastSeq: null }
 
+const sessionSeqSchema: ZodType<SessionSeq> = zod.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).transform(SessionSeq)
+
 const sessionTitleUserMessageSchema: ZodType<SessionTitleUserMessage> = zod.object({
-  seq: zod.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).transform(SessionSeq),
+  seq: sessionSeqSchema,
   text: zod.string(),
 }).strict()
 
 const titleInputStateSchema: ZodType<TitleInputState> = zod.object({
   first: sessionTitleUserMessageSchema.nullable(),
   count: zod.number().int().nonnegative(),
-  lastSeq: zod.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).transform(SessionSeq).nullable(),
+  lastSeq: sessionSeqSchema.nullable(),
 }).strict().superRefine((state, context) => {
   const empty = state.first === null && state.lastSeq === null && state.count === 0
   const populated = state.first !== null
@@ -263,6 +265,33 @@ function collectSessionTitleMessages(
 
 const titleViewSchema: ZodType<string | null> = zod.string().min(1).nullable()
 
+const sessionTitleModelIdentitySchema: ZodType<SessionTitleModelIdentity> = zod.object({
+  provider: zod.string().min(1),
+  model: zod.string().min(1),
+}).strict()
+
+const sessionTitleSourceSchema: ZodType<SessionTitleSource> = zod.discriminatedUnion('kind', [
+  zod.object({ kind: zod.literal('fallback') }).strict(),
+  zod.object({
+    kind: zod.literal('provider'),
+    provider: zod.string().min(1).transform(SessionTitleProviderId),
+    model: sessionTitleModelIdentitySchema.optional(),
+  }).strict().transform(({ kind, provider, model }): SessionTitleSource => ({
+    kind,
+    provider,
+    ...(model === undefined ? {} : { model }),
+  })),
+  zod.object({ kind: zod.literal('user') }).strict(),
+])
+
+const sessionTitleSnapshotSchema: ZodType<SessionTitleSnapshot | null> = zod.object({
+  title: zod.string().min(1),
+  messageSeqs: zod.array(sessionSeqSchema),
+  source: sessionTitleSourceSchema,
+  eventSeq: sessionSeqSchema,
+  updatedAt: zod.number(),
+}).strict().nullable().transform(snapshot => (snapshot === null ? null : titleSnapshotFromState(snapshot)))
+
 /** Latest logged title text and its client view. */
 export const titleProjectionDefinition = {
   key: 'title',
@@ -277,6 +306,23 @@ export const titleProjectionDefinition = {
     view: state => state,
   },
 } satisfies ProjectionDefinition<'title', string | null>
+
+/** Host-only latest title snapshot, kept current without rescanning the session log. */
+const titleSnapshotProjectionDefinition = {
+  key: 'titleSnapshot',
+  stateVersion: 1,
+  stateSchema: sessionTitleSnapshotSchema,
+  init: () => null,
+  apply: (state, event) => (event.type === 'session/title'
+    ? titleSnapshotFromState({
+      title: event.data.title,
+      messageSeqs: event.data.messageSeqs,
+      source: event.data.source,
+      eventSeq: event.seq,
+      updatedAt: event.time,
+    })
+    : state),
+} satisfies ProjectionDefinition<'titleSnapshot', SessionTitleSnapshot | null>
 
 /**
  * Fold the latest logged title without consulting mutable metadata.
@@ -305,6 +351,7 @@ export class SessionTitleService extends Service {
   })
 
   private titleInputProjectionHandle!: ProjectionHandle<TitleInputState>
+  private titleSnapshotProjectionHandle!: ProjectionHandle<SessionTitleSnapshot | null>
   private readonly config: ResolvedConfig
   private readonly ownerFiber: Fiber
   private registration: ProviderRegistration | undefined
@@ -383,16 +430,17 @@ export class SessionTitleService extends Service {
         }
       },
     })
+    this.titleSnapshotProjectionHandle = await ctx.sessionProjections.register(titleSnapshotProjectionDefinition)
   }
 
   /**
-   * Read the latest folded title from one live or replayed session.
+   * Read the latest folded title from one live or replayed session through
+   * the host-only snapshot projection.
    * @param session - session whose log is the title source of truth.
-   * @returns latest title snapshot, or `undefined` before eligible input.
+   * @returns latest immutable title snapshot, or `undefined` before the first accepted title.
    */
   get(session: Session): SessionTitleSnapshot | undefined {
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-    return foldSessionTitle(session.snapshotEvents())
+    return this.titleSnapshotProjectionHandle.stateOf(session) ?? undefined
   }
 
   /**

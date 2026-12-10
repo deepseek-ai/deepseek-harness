@@ -99,10 +99,17 @@ describe('execution host daemon', () => {
     expect((await stopped.closed).message).toBe('replaced')
   })
 
-  it('refuses requests before auth, a second auth, another protocol, a missing capability, unaccepted mechanisms and invalid limits', async () => {
+  it('closes a connection that sends a request other than auth, or file bytes, before it authenticates', async () => {
+    const early = connection()
+    await expect(early.peer.request('run', { run: 1, ...shipped('() => 1'), args: null })).rejects.toThrow()
+    expect((await early.closed).message).toBe('Execution host peer sent a request frame before completing the auth handshake')
+    const stray = connection()
+    stray.input.write(frame({ type: 'stream', id: 1, reply: false, data: Buffer.of(1) }))
+    expect((await stray.closed).message).toBe('Execution host peer sent a stream frame before completing the auth handshake')
+  })
+
+  it('refuses a second auth, another protocol, a missing capability, unaccepted mechanisms and invalid limits', async () => {
     const { peer, limits } = connection()
-    await expect(peer.request('run', { run: 1, ...shipped('() => 1'), args: null })).rejects
-      .toThrow(/^Execution host connection is not authenticated$/)
     const otherMajor = { major: protocol.major + 1, minor: 0 }
     const refusedMajor = peer.request('auth', authRequest(limits, { protocol: otherMajor }))
     await expect(refusedMajor).rejects.toMatchObject({ code: 'EXEC_HOST_PROTOCOL_UNSUPPORTED' })

@@ -58,7 +58,7 @@ export class DesktopCapture {
     try {
       const helper = await this.availableHelper()
       const result = await helper.request({ op: 'resolveWindow', windowId, lookupTimeoutMs: this.config.helperTimeoutMs,
-        axTimeoutMs: this.config.axTimeoutMs }, signal)
+        axTimeoutMs: this.config.axTimeoutMs, minWindowSize: this.config.minWindowSize }, signal)
       if (result.windowId === null || typeof result.windowId === 'string' && result.windowId.length > 0) return result.windowId
       throw new AppCastError('capture-failed', 'Application capture helper returned an invalid presentation window.')
     } finally {

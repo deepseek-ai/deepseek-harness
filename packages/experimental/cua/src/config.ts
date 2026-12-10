@@ -5,8 +5,8 @@ import { PtcToolRegistry, type Config as PtcToolRegistryConfig } from '@deepseek
 
 /** Resource bounds for the dedicated CUA program runtime and its nested tool calls. */
 export interface CuaStandaloneRunCodeConfig {
-  /** Node limits and launch settings; setting executionMode or scriptPersistence is rejected. */
-  runtime: Omit<NodeRuntimeConfig, 'executionMode' | 'scriptPersistence'>
+  /** Node limits and launch settings; setting executionMode, scriptPersistence, or disableNodeApi is rejected. */
+  runtime: Omit<NodeRuntimeConfig, 'executionMode' | 'scriptPersistence' | 'disableNodeApi'>
   /** Timeout-scaled tool-call allowance and maximum concurrent subcalls. */
   executor: PtcToolRegistryConfig
 }
@@ -15,6 +15,7 @@ const runtimeFields: Record<string, Schema> = {
   ...NodePtcRuntime.Config.dict,
   executionMode: Schema.never().hidden(),
   scriptPersistence: Schema.never().hidden(),
+  disableNodeApi: Schema.never().hidden(),
 }
 
 /** Validate CUA program limits with the shared Node runtime and PTC registry defaults. */

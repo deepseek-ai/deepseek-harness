@@ -56,7 +56,7 @@ export interface ExecHostOptionState {
 }
 
 /** Setup and connection failures for which the option can offer specific recovery instructions. */
-export type ExecHostOptionUnavailableReason = 'unreachable' | 'nodeNotFound' | 'nodeUnsupported' | 'sshDependencyMissing'
+export type ExecHostOptionUnavailableReason = 'unreachable' | 'nodeNotFound' | 'nodeUnsupported' | 'nodeBootstrapFailed' | 'sshDependencyMissing'
   | 'sshHostKeyUntrusted' | 'daemonIncompatible' | 'bootstrapFailed'
 
 /** Reasons the tool-exec-host service refuses a selection, each with its own recovery instructions. */

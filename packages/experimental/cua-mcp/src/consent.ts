@@ -45,7 +45,7 @@ export function approveAll(questions: readonly AskUserQuestionItem[]): AskUserQu
 /**
  * Forward one question to the MCP client as a form elicitation and translate its outcome.
  * Decline selects the rejecting label of an approval question; cancel aborts the ask the way a dismissed
- * card does, so the provider records a denial for this Agent.
+ * card does.
  * @param client - Connected MCP client.
  * @param question - The question to present.
  * @param signal - Cancels the pending request.

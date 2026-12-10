@@ -1,6 +1,6 @@
 /**
  * Connectors, browser half: the Plugins page tab that lists the official connectors, installs a missing one through
- * the page's install dialog, and opens an installed one's page, with the section and the add action that edit the
+ * the page's install dialog, and opens each one's page, with the section and the add action that edit the
  * custom MCP servers, and the action that imports the MCP servers of Codex and Claude Code, through the Host's
  * `connectors` Remote.
  */

@@ -26,11 +26,12 @@ it('leaves ordinary questions, plan reviews and other approval intents to their 
   }
 })
 
-it.each(['allow', 'reject', 'always'] as const)('returns the exact %s option from the shared card', async (choice) => {
+it.each(['allow', 'reject', 'rememberAllow', 'rememberReject'] as const)('returns the exact %s option from the shared card', async (choice) => {
   const intent: ApprovalIntent = {
-    kind: 'approval', approve: 'task-value', reject: 'deny-value', always: 'saved-value',
+    kind: 'approval', approve: 'task-value', reject: 'deny-value',
+    remember: { approve: 'saved-allow', reject: 'saved-deny' },
     subject: { name: 'Calculator' }, display: { question: { en: 'Allow?', zh: '允许吗？' },
-      detail: { en: 'Scope', zh: '本次任务' }, approve: { en: 'Task', zh: '本次任务允许' } },
+      detail: { en: 'Scope', zh: '本次任务' } },
   }
   const item: AskUserQuestionItem = { id: 'cua-app-access', question: 'English question', detail: 'English detail', intent }
   const pending = new PendingQuestion('s1' as SessionId, [item])
@@ -41,11 +42,19 @@ it.each(['allow', 'reject', 'always'] as const)('returns the exact %s option fro
     t: makeTranslate(zh), resolveText: text => text.zh ?? text.en } as ApplicationApprovalProps} />)
   const [name, card] = factory.mock.calls[0]!
   expect(name).toBe('conversation.approval.card')
-  expect(card).toMatchObject({ title: '允许吗？', description: '本次任务', allowLabel: '本次任务允许', subject: { name: 'Calculator' } })
+  expect(card).toMatchObject({ title: '允许吗？', description: '本次任务', subject: { name: 'Calculator' } })
+  expect(card).not.toHaveProperty('allowLabel')
   expect(card.canAnswer()).toBe(true)
   expect(card.warning).toEqual({ label: zh.approvalRisks, title: zh.approvalRiskTitle, detail: zh.approvalRiskNotice })
-  await ({ allow: card.onAllow, reject: card.onReject, always: card.onAlways! })[choice]()
-  expect(await request.result).toEqual({ answers: [{ id: 'cua-app-access', selected: [{ allow: 'task-value', reject: 'deny-value', always: 'saved-value' }[choice]] }] })
+  await ({
+    allow: card.onAllow,
+    reject: card.onReject,
+    rememberAllow: card.remember!.onAllow,
+    rememberReject: card.remember!.onReject,
+  })[choice]()
+  expect(await request.result).toEqual({ answers: [{ id: 'cua-app-access', selected: [{
+    allow: 'task-value', reject: 'deny-value', rememberAllow: 'saved-allow', rememberReject: 'saved-deny',
+  }[choice]] }] })
   pending.close()
   expect(card.canAnswer()).toBe(false)
 })
@@ -59,7 +68,7 @@ it('keeps unsupported persistence absent and uses caller text when no localized 
     t: makeTranslate(en), resolveText: text => text.en } as ApplicationApprovalProps
   const view = render(<ApplicationApproval {...props} />)
   expect(factory.mock.calls[0]?.[1]).toMatchObject({ title: 'Allow?', allowLabel: 'Task' })
-  expect(factory.mock.calls[0]?.[1]).not.toHaveProperty('onAlways')
+  expect(factory.mock.calls[0]?.[1]).not.toHaveProperty('remember')
   expect(factory.mock.calls[0]?.[1]).not.toHaveProperty('subject')
   expect(factory.mock.calls[0]?.[1]).not.toHaveProperty('description')
   expect(factory.mock.calls[0]?.[1].canAnswer()).toBe(false)
@@ -98,6 +107,6 @@ it('shows the mouse interruption and expiry with only session approval and refus
     t: makeTranslate(zh), resolveText: text => text.zh } as ApplicationApprovalProps} />)
   const card = factory.mock.calls[0]![1]
   expect(card).toMatchObject({ title: display.question.zh, description: display.detail.zh, allowLabel: display.approve.zh })
-  expect(card.onAlways).toBeUndefined()
+  expect(card.remember).toBeUndefined()
   expect(card.warning).toBeUndefined()
 })

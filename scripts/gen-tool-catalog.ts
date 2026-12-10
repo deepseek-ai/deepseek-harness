@@ -170,7 +170,7 @@ function registerCatalogSubagentProvider(ctx: Context, name: string): void {
     inheritsParentContext: false,
     start: () => Promise.reject(new Error('tool-catalog provider cannot start a child')),
     // Declared so consumers configured for continuable background mode mount.
-    prepareContinuable: () => Promise.reject(new Error('tool-catalog provider cannot prepare a child')),
+    continuable: true,
   }
   ctx.subagents.registerProvider(provider)
 }
