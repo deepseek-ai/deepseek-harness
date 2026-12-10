@@ -73,6 +73,9 @@ describe('Quote browser plugin', () => {
     expect(evaluate({ text: '> excerpt', facts: {} })[0]?.id).toBe('quote')
     const firstDeclaration = declareSlots()
     expect(ctx.slots.entries('conversation.chat.text-interaction').map(entry => entry.options.key)).toEqual(['quote'])
+    expect(ctx.slots.entries('conversation.chat.text-interaction')[0]?.children).toEqual({
+      'conversation.chat.selection-actions': { kind: 'list', scope: 'session' },
+    })
     expect(ctx.slots.entries('conversation.user.text.node').map(entry => entry.options.key)).toEqual(['quote'])
     firstDeclaration()
     const replacement = declareSlots()

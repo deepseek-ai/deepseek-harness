@@ -705,6 +705,12 @@ export const IconAgentsOutlineRegular = productIcon('agents-outline', 'regular')
 /** Lead bot with a secondary bot silhouette behind it in 1.3px strokes. */
 export const IconAgentsOutlineMedium = productIcon('agents-outline', 'medium')
 
+/** Opening double quotation mark beside two short text lines above two full-width text lines in one-pixel strokes. */
+export const IconQuoteOutlineRegular = productIcon('quote-outline', 'regular')
+
+/** Opening double quotation mark beside two short text lines above two full-width text lines in 1.3px strokes. */
+export const IconQuoteOutlineMedium = productIcon('quote-outline', 'medium')
+
 /** Regular floppy-disk save action. */
 export const IconSaveOutlineRegular = productIcon('save-outline', 'regular')
 

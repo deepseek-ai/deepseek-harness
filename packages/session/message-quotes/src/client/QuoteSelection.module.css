@@ -1,13 +1,23 @@
-.action {
-  padding: 5px 10px;
-  border: none;
+.bar {
+  display: inline-flex;
+  align-items: center;
+  border: 0;
   border-radius: 999px;
   corner-shape: round;
+  overflow: hidden;
   background: var(--dsw-alias-button-floating-fill);
   --dsw-elevation-stroke-color: var(--dsw-alias-border-l3);
   box-shadow: var(--dsw-elevation-panel);
+}
+
+.action {
+  padding: 5px 10px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--dsw-alias-label-primary);
   font: var(--dsw-font-xs-13);
+  white-space: nowrap;
   cursor: pointer;
 }
 

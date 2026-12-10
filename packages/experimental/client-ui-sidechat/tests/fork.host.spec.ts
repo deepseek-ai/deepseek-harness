@@ -2,9 +2,9 @@
  * `sidechat.fork`: a side conversation cuts at its source's latest stored
  * event once a turn has started, a running turn included; the inherited
  * pending input is canceled before the child's preset mounts, any inherited
- * todo list or plan mode is dropped once the preset's projections are mounted,
- * a cold read's repairs stay out of the inherited prefix, and a subagent, a
- * side conversation, or a source without a started turn is refused.
+ * todo list, goal, or plan mode is dropped once the preset's projections are
+ * mounted, a cold read's repairs stay out of the inherited prefix, and a
+ * subagent, a side conversation, or a source without a started turn is refused.
  */
 import { Context, Service } from '@deepseek-ai/cordis'
 import AgentRegistry from '@deepseek-ai/dsh-agent'
@@ -15,15 +15,17 @@ import { join } from 'node:path'
 import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { agentPresetProjectionDefinition } from '@deepseek-ai/dsh-agent-preset-registry'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import { GoalId, goalProjectionDefinition } from '@deepseek-ai/dsh-goal'
 import { type ToolCallId, createMessage, createUserMessage } from '@deepseek-ai/dsh-llm'
 import PlanModeController, { planProjectionDefinition } from '@deepseek-ai/dsh-plan-mode'
-import { SESSION_FORMAT_VERSION } from '@deepseek-ai/dsh-session'
+import { buildForkSeed, SESSION_FORMAT_VERSION, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import SessionStore from '@deepseek-ai/dsh-session-store'
 import type { Session, SessionEvent, SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import PersistedSessionDataService from '@deepseek-ai/dsh-session-data-persisted'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
 import SessionQueryEngine from '@deepseek-ai/dsh-session-query'
+import SystemPrompt from '@deepseek-ai/dsh-system-prompt'
 import * as ToolTodo from '@deepseek-ai/dsh-tool-todo'
 import type { TodoItem } from '@deepseek-ai/dsh-tool-todo'
 import { remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
@@ -31,6 +33,13 @@ import type { Workspace, WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import SidechatController from '../src/index.ts'
+
+const SIDECHAT_SECTION_NAME = 'sidechat:policy'
+const SIDECHAT_POLICY_TEXT = [
+  'This is a side conversation forked from the main conversation at the point above.',
+  'Messages and tool calls here do not appear in the main conversation, though workspace edits affect the shared files.',
+  'Answer the user\'s side question directly using read-only inspection by default; do not modify files or run mutating commands unless the user explicitly asks.',
+].join('\n')
 
 const sid = (id: string): SessionId => brandString<SessionId>(id)
 const wid = (id: string): WorkspaceId => brandString<WorkspaceId>(id)
@@ -60,6 +69,8 @@ type ForkWorkspace = Pick<Workspace, 'id' | 'sessionIds' | 'attachSession'>
 /** Sessions whose Agent's inbox the fork cleared, in creation order. */
 const cleared = new WeakMap<Context, SessionId[]>()
 
+const modelSetters = new WeakMap<Context, (next: { provider: string; model: string; reasoningEffort: string | undefined }) => void>()
+
 async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Context> {
   const ctx = new Context()
   const clears: SessionId[] = []
@@ -73,9 +84,14 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
   await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
   await ctx.plugin(SessionProjectionRegistry)
   await ctx.plugin(AgentRegistry)
+  await ctx.plugin(SystemPrompt)
   await new TestSessionQuery(ctx).initialize()
+  let currentModel: { provider: string; model: string; reasoningEffort: string | undefined } = {
+    provider: 'default-provider', model: 'default-model', reasoningEffort: 'medium',
+  }
+  modelSetters.set(ctx, (next) => { currentModel = next })
   ctx.provide('workspaceRegistry', { list: () => workspaces, archivedSessionIds: [] } as never)
-  ctx.provide('agentDefaultModel', { currentSelection: () => ({ provider: 'default-provider', model: 'default-model' }) } as never)
+  ctx.provide('agentDefaultModel', { currentSelection: () => currentModel } as never)
   ctx.provide('sessionController', { resolveAgent: () => Promise.resolve({ error: new Error('not resumable') }) } as never)
   ctx.agents.setFactory({
     createAgent: async (ownerCtx: Context, options: CreateAgentOptions): Promise<AgentHandle> => {
@@ -86,7 +102,14 @@ async function composed(workspaces: readonly ForkWorkspace[] = []): Promise<Cont
         ...options.inheritedEventCount === undefined ? {} : { inheritedEventCount: options.inheritedEventCount },
       })
       const agent = {} as Agent
-      Object.assign(agent, { id: session.id, session, status: 'idle', ctx: ownerCtx, inbox: { clear: () => { clears.push(session.id) } } })
+      Object.assign(agent, {
+        id: session.id,
+        session,
+        status: 'idle',
+        ctx: ownerCtx,
+        inbox: { nextStep: [], clear: () => { clears.push(session.id) } },
+        inject: () => {},
+      })
       await options.setup?.(ownerCtx, agent)
       await ctx.agents.register(agent)
       return { agent, dispose: () => Promise.resolve() }
@@ -130,7 +153,15 @@ async function liveAgent(
       session.append('command/done', { commandId, kind: 'success', text: 'Entering plan mode.' })
     }
   }
-  await ctx.agents.register({ id: session.id, session, status: 'idle', ctx } as Agent)
+  const stub: Partial<Agent> = {
+    id: session.id,
+    session,
+    status: 'idle',
+    ctx,
+    inbox: { nextStep: [] } as never,
+    inject: () => {},
+  }
+  await ctx.agents.register(stub as Agent)
   return session
 }
 
@@ -138,11 +169,11 @@ const failure = (promise: Promise<unknown>) => promise.then(() => undefined, (er
 
 describe('sidechat.fork', () => {
   it.each([
-    { turns: 1, tail: 'none', withPlanAndTodo: undefined, own: ['session/end-seed'] },
-    { turns: 1, tail: 'open', withPlanAndTodo: undefined, own: ['session/end-seed', 'turn/end'] },
-    { turns: 0, tail: 'open', withPlanAndTodo: undefined, own: ['session/end-seed', 'turn/end'] },
-    { turns: 1, tail: 'none', withPlanAndTodo: 'active', own: ['session/end-seed', 'todo/write', 'plan/mode'] },
-    { turns: 1, tail: 'open', withPlanAndTodo: 'pending', own: ['session/end-seed', 'turn/end', 'todo/write', 'plan/mode'] },
+    { turns: 1, tail: 'none', withPlanAndTodo: undefined, own: ['session/end-seed', 'session/title'] },
+    { turns: 1, tail: 'open', withPlanAndTodo: undefined, own: ['session/end-seed', 'turn/end', 'session/title'] },
+    { turns: 0, tail: 'open', withPlanAndTodo: undefined, own: ['session/end-seed', 'turn/end', 'session/title'] },
+    { turns: 1, tail: 'none', withPlanAndTodo: 'active', own: ['session/end-seed', 'session/title', 'todo/write', 'plan/mode'] },
+    { turns: 1, tail: 'open', withPlanAndTodo: 'pending', own: ['session/end-seed', 'turn/end', 'session/title', 'todo/write', 'plan/mode'] },
   ] as const)('cuts at the last event with $turns completed turn(s), a $tail tail, and $withPlanAndTodo state', async ({ turns, tail, withPlanAndTodo, own: ownTypes }) => {
     const ctx = await composed()
     if (withPlanAndTodo !== undefined) {
@@ -229,16 +260,24 @@ describe('sidechat.fork', () => {
       ctx.on('session/event', (session, event) => {
         if (session === childSession) order.push(`${event.type} ${JSON.stringify(event.data)}`)
       })
-      const agent = {
-        inbox: { clear: () => { order.push('clear') } },
+      const stub: Partial<Agent> = {
+        inbox: { nextStep: [], clear: () => { order.push('clear') } } as never,
+        inject: () => {},
         session: childSession,
-      } as Agent
+      }
+      const agent = stub as Agent
       await options.setup?.(ctx, agent)
       return { agent, dispose: () => Promise.resolve() }
     })
     await ctx.sidechat.fork({ sessionId: source.id })
     expect(create.mock.calls[0]?.[0].meta).toMatchObject({ agentPreset: 'reviewer' })
-    expect(order).toEqual(['clear', 'mount reviewer', 'todo/write {"todos":[]}', 'plan/mode {"active":false}'])
+    expect(order).toEqual([
+      'clear',
+      'session/title {"title":"Side conversation","messageSeqs":[],"source":{"kind":"user"}}',
+      'mount reviewer',
+      'todo/write {"todos":[]}',
+      'plan/mode {"active":false}',
+    ])
     // An observation without projections resolves the configured default preset.
     const observe = ctx.sessionQuery.observeSession.bind(ctx.sessionQuery)
     vi.spyOn(ctx.sessionQuery, 'observeSession').mockImplementationOnce(async (id) => {
@@ -274,6 +313,19 @@ describe('sidechat.fork', () => {
     const offline = await failure(ctx.sidechat.fork({ sessionId: sid('unreadable') }))
     expect(offline?.code).toBe('gateway/internal')
     expect(offline?.message).toContain('storage offline')
+
+    const source = await liveAgent(ctx, 'session-events-fail', 1)
+    const observe = ctx.sessionQuery.observeSession.bind(ctx.sessionQuery)
+    vi.spyOn(ctx.sessionQuery, 'observeSession').mockImplementationOnce(async (id) => {
+      const raw = await observe(id)
+      return {
+        ...raw,
+        data: { ...raw.data, readEvents: () => Promise.reject(new Error('log read failed')) },
+      }
+    })
+    const readFailed = await failure(ctx.sidechat.fork({ sessionId: source.id }))
+    expect(readFailed?.code).toBe('gateway/internal')
+    expect(readFailed?.message).toContain('log read failed')
   })
 
   it('reports a creation the Agent factory refused', async () => {
@@ -323,7 +375,7 @@ describe('sidechat.fork', () => {
     expect(child.inheritedEventCount).toBe(stored.length)
     expect(child.snapshotEvents().slice(0, stored.length)).toEqual(stored)
     expect(child.snapshotEvents().slice(stored.length).map(event => event.type)).toEqual([
-      'session/end-seed', 'tool/result', 'step/end', 'turn/end',
+      'session/end-seed', 'tool/result', 'step/end', 'turn/end', 'session/title',
     ])
     expect(child.snapshotEvents().some(event => event.type === 'turn/end' && event.data.reason.kind === 'interrupted')).toBe(false)
   })
@@ -336,7 +388,12 @@ describe('sidechat.fork', () => {
     await ctx.plugin(ToolTodo, { allowParallelInProgress: true })
     await ctx.plugin(PlanModeController, { section: 'Plan; do not edit.' })
     // The source's turn writes its plan through the real tool; the side child's turn answers in text.
-    const adapter = new MockAdapter([toolCallResponse('plan', 'todo_write', { todos: PLAN }), textResponse('reply'), textResponse('reply')])
+    const adapter = new MockAdapter([
+      toolCallResponse('plan', 'todo_write', { todos: PLAN }),
+      textResponse('reply'),
+      textResponse('reply'),
+      textResponse('branched reply'),
+    ])
     ctx.llm.registerAdapter(['mock'], adapter)
     await new TestSessionQuery(ctx).initialize()
     ctx.provide('workspaceRegistry', { list: () => [], archivedSessionIds: [] } as never)
@@ -367,6 +424,7 @@ describe('sidechat.fork', () => {
       { type: 'session/end-seed', data: { inherited: true } },
       { type: 'agent/inbox/spliced', data: { target: 'next-step', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' } },
       { type: 'agent/inbox/spliced', data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' } },
+      { type: 'session/title', data: { title: 'Side conversation', messageSeqs: [], source: { kind: 'user' } } },
       { type: 'todo/write', data: { todos: [] } },
       { type: 'plan/mode', data: { active: false } },
       { type: 'agent/inbox/spliced', data: { target: 'next-step', start: 0, inserted: [{ source: { kind: 'test' } }] } },
@@ -385,15 +443,166 @@ describe('sidechat.fork', () => {
       ? item.content.flatMap(part => part.type === 'text' ? [part.text] : []) : [])
     expect(userTexts).toEqual(['A', 'preamble', 'C'])
     expect(adapter.requests.slice(requestCount)).toHaveLength(1)
-    // The child's request tells the model plan mode is inactive, without the user-switch notice the source queued.
+    // The child's request tells the model plan mode is inactive and admits `sidechat:policy`, without the source's queued switch notice.
     const systemTexts = adapter.requests.at(-1)?.messages.flatMap(item => item.role === 'system'
       ? item.content.flatMap(part => part.type === 'text' ? [part.text] : []) : []) ?? []
-    expect(systemTexts.at(-1)).toContain('Plan mode is inactive. The plan-mode instructions no longer apply.')
+    expect(systemTexts).toEqual(expect.arrayContaining([
+      expect.stringContaining('Plan mode is inactive. The plan-mode instructions no longer apply.'),
+      SIDECHAT_POLICY_TEXT,
+    ]))
     expect(source.inbox.nextTurn).toHaveLength(1)
     expect(source.inbox.nextStep).toHaveLength(1)
     // The source lists its side conversation once the record lands, and its queue stays.
     await vi.waitFor(() => { expect(ctx.sessionProjections.getProjections(source.session).values.sideConversations).toEqual([sessionId]) })
     expect(source.session.snapshotEvents().slice(0, original.length)).toEqual(original)
     expect(source.session.snapshotEvents().slice(original.length).map(event => event.type)).toEqual(['plugin:client-ui-sidechat/forked'])
+
+    // An ordinary fork from the side conversation withdraws `sidechat:policy` on its first turn.
+    const sideEvents = child.session.snapshotEvents()
+    const sideCut = sideEvents.at(-1)!.seq
+    const branched = await ctx.agents.create({
+      sessionId: sid('branched-from-side'),
+      agentOptions: { provider: 'mock', model: 'mock' },
+      seed: buildForkSeed(sideEvents, sideCut),
+      inheritedEventCount: SessionLogOffset(sideCut + 1),
+      meta: { cwd: '/proj', isSeeded: true },
+    })
+    expect(branched.agent.session.header.origin).toBeUndefined()
+    expect(branched.agent.inbox.nextStep.map(item => item.source)).toMatchObject([{ kind: 'test' }])
+    branched.agent.followup(message('D'))
+    await branched.agent.whenIdle()
+    const branchedUserTexts = branched.agent.session.deriveMessages().flatMap(item => item.role === 'user'
+      ? item.content.flatMap(part => part.type === 'text' ? [part.text] : []) : [])
+    expect(branchedUserTexts).toEqual(['A', 'preamble', 'C', 'preamble', 'D'])
+    const branchedSystemTexts = adapter.requests.at(-1)?.messages.flatMap(item => item.role === 'system'
+      ? item.content.flatMap(part => part.type === 'text' ? [part.text] : []) : []) ?? []
+    expect(branchedSystemTexts).toContain(`The earlier instructions from ${SIDECHAT_SECTION_NAME} no longer apply.`)
+  })
+
+  it('clears an inherited goal and leaves a pending /plan selection without touching the source', async () => {
+    const ctx = await composed()
+    await ctx.sessionProjections.register(planProjectionDefinition)
+    await ctx.sessionProjections.register(goalProjectionDefinition)
+    const source = await liveAgent(ctx, 'session-goal-pending-plan', 1, 'open')
+    const goalId = GoalId('goal-main-1')
+    source.append('goal/change', {
+      kind: 'goal/change',
+      version: 1,
+      operation: 'create',
+      goal: { id: goalId, revision: 1, objective: 'Finish the main task', phase: 'active', maxGoalRounds: 5 },
+      roundsStarted: 0,
+      createdAt: 100,
+      updatedAt: 100,
+    })
+    const planCommandId = brandString<SessionEvent<'command/run'>['data']['commandId']>('cmd-pending-plan')
+    source.append('command/run', { commandId: planCommandId, name: 'plan', args: '', source: { kind: 'user' } })
+    source.append('command/done', { commandId: planCommandId, kind: 'success', text: 'Plan mode will start on the next step.' })
+    expect(ctx.sessionProjections.getProjections(source, ['plan', 'goal']).values).toMatchObject({
+      plan: { active: false, pending: true },
+      goal: { goal: { id: goalId, revision: 1, phase: 'active' } },
+    })
+
+    const { sessionId } = await ctx.sidechat.fork({ sessionId: source.id })
+    const child = ctx.sessions.get(sessionId)!
+    const own = child.snapshotEvents().slice(child.inheritedEventCount)
+    expect(own.map(event => event.type)).toEqual(['session/end-seed', 'turn/end', 'session/title', 'plan/mode', 'goal/change'])
+    expect(own[3]).toMatchObject({
+      type: 'plan/mode',
+      data: { active: false },
+    })
+    expect(own[4]).toMatchObject({
+      type: 'goal/change',
+      data: { operation: 'clear', cleared: { id: goalId, revision: 2 } },
+    })
+    expect(ctx.sessionProjections.getProjections(child, ['plan', 'goal']).values).toEqual({
+      plan: { active: false, pending: false },
+      goal: null,
+    })
+    expect(ctx.sessionProjections.getProjections(source, ['plan', 'goal']).values).toMatchObject({
+      plan: { active: false, pending: true },
+      goal: { goal: { id: goalId, revision: 1, phase: 'active' } },
+    })
+  })
+
+  it('assigns an unnumbered initial title first and numbered titles thereafter within each source, and pins via sessionTitle.rename', async () => {
+    const ctx = await composed()
+    const warnings: string[] = []
+    vi.spyOn(ctx.logger, 'warn').mockImplementation((msg: string) => { warnings.push(msg) })
+
+    const unprojectedSource = await liveAgent(ctx, 'session-unprojected', 1)
+    unprojectedSource.append('session/title', { title: 'Draft', messageSeqs: [], source: { kind: 'user' } })
+    const [unprojFirst, unprojSecond] = await Promise.all([
+      ctx.sidechat.fork({ sessionId: unprojectedSource.id }),
+      ctx.sidechat.fork({ sessionId: unprojectedSource.id, titlePrefix: '   ' }),
+    ])
+    expect(ctx.sessions.get(unprojFirst.sessionId)!.snapshotEvents().at(-1)).toMatchObject({
+      type: 'session/title', data: { title: 'Side conversation', source: { kind: 'user' } },
+    })
+    expect(ctx.sessions.get(unprojSecond.sessionId)!.snapshotEvents().at(-1)).toMatchObject({
+      type: 'session/title', data: { title: 'Side conversation (1)', source: { kind: 'user' } },
+    })
+
+    // An unrelated conversation's side child or title never shifts this source's numbering.
+    const unrelated = await liveAgent(ctx, 'session-other', 1)
+    unrelated.append('session/title', { title: '侧边对话', messageSeqs: [], source: { kind: 'user' } })
+    await liveAgent(ctx, 'session-other-side', 1, 'none', { origin: 'side', parentSession: unrelated.id })
+
+    const source = await liveAgent(ctx, 'session-titled', 1)
+    source.append('session/title', { title: 'Release checklist', messageSeqs: [], source: { kind: 'user' } })
+
+    // Verify live agentOptions getters reflect dynamic default-model changes.
+    let capturedOptions: CreateAgentOptions['agentOptions'] | undefined
+    const realCreate = ctx.agents.create.bind(ctx.agents)
+    vi.spyOn(ctx.agents, 'create').mockImplementationOnce((options) => {
+      capturedOptions = options.agentOptions
+      return realCreate(options)
+    })
+
+    const [first, second] = await Promise.all([
+      ctx.sidechat.fork({ sessionId: source.id, titlePrefix: ' 侧边对话 ' }),
+      ctx.sidechat.fork({ sessionId: source.id, titlePrefix: '侧边对话' }),
+    ])
+    expect(capturedOptions).toMatchObject({
+      provider: 'default-provider', model: 'default-model', reasoningEffort: 'medium',
+    })
+    modelSetters.get(ctx)!({ provider: 'next-provider', model: 'next-model', reasoningEffort: undefined })
+    expect(capturedOptions).toMatchObject({
+      provider: 'next-provider', model: 'next-model', reasoningEffort: undefined,
+    })
+    expect(ctx.sessions.get(first.sessionId)!.snapshotEvents().at(-1)).toMatchObject({
+      type: 'session/title',
+      data: { title: '侧边对话', messageSeqs: [], source: { kind: 'user' } },
+    })
+    expect(ctx.sessions.get(second.sessionId)!.snapshotEvents().at(-1)).toMatchObject({
+      type: 'session/title',
+      data: { title: '侧边对话 (1)', messageSeqs: [], source: { kind: 'user' } },
+    })
+
+    // Unrecorded resident side children and recorded cold side children both advance the source's count.
+    await liveAgent(ctx, 'session-resident-unrecorded', 1, 'none', {
+      origin: 'side', parentSession: source.id,
+    })
+    const renameCalls: string[] = []
+    let rejectNextRename = false
+    ctx.provide('sessionTitle', {
+      rename: (target: Session, raw: string) => {
+        renameCalls.push(raw)
+        if (rejectNextRename) {
+          rejectNextRename = false
+          throw new Error('empty normalized title')
+        }
+        target.append('session/title', { title: raw.trim(), messageSeqs: [], source: { kind: 'user' } })
+      },
+    } as never)
+    const viaService = await ctx.sidechat.fork({ sessionId: source.id, titlePrefix: '侧边对话' })
+    expect(renameCalls).toEqual(['侧边对话 (3)'])
+    expect(ctx.sessions.get(viaService.sessionId)!.snapshotEvents().at(-1)).toMatchObject({
+      type: 'session/title',
+      data: { title: '侧边对话 (3)', source: { kind: 'user' } },
+    })
+    rejectNextRename = true
+    const rejectedTitleChild = await ctx.sidechat.fork({ sessionId: source.id, titlePrefix: '侧边对话' })
+    expect(ctx.sessions.get(rejectedTitleChild.sessionId)).toBeDefined()
+    expect(warnings.some(entry => entry.includes('initial title for') && entry.includes('empty normalized title'))).toBe(true)
   })
 })

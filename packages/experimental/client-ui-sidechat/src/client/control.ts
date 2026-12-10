@@ -1,14 +1,17 @@
 /** Client ownership of side creation, row menu actions, confirmation dialogs and outcome notices. */
+import { flushSync } from 'react-dom'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
-import type {} from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionActivity, WorkspaceArchiveError } from '@deepseek-ai/dsh-api-workspace-controller/client'
-import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
+import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type { SidebarRightPlacement, SidebarRightTarget } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import { writeClipboard } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '@deepseek-ai/dsh-client-ui-sidechat/remote'
+import type { NS } from './locales.ts'
 import { parseSidechatAddress, sidechatAddress } from './resource.ts'
 import type { SidechatMenuTarget } from './section.tsx'
 
@@ -24,6 +27,7 @@ export type SidechatNoticeKey =
   | 'stoppedAndArchived'
   | 'archiveFailed'
   | 'unarchiveFailed'
+  | 'insertUnavailable'
 
 /** Transient outcome rendered by the root overlay; `serial` restarts the Toast for a repeated notice. */
 export interface SidechatNotice {
@@ -58,31 +62,8 @@ function activeSessionRefusal(reason: unknown): readonly SessionActivity[] | und
   return rpcError.code === 'workspace/session-active' ? rpcError.details.activity : undefined
 }
 
-/* jscpd:ignore-start -- the numbering matches the Session Controller Client's fork, whose helpers are
- * private to it; the side conversation numbers its child like an ordinary fork. */
-/**
- * Increment a trailing fork number while preserving its half-width or
- * full-width parentheses; an unnumbered title starts with ` (1)`.
- */
-function incrementedTitle(title: string): string {
-  const ascii = /^(.*?)\((\d+)\)$/u.exec(title)
-  if (ascii?.[1] !== undefined && ascii[2] !== undefined) {
-    return `${ascii[1]}(${BigInt(ascii[2]) + 1n})`
-  }
-  const fullWidth = /^(.*?)（(\d+)）$/u.exec(title)
-  if (fullWidth?.[1] !== undefined && fullWidth[2] !== undefined) {
-    return `${fullWidth[1]}（${BigInt(fullWidth[2]) + 1n}）`
-  }
-  return `${title} (1)`
-}
-
-/** Increment the fork number until the candidate is not taken, as the ordinary fork numbers its child. */
-function increasedForkTitle(title: string, taken: ReadonlySet<string>): string {
-  let next = incrementedTitle(title)
-  while (taken.has(next)) next = incrementedTitle(next)
-  return next
-}
-/* jscpd:ignore-end */
+/** Placement or deferred placement resolver evaluated once the forked child is ready to open. */
+export type SidechatPlacement = SidebarRightPlacement | (() => SidebarRightPlacement)
 
 /** Forks through the `sidechat` Remote, opens the child beside the active Session, and runs row menu actions. */
 export class SidechatControl {
@@ -99,8 +80,14 @@ export class SidechatControl {
   /** Closed tab owners accumulated while a local archive request is in flight, keyed by archived child Session. */
   private readonly pendingArchive = new Map<SessionId, Set<SessionId>>()
 
-  /** @param ctx - Client Remote, Session, Workspace and right-Sidebar services. */
-  constructor(private readonly ctx: Context) {}
+  /**
+   * @param ctx - Client Remote, Session, Workspace and right-Sidebar services.
+   * @param t - localized `sidechat` translator.
+   */
+  constructor(
+    private readonly ctx: Context,
+    private readonly t: PropsLocale<typeof NS>['t'],
+  ) {}
 
   /**
    * Fork through `sidechat.fork`, which cuts at the source's latest event, a running Turn included, and open the
@@ -109,22 +96,90 @@ export class SidechatControl {
    * itself. A side conversation reports the same: side conversations do not nest, so a side conversation's
    * source is the main conversation that lists it. The Host refuses both sources as well. It also refuses a
    * source without a started Turn, which the notice reports as having no started turn. The child records
-   * `origin: 'side'`, which keeps it out of the left Sidebar, and receives a numbered title like an ordinary
-   * fork. Every other call forks.
+   * `origin: 'side'`, which keeps it out of the left Sidebar, and receives a localized initial title from the
+   * Host (`title` for the first side conversation, `title (1)` and up for subsequent ones). When `initialQuote` is
+   * supplied, its trimmed text is pre-inserted as an atomic quote block into the new side conversation's composer
+   * draft before the tab opens.
    * @param sessionId - source conversation.
+   * @param placement - optional right-Sidebar pane and tab replacement (or deferred resolver) for Start card and shortcut launches.
+   * @param initialQuote - optional selected transcript text to quote into the child's draft.
+   * @returns whether the fork request was accepted.
    */
-  fork(sessionId: SessionId): void {
+  fork(sessionId: SessionId, placement?: SidechatPlacement, initialQuote?: string): boolean {
+    if (this.closed) return false
+    const trimmedQuote = initialQuote?.trim()
+    if (initialQuote !== undefined && trimmedQuote === '') return false
     const main = this.ctx.sidebarRight.mounted.getSnapshot()
     if (main === undefined) {
       this.ctx.logger.warn('Side conversation not created: no conversation is on screen')
-      return
+      return false
     }
     const origin = this.ctx.sessions.list.getSnapshot().byId[sessionId]?.origin
     if (origin === 'subagent' || origin === 'side') {
       this.publish({ key: origin === 'subagent' ? 'subagentSource' : 'sideSource' })
-      return
+      return false
     }
-    void this.create(sessionId, main)
+    void this.create(sessionId, main, placement, trimmedQuote)
+    return true
+  }
+
+  /**
+   * Fork the Session of a captured shortcut target into a side conversation, replacing a Start (guide) tab when the
+   * target points at one and targeting its docked pane if that pane remains current when the fork response arrives.
+   * @param target - live sidebar target captured when the shortcut resolved.
+   */
+  forkFromTarget(target: SidebarRightTarget): void {
+    if (!this.ctx.sidebarRight.isTargetCurrent(target)) return
+    const tab = target.tabId === undefined
+      ? undefined
+      : this.ctx.sidebarRight.tabsIn(target.sessionId).find(candidate => candidate.id === target.tabId)
+    const guideTabId = tab?.kind === 'guide' ? tab.id : undefined
+    this.fork(target.sessionId, () => {
+      if (guideTabId !== undefined) return { replaceTab: guideTabId }
+      return target.host === 'dock' && this.ctx.sidebarRight.isTargetCurrent(target)
+        ? { paneId: target.paneId }
+        : {}
+    })
+  }
+
+  /**
+   * Quote a side conversation's finalized assistant reply into its source main conversation's composer draft,
+   * exiting right-Sidebar fullscreen when active, after opening the source in the main area first when it is not
+   * currently displayed there.
+   * @param sideSessionId - side conversation supplying the reply.
+   * @param text - assistant prose to insert.
+   * @returns whether the source conversation's draft accepted the reply.
+   */
+  insertIntoMain(sideSessionId: SessionId, text: string): boolean {
+    const trimmed = text.trim()
+    if (this.closed || trimmed === '') return false
+    const list = this.ctx.sessions.list.getSnapshot()
+    const side = list.byId[sideSessionId]
+    const parentId = side?.origin === 'side' ? side.parentId : undefined
+    if (parentId === undefined
+      || list.byId[parentId] === undefined
+      || this.ctx.workspaces.list.getSnapshot().archivedSessionIds.includes(parentId)) {
+      this.publish({ key: 'insertUnavailable' })
+      return false
+    }
+    if (this.ctx.sidebarRight.mounted.getSnapshot() !== parentId || this.ctx.sessions.binding(parentId) === undefined) {
+      flushSync(() => { this.ctx.uiWorkspace.openSession(parentId) })
+    }
+    const binding = this.ctx.sessions.binding(parentId)
+    if (binding === undefined) {
+      this.publish({ key: 'insertUnavailable' })
+      return false
+    }
+    const input = this.ctx.conversation.input.for(binding.ctx)
+    // No summary: a sent message keeps only the quoted text, so the draft quote shows that text too.
+    if (!input.insertQuote(trimmed)) {
+      this.publish({ key: 'insertUnavailable' })
+      return false
+    }
+    if (this.ctx.sidebarRight.isFullscreen()) {
+      this.ctx.sidebarRight.exitFullscreen()
+    }
+    return true
   }
 
   /**
@@ -307,19 +362,23 @@ export class SidechatControl {
     this.notice.set({ serial: ++this.serial, ...fields })
   }
 
-  private async create(sessionId: SessionId, main: SessionId): Promise<void> {
-    const sourceTitle = this.ctx.sessions.list.getSnapshot().byId[sessionId]?.title
-    const result = await this.ctx.remote.sidechat.fork({ sessionId })
+  private async create(
+    sessionId: SessionId,
+    main: SessionId,
+    placement?: SidechatPlacement,
+    initialQuote?: string,
+  ): Promise<void> {
+    const result = await this.ctx.remote.sidechat.fork({ sessionId, titlePrefix: this.t('title') })
     if (this.closed) return
     if (result.ok) {
-      await this.open(result.value.sessionId, main, sourceTitle)
+      await this.open(result.value.sessionId, main, placement, initialQuote)
       return
     }
     const { error } = result
     // A child whose Workspace attachment failed is published, so it still opens.
     if (error.code === 'session/workspace-attach-failed') {
       this.ctx.logger.error('Side conversation setup failed after creation', error)
-      await this.open(error.details.sessionId, main, sourceTitle)
+      await this.open(error.details.sessionId, main, placement, initialQuote)
       return
     }
     const unavailable = error.code === 'session/fork-unavailable'
@@ -327,22 +386,27 @@ export class SidechatControl {
     if (!unavailable) this.ctx.logger.error('Side conversation creation failed', error)
   }
 
-  /**
-   * Number the child's title after the source's, skipping numbers Host-listed titles already use, then open
-   * it once the Client lists it. A refused rename is logged and the child still opens.
-   */
-  private async open(childId: SessionId, main: SessionId, sourceTitle: string | undefined): Promise<void> {
-    if (sourceTitle !== undefined) {
-      const list = this.ctx.sessions.list.getSnapshot()
-      const taken = new Set(list.ids.flatMap(id => list.byId[id]?.title ?? []))
-      const renamed = await this.ctx.remote.session.rename({ sessionId: childId, title: increasedForkTitle(sourceTitle, taken) })
-      if (this.closed) return
-      if (!renamed.ok) this.ctx.logger.error('Side conversation setup failed after creation', renamed.error)
-    }
+  /** Open the forked child once the Client lists it, seeding any initial quote before `openResourceIn` pins the tab. */
+  private async open(
+    childId: SessionId,
+    main: SessionId,
+    placement?: SidechatPlacement,
+    initialQuote?: string,
+  ): Promise<void> {
     await this.listed(childId)
     if (this.closed) return
-    // A released main Session store makes the open a no-op; the stored child then has no left sidebar row.
-    this.ctx.sidebarRight.openResourceIn(main, sidechatAddress(childId), { kind: 'sidechat' })
+    const options = { kind: 'sidechat', ...(typeof placement === 'function' ? placement() : placement) }
+    let reference: ReturnType<typeof this.ctx.sessions.retain> | undefined
+    try {
+      if (initialQuote !== undefined) {
+        reference = this.ctx.sessions.retain(childId, { source: 'sidechat', facets: { conversation: true }, connection: false })
+        this.ctx.conversation.input.for(reference.binding.ctx).insertQuote(initialQuote)
+      }
+      // A released main Session store makes the open a no-op; the stored child then has no left sidebar row.
+      this.ctx.sidebarRight.openResourceIn(main, sidechatAddress(childId), options)
+    } finally {
+      reference?.release()
+    }
   }
 
   /**

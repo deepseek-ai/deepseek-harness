@@ -4,34 +4,49 @@
 #   pnpm run verify-translation-pairing --write packages/experimental/client-ui-sidechat/README.md
 /:
   en: 0684f9356eeec00f
-  zh: 43f83e922772d3dc
+  zh: d9d4f02fb0502c5a
 /deepseek-ai-dsh-client-ui-sidechat:
   en: d32acbb2e8411960
   zh: 2bba812bce5b4158
 /deepseek-ai-dsh-client-ui-sidechat/summary:
-  en: 8cc22052ef0884cc
-  zh: 7ed85c7dd74af1e2
+  en: 0627f328876ebf74
+  zh: 22c0aa1b4cb64499
 /deepseek-ai-dsh-client-ui-sidechat/table-of-contents:
   en: d152484eb41ac6b4
   zh: 5d3dac343897acf0
 /deepseek-ai-dsh-client-ui-sidechat/use-this-package:
-  en: 3d9e72a43354bc17
-  zh: 6bbf6f32143e524e
+  en: ed0405f1e66130c1
+  zh: fba10bc5dab2ac7c
 /deepseek-ai-dsh-client-ui-sidechat/understand-the-implementation:
-  en: 850567a92ae436f9
-  zh: 4d29c6e033d3cab2
+  en: 59d28ed1b8914873
+  zh: 4480269c6e628c9c
 /deepseek-ai-dsh-client-ui-sidechat/further-exploration:
   en: 536084e2dc8c547e
-  zh: 3c251ee765376967
+  zh: bd6548a19b8f1633
 /deepseek-ai-dsh-client-ui-sidechat/model-experience:
-  en: 98db2497a33218a8
-  zh: 63c3e8bbd28cd2f3
-/deepseek-ai-dsh-client-ui-sidechat/model-experience/kv-cache-effect:
-  en: b2c06decc72750bc
-  zh: a87eac03ef93236a
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-client-ui-sidechat/model-experience/side-conversation-policy-system-prompt:
+  en: cb7c1e2dfd664b2d
+  zh: 5aec6408b36a65d4
+/deepseek-ai-dsh-client-ui-sidechat/model-experience/side-conversation-policy-system-prompt/what-the-model-sees:
+  en: e93944e74da90ec6
+  zh: a67cd1df390f2352
+/deepseek-ai-dsh-client-ui-sidechat/model-experience/side-conversation-policy-system-prompt/what-the-model-sees/active-sidechat-policy-section:
+  en: 0ad3c29bbaeec5de
+  zh: ef3cb21685ae8124
+/deepseek-ai-dsh-client-ui-sidechat/model-experience/side-conversation-policy-system-prompt/what-the-model-sees/retirement-notice-on-plugin-unload:
+  en: bea69f7d48ef1919
+  zh: 2bd0ebe141ede259
+/deepseek-ai-dsh-client-ui-sidechat/model-experience/side-conversation-policy-system-prompt/token-effect:
+  en: 2b7798b7d42a0ef0
+  zh: 3616586d4023eb55
+/deepseek-ai-dsh-client-ui-sidechat/model-experience/side-conversation-policy-system-prompt/kv-cache-effect:
+  en: d278de3f9df613a6
+  zh: 0bbb12161ccce9b1
 /deepseek-ai-dsh-client-ui-sidechat/known-limitations-and-deferred-work:
   en: c5b17733e6fa45e9
-  zh: 160622c32b3e5f55
+  zh: 6a09b1199f5bce7c
 /deepseek-ai-dsh-client-ui-sidechat/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 4c879960b94cc733

@@ -5,9 +5,10 @@
  */
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 
-/** `sidechat.fork` request: the source conversation; the Host selects the cut. */
+/** `sidechat.fork` request: the source conversation and optional localized title prefix; the Host selects the cut. */
 export interface SidechatForkRequest {
   readonly sessionId: SessionId
+  readonly titlePrefix?: string
 }
 
 /** `sidechat.fork` value: the side conversation's Session identity. */

@@ -6,10 +6,15 @@ import type { ReactNode } from 'react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import type { MessageId } from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { en as commonEn } from '../../../client/locale/src/locales/en.ts'
+import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { SidechatArchiveConfirm, SidechatNotice, SidechatRenameTarget } from '../src/client/control.ts'
-import { SidechatConversation, SidechatTab, SidechatTitle, SidechatToast } from '../src/client/views.tsx'
+import { SIDECHAT_SHORTCUT_ID, SidechatGuideArtwork, SidechatGuideEntry } from '../src/client/guide.tsx'
+import {
+  SidechatConversation, SidechatInsertAction, SidechatSelectionAction, SidechatTab, SidechatTitle, SidechatToast,
+} from '../src/client/views.tsx'
 import { en } from '../src/client/locales.ts'
 
 const viewsCss = readFileSync(resolve(import.meta.dirname, '../src/client/views.module.css'), 'utf8')
@@ -55,26 +60,175 @@ interface ContentInput {
 type RenderView = (props: { renderSlot: (name: string, owner: object) => ReactNode }) => ReactNode
 interface ContentOptions { slots: { views: RenderView } }
 
-it.each([
-  { openState: 'loading', phase: 'settling' },
-  { openState: 'open', phase: 'active' },
-])('renders the embedded Chat content in the $phase phase without a Hero', async ({ openState, phase }) => {
+it('renders the embedded Chat content directly in the active phase without a Hero', async () => {
   const inputs: ContentInput[] = []
   const renderFactorySlot = (_name: string, input: ContentInput, options: ContentOptions): ReactNode => {
     inputs.push(input)
     return options.slots.views({ renderSlot: (name, owner) => <span>{name}:{JSON.stringify(owner)}</span> })
   }
   const props: Partial<Parameters<typeof SidechatConversation>[0]> = {
-    useSession: select => select({ openState } as never),
     renderFactorySlot: renderFactorySlot as never,
   }
   render(<SidechatConversation {...props as Parameters<typeof SidechatConversation>[0]} />)
-  expect(inputs.map(({ onWorkspaceSelected: _pick, ...rest }) => rest)).toEqual([{ variant: 'embedded', phase, hero: false }])
+  expect(inputs.map(({ onWorkspaceSelected: _pick, ...rest }) => rest)).toEqual([{ variant: 'embedded', phase: 'active', hero: false }])
   expect(document.body.textContent).toBe('conversation.session:{"view":"chat"}')
   // The Hero never shows, so a Workspace pick has nothing to adopt.
   const adopt = vi.fn()
   await inputs[0]!.onWorkspaceSelected('workspace', adopt)
   expect(adopt).not.toHaveBeenCalled()
+})
+
+it('offers the assistant reply insertion control only for eligible side replies and shows transient confirmation', () => {
+  vi.useFakeTimers()
+  try {
+    const msgId = 'msg-1' as MessageId
+    const insertIntoMain = vi.fn(() => true)
+    const makeSnapshot = (
+      blocks: readonly { kind: string; text?: string }[],
+      replySeq = 20,
+      replyAnchorSeq = replySeq + 0.1,
+    ) => ({
+      nodes: {
+        values: () => [
+          { kind: 'user', anchorSeq: 1 },
+          { kind: 'inherited-history', anchorSeq: 10 },
+          { kind: 'turn-tail', anchorSeq: 12, data: {} },
+          { kind: 'turn-tail', anchorSeq: 15, data: { closing: { finalNode: { messageId: 'other', seq: 14 }, blocks: [{ kind: 'text', text: 'skip' }] } } },
+          { kind: 'turn-tail', anchorSeq: replyAnchorSeq, data: { closing: { finalNode: { messageId: msgId, seq: replySeq }, blocks } } },
+        ],
+      },
+    })
+    const makeProps = (
+      byId: Record<string, unknown>,
+      archived: readonly SessionId[],
+      blocks: readonly { kind: string; text?: string }[],
+      replySeq = 20,
+      replyAnchorSeq = replySeq + 0.1,
+    ): Parameters<typeof SidechatInsertAction>[0] => {
+      const base: Partial<Parameters<typeof SidechatInsertAction>[0]> = {
+        sessionId: CHILD,
+        messageId: msgId,
+        t,
+        useSessions: select => select({ byId } as never),
+        useWorkspaces: select => select({ archivedSessionIds: archived } as never),
+        useChat: select => select(makeSnapshot(blocks, replySeq, replyAnchorSeq) as never),
+        insertIntoMain,
+      }
+      return base as Parameters<typeof SidechatInsertAction>[0]
+    }
+
+    // Non-side Session, missing parent, archived parent, or non-text reply renders nothing.
+    const view = render(<SidechatInsertAction {...makeProps({ [CHILD]: { id: CHILD } }, [], [{ kind: 'text', text: 'Hi' }])} />)
+    expect(view.container.textContent).toBe('')
+    view.rerender(<SidechatInsertAction {...makeProps({ [CHILD]: { id: CHILD, origin: 'side', parentId: 'main' } }, [], [{ kind: 'text', text: 'Hi' }])} />)
+    expect(view.container.textContent).toBe('')
+    view.rerender(<SidechatInsertAction {...makeProps(
+      { [CHILD]: { id: CHILD, origin: 'side', parentId: 'main' }, main: { id: 'main' } },
+      ['main' as SessionId],
+      [{ kind: 'text', text: 'Hi' }],
+    )} />)
+    expect(view.container.textContent).toBe('')
+    view.rerender(<SidechatInsertAction {...makeProps(
+      { [CHILD]: { id: CHILD, origin: 'side', parentId: 'main' }, main: { id: 'main' } },
+      [],
+      [{ kind: 'reasoning', text: 'think' }, { kind: 'text', text: '   ' }],
+    )} />)
+    expect(view.container.textContent).toBe('')
+    // Unmatched messageId or inherited reply at/above the divider (`finalNode.seq <= dividerSeq`, even when an
+    // open-turn fork synthetic `turn-tail.anchorSeq` lands past `dividerSeq`) renders nothing.
+    view.rerender(<SidechatInsertAction {...{
+      ...makeProps({ [CHILD]: { id: CHILD, origin: 'side', parentId: 'main' }, main: { id: 'main' } }, [], [{ kind: 'text', text: 'Hi' }]),
+      messageId: 'missing' as MessageId,
+    }} />)
+    expect(view.container.textContent).toBe('')
+    view.rerender(<SidechatInsertAction {...makeProps(
+      { [CHILD]: { id: CHILD, origin: 'side', parentId: 'main' }, main: { id: 'main' } },
+      [],
+      [{ kind: 'text', text: 'Inherited reply' }],
+      9,
+      10.1,
+    )} />)
+    expect(view.container.textContent).toBe('')
+
+    // Eligible reply: rejected insertion keeps idle label; accepted insertion shows checkmark for 1500ms and resets.
+    insertIntoMain.mockReturnValueOnce(false)
+    view.rerender(<SidechatInsertAction {...makeProps(
+      { [CHILD]: { id: CHILD, origin: 'side', parentId: 'main' }, main: { id: 'main' } },
+      [],
+      [{ kind: 'reasoning', text: 'think' }, { kind: 'text', text: '  Side conclusion  ' }],
+    )} />)
+    const idle = view.getByRole('button', { name: en['action.insertToMain'] })
+    expect(idle.querySelector('svg')!.getAttribute('data-icon')).toBe('dsw-icon-quote-outline-regular')
+    fireEvent.click(idle)
+    expect(insertIntoMain).toHaveBeenCalledExactlyOnceWith(CHILD, 'Side conclusion')
+    expect(view.getByRole('button', { name: en['action.insertToMain'] })).toBeDefined()
+
+    fireEvent.click(view.getByRole('button', { name: en['action.insertToMain'] }))
+    // A second click while confirmed resets the pending timer cleanly.
+    fireEvent.click(view.getByRole('button', { name: en['action.insertedToMain'] }))
+    expect(view.getByRole('button', { name: en['action.insertedToMain'] }).querySelector('svg')!.getAttribute('data-icon'))
+      .toBe('dsw-icon-check-outline-regular')
+    act(() => { vi.advanceTimersByTime(1500) })
+    expect(view.getByRole('button', { name: en['action.insertToMain'] })).toBeDefined()
+
+    // Unmounting while confirmed clears the timer cleanly.
+    fireEvent.click(view.getByRole('button', { name: en['action.insertToMain'] }))
+    view.unmount()
+  } finally {
+    vi.useRealTimers()
+  }
+})
+
+it('renders the floating selection action only in main conversations and clears selection only after an accepted fork', () => {
+  const forkWithQuote = vi.fn(() => true)
+  const readText = vi.fn((): string | null => 'Selected main text')
+  const clearSelection = vi.fn()
+  const dismiss = vi.fn()
+  const makeProps = (origin?: 'side' | 'subagent'): Parameters<typeof SidechatSelectionAction>[0] => {
+    const base: Partial<Parameters<typeof SidechatSelectionAction>[0]> = {
+      sessionId: 'main' as SessionId,
+      readText,
+      clearSelection,
+      dismiss,
+      t,
+      useSessions: select => select({ byId: { main: { id: 'main', ...(origin === undefined ? {} : { origin }) } } } as never),
+      forkWithQuote,
+    }
+    return base as Parameters<typeof SidechatSelectionAction>[0]
+  }
+
+  // Hidden inside side and subagent conversations.
+  const view = render(<SidechatSelectionAction {...makeProps('side')} />)
+  expect(view.queryByRole('button')).toBeNull()
+  view.rerender(<SidechatSelectionAction {...makeProps('subagent')} />)
+  expect(view.queryByRole('button')).toBeNull()
+
+  // Shown in a main conversation; preserves browser selection on pointerDown.
+  view.rerender(<SidechatSelectionAction {...makeProps()} />)
+  const button = view.getByRole('button', { name: en.title })
+  const down = new Event('pointerdown', { bubbles: true, cancelable: true })
+  button.dispatchEvent(down)
+  expect(down.defaultPrevented).toBe(true)
+
+  // Invalidated DOM selection dismisses without forking.
+  readText.mockReturnValueOnce(null)
+  fireEvent.click(button)
+  expect(forkWithQuote).not.toHaveBeenCalled()
+  expect(clearSelection).not.toHaveBeenCalled()
+  expect(dismiss).toHaveBeenCalledOnce()
+  dismiss.mockClear()
+
+  // Refused fork leaves selection intact; accepted fork clears selection and dismisses.
+  forkWithQuote.mockReturnValueOnce(false)
+  fireEvent.click(button)
+  expect(forkWithQuote).toHaveBeenCalledExactlyOnceWith('main', 'Selected main text')
+  expect(clearSelection).not.toHaveBeenCalled()
+  expect(dismiss).not.toHaveBeenCalled()
+
+  fireEvent.click(button)
+  expect(forkWithQuote).toHaveBeenCalledTimes(2)
+  expect(clearSelection).toHaveBeenCalledOnce()
+  expect(dismiss).toHaveBeenCalledOnce()
 })
 
 it.each([
@@ -248,4 +402,73 @@ it('lists every activity family, guards in-flight dismissal, and handles errors 
   fireEvent.click(confirm)
   await act(async () => { pending.resolve(undefined); await pending.promise })
   expect(closeArchiveConfirm).toHaveBeenCalledTimes(2)
+})
+
+it('renders the Start page entry card and blue artwork with or without descriptions and bound shortcuts', () => {
+  const artworkDefault = render(<SidechatGuideArtwork />)
+  const defaultSvg = artworkDefault.container.querySelector('svg')!
+  expect(defaultSvg.getAttribute('width')).toBe('36')
+  expect(defaultSvg.getAttribute('height')).toBe('36')
+  expect(defaultSvg.querySelector('path')!.getAttribute('stroke')).toBe('#708FF8')
+  artworkDefault.unmount()
+
+  const openFromGuide = vi.fn()
+  const shortcutEntry: ShortcutCatalogEntry = {
+    id: SIDECHAT_SHORTCUT_ID,
+    label: en.title,
+    aliases: ['side'],
+    keys: ['⌥', '⌘', 'S'],
+    aria: 'Alt+Meta+S',
+    binding: null,
+    modified: false,
+    conflicts: [],
+    issue: null,
+  }
+  const makeGuideProps = (options: {
+    description?: string
+    shortcuts: readonly ShortcutCatalogEntry[]
+  }): Parameters<typeof SidechatGuideEntry>[0] => {
+    const base: Partial<Parameters<typeof SidechatGuideEntry>[0]> = {
+      sessionId: 'main' as SessionId,
+      entryId: 'new',
+      kind: 'sidechat',
+      title: en.title,
+      ...(options.description === undefined ? {} : { description: options.description }),
+      useTabInfo: () => ({ tab: { id: 'tab-guide' } }) as never,
+      useShortcuts: select => select(options.shortcuts),
+      openFromGuide,
+    }
+    return base as Parameters<typeof SidechatGuideEntry>[0]
+  }
+
+  const view = render(<SidechatGuideEntry {...makeGuideProps({
+    description: en['guide.description'],
+    shortcuts: [shortcutEntry],
+  })} />)
+  const button = view.getByRole('button')
+  expect(button.getAttribute('data-sidebar-right-guide-entry')).toBe('sidechat')
+  expect(button.getAttribute('aria-keyshortcuts')).toBe('Alt+Meta+S')
+  expect(button.textContent).toContain(en.title)
+  expect(button.textContent).toContain(en['guide.description'])
+  expect(button.querySelector('svg')!.getAttribute('width')).toBe('26')
+  expect(button.querySelectorAll('kbd').length).toBe(3)
+  fireEvent.click(button)
+  expect(openFromGuide).toHaveBeenCalledExactlyOnceWith('main', { replaceTab: 'tab-guide' })
+
+  openFromGuide.mockClear()
+  view.rerender(<SidechatGuideEntry {...makeGuideProps({
+    shortcuts: [{ ...shortcutEntry, keys: [], aria: undefined }],
+  })} />)
+  const compact = view.getByRole('button')
+  expect(compact.getAttribute('aria-keyshortcuts')).toBeNull()
+  expect(compact.textContent).toBe(en.title)
+  expect(compact.querySelector('svg')!.getAttribute('width')).toBe('22')
+  expect(compact.querySelectorAll('kbd').length).toBe(0)
+  fireEvent.click(compact)
+  expect(openFromGuide).toHaveBeenCalledExactlyOnceWith('main', { replaceTab: 'tab-guide' })
+
+  view.rerender(<SidechatGuideEntry {...makeGuideProps({
+    shortcuts: [],
+  })} />)
+  expect(view.getByRole('button').querySelectorAll('kbd').length).toBe(0)
 })

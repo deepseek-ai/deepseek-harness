@@ -1,12 +1,13 @@
 /** Session panel section listing the side conversations forked from the Session. */
-import { useId, useMemo } from 'react'
+import { useId, useMemo, type ReactNode } from 'react'
+import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import { HoverCard, HoverCardGroup, IconQueueOutlineRegular, StateDot, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { defineStore, shallowEqual, type EngineStoreHandle, type ObservableSnapshot } from '@deepseek-ai/dsh-client-store'
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
-import type { SessionStatus } from '@deepseek-ai/dsh-client-ui-session-status/client'
+import type { SessionActivity } from '@deepseek-ai/dsh-client-ui-session-panel/client'
+import type { SessionStatus, SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 // Type-only: the `useWorkspaces` seat that carries the archive set.
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { NS } from './locales.ts'
@@ -94,13 +95,13 @@ type SidechatDotState = Extract<StateDotState, 'warning' | 'ongoing' | 'idle'>
 
 /**
  * The row's status dot.
- * @param status - the status service's facts for the Session.
+ * @param status - the status service's facts for the Session, or undefined before the status service has an entry.
  * @param running - the list row's running state, which stands in while the status service has no running answer.
  * @returns the dot state.
  */
-function dotState(status: SessionStatus, running: boolean): SidechatDotState {
-  if (status.pendingInteraction !== undefined && WAITING_KINDS.has(status.pendingInteraction.kind)) return 'warning'
-  return (status.running ?? running) ? 'ongoing' : 'idle'
+function dotState(status: SessionStatus | undefined, running: boolean): SidechatDotState {
+  if (status?.pendingInteraction !== undefined && WAITING_KINDS.has(status.pendingInteraction.kind)) return 'warning'
+  return (status?.running ?? running) ? 'ongoing' : 'idle'
 }
 
 /** Localized status label of each dot state, for the row's accessible name and its hover card. */
@@ -118,6 +119,87 @@ function sameMembers(left: readonly SidechatMember[], right: readonly SidechatMe
 }
 
 const NO_SIDES: readonly SessionId[] = []
+
+/**
+ * Decorative 16px conversation glyph rendered in the Session island's keyed activity icon slot.
+ * @returns 16px side conversation glyph.
+ */
+export function SidechatActivityIcon(): ReactNode {
+  return <IconQueueOutlineRegular size={16} />
+}
+
+/**
+ * List a Session's unarchived side conversations as `sessionActivities` entries so the Header Session island shows
+ * actively running side conversations in the reader's Session panel section order. Side conversations waiting on user
+ * interaction or idle report `'inactive'` so only ongoing work counts in the island.
+ * @param projections - projection snapshots by Session.
+ * @param summaries - Session list rows by id.
+ * @param statuses - live Session statuses.
+ * @param archivedSessionIds - archived Session ids excluded from the section and island.
+ * @param sessionId - source Session whose side conversations are observed.
+ * @returns one activity per listed unarchived side conversation.
+ */
+export function sidechatActivities(
+  projections: SessionListState['projectionsBySession'],
+  summaries: SessionListState['byId'],
+  statuses: SessionStatusSnapshot,
+  archivedSessionIds: readonly SessionId[],
+  sessionId: SessionId,
+): SessionActivity[] {
+  const ids = projections[sessionId]?.values.sideConversations ?? NO_SIDES
+  return ids.flatMap((id): SessionActivity[] => {
+    const summary = summaries[id]
+    if (summary === undefined || archivedSessionIds.includes(id)) return []
+    return [{ id, status: dotState(statuses.get(id), summary.running) === 'ongoing' ? 'running' : 'inactive' }]
+  })
+}
+
+/**
+ * Derive a memoized `ObservableSnapshot` of a Session's side-conversation activities across Session list, status, and
+ * Workspace archive updates.
+ * @param sources - live Session list, Session status, and Workspace list snapshots.
+ * @param sessionId - source Session whose side conversations are observed.
+ * @returns observable activity list for `sessionActivities`.
+ */
+export function observeSidechatActivities(
+  sources: {
+    readonly sessions: ObservableSnapshot<SessionListState>
+    readonly statuses: ObservableSnapshot<SessionStatusSnapshot>
+    readonly workspaces: ObservableSnapshot<{ readonly archivedSessionIds: readonly SessionId[] }>
+  },
+  sessionId: SessionId,
+): ObservableSnapshot<readonly SessionActivity[]> {
+  let cachedList: SessionListState | undefined
+  let cachedStatuses: SessionStatusSnapshot | undefined
+  let cachedWorkspaces: { readonly archivedSessionIds: readonly SessionId[] } | undefined
+  let cached: readonly SessionActivity[] = []
+  return {
+    getSnapshot: () => {
+      const list = sources.sessions.getSnapshot()
+      const statuses = sources.statuses.getSnapshot()
+      const workspaces = sources.workspaces.getSnapshot()
+      if (list !== cachedList || statuses !== cachedStatuses || workspaces !== cachedWorkspaces) {
+        cachedList = list
+        cachedStatuses = statuses
+        cachedWorkspaces = workspaces
+        cached = sidechatActivities(
+          list.projectionsBySession, list.byId, statuses, workspaces.archivedSessionIds, sessionId,
+        )
+      }
+      return cached
+    },
+    subscribe: (listener) => {
+      const offs = [
+        sources.sessions.subscribe(listener),
+        sources.statuses.subscribe(listener),
+        sources.workspaces.subscribe(listener),
+      ]
+      return () => {
+        for (const off of offs) off()
+      }
+    },
+  }
+}
 
 /** Whether a dot state puts its row before the idle ones. */
 function active(state: SidechatDotState): boolean {
@@ -199,19 +281,15 @@ export function SidechatSection({
         : [{ id, title: summary.title ?? '', displayTitle: summary.displayTitle, running: summary.running, updatedAt: summary.updatedAt }]
     }), sameMembers)
   // A Session the status service has no facts for yet shows the list row's running state.
-  const states = useSessionStatus(statuses => members.map((member) => {
-    const status = statuses.get(member.id)
-    return status === undefined ? undefined : dotState(status, member.running)
-  }), shallowEqual)
+  const states = useSessionStatus(
+    statuses => members.map(member => dotState(statuses.get(member.id), member.running)),
+    shallowEqual,
+  )
   const archived = useWorkspaces(state => members.map(member => state.archivedSessionIds.includes(member.id)), shallowEqual)
   const unfolded = useStore(state => state.unfolded)
   // Rows that run or wait for the user come first, then the most recently updated.
   const rows = useMemo((): readonly SidechatRow[] => members
-    .flatMap((member, index) => {
-      if (archived[index] === true) return []
-      const fallback: SidechatDotState = member.running ? 'ongoing' : 'idle'
-      return [{ ...member, state: states[index] ?? fallback }]
-    })
+    .flatMap((member, index) => archived[index] ? [] : [{ ...member, state: states[index] as SidechatDotState }])
     .sort((left, right) => Number(active(right.state)) - Number(active(left.state)) || right.updatedAt - left.updatedAt),
   [members, states, archived])
   if (rows.length === 0) return null

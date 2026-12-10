@@ -8,6 +8,7 @@
   "files": [
     "src/fork.ts",
     "src/index.ts",
+    "src/policy.ts",
     "src/projection.ts",
     "src/types.ts"
   ],
@@ -31,6 +32,15 @@
       "path": "../../core/session-store"
     },
     {
+      "path": "../../core/system-prompt"
+    },
+    {
+      "path": "../../goal/goal"
+    },
+    {
+      "path": "../../llm/llm"
+    },
+    {
       "path": "../../plan/plan-mode"
     },
     {
@@ -41,6 +51,9 @@
     },
     {
       "path": "../../session/session-projection"
+    },
+    {
+      "path": "../../session/session-title"
     },
     {
       "path": "../../todo/tool-todo"
