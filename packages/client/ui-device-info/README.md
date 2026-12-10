@@ -3,7 +3,7 @@ description: "Read available browser device information synchronously without an
 kind: "package-reference"
 ---
 
-# @deepseek-ai/dsh-device-info
+# @deepseek-ai/dsh-client-ui-device-info
 
 English | [中文](README.zh.md)
 
@@ -28,10 +28,10 @@ Local User-Agent rules interpret the fields exposed by each source. The page rea
 <a id="collect-information"></a>
 ## Collect information
 
-The direct entry works without a Cordis context. Import `getClientInfo` from `@deepseek-ai/dsh-device-info/browser` in a browser. The shared result types are exported from `@deepseek-ai/dsh-device-info/types`.
+The direct entry works without a Cordis context. Import `getClientInfo` from `@deepseek-ai/dsh-client-ui-device-info/browser` in a browser. The shared result types are exported from `@deepseek-ai/dsh-client-ui-device-info/types`.
 
 ```ts
-import { getClientInfo } from '@deepseek-ai/dsh-device-info/browser'
+import { getClientInfo } from '@deepseek-ai/dsh-client-ui-device-info/browser'
 
 const description = getClientInfo()
 ```

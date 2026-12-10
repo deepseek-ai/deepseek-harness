@@ -3,7 +3,7 @@ description: "无需已认证连接，即可同步读取可用的浏览器设备
 kind: "package-reference"
 ---
 
-# @deepseek-ai/dsh-device-info
+# @deepseek-ai/dsh-client-ui-device-info
 
 [English](README.md) | 中文
 
@@ -28,10 +28,10 @@ kind: "package-reference"
 <a id="collect-information"></a>
 ## 采集信息
 
-独立入口无需 Cordis 上下文。在浏览器中从 `@deepseek-ai/dsh-device-info/browser` 导入 `getClientInfo`。公共结果类型由 `@deepseek-ai/dsh-device-info/types` 导出。
+独立入口无需 Cordis 上下文。在浏览器中从 `@deepseek-ai/dsh-client-ui-device-info/browser` 导入 `getClientInfo`。公共结果类型由 `@deepseek-ai/dsh-client-ui-device-info/types` 导出。
 
 ```ts
-import { getClientInfo } from '@deepseek-ai/dsh-device-info/browser'
+import { getClientInfo } from '@deepseek-ai/dsh-client-ui-device-info/browser'
 
 const description = getClientInfo()
 ```
