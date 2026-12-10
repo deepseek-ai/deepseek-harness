@@ -6,6 +6,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Domain } from '@deepseek-ai/dsh-storage-domain'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+import type { TargetWorkspace } from './runtime.ts'
 import { scheduleTaskSchema } from './storage.ts'
 import type { scheduleDomain } from './storage.ts'
 
@@ -55,4 +56,23 @@ export async function adoptWorkspaceTargets(
     changed = true
   }
   return changed
+}
+
+/**
+ * The Workspace that a stored directory target still names while the store has not closed the upgrade: the one
+ * that starts in `directory`, when exactly one does. {@link adoptWorkspaceTargets} gives such a target that
+ * Workspace's id; a delivery that runs before a pass could do so reaches the same Workspace here. A Host can
+ * begin a delivery pass before its Workspace registry is ready and create the Session after it.
+ * @param registry - Workspace registry that resolves the directory.
+ * @param domain - open Schedule domain.
+ * @param directory - `create.cwd` of the target being delivered.
+ * @returns the Workspace, or undefined when the directory names none.
+ * @throws when the directory cannot be inspected.
+ */
+export async function workspaceOfStoredDirectory(
+  registry: Context['workspaceRegistry'], domain: Domain<typeof scheduleDomain>, directory: string,
+): Promise<TargetWorkspace | undefined> {
+  if (domain.global.get().workspaceAdoptionClosed) return undefined
+  const id = await soleWorkspaceStartingIn(registry, directory)
+  return id === undefined ? undefined : registry.get(id)
 }

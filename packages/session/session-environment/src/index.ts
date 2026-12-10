@@ -61,6 +61,13 @@ export function apply(ctx: Context): void {
     await Promise.allSettled(reads)
   })
 
+  /** Make the plugin's unload wait for work the plugin started; the work itself never rejects. */
+  const track = (work: Promise<void>): Promise<void> => {
+    const tracked = work.finally(() => reads.delete(tracked))
+    reads.add(tracked)
+    return tracked
+  }
+
   /**
    * What a live Agent's Session has registered. An Agent this plugin first meets, at its creation or at a step
    * after the plugin was mounted, starts with nothing and takes over from an earlier Agent of the Session.
@@ -149,8 +156,7 @@ export function apply(ctx: Context): void {
     const queued = (pending.get(agent.session) ?? Promise.resolve()).then(() => read(agent, caller, resolved)).catch((error: unknown) => {
       ctx.logger.warn(`session-environment: could not read the directories of Session ${JSON.stringify(agent.session.id)}; its registrations stay as they are: ${String(error)}`)
     })
-    const tracked = queued.finally(() => reads.delete(tracked))
-    reads.add(tracked)
+    const tracked = track(queued)
     pending.set(agent.session, tracked)
     return tracked
   }
@@ -173,17 +179,25 @@ export function apply(ctx: Context): void {
    * Copy the directories of the followed environment into the Session's log when they changed; never rejects.
    * A Session whose log names no environment adopts one here when it was not live while it joined its
    * workspace. A Session that follows no environment and belongs to no workspace is left without a filesystem
-   * read. The result is the main folder it resolved, or undefined when it resolved none or was cancelled.
+   * read. The result is the main folder it resolved, or undefined when it resolved none or was cancelled by
+   * the turn or by the plugin's unload.
    */
-  const follow = async (agent: Agent, signal: AbortSignal): Promise<ResolvedMain | undefined> => {
+  const follow = async (agent: Agent, caller: AbortSignal): Promise<ResolvedMain | undefined> => {
     const registry = ctx.get('workspaceRegistry')
     if (registry === undefined) return undefined
     const session = agent.session
     if (ctx.workingDirectory.environment(session) === undefined && registry.resolveBySession(session.id) === undefined) return undefined
+    const signal = AbortSignal.any([lifetime.signal, caller])
     const main = await mainFolder(session, signal)
-    if (signal.aborted || lifetime.signal.aborted) return undefined
+    if (signal.aborted) return undefined
     record(registry, session, main)
     return { folder: main }
+  }
+
+  /** What one step does before its model request: copy the environment at the first step of a turn, then read the directories once. */
+  const synchronize = async (agent: Agent, step: number, signal: AbortSignal): Promise<void> => {
+    const resolved = step === 1 ? await follow(agent, signal) : undefined
+    await refresh(agent, signal, resolved)
   }
 
   /**
@@ -223,16 +237,13 @@ export function apply(ctx: Context): void {
   ctx.on('workspace/session-attached', async ({ sessionId }) => {
     const agent = ctx.agents.get(sessionId)
     if (agent === undefined) return
-    const joining = join(agent)
-    const tracked = joining.finally(() => reads.delete(tracked))
-    reads.add(tracked)
-    await tracked
+    await track(join(agent))
   })
   // The first step of a turn copies the environment; every step then reads the recorded directories once,
   // so one that disappeared stops being granted and one that returned is granted before the request.
+  // The unload waits for the whole of it: the copy, and the read that is queued only once the copy has ended.
   ctx.on('agent/pre-step', async ({ agent, step, signal }, next) => {
-    const resolved = step === 1 ? await follow(agent, signal) : undefined
-    await refresh(agent, signal, resolved)
+    await track(synchronize(agent, step, signal))
     return await next()
   })
   // A directory that left the record loses its grant in the step that commits the record. The event starts

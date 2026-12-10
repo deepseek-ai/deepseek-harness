@@ -160,7 +160,7 @@ Schedule 在 Host 打开时将全部任务载入内存并校验。任务查找�
 | 打开、目录或查看 | Host 打开时解码一次；后续读取使用已规范化内存。不写文件，也不激活 Session。 |
 | 保存/编辑，包括等价保存 | 将被编辑行写为当前格式，并原子地将单元标记为 v3。未改动行保留原字段。 |
 | 触发或立即执行 | 正常投递提交会写入当前任务状态，包括目的地预留和回执。没有额外迁移扫描。 |
-| 每次 Host 启动后的第一次投递扫描，前提是挂载了 Workspace 注册表且 `global.workspaceAdoptionClosed` 尚未设置 | v3 之前写入的 `new_once` 或 `new` 目标用 `create.cwd` 里的目录指代它的 Workspace。目录恰好是一个 Workspace 的起始目录的行，会被改写成该 Workspace 的 `workspaceId`。没有 Workspace 或有多个 Workspace 从该目录开始、或无法检查的目录，保持原样，并在下一次 Host 启动时再查。没有可改写的行时不写存储。写入失败会记录日志，并在下一次投递之前重做。 |
+| 每次 Host 启动后的第一次投递扫描，前提是挂载了 Workspace 注册表且 `global.workspaceAdoptionClosed` 尚未设置 | v3 之前写入的 `new_once` 或 `new` 目标用 `create.cwd` 里的目录指代它的 Workspace。目录恰好是一个 Workspace 的起始目录的行，会被改写成该 Workspace 的 `workspaceId`。没有 Workspace 或有多个 Workspace 从该目录开始、或无法检查的目录，保持原样，并在下一次 Host 启动时再查。没有可改写的行时不写存储。写入失败会记录日志，并在下一次投递之前重做。Host 可能在 Workspace 注册表就绪之前就开始一次扫描：这时投递这样的行会按目录创建 Session，并在 Session 存在之后把它挂到该目录指代的 Workspace 上，所以 Session 仍然属于那个 Workspace。 |
 | 创建或编辑时存入带 `create.cwd` 的 `new_once` 或 `new` 目标 | 这个目录不指代任何 Workspace。第一次这样写入之前，Host 在挂载了 Workspace 注册表时再做一次上面的改写，然后写入 `global: { "workspaceAdoptionClosed": true }`；此后不再查找任何已存目录。没有 Workspace 注册表的 Host 无法做这次改写，所以 v3 之前保存的目录保持为目录。 |
 | 删除 | 通过同一持久 API 移除行；成功写入使用当前单元版本。 |
 

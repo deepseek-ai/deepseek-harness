@@ -14,7 +14,7 @@ import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import type { ScheduleId } from '../src/types.ts'
 import { createRRuleScheduleRecord } from '../src/domain.ts'
-import { ScheduleRuntime, type ScheduleRuntimeLimits } from '../src/runtime.ts'
+import { ScheduleRuntime, type ScheduleRuntimeLimits, type TargetWorkspace } from '../src/runtime.ts'
 import type { ScheduleTask } from '../src/storage.ts'
 import { agentFor, harness, seededTask, type HarnessAgent } from './harness.ts'
 
@@ -54,9 +54,13 @@ async function setup(tasks: ScheduleTask[], limits = LIMITS, options: Parameters
     const index = tasks.findIndex(item => item.record.id === next.record.id)
     tasks[index] = next
   })
-  const runtime = new ScheduleRuntime(test.ctx, () => tasks, work => work(), commit, () => {}, limits, test.resolveAgent, () => test.ctx.get('sessionController'))
+  /** Stands in for the service's lookup of the Workspace that a directory stored before version 3 names. */
+  const directoryWorkspace = vi.fn<(directory: string) => Promise<TargetWorkspace | undefined>>(async () => undefined)
+  const runtime = new ScheduleRuntime(
+    test.ctx, () => tasks, work => work(), commit, () => {}, limits, test.resolveAgent, () => test.ctx.get('sessionController'), directoryWorkspace,
+  )
   runtimes.push(runtime)
-  return { ...test, agents, commit, runtime }
+  return { ...test, agents, commit, runtime, directoryWorkspace }
 }
 
 /** Id of the Workspace the fixture registry holds. */
@@ -671,6 +675,52 @@ it('creates the Session of a directory target in that directory, outside every W
   expect(test.createSession).toHaveBeenCalledExactlyOnceWith({ sessionId: reserved, cwd: '/work' })
   expect(placed.attachSession).not.toHaveBeenCalled()
   expect(placed.title(reserved)).toBe('Task')
+})
+
+it('attaches the Session of a directory target to the Workspace its directory still names, after the Session exists', async () => {
+  const reserved = brandString<SessionId>('reserved')
+  const tasks = [task({ kind: 'new_once', sessionId: reserved, create: { cwd: '/work' } })]
+  const test = await setup(tasks)
+  const attachSession = vi.fn<(sessionId: SessionId) => Promise<void>>(async () => {})
+  test.directoryWorkspace.mockImplementation(async () => {
+    // The lookup runs once the Session was created, when the creation provider and the registry are both ready.
+    expect(test.createSession).toHaveBeenCalledOnce()
+    return { id: PROJECT, sessionIds: [], attachSession }
+  })
+  test.runtime.requestDrive()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(test.createSession).toHaveBeenCalledExactlyOnceWith({ sessionId: reserved, cwd: '/work' })
+  expect(test.directoryWorkspace).toHaveBeenCalledExactlyOnceWith('/work')
+  expect(attachSession).toHaveBeenCalledExactlyOnceWith(reserved)
+  expect(test.agents.get(reserved)?.followup).toHaveBeenCalledOnce()
+})
+
+it('delivers to a Session that joins no Workspace when the directory of its target cannot be inspected', async () => {
+  const reserved = brandString<SessionId>('reserved')
+  const tasks = [task({ kind: 'new_once', sessionId: reserved, create: { cwd: '/missing' } })]
+  const test = await setup(tasks)
+  test.directoryWorkspace.mockRejectedValue(new Error('ENOENT: /missing'))
+  const warn = vi.spyOn(test.ctx.logger, 'warn')
+  test.runtime.requestDrive()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(test.agents.get(reserved)?.followup).toHaveBeenCalledOnce()
+  expect(warn.mock.calls).toEqual([
+    ['schedule: Session reserved joins no Workspace, because the directory "/missing" could not be inspected: Error: ENOENT: /missing'],
+  ])
+})
+
+it('asks for no Workspace by directory for a target that names a Workspace or no place', async () => {
+  // Both runtimes are built before the clock passes the tasks' one occurrence.
+  const test = await setup([task({ kind: 'new', create: { workspaceId: PROJECT } })])
+  await placement(test)
+  const other = await setup([task({ kind: 'new', create: {} })])
+  test.runtime.requestDrive()
+  other.runtime.requestDrive()
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(test.createSession).toHaveBeenCalledOnce()
+  expect(other.createSession).toHaveBeenCalledOnce()
+  expect(test.directoryWorkspace).not.toHaveBeenCalled()
+  expect(other.directoryWorkspace).not.toHaveBeenCalled()
 })
 
 it('delivers when the Workspace join and the naming of a created Session fail', async () => {

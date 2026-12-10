@@ -14,7 +14,8 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { createRRuleScheduleRecord } from '../src/domain.ts'
 import type { ScheduleId } from '../src/types.ts'
 import { MemoryMediaPool } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
-import { gatedScheduleBackend, harness, seededTask, seedTasks, storedUnit } from './harness.ts'
+import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
+import { agentFor, gatedScheduleBackend, harness, seededTask, seedTasks, storedUnit } from './harness.ts'
 
 const roots: string[] = []
 const contexts: Context[] = []
@@ -205,6 +206,34 @@ it('runs the upgrade a registry made possible after the first pass when a direct
   await host.service.remoteCreate(request({ cwd: '/elsewhere' }))
   expect(await test.targets()).toMatchObject({ old: { kind: 'new', create: { workspaceId: 'project' } } })
   expect((await test.saved()).global).toEqual(CLOSED)
+})
+
+it('attaches a Session to the Workspace its stored directory names when the registry becomes ready during the delivery', async () => {
+  // The task is due at once, so the first delivery pass runs before any registry exists.
+  const due = createRRuleScheduleRecord(brandString<ScheduleId>('due'), 'due', 'Do work', 'DTSTART:20260915T090000Z\nRRULE:FREQ=DAILY', NOW - 86_400_000)
+  const test = await store([['due', { record: due, target: { kind: 'new', create: { cwd: SITE } } }]])
+  const attached: string[] = []
+  const project = { id: brandString<WorkspaceId>('project'), defaultEnvironmentId: SITE, sessionIds: [], attachSession: async (id: string) => { attached.push(id) } }
+  const host = await test.open(false)
+  const agents = new Map<string, Awaited<ReturnType<typeof agentFor>>>()
+  host.resolve.mockImplementation(async (id) => {
+    const agent = agents.get(id)
+    return agent === undefined ? { error: new RemoteError('session/not-found', `missing ${id}`, { sessionId: id }) } : { agent }
+  })
+  host.createSession.mockImplementation(async (request) => {
+    // The registry becomes ready after the pass skipped its upgrade and before the Session exists.
+    host.ctx.provide('workspaceRegistry', { ...test.registry, list: () => [project], get: () => project, resolveByPath: async () => project })
+    const { sessionId } = request
+    if (sessionId === undefined) throw new Error('expected a reserved Session id')
+    agents.set(sessionId, await agentFor(host.ctx, sessionId))
+    return { sessionId }
+  })
+  await vi.advanceTimersByTimeAsync(0)
+  await vi.waitFor(() => { expect(host.createSession).toHaveBeenCalledOnce() })
+  await vi.waitFor(() => { expect(attached).toHaveLength(1) })
+  // The Session was created by directory, and still belongs to the Workspace that directory names.
+  expect(host.createSession.mock.calls[0]![0]).toMatchObject({ cwd: SITE })
+  expect(attached).toEqual([host.createSession.mock.calls[0]![0].sessionId])
 })
 
 it('reports a target that cannot be written, upgrades it before a later delivery pass, and stores no directory target meanwhile', async () => {

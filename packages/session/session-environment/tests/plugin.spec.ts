@@ -560,6 +560,41 @@ describe('following a saved environment at the start of a turn', () => {
     expect(changesOf(agent)).toEqual([{ cwd: web, environment: { id: workspace.defaultEnvironmentId, additionalRoots: [api] } }])
   })
 
+  it('makes the unload wait for the first step that is reading the main folder, and reports and records nothing after it', async () => {
+    const base = await scratch('web', 'api')
+    const web = join(base, 'web')
+    const ctx = await compose(base)
+    await mountRegistry(ctx)
+    const { agent } = await announced(ctx, web, 'unloaded-first-step')
+    const workspace = await ctx.workspaceRegistry.create(web)
+    // The Session joins before the plugin is mounted, so its first step is what reads the main folder.
+    await workspace.attachSession(agent.session.id)
+    await ctx.workspaceRegistry.environments.setResources(workspace.defaultEnvironmentId, [web, join(base, 'api')])
+    const plugin = await ctx.plugin(sessionEnvironment)
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const entered = gate()
+    const released = gate()
+    vi.spyOn(ctx.fs, 'resolve').mockImplementation(async (_path, options) => {
+      entered.open()
+      await released.promise
+      throw options?.signal?.reason ?? new Error('read failed')
+    })
+    const step = proposeStep(ctx, agent, 1)
+    await entered.promise
+    let unloaded = false
+    const unloading = plugin.dispose().then(() => { unloaded = true })
+    await new Promise(resolve => setImmediate(resolve))
+    // The read the step started is still inspecting the main folder.
+    expect(unloaded).toBe(false)
+    released.open()
+    await unloading
+    await step
+    // The unload cancelled the read, so nothing is reported as unreadable and nothing is recorded or granted.
+    expect(warn).not.toHaveBeenCalled()
+    expect(changesOf(agent)).toEqual([])
+    expect(extraRoots(ctx, agent)).toBeUndefined()
+  })
+
   it('adopts the environment at the first turn for a Session whose join this plugin did not observe, once', async () => {
     const { ctx, agent, workspace, web, api } = await accountedBeforeMount('adopting', dirs => [dirs.web, dirs.api])
 

@@ -60,6 +60,9 @@ export interface ScheduleRuntimeLimits {
   readonly newSessionIntervalMs: number
 }
 
+/** What a delivery reads from the Workspace its Session belongs to. */
+export type TargetWorkspace = Pick<Workspace, 'id' | 'sessionIds' | 'attachSession'>
+
 /** Target Session of one delivery and its live Agent. */
 interface DeliveryTarget {
   readonly sessionId: SessionIdType
@@ -100,6 +103,8 @@ export class ScheduleRuntime {
    * @param limits - Resolved retention and new-Session admission limits.
    * @param resolveAgent - Host fallback after embedding activation handlers delegate.
    * @param sessionController - Acquire the creation provider, awaiting its binding and retaining it for this transaction.
+   * @param directoryWorkspace - Resolve the Workspace that a creation target's directory still names, or undefined
+   *   when it names none; only a directory stored before Schedule version 3 names one.
    */
   constructor(
     private readonly ctx: Context,
@@ -111,6 +116,7 @@ export class ScheduleRuntime {
     private readonly resolveAgent: (sessionId: SessionIdType) => Promise<Agent>,
     private readonly sessionController: () => Context['sessionController'] | undefined
       | Promise<Context['sessionController'] | undefined>,
+    private readonly directoryWorkspace: (directory: string) => Promise<TargetWorkspace | undefined>,
   ) {
     this.time = new TimeSource(async () => {
       try {
@@ -481,7 +487,9 @@ export class ScheduleRuntime {
       agent = await this.reservedAgent(sessionId)
     }
     agent ??= await this.createAgent(sessionId, target.create)
-    await this.joinWorkspace(sessionId, workspace)
+    // The creation provider is bound after the Workspace registry, so this lookup sees a registry that became
+    // ready after the pass that would have given the directory target its Workspace id.
+    await this.joinWorkspace(sessionId, workspace ?? await this.storedDirectoryWorkspace(sessionId, target.create.cwd))
     this.nameSession(agent, task)
     return { sessionId, agent }
   }
@@ -529,11 +537,22 @@ export class ScheduleRuntime {
     return this.activate(sessionId)
   }
 
+  /** The Workspace a creation target's directory still names; a failed lookup is logged and names none. */
+  private async storedDirectoryWorkspace(sessionId: SessionIdType, cwd: string | undefined): Promise<TargetWorkspace | undefined> {
+    if (cwd === undefined) return undefined
+    try {
+      return await this.directoryWorkspace(cwd)
+    } catch (error: unknown) {
+      this.ctx.logger.warn(`schedule: Session ${sessionId} joins no Workspace, because the directory ${JSON.stringify(cwd)} could not be inspected: ${String(error)}`)
+      return undefined
+    }
+  }
+
   /**
    * Attach a Session to the project of its target. Creation already attached it; this covers the retry of a
    * delivery whose reserved Session exists. A failure is logged and does not stop delivery.
    */
-  private async joinWorkspace(sessionId: SessionIdType, workspace: Workspace | undefined): Promise<void> {
+  private async joinWorkspace(sessionId: SessionIdType, workspace: TargetWorkspace | undefined): Promise<void> {
     if (workspace === undefined || workspace.sessionIds.includes(sessionId)) return
     try {
       await workspace.attachSession(sessionId)

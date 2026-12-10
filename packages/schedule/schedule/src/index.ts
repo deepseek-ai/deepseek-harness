@@ -20,7 +20,7 @@ import { ScheduleRuntime, type ScheduleRuntimeLimits } from './runtime.ts'
 import { scheduleDomain, scheduleTaskSchema, type ScheduleTask } from './storage.ts'
 import { deliveryHistoryPage } from './delivery-history.ts'
 import { createScheduleRecord, updateScheduleRecord } from './update.ts'
-import { adoptWorkspaceTargets } from './workspace-targets.ts'
+import { adoptWorkspaceTargets, workspaceOfStoredDirectory } from './workspace-targets.ts'
 import {
   ScheduleInputError, MIN_EVERY_INTERVAL_SECONDS,
 } from './domain.ts'
@@ -346,7 +346,11 @@ export class ScheduleService extends TypertRemoteService {
           if ('error' in resolved) throw resolved.error
           return resolved.agent
         },
-        () => this.borrowSessionController())
+        () => this.borrowSessionController(),
+        async (directory) => {
+          const registry = this.ctx.get('workspaceRegistry')
+          return registry === undefined ? undefined : await workspaceOfStoredDirectory(registry, domain, directory)
+        })
       runtime.requestDrive()
       // The composite effect owns resource teardown; this effect only joins initialization.
       return () => undefined

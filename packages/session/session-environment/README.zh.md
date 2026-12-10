@@ -77,7 +77,7 @@ Session 的日志按环境列出的原样保存其余目录。本插件在注册
 <details>
 <summary>实现细节——点击展开</summary>
 
-本插件监听 `agent/created`、`agent/pre-step`、`agent/disposed`，以及一个前置的 `session/event`。在 `agent/pre-step` 中，它先在第 1 步抄环境，再读取目录，然后调用 `next()`，所以循环为这次请求刷新上下文时，渲染的已经是这一步记录和注册的内容。同一个 Session 的读取逐个进行；读取检查目录期间记录发生了变化时，这次读取不注册任何目录，因为改变记录的事件已经排入了自己的读取。本插件为每个 Session 保存已注册的目录及其所属的 Agent；它的 `session-environment:other-directories` 上下文在每次请求时渲染这份列表，列表为空时不贡献任何内容。所有注册都归本插件的上下文所有，卸载本插件会全部移除。
+本插件监听 `agent/created`、`agent/pre-step`、`agent/disposed`、注册表的 `workspace/session-attached`，以及一个前置的 `session/event`。在 `agent/pre-step` 中，它先在第 1 步抄环境，再读取目录，然后调用 `next()`，所以循环为这次请求刷新上下文时，渲染的已经是这一步记录和注册的内容。同一个 Session 的读取逐个进行；读取检查目录期间记录发生了变化时，这次读取不注册任何目录，由下一步的读取应用新记录。`session/event` 监听器不触发读取：它只结束离开记录的目录的授权。本插件为每个 Session 保存已注册的目录及其所属的 Agent；它的 `session-environment:other-directories` 上下文在每次请求时渲染这份列表，列表为空时不贡献任何内容。所有注册都归本插件的上下文所有，卸载本插件会全部移除；卸载先取消并等待某一步或某次加入已经开始的工作，包括第 1 步对主文件夹的读取。
 
 | 源文件 | 职责 |
 |---|---|

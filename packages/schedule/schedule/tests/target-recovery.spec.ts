@@ -33,6 +33,7 @@ it('retries a reserved new Session identity after creation fails', async () => {
   const runtime = new ScheduleRuntime(
     test.ctx, () => [task], work => work(), async (next) => { Object.assign(task, next) }, () => {},
     { retention: { days: 30, records: 200 }, newSessionIntervalMs: 3_600_000 }, test.resolveAgent, () => test.ctx.get('sessionController'),
+    async () => undefined,
   )
   try {
     runtime.requestDrive()
