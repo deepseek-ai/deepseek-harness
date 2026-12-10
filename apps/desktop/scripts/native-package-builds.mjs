@@ -7,7 +7,7 @@
  * `node-api-headers` package (`include/` headers, `def/` Windows symbol lists). `addons` lists produced Node addons
  * (`.node`) and `executables` lists produced standalone programs, both relative to the package root, with `{platform}`
  * and `{arch}` expanded to the target and `{exe}` expanded to `.exe` on Windows and nothing elsewhere; either list may be
- * empty, not both. The build writes a record beside each binary, holding at least `{ platform, sha256 }`: for an addon
+ * empty, not both. Optional `platforms` restricts the declaration to the listed darwin, win32, or linux targets. The build writes a record beside each binary, holding at least `{ platform, sha256 }`: for an addon
  * its path with `.node` replaced by `.json`, for an executable its path with `.exe` removed and `.json` appended.
  * Packaging owns presence, record, hash, and architecture checks, then signs the binaries with the rest of the runtime;
  * each package owns any further compatibility check its loader performs.
@@ -27,9 +27,15 @@ const ENVIRONMENT_MARKER = '--- dsh native build environment ---'
  * Whether an addon's object header matches the packaged operating system and CPU.
  * @param {Buffer} bytes - Addon file contents.
  * @param {{ platform: string, arch: string }} target - Electron execution target.
- * @returns {boolean} True for a Mach-O 64 binary on macOS or a PE image on Windows of the target CPU.
+ * @returns {boolean} True for a Mach-O, PE, or Linux ELF64 header for the target CPU.
  */
 export function matchingArchitecture(bytes, target) {
+  if (target.platform === 'linux') {
+    // ELF64 little-endian headers carry e_machine at byte 18 (EM_X86_64 or EM_AARCH64).
+    if (bytes.length < 64 || bytes.readUInt32BE(0) !== 0x7f454c46 || bytes[4] !== 2 || bytes[5] !== 1) return false
+    const machine = bytes.readUInt16LE(18)
+    return (target.arch === 'x64' && machine === 62) || (target.arch === 'arm64' && machine === 183)
+  }
   if (target.platform === 'darwin') {
     return bytes.length >= 8 && bytes.readUInt32LE(0) === 0xfeedfacf
       && bytes.readUInt32LE(4) === (target.arch === 'arm64' ? 0x100000c : 0x1000007)
@@ -59,31 +65,41 @@ function nativeDeclaration(name, value) {
     || !list(declaration.executables, executable => executable.endsWith('{exe}'))
     || addons.length + executables.length === 0) {
     throw new Error(`desktop runtime: ${name} declares an invalid dsh.native; expected { build, addons?: ["<relative>.node", ...], `
-      + 'executables?: ["<relative>{exe}", ...] } with at least one binary')
+      + 'executables?: ["<relative>{exe}", ...], platforms?: ["darwin" | "win32" | "linux", ...] } with at least one binary')
   }
   return { build: /** @type {string} */ (declaration.build), addons: /** @type {string[]} */ (addons), executables: /** @type {string[]} */ (executables) }
 }
 
 /**
  * Read the `dsh.native` declaration of one package directory.
+ * @param {string} [platform] - Target platform; defaults to the host.
  * @param {string} root - Package directory containing `package.json`.
  * @returns {{ name: string, root: string, build: string, addons: string[], executables: string[] } | undefined} The declaration, or undefined when
  *   the package declares none or is not a DeepSeek Harness package.
  */
-export function nativePackageBuildAt(root) {
+export function nativePackageBuildAt(root, platform = process.platform) {
   const manifestPath = join(root, 'package.json')
   if (!existsSync(manifestPath)) return undefined
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
   if (manifest.dsh?.native === undefined || typeof manifest.name !== 'string' || !manifest.name.startsWith(NATIVE_PACKAGE_PREFIX)) return undefined
-  return { name: manifest.name, root, ...nativeDeclaration(manifest.name, manifest.dsh.native) }
+  const declaration = nativeDeclaration(manifest.name, manifest.dsh.native)
+  const platforms = manifest.dsh.native.platforms
+  if (platforms !== undefined) {
+    if (!Array.isArray(platforms) || platforms.length === 0 || !platforms.every(value => ['darwin', 'win32', 'linux'].includes(value))) {
+      throw new Error(`desktop runtime: ${manifest.name} declares invalid dsh.native.platforms`)
+    }
+    if (!platforms.includes(platform)) return undefined
+  }
+  return { name: manifest.name, root, ...declaration }
 }
 
 /**
  * Installed packages under a runtime root that declare `dsh.native`, including nested `node_modules`.
  * @param {string} runtimeRoot - Desktop runtime root containing `node_modules`.
+ * @param {string} [platform] - Target platform; defaults to the host.
  * @returns {{ name: string, root: string, build: string, addons: string[], executables: string[] }[]} Declarations in directory order.
  */
-export function nativePackageBuilds(runtimeRoot) {
+export function nativePackageBuilds(runtimeRoot, platform = process.platform) {
   const found = []
   /** @param {string} modules */
   const visit = (modules) => {
@@ -95,7 +111,7 @@ export function nativePackageBuilds(runtimeRoot) {
           .map(child => join(modules, entry.name, child.name))
         : [join(modules, entry.name)]
       for (const root of directories) {
-        const declaration = nativePackageBuildAt(root)
+        const declaration = nativePackageBuildAt(root, platform)
         if (declaration !== undefined) found.push(declaration)
         visit(join(root, 'node_modules'))
       }
@@ -229,7 +245,7 @@ export function buildNativePackages(runtimeRoot, arch) {
  * @returns {string[]} One pattern per executable, matching it at any depth of the packaged tree.
  */
 export function nativeExecutablePatterns(runtimeRoot, target) {
-  return nativePackageBuilds(runtimeRoot).flatMap(declaration => declaration.executables.map((executable) => {
+  return nativePackageBuilds(runtimeRoot, target.platform).flatMap(declaration => declaration.executables.map((executable) => {
     const path = relative(runtimeRoot, join(declaration.root, targetPath(executable, target))).split(sep).join('/')
     return `**/${path}`
   }))
@@ -243,7 +259,7 @@ export function nativeExecutablePatterns(runtimeRoot, target) {
  */
 export function verifyNativePackages(runtimeRoot, target) {
   const name = `${target.platform}-${target.arch}`
-  for (const declaration of nativePackageBuilds(runtimeRoot)) {
+  for (const declaration of nativePackageBuilds(runtimeRoot, target.platform)) {
     for (const declared of declaredBinaries(declaration, target)) {
       const binary = join(declaration.root, declared.binary)
       if (!existsSync(binary)) throw new Error(`desktop runtime: ${binary} is missing; prepare:dsh builds ${declaration.name} for the target`)

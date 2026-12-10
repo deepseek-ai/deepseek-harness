@@ -1,5 +1,5 @@
 ---
-description: "在本地或 Windows／macOS Actions 中生成 Desktop 安装包，选择部署与签名模式，并获取产物和诊断。本指南区分构建操作、发布与已安装应用验收。使用硬件凭据前，必须检查平台签名要求与共享 runner 风险。"
+description: "在本地或 Windows、macOS 或 Linux 的 GitHub Actions 工作流 中生成 Desktop 安装包，选择部署与签名模式，并获取产物和诊断。本指南区分构建操作、发布与已安装应用验收。使用硬件凭据前，必须检查平台签名要求与共享 runner 风险。"
 ---
 
 # Desktop 打包
@@ -8,13 +8,14 @@ description: "在本地或 Windows／macOS Actions 中生成 Desktop 安装包�
 
 ## 概述
 
-在本地或 Windows／macOS Actions 中生成 Desktop 安装包，选择部署与签名模式，并获取产物和诊断。本指南区分构建操作、发布与已安装应用验收。使用硬件凭据前，必须检查平台签名要求与共享 runner 风险。
+在本地或 Windows、macOS 或 Linux 的 GitHub Actions 工作流 中生成 Desktop 安装包，选择部署与签名模式，并获取产物和诊断。本指南区分构建操作、发布与已安装应用验收。使用硬件凭据前，必须检查平台签名要求与共享 runner 风险。
 
 ## 目录
 
 - [选择打包方式](#choose-a-build)
 - [发布版本](#release-versions)
 - [配置与本地构建](#configuration-and-local-builds)
+- [Linux runner 虚拟机运维](#linux-runner-vm)
 - [Windows Actions 打包](#windows-actions)
 - [恢复 Linux 打包 VM](#linux-runner-recovery)
 - [macOS 自托管打包](#macos-actions)
@@ -32,6 +33,10 @@ description: "在本地或 Windows／macOS Actions 中生成 Desktop 安装包�
 ## 选择打包方式
 
 安装锁定依赖后，从仓库根目录运行本地命令。本地构建使用平台命令，已注册的自托管 runner 使用对应平台的 Actions。test/production 部署与 signed/unsigned 模式分别选择。任何 Windows 签名构建或共享 runner 使用前，先阅读 [Windows 签名与 runner 运维](../windows-signing/README.zh.md#trust-and-isolation)。安装与打包分开进行；[发布](../publishing/README.zh.md)还需要单独的显式操作。
+
+在 Ubuntu x64 上，将 [Linux preset 样例](../config/linux-packaging/) 复制到配置目录的 `presets/test.env` 或 `presets/production.env` 并填写部署参数。运行 `DSH_PACKAGING_CONFIG_DIR="$HOME/.config/dsh-packaging" DSH_PACKAGING_PRESET=test DSH_DESKTOP_UPDATE_CHANNEL=nightly pnpm run package:desktop:linux:x64` 构建官方品牌 AppImage。未指定 preset 时，按同一样例配置 `apps/desktop/.env.linux`。x64 feed 文件名为 `<channel>-linux.yml`。Linux 留存与发布仅支持 test 环境的 nightly 渠道。Linux 无需签名或公证，运行时冒烟检查通过后会在目标的 `artifacts/` 目录中将 `linux-x64-release.json` 写在 AppImage 旁。追加 `--dir` 可生成解包应用，使用 `package:desktop:linux:x64:local`（等同于 `--unsigned`）可在 `unsigned-artifacts/` 中构建本地实验包。使用普通桌面用户启动 AppImage。如果 `unshare -Ur true` 探测用户命名空间失败，AppRun 会自动关闭 Chromium 进程沙箱。Linux Host 和安装后的 CLI 以 Electron Node 模式加载 `app.asar/dsh`。Linux x64 准备阶段校验 [sharp-electron 0.35.4-electron.1](https://github.com/janhapke/sharp-electron) 的 npm 归档包名、版本和 SHA-512，原生 addon 与 libvips 物理解包。该构建隔离了与 Linux Electron 加载的系统库冲突的 GLib 符号（[上游问题](https://github.com/electron/electron/issues/46323)）。待官方 sharp 构建在 Linux 成品 Electron 中通过 PNG 逐像素往返、图片附件及 Office 冒烟后，可移除 Linux 专用替换。
+
+为 Linux x64 Actions 工作流在 `DESKTOP_PUBLISH_RUNNERS` 中将 runner 名称映射到 `dsh-linux-package`和 `linux-x64`。在 runner 上安装 `zip`。手动运行时选择分支，填写专用的 32 位小写十六进制测试 release ID。工作流构建 test/nightly 包并在原机器留存。保留前会核对完成记录中的干净源码提交，以及 `nightly-linux.yml` 指定版本的 AppImage 大小和 SHA-512。
 
 将 `DSH_DESKTOP_PACKAGE_CACHE_DIR` 设为绝对构建缓存目录以跨 checkout 复用；详见[缓存配置与生命周期](#desktop-runtime-preparation)。
 
@@ -98,11 +103,23 @@ pnpm run package:desktop:mac:x64
 pnpm run package:desktop:win:x64
 ```
 
-macOS arm64 命令要求 Apple Silicon。macOS x64 命令可以在 Intel macOS 或带 Rosetta 的 Apple Silicon 上运行。Windows x64 命令要求 Windows x64。Linux 不是受支持的 Desktop 发布目标。
+macOS arm64 命令要求 Apple Silicon。macOS x64 命令可以在 Intel macOS 或带 Rosetta 的 Apple Silicon 上运行。Windows x64 命令要求 Windows x64。COS 发布支持 macOS 和 Windows。Linux x64 当前仅支持 test 环境的 nightly feed；待 test feed 升级链路和核心桌面体验验收稳定后，再扩展到生产环境和其他渠道。
 
 macOS 正式发布和本地未签名 DMG 都通过 [electron-builder 配置](../scripts/electron-builder-config.mjs)中的 `dmg.format: 'ULMO'` 使用 LZMA 压缩。[构建时补丁](../../../patches/app-builder-lib@26.17.0.patch)为固定版本 builder 的校验规则和 TypeScript 声明添加此格式。
 
 每个目标都在 `apps/desktop/.desktop-build/targets/<target>/` 下持有自己的打包输入、已准备运行时、包集合、dsh 依赖树、pnpm 准备状态、未打包应用、更新元数据和最终产物。Electron 归档缓存继续由 `.desktop-build/downloads` 共享，因为每个归档文件名都包含版本、平台和架构，并且在解包前经过验证。目标构建绝不读取其他目标的可变准备状态。
+
+<a id="linux-runner-vm"></a>
+
+## Linux runner 虚拟机运维
+
+Windows 打包宿主 CI4web 上的 Ubuntu x64 Hyper-V 虚拟机名为 `dsh-ci-linux-x64`，配置为 4 个虚拟 CPU、8 GiB 内存和 100 GiB 动态扩展磁盘。Linux runner 使用标签 `dsh-linux-package`。Windows 和 Linux 打包 job 共用 `ci4web-package` 并发组。手工维护前先确认有没有正在执行的构建。
+
+使用已授权凭据登录 Windows 宿主，在打包账号的 PowerShell 中执行 `ssh dsh-linux`，再执行 `hostname`，应返回 `dsh-ci-linux-x64`。该别名使用内部交换机 `dsh-linux-mgmt` 上的来宾固定地址和宿主账号的 VM 专用 SSH 密钥。Default Switch 为来宾提供 DHCP 地址和默认路由，用于连接 GitHub 和下载依赖。宿主桌面上的 `CI4web-Linux-runner.txt` 记录了具体地址和密钥配置步骤。
+
+如果 SSH 连接失败，在 PowerShell 中执行 `Get-VM dsh-ci-linux-x64` 和 `Get-VMNetworkAdapter dsh-ci-linux-x64`。核对两张网卡连接的交换机，并将管理网卡的 MAC 地址与已挂载的 NoCloud 初始化 ISO 网络配置比对。迁移 VM 时保留这份 ISO。宿主启动时由 Hyper-V 自动启动 VM。来宾通过 systemd 的用户驻留机制在无人登录时启动 runner 用户服务。
+
+以 Ubuntu 用户 `runner` 执行 `systemctl --user status dsh-actions-runner` 和 `journalctl --user -u dsh-actions-runner -b` 查看服务和日志。VM 重启后，通过固定地址验证 SSH，执行 `ip -4 route` 核对默认路由，并确认本次启动日志出现 `Listening for Jobs`。实际接单能力通过一次成功的 test/nightly 工作流验证。
 
 <a id="windows-actions"></a>
 
@@ -112,7 +129,7 @@ runner 的受监督启动和恢复见 [Windows runner 机器准备](../windows-s
 
 `Package Desktop · Windows · x64` [手动工作流](../../../.github/workflows/windows-package.yml) 选择专用 Windows x64 runner 标签 `dsh-win-package-trial`，并使用机器 preset `test` 或 `production`。选择 `signed`（默认）或 `unsigned`；签名模式复用现有 EV token 预检、签名缓存与失败 interlock，不发布或上传 release。`version_mode` 默认为 `default`（production 使用 `follow-dsh`，test 使用 `build-number`）；`build-number` 使用[发布版本](#release-versions)中的 CI 标识。`manual` 模式必须填写 `build_version`，其他模式忽略该字段；其值可以是源码产品版本，或扩展构建版本，例如产品 `0.2.1-alpha.1` 对应 `0.2.1-alpha.1.20261009.1`。版本前缀必须匹配所选源码；校验错误显示其当前示例。manifest 保持不变。
 
-在 Actions 选择工作流、源码分支、preset、签名模式和版本，再点击 Run workflow。输入变更合并前，用 `gh workflow run windows-package.yml --ref <branch> -f source_ref=<branch> -f preset=test -f signing=unsigned -f version_mode=build-number` 测试已推送分支；合并后验证网页表单。它不监听 push 或 PR。日志和成功生成的 EXE 保留 14 天。依赖打包流程前检查日志和安装包；安装是独立操作。检出前，Node 删除 runner 专用源码目录，不跟随依赖 junction；工作流校验目标位置并拒绝链接祖先目录。不得指向日常开发目录。在 Actions 中手动触发 [Linux runner 检查](../../../.github/workflows/linux-package.yml)，可查看带有 `dsh-linux-package` 标签的 runner 的主机名、架构和内存。Windows 打包与该检查共用 job 级并发组 `ci4web-package`，通过 `queue: max` 保留待执行任务。仅在成功完成干净检出后上传诊断。机器配置位于 checkout 之外，不作为产物上传。
+在 Actions 选择工作流、源码分支、preset、签名模式和版本，再点击 Run workflow。输入变更合并前，用 `gh workflow run windows-package.yml --ref <branch> -f source_ref=<branch> -f preset=test -f signing=unsigned -f version_mode=build-number` 测试已推送分支；合并后验证网页表单。它不监听 push 或 PR。日志和成功生成的 EXE 保留 14 天。依赖打包流程前检查日志和安装包；安装是独立操作。检出前，Node 删除 runner 专用源码目录，不跟随依赖 junction；工作流校验目标位置并拒绝链接祖先目录。不得指向日常开发目录。在 Actions 中将测试 release ID 留空并手动触发 [Linux runner 检查](../../../.github/workflows/linux-package.yml)，可查看带有 `dsh-linux-package` 标签的 runner 的主机名、架构和内存。Windows 打包与该检查共用 job 级并发组 `ci4web-package`，通过 `queue: max` 保留待执行任务。仅在成功完成干净检出后上传诊断。机器配置位于 checkout 之外，不作为产物上传。
 
 所有 Windows 打包模式（含 test 和 unsigned）都要求仓库变量 `DESKTOP_PUBLISH_RUNNERS`；触发前配置[原机器路由](../publishing/ci/README.zh.md#machine-setup)。
 
@@ -135,7 +152,7 @@ Hyper-V 宿主使用离线、独立的 Ubuntu Server 24.04 LTS amd64 第二代�
 1. 使用支持 Hyper-V 的 Windows 版本，启用固件虚拟化。在管理员 PowerShell 执行 `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All -NoRestart`，在维护窗口重启，再执行 `Get-VMHost`。首次启动前确保上联网段可访问 Ubuntu 包仓库。在 Windows 上准备支持 DHCP 的上联网卡和内部管理交换机。新建管理网段时先执行 `New-VMSwitch -Name $ManagementSwitch -SwitchType Internal`，再执行 `New-NetIPAddress -InterfaceAlias "vEthernet ($ManagementSwitch)" -IPAddress $HostAddress -PrefixLength $PrefixLength`。从现场地址清单分配两个空闲单播 MAC 地址以及同网段的客户机地址。
 2. 在装有 xorriso 的 Linux 或带 hdiutil 的 macOS 上运行 [make-seed.py](linux-runner/make-seed.py)，传入 `--hostname NAME --public-key FILE --uplink-mac MAC --management-mac MAC --guest-cidr CIDR --output SEED.iso`。使用维护密钥的公钥。将生成的 ISO 和已验证的基础磁盘传到 Windows 宿主。
 3. 在管理员 PowerShell 中运行 [New-PackagingVM.ps1](linux-runner/New-PackagingVM.ps1)，传入 `-Name $Name -Root $Root -BaseVhdx $Base -BaseSha256 $Digest -SeedIso $Seed -UplinkSwitch $UplinkSwitch -ManagementSwitch $ManagementSwitch -UplinkMac $UplinkMac -ManagementMac $ManagementMac`。VM 从独立系统盘启动，随 Windows 自动启动，通过 seed 初始化客户机。保留挂载的 seed。创建中断后先检查指定 VM 和目录，再用新名称重试。
-4. 在 VM 控制台核对 SSH 主机密钥指纹，通过管理网卡以 runner 用户登录。执行 `cloud-init status --wait`、`swapon --show --bytes`、`command -v cc` 和 `loginctl show-user runner -p Linger`。将仅运维可读的测试 preset 恢复到 `~/dsh-ci/packaging/presets/test.env`。私有系统负责在开机时建立到端点的连接。恢复包仓库、GitHub 和 release 下载所需的无人值守网络出口。需要代理时，先执行 `install -d -m 700 ~/.config/dsh-runner`，再通过私有部署系统将客户机可达的端点写入权限为 0600 的 `~/.config/dsh-runner/network.env`，配置 HTTP_PROXY、HTTPS_PROXY、NO_PROXY 和 NODE_USE_ENV_PROXY=1，并在运行安装器的 shell 导出对应设置。服务为 Node 构建工具设置 4096 MiB 老生代堆上限，避免客户机空闲内存较小时按启动时内存选取过小的堆。重启后在无人登录图形界面的情况下验证网络出口。
+4. 在 VM 控制台核对 SSH 主机密钥指纹，通过管理网卡以 runner 用户登录。执行 `cloud-init status --wait`、`swapon --show --bytes`、`command -v cc` 和 `loginctl show-user runner -p Linger`。将仅运维可读的测试 preset 恢复到 `~/dsh-ci/packaging/presets/test.env`。私有系统负责在开机时建立到端点的连接。恢复包仓库、GitHub 和 release 下载所需的无人值守网络出口。需要代理时，先执行 `install -d -m 700 ~/.config/dsh-runner`，再通过私有部署系统将客户机可达的端点写入权限为 0600 的 `~/.config/dsh-runner/network.env`，为 runner 和下载工具设置一致的大小写 HTTP 和 HTTPS 代理变量，在 no_proxy 和 NO_PROXY 中保留现场例外并加入 localhost、127.0.0.1 和 ::1，同时设置 NODE_USE_ENV_PROXY=1，并在运行安装器的 shell 导出对应设置。服务为 Node 构建工具设置 4096 MiB 老生代堆上限，避免客户机空闲内存较小时按启动时内存选取过小的堆。重启后在无人登录图形界面的情况下验证网络出口。
 
 如果宿主网络出口仅监听回环地址，将 [Start-RunnerEgress.ps1](linux-runner/Start-RunnerEgress.ps1) 设为 Windows 启动计划任务的操作。选用可读取 SSH 私钥和已固定主机密钥 known_hosts 文件的维护账号，设置为无论账号是否登录均运行，执行时限为零，失败时重启。通过现场私有清单传入 GuestAddress、IdentityFile、KnownHostsFile、GuestPort 和 HostPort。以计划任务身份生成专用私钥，将对应公钥加入客户机授权列表。仅允许管理员修改任务脚本和 known_hosts。客户机连接自身回环地址上的 GuestPort，客户机重启后隧道自动重连。宿主的网络出口服务也须无人值守启动。
 
@@ -301,7 +318,9 @@ NSIS 在安装阶段清理临时解压目录，完成后才显示完成页或自
 
 Windows 并行准备 Electron 和 primary-runtime；macOS 串行准备二者。只有两份运行时资源均成功，才会准备 CLI 并写入 `versions.json`。任一 Windows 运行时准备失败时，流程会等待另一路结束后再报告失败，且不写入 CLI 资源或版本记录。嵌套准备阶段的计时存在重叠，不能直接相加。
 
-打包进程环境中的 `DSH_DESKTOP_PACKAGE_CACHE_DIR` 为共享的 `downloads` 和 `pnpm-store` 缓存指定非空绝对目录；省略时使用 `.desktop-build`。临时安装项目、lockfile 和配置仍逐次独立创建。运行时安装校验 store 完整性并复制包文件，防止后续签名修改缓存字节；清理时保留这些缓存。两个打包工作流使用 `runner.tool_cache/dsh-desktop-package-cache`；Windows 仓库依赖安装使用工作区盘根目录下独立的 `.pnpm-store`。两次安装日志均标明各自的 store 并报告包复用情况。每次运行仍通过新的运行时 lockfile 解析依赖。可写缓存仅供可信构建任务共享；完整性校验不能隔离不可信的写入者。仅在没有任务使用缓存时清理。缓存磁盘用量由操作者管理，不自动淘汰。
+打包进程环境中的 `DSH_DESKTOP_PACKAGE_CACHE_DIR` 为共享的 `downloads` 和 `pnpm-store` 缓存指定非空绝对目录；省略时使用 `.desktop-build`。临时安装项目、lockfile 和配置仍逐次独立创建。运行时安装校验 store 完整性并复制包文件，防止后续签名修改缓存字节；清理时保留这些缓存。桌面打包工作流使用 `runner.tool_cache/dsh-desktop-package-cache`；Windows 仓库依赖安装使用工作区盘根目录下独立的 `.pnpm-store`。两次安装日志均标明各自的 store 并报告包复用情况。每次运行仍通过新的运行时 lockfile 解析依赖。可写缓存仅供可信构建任务共享；完整性校验不能隔离不可信的写入者。仅在没有任务使用缓存时清理。缓存磁盘用量由操作者管理，不自动淘汰。
+
+手动运行 Linux 测试打包时，将工作流使用的绝对缓存根目录导出为 `DSH_DESKTOP_PACKAGE_CACHE_DIR`，将 `PNPM_CONFIG_STORE_DIR` 和 `ELECTRON_BUILDER_CACHE` 分别设为其下的 `workspace-pnpm-store` 和 `electron-builder` 子目录。归档任务只复用工作区依赖 store。
 
 Desktop [补丁策略](../scripts/runtime-patch-policy.ts) 将每份工作区补丁明确归为共享、仅工作区或仅运行时。共享项复用根目录补丁字节，并对照根锁文件校验 hash；仅运行时项使用仓库内的独立文件，不改变工作区安装。仅工作区补丁用于构建工具或已嵌入客户端 bundle 的依赖。未分类或过期的条目、文件缺失、hash 改变、解析版本不兼容，以及仅工作区包进入运行时，都会阻止打包。[准备脚本](../scripts/prepare-runtime-patches.ts) 只写入临时项目；pnpm 负责应用选中的补丁，应用失败时会报错。
 

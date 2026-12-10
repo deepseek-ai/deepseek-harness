@@ -5,14 +5,38 @@ import { z } from 'zod'
 export const desktopPackageWorkflows = {
   'mac-arm64': '.github/workflows/macos-package.yml',
   'mac-x64': '.github/workflows/macos-intel-package.yml',
+  'linux-x64': '.github/workflows/linux-package.yml',
   'win-x64': '.github/workflows/windows-package.yml',
 } as const
 
-const targetSchema = z.enum(['mac-arm64', 'mac-x64', 'win-x64'])
+/** Targets accepted in original-machine routes and retained package manifests. */
+export const desktopPublishTargetSchema = z.enum(['mac-arm64', 'mac-x64', 'win-x64', 'linux-x64'])
+
+/**
+ * Name the updater payload emitted by electron-builder for a target.
+ * @param version Completed Desktop build version.
+ * @param target Retained release target.
+ * @returns Versioned payload basename.
+ */
+export function desktopUpdatePayloadFilename(version: string, target: keyof typeof desktopPackageWorkflows): string {
+  if (target === 'linux-x64') return `deepseek-harness-${version}-linux-x86_64.AppImage`
+  const suffix = `${target}.${target === 'win-x64' ? 'exe' : 'zip'}`
+  return `deepseek-harness-${version}-${suffix}`
+}
+
+/**
+ * Identify the packaging qualification required for publication.
+ * @param target Original package platform and architecture.
+ * @returns Qualification recorded by a publishable package job.
+ */
+export function desktopReleaseQualification(target: keyof typeof desktopPackageWorkflows) {
+  if (target === 'linux-x64') return 'appimage'
+  return target === 'win-x64' ? 'signed' : 'notarized'
+}
 
 /** Machine labels are unique; a scalar target is shorthand for a one-element target list. */
 export const desktopPublishRunnersSchema = z.record(z.string(), z.object({
   label: z.string().regex(/^dsh-[a-z0-9-]+$/u),
-  target: z.union([targetSchema, z.array(targetSchema).min(1)])
+  target: z.union([desktopPublishTargetSchema, z.array(desktopPublishTargetSchema).min(1)])
     .transform(value => typeof value === 'string' ? [value] : value),
 }))

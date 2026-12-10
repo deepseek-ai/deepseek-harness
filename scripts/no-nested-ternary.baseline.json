@@ -80,14 +80,10 @@
     "4b89a18ab27799d7bbca0b0a33c2c9a8725ce129e9b6228910637042e1da0418": 1
   },
   "apps/desktop/scripts/retain-desktop-ci.ts": {
-    "2208e76d00d21af162c43e3f0d24222c572740b3f23c91624e614ef5e95bdd10": 1,
     "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 2
   },
   "apps/desktop/scripts/rollback-desktop-channel.ts": {
     "71586d08fe7ba6e54c323b368a9693d45d7644ee048ee9a1ddb2cb84fb3a7a63": 1
-  },
-  "apps/desktop/scripts/smoke-packaged-runtime.ts": {
-    "97ee945ae4ab83633fe2a78a7ca861df8b1900f6623cc252e09bb98dde2bfb91": 1
   },
   "apps/desktop/scripts/upload-target.ts": {
     "045dbc4cc8e4460b6515c34aac6095ecdda1d3a7ee14929c5ef5979b413f4410": 1,

@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { appendFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
+import { desktopPublishTargetSchema, desktopReleaseQualification } from './desktop-publish-targets.ts'
 import { z } from 'zod'
 import { readDesktopPublishConfig, readDesktopUploadCredentials, requireDesktopEdgeOneZoneId } from './desktop-publish-config.ts'
 import { desktopReleasesRoot } from './desktop-releases-root.ts'
@@ -17,7 +18,7 @@ import { desktopWebsiteInstallerUrl } from './desktop-auto-update-environment.mj
 const routeSchema = z.object({
   runId: z.string().regex(/^[1-9]\d*$/u), attempt: z.string().regex(/^[1-9]\d*$/u),
   commit: z.string().regex(/^[a-f0-9]{40}$/u), sourceRef: z.string(), runnerName: z.string(), runnerLabel: z.string(),
-  target: z.enum(['mac-arm64', 'mac-x64', 'win-x64']), channel: z.enum(['nightly', 'stable', 'develop']),
+  target: desktopPublishTargetSchema, channel: z.enum(['nightly', 'stable', 'develop']),
   preset: z.enum(['test', 'production']),
 })
 
@@ -65,6 +66,9 @@ export async function prepareDesktopRolloutCi(env: NodeJS.ProcessEnv) {
   const target = input === '' ? undefined : Number(input)
   const website = booleanEnv(env, 'DESKTOP_UPLOAD_WEBSITE')
   const channels = selectedRolloutChannels(env, target, website)
+  if (route.target === 'linux-x64' && (route.preset !== 'test' || route.channel !== 'nightly' || website || channels.some(channel => channel !== 'nightly'))) {
+    throw /* plain-error: The packaging CLI reports invalid publication settings and exits. */ new Error('desktop publish: Linux supports only the test nightly feed')
+  }
   if (website && route.preset !== 'production') {
     throw new Error('desktop rollout: website publication requires production')
   }
@@ -76,7 +80,7 @@ export async function prepareDesktopRolloutCi(env: NodeJS.ProcessEnv) {
     if (source[field] !== route[field]) throw new Error('desktop rollout: route differs from retained package')
   }
   if (source.repository !== env.GITHUB_REPOSITORY
-    || source.qualification !== (source.target === 'win-x64' ? 'signed' : 'notarized')) {
+    || source.qualification !== desktopReleaseQualification(source.target)) {
     throw new Error('desktop rollout: repository or release qualification mismatch')
   }
   const config = await readDesktopPublishConfig(z.string().parse(env.DSH_PACKAGING_CONFIG_DIR), source.preset)

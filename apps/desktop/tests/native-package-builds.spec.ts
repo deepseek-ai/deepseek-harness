@@ -11,7 +11,7 @@ import {
 } from '../scripts/native-package-builds.mjs'
 
 const roots: string[] = []
-const targets = ['darwin-arm64', 'darwin-x64', 'win32-arm64', 'win32-x64'] as const
+const targets = ['darwin-arm64', 'darwin-x64', 'win32-arm64', 'win32-x64', 'linux-x64', 'linux-arm64'] as const
 afterEach(async () => {
   vi.unstubAllEnvs()
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })))
@@ -29,6 +29,11 @@ function binaryFor(platform: string, arch: string): Buffer {
   if (platform === 'darwin') {
     binary.writeUInt32LE(0xfeedfacf, 0)
     binary.writeUInt32LE(arch === 'arm64' ? 0x100000c : 0x1000007, 4)
+  } else if (platform === 'linux') {
+    binary.writeUInt32BE(0x7f454c46, 0)
+    binary[4] = 2
+    binary[5] = 1
+    binary.writeUInt16LE(arch === 'x64' ? 62 : 183, 18)
   } else {
     binary.writeUInt16LE(0x5a4d, 0)
     binary.writeUInt32LE(64, 0x3c)
@@ -75,6 +80,20 @@ async function runtime(options: { nested?: boolean; native?: unknown; failBuild?
   `)
   return { runtimeRoot, packageRoot }
 }
+
+it('requires a platform-specific helper only on its declared platforms', async () => {
+  const { runtimeRoot } = await runtime({ native: {
+    build: 'native/build.mjs', platforms: ['darwin', 'win32'], executables: ['native/helper{exe}'],
+  } })
+  for (const platform of ['darwin', 'win32']) {
+    expect(() => { verifyNativePackages(runtimeRoot, { platform, arch: 'x64' }) }).toThrow('is missing')
+  }
+  const linux = { platform: 'linux', arch: 'x64' }
+  expect(nativeExecutablePatterns(runtimeRoot, linux)).toEqual([])
+  expect(() => { verifyNativePackages(runtimeRoot, linux) }).not.toThrow()
+  const unrestricted = await runtime()
+  expect(() => { verifyNativePackages(unrestricted.runtimeRoot, linux) }).toThrow('is missing')
+})
 
 async function writeAddon(packageRoot: string, name: string, binary = binaryFor(...Object.values(split(name)) as [string, string])) {
   const directory = join(packageRoot, 'native', 'out', name)
@@ -202,6 +221,17 @@ describe('build environment', () => {
 })
 
 describe('verification', () => {
+  it('rejects mismatched CPU, truncated, 32-bit and big-endian Linux headers', () => {
+    const target = split('linux-x64')
+    const elf = binaryFor('linux', 'x64')
+    expect(matchingArchitecture(binaryFor('linux', 'arm64'), target)).toBe(false)
+    expect(matchingArchitecture(elf.subarray(0, 20), target)).toBe(false)
+    elf[4] = 1
+    expect(matchingArchitecture(elf, target)).toBe(false)
+    elf[4] = 2
+    elf[5] = 2
+    expect(matchingArchitecture(elf, target)).toBe(false)
+  })
   it.each(targets)('accepts the built %s addon', async (name) => {
     const f = await runtime()
     await writeAddon(f.packageRoot, name)
