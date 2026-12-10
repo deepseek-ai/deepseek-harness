@@ -147,13 +147,9 @@ export function selectCompactableRange(
   let keepFromIdx = surfaceNodes.length
   while (keepFromIdx > firstIdx) {
     // oxlint-disable-next-line typescript/no-non-null-assertion
-    const { type } = surfaceEvent(session, surfaceNodes[keepFromIdx - 1]!)
-    if (type === 'assistant/message' || type === 'tool/result') break
-    keepFromIdx -= 1
-  }
-  while (keepFromIdx > firstIdx) {
-    // oxlint-disable-next-line typescript/no-non-null-assertion
-    if (toolPairingBalancedAfter(session, surfaceNodes[keepFromIdx - 1]!)) break
+    const seq = surfaceNodes[keepFromIdx - 1]!
+    const { type } = surfaceEvent(session, seq)
+    if ((type === 'assistant/message' || type === 'tool/result') && toolPairingBalancedAfter(session, seq)) break
     keepFromIdx -= 1
   }
   if (keepFromIdx <= firstIdx) return null

@@ -1009,6 +1009,10 @@ describe('pressure measurement and retention', () => {
     const session = await toolConversation(ctx)
     const answered = session.surface.nodes.at(-1)!
     const first = brandString<ToolCallId>('open-1')
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'read both files' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
     session.append('step/start', { turn: 4, step: 1 })
     session.append('assistant/message', {
       stream: [],
@@ -1042,7 +1046,7 @@ describe('pressure measurement and retention', () => {
     expect(result?.shadowedRange.end).toBe(answered)
 
     const messages = session.deriveMessages()
-    expect(messages.map(message => message.role)).toEqual(['user', 'assistant', 'tool'])
+    expect(messages.map(message => message.role)).toEqual(['user', 'user', 'assistant', 'tool'])
     const calls = new Set<string>()
     for (const message of messages) {
       for (const block of message.content) {
@@ -1067,6 +1071,10 @@ describe('pressure measurement and retention', () => {
     const session = await createDetachedSession(ctx, { id: brandString<SessionId>('one-open-call') })
     const callId = brandString<ToolCallId>('only')
     session.append('turn/start', { turn: 1 })
+    session.append('user/message', createUserMessage({
+      content: [{ type: 'text', text: 'read the file' }],
+      source: { kind: 'user' },
+    }), { surfaceOp: 'append' })
     session.append('step/start', { turn: 1, step: 1 })
     session.append('assistant/message', {
       stream: [],

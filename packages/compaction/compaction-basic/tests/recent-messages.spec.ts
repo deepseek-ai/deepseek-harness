@@ -61,12 +61,12 @@ describe('recent dialogue quoted in a checkpoint', () => {
   })
 
   it.each([
-    'user', 'user-question-reply', 'action-cards', 'im', 'agent-message', 'team-message', 'goal', 'schedule', 'webhook',
+    'user', 'user-question-reply', 'im', 'agent-message', 'team-message', 'goal', 'schedule', 'webhook',
   ])('quotes a user-role message from the %s source', (kind) => {
     expect(recentMessages([sourced(kind, 'input')], UNLIMITED, price, fileText)).toBe('[User] input')
   })
 
-  it.each(['agent-instructions', 'runtime-context', 'tool-skill'])(
+  it.each(['agent-instructions', 'runtime-context', 'tool-skill', 'action-cards'])(
     'leaves a user-role message from the %s source out',
     (kind) => {
       expect(recentMessages([sourced(kind, 'injected context')], UNLIMITED, price, fileText)).toBeUndefined()

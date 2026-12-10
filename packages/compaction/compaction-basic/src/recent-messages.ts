@@ -11,7 +11,6 @@ import { assertNever } from '@deepseek-ai/dsh-util-values'
 const DIALOGUE_SOURCE_KINDS: ReadonlySet<string> = new Set([
   'user',
   'user-question-reply',
-  'action-cards',
   'im',
   'agent-message',
   'team-message',
