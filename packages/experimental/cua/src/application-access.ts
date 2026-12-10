@@ -2,6 +2,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { isDeepStrictEqual } from 'node:util'
+import { HarnessError } from '@deepseek-ai/dsh-error'
+import type {} from '@deepseek-ai/dsh-subagent'
 import { UserQuestionError, type AskUserQuestionAnswer } from '@deepseek-ai/dsh-user-questions'
 import { z } from 'zod'
 import { applicationAccessDisplay, sessionApplicationAccessDisplay } from './locales.ts'
@@ -168,7 +170,7 @@ export class ApplicationAccess {
     const observation = identity
     const sessionId = this.consentSession(agent)
     identity = { ...identity }
-    await this.selectInOrder(sessionId, observation, () => this.withOperation(agent, client, identity, signal, async (signal, op) => {
+    const selection = () => this.withOperation(agent, client, identity, signal, async (signal, op) => {
       signal.throwIfAborted()
       const existing = client.disposed ? undefined : this.clients.get(client)?.handles.get(handle)
       if (existing) {
@@ -292,7 +294,8 @@ export class ApplicationAccess {
       state.handles.set(handle, { identity: grant, sessionId, revoked: authorized.revoked,
         revision: authorized.revision, lifetime: new AbortController() })
       this.clients.set(client, state)
-    }))
+    })
+    await this.selectInOrder(sessionId, observation, signal, selection)
   }
 
   /**
@@ -368,34 +371,56 @@ export class ApplicationAccess {
 
   /**
    * Resolve the Session whose application decision governs this Agent. A
-   * delegated Agent uses its root Session; ordinary, forked, and side Sessions
-   * keep their own. The walk stops at a parent that is no longer live.
+   * delegated Agent uses its live subagent tree root; ordinary, forked, and
+   * side Sessions keep their own. Without the subagents service or an active
+   * runtime owner, the Agent's own Session applies.
    * @param agent Agent requesting the application.
    * @returns the Session identity whose decision applies.
    */
   private consentSession(agent: Agent): Agent['id'] {
-    let header = agent.session.header
-    while (header.origin === 'subagent' && header.parentSession !== undefined) {
-      const parent = this.ctx.agents.get(header.parentSession)
-      if (parent === undefined) break
-      header = parent.session.header
+    const subagents = this.ctx.get('subagents')
+    if (subagents === undefined) return agent.id
+    try {
+      return subagents.rootOf(agent).session.id
+    } catch (error) {
+      if (error instanceof HarnessError && error.code === 'UNAUTHORIZED') return agent.id
+      throw error
     }
-    return header.id
   }
 
-  private async selectInOrder(sessionId: Agent['id'], identity: ApplicationIdentity, select: () => Promise<void>): Promise<void> {
+  private async selectInOrder(sessionId: Agent['id'], identity: ApplicationIdentity, signal: AbortSignal,
+    select: () => Promise<void>): Promise<void> {
     const selections = this.selections.get(sessionId) ?? new Map<CuaApplicationId, PendingSelection>()
     this.selections.set(sessionId, selections)
     const matches = matchingApplications(Object.fromEntries(selections), identity)
     const id = matches[0]?.[0] ?? identity.id
     const attributes = applicationAttributes(identity, ...matches.map(([id, pending]) => ({ id, attributes: pending.attributes })))
-    const operation = Promise.allSettled(matches.map(([, pending]) => pending.done)).then(select)
+    const operation = (async () => {
+      await this.awaitSelections(matches, signal)
+      signal.throwIfAborted()
+      return select()
+    })()
     const pending = { attributes, done: operation }
     selections.set(id, pending)
     try { await operation } finally {
       if (selections.get(id) === pending) selections.delete(id)
       if (selections.size === 0) this.selections.delete(sessionId)
     }
+  }
+
+  private async awaitSelections(matches: readonly (readonly [CuaApplicationId, PendingSelection])[], signal: AbortSignal): Promise<void> {
+    if (matches.length === 0) return
+    signal.throwIfAborted()
+    const settled = Promise.allSettled(matches.map(([, pending]) => pending.done))
+    await new Promise<void>((resolve) => {
+      const wake = () => {
+        signal.removeEventListener('abort', wake)
+        resolve()
+      }
+      signal.addEventListener('abort', wake, { once: true })
+      void settled.then(wake)
+    })
+    signal.throwIfAborted()
   }
 
   private async withOperation<T>(agent: Agent, client: NativeClient, identity: CuaApplicationGrant, signal: AbortSignal,

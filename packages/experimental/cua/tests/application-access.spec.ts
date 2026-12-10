@@ -8,8 +8,10 @@ import * as JsonStorage from '@deepseek-ai/dsh-storage-json'
 import * as Domains from '@deepseek-ai/dsh-storage-domain'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionId } from '@deepseek-ai/dsh-session'
+import SubagentRuntime from '@deepseek-ai/dsh-subagent'
 import UserQuestions, { UserQuestionError, type AskUserQuestionAnswer, type AskUserQuestionRequest } from '@deepseek-ai/dsh-user-questions'
 import { expect, it, onTestFinished, vi } from 'vitest'
+import { bindSubagentActivation } from '../../../subagent/subagent/tests/manager-internals.ts'
 import { ApplicationAuthorizationResult, ApplicationAccess } from '../src/application-access.ts'
 import type { CuaApplicationGrant } from '../src/application-types.ts'
 import type { CuaAppHandle } from '../src/types.ts'
@@ -52,8 +54,9 @@ async function setup(choice = 'Allow for this session', options: { writable?: bo
   native.instances.length = 0
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
-  await mountAgentLoopTestDependencies(ctx)
+  await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   await mountAgentLoopTestHarness(ctx)
+  await ctx.plugin(SubagentRuntime)
   if (options.questions !== false) await ctx.plugin(UserQuestions)
   const owner = await ctx.agents.create({ sessionId: brandString<SessionId>('cua-access-test') })
   const answer = vi.fn<(request: AskUserQuestionRequest) => Promise<AskUserQuestionAnswer>>(async () => ({ answers: [{ id: 'cua-app-access', selected: [choice] }] }))
@@ -511,12 +514,17 @@ it('reports delegated approval with main-agent guidance without granting access'
   expect(f.grants()).toEqual([])
 })
 
-it('shares an allowed root decision with a delegated agent, including nested delegation', async () => {
+it('shares an allowed root decision with a delegated agent when an intermediate creator is offline', async () => {
   const f = await setup()
   const child = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-delegated-shared'),
     meta: { origin: 'subagent', parentSession: f.agent.id } })
   const grandchild = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-delegated-nested'),
     meta: { origin: 'subagent', parentSession: child.agent.id } })
+  bindSubagentActivation(f.ctx, child.agent, f.agent)
+  bindSubagentActivation(f.ctx, grandchild.agent, f.agent, [f.agent.id, child.agent.id])
+  await child.dispose()
+  expect(f.ctx.agents.get(child.agent.id)).toBeUndefined()
+  expect(f.ctx.subagents.rootOf(grandchild.agent)).toBe(f.agent)
   await f.access.select(f.agent, f.client, handle, identity, signal)
   const client = new NativeClient(f.ctx, nativeConfig, unusedConnector)
   await f.access.select(grandchild.agent, client, 'nested-handle' as CuaAppHandle, identity, signal)
@@ -528,6 +536,7 @@ it('waits a delegated selection behind the root session decision', async () => {
   const f = await setup()
   const child = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-delegated-concurrent'),
     meta: { origin: 'subagent', parentSession: f.agent.id } })
+  bindSubagentActivation(f.ctx, child.agent, f.agent)
   const answer = Promise.withResolvers<AskUserQuestionAnswer>()
   const entered = Promise.withResolvers<undefined>()
   onTestFinished(() => { answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Deny'] }] }) })
@@ -551,10 +560,35 @@ it('keeps its own session when a delegated parent is not live', async () => {
   expect(f.answer).not.toHaveBeenCalled()
 })
 
+it('cancels a delegated selection waiting behind the root decision', async () => {
+  const f = await setup()
+  const child = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-delegated-cancelled'),
+    meta: { origin: 'subagent', parentSession: f.agent.id } })
+  bindSubagentActivation(f.ctx, child.agent, f.agent)
+  const answer = Promise.withResolvers<AskUserQuestionAnswer>()
+  const entered = Promise.withResolvers<undefined>()
+  onTestFinished(() => { answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Deny'] }] }) })
+  f.answer.mockImplementationOnce(() => { entered.resolve(undefined); return answer.promise })
+  const root = f.access.select(f.agent, f.client, handle, identity, signal)
+  await entered.promise
+  const abort = new AbortController()
+  const client = new NativeClient(f.ctx, nativeConfig, unusedConnector)
+  const delegated = f.access.select(child.agent, client, 'child-handle' as CuaAppHandle, identity, abort.signal)
+  const rejected = expect(delegated).rejects.toThrow(/aborted/i)
+  abort.abort()
+  await rejected
+  expect(f.answer).toHaveBeenCalledOnce()
+  answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] })
+  await root
+  await expect(f.access.run(client, 'child-handle' as CuaAppHandle, signal, async () => 'denied'))
+    .rejects.toThrow('APP_ACCESS_REQUIRED')
+})
+
 it('keeps a delegated agent without the root decision unable to ask', async () => {
   const f = await setup()
   const child = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-delegated-unapproved'),
     meta: { origin: 'subagent', parentSession: f.agent.id } })
+  bindSubagentActivation(f.ctx, child.agent, f.agent)
   await expect(f.access.select(child.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
     .rejects.toThrow('APP_APPROVAL_UNAVAILABLE: Application approval is unavailable in delegated tasks; use send_message to ask the main agent to approve Test application for this session, then retry')
   expect(f.answer).not.toHaveBeenCalled()
