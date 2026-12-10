@@ -18,6 +18,15 @@
   - region "配对申请":
     - heading "配对申请" [level=3]
     - paragraph: 在另一台设备上打开此应用并申请配对，核对两端配对码后再批准
+- region "设备管理":
+  - heading "设备管理" [level=3]
+  - paragraph: 已确认的当前设备排在首位，其余按最近登录时间排列，无记录的设备排在最后
+  - list "设备列表":
+    - listitem "Windows 上的 Chrome":
+      - text: Windows 上的 Chrome 在线 当前设备
+      - term: 最近登录
+      - definition:
+        - time: {{last-login}}
 - region "连接选项":
   - heading "连接选项" [level=3]
   - button "刷新连接状态"

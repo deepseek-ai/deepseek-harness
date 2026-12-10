@@ -16,6 +16,7 @@ import { PairingApproval } from '../src/client/pairing-approval.ts'
 
 afterEach(cleanup)
 
+const pageOrigin = 'http://192.0.2.1:3456'
 const ready: RemoteConnectionState = {
   deployment: { url: 'https://host.example/app/', availability: 'available', loginUrlAllowed: true, ticket: 'none', pollIntervalMs: 1000 },
   phase: 'ready', ticket: null, error: null, remainingSeconds: 120, retainDetails: false,
@@ -24,7 +25,7 @@ const ticket = { id: 'code-a' as RemoteLoginId, url: 'https://host.example/app/?
 
 function panel(overrides: Partial<RemoteConnectionState> = {}, language: 'en' | 'zh' = 'en', linkOverrides: Partial<LoginLinkState> = {}, pairingAvailable = false) {
   const state = createSnapshotStore({ ...ready, ...overrides })
-  const linkState = createSnapshotStore<LoginLinkState>({ url: 'https://host.example/app/?token=private-login-token', phase: 'ready', copied: false, notice: null, sequence: 0, ...linkOverrides })
+  const linkState = createSnapshotStore<LoginLinkState>({ pageOrigin, url: 'https://host.example/app/?token=private-login-token', phase: 'ready', copied: false, notice: null, sequence: 0, ...linkOverrides })
   const actions = { create: vi.fn(), cancel: vi.fn(), reload: vi.fn(), copyLink: vi.fn(), reloadLink: vi.fn(), dismissCopyNotice: vi.fn() }
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
@@ -263,7 +264,7 @@ describe('Remote connection section', () => {
     cleanup()
     panel({ phase: 'loading', deployment: null }, language)
     expect(screen.getByRole('status', { name: copy.loading })).toBeTruthy()
-    expect(screen.queryByRole('button')).toBeNull()
+    expect(screen.getByRole('button', { name: copy.copyLink })).toHaveProperty('disabled', true)
   })
 
   it.each([
@@ -296,34 +297,26 @@ describe('Remote connection section', () => {
     expect(screen.getByText('https://host.example/app/?token=private-login-token')).toBeTruthy()
   })
 
-  it.each([
-    ['en', 'loading'], ['zh', 'loading'],
-    ['en', 'error'], ['zh', 'error'],
-  ] as const)('copies the plain address in %s while the credential read is %s without a warning or retry', (language, phase) => {
+  it.each(['en', 'zh'] as const)('shows only the current origin until access is confirmed in %s', (language) => {
     const copy = language === 'en' ? en : zh
-    const { reloadLink, copyLink, linkState } = panel({}, language, { phase, url: null, copied: phase === 'loading' })
-    const link = screen.getByRole('region', { name: copy.addressTitle })
-    expect(within(link).getByText(ready.deployment!.url)).toBeTruthy()
-    expect(within(link).getAllByRole('button')).toHaveLength(1)
-    expect(within(link).queryByRole('alert')).toBeNull()
-    expect(within(link).queryByRole('button', { name: copy.retry })).toBeNull()
-    const action = within(link).getByRole('button', { name: copy.copyLink })
+    const { copyLink, linkState } = panel({}, language, { phase: 'unverified', url: null })
+    const address = within(screen.getByRole('region', { name: copy.addressTitle }))
+    const action = address.getByRole('button', { name: copy.copyLink })
+    for (const phase of ['unverified', 'loading'] as const) {
+      act(() => { linkState.update((state) => { state.phase = phase }) })
+      expect(address.getByText(pageOrigin)).toBeTruthy()
+      expect(address.queryByText(ready.deployment!.url)).toBeNull()
+      expect(action).toHaveProperty('disabled', true)
+      fireEvent.click(action)
+    }
+    expect(copyLink).not.toHaveBeenCalled()
+    act(() => { linkState.update((state) => { state.phase = 'error' }) })
+    expect(address.getByText(ready.deployment!.url)).toBeTruthy()
     expect(action).toHaveProperty('disabled', false)
     fireEvent.click(action)
     expect(copyLink).toHaveBeenCalledOnce()
-    expect(reloadLink).not.toHaveBeenCalled()
-    expect(screen.getByRole('button', { name: copy.generate })).toHaveProperty('disabled', false)
-    expect(screen.queryByText(copy.linkWarning)).toBeNull()
-    act(() => { linkState.update((state) => { state.phase = 'copying'; state.copied = false }) })
-    expect(within(link).getByRole('button', { name: copy.copyLink })).toBe(action)
-    expect(action).toHaveProperty('disabled', true)
-    act(() => { linkState.update((state) => { state.phase = 'ready'; state.url = 'https://host.example/app/?token=retry-token' }) })
-    expect(within(link).getByRole('button', { name: copy.copyLink })).toBe(action)
-    expect(within(link).getAllByRole('button')).toHaveLength(1)
-    expect(within(link).queryByRole('alert')).toBeNull()
-    expect(action).toHaveProperty('disabled', false)
-    fireEvent.click(action)
-    expect(copyLink).toHaveBeenCalledTimes(2)
+    expect(address.queryByRole('alert')).toBeNull()
+    expect(address.queryByRole('button', { name: copy.retry })).toBeNull()
     expect(screen.queryByText(copy.linkWarning)).toBeNull()
   })
 })

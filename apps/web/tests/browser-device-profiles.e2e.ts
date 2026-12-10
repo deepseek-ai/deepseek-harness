@@ -1,6 +1,7 @@
 /** Browser profile identity survives reauthentication and stays separate across browser stores. */
 import { createHash, createHmac, randomUUID } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import type { DeviceList, DeviceLogoutResult } from '@deepseek-ai/dsh-device-hub/types'
@@ -10,7 +11,7 @@ import { chromium, devices, type Page, type WebSocket } from 'playwright'
 import { expect, it, onTestFinished } from 'vitest'
 import { launchRemoteConnectionFixture } from './remote-connection-fixture.ts'
 import { fixtureUserPrompts, launchWebScaffold, webSnapshotMode, type WebScaffold } from './scaffold.ts'
-import { connectFreshWorkspace } from './support.ts'
+import { connectFreshWorkspace, openSettings, ZH_BROWSER_LOCALE } from './support.ts'
 
 it.skipIf(webSnapshotMode() === 'record').each(['Token', 'QR'] as const)('acknowledges a pending event after another tab renews the %s cookie', async (method) => {
   const fixture = fileURLToPath(new URL('../../../snapshots/web/approval-composer/session.v3.jsonl', import.meta.url))
@@ -334,7 +335,7 @@ it('keeps one row after login Cookie removal and separates browser profiles on t
   }
 })
 
-async function remoteBrowsers(secure = false) {
+async function remoteBrowsers(secure = false, locale = 'en-US') {
   const fixture = await launchRemoteConnectionFixture(secure)
   onTestFinished(() => fixture.close())
   const browser = await chromium.launch({
@@ -342,14 +343,124 @@ async function remoteBrowsers(secure = false) {
     args: ['--host-resolver-rules=MAP qr-login.test 127.0.0.1'],
   })
   onTestFinished(() => browser.close())
-  const owner = await browser.newPage({ ignoreHTTPSErrors: secure })
+  const owner = await browser.newPage({ ignoreHTTPSErrors: secure, locale })
   const ownerSocket = await openGateway(owner, fixture.authenticatedUrl)
-  const phone = await browser.newContext(devices['Pixel 7'])
+  const phone = await browser.newContext({ ...devices['Pixel 7'], locale, ignoreHTTPSErrors: secure })
   return { owner, ownerSocket, phone, browser, fixture }
 }
 
+async function openRemoteSettings(page: Page) {
+  await page.locator('[data-composer-input]').first().waitFor({ state: 'attached' })
+  await openSettings(page, 'zh')
+  const settings = page.getByRole('dialog', { name: '设置', exact: true })
+  await settings.getByRole('button', { name: '远程连接', exact: true }).click()
+  return settings
+}
+
+it.each(['QR', 'Token'])('keeps one device row while a browser reconnects with its existing %s cookie', async (issuer) => {
+  const { owner, phone, browser, fixture } = await remoteBrowsers(false, ZH_BROWSER_LOCALE)
+  const url = issuer === 'QR' ? (await webRpc<{ url: string }>(owner, 'remoteConnection/create')).url : fixture.authenticatedUrl
+  const profile = await loginProfile(await phone.newPage(), url)
+  const signedIn = await phones(owner)
+  const [original] = signedIn
+  if (!original) throw new Error('Signed-in phone was missing from the device directory')
+  expect(signedIn).toMatchObject([{ gateway: 'live' }])
+
+  const storageState = await phone.storageState({ indexedDB: true })
+  // Close every carrier of this cookie before loading the same browser profile again.
+  await phone.close()
+  await expect.poll(() => phones(owner)).toMatchObject([{ id: original.id, gateway: 'disconnected' }])
+  const returning = await browser.newPage({ ...devices['Pixel 7'], storageState })
+  const release = Promise.withResolvers<undefined>()
+  let waitingForPresence = false
+  await returning.routeWebSocket('**/api/remote.mux', (client) => {
+    const server = client.connectToServer()
+    client.onMessage(async (message) => {
+      const frame = JSON.parse(String(message)) as { type: string; endpoint?: string }
+      if (frame.type === 'open' && frame.endpoint === 'deviceHub/presence') {
+        waitingForPresence = true
+        await release.promise
+      }
+      server.send(message)
+    })
+  })
+  const rows = owner.getByRole('region', { name: '设备管理', exact: true }).getByRole('listitem', { name: 'Pixel 7', exact: true })
+  try {
+    expect((await returning.goto(fixture.url))?.status()).toBe(200)
+    await expect.poll(() => waitingForPresence, { timeout: 30_000 }).toBe(true)
+    expect((await deviceRpc<DeviceList>(returning, 'list')).currentDeviceId).toBeNull()
+    await openRemoteSettings(owner)
+    await rows.first().waitFor()
+    expect(await rows.count()).toBe(1)
+    expect((await phones(owner)).map(device => device.id)).toEqual([original.id])
+    const recognized = recognizedProfile(returning)
+    release.resolve(undefined)
+    expect(await recognized).toBe(profile)
+  } finally {
+    release.resolve(undefined)
+  }
+
+  await expect.poll(() => phones(owner)).toMatchObject([{ id: original.id, gateway: 'live' }])
+  await rows.getByText('在线', { exact: true }).waitFor()
+  expect(await rows.count()).toBe(1)
+})
+
+it('centers the QR sign-in status while the phone exchanges its invitation', async () => {
+  const { owner, phone, fixture } = await remoteBrowsers()
+  const ticket = await webRpc<{ url: string }>(owner, 'remoteConnection/create')
+  const target = await phone.newPage()
+  const intercepted = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  await target.route(url => url.pathname === '/' && url.searchParams.get('login') === 'qr', async (route) => {
+    if (route.request().method() === 'POST') {
+      intercepted.resolve(undefined)
+      await release.promise
+    }
+    await route.continue()
+  })
+  try {
+    await target.goto(ticket.url)
+    await intercepted.promise
+    const pending = target.locator('#qr-pending')
+    await pending.getByText('HARNESS', { exact: true }).waitFor()
+    expect(await pending.getByRole('status').innerText()).toBe('Signing in…')
+    expect(await pending.locator('.spinner').isVisible()).toBe(true)
+    expect(await target.locator('#token-form').isVisible()).toBe(false)
+    expect(await target.locator('dsh-device-pairing').isVisible()).toBe(false)
+    const screenshots = process.env['DSH_REMOTE_CONNECTION_SCREENSHOTS']
+    if (screenshots) await mkdir(screenshots, { recursive: true })
+    for (const [width, colorScheme] of [[390, 'light'], [1200, 'dark']] as const) {
+      await target.setViewportSize({ width, height: 844 })
+      await target.emulateMedia({ colorScheme })
+      const position = await pending.evaluate((element) => {
+        const box = element.getBoundingClientRect()
+        return {
+          horizontal: box.x + box.width / 2 - innerWidth / 2,
+          vertical: box.y + box.height / 2 - innerHeight / 2,
+          overflow: document.documentElement.scrollWidth > innerWidth,
+        }
+      })
+      expect(Math.abs(position.horizontal)).toBeLessThanOrEqual(1)
+      expect(Math.abs(position.vertical)).toBeLessThanOrEqual(1)
+      expect(position.overflow).toBe(false)
+      if (screenshots) await target.screenshot({
+        path: join(screenshots, `qr-signing-${width}-${colorScheme}.png`), animations: 'disabled',
+      })
+    }
+    const admitted = Promise.all([gatewayOpened(target), recognizedProfile(target)])
+    const exchanged = target.waitForResponse(response => new URL(response.url()).searchParams.get('login') === 'qr'
+      && response.request().method() === 'POST')
+    release.resolve(undefined)
+    const [response] = await Promise.all([exchanged, admitted])
+    expect(response.status()).toBe(204)
+    expect(target.url()).toBe(fixture.url)
+  } finally {
+    release.resolve(undefined)
+  }
+})
+
 it('registers browser-provided device details for Token, QR and pairing over HTTPS', async () => {
-  const { owner, browser, fixture } = await remoteBrowsers(true)
+  const { owner, browser, fixture } = await remoteBrowsers(true, ZH_BROWSER_LOCALE)
   const android = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36'
   const reported = {
     kind: 'phone', platformVersion: '15.0.0', browser: { name: 'Chrome', version: '130.0.6723.58' },
@@ -397,12 +508,84 @@ it('registers browser-provided device details for Token, QR and pairing over HTT
   const pendingPhone = pending.find(device => device.model === 'Pixel 9')
   expect(pendingPhone).toMatchObject({ ...reported, platform: 'android', states: [{ source: 'dsh/admission', status: 'pending' }] })
   expect(pendingPhone?.lastLoginAt).toBeUndefined()
+  const settings = await openRemoteSettings(owner)
+  const row = settings.getByRole('region', { name: '设备管理', exact: true })
+    .getByRole('listitem', { name: 'Pixel 9', exact: true })
+  const signOut = row.getByRole('button', { name: /退出登录/ })
+  await row.getByText('配对中', { exact: true }).waitFor()
+  expect(await signOut.count()).toBe(0)
+  const screenshots = process.env['DSH_REMOTE_CONNECTION_SCREENSHOTS']
+  if (screenshots) {
+    await mkdir(screenshots, { recursive: true })
+    await row.screenshot({ path: join(screenshots, 'devices-pairing.png'), animations: 'disabled' })
+  }
+  const approval = settings.getByRole('region', { name: '配对申请', exact: true })
+  expect(await approval.getByRole('button', { name: '拒绝', exact: true }).isEnabled()).toBe(true)
   const beforeApproval = Date.now()
   await Promise.all([
     gatewayOpened(applicant), recognizedProfile(applicant), reportedBrowserDetails(applicant),
-    webRpc(owner, 'remoteConnection/decidePairing', { id: requests[0]!.id, decision: 'allow' }),
+    approval.getByRole('button', { name: '批准', exact: true }).click(),
   ])
   await recorded('Pixel 9', beforeApproval)
+  await row.getByText('在线', { exact: true }).waitFor()
+  expect(await row.getByText('配对中', { exact: true }).count()).toBe(0)
+  expect(await signOut.isEnabled()).toBe(true)
+})
+
+it('updates the device directory in a second browser after a desktop-mode iPad reports details', async () => {
+  const { owner, browser, fixture } = await remoteBrowsers(false, ZH_BROWSER_LOCALE)
+  const settings = await openRemoteSettings(owner)
+  const directory = settings.getByRole('region', { name: '设备管理', exact: true })
+  const desktopRow = directory.getByRole('listitem', { name: 'macOS 上的 Safari', exact: true })
+  const tabletRow = directory.getByRole('listitem', { name: 'iOS 上的 Safari', exact: true })
+  const tablet = await browser.newPage({
+    userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 Version/18.6 Safari/605.1.15',
+    hasTouch: true,
+  })
+  await tablet.addInitScript(() => {
+    Object.defineProperties(navigator, {
+      platform: { value: 'MacIntel' },
+      maxTouchPoints: { value: 5 },
+      standalone: { value: false },
+    })
+  })
+
+  const release = Promise.withResolvers<undefined>()
+  await tablet.route(isBrowserDetailsEndpoint, async (route) => {
+    await release.promise
+    await route.continue()
+  })
+  try {
+    const [request] = await Promise.all([
+      tablet.waitForRequest(
+        candidate => candidate.method() === 'POST' && isBrowserDetailsEndpoint(new URL(candidate.url())),
+        { timeout: 30_000 },
+      ),
+      openGateway(tablet, fixture.authenticatedUrl),
+    ])
+    expect(request.postDataJSON()).toMatchObject({
+      payload: { args: { details: { platform: 'iOS', desktopModeIPad: true, browser: { name: 'Safari', version: '18.6' } } } },
+    })
+
+    const { currentDeviceId } = await deviceRpc<DeviceList>(tablet, 'list')
+    expect(currentDeviceId).not.toBeNull()
+    const safariRows = async () => (await deviceRpc<DeviceList>(owner, 'list')).devices
+      .filter(device => device.browser?.name === 'Safari')
+    expect(await safariRows()).toMatchObject([{ id: currentDeviceId, kind: 'browser', platform: 'macos', platformVersion: '14.7' }])
+    await desktopRow.waitFor()
+
+    const report = reportedBrowserDetails(tablet)
+    release.resolve(undefined)
+    await report
+    await tabletRow.waitFor()
+    expect(await desktopRow.count()).toBe(0)
+    const enriched = await safariRows()
+    expect(enriched).toMatchObject([{ id: currentDeviceId, kind: 'phone', platform: 'iOS', browser: { name: 'Safari', version: '18.6' } }])
+    expect(enriched[0]?.platformVersion).toBeUndefined()
+  } finally {
+    release.resolve(undefined)
+    await tablet.unrouteAll({ behavior: 'wait' })
+  }
 })
 
 async function rootStatus(page: Page): Promise<number> {
@@ -481,4 +664,188 @@ it('revokes a QR login while its phone is offline and refuses the returning brow
   expect((await returning.goto(fixture.url))?.status()).toBe(401)
   expect(await rootStatus(manager)).toBe(200)
   expect(managerSocket.isClosed()).toBe(false)
+})
+
+it('withdraws the login link from an idle settings panel when another browser signs its device out', async () => {
+  const { owner, phone, fixture } = await remoteBrowsers(false, ZH_BROWSER_LOCALE)
+  const target = await phone.newPage()
+  const ticket = await webRpc<{ url: string }>(owner, 'remoteConnection/create')
+  const socket = await openGateway(target, ticket.url)
+  const settings = await openRemoteSettings(target)
+  const address = settings.getByRole('region', { name: '访问地址', exact: true })
+  const preview = address.locator('code')
+  const copy = address.getByRole('button', { name: '复制链接', exact: true })
+  const hasLoginLink = async () => await preview.textContent() === fixture.authenticatedUrl
+  await expect.poll(hasLoginLink).toBe(true)
+  expect(await copy.isEnabled()).toBe(true)
+  const documentStarted = await target.evaluate(() => performance.timeOrigin)
+
+  const manager = await openRemoteSettings(owner)
+  const row = manager.getByRole('region', { name: '设备管理' }).getByRole('listitem', { name: 'Pixel 7', exact: true })
+  await row.getByRole('button', { name: /退出登录/ }).click()
+  await owner.getByRole('dialog', { name: '退出 Pixel 7 的登录？' }).getByRole('button', { name: '退出登录', exact: true }).click()
+  await row.waitFor({ state: 'detached' })
+
+  await expect.poll(() => socket.isClosed()).toBe(true)
+  await expect.poll(async () => await preview.textContent() === new URL(fixture.url).origin).toBe(true)
+  expect(await copy.isDisabled()).toBe(true)
+  expect(await target.getByText('链接已复制', { exact: true }).count()).toBe(0)
+  expect(await target.evaluate(() => performance.timeOrigin)).toBe(documentStarted)
+  expect(await rootStatus(target)).toBe(401)
+  expect(await rootStatus(owner)).toBe(200)
+  const directoryError = settings.getByRole('region', { name: '设备管理', exact: true }).getByRole('alert')
+  await directoryError.waitFor()
+  await directoryError.scrollIntoViewIfNeeded()
+  const padding = await directoryError.evaluate((element) => {
+    const card = element.parentElement!.getBoundingClientRect()
+    const button = element.parentElement!.querySelector('button')!.getBoundingClientRect()
+    return { top: button.top - card.top, bottom: card.bottom - button.bottom, buttonHeight: button.height }
+  })
+  expect(padding.buttonHeight).toBe(28)
+  expect(padding.top).toBeGreaterThanOrEqual(16)
+  expect(padding.top).toBeLessThanOrEqual(17)
+  expect(padding.bottom).toBe(padding.top)
+  const screenshots = process.env['DSH_REMOTE_CONNECTION_SCREENSHOTS']
+  if (screenshots) {
+    await mkdir(screenshots, { recursive: true })
+    await target.screenshot({ path: join(screenshots, 'devices-signed-out-mobile.png'), animations: 'disabled' })
+    await settings.getByRole('region', { name: '设备管理', exact: true }).screenshot({
+      path: join(screenshots, 'devices-signed-out-card-mobile.png'), animations: 'disabled',
+    })
+  }
+
+  const signedIn = await phone.newPage()
+  await openGateway(signedIn, fixture.authenticatedUrl)
+  await expect.poll(hasLoginLink, { timeout: 30_000 }).toBe(true)
+  expect(await copy.isEnabled()).toBe(true)
+})
+
+it('manages a second browser from Remote connection settings on wide and narrow screens', async () => {
+  const { owner, ownerSocket, phone, fixture } = await remoteBrowsers(false, ZH_BROWSER_LOCALE)
+  const target = await phone.newPage()
+  await openGateway(target, fixture.authenticatedUrl)
+  const [targetDevice] = await phones(owner)
+  if (!targetDevice) throw new Error('Signed-in phone was missing from the device directory')
+  const settings = await openRemoteSettings(owner)
+  const remoteTab = settings.getByRole('button', { name: '远程连接', exact: true })
+  const directory = settings.getByRole('region', { name: '设备管理' })
+  const self = directory.getByRole('listitem').first()
+  await self.getByText('当前设备', { exact: true }).waitFor()
+  expect(await self.getByRole('button').count()).toBe(0)
+  const row = directory.getByRole('listitem', { name: 'Pixel 7', exact: true })
+  const signOut = row.getByRole('button', { name: /退出登录/ })
+  const confirmation = owner.getByRole('dialog', { name: '退出 Pixel 7 的登录？' })
+  const confirmSignOut = confirmation.getByRole('button', { name: '退出登录', exact: true })
+  const address = settings.getByRole('region', { name: '访问地址', exact: true }).locator('code')
+  await row.getByText('在线', { exact: true }).waitFor()
+  await expect.poll(() => signOut.isEnabled()).toBe(true)
+  const screenshots = process.env['DSH_REMOTE_CONNECTION_SCREENSHOTS']
+  if (screenshots) await mkdir(screenshots, { recursive: true })
+  for (const [width, colorScheme] of [[1200, 'light'], [390, 'dark']] as const) {
+    await owner.setViewportSize({ width, height: 900 })
+    await owner.emulateMedia({ colorScheme })
+    await remoteTab.scrollIntoViewIfNeeded()
+    await signOut.scrollIntoViewIfNeeded()
+    await owner.mouse.move(0, 0)
+    const geometry = await row.evaluate((element) => {
+      const button = element.querySelector('button')!.getBoundingClientRect()
+      const time = element.querySelector('time')!.getBoundingClientRect()
+      const item = element.getBoundingClientRect()
+      return {
+        besideRecord: button.left >= time.right,
+        width: button.width,
+        height: button.height,
+        centerOffset: (button.top + button.bottom - item.top - item.bottom) / 2,
+      }
+    })
+    expect(geometry.besideRecord).toBe(true)
+    expect(geometry.width).toBeGreaterThanOrEqual(64)
+    expect(geometry.height).toBe(28)
+    expect(Math.abs(geometry.centerOffset)).toBeLessThanOrEqual(2)
+    expect(await owner.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    if (screenshots) await settings.screenshot({
+      path: join(screenshots, `devices-${colorScheme}.png`), animations: 'disabled',
+      mask: [address], maskColor: '#858991',
+    })
+    await signOut.hover()
+    expect(await signOut.evaluate(element => getComputedStyle(element).backgroundClip)).toBe('padding-box')
+    if (screenshots) await directory.screenshot({
+      path: join(screenshots, `devices-hover-${colorScheme}.png`), animations: 'disabled',
+    })
+    await signOut.click()
+    const cancel = confirmation.getByRole('button', { name: '取消', exact: true })
+    await expect.poll(() => cancel.evaluate(element => element === document.activeElement)).toBe(true)
+    if (screenshots) await confirmation.screenshot({
+      path: join(screenshots, `devices-confirm-${colorScheme}.png`), animations: 'disabled',
+    })
+    await cancel.press('Escape')
+    await confirmation.waitFor({ state: 'hidden' })
+    expect(await signOut.evaluate(element => element === document.activeElement)).toBe(true)
+  }
+
+  const phoneSettings = await openRemoteSettings(target)
+  const phoneDirectory = phoneSettings.getByRole('region', { name: '设备管理', exact: true })
+  const phoneSignOut = phoneDirectory.getByRole('button', { name: /退出登录/ })
+  expect(await target.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true)
+  await expect.poll(() => phoneSignOut.isEnabled()).toBe(true)
+  await phoneSignOut.scrollIntoViewIfNeeded()
+  const phoneButton = await phoneSignOut.boundingBox()
+  expect(phoneButton).not.toBeNull()
+  expect(phoneButton!.height).toBe(28)
+  expect(await target.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(devices['Pixel 7'].viewport.width)
+  if (screenshots) await phoneSettings.screenshot({
+    path: join(screenshots, 'devices-mobile-touch.png'), animations: 'disabled',
+    mask: [phoneSettings.getByRole('region', { name: '访问地址', exact: true }).locator('code')], maskColor: '#858991',
+  })
+  await target.touchscreen.tap(phoneButton!.x + phoneButton!.width / 2, phoneButton!.y - 7)
+  const phoneConfirmation = target.getByRole('dialog').filter({
+    has: target.getByRole('button', { name: '退出登录', exact: true }),
+  })
+  await phoneConfirmation.getByRole('button', { name: '取消', exact: true }).click()
+  await phoneConfirmation.waitFor({ state: 'hidden' })
+
+  await target.close()
+  await row.getByText('离线', { exact: true }).waitFor()
+  expect(await phones(owner)).toMatchObject([{ id: targetDevice.id, gateway: 'disconnected' }])
+  await expect.poll(() => signOut.isEnabled()).toBe(true)
+  await signOut.press('Enter')
+  await confirmSignOut.press('Enter')
+  const message = '已退出 Pixel 7 的相关登录'
+  const toast = owner.getByRole('alert').filter({ hasText: message })
+  await toast.waitFor()
+  expect(await row.getByText(message).count()).toBe(0)
+  await row.waitFor({ state: 'detached' })
+  const heading = directory.getByRole('heading', { name: '设备管理', level: 3 })
+  expect(await heading.evaluate(element => element === document.activeElement)).toBe(true)
+  expect(await toast.isVisible()).toBe(true)
+  if (screenshots) {
+    await expect.poll(() => toast.evaluate(element => getComputedStyle(element).opacity)).toBe('1')
+    await owner.screenshot({ path: join(screenshots, 'devices-toast-success.png'), mask: [address], maskColor: '#858991' })
+  }
+  const returning = await phone.newPage()
+  expect((await returning.goto(fixture.url))?.status()).toBe(401)
+  expect(await phones(owner)).toEqual([])
+  expect(ownerSocket.isClosed()).toBe(false)
+
+  await openGateway(owner, fixture.url)
+  await openRemoteSettings(owner)
+  await self.getByText('当前设备', { exact: true }).waitFor()
+  expect(await row.count()).toBe(0)
+  expect(await directory.getByRole('listitem').count()).toBe(1)
+  await self.scrollIntoViewIfNeeded()
+  const compact = await self.evaluate((element) => {
+    const item = element.getBoundingClientRect()
+    const card = element.closest('ul')!.parentElement!.getBoundingClientRect()
+    return { rowHeight: item.height, extraHeight: card.height - item.height }
+  })
+  expect(compact.rowHeight).toBeLessThanOrEqual(96)
+  expect(compact.extraHeight).toBeLessThanOrEqual(2)
+  if (screenshots) await settings.screenshot({
+    path: join(screenshots, 'devices-only-current-mobile.png'), animations: 'disabled',
+    mask: [address], maskColor: '#858991',
+  })
+  await openGateway(returning, fixture.authenticatedUrl)
+  expect(await phones(owner)).toMatchObject([{ id: targetDevice.id, gateway: 'live' }])
+  await row.getByText('在线', { exact: true }).waitFor()
+  await self.getByText('当前设备', { exact: true }).waitFor()
 })

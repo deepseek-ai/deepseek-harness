@@ -5628,7 +5628,9 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     hookContext: '',
     slotInject: 'RemoteConnectionFace & LoginLinkFace & PairingInjected',
     declaredBy: 'an entry in \'settings.section\' (client-remote-connection), so it exists while that entry is mounted',
-    occupants: [],
+    occupants: [
+      'client-remote-connection DeviceSection id \'devices\'',
+    ],
     replaceRisk: 'none',
     example: 'return {\n  inject: [\'slots\'],\n  apply(ctx) {\n    ctx.slots.inject(\'settings.remoteConnection.extensions\', () => ctx.slots.register(\n      { name: \'settings.remoteConnection.extensions\', id: \'my-entry\', order: 100, label: \'My entry\' },\n      () => React.createElement(\'div\', null, \'hello\'),\n    ))\n  },\n}',
     source: 'packages/client/remote-connection/src/client/slots.ts:27',
@@ -5915,6 +5917,7 @@ export const CLIENT_SLOT_API: readonly ClientSlotEntry[] = [
     declaredBy: 'an entry in \'root\' (client-ui-layout), so it exists while that entry is mounted',
     occupants: [
       'deepseek-chat-import ImportToast id \'deepseek-chat-import.failure\'',
+      'client-remote-connection DeviceLogoutToast id \'remote-connection-device-logout\'',
       'client-remote-connection LoginLinkToast id \'remote-connection-copy\'',
       'client-remote-connection PairingToast id \'remote-connection-pairing-notice\'',
       'client-ui-agent-team TeamDisableConfirmation id \'agent-team.disable\'',
