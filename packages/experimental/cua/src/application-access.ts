@@ -295,7 +295,7 @@ export class ApplicationAccess {
         revision: authorized.revision, lifetime: new AbortController() })
       this.clients.set(client, state)
     })
-    await this.selectInOrder(sessionId, observation, signal, selection)
+    await this.selectInOrder(agent, observation, selection)
   }
 
   /**
@@ -388,44 +388,20 @@ export class ApplicationAccess {
     }
   }
 
-  private async selectInOrder(sessionId: Agent['id'], identity: ApplicationIdentity, signal: AbortSignal,
+  private async selectInOrder(agent: Agent, identity: ApplicationIdentity,
     select: () => Promise<void>): Promise<void> {
-    const selections = this.selections.get(sessionId) ?? new Map<CuaApplicationId, PendingSelection>()
-    this.selections.set(sessionId, selections)
+    const selections = this.selections.get(agent.id) ?? new Map<CuaApplicationId, PendingSelection>()
+    this.selections.set(agent.id, selections)
     const matches = matchingApplications(Object.fromEntries(selections), identity)
     const id = matches[0]?.[0] ?? identity.id
     const attributes = applicationAttributes(identity, ...matches.map(([id, pending]) => ({ id, attributes: pending.attributes })))
-    const operation = (async () => {
-      await this.awaitSelections(matches, signal)
-      signal.throwIfAborted()
-      return select()
-    })()
+    const operation = Promise.allSettled(matches.map(([, pending]) => pending.done)).then(select)
     const pending = { attributes, done: operation }
     selections.set(id, pending)
     try { await operation } finally {
       if (selections.get(id) === pending) selections.delete(id)
-      if (selections.size === 0) this.selections.delete(sessionId)
+      if (selections.size === 0) this.selections.delete(agent.id)
     }
-  }
-
-  /**
-   * Wait for earlier overlapping selections without ignoring caller cancellation.
-   * @param matches Earlier selections that must settle before this one starts.
-   * @param signal Caller cancellation observed while queued.
-   */
-  private async awaitSelections(matches: readonly (readonly [CuaApplicationId, PendingSelection])[], signal: AbortSignal): Promise<void> {
-    if (matches.length === 0) return
-    signal.throwIfAborted()
-    const settled = Promise.allSettled(matches.map(([, pending]) => pending.done))
-    await new Promise<void>((resolve) => {
-      const wake = () => {
-        signal.removeEventListener('abort', wake)
-        resolve()
-      }
-      signal.addEventListener('abort', wake, { once: true })
-      void settled.then(wake)
-    })
-    signal.throwIfAborted()
   }
 
   private async withOperation<T>(agent: Agent, client: NativeClient, identity: CuaApplicationGrant, signal: AbortSignal,

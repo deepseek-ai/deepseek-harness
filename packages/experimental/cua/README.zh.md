@@ -129,7 +129,7 @@ Host 插件可通过 `emit` 事件 `cua/operation-dispatched` 观察 CUA 的操�
 
 授权记录中的可执行路径是可选的展示信息。缺少可执行路径时不显示路径提示；图标查询优先使用 `iconPath`，否则使用可执行路径。两者都缺少时显示不可用图标，应用名称和再次询问操作仍然可用。已有存储记录保持有效，缺少路径的新记录需要支持可选字段的读取方。存储失败仍会拒绝授权和操作，不会改用临时许可。
 
-每条记录保留原授权键，并可保存 `attributes`：从带提供方前缀的属性名到值列表的映射，其中包含保留的 `cua.id` 列表，记录已匹配的授权 ID；原生结果不能提供 `cua.id`。[application-identity.ts](src/application-identity.ts) 计算关联分组。句柄绑定到选择时确定的记录，依次优先已保存拒绝、已保存授权，然后是决定所属会话的拒绝、最后是该会话的授权。清除已保存决定会在同一次存储事务中更新组内全部成员。同一对话（包括其委派子代理）属性重叠的并发选择会等待先前的决定。参见[权限属性决策](../../../.agents/notes/implemented/architecture/2026-11-26-cua-permission-attributes.zh.md)。
+每条记录保留原授权键，并可保存 `attributes`：从带提供方前缀的属性名到值列表的映射，其中包含保留的 `cua.id` 列表，记录已匹配的授权 ID；原生结果不能提供 `cua.id`。[application-identity.ts](src/application-identity.ts) 计算关联分组。句柄绑定到选择时确定的记录，依次优先已保存拒绝、已保存授权，然后是决定所属会话的拒绝、最后是该会话的授权。清除已保存决定会在同一次存储事务中更新组内全部成员。同一 Agent 属性重叠的并发选择会等待先前的决定。参见[权限属性决策](../../../.agents/notes/implemented/architecture/2026-11-26-cua-permission-attributes.zh.md)。
 
 权限 Remote 还通过 `ptcConfiguration()` 和 `enablePersistentPtc()` 提供共享 PTC 运行时的配置接口。查询读取现有执行器和可编辑的 profile 条目。显式写入从 Node 提供方的 `resolvePersistentExecution` 辅助函数获取执行设置，再用 `configEditor.edit()` 保留其他字段并按正常 Loader 规则重载；已是持久化模式的执行器保持不变。CUA 将 Node 提供方声明为 peer 依赖，使这些设置与已安装的提供方版本一致。此设置独立于系统权限和应用授权。
 

@@ -532,9 +532,9 @@ it('shares an allowed root decision with a delegated agent when an intermediate 
   await expect(f.access.run(client, 'nested-handle' as CuaAppHandle, signal, async () => 'allowed')).resolves.toBe('allowed')
 })
 
-it('waits a delegated selection behind the root session decision', async () => {
+it('rejects a delegated selection while the root approval is pending and shares it after approval', async () => {
   const f = await setup()
-  const child = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-delegated-concurrent'),
+  const child = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-delegated-pending'),
     meta: { origin: 'subagent', parentSession: f.agent.id } })
   bindSubagentActivation(f.ctx, child.agent, f.agent)
   const answer = Promise.withResolvers<AskUserQuestionAnswer>()
@@ -544,9 +544,12 @@ it('waits a delegated selection behind the root session decision', async () => {
   const root = f.access.select(f.agent, f.client, handle, identity, signal)
   await entered.promise
   const client = new NativeClient(f.ctx, nativeConfig, unusedConnector)
-  const delegated = f.access.select(child.agent, client, 'child-handle' as CuaAppHandle, identity, signal)
+  await expect(f.access.select(child.agent, client, 'child-handle' as CuaAppHandle, identity, signal))
+    .rejects.toThrow('APP_APPROVAL_UNAVAILABLE: Application approval is unavailable in delegated tasks; use send_message to ask the root agent to approve Test application for this session, then retry')
+  expect(f.answer).toHaveBeenCalledOnce()
   answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] })
-  await Promise.all([root, delegated])
+  await root
+  await f.access.select(child.agent, client, 'child-handle' as CuaAppHandle, identity, signal)
   expect(f.answer).toHaveBeenCalledOnce()
   await expect(f.access.run(client, 'child-handle' as CuaAppHandle, signal, async () => 'allowed')).resolves.toBe('allowed')
 })
@@ -558,30 +561,6 @@ it('keeps its own session when a delegated parent is not live', async () => {
   await expect(f.access.select(child.agent, new NativeClient(f.ctx, nativeConfig, unusedConnector), handle, identity, signal))
     .rejects.toThrow('APP_APPROVAL_UNAVAILABLE')
   expect(f.answer).not.toHaveBeenCalled()
-})
-
-it('cancels a delegated selection waiting behind the root decision', async () => {
-  const f = await setup()
-  const child = await f.ctx.agents.create({ sessionId: brandString<SessionId>('cua-delegated-cancelled'),
-    meta: { origin: 'subagent', parentSession: f.agent.id } })
-  bindSubagentActivation(f.ctx, child.agent, f.agent)
-  const answer = Promise.withResolvers<AskUserQuestionAnswer>()
-  const entered = Promise.withResolvers<undefined>()
-  onTestFinished(() => { answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Deny'] }] }) })
-  f.answer.mockImplementationOnce(() => { entered.resolve(undefined); return answer.promise })
-  const root = f.access.select(f.agent, f.client, handle, identity, signal)
-  await entered.promise
-  const abort = new AbortController()
-  const client = new NativeClient(f.ctx, nativeConfig, unusedConnector)
-  const delegated = f.access.select(child.agent, client, 'child-handle' as CuaAppHandle, identity, abort.signal)
-  const rejected = expect(delegated).rejects.toThrow(/aborted/i)
-  abort.abort()
-  await rejected
-  expect(f.answer).toHaveBeenCalledOnce()
-  answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Allow for this session'] }] })
-  await root
-  await expect(f.access.run(client, 'child-handle' as CuaAppHandle, signal, async () => 'denied'))
-    .rejects.toThrow('APP_ACCESS_REQUIRED')
 })
 
 it('propagates unexpected subagent root lookup failures', async () => {
