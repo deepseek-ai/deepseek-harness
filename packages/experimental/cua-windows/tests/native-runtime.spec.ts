@@ -10,6 +10,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import type { SubprocessHandle, SubprocessOutcome, SubprocessSpawnSpec } from '@deepseek-ai/dsh-subprocess'
 import { NativeClient, type NativeClientConfig } from '@deepseek-ai/dsh-cua/native-client'
 import { WindowsNativeRuntime } from '../src/native-runtime.ts'
+import { InputGapConfig } from '../src/input-gap.ts'
 
 interface Frame { type?: string; id?: string; method?: string; runtimeKey?: string; config?: Record<string, unknown> }
 interface FixtureOptions {
@@ -148,11 +149,13 @@ async function fixture(options: FixtureOptions = {}) {
   const runtime = new WindowsNativeRuntime(owner, 25, 750, options.transport)
   resources.runtime = runtime
   const activeRuntime = runtime
-  const config: NativeClientConfig = { helperPath, cwd: directory, timeoutMs: 30_000, connectTimeoutMs: 5000,
+  const config = { inputGap: InputGapConfig({}), helperPath, cwd: directory, timeoutMs: 30_000, connectTimeoutMs: 5000,
     screenshotTimeoutMs: 5000, axTimeoutMs: 3000, maxRequestBytes: 1_048_576, maxResponseBytes: 1_048_576,
-    graceMs: 3000, textEventIntervalMs: 0, maxClickHoldMs: 10_000 }
+    graceMs: 3000, textEventIntervalMs: 0, maxClickHoldMs: 10_000,
+  } satisfies NativeClientConfig & { inputGap: ReturnType<typeof InputGapConfig> }
   const client = (maxDiffNotifications?: number) => {
-    const value = new NativeClient(owner, config, (_owner, native) => activeRuntime.connect({ ...native, maxDiffNotifications }))
+    const value = new NativeClient(owner, config,
+      (_owner, native) => activeRuntime.connect({ ...native, inputGap: config.inputGap, maxDiffNotifications }))
     clients.push(value)
     return value
   }
@@ -170,6 +173,7 @@ it('shares one Host helper while closing only the selected Agent connection', as
   expect(f.generations[0]!.received[0]?.config?.launchWaitMs).toBe(750)
   const hellos = f.generations[0]!.received.filter(frame => frame.type === 'hello')
   expect(hellos[0]?.config?.maxDiffNotifications).toBe(7)
+  expect(hellos[0]?.config?.inputGap).toEqual(InputGapConfig({}))
   expect(hellos[1]?.config).not.toHaveProperty('maxDiffNotifications')
   await a.dispose()
   expect(await b.request('after-close', {}, signal)).toMatchObject({ connection: 2 })

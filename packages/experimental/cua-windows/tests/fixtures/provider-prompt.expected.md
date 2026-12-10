@@ -74,6 +74,17 @@ Explicit downs from sendKeyEvent and toggleMouse remain held across programs and
 
 click, drag, and pressKey are convenience operations; sendKeyEvent, mouseMove, and toggleMouse are primitive operations. For complex action combinations, decompose convenience operations into sequences of primitive operations supported by the current platform.
 
+Before dispatch, Windows checks for a quiet interval. If input is recent, it checks again at the interval shown below and once at the deadline.
+
+- `show()` does not wait for an input gap.
+- `activate()` requires 1000 ms without keyboard input and waits up to 4000 ms.
+- A Windows `typeText()`, `paste()` or `scroll()` call requires 500 ms without desktop input and waits up to 1000 ms.
+
+Application launch uses the activate() policy because Windows may bring the application to the foreground.
+USER_ACTIVE means the helper exhausted the wait budget and the action was not dispatched. Continue with background work if possible, or wait for the user before retrying.
+
+After you read or act on a window, a notice identifies the first subsequent interaction by another agent or external input during its watch interval. Check the window before using an earlier observation.
+
 Accessibility tree defaults: maxElements=2000, maxDepth=25.
 
 Maximum click holdMs: 5000 ms.

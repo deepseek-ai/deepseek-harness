@@ -70,6 +70,21 @@ These attributes group permissions, not authenticated publishers. An application
 <a id="interaction-rules"></a>
 ## Interaction rules
 
+For actions with an enabled input policy, the Windows helper checks for a quiet interval, repeats at that interval while input remains recent, and checks once at the deadline. The helper checks the input interval under the desktop slot and holds it through target validation and dispatch. It releases the slot before waiting to retry. The policies are independently configurable through Cordis:
+
+```yaml
+inputGap:
+  show: off
+  activate:       { quietForMs: 1000, maxWaitMs: 4000, events: keyboard }
+  useSystemInput: { quietForMs: 500,  maxWaitMs: 1000, events: all }
+```
+
+`show: off` skips input sampling and the input-gap deadline; normal desktop serialization, authorization, target validation and cancellation still apply. A `show` policy object enables the check, with omitted fields defaulting to 500 ms quiet, 2000 ms wait and `keyboard` events. `events` accepts `keyboard` or `all`; both time fields are positive integer milliseconds. A partial override retains the other defaults. `typeText`, `paste` and `scroll` always send system input on Windows and use `useSystemInput`'s policy. Launch uses `activate`'s policy because Windows can foreground the application. Reads, ordinary background input and explicit releases bypass the check. An admitted drag continues to its endpoint; task cancellation still releases its input.
+
+`USER_ACTIVE` means the final check found recent input. `DESKTOP_QUEUE_TIMEOUT` means the request did not acquire the desktop queue by its deadline. `INPUT_GAP_TIMEOUT` means a delayed check could not confirm a gap at the deadline. All three are tool failures before this action's first desktop effect; dependent input must stop. The next action checks again, including when window watches are off.
+
+A window accessibility read or screenshot starts a watch at sampling and confirms it on success. Dispatch to a window also starts or renews its watch, for 30 seconds by default. The first external key event, button press, wheel event or peer Agent dispatch on that window consumes the watch. Before the next model request, the Host verifies grants and combines hits into one reminder, sorting and deduplicating window IDs within each source. Pending hits survive turn boundaries until collected or disconnected. Set `recentActivityWindowMs` to a positive duration in milliseconds or `"off"` to disable watches independently of input admission. The [Windows input decision](../../../.agents/notes/implemented/feature/2026-12-04-windows-cua-window-input-gaps.md) describes attribution limits.
+
 1. Check `cua.getCapabilities()` before choosing an operation. Accessibility and keyboard input are window-scoped on Windows; screenshots and pointer actions also require a Window object.
 2. Read an accessibility tree before using element IDs. Absolute pointer coordinates use pixels in the latest returned screenshot, relative to that window. `relative: true` uses integer thousandths from 0 to 999 after an appropriate AX observation or screenshot. Capture again after a resize.
 3. `pressKey`, `click`, and `drag` accept `ctrl` (or `control`), `alt`, and `shift`. Only `click` and `drag` accept `win`. With `useSystemInput: true`, keyboard and pointer input require the intended foreground window; explain any necessary focus change, explicitly activate the application or ask the user to focus the target, and observe again. Omitted or false posts window messages without changing foreground. Do not assume that selecting an App or Window changes focus.
@@ -90,6 +105,16 @@ In the Computer Use plugin details, **Allow requests to use the system mouse and
 #### What the model sees
 
 The program receives application and window identifiers, observations, and action results. Selection alone does not provide an accessibility tree. After a successful program, a reminder lists any held keys and buttons with their window and desktop input mode. While one connection holds a key or button, another connection can use different keys or buttons. Program failure, cancellation and reset request release in reverse dispatch order. At disconnect, the helper makes a final bounded release attempt. If it fails or times out, the helper silently discards that connection’s records.
+
+##### Recent window activity
+
+```markdown
+<system-reminder>
+A user or an automated program interacted with windows 7 and 8.
+Another agent interacted with window 7.
+Recheck any listed window before relying on an earlier observation.
+</system-reminder>
+```
 
 #### Token effect
 

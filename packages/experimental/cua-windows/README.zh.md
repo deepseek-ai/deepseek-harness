@@ -70,6 +70,21 @@ Windows x64 的 Desktop 和 npm 安装包在 `native/bin/win-x64` 下自带 help
 <a id="interaction-rules"></a>
 ## 交互规范
 
+对于启用了输入策略的动作，Windows helper 检查是否存在足够长的输入空隙；仍有近期输入时，按该间隔复查，并在截止时再检查一次。helper 取得桌面队列后检查输入空隙，通过后持有队列直到目标校验和派发结束；等待重试前释放队列。各策略可以通过 Cordis 独立配置：
+
+```yaml
+inputGap:
+  show: off
+  activate:       { quietForMs: 1000, maxWaitMs: 4000, events: keyboard }
+  useSystemInput: { quietForMs: 500,  maxWaitMs: 1000, events: all }
+```
+
+`show: off` 跳过输入采样和输入空隙的截止时间，仍保留正常的桌面串行执行、授权、目标校验和取消。将 `show` 设置为策略对象会启用检查，未指定的字段默认为空闲 500 毫秒、等待 2000 毫秒和 `keyboard` 事件。`events` 接受 `keyboard` 或 `all`，两个时间字段都是正整数毫秒。单独覆盖字段时，其他字段保留默认值。Windows 的 `typeText`、`paste` 和 `scroll` 始终发送系统输入，使用 `useSystemInput` 策略。启动应用可能使其置前，因此使用 `activate` 策略。读取、普通后台输入和显式释放不检查空隙。已准入的拖动继续到终点，取消任务仍会释放输入。
+
+`USER_ACTIVE` 表示最后一次检查仍有近期输入；`DESKTOP_QUEUE_TIMEOUT` 表示截止前未能取得桌面队列；`INPUT_GAP_TIMEOUT` 表示检查发生延迟，无法确认截止时已有空隙。三者均在本次动作的第一个桌面副作用前返回工具错误，依赖该动作的输入必须停止。后续动作重新检查，关闭窗口监视时也一样。
+
+读取授权窗口的辅助功能树或截图时，监视从采样开始，读取成功后生效。向窗口派发动作也会开启或续期监视，默认 30 秒。第一次命中该窗口的外部按键、鼠标按下、滚轮或其他 Agent 的派发会消耗本次监视。下一次模型请求前，Host 核对授权，把命中按来源合并成一条提醒，每种来源下的窗口按编号排序并去重。已命中的提醒可以跨回合保留到提取，断开连接会清除。`recentActivityWindowMs` 接受正整数毫秒或 `"off"`；关闭监视不影响输入让路。[Windows 输入决策](../../../.agents/notes/implemented/feature/2026-12-04-windows-cua-window-input-gaps.zh.md)说明了窗口归属的限制。
+
 1. 选择操作前先检查 `cua.getCapabilities()`。Windows 的辅助功能和键盘输入仅支持窗口作用域；截图和指针操作也必须使用 Window 对象。
 2. 使用元素 ID 前先读取辅助功能树。绝对指针坐标采用最近一次返回的截图像素，以该窗口为原点。`relative: true` 在相应的 AX 观察或截图之后使用 0 到 999 的整数千分比坐标。窗口尺寸变化后重新截图。
 3. `pressKey`、`click` 和 `drag` 都接受 `ctrl`（别名 `control`）、`alt` 和 `shift`。只有 `click` 和 `drag` 接受 `win`。使用 `useSystemInput: true` 时，键盘和指针输入要求目标窗口位于前台；解释必要的焦点切换，显式激活应用或让用户聚焦目标窗口，再重新观察。省略或传 false 则通过窗口消息投递，不改变前台。不要假定选择 App 或 Window 会改变焦点。
@@ -90,6 +105,16 @@ Windows x64 的 Desktop 和 npm 安装包在 `native/bin/win-x64` 下自带 help
 #### 模型看到什么
 
 程序可以读取应用和窗口标识、观察结果及动作结果。仅执行选择操作不会提供辅助功能树。程序成功后，提醒会列出仍按住的键和鼠标按钮、所属窗口和桌面输入方式。一条连接持有按键或鼠标按钮时，其他连接仍可使用不同的键或按钮。程序异常、取消或重置时会请求按派发顺序的反序释放。断连时，helper 会在关闭时限内最后尝试一次。失败或超时后，它会静默丢弃这条连接的持有记录。
+
+##### 窗口近期活动
+
+```markdown
+<system-reminder>
+A user or an automated program interacted with windows 7 and 8.
+Another agent interacted with window 7.
+Recheck any listed window before relying on an earlier observation.
+</system-reminder>
+```
 
 #### Token 影响
 

@@ -131,6 +131,14 @@ internal static class Program
         }
     }
 
+    private static void SendKeyboard()
+    {
+        Win32.Input[] keys = [new() { Type = 1, Data = new() { Keyboard = new() { Key = 0x7B } } },
+            new() { Type = 1, Data = new() { Keyboard = new() { Key = 0x7B, Flags = 2 } } }];
+        if (Win32.SendInput((uint)keys.Length, keys, Marshal.SizeOf<Win32.Input>()) != keys.Length)
+            throw new InvalidOperationException("Fixture could not dispatch keyboard input");
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct MouseInput { public int X, Y; public uint Data, Flags, Time; public nuint ExtraInfo; }
 
@@ -144,6 +152,9 @@ internal static class Program
         Application.EnableVisualStyles();
         using var form = new FixtureForm("DSH CUA owned test window");
         using var sibling = new FixtureForm("DSH CUA sibling test window");
+        using var externalInput = new System.Windows.Forms.Timer { Interval = 25 };
+        var keyboardInput = false;
+        externalInput.Tick += (_, _) => { if (keyboardInput) SendKeyboard(); else SendMouse(0x0004); };
         form.Shown += (_, _) =>
         {
             Write(new { pid = Environment.ProcessId, state = form.Inspect() });
@@ -166,6 +177,10 @@ internal static class Program
                             case "cover": form.Cover(sibling); Write(new { form = form.Inspect(), sibling = sibling.Inspect() }); break;
                             case "uncover": form.Uncover(sibling); Write(form.Inspect()); break;
                             case "left-up": SendMouse(0x0004); Write(form.Inspect()); break;
+                            case "external-click": SendMouse(0x0002, 0x0004); Write(form.Inspect()); break;
+                            case "start-input": keyboardInput = false; externalInput.Start(); SendMouse(0x0004); Write(form.Inspect()); break;
+                            case "start-keyboard": keyboardInput = true; externalInput.Start(); SendKeyboard(); Write(form.Inspect()); break;
+                            case "stop-input": externalInput.Stop(); Write(form.Inspect()); break;
                             case "release-input": SendMouse(0x0004, 0x0010, 0x0040); Write(form.Inspect()); break;
                             case "minimize": form.WindowState = FormWindowState.Minimized; Write(form.Inspect()); break;
                             case "hide": form.Hide(); Write(form.Inspect()); break;

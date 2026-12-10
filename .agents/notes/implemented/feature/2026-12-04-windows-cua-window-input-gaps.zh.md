@@ -1,0 +1,33 @@
+# Agent Note: Windows 窗口活动与分动作输入空隙
+
+Status: implemented
+
+[English](2026-12-04-windows-cua-window-input-gaps.md) | 中文
+
+## 问题
+
+其他 Agent 操作窗口，或有人在窗口内点击、滚动，都可能使已有观察失效。另一个独立问题是当前动作能否打断桌面操作：显示窗口、激活应用和发送系统输入的干扰程度不同。
+
+## 决策
+
+Windows 显示窗口时不请求前台激活，因此不要求桌面空闲，输入策略默认为 `off`。它省略输入采样和准入截止时间，保留正常的桌面串行执行；零等待预算则会在队列被占用时直接拒绝。
+
+每个原生连接按进程和 HWND 记录独立的窗口监视。一次成功读取或派发可更换句柄并续期同一窗口。首次外部输入会消耗监视，已入队的命中可跨回合保留。采样期间的新监视只在读取成功后提交，失败的刷新保留旧监视的截止时间。Host 在模型请求前检查授权，按来源和窗口合并；取消步骤时暂存已取出的批次，断开连接时释放。[README](../../../../packages/experimental/cua-windows/README.zh.md#interaction-rules) 说明配置和模型可见行为。
+
+Windows 通过已有的 [Raw Input 接收器](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawmouse)将外部按键归属到焦点所在的根窗口，并识别鼠标按下和滚轮事件，只在存在监视窗口时判断归属。它使用[消息坐标](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getmessagepos)、前台线程的鼠标捕获和滚轮路由来确定根 HWND 并匹配所属进程。无法明确归属的滚轮事件被略过。窗口活动和 Raw Input 统一使用 GetTickCount64 毫秒时钟。
+
+准入使用独立的 Raw Input 接收器，分别保留键盘和全部输入的时间。helper 为 SendInput 和释放事件添加 32 位标记，只有设备句柄为空且标记匹配时才排除，真实设备优先。启动时用一次 `GetLastInputInfo` 初始化两个时钟。由于无法知道这次输入的类型，它会保守地影响两种范围，直到满足所需空闲时长。[Raw Input 注册](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerrawinputdevices)、[设备身份](https://learn.microsoft.com/en-us/windows/win32/api/winuser/ns-winuser-rawinputheader)、[启动时钟](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getlastinputinfo)。
+
+桌面执行器立即检查输入空隙，之后按配置的空闲间隔复查，并在截止时再查一次。排队时间消耗同一份预算。每次尝试在睡眠前释放队列，并在第一个桌面副作用前验证输入与目标。检查延迟时，必须确认截止时已经存在所需空隙。动作开始后，新输入只影响后续动作，取消仍会释放已按住的输入。Windows 的文本输入、粘贴和滚动使用系统输入策略，启动应用可能使其置前，因此使用激活策略。
+
+## 考虑过的替代方案
+
+**Host 固定退避，并报告整机历史输入。** 固定等待无法表达不同的干扰程度，也不能提前找到空隙。桌面时间戳不能证明已观察窗口发生变化。原生分动作准入与单独判断归属的窗口提醒保持两种决策独立。
+
+**每次操作查询 GetLastInputInfo。** 它不能区分键盘与指针输入，也不能识别发送者。SendInput 可以提供事件时间，因此单独查询会话空闲时间无法排除 helper 输入。
+
+**排除所有空设备事件，或忽略 Agent 动作之后紧接着的输入。** 精确式触控板可能没有设备句柄，用户也可能紧接着 Agent 输入。输入法和远程输入可能派生无标记事件，这些事件保守地按外部输入处理。Chromium 的[标记改动](https://github.com/chromium/chromium/commit/aec6b0749859289ed90c653883ad6ba24684c92c)及[后续修订](https://github.com/chromium/chromium/commit/ccbc6cacb39a9849d67be95fba5efd7a68c7fc39)记录了这一限制。
+
+## 结果
+
+输入时钟覆盖当前 Windows 交互会话。无标记自动输入可以延迟派发，应用投递的窗口消息不能证明硬件输入。窗口提醒在投递前推断路由，应用转发或后续钩子可能改变实际接收方。除真实 SendInput 夹具外，物理键盘、鼠标、精确式触控板、输入法和 RDP 仍需分别验收。可控时钟测试覆盖截止时间与取消，桌面测试覆盖带标记输入、各动作的检测范围、配置覆盖和两种提醒来源。
