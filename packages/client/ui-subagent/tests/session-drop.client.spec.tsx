@@ -168,58 +168,40 @@ describe('Session drop zone', () => {
     }
   }
 
-  function fire(target: Element, kind: 'dragEnter' | 'dragOver' | 'dragLeave' | 'drop', relatedTarget?: Node | null) {
+  function fire(target: Element, kind: 'dragOver' | 'drop') {
     const event = createEvent[kind](target)
     const transfer = { dropEffect: 'none' }
-    Object.defineProperties(event, { dataTransfer: { value: transfer }, relatedTarget: { value: relatedTarget ?? null } })
+    Object.defineProperty(event, 'dataTransfer', { value: transfer })
     fireEvent(target, event)
     return { event, transfer }
   }
 
   it('renders only during a Session drag and opens the dropped Session aside', () => {
     const view = mount(undefined)
-    expect(document.querySelector('[data-session-drop-zone]')).toBeNull()
+    expect(document.querySelector('[data-drop-zone]')).toBeNull()
     view.set(OTHER)
-    const label = screen.getByText('Open in sidebar')
+    expect(screen.getByText('Open in sidebar')).toBeTruthy()
     // The zone portals to the body so it stacks above the narrow-window drawer mask.
-    const zone = document.querySelector<HTMLElement>('[data-session-drop-zone]')!
+    const zone = document.querySelector<HTMLElement>('[data-drop-zone]')!
     expect(document.body.contains(zone)).toBe(true)
     expect([zone.style.left, zone.style.top, zone.style.width, zone.style.height]).toEqual(['924px', '0px', '516px', '800px'])
     expect(view.container.contains(zone)).toBe(false)
-    expect(zone.hasAttribute('data-active')).toBe(false)
+    expect(['data-quiet', 'data-raised'].filter(name => zone.hasAttribute(name))).toEqual([])
 
-    const over = fire(zone, 'dragOver')
-    expect(over.event.defaultPrevented).toBe(true)
-    expect(over.transfer.dropEffect).toBe('copy')
-    expect(zone.hasAttribute('data-active')).toBe(true)
-    // Moving between the zone's own children keeps the highlight; leaving the zone clears it.
-    fire(zone, 'dragLeave', label)
-    expect(zone.hasAttribute('data-active')).toBe(true)
-    fire(zone, 'dragLeave', null)
-    expect(zone.hasAttribute('data-active')).toBe(false)
-    fire(zone, 'dragEnter')
-    expect(zone.hasAttribute('data-active')).toBe(true)
-
-    const documentDrop = vi.fn()
-    document.addEventListener('drop', documentDrop)
-    const drop = fire(zone, 'drop')
-    document.removeEventListener('drop', documentDrop)
-    expect(drop.event.defaultPrevented).toBe(true)
-    expect(documentDrop).not.toHaveBeenCalled()
+    expect(fire(zone, 'dragOver').transfer.dropEffect).toBe('copy')
+    fire(zone, 'drop')
     expect(view.openAside).toHaveBeenCalledExactlyOnceWith(OTHER, undefined)
-    expect(zone.hasAttribute('data-active')).toBe(false)
 
-    // A split Sidebar shows one target per pane, and a drop opens the Session in that pane.
+    // A split Sidebar shows one target per pane, each with its card hidden until the pointer is over it,
+    // and a drop opens the Session in that pane.
     view.set(MAIN)
-    const panes = document.querySelectorAll<HTMLElement>('[data-session-drop-zone]')
-    expect([...panes].map(element => element.dataset.sessionDropZone)).toEqual(['p1', 'p2'])
-    // With several panes, each target keeps its card hidden until the pointer is over it.
-    expect([...panes].every(element => element.hasAttribute('data-quiet'))).toBe(true)
-    expect(zone.hasAttribute('data-quiet')).toBe(false)
+    const panes = document.querySelectorAll<HTMLElement>('[data-drop-zone]')
+    expect([...panes].map(element => [element.style.left, element.hasAttribute('data-quiet')]))
+      .toEqual([['920px', true], ['1181px', true]])
     fire(panes[1]!, 'drop')
     expect(view.openAside).toHaveBeenLastCalledWith(MAIN, 'p2')
 
     view.set(undefined)
-    expect(document.querySelector('[data-session-drop-zone]')).toBeNull()
+    expect(document.querySelector('[data-drop-zone]')).toBeNull()
   })
 })

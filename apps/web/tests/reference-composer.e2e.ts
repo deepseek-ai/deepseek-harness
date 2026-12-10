@@ -552,4 +552,96 @@ describe.skipIf(MODE === 'record')('web e2e: file and session references through
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
   })
+  it('references a Session row dropped on the composer after the retained selection and undoes it as one edit', async () => {
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-reference-session-drop'))
+    const group = page.getByRole('treeitem', { name: /Ungrouped/ })
+    await group.waitFor({ timeout: 15_000 })
+    if (await group.getAttribute('aria-expanded') !== 'true') await group.click()
+    await page.locator(`[data-row-key="session:${TARGET_SESSION_ID}"]`).click()
+    await page.locator('[data-chat-flow-kind="user"]').filter({ hasText: 'Research notes' }).waitFor()
+    const input = page.locator('[data-composer-input]').first()
+    const chip = input.locator('[data-composer-chip]')
+    const sessionId = brandString<SessionId>(TARGET_SESSION_ID)
+    // Opening a Session records its own settings events; a sent draft would add a message or a turn.
+    const conversationEvents = async () => (await readPersistedEvents(scaffold, sessionId))
+      .filter(event => event.type === 'user/message' || event.type.startsWith('turn/'))
+    const beforeEvents = await conversationEvents()
+    const rowOrder = () => page.locator('[data-row-key^="session:"]').evaluateAll(rows => rows.map(row => row.getAttribute('data-row-key')))
+    const beforeOrder = await rowOrder()
+
+    // The source Session has no title in the list or on the Host, so the @ menu's pick and the drop spell one mention.
+    await replaceReferenceQuery(page, input, '@reference-source')
+    await (await settledSourceOption(page.getByRole('listbox', { name: 'Trigger suggestions' }))).click()
+    await expect.poll(() => chip.textContent()).toBe(SOURCE_SESSION_ID)
+    await page.keyboard.press('ControlOrMeta+A')
+    const pickerClipboard = await copiedText(input)
+    expect(pickerClipboard).toMatch(/^@\[reference-source-session\]\(dsh-session:[\w-]+\) $/)
+
+    // A collapsed right Sidebar offers its own drop target over the area it would open in, which reaches over the composer.
+    const collapse = page.getByRole('button', { name: 'Collapse right sidebar' })
+    if (await collapse.count() > 0) await collapse.click()
+    await page.locator('[data-sidebar-right-expand]').waitFor()
+    const draft = 'Compare selected, then finish.'
+    await writeComposerDraft(page, input, draft)
+    const word = await input.evaluate((node) => {
+      const text = document.createTreeWalker(node, NodeFilter.SHOW_TEXT).nextNode()
+      if (text === null) throw new Error('Composer draft has no text')
+      const range = document.createRange()
+      range.setStart(text, 'Compare '.length)
+      range.setEnd(text, 'Compare selected'.length)
+      const rect = range.getBoundingClientRect()
+      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+    })
+    await page.mouse.dblclick(word.x, word.y)
+    // Copy observes the editor's committed selection, which the drop inserts after.
+    await expect.poll(() => copiedText(input)).toBe('selected')
+
+    const row = (await page.locator(`[data-row-key="session:${SOURCE_SESSION_ID}"]`).boundingBox())!
+    const composer = (await page.locator('[data-composer-card]').filter({ has: input }).boundingBox())!
+    const x = composer.x + composer.width / 2
+    const y = composer.y + composer.height / 2
+    await page.mouse.move(row.x + 30, row.y + row.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(row.x + 40, row.y + row.height / 2 + 10, { steps: 3 })
+    const target = page.locator('[data-drop-zone]').filter({ hasText: 'Reference this session' })
+    const sidebarTarget = page.locator('[data-drop-zone]').filter({ hasText: 'Open in sidebar' })
+    await sidebarTarget.waitFor()
+    const card = (zone: Locator): Promise<string> => zone.evaluate(element => getComputedStyle(element.firstElementChild!).visibility)
+    // Away from the composer only the Sidebar's card shows; keep the pointer moving so dragover keeps arriving.
+    await expect.poll(() => card(target)).toBe('hidden')
+    expect(await card(sidebarTarget)).toBe('visible')
+    await expect.poll(async () => {
+      await page.mouse.move(x + 1, y)
+      await page.mouse.move(x, y)
+      return card(target)
+    }, { timeout: 15_000 }).toBe('visible')
+    // Over the composer only its own card shows, though the Sidebar's target covers the same point.
+    await expect.poll(() => card(sidebarTarget)).toBe('hidden')
+    await page.mouse.up()
+
+    // The selected word stays, and the reference follows it.
+    await expect.poll(() => input.textContent()).toBe(`Compare selected ${SOURCE_SESSION_ID} , then finish.`)
+    // The targets leave when the drag ends, after the drop itself.
+    await expect.poll(() => page.locator('[data-drop-zone]').count()).toBe(0)
+    expect(await chip.evaluate(node => ({ label: node.textContent, icons: node.querySelectorAll('svg').length })))
+      .toEqual({ label: SOURCE_SESSION_ID, icons: 1 })
+    // The keyboard is back in the draft with the caret after the reference.
+    await expect.poll(() => input.evaluate(node => node === document.activeElement)).toBe(true)
+    // One insertion is one undo step, however slowly the keys would have arrived.
+    await page.keyboard.insertText('too')
+    await expect.poll(() => input.textContent()).toBe(`Compare selected ${SOURCE_SESSION_ID} too, then finish.`)
+    await page.keyboard.press('ControlOrMeta+A')
+    expect(await copiedText(input)).toBe(`Compare selected ${pickerClipboard}too, then finish.`)
+
+    await page.keyboard.press('ControlOrMeta+Z')
+    await page.keyboard.press('ControlOrMeta+Z')
+    await expect.poll(() => input.textContent()).toBe(draft)
+    expect(await chip.count()).toBe(0)
+    // The drop neither reordered the list, opened the Session aside, nor sent anything.
+    expect(await rowOrder()).toEqual(beforeOrder)
+    expect(await page.locator('[data-sidebar-chat]').count()).toBe(0)
+    expect(await conversationEvents()).toEqual(beforeEvents)
+    expect(tripwire.pageErrors).toEqual([])
+    expect(tripwire.warnings).toEqual([])
+  })
 })

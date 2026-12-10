@@ -292,6 +292,7 @@
       "@deepseek-ai/dsh-compaction/types": ["./packages/compaction/compaction/src/types.ts"],
       "@deepseek-ai/dsh-file-reference/grammar": ["./packages/context/file-reference/src/grammar.ts"],
       "@deepseek-ai/dsh-file-reference/types": ["./packages/context/file-reference/src/types.ts"],
+      "@deepseek-ai/dsh-session-reference/grammar": ["./packages/context/session-reference/src/grammar.ts"],
       "@deepseek-ai/dsh-session-reference/types": ["./packages/context/session-reference/src/types.ts"],
       "@deepseek-ai/dsh-tool-registry-ptc/types": ["./packages/core/tool-registry-ptc/src/types.ts"],
       "@deepseek-ai/dsh-tool-registry-ptc/client": ["./packages/core/tool-registry-ptc/src/client.ts"],
