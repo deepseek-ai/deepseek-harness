@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Working directory context",
+    "description": "Tells the model the session's current working directory."
+  }
+}

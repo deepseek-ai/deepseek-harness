@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Contexto del directorio de trabajo",
+    "description": "Le indica al modelo el directorio de trabajo actual de la sesión."
+  }
+}

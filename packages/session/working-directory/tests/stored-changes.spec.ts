@@ -8,7 +8,6 @@ import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
 import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { Session, SessionId } from '@deepseek-ai/dsh-session'
-import { renderContextSnapshot } from '@deepseek-ai/dsh-system-prompt'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 async function fixture() {
@@ -59,9 +58,6 @@ describe('stored working-directory/change events', () => {
       agent.session.append('working-directory/change', { cwd: stored })
       expect(await f.directories(agent.session)).toEqual([f.project, f.project, f.project])
     }
-    // The next request tells the model, whose history still names the stored directory.
-    expect(renderContextSnapshot(await f.ctx.systemPrompt.assemble({ agent, scope: agent })))
-      .toContain(`Current working directory: ${JSON.stringify(f.project)}.`)
   })
 
   it('follows Host moves in a log that also holds stored changes', async () => {

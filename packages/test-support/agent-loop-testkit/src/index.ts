@@ -20,6 +20,7 @@ import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
 import * as PtcToolRegistry from '@deepseek-ai/dsh-tool-registry-ptc'
 import FsLocal from '@deepseek-ai/dsh-fs-local'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
+import * as WorkingDirectoryContext from '@deepseek-ai/dsh-working-directory-context'
 
 export { createInboxStub, unsupportedInbox } from './inbox.ts'
 export { unsupportedModel } from './model.ts'
@@ -57,7 +58,7 @@ export interface AgentLoopTestHarness {
 
 /** Configuration forwarded to the prerequisite service plugins. */
 export interface AgentLoopTestDependenciesOptions {
-  /** Mount the real directory owner and a local filesystem for directory-aware tests. */
+  /** Mount the real directory owner, its runtime context, and a local filesystem for directory-aware tests. */
   readonly workingDirectory?: boolean
   /** Configuration for the system-prompt registry. */
   readonly systemPrompt?: NonNullable<Parameters<typeof SystemPrompt.Config>[0]>
@@ -89,6 +90,7 @@ export async function mountAgentLoopTestDependencies(
   if (options.workingDirectory) {
     if (ctx.get('fs') === undefined) await ctx.plugin(FsLocal)
     await ctx.plugin(WorkingDirectory)
+    await ctx.plugin(WorkingDirectoryContext)
   }
   await ctx.plugin(ToolRuntime)
   if (options.tools?.mode === 'ptc') await ctx.plugin(PtcToolRegistry, { ...options.tools.maxParallelSubCalls !== undefined ? { maxParallelSubCalls: options.tools.maxParallelSubCalls } : {} })

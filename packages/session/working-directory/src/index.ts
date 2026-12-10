@@ -1,5 +1,5 @@
 /**
- * Session working directories, durable changes, and model context.
+ * Session working directories, durable changes, and change notices.
  * @module @deepseek-ai/dsh-working-directory
  */
 
@@ -12,7 +12,6 @@ import type {} from '@deepseek-ai/dsh-fs'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
-import type {} from '@deepseek-ai/dsh-system-prompt'
 import { WorkingDirectoryError } from './error.ts'
 
 export type * from './types.ts'
@@ -100,7 +99,7 @@ export interface Config {
  * model could move the directory do not move it.
  */
 export class WorkingDirectoryService extends Service {
-  static inject = ['fs', 'sessionProjections', 'systemPrompt']
+  static inject = ['fs', 'sessionProjections']
 
   static Config: z<Config> = z.object({
     defaultDirectory: z.string(),
@@ -148,27 +147,6 @@ export class WorkingDirectoryService extends Service {
       // `apply` keeps the state's reference while the selection is unchanged, so the view publishes only real changes.
       wire: { viewSchema: hostSchema, view: state => state, summary: false },
     })
-    ctx.systemPrompt.context({
-      name: 'working-directory:current',
-      order: ctx.systemPrompt.getContextOrder('WORKING_DIRECTORY'),
-      required: true,
-      interpolate: false,
-      text: context => context.agent === undefined ? '' : this.contextText(context.agent.session),
-    })
-    ctx.on('system-prompt/assemble', async (_assembly, context, next) => {
-      if (context.agent === undefined) return next()
-      await this.ensure(context.agent, context.signal)
-      const assembly = await next()
-      this.lifecycle.signal.throwIfAborted()
-      const text = this.contextText(context.agent.session)
-      const contribution = assembly.contexts.find(entry => entry.name === 'working-directory:current')
-      if (contribution === undefined) assembly.contexts.unshift({ name: 'working-directory:current', text, interpolate: false })
-      else {
-        contribution.text = text
-        contribution.interpolate = false
-      }
-      return assembly
-    }, { prepend: true })
     ctx.effect(() => async () => {
       this.lifecycle.abort(new WorkingDirectoryError('working-directory service disposed', 'WORKING_DIRECTORY_UNAVAILABLE'))
       await Promise.allSettled(this.operations)
@@ -237,7 +215,8 @@ export class WorkingDirectoryService extends Service {
    * @param path - absolute path or a path relative to its current directory.
    * @param signal - cancellation before the durable change.
    * @returns the canonical absolute directory, committed before fulfillment.
-   * A notice failure is warned; the next request still receives the committed directory.
+   * A notice failure is warned and leaves the committed directory, which `dsh-working-directory-context` names in
+   * the next request.
    * @throws {@link WorkingDirectoryError} `WORKING_DIRECTORY_INVALID` for an empty path and
    *   `WORKING_DIRECTORY_NOT_FOUND` when the path is not an existing directory, or the rejection of a
    *   `working-directory/access` listener.
@@ -249,10 +228,6 @@ export class WorkingDirectoryService extends Service {
       this.commit(agent, directory, false, control)
       return directory
     }))
-  }
-
-  private contextText(session: Session): string {
-    return `Current working directory: ${JSON.stringify(this.get(session))}.`
   }
 
   private async directory(

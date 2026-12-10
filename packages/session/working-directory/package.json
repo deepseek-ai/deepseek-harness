@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh-working-directory",
-  "description": "Session working directories with durable changes and model context",
+  "description": "Session working directories with durable changes and change notices",
   "version": "0.2.3-alpha.4",
   "publishConfig": {
     "access": "public"
@@ -43,7 +43,6 @@
     "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-session-projection": "workspace:*",
-    "@deepseek-ai/dsh-system-prompt": "workspace:*",
     "@deepseek-ai/dsh-error": "workspace:*"
   },
   "devDependencies": {
@@ -54,7 +53,6 @@
     "@deepseek-ai/dsh-llm": "workspace:*",
     "@deepseek-ai/dsh-session": "workspace:*",
     "@deepseek-ai/dsh-session-projection": "workspace:*",
-    "@deepseek-ai/dsh-system-prompt": "workspace:*",
     "@deepseek-ai/dsh-agent-loop-testkit": "workspace:*",
     "@deepseek-ai/dsh-fs-local": "workspace:*",
     "@deepseek-ai/dsh-error": "workspace:*"

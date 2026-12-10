@@ -8,7 +8,6 @@ import LocalFileSystem from '@deepseek-ai/dsh-fs-local'
 import WorkingDirectory, { type Config as WorkingDirectoryConfig } from '@deepseek-ai/dsh-working-directory'
 import { createLiveSession, mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@deepseek-ai/dsh-agent-loop-testkit'
 import type { SessionId } from '@deepseek-ai/dsh-session'
-import { renderContextSnapshot, renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import { brandString } from '@deepseek-ai/dsh-brand'
 
 async function fixture(config?: (root: string) => WorkingDirectoryConfig) {
@@ -183,18 +182,6 @@ describe('Session working directories', () => {
     expect(f.harness.claim(f.agent, 'next-step', 1)).toEqual([])
   })
 
-  it('provides required user context instead of a system-prompt directory, including recovery during assembly', async () => {
-    await using f = await fixture()
-    const child = join(f.root, 'temporary')
-    await mkdir(child)
-    await f.ctx.workingDirectory.set(f.agent, child)
-    await rm(child, { recursive: true })
-    const assembly = await f.ctx.systemPrompt.assemble({ agent: f.agent, scope: f.agent })
-    expect(renderContextSnapshot(assembly)).toContain(`Current working directory: ${JSON.stringify(f.root)}.`)
-    expect(renderPrompt(assembly)).not.toContain(f.root)
-    expect(renderContextSnapshot(await f.ctx.systemPrompt.assemble())).toBe('')
-  })
-
   it('uses and records the configured launch fallback for a Session without origin metadata', async () => {
     await using f = await fixture()
     const agent = await f.harness.create(brandString<SessionId>('without-origin'))
@@ -222,36 +209,6 @@ describe('Session working directories', () => {
     expect(f.harness.claim(agent, 'next-step', 1)).toEqual([expect.objectContaining({
       content: [{ type: 'text', text: `The working directory ${JSON.stringify(temporary)} is unavailable. The working directory is now ${JSON.stringify(f.root)}.` }],
     })])
-  })
-
-  it.each(['remove', 'replace'] as const)('retains required current-directory context after an assembly transform can %s it', async (change) => {
-    await using f = await fixture()
-    f.ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
-      const assembled = await next()
-      return {
-        ...assembled,
-        contexts: change === 'remove' ? [] : [{ name: 'working-directory:current', text: 'outdated directory' }],
-      }
-    })
-    const assembled = await f.ctx.systemPrompt.assemble({ agent: f.agent, scope: f.agent })
-    expect(assembled.contexts).toEqual([{
-      name: 'working-directory:current', text: `Current working directory: ${JSON.stringify(f.root)}.`, interpolate: false,
-    }])
-    expect(renderPrompt(assembled)).not.toContain(f.root)
-  })
-
-  it.each([false, true])('renders variable-looking directory names literally after context removal is %s', async (removeContext) => {
-    await using f = await fixture()
-    const directory = join(f.root, '{{project}}-{{unknown}}-{{malformed-name}}')
-    await mkdir(directory)
-    f.ctx.systemPrompt.variable('project', () => 'wrong-directory')
-    if (removeContext) {
-      f.ctx.on('system-prompt/assemble', async (_assembly, _context, next) => ({ ...await next(), contexts: [] }))
-    }
-    await f.ctx.workingDirectory.set(f.agent, directory)
-    const assembly = await f.ctx.systemPrompt.assemble({ agent: f.agent, scope: f.agent })
-    expect(renderContextSnapshot(assembly)).toContain(`Current working directory: ${JSON.stringify(directory)}.`)
-    expect(renderContextSnapshot(assembly)).not.toContain('wrong-directory')
   })
 
   it('does not commit a cancelled filesystem lookup and lets the next queued change proceed', async () => {
@@ -371,17 +328,10 @@ describe('Session working directories', () => {
       await expect(f.ctx.workingDirectory.set(f.agent, child)).resolves.toBe(child)
       expect(f.ctx.workingDirectory.get(f.agent.session)).toBe(child)
       expect(warn).toHaveBeenCalledWith(`working-directory: committed ${JSON.stringify(child)}, but could not queue its notice: Error: inbox unavailable`)
-      const restored = await f.ctx.agents.create({
-        sessionId: brandString<SessionId>('notice-failure-restored'),
-        seed: f.agent.session.snapshotEvents(),
-        meta: { cwd: f.root },
+      const restored = await createLiveSession(f.ctx, {
+        id: brandString<SessionId>('notice-failure-restored'), meta: { cwd: f.root }, seed: f.agent.session.snapshotEvents(),
       })
-      try {
-        expect(renderContextSnapshot(await f.ctx.systemPrompt.assemble({ agent: restored.agent, scope: restored.agent })))
-          .toContain(`Current working directory: ${JSON.stringify(child)}.`)
-      } finally {
-        await restored.dispose()
-      }
+      expect(f.ctx.workingDirectory.get(restored)).toBe(child)
     } finally {
       inject.mockRestore()
       warn.mockRestore()
