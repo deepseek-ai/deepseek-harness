@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`dsh-agent-loop` creates fresh agents or resumes persisted sessions, then drives each turn through model requests, streamed responses, tool execution, and durable session history. Mount it for standard agent compositions; declarative entries start agents at boot, while the public `ctx.agents` API supports programmatic creation and resume. The Agent's selected root tool registry owns dispatch, concurrency, cancellation, and tool logging. Cancellation preserves streamed text already delivered to the user. Choose a custom `Agent` implementation only when the standard "call model, run tools, repeat" lifecycle is insufficient.
+`dsh-agent-loop` creates fresh agents or resumes persisted sessions through `ctx.agents`, then drives each turn through model requests, streamed responses, tool execution, and durable session history. Mount it for standard agent compositions. The Agent's selected root tool registry owns dispatch, concurrency, cancellation, and tool logging. Cancellation preserves streamed text already delivered to the user. Choose a custom `Agent` implementation only when the standard "call model, run tools, repeat" lifecycle is insufficient.
 
 ## Table of Contents
 
@@ -25,38 +25,11 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-Mount `dsh-agent-loop` in any composition that should run agents. It supplies the driver behind `ctx.agents` and starts any agents you declare in its config; both [`dsh-base`](../../bundle/base/README.md) and [`dsh-sdk-minimal`](../../bundle/sdk-minimal/README.md) mount it as an explicit row. The loop also requires a `ctx.sessionData` provider; both bundles mount `dsh-session-data-persisted` for it.
+Mount `dsh-agent-loop` in any composition that should run agents. It registers the creation factory behind `ctx.agents`; both [`dsh-base`](../../bundle/base/README.md) and [`dsh-sdk-minimal`](../../bundle/sdk-minimal/README.md) mount it as an explicit row. The loop also requires a `ctx.sessionData` provider; both bundles mount `dsh-session-data-persisted` for it.
 
-### Configure declarative agents
+`maxParallelToolCalls` is a volatile positive-integer Config field with default `10`; `1` selects serial execution. The loop passes its current value to each batch's `execute()` call, taking precedence over the root registry's own limit. Live edits apply to the next batch. The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-agent-loop) lists every accepted field.
 
-Agents declared in config start automatically when the plugin loads. Each entry needs an `id` label; a model step also needs both `provider` and `model` in the Session selection or initial options before prompt assembly.
-
-```yaml
-- name: '@deepseek-ai/dsh-agent-loop'
-  config:
-    agents:
-      - id: 'main'
-        provider: deepseek
-        model: deepseek-chat
-        reasoningEffort: high
-        cwd: /workspace
-```
-
-| Field | Default | Meaning |
-|---|---|---|
-| `agents[].id` | required | Stable label; a fresh session mints `${id}-session-<uuid>` unless `sessionId` is set |
-| `agents[].provider` / `agents[].model` | — | Model route; both required before step preparation |
-| `agents[].reasoningEffort` | — | Non-empty initial reasoning effort; later choices are recorded in the Session |
-| `agents[].maxTokens` | — | Positive per-request output-token cap |
-| `agents[].cwd` | — | Workspace directory for a fresh session |
-| `agents[].sessionId` | — | Exact identity: first use creates, a remount resumes materialized history |
-| `agents[].resumeSessionId` | — | Load this persisted session instead of creating one; mutually exclusive with `sessionId` |
-
-The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-agent-loop) lists every accepted field. `maxParallelToolCalls` remains a volatile positive-integer Config field with default `10`; `1` selects serial execution. The loop passes its current value to each batch's `execute()` call, taking precedence over the root registry's own limit. Live edits apply to the next batch; `agents` remains startup configuration.
-
-A configured resume records the declared route as the Session selection before publication. Programmatic resume preserves the Session choice unless its setup explicitly records another route; initial `agentOptions` alone do not override saved history.
-
-### Create or resume agents programmatically
+### Create or resume agents
 
 Plugins and hosts create agents through `ctx.agents.create()` and resume persisted sessions through `ctx.agents.resume()`; both return an `AgentHandle` whose `dispose()` owns exact teardown. `ctx.agents.createFromData()` creates an agent on Session data that the caller acquired from `ctx.sessionData` and hands over to the loop. The loop runs each created agent to completion — the handle is only needed when the caller must tear the agent down itself. The loop's `AgentFactory` implementation is private; `ctx.agentLoop.create(id, options?, meta?)` is a convenience that returns the `Agent` created through `ctx.agents.create()`.
 
@@ -67,6 +40,8 @@ const handle = await ctx.agents.create({
   setup: (agentCtx, agent) => { /* scoped registrations plus explicit unpublished Agent */ },
 })
 ```
+
+Resume preserves the Session's recorded model choice unless its `setup` explicitly records another route; initial `agentOptions` alone do not override saved history.
 
 Every inbox mutation commits one normalized `agent/inbox/spliced` event. The projection registry folds that event synchronously, so the live projection reflects the splice when `Session.append()` returns. Insertions, edits, removals, claiming, and cancellation replay through the same standard splice coordinates. Ordinary removals carry `outcome: 'canceled'` and emit `agent/inbox/discarded { message }`; claiming uses pure deletions with no outcome and emits `agent/inbox/claimed`. Every insertion emits `agent/inbox/inserted { message }`. `MessageId` stays unique across both pending lists. Consumers that need a removed message use the claimed or discarded notification instead of depending on a pre-splice `session/event` view.
 
@@ -100,7 +75,7 @@ The loop deep-freezes each derived message identity on its first request and reu
 
 | File | Role |
 |---|---|
-| [`src/index.ts`](src/index.ts) | Plugin entry: `AgentLoop` service, config schema, declarative agent startup, factory registration |
+| [`src/index.ts`](src/index.ts) | Plugin entry: `AgentLoop` service, config schema, and factory registration |
 | [`src/agent.ts`](src/agent.ts) | The concrete `ReactLoopAgent` driver: inbox, turn/step machine, cancellation |
 | [`src/inbox.ts`](src/inbox.ts) | `ReactLoopInbox` and the shared projection for queues and claim settlement |
 | [`src/runtime-context.ts`](src/runtime-context.ts) | Per-step runtime-context snapshot handling |

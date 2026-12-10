@@ -33,7 +33,7 @@ it('records the prompt and fails the request when the official endpoint has a ma
     await ctx.plugin(plugin)
   }
   await ctx.plugin(NativeToolRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(DeepSeekAuth)
   await ctx.plugin(DeepSeek, {})
   const agent = await ctx.agentLoop.create(brandString<SessionId>('malformed-official-key'), { provider: 'deepseek-official', model: 'deepseek-flash' })

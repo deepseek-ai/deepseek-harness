@@ -105,7 +105,7 @@ export async function mountAgentLoopTestDependencies(
  * @returns a driver that creates production Agents and claims their real Inbox.
  */
 export async function mountAgentLoopTestHarness(ctx: Context): Promise<AgentLoopTestHarness> {
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   return {
     create: async (id, options = {}, meta = {}) => ctx.agentLoop.create(id, options, meta),
     claim: (agent, target, turn) => (agent.inbox as DriverInbox).claim(target, turn),

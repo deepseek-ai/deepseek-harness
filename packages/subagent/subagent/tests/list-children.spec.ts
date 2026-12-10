@@ -51,7 +51,7 @@ async function setup(
     ...options.compression === undefined ? {} : { compression: options.compression },
   })
   persistenceDisposers.push(() => persistence.dispose())
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(TestSessionQuery)
   await mountWorkingDirectoryFixture(ctx)
   if (ctx.get('sessionProjections') === undefined) await ctx.plugin(SessionProjectionRegistry)

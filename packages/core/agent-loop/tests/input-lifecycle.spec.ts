@@ -50,7 +50,7 @@ async function harness() {
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(JsonlSessionPersistence, { root, compression: 'none' })
   await ctx.plugin(CheckpointPolicy)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   const adapter = new MockAdapter(Array.from({ length: 5 }, () => textResponse('ok')))
   ctx.llm.registerAdapter(['mock'], adapter)
   const handle = await ctx.agents.create({ sessionId: brandString<SessionId>('diagnostic'), agentOptions: { provider: 'mock', model: 'mock' } })

@@ -29,7 +29,7 @@ async function harness(adapter = new MockAdapter([textResponse('done')])) {
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
   const agent = await ctx.agentLoop.create(brandString<SessionId>('settlement'), { provider: 'mock', model: 'mock' })
   return { ctx, agent }

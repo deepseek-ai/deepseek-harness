@@ -7,8 +7,6 @@
 - name: '@deepseek-ai/dsh-tool-registry-native'
 - name: '@deepseek-ai/dsh-agent'
 - name: '@deepseek-ai/dsh-agent-loop'
-  config:
-    agents: []
 - name: '@deepseek-ai/dsh-credentials-local'
   config:
     path: {{credentials}}

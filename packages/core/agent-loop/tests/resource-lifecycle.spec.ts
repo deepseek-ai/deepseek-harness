@@ -26,7 +26,7 @@ it.each([0, 1, 2])('retains Agent resources until all work exits with %i failed 
     await ctx.fiber.dispose()
   })
   await mountAgentLoopTestDependencies(ctx)
-  const loop = await ctx.plugin(AgentLoop, { agents: [] })
+  const loop = await ctx.plugin(AgentLoop, {})
   const failed = []
   for (let index = 0; index < failures; index++) {
     const handle = await ctx.agents.create({ sessionId: brandString<SessionId>(`failed-cleanup-${index}`) })
@@ -90,7 +90,7 @@ it.each(['loop', 'root'] as const)('unloads %s while a background child is stopp
   })
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   await ctx.plugin(JsonlSessionPersistence, { root })
-  const loop = await ctx.plugin(AgentLoop, { agents: [] })
+  const loop = await ctx.plugin(AgentLoop, {})
   await ctx.plugin(SubagentRuntime)
   await ctx.plugin(LocalJobRegistry)
   await ctx.plugin(SubagentSpawn)
@@ -153,7 +153,7 @@ it.each([false, true])('releases the Agent scope after cancel failure with scope
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   let ownerCtx!: Context
   const owner = await ctx.plugin(Object.assign((inner: Context) => { ownerCtx = inner }, { inject: ['agents'] }))
   const handle = await ownerCtx.agents.create({ sessionId: brandString<SessionId>('failed-owner-cleanup') })

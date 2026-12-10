@@ -88,7 +88,7 @@ it.each(['portable-bundle', 'foreign-nested-row'] as const)('validates and insta
   await ctx.plugin(Timer)
   await ctx.plugin(Hmr, { root: [], ignored: [], debounce: 0 })
   await ctx.hmr.runExclusive(async () => {})
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   const block = JSON.stringify({ action: 'create_personalized_page', title: 'Counter',
     brief: 'Keep a counter in the right sidebar.', details: { slot: 'sidebar-right' } })
   const adapter = new MockAdapter([

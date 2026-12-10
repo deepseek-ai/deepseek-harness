@@ -63,7 +63,7 @@ describe('advanced Python snapshot workflow ordering', () => {
       name: 'workflow-order-driver-test',
       async apply(inner: Context) {
         await mountAgentLoopTestDependencies(inner, { workingDirectory: true })
-        await inner.plugin(AgentLoop, { agents: [] })
+        await inner.plugin(AgentLoop, {})
         await inner.plugin(SubagentRuntime)
         await inner.plugin(spawn, { providerName: 'spawn' })
         inner.on('agent/pre-step', ({ agent }, next) => {

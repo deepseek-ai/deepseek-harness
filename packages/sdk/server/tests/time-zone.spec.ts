@@ -32,7 +32,7 @@ async function zoneServer(turns: number, options: { planMode?: boolean } = {}) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   if (options.planMode === true) {
     await ctx.plugin(CommandRuntime)
     await ctx.plugin(PlanMode, { section: 'You are in plan mode.' })

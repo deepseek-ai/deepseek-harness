@@ -36,7 +36,7 @@ async function runtime(root: string, roster?: { default: string; declared: reado
   cleanups.push(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(JsonlSessionPersistence, { root })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   if (roster !== undefined) {
     await ctx.plugin(Loader)
     await ctx.plugin(AgentPresets, { default: roster.default })

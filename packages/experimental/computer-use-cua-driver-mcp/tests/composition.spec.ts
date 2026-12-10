@@ -92,7 +92,7 @@ async function load(mode?: string): Promise<{ ctx: Context; root: string; model:
       }
       : name === '@deepseek-ai/dsh-attachment-local'
         ? { dshHome: root }
-        : name === '@deepseek-ai/dsh-agent-loop' ? { agents: [] } : {},
+        : {},
   }))))
   const ctx = new Context()
   contexts.push(ctx)

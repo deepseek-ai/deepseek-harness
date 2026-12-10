@@ -138,8 +138,6 @@
 
     - id: agent-loop
       name: '@deepseek-ai/dsh-agent-loop'
-      config:
-        agents: []
 
     - id: persistent-bash
       name: '@deepseek-ai/dsh-tool-bash-persistent'

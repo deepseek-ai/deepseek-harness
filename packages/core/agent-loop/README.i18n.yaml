@@ -9,20 +9,17 @@
   en: b711ded29c7b9a17
   zh: cbccba927743f35f
 /deepseek-ai-dsh-agent-loop/summary:
-  en: f26c71eebc040098
-  zh: a3845dc9a1430ed7
+  en: 5836906789b485cc
+  zh: 95bd7340176d19d1
 /deepseek-ai-dsh-agent-loop/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /deepseek-ai-dsh-agent-loop/use-this-package:
-  en: 7a72df4db7e0fd98
-  zh: 69656c92ea8565a5
-/deepseek-ai-dsh-agent-loop/use-this-package/configure-declarative-agents:
-  en: 7e02e5c26a3657b8
-  zh: 219fffe5e426cbd9
-/deepseek-ai-dsh-agent-loop/use-this-package/create-or-resume-agents-programmatically:
-  en: acf6d2845a2506f6
-  zh: 7a9eb45ca97e9124
+  en: e3e7dab8e80fef15
+  zh: 67803ad118d4f89d
+/deepseek-ai-dsh-agent-loop/use-this-package/create-or-resume-agents:
+  en: 1c60807faa31d531
+  zh: c6111cc486de9e36
 /deepseek-ai-dsh-agent-loop/use-this-package/what-a-step-does:
   en: 4e474a90c26b30a1
   zh: 8b3204189d95737e
@@ -36,8 +33,8 @@
   en: 21547fd3591f1ff7
   zh: 80b622e5a0827505
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/source-map:
-  en: 3eba408186a57e7f
-  zh: 27444fdfa8b5ab93
+  en: 0be721916f34dc20
+  zh: 923d0f71bcbe77e5
 /deepseek-ai-dsh-agent-loop/understand-the-implementation/creation-and-teardown:
   en: 9529bb8451dbd62b
   zh: adfd85bee8f149ee

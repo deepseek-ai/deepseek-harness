@@ -1,5 +1,5 @@
 import * as NativeToolRegistry from '@deepseek-ai/dsh-tool-registry-native'
-import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import LlmRuntime, { createUserMessage, type ToolCallId, LlmError, type ReasoningEffortId, StreamChunk, expandAssistantStream } from '@deepseek-ai/dsh-llm'
@@ -44,7 +44,7 @@ async function harness(adapter: MockAdapter, persona = '') {
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   ctx.llm.registerAdapter(['mock'], adapter)
   return ctx
 }
@@ -323,16 +323,6 @@ describe('agent loop', () => {
     await waitForIdle(ctx, agent)
 
     expect(adapter.requests[0]?.reasoningEffort).toBe(effort)
-  })
-
-  it('validates reasoning effort in declarative agent config', () => {
-    const effort = brandString<ReasoningEffortId>('high')
-    expect(AgentLoop.Config({
-      agents: [{ id: 'configured-agent', reasoningEffort: effort }],
-    }).agents[0]?.reasoningEffort).toBe(effort)
-    expect(() => AgentLoop.Config({
-      agents: [{ id: 'configured-agent', reasoningEffort: brandString<ReasoningEffortId>('') }],
-    })).toThrow()
   })
 
   it('rejects concurrent maintenance while one job owns the Agent', async () => {
@@ -1900,63 +1890,6 @@ describe('agent loop', () => {
     await driverDone(agent)
 
     expect(ctx.agents.get(brandString<SessionId>('scoped'))).toBeUndefined()
-  })
-
-  it('creates agents from config on startup', async () => {
-    const effort = brandString<ReasoningEffortId>('high')
-    const adapter = new MockAdapter([textResponse('from config')], {
-      efforts: [{ id: effort, name: 'High' }],
-      defaultEffort: effort,
-    })
-    const ctx = new Context()
-    onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, {
-      agents: [{ id: brandString<SessionId>('config-agent'), provider: 'mock', model: 'mock', reasoningEffort: effort }],
-    })
-    ctx.llm.registerAdapter(['mock'], adapter)
-
-    await vi.waitFor(() => { expect(ctx.agents.list()).toHaveLength(1) })
-    const agent = ctx.agents.list()[0]!
-    expect(agent).toBeDefined()
-    expect(agent.id).toBe(agent.session.id)
-    expect(agent.id).toMatch(/^config-agent-session-/)
-    expect(agent.options.model).toBe('mock')
-
-    // the agent is alive: send triggers a turn
-    send(agent, 'hi')
-    await waitForIdle(ctx, agent)
-    expect(adapter.requests).toHaveLength(1)
-    expect(adapter.requests[0]?.reasoningEffort).toBe(effort)
-    const header = agent.session.snapshotEvents().find(event => event.type === 'request/header')
-    expect(header?.type === 'request/header' && header.data.header.config.reasoningEffort).toBe(effort)
-  })
-
-  it('attaches config agent cwd to the fresh session header', async () => {
-    const ctx = new Context()
-    onTestFinished(async () => { await ctx.fiber.dispose() })
-    await ctx.plugin(LlmRuntime)
-    await ctx.plugin(SessionStore)
-    await ctx.plugin(PersistedSessionDataService)
-    await ctx.plugin(SessionProjectionRegistry)
-    await ctx.plugin(SystemPrompt)
-    await ctx.plugin(ToolRuntime)
-    await ctx.plugin(NativeToolRegistry)
-    await ctx.plugin(AgentRegistry)
-    await ctx.plugin(AgentLoop, {
-      agents: [{ id: brandString<SessionId>('config-agent'), provider: 'mock', model: 'mock', cwd: '/work/project' }],
-    })
-
-    await vi.waitFor(() => { expect(ctx.agents.list()).toHaveLength(1) })
-    const agent = ctx.agents.list()[0]!
-    expect(agent.session.header.cwd).toBe('/work/project')
   })
 
   it('replays a session log into an identical derived history', async () => {
