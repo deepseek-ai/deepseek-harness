@@ -71,7 +71,7 @@ describe('subagent timing projection', () => {
       event('turn/end', 5, 4_100),
       event('turn/start', 6, 10_000),
       event('turn/end', 7, 12_000),
-    ])).toEqual({ settledMs: 5_100, lastTurnCompleted: true })
+    ])).toEqual({ settledMs: 5_100, lastTurnCompleted: true, lastTurnEndedAt: 12_000 })
   })
 
   it('exposes an open turn start and never subtracts time for reversed boundaries', () => {
@@ -84,21 +84,25 @@ describe('subagent timing projection', () => {
     ])).toEqual({ settledMs: 0, active: { since: 2_000, through: 2_500 } })
   })
 
-  it('publishes only the latest closed turn completion and clears it when another turn opens', () => {
-    expect(fold([
+  it('publishes only the latest closed turn completion and end time and clears both when another turn opens', () => {
+    const closed = fold([
       event('turn/start', 0, 100),
       event('subagent/descriptor', 1, 110),
       event('turn/end', 2, 200),
       event('turn/start', 3, 300),
       event('turn/end', 4, 400, { kind: 'interrupted' }),
-    ])).toEqual({ settledMs: 200, lastTurnCompleted: false })
+    ])
+    expect(closed).toEqual({ settledMs: 200, lastTurnCompleted: false, lastTurnEndedAt: 400 })
+    expect(subagentTimingProjectionDefinition.wire.viewSchema.parse(closed)).toEqual(closed)
 
-    expect(fold([
+    const reopened = fold([
       event('turn/start', 0, 100),
       event('subagent/descriptor', 1, 110),
       event('turn/end', 2, 200),
       event('turn/start', 3, 300),
-    ])).toEqual({ settledMs: 100, active: { since: 300, through: 300 } })
+    ])
+    expect(reopened).toEqual({ settledMs: 100, active: { since: 300, through: 300 } })
+    expect(subagentTimingProjectionDefinition.wire.viewSchema.parse(reopened)).toEqual(reopened)
   })
 
   it('ignores completed pre-descriptor turns and unrelated events', () => {

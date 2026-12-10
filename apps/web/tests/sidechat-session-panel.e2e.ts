@@ -98,8 +98,10 @@ describe('web e2e: side conversations in the Session panel', () => {
 
   it('lists the side conversations, surfaces running side work on the Header island, and reopens a closed tab after reload', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-sidechat-session-panel'))
-    const section = page.locator('[data-sidechat-section]')
-    const row = section.getByRole('button', { name: `${SIDE_TITLE}, not running, open in the right sidebar`, exact: true })
+    const section = page.locator('[data-session-panel-activities="sidechat"]')
+    const row = section.locator('[data-activity-row]')
+      .filter({ has: page.locator('[data-activity-text]', { hasText: new RegExp(`^${SIDE_TITLE}$`) }) })
+      .getByRole('button')
     const sideTab = page.getByRole('tab', { name: new RegExp(`^${SIDE_TITLE}(?! \\()`) })
 
     // The main composer excludes sidebar chats, which have their own composer once a side tab is open.
@@ -117,9 +119,9 @@ describe('web e2e: side conversations in the Session panel', () => {
     // The expanded right sidebar leaves the docked panel no room; collapsing it docks the panel again.
     await page.getByRole('button', { name: 'Collapse right sidebar', exact: true }).click()
     await showSessionPanel(page)
-    await expect.poll(() => section.locator('[data-session-panel-row]').count()).toBe(2)
+    await expect.poll(() => section.locator('[data-activity-row]').count()).toBe(2)
     await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'panel.expected.md'),
-      await captureStableAria(page, '[data-sidechat-section]', scaffold.workspaceCwd), MODE)
+      await captureStableAria(page, '[data-session-panel-activities="sidechat"]', scaffold.workspaceCwd, { normalizeAge: true }), MODE)
     // Side conversations stay out of the left sidebar.
     expect(await page.getByRole('treeitem').filter({ hasText: SIDE_TITLE }).count()).toBe(0)
 

@@ -1639,10 +1639,10 @@ export async function readPersistedEvents(scaffold: WebScaffold, id: SessionId):
  * fresh row reads `now`, an older one does not), so collapsing the vocabulary
  * everywhere would delete that assertion. A region whose rows are dated from
  * live wall-clock state asks for it instead. Anchored on an aria label's
- * closing quote, where the bucket is always last.
+ * closing quote or line end, where the bucket is always last.
  */
 const ARIA_AGE =
-  /(?:now|\d+min|\d+h|\d+d|\d+mo|\d+y|刚刚|\d+分钟|\d+小时|\d+天|\d+个月|\d+年)(?=")/g
+  /(?:\b(?:now|\d+min|\d+m ago|\d+h(?: ago)?|\d+d(?: ago)?|\d+mo(?: ago)?|\d+y(?: ago)?)|刚刚|\d+分钟前?|\d+小时前?|\d+天前?|\d+个月前?|\d+年前?)(?="|$)/gm
 
 function normalizeAria(snapshot: string, workspaceCwd: string, age: boolean): string {
   // The session heading renders the workspace's basename, not the full

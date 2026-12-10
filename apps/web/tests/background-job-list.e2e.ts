@@ -16,7 +16,9 @@ import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden,
   launchWebScaffold, seedSession, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { foldControlLayout, newEnglishPage, saveFailureShot, sessionPanelToggle, showSessionPanel } from './support.ts'
+import {
+  newEnglishPage, saveFailureShot, sessionPanelToggle, showSessionPanel,
+} from './support.ts'
 
 const FIXTURE = fileURLToPath(new URL('../../../snapshots/web/fresh-round-trip/session.v3.jsonl', import.meta.url))
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/background-job-list', import.meta.url))
@@ -89,11 +91,8 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     const toggle = sessionPanelToggle(page)
     const section = (await showSessionPanel(page)).locator(SECTION)
     const list = section.getByRole('list')
-    // The mounted section keeps the roster stream open but renders no rows
-    // yet, so the panel hides it with its title. A one-shot check: polling for
-    // zero would pass at t=0 before delivery and prove nothing.
-    expect(await section.count()).toBe(1)
-    expect(await section.isVisible()).toBe(false)
+    // An activity section omits itself while its source reports no rows.
+    expect(await section.count()).toBe(0)
     expect(await list.count()).toBe(0)
 
     const started = await executeToolFixture(scaffold.ctx, {
@@ -132,21 +131,30 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     expect(tripwire.warnings).toEqual([])
 
     phase = 'settled'
-    // The whole human path: arm, confirm, job.kill, registry kill, jobs
-    // frames flipping the row — no registry call from the test.
-    const stop = section.locator('[data-kill-state]')
+    // The whole human path: hover to reveal stop, arm into text-only Stop pill, confirm, job.kill, registry kill,
+    // jobs frames moving the row into the folded settled breakdown — no registry call from the test.
+    await row.locator('[data-activity-row]').hover()
+    const stop = section.locator('[data-stop-state]')
     await stop.waitFor({ timeout: 10_000 })
     await stop.click()
-    await expect.poll(() => stop.getAttribute('data-kill-state')).toBe('armed')
+    await expect.poll(() => stop.getAttribute('data-stop-state')).toBe('armed')
+    expect(await stop.textContent()).toBe('Stop')
     await stop.click()
 
-    // The unclaimed report's reason lands in the settled row's detail; presses
-    // inside the overlay leave it open.
-    await expect.poll(() => list.textContent(), { timeout: 15_000 }).toContain('cancelled by the user')
+    // The killed row transitions to canceled in place (<= 10 total items stay expanded) with the canceled icon and hover card.
+    const settledRow = section.locator('[data-activity-row][data-activity-status="canceled"]').first()
+    await settledRow.waitFor({ timeout: 15_000 })
+    expect(await settledRow.locator('[data-activity-icon="canceled"]').count()).toBe(1)
+    await settledRow.hover()
+    const card = page.locator('[data-session-panel-details]')
+    await card.waitFor({ timeout: 10_000 })
+    expect(await card.textContent()).toContain('cancelled by the user')
+    await page.mouse.move(1, 1)
+    await card.waitFor({ state: 'detached' })
     expect(await toggle.getAttribute('aria-expanded')).toBe('true')
     expect(scaffold.ctx.jobs.get(jobId, agent.id).status).toBe('killed')
 
-    const settled = await captureStableAria(page, SECTION, scaffold.workspaceCwd)
+    const settled = await captureStableAria(page, SECTION, scaffold.workspaceCwd, { normalizeAge: true })
     await compareOrRefreshGolden(SETTLED_EXPECTED, settled, MODE)
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
@@ -154,6 +162,13 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
 
   it('opens the section over the conversation beside the expanded right sidebar and closes it with Escape', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-background-job-right-sidebar'))
+    await executeToolFixture(scaffold.ctx, {
+      signal: new AbortController().signal,
+      callId: brandString<ToolCallId>('background-job-list-output-e2e'),
+      name: 'bash',
+      arguments: { command: 'echo ok', description: 'Produce one line of output', run_in_background: true },
+      agent,
+    })
     const toggle = sessionPanelToggle(page)
     await page.getByRole('button', { name: 'Open right sidebar' }).click()
     const sidebar = page.locator('[data-rightbar-col]')
@@ -162,8 +177,8 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     const panel = await showSessionPanel(page)
     expect(await panel.getAttribute('data-session-panel')).toBe('overlay')
     const section = panel.locator(SECTION)
-    const settledToggle = section.getByRole('button', { name: 'Finished 1', exact: true })
-    await settledToggle.waitFor({ timeout: 10_000 })
+    const expandControl = section.locator('[data-activity-row]').filter({ hasText: 'echo ok' }).getByRole('button', { expanded: false })
+    await expandControl.waitFor({ timeout: 10_000 })
     // The overlay stays in the conversation body, clear of the sidebar column.
     const [panelBox, sidebarBox] = await Promise.all([panel.boundingBox(), sidebar.boundingBox()])
     if (panelBox === null || sidebarBox === null) throw new Error('Session panel geometry is unavailable')
@@ -181,7 +196,7 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     expect(covered).toEqual([])
 
     // Escape from a control in the section closes the overlay and returns focus to the toggle.
-    await settledToggle.focus()
+    await expandControl.focus()
     await page.keyboard.press('Escape')
     await panel.waitFor({ state: 'detached', timeout: 10_000 })
     expect(await toggle.getAttribute('aria-expanded')).toBe('false')
@@ -205,11 +220,11 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
       const panel = await showSessionPanel(page)
       expect(await panel.getAttribute('data-session-panel')).toBe('overlay')
       const list = panel.locator(SECTION).getByRole('list')
-      await list.getByRole('button', { name: 'Finished 1', exact: true }).waitFor()
+      await list.getByRole('listitem').first().waitFor()
       // The long command truncates inside its row instead of widening the panel past the viewport.
       const fit = await panel.evaluate((element) => {
         const rect = element.getBoundingClientRect()
-        const rows = [...element.querySelectorAll<HTMLElement>('[data-jobs-section] li')]
+        const rows = [...element.querySelectorAll<HTMLElement>('[data-session-panel-activities="background-jobs"] li')]
         return {
           inViewport: rect.left >= 0 && rect.right <= innerWidth,
           panelOverflow: element.scrollWidth > element.clientWidth,
@@ -230,7 +245,7 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
     }
   })
 
-  it('marks a job that finished with a nonzero exit code with the warning dot', async () => {
+  it('marks a job that finished with a nonzero exit code as failed and reports the exit code in its hover card', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-background-job-nonzero-exit'))
     await executeToolFixture(scaffold.ctx, {
       signal: new AbortController().signal,
@@ -240,15 +255,22 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
       agent: scaffold.ctx.agents.list()[0]!,
     })
     const panel = await showSessionPanel(page)
-    const row = panel.locator(SECTION).getByRole('listitem').filter({ hasText: 'exit 3' })
-    await row.getByText('bash · exit code: 3', { exact: true }).waitFor({ timeout: 15_000 })
-    expect(await row.locator('[data-state]').getAttribute('data-state')).toBe('warning')
+    const section = panel.locator(SECTION)
+    const row = section.getByRole('listitem').filter({ hasText: 'exit 3' })
+    await row.waitFor({ timeout: 15_000 })
+    await expect.poll(() => row.locator('[data-activity-icon]').getAttribute('data-activity-icon'), { timeout: 15_000 }).toBe('failed')
+    await row.locator('[data-activity-row]').hover()
+    const card = page.locator('[data-session-panel-details]')
+    await card.waitFor({ timeout: 10_000 })
+    expect(await card.textContent()).toContain('exit code: 3')
+    await page.mouse.move(1, 1)
+    await card.waitFor({ state: 'detached' })
   })
 
-  it('holds back the rows past five in each group behind its fold control and keeps the choice while the panel is hidden', async () => {
+  it('holds back rows past five active items once total activities exceed 10 and keeps the choice while hidden', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-background-job-folds'))
-    // Seven jobs on the suite's barrier file: they run until this case, or `afterAll`, releases it.
-    for (let index = 0; index < 7; index++) {
+    // Eight live jobs + 3 earlier settled jobs = 11 total (> 10 fold threshold).
+    for (let index = 0; index < 8; index++) {
       await executeToolFixture(scaffold.ctx, {
         signal: new AbortController().signal,
         callId: brandString<ToolCallId>(`background-job-list-fold-${String(index)}`),
@@ -258,43 +280,39 @@ describe.skipIf(MODE === 'record')('web e2e: background job list', () => {
       })
     }
     const section = (await showSessionPanel(page)).locator(SECTION)
-    const rows = section.locator('[data-job-row]')
-    const liveRows = section.locator('[data-job-row]:has([data-state="ongoing"])')
-    const folds = section.locator('[data-session-panel-row="fold"]')
+    const rows = section.locator('[data-activity-row]')
+    const liveRows = section.locator('[data-activity-row][data-activity-status="running"]')
+    const folds = section.locator('[data-activity-fold]')
     const names = async (): Promise<(string | undefined)[]> => (await liveRows.allTextContents()).map(text => /fold-\d/.exec(text)?.[0])
-    // The five jobs started last show, the most recent first, and the group's fold control follows them.
-    await expect.poll(names, { timeout: 20_000 }).toEqual(['fold-6', 'fold-5', 'fold-4', 'fold-3', 'fold-2'])
-    expect(await folds.allTextContents()).toEqual(['Show 2 more running'])
-    expect(await section.locator('li:has([data-session-panel-row="fold"])').count()).toBe(1)
-    // The control is one more row: the row height, its chevron under the state marks, its text under the commands.
-    expect(await foldControlLayout(folds.first(), liveRows.first(), '[data-job-label]'))
-      .toEqual({ heights: [28, 28], chevronOffset: 0, textOffset: 0, fontSize: '12px', expanded: 'false' })
-    const more = section.getByRole('button', { name: 'Show 2 more running (running background jobs)', exact: true })
+    // The four live jobs started last show, the most recent first; remaining 4 live + 3 settled sit behind Expand.
+    await expect.poll(names, { timeout: 20_000 }).toEqual(['fold-7', 'fold-6', 'fold-5', 'fold-4'])
+    expect(await folds.allTextContents()).toEqual(['Expand'])
+    expect(await section.locator('ul [data-activity-fold]').count()).toBe(0)
+    expect(await folds.first().locator('svg').count()).toBe(1)
+    const more = section.getByRole('button', { name: 'Expand (Background jobs)', exact: true })
     await more.click()
-    await expect.poll(names).toEqual(['fold-6', 'fold-5', 'fold-4', 'fold-3', 'fold-2', 'fold-1', 'fold-0'])
-    const less = section.getByRole('button', { name: 'Show less (running background jobs)', exact: true })
-    expect([await less.textContent(), await less.getAttribute('aria-expanded')]).toEqual(['Show less', 'true'])
+    await expect.poll(names).toEqual(['fold-7', 'fold-6', 'fold-5', 'fold-4', 'fold-3', 'fold-2', 'fold-1', 'fold-0'])
+    await expect.poll(() => rows.count()).toBe(11)
+    const less = section.getByRole('button', { name: 'Collapse (Background jobs)', exact: true })
+    expect([await less.textContent(), await less.getAttribute('aria-expanded')]).toEqual(['Collapse', 'true'])
     // The same button stays under the pointer's focus across the change.
     expect(await less.evaluate(element => element === document.activeElement)).toBe(true)
-    // The choice is the Session's: hiding the panel unmounts the section, and showing it again lists every live row.
+    // The choice is the Session's: hiding the panel unmounts the section, and showing it again lists every row.
     await sessionPanelToggle(page).click()
     await section.getByRole('list').waitFor({ state: 'detached' })
     await showSessionPanel(page)
-    await expect.poll(() => liveRows.count(), { timeout: 10_000 }).toBe(7)
+    await expect.poll(() => liveRows.count(), { timeout: 10_000 }).toBe(8)
+    await expect.poll(() => rows.count()).toBe(11)
 
-    // Released, the jobs settle. With nothing live the settled group opens, with its five latest rows and its own control.
+    // Released, all 8 jobs settle (11 settled total). Collapsing hides all 11 behind Expand; expanding restores them.
     await writeFile(join(scaffold.workspaceCwd, RELEASE), '')
     await expect.poll(() => liveRows.count(), { timeout: 30_000 }).toBe(0)
-    const header = section.getByRole('button', { name: /^Finished \d+$/ })
-    await expect.poll(async () => Number(/\d+/.exec(await header.textContent() ?? '')?.[0]), { timeout: 15_000 }).toBeGreaterThanOrEqual(7)
-    const settled = Number(/\d+/.exec(await header.textContent() ?? '')?.[0])
-    expect(await header.getAttribute('aria-expanded')).toBe('true')
-    await expect.poll(() => rows.count()).toBe(5)
-    expect(await folds.allTextContents()).toEqual([`Show ${String(settled - 5)} more finished`])
-    expect(await foldControlLayout(folds.first(), rows.first(), '[data-job-label]'))
-      .toEqual({ heights: [28, 28], chevronOffset: 0, textOffset: 0, fontSize: '12px', expanded: 'false' })
-    await folds.first().getByRole('button').click()
-    await expect.poll(() => rows.count()).toBe(settled)
+    await expect.poll(() => rows.count()).toBe(11)
+    await section.getByRole('button', { name: 'Collapse (Background jobs)', exact: true }).click()
+    await expect.poll(() => rows.count()).toBe(0)
+    expect(await folds.allTextContents()).toEqual(['Expand'])
+    await section.getByRole('button', { name: 'Expand (Background jobs)', exact: true }).click()
+    await expect.poll(() => rows.count()).toBe(11)
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
   }, 120_000)

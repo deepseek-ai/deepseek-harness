@@ -1,4 +1,9 @@
-- button "Side conversation (1), not running, open in the right sidebar": Side conversation (1)
-- button "Side conversation actions for Side conversation (1)"
-- button "Side conversation, not running, open in the right sidebar": Side conversation
-- button "Side conversation actions for Side conversation"
+- list:
+  - listitem:
+    - button "Done Side conversation (1) {{age}}":
+      - img "Done"
+      - text: Side conversation (1) {{age}}
+  - listitem:
+    - button "Done Side conversation {{age}}":
+      - img "Done"
+      - text: Side conversation {{age}}

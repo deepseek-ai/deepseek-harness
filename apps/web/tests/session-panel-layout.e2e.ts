@@ -616,15 +616,16 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
       version: 2, childId: brandString<SessionId>('session-panel-layout-external'), childCreatedAt: Date.now(), mode: 'external',
       label: 'Review the docking rules',
     })
-    // With Environment and one other section there is nowhere to move it: its title row offers no drag.
+    // With Environment and one other section there is nowhere to move it: its drag handle is hidden and non-interactive.
     const lone = page.locator('[data-session-panel] [data-session-panel-section="subagents"]').locator('h2').locator('..')
     await lone.waitFor({ timeout: 20_000 })
     await lone.hover()
     expect(await lone.evaluate(element => ({
-      cursor: getComputedStyle(element).cursor,
+      gripCursor: getComputedStyle(element.querySelector('[data-session-panel-grip]')!).cursor,
       handle: getComputedStyle(element.querySelector('[data-session-panel-grip]')!).opacity,
+      foldIcon: getComputedStyle(element.querySelector('[data-section-fold-icon]')!).opacity,
       trailing: getComputedStyle(element.children[1]!).visibility,
-    }))).toEqual({ cursor: 'auto', handle: '0', trailing: 'visible' })
+    }))).toEqual({ gripCursor: 'auto', handle: '0', foldIcon: '1', trailing: 'visible' })
     const start = (await lone.boundingBox())!
     await page.mouse.move(start.x + 40, start.y + start.height / 2)
     await page.mouse.down()
@@ -671,48 +672,52 @@ describe.skipIf(MODE === 'record')('web e2e: Session panel layout', () => {
     await page.getByRole('button', { name: 'Session panel', exact: true }).waitFor()
     expect((await settledBox()).width).toBe(glyph.width)
 
-    // At rest the handle does not show and takes no room: the title's trailing count runs to the row's 6px padding.
-    // Over the title row the handle shows on the rows' More column in place of the count, which keeps its box.
+    // At rest the handle and fold icon do not show; over the non-grip part of the title row both show,
+    // while hovering the drag handle itself keeps the fold icon hidden and offers the grab cursor.
     await page.mouse.move(5, 5)
     const handle = (id: string) => head(id).evaluate((element) => {
       const mark = element.querySelector<HTMLElement>('[data-session-panel-grip]')!
-      const trailing = element.children[1] as HTMLElement
+      const fold = element.querySelector<HTMLElement>('[data-section-fold-icon]')!
       const box = element.getBoundingClientRect()
       const target = mark.getBoundingClientRect()
       return {
-        cursor: getComputedStyle(element).cursor,
+        gripCursor: getComputedStyle(mark).cursor,
         opacity: getComputedStyle(mark).opacity,
+        foldOpacity: getComputedStyle(fold).opacity,
         size: [target.width, target.height],
         center: box.right - (target.left + target.width / 2),
-        trailing: trailing.textContent,
-        trailingEnd: box.right - trailing.getBoundingClientRect().right,
-        shown: getComputedStyle(trailing).visibility === 'visible',
       }
     })
-    const resting = { cursor: 'grab', size: [24, 24], center: 14, trailing: '1 external', trailingEnd: 6 }
-    expect(await handle('subagents')).toEqual({ ...resting, opacity: '0', shown: true })
-    await head('subagents').hover()
+    const resting = { gripCursor: 'grab', size: [24, 24], center: 14 }
+    expect(await handle('subagents')).toEqual({ ...resting, opacity: '0', foldOpacity: '0' })
+    await head('subagents').hover({ position: { x: 20, y: 12 } })
     await expect.poll(async () => (await handle('subagents')).opacity).toBe('1')
-    expect(await handle('subagents')).toEqual({ ...resting, opacity: '1', shown: false })
+    expect(await handle('subagents')).toEqual({ ...resting, opacity: '1', foldOpacity: '1' })
+    await head('subagents').locator('[data-session-panel-grip]').hover()
+    expect(await handle('subagents')).toEqual({ ...resting, opacity: '1', foldOpacity: '0' })
+    // Clicking the title row collapses the section to title-only, and clicking again restores it.
+    await head('subagents').click({ position: { x: 20, y: 12 } })
+    expect(await section('subagents').getAttribute('data-section-collapsed')).toBe('')
+    await head('subagents').click({ position: { x: 20, y: 12 } })
+    expect(await section('subagents').getAttribute('data-section-collapsed')).toBeNull()
     expect(await head('background-jobs').locator('[data-session-panel-grip]').evaluate(element => getComputedStyle(element).opacity)).toBe('0')
-    await head('background-jobs').hover()
-    expect(await handle('background-jobs')).toMatchObject({ cursor: 'grab', opacity: '1', shown: false })
+    await head('background-jobs').hover({ position: { x: 20, y: 12 } })
+    expect(await handle('background-jobs')).toMatchObject({ gripCursor: 'grab', opacity: '1', foldOpacity: '1' })
     // Environment does not move: its title row is no drag source and has no handle.
     expect(await head('environment').evaluate(element => ({
       draggable: (element as HTMLElement).draggable,
-      cursor: getComputedStyle(element).cursor,
       handles: element.querySelectorAll('[data-session-panel-grip]').length,
-    }))).toEqual({ draggable: false, cursor: 'auto', handles: 0 })
-    // The handle is a mark: the panel's title rows hold no button for it.
-    expect(await panel.locator('h2 ~ [data-session-panel-grip]').evaluateAll(marks => marks.map(mark => mark.tagName))).toEqual(['SPAN', 'SPAN', 'SPAN'])
+    }))).toEqual({ draggable: false, handles: 0 })
+    expect(await panel.locator('h2 ~ [data-session-panel-grip]').evaluateAll(marks => marks.map(mark => mark.tagName))).toEqual(['SPAN', 'SPAN'])
 
-    /** Drag a section's title row to a point `dy` below the top of another section, resting there. */
+    /** Drag a section by its drag handle to a point `dy` below the top of another section, resting there. */
     const dragOnto = async (from: string, onto: string, dy: number): Promise<void> => {
-      const source = (await head(from).boundingBox())!
+      await head(from).hover({ position: { x: 20, y: 12 } })
+      const gripBox = (await head(from).locator('[data-session-panel-grip]').boundingBox())!
       const target = (await section(onto).boundingBox())!
-      await page.mouse.move(source.x + 40, source.y + source.height / 2)
+      await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2)
       await page.mouse.down()
-      await page.mouse.move(source.x + 40, source.y - 12, { steps: 4 })
+      await page.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y - 12, { steps: 4 })
       await page.mouse.move(target.x + 40, target.y + dy, { steps: 8 })
       // A move onto a new element reports only the enter and the leave; one more within it reports the drag over it.
       await page.mouse.move(target.x + 42, target.y + dy)

@@ -22,10 +22,14 @@ function declarations(selector: string): Map<string, string> {
 }
 
 describe('HoverCard.module.css', () => {
-  it('places a compact card beside its anchor\'s end edge, top on the anchor\'s top, 8px from the anchor and the viewport', () => {
+  it('places a compact card beside its anchor\'s end edge, top on the anchor\'s top, with configurable anchor gap and 8px viewport margin', () => {
     expect(declarations('.card').get('position')).toBe('fixed')
     const compact = declarations('.compact')
-    expect([compact.get('position-area'), compact.get('inset')]).toEqual(['inline-end span-block-end', '0 8px 8px'])
+    expect([compact.get('position-area'), compact.get('inset-block'), compact.get('inset-inline')]).toEqual([
+      'inline-end span-block-end',
+      '0 8px',
+      'var(--dsh-hover-card-gap, 8px) 8px',
+    ])
   })
 
   it('tries the start side, then a bottom-held card on either side, then below the anchor and above it, then the viewport\'s corner', () => {
@@ -46,5 +50,28 @@ describe('HoverCard.module.css', () => {
   it('holds a card too tall to go below or above its anchor at the viewport\'s bottom and end margins, as the last fallback', () => {
     const held = declarations('@position-try --dsh-hover-card-held')
     expect([held.get('position-area'), held.get('justify-self'), held.get('align-self')]).toEqual(['span-all', 'end', 'end'])
+  })
+
+  it('places a start-preferred compact card on the start side with a configurable gap and never flips to the end side', () => {
+    const start = declarations('.compactStart')
+    expect([start.get('position-area'), start.get('inset-block'), start.get('inset-inline')]).toEqual([
+      'inline-start span-block-end',
+      '0 8px',
+      '8px var(--dsh-hover-card-gap, 8px)',
+    ])
+    expect(start.get('position-try-fallbacks')).toBe(
+      '--dsh-hover-card-low-start, --dsh-hover-card-below, --dsh-hover-card-above, --dsh-hover-card-held',
+    )
+    const lowStart = declarations('@position-try --dsh-hover-card-low-start')
+    expect([lowStart.get('position-area'), lowStart.get('align-self')]).toEqual(['inline-start span-all', 'end'])
+  })
+
+  it('matches elevated light/dark app panel tokens on the theme surface', () => {
+    const theme = declarations('.surfaceTheme')
+    expect([theme.get('background'), theme.get('color'), theme.get('box-shadow')]).toEqual([
+      'var(--dsw-alias-bg-layer-1)',
+      'var(--dsw-alias-label-primary)',
+      'var(--dsw-elevation-panel)',
+    ])
   })
 })

@@ -9,7 +9,7 @@ import { RemoteError, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import type { CommandContribution } from '@deepseek-ai/dsh-client-ui-commands/client'
 import type { MenuContribution } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import { IconQueueOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
-import type { SessionActivitySource } from '@deepseek-ai/dsh-client-ui-session-panel/client'
+import type { SessionPanelActivities } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { SidebarRightGuideEntry, SidebarRightTarget, TabId } from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -18,7 +18,7 @@ import { SIDECHAT_SHORTCUT_ID, SidechatGuideArtwork, type SidechatGuideInjected 
 import { inject, mountSidechat } from '../src/client/mount.ts'
 import { sidechatAddress } from '../src/client/resource.ts'
 import type { SidechatInsertInjected, SidechatNoticeInjected } from '../src/client/views.tsx'
-import type { SidechatMenuTarget, SidechatSectionInjected } from '../src/client/section.tsx'
+import type { SidechatMenuTarget } from '../src/client/section.tsx'
 
 const contribution: TypertRemoteContribution = { package: '@deepseek-ai/dsh-client-ui-sidechat', descriptors: [] }
 
@@ -40,19 +40,10 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const fork = vi.fn(() => Promise.resolve({ ok: false as const, error: new RemoteError('gateway/internal', 'offline', {}) }))
   const renameRpc = vi.fn(() => Promise.resolve({ ok: true as const, value: { title: 'Renamed', seq: 1 } }))
   const remote = new MountingRemote(ctx, { sidechat: { fork }, session: { rename: renameRpc } })
-  const records = new Map<string, {
-    select?: (owner: { sessionId: SessionId | undefined }) => unknown
-    inject?: (id: SessionId) => object
-    label?: () => string
-  }>()
+  const records = new Map<string, { inject?: (id: SessionId) => object; key?: string }>()
   ctx.provide('slots', {
     inject: (_name: string, register: () => () => void) => ctx.effect(register),
-    register: (options: {
-      name: string
-      select?: (owner: { sessionId: SessionId | undefined }) => unknown
-      inject?: (id: SessionId) => object
-      label?: () => string
-    }) => {
+    register: (options: { name: string; inject?: (id: SessionId) => object; key?: string }) => {
       records.set(options.name, options)
       return () => { records.delete(options.name) }
     },
@@ -68,13 +59,12 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const unregisterResource = vi.fn()
   ctx.provide('resources', { register: (value: ResourceProvider<'sidechat'>) => { provider = value; return unregisterResource } } as never)
   const release = vi.fn()
-  // One Session held in the main view before the plugin loaded, one only listed, and one held but refusing the read.
   const byId = {
-    held: { id: 'held', retainedBy: { mainView: 1 } },
-    listed: { id: 'listed', retainedBy: {} },
-    failing: { id: 'failing', retainedBy: { sidechat: 1 } },
-    main: { id: 'main', retainedBy: {} },
-    child: { id: 'child', origin: 'side', parentId: 'main', retainedBy: {} },
+    held: { id: 'held', retainedBy: { mainView: 1 }, displayTitle: 'Held', running: false, updatedAt: 1 },
+    listed: { id: 'listed', retainedBy: {}, displayTitle: 'Listed', running: false, updatedAt: 2 },
+    failing: { id: 'failing', retainedBy: { sidechat: 1 }, displayTitle: 'Failing', running: false, updatedAt: 3 },
+    main: { id: 'main', retainedBy: {}, displayTitle: 'Main', running: false, updatedAt: 4 },
+    child: { id: 'child', origin: 'side', parentId: 'main', retainedBy: {}, displayTitle: 'Child side', running: false, updatedAt: 5 },
   }
   const list = createSnapshotStore({
     ids: Object.keys(byId),
@@ -148,14 +138,9 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const statusStore = createSnapshotStore<SessionStatusSnapshot>(new Map())
   ctx.provide('uiSession', { sessionStatus: statusStore } as never)
   ctx.provide('uiSession.sessionStatus', statusStore as never)
-  let activitySource: SessionActivitySource | undefined
-  const unregisterActivitySource = vi.fn()
-  ctx.provide('sessionActivities', {
-    registerSource: (source: SessionActivitySource) => {
-      activitySource = source
-      return unregisterActivitySource
-    },
-  } as never)
+  const unregisterActivity = vi.fn()
+  const register = vi.fn<SessionPanelActivities['register']>(() => unregisterActivity)
+  ctx.provide('sessionPanelActivities', { register } as never)
   const opener = { getSnapshot: () => null, subscribe: () => () => {} }
   const menus = new Map<string, MenuContribution<'sidechat'>>()
   ctx.provide('contextMenus', {
@@ -294,31 +279,35 @@ it('mounts the Remote, registers contributions through effects, and removes all 
     name: 'conversation.session.panel.activity.icon',
     key: 'sidechat',
   })
-  expect(activitySource!.id).toBe('sidechat')
-  expect(activitySource!.title()).toBe('section.title')
-  const observed = activitySource!.observe('main' as SessionId)
-  const firstActivities = observed.getSnapshot()
-  expect(firstActivities).toEqual([{ id: 'child', status: 'inactive' }])
-  expect(observed.getSnapshot()).toBe(firstActivities)
+  // Activity registers with id `sidechat` and opens side conversations in the right sidebar.
+  await vi.waitFor(() => { expect(register).toHaveBeenCalledOnce() })
+  const activity = register.mock.calls[0]![0]
+  expect(activity.id).toBe('sidechat')
+  expect(activity.order).toBe(220)
+  expect(activity.showOnIsland).toBeUndefined()
+  expect(activity.title()).toBe('section.title')
+  const snap = activity.observe('main' as SessionId)
   const onActivitiesChanged = vi.fn()
-  const offActivities = observed.subscribe(onActivitiesChanged)
+  const off = snap.subscribe(onActivitiesChanged)
+  const first = snap.getSnapshot()
+  expect(first).toHaveLength(1)
+  expect(first[0]!.status).toBe('done')
+  expect(snap.getSnapshot()).toBe(first)
+  if (first[0]!.action?.kind === 'goto') first[0]!.action.onClick()
+  expect(openResource).toHaveBeenCalledExactlyOnceWith(sidechatAddress('child' as SessionId), { kind: 'sidechat' })
+  // Live status change refreshes cached activities while reusing the memoized click handler.
   statusStore.set(new Map([['child' as SessionId, { running: true } as never]]))
   expect(onActivitiesChanged).toHaveBeenCalledTimes(1)
-  expect(observed.getSnapshot()).toEqual([{ id: 'child', status: 'running' }])
-  offActivities()
+  const refreshed = snap.getSnapshot()
+  expect(refreshed[0]!.status).toBe('running')
+  expect(refreshed[0]!.action).toEqual(first[0]!.action)
+  off()
   statusStore.set(new Map())
   expect(onActivitiesChanged).toHaveBeenCalledTimes(1)
 
-  expect(records.get('conversation.session.panel.section')!.label!()).toBe('section.title')
-  const section = records.get('conversation.session.panel.section')!.inject!('main' as SessionId) as SidechatSectionInjected
-  // The rows read the menu plugin's opener to tell their own open menu.
-  expect(section.hooks.menuOpener).toBe(opener)
-  section.open('child' as SessionId)
-  expect(openResource).toHaveBeenCalledExactlyOnceWith(sidechatAddress('child' as SessionId), { kind: 'sidechat' })
   const abort = new AbortController()
   const iterator = provider!.open(sidechatAddress('child' as SessionId), { signal: abort.signal })[Symbol.asyncIterator]()
   expect((await iterator.next()).done).toBe(false)
-  // Opening the child folds its inherited history through the Conversation service.
   expect(conversationOf).toHaveBeenCalledExactlyOnceWith(binding)
   expect(setInheritedHistoryFolded).toHaveBeenCalledExactlyOnceWith(true)
   const stopped = iterator.next()
@@ -334,11 +323,11 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   expect(closeIn).not.toHaveBeenCalled()
   expect(records.size).toBe(0)
   expect(menus.size).toBe(0)
+  expect(unregisterActivity).toHaveBeenCalledOnce()
   expect(unregisterTabs).toHaveBeenCalledOnce()
   expect(unregisterResource).toHaveBeenCalledOnce()
   expect(unregisterCommand).toHaveBeenCalledOnce()
   expect(unregisterShortcut).toHaveBeenCalledOnce()
-  expect(unregisterActivitySource).toHaveBeenCalledOnce()
   expect(unregisterLocale).toHaveBeenCalledOnce()
   expect(remote.unmounted).toHaveBeenCalledOnce()
 })

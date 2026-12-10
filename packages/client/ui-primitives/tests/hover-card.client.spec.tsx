@@ -720,3 +720,14 @@ it('flips inline media above a bottom link and constrains it without covering th
   expect(card.style.top).toBe('42px')
   expect(Number.parseFloat(card.style.maxHeight)).toBe(window.innerHeight - 50)
 })
+
+it('supports start-side placement, custom gap, and app theme surface on compact cards', () => {
+  render(<HoverCard side="start" gap={16} surface="theme" anchor={<button>row</button>} content={<span>details</span>} />)
+  const wrapper = screen.getByRole('button').parentElement!
+  fireEvent.pointerEnter(wrapper)
+  act(() => { vi.advanceTimersByTime(500) })
+  const card = screen.getByText('details').parentElement as HTMLElement
+  expect(card.style.getPropertyValue('--dsh-hover-card-gap')).toBe('16px')
+  expect(card.className).toContain('compactStart')
+  expect(card.className).toContain('surfaceTheme')
+})

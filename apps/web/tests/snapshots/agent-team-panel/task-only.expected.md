@@ -1,6 +1,7 @@
 - region "Shared tasks":
-  - heading "Shared tasks" [level=2]
-  - text: 1 pending
+  - heading "Shared tasks" [level=2]:
+    - button "Shared tasks" [expanded]
+  - text: 1 total
   - list:
     - listitem:
       - button "Pending Plan before delegation":

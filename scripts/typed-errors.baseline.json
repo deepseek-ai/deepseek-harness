@@ -1642,9 +1642,6 @@
     "3f2cc49bbbfc34b974fa565c5eee586e898fc1d7f32e4c312f8e3d6f76448670": 1,
     "6d208d273292cad628cc7d82d1aed3478ec7f2ed647dc8a23b6801e46af63d08": 1
   },
-  "packages/client/ui-jobs/src/client/JobsSection.tsx": {
-    "558334b9f8099a86127acac9cd70915d55da596cf6719570946a7895996c8c26": 1
-  },
   "packages/client/ui-layout/src/client/service.ts": {
     "9711a520c62c8fd9e72c1cc275618f3b63e678dd2fe1a40972e67d86c02877c9": 1
   },
@@ -1771,9 +1768,6 @@
   },
   "packages/client/ui-schedule/src/client/task-cron.ts": {
     "9a821fd921965d2926966a416e2853d1aa6c42e23e83ea0ef1c7d1d0d393444b": 1
-  },
-  "packages/client/ui-session-panel/src/client/activities.ts": {
-    "a023054ad37fc94866ab01c88b4b621724b5a84080cfd65473acb848fc0aed68": 1
   },
   "packages/client/ui-session-status/src/client/model.ts": {
     "94a4bd5eff18b52be071c3c6004b12acbf4b665ed9c199b81a87289be6405c90": 1
