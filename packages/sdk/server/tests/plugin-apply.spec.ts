@@ -403,7 +403,7 @@ describe('dsh-sdk-jsonrpc-server plugin apply', () => {
       })
       ctx.subagents.registerProvider({
         name: 'local-test', capabilities: NO_START_CAPABILITIES, inheritsParentContext: false,
-        prepareContinuable: () => Promise.resolve({}),
+        continuable: true,
       })
       await ctx.subagents.startActivation({
         provider: 'local-test', label: 'running child', delivery: 'caller', signal: new AbortController().signal,

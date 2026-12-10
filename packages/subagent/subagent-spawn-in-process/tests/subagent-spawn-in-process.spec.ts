@@ -213,23 +213,16 @@ describe('dsh-subagent-spawn-in-process', () => {
     expect(result.stopReason).toBe('aborted')
   })
 
-  it('the provider supplies fresh local preparation for managed activations', async () => {
+  it('declares continuable children that start without parent context', async () => {
     const { ctx, parent } = await setup([textResponse('x')])
     const run = await start(ctx, 'spawn', { prompt: [{ type: 'text', text: 'p' }], parent })
     expect('steer' in run).toBe(false)
     expect('resume' in run).toBe(false)
     await run.result
-    // The spawn provider DOES advertise continuable creation, and — because a
-    // spawned child starts fresh — contributes no seed.
     const provider = ctx.subagents.getProvider('spawn')!
-    expect(typeof provider.prepareContinuable).toBe('function')
-    const spec = await provider.prepareContinuable!({
-      cwd: process.cwd(),
-      sessionId: brandString<SessionId>('continuable-child'),
-      parent,
-      signal: new AbortController().signal,
-    })
-    expect(spec.seed).toBeUndefined()
+    expect(provider.continuable).toBe(true)
+    expect(provider.inheritsParentContext).toBe(false)
+    expect(run.localAgent.session.header.isSeeded).toBe(false)
     await run.dispose()
   })
 

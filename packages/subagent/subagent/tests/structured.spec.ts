@@ -69,7 +69,7 @@ async function setup(script: Script, options: SetupOptions = {}) {
     name: 'spawn',
     capabilities: { agentOptions: true, agentPreset: false, outputSchema: true, depthLimit: true },
     inheritsParentContext: false,
-    prepareContinuable: () => Promise.resolve({}),
+    continuable: true,
   })
   ctx.llm.registerAdapter(['mock'], adapter)
   const parent = await ctx.agentLoop.create(brandString<SessionId>('parent'), { provider: 'mock', model: 'mock' })

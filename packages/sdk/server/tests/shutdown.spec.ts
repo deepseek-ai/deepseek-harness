@@ -21,7 +21,7 @@ async function setup() {
   ctx.llm.registerAdapter(['mock'], new MockAdapter(Array.from({ length: 6 }, () => textResponse('answer'))))
   ctx.subagents.registerProvider({
     name: 'local-test', capabilities: NO_START_CAPABILITIES, inheritsParentContext: false,
-    prepareContinuable: () => Promise.resolve({}),
+    continuable: true,
   })
   const server = new HarnessSdkJsonRpcServer(ctx, {
     request: () => Promise.reject(new Error('the server must not request the client')),

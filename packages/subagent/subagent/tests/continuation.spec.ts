@@ -804,7 +804,7 @@ describe('SubagentRuntime.startActivation', () => {
     expect(ctx.agents.list().map(agent => agent.id)).toEqual([brandString<SessionId>('parent')])
   })
 
-  it('rejects an invalid continuable depth cap before provider preparation', async () => {
+  it('rejects an invalid continuable depth cap before creating the child', async () => {
     const { ctx, parent } = await setup([])
     await expect(ctx.subagents.startActivation({
       delivery: 'parent',
@@ -1797,7 +1797,7 @@ describe('target-only Queue residency routing', () => {
       capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
       inheritsParentContext: false,
       start: async () => { throw new Error('one-shot start is not used') },
-      prepareContinuable: () => Promise.resolve({}),
+      continuable: true,
     })
     const starts: SubagentRunInfo[] = []
     const ends: SubagentRunEndInfo[] = []

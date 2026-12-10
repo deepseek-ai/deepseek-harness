@@ -959,8 +959,6 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   SkillSummary: 'skills.md',
   SaveTextSpill: 'spill.md',
   SpillRef: 'spill.md',
-  ContinuableCreateRequest: 'subagent.md',
-  ContinuableCreateSpec: 'subagent.md',
   SubagentActivation: 'subagent.md',
   SubagentActivationSpec: 'subagent.md',
   AgentMessageSource: 'subagent.md',

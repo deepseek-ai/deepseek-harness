@@ -77,17 +77,16 @@ describe('dsh-tool-subagent model selection', () => {
     })
     await ctx.plugin(JsonlSessionPersistence, { root })
     await ctx.plugin(TestSessionQuery)
-    const prepare = vi.fn(async () => ({}))
     ctx.subagents.registerProvider({
       name: 'local',
       capabilities: { agentOptions: supportsOverrides, agentPreset: false, outputSchema: true, depthLimit: true },
       inheritsParentContext: false,
       ...agentRouteDefaults === undefined ? {} : { agentRouteDefaults },
-      prepareContinuable: prepare,
+      continuable: true,
     })
     const adapter = new MockAdapter(['hang'], REASONING)
     ctx.llm.registerAdapter(['alpha'], adapter)
-    return { ctx, parent: modelSelectionSetupAgent(ctx), prepare, adapter }
+    return { ctx, parent: modelSelectionSetupAgent(ctx), adapter }
   }
 
   async function childFromResult(ctx: Context, result: Awaited<ReturnType<typeof callSubagent>>): Promise<Agent> {
@@ -111,7 +110,7 @@ describe('dsh-tool-subagent model selection', () => {
   })
 
   it('keeps the local choice fixed when the parent changes during route preflight', async () => {
-    const { ctx, parent, prepare, adapter } = await localTool()
+    const { ctx, parent, adapter } = await localTool()
     const entered = Promise.withResolvers<undefined>()
     const release = Promise.withResolvers<undefined>()
     vi.spyOn(adapter, 'resolveModel').mockImplementation(async (provider, model) => {
@@ -124,7 +123,7 @@ describe('dsh-tool-subagent model selection', () => {
     })
     try {
       await entered.promise
-      expect(prepare).not.toHaveBeenCalled()
+      expect(ctx.agents.list()).toEqual([parent])
       parent.model.select({ provider: 'alpha', model: 'selected-model', reasoningEffort: brandString<ReasoningEffortId>('high') })
       release.resolve(undefined)
       const child = await childFromResult(ctx, await calling)
@@ -138,10 +137,9 @@ describe('dsh-tool-subagent model selection', () => {
   })
 
   it('allows inherited models when the local provider does not support overrides', async () => {
-    const { ctx, prepare } = await localTool(undefined, false)
+    const { ctx } = await localTool(undefined, false)
     const child = await childFromResult(ctx, await callSubagent(ctx, { description: 'inherited child', prompt: 'work' }))
     expect(child.model.current()).toEqual(PARENT_MODEL)
-    expect(prepare).toHaveBeenCalledOnce()
   })
 
   it('applies configured overrides over backend defaults without retaining the parent route effort', async () => {
@@ -153,18 +151,18 @@ describe('dsh-tool-subagent model selection', () => {
     expect(child.options.maxTokens).toBe(321)
   })
 
-  it('validates direct local overrides before provider preparation', async () => {
-    const { ctx, parent, prepare } = await localTool()
+  it('validates direct local overrides before creating the child', async () => {
+    const { ctx, parent } = await localTool()
     await expect(ctx.subagents.startActivation({
       provider: 'local', parent, label: 'invalid model', prompt: [], delivery: 'caller',
       agentOptions: { provider: 'missing', model: 'unavailable' }, signal: new AbortController().signal,
     })).rejects.toMatchObject({ name: 'LlmError', code: 'NO_ADAPTER' })
-    expect(prepare).not.toHaveBeenCalled()
+    expect(ctx.agents.list()).toEqual([parent])
   })
 
   it('reports an unsupported local effort as the tool preflight reports it for other providers', async () => {
     const args = { description: 'invalid effort', prompt: 'work', provider: 'alpha', model: 'selected-model', reasoning_effort: 'xhigh' }
-    const { ctx: localCtx, prepare } = await localTool()
+    const { ctx: localCtx, parent: localParent } = await localTool()
     const local = await callSubagent(localCtx, args)
     const otherCtx = await setup({ provider: 'mock', withModelSelection: true, parentAgentOptions: PARENT_MODEL })
     otherCtx.llm.registerAdapter(['alpha'], new MockAdapter([], REASONING))
@@ -172,7 +170,7 @@ describe('dsh-tool-subagent model selection', () => {
     expect(local.error?.info).toEqual({ name: 'LlmError', code: 'UNSUPPORTED_REASONING_EFFORT' })
     expect(text(local)).toBe('Error: provider "alpha" model "selected-model" does not support reasoning effort "xhigh"')
     expect({ info: local.error?.info, text: text(local) }).toEqual({ info: other.error?.info, text: text(other) })
-    expect(prepare).not.toHaveBeenCalled()
+    expect(localCtx.agents.list()).toEqual([localParent])
   })
 
   it.each([

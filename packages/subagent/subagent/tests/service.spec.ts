@@ -135,9 +135,8 @@ describe('SubagentRuntime', () => {
   ] as const)('rejects a %s provider changed to %s during directory resolution', async (kind, replacementKind) => {
     const { ctx, subagents } = await service()
     const external = new StubProvider('changing')
-    const prepare = vi.fn(async () => ({}))
     const provider: SubagentProvider = kind === 'external' ? external : {
-      name: 'changing', inheritsParentContext: false, capabilities: ALL_CAPS, prepareContinuable: prepare,
+      name: 'changing', inheritsParentContext: false, capabilities: ALL_CAPS, continuable: true,
     }
     const unregister = subagents.registerProvider(provider)
     const parent = await ctx.agents.create({
@@ -152,7 +151,6 @@ describe('SubagentRuntime', () => {
       return ensure(...args)
     })
     const replacement = new StubProvider('changing')
-    const replacementPrepare = vi.fn(async () => ({}))
     const pending = subagents.startActivation({
       ...baseRequest(), provider: 'changing', parent: parent.agent, label: 'changing', delivery: 'caller',
     })
@@ -161,14 +159,12 @@ describe('SubagentRuntime', () => {
       await entered.promise
       unregister()
       if (replacementKind !== 'removed') subagents.registerProvider(replacementKind === 'external' ? replacement : {
-        name: 'changing', inheritsParentContext: false, capabilities: ALL_CAPS, prepareContinuable: replacementPrepare,
+        name: 'changing', inheritsParentContext: false, capabilities: ALL_CAPS, continuable: true,
       })
       release.resolve(undefined)
       await rejection
       expect(external.startCount).toBe(0)
-      expect(prepare).not.toHaveBeenCalled()
       expect(replacement.startCount).toBe(0)
-      expect(replacementPrepare).not.toHaveBeenCalled()
       expect(ctx.agents.list()).toEqual([parent.agent])
       await expect(subagents.waitForTreeWork(parent.agent)).resolves.toBe(false)
     } finally {
