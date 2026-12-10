@@ -5,8 +5,8 @@ const watcher = 'org.kde.StatusNotifierWatcher'
 
 async function busValue(...args: string[]): Promise<unknown> {
   const { stdout } = await promisify(execFile)('busctl', ['--user', '--json=short', ...args], { timeout: 1500 })
-  const reply: { data?: unknown } = JSON.parse(stdout)
-  return reply.data
+  const reply: unknown = JSON.parse(stdout)
+  return typeof reply === 'object' && reply !== null && 'data' in reply ? reply.data : undefined
 }
 
 /** Check the current session's tray host and the Electron process's own registered indicator before hiding the workspace.
