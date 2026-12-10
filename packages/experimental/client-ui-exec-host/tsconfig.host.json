@@ -26,6 +26,9 @@
       "path": "../../fs/fs-exec-host"
     },
     {
+      "path": "../../session/working-directory"
+    },
+    {
       "path": "../../typert/protocol"
     },
     {

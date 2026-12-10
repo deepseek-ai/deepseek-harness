@@ -65,13 +65,13 @@ Host 侧注册一个名为 `execHostOption` 的 Typert Remote 服务，共五个
 
 | 方法 | 行为 |
 |---|---|
-| `state(session, signal)` | 列出已注册的执行主机和会话当前的选择。Host 没有 tool-exec-host 服务时不列出任何主机，选项因此隐藏。 |
+| `state(session, signal)` | 列出 `ctx.execHosts` 注册的执行主机，以及 `ctx.workingDirectory.host(session)` 从会话日志中读出的选择。Host 没有 tool-exec-host 服务时不列出任何主机，也不列出选择，选项因此隐藏。 |
 | `connect(handle, signal)` | 一个流方法，打开或复用该执行主机的连接而不读取目录，因此连接可以在浏览器打开之前完成。它产出打开过程进入的每个阶段及其诊断日志的每一行，对于已在进行中的打开，先产出它当前所处的阶段；它在连接打开后结束，连接已经打开时立即结束。执行主机不可用或准备失败时，流以 `execHostOption/unavailable` 结束；句柄未知时，以 `execHostOption/unknown-host` 结束。 |
 | `listDirectories(handle, path, signal)` | 通过 `ctx.execHosts` 上的 `ExecHostFiles` 列出某台执行主机的一个目录（省略 `path` 时列出该主机的主目录）：规范路径、该主机的主目录锚点、从该主机自身根目录开始的面包屑路径，以及按名称排序的直接子目录。目录读取失败时报告所请求路径的上一级目录，并按该路径自身显示的写法解析；在解析出路径之前失败时报告 `execHostOption/unavailable`。 |
-| `setSelection(session, handle, cwd, signal)` | 通过 `ctx.toolExecHosts.set()` 记录执行主机和目录：这次调用校验该主机、在其上检查目录，并追加会话的 `workspace-root/change`，其中的 `cwd` 是会话不变的本地目录。 |
-| `clearSelection(session, signal)` | 用同样的方式记录本机，追加一条不带 `host` 的 `workspace-root/change`。 |
+| `setSelection(session, handle, cwd, signal)` | 通过 `ctx.toolExecHosts.setAllowedHosts()` 使该执行主机成为会话唯一允许的主机：这次调用校验该主机、在其上检查目录、记录列表，并追加会话的 `workspace-root/change`，其中的 `cwd` 是会话不变的本地目录。 |
+| `clearSelection(session, signal)` | 用同样的方式使本机成为会话唯一允许的主机，追加一条不带 `host` 的 `workspace-root/change`。 |
 
-本包从不自己写入 `workspace-root/change`：这个事件归 tool-exec-host 服务所有，所以模型的 `change_host` 和这个选项提交的是同一条记录，会话的 `workingDirectory.host(session)` 投影对两者给出同一个答案。
+本包既不自己写入允许的主机，也不自己写入 `workspace-root/change`：二者都归 tool-exec-host 服务所有，所以模型的 `change_host` 和这个选项提交的是同一份选择，会话的 `workingDirectory.host(session)` 投影对两者给出同一个答案。
 
 失败通过带错误码的 Remote 错误报告，包括 `execHostOption/unknown-host`、`execHostOption/not-a-directory`（主机没有该目录）、`execHostOption/unavailable`（执行主机或所需的 Host 服务不可用），以及 `execHostOption/refused`（tool-exec-host 服务拒绝该选择）。每个 `refused` 错误都携带拒绝类型，例如会话已用过 worktree 插件；`unavailable` 只有在识别出配置或启动故障时才携带原因，例如远端缺少 Node。选项及其目录浏览器把每种原因显示为本地化的恢复指引；连接对话框还会在日志中显示原始诊断，并保留失败尝试的日志，直到重试或取消。
 
@@ -98,7 +98,7 @@ Host 侧注册一个名为 `execHostOption` 的 Typert Remote 服务，共五个
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **每个会话一台执行主机** —— 会话同时只在一台执行主机上运行。选择另一台主机或本机会替换已记录的选择；让每次工具调用各自选主机是 tool-exec-host 插件的 `parameter` 风格，本选项不提供这种风格。
+- **每个会话一台执行主机** —— 会话同时只在一台执行主机上运行。选择另一台主机或本机，会把会话允许的主机替换为这一台机器；让每次工具调用各自选主机是 tool-exec-host 插件的 `parameter` 风格，本选项不提供这种风格。
 - **用过 worktree 后无法再选** —— 对已用过 worktree 插件的会话，tool-exec-host 服务会拒绝切换执行主机。选项把这个原因固定在行下方；要选择执行主机，需要新建会话。
 - **不能在执行主机上创建文件夹** —— 浏览器的**新建文件夹**操作需要执行主机能够创建目录，本版本不提供这一能力，因此不显示该操作。
 - **读取失败时隐藏选项** —— Host 无法描述会话时，选项不显示任何内容。由人发起的操作会在菜单里报告失败；最初那次读取没有可以报告的位置。

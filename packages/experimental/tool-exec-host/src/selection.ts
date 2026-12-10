@@ -1,18 +1,41 @@
 /**
  * Per-Session state of the switch, parameter, and prefix styles that the working-directory service does not own:
- * the last directory used on each host, and whether the Session has used the worktree plugin. The current
- * selection itself is read from `ctx.workingDirectory.host()`.
+ * the hosts the Session may use, the last directory used on each host, and whether the Session has used the
+ * worktree plugin. The current selection itself is read from `ctx.workingDirectory.host()`.
  * @module
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Session } from '@deepseek-ai/dsh-session'
-import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
+import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
 import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import type { ToolHostId, ToolHostTarget } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
+
+/** One machine a Session's tool calls may run on. */
+export type AllowedHost =
+  /** The machine dsh runs on, where calls use the Session's working directory. */
+  | { readonly kind: 'local' }
+  /** A registered execution host, by handle, and the absolute directory there that relative paths resolve against. */
+  | { readonly kind: 'exec-host'; readonly id: string; readonly cwd: string }
+
+/** Payload of one allowed-hosts record: the complete list, which replaces the list of every earlier record. */
+export interface AllowedHostsRecord {
+  /** The machines the Session's tool calls may run on, in the order their writer gave. */
+  hosts: AllowedHost[]
+}
+
+/** Plugin record type that carries a Session's allowed hosts. */
+const ALLOWED_HOSTS_RECORD = 'plugin:tool-exec-host/allowed-hosts'
+
+declare module '@deepseek-ai/dsh-session/types' {
+  interface PluginRecordMap {
+    /** The machines a Session's tool calls may run on; the last record of a log decides. */
+    'plugin:tool-exec-host/allowed-hosts': AllowedHostsRecord
+  }
+}
 
 /** A Session whose log records worktree use may not select a host. */
 export class WorktreeSessionError extends HarnessError {
@@ -28,6 +51,8 @@ export interface SelectionState {
   readonly cwds: Readonly<Record<string, string>>
   /** Whether the log holds a record of the worktree plugin creating or entering a checkout. */
   readonly worktreeUsed: boolean
+  /** The list of the log's last allowed-hosts record, or null while the log holds none. */
+  readonly allowed: readonly AllowedHost[] | null
 }
 
 /**
@@ -36,14 +61,28 @@ export interface SelectionState {
  */
 const WORKTREE_RECORDS: ReadonlySet<string> = new Set(['plugin:worktree/created', 'plugin:worktree/entered'])
 
+const allowedHostSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('local') }).strict(),
+  z.object({ kind: z.literal('exec-host'), id: z.string().min(1), cwd: z.string().min(1) }).strict(),
+])
+
+const recordSchema = z.object({ hosts: z.array(allowedHostSchema).min(1) }).strict()
+
 const stateSchema = z.object({
   cwds: z.record(z.string(), z.string()),
   worktreeUsed: z.boolean(),
+  allowed: z.array(allowedHostSchema).readonly().nullable(),
 })
 
-const INITIAL: SelectionState = { cwds: {}, worktreeUsed: false }
+const INITIAL: SelectionState = { cwds: {}, worktreeUsed: false, allowed: null }
 
-/** The directory each Session last used on each host, whether it used the worktree plugin, and its selection. */
+/** The allowed hosts of a Session whose log holds no allowed-hosts record. */
+const LOCAL_ONLY: readonly AllowedHost[] = Object.freeze([Object.freeze({ kind: 'local' })])
+
+/**
+ * The hosts each Session may use, the directory it last used on each host, whether it used the worktree plugin,
+ * and its selection.
+ */
 export class ExecHostSelection {
   private constructor(
     private readonly handle: ProjectionHandle<SelectionState>,
@@ -58,13 +97,19 @@ export class ExecHostSelection {
   static async register(ctx: Context): Promise<ExecHostSelection> {
     const handle = await ctx.sessionProjections.register({
       key: 'toolExecHost',
-      stateVersion: 1,
+      stateVersion: 2,
       stateSchema,
       init: () => INITIAL,
       apply: (state, event) => {
         if (event.type !== 'workspace-root/change') {
           const record = pluginRecordOf(event)
-          return record === undefined || state.worktreeUsed || !WORKTREE_RECORDS.has(record.type) ? state : { ...state, worktreeUsed: true }
+          if (record === undefined) return state
+          if (record.type === ALLOWED_HOSTS_RECORD) {
+            const parsed = recordSchema.safeParse(record.data)
+            // A payload that fails validation is skipped, so a damaged record leaves the earlier list in force.
+            return parsed.success ? { ...state, allowed: parsed.data.hosts } : state
+          }
+          return state.worktreeUsed || !WORKTREE_RECORDS.has(record.type) ? state : { ...state, worktreeUsed: true }
         }
         const { host } = event.data
         if (host === undefined || state.cwds[host.id] === host.cwd) return state
@@ -72,6 +117,24 @@ export class ExecHostSelection {
       },
     })
     return new ExecHostSelection(handle, ctx.workingDirectory)
+  }
+
+  /**
+   * Read the machines a Session's tool calls may run on.
+   * @param session - Session whose list is read.
+   * @returns the list of the log's last allowed-hosts record; the local machine alone while the log holds none.
+   */
+  allowed(session: Session): readonly AllowedHost[] {
+    return this.handle.stateOf(session).allowed ?? LOCAL_ONLY
+  }
+
+  /**
+   * Record the machines a Session's tool calls may run on, replacing its earlier list.
+   * @param session - Session whose list changes.
+   * @param hosts - the complete list; at least one entry.
+   */
+  allow(session: Session, hosts: readonly AllowedHost[]): void {
+    appendPluginRecord(session, ALLOWED_HOSTS_RECORD, { hosts: [...hosts] })
   }
 
   /**

@@ -1,4 +1,7 @@
-/** Recovery of the per-Session selection from the `host` of `workspace-root/change` events. */
+/**
+ * Recovery of the per-Session selection from the `host` of `workspace-root/change` events, and of the allowed
+ * hosts from the Session's allowed-hosts records.
+ */
 import { describe, expect, it } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -36,6 +39,8 @@ describe('exec host selection', () => {
     const selection = await ExecHostSelection.register(ctx)
     expect(selection.current(session)).toBeUndefined()
     expect(selection.selected(session)).toBeUndefined()
+    // A log without an allowed-hosts record allows the local machine alone.
+    expect(selection.allowed(session)).toEqual([{ kind: 'local' }])
     expect(selection.cwd(session, 'build')).toBeUndefined()
     // A local directory move while the local host is selected changes nothing.
     const before = checkpointRowsOf(ctx, session).toolExecHost!.val
@@ -67,14 +72,18 @@ describe('exec host selection', () => {
     await ctx.fiber.dispose()
   })
 
-  it('recovers the same state, including worktree use, from the log, from a checkpoint plus the following events, and in a fork', async () => {
+  it('recovers the same state, including the allowed hosts and worktree use, from the log, from a checkpoint plus the following events, and in a fork', async () => {
     const { ctx, session } = await setup()
+    appendPluginRecord(session, 'plugin:tool-exec-host/allowed-hosts', { hosts: [{ kind: 'exec-host', id: 'build', cwd: '/srv/a' }] })
     session.append('workspace-root/change', { cwd: '/local', host: { id: 'build', cwd: '/srv/a' } })
     session.append('turn/start', { turn: 1 })
     // Registration after the events folds the existing log.
     const selection = await ExecHostSelection.register(ctx)
     expect(selection.current(session)).toBe('build')
+    expect(selection.allowed(session)).toEqual([{ kind: 'exec-host', id: 'build', cwd: '/srv/a' }])
     const middle = checkpointRowsOf(ctx, session)
+    // A later record replaces the whole list.
+    selection.allow(session, [{ kind: 'local' }, { kind: 'exec-host', id: 'test', cwd: '/srv/t' }])
     session.append('workspace-root/change', { cwd: '/local' })
     session.append('workspace-root/change', { cwd: '/local', host: { id: 'test', cwd: '/srv/t' } })
     expect(selection.worktreeUsed(session)).toBe(false)
@@ -87,7 +96,8 @@ describe('exec host selection', () => {
     const restored = restoreCheckpoint(ctx, middle, {
       header: session.header, events, inheritedEventCount: SessionLogOffset(0), eventState: 'shared-frozen',
     })
-    const expected = { cwds: { build: '/srv/a', test: '/srv/t' }, worktreeUsed: true }
+    const allowed = [{ kind: 'local' }, { kind: 'exec-host', id: 'test', cwd: '/srv/t' }]
+    const expected = { cwds: { build: '/srv/a', test: '/srv/t' }, worktreeUsed: true, allowed }
     expect(restored.checkpoint.toolExecHost!.val).toEqual(checkpointRowsOf(ctx, session).toolExecHost!.val)
     expect(restored.checkpoint.toolExecHost!.val).toEqual(expected)
     const cut = events.at(-1)!.seq
@@ -98,6 +108,7 @@ describe('exec host selection', () => {
       meta: { ...session.header.cwd === undefined ? {} : { cwd: session.header.cwd }, isSeeded: true },
     })
     expect(selection.selected(fork)).toEqual({ id: 'test', cwd: '/srv/t' })
+    expect(selection.allowed(fork)).toEqual(allowed)
     expect(selection.cwd(fork, 'build')).toBe('/srv/a')
     expect(selection.worktreeUsed(fork)).toBe(true)
     await ctx.fiber.dispose()

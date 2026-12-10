@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在[执行主机注册表](../exec-host/README.zh.md)中注册的另一台机器上运行支持执行主机的工具，例如 `read`、`write` 和 `edit`。在默认的 `switch` 风格下，选中的主机和目录适用于后续调用，并在恢复和 fork 后保留。默认由 Host 插件通过 `ctx.toolExecHosts` 选择主机；设置 `allowHostSwitch` 后，模型可以列出并切换主机。`parameter` 风格改为给这些工具增加可选的主机参数；`prefix` 风格增加按主机区分的副本，例如 `build_read`。其他工具在其他主机上调用失败，不访问任何机器的工具除外。该实验包需要显式组合。
+在[执行主机注册表](../exec-host/README.zh.md)中注册的另一台机器上运行支持执行主机的工具，例如 `read`、`write` 和 `edit`。在默认的 `switch` 风格下，选中的主机和目录适用于后续调用，并在恢复和 fork 后保留。Host 插件通过 `ctx.toolExecHosts` 记录 Session 允许的主机，调用在其中第一台上运行；`allowHostSwitch` 让模型可以切换主机。`parameter` 风格改为给这些工具增加可选的主机参数；`prefix` 风格增加按主机区分的副本，例如 `build_read`。其他工具在其他主机上调用失败，不访问任何机器的工具除外。该实验包需要显式组合。
 
 ## 目录
 
@@ -67,7 +67,9 @@ kind: "package-reference"
 
 `ExecHostToolRegistry` 是执行主机注册表：它本身没有工具，`ctx.tools` 在其中包含每个查看作用域所选根的视图，并在每次查询时解析。它按 `ExecHostStyle` 的改写结果提供该视图。`SwitchStyle` 复制每个既未声明 `host: 'explicit'` 也未声明 `'independent'` 的条目，保留其原型和属性描述符，并添加 `resolveHost`，返回调用方 Agent 的 Session 所选的目标：主机及其目录。每个副本在 `origin` 中指明来源，PTC 根的提示 section 沿该链查找。风格为每个根定义只保留一份副本，因为模型步骤只接受它声明过的条目对象。工具管线在准备根调用时调用一次 `resolveHost`，在策略之前拒绝不支持的组合，并让程序调用使用其 `run_code` 调用的目标。
 
-`ctx.toolExecHosts` 是 Host 插件使用的 Host 服务：`hosts()` 列出可选主机，`selectionOf(session)` 读取选择，`set(session, { host, cwd } | undefined)` 在校验目录（一次远程函数运行）后记录选择。`allowHostSwitch` 和 `localAlias` 报告决定模型上下文如何描述主机的配置。两条路径都追加 `workspace-root/change` `{ cwd, host: { id, cwd } }`，其中 `cwd` 是 Session 当前的本地目录，`host` 给出执行主机及其目录；选择本地主机时只追加 `{ cwd }`。工作目录服务没有记录该事件的操作，因此插件直接追加，并在同一个同步步骤中读取本地目录。目录读取方只读取 `cwd`，因此不会把其他主机上的路径当作本地目录。仅宿主可见的 `toolExecHost` projection 把这些事件折叠为每个执行主机上次的目录以及 Session 是否使用过 worktree 插件。
+`ctx.toolExecHosts` 是 Host 插件使用的 Host 服务。`setAllowedHosts(session, hosts)` 替换该 Session 的工具调用可以在其上运行的机器，并让其后续调用在第一个条目上运行。条目可以是本机 `{ kind: 'local' }`，也可以是带绝对目录的已注册执行主机 `{ kind: 'exec-host', id, cwd }`。这次调用对每台执行主机各用一次远程函数运行校验其目录，任一条目被拒绝时不记录任何内容。`allowedHosts(session)` 读取该列表；在记录列表之前，列表只有本机。`delegationOf(session)` 和 `delegate(session, delegation)` 把父级的列表和当前主机复制到子 Session，不联系任何主机；[subagent 运行时](../../subagent/subagent/README.zh.md)在本地子级启动时调用它们。`allowHostSwitch` 和 `localAlias` 报告决定模型上下文如何描述主机的配置。
+
+该列表是插件记录 `plugin:tool-exec-host/allowed-hosts`，其 payload 是完整列表；以日志中的最后一条记录为准。当前主机单独记录：`setAllowedHosts`、委派和 `change_host` 都追加 `workspace-root/change` `{ cwd, host: { id, cwd } }`，其中 `cwd` 是 Session 当前的本地目录，`host` 给出执行主机及其目录；选择本地主机时只追加 `{ cwd }`。工作目录服务没有记录该事件的操作，因此插件直接追加，并在同一个同步步骤中读取本地目录。目录读取方只读取 `cwd`，因此不会把其他主机上的路径当作本地目录。仅宿主可见的 `toolExecHost` projection 把二者折叠为允许的主机、每个执行主机上次的目录以及 Session 是否使用过 worktree 插件。
 
 支持执行主机的工具从 `exec.host` 读取目标，并自行通过执行主机注册表运行。
 
@@ -78,9 +80,9 @@ kind: "package-reference"
 | [`src/switch-style.ts`](src/switch-style.ts) | switch 风格 |
 | [`src/parameter-style.ts`](src/parameter-style.ts)、[`src/prefix-style.ts`](src/prefix-style.ts) | parameter 和 prefix 风格 |
 | [`src/aliases.ts`](src/aliases.ts) | 本地主机和已注册执行主机的主机名 |
-| [`src/selection.ts`](src/selection.ts) | 基于 `workspace-root/change` 的选择 projection |
+| [`src/selection.ts`](src/selection.ts) | 允许主机记录，以及基于该记录和 `workspace-root/change` 的 projection |
 | [`src/list-host.ts`](src/list-host.ts)、[`src/change-host.ts`](src/change-host.ts) | 主机发现、选择和远程目录校验 |
-| [`src/service.ts`](src/service.ts) | `ctx.toolExecHosts`：主机、选择、记录选择，以及模型能否切换主机 |
+| [`src/service.ts`](src/service.ts) | `ctx.toolExecHosts`：Session 允许的主机、向子级委派这些主机，以及模型能否切换主机 |
 
 </details>
 
@@ -191,11 +193,13 @@ Tool calls run on host "<host>" (<display name>) in directory "<cwd>"; relative 
 <a id="known-limitations-and-deferred-work"></a>
 
 - **只有支持执行主机的工具能在其他主机上运行**——选中其他主机时，其他所有工具都以 `HOST_UNSUPPORTED` 失败，声明 `host: 'independent'`、调用不接收目标机器的工具除外。该错误会给出所选主机，并建议切换回本地主机，模型无法切换主机时也是如此。
-- **只有部署允许时模型才切换主机**——没有 profile 或 bundle 设置 `allowHostSwitch`；执行主机 bundle 的新建会话选项通过 `ctx.toolExecHosts.set()` 选择主机，需要由模型切换的组合自行设置该标志。
+- **只有部署允许时模型才切换主机**——没有 profile 或 bundle 设置 `allowHostSwitch`；执行主机 bundle 的新建会话选项通过 `ctx.toolExecHosts.setAllowedHosts()` 记录主机，需要由模型切换的组合自行设置该标志。
+- **允许的主机暂不限制调用在哪里运行**——该列表决定 Session 的调用从哪里开始，子级也会复制它，但无论列表包含什么，`change_host`、`parameter` 风格和 `prefix` 风格都接受每一台已注册的执行主机和本机。列表不包含本机时，本地目录移动（例如进入 worktree）同样会选择本机；使用过 worktree 插件的 Session，其列表不能再被替换。
 - **使用过 worktree 插件的 Session 停留在本机**——checkout 记录描述的是本地目录，因此在这样的 Session 中 `change_host` 拒绝切换主机；要使用其他主机，请开启新的 Session。`parameter` 和 `prefix` 风格不做此检查，因为它们的调用不记录选择。
 - **本地目录移动会让工具调用回到本机**——工作目录服务把宿主移动（例如进入 worktree）记录为不带 `host` 的 `workspace-root/change`，这会选择本地主机；之后需要再次调用 `change_host`。
 - **卸载插件或在没有插件时恢复会让工具调用回到本机**——没有该插件时，没有风格绑定调用，即使 Session 最后一个 `workspace-root/change` 指向其他主机，调用也在本地运行；较旧的 dsh 或不含该插件的组合只读取其 `cwd`。选中主机的上下文随插件一起消失。
-- **子 Agent 从本机开始**——subagent 和 workflow 的子级拥有各自的 Session，其选择从本地主机开始。
+- **只有本地子 Agent 继承主机**——subagent 运行时在本进程中启动的子级，在委派开始时复制父级允许的主机和当前主机，父级之后的变化不会传到子级。外部 subagent 后端在本机上运行自己的进程；由定时任务或其他 Session 工具创建的 Session 一开始只有本机。
+- **`subagent` 工具的 `cwd` 指的是本地目录**——它在本机上解析，父级的调用在其他主机上运行时也是如此，因此无法把子级放到该主机的另一个目录中。
 - **选择主机会通知目录观察方**——`workspace-root/change` 的读取方（例如变更请求面板）会把每次选择当作 `cwd` 不变的事件接收，并可能重新检查本地 checkout。
 - **结果路径不标明主机**——结果中的 `path` 值是所选主机上的路径，没有标明是哪台主机。
 - **远程约束只有命令需要 runner**——其他主机上的调用按其解析出的模式运行，或按有人在本机批准的更宽模式运行。守护进程的文件围栏在任何平台上都约束 `write`、`edit` 和 `apply_patch` 在该主机上的写入，而 `read-only` 或 `workspace-write` 下的 `bash` 命令需要该主机上有可用的沙箱 runner（Linux 上是 `bwrap`），否则以 `SANDBOX_UNAVAILABLE` 失败，而不是不受约束地运行。不会发送额外的可写根目录。

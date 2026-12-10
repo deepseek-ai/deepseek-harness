@@ -255,7 +255,7 @@ describe('checkout instructions and skills through real Loader composition', () 
     const { ctx, adapter, local, remote, remoteHome } = await boot()
     const agent = await createAgent(ctx, local)
     const label = checkout === 'remote' ? 'Remote' : 'Local'
-    if (checkout === 'remote') await ctx.toolExecHosts.set(agent.session, { host: 'build', cwd: remote })
+    if (checkout === 'remote') await ctx.toolExecHosts.setAllowedHosts(agent.session, [{ kind: 'exec-host', id: 'build', cwd: remote }])
     adapter.plan(toolCall('read-checkout', 'read', { file_path: 'AGENTS.md' }), textResponse('Read the checkout.'))
 
     await turn(ctx, agent, 'Read the checkout instructions.')
@@ -293,7 +293,7 @@ describe('checkout instructions and skills through real Loader composition', () 
     adapter.plan(textResponse('Started here.'), toolCall('load-remote', 'skill', { name: 'shared-skill' }), textResponse('Remote skill read.'))
 
     await turn(ctx, agent, 'Start on this machine.')
-    await ctx.toolExecHosts.set(agent.session, { host: 'build', cwd: remote })
+    await ctx.toolExecHosts.setAllowedHosts(agent.session, [{ kind: 'exec-host', id: 'build', cwd: remote }])
     await turn(ctx, agent, 'Load the project skill.')
     const [, switched, loaded] = adapter.requests
     // The request that follows the selection adds the host's home file and the checkout's file, which differs from this

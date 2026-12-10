@@ -65,13 +65,13 @@ The Host half registers a Typert Remote service named `execHostOption` with five
 
 | Method | Behavior |
 |---|---|
-| `state(session, signal)` | Lists the registered execution hosts and the Session's current selection. A Host without the tool-exec-host service lists no hosts, which leaves the option hidden. |
+| `state(session, signal)` | Lists the execution hosts `ctx.execHosts` registers and the selection `ctx.workingDirectory.host(session)` reads from the Session's log. A Host without the tool-exec-host service lists no hosts and no selection, which leaves the option hidden. |
 | `connect(handle, signal)` | A stream method that opens or reuses the execution host's connection without reading a directory, so the connection can finish before the browser opens. It yields each stage the open enters and each line of its diagnostic log, starting with the stage an open already in flight is in, and ends once the connection is open, at once when it already is. An unavailable host or setup failure ends the stream with `execHostOption/unavailable`, and an unknown handle with `execHostOption/unknown-host`. |
 | `listDirectories(handle, path, signal)` | Lists one directory of an execution host through `ExecHostFiles` over `ctx.execHosts` (or that host's home directory when `path` is omitted): the canonical path, the host's home anchor, its breadcrumb ancestry from the host's own root, and the direct subdirectories in name order. A failed directory read reports the directory above the requested path, read in the syntax that path shows; a failure before a path is resolved reports `execHostOption/unavailable`. |
-| `setSelection(session, handle, cwd, signal)` | Records the execution host and directory through `ctx.toolExecHosts.set()`, which validates the host, checks the directory on it, and appends the Session's `workspace-root/change` with the Session's unchanged local `cwd`. |
-| `clearSelection(session, signal)` | Records the local machine the same way, which appends a `workspace-root/change` without a `host`. |
+| `setSelection(session, handle, cwd, signal)` | Makes the execution host the Session's only allowed host through `ctx.toolExecHosts.setAllowedHosts()`, which validates the host, checks the directory on it, records the list, and appends the Session's `workspace-root/change` with the Session's unchanged local `cwd`. |
+| `clearSelection(session, signal)` | Makes the local machine the Session's only allowed host the same way, which appends a `workspace-root/change` without a `host`. |
 
-This package never writes `workspace-root/change` itself: the tool-exec-host service owns that event, so the model's `change_host` and this option commit the same record, and the Session's `workingDirectory.host(session)` projection answers both.
+This package writes neither the allowed hosts nor `workspace-root/change` itself: the tool-exec-host service owns both, so the model's `change_host` and this option commit the same selection, and the Session's `workingDirectory.host(session)` projection answers both.
 
 Failures use the Remote error codes `execHostOption/unknown-host`, `execHostOption/not-a-directory` for a missing directory, `execHostOption/unavailable` for an unavailable execution host or required Host service, and `execHostOption/refused` for a selection the tool-exec-host service refuses. Every `refused` error carries the refusal type, such as a Session that has used the worktree plugin, and a recognized setup failure on `unavailable`, such as a missing remote Node, also carries its reason. The option and its directory browser turn each reason into localized recovery instructions; the connection dialog also shows the raw diagnostic in its log and keeps the failed attempt's log until retry or cancel.
 
@@ -98,7 +98,7 @@ The option itself sends no model request.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- **One execution host per Session** — a Session runs on one execution host at a time. Selecting another host, or the local machine, replaces the recorded selection; running each tool call on its own host is the `parameter` style of the tool-exec-host plugin, which this option does not present.
+- **One execution host per Session** — a Session runs on one execution host at a time. Selecting another host, or the local machine, replaces the Session's allowed hosts with that one machine; running each tool call on its own host is the `parameter` style of the tool-exec-host plugin, which this option does not present.
 - **No selection after a worktree** — the tool-exec-host service refuses a host change for a Session that has used the worktree plugin. The option keeps that reason pinned under the rows, and starting a new Session is the way to choose an execution host.
 - **No folder creation on an execution host** — the browser's **New folder** action needs an execution host that can create a directory, which this release does not provide, so the action is absent.
 - **A failed read hides the option** — when the Host cannot describe the Session, the option shows nothing. An operation the person starts reports its failure inside the menu; the initial read has no surface to report in.

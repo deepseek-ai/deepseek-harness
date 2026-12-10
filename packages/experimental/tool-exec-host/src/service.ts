@@ -1,6 +1,7 @@
 /**
- * The selection of the host a Session's tool calls run on, exposed to other Host plugins. The switch style
- * reads the same selection, whether the model recorded it with `change_host` or a Host plugin recorded it here.
+ * The hosts a Session's tool calls may run on, exposed to other Host plugins. A Host plugin records the list on
+ * behalf of a person; the switch style then runs the Session's calls on the list's first host until the model or a
+ * later list selects another.
  * @module
  */
 
@@ -12,7 +13,7 @@ import type { Session } from '@deepseek-ai/dsh-session'
 import type { WorkingDirectoryService } from '@deepseek-ai/dsh-working-directory'
 import type { ExecHostAliases } from './aliases.ts'
 import type { DirectoryRunner } from './change-host.ts'
-import type { ExecHostSelection } from './selection.ts'
+import type { AllowedHost, ExecHostSelection } from './selection.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -20,27 +21,12 @@ declare module '@deepseek-ai/cordis' {
   }
 }
 
-/** One host a Session's tool calls can run on. */
-export interface ToolExecHost {
-  /** Name to pass to {@link ToolExecHostService.set}: a registered execution host's handle, or the local alias. */
-  readonly handle: string
-  /** User-facing name. */
-  readonly displayName: string
-  /** Whether this is the machine dsh runs on, which always uses the Session's working directory. */
-  readonly local: boolean
-  /**
-   * Platform of the host, such as `darwin`; given for the local host only, because another host's platform
-   * would need a connection.
-   */
-  readonly platform?: string
-}
-
-/** The host a Session's tool calls run on. */
-export interface ToolExecHostSelection {
-  /** Execution host handle, as {@link ToolExecHost.handle} gives it. */
-  readonly host: string
-  /** Absolute directory on that execution host that relative paths resolve against. */
-  readonly cwd: string
+/** What a delegated child Session copies from its parent when the delegation starts. */
+export interface ToolExecHostDelegation {
+  /** The machines the parent's tool calls may run on. */
+  readonly hosts: readonly AllowedHost[]
+  /** The machine the parent's tool calls run on. */
+  readonly current: AllowedHost
 }
 
 /** A caller named a host or directory a Session's tool calls cannot use. */
@@ -52,7 +38,7 @@ export class ToolExecHostSelectionError extends HarnessError {
   }
 }
 
-/** Reads and records the host a Session's tool calls run on, and reports whether the model can switch hosts. */
+/** Reads and records the hosts a Session's tool calls may run on, and reports whether the model can switch hosts. */
 export class ToolExecHostService extends Service {
   private readonly lifetime = new AbortController()
 
@@ -60,9 +46,9 @@ export class ToolExecHostService extends Service {
    * @param ctx - context owning the service registration.
    * @param execHosts - registry of the non-local hosts.
    * @param aliases - names of the hosts.
-   * @param store - the per-Session selection every switch-style call reads.
+   * @param store - the per-Session list and the selection every switch-style call reads.
    * @param workingDirectory - the Session's local directory, which a selection keeps.
-   * @param resolve - remote directory check of the host a selection names.
+   * @param resolve - remote directory check of each execution host a list names.
    * @param allowHostSwitch - whether the model can switch hosts with `change_host`.
    */
   constructor(
@@ -88,61 +74,122 @@ export class ToolExecHostService extends Service {
   }
 
   /**
-   * List the hosts a Session's tool calls can run on, as configured right now.
-   * @returns the local host first, then the registered execution hosts in registration order.
-   * @throws ExecHostAliasConflictError when a registered execution host handle equals the local alias.
+   * Read the machines one Session's tool calls may run on.
+   * @param session - Session whose list is read.
+   * @returns the list {@link setAllowedHosts} or a delegation last recorded; the local machine alone before any.
    */
-  hosts(): readonly ToolExecHost[] {
-    return this.aliases.list().map(({ alias, displayName, host }) => host === undefined
-      ? { handle: alias, displayName, local: true, platform: process.platform }
-      : { handle: alias, displayName, local: false })
+  allowedHosts(session: Session): readonly AllowedHost[] {
+    return this.store.allowed(session)
   }
 
   /**
-   * Read the host one Session's following tool calls run on.
-   * @param session - Session whose selection is read.
-   * @returns the selected host and directory, or undefined while the local host is selected.
-   */
-  selectionOf(session: Session): ToolExecHostSelection | undefined {
-    const selected = this.store.selected(session)
-    return selected === undefined ? undefined : { host: selected.id, cwd: selected.cwd }
-  }
-
-  /**
-   * Record the host one Session's following tool calls run on. The switch style reads it for every call prepared
-   * afterwards, so a Host plugin can select a host for a new Session; the Session's local working directory is kept.
-   * @param session - Session whose selection changes.
-   * @param target - host and absolute directory in it, or undefined to select the local host.
-   * @returns the committed selection, or undefined for the local host.
+   * Replace the machines one Session's tool calls may run on, and run its following calls on the first of them. The
+   * Session's local working directory is kept. Every execution host is checked before anything is recorded, so a
+   * refused list changes nothing; a list and a current host that both equal the recorded ones record nothing.
+   * @param session - Session whose list changes.
+   * @param hosts - the complete list, with the host of the following calls first. Each execution host appears once,
+   *   with an absolute directory on it.
+   * @returns the recorded list, with the canonical directory each execution host reported.
    * @throws WorktreeSessionError when the Session has used the worktree plugin, whose checkouts are local directories.
-   * @throws ToolExecHostSelectionError when the host is the local one, the directory is not absolute, or the
-   *   host reports no such directory.
+   * @throws ToolExecHostSelectionError when the list is empty or repeats a host, or when an entry names an
+   *   unregistered host, the local host as an execution host, a relative directory, or a directory its host
+   *   does not have.
    * @throws ExecHostAliasConflictError when a registered execution host handle equals the local alias.
-   * @throws the caller's abort reason.
+   * @throws the failure of an execution host that could not check its directory, or this service's disposal.
    */
-  async set(session: Session, target: ToolExecHostSelection | undefined): Promise<ToolExecHostSelection | undefined> {
+  async setAllowedHosts(session: Session, hosts: readonly AllowedHost[]): Promise<readonly AllowedHost[]> {
     this.store.assertSelectable(session)
-    if (target === undefined) {
-      if (this.store.selected(session) !== undefined) this.store.select(session, this.workingDirectory.get(session), undefined)
-      return undefined
+    const [first, ...rest] = hosts
+    if (first === undefined) throw new ToolExecHostSelectionError('a Session needs at least one host for its tool calls')
+    const names = hosts.map(nameOf)
+    const repeated = names.find((name, index) => names.indexOf(name) !== index)
+    if (repeated !== undefined) throw new ToolExecHostSelectionError(`${repeated} is listed more than once`)
+    const current = await this.checked(first)
+    const committed = [current]
+    for (const host of rest) committed.push(await this.checked(host))
+    // The checks above awaited; a Session that entered a worktree meanwhile is refused before either append.
+    this.store.assertSelectable(session)
+    this.record(session, committed, current)
+    return committed
+  }
+
+  /**
+   * Read what a child Session copies when one Session delegates to it. Call synchronously when the delegation
+   * starts, so a later change of the parent does not reach the child.
+   * @param session - the delegating parent Session.
+   * @returns the parent's allowed hosts and the host its tool calls run on.
+   */
+  delegationOf(session: Session): ToolExecHostDelegation {
+    const selected = this.store.selected(session)
+    return {
+      hosts: this.store.allowed(session),
+      current: selected === undefined ? { kind: 'local' } : { kind: 'exec-host', id: selected.id, cwd: selected.cwd },
     }
-    if (!isAbsolute(target.cwd)) {
-      throw new ToolExecHostSelectionError(`directory ${JSON.stringify(target.cwd)} of host ${JSON.stringify(target.host)} must be absolute`)
+  }
+
+  /**
+   * Record a parent's allowed hosts and current host on a child Session, without contacting a host: the parent's
+   * entries were checked when they were recorded. Call after the child's local directory is set, because a local
+   * directory move selects the local host. Values the child's log already holds are not recorded again.
+   * @param session - the child Session.
+   * @param delegation - what {@link delegationOf} read from the parent.
+   * @throws WorktreeSessionError when the child's log records worktree use and the delegation would move its
+   *   calls to another machine; nothing is recorded.
+   */
+  delegate(session: Session, delegation: ToolExecHostDelegation): void {
+    if (!this.runsOn(session, delegation.current)) this.store.assertSelectable(session)
+    this.record(session, delegation.hosts, delegation.current)
+  }
+
+  /** One list entry with its canonical directory, once its execution host confirmed the directory. */
+  private async checked(host: AllowedHost): Promise<AllowedHost> {
+    if (host.kind === 'local') return host
+    if (!isAbsolute(host.cwd)) {
+      throw new ToolExecHostSelectionError(`directory ${JSON.stringify(host.cwd)} of host ${JSON.stringify(host.id)} must be absolute`)
     }
-    const found = this.aliases.find(target.host)
+    const found = this.aliases.find(host.id)
     if (found === undefined) {
-      throw new ToolExecHostSelectionError(`unknown host ${JSON.stringify(target.host)}; available hosts: ${this.aliases.names()}`)
+      throw new ToolExecHostSelectionError(`unknown host ${JSON.stringify(host.id)}; available hosts: ${this.aliases.names()}`)
     }
     if (found.host === undefined) {
-      throw new ToolExecHostSelectionError(`host ${JSON.stringify(target.host)} is the local machine, which keeps the Session working directory; select undefined instead`)
+      throw new ToolExecHostSelectionError(`host ${JSON.stringify(host.id)} is the local machine; list it as { kind: 'local' } instead`)
     }
     const directory = await this.resolve(
-      this.execHosts.handle(found.host), { base: null, path: target.cwd }, { signal: this.lifetime.signal },
+      this.execHosts.handle(found.host), { base: null, path: host.cwd }, { signal: this.lifetime.signal },
     )
     if (directory.kind !== 'directory') {
-      throw new ToolExecHostSelectionError(`${JSON.stringify(directory.path)} ${directory.kind === 'missing' ? 'does not exist' : 'is not a directory'} on host ${JSON.stringify(target.host)}`)
+      throw new ToolExecHostSelectionError(`${JSON.stringify(directory.path)} ${directory.kind === 'missing' ? 'does not exist' : 'is not a directory'} on host ${JSON.stringify(host.id)}`)
     }
-    this.store.select(session, this.workingDirectory.get(session), { host: found.alias, cwd: directory.path })
-    return { host: found.alias, cwd: directory.path }
+    return { kind: 'exec-host', id: found.alias, cwd: directory.path }
   }
+
+  /** Record a list and the machine the following calls run on, each only when it differs from what the log holds. */
+  private record(session: Session, hosts: readonly AllowedHost[], current: AllowedHost): void {
+    if (!sameHosts(hosts, this.store.allowed(session))) this.store.allow(session, hosts)
+    if (this.runsOn(session, current)) return
+    const target = current.kind === 'local' ? undefined : { host: current.id, cwd: current.cwd }
+    this.store.select(session, this.workingDirectory.get(session), target)
+  }
+
+  /** Whether the Session's tool calls already run on one machine, in the same directory for an execution host. */
+  private runsOn(session: Session, host: AllowedHost): boolean {
+    const selected = this.store.selected(session)
+    if (host.kind === 'local') return selected === undefined
+    return selected?.id === host.id && selected.cwd === host.cwd
+  }
+}
+
+/** How a diagnostic names one list entry. */
+function nameOf(host: AllowedHost): string {
+  return host.kind === 'local' ? 'the local machine' : `host ${JSON.stringify(host.id)}`
+}
+
+/** Identity of one list entry: its machine and, for an execution host, its directory. */
+function keyOf(host: AllowedHost): string {
+  return host.kind === 'local' ? 'local' : JSON.stringify([host.id, host.cwd])
+}
+
+/** Whether two lists name the same machines and directories in the same order. */
+function sameHosts(left: readonly AllowedHost[], right: readonly AllowedHost[]): boolean {
+  return left.map(keyOf).join('\n') === right.map(keyOf).join('\n')
 }

@@ -28,9 +28,10 @@ import { SwitchStyle } from './switch-style.ts'
 export { ExecHostAliasConflictError } from './aliases.ts'
 export type { ExecHostAlias } from './aliases.ts'
 export { WorktreeSessionError } from './selection.ts'
+export type { AllowedHost, AllowedHostsRecord } from './selection.ts'
 export {
   ToolExecHostSelectionError, ToolExecHostService,
-  type ToolExecHost, type ToolExecHostSelection,
+  type ToolExecHostDelegation,
 } from './service.ts'
 
 /** Cordis plugin name. */

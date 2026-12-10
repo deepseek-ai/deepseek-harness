@@ -128,7 +128,6 @@ describe('Execution Host bundle', () => {
   it('offers each concrete SSH Host alias in the option without change_host, and unloads with the profile', async () => {
     const { ctx, profile } = await boot()
     expect(ctx.execHosts.list()).toEqual([{ handle: 'ssh-dev', displayName: 'dev' }])
-    expect(ctx.toolExecHosts.hosts().map(host => [host.handle, host.local])).toEqual([['local', true], ['ssh-dev', false]])
     expect(ctx.tools.getAll().map(tool => tool.name)).not.toContain('change_host')
 
     const session = await createDetachedSession(ctx, { id: brandString<SessionId>('exec-host-bundle') })
