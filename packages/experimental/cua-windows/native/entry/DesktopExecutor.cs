@@ -51,9 +51,8 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
         return window;
     }
 
-    private static (WindowState Window, double X, double Y) Coordinate(AppState app, JsonElement parameters, RequestContext context)
+    private static (WindowState Window, double X, double Y) Coordinate(AppState app, WindowState window, JsonElement parameters)
     {
-        var window = Selected(app, parameters, context);
         if (OptionalString(parameters, "snapshotId") is { } snapshot) Accessibility.RequireSnapshot(app, snapshot, window.Id);
         return (window, parameters.GetProperty("x").GetDouble(), parameters.GetProperty("y").GetDouble());
     }
@@ -110,11 +109,6 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                     destination.Window, destination.Process);
             }
             return ActionResult();
-        }
-        object PointerCompleted(WindowState window, nint before = 0)
-        {
-            activity.Dispatch(state.Connection, String(request.Params, "appHandle"), window.Id, window.ProcessId, notifyPeers: false);
-            return ActionResult(before);
         }
         object Completed(WindowState? window, nint before = 0, bool dispatched = true)
         {
@@ -190,98 +184,9 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                 var target = Selected(recipient, parameters, context);
                 return Completed(target, before, Input.ButtonDown(state.Connection, recipient, target, name, context));
             }
-            if (request.Method == "mouseMove")
-            {
-                var recipient = state.App(String(parameters, "appHandle"));
-                var target = Selected(recipient, parameters, context);
-                (WindowState Window, double X, double Y) pointer;
-                if (parameters.TryGetProperty("elementId", out _))
-                {
-                    pointer = await mta.Invoke(() =>
-                    {
-                        var element = Accessibility.Element(recipient, target, String(parameters, "snapshotId"), String(parameters, "elementId"), context);
-                        var bounds = context.Ax(() => element.Element.Current.BoundingRectangle);
-                        if (bounds.IsEmpty) throw new NativeFailure("UNSUPPORTED", "The element has no pointer bounds");
-                        var geometry = element.Window.RequireObservation(recipient, context);
-                        return (element.Window, bounds.X + bounds.Width / 2 - geometry.Pixels.Left,
-                            bounds.Y + bounds.Height / 2 - geometry.Pixels.Top);
-                    }, cancellation);
-                }
-                else pointer = Coordinate(recipient, parameters, context);
-                var result = Flag(parameters, "useSystemInput")
-                    ? Input.MouseMove(recipient, pointer.Window, pointer.X, pointer.Y, context)
-                    : await sta.Invoke(_ => Input.MoveWindowMouse(recipient, pointer.Window, pointer.X, pointer.Y, context), cancellation);
-                Record(pointer.Window);
-                return result;
-            }
-            if (request.Method == "click")
-            {
-                var recipient = state.App(String(parameters, "appHandle"));
-                var target = Selected(recipient, parameters, context);
-                int? hold = null;
-                if (parameters.TryGetProperty("holdMs", out var duration))
-                {
-                    if (!duration.TryGetInt32(out var value) || value > config.MaxClickHoldMs)
-                        throw new NativeFailure("INVALID_ARGUMENT", "The requested click exceeds maxClickHoldMs");
-                    hold = value;
-                }
-                var name = OptionalString(parameters, "mouseButton") ?? "left";
-                var count = parameters.TryGetProperty("clickCount", out var clickCount) ? clickCount.GetInt32() : 1;
-                var modifiers = Modifiers(parameters);
-                (WindowState Window, double X, double Y) pointer;
-                if (parameters.TryGetProperty("elementId", out _))
-                {
-                    pointer = await mta.Invoke(() =>
-                    {
-                        var element = Accessibility.Element(recipient, target, String(parameters, "snapshotId"), String(parameters, "elementId"), context);
-                        var bounds = context.Ax(() => element.Element.Current.BoundingRectangle);
-                        if (bounds.IsEmpty) throw new NativeFailure("UNSUPPORTED", "The element has no pointer bounds");
-                        var geometry = element.Window.RequireObservation(recipient, context);
-                        return (element.Window, bounds.X + bounds.Width / 2 - geometry.Pixels.Left,
-                            bounds.Y + bounds.Height / 2 - geometry.Pixels.Top);
-                    }, cancellation);
-                }
-                else pointer = Coordinate(recipient, parameters, context);
-                if (Flag(parameters, "useSystemInput"))
-                {
-                    var before = Win32.GetForegroundWindow();
-                    DesktopSession.RequireInteractive();
-                    if (hold is { } held)
-                    {
-                        await Input.HoldClick(recipient, pointer.Window, pointer.X, pointer.Y, name, count, modifiers, held, context, Down);
-                        return PointerCompleted(target, before);
-                    }
-                    Input.Click(recipient, pointer.Window, pointer.X, pointer.Y, name, count, modifiers, context);
-                    return Completed(target, before);
-                }
-                await sta.Invoke(() => Input.ClickWindowMouse(recipient, pointer.Window, pointer.X, pointer.Y, name, count, modifiers, hold, context, Down), cancellation);
-                return PointerCompleted(target);
-                void Down() => activity.PointerDown(state.Connection, target.Id, target.ProcessId);
-            }
-            if (request.Method == "drag")
-            {
-                var recipient = state.App(String(parameters, "appHandle"));
-                var target = Selected(recipient, parameters, context);
-                if (OptionalString(parameters, "snapshotId") is { } snapshot) Accessibility.RequireSnapshot(recipient, snapshot, target.Id);
-                var name = OptionalString(parameters, "mouseButton") ?? "left";
-                var modifiers = Modifiers(parameters);
-                var fromX = parameters.GetProperty("fromX").GetDouble();
-                var fromY = parameters.GetProperty("fromY").GetDouble();
-                var toX = parameters.GetProperty("toX").GetDouble();
-                var toY = parameters.GetProperty("toY").GetDouble();
-                var durationMs = parameters.GetProperty("durationMs").GetInt32();
-                var steps = parameters.GetProperty("steps").GetInt32();
-                if (Flag(parameters, "useSystemInput"))
-                {
-                    var before = Win32.GetForegroundWindow();
-                    DesktopSession.RequireInteractive();
-                    await Input.Drag(recipient, target, fromX, fromY, toX, toY, name, modifiers, durationMs, steps, context, Down);
-                    return PointerCompleted(target, before);
-                }
-                await sta.Invoke(() => Input.DragWindowMouse(recipient, target, fromX, fromY, toX, toY, name, modifiers, durationMs, steps, context, Down), cancellation);
-                return PointerCompleted(target);
-                void Down() => activity.PointerDown(state.Connection, target.Id, target.ProcessId);
-            }
+            if (request.Method == "mouseMove") return await MouseMove(state, parameters, context);
+            if (request.Method == "click") return await Click(state, parameters, context);
+            if (request.Method == "drag") return await Drag(state, parameters, context);
             DesktopSession.RequireInteractive();
             if (request.Method == "listApps") return DesktopWindows.ListApps(context);
             if (request.Method == "findApps")
@@ -360,7 +265,7 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                 }
                 case "scroll":
                 {
-                    var target = Coordinate(app, parameters, context);
+                    var target = Coordinate(app, Selected(app, parameters, context), parameters);
                     Input.Scroll(app, target.Window, target.X, target.Y, parameters.GetProperty("deltaLinesX").GetInt32(),
                         parameters.GetProperty("deltaLinesY").GetInt32(), context);
                     return Completed(target.Window, foreground);

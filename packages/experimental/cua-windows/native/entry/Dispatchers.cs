@@ -70,7 +70,7 @@ internal sealed class StaDispatcher : IAsyncDisposable
     private readonly Thread thread;
     private ServiceControl? service;
 
-    internal StaDispatcher(string threadName = "dsh-cua-clipboard")
+    internal StaDispatcher(string threadName = "dsh-cua-desktop")
     {
         thread = new Thread(() =>
         {
