@@ -1,10 +1,10 @@
-/** Side conversation activity projection, Session island icon, and menu target declaration for the Session panel. */
+/** Side conversation activity projection, status dot resolver, Session island icon, and menu target declaration. */
 import type { ReactNode } from 'react'
 import type { SessionListState } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
-import { IconQueueOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
+import { IconQueueOutlineRegular, type StateDotState } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type { SessionPanelActivityItem } from '@deepseek-ai/dsh-client-ui-session-panel/client'
-import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
+import type { SessionStatus, SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '../types.ts'
 
@@ -26,6 +26,23 @@ declare module '@deepseek-ai/dsh-client-ui-context-menu/client' {
 const NO_SIDES: readonly SessionId[] = []
 /** Pending interactions the sidebar rows show too; other kinds are answered elsewhere. */
 const WAITING_KINDS: ReadonlySet<string> = new Set(['approval', 'plan-review', 'question'])
+
+/**
+ * The states a side conversation's status dot shows: a pending interaction outranks live activity, as on a sidebar row.
+ * Unread completions are not shown, since reading a side conversation in its Sidebar tab does not acknowledge them.
+ */
+type SidechatDotState = Extract<StateDotState, 'warning' | 'ongoing' | 'idle'>
+
+/**
+ * Resolve a side conversation's status dot state for its Session panel row and Sidebar tab title.
+ * @param status - the status service's facts for the Session, or undefined before the status service has an entry.
+ * @param running - the list row's running state, which stands in while the status service has no running answer.
+ * @returns the dot state.
+ */
+export function sidechatDotState(status: SessionStatus | undefined, running: boolean): SidechatDotState {
+  if (status?.pendingInteraction !== undefined && WAITING_KINDS.has(status.pendingInteraction.kind)) return 'warning'
+  return (status?.running ?? running) ? 'ongoing' : 'idle'
+}
 
 /**
  * Decorative 16px conversation glyph rendered in the Session island's keyed activity icon slot.
@@ -60,12 +77,10 @@ export function sidechatActivities(
     if (archived?.has(childId)) continue
     const summary = summaries[childId]
     if (summary === undefined) continue
-    const live = statuses.get(childId)
-    const waiting = live?.pendingInteraction !== undefined && WAITING_KINDS.has(live.pendingInteraction.kind)
-    const running = live?.running ?? summary.running
+    const dot = sidechatDotState(statuses.get(childId), summary.running)
     let status: SessionPanelActivityItem['status'] = 'done'
-    if (waiting) status = 'attention'
-    else if (running) status = 'running'
+    if (dot === 'warning') status = 'attention'
+    else if (dot === 'ongoing') status = 'running'
     rows.push({
       id: childId,
       status,

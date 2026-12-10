@@ -15,6 +15,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import { IconQueueOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import type {} from '@deepseek-ai/dsh-client-ui-commands/client'
 import type { SessionPanelActivityItem } from '@deepseek-ai/dsh-client-ui-session-panel/client'
+import type {} from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -219,9 +220,13 @@ function registerUi(ctx: Context): void {
       ctx.logger.warn(`sidechat: reading the projections of "${row.id}" failed: ${String(error)}`)
     })
   }
-  ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
-    name: 'sidebar.right.pane.tab.title', key: id, locale: NS,
-  }, SidechatTitle)), 'sidechat: tab title')
+  ctx.inject(['uiSession', 'uiSession.sessionStatus'], (statusScope) => {
+    statusScope.effect(() => statusScope.slots.inject('sidebar.right.pane.tab.title', () => statusScope.slots.register({
+      name: 'sidebar.right.pane.tab.title',
+      key: id,
+      locale: NS,
+    }, SidechatTitle)), 'sidechat: tab title')
+  })
 }
 
 function registerSidechatMenu(ctx: Context, control: SidechatControl, t: PropsLocale<typeof NS>['t']): void {

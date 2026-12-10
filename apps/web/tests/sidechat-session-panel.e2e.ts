@@ -176,9 +176,11 @@ describe('web e2e: side conversations in the Session panel', () => {
     }))
     await expect.poll(() => adapter.activeCalls === 1 && firstSideAgent.status === 'running', { timeout: 15_000 }).toBe(true)
     await page.getByRole('button', { name: 'Session panel Side conversations 1', exact: true }).waitFor()
+    await sideTab.locator('[data-state="ongoing"]').waitFor()
     adapter.release()
     await firstSideAgent.whenIdle()
     await page.getByRole('button', { name: 'Session panel', exact: true }).waitFor()
+    await sideTab.locator('svg[data-icon="dsw-icon-queue-outline-regular"]').waitFor()
 
     reusedSecondAgent.model.select({ provider: HOLD_PROVIDER, model: HOLD_MODEL })
     reusedSecondAgent.followup(createUserMessage({

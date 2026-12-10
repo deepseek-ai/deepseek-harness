@@ -5,7 +5,7 @@ import { render } from '@testing-library/react'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionStatusSnapshot } from '@deepseek-ai/dsh-client-ui-session-status/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import { sidechatActivities, SidechatActivityIcon } from '../src/client/section.tsx'
+import { sidechatActivities, SidechatActivityIcon, sidechatDotState } from '../src/client/section.tsx'
 
 function side(id: string, updatedAt: number, extra: Partial<SessionSummary> = {}): SessionSummary {
   return {
@@ -20,6 +20,13 @@ function side(id: string, updatedAt: number, extra: Partial<SessionSummary> = {}
 }
 
 describe('sidechatActivities', () => {
+  it('resolves warning, ongoing, and idle dot states across live status and summary fallbacks', () => {
+    expect(sidechatDotState(undefined, false)).toBe('idle')
+    expect(sidechatDotState(undefined, true)).toBe('ongoing')
+    expect(sidechatDotState({ running: false, pendingInteraction: { kind: 'approval' } } as never, false)).toBe('warning')
+    expect(sidechatDotState({ running: false, pendingInteraction: { kind: 'custom-other' } } as never, true)).toBe('idle')
+  })
+
   it('renders the 16px activity icon for the Session island', () => {
     const iconView = render(<SidechatActivityIcon />)
     const svg = iconView.container.querySelector('svg')!

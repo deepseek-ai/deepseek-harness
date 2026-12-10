@@ -331,6 +331,10 @@ it('mounts the Remote, registers contributions through effects, and removes all 
   const refreshed = snap.getSnapshot()
   expect(refreshed[0]!.status).toBe('running')
   expect(refreshed[0]!.action).toEqual(first[0]!.action)
+  expect(records.get('sidebar.right.pane.tab.title')).toMatchObject({
+    name: 'sidebar.right.pane.tab.title',
+    key: '@deepseek-ai/dsh-client-ui-sidechat',
+  })
   off()
   statusStore.set(new Map())
   expect(onActivitiesChanged).toHaveBeenCalledTimes(1)
