@@ -22,7 +22,7 @@ import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import SystemPrompt, { renderContextSnapshot } from '@deepseek-ai/dsh-system-prompt'
 import WorkingDirectoryService from '@deepseek-ai/dsh-working-directory'
 import WorkspaceRegistry from '@deepseek-ai/dsh-workspace'
-import type { Environment, EnvironmentId, Workspace } from '@deepseek-ai/dsh-workspace'
+import type { DirectoryResource, Environment, EnvironmentId, Workspace } from '@deepseek-ai/dsh-workspace'
 import type { EnvironmentSource } from '../src/follow.ts'
 import { MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 
@@ -77,6 +77,14 @@ export async function mountRegistry(ctx: Context): Promise<void> {
   await ctx.plugin(WorkspaceRegistry)
 }
 
+/**
+ * Directory resources for the given paths, in order.
+ * @param paths - directory paths; the first is the main directory.
+ */
+export function directories(...paths: string[]): DirectoryResource[] {
+  return paths.map(path => ({ kind: 'dir', path }))
+}
+
 /** Saved environments that a test stores directly, with the reads the plugin makes of a workspace registry. */
 export interface SavedEnvironments {
   /** What the plugin reads. */
@@ -117,11 +125,11 @@ export function savedEnvironments(): SavedEnvironments {
       },
     },
     store(id, paths) {
-      const [main, ...rest] = paths
+      const [main, ...rest] = directories(...paths)
       if (main === undefined) throw new Error('an environment needs at least one directory')
       const environment: Environment = {
         id: brandString<EnvironmentId>(id),
-        resources: [{ kind: 'dir', path: main }, ...rest.map(path => ({ kind: 'dir' as const, path }))],
+        resources: [main, ...rest],
         createdAt: '2026-12-01T00:00:00.000Z',
         updatedAt: '2026-12-01T00:00:00.000Z',
       }

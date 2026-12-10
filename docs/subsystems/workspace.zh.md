@@ -117,17 +117,18 @@ interface EnvironmentStore {
    * Session log: one that follows the environment takes the new directories
    * when its next turn starts. A directory the record already stores keeps
    * its stored path without a filesystem check, so a list that still names a
-   * deleted directory stays valid; any other entry is resolved through
+   * deleted directory stays valid; any other directory is resolved through
    * `fs.realpath` and stored as that physical path, because the sandbox
    * refuses a write root that passes through a symlink.
    * @param id - Environment to change.
-   * @param paths - The complete new list of directories in fully qualified spellings, the main directory first.
+   * @param resources - The complete new list, the main directory first. The `path` of a directory may be any
+   *   fully qualified spelling of it.
    * @returns the stored environment after the change.
    * @throws `EnvironmentUnknownError` when no record has the id.
    * @throws `EnvironmentResourcesInvalidError` when the list is empty, repeats a directory, or names a new entry
    *   that is not an existing directory. Nothing is written.
    */
-  setResources(id: EnvironmentId, paths: readonly string[]): Promise<Environment>
+  setResources(id: EnvironmentId, resources: readonly EnvironmentResource[]): Promise<Environment>
 }
 ```
 

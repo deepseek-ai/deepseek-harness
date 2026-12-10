@@ -432,7 +432,9 @@ describe('WorkspaceController follow', () => {
     await nextFrame(iterator)
 
     const moved = stageDir(root, 'moved')
-    await ctx.workspaceRegistry.environments.setResources(first.defaultEnvironmentId, [moved, firstPath])
+    await ctx.workspaceRegistry.environments.setResources(
+      first.defaultEnvironmentId, [{ kind: 'dir', path: moved }, { kind: 'dir', path: firstPath }],
+    )
     await expect(nextFrame(iterator)).resolves.toMatchObject({
       type: 'upsert', workspace: { workspaceId: first.id, path: moved },
     })

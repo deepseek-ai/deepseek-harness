@@ -28,7 +28,7 @@ import WorkspaceRegistry, {
   WorkspaceOrderInvalidError,
   WorkspaceSessionOwnedError,
 } from '../src/index.ts'
-import type { Config, WorkspaceDomainState, WorkspaceRecord } from '../src/index.ts'
+import type { Config, DirectoryResource, WorkspaceDomainState, WorkspaceRecord } from '../src/index.ts'
 import { currentWorkspaceRecord } from '../src/entity.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath } from '../src/paths.ts'
 import * as workspacePaths from '../src/paths.ts'
@@ -161,6 +161,9 @@ function record(path: string, sessionIds: string[], createdAt = '2026-07-24T00:0
     updatedAt: createdAt,
   }
 }
+
+/** Directory resources for the given paths, in order. */
+const directories = (...paths: string[]): DirectoryResource[] => paths.map(path => ({ kind: 'dir', path }))
 
 /** The directory new Sessions of a workspace start in. */
 const mainFolder = (registry: WorkspaceRegistry, workspace: Workspace): string =>
@@ -1909,22 +1912,22 @@ describe('environments of workspaces', () => {
     const environmentId = workspace.defaultEnvironmentId
     const created = registry.environments.require(environmentId)
 
-    const stack = await registry.environments.setResources(environmentId, [web, alias])
+    const stack = await registry.environments.setResources(environmentId, directories(web, alias))
     expect(stack).toMatchObject({ id: environmentId, resources: [{ kind: 'dir', path: web }, { kind: 'dir', path: api }], createdAt: created.createdAt })
     expect(registry.environments.require(environmentId)).toEqual(stack)
     expect(storedEnvironments(pool).get(environmentId)).toMatchObject({ resources: [{ kind: 'dir', path: web }, { kind: 'dir', path: api }] })
     // Directories may contain each other; only the same directory twice is refused.
-    const nested = await registry.environments.setResources(environmentId, [web, base])
+    const nested = await registry.environments.setResources(environmentId, directories(web, base))
     expect(nested.resources).toEqual([{ kind: 'dir', path: web }, { kind: 'dir', path: base }])
 
-    await expect(registry.environments.setResources(environmentId, [])).rejects.toThrow(/at least one directory/)
-    await expect(registry.environments.setResources(environmentId, [api, alias])).rejects.toThrow(/listed twice/)
-    await expect(registry.environments.setResources(environmentId, [join(base, 'env-missing')]))
+    await expect(registry.environments.setResources(environmentId, directories())).rejects.toThrow(/at least one directory/)
+    await expect(registry.environments.setResources(environmentId, directories(api, alias))).rejects.toThrow(/listed twice/)
+    await expect(registry.environments.setResources(environmentId, directories(join(base, 'env-missing'))))
       .rejects.toThrow(/does not resolve to a directory/)
-    await expect(registry.environments.setResources(environmentId, ['.'])).rejects.toBeInstanceOf(EnvironmentResourcesInvalidError)
-    await expect(registry.environments.setResources(environmentId, [file])).rejects.toThrow(/is not a directory/)
+    await expect(registry.environments.setResources(environmentId, directories('.'))).rejects.toBeInstanceOf(EnvironmentResourcesInvalidError)
+    await expect(registry.environments.setResources(environmentId, directories(file))).rejects.toThrow(/is not a directory/)
     expect(registry.environments.get(environmentId)).toEqual(nested)
-    const unknown = registry.environments.setResources(brandString<EnvironmentId>('unknown'), [web])
+    const unknown = registry.environments.setResources(brandString<EnvironmentId>('unknown'), directories(web))
     await expect(unknown).rejects.toBeInstanceOf(EnvironmentUnknownError)
     await expect(unknown).rejects.toMatchObject({ environmentId: 'unknown' })
   })
@@ -1936,13 +1939,13 @@ describe('environments of workspaces', () => {
     const result = await harness()
     const workspace = await result.registry.create(web)
     const environmentId = workspace.defaultEnvironmentId
-    await result.registry.environments.setResources(environmentId, [web, api])
+    await result.registry.environments.setResources(environmentId, directories(web, api))
     await rm(api, { recursive: true })
 
     // The stored resource stays although its directory is gone; the new entry must exist; the order is the new one.
-    const changed = await result.registry.environments.setResources(environmentId, [api, docs, web])
+    const changed = await result.registry.environments.setResources(environmentId, directories(api, docs, web))
     expect(changed.resources).toEqual([{ kind: 'dir', path: api }, { kind: 'dir', path: docs }, { kind: 'dir', path: web }])
-    await expect(result.registry.environments.setResources(environmentId, [api, join(base, 'change-missing')]))
+    await expect(result.registry.environments.setResources(environmentId, directories(api, join(base, 'change-missing'))))
       .rejects.toBeInstanceOf(EnvironmentResourcesInvalidError)
     expect(result.registry.environments.get(environmentId)).toEqual(changed)
     expect(mainFolder(result.registry, workspace)).toBe(api)
@@ -1950,7 +1953,7 @@ describe('environments of workspaces', () => {
 
     // A change of the first resource moves where new Sessions start, without a write to the workspace record.
     const written = result.changes.length
-    await result.registry.environments.setResources(environmentId, [docs, web])
+    await result.registry.environments.setResources(environmentId, directories(docs, web))
     expect(result.changes.slice(written).map(change => change.table)).toEqual(['environments'])
     expect(await result.registry.resolveByPath(docs)).toBe(workspace)
     await result.fiber.dispose()
@@ -1963,7 +1966,7 @@ describe('environments of workspaces', () => {
     const { registry } = await harness()
     const older = await registry.create(dir)
     const newer = await registry.create(await makeDir('shared-start-newer'))
-    await registry.environments.setResources(newer.defaultEnvironmentId, [dir])
+    await registry.environments.setResources(newer.defaultEnvironmentId, directories(dir))
     expect(registry.list()).toEqual([newer, older])
     expect(await registry.resolveByPath(dir)).toBe(newer)
     expect(await registry.create(dir)).toBe(newer)

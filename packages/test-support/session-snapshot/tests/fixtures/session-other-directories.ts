@@ -25,7 +25,9 @@ export function apply(ctx: Context): void {
   ctx.on('agent/created', async ({ agent }) => {
     const main = process.cwd()
     const { defaultEnvironmentId } = await ctx.workspaceRegistry.create(main)
-    const environment = await ctx.workspaceRegistry.environments.setResources(defaultEnvironmentId, [main, SHARED, join(main, 'inside')])
+    const environment = await ctx.workspaceRegistry.environments.setResources(
+      defaultEnvironmentId, [main, SHARED, join(main, 'inside')].map(path => ({ kind: 'dir', path })),
+    )
     ctx.workingDirectory.setEnvironment(agent.session, { id: environment.id })
     return undefined
   })

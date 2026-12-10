@@ -8664,7 +8664,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'Environments',
-    declaration: 'export class Environments implements EnvironmentStore {\n    constructor(private readonly host: EnvironmentsHost);\n    get(id: EnvironmentId): Environment | undefined;\n    require(id: EnvironmentId): Environment;\n    mainDirectory(id: EnvironmentId): string;\n    setResources(id: EnvironmentId, paths: readonly string[]): Promise<Environment>;\n}',
+    declaration: 'export class Environments implements EnvironmentStore {\n    constructor(private readonly host: EnvironmentsHost);\n    get(id: EnvironmentId): Environment | undefined;\n    require(id: EnvironmentId): Environment;\n    mainDirectory(id: EnvironmentId): string;\n    setResources(id: EnvironmentId, resources: readonly EnvironmentResource[]): Promise<Environment>;\n}',
   },
   {
     name: 'EnvironmentsHost',
@@ -8672,7 +8672,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'EnvironmentStore',
-    declaration: 'export interface EnvironmentStore {\n    get(id: EnvironmentId): Environment | undefined;\n    require(id: EnvironmentId): Environment;\n    mainDirectory(id: EnvironmentId): string;\n    setResources(id: EnvironmentId, paths: readonly string[]): Promise<Environment>;\n}',
+    declaration: 'export interface EnvironmentStore {\n    get(id: EnvironmentId): Environment | undefined;\n    require(id: EnvironmentId): Environment;\n    mainDirectory(id: EnvironmentId): string;\n    setResources(id: EnvironmentId, resources: readonly EnvironmentResource[]): Promise<Environment>;\n}',
   },
   {
     name: 'EpochHeader',

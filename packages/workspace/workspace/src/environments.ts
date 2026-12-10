@@ -10,7 +10,7 @@ import { HarnessError } from '@deepseek-ai/dsh-error'
 import type { KvTable } from '@deepseek-ai/dsh-storage-domain'
 import { realpathNormalize } from './paths.ts'
 import type { EnvironmentRecord } from './spec.ts'
-import type { DirectoryResource, Environment, EnvironmentId, EnvironmentStore } from './types.ts'
+import type { DirectoryResource, Environment, EnvironmentId, EnvironmentResource, EnvironmentStore } from './types.ts'
 
 /** An environment read or write named an id the registry holds no record for. Code `ENVIRONMENT_UNKNOWN`. */
 export class EnvironmentUnknownError extends HarnessError {
@@ -93,18 +93,32 @@ async function physicalDirectory(path: string): Promise<string> {
 }
 
 /**
- * Build the stored resource tuple from physical paths.
- * @param paths - Physical paths in list order.
+ * Resolve one requested resource to the record to store. A directory the environment already stores keeps its
+ * stored path without a filesystem check; any other directory is resolved to its physical path.
+ * @param resource - The requested resource.
+ * @param stored - Paths of the directories the environment stores now.
+ * @returns the resource to store.
+ * @throws EnvironmentResourcesInvalidError when a new directory does not resolve to an existing directory.
+ */
+async function storedResource(resource: EnvironmentResource, stored: ReadonlySet<string>): Promise<EnvironmentResource> {
+  // A directory is the only kind. A further kind fails this assignment at compile time and gets its own rule here.
+  const directory: DirectoryResource = resource
+  return { kind: 'dir', path: stored.has(directory.path) ? directory.path : await physicalDirectory(directory.path) }
+}
+
+/**
+ * Build the stored resource tuple.
+ * @param resources - Resources with physical paths, in list order.
  * @returns the tuple.
  * @throws EnvironmentResourcesInvalidError when the list is empty or names one directory twice.
  */
-function resourceTuple(paths: readonly string[]): EnvironmentRecord['resources'] {
-  const [main, ...rest] = paths
+function resourceTuple(resources: readonly EnvironmentResource[]): EnvironmentRecord['resources'] {
+  const [main, ...rest] = resources
   if (main === undefined) throw new EnvironmentResourcesInvalidError('an environment needs at least one directory')
+  const paths = resources.map(resource => resource.path)
   const repeated = paths.find((path, index) => paths.indexOf(path) !== index)
   if (repeated !== undefined) throw new EnvironmentResourcesInvalidError(`environment directory '${repeated}' is listed twice`)
-  const directory = (path: string): DirectoryResource => ({ kind: 'dir', path })
-  return [directory(main), ...rest.map(directory)]
+  return [main, ...rest]
 }
 
 /**
@@ -134,16 +148,16 @@ export class Environments implements EnvironmentStore {
     return mainDirectoryOf(this.require(id))
   }
 
-  setResources(id: EnvironmentId, paths: readonly string[]): Promise<Environment> {
+  setResources(id: EnvironmentId, resources: readonly EnvironmentResource[]): Promise<Environment> {
     return this.host.enqueue(async () => {
       const table = this.host.table()
       const current = table.get(id)
       if (current === undefined) throw new EnvironmentUnknownError(id)
       const stored = new Set(current.resources.map(resource => resource.path))
-      const physical: string[] = []
-      for (const path of paths) physical.push(stored.has(path) ? path : await physicalDirectory(path))
-      const resources = resourceTuple(physical)
-      const next = await table.update(id, record => ({ ...record, resources, updatedAt: new Date().toISOString() }))
+      const physical: EnvironmentResource[] = []
+      for (const resource of resources) physical.push(await storedResource(resource, stored))
+      const tuple = resourceTuple(physical)
+      const next = await table.update(id, record => ({ ...record, resources: tuple, updatedAt: new Date().toISOString() }))
       return environmentOf(id, next)
     })
   }
