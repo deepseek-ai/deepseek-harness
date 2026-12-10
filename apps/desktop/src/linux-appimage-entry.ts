@@ -16,8 +16,8 @@ export async function installLinuxAppImageEntry(dataHome: string, image: string,
     throw /* plain-error: The AppImage runtime supplies an absolute executable path representable in Exec. */ new TypeError('Invalid AppImage path for desktop registration')
   }
   const entry = join(dataHome, 'applications', 'deepseek-harness.desktop')
-  const previous = await readFile(entry, 'utf8').catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return undefined
+  const previous = await readFile(entry, 'utf8').catch((error: unknown) => {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined
     throw error
   })
   if (previous !== undefined && !previous.split('\n').includes(owned)) return
