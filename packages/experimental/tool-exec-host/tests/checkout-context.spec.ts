@@ -2,8 +2,9 @@
  * Real Loader composition for checkout-scoped project context: after `change_host`, the next model request carries
  * the selected checkout's instruction chain and project skill catalog, the `skill` tool loads that checkout's body
  * and relative resources, user-global instructions and installed skills stay on the DSH host, and every path names
- * its host. Both checkouts share relative paths, the project skill name, and the resource name, and differ in every
- * content.
+ * its host. Without `change_host`, a selected host is the agent's only machine, and the request carries that host's
+ * own context under paths that name no host. Both checkouts share relative paths, the project skill name, and the
+ * resource name, and differ in every content.
  */
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -125,12 +126,14 @@ interface Booted {
   readonly adapter: ScriptedAdapter
   readonly local: string
   readonly remote: string
+  /** Home directory of the execution host's daemon, which inherits this process's environment. */
+  readonly remoteHome: string
 }
 
 /**
  * Boot the composition with two checkouts of one layout. The harness home holds the user-global instruction file and
  * one installed skill; each checkout holds a root `AGENTS.md`, the identically named project skill, and its own
- * resource file.
+ * resource file. The home directory of the build host holds its own instruction file.
  */
 async function boot(allowHostSwitch = false): Promise<Booted> {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-tool-exec-host-checkout-')))
@@ -152,6 +155,11 @@ async function boot(allowHostSwitch = false): Promise<Booted> {
   ].join('\n'))
   vi.stubEnv('DSH_HOME', home)
   vi.stubEnv('DSH_AGENTS_HOME', join(home, '.agents'))
+  // The local daemon reads its home from the environment it inherits, so it never sees the real home of this user.
+  const remoteHome = join(root, 'remote-home')
+  await write(join(remoteHome, '.dsh/AGENTS.md'), 'Home instructions on the build host.\n')
+  vi.stubEnv('HOME', remoteHome)
+  vi.stubEnv('USERPROFILE', remoteHome)
   const adapter = new ScriptedAdapter()
   const modules = {
     'session-projection': SessionProjectionRegistry, sessions: SessionStore, 'session-data': PersistedSessionData, 'system-prompt': SystemPrompt,
@@ -197,7 +205,7 @@ async function boot(allowHostSwitch = false): Promise<Booted> {
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(file).href } })
   await ctx.loader.await()
   for (const entry of ctx.loader.entries()) await entry.fiber?.await()
-  return { ctx, adapter, local, remote }
+  return { ctx, adapter, local, remote, remoteHome }
 }
 
 async function createAgent(ctx: Context, cwd: string): Promise<Agent> {
@@ -237,8 +245,8 @@ function contextTexts(request: GenerateOptions, kind: string): string[] {
 }
 
 describe('checkout instructions and skills through real Loader composition', () => {
-  it.each(['local', 'remote'])('omits host context for the %s checkout when change_host is disabled', async (checkout) => {
-    const { ctx, adapter, local, remote } = await boot()
+  it.each(['local', 'remote'])('gives the agent the %s checkout as its only machine when change_host is disabled', async (checkout) => {
+    const { ctx, adapter, local, remote, remoteHome } = await boot()
     const agent = await createAgent(ctx, local)
     const label = checkout === 'remote' ? 'Remote' : 'Local'
     if (checkout === 'remote') await ctx.toolExecHosts.set(agent.session, { host: 'build', cwd: remote })
@@ -251,6 +259,11 @@ describe('checkout instructions and skills through real Loader composition', () 
     expect(names).toContain('read')
     expect(names).not.toContain('change_host')
     expect(contextText(first!, 'agent-instructions')).toContain(`Instructions from: AGENTS.md\n\n${label} checkout instructions.`)
+    // This machine's user-global instructions stay, and the home instructions of a selected host join them.
+    expect(contextText(first!, 'agent-instructions')).toContain('User-global instructions from the DSH host.')
+    const homeInstructions = `Instructions from: ${join(remoteHome, '.dsh/AGENTS.md')}\n\nHome instructions on the build host.`
+    if (checkout === 'remote') expect(contextText(first!, 'agent-instructions')).toContain(homeInstructions)
+    else expect(contextText(first!, 'agent-instructions')).not.toContain(homeInstructions)
     const readResult = afterRead!.messages.find(message => message.role === 'tool')
     const readText = readResult?.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
     expect(readText).toContain(`${label} checkout instructions.`)
@@ -259,6 +272,26 @@ describe('checkout instructions and skills through real Loader composition', () 
       expect(messageText(request)).not.toContain('on host')
     }
   })
+
+  it('gives the agent the context of the host that a Host plugin selects between two turns', async () => {
+    const { ctx, adapter, local, remote, remoteHome } = await boot()
+    const agent = await createAgent(ctx, local)
+    adapter.plan(textResponse('Started here.'), textResponse('Continued on the build host.'))
+
+    await turn(ctx, agent, 'Start on this machine.')
+    await ctx.toolExecHosts.set(agent.session, { host: 'build', cwd: remote })
+    await turn(ctx, agent, 'Continue on the build host.')
+    const [, switched] = adapter.requests
+    // The request that follows the selection adds the host's home file and the checkout's file, which differs from this
+    // machine's; this machine's user-global instructions stay as the first request gave them.
+    const instructions = contextTexts(switched!, 'agent-instructions')
+    expect(instructions).toHaveLength(2)
+    expect(instructions[1]).toContain(`Additional instructions from: ${join(remoteHome, '.dsh/AGENTS.md')}\n`)
+    expect(instructions[1]).toContain('Home instructions on the build host.')
+    expect(instructions[1]).toContain('Updated instructions from: AGENTS.md\n')
+    expect(instructions[1]).toContain('Remote checkout instructions.')
+    expect(instructions[1]).not.toContain('User-global instructions from the DSH host.')
+  }, 120_000)
 
   it('follows change_host for project instructions and skills, and returns to this machine with change_host local', async () => {
     const { ctx, adapter, local, remote } = await boot(true)

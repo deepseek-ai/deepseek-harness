@@ -8,7 +8,9 @@
  * the project chain comes from that execution host's checkout through the optional
  * `ctx.execHosts` service; user-global files stay on `ctx.fs`. While the optional
  * `ctx.toolExecHosts` service reports that the model can switch hosts, instruction headings
- * name the host of their file.
+ * name the host of their file. While it reports that the model cannot switch hosts, that
+ * execution host is the agent's only machine, and the user-global files in its home directory
+ * follow this machine's in the same snapshot run.
  *
  * @module @deepseek-ai/dsh-agent-instructions
  */
@@ -24,7 +26,7 @@ import type { Session, UserMessage } from '@deepseek-ai/dsh-session'
 import type { ToolHostTarget, ToolExecution, ToolExecutionResult, ToolExecutionToken } from '@deepseek-ai/dsh-tools'
 import type {} from '@deepseek-ai/dsh-tool-exec-host'
 import { Config, resolveConfig, workspaceBaselineIdentity, type ResolvedConfig } from './config.ts'
-import { loadBaselineInstructionSet } from './files.ts'
+import { executionHostHomeFiles, loadBaselineInstructionSet, type ExecutionHostFiles } from './files.ts'
 import { trimmedInstructionDigest } from './digest.ts'
 import {
   applyInstructionVersionUpdates,
@@ -39,8 +41,10 @@ import {
 } from './state.ts'
 import {
   decodeScopeKey,
+  displayPathFunctions,
   instructionCandidateGroup,
   instructionScopeKey,
+  inUserGlobalChain,
   isUserGlobalDirectory,
   scopeForDisplayPath,
   type AgentInstructionChange,
@@ -121,7 +125,7 @@ function buildSnapshotRequest(
   const extraDirectories = new Set<string>()
   const addScopeDir = (scope: string): void => {
     const { directory } = decodeScopeKey(scope)
-    if (!isUserGlobalDirectory(directory)) extraDirectories.add(directory)
+    if (!inUserGlobalChain(directory)) extraDirectories.add(directory)
   }
   for (const scope of effective.keys()) addScopeDir(scope)
   for (const message of pending) {
@@ -144,7 +148,8 @@ function buildSnapshotRequest(
       if (isUserGlobalDirectory(directory)) continue
       const previous = reusable.get(scope)
       if (previous === undefined || previous.action === 'remove' || previous.digest !== cached.digest) continue
-      expectedVersions[nodePath.join(directory, candidateName)] = cached.version
+      // A project candidate is keyed by its project-relative path, an execution-host home file by its absolute path.
+      expectedVersions[displayPathFunctions(directory).join(directory, candidateName)] = cached.version
     }
   }
   return {
@@ -234,7 +239,8 @@ export function apply(ctx: Context, config: Config): void {
     const changes: AgentInstructionChange[] = []
     let desiredBaseline = false
     const authorityMessages = [...claimed]
-    // The project chain follows the checkout the Session's tool calls target; user-global files stay on ctx.fs.
+    // The project chain follows the checkout the Session's tool calls target; user-global files come from ctx.fs and,
+    // while that execution host is the agent's only machine, also from its home directory.
     const host = ctx.workingDirectory.host(agent.session)
     // A preparation and the cached file versions describe one host's files, so neither outlives a host switch.
     let prepared = baselinePreparations.get(agent.session)
@@ -262,12 +268,22 @@ export function apply(ctx: Context, config: Config): void {
       instructionVersions.get(agent.session),
     )
     let snapshot: ProjectInstructionSnapshot
+    let executionHost: ExecutionHostFiles | undefined
     if (host === undefined) {
       snapshot = await inspectProjectInstructions(request, { files: fileSystem, path: nodePath, signal })
     } else {
       try {
-        if (execHostSnapshot === undefined) throw new Error('no execution host registry is loaded')
-        snapshot = await execHostSnapshot.inspect(execHostSnapshot.execHosts.handle(host.id), request, { signal })
+        const remote = execHostSnapshot
+        if (remote === undefined) throw new Error('no execution host registry is loaded')
+        const handle = remote.execHosts.handle(host.id)
+        let homeFiles: string[] = []
+        // The home directory comes from the connection's handshake, which the snapshot run needs anyway.
+        if (toolExecHosts?.allowHostSwitch === false) {
+          const { home, platform } = await remote.execHosts.capabilities(handle, { signal })
+          homeFiles = executionHostHomeFiles(home, platform)
+        }
+        snapshot = await remote.inspect(handle, { ...request, homeFiles }, { signal })
+        executionHost = { id: host.id, homeFiles }
       } catch (error: unknown) {
         signal.throwIfAborted()
         // An unreachable checkout keeps the visible instructions, so the agent can still select another host.
@@ -301,6 +317,7 @@ export function apply(ctx: Context, config: Config): void {
         projectRoot,
         replacePreviousBaseline,
         hosts,
+        executionHost,
         signal,
       }, userGlobalFileSystem, projectFileSystem)
       const baseline = baselineInstructionState(instructions?.included ?? [])
@@ -371,6 +388,7 @@ export function apply(ctx: Context, config: Config): void {
         touchedPaths,
         projectRoot,
         hosts,
+        executionHost,
         signal,
       },
     )
