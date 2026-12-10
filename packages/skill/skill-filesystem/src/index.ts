@@ -6,7 +6,10 @@
  * user roots, parses YAML frontmatter, and loads bodies through `ctx.fs` when a
  * filesystem service is present. A lookup that names a non-local execution host
  * reads the project roots in that execution host through the optional
- * `ctx.execHosts` service; the other roots stay on the local host.
+ * `ctx.execHosts` service; the other roots stay on the local host, unless the
+ * optional `ctx.toolExecHosts` service reports that the model cannot switch
+ * hosts: that execution host is then the agent's only machine, and its home
+ * roots replace every root of the local host.
  *
  * @module @deepseek-ai/dsh-skill-filesystem
  */
@@ -15,10 +18,11 @@ import * as nodeFs from 'node:fs/promises'
 import { lstat, readFile, realpath, stat } from 'node:fs/promises'
 import { unwatchFile, watchFile, type Stats } from 'node:fs'
 import * as nodePath from 'node:path'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, posix, relative, resolve, sep, win32 } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ExecHostRegistry, ExecHostRunner } from '@deepseek-ai/dsh-exec-host'
 import { ExecHostFiles } from '@deepseek-ai/dsh-fs-exec-host'
+import type {} from '@deepseek-ai/dsh-tool-exec-host'
 import { fileOperation, fileOperationError, fileOperations } from '@deepseek-ai/dsh-util-file-operations'
 import chokidar from 'chokidar'
 import z from '@deepseek-ai/schemastery'
@@ -26,7 +30,7 @@ import type Schema from '@deepseek-ai/schemastery'
 import { parse as parseYaml } from 'yaml'
 import type { FileSystem, FsTarget } from '@deepseek-ai/dsh-fs'
 import { errorMessage } from '@deepseek-ai/dsh-error'
-import { canonicalizeWatchPath, resolveAgentsHome, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
+import { AGENTS_HOME_DIR_NAME, canonicalizeWatchPath, DSH_HOME_DIR_NAME, resolveAgentsHome, resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import {
   BUNDLED_SKILL_RANK,
   isSkillName,
@@ -49,6 +53,7 @@ import {
   type SkillDiscoveryRequest,
   type SkillDiscoveryResult,
   type SkillDiscoveryRootResult,
+  type SkillDiscoveryRootSpec,
 } from './discover.ts'
 
 const PROJECT_DSH_RANK = 100
@@ -220,12 +225,15 @@ export class FileSystemSkillProvider implements SkillProvider {
    * @returns candidates from readable roots with stable ranks. Failed roots are
    *   logged and omitted; root or watcher failures make the observation incomplete.
    *   Roots in a non-local execution host are not watched, and an execution host without a
-   *   loaded `execHosts` service fails its roots.
+   *   loaded `execHosts` service fails its roots. While the model cannot switch hosts, `host` is the
+   *   agent's only machine: its home roots replace the custom, user, and bundled roots of the local host.
    */
   async list(options: SkillLookupOptions): Promise<SkillCandidate[] | SkillProviderObservation> {
     const host = options.host
     const execHostProject = host !== undefined && this.includeDefaultRoots && options.cwd !== undefined
-    const hostRoots = await this.roots(execHostProject ? undefined : options.cwd, options.signal)
+    const onlyMachine = host !== undefined && this.ctx.get('toolExecHosts')?.allowHostSwitch === false
+    let hostRoots: SkillRoot[] = []
+    if (!onlyMachine) hostRoots = await this.roots(execHostProject ? undefined : options.cwd, options.signal)
     let complete = true
     try {
       await this.watchManager.observeRoots(hostRoots)
@@ -235,7 +243,7 @@ export class FileSystemSkillProvider implements SkillProvider {
     }
     const candidates: SkillCandidate[] = []
     if (execHostProject) {
-      const discovered = await this.discoverExecHostProjectRoots(options.cwd, host, options.signal)
+      const discovered = await this.discoverExecHostRoots(options.cwd, host, onlyMachine, options.signal)
       if (!discovered.complete) complete = false
       candidates.push(...discovered.candidates)
     }
@@ -317,9 +325,10 @@ export class FileSystemSkillProvider implements SkillProvider {
     }
   }
 
-  private async discoverExecHostProjectRoots(
+  private async discoverExecHostRoots(
     cwd: string,
     host: string,
+    includeHomeRoots: boolean,
     signal?: AbortSignal,
   ): Promise<{ candidates: SkillCandidate[]; complete: boolean }> {
     signal?.throwIfAborted()
@@ -330,11 +339,12 @@ export class FileSystemSkillProvider implements SkillProvider {
     }
     let result: SkillDiscoveryResult
     try {
-      result = await execHostFiles.discoverProjectSkills(
-        execHostFiles.execHosts.handle(host),
-        { projectCwd: cwd },
-        { signal: signal ?? new AbortController().signal },
-      )
+      const handle = execHostFiles.execHosts.handle(host)
+      const control = { signal: signal ?? new AbortController().signal }
+      let roots: SkillDiscoveryRootSpec[] | undefined
+      // The home directory comes from the connection's handshake, which the discovery run needs anyway.
+      if (includeHomeRoots) roots = execHostHomeRoots(await execHostFiles.execHosts.capabilities(handle, control))
+      result = await execHostFiles.discoverProjectSkills(handle, { projectCwd: cwd, roots }, control)
     } catch (error) {
       signal?.throwIfAborted()
       this.logSkippedExecHostFallbackRoots(cwd, host, errorMessage(error))
@@ -945,6 +955,19 @@ function buildSkillCandidate(
 function directoryBase(locator: LocalLocator): SkillResourceBase {
   if (locator.host === undefined) return { kind: 'directory', path: locator.directory }
   return { kind: 'directory', path: locator.directory, host: locator.host }
+}
+
+/**
+ * The user roots in an execution host's home: `.dsh/skills`, without its `.system` child, and `.agents/skills`.
+ * @param capabilities - the daemon's home directory and platform.
+ * @returns the two root specs, joined in the daemon platform's path flavor.
+ */
+function execHostHomeRoots(capabilities: { readonly home: string; readonly platform: string }): SkillDiscoveryRootSpec[] {
+  const path = capabilities.platform === 'win32' ? win32 : posix
+  return [
+    { source: 'user-dsh', path: path.join(capabilities.home, DSH_HOME_DIR_NAME, 'skills'), skipSystem: true },
+    { source: 'user-agents', path: path.join(capabilities.home, AGENTS_HOME_DIR_NAME, 'skills') },
+  ]
 }
 
 async function parseSkillFile(

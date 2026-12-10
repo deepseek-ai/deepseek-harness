@@ -19,7 +19,7 @@ import SystemPrompt, { renderPrompt } from '@deepseek-ai/dsh-system-prompt'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import { defineContentToolFixture } from '@deepseek-ai/dsh-tool-testkit'
 import AgentRegistry, { agentEvents, type Agent, type PreStepDecision } from '@deepseek-ai/dsh-agent'
-import SkillRegistry from '@deepseek-ai/dsh-skill'
+import SkillRegistry, { type SkillSummary } from '@deepseek-ai/dsh-skill'
 import * as SkillFileSystem from '@deepseek-ai/dsh-skill-filesystem'
 import type { ToolExecHostService } from '@deepseek-ai/dsh-tool-exec-host'
 import * as toolSkill from '@deepseek-ai/dsh-tool-skill'
@@ -335,6 +335,68 @@ describe('dsh-tool-skill', () => {
     const only = await load()
     expect(only.text).toContain('Base directory for this skill: /skills/base\n')
     expect(JSON.stringify(only.value)).not.toContain('"host"')
+  })
+
+  it('leaves out the skills of this machine while a selected execution host is the agent\'s only machine', async () => {
+    const home = await tempDir('tool-exec-host-only-machine')
+    const selected = new Set<Agent['session']>()
+    const hostSwitch: HostSwitch = { allowHostSwitch: false, localAlias: 'local' }
+    const ctx = await setup(home, {}, session => selected.has(session) ? { id: 'build', cwd: '/srv/app' } : undefined, hostSwitch)
+    const skills: Omit<SkillSummary, 'invocation' | 'source' | 'provider'>[] = [
+      { name: 'remote-skill', description: 'On the build host', resourceBase: { kind: 'directory', path: '/srv/app/.agents/skills/remote-skill', host: 'build' } },
+      { name: 'local-skill', description: 'On this machine', resourceBase: { kind: 'directory', path: '/home/me/.agents/skills/local-skill' } },
+      { name: 'url-skill', description: 'At a URL', resourceBase: { kind: 'url', url: 'https://skills.example.test/url-skill' } },
+      { name: 'opaque-skill', description: 'Managed by a plugin here', resourceBase: { kind: 'opaque', description: 'plugin memory' } },
+      { name: 'plain-skill', description: 'Without resources' },
+      { name: 'moved-skill', description: 'Listed on the build host', resourceBase: { kind: 'directory', path: '/srv/app/.agents/skills/moved-skill', host: 'build' } },
+    ]
+    ctx.skills.registerProvider(() => ({
+      name: 'mixed-probe',
+      async list() {
+        return skills.map(skill => ({
+          ...skill, invocation: { modelInvocable: true, userInvocable: true }, source: 'runtime', provider: 'mixed-probe', rank: 10, locator: null,
+        }))
+      },
+      async get(found) {
+        // A later discovery can find a skill of the same name on this machine only.
+        if (found.name === 'moved-skill') return { ...found, resourceBase: { kind: 'directory', path: '/home/me/.agents/skills/moved-skill' }, content: 'Local copy.' }
+        return { ...found, content: `${found.name} body.` }
+      },
+    }))
+    const agent = await agentForCwd(ctx, '/workspace/local')
+    const catalog = async () => JSON.stringify(await composePrefixForAgent(ctx, agent))
+    selected.add(agent.session)
+
+    const only = await catalog()
+    for (const name of ['remote-skill', 'url-skill', 'plain-skill']) expect(only).toContain(`\`${name}\``)
+    for (const name of ['local-skill', 'opaque-skill']) expect(only).not.toContain(`\`${name}\``)
+    for (const name of ['local-skill', 'moved-skill']) {
+      const loaded = await executeToolFixture(ctx, {
+        signal: testToolSignal, callId: brandString<ToolCallId>(`${name}-load`), name: 'skill', arguments: { name }, agent,
+      })
+      expect(loaded.error?.info).toEqual({ name: 'SkillError', code: 'SKILL_NOT_FOUND' })
+      const invoked = await proposeStep(ctx, agent, [createUserMessage({ content: [{ type: 'text', text: `/${name}` }], source: { kind: 'user' } })])
+      if (invoked.kind !== 'enter') throw new Error('expected enter')
+      expect(JSON.stringify(invoked.messages)).not.toMatch(/local-skill body\.|Local copy\./)
+    }
+
+    // On this machine, and while the model can switch hosts, every skill qualifies.
+    selected.delete(agent.session)
+    expect(await catalog()).toContain('`local-skill`')
+    selected.add(agent.session)
+    hostSwitch.allowHostSwitch = true
+    expect(await catalog()).toContain('`local-skill`')
+  })
+
+  it('keeps the skills of this machine on a selected execution host without the tool-exec-host service', async () => {
+    const home = await tempDir('tool-exec-host-no-service')
+    const ctx = await setup(home, {}, () => ({ id: 'build', cwd: '/srv/app' }))
+    ctx.skills.register({
+      name: 'local-skill', description: 'On this machine', source: 'runtime', provider: 'runtime',
+      resourceBase: { kind: 'directory', path: '/home/me/.agents/skills/local-skill' }, content: 'Local body.',
+    })
+    const agent = await agentForCwd(ctx, '/workspace/local')
+    expect(JSON.stringify(await composePrefixForAgent(ctx, agent))).toContain('`local-skill`')
   })
 
   it('forwards the step abort signal to skill discovery', async () => {

@@ -133,7 +133,7 @@ interface Booted {
 /**
  * Boot the composition with two checkouts of one layout. The harness home holds the user-global instruction file and
  * one installed skill; each checkout holds a root `AGENTS.md`, the identically named project skill, and its own
- * resource file. The home directory of the build host holds its own instruction file.
+ * resource file. The home directory of the build host holds its own instruction file and one installed skill.
  */
 async function boot(allowHostSwitch = false): Promise<Booted> {
   root = await realpath(await mkdtemp(join(tmpdir(), 'dsh-tool-exec-host-checkout-')))
@@ -158,6 +158,9 @@ async function boot(allowHostSwitch = false): Promise<Booted> {
   // The local daemon reads its home from the environment it inherits, so it never sees the real home of this user.
   const remoteHome = join(root, 'remote-home')
   await write(join(remoteHome, '.dsh/AGENTS.md'), 'Home instructions on the build host.\n')
+  await write(join(remoteHome, '.agents/skills/home-skill/SKILL.md'), [
+    '---', 'name: home-skill', 'description: Installed in the build host home', '---', '', 'Home skill body.',
+  ].join('\n'))
   vi.stubEnv('HOME', remoteHome)
   vi.stubEnv('USERPROFILE', remoteHome)
   const adapter = new ScriptedAdapter()
@@ -264,6 +267,12 @@ describe('checkout instructions and skills through real Loader composition', () 
     const homeInstructions = `Instructions from: ${join(remoteHome, '.dsh/AGENTS.md')}\n\nHome instructions on the build host.`
     if (checkout === 'remote') expect(contextText(first!, 'agent-instructions')).toContain(homeInstructions)
     else expect(contextText(first!, 'agent-instructions')).not.toContain(homeInstructions)
+    // The catalog lists the skills of the agent's only machine: the project and home skills of a selected host, and
+    // none installed on this machine.
+    const catalog = contextText(first!, 'skill-catalog')
+    expect(catalog).toContain(`- \`shared-skill\`: ${label} project skill`)
+    expect(catalog.includes('- `home-skill`: Installed in the build host home')).toBe(checkout === 'remote')
+    expect(catalog.includes('- `installed-skill`: Installed on the DSH host')).toBe(checkout === 'local')
     const readResult = afterRead!.messages.find(message => message.role === 'tool')
     const readText = readResult?.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
     expect(readText).toContain(`${label} checkout instructions.`)
@@ -276,12 +285,12 @@ describe('checkout instructions and skills through real Loader composition', () 
   it('gives the agent the context of the host that a Host plugin selects between two turns', async () => {
     const { ctx, adapter, local, remote, remoteHome } = await boot()
     const agent = await createAgent(ctx, local)
-    adapter.plan(textResponse('Started here.'), textResponse('Continued on the build host.'))
+    adapter.plan(textResponse('Started here.'), toolCall('load-remote', 'skill', { name: 'shared-skill' }), textResponse('Remote skill read.'))
 
     await turn(ctx, agent, 'Start on this machine.')
     await ctx.toolExecHosts.set(agent.session, { host: 'build', cwd: remote })
-    await turn(ctx, agent, 'Continue on the build host.')
-    const [, switched] = adapter.requests
+    await turn(ctx, agent, 'Load the project skill.')
+    const [, switched, loaded] = adapter.requests
     // The request that follows the selection adds the host's home file and the checkout's file, which differs from this
     // machine's; this machine's user-global instructions stay as the first request gave them.
     const instructions = contextTexts(switched!, 'agent-instructions')
@@ -291,6 +300,13 @@ describe('checkout instructions and skills through real Loader composition', () 
     expect(instructions[1]).toContain('Updated instructions from: AGENTS.md\n')
     expect(instructions[1]).toContain('Remote checkout instructions.')
     expect(instructions[1]).not.toContain('User-global instructions from the DSH host.')
+    // The replacement catalog lists the host's skills and none installed on this machine.
+    const catalog = contextTexts(switched!, 'skill-catalog').at(-1)
+    expect(catalog).toContain('This complete catalog replaces every earlier available-skills list in this session')
+    expect(catalog).toContain('- `shared-skill`: Remote project skill')
+    expect(catalog).toContain('- `home-skill`: Installed in the build host home')
+    expect(catalog).not.toContain('installed-skill')
+    expect(messageText(loaded!)).toContain(`Base directory for this skill: ${join(remote, '.agents/skills/shared-skill')}\n`)
   }, 120_000)
 
   it('follows change_host for project instructions and skills, and returns to this machine with change_host local', async () => {

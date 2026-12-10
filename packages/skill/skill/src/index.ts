@@ -113,7 +113,8 @@ export interface SkillLookupOptions {
   readonly cwd?: string | undefined
   /**
    * Handle of the non-local execution host whose filesystem holds `cwd`; undefined for the local host's own files.
-   * Providers read workspace-sensitive skills there and keep reading host-installed skills on the local host.
+   * Providers read workspace-sensitive skills there; a provider decides where it reads host-installed skills, such as
+   * the filesystem provider, which reads them on the local host unless that execution host is the Agent's only machine.
    */
   readonly host?: string | undefined
   /** Abort discovery or loading work for the current caller. */

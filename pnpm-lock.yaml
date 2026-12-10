@@ -21682,6 +21682,9 @@ importers:
       '@deepseek-ai/dsh-skill':
         specifier: workspace:*
         version: link:../skill
+      '@deepseek-ai/dsh-tool-exec-host':
+        specifier: workspace:*
+        version: link:../../experimental/tool-exec-host
 
   packages/skill/skill-office:
     dependencies:
