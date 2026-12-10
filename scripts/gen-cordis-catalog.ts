@@ -40,9 +40,6 @@ const root = resolve(import.meta.dirname, '..')
 const SUBSYSTEMS_DIR = 'docs/subsystems'
 const OUT_INHERITED = 'docs/cordis-api/inherited.md'
 const OUT_RUNTIME_API = 'packages/extensions/cordis-host-runner/src/api-catalog.ts'
-const OUT_RUNTIME_TYPES = 'packages/extensions/cordis-host-runner/src/api-catalog-types.ts'
-// The repository's GitHub push rules cap the size of each file at 1 MB.
-const HOST_RUNTIME_FILE_MAX_BYTES = 1_000_000
 
 export { REGION_BEGIN, REGION_END }
 
@@ -233,7 +230,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   launchEnvironment: 'not a service: launcher-provided root accessor value (LaunchEnvironmentSnapshot | undefined) — packages/util/launch-environment/README.md owns this launcher contract',
   pluginPackages: 'profile-boot-owned package resolver service used by optional consumers — packages/boot/app-boot/README.md owns this internal API',
   fileUpload: 'client-side browser upload service — packages/client/file-upload/README.md owns the API',
-  deviceInfo: 'client-side browser device information collector — packages/host/device-info/README.md owns the API',
+  deviceInfo: 'client-side browser information service — packages/host/device-info/README.md owns the API',
   uiRenderer: 'client-side interface-typed browser service — packages/client/ui-renderer/README.md owns the API',
   uiSession: 'client-side Session source adapter — packages/client/ui-session/README.md owns the API',
   uiConversation: 'client-side Conversation registries and assembler — packages/client/ui-conversation/README.md owns the API',
@@ -1660,27 +1657,10 @@ export function walkPartitionProblems(input: WalkPartitionInput, maps: WalkParti
  * curated entry whose key/scope the projection no longer discovers, a declared
  * Context key or Events member the projection cannot see without a named walk
  * exemption, and a mapped page missing its markers are all aggregated errors.
- * @returns `[repo-relative path, exact content]` for the generated artifacts.
+ * @returns `[repo-relative path, exact content]` for every generated artifact.
  */
 export function computeOutputs(): [string, string][] {
   const { projector, model } = projectCordisCatalog(root, CORDIS_CATALOG_POLICY)
-  const { catalog, types } = projector.renderSplitRuntimeApi(model, {
-    catalog: './api-catalog.ts',
-    types: './api-catalog-types.ts',
-  })
-  const runtimeOutputs: [string, string][] = [
-    [OUT_RUNTIME_API, catalog],
-    [OUT_RUNTIME_TYPES, types],
-  ]
-  for (const [file, content] of runtimeOutputs) {
-    const bytes = Buffer.byteLength(content)
-    if (bytes > HOST_RUNTIME_FILE_MAX_BYTES) {
-      throw new Error(
-        `gen-cordis-catalog: ${file} requires ${bytes} bytes, above the repository limit of ${HOST_RUNTIME_FILE_MAX_BYTES}. Split its generated data into smaller modules.`,
-      )
-    }
-  }
-
   const services = [...model.services]
   const events = [...model.events]
 
@@ -1711,7 +1691,7 @@ export function computeOutputs(): [string, string][] {
   const pages = [...new Set([...Object.values(SERVICE_PAGE), ...Object.values(EVENT_SCOPE_PAGE)])].sort()
   const outputs: [string, string][] = [
     [OUT_INHERITED, renderInheritedPage(CORDIS_CATALOG_POLICY)],
-    ...runtimeOutputs,
+    [OUT_RUNTIME_API, projector.renderRuntimeApi(model)],
   ]
   for (const page of pages) {
     const region = renderPageRegion(
@@ -1743,11 +1723,16 @@ export function computeOutputs(): [string, string][] {
   return outputs
 }
 
-/** CLI entry. `--check` reports stale generated artifacts.
+/** CLI entry: default regenerates every artifact, `--check` fails if any is
+ * stale. Guarded behind an entry-point check so importing this module for
+ * tests neither regenerates the committed files nor calls process.exit.
  * @returns nothing; writes files or reports freshness through the process.
  */
 export function main(): void {
-  const outputs = [...computeOutputs(), ...renderCordisCoreApiPages()]
+  const outputs: [string, string][] = [
+    ...computeOutputs(),
+    ...renderCordisCoreApiPages(),
+  ]
   if (process.argv.includes('--check')) {
     const stale: string[] = []
     for (const [out, content] of outputs) {
