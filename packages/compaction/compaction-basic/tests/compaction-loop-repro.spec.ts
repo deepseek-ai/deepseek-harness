@@ -420,7 +420,7 @@ describe('context-overflow recovery across the real loop and compaction-basic', 
       })
 
       try {
-        const { agent } = await ctx.agentLoop.createAgent(ctx, {
+        const { agent } = await ctx.agents.create({
           sessionId: brandString<SessionId>(`overflow-${delivery}`),
           seed: await overflowHistorySeed(fixtureCtx),
           agentOptions: {
@@ -497,7 +497,7 @@ describe('context-overflow recovery across the real loop and compaction-basic', 
     })
 
     try {
-      const { agent } = await ctx.agentLoop.createAgent(ctx, {
+      const { agent } = await ctx.agents.create({
         sessionId: brandString<SessionId>('alternating-recovery'),
         seed: await overflowHistorySeed(fixtureCtx),
         agentOptions: { provider: 'mock', model: 'mock' },

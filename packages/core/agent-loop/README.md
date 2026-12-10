@@ -58,7 +58,7 @@ A configured resume records the declared route as the Session selection before p
 
 ### Create or resume agents programmatically
 
-Plugins and hosts create agents through `ctx.agents.create()` and resume persisted sessions through `ctx.agents.resume()`; both return an `AgentHandle` whose `dispose()` owns exact teardown. `ctx.agents.createFromData()` creates an agent on Session data that the caller acquired from `ctx.sessionData` and hands over to the loop. The loop runs each created agent to completion — the handle is only needed when the caller must tear the agent down itself.
+Plugins and hosts create agents through `ctx.agents.create()` and resume persisted sessions through `ctx.agents.resume()`; both return an `AgentHandle` whose `dispose()` owns exact teardown. `ctx.agents.createFromData()` creates an agent on Session data that the caller acquired from `ctx.sessionData` and hands over to the loop. The loop runs each created agent to completion — the handle is only needed when the caller must tear the agent down itself. The loop's `AgentFactory` implementation is private; `ctx.agentLoop.create(id, options?, meta?)` is a convenience that returns the `Agent` created through `ctx.agents.create()`.
 
 ```text
 const handle = await ctx.agents.create({
@@ -86,7 +86,7 @@ This section explains how the package realizes the behavior above; the observabl
 
 ### Design concept
 
-The package is the one concrete implementation of the public `Agent` contract. It registers itself as the `AgentFactory` on `ctx.agents`, so consumers never import this package; ownership of each created agent lives with the caller fiber and the loop provider, converging on one memoized quiescence boundary. Every observable effect happens through session events and the `agent/*` taxonomy — package internals are never part of the public surface.
+The package is the one concrete implementation of the public `Agent` contract. It registers a plain `AgentFactory` on `ctx.agents` whose methods delegate to its private creation paths, so consumers never import this package; ownership of each created agent lives with the caller fiber and the loop provider, converging on one memoized quiescence boundary. Every observable effect happens through session events and the `agent/*` taxonomy — package internals are never part of the public surface.
 
 ### Request headers and adapter defaults
 
@@ -117,7 +117,7 @@ The loop awaits its required registrations before publishing its factory. It cal
 
 The loop acquires writable Session data through `ctx.sessionData` and constructs each Session from it; with a backend, the data owns the Session's write handle. Fresh creation passes the id, metadata, seed, and fork `parentSource` to `sessionData.create()`, which builds the header internally; the persisted provider passes a fork's complete constructed log to `persistence.create()`, which stores that history before returning. SQLite owns prefix sharing, parent draining, and Segment creation; JSONL copies the log. Other constructor history is stored through the data immediately before publication, and setup appends through the live event feed. Resume calls `sessionData.open(id, { mode: 'write' })`, which acquires a write handle before reading history and stores interrupted-tail repair as ordinary events before it returns the data; a `SessionPersistenceNotFoundError` lets a configured exact `sessionId` fall back to first creation. The backend routes published Session events, flush barriers, and retirement into the active handle. Teardown closes the data after the driver commits its closing events; close drains the routed buffer and releases ownership. Without a backend, Sessions are memory-only.
 
-Normal resume constructs the Session and flushes its resume marker before checking owner and factory liveness. `createFromData(data, { mode: 'restore' })` also constructs the Session first, but skips that flush when the caller's signal is already aborted: the marker remains in memory, storage is unchanged by the handover, and initialization closes the data before rejecting cancellation. A construction or marker-write failure closes the acquired data and preserves the original error.
+Normal resume constructs the Session and flushes its resume marker before checking owner and factory liveness. `ctx.agents.createFromData(data, { mode: 'restore' })` also constructs the Session first, but skips that flush when the caller's signal is already aborted: the marker remains in memory, storage is unchanged by the handover, and initialization closes the data before rejecting cancellation. A construction or marker-write failure closes the acquired data and preserves the original error.
 
 ### Turn and step flow
 

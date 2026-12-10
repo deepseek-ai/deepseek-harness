@@ -58,7 +58,7 @@ kind: "package-reference"
 
 ### 以编程方式创建或恢复 agent
 
-插件与宿主通过 `ctx.agents.create()` 创建 agent，通过 `ctx.agents.resume()` 恢复持久化会话；两者都返回 `AgentHandle`，其 `dispose()`（资源释放）负责精确拆除对应的 agent。`ctx.agents.createFromData()` 在调用方从 `ctx.sessionData` 取得并移交给循环的 Session 数据上创建 agent。循环会把每个创建的 agent 运行到完成——只有调用方需要自行拆除 agent 时才需要句柄。
+插件与宿主通过 `ctx.agents.create()` 创建 agent，通过 `ctx.agents.resume()` 恢复持久化会话；两者都返回 `AgentHandle`，其 `dispose()`（资源释放）负责精确拆除对应的 agent。`ctx.agents.createFromData()` 在调用方从 `ctx.sessionData` 取得并移交给循环的 Session 数据上创建 agent。循环会把每个创建的 agent 运行到完成——只有调用方需要自行拆除 agent 时才需要句柄。循环的 `AgentFactory` 实现为私有方法；`ctx.agentLoop.create(id, options?, meta?)` 是便捷入口，返回经 `ctx.agents.create()` 创建的 `Agent`。
 
 ```text
 const handle = await ctx.agents.create({
@@ -86,7 +86,7 @@ const handle = await ctx.agents.create({
 
 ### 设计理念
 
-该包是公开 `Agent` 约定的唯一具象实现。它在 `ctx.agents` 上把自身注册为 `AgentFactory`，因此消费方从不导入本包；每个创建 agent 的所有权归属于调用方 fiber 与循环提供方，并汇合到同一个记忆化的完全停稳边界。每个可观察效果都通过会话事件与 `agent/*` 分类体系发生——包内部实现绝不属于公开接口。
+该包是公开 `Agent` 约定的唯一具象实现。它在 `ctx.agents` 上注册一个普通的 `AgentFactory`，其方法委托给包内私有的创建路径，因此消费方从不导入本包；每个创建 agent 的所有权归属于调用方 fiber 与循环提供方，并汇合到同一个记忆化的完全停稳边界。每个可观察效果都通过会话事件与 `agent/*` 分类体系发生——包内部实现绝不属于公开接口。
 
 ### 请求 header 与适配器默认值
 
@@ -117,7 +117,7 @@ loop 在发布工厂前等待必需的注册完成。它对模型选择和 inbox
 
 循环通过 `ctx.sessionData` 取得可写 Session 数据，并据此构造每个 Session；有后端时，数据拥有该 Session 的写句柄。全新创建向 `sessionData.create()` 传入 id、metadata、seed 与 fork 的 `parentSource`，由服务内部构建 header；persisted 提供方向 `persistence.create()` 传入 fork 构造完成的完整 log，该方法存储这些历史后才返回。SQLite 负责前缀共享、父写者排空与 Segment 创建；JSONL 复制整个 log。其他构造历史在发布前紧邻的时刻通过数据存储，setup 通过实时事件流追加。恢复调用 `sessionData.open(id, { mode: 'write' })`，它先取得写句柄再读取历史，并在返回数据前将中断尾部的修复作为普通事件存储；`SessionPersistenceNotFoundError` 让配置了确切 `sessionId` 的 agent 回退到首次创建。后端将已发布 Session 的事件、flush 屏障和退役路由到活跃句柄。驱动器提交收尾事件后，teardown 关闭数据；close 排空已路由的缓冲并释放所有权。没有后端时，Session 只存在于内存中。
 
-普通恢复先构造 Session 并 flush 恢复标记，再检查所有者与工厂是否存活。`createFromData(data, { mode: 'restore' })` 同样先构造 Session，但调用方信号已中止时跳过该 flush：标记留在内存中，交接不改变存储，初始化在关闭数据后以取消错误拒绝。构造或标记写入失败时会关闭已取得的数据，并保留原始错误。
+普通恢复先构造 Session 并 flush 恢复标记，再检查所有者与工厂是否存活。`ctx.agents.createFromData(data, { mode: 'restore' })` 同样先构造 Session，但调用方信号已中止时跳过该 flush：标记留在内存中，交接不改变存储，初始化在关闭数据后以取消错误拒绝。构造或标记写入失败时会关闭已取得的数据，并保留原始错误。
 
 ### 轮次与步骤流程
 
