@@ -22,7 +22,7 @@ An AuthenticationProvider synchronously returns an existing live Peer or `undefi
 
 | Access method | Credential implementation | Peer ownership |
 |---|---|---|
-| Web and API Token | The Token plugin verifies its process-token exchanges and signed Cookies | Browser v1 Cookies share a plugin-owned Peer; `/connect` v2 Cookies identify an existing independent API Peer |
+| Web and API Token | The Token plugin verifies its process-token exchanges and signed Cookies | With Device Hub mounted, each browser login has its own active Peer. `/connect` v2 Cookies identify an existing independent API Peer |
 | Desktop | The Desktop Provider verifies the private credential delivered over parent–Host IPC | One Peer belongs to the Provider for that owned Host process |
 | Remote | The same Provider interface accepts a product's invitation or pairing verifier | The product determines its own principal, credentials, and Peer lifetime; the Remote product itself is not implemented |
 

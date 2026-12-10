@@ -130,6 +130,8 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   '@deepseek-ai/dsh-error': ['HarnessError'],
   // The Remote plugin uses the injected credential service; its key helper follows that peer.
   '@deepseek-ai/dsh-credentials': ['credentialKey'],
+  // The two login issuers share the directory's display fields and requested browser hints.
+  '@deepseek-ai/dsh-device-hub/identity': ['newDeviceId', 'readBrowserDeviceDetails', 'BROWSER_DEVICE_HINTS'],
   // `instanceof` checks need the translator's own class instance.
   '@deepseek-ai/dsh-experimental-translator': ['TranslationError'],
   // Stateless; a safe classification would turn the forge panel's forge and worktree peers into dependencies.

@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { PairingCredential, PairingTicket } from '../src/pairing-types.ts'
 import { PairingRequests } from '../src/pairing-requests.ts'
+import { newBrowserIdentity } from '../src/remote-auth.ts'
 import { mountPairing, type PairingRecovery } from '../src/anonymous/pairing.ts'
 import { pairingLocales, pairingMethodLabels } from '../src/anonymous/locales.ts'
 
@@ -38,17 +39,17 @@ function fixture(language = 'zh', overrides: Partial<PairingRecovery> = {}) {
   const pool = new PairingRequests({ ...policy, maxRequests: 32, requestIntervalMs: 1 })
   let last: PairingTicket | undefined
   let loggedIn = false
-  const issue = vi.fn(() => 'cookie')
+  const issue = vi.fn(async () => 'cookie')
   const request = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
     if (init?.method === 'HEAD') return new Response(null, { status: loggedIn ? 200 : 401 })
     const held = payload(init)
     if (url(input).endsWith('/request')) {
-      const ticket = pool.create('https://host.example', '192.0.2.17', held)
+      const ticket = pool.create('https://host.example', '192.0.2.17', held, newBrowserIdentity({ headers: {} }, true))
       if (ticket === undefined) return new Response('{"status":"busy"}', { status: 429 })
       last = ticket
       return new Response(JSON.stringify(ticket))
     }
-    const result = pool.poll(held.id, held.secret, 'https://host.example', url(input).endsWith('/cancel'), issue)
+    const result = await pool.poll(held.id, held.secret, 'https://host.example', url(input).endsWith('/cancel'), issue)
     if (result.status === 'completed') loggedIn = true
     return new Response(JSON.stringify(result), { status: result.status === 'slow-down' ? 429 : 200 })
   })

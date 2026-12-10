@@ -7,12 +7,15 @@ import type {} from '@deepseek-ai/dsh-host-webserver'
 import type {} from '@deepseek-ai/dsh-web-app'
 import type {} from '@deepseek-ai/dsh-credentials'
 import type { PeerScope } from '@deepseek-ai/dsh-client-connection'
+import { BROWSER_DEVICE_HINTS } from '@deepseek-ai/dsh-device-hub/identity'
+import type { LogoutMode } from '@deepseek-ai/dsh-device-hub/types'
 import type { WebEntryUrl } from '@deepseek-ai/dsh-host-webserver'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { Remote, RemoteError, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { LoginTickets } from './login-tickets.ts'
 import { handleLogin, isQrLogin } from './host-route.ts'
 import { RemoteBrowserAuth } from './remote-auth.ts'
+import { registerRemoteSessions } from './remote-sessions.ts'
 import { renderAuthenticationPage } from './login-page.ts'
 import { PairingRequests } from './pairing-requests.ts'
 import { registerPairingRoutes } from './pairing-routes.ts'
@@ -33,6 +36,12 @@ declare module '@deepseek-ai/cordis' {
 export interface Config {
   /** Absolute lifetime in days for Remote browser credentials; default 30. */
   cookieMaxAgeDays: number
+  /** Whether Remote revokes the selected device's browser credentials. Defaults to revoke. */
+  browserLogout?: LogoutMode
+  /** Stable name for this listener's credential bindings when its port changes. */
+  logoutRealm?: string
+  /** Time allowed for the login's WebSockets to close during logout. */
+  logoutCloseTimeoutMs?: number
   /** Invitation lifetime in milliseconds; expiry never renews an existing browser session. */
   ticketLifetimeMs: number
   /** Interval in milliseconds between the settings panel's status reads. */
@@ -56,11 +65,16 @@ export interface Config {
   }
 }
 
+type ResolvedConfig = Config & Required<Pick<Config, 'browserLogout' | 'logoutCloseTimeoutMs'>>
+
 /** Owner-authorized browser login through QR codes, private links, or pairing requests. */
 export default class RemoteConnection extends TypertRemoteService {
   static inject = ['connection', 'connection.authentication', 'credentials', 'webServer', 'webApp']
-  static Config: z<Partial<Omit<Config, 'pairing'>> & { pairing?: Partial<Config['pairing']> }, Config> = z.object({
+  static Config: z<Partial<Omit<Config, 'pairing'>> & { pairing?: Partial<Config['pairing']> }, ResolvedConfig> = z.object({
     cookieMaxAgeDays: z.natural().min(1).default(30),
+    browserLogout: z.union(['none', 'revoke']).default('revoke'),
+    logoutRealm: z.string().min(1),
+    logoutCloseTimeoutMs: z.natural().min(1).max(2_147_483_647).default(3000),
     ticketLifetimeMs: z.natural().min(1).max(2_147_483_647).default(120_000),
     pollIntervalMs: z.natural().min(100).max(2_147_483_647).default(1000),
     pairing: z.object({
@@ -77,6 +91,7 @@ export default class RemoteConnection extends TypertRemoteService {
   private readonly tickets = new LoginTickets()
   private readonly pairing: PairingRequests
   private readonly owner: Context
+  private readonly config: ResolvedConfig
   private readonly lifetime = new AbortController()
   private readonly pending = new Set<Promise<unknown>>()
   private readonly requests = new Set<import('node:http').IncomingMessage>()
@@ -87,8 +102,9 @@ export default class RemoteConnection extends TypertRemoteService {
    * @param ctx - Host containing browser authentication, anonymous pages, and the advertised URL.
    * @param config - validated deployment limits; pairing lifetime must exceed its polling interval.
    */
-  constructor(ctx: Context, private readonly config: Config) {
+  constructor(ctx: Context, config: Config) {
     super(ctx, 'remoteConnection')
+    this.config = RemoteConnection.Config(config)
     if (config.pairing.requestTtlMs <= config.pairing.pollIntervalMs) {
       throw new HarnessError('remote-connection: pairing.requestTtlMs must exceed pairing.pollIntervalMs', 'REMOTE_PAIRING_INVALID_CONFIG')
     }
@@ -103,16 +119,17 @@ export default class RemoteConnection extends TypertRemoteService {
   async [Service.init](): Promise<void> {
     const ctx = this.owner
     const auth = await RemoteBrowserAuth.create(ctx.credentials, this.config.cookieMaxAgeDays)
-    if (this.stopped) return
-    const peer = ctx.connection.createPeer({ principal: { kind: 'owner' } })
+    if (this.isStopped()) return
+    const issue = await registerRemoteSessions(ctx, auth, this.config)
+    if (this.isStopped() || issue === undefined) return
     ctx.effect(function* (this: RemoteConnection) {
-      yield ctx.connection.authentication.register({
-        authenticate: request => !this.stopped && auth.isAuthenticated(request, ctx.webServer.protocol === 'https:') ? peer : undefined,
+      ctx.inject(['deviceHub'], (scope) => {
+        scope.effect(() => this.pairing.attach(scope.deviceHub))
       })
       yield ctx.on('webserver/request', async (request, response, next) => {
         /* v8 ignore next -- node:http always supplies the incoming request URL. */
         const url = new URL(request.url ?? '/', 'http://dsh.invalid')
-        if (request.method !== 'POST' || url.pathname !== '/' || !isQrLogin(url) || this.stopped) {
+        if (request.method !== 'POST' || url.pathname !== '/' || !isQrLogin(url) || this.isStopped()) {
           await next()
           return
         }
@@ -131,11 +148,13 @@ export default class RemoteConnection extends TypertRemoteService {
             return
           }
           this.requests.add(request)
+          const root = ctx.webApp.getAdvertisedUrl()
           const task = handleLogin({
-            root: ctx.webApp.getAdvertisedUrl(),
+            root,
             available: this.deployment().availability === 'available',
-            consume: token => !this.stopped && this.tickets.consume(token),
-            issueCookie: facts => auth.createSessionCookie(facts, ctx.webServer.protocol === 'https:'),
+            consume: token => !this.isStopped() && this.tickets.consume(token),
+            issueCookie: issue,
+            onIssueFailed: (error) => { ctx.logger.warn('QR login could not complete; request a new invitation', error) },
             signal,
           }, request, response)
           this.pending.add(task)
@@ -145,13 +164,17 @@ export default class RemoteConnection extends TypertRemoteService {
         }
       })
       registerAnonymousPairing(ctx, this.config.pairing)
-      yield registerPairingRoutes(ctx, this.pairing, this.lifetime, request => auth.createSessionCookie(request, ctx.webServer.protocol === 'https:'))
+      yield registerPairingRoutes(ctx, this.pairing, this.lifetime, issue)
       yield ctx.webServer.register({
         kind: 'exact', path: '/', auth: 'anonymous',
         resource: async (request, admitted) => {
-          const task = this.readRoot(request, admitted)
+          const reading = new AbortController()
+          const task = this.readRoot(request, admitted, reading.signal)
           this.pending.add(task)
-          try { return await task } finally { this.pending.delete(task) }
+          try { return await task } finally {
+            reading.abort()
+            this.pending.delete(task)
+          }
         },
       })
       yield ctx.effect(() => async () => {
@@ -164,20 +187,23 @@ export default class RemoteConnection extends TypertRemoteService {
     }.bind(this))
   }
 
-  private get stopped(): boolean {
+  private isStopped(): boolean {
     return this.disposed || this.owner.fiber.uid === null || this.owner.fiber.state === FiberState.UNLOADING
   }
 
-  private async readRoot(request: Request, admitted?: PeerScope): Promise<Response> {
+  private async readRoot(request: Request, admitted: PeerScope | undefined, reading: AbortSignal): Promise<Response> {
     const signal = AbortSignal.any([request.signal, this.lifetime.signal])
     signal.throwIfAborted()
     const admission = admitted === undefined
-      ? this.owner.connection.authentication.authenticate({ headers: request.headers, method: request.method, url: request.url, signal })
+      ? this.owner.connection.authentication.authenticate({
+        headers: request.headers, method: request.method, url: request.url, signal: AbortSignal.any([signal, reading]),
+      })
       : { peer: admitted }
     const qrLogin = isQrLogin(new URL(request.url))
     if ('rejection' in admission || qrLogin) {
       const headers = {
         'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer',
+        'accept-ch': BROWSER_DEVICE_HINTS,
         'x-content-type-options': 'nosniff',
         'content-security-policy': "default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; form-action 'self'; base-uri 'self'; frame-ancestors 'none'",
       }
@@ -279,7 +305,7 @@ export default class RemoteConnection extends TypertRemoteService {
     if (this.ctx.invocation?.peer.principal.kind !== 'owner') {
       throw new RemoteError('remote-connection/owner-required', 'Only an authenticated owner can authorize browser access.', {})
     }
-    if (this.stopped) throw new RemoteError('remote-connection/disposed', 'Remote login is no longer available.', {})
+    if (this.isStopped()) throw new RemoteError('remote-connection/disposed', 'Remote login is no longer available.', {})
   }
 
   private loginBaseUrl(method: 'qr' | 'token'): string {

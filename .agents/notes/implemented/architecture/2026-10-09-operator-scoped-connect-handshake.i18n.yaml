@@ -9,17 +9,17 @@
   en: 3658160e034e0e58
   zh: 980d922aded8713b
 /agent-note-peer-scoped-connect-handshake/decision:
-  en: 6d84e6633c7f2aa8
-  zh: 11d09a4efb5cf570
+  en: 9adb34340dbee147
+  zh: 40eefc539d5e8055
 /agent-note-peer-scoped-connect-handshake/decision/admission-and-ownership:
-  en: 95ad4c8c433fdc9b
-  zh: 379ccd5e077d7dee
+  en: bc5d39c597e35989
+  zh: 0ad22cea74135b3b
 /agent-note-peer-scoped-connect-handshake/decision/accepted-retention:
   en: f58c1b39855740da
   zh: 99343095a357fa3f
 /agent-note-peer-scoped-connect-handshake/decision/events-and-client-scope:
-  en: e0bdf2f82d79d2a8
-  zh: 5df84ee473916161
+  en: d0a7f53ed5f36127
+  zh: 793ba48a2894f1fd
 /agent-note-peer-scoped-connect-handshake/alternatives-considered:
   en: bcc97e06d4565be1
   zh: d11e9e9680b26c03
@@ -27,5 +27,5 @@
   en: 81ce03ab4e1fd0d4
   zh: c2729e7e2db56f67
 /agent-note-peer-scoped-connect-handshake/consequences:
-  en: 52b687e9b5906c59
-  zh: 9eb9c740e2873f70
+  en: c884eb9845e79814
+  zh: e149e170c48e70c5
