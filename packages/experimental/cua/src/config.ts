@@ -43,6 +43,7 @@ export const CuaConfigFields = {
   blockSystemInput: Schema.boolean(),
   requireSystemInputApproval: Schema.boolean().default(true),
   agentPreset: Schema.union([Schema.string().min(1), Schema.const(false)]).default('ptc'),
+  offerSkill: Schema.boolean().default(false),
   standaloneRunCode: CuaStandaloneRunCodeConfig.default({}),
   screenshotTarget: Schema.union([CuaScreenshotTargetConfig, Schema.const(undefined)]),
   allowedApps: Schema.array(Schema.object({

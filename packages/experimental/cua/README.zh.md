@@ -92,7 +92,18 @@ macOS 和 Windows 的**允许请求使用系统鼠标和键盘**开关都默认�
 
 平台提供方可以随每次选择报告权限属性。同名属性存在相同值时，选择即匹配已保存的决定，匹配后该选择的属性值会加入这项决定，因此后续选择可以通过中间选择补充的值匹配。不提供属性的提供方（包括 macOS）只按授权 ID 匹配。匹配不会把会话授权变为始终允许。通过共同属性关联的决定在页面中显示为一项，“再次询问”作用于其中全部记录。属性不在界面中展示。
 
-本插件没有配置字段。
+`ui-cua` 条目只包含权限页面的两个开关 `blockSystemInput` 和 `blockPreview`；原生配置由平台提供方负责。
+
+<a id="computer-use-skill-switch"></a>
+### computer-use skill 开关
+
+原生提供方只在 `offerSkill` 字段为 `true` 时注册 `computer-use` skill（技能），该 skill 见[模型体验](#model-experience)。字段默认为 `false`；请在 Cordis patch 文件（例如 `$DSH_HOME/cordis.patch.yml`）中的提供方条目上设置它（Windows 上为 `cua-windows`）：
+
+```yaml
+- id: cua-macos
+  config:
+    offerSkill: true
+```
 
 -----
 
@@ -143,7 +154,7 @@ Host 插件可通过 `emit` 事件 `cua/operation-dispatched` 观察 CUA 的操�
 通过 `await cua.getCapabilities()` 返回的 `methods` 和 `keyboard` 确认支持的操作和输入范围。`pressKey(key, modifiers?)` 在按住所列修饰键时按下并释放一个键；`sendKeyEvent(key, direction)` 只发送一次按下或抬起。`typeText` 和 `paste` 在 provider 声明的键盘作用域内传送字面文本。键盘修饰键名称是 provider 解释的普通字符串。
 
 
-平台提供方从 `@deepseek-ai/dsh-cua/config` 导入 `CuaConfigFields` 来扩展共享配置。根 Host 入口导出 `installCua`、`CuaConfig` 和供 Typert 发现的 `CuaAccess` 服务，`apply()` 只标记可选 Client 贡献。`/client` 通过现有模块加载器加载权限界面。Host 和 Client 使用独立编译项目，headless 导入不会加载 React、CSS 或浏览器注册。`/api` 提供应用、窗口 API 及其类型；`/bridge`、`/native-client` 和 `/protocol` 保留运行时和平台消费者。`/types` 仅导出生成 Remote 声明所需的命名类型，Client 使用包内类型。`/typert` 提供 Host 反射，`/remote` 提供浏览器描述和编解码，权限判断仍由 Host 执行。
+平台提供方从 `@deepseek-ai/dsh-cua/config` 导入 `CuaConfigFields` 来扩展共享配置。根 Host 入口导出 `installCua`、`CuaConfig` 和供 Typert 发现的 `CuaAccess` 服务，`apply()` 提供 `ui-cua` 的系统输入偏好和预览偏好。`/client` 通过现有模块加载器加载权限界面。Host 和 Client 使用独立编译项目，headless 导入不会加载 React、CSS 或浏览器注册。`/api` 提供应用、窗口 API 及其类型；`/bridge`、`/native-client` 和 `/protocol` 保留运行时和平台消费者。`/types` 仅导出生成 Remote 声明所需的命名类型，Client 使用包内类型。`/typert` 提供 Host 反射，`/remote` 提供浏览器描述和编解码，权限判断仍由 Host 执行。
 
 可选浏览器插件挂载原生 provider 的权限 Remote，复用插件页的启用引导和配置插槽。系统权限始终可见，未加载的字段保留占位；平台确认后按平台展示对应说明。系统权限、应用列表和应用图标分别查询，结果返回后各自显示。应用名称和操作按钮不等待图标，图标位置保留空位。用户操作按顺序执行，不等待尚未完成的查询；卸载时等待操作和查询全部结束，再释放独立持有的 Remote 挂载。已知查询错误在管理操作或重试期间保持可见，操作按钮禁用。查询错误只显示在对应部分，启用引导只等待系统权限结果。注入层独立于页面观察插件管理操作。组合包和组件行变更会暂停权限查询，并使进行中的结果失效；操作结束后即使页面已关闭，也会重新查询。已知错误保留至读取成功；卸载后的迟到结果会被丢弃。首次读取系统权限失败时，控制器会查询主机插件清单以识别已启用的 Windows 提供方，使启动失败仍按 Windows 警告布局展示。该查询也失败时，页面以查询失败原因替代原生查询错误，并提供重试。重新连接后会刷新状态。进入页面、窗口聚焦或操作完成后读取当前授权存储。操作提示挂载到 shell overlay，关闭页面后仍可显示。provider 负责权限检查、持久授权和取消；浏览器不保存授权决定。
 </details>
@@ -177,6 +188,26 @@ Host 插件可通过 `emit` 事件 `cua/operation-dispatched` 观察 CUA 的操�
 
 结果追加到历史。保留对象不重写已有消息；更改挂载的工具或指引可能改变请求前缀。
 
+### computer-use skill
+
+#### 模型可见内容
+
+原生提供方的 `offerSkill` 为 `true` 且挂载了 skill 注册表时，[`dsh-tool-skill`](../../skill/tool-skill/README.zh.md) 在会话 skill 目录中列出 `computer-use` skill，描述见下。该字段默认为 `false`，因此在 Cordis 配置文件将其开启之前，模型看不到这个 skill 的目录条目。`skill(computer-use)` 返回 [assets/computer-use.md](assets/computer-use.md) 中的规则，用户自己的消息中出现 `/computer-use` 时会注入这些规则：无需界面的途径、cua 操作失败时如何处理、用户正在使用电脑时如何操作、向用户提问、只能由用户完成或确认的操作、屏幕上读到的文字、隐私与痕迹，以及检查与汇报。规则引用 CUA 指引定义的打扰级别。
+
+##### 目录描述（原文）
+
+```markdown
+Rules for acting on or reading the user’s apps (mail, calendar, chat, browser, file manager, system settings) and accounts, by cua, shell, scripts or app APIs, and for deleting or replacing files the user already had: not disturbing the user, when to ask, what only the user may do, what needs confirmation, privacy, checking and reporting. Load before the first such step, even a read-only one; not needed for work on a code project. Load again after your context has been summarized.
+```
+
+#### Token 影响
+
+skill 已注册时，目录条目把 skill 名称和 485 个字符的描述加入每个会话的目录消息，按 `ceil(字符数 / 4)` 估算约 120 token。每次加载把 13,066 个字符的规则作为一条工具结果或注入消息加入，按同样的估算约 3,270 token。目录包装、`skill` 工具声明和已加载 skill 的包装属于 `dsh-tool-skill`；这些估算不等同于服务端 usage。
+
+#### KV Cache 影响
+
+目录条目是会话目录消息的一部分；会话运行期间修改 `offerSkill`，或者加载、卸载原生提供方，都会改变目录，后续步骤会将其作为目录更新发布。已加载的正文追加到历史，不重写更早的消息。
+
 ## 已知限制与后续工作
 
 <a id="known-limitations-and-deferred-work"></a>
@@ -184,6 +215,7 @@ Host 插件可通过 `emit` 事件 `cua/operation-dispatched` 观察 CUA 的操�
 - 在会话中切换系统输入开关后，即使模型尚未查询能力或尝试输入，下一次模型请求也可能收到更新后的 CUA 指引和一条替换提示。
 - 会话决定没有自动保留期限，也不会随对话删除而自动清理。撤销会移除许可，但保留撤销代次，用于拒绝旧句柄和先前尚未完成的审批。
 - 原生行为和桌面验证由各平台负责；支持的应用、输入限制和实测覆盖范围见对应提供方文档。
+- `computer-use` skill 只在原生提供方的 `offerSkill` 为 `true` 且挂载了 skill 注册表时到达模型。CUA 工具不要求先加载它，由模型根据目录描述决定是否加载。该 skill 是运行时注册：同一注册表层的同名 skill 中，项目 skill 会替换它，它会替换自定义目录和用户目录中的 skill；注册在某个 Agent preset 自己那一层的同名 skill，会对该 preset 的 Agent 替换它。
 - `agentPreset` 选择一个 preset ID，不检测根注册表。ID 不匹配的自定义 PTC preset 会在外层 `run_code` 中获得 `tools.cua_run_code`。嵌套程序使用独立的 CUA 环境和 `standaloneRunCode` 上限，同时仍受外层程序的截止时间和取消约束。将 `agentPreset` 设为该自定义 ID，可在其中使用原始 `tools.cua`；只有匹配的 ID 获得原始形态。没有 preset 的 Host 挂载 PTC 根注册表时会得到同样的嵌套形态，在其中设置 `agentPreset: false`。
 - `cua_run_code` 状态仅保存在内存中，且独立于 PTC 状态。进程丢失、Agent 销毁或提供方卸载都会丢弃它；应用授权仍独立保存。
 - 持久变量不会在一组连续操作期间独占应用。其他 Agent 和用户可能改变其状态。指针移动和观察不恢复先前的鼠标位置；[连续交互](../../../.agents/notes/implemented/architecture/2026-10-13-cua-continuous-hover.zh.md)不分配跨调用所有权。

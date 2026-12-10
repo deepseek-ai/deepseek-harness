@@ -1,0 +1,38 @@
+# The cua-run-code composition, whose provider runs the real CUA registration, with the provider's skill switched on.
+- id: llm-replay
+  config:
+    providers:
+      - id: deepseek-official
+        name: DeepSeek
+        models:
+          - id: deepseek-v4-flash-vision-exp
+            inputModalities: [text, image]
+
+- insert:
+    - id: agent-preset-registry
+      name: '@deepseek-ai/dsh-agent-preset-registry'
+      config:
+        default: standard
+    - id: cua-standard-preset
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: standard
+        plugins:
+          - name: '@deepseek-ai/dsh-tool-registry-native'
+    - id: cua-standard-selection
+      name: '../../../packages/test-support/session-snapshot/tests/fixtures/parent-agent-preset.ts'
+      config:
+        presets: [standard]
+    - id: computer-use
+      name: '@deepseek-ai/dsh-computer-use'
+    - id: cua-run-code-fixture
+      name: '../cua-run-code/provider.mjs'
+      config:
+        offerSkill: true
+        standaloneRunCode:
+          runtime:
+            replScoped: false
+        allowedApps:
+          - id: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+            name: Fixture
+            executablePath: /fixture/app

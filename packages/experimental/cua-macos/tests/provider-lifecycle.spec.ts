@@ -105,7 +105,7 @@ const config = {
   permissionPollIntervalMs: 1000, recentActivityWindowMs: 30_000,
   inputGap: NativeProvider.Config({}).inputGap,
   blockSystemInput: false, requireSystemInputApproval: true,
-  agentPreset: false,
+  agentPreset: false, offerSkill: false,
   standaloneRunCode: CuaConfig({}).standaloneRunCode,
   helperPath: resolve('fixture-helper'), sourceSigning: 'ad-hoc', buildTimeoutMs: 300_000, timeoutMs: 10_000, connectTimeoutMs: 5000, screenshotTimeoutMs: 5000, axTimeoutMs: 3000, maxRequestBytes: 1024, maxResponseBytes: 4096, maxClipboardBytes: 8192, pasteReadTimeoutMs: 1000, maxAppMatches: 20,
   graceMs: 10, textEventIntervalMs: 8, maxClickHoldMs: 7000, maxElements: 64, maxDepth: 8, dragDurationMs: 200, dragSteps: 10,

@@ -92,7 +92,18 @@ The **Saved application permissions** section lists **Always allow** and **Alway
 
 Platform providers can report permission attributes with each selection. A selection matches a saved decision when an attribute of the same name shares a value; the match adds the selection's values to that decision, so later selections can match through values learned from intermediate ones. Providers without attributes, including macOS, match by authorization ID alone. Matching never turns a session grant into an always-allowed grant. Decisions connected by shared attributes appear as one entry, and **Ask again** applies to all of them. Attributes are not displayed.
 
-The Host marker has no configurable fields; platform providers own native configuration.
+The `ui-cua` entry holds only the two permission-page switches, `blockSystemInput` and `blockPreview`; platform providers own native configuration.
+
+<a id="computer-use-skill-switch"></a>
+### Computer-use skill switch
+
+A native provider registers the `computer-use` skill, described under [Model Experience](#model-experience), only while its `offerSkill` field is `true`. The field is `false` by default; set it on the provider entry (`cua-windows` on Windows) in a Cordis patch file such as `$DSH_HOME/cordis.patch.yml`:
+
+```yaml
+- id: cua-macos
+  config:
+    offerSkill: true
+```
 
 -----
 
@@ -143,7 +154,7 @@ Provider startup capabilities are fixed at installation: platform, methods, app-
 Check `methods` and `keyboard` in the result of `await cua.getCapabilities()` for the supported operations and input scopes. `pressKey(key, modifiers?)` presses and releases one key while holding the listed modifiers; `sendKeyEvent(key, direction)` sends exactly one key-down or key-up. `typeText` and `paste` deliver literal text at the provider's declared keyboard scope. Keyboard modifier names are plain strings that the provider interprets.
 
 
-Platform providers import `CuaConfigFields` from `@deepseek-ai/dsh-cua/config` to extend the shared configuration. The root Host entry exports `installCua`, `CuaConfig`, and the Typert-discovered `CuaAccess` service; its `apply()` only marks the optional Client contribution. `/client` loads the permission UI through the existing module loader. Separate Host and Client compiler projects keep React, CSS, and browser registrations out of headless imports. `/api` owns the app/window API and its types; `/bridge`, `/native-client`, and `/protocol` retain runtime and platform consumers. `/types` exports only the named types required by generated Remote declarations. The Client uses package-local types. `/typert` supplies Host reflection and `/remote` supplies generated browser descriptors and codecs; permission authority remains on the Host.
+Platform providers import `CuaConfigFields` from `@deepseek-ai/dsh-cua/config` to extend the shared configuration. The root Host entry exports `installCua`, `CuaConfig`, and the Typert-discovered `CuaAccess` service; its `apply()` provides the `ui-cua` system-input and preview preferences. `/client` loads the permission UI through the existing module loader. Separate Host and Client compiler projects keep React, CSS, and browser registrations out of headless imports. `/api` owns the app/window API and its types; `/bridge`, `/native-client`, and `/protocol` retain runtime and platform consumers. `/types` exports only the named types required by generated Remote declarations. The Client uses package-local types. `/typert` supplies Host reflection and `/remote` supplies generated browser descriptors and codecs; permission authority remains on the Host.
 
 The optional browser contribution mounts the native provider's permission Remote and reuses the Plugins activation and configuration slots. The system permission rows remain visible while unknown fields use placeholders; platform-specific guidance updates once the platform is identified. System checks, application decisions, and application icons fill in as each query completes. Application names and actions do not wait for icons; icon positions retain their space. User actions run in order without waiting for pending observation queries. Disposal waits for both actions and queries to settle before releasing the separately owned Remote mount. Known query errors stay visible while management operations or retries run, with their actions disabled. Query errors stay with the affected section, and activation guidance depends only on system checks. The injection layer observes Plugin Manager operations independently of the page. Bundle and row changes pause permission queries and invalidate in-flight results; settlement refreshes observations even after the page closes. Last known errors remain until a successful read. Disposal discards late results. When no native system observation is available, the controller reads the Host plugin inventory to identify an enabled Windows provider so startup helper failures still render the Windows warning layout. If that lookup also fails, the page shows the lookup failure in place of the native query error and offers a retry. It projects queries into the page and setup dialog; reconnects refresh it. Page entry, focus and completed actions read the current permission store. Operation notices live in the shell overlay, so closing the page does not remove them. The provider owns permission checks, persisted decisions, and cancellation; the browser owns no authorization state.
 </details>
@@ -177,6 +188,26 @@ The selected tool schema and CUA guidance add model input. Native `cua` calls se
 
 Results append to history. Retaining objects does not rewrite previous messages; changing the mounted tools or guidance can change the request prefix.
 
+### Computer-use skill
+
+#### What the model sees
+
+While a native provider's `offerSkill` is `true` and a skill registry is mounted, [`dsh-tool-skill`](../../skill/tool-skill/README.md) lists the `computer-use` skill in the session skill catalog with the description below. The field is `false` by default, so the model sees no catalog entry for the skill until a Cordis configuration file turns it on. `skill(computer-use)` returns the rules in [assets/computer-use.md](assets/computer-use.md), and a `/computer-use` token in the user’s own message injects them: routes that need no UI, what to do when a cua step fails, working while the user is using the computer, asking the user, actions that only the user does or confirms, text read on screen, privacy and traces, and checking and reporting. The rules refer to the disruption levels that the CUA guidance defines.
+
+##### Catalog description (verbatim)
+
+```markdown
+Rules for acting on or reading the user’s apps (mail, calendar, chat, browser, file manager, system settings) and accounts, by cua, shell, scripts or app APIs, and for deleting or replacing files the user already had: not disturbing the user, when to ask, what only the user may do, what needs confirmation, privacy, checking and reporting. Load before the first such step, even a read-only one; not needed for work on a code project. Load again after your context has been summarized.
+```
+
+#### Token effect
+
+While the skill is registered, the catalog entry adds the skill name and its 485-character description to the catalog message of every session, about 120 tokens by `ceil(characters / 4)`. Each load adds the 13,066-character rules, about 3,270 tokens by the same estimate, as one tool result or injected message. The catalog wrapper, the `skill` tool declaration, and the loaded-skill wrapper belong to `dsh-tool-skill`, and these estimates are not server usage.
+
+#### KV Cache effect
+
+The catalog entry is part of the session catalog message; changing `offerSkill`, or loading or unloading the native provider, while a session runs changes the catalog, which a later step publishes as a catalog update. A loaded body appends to history and rewrites no earlier message.
+
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
@@ -184,6 +215,7 @@ Results append to history. Retaining objects does not rewrite previous messages;
 - Changing the system-input setting mid-session can append updated CUA instructions and a replacement notice to the next model request, even before the model queries capabilities or attempts input.
 - Conversation decisions have no automatic retention limit or deletion when a conversation is removed. Revocation removes permission, while its generation remains to reject older handles and pending approvals.
 - Native behavior and desktop validation are platform-owned; consult each provider for supported applications, input restrictions and measured coverage.
+- The `computer-use` skill reaches the model only while a native provider's `offerSkill` is `true` and a skill registry is mounted. No CUA tool requires the load; the model decides from the catalog description. The skill is a runtime registration: among same-name skills in one registry layer, a project skill replaces it and it replaces skills from custom and user directories; a same-name skill registered in an Agent preset’s own layer replaces it for that preset’s Agents.
 - `agentPreset` selects one preset ID and does not inspect root registries. A custom PTC preset with a different ID receives `tools.cua_run_code` inside its outer `run_code`. The nested program uses the separate CUA environment and `standaloneRunCode` limits; the outer program’s deadline and cancellation still apply. Set `agentPreset` to the custom ID to expose raw `tools.cua` there. Only the matching ID receives the raw form. A Host that mounts the PTC root registry without presets receives the same nested form; set `agentPreset: false` there.
 - `cua_run_code` state is in memory only and is separate from PTC state. Process loss, Agent disposal, or provider unload discards it; application consent remains independently stored.
 - Persistent variables do not reserve an application across a sequence of operations. Other Agents and the user can change its state. Pointer movement and observations do not restore the previous pointer position; [continuous interaction](../../../.agents/notes/implemented/architecture/2026-10-13-cua-continuous-hover.md) uses no cross-call ownership.

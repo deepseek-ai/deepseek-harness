@@ -21,11 +21,14 @@
   en: bd083b98f3c61e6b
   zh: 443fdb85fd5e711d
 /deepseek-ai-dsh-cua/use-this-package/permission-controls:
-  en: 9cd35e89ab9c5b55
-  zh: 95d1bec3b43ffa0c
+  en: 267504a2f456e5b1
+  zh: 86277cd231f1d6fe
+/deepseek-ai-dsh-cua/use-this-package/computer-use-skill-switch:
+  en: e7eac5115fb6acea
+  zh: 8dc9d7ad581d0fb4
 /deepseek-ai-dsh-cua/understand-the-implementation:
-  en: 9dfa68f7f49bd8d7
-  zh: 15ba64f038926eed
+  en: 5d7bf2159f404d83
+  zh: d145c3b815bb9517
 /deepseek-ai-dsh-cua/further-exploration:
   en: c174fb5a00ea3681
   zh: 039340042676881d
@@ -44,9 +47,24 @@
 /deepseek-ai-dsh-cua/model-experience/authorized-application-operations/kv-cache-effect:
   en: 2d5df52dafa1d940
   zh: 06e815759b9150c3
+/deepseek-ai-dsh-cua/model-experience/computer-use-skill:
+  en: e439ee17abf4198c
+  zh: a30f902a8d2f1d30
+/deepseek-ai-dsh-cua/model-experience/computer-use-skill/what-the-model-sees:
+  en: 159b480ea74e3c69
+  zh: bdba8893009ed521
+/deepseek-ai-dsh-cua/model-experience/computer-use-skill/what-the-model-sees/catalog-description-verbatim:
+  en: a40fe6a294258114
+  zh: 982dec72b8a31ee1
+/deepseek-ai-dsh-cua/model-experience/computer-use-skill/token-effect:
+  en: c11867f1bc96272c
+  zh: cff54eeb9ff9fc67
+/deepseek-ai-dsh-cua/model-experience/computer-use-skill/kv-cache-effect:
+  en: 81c3a588450aae76
+  zh: aadfdd09a2ef3aa5
 /deepseek-ai-dsh-cua/known-limitations-and-deferred-work:
-  en: d360b1dc9726dc57
-  zh: 031df32825c39632
+  en: 5f7c137005a66a54
+  zh: d40cee41910f4543
 /deepseek-ai-dsh-cua/known-limitations-and-deferred-work/dev-note:
   en: 0a1253c6f7b5e8b9
   zh: 9f56528562c7c914

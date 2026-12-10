@@ -8,7 +8,10 @@ import { expect, it, vi } from 'vitest'
 it.each(['darwin', 'win32', 'linux'])('loads the exported patch directly on %s and selects its native provider', async (platform) => {
   const patch = parseEntryYaml(await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')) as { insert: EntryOptions[] }[]
   for (const id of ['cua-macos', 'cua-windows']) {
-    expect(patch[0]!.insert.find(row => row.id === id)?.name).toBe(`@deepseek-ai/dsh-${id}`)
+    const row = patch[0]!.insert.find(entry => entry.id === id)
+    expect(row?.name).toBe(`@deepseek-ai/dsh-${id}`)
+    // The bundle sets no `offerSkill`, so the `computer-use` skill keeps its default, off, until a later patch layer sets it.
+    expect(row?.config).toEqual({ agentPreset: 'ptc' })
   }
   const ctx = new Context()
   await ctx.plugin(Loader)

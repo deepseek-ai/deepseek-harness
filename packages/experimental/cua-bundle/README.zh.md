@@ -55,7 +55,7 @@ pnpm dsh web
 <details>
 <summary>维护者说明</summary>
 
-组合包 patch 通过 `agentPreset: ptc` 挂载原生提供方和权限界面。直接将导出的 `cordis.patch.yml` 用作覆盖层时不会经过组合包准入；行级条件确保 macOS 提供方仅在 macOS 加载，Windows 提供方仅在原生 Windows 加载。仅加载共享条目不能提供计算机控制。工具通过现有 Agent 作用域注册，preset 文档保持不变。[CUA](../cua/README.zh.md)负责注册和销毁。
+组合包 patch 通过 `agentPreset: ptc` 挂载原生提供方和权限界面。直接将导出的 `cordis.patch.yml` 用作覆盖层时不会经过组合包准入；行级条件确保 macOS 提供方仅在 macOS 加载，Windows 提供方仅在原生 Windows 加载。仅加载共享条目不能提供计算机控制。工具通过现有 Agent 作用域注册，preset 文档保持不变。patch 没有为提供方行设置 `offerSkill`，因此在后续配置层[将其开启](../cua/README.zh.md#computer-use-skill-switch)之前，`computer-use` skill（技能）保持关闭。[CUA](../cua/README.zh.md)负责注册和销毁。
 
 </details>
 
@@ -75,15 +75,15 @@ pnpm dsh web
 
 #### What the model sees
 
-已有和新建 PTC 会话通过生成的 SDK 与 `run_code` 使用 `cua`，并获得 CUA 指引。其他 Agent 获得 `cua_run_code` 和相同的操作指引。关闭会撤回这些贡献，并释放专用 CUA 运行时。完整接口与输出约定由 [CUA](../cua/README.zh.md) 和 [PTC](../../ptc-runtime/ptc-runtime-node/README.zh.md#persistent-repl) 说明。
+已有和新建 PTC 会话通过生成的 SDK 与 `run_code` 使用 `cua`，并获得 CUA 指引。其他 Agent 获得 `cua_run_code` 和相同的操作指引。原生提供方的 `offerSkill` 开启时，会话 skill 目录还会列出 `computer-use` skill；该字段默认关闭。关闭组合包会撤回这些贡献，并释放专用 CUA 运行时。完整接口与输出约定由 [CUA](../cua/README.zh.md) 和 [PTC](../../ptc-runtime/ptc-runtime-node/README.zh.md#persistent-repl) 说明。
 
 #### Token effect
 
-CUA 生效时添加所选 preset 对应的工具 schema 和指引。关闭会撤回这些贡献，现有 PTC 执行说明保留。
+CUA 生效时添加所选 preset 对应的工具 schema 和指引；提供方的 `offerSkill` 开启时，还会添加一个 skill 目录条目。关闭会撤回这些贡献，现有 PTC 执行说明保留。
 
 #### KV Cache effect
 
-CUA 生效和卸载会改变工具 schema 与系统指引，后续请求使用更新后的前缀。PTC 保留其顶层 `run_code` 工具。
+CUA 生效和卸载会改变工具 schema 与系统指引，后续请求使用更新后的前缀。加入或移除 `computer-use` 条目会在下一步追加一条新的 skill 目录消息，不重写更早的消息。PTC 保留其顶层 `run_code` 工具。
 
 ## 已知限制与延后工作
 

@@ -80,6 +80,9 @@
     },
     {
       "path": "../../boot/config-editor"
+    },
+    {
+      "path": "../../skill/skill"
     }
   ],
   "exclude": [

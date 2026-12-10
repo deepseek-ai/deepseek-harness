@@ -14,6 +14,7 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { z } from 'zod'
 import { NativeClient, NativeError, type NativeClientConfig, type NativeChannelFactory } from './native-client.ts'
 import { SystemInputControl } from './system-input.ts'
+import { registerComputerUseSkill } from './skill.ts'
 import { CuaHeldInputs } from './held-inputs.ts'
 import { withHeldInputGuidance, withSystemInputGuidance } from './guidance.ts'
 import { CuaPermissionStore } from './permission-store.ts'
@@ -47,6 +48,11 @@ export interface CuaConfig {
    * program services are available. False registers raw cua globally.
    */
   agentPreset: string | false
+  /**
+   * While this provider runs and a skill registry is mounted, register the `computer-use` skill. Off by default. No
+   * settings form shows the field; a Cordis configuration file sets it, and a change reloads the provider.
+   */
+  offerSkill: boolean
   /** Dedicated persistent program limits, independent of the profile's PTC runtime. */
   standaloneRunCode: CuaStandaloneRunCodeConfig
   /**
@@ -220,9 +226,9 @@ export interface CuaBackend {
 }
 
 /**
- * Install authorized CUA calls and Agent-owned native connections.
+ * Install authorized CUA calls and Agent-owned native connections, and the `computer-use` skill while `offerSkill` is on.
  * @param ctx - Provider context with computer-use, subprocess, tools, prompt, and Agent services.
- * @param config - Validated resource limits and live application grants.
+ * @param config - Validated resource limits, live application grants, and the skill switch.
  * @param backend - Platform-owned executable, connection factory, and instructions.
  * @returns The native connection configuration, for provider-owned connections beyond the Agent's.
  */
@@ -262,6 +268,8 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
       yield installCuaRuntime(ctx, config, backend, native, access, backend.capabilities.systemInput === true && !blocked())
     }
   }, 'dsh-cua.provider')
+  // Providers also run without a skill registry; outside the runtime above, the skill survives system-input changes.
+  if (config.offerSkill) ctx.inject(['skills'], registerComputerUseSkill)
   return native
 }
 
