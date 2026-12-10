@@ -237,7 +237,7 @@ export class ApplicationAccess {
             throw this.denied(identity)
           }
           if (error instanceof UserQuestionError && error.code === 'DELEGATED_CALLER') {
-            throw new NativeError('APP_APPROVAL_UNAVAILABLE', 'Application approval is unavailable in delegated tasks; ask the main task to perform this operation')
+            throw new NativeError('APP_APPROVAL_UNAVAILABLE', `Application approval is unavailable in delegated tasks; use send_message to ask the main agent to approve ${identity.name} for this session, then retry`)
           }
           throw error
         }
