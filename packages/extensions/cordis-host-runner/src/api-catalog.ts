@@ -4745,9 +4745,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: 'get(session: Session): SessionTitleSnapshot | undefined',
-        description: 'Read the latest folded title from one live or replayed session.',
+        description: 'Read the latest folded title from one live or replayed session through the host-only snapshot projection.',
         parameters: [{ name: 'session', description: 'session whose log is the title source of truth.' }],
-        returns: 'latest title snapshot, or `undefined` before eligible input.',
+        returns: 'latest immutable title snapshot, or `undefined` before the first accepted title.',
       },
       {
         signature: 'rename(session: Session, title: string): SessionTitleSnapshot',
