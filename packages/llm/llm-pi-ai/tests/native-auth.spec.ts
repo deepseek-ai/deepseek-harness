@@ -5,8 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it, vi } from 'vitest'
 import type { Provider } from '@earendil-works/pi-ai'
-import { builtinProviders } from '@earendil-works/pi-ai/providers/all'
-import { generateProviderData, resolverEnv } from '../scripts/gen-provider-data.ts'
+import { generateProviderData, recordedProviders, resolverEnv } from '../scripts/gen-provider-data.ts'
 import { catalogProvider } from '../src/catalog.ts'
 import { PROVIDER_DATA } from '../src/provider-data.generated.ts'
 import { providerDefaultsOf } from '../src/provider-data.ts'
@@ -14,7 +13,7 @@ import { providerDefaultsOf } from '../src/provider-data.ts'
 describe('provider metadata', () => {
   it('matches every installed public resolver and catalog, including non-chat providers', async () => {
     expect(await generateProviderData()).toEqual(PROVIDER_DATA)
-    expect(Object.keys(PROVIDER_DATA)).toEqual(builtinProviders().map(provider => provider.id))
+    expect(Object.keys(PROVIDER_DATA)).toEqual(recordedProviders().map(provider => provider.id))
   })
 
   it('checks the staged snapshot even when the working file is fresh, without changing either', () => {
