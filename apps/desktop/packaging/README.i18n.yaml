@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write apps/desktop/packaging/README.md
 /:
-  en: 9bc7767fc1bced33
-  zh: 4f6198337a573cf4
+  en: 3d86b7fda0dde566
+  zh: 14a637f797e22505
 /desktop-packaging:
   en: b35e10c88ade04fe
   zh: a2d09add03407b91
 /desktop-packaging/summary:
-  en: e98e516b9e1bd0f4
-  zh: 1a2abd7d89ef78a1
+  en: e14684546258a021
+  zh: 45d3ad907ac991e5
 /desktop-packaging/table-of-contents:
   en: b0f12f6df70ce59e
   zh: ebdce941d926e9f3

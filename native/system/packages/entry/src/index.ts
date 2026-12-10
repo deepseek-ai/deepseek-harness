@@ -64,7 +64,9 @@ export interface LauncherGrants {
  * @param resolvePackageJson - test hook over `require.resolve` (the default
  *   covers real installs); receives the platform package's `package.json`
  *   specifier and returns its absolute path, throwing when unresolvable.
- * @returns the absolute launcher path to probe and exec.
+ * @returns the absolute launcher path to probe and exec. In Electron, both resolved and fallback
+ *   paths inside an ASAR archive point into its adjacent `.asar.unpacked`
+ *   directory. Packagers must unpack the launcher executable at that path.
  */
 export function launcherPath(
   resolvePackageJson: (specifier: string) => string = createRequire(import.meta.url).resolve,
