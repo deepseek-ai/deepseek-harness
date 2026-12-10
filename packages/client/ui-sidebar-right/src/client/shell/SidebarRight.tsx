@@ -86,10 +86,11 @@ export interface SidebarRightInjected {
    *
    * The frame sizes the track and places the resize handle; this only tells it
    * the composition of the facts this package owns, and is called whenever that
-   * composition changes and when the seat leaves the screen. A report reaches
-   * the frame only while the seat's Session is the one on screen.
+   * composition changes and when the seat leaves the screen.
+   * @param sessionId - the reporting seat's Session; the report reaches the frame only while that Session is the one on screen.
+   * @param presentation - what the seat draws.
    */
-  readonly syncPresentation: (presentation: SidebarRightPresentation) => void
+  readonly syncPresentation: (sessionId: SessionId, presentation: SidebarRightPresentation) => void
   /**
    * Record this seat's room rule for `ctx.sidebarRight`'s splits, replacing its previous one.
    *
@@ -445,7 +446,7 @@ export function RightbarSeat({
           && animation.playState !== 'finished' && animation.playState !== 'idle')
         : []
       if (entering.length === 0) {
-        syncPresentation({ shown, track, fullscreen })
+        syncPresentation(sessionId, { shown, track, fullscreen })
         return
       }
       // Cancellation can replace the transition or remove it for reduced motion.
@@ -459,8 +460,8 @@ export function RightbarSeat({
   // When it leaves with its Session, the registration has already reported the
   // next presentation and drops this report.
   useLayoutEffect(() => active
-    ? () => { syncPresentation({ shown: false, track: false, fullscreen: false }) }
-    : undefined, [syncPresentation, active])
+    ? () => { syncPresentation(sessionId, { shown: false, track: false, fullscreen: false }) }
+    : undefined, [syncPresentation, sessionId, active])
 
   // The Tab domain is not synced here: the controller adopted this session's
   // store as the runtime minted it and reconciles on the store's own commits,

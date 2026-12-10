@@ -235,9 +235,9 @@ describe('ui-sidebar-right apply', () => {
     // The arriving seat repeats the report, which changes nothing; a collapse it reports afterwards eases.
     const installed = store.getSnapshot()
     const injected = injectedOf(seat('rightbar.session')) as SidebarRightInjected
-    injected.syncPresentation({ shown: true, track: true, fullscreen: false })
+    injected.syncPresentation(SESSION, { shown: true, track: true, fullscreen: false })
     expect(store.getSnapshot()).toBe(installed)
-    injected.syncPresentation({ shown: false, track: false, fullscreen: false })
+    injected.syncPresentation(SESSION, { shown: false, track: false, fullscreen: false })
     expect(store.getSnapshot().layoutInfo).toMatchObject({ rightbarShown: false, rightbarInstant: false })
     // A switch that lands during that easing drops it, although the arriving Session shows no panel either.
     current.set({ key: 's-blank' as SessionId })
@@ -249,24 +249,27 @@ describe('ui-sidebar-right apply', () => {
     const injected = injectedOf(seat('rightbar.session')) as SidebarRightInjected
     // The frame learns the composition of expanded and presentation, nothing else,
     // and only from the seat of the Session on screen.
-    injected.syncPresentation({ shown: true, track: true, fullscreen: false })
+    injected.syncPresentation(SESSION, { shown: true, track: true, fullscreen: false })
     expect(layout.openRightbar).not.toHaveBeenCalled()
     current.set({ key: SESSION })
     layout.closeRightbar.mockClear()
-    injected.syncPresentation({ shown: true, track: true, fullscreen: false })
+    injected.syncPresentation(SESSION, { shown: true, track: true, fullscreen: false })
     expect(layout.openRightbar).toHaveBeenLastCalledWith(true, false)
-    injected.syncPresentation({ shown: true, track: true, fullscreen: true })
+    injected.syncPresentation(SESSION, { shown: true, track: true, fullscreen: true })
     expect(layout.openRightbar).toHaveBeenLastCalledWith(true, true)
-    injected.syncPresentation({ shown: true, track: false, fullscreen: true })
+    injected.syncPresentation(SESSION, { shown: true, track: false, fullscreen: true })
     expect(layout.openRightbar).toHaveBeenLastCalledWith(false, true)
-    injected.syncPresentation({ shown: false, track: false, fullscreen: false })
+    injected.syncPresentation('s-other' as SessionId, { shown: true, track: true, fullscreen: false })
+    expect(layout.openRightbar).toHaveBeenCalledTimes(3)
+    injected.syncPresentation(SESSION, { shown: false, track: false, fullscreen: false })
     expect(layout.closeRightbar.mock.calls).toEqual([[]])
     // The seat of a Session that left the screen reports after the registration; its report is dropped.
     current.set({ key: undefined })
     expect(layout.closeRightbar.mock.calls).toEqual([[], [true]])
-    injected.syncPresentation({ shown: false, track: false, fullscreen: false })
+    injected.syncPresentation(SESSION, { shown: false, track: false, fullscreen: false })
     expect(layout.closeRightbar).toHaveBeenCalledTimes(2)
-    expect(layout.openRightbar).toHaveBeenCalledTimes(3)
+    // Every Session binding shares one callback, so a rebound seat neither leaves nor arrives.
+    expect((injectedOf(seat('rightbar.session')) as SidebarRightInjected).syncPresentation).toBe(injected.syncPresentation)
     // The registry, observable: what the seat dispatches a kind to.
     expect(injected.hooks.tabTypes.getSnapshot().find(type => type.kind === 'guide')?.id).toBe(GUIDE_ID)
     const seen = vi.fn()

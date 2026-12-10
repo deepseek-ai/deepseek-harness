@@ -236,7 +236,14 @@ export function apply(ctx: ClientContext): void {
         } }
       },
     }
-    const injected: Omit<SidebarRightInjected, 'keyedHooks' | 'occurrence' | 'closeTab' | 'measureRoom' | 'hooks' | 'syncPresentation'> = {
+    const injected: Omit<SidebarRightInjected, 'keyedHooks' | 'occurrence' | 'closeTab' | 'measureRoom' | 'hooks'> = {
+      // Only the on-screen Session's seat reports to the frame. A seat that leaves with its Session
+      // reports after the registration has presented the next one, and that report is dropped.
+      syncPresentation(sessionId, { shown, track, fullscreen }) {
+        if (controller.mounted.getSnapshot() !== sessionId) return
+        if (shown) layout.openRightbar(track, fullscreen)
+        else layout.closeRightbar()
+      },
       splitPane: (paneId) => { controller.split(paneId) },
       toggleFullscreen: () => { const target = controller.commandTarget(); if (target !== undefined) controller.toggleFullscreen(target) },
       openTab: (kind, options) => { controller.openTab(kind, options) },
@@ -266,13 +273,6 @@ export function apply(ctx: ClientContext): void {
           ...injected,
           hooks: {
             contextMenuTarget: ctx.contextMenus.active, shortcuts: ctx.shortcuts.catalog, tabTypes, flash: controller.flashOf(sessionId),
-          },
-          // Only the on-screen Session's seat reports to the frame. A seat that leaves with its Session
-          // reports after the registration has presented the next one, and that report is dropped.
-          syncPresentation: ({ shown, track, fullscreen }) => {
-            if (controller.mounted.getSnapshot() !== sessionId) return
-            if (shown) layout.openRightbar(track, fullscreen)
-            else layout.closeRightbar()
           },
           measureRoom: (canSplitPane) => { measure(sessionId, canSplitPane) },
           closeTab: (tabId) => {
