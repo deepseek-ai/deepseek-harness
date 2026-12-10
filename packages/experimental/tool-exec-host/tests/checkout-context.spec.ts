@@ -222,12 +222,17 @@ function messageText(request: GenerateOptions): string {
 
 /** Text one request carries in messages of one user-context source kind. */
 function contextText(request: GenerateOptions, kind: string): string {
+  return contextTexts(request, kind).join('\n')
+}
+
+/** Text of each message of one user-context source kind that one request carries, in request order. */
+function contextTexts(request: GenerateOptions, kind: string): string[] {
   return request.messages.flatMap((message) => {
     const source = (message as { source?: { kind?: string } }).source
     return message.role === 'user' && source?.kind === kind
-      ? message.content.flatMap(block => block.type === 'text' ? [block.text] : [])
+      ? [message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')]
       : []
-  }).join('\n')
+  })
 }
 
 describe('checkout instructions and skills through real Loader composition', () => {
@@ -275,10 +280,13 @@ describe('checkout instructions and skills through real Loader composition', () 
     expect(contextText(first!, 'agent-instructions')).toContain('User-global instructions from the DSH host.')
     expect(contextText(first!, 'skill-catalog')).toContain('- `shared-skill`: Local project skill')
     expect(contextText(first!, 'skill-catalog')).toContain('- `installed-skill`: Installed on the DSH host')
-    // The request that follows the switch carries the selected checkout, its replacement baseline, and its catalog.
-    expect(contextText(switched!, 'agent-instructions')).toContain('Remote checkout instructions.')
-    expect(contextText(switched!, 'agent-instructions')).toContain('User-global instructions from the DSH host.')
-    expect(contextText(switched!, 'agent-instructions')).toContain('This complete workspace instruction baseline replaces all earlier workspace instruction baselines.')
+    // The request that follows the switch carries the selected checkout's catalog and the one instruction file that
+    // differs there; the user-global instructions stay as the first request gave them.
+    const switchedInstructions = contextTexts(switched!, 'agent-instructions')
+    expect(switchedInstructions).toHaveLength(2)
+    expect(switchedInstructions[1]).toContain('Updated instructions from: AGENTS.md\n')
+    expect(switchedInstructions[1]).toContain('Remote checkout instructions.')
+    expect(switchedInstructions[1]).not.toContain('User-global instructions from the DSH host.')
     expect(contextText(switched!, 'skill-catalog')).toContain('- `shared-skill`: Remote project skill')
     expect(contextText(switched!, 'skill-catalog')).toContain('- `installed-skill`: Installed on the DSH host')
 
@@ -293,10 +301,12 @@ describe('checkout instructions and skills through real Loader composition', () 
 
     await turn(ctx, agent, 'Go back to this machine.')
     const [, , , , , , back, backLoaded, backResource] = adapter.requests
-    // The request that follows the switch back carries this machine's checkout again.
-    expect(contextText(back!, 'agent-instructions')).toContain('This complete workspace instruction baseline replaces all earlier workspace instruction baselines.')
-    expect(contextText(back!, 'agent-instructions')).toContain('Local checkout instructions.')
-    expect(contextText(back!, 'agent-instructions')).toContain('User-global instructions from the DSH host.')
+    // The request that follows the switch back carries this machine's instruction file again.
+    const backInstructions = contextTexts(back!, 'agent-instructions')
+    expect(backInstructions).toHaveLength(3)
+    expect(backInstructions[2]).toContain('Updated instructions from: AGENTS.md\n')
+    expect(backInstructions[2]).toContain('Local checkout instructions.')
+    expect(backInstructions[2]).not.toContain('User-global instructions from the DSH host.')
     expect(contextText(back!, 'skill-catalog')).toContain('- `shared-skill`: Local project skill')
     expect(messageText(backLoaded!)).toContain(`Base directory for this skill: ${join(local, '.agents/skills/shared-skill')}`)
     expect(messageText(backLoaded!)).toContain('Local skill body loads references/notes.md.')

@@ -132,8 +132,25 @@ function text(messages: readonly UserMessage[]): string {
   return messages.flatMap(message => message.content.map(block => block.type === 'text' ? block.text : '')).join('\n')
 }
 
+/** Report a successful `read` of `path` on this machine and wait for the instruction message it queues. */
+async function readOnThisMachine(ctx: Context, agent: Agent, path: string): Promise<void> {
+  const execution: ToolExecution = {
+    token: Symbol(path) as ToolExecutionToken,
+    callId: brandString<ToolCallId>(`read-${path}`),
+    rootCallId: brandString<ToolCallId>(`read-${path}`),
+    name: 'read',
+    arguments: { file_path: path },
+    agent,
+    signal: new AbortController().signal,
+  }
+  ctx.emit('tools/result', execution, { content: [{ type: 'text', text: 'ok' }], isError: false, value: null })
+  await vi.waitFor(() => {
+    expect(agent.inbox.nextStep.some(message => message.source.kind === 'agent-instructions')).toBe(true)
+  }, { timeout: 10_000 })
+}
+
 describe('workspace instructions of the selected checkout', () => {
-  it('replaces the baseline with the selected checkout\'s chain at each switch and keeps user-global instructions from the host', async () => {
+  it('replaces the baseline when the selected directory lies at another depth under its project root', async () => {
     const { local, remote } = await checkouts()
     const { ctx, agent } = await setup(local, inProcess)
     try {
@@ -143,9 +160,7 @@ describe('workspace instructions of the selected checkout', () => {
 
       agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: join(remote, 'sub') } })
       const switched = await step(ctx, agent)
-      const source = switched[0]?.source
-      expect(source).toMatchObject({ baseline: true })
-      expect(source !== undefined && 'baselineIdentity' in source ? source.baselineIdentity : '').toContain('"host":"build"')
+      expect(switched[0]?.source).toMatchObject({ baseline: true })
       const remoteText = text(switched)
       expect(remoteText).toContain('This complete workspace instruction baseline replaces all earlier workspace instruction baselines.')
       expect(remoteText).toContain('user-global rule')
@@ -160,6 +175,69 @@ describe('workspace instructions of the selected checkout', () => {
       expect(back).toContain('user-global rule')
       expect(back).toContain('local checkout rule')
       expect(back).not.toContain('remote')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }, 30_000)
+
+  it('keeps the visible instructions across a switch between checkouts that hold the same instruction files', async () => {
+    const { local, remote } = await checkouts()
+    await write(join(remote, 'AGENTS.md'), 'local checkout rule')
+    const { ctx, agent, rpcCalls } = await setup(local, inProcess, { countRpcs: true })
+    try {
+      expect(text(await step(ctx, agent))).toContain('local checkout rule')
+
+      // The selected checkout is read in 1 RPC, without the file versions of the checkout left behind.
+      agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: remote } })
+      expect(await step(ctx, agent)).toEqual([])
+      expect(rpcCalls).toHaveLength(1)
+      expect(rpcCalls[0]).toHaveProperty('expectedVersions', {})
+      // A later request skips the content of its unchanged files.
+      expect(await step(ctx, agent)).toEqual([])
+      expect(rpcCalls[1]).toHaveProperty(['expectedVersions', 'AGENTS.md'])
+
+      agent.session.append('workspace-root/change', { cwd: local })
+      expect(await step(ctx, agent)).toEqual([])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }, 30_000)
+
+  it('sends only the added, removed, and edited instructions of the selected checkout', async () => {
+    const { local, remote } = await checkouts()
+    // `CLAUDE.md` is the same in both checkouts, `AGENTS.md` differs, and each checkout has one file the other lacks.
+    await write(join(local, 'CLAUDE.md'), 'shared claude rule')
+    await write(join(remote, 'CLAUDE.md'), 'shared claude rule')
+    await write(join(local, 'AGENTS.local.md'), 'local overlay rule')
+    await write(join(remote, 'CLAUDE.local.md'), 'remote overlay rule')
+    const { ctx, agent } = await setup(local, inProcess)
+    try {
+      const first = text(await step(ctx, agent))
+      expect(first).toContain('shared claude rule')
+      expect(first).toContain('local overlay rule')
+
+      agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: remote } })
+      const switched = await step(ctx, agent)
+      expect(switched).toHaveLength(1)
+      expect(switched[0]?.source).not.toHaveProperty('baseline')
+      const changed = text(switched)
+      expect(changed).toContain('Updated instructions from: AGENTS.md\n')
+      expect(changed).toContain('remote checkout rule')
+      expect(changed).toContain('Additional instructions from: CLAUDE.local.md\n')
+      expect(changed).toContain('remote overlay rule')
+      expect(changed).toContain('Instructions removed: AGENTS.local.md\n')
+      expect(changed).not.toContain('shared claude rule')
+      expect(changed).not.toContain('user-global rule')
+      expect(await step(ctx, agent)).toEqual([])
+
+      // The switch back reports the same three files against this machine's checkout.
+      agent.session.append('workspace-root/change', { cwd: local })
+      const back = text(await step(ctx, agent))
+      expect(back).toContain('Updated instructions from: AGENTS.md\n')
+      expect(back).toContain('local checkout rule')
+      expect(back).toContain('Additional instructions from: AGENTS.local.md\n')
+      expect(back).toContain('Instructions removed: CLAUDE.local.md\n')
+      expect(back).not.toContain('shared claude rule')
     } finally {
       await ctx.fiber.dispose()
     }
@@ -397,7 +475,7 @@ describe('workspace instructions of the selected checkout', () => {
       expect(rpcCalls).toHaveLength(0)
       await rm(sharedGlobal)
 
-      // Switching to the execution-host checkout replaces the baseline and removes the stale nested scope in 1 RPC.
+      // Switching to the execution-host checkout removes the nested scope that it lacks in 1 RPC.
       agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: remote } })
       const switched = await step(ctx, agent)
       expect(rpcCalls).toHaveLength(1)
@@ -583,6 +661,120 @@ describe('workspace instructions of the selected checkout', () => {
       } finally {
         await resumedCtx.fiber.dispose()
       }
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }, 30_000)
+
+  it('composes a pending instruction again for the checkout selected before it is sent', async () => {
+    const { local, remote } = await checkouts()
+    await write(join(local, 'nested/AGENTS.md'), 'local nested rule')
+    await write(join(remote, 'nested/AGENTS.md'), 'remote nested rule')
+    const { ctx, agent } = await setup(local, inProcess)
+    try {
+      await step(ctx, agent)
+      await readOnThisMachine(ctx, agent, join('nested', 'file.txt'))
+      agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: remote } })
+      const switched = text(await step(ctx, agent))
+      expect(switched).toContain('remote nested rule')
+      expect(switched).not.toContain('local nested rule')
+      expect(agent.inbox.nextStep.filter(message => message.source.kind === 'agent-instructions')).toEqual([])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }, 30_000)
+
+  it('decides again which baseline files fit the budget when another checkout is selected', async () => {
+    const { local, remote } = await checkouts()
+    // The root file is over the budget on this machine and fits in the selected checkout.
+    await write(join(local, 'AGENTS.md'), `local big rule ${'b'.repeat(600)}`)
+    await write(join(local, 'sub/AGENTS.md'), 'local sub rule')
+    const { ctx, agent } = await setup(join(local, 'sub'), inProcess, { maxBytes: 600 })
+    try {
+      const first = text(await step(ctx, agent))
+      expect(first).toContain('budget 600 bytes: omitted AGENTS.md')
+      expect(first).toContain('local sub rule')
+
+      agent.session.append('workspace-root/change', { cwd: join(local, 'sub'), host: { id: 'build', cwd: join(remote, 'sub') } })
+      const switched = text(await step(ctx, agent))
+      expect(switched).toContain('Additional instructions from: AGENTS.md\n')
+      expect(switched).toContain('remote checkout rule')
+
+      // Back on this machine the root file is over the budget again, so it is reported as removed.
+      agent.session.append('workspace-root/change', { cwd: join(local, 'sub') })
+      const back = text(await step(ctx, agent))
+      expect(back).toContain('Instructions removed: AGENTS.md\n')
+      expect(back).not.toContain('local big rule')
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }, 30_000)
+
+  it('sends no file version of this machine to the execution host after a request on this machine was aborted', async () => {
+    const { local, remote } = await checkouts()
+    await write(join(remote, 'AGENTS.md'), 'local checkout rule')
+    const { ctx, agent, rpcCalls } = await setup(local, inProcess, { countRpcs: true })
+    try {
+      await step(ctx, agent)
+      agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: remote } })
+      await step(ctx, agent)
+
+      // Back on this machine, the request is aborted after its baseline load cached this machine's file versions.
+      agent.session.append('workspace-root/change', { cwd: local })
+      const files = ctx.get('fs')!
+      const resolve = files.resolve.bind(files)
+      const controller = new AbortController()
+      const userGlobal = join(process.env.DSH_HOME!, 'AGENTS.md')
+      const streamText = files.streamText.bind(files)
+      let loaded = false
+      const readSpy = vi.spyOn(files, 'streamText').mockImplementation((target, signal) => {
+        if (target.displayPath === userGlobal) loaded = true
+        return streamText(target, signal)
+      })
+      const resolveSpy = vi.spyOn(files, 'resolve').mockImplementation((path, options) => {
+        if (loaded && path === userGlobal) controller.abort(new Error('step cancelled'))
+        return resolve(path, options)
+      })
+      await expect(step(ctx, agent, controller.signal)).rejects.toThrow('step cancelled')
+      expect(loaded).toBe(true)
+      resolveSpy.mockRestore()
+      readSpy.mockRestore()
+
+      agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: remote } })
+      await step(ctx, agent)
+      expect(rpcCalls).toHaveLength(2)
+      expect(rpcCalls[1]).toHaveProperty('expectedVersions', {})
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  }, 30_000)
+
+  it('reads a file of the selected checkout although its version equals the one cached from the checkout left behind', async () => {
+    const { local, remote } = await checkouts()
+    await write(join(local, 'nested/AGENTS.md'), 'local nested rule')
+    await write(join(remote, 'nested/AGENTS.md'), 'remote nested rule')
+    const { ctx, agent, rpcCalls } = await setup(local, inProcess, { countRpcs: true })
+    // This machine reports, for its nested file, the version that the execution host reports for its own.
+    const files = ctx.get('fs')!
+    const stat = files.stat.bind(files)
+    const nested = await files.resolve(join(local, 'nested/AGENTS.md'))
+    const remoteInfo = await stat(await files.resolve(join(remote, 'nested/AGENTS.md')))
+    vi.spyOn(files, 'stat').mockImplementation(async (target, signal) => {
+      const info = await stat(target, signal)
+      if (info === undefined || remoteInfo === undefined || target.targetKey !== nested.targetKey) return info
+      return { ...info, version: remoteInfo.version }
+    })
+    try {
+      await step(ctx, agent)
+      await readOnThisMachine(ctx, agent, join('nested', 'file.txt'))
+      expect(text(await step(ctx, agent))).toContain('local nested rule')
+
+      agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: remote } })
+      expect(text(await step(ctx, agent))).toContain('remote nested rule')
+      // The next request shows that the execution host reports the version this machine was made to report.
+      await step(ctx, agent)
+      expect(remoteInfo).toBeDefined()
+      expect(rpcCalls.at(-1)).toHaveProperty(['expectedVersions', join('nested', 'AGENTS.md')], remoteInfo?.version)
     } finally {
       await ctx.fiber.dispose()
     }
@@ -910,14 +1102,14 @@ describe('snapshotFileSystem', () => {
 
   it('invalidates expectedVersions when pending switch baseline differs from durable visible baseline', async () => {
     const { local, remote } = await checkouts()
-    await write(join(remote, 'sub', 'file.ts'), 'export const x = 1\n')
+    await write(join(remote, 'sub', 'deep', 'file.ts'), 'export const x = 1\n')
     const { ctx, agent } = await setup(local, inProcess)
     try {
       expect(text(await step(ctx, agent))).toContain('local checkout rule')
 
-      // Switch to remote on a rejected pre-step so remote's baseline sits pending (not yet durable),
-      // leaving baselinePreparations on remote while durable history still holds local's baselineIdentity.
-      agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: remote } })
+      // Switch to a deeper directory of remote on a rejected pre-step so its baseline sits pending (not yet durable),
+      // leaving baselinePreparations on that baseline while durable history still holds local's baselineIdentity.
+      agent.session.append('workspace-root/change', { cwd: local, host: { id: 'build', cwd: join(remote, 'sub') } })
       await agentEvents(ctx, agent).waterfall(
         'agent/pre-step',
         { modelSelection: { provider: 'mock', model: 'mock' }, messages: [], turn: nextTurn++, step: 1, signal: new AbortController().signal },
@@ -930,15 +1122,16 @@ describe('snapshotFileSystem', () => {
         callId: brandString<ToolCallId>('call-mismatch'),
         rootCallId: brandString<ToolCallId>('call-mismatch'),
         name: 'read',
-        arguments: { file_path: join(remote, 'sub', 'file.ts') },
+        arguments: { file_path: join(remote, 'sub', 'deep', 'file.ts') },
         agent,
-        host: { id: brandString<ToolHostId>('build'), cwd: remote },
+        host: { id: brandString<ToolHostId>('build'), cwd: join(remote, 'sub') },
         signal: new AbortController().signal,
       }
       ctx.emit('tools/result', exec, { content: [{ type: 'text', text: 'ok' }], isError: false, value: null })
       const combined = text(await step(ctx, agent))
       expect(combined).toContain('remote checkout rule')
       expect(combined).toContain('remote sub rule')
+      expect(combined).toContain('remote deep rule')
     } finally {
       await ctx.fiber.dispose()
     }

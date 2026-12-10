@@ -83,17 +83,23 @@ function visibleBaselineSource(
   return undefined
 }
 
+/** What the last baseline load of a Session decided. */
+interface BaselinePreparation {
+  readonly identity: string
+  /** Handle of the execution host whose checkout the load read; undefined for this machine's. */
+  readonly host: string | undefined
+  readonly excludedScopes: ReadonlySet<string>
+}
+
 function expectedRelativeRoot(
   identity: string | undefined,
   preparedIdentity: string | undefined,
   resolved: ResolvedConfig,
-  hostId: string | undefined,
 ): string | undefined {
   if (preparedIdentity === undefined) return undefined
   if (identity !== undefined && identity !== preparedIdentity) return undefined
   const prefix = '{"projectRoot":'
-  const suffix = workspaceBaselineIdentity(resolved, '', '', hostId).slice(prefix.length + 2)
-  if (!preparedIdentity.endsWith(suffix)) return undefined
+  const suffix = workspaceBaselineIdentity(resolved, '', '').slice(prefix.length + 2)
   return preparedIdentity.slice(prefix.length, -suffix.length)
 }
 
@@ -101,11 +107,10 @@ function buildSnapshotRequest(
   agent: Agent,
   resolved: ResolvedConfig,
   cwd: string,
-  hostId: string | undefined,
   authorityMessages: readonly UserMessage[],
   pending: readonly UserMessage[],
   touchedPaths: readonly string[],
-  prepared: { readonly identity: string; readonly excludedScopes: ReadonlySet<string> } | undefined,
+  prepared: BaselinePreparation | undefined,
   versions: ReadonlyMap<string, InstructionVersionState> | undefined,
 ): ProjectSnapshotRequest {
   const effective = visibleInstructionChanges(agent, authorityMessages)
@@ -124,7 +129,6 @@ function buildSnapshotRequest(
     visibleBaselineSource(agent, authorityMessages)?.baselineIdentity,
     prepared?.identity,
     resolved,
-    hostId,
   )
   const expectedVersions: Record<string, string> = {}
   if (relativeRoot !== undefined && versions !== undefined) {
@@ -175,10 +179,7 @@ function filePathFromExecution(exec: ToolExecution): string | undefined {
 export function apply(ctx: Context, config: Config): void {
   const resolved: ResolvedConfig = resolveConfig(config)
   const instructionVersions: InstructionVersionCache = new WeakMap()
-  const baselinePreparations = new WeakMap<Session, {
-    identity: string
-    excludedScopes: ReadonlySet<string>
-  }>()
+  const baselinePreparations = new WeakMap<Session, BaselinePreparation>()
   const projectionLifecycle = new AbortController()
   /** A touched path and the target of the call that touched it; undefined for the local host. */
   type ProjectionTouch = { agent: Agent; path: string; host: ToolHostTarget | undefined }
@@ -231,17 +232,23 @@ export function apply(ctx: Context, config: Config): void {
     const authorityMessages = [...claimed]
     // The project chain follows the checkout the Session's tool calls target; user-global files stay on ctx.fs.
     const host = ctx.workingDirectory.host(agent.session)
+    // A preparation and the cached file versions describe one host's files, so neither outlives a host switch.
+    let prepared = baselinePreparations.get(agent.session)
+    if (prepared?.host !== host?.id) {
+      baselinePreparations.delete(agent.session)
+      prepared = undefined
+    }
+    if (prepared === undefined) instructionVersions.delete(agent.session)
     const touchedPaths = touches.filter(touch => inCheckout(touch, host)).map(touch => touch.path)
     const cwd = host === undefined ? await ctx.workingDirectory.ensure(agent, signal) : host.cwd
     const request = buildSnapshotRequest(
       agent,
       resolved,
       cwd,
-      host?.id,
       authorityMessages,
       pending,
       touchedPaths,
-      baselinePreparations.get(agent.session),
+      prepared,
       instructionVersions.get(agent.session),
     )
     let snapshot: ProjectInstructionSnapshot
@@ -261,17 +268,15 @@ export function apply(ctx: Context, config: Config): void {
     const projectRoot = snapshot.projectRoot
     const projectFileSystem = snapshotFileSystem(snapshot)
     const userGlobalFileSystem = host === undefined ? snapshotFileSystem(snapshot, fileSystem) : fileSystem
-    const identity = workspaceBaselineIdentity(resolved, cwd, projectRoot, host?.id)
-    if (touchedPaths.length === 0 && pending.length > 0
-      && baselinePreparations.get(agent.session)?.identity === identity) return pending[0]
+    const identity = workspaceBaselineIdentity(resolved, cwd, projectRoot)
+    if (touchedPaths.length === 0 && pending.length > 0 && prepared?.identity === identity) return pending[0]
     const visibleBaseline = visibleBaselineSource(agent, authorityMessages)
     const baselinePresent = visibleBaseline !== undefined
     const keepVisibleBaseline = visibleBaseline?.baselineIdentity === identity
-    const prepared = baselinePreparations.get(agent.session)
     let excludedBaselineScopes = keepVisibleBaseline && prepared?.identity === identity
       ? prepared.excludedScopes
       : undefined
-    let nextPreparation: { identity: string; excludedScopes: ReadonlySet<string> } | undefined
+    let nextPreparation: BaselinePreparation | undefined
     if (!baselinePresent || !keepVisibleBaseline || excludedBaselineScopes === undefined) {
       const replacePreviousBaseline = baselinePresent && !keepVisibleBaseline
       const instructions = await loadBaselineInstructionSet({
@@ -307,7 +312,7 @@ export function apply(ctx: Context, config: Config): void {
         }
       }
       excludedBaselineScopes = excludedScopes
-      nextPreparation = { identity, excludedScopes }
+      nextPreparation = { identity, host: host?.id, excludedScopes }
       let versionStates = instructionVersions.get(agent.session)
       if (versionStates === undefined && baseline.versions.size > 0) {
         versionStates = new Map()
