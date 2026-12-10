@@ -12,7 +12,9 @@ const owned = 'X-DeepSeek-Harness-Managed=true'
  * @param resources - mounted Electron resources directory containing the brand PNG.
  */
 export async function installLinuxAppImageEntry(dataHome: string, image: string, resources: string): Promise<void> {
-  if (!isAbsolute(image) || /[\r\n\0]/u.test(image)) throw new Error('Invalid AppImage path for desktop registration')
+  if (!isAbsolute(image) || /[\r\n\0]/u.test(image)) {
+    throw /* plain-error: The AppImage runtime supplies an absolute executable path representable in Exec. */ new TypeError('Invalid AppImage path for desktop registration')
+  }
   const entry = join(dataHome, 'applications', 'deepseek-harness.desktop')
   const previous = await readFile(entry, 'utf8').catch((error: NodeJS.ErrnoException) => {
     if (error.code === 'ENOENT') return undefined
@@ -22,10 +24,13 @@ export async function installLinuxAppImageEntry(dataHome: string, image: string,
   // Exec quoting is decoded after desktop-entry string escaping.
   const executable = image.replace(/["$`\\]/gu, '\\$&').replaceAll('\\', '\\\\').replaceAll('%', '%%')
   const template = await readFile(join(resources, '..', 'deepseek-harness.desktop'), 'utf8')
-  if (!/^Exec=.+$/mu.test(template)) throw new Error('AppImage desktop entry is missing Exec')
+  if (!/^Exec=.+$/mu.test(template)) {
+    throw /* plain-error: The packaged desktop template must declare its Exec command. */ new Error('AppImage desktop entry is missing Exec')
+  }
   const iconPath = join(dataHome, 'pixmaps/deepseek-harness.png')
   const iconValue = iconPath.replaceAll('\\', '\\\\').replaceAll('\n', '\\n').replaceAll('\r', '\\r').replaceAll('\t', '\\t')
-  const content = template.replace(/^Icon=.+$/mu, () => `Icon=${iconValue}`).replace(/^Exec=.+$/mu, () => `Exec="${executable}" %u\n${owned}`)
+  // GIO resolves the first Exec token before expanding %% in AppImage filenames.
+  const content = template.replace(/^Icon=.+$/mu, () => `Icon=${iconValue}`).replace(/^Exec=.+$/mu, () => `Exec=/usr/bin/env -- "${executable}" %u\n${owned}`)
   await writeFileAtomic(iconPath, await readFile(join(resources, 'icon.png')), { mode: 0o644 })
   if (previous !== content) await writeFileAtomic(entry, content, { mode: 0o644 })
 }
