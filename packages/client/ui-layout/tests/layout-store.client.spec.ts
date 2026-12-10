@@ -351,9 +351,25 @@ describe('right panel instant geometry', () => {
     expect(store.getSnapshot()).toBe(closed)
     actions.openRightbar(true, false)
     expect(store.getSnapshot().layoutInfo).toMatchObject({ rightbarTrack: true, rightbarInstant: false })
-    const open = store.getSnapshot()
+  })
+
+  it('marks an instant report whose presentation is unchanged, and keeps the mark through its ordinary repeat', () => {
+    const { store, actions } = createLayoutStore().create()
+    // The ordinary opening eases; the instant report of the same presentation drops that transition.
+    actions.openRightbar(true, false)
     actions.openRightbar(true, false, true)
-    expect(store.getSnapshot()).toBe(open)
+    expect(store.getSnapshot().layoutInfo).toMatchObject({ rightbarShown: true, rightbarTrack: true, rightbarInstant: true })
+    const installed = store.getSnapshot()
+    actions.openRightbar(true, false)
+    expect(store.getSnapshot()).toBe(installed)
+    // The same holds while hidden.
+    actions.closeRightbar()
+    expect(store.getSnapshot().layoutInfo.rightbarInstant).toBe(false)
+    actions.closeRightbar(true)
+    expect(store.getSnapshot().layoutInfo).toMatchObject({ rightbarShown: false, rightbarInstant: true })
+    const hidden = store.getSnapshot()
+    actions.closeRightbar()
+    expect(store.getSnapshot()).toBe(hidden)
   })
 
   it('collapses a manually expanded narrow sidebar in the instant report that shows the panel', () => {

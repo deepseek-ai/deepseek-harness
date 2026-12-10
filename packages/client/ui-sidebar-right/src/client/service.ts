@@ -14,8 +14,8 @@
  * command with no Session on screen, or with one whose store the runtime has not
  * minted, has nothing to act on and fails loudly rather than writing into a
  * surface nobody is drawing. The seats never publish which Session they draw:
- * they report only what they render with, the room their docking kit measured
- * and the automatic fullscreen rule of their frame width.
+ * they report only the room their docking kit measured, and the column they
+ * render in reports the automatic fullscreen rule of its frame width.
  *
  * A tab's own actions (`tabActions`) aim at the session the tab is in, not at
  * the on-screen one: they run through that session's adopted store, so a callback
@@ -145,7 +145,7 @@ export function createSidebarRightController(tabs: SidebarRightTabRegistry, pin:
 export interface SidebarRightHost {
   /**
    * Whether the viewport is narrow enough that an expanded panel is presented fullscreen.
-   * @returns the rule's verdict for the frame width the seats last rendered at.
+   * @returns the rule's verdict for the frame width the right column last rendered at.
    */
   readonly autoFullscreen: () => boolean
   /**

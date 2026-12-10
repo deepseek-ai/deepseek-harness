@@ -60,6 +60,15 @@ type Store = PropsStore<ReturnType<typeof createSidebarRightStore>>
 /** The child seats this component renders. */
 type Children = PropsRenderSlots<'sidebar.right.pane.tab' | 'sidebar.right.pane.tab.title'>
 
+/**
+ * Whether a frame of this width presents an expanded panel fullscreen automatically.
+ * @param viewportWidth - the frame's measured width in px.
+ * @returns `true` below 768px.
+ */
+export function isAutoFullscreen(viewportWidth: number): boolean {
+  return viewportWidth < 768
+}
+
 /** What the panel reports to the frame: drawn or not, and whether it wants a track. */
 export interface SidebarRightPresentation {
   /** Whether the panel is drawn at all. */
@@ -88,15 +97,6 @@ export interface SidebarRightInjected {
    * @param canSplitPane - whether two working halves of a docked pane would fit; unmeasured panes fit.
    */
   readonly measureRoom: (canSplitPane: (paneId: PaneId) => boolean) => void
-  /**
-   * Record whether the frame width this seat renders at presents an expanded panel fullscreen automatically.
-   *
-   * The fullscreen command reads the latest report: while it holds, the command
-   * closes the panel instead of switching its recorded mode. The registration
-   * reads it for the presentation of the next Session that comes on screen.
-   * @param autoFullscreen - whether the frame is narrower than the automatic fullscreen width.
-   */
-  readonly reportAutoFullscreen: (autoFullscreen: boolean) => void
   /**
    * The navigation face's `openTab`, for the strip's add control: a new tab is
    * the guide opened by kind, through the same path as every other open.
@@ -394,11 +394,10 @@ function SidebarPanel(panel: PanelProps & { width: number; panelRef: RefObject<H
  * leaving, since the registration reports the next on-screen Session's
  * presentation, or none, before React renders the change. `ctx.sidebarRight`
  * names the on-screen Session itself; this seat reports only what it renders
- * with: the room its kit measured and the automatic fullscreen rule of its
- * frame width.
+ * with: the room its kit measured.
  */
 export function RightbarSeat({
-  sessionId, width, viewportWidth, canShow, useStore, actions, t, renderSlot, syncPresentation, measureRoom, reportAutoFullscreen,
+  sessionId, width, viewportWidth, canShow, useStore, actions, t, renderSlot, syncPresentation, measureRoom,
   openTab, closeTab, useContextMenu, useContextMenuTarget, useTabTypes, useTabNavigation, occurrence, retainTab,
   active, useShortcuts, splitPane, toggleFullscreen, useFlash,
 }: RightbarSeatProps): ReactNode {
@@ -410,7 +409,7 @@ export function RightbarSeat({
   const shortcuts = useShortcuts(entries => entries)
   const surface = useStore(state => state.bySession[sessionId])
   const shown = active && surface !== undefined && surface.layout.expanded
-  const autoFullscreen = viewportWidth < 768
+  const autoFullscreen = isAutoFullscreen(viewportWidth)
   const fullscreen = autoFullscreen || surface?.layout.mode === 'fullscreen'
   const panelRef = useRef<HTMLDivElement | null>(null)
   // A reading never re-renders anything: the service applies it when it splits.
@@ -426,10 +425,6 @@ export function RightbarSeat({
   useLayoutEffect(() => {
     if (shown && !fullscreen && !canShow) actions.setExpanded(sessionId, false)
   }, [actions, sessionId, shown, fullscreen, canShow])
-
-  // Read after this commit has settled: when the fullscreen command runs, and
-  // when the next Session comes on screen.
-  useLayoutEffect(() => { reportAutoFullscreen(autoFullscreen) }, [reportAutoFullscreen, autoFullscreen])
 
   // The open/close slide needs no pulse of its own: the shell's window drag
   // watcher (ui-web) measures the marked rows every frame the surface moves and

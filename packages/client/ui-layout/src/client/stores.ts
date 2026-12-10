@@ -162,8 +162,9 @@ export function createLayoutStore(saved?: unknown): EngineStoreHandle<LayoutStat
         d.layoutInfo.rightbar = clampWidth(px, RIGHTBAR_MIN, Math.max(RIGHTBAR_MIN, d.layoutInfo.viewportWidth * RIGHTBAR_MAX_RATIO))
       },
       openRightbar: (d, track: boolean, fullscreen: boolean, instant?: boolean) => {
-        if (!d.layoutInfo.rightbarShown || d.layoutInfo.rightbarTrack !== track || d.layoutInfo.rightbarFullscreen !== fullscreen) {
-          d.layoutInfo.rightbarInstant = instant === true || d.layoutInfo.rightbarFullscreen && !fullscreen
+        if (instant === true) d.layoutInfo.rightbarInstant = true
+        else if (!d.layoutInfo.rightbarShown || d.layoutInfo.rightbarTrack !== track || d.layoutInfo.rightbarFullscreen !== fullscreen) {
+          d.layoutInfo.rightbarInstant = d.layoutInfo.rightbarFullscreen && !fullscreen
         }
         if (!d.layoutInfo.rightbarShown && d.layoutInfo.viewportWidth < SIDEBAR_AUTO_COLLAPSE) d.layoutInfo.narrowExpanded = false
         d.layoutInfo.rightbar ??= Math.max(RIGHTBAR_MIN, Math.round(d.layoutInfo.viewportWidth * RIGHTBAR_DEFAULT_RATIO))
@@ -172,7 +173,8 @@ export function createLayoutStore(saved?: unknown): EngineStoreHandle<LayoutStat
         d.layoutInfo.rightbarFullscreen = fullscreen
       },
       closeRightbar: (d, instant?: boolean) => {
-        if (d.layoutInfo.rightbarShown) d.layoutInfo.rightbarInstant = instant === true || d.layoutInfo.rightbarFullscreen
+        if (instant === true) d.layoutInfo.rightbarInstant = true
+        else if (d.layoutInfo.rightbarShown) d.layoutInfo.rightbarInstant = d.layoutInfo.rightbarFullscreen
         d.layoutInfo.rightbarShown = false
         d.layoutInfo.rightbarTrack = false
         d.layoutInfo.rightbarFullscreen = false

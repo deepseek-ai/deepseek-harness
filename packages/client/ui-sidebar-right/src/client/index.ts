@@ -127,9 +127,9 @@ export function apply(ctx: ClientContext): void {
     return () => { unsubscribe(); views.dispose() }
   }, 'ui-sidebar-right: retained Session views')
   const layout: ILayout = ctx.layout
-  // The automatic fullscreen rule as the seats last rendered it: the frame
-  // hands them its width as owner props, and every seat reports the same rule.
-  // It reads false until a seat has rendered.
+  // The automatic fullscreen rule as the right column last rendered it: the
+  // frame hands the column its width as an owner prop at every width, with or
+  // without a Session. It reads false until the column's first render.
   let autoFullscreen = false
   const { controller, adopt, forget, show, measure, recorded } = createSidebarRightController(
     tabs,
@@ -237,7 +237,6 @@ export function apply(ctx: ClientContext): void {
         if (shown) layout.openRightbar(track, fullscreen)
         else layout.closeRightbar()
       },
-      reportAutoFullscreen: (value) => { autoFullscreen = value },
       splitPane: (paneId) => { controller.split(paneId) },
       toggleFullscreen: () => { const target = controller.commandTarget(); if (target !== undefined) controller.toggleFullscreen(target) },
       openTab: (kind, options) => { controller.openTab(kind, options) },
@@ -252,6 +251,7 @@ export function apply(ctx: ClientContext): void {
         inject: (): RightbarRootInjected => ({
           hooks: { views: views.source },
           mountView: reference => views.mount(reference),
+          reportAutoFullscreen: (value) => { autoFullscreen = value },
         }),
       }, RightbarRoot)
       yield ctx.slots.register({

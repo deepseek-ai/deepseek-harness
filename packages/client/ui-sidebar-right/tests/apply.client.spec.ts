@@ -28,7 +28,7 @@ import { SidebarRightTabRegistry } from '../src/client/tab-registry.ts'
 import type { createSidebarRightStore } from '../src/client/stores.ts'
 import * as sidebarStores from '../src/client/stores.ts'
 import { RightbarSeat } from '../src/client/shell/SidebarRight.tsx'
-import { RightbarRoot } from '../src/client/shell/RightbarRoot.tsx'
+import { RightbarRoot, type RightbarRootInjected } from '../src/client/shell/RightbarRoot.tsx'
 import { ExpandButton } from '../src/client/shell/ExpandButton.tsx'
 import { GuideBody } from '../src/client/tabs/guide/GuideBody.tsx'
 import { GuideTitle } from '../src/client/tabs/guide/GuideTitle.tsx'
@@ -193,9 +193,8 @@ describe('ui-sidebar-right apply', () => {
     // A Session with no recorded layout shows no panel.
     current.set({ key: 's-blank' as SessionId })
     expect(layout.closeRightbar).toHaveBeenCalledTimes(2)
-    // Below the automatic fullscreen width an expanded panel takes no track.
-    const injected = injectedOf(seat('rightbar.session')) as SidebarRightInjected
-    injected.reportAutoFullscreen(true)
+    // Below the automatic fullscreen width, which the column reports with or without a seat, an expanded panel takes no track.
+    ;(injectedOf(seat('rightbar')) as RightbarRootInjected).reportAutoFullscreen(true)
     instance.actions.setMode(SESSION, 'push')
     current.set({ key: SESSION })
     expect(layout.openRightbar).toHaveBeenLastCalledWith(false, true, true)
@@ -232,6 +231,9 @@ describe('ui-sidebar-right apply', () => {
     expect(store.getSnapshot()).toBe(installed)
     injected.syncPresentation({ shown: false, track: false, fullscreen: false })
     expect(store.getSnapshot().layoutInfo).toMatchObject({ rightbarShown: false, rightbarInstant: false })
+    // A switch that lands during that easing drops it, although the arriving Session shows no panel either.
+    current.set({ key: 's-blank' as SessionId })
+    expect(store.getSnapshot().layoutInfo).toMatchObject({ rightbarShown: false, rightbarInstant: true })
   })
 
   it('hands the panel seat the frame report, the room rule, the opens, the observable registry, and the Tab domain', async () => {
@@ -279,11 +281,11 @@ describe('ui-sidebar-right apply', () => {
     injected.measureRoom(() => true)
     injected.splitPane(surface.layout.activePaneId)
     expect(panes()).toHaveLength(2)
-    // The fullscreen command follows the automatic fullscreen rule the seats report.
+    // The fullscreen command follows the automatic fullscreen rule the column reports.
     const layoutOf = () => instance.getSnapshot().bySession[SESSION]?.layout
     injected.toggleFullscreen()
     expect(layoutOf()?.mode).toBe('fullscreen')
-    injected.reportAutoFullscreen(true)
+    ;(injectedOf(seat('rightbar')) as RightbarRootInjected).reportAutoFullscreen(true)
     injected.toggleFullscreen()
     expect(layoutOf()?.expanded).toBe(false)
     expect(layoutOf()?.mode).toBe('push')

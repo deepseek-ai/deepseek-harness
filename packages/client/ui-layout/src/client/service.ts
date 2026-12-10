@@ -47,18 +47,18 @@ export interface ILayout {
    *   including beneath a fullscreen overlay.
    * @param fullscreen - whether the panel covers the frame and hides its outer
    *   resize handle; independent of the underlying grid track.
-   * @param instant - true installs a changed report without a track transition,
-   *   for a report that replaces the layout without the panel opening; omitted
-   *   or false leaves the choice to the frame, which still installs a
-   *   fullscreen exit at once.
+   * @param instant - true drops the frame's track transition, including one in
+   *   progress, for a report that replaces the layout without the panel
+   *   opening; omitted or false leaves the choice to the frame, which still
+   *   installs a fullscreen exit at once.
    */
   openRightbar(track: boolean, fullscreen: boolean, instant?: boolean): void
   /**
    * Report the right panel as hidden: no track, no handle.
-   * @param instant - true installs a changed report without a track transition,
-   *   for a report that replaces the layout without the panel closing; omitted
-   *   or false leaves the choice to the frame, which still installs a
-   *   fullscreen exit at once.
+   * @param instant - true drops the frame's track transition, including one in
+   *   progress, for a report that replaces the layout without the panel
+   *   closing; omitted or false leaves the choice to the frame, which still
+   *   installs a fullscreen exit at once.
    */
   closeRightbar(instant?: boolean): void
 }
