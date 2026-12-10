@@ -87,7 +87,7 @@ Host 侧注册一个名为 `execHostOption` 的 Typert Remote 服务，共四个
 <a id="model-experience"></a>
 ## 模型体验
 
-间接通过 [`tool-exec-host` 插件](../tool-exec-host/README.zh.md#model-experience)影响模型：插件在所选主机上运行支持执行主机的工具调用，且按本 bundle 的默认设置，不在模型的运行时上下文中说明所选主机。
+间接通过 [`tool-exec-host` 插件](../tool-exec-host/README.zh.md#model-experience)影响模型。该插件在所选主机上运行支持执行主机的工具调用；按本 bundle 的默认设置，它使该主机成为模型唯一的机器：模型的工作目录就是所选目录，其上下文不标明主机，资源位于本机上的 skill（技能）由该主机自己的 skill 取代。
 
 #### KV Cache 影响
 
