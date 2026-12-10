@@ -935,8 +935,7 @@ describe('desktop main startup', () => {
     harness.ipcOn.mock.calls.find(([channel]) => channel === DESKTOP_IPC.localeChanged)![1](
       { sender, senderFrame: sender.mainFrame }, nextLocale,
     )
-    const refreshed = platform === 'win32' ? applicationMenuItems()
-      : harness.menu.mock.lastCall![0][0]!.submenu as MenuItemConstructorOptions[]
+    const refreshed = applicationMenuItems()
     expect(refreshed.filter(item => item.role === 'toggleDevTools' && item.visible !== false)).toEqual([
       { role: 'toggleDevTools', label: nextLocale === 'en' ? en.toggleDevToolsMenu : zh.toggleDevToolsMenu },
     ])
@@ -1866,6 +1865,30 @@ describe('desktop main startup', () => {
     host.exited.resolve()
     await harness.quitCompleted.promise
     expect(harness.trays[0]!.destroy).toHaveBeenCalledOnce()
+  })
+
+  it.each([true, false])('uses the Linux workspace tray only when its item is registered (%s)', async (registered) => {
+    vi.stubGlobal('process', { ...process, platform: 'linux' })
+    const probe = vi.spyOn(await import('../src/linux-tray.ts'), 'hasLinuxTrayItem').mockResolvedValue(registered)
+    try {
+      const host = await readyWorkspace()
+      const window = harness.windows[0]!
+      expect(harness.trays[0]!.image).toEqual({ path: join('desktop-test-resources', 'icon.png') })
+      window.close()
+      await vi.advanceTimersByTimeAsync(0)
+      if (registered) {
+        expect(window.hide).toHaveBeenCalled()
+        expect(host.inspectQuit).not.toHaveBeenCalled()
+        harness.trays[0]!.emit('click')
+        expect(window.focus).toHaveBeenCalled()
+      } else {
+        expect(host.inspectQuit).toHaveBeenCalledOnce()
+        await host.stopping.promise
+        host.exited.resolve()
+        await harness.quitCompleted.promise
+        expect(harness.trays[0]!.destroy).toHaveBeenCalledOnce()
+      }
+    } finally { probe.mockRestore() }
   })
 
   it('routes closing through the tray confirmation and keeps the Host running', async () => {

@@ -71,6 +71,7 @@ import { DesktopBrowserGuests } from './browser-guests.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
+import { hasLinuxTrayItem } from './linux-tray.ts'
 import { DesktopTray } from './tray.ts'
 import { DesktopBackgroundNotice } from './background-notice.ts'
 
@@ -1337,10 +1338,10 @@ async function main(): Promise<void> {
   }
   refreshApplicationMenu()
   const trayIconPath = development ? join(app.getAppPath(), 'resources', 'tray-windows.ico') : join(process.resourcesPath, 'tray.ico')
-  if (process.platform === 'win32') {
+  if (process.platform === 'win32' || process.platform === 'linux') {
     // The tray is the way back to a hidden window; without it, relaunching the application still focuses it.
     try {
-      tray = new DesktopTray({ iconPath: trayIconPath, locale: currentDesktopLocale,
+      tray = new DesktopTray({ iconPath: process.platform === 'linux' ? applicationIconPath : trayIconPath, locale: currentDesktopLocale,
         open: () => { focusPrimaryWindow() }, quit: () => { app.quit() } })
     } catch (error) { console.warn('desktop tray: unavailable', error) }
   }
@@ -1422,6 +1423,7 @@ async function main(): Promise<void> {
     shortcuts.attach(window)
     window.on('focus', automaticCheck)
     // Closing hides: the page and the Host keep running, and the next show resumes the same document.
+    let checkingTray = false
     window.on('close', (event) => {
       if (quitting || shellInstallerOwnsQuit || sessionEnding) return
       event.preventDefault()
@@ -1429,7 +1431,17 @@ async function main(): Promise<void> {
       const hide = (): void => {
         if (!quitting && !shellInstallerOwnsQuit && !sessionEnding && !window.isDestroyed()) hideMainWindow(window)
       }
-      if (backgroundNotice === undefined) hide()
+      if (process.platform === 'linux') {
+        if (checkingTray) return
+        checkingTray = true
+        void hasLinuxTrayItem().then((registered) => {
+          checkingTray = false
+          if (quitting || shellInstallerOwnsQuit || sessionEnding || window.isDestroyed()) return
+          if (updateDialog.isOpen) { updateDialog.focus(); return }
+          if (tray !== undefined && registered) hide()
+          else app.quit()
+        })
+      } else if (backgroundNotice === undefined) hide()
       else backgroundNotice.close(hide)
     })
     if (process.platform === 'win32') {
