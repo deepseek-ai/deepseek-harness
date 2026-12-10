@@ -8,7 +8,8 @@ import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@deepseek-ai/dsh-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 import { access, readFile, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
+import { installLinuxAppImageEntry } from './linux-appimage-entry.ts'
 import { fileURLToPath } from 'node:url'
 import {
   app,
@@ -94,6 +95,12 @@ const rendererConsole = new RendererConsoleTail()
 // Platform-conventional logs directory (macOS ~/Library/Logs/<name>, otherwise under userData);
 // set before ready so the first fatal report already resolves under it.
 app.setAppLogsPath()
+
+if (process.platform === 'linux' && app.isPackaged) {
+  app.on('browser-window-created', (_event, window) => {
+    window.setIcon(join(process.resourcesPath, 'icon.png'))
+  })
+}
 
 function currentDesktopLocale(): ReturnType<typeof resolveDesktopLocale> {
   return resolveDesktopLocale(windowsLanguage ?? app.getLocale())
@@ -1586,7 +1593,16 @@ async function main(): Promise<void> {
     window.focus()
   }
 
-  if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
+  if (process.platform === 'linux' && app.isPackaged && process.env.APPIMAGE) {
+    const xdgData = process.env.XDG_DATA_HOME
+    const dataHome = xdgData && isAbsolute(xdgData) ? xdgData : join(app.getPath('home'), '.local', 'share')
+    try {
+      await installLinuxAppImageEntry(dataHome, process.env.APPIMAGE, process.resourcesPath)
+      if (!app.setAsDefaultProtocolClient('dsh')) console.warn('Could not register the Linux dsh protocol handler')
+    } catch (error) {
+      console.warn('Could not install the Linux AppImage desktop entry', error)
+    }
+  } else if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
   app.on('open-url', (event, url) => {
     event.preventDefault()
     if (url === 'dsh://open' || url === 'dsh://open/') focusPrimaryWindow()

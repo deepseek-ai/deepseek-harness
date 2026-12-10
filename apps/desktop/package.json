@@ -8,6 +8,7 @@
     "name": "Hangzhou DeepSeek Artificial Intelligence Co., Ltd."
   },
   "type": "module",
+  "desktopName": "deepseek-harness.desktop",
   "main": "lib/main.js",
   "scripts": {
     "test:installer": "node scripts/test-windows-installer.mjs",
