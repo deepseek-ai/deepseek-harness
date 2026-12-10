@@ -50,7 +50,7 @@ const native = vi.hoisted(() => ({
   prepare: vi.fn<(spec: NativeBuildSpec) => Promise<string>>(),
   architecture: vi.fn(() => 'arm64' as const),
   cleanup: vi.fn<NativeClient['requestCleanup']>(),
-  request: vi.fn<NativeClient['request']>(), dispose: vi.fn(), instances: [] as Array<{ disposed: boolean }>,
+  request: vi.fn<NativeClient['request']>(), dispose: vi.fn(), instances: [] as Array<{ disposed: boolean; dispose: () => Promise<void> }>,
   reportDiagnostic: undefined as ((message: string) => void) | undefined,
 }))
 vi.mock('../src/shared-native.ts', () => ({ createSharedNativeChannel: native.connect }))
@@ -63,6 +63,7 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
   ...await importOriginal<typeof import('@deepseek-ai/dsh-cua/native-client')>(),
   NativeClient: class {
     disposed = false
+    cleanupSettled = false
     constructor(...args: ConstructorParameters<typeof NativeClient>) {
       this.channel = args[2](args[0], args[1])
       native.reportDiagnostic = args[3]
@@ -93,7 +94,9 @@ vi.mock('@deepseek-ai/dsh-cua/native-client', async importOriginal => ({
           await this.channel.waitForClose()
         }
       })
-      try { await this.cleaning } finally { await native.dispose() }
+      try { await this.cleaning } finally {
+        try { await native.dispose() } finally { this.cleanupSettled = true }
+      }
     }
   },
 }))
@@ -1440,6 +1443,64 @@ it('retires failed cleanup without replaying an operation or retaining old handl
   expect(native.instances).toHaveLength(1)
   native.request.mockResolvedValueOnce([])
   expect((await f.execute()).isError).toBe(false)
+  expect(native.instances).toHaveLength(2)
+})
+
+it('retires a connection whose cleanup rejected during the failing request so the first getCapabilities recovers', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  const cleanupError = new Error('Native connection did not finish cleanup within 3000ms')
+  native.dispose.mockRejectedValue(cleanupError)
+  native.request.mockImplementationOnce(async () => {
+    try { await native.instances[0]!.dispose() } catch (error) {
+      throw new AggregateError([new NativeError('NATIVE_CLEANUP', 'Cancellation unacknowledged'), error],
+        `Native operation and cleanup failed.\nOperation: NATIVE_CLEANUP\nCleanup: ${String(error)}`)
+    }
+    throw new Error('expected cleanup to reject')
+  })
+  const failed = await f.execute('listWindows', { appHandle: 'app-one' })
+  expect(failed.isError).toBe(true)
+  expect(JSON.stringify(failed.content)).toContain('NATIVE_CLEANUP')
+  expect(JSON.stringify(failed.content)).toContain('did not finish cleanup within 3000ms')
+  expect(native.instances).toHaveLength(1)
+  native.request.mockResolvedValueOnce({})
+  expect((await f.execute('getCapabilities')).isError).toBe(false)
+  expect(native.instances).toHaveLength(2)
+  expect((await f.execute('listWindows', { appHandle: 'app-one' })).error?.info?.code).toBe('APP_ACCESS_REQUIRED')
+  expect(native.dispose).toHaveBeenCalledTimes(1)
+})
+
+it('rejects a selected handle when the native connection failed while idle', async () => {
+  const f = await setup()
+  await selectApplication(f)
+  native.instances[0]!.disposed = true
+  const stale = await f.execute('listWindows', { appHandle: 'app-one' })
+  expect(stale.error?.info?.code).toBe('NATIVE_CLOSED')
+  expect(native.request.mock.calls.map(([method]) => method)).toEqual(['getApp'])
+  native.request.mockResolvedValueOnce({})
+  expect((await f.execute('getCapabilities')).isError).toBe(false)
+  expect(native.instances).toHaveLength(2)
+})
+
+it('keeps the replacement connection and its handles when an old request finishes late', async () => {
+  const f = await setup()
+  const entered: PromiseWithResolvers<void> = Promise.withResolvers()
+  const reply = Promise.withResolvers<never>()
+  native.request.mockImplementationOnce(() => { entered.resolve(); return reply.promise })
+  const old = f.execute('listApps')
+  try {
+    await entered.promise
+    native.instances[0]!.disposed = true
+    native.request.mockResolvedValueOnce({})
+    expect((await f.execute('getCapabilities')).isError).toBe(false)
+    await selectApplication(f)
+  } finally {
+    reply.reject(new Error('Old request failed'))
+    await old
+  }
+  expect(JSON.stringify((await old).content)).toContain('Old request failed')
+  native.request.mockResolvedValueOnce({ dispatched: true })
+  expect((await f.execute('activate', { appHandle: 'app-one' })).value).toEqual({ dispatched: true })
   expect(native.instances).toHaveLength(2)
 })
 

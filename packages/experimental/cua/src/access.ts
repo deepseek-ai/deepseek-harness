@@ -198,7 +198,10 @@ export function installCuaAccess(ctx: Context, options: ControlOptions): Pick<Ap
       }
       lifetime.signal.throwIfAborted()
       if (!client || client.disposed) client = new NativeClient(ctx, options.native, options.createChannel)
-      return client.request(method, params, lifetime.signal)
+      const current = client
+      return current.request(method, params, lifetime.signal).finally(() => {
+        if (current.cleanupSettled) client = undefined
+      })
     }
     const operation = tail.then(perform, perform)
     tail = operation

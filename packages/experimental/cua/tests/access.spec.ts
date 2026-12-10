@@ -20,7 +20,8 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 
 const native = vi.hoisted(() => ({ instances: [] as Array<{
   disposed: boolean
-  request: ReturnType<typeof vi.fn>
+  cleanupSettled: boolean
+  request: ReturnType<typeof vi.fn<(method: string) => Promise<unknown>>>
   dispose: ReturnType<typeof vi.fn<() => Promise<void>>>
 }> }))
 
@@ -28,10 +29,11 @@ vi.mock('../src/native-client.ts', async original => ({
   ...await original<typeof import('../src/native-client.ts')>(),
   NativeClient: class {
     disposed = false
+    cleanupSettled = false
     request = vi.fn(async (method: string) => method === 'openPermissionSettings' ? { opened: true }
       : method === 'applicationIcons' ? {} : { platform: 'darwin' as const, accessibility: false, screenRecording: false, helper: { pid: 9 }, parent: { pid: 8 } })
     invalidate() { this.disposed = true }
-    dispose = vi.fn(async () => { this.disposed = true })
+    dispose = vi.fn(async () => { this.disposed = true; this.cleanupSettled = true })
     constructor() { native.instances.push(this) }
   },
 }))
@@ -198,6 +200,21 @@ it('checks native permissions without converting an OS request into a grant', as
   await f.access.dispose()
   await expect(f.ctx.cuaAccess.systemStatus()).rejects.toThrow()
   await expect(f.ctx.cuaAccess.revoke(identity.id)).rejects.toThrow()
+})
+
+it('retires a control connection whose cleanup already settled during a failed request', async () => {
+  const f = await setup()
+  await f.ctx.cuaAccess.systemStatus()
+  const control = native.instances.at(-1)!
+  control.dispose.mockRejectedValue(new Error('stale close failure'))
+  control.request.mockImplementationOnce(() => {
+    control.disposed = true
+    control.cleanupSettled = true
+    return Promise.reject(new Error('operation and close failed'))
+  })
+  await expect(f.ctx.cuaAccess.systemStatus()).rejects.toThrow('operation and close failed')
+  expect(await f.ctx.cuaAccess.systemStatus()).toMatchObject({ platform: 'darwin', accessibility: false })
+  expect(control.dispose).not.toHaveBeenCalled()
 })
 
 it('does not open a replacement control connection after provider disposal begins', async () => {
