@@ -28,11 +28,11 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
     private long? IdleTime(InputEvents events) => desktop.IdleTime(events);
     private static Task WaitForProbeAsync(int milliseconds, CancellationToken token) => Task.Delay(milliseconds, token);
 
-    private static object ActionResult(nint before = 0, bool dispatched = true) => new
+    private static ActionResult SampleActionResult(nint before = 0, bool dispatched = true)
     {
-        dispatched,
-        foregroundChanged = before == 0 || Win32.GetForegroundWindow() == 0 ? (bool?)null : before != Win32.GetForegroundWindow(),
-    };
+        var after = before == 0 ? 0 : Win32.GetForegroundWindow();
+        return new ActionResult(dispatched, after == 0 ? null : before != after);
+    }
     private static string String(JsonElement value, string key) => value.GetProperty(key).GetString()!;
     private static string? OptionalString(JsonElement value, string key) => value.TryGetProperty(key, out var item) ? item.GetString() : null;
     private static bool Flag(JsonElement value, string key) => value.TryGetProperty(key, out var item) && item.GetBoolean();
@@ -98,7 +98,7 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
         {
             if (window != null) activity.Dispatch(state.Connection, String(request.Params, "appHandle"), window.Id, window.ProcessId);
         }
-        object ReleaseSystem(string handle, string name, bool keyboard)
+        ActionResult ReleaseSystem(string handle, string name, bool keyboard)
         {
             var destination = WindowInputMonitor.ReleaseTarget(keyboard);
             inputs.Up(state.Connection, handle, WindowId(request.Params), name, keyboard);
@@ -108,12 +108,12 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                 activity.Dispatch(state.Connection, known?.ProcessId == destination.Process ? handle : null,
                     destination.Window, destination.Process);
             }
-            return ActionResult();
+            return SampleActionResult();
         }
-        object Completed(WindowState? window, nint before = 0, bool dispatched = true)
+        ActionResult Completed(WindowState? window, nint before = 0, bool dispatched = true)
         {
             if (dispatched) Record(window);
-            return ActionResult(before, dispatched);
+            return SampleActionResult(before, dispatched);
         }
         context.Check();
         var parameters = request.Params;
@@ -238,7 +238,7 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                 {
                     var target = Windows.ShowTarget(app, null, context);
                     if (Windows.Activate(app, target, context)) Record(target);
-                    return ActionResult(foreground);
+                    return SampleActionResult(foreground);
                 }
                 case "show":
                 {
@@ -254,7 +254,7 @@ internal sealed partial class DesktopExecutor(MtaDispatcher mta, StaDispatcher s
                     var typing = new object();
                     await Input.Type(app, target, text, context, () =>
                         activity.Dispatch(state.Connection, app.Handle, target.Id, target.ProcessId, typing));
-                    return ActionResult(foreground);
+                    return SampleActionResult(foreground);
                 }
                 case "paste":
                 {

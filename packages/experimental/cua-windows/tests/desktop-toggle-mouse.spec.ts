@@ -246,7 +246,7 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     const chord = { ...target, key: 'F12', useSystemInput: true }
     await client.request('pressKey', chord, signal)
     await client.request('mouseMove', point, signal)
-    await client.request('click', point, signal)
+    expect(await client.request('click', point, signal)).toEqual({ dispatched: true, foregroundChanged: false })
     await fixture.command('focus', FixtureState)
     await client.request('typeText', { ...target, text: '界' }, signal)
     await expect.poll(async () => (await fixture.command('inspect', FixtureState)).text).toBe('界')
@@ -257,7 +257,8 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     const peerTarget = { appHandle: peerApp.appHandle, windowId: target.windowId }
     const peerState = z.object({ snapshotId: z.string(), tree: z.string() }).parse(
       await peer.request('getState', { ...peerTarget, maxElements: 20, maxDepth: 8 }, signal))
-    await peer.request('click', { ...point, appHandle: peerApp.appHandle, useSystemInput: false }, signal)
+    expect(await peer.request('click', { ...point, appHandle: peerApp.appHandle, useSystemInput: false }, signal))
+      .toEqual({ dispatched: true, foregroundChanged: null })
     const peers = z.array(z.object({ windowId: z.string(), appHandle: z.literal(app.appHandle),
       source: z.literal('agent') })).parse(await changes())
     expect(peers).toMatchObject([{ windowId: target.windowId, source: 'agent' }])
@@ -265,8 +266,11 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
     const elementId = /\[([\d/-]+)\] Button "Record click"/.exec(peerState.tree)?.[1]
     if (!elementId) throw new Error('The fixture button is missing from its accessibility tree')
     const button = { ...peerTarget, snapshotId: peerState.snapshotId, elementId, useSystemInput: true }
+    expect(await peer.request('mouseMove', { ...button, useSystemInput: false }, signal))
+      .toEqual({ dispatched: true, hoverRoute: 'window-message', systemPointerMoved: false })
     expect((await fixture.command('pointer-outside', FixtureState)).cursor).not.toEqual(cursor)
-    await peer.request('mouseMove', button, signal)
+    expect(await peer.request('mouseMove', button, signal))
+      .toEqual({ dispatched: true, hoverRoute: 'system-pointer', systemPointerMoved: true })
     const center = (await fixture.command('inspect', FixtureState)).cursor
     expect(Math.abs(center.x - cursor.x)).toBeLessThanOrEqual(1)
     expect(Math.abs(center.y - cursor.y)).toBeLessThanOrEqual(1)
@@ -287,6 +291,11 @@ it.skipIf(process.platform !== 'win32' || !helperPath || !fixturePath)(
       expect(await result).toMatchObject({ code: 'NATIVE_CANCELLED' })
       await expect.poll(async () => (await fixture.command('inspect', FixtureState)).buttons).toBe('None')
       expect(await changes()).toEqual([])
+    }
+    for (const useSystemInput of [false, true]) {
+      expect(await peer.request('drag', { ...peerTarget, useSystemInput, fromX: point.x, fromY: point.y,
+        toX: point.x + 1, toY: point.y, durationMs: 100, steps: 2 }, signal))
+        .toEqual({ dispatched: true, foregroundChanged: useSystemInput ? false : null })
     }
     await read()
     await fixture.command('external-click', FixtureState)

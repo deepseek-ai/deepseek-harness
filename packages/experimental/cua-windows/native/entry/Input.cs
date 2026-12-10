@@ -387,7 +387,7 @@ internal static class Input
         if (down) window.LastMouseDown = doubleClick ? null : new WindowMouseDown(recipient, button, screen, time);
     }
 
-    internal static object MoveWindowMouse(AppState app, WindowState window, double x, double y, RequestContext context)
+    internal static HoverResult MoveWindowMouse(AppState app, WindowState window, double x, double y, RequestContext context)
     {
         var geometry = window.RequireObservation(app, context);
         var screen = WindowState.Point(geometry, x, y);
@@ -395,7 +395,7 @@ internal static class Input
         var recipient = capture?.Recipient ?? MouseRecipient(window, screen, context);
         PostWindowMouse(window, recipient, Win32.WM_MOUSEMOVE, capture?.Buttons ?? 0, screen, 0, context);
         window.MousePosition = new Win32.Point { X = screen.X - geometry.Pixels.Left, Y = screen.Y - geometry.Pixels.Top };
-        return new { dispatched = true, hoverRoute = "window-message", systemPointerMoved = false };
+        return new HoverResult(true, HoverRoute.WindowMessage, false);
     }
 
     // Posted mouse messages take modifiers from PressedKeys, which also drives the attached keyboard state.
@@ -526,14 +526,14 @@ internal static class Input
         finally { ReleaseWindowModifiers(window, pressed); }
     }
 
-    internal static object MouseMove(AppState app, WindowState window, double x, double y, RequestContext context)
+    internal static HoverResult MouseMove(AppState app, WindowState window, double x, double y, RequestContext context)
     {
         var point = WindowState.Point(window.RequireObservation(app, context), x, y);
         Hit(app, window, point, context);
         if (!Win32.GetCursorPos(out var before)) throw new NativeFailure("INPUT_UNAVAILABLE", "The current pointer position is unavailable");
         context.Check();
         Send(Move(point));
-        return new { dispatched = true, hoverRoute = "system-pointer", systemPointerMoved = before.X != point.X || before.Y != point.Y };
+        return new HoverResult(true, HoverRoute.SystemPointer, before.X != point.X || before.Y != point.Y);
     }
 
     internal static bool ButtonDown(Guid connection, AppState app, WindowState window, string button, RequestContext context)

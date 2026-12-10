@@ -21,7 +21,7 @@ internal sealed partial class DesktopExecutor
         }, context.Cancellation);
     }
 
-    private async Task<object> MouseMove(ClientState state, JsonElement parameters, RequestContext context)
+    private async Task<HoverResult> MouseMove(ClientState state, JsonElement parameters, RequestContext context)
     {
         var app = state.App(String(parameters, "appHandle"));
         var pointer = await ResolvePointerTargetAsync(app, Selected(app, parameters, context), parameters, context);
@@ -32,7 +32,7 @@ internal sealed partial class DesktopExecutor
         return result;
     }
 
-    private async Task<object> Click(ClientState state, JsonElement parameters, RequestContext context)
+    private async Task<ActionResult> Click(ClientState state, JsonElement parameters, RequestContext context)
     {
         var app = state.App(String(parameters, "appHandle"));
         var window = Selected(app, parameters, context);
@@ -67,10 +67,10 @@ internal sealed partial class DesktopExecutor
         }
         // Held clicks and window messages already notified peers on button-down.
         activity.Dispatch(state.Connection, app.Handle, window.Id, window.ProcessId, notifyPeers: useSystemInput && hold is null);
-        return ActionResult(before);
+        return SampleActionResult(before);
     }
 
-    private async Task<object> Drag(ClientState state, JsonElement parameters, RequestContext context)
+    private async Task<ActionResult> Drag(ClientState state, JsonElement parameters, RequestContext context)
     {
         var app = state.App(String(parameters, "appHandle"));
         var window = Selected(app, parameters, context);
@@ -98,6 +98,6 @@ internal sealed partial class DesktopExecutor
                 button, modifiers, durationMs, steps, context, OnPointerDown), context.Cancellation);
         }
         activity.Dispatch(state.Connection, app.Handle, window.Id, window.ProcessId, notifyPeers: false);
-        return ActionResult(before);
+        return SampleActionResult(before);
     }
 }
