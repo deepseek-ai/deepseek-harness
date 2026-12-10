@@ -46,7 +46,7 @@ internal sealed class ClipboardPaste
             SetClipboard(control, text, format, maximumBytes);
 
             // WM_PASTE is private convention for Win32 Edit and NotePad.
-            // WM_COMMAND is appliciation-specific and almost deprecated in modern applications.
+            // WM_COMMAND is application-specific and almost deprecated in modern applications.
             // Only Ctrl+V is the convention, which is also used by Win+V clipboard.
             // VK_V works for all keyboard layouts.
             Input.PressWindowVk(window, Forms.Keys.V, false, [Forms.Keys.ControlKey], context);
