@@ -24,6 +24,6 @@ export const DESKTOP_RUNTIME_PATCHES: Readonly<Record<string, DesktopRuntimePatc
 
 /** Reviewed Desktop dependency constraints, independent of patch selection. */
 export const DESKTOP_RUNTIME_DEPENDENCY_OVERRIDES: Readonly<Record<string, string>> = {
-  // The provider declares ^1.8.0; its patch is qualified against 1.8.0.
+  // The provider declares ^1.9.0; its patch is qualified against 1.9.0.
   '@earendil-works/pi-ai@^1.9.0': '1.9.0',
 }
