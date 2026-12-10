@@ -594,7 +594,7 @@ describe('dsh web keyless CLI smoke', () => {
       if (mode === 'ptc') {
         expect(captured.tools?.map(tool => tool.name)).toEqual(['run_code'])
         expect(captured.system).toContain('## Writing code for run_code')
-        expect(captured.system).toContain('declare const tools')
+        expect(captured.system).toContain('Program-only SDK bindings:')
       } else {
         expect(captured.tools?.map(tool => tool.name)).not.toContain('run_code')
         expect(captured.tools?.length).toBeGreaterThan(0)

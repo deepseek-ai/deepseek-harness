@@ -2,7 +2,7 @@
  * PTC mode codegen: the pure projection from registered tool schemas to the TypeScript SDK
  * text the model programs against (the `tools:sdk` prompt section). Sibling of
  * `json-schema.ts` — `projectToolSchema()` (native function calling) and this module (the generated
- * `declare const tools` API) are two projections of the same definitions.
+ * `tools.<name>` SDK API) are two projections of the same definitions.
  * @module @deepseek-ai/dsh-tools/src/ts-types
  */
 
@@ -342,8 +342,9 @@ export function projectBindingSchema(definition: ToolDefinition, detach: boolean
 }
 
 /**
- * Render the full `tools:sdk` prompt section: the fixed usage instructions
- * plus one `declare const tools` interface covering every given tool.
+ * Render the full `tools:sdk` prompt section: the fixed usage instructions,
+ * shared runtime declarations, and one per-tool section with its description
+ * and `tools.<name>` signature.
  * Deterministic — tools are emitted in lexicographic name order, so an
  * unchanged tool set produces byte-identical text across assemblies. The sort
  * is not a total order on byte-equal names, so two schemas sharing a name
@@ -356,29 +357,28 @@ export function projectBindingSchema(definition: ToolDefinition, detach: boolean
  */
 export function renderToolsSdk(schemas: readonly ToolSdkSchema[], programFormat: PtcProgramFormat = 'function-body'): string {
   const sorted = [...schemas].sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
-  const argsMembers: string[] = []
-  const outputMembers: string[] = []
-  for (const schema of sorted) {
-    argsMembers.push(...docLines(schema.description, 1))
-    argsMembers.push(`${pad(1)}${renderKey(schema.name)}: ${jsonSchemaToTs(schema.parameters, 1)};`)
-    // FIXME: Derive program return types from tool-declared adaptations, together with the binding adapter in ptc.ts.
-    const output = schema.name === 'read_image' ? 'Image'
-      : `${schema.name === 'cua' ? 'Image | ' : ''}${jsonSchemaToTs(schema.output, 1)}`
-    outputMembers.push(`${pad(1)}${renderKey(schema.name)}: ${output};`)
-  }
-  const argsMap = `interface ToolArgsMap {${argsMembers.length > 0 ? `\n${argsMembers.join('\n')}\n` : ''}}`
-  const outputMap = `interface ToolOutputMap {${outputMembers.length > 0 ? `\n${outputMembers.join('\n')}\n` : ''}}`
-  const declaration = [
+  const preamble = [
+    'type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }',
     'declare class Image { private constructor(); readonly attachmentId: string; readonly path: string; readonly width: number; readonly height: number; }',
     'declare function inspect(...values: unknown[]): void;',
-    argsMap,
-    outputMap,
-    'type ToolName = keyof ToolOutputMap',
-    ['declare class ToolCallError extends Error {', '  readonly name: "ToolCallError";', '  readonly toolName: ToolName;', '}'].join('\n'),
-    ['declare const tools: {', '  [K in ToolName]: (args: ToolArgsMap[K]) => Promise<ToolOutputMap[K]>;', '}'].join('\n'),
+    ['declare class ToolCallError extends Error {', '  readonly name: "ToolCallError";', '  readonly toolName: string;', '}'].join('\n'),
   ].join('\n\n')
-  const jsonValue = 'type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue }'
+  const toolSections = sorted.map((schema) => {
+    const binding = IDENTIFIER.test(schema.name)
+      ? `tools.${schema.name}`
+      : `tools[${JSON.stringify(schema.name)}]`
+    const params = jsonSchemaToTs(schema.parameters, 0)
+    // FIXME: Derive program return types from tool-declared adaptations, together with the binding adapter in ptc.ts.
+    const output = schema.name === 'read_image' ? 'Image'
+      : `${schema.name === 'cua' ? 'Image | ' : ''}${jsonSchemaToTs(schema.output, 0)}`
+    const signature = `\`\`\`ts\n${binding}: (args: ${params}) => Promise<${output}>\n\`\`\``
+    const description = schema.description.replace(/\s+/g, ' ').trim()
+    return description.length > 0
+      ? `### ${schema.name}\n${description}\n${signature}`
+      : `### ${schema.name}\n${signature}`
+  })
   const instructions = renderSdkInstructions(programFormat)
   const programInstructions = renderSdkProgramInstructions()
-  return `${instructions}${renderBashExample(sorted)}\n\n${programInstructions}\n\n\`\`\`ts\n${jsonValue}\n\n${declaration}\n\`\`\``
+  const blocks = [`\`\`\`ts\n${preamble}\n\`\`\``, ...toolSections]
+  return `${instructions}${renderBashExample(sorted)}\n\n${programInstructions}\n\n${blocks.join('\n\n')}`
 }
