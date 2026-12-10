@@ -8,12 +8,14 @@
   "include": [
     "src/client",
     "src/browser.ts",
-    "src/browser-ua.ts",
     "src/types.ts"
   ],
   "references": [
     {
       "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../util/values"
     }
   ]
 }

@@ -262,6 +262,7 @@ const testingAliases = { ...claudeCodeTestingAliases, ...generatedRemoteAliases 
 const testPlugins = () => [
   pathsPlugin(),
   standardDecoratorPlugin(),
+  sourceRemotePlugin(import.meta.dirname, '@deepseek-ai/dsh-device-hub'),
   sourceRemotePlugin(import.meta.dirname, '@deepseek-ai/dsh-client-remote-connection'),
 ]
 

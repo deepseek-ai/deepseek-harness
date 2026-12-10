@@ -1,6 +1,6 @@
 /** Browser description from one HTTP request before a page or Cordis context exists. */
 import { describe, expect, it } from 'vitest'
-import { BROWSER_DEVICE_HINTS, readBrowserRequestInfo } from '../src/browser.ts'
+import { BROWSER_DEVICE_HINTS, readBrowserRequestInfo } from '../src/browser-request.ts'
 
 const android = 'Mozilla/5.0 (Linux; Android 10; K) Chrome/145.0.0.0 Mobile Safari/537.36'
 const chrome = 'Mozilla/5.0 (X11; Linux x86_64) Chrome/145.0.0.0 Safari/537.36'

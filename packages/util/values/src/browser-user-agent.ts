@@ -1,9 +1,16 @@
-/** Small UA fallbacks for explicit browser, operating-system and Android model tokens. */
-import type { BrowserDeviceInfo } from './types.ts'
+/** Browser, operating-system and device details read from explicit User-Agent tokens. */
 
-type UserAgentInfo = Pick<BrowserDeviceInfo, 'platform' | 'model' | 'browserName' | 'browserVersion' | 'osVersion' | 'formFactor'>
-  & { readonly osBuild?: string }
-type MutableUserAgentInfo = { -readonly [K in keyof UserAgentInfo]: UserAgentInfo[K] }
+interface BrowserUserAgentInfo {
+  readonly platform?: string
+  readonly browserName?: string
+  readonly browserVersion?: string
+  readonly osVersion?: string
+  readonly osBuild?: string
+  readonly formFactor?: 'desktop' | 'mobile' | 'tablet' | 'tv' | 'xr'
+  readonly model?: string
+}
+
+type MutableBrowserUserAgentInfo = { -readonly [K in keyof BrowserUserAgentInfo]: BrowserUserAgentInfo[K] }
 
 const browserTokens: readonly (readonly [string, RegExp])[] = [
   ['Edge', /\bEdg(?:e|A|iOS)?\/(\d+(?:\.\d+)*)?/i],
@@ -33,8 +40,8 @@ export function readBrowserModel(model: string | undefined): string | undefined 
  * @param userAgent - the browser's UA string.
  * @returns browser identity, OS and device categories or model codes when present.
  */
-export function readBrowserUserAgent(userAgent: string): UserAgentInfo {
-  const result: MutableUserAgentInfo = {}
+export function readBrowserUserAgent(userAgent: string): BrowserUserAgentInfo {
+  const result: MutableBrowserUserAgentInfo = {}
   for (const [name, pattern] of browserTokens) {
     const match = pattern.exec(userAgent)
     if (!match) continue

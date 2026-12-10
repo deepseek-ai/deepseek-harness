@@ -9,12 +9,11 @@ kind: "package-reference"
 
 ## 概述
 
-登录前后都可以读取浏览器、操作系统和设备类别信息。客户端按需读取当前页面的 User-Agent 和浏览器特征。请求解析器读取一次浏览器请求的标头。两者均同步返回，由调用方决定是否保存或传输结果。
+登录前后都可以读取浏览器、操作系统和设备类别信息。客户端按需读取当前页面的 User-Agent 和浏览器特征。调用方决定如何使用或保存结果。
 
 ## 目录
 
 - [尽力采集](#best-effort-collection)
-- [采集信息](#collect-information)
 - [使用插件](#use-the-plugin)
 - [解读结果](#interpret-results)
 - [模型体验](#model-experience)
@@ -23,36 +22,21 @@ kind: "package-reference"
 <a id="best-effort-collection"></a>
 ## 尽力采集
 
-本地 User-Agent 规则按各来源提供的字段解析信息。浏览器端还检查浏览器特征，以识别使用桌面 Mac User-Agent 的 iPad。每个字段有值或记录在 `missing` 中。
-
-<a id="collect-information"></a>
-## 采集信息
-
-独立入口无需 Cordis 上下文。在浏览器中从 `@deepseek-ai/dsh-client-ui-device-info/browser` 导入 `getClientInfo`。公共结果类型由 `@deepseek-ai/dsh-client-ui-device-info/types` 导出。
-
-```ts
-import { getClientInfo } from '@deepseek-ai/dsh-client-ui-device-info/browser'
-
-const description = getClientInfo()
-```
-
-`/browser` 入口也导出 `readBrowserRequestInfo(headers)`，从 HTTP 请求的 User-Agent 和 Client Hints 同步读取设备信息。它接受 Fetch `Headers` 或使用小写字段名的 Node 请求标头。需要请求更详细的提示时，将 `BROWSER_DEVICE_HINTS` 用作响应的 `Accept-CH` 值。结果可能包含 User-Agent 中的 Chrome OS 构建号，并标明各字段来自浏览器主动提供的信息还是推断结果。
+User-Agent 规则解析页面能获取的字段。浏览器特征有助于识别使用桌面 Mac User-Agent 的 iPad。每个字段有值或记录在 `missing` 中。
 
 <a id="use-the-plugin"></a>
 ## 使用插件
 
-包根入口为 Cordis Loader 注册客户端插件。`/client` 入口通过 `DeviceInfoService` 接口提供 `ctx.deviceInfo.getClientInfo()`。每次调用都同步读取当前页面。
+包根入口为 Cordis Loader 注册客户端插件。`/client` 入口提供 `ctx.deviceInfo.getClientInfo()`，同步读取当前页面。通过 `@deepseek-ai/dsh-client-ui-device-info/types` 导入 `DeviceInfoService` 接口和结果类型。
 
-此插件为可选插件，未在默认配置档中挂载。消费方决定采集时机及结果的传输或展示方式。
+默认 Web 应用同时挂载此插件和 [Device Hub](../../host/device-hub/README.zh.md#register-devices)。Device Hub 在浏览器登录后采集信息，补充设备目录中的展示字段。其他调用方可以自行决定何时读取、传输或展示结果。
 
 <a id="interpret-results"></a>
 ## 解读结果
 
-每份结果都带有 `source: 'browser'`，用 `missing` 记录缺失字段，用 `evidence` 标明各字段的来源。浏览器端来源为 `user-agent` 或 `browser-feature`。请求标头的来源为 `client-hints` 或 `user-agent`。请求中的 Client Hints 补充 User-Agent，也可覆盖其中的平台信息。两者的平台一致时才采用 User-Agent 中的硬件和系统版本信息。两类结果均不返回原始 User-Agent。
+每份结果都带有 `source: 'browser'`，用 `missing` 记录缺失字段，用 `evidence` 标明各字段的来源。来源为 `user-agent` 或 `browser-feature`。
 
-`browserName` 和 `browserVersion` 描述同一个已识别浏览器。`formFactor` 表示设备类别。`model` 会省略通用设备名称和精简 User-Agent 中的占位值。请求结果的 `platformVersion` 保留原始 Client Hint，在 Windows 上表示 API 版本。请求结果也保留浏览器报告的两个品牌列表和 `mobile` 标志，品牌列表可能含有虚构条目。
-
-请求中的平台版本提示含义见[平台版本规范](https://wicg.github.io/ua-client-hints/#sec-ch-ua-platform-version)。
+`browserName` 和 `browserVersion` 描述同一个已识别浏览器。`formFactor` 表示设备类别。`model` 会省略通用设备名称和精简 User-Agent 中的占位值。
 
 <a id="model-experience"></a>
 ## 模型体验
@@ -81,4 +65,4 @@ const description = getClientInfo()
 
 ### 开发备注
 
-[类型模块](src/types.ts)定义浏览器结果字段和缺失原因。[浏览器采集](src/browser.ts)和[User-Agent 规则](src/browser-ua.ts)负责解释这些字段。
+[类型模块](src/types.ts)定义浏览器结果和缺失字段。[浏览器采集](src/browser.ts)负责读取当前页面。[Device Hub](../../host/device-hub/README.zh.md)说明登录设备目录使用的 HTTP 请求字段。

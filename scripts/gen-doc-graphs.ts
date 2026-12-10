@@ -108,6 +108,13 @@ const GROUP_ORDER = [
 
 const SERVICE_ROLES: ServiceRole[] = [
   {
+    key: 'deviceHub',
+    pkg: 'device-hub',
+    title: 'Device directory',
+    mode: 'service',
+    note: 'Associates authenticated Peers with device identities and counts live browser streams for the owner’s device list.',
+  },
+  {
     key: 'remoteConfig',
     pkg: 'remote-config',
     title: 'Remote configuration',
