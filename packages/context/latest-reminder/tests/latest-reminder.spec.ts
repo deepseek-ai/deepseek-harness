@@ -35,7 +35,7 @@ async function harness(config: Config, script: ConstructorParameters<typeof Mock
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
   await mountAgentLoopTestDependencies(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
   const fiber = await ctx.plugin(latestReminder, config)

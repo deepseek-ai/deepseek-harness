@@ -67,7 +67,7 @@ it('retries invalid DeepSeek tool arguments under the default retry codes and co
     retryPolicy: { mode: 'normal', backoff: { initialDelayMs: 1, maxDelayMs: 1, jitterRatio: 0 } },
   })
   await ctx.plugin(Retry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   let executions = 0
   ctx.effect(() => ctx.tools.register(defineContentToolFixture({
     name: 'count', description: 'Count executions', parameters: {},

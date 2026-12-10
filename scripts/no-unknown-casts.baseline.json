@@ -727,10 +727,6 @@
   "packages/core/agent-loop/tests/agent.spec.ts": {
     "f0f9e71eb2182866cc4cca844d07ecc66244a1643b49e66db197b1528aca0030": 1
   },
-  "packages/core/agent-loop/tests/config-session-id.spec.ts": {
-    "2166ba7b8163e2fc969222574356bc9f9b40dc0582ad3308f79d7c75b40196a7": 1,
-    "ecb60029fbe975c3445e59fb580438f300afa387fa48baf402fb8c52632af84d": 1
-  },
   "packages/core/agent-loop/tests/contract-regressions.spec.ts": {
     "3102a99ea8ae63a86cfae25aa096c8d8f208f6a8223d792b9ec6e0b420d515a6": 1
   },

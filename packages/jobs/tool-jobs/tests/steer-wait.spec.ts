@@ -53,7 +53,7 @@ async function setup(build?: (id: JobId) => ScriptedCall[]) {
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(LocalJobRegistry)
   await ctx.plugin(ToolJobs, { completionDelivery: 'quiet' })
   // The job's id is opaque, and the scripted model call must name it, so the

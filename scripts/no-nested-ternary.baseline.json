@@ -1720,12 +1720,6 @@
     "4a260b7881fecf71e227ffc401b848e7c8416ca24482e7575cceaed8b6008484": 1,
     "7f2e25153a009e01a4eeb5867101330428b3fd9a4748e92ec511fa33cdfad0ba": 1
   },
-  "packages/experimental/browser-use-runtime/tests/mcp-upstream.ts": {
-    "8f781bc673cc900173808b6f604d6643cc280a2ce368030e6f47b24f84c6f0e9": 1
-  },
-  "packages/experimental/browser-use-runtime/tests/mcp.spec.ts": {
-    "e39b82669469260ddb0fd39197d58f4c25ecfce62c9a03532ac8663023bc2f6b": 1
-  },
   "packages/experimental/browser-use-stagehand-native/src/worker-rpc.ts": {
     "56f29e5c0826555ba347c9e95ca836774039e8a33c754dfb12e54a37ec54878c": 1
   },
@@ -2005,10 +1999,6 @@
   },
   "packages/experimental/client-ui-voice-input/tests/preparation.client.spec.tsx": {
     "a8383d7849abb6d8a105a105f5635087afaa27799fe8e2b62f60ccde0972523f": 1
-  },
-  "packages/experimental/computer-use-cua-driver-mcp/tests/composition.spec.ts": {
-    "2509b52d356c27b951f4171d06a0a880cb00ef2ba4c6da20d7d818b10c61d1e2": 1,
-    "3c18f176689dca468962c4e9a6aa9f02266ba76d3613b1efe0fd7cacb332e5d7": 1
   },
   "packages/experimental/cua-macos/tests/held-inputs.desktop.e2e.ts": {
     "372f2f7e2a2eac9a41b6eed360011c083ff54d6e973efa1c77bf6fd609b767e3": 1

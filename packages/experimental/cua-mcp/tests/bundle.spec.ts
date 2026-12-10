@@ -49,7 +49,7 @@ describe('cua-mcp bundle', () => {
     // The llm hub carries no adapter row, so no model request can leave this profile.
     expect(inserted.map(entry => entry.name).filter(name => /llm|telemetry|otel|web|subagent|compaction|skill|plugin-manager/.test(name)))
       .toEqual(['@deepseek-ai/dsh-llm'])
-    expect(row('agent-loop')?.config).toEqual({ agents: [] })
+    expect(row('agent-loop')?.config).toBeUndefined()
     expect(row('cua-mcp-presets')?.config).toEqual({ default: 'cua-mcp' })
     expect(row('cua-mcp-preset')?.config).toEqual({ id: 'cua-mcp', plugins: [] })
     for (const name of inserted.map(entry => entry.name)) {

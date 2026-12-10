@@ -552,12 +552,10 @@
       config:
         personaPrefix: ''
 
-    # Agents created at startup. The base stays empty; raw overlays may create
-    # agents, while Web creates sessions on client request.
+    # Registers the Agent factory; application plugins and clients create Agents
+    # through ctx.agents.
     - id: agent-loop
       name: '@deepseek-ai/dsh-agent-loop'
-      config:
-        agents: []
 
     # The sandboxed filesystem provider. `cwd` defaults to `process.cwd()`; an
     # overlay can pin another workspace.

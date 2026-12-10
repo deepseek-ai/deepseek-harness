@@ -88,7 +88,7 @@ async function mountPlugin(
   const ctx = new Context()
   await mountAgentLoopTestDependencies(ctx)
   if (options.workingDirectory !== false) await mountWorkingDirectoryFixture(ctx)
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(JsonlSessionPersistence, { root: storageDir })
   await new Promise(resolve => setTimeout(resolve, 50))
   await options.beforeServer?.(ctx)

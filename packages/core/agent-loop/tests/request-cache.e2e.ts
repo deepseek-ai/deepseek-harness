@@ -54,7 +54,7 @@ async function loopHarness(): Promise<Context> {
   await created.plugin(ToolRuntime)
   await created.plugin(NativeToolRegistry)
   await created.plugin(AgentRegistry)
-  await created.plugin(AgentLoop, { agents: [] })
+  await created.plugin(AgentLoop, {})
   await created.plugin(DeepSeekAuth)
   await created.plugin(LlmDeepSeek)
   created.tools.register(defineContentToolFixture({

@@ -18,20 +18,20 @@ Session identity likewise has one home in `Session.header.id`; `Session.id` is a
 
 An agent's registry id equals its session id. `CreateAgentOptions` accepts one `sessionId` used for both final registry entries; resume registers the agent under `resumeSessionId`; in-process subagent creation uses the child session id; and `Session.id` derives from `header.id`. A remote ACP run has no local agent/session pair: it keeps one parent-minted lifecycle id while the child server's wire-local session id remains private to ACP calls. The existing creation transaction, final-entry collision checks, and exact-entry detach semantics remain; maps and fields whose sole job was translating between local ids are gone.
 
-The config-driven path keeps `agents[].id` as a stable configuration label, not a live routing identity. An ordinary fresh start mints the combined id `${label}-session-${randomUUID()}` so durable restarts do not collide. A coupled app may pre-mint and pass an exact `sessionId`: first use creates it, while an AgentLoop remount with an already-present persistence service resumes materialized history under that same identity. `resumeSessionId` instead requires an existing persisted identity. The two exact-id inputs are mutually exclusive. Stdio uses the resume-or-create form so its config-created agent and UI share one opaque identity across loop reloads instead of guessing from a prefix. Logs may use the stable label while all live and durable lookups use the one `SessionId`.
+Every fresh or restored Agent receives its `SessionId` from the caller of `ctx.agents.create()` or `ctx.agents.resume()`. There is no config-driven startup path or generated id prefix: an application plugin supplies an exact `sessionId` for a fresh session, resumes that identity explicitly, or requires an existing persisted identity through `resumeSessionId`. The same single `SessionId` remains both the live registry identity and the durable identity; a caller may keep a separate stable display label without routing through it.
 
 `agent/created` and `agent/disposed` remain. They are paired publication lifecycle events, not identity aliases; any later consumer-free removal needs its own proposal after a fresh search.
 
 ## Alternatives considered
 
-**Keep separate routing and log identities.** A stable configured label plus a fresh durable conversation is useful, but it does not require two live identities: the label can remain configuration/display metadata while the combined per-run `SessionId` owns routing and persistence. Keeping two ids would preserve translation maps and permit impossible pairings without adding lifecycle capability.
+**Keep separate routing and log identities.** A stable caller-held label plus a fresh durable conversation is useful, but it does not require two live identities: the label can remain caller display metadata while the combined per-run `SessionId` owns routing and persistence. Keeping two ids would preserve translation maps and permit impossible pairings without adding lifecycle capability.
 
 ## Verification
 
 - Agent create/resume and subagent creation carry one identity, and `Session` stores it in one place.
 - The creation transaction retains final-entry collision, exact-entry detach, rollback, and quiescence coverage without identity-specific lifecycle state.
 - ACP, stdio, hooks, bash ownership, persistence, and lineage use the shared `SessionId` directly. The ACP subagent backend mints its lifecycle id in the parent namespace because a child server's returned session id is only server-local; the ACP bridge verifies exact `Agent` ownership from the forward session map; and JSON-RPC forwards only lifecycle events whose service-snapshotted `local` flag is true, obtains the delegating parent from the scoped event carrier, and keeps no child identity or lineage cache.
-- The config-driven resume-or-create policy is explicit and covered across a durable restart.
+- Agent identity is supplied by callers of `ctx.agents.create()` / `ctx.agents.resume()`; the removed declarative startup path is rejected at plugin load and covered by a plugin-load regression test.
 - A production listener search kept `agent/created`/`agent/disposed` and their publication semantics.
 
 ## Consequences

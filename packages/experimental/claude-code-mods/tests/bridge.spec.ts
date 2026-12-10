@@ -108,7 +108,7 @@ async function harness(
   ctx.logger.info = info as never
   ctx.logger.warn = warn as never
   await mountAgentLoopTestDependencies(ctx, { tools: options.tools ?? {} })
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   await ctx.plugin(CommandRuntime)
   const workspace = scratch('dsh-cc-mods-ws-')
   await options.services?.(ctx, workspace)

@@ -170,7 +170,7 @@ async function boot(allowHostSwitch = false): Promise<Booted> {
     '- name: cordis:agent',
     '- name: cordis:sessions',
     '- name: cordis:session-data',
-    '- name: cordis:agent-loop', '  config:', '    agents: []',
+    '- name: cordis:agent-loop',
     '- name: cordis:llm', '- name: cordis:model',
     '- name: cordis:fs', '  config:', `    cwd: ${JSON.stringify(local)}`,
     '- name: cordis:working-directory', '  config:', `    defaultDirectory: ${JSON.stringify(local)}`,

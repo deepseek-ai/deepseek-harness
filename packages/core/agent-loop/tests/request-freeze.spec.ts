@@ -44,7 +44,7 @@ async function harness(adapter?: MockAdapter): Promise<{ ctx: Context; loopCtx: 
   await ctx.plugin(ToolRuntime)
   await ctx.plugin(NativeToolRegistry)
   await ctx.plugin(AgentRegistry)
-  const loopFiber = await ctx.plugin(AgentLoop, { agents: [] })
+  const loopFiber = await ctx.plugin(AgentLoop, {})
   if (adapter) ctx.effect(() => ctx.llm.registerAdapter(['mock'], adapter))
   return { ctx, loopCtx: loopFiber.ctx }
 }

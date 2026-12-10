@@ -27,7 +27,7 @@ it('reports the final committed cwd when a persisted Session resumes, retaining 
     await ctx.plugin(LocalFileSystem, { cwd: origin })
     await ctx.plugin(WorkingDirectory, { defaultDirectory: origin })
     await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'sessions'), compression: 'none' })
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     await ctx.plugin(ClaudeCodeMods)
     await ctx.plugin(defineMod({
       name: 'directory-observer',

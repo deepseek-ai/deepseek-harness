@@ -125,7 +125,7 @@ async function harness(
   const retryFiber = await ctx.plugin(Object.assign(async (inner: Context) => {
     await retry.apply(inner, {}, internals)
   }, { inject: retry.inject }))
-  await ctx.plugin(AgentLoop, { agents: [] })
+  await ctx.plugin(AgentLoop, {})
   const disposeAdapter = ctx.llm.registerAdapter(['mock', 'other'], adapter)
   return { ctx, retryFiber, disposeAdapter }
 }

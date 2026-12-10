@@ -65,8 +65,8 @@ describe('runFixtureTurn', () => {
       .rejects.toThrow(`fixture turn requires exactly one top-level agent, found ${count}`)
   })
 
-  it('waits for the configured agent to publish before requiring it', async () => {
-    // Configured agents publish asynchronously, so an initially empty registry
+  it('waits for the fixture agent to publish before requiring it', async () => {
+    // Fixture agents can publish asynchronously, so an initially empty registry
     // waits for agent/created instead of rejecting.
     const roots: { session: { header: object } }[] = []
     let created: (() => void) | undefined

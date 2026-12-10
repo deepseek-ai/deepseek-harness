@@ -22,7 +22,7 @@ async function scenario(path: 'sdk' | 'native', cwd: string) {
   let server: HarnessSdkJsonRpcServer | undefined
   try {
     await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
-    await ctx.plugin(AgentLoop, { agents: [] })
+    await ctx.plugin(AgentLoop, {})
     await ctx.plugin(CommandRuntime)
     await ctx.plugin(GoalService, { defaultMaxGoalRounds: 2 })
     await ctx.plugin(CommandGoal)
