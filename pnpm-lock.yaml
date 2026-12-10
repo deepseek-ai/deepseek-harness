@@ -9097,6 +9097,12 @@ importers:
       '@deepseek-ai/dsh-system-prompt':
         specifier: workspace:*
         version: link:../../core/system-prompt
+      '@deepseek-ai/dsh-tool-exec-host':
+        specifier: workspace:*
+        version: link:../../experimental/tool-exec-host
+      '@deepseek-ai/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
 
   packages/connector/dingtalk:
     dependencies:
@@ -9606,9 +9612,15 @@ importers:
       '@deepseek-ai/dsh-system-prompt':
         specifier: workspace:*
         version: link:../../core/system-prompt
+      '@deepseek-ai/dsh-tool-exec-host':
+        specifier: workspace:*
+        version: link:../../experimental/tool-exec-host
       '@deepseek-ai/dsh-web-app':
         specifier: workspace:*
         version: link:../../bundle/web-app
+      '@deepseek-ai/dsh-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
 
   packages/context/latest-reminder:
     dependencies:
@@ -9910,6 +9922,9 @@ importers:
       '@deepseek-ai/dsh-system-prompt':
         specifier: workspace:*
         version: link:../../core/system-prompt
+      '@deepseek-ai/dsh-tool-exec-host':
+        specifier: workspace:*
+        version: link:../../experimental/tool-exec-host
       '@deepseek-ai/dsh-tool-registry-native':
         specifier: workspace:*
         version: link:../../core/tool-registry-native
@@ -15669,6 +15684,9 @@ importers:
       '@deepseek-ai/dsh-working-directory':
         specifier: workspace:*
         version: link:../../session/working-directory
+      '@deepseek-ai/dsh-working-directory-context':
+        specifier: workspace:*
+        version: link:../../context/working-directory-context
 
   packages/experimental/tool-ralph:
     dependencies:
@@ -19458,6 +19476,9 @@ importers:
       '@deepseek-ai/dsh-system-prompt':
         specifier: workspace:*
         version: link:../../core/system-prompt
+      '@deepseek-ai/dsh-tool-exec-host':
+        specifier: workspace:*
+        version: link:../../experimental/tool-exec-host
       '@deepseek-ai/dsh-user-approval':
         specifier: workspace:*
         version: link:../../interaction/user-approval

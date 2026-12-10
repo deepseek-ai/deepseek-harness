@@ -40,6 +40,7 @@ import * as NativeRoot from '@deepseek-ai/dsh-tool-registry-native'
 import * as ToolSkill from '@deepseek-ai/dsh-tool-skill'
 import ToolRuntime from '@deepseek-ai/dsh-tools'
 import WorkingDirectory from '@deepseek-ai/dsh-working-directory'
+import * as WorkingDirectoryContext from '@deepseek-ai/dsh-working-directory-context'
 import * as ToolExecHost from '../src/index.ts'
 
 const daemon = fileURLToPath(import.meta.resolve('@deepseek-ai/dsh-exec-host/src/daemon-entry.ts'))
@@ -167,7 +168,8 @@ async function boot(allowHostSwitch = false): Promise<Booted> {
   const modules = {
     'session-projection': SessionProjectionRegistry, sessions: SessionStore, 'session-data': PersistedSessionData, 'system-prompt': SystemPrompt,
     tools: ToolRuntime, agent: AgentRegistry,
-    'agent-loop': AgentLoop, fs: LocalFileSystem, 'working-directory': WorkingDirectory, 'tool-fs': ToolFs,
+    'agent-loop': AgentLoop, fs: LocalFileSystem, 'working-directory': WorkingDirectory,
+    'working-directory-context': WorkingDirectoryContext, 'tool-fs': ToolFs,
     subprocess: LocalSubprocess, sandbox: LocalSandbox, 'sandbox-policy': SandboxPolicy,
     'exec-host': ExecHostRegistry, 'exec-host-local': LocalExecHost,
     'tool-registry-native': NativeRoot, 'tool-exec-host': ToolExecHost, 'agent-instructions': AgentInstructions,
@@ -186,6 +188,7 @@ async function boot(allowHostSwitch = false): Promise<Booted> {
     '- name: cordis:llm', '- name: cordis:model',
     '- name: cordis:fs', '  config:', `    cwd: ${JSON.stringify(local)}`,
     '- name: cordis:working-directory', '  config:', `    defaultDirectory: ${JSON.stringify(local)}`,
+    '- name: cordis:working-directory-context',
     '- name: cordis:tool-fs',
     '- name: cordis:subprocess', '- name: cordis:sandbox',
     '- name: cordis:sandbox-policy', '  config:', '    mode: danger-full-access',
@@ -276,6 +279,8 @@ describe('checkout instructions and skills through real Loader composition', () 
     const readResult = afterRead!.messages.find(message => message.role === 'tool')
     const readText = readResult?.content.filter(block => block.type === 'text').map(block => block.text).join('\n')
     expect(readText).toContain(`${label} checkout instructions.`)
+    // The working-directory line names the directory on the agent's only machine.
+    expect(messageText(first!)).toContain(`Current working directory: ${JSON.stringify(checkout === 'remote' ? remote : local)}.`)
     for (const request of adapter.requests) {
       expect(messageText(request)).not.toContain('Tool calls run on')
       expect(messageText(request)).not.toContain('on host')
@@ -307,6 +312,8 @@ describe('checkout instructions and skills through real Loader composition', () 
     expect(catalog).toContain('- `home-skill`: Installed in the build host home')
     expect(catalog).not.toContain('installed-skill')
     expect(messageText(loaded!)).toContain(`Base directory for this skill: ${join(remote, '.agents/skills/shared-skill')}\n`)
+    // The working-directory line follows the selection.
+    expect(contextTexts(switched!, 'runtime-context').at(-1)).toContain(`Current working directory: ${JSON.stringify(remote)}.`)
   }, 120_000)
 
   it('follows change_host for project instructions and skills, and returns to this machine with change_host local', async () => {
@@ -329,6 +336,8 @@ describe('checkout instructions and skills through real Loader composition', () 
     const [first, switched] = adapter.requests
     expect(messageText(first!)).toContain('Tool calls run on the local machine, host "local".')
     expect(messageText(switched!)).toContain(`Tool calls run on host "build" (Build box) in directory ${JSON.stringify(remote)}`)
+    // The working-directory line keeps this machine's directory while the model can switch hosts.
+    expect(contextTexts(switched!, 'runtime-context').at(-1)).toContain(`Current working directory: ${JSON.stringify(local)}.`)
     // Instruction paths name their host.
     expect(contextText(first!, 'agent-instructions')).toContain('Instructions from: AGENTS.md on host "local"\n\nLocal checkout instructions.')
     expect(contextText(first!, 'agent-instructions')).toContain('Instructions from: $DSH_HOME/AGENTS.md on host "local"\n\nUser-global instructions from the DSH host.')

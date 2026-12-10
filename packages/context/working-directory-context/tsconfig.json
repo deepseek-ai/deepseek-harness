@@ -18,6 +18,9 @@
       "path": "../../core/system-prompt"
     },
     {
+      "path": "../../experimental/tool-exec-host"
+    },
+    {
       "path": "../../session/working-directory"
     }
   ]

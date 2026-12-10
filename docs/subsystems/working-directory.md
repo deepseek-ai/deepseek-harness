@@ -16,7 +16,7 @@ Changes are local to one Session. Relative filesystem operations, newly started 
 
 ## Model context
 
-[`dsh-working-directory-context`](../../packages/context/working-directory-context/README.md) gives the initial value and subsequent current values to the model as required user-context snapshots, even when optional runtime context is disabled, and validates the directory through `ensure` before each prompt assembly. Each committed change attempts to queue a notice through the ordinary Agent inbox; cancellation or disposal can discard notices before request admission. The directory event survives, and the next admitted request receives the current value. Directory context never enters the system prompt.
+[`dsh-working-directory-context`](../../packages/context/working-directory-context/README.md) gives the initial value and subsequent current values to the model as required user-context snapshots, even when optional runtime context is disabled, and validates the directory through `ensure` before each prompt assembly. While `ctx.toolExecHosts` reports that the model cannot switch hosts and the Session selected an execution host, the snapshot names that host's directory instead. Each committed change attempts to queue a notice through the ordinary Agent inbox; cancellation or disposal can discard notices before request admission. The directory event survives, and the next admitted request receives the current value. Directory context never enters the system prompt.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
